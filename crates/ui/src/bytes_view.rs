@@ -125,6 +125,15 @@ impl BytesView {
         true
     }
 
+    /// Kept unseen (`kept_preview`): the page being read and a search are
+    /// given up, the pages read kept. Shown again, its sync asks for what
+    /// the view lacks (`Shell::sync_bytes`).
+    pub(crate) fn rest(&mut self) {
+        self.asked.forget();
+        self.asking = None;
+        self.found.forget();
+    }
+
     /// Ask for the first page wanted that is not read, one at a time.
     fn request(&mut self, app: &Arc<skwir_core::App>) {
         // One the view moved away from is let go for what it shows now.

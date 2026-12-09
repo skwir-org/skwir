@@ -59,6 +59,7 @@ mod inspector_pages;
 mod inspector_pictures;
 mod inspector_rows;
 mod inspector_text;
+mod kept_preview;
 pub mod keymap;
 mod keys_shown;
 mod labels;

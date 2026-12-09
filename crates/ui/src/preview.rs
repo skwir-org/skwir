@@ -339,13 +339,19 @@ struct Switching {
 /// being whole: a step back to it within the hold (A, B, then A again) is
 /// no switch (ADR-163, 3), the file left shown on as it is drawn, its
 /// scroll, page, zoom and player's place, nothing read again
-/// (`Shell::sync_preview`).
+/// (`Shell::sync_preview`). Once the switch is made, it is kept with what
+/// was drawn (`Kept`, ADR-163, 5).
 #[derive(Clone)]
 struct Back {
     version: Option<Version>,
     named: Option<Named>,
     /// Its film or track played, and the switch paused it.
     played: bool,
+    /// What was asked to stand for it, a folder (`Shell::stand_ins_wanted`),
+    /// and the size a book of it was laid out at: the next file's request
+    /// asks its own.
+    stand_in_asked: Option<StandIns>,
+    laid_out_at: Option<f32>,
 }
 
 impl Back {
@@ -360,6 +366,22 @@ impl Back {
         hydrated: bool,
     ) -> bool {
         held == key && (self.version.as_ref() == Some(version) || !hydrated)
+    }
+
+    /// Whether what was kept of the file (`Kept`) is the file as it stands
+    /// at `version` (an entry not stat-ed, `hydrated` false, says nothing
+    /// of it), and, a folder, shown as it would be now: what stands for it
+    /// asked as it is wanted (`stand_ins`), its way of looking the same
+    /// (`same_way`). Else it is read again.
+    fn current(
+        &self,
+        version: &Version,
+        hydrated: bool,
+        folder: Option<(&Option<StandIns>, bool)>,
+    ) -> bool {
+        (self.version.as_ref() == Some(version) || !hydrated)
+            && folder
+                .is_none_or(|(stand_ins, same_way)| self.stand_in_asked == *stand_ins && same_way)
     }
 }
 
@@ -485,23 +507,22 @@ fn holds(left_shows: bool, next_whole: bool, coming: bool) -> bool {
     left_shows && (next_whole || coming)
 }
 
-/// A picture shown before, kept as it was shown, fitted in its room
-/// (ADR-146, 7): a step back shows it at once. `KEPT_PICTURES` at most,
-/// each let go `KEPT_FOR` unseen; its GPU copy goes as it is kept and is
-/// made again if it is shown.
-struct KeptPicture {
-    key: PreviewKey,
-    version: Version,
-    content: PreviewContent,
-    serial: u64,
-    /// Lets it go once unseen `KEPT_FOR`.
-    _expiry: gpui::Task<()>,
+/// A preview shown before, kept as it was shown once a switch left it
+/// (ADR-163, 5; ADR-146, 7 for pictures; `kept_preview`): what was drawn of
+/// it (`Showing`), resting (`Shell::rest_shown`), and what asked for it
+/// (`Back`), so that coming back to it (Back, Forward, the file selected
+/// again, a step of the whole screen) shows it at once, in the frame the
+/// files change in, nothing read again (`Shell::take_kept`). Four at most,
+/// of any kind, each let go a minute unseen (`kept_preview::Recent`).
+struct Kept {
+    showing: Box<Showing>,
+    back: Back,
+    /// The way of looking at folders it was shown with (a history).
+    folder_way: Option<String>,
+    /// Where its film or track stood, its player let go: one is opened
+    /// again from there as it is shown again (`Shell::show_media`).
+    play_from: Option<f64>,
 }
-
-/// How many pictures shown before are kept (`KeptPicture`), and for how
-/// long unseen.
-const KEPT_PICTURES: usize = 2;
-const KEPT_FOR: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// A picture read ahead for the next step (`read_ahead`), the whole
 /// screen's or a walk's: what it is for, as the step's preview will be
@@ -1480,10 +1501,16 @@ pub struct PreviewState {
     /// The side the walk's rest asked the picture at (`settle_picture`),
     /// which `Sharpen` counts as asked; 0 before.
     pub(crate) settled: u32,
-    /// Pictures shown before, the last first (`KeptPicture`), and the
-    /// serial the next is kept under.
-    kept: std::collections::VecDeque<KeptPicture>,
-    kept_serial: u64,
+    /// Previews shown before, kept as they were shown (`Kept`), the last
+    /// kept first, and the one timer that lets them go once unseen a
+    /// minute (`Shell::arm_kept_expiry`), which draws nothing.
+    kept: crate::kept_preview::Recent<PreviewKey, Kept>,
+    kept_expiry: Option<gpui::Task<()>>,
+    /// Where a film or a track kept and shown again stood, its player let
+    /// go while it was kept: its request opens a player alone, its picture
+    /// drawn already (`Shell::take_kept`), sought there once it opens
+    /// (`Shell::show_media`).
+    play_from: Option<f64>,
     /// The side document pages are rendered at: the one they were last
     /// shown at (`Shell::document_shown`), kept from one document to the
     /// next, so a page opens at the size the panel shows it. `None` until a
@@ -1929,8 +1956,9 @@ impl Default for PreviewState {
             exact: false,
             settle: None,
             settled: 0,
-            kept: std::collections::VecDeque::new(),
-            kept_serial: 0,
+            kept: crate::kept_preview::Recent::default(),
+            kept_expiry: None,
+            play_from: None,
             page_side: None,
             area: Arc::default(),
             window_shown: true,
@@ -2116,16 +2144,64 @@ impl PreviewState {
         self.held = Some((content.clone(), modified, slot));
     }
 
+    /// What asks for the file shown, whole, for a step back to it
+    /// (`Back`): `played`, its film or track played until the step paused
+    /// it.
+    fn back(&self, played: bool) -> Back {
+        Back {
+            version: self.version.clone(),
+            named: self.named.clone(),
+            played,
+            stand_in_asked: self.stand_in_asked.clone(),
+            laid_out_at: self.laid_out_at,
+        }
+    }
+
+    /// What the preview shown holds, roughly, in bytes, for the bound of
+    /// what is kept (`kept_preview::BYTES`): the pixels of its picture, its
+    /// pages and the pictures decoded for its text, its text and its mesh.
+    /// Not counted: a document's helper and what the GPU holds, which are
+    /// not the window's to measure, nor a text read where it is shown, a
+    /// few chunks at a time.
+    fn weight(&self) -> usize {
+        fn pixels(image: &gpui::RenderImage) -> usize {
+            (0..image.frame_count())
+                .filter_map(|frame| image.as_bytes(frame))
+                .map(<[u8]>::len)
+                .sum()
+        }
+        let content = match &self.content {
+            Some(PreviewContent::Image { image, .. }) if !self.reader.scroll.holds(image) => {
+                pixels(image)
+            }
+            Some(PreviewContent::Inspection(display)) => {
+                let data = &display.data;
+                let text: usize = data.blocks.iter().map(|block| block.text.len()).sum();
+                let picture = data.image.as_ref().map_or(0, |image| image.rgba.len());
+                let pictures: usize = display
+                    .images
+                    .iter()
+                    .flatten()
+                    .map(|picture| pixels(&picture.image))
+                    .sum();
+                let mesh = display.model.as_ref().map_or(0, |model| {
+                    usize::try_from(model.mesh.size_in_bytes()).unwrap_or(usize::MAX)
+                });
+                text + picture + pictures + mesh
+            }
+            _ => 0,
+        };
+        content + self.inspection.pictures.bytes() + self.reader.scroll.bytes()
+    }
+
     /// Let go of what was read of the files shown (ADR-101): the panel
     /// shows nothing. Moving to another file keeps the one left
-    /// (`held_for`).
+    /// (`held_for`). The previews kept stay for a step back to them
+    /// (`Kept`), but where the panel closes (`Shell::let_all_kept_go`).
     fn let_go_of_held(&mut self) {
         if self.held.take().is_some() {
             crate::held_before::let_go();
         }
-        // So do the pictures shown before (their GPU copies went as they
-        // were kept).
-        self.kept.clear();
     }
 
     /// The slot of the file shown, for another request about `entry`
@@ -3528,7 +3604,15 @@ impl Shell {
             }
             (AfterSync::LetGo, Some(mut pending), _) => {
                 pending.next.swap(&mut self.preview);
-                self.let_held_go(window, cx);
+                // Whole, the file held is kept for a step back to it.
+                let kept = pending
+                    .key
+                    .take()
+                    .zip(pending.back.take())
+                    .is_some_and(|(key, back)| self.keep_shown(key, back, window, cx));
+                if !kept {
+                    self.let_held_go(window, cx);
+                }
                 pending.next.swap(&mut self.preview);
                 cx.notify();
             }
@@ -3576,6 +3660,8 @@ impl Shell {
         self.preview.key = pending.key;
         self.preview.version = back.version;
         self.preview.named = back.named;
+        self.preview.stand_in_asked = back.stand_in_asked;
+        self.preview.laid_out_at = back.laid_out_at;
         self.preview.phase = PreviewPhase::Idle;
         self.preview.busy = false;
         self.preview.autoplay = None;
@@ -3596,11 +3682,10 @@ impl Shell {
     /// A switch to another file begins: what is shown is set aside
     /// (`Switching`), and the preview as `cancel_preview` leaves it takes
     /// its place, for the next file to be asked for as ever. The contents
-    /// pinned stay open for it (`contents_kept`); a picture shown is kept
-    /// for a step back to it, under its own key, as it stays drawn.
-    fn begin_switch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// pinned stay open for it (`contents_kept`). Whole, what is shown is
+    /// kept once the switch is made, for a step back to it (`Kept`).
+    fn begin_switch(&mut self) {
         let key = self.preview.key.clone();
-        self.keep_shown_picture_too(window, cx);
         // A film or a track left is still while held, as it stopped at once
         // before; never a pinned one, which the preview shows but the
         // player plays on (Keep playing pins each track as it starts).
@@ -3612,17 +3697,9 @@ impl Shell {
             let _ = session.control(skwir_core::media::Control::Play(false));
         }
         // Whole, the file left is found again by a step back to it.
-        let back = (key.is_some() && self.preview.phase == PreviewPhase::Idle).then(|| Back {
-            version: self.preview.version.clone(),
-            named: self.preview.named.clone(),
-            played,
-        });
-        let mut left = Box::new(Showing::fresh(crate::reader::ReaderState::new(
-            crate::settings::reader_mode(self),
-            crate::settings::reader_drags(self),
-        )));
-        left.reader.outlines = self.preview.reader.outlines;
-        left.inspection.outline = self.preview.inspection.outline;
+        let back = (key.is_some() && self.preview.phase == PreviewPhase::Idle)
+            .then(|| self.preview.back(played));
+        let mut left = self.fresh_showing();
         left.swap(&mut self.preview);
         self.preview.switching = Some(Switching {
             left,
@@ -3745,7 +3822,18 @@ impl Shell {
             return;
         };
         let mut next = pending.next;
-        self.let_held_go(window, cx);
+        // Whole, the file left is kept for a step back to it; not where
+        // the same file is read again (changed, or another file to stand
+        // for a folder).
+        let kept = match pending.key.zip(pending.back) {
+            Some((key, back)) if self.preview.key.as_ref() != Some(&key) => {
+                self.keep_shown(key, back, window, cx)
+            }
+            _ => false,
+        };
+        if !kept {
+            self.let_held_go(window, cx);
+        }
         next.swap(&mut self.preview);
         // Past the hold, the next file's wait is said at once: it lasted the
         // hold already, and an empty body between the file left and the
@@ -3765,6 +3853,25 @@ impl Shell {
     /// again, `refresh`, which letting content go takes).
     fn let_held_go(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let refresh = self.preview.refresh;
+        self.give_keys_back(window, cx);
+        self.replace_preview_content(None, window, cx);
+        self.preview.media = crate::media::MediaState::default();
+        self.let_reader_go(window, cx);
+        self.preview.inspection = crate::inspector::State::default();
+        let nested = std::mem::take(&mut self.preview.nested);
+        self.discard_nested(nested);
+        for parked in std::mem::take(&mut self.preview.containers)
+            .into_iter()
+            .flatten()
+        {
+            discard_parked(parked, window, cx);
+        }
+        self.preview.refresh = refresh;
+    }
+
+    /// The keyboard, where what is shown holds it, back to peek or the
+    /// pane where it was in it: what holds it goes, or rests (`Kept`).
+    fn give_keys_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let held = self.preview.reader.holds_focus(window, cx)
             || self.preview.inspection.holds_focus(window, cx)
             || self.split_has_keyboard(window, cx)
@@ -3783,19 +3890,6 @@ impl Shell {
                 None => window.focus(&self.ui().focus, cx),
             }
         }
-        self.replace_preview_content(None, window, cx);
-        self.preview.media = crate::media::MediaState::default();
-        self.let_reader_go(window, cx);
-        self.preview.inspection = crate::inspector::State::default();
-        let nested = std::mem::take(&mut self.preview.nested);
-        self.discard_nested(nested);
-        for parked in std::mem::take(&mut self.preview.containers)
-            .into_iter()
-            .flatten()
-        {
-            discard_parked(parked, window, cx);
-        }
-        self.preview.refresh = refresh;
     }
 
     /// What the preview is to show, as the pane stands, shown or asked for.
@@ -3812,12 +3906,14 @@ impl Shell {
         if !previews || !self.prefs.read_ahead {
             self.let_ahead_go(window, cx);
         }
+        self.let_kept_go_due();
         if !(self.preview.panel_open() || self.preview.peek) {
             self.preview.walk = Walk::default();
             if self.preview.key.is_some() {
                 self.cancel_preview(window, cx);
             }
             self.preview.let_go_of_held();
+            self.let_all_kept_go();
             if let Some(count) = self.preview.count.take() {
                 count.cancel.cancel();
             }
@@ -3836,6 +3932,7 @@ impl Shell {
             self.preview.walk = Walk::default();
             self.cancel_preview(window, cx);
             self.preview.let_go_of_held();
+            self.let_all_kept_go();
         }
         // The colors code is drawn in; while Colors from's list shows a
         // palette before it is taken, those the preview was made in: a row
@@ -3944,7 +4041,7 @@ impl Shell {
             // folder's own stat): its wait said at once, never an empty
             // body between two previews (ADR-163, 4).
             Target::NotYet => {
-                self.show_nothing(cursor, window, cx);
+                self.show_nothing(cursor, true, window, cx);
                 self.preview.phase = PreviewPhase::Queued;
                 self.preview.busy = true;
                 return false;
@@ -3958,7 +4055,7 @@ impl Shell {
             Target::Nothing if !letting && self.ui().list.holding() => {
                 self.preview.unsure = None;
                 if waiting.is_some() {
-                    self.show_nothing(cursor, window, cx);
+                    self.show_nothing(cursor, true, window, cx);
                     self.preview.to_nothing = true;
                 } else {
                     self.preview.in_place = true;
@@ -3966,7 +4063,7 @@ impl Shell {
                 return false;
             }
             Target::Nothing => {
-                self.show_nothing(cursor, window, cx);
+                self.show_nothing(cursor, !letting, window, cx);
                 return false;
             }
         };
@@ -3996,14 +4093,19 @@ impl Shell {
     }
 
     /// Nothing to show (`Target::Nothing`, or not known past the hold): what
-    /// was shown goes, the location named where nothing is selected.
+    /// was shown goes, the location named where nothing is selected. Whole,
+    /// it is kept for a step back to it (`keep`; not on a volume let go of).
     fn show_nothing(
         &mut self,
         cursor: Option<EntryId>,
+        keep: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.exit_fullscreen(window, cx);
+        if keep {
+            self.keep_whole(window, cx);
+        }
         self.cancel_preview(window, cx);
         self.preview.let_go_of_held();
         // Nothing shown, nothing counted: a search, Recent or the shelf
@@ -4119,7 +4221,7 @@ impl Shell {
             {
                 self.preview.autoplay = None;
             }
-            self.begin_switch(window, cx);
+            self.begin_switch();
             self.cancel_preview(window, cx);
             self.preview.key = Some(key.clone());
             self.preview.phase = PreviewPhase::Queued;
@@ -4398,6 +4500,15 @@ impl Shell {
             {
                 self.stand_in_changed(window, cx);
             }
+            // A folder kept whose file standing for it was written since is
+            // read again when it is shown again.
+            let gone = self.preview.kept.take_if(|_, kept| {
+                kept.showing
+                    .nested
+                    .first()
+                    .is_some_and(|shown| shown.stands_for.is_some() && shown.path == changed)
+            });
+            self.let_kept_go(gone);
         }
         while let Ok(result) = self.preview.rx.try_recv() {
             if result.generation == self.preview.generation {
@@ -4427,9 +4538,9 @@ impl Shell {
         if self.turn_from_kept(window, cx) {
             return false;
         }
-        if !self.take_kept(&key, &version, window, cx)
-            && !self.take_ahead(&key, &version, window, cx)
-        {
+        if self.take_kept(&key, &version, &entry, window, cx) {
+            self.name_as_reached(here, &entry, &key);
+        } else if !self.take_ahead(&key, &version, window, cx) {
             let book = self.preview.book_text_size(&cx.global::<Theme>().sizes);
             self.preview_request(&key, &version, &entry, book);
         }
@@ -4766,6 +4877,11 @@ impl Shell {
         // play the track stepped to ends here (`autoplay`).
         if matches!(result.media, Some(Media::NoPlayer)) {
             self.preview.media.settle();
+            // A film or a track kept and shown again whose player did not
+            // open again: its picture, drawn, is its preview.
+            if self.preview.play_from.take().is_some() {
+                self.preview.phase = PreviewPhase::Idle;
+            }
             if self.preview.autoplay_matches() {
                 self.preview.autoplay = None;
             }
@@ -4962,6 +5078,17 @@ impl Shell {
         }
         self.preview.media.session = Some(session);
         self.preview.media.settle();
+        // A film or a track kept and shown again: its player takes up
+        // where it stood, its still standing for it until it plays
+        // (`MediaState::rest`).
+        if let Some(at) = self.preview.play_from.take().filter(|at| *at > 0.)
+            && let Some(session) = &self.preview.media.session
+            && session
+                .control(skwir_core::media::Control::Seek(at))
+                .is_ok()
+        {
+            self.preview.media.state.position = at;
+        }
         let focus = cx.focus_handle();
         if self.preview.peek
             && self
@@ -5204,6 +5331,9 @@ impl Shell {
         let open_document = !self.preview.reader.tried;
         let lifetime = self.preview.reader.lifetime.clone();
         let media_lifetime = self.preview.media.lifetime();
+        // A film or a track kept and shown again: its picture drawn, its
+        // player alone is opened again (`Shell::take_kept`).
+        let player_again = self.preview.play_from.is_some() && self.preview.content.is_some();
         // Never a second player for one file: the pinned track is shown
         // with the session that plays it.
         let pinned = self
@@ -5375,6 +5505,24 @@ impl Shell {
                     .map(|m| m.to_string());
                     sniffed.replace(request.mime.clone());
                     say(request.mime.clone());
+                }
+                // A film or a track kept and shown again: its picture is
+                // drawn already, and only its player, let go while it was
+                // kept, is opened again.
+                if player_again && !is_dir && previews.media(&request) {
+                    if pinned.as_ref() == Some(if own { &shown } else { &path }) {
+                        return send(PreviewContent::Generic, true, None, Some(Media::Pinned));
+                    }
+                    let media = match previews.open_media(&request, &media_lifetime, wake.clone())
+                    {
+                        Ok(Some(media)) => Media::Opened(media),
+                        Ok(None) => Media::NoPlayer,
+                        Err(error) => {
+                            tracing::debug!(%error, "opening a kept film's player again");
+                            Media::NoPlayer
+                        }
+                    };
+                    return send(PreviewContent::Generic, true, None, Some(media));
                 }
                 // A type shown as its source opens on it (`SourceTypes`):
                 // the file's own type, settled now, before a plugin from
@@ -5892,12 +6040,14 @@ impl Shell {
         }
         self.let_ahead_go(window, cx);
         // Shown before and kept: shown from there (`take_kept`).
-        if self
-            .preview
-            .kept
-            .iter()
-            .any(|kept| kept.key == key && !kept.version.rewritten(&version))
-        {
+        if self.preview.kept.iter().any(|(kept_key, kept)| {
+            *kept_key == key
+                && kept
+                    .back
+                    .version
+                    .as_ref()
+                    .is_some_and(|before| !before.rewritten(&version))
+        }) {
             return;
         }
         let settled = !matches!(entry.typed(), skwir_core::Typed::Name(_))
@@ -6054,142 +6204,283 @@ impl Shell {
         });
     }
 
-    /// Keep the picture shown, fitted in its room, as the preview leaves it
-    /// (ADR-146, 7): its GPU copy goes now, made again if it is shown.
-    /// Zoomed, it holds more than its room, and is not kept.
-    fn keep_shown_picture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let fitted = self.preview.picture_side == 0
-            && matches!(
-                self.preview.content,
-                Some(PreviewContent::Image {
-                    document: None,
-                    detail: None,
-                    pixels: Pixels::Own | Pixels::Any,
-                    ..
-                })
-            );
-        let (Some(key), Some(version)) = (self.preview.key.clone(), self.preview.version.clone())
-        else {
-            return;
-        };
-        if !fitted || !self.preview.nested.is_empty() {
-            return;
-        }
-        let Some(content) = self.preview.content.take() else {
-            return;
-        };
-        if let PreviewContent::Image { image, .. } = &content {
-            cx.drop_image(Arc::clone(image), Some(window));
-        }
-        self.keep_picture(key, version, content, window, cx);
+    /// What `cancel_preview` leaves, in place of what is shown set aside:
+    /// the window's reader as its settings make it, the contents pinned
+    /// open as they are (`contents_kept`).
+    fn fresh_showing(&self) -> Box<Showing> {
+        let mut fresh = Box::new(Showing::fresh(crate::reader::ReaderState::new(
+            crate::settings::reader_mode(self),
+            crate::settings::reader_drags(self),
+        )));
+        fresh.reader.outlines = self.preview.reader.outlines;
+        fresh.inspection.outline = self.preview.inspection.outline;
+        fresh
     }
 
-    /// `keep_shown_picture` for a switch that holds what is shown
-    /// (`Showing`): a copy of the picture is kept for a step back to it, under
-    /// its own key, while the picture stays drawn until the next file's
-    /// comes; it leaves the atlas then (`let_held_go`), as one kept does.
-    fn keep_shown_picture_too(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(key), Some(version)) = (self.preview.key.clone(), self.preview.version.clone())
-        else {
-            return;
+    /// Whether what is shown, the file `key`, is kept once left (`Kept`):
+    /// whole and shown as a file is (no member gone into but the file
+    /// standing for a folder; no failure, which is tried again), in a panel
+    /// that shows previews, and nothing of it going on elsewhere (the
+    /// pinned track, which the player plays on) or let go of (a volume
+    /// about to be, ADR-149).
+    fn keeps(&self, key: &PreviewKey) -> bool {
+        let preview = &self.preview;
+        let shown = !matches!(preview.content, None | Some(PreviewContent::Error(_)));
+        let as_a_file = match preview.nested.as_slice() {
+            [] => true,
+            [member] => member.stands_for.is_some(),
+            _ => false,
         };
-        if self.preview.picture_side != 0 || !self.preview.nested.is_empty() {
-            return;
-        }
-        let Some(PreviewContent::Image {
-            image,
-            width,
-            height,
-            detail: None,
-            document: None,
-            facts,
-            pixels: pixels @ (Pixels::Own | Pixels::Any),
-            ink,
-        }) = &self.preview.content
-        else {
-            return;
-        };
-        let content = PreviewContent::Image {
-            image: Arc::clone(image),
-            width: *width,
-            height: *height,
-            detail: None,
-            document: None,
-            facts: facts.clone(),
-            pixels: *pixels,
-            ink: *ink,
-        };
-        self.keep_picture(key, version, content, window, cx);
+        let letting = |path: &Path| self.app.letting_go(path);
+        shown
+            && as_a_file
+            && preview.containers.iter().all(Option::is_none)
+            && (preview.panel_open() || preview.peek)
+            && preview.previews()
+            && !self.preview_is_pinned()
+            && !letting(&key.path)
+            && !key
+                .content
+                .as_ref()
+                .is_some_and(|content| letting(&content.path))
     }
 
-    /// Keep `content`, the picture of `key` as it was at `version`, for a
-    /// step back to it (`take_kept`), `KEPT_FOR` at most.
-    fn keep_picture(
+    /// Keep what is shown, the file `key` as `back` asked for it, as it is
+    /// drawn (`Kept`), resting (`rest_shown`): the preview shows nothing in
+    /// its place. What goes to make room, or a minute unseen, is let go of.
+    /// False, nothing done, where it is not kept (`keeps`).
+    fn keep_shown(
         &mut self,
         key: PreviewKey,
-        version: Version,
-        content: PreviewContent,
+        back: Back,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
-        let serial = self.preview.kept_serial;
-        self.preview.kept_serial += 1;
-        let expiry = cx.spawn_in(window, async move |this, cx| {
-            cx.background_executor().timer(KEPT_FOR).await;
-            let _ = this.update(cx, |this, _| {
-                this.preview.kept.retain(|kept| kept.serial != serial);
-            });
-        });
-        self.preview.kept.retain(|kept| kept.key != key);
-        self.preview.kept.push_front(KeptPicture {
-            key,
-            version,
-            content,
-            serial,
-            _expiry: expiry,
-        });
-        self.preview.kept.truncate(KEPT_PICTURES);
+    ) -> bool {
+        if !self.keeps(&key) {
+            return false;
+        }
+        let play_from = self.rest_shown(window, cx);
+        let bytes = self.preview.weight();
+        let mut showing = self.fresh_showing();
+        showing.swap(&mut self.preview);
+        tracing::debug!(bytes, "preview kept");
+        let kept = Kept {
+            showing,
+            back,
+            folder_way: self.preview.folder_way.clone(),
+            play_from,
+        };
+        let gone = self
+            .preview
+            .kept
+            .keep(key, bytes, kept, std::time::Instant::now());
+        self.let_kept_go(gone);
+        self.arm_kept_expiry(cx);
+        true
     }
 
-    /// The picture kept from when `key` was shown before, as the file stands:
-    /// shown now, in the frame the step is drawn in. False when none is.
+    /// What is shown, whole, kept for a step back to it as a switch keeps
+    /// the file it leaves (`keep_shown`): nothing is to be shown in its
+    /// place. A switch waiting is made first, which keeps the file it
+    /// leaves.
+    fn keep_whole(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.finish_switch(window, cx);
+        if self.preview.phase != PreviewPhase::Idle {
+            return;
+        }
+        let Some(key) = self.preview.key.clone() else {
+            return;
+        };
+        let back = self.preview.back(false);
+        self.keep_shown(key, back, window, cx);
+    }
+
+    /// What is shown, kept (`Kept`): nothing of it goes on, and nothing of
+    /// it stays on the GPU. The keyboard goes back to the files; its
+    /// pictures, its pages and its drawings leave the atlas, their pixels
+    /// kept (drawn again, they are put back); what is on its way is given
+    /// up (a page, a picture, a chunk of text, its count, its colors, its
+    /// parse, a search), what came of it kept; what stood aside for the
+    /// wait and a zoom's sharper part go. A film or a track is paused where
+    /// it stands and its player let go, its decoder and its sound with it
+    /// (`MediaState::rest`): where it stood is said, to open one again
+    /// from there. A document's helper stays, idle, its pages kept: opened
+    /// again, it would read the document again.
+    fn rest_shown(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<f64> {
+        self.give_keys_back(window, cx);
+        if let Some(PreviewContent::Image { image, .. }) = self.preview.placeholder.take() {
+            cx.drop_image(image, Some(window));
+        }
+        self.let_detail_go(window, cx);
+        match &self.preview.content {
+            Some(PreviewContent::Image { image, .. })
+                if !self.preview.reader.scroll.holds(image) =>
+            {
+                cx.drop_image(Arc::clone(image), Some(window));
+            }
+            Some(PreviewContent::Inspection(display)) => display.let_go(window, cx),
+            _ => {}
+        }
+        let inspection = &mut self.preview.inspection;
+        inspection.notes.close(window, cx);
+        inspection.labels = None;
+        inspection.colors.rest();
+        if let Some(text) = inspection.text.as_mut() {
+            text.rest();
+        }
+        if let Some(bytes) = inspection.bytes.as_mut() {
+            bytes.rest();
+        }
+        for image in inspection.pictures.rest() {
+            cx.drop_image(image, Some(window));
+        }
+        self.links.hover = None;
+        for image in self.preview.reader.scroll.rest() {
+            cx.drop_image(image, Some(window));
+        }
+        self.preview.reader.cancel_search();
+        self.preview.settle = None;
+        self.preview.media.rest()
+    }
+
+    /// The preview kept from when `key` was shown before (`Kept`), as the
+    /// file stands (`Back::current`): shown again as it was drawn, in the
+    /// frame the step is drawn in (whole at once, the switch is made with
+    /// the rest of the window), nothing read again but a film's or a
+    /// track's player, opened again where it stood. False where none is.
     fn take_kept(
         &mut self,
         key: &PreviewKey,
         version: &Version,
+        entry: &skwir_core::entry::Entry,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(at) = self.preview.kept.iter().position(|kept| kept.key == *key) else {
+        let (kept, gone) = self.preview.kept.take(key, std::time::Instant::now());
+        self.let_kept_go(gone);
+        let Some(kept) = kept else {
             return false;
         };
-        let Some(kept) = self.preview.kept.remove(at) else {
-            return false;
-        };
-        if kept.version.rewritten(version)
-            || !self.preview.nested.is_empty()
-            || self.preview.descend.is_some()
-        {
+        let wanted = self.stand_ins_wanted();
+        let folder = entry
+            .is_dir()
+            .then(|| (&wanted, kept.folder_way == self.preview.folder_way));
+        let current = kept
+            .back
+            .current(version, entry.metadata.is_hydrated(), folder)
+            && self.preview.nested.is_empty()
+            && self.preview.descend.is_none();
+        if !current {
+            self.let_kept_go(vec![kept]);
+            self.arm_kept_expiry(cx);
             return false;
         }
-        tracing::debug!("picture kept shown again");
-        // Shown as a file is first looked at, fitted in its room.
-        self.preview.asked = skwir_core::inspection::InspectRequest::default();
-        self.preview.picture_side = 0;
-        let result = PreviewResult {
-            generation: self.preview.generation,
-            content: kept.content,
-            complete: true,
-            session: None,
-            media: None,
-            sniffed: None,
-            placeholder: false,
-            closed_links: None,
-            picture_source: None,
-            page_side: None,
-        };
-        self.preview_arrived(result, window, cx);
+        tracing::debug!("kept preview shown again");
+        let Kept {
+            mut showing,
+            back,
+            play_from,
+            ..
+        } = kept;
+        showing.swap(&mut self.preview);
+        self.arm_kept_expiry(cx);
+        self.preview.version = back.version;
+        self.preview.named = back.named;
+        self.preview.stand_in_asked = back.stand_in_asked;
+        self.preview.laid_out_at = back.laid_out_at;
+        // Its ways of looking came with it: none asked again, and none
+        // asked for the file left lands on it.
+        if let Some(cancel) = self.preview.ways_cancel.take() {
+            cancel.cancel();
+        }
+        self.preview.ways_asked += 1;
+        self.preview.ways_for = Some(key.clone());
+        self.preview.asked = self.preview.shown.clone();
+        self.preview.busy = false;
+        let app = Arc::clone(&self.app);
+        if let Some(text) = self.preview.inspection.text.as_mut() {
+            text.wake(&app);
+        }
+        self.preview.play_from = play_from;
+        if play_from.is_some() {
+            let book = self.preview.book_text_size(&cx.global::<Theme>().sizes);
+            self.preview_request(key, version, entry, book);
+        } else {
+            self.preview.phase = PreviewPhase::Idle;
+        }
+        // A book laid out at a size changed since (ADR-117).
+        if self.preview.reader.session.is_some() {
+            self.follow_book_size(window, cx);
+        }
+        self.fullscreen_arrived(window, cx);
+        self.arm_settle(window, cx);
+        self.read_ahead_next(window, cx);
+        // A link to a place in it shows it now it is here.
+        self.show_waiting_mark(cx);
+        cx.notify();
         true
+    }
+
+    /// Previews kept let go of (`Kept`): what was written out for them goes
+    /// on a worker (`discard_nested`), the rest here, and what workers made
+    /// of them (their pictures, their pages, their text) goes back to the
+    /// workers' heaps (`release_on_workers`).
+    fn let_kept_go(&mut self, gone: Vec<Kept>) {
+        if gone.is_empty() {
+            return;
+        }
+        for mut kept in gone {
+            let nested = std::mem::take(&mut kept.showing.nested);
+            self.discard_nested(nested);
+        }
+        skwir_core::scheduler::release_on_workers();
+    }
+
+    /// Every preview kept let go of: the panel closed, or shows no preview.
+    fn let_all_kept_go(&mut self) {
+        let gone = self.preview.kept.clear();
+        self.preview.kept_expiry = None;
+        self.let_kept_go(gone);
+    }
+
+    /// What was kept a minute unseen, let go of as the window syncs, and
+    /// what is on a volume about to be let go of, at once (ADR-149): its
+    /// file open (a text, a document's helper) would keep it busy.
+    fn let_kept_go_due(&mut self) {
+        if self.preview.kept.is_empty() {
+            return;
+        }
+        let mut gone = self.preview.kept.expire(std::time::Instant::now());
+        let app = Arc::clone(&self.app);
+        gone.extend(self.preview.kept.take_if(|key, _| {
+            app.letting_go(&key.path)
+                || key
+                    .content
+                    .as_ref()
+                    .is_some_and(|content| app.letting_go(&content.path))
+        }));
+        self.let_kept_go(gone);
+    }
+
+    /// The one timer of the previews kept, set for the next to go a minute
+    /// unseen (`kept_preview::FOR`): it lets go of what is due then and is
+    /// set again, and draws nothing (no frame is asked: what is kept is
+    /// drawn nowhere). None kept, none set.
+    fn arm_kept_expiry(&mut self, cx: &mut Context<Self>) {
+        let Some(due) = self.preview.kept.due() else {
+            self.preview.kept_expiry = None;
+            return;
+        };
+        self.preview.kept_expiry = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(due.saturating_duration_since(std::time::Instant::now()))
+                .await;
+            let _ = this.update(cx, |shell, cx| {
+                let gone = shell.preview.kept.expire(std::time::Instant::now());
+                shell.let_kept_go(gone);
+                shell.arm_kept_expiry(cx);
+            });
+        }));
     }
 
     /// The picture read ahead, when it is `key`'s as the file stands: shown
@@ -6721,7 +7012,7 @@ impl Shell {
                 None => window.focus(&self.ui().focus, cx),
             }
         }
-        self.keep_shown_picture(window, cx);
+        self.preview.play_from = None;
         self.preview.key = None;
         self.preview.version = None;
         self.preview.info = Info::default();
@@ -11161,6 +11452,8 @@ mod tests {
             version: Some(at(5)),
             named: None,
             played: false,
+            stand_in_asked: None,
+            laid_out_at: None,
         };
         let held = key("l'été.md");
         assert!(back.finds(&held, &key("l'été.md"), &at(5), true));
@@ -11172,6 +11465,85 @@ mod tests {
         assert!(
             back.finds(&held, &key("l'été.md"), &at(6), false),
             "not stat-ed: says nothing of its version"
+        );
+    }
+
+    /// A preview kept is shown again only as the file stands: at the
+    /// version it was kept at (its time, its size, the colors and grammars
+    /// its code is drawn with), or for an entry not stat-ed yet, which
+    /// says nothing of its version; a folder as it would be shown now, what
+    /// stands for it and its way of looking alike. Else it is read again.
+    #[test]
+    fn a_kept_preview_is_shown_again_only_as_the_file_stands() {
+        use super::{Back, StandIns, Version};
+        let at = |modified: u64| Version {
+            modified: Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(modified)),
+            size: Some(9),
+            code: crate::code_preview::CodeTheme::own(false),
+            grammars: 0,
+        };
+        let back = Back {
+            version: Some(at(5)),
+            named: None,
+            played: false,
+            stand_in_asked: None,
+            laid_out_at: None,
+        };
+        assert!(back.current(&at(5), true, None));
+        assert!(!back.current(&at(6), true, None), "written since");
+        assert!(
+            !back.current(
+                &Version {
+                    size: Some(10),
+                    ..at(5)
+                },
+                true,
+                None
+            ),
+            "grown"
+        );
+        assert!(
+            !back.current(
+                &Version {
+                    code: crate::code_preview::CodeTheme::own(true),
+                    ..at(5)
+                },
+                true,
+                None
+            ),
+            "its code drawn in other colors"
+        );
+        assert!(
+            !back.current(
+                &Version {
+                    grammars: 1,
+                    ..at(5)
+                },
+                true,
+                None
+            ),
+            "other grammars picked"
+        );
+        assert!(back.current(&at(6), false, None), "not stat-ed");
+        // A folder: what stands for it, and its way of looking.
+        assert!(back.current(&at(5), true, Some((&None, true))));
+        assert!(
+            !back.current(&at(5), true, Some((&None, false))),
+            "another way of looking at folders"
+        );
+        let readme = StandIns::of_names(["README.md"]);
+        assert!(
+            !back.current(&at(5), true, Some((&readme, true))),
+            "stood for by a file now"
+        );
+        let stood = Back {
+            stand_in_asked: readme.clone(),
+            ..back
+        };
+        assert!(stood.current(&at(5), true, Some((&readme, true))));
+        assert!(
+            !stood.current(&at(5), true, Some((&None, true))),
+            "counted now"
         );
     }
 

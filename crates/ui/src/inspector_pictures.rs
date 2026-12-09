@@ -137,6 +137,23 @@ impl Pictures {
             .map(|decoded| decoded.picture.image.clone())
             .collect()
     }
+    /// Kept unseen (`kept_preview`): the picture on its way is given up,
+    /// and those decoded stay, their atlas entries going (the caller drops
+    /// what is returned from the atlas; a picture drawn again is put back).
+    /// Shown again, the rows ask for what they lack as they draw.
+    pub(crate) fn rest(&mut self) -> Vec<Arc<RenderImage>> {
+        self.cancel();
+        self.seen.clear();
+        self.wanted.clear();
+        self.loaded
+            .values()
+            .map(|decoded| decoded.picture.image.clone())
+            .collect()
+    }
+    /// The pixels decoded, in bytes.
+    pub(crate) fn bytes(&self) -> usize {
+        self.loaded.values().map(|decoded| decoded.bytes).sum()
+    }
     /// Past the budget, the decoded pictures farthest from the view go.
     fn evict(&mut self) -> Vec<Decoded> {
         let mut bytes: usize = self.loaded.values().map(|d| d.bytes).sum();

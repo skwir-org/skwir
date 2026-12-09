@@ -9,7 +9,7 @@ situations (changing folders, previews, links…), and not fix them one by
 one". The user chose that the pane and the preview change together (the
 pane waiting up to the hold for the preview), and that the last four
 previews, of any kind, be kept sixty seconds for Back and Forward (5,
-not built yet). Built on Linux and checked there on Xvfb
+built 2026-12-09). Built on Linux and checked there on Xvfb
 (`just frames-check`); no code of one system. Amends ADR-120 (the files
 of the folder left are drawn until the window changes, not until the
 folder gone to is filled) and the held preview of 2026-12-06
@@ -83,9 +83,23 @@ folder gone to is filled) and the held preview of 2026-12-06
    hold already. An empty body is never drawn between two files.
 5. **Recently shown previews kept** (the user's choice: four, of any
    kind, each let go sixty seconds unseen), so that Back and Forward show
-   at once. Not built yet: Back and Forward pass the frames check
-   without it (the file left held until the next is whole); it is about
-   speed, and it is listed in PLAN.md's "What is left".
+   at once. Built 2026-12-09 (`kept_preview::Recent`, `preview::Kept`):
+   a file left whole, as a switch is made or as nothing is to be shown,
+   is kept as it was drawn (its `Showing`, and what asked for it,
+   `Back`), resting: nothing of it goes on or wakes the window (its
+   pictures and pages out of the atlas, their pixels kept; what was on
+   its way given up; a film or a track paused and its player let go; a
+   document's helper idle, its pages kept). Coming back to it unchanged
+   (Back, Forward, the file selected again) shows it whole in the step's
+   first frame, with the files, nothing read again but a film's or a
+   track's player, opened again where it stood; changed since (its
+   time, its size, the colors or grammars of its code), a folder stood
+   for otherwise or looked at another way, it is read again. Bounded by
+   what it holds too (128 MiB of pixels, pages, text and meshes as
+   counted when kept: past it the oldest go). One timer that draws
+   nothing lets go of what is a minute unseen; Skwir has no hook for
+   memory pressure. It takes the place of ADR-146, 7's two pictures
+   kept.
 6. **The files of the folder left stay drawable until the window draws
    the folder gone to** (`Pane::drawn_entry`): the window says which
    listing it draws (`App::drawn`, as its list adopts one), and the core
@@ -138,8 +152,11 @@ folder gone to is filled) and the held preview of 2026-12-06
 - No flash in the steps checked: a file to the next, a document's link
   to a file beside it and to another folder, Back and Forward, a folder
   entered whose README was shown, a README's link, Up, a folder of many
-  kinds of files. Up to 150 ms more before a folder ready sooner shows,
-  where its preview is slower (the user's choice).
+  kinds of files. Back, Forward and a file selected again show a file
+  left within the minute from memory, read nowhere again: a text, a long
+  text read where it is shown, Markdown, a picture, a PDF are checked.
+  Up to 150 ms more before a folder ready sooner shows, where its
+  preview is slower (the user's choice).
 - A command still ends the hold first (`Shell::admit_here`): what it
   acts on is what is gone to, drawn as it stands. A row picked by its
   place (a key's move) is the folder gone to's, its rows adopted first

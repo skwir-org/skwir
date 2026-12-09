@@ -631,6 +631,20 @@ impl CodeColors {
         came
     }
 
+    /// Kept unseen (`kept_preview`): what is being colored, or parsed, is
+    /// given up, the chunks colored kept. Shown again, the lines it draws
+    /// ask for the rest (`Shell::inspector_colors`), the parse asked again.
+    pub(crate) fn rest(&mut self) {
+        self.asked.forget();
+        self.asking = None;
+        self.drain();
+        if matches!(self.parse, Parse::Asked) {
+            self.parse = Parse::Unasked;
+        }
+        self.drawn.clear();
+        self.wanted.clear();
+    }
+
     /// Its parse failed, as when the helper cannot have it.
     #[cfg(test)]
     pub(crate) fn parse_failed(&mut self) {

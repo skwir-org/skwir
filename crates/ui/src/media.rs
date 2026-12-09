@@ -159,6 +159,31 @@ impl MediaState {
         self.initial_frame = None;
     }
 
+    /// Kept unseen (`kept_preview`): the film or the track is paused where
+    /// it stands and its player let go, its decoder and its sound with it
+    /// (its worker ends with its lifetime); what was shown of it stays: its
+    /// picture (the preview's content), where it stood, how long it lasts.
+    /// A player is awaited again (`awaiting_player`), and the picture
+    /// stands for it until it plays (`Poster::Still`), so the frames of the
+    /// next replace it only then. Where it stood, when it had a player:
+    /// shown again, one is opened anew from there (`Shell::take_kept`).
+    pub(crate) fn rest(&mut self) -> Option<f64> {
+        self.sharper.forget();
+        self.scrub = None;
+        self.flash = None;
+        let session = self.session.take()?;
+        let _ = session.control(Control::Play(false));
+        if self.state.playing() {
+            self.state.status = skwir_core::media::PlaybackStatus::Paused;
+        }
+        self.poster = Poster::Still;
+        self.recycled = Recycled::default();
+        self.initial_frame = None;
+        self.settled = false;
+        std::mem::take(&mut self.lifetime).cancel();
+        Some(self.state.position)
+    }
+
     /// The lifetime the next session of this preview is opened with.
     pub(crate) fn lifetime(&self) -> skwir_core::CancelToken {
         self.lifetime.clone()
@@ -2162,6 +2187,52 @@ mod tests {
         assert_eq!(knob, Some(2.));
         assert_eq!(scrub(&mut knob, Some("up"), 4.), Some(4.));
         assert_eq!(knob, None);
+    }
+
+    /// A player that records what it is told, and whether it is let go.
+    struct Told(parking_lot::Mutex<Vec<Control>>);
+
+    impl MediaSession for Told {
+        fn control(&self, command: Control) -> anyhow::Result<()> {
+            self.0.lock().push(command);
+            Ok(())
+        }
+        fn take_update(&self) -> skwir_core::media::Update {
+            skwir_core::media::Update::default()
+        }
+    }
+
+    /// A film kept unseen is paused where it stands and its player let go
+    /// (its worker's lifetime ended: its decoder and its sound given
+    /// back); where it stood and how long it lasts stay, to open a player
+    /// anew from there. Kept without a player, nothing is to open.
+    #[test]
+    fn a_player_kept_unseen_is_paused_and_let_go() {
+        let told = Arc::new(Told(parking_lot::Mutex::new(Vec::new())));
+        let mut media = MediaState::default();
+        media.session = Some(Arc::clone(&told) as Arc<dyn MediaSession>);
+        media.state = Playback {
+            status: skwir_core::media::PlaybackStatus::Playing,
+            position: 42.5,
+            duration: Some(90.),
+            ..Playback::default()
+        };
+        media.settle();
+        let lifetime = media.lifetime();
+        assert_eq!(media.rest(), Some(42.5));
+        assert!(matches!(told.0.lock().as_slice(), [Control::Play(false)]));
+        assert!(media.session.is_none(), "its player let go");
+        assert_eq!(Arc::strong_count(&told), 1, "nothing else holds it");
+        assert!(lifetime.is_cancelled(), "its worker ends");
+        assert!(
+            !media.lifetime().is_cancelled(),
+            "a player opened again lives"
+        );
+        assert!(!media.state.playing(), "said paused");
+        assert_eq!(media.state.duration, Some(90.));
+        assert!(media.awaiting_player(), "a player awaited again");
+        assert!(media.poster_shown(), "its picture stands until it plays");
+        assert_eq!(media.rest(), None, "no player: none to open again");
     }
 
     #[test]

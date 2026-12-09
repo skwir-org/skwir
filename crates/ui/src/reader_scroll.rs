@@ -586,6 +586,27 @@ impl DocumentScroll {
         self.cancel_part();
         self.part_changed();
     }
+    /// Kept unseen (`kept_preview`): what is being drawn is given up, and
+    /// the pages and parts drawn stay, their atlas entries going (the
+    /// caller drops what is returned from the atlas; a page drawn again is
+    /// put back). Shown again, the pages laid out ask for what they lack
+    /// (`Shell::document_viewport`), and the part is chosen again.
+    pub(crate) fn rest(&mut self) -> Vec<Arc<RenderImage>> {
+        self.cancel_all();
+        self.pages
+            .values()
+            .chain(self.parts.values())
+            .map(|page| Arc::clone(&page.image))
+            .collect()
+    }
+    /// The pixels of the pages and parts drawn, in bytes.
+    pub(crate) fn bytes(&self) -> usize {
+        self.pages
+            .values()
+            .chain(self.parts.values())
+            .map(|page| page.bytes)
+            .sum()
+    }
     /// What is drawn apart may have changed: what shows, a part come back
     /// or failed, a page whole come, the session come or gone, parts
     /// refused or forgotten. Chosen again at the next turn that may

@@ -425,15 +425,12 @@ A name that says nothing is not a binary file.
   ahead (the order's end) and the step was elsewhere, the panel and peek
   close, the pane shows another location (it is the pane's work,
   `location_lifetime`) or the setting is turned off.
-- **The last pictures shown are kept** (ADR-146, 7; `KeptPicture`): as the
-  preview leaves a picture fitted in its room (not zoomed, not a page or
-  a film's), it keeps it as shown, `KEPT_PICTURES` (two) at most, each let
-  go `KEPT_FOR` (a minute) unseen and all when the panel and peek close
-  (`let_go_of_held`). Its GPU copy goes as it is kept and is made again
-  if it is shown. A step back to it, the file unchanged, shows it in the
-  frame the step is drawn in (`take_kept`, before `take_ahead`), then as
-  any picture: sharper where its room grew, at its side once the walk
-  rests on it.
+- **The last pictures shown are kept** (ADR-146, 7), as every preview
+  is (ADR-163, 5; "The last previews shown are kept", below): a step
+  back to a picture, the file unchanged, shows it in the frame the step
+  is drawn in (`take_kept`, before `take_ahead`), at the zoom it was
+  shown at, then as any picture: sharper where its room grew, at its
+  side once the walk rests on it.
 - A picture the panel shows and a document's pictures sit on
   `picture_backdrop` as thumbnails do (`backdrop`, views.md). Their ink is
   read where they are decoded, on the worker (`PreviewContent::Image`'s
@@ -1257,7 +1254,47 @@ is still to come are in `docs/preview-frame.md`.
     session pinned (Keep playing), which plays on.
   - The time up, the switch is made where its wake comes, drawn or not
     (a window not shown never draws): what the file left held (its
-    helper, its pages, its player) goes then.
+    helper, its pages, its player) goes then, or rests, kept (below).
+  - **The last previews shown are kept** (ADR-163, 5; the user's choice
+    of 2026-12-06: four, of any kind, each a minute unseen;
+    `kept_preview::Recent`, `preview::Kept`). A file left whole, as a
+    switch is made or as nothing is to be shown, is kept as it was drawn
+    (its `Showing`, with what asked for it, `Back`). Coming back to it
+    (Back, Forward, selecting it again, a step of the whole screen), the
+    file unchanged, shows it in the frame the step is drawn in, whole at
+    once, nothing read again (`Shell::take_kept`, before `take_ahead`).
+    Changed since (its version: its time, its size, the colors and
+    grammars its code is drawn with), a folder stood for otherwise or
+    looked at another way, it is read again (`Back::current`). Never
+    kept: a failure (tried again), a member gone into, the pinned track
+    (the player plays on), a file on a volume about to be let go of
+    (ADR-149: let go of at once as the window syncs). All go when the
+    panel closes or shows no previews; a folder's when the file standing
+    for it is written.
+  - **Kept, a preview rests** (`Shell::rest_shown`): nothing of it goes
+    on, nothing of it wakes the window. The keyboard goes back to the
+    files; its pictures, pages and drawings leave the atlas, their pixels
+    kept (put back where drawn again); what was on its way is given up (a
+    page, a picture, a chunk of text, its count, its colors, its parse, a
+    search), what came of it kept and taken up where it is shown again
+    (`TextView::wake`, the rows asking as they draw); the wait's
+    thumbnail and a zoom's sharper part go. A film or a track is paused
+    where it stands and its player let go, its decoder and its sound with
+    it (`MediaState::rest`): shown again, its picture stands at once and
+    a player alone is opened again from where it stood (`play_from`),
+    never its picture read again. A document's helper stays, idle, its
+    pages kept: opened again, it would read the document again. What a
+    helper keeps for the file shown (an archive's, a book's) goes with
+    what was read of it (`HeldSlot::shown`), as for any file left.
+  - **What is kept is bounded by what it holds** as well as by count
+    (`kept_preview::BYTES`: 128 MiB of pixels, pages, text and meshes as
+    counted when kept; past it the oldest go, and one larger alone is not
+    kept); a document's helper and what the GPU holds are not the
+    window's to count. One timer, which draws nothing, lets go of what is
+    a minute unseen (`Shell::arm_kept_expiry`); so does each sync
+    (`let_kept_go_due`). Skwir has no hook for memory pressure. What
+    workers made of what is let go goes back to their heaps
+    (`scheduler::release_on_workers`).
   - Every field of what a file shows is a field of `Showing` (the
     header's tags and rating its own entry, `noted`): one kept elsewhere
     would show the next file's beside the file left's. What asks for the

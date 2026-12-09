@@ -527,6 +527,9 @@ pub struct TextView {
     seen: u64,
     /// Its parse, when a tree-sitter grammar colors it.
     parse: Parse,
+    /// The grammar its parse was asked with: asked again where a rest gave
+    /// it up (`wake`).
+    grammar: Option<String>,
     /// Whether it is code, its lines read left to right whatever letter
     /// starts them (`Start::code`).
     code: bool,
@@ -638,6 +641,7 @@ impl TextView {
             room: Cell::new(0),
             seen: 0,
             parse: parsed.map_or(Parse::None, Parse::Done),
+            grammar: None,
             code,
         };
         // Room for the lines it has, counted or estimated, from its first
@@ -656,6 +660,7 @@ impl TextView {
     /// Parse the text with `grammar` on a worker, in the helper every
     /// view shares: the bytes the preview holds, not the file again.
     fn parse_with(&mut self, app: &Arc<skwir_core::App>, form: Form, grammar: String) {
+        self.grammar = Some(grammar.clone());
         let (file, palette) = (self.file.clone(), Arc::clone(&self.palette));
         let mut asked = Latest::default();
         // What it reads is held: a remote's file not held whole is never
@@ -676,6 +681,46 @@ impl TextView {
             },
         );
         self.parse = Parse::Asked(asked);
+    }
+
+    /// Kept unseen (`kept_preview`): nothing of it goes on. Its count, the
+    /// chunk it reads, the paths it looks up, its parse, a find and a copy
+    /// are given up, what they reached kept (the index counts on from
+    /// where it stopped). Shown again, `wake` takes them up.
+    pub(crate) fn rest(&mut self) {
+        self.counting.cancel();
+        self.asked.forget();
+        self.asking = None;
+        self.looked.forget();
+        self.looking = None;
+        self.found.forget();
+        self.copied.forget();
+    }
+
+    /// Shown again after a rest: counted on from where the count stopped,
+    /// parsed where its parse was given up, the rows in view read.
+    pub(crate) fn wake(&mut self, app: &Arc<skwir_core::App>) {
+        if !self.counting.is_cancelled() {
+            return;
+        }
+        self.counting = app.lifetime().child();
+        if let Some(paced) = &self.paced {
+            // A count given up before it began never said it ended.
+            paced
+                .going
+                .store(false, std::sync::atomic::Ordering::Release);
+        }
+        if matches!(self.parse, Parse::Asked(_))
+            && let Some(grammar) = self.grammar.clone()
+        {
+            let form = self.index.read().form;
+            self.parse_with(app, form, grammar);
+        }
+        // A paced view counts as far as it is shown (`request`).
+        if self.paced.is_none() && !self.index.read().done() {
+            self.count_more(app, None);
+        }
+        self.request(app);
     }
 
     /// Its definitions, as its tree-sitter grammar found them.
@@ -738,7 +783,12 @@ impl TextView {
                     tracing::debug!(%error, "counting a text's rows");
                 }
                 if let Some((going, failed)) = paced {
-                    failed.fetch_or(counted.is_err(), Ordering::Relaxed);
+                    // Given up (a rest, `TextView::rest`) is no failure:
+                    // counted on from there once shown again.
+                    failed.fetch_or(
+                        counted.is_err() && !cancel.is_cancelled(),
+                        Ordering::Relaxed,
+                    );
                     going.store(false, Ordering::Release);
                 }
                 wake();

@@ -826,6 +826,46 @@ def fixture(files):
     return f1, f2, far, kinds, quick
 
 
+def picture(width, height):
+    """A PNG of `width` by `height`, its colors running across it."""
+    import struct
+    import zlib
+    raw = b"".join(b"\0" + b"".join(bytes((x * 255 // width, y * 255 // height, 160))
+                                       for x in range(width))
+                   for y in range(height))
+
+    def chunk(kind, data):
+        return (struct.pack(">I", len(data)) + kind + data
+                + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF))
+    return (b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+def document(text):
+    """A PDF of one page saying `text`."""
+    stream = f"BT /F1 24 Tf 72 720 Td ({text}) Tj ET".encode()
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
+        b"/Resources << /Font << /F1 5 0 R >> >> >>",
+        b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    out = b"%PDF-1.4\n"
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % number + body + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    out += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
+    out += (b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n"
+            % (len(objects) + 1, xref))
+    return out
+
+
 def run_steps(w, f1, f2, far, kinds, quick):
     """Each step: what it does, and where it ends (the first pane's rows
     and first row, the preview's file; `None`, nothing)."""
@@ -857,10 +897,12 @@ def run_steps(w, f1, f2, far, kinds, quick):
                      lambda: w.cmd("ui.inspect", {"action": "link", "target": "b.md",
                                                   "keys": True}))
                  .check(in_f1 | {"file": "b.md"}))
+    # The file left is kept as it was drawn (ADR-163, 5): Back and
+    # Forward show it again, nothing read again.
     steps.append(act(w, "back after a link", lambda: w.cmd("back"))
-                 .check(in_f1 | {"file": "a.md"}))
+                 .check(in_f1 | {"file": "a.md"}, read_again="a.md"))
     steps.append(act(w, "forward again", lambda: w.cmd("forward"))
-                 .check(in_f1 | {"file": "b.md"}))
+                 .check(in_f1 | {"file": "b.md"}, read_again="b.md"))
     w.select("F2")
     steps.append(act(w, "a folder entered, its README shown already",
                      lambda: w.cmd("navigate", {"location": str(f2)}))
@@ -870,14 +912,14 @@ def run_steps(w, f1, f2, far, kinds, quick):
                                                   "keys": True}))
                  .check(in_f2 | {"file": "other.md"}))
     steps.append(act(w, "back to the README", lambda: w.cmd("back"))
-                 .check(in_f2 | {"file": "F2"}))
+                 .check(in_f2 | {"file": "F2"}, read_again="F2"))
     steps.append(act(w, "a README's link to another folder",
                      lambda: w.cmd("ui.inspect", {"action": "link",
                                                   "target": "../../far/far.md",
                                                   "keys": True}))
                  .check({"rows": 1, "first": "far.md", "file": "far.md"}))
     steps.append(act(w, "back from another folder", lambda: w.cmd("back"))
-                 .check(in_f2 | {"file": "F2"}))
+                 .check(in_f2 | {"file": "F2"}, read_again="F2"))
     steps.append(act(w, "up to the folder above", lambda: w.cmd("up"))
                  .check(in_f1 | {"file": "F2"}, read_again="F2"))
     # The same, to a folder whose icons are read only then (as on a slow
@@ -929,6 +971,50 @@ def run_steps(w, f1, f2, far, kinds, quick):
                                                        "root": str(files / "found")})))
                  .check({"rows": 4, "file": None}, streams=True, asks="long.txt",
                         one_hold=True))
+    # Previews kept (ADR-163, 5): a file left and come back to, selected
+    # again or by Back, is drawn as it was from the step's first frame,
+    # with the files, the file left never held, nothing read again; one of
+    # each kind (a text, a long one read where it is shown, Markdown, a
+    # picture, a document).
+    kept = files / "kept"
+    (kept / "sub").mkdir(parents=True)
+    (kept / "sub" / "inner.txt").write_text("inner\n")
+    (kept / "notes.txt").write_text("plain notes, kept\n")
+    (kept / "other.txt").write_text("the file stepped to\n")
+    (kept / "rows.txt").write_text("".join(f"row {n} of a text read where it is shown\n"
+                                           for n in range(40000)))
+    (kept / "page.md").write_text("# Kept\n\nA page to come back to, *as it was*.\n")
+    (kept / "dot.png").write_bytes(picture(96, 64))
+    (kept / "doc.pdf").write_bytes(document("A page to come back to"))
+    in_kept = {"rows": 7, "first": "sub"}
+
+    def kept_drawn(step, name, first=True):
+        """No frame of the step draws the file left held: `name` was kept,
+        whole at once; with `first`, it is drawn from the step's first
+        frame."""
+        held = [str(i + 1) for i, f in enumerate(step.frames) if f["preview"].get("held")]
+        if held:
+            step.faults.append(f"the file left drawn held (frames {', '.join(held)}): "
+                               f"{name} not kept")
+        if first and step.frames and step.frames[0]["preview"].get("file") != name:
+            step.faults.append(f"{name} not drawn from the step's first frame "
+                               f"({step.frames[0]['preview'].get('file')})")
+        return step
+
+    for name in ("notes.txt", "rows.txt", "page.md", "dot.png", "doc.pdf"):
+        go(kept, select=name)
+        w.select("other.txt")
+        w.settled()
+        steps.append(kept_drawn(act(w, f"{name} selected again, kept",
+                                    lambda name=name: w.select(name))
+                                .check(in_kept | {"file": name}, read_again=name,
+                                       at_once=True), name))
+    go(kept, select="page.md")
+    w.cmd("navigate", {"location": str(kept / "sub")})
+    w.settled()
+    steps.append(kept_drawn(act(w, "back to a file kept", lambda: w.cmd("back"))
+                            .check(in_kept | {"file": "page.md"}, read_again="page.md"),
+                            "page.md", first=False))
     go(files / "back", select="a.md")
     w.cmd("tab.new", {"location": str(far)})
     w.settled()
