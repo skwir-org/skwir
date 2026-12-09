@@ -259,8 +259,10 @@ impl Http {
     /// followed (five at most), never from `https` to `http`. The answer
     /// has no deadline of its own, only a server that sends nothing for
     /// 30 s (`STALL`), or one that does not answer the request within the
-    /// client's deadline, is given up; `cancel` is looked at between
-    /// pieces and while waiting. Returns the bytes written.
+    /// client's deadline, is given up; `cancel` is looked at every quarter
+    /// of a second (`LOOK`) while it waits, for a connection, for the
+    /// answer or for the body, and between pieces. Returns the bytes
+    /// written.
     ///
     /// # Errors
     /// No answer, an answer not 200 (said by its status), a server that
@@ -284,11 +286,9 @@ impl Http {
             request
                 .headers_mut()
                 .insert(USER_AGENT, self.user_agent.clone());
-            let response = tokio::time::timeout(self.deadline, self.client.request(request))
-                .await
-                .map_err(|_| {
-                    anyhow::anyhow!(words!(http_timed_out = "the server did not answer in time"))
-                })?
+            let response = self
+                .answer(self.client.request(request), cancel)
+                .await?
                 .map_err(|error| {
                     tracing::debug!("http: {error:#}");
                     anyhow::Error::new(unreached(&error))
@@ -333,10 +333,7 @@ impl Http {
         let mut waited = Duration::ZERO;
         loop {
             if cancel.is_cancelled() {
-                return Err(anyhow::anyhow!(words!(
-                    http_cancelled = "the download was stopped",
-                    note = "Why a download ended: it was cancelled."
-                )));
+                return Err(anyhow::anyhow!(stopped()));
             }
             let Ok(frame) = tokio::time::timeout(LOOK, body.frame()).await else {
                 waited += LOOK;
@@ -362,6 +359,42 @@ impl Http {
             }
         }
     }
+
+    /// What `request` answers (a download's request, from its connection
+    /// to its answer's head), `cancel` looked at every quarter of a second
+    /// while it waits: a server that accepts and never answers holds a
+    /// download only until it is cancelled or the client's deadline is
+    /// past.
+    async fn answer<T>(
+        &self,
+        request: impl std::future::Future<Output = T>,
+        cancel: &skwir_core::cancel::CancelToken,
+    ) -> anyhow::Result<T> {
+        let mut request = std::pin::pin!(request);
+        let given_up = tokio::time::Instant::now() + self.deadline;
+        loop {
+            if cancel.is_cancelled() {
+                return Err(anyhow::anyhow!(stopped()));
+            }
+            let left = given_up.saturating_duration_since(tokio::time::Instant::now());
+            if left.is_zero() {
+                return Err(anyhow::anyhow!(words!(
+                    http_timed_out = "the server did not answer in time"
+                )));
+            }
+            if let Ok(answered) = tokio::time::timeout(LOOK.min(left), request.as_mut()).await {
+                return Ok(answered);
+            }
+        }
+    }
+}
+
+/// Why a download ended: it was cancelled.
+fn stopped() -> skwir_core::words::Words {
+    words!(
+        http_cancelled = "the download was stopped",
+        note = "Why a download ended: it was cancelled."
+    )
 }
 
 /// `location` (absolute, or relative to `base`) as an address.
@@ -617,6 +650,42 @@ pub(crate) mod tests {
         cancel.cancel();
         let stopped = downloaded(&format!("{address}/file"), &cancel).await;
         assert_eq!(said(stopped), "the download was stopped");
+    }
+
+    /// A server that accepts and never answers (no handshake, or no answer
+    /// to the request) holds a download only until it is cancelled: the
+    /// cancel is seen within a quarter of a second, long before the
+    /// client's deadline (15 s).
+    #[tokio::test]
+    async fn a_download_waiting_for_an_answer_is_cancelled_at_once() {
+        // Accepts, then holds each connection: no handshake.
+        let silent = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mute = format!(
+            "https://localhost:{}/file",
+            silent.local_addr().unwrap().port()
+        );
+        tokio::spawn(async move {
+            let mut held = Vec::new();
+            loop {
+                let (stream, _) = silent.accept().await.unwrap();
+                held.push(stream);
+            }
+        });
+        // Shakes hands and reads the request, then answers an hour later.
+        let (slow, _, _) = server(Duration::from_secs(3600)).await;
+        for url in [mute, format!("{slow}/file")] {
+            let cancel = skwir_core::cancel::CancelToken::new();
+            let stopping = cancel.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                stopping.cancel();
+            });
+            let started = std::time::Instant::now();
+            let stopped = downloaded(&url, &cancel).await;
+            let took = started.elapsed();
+            assert_eq!(said(stopped), "the download was stopped", "{url}");
+            assert!(took < Duration::from_secs(3), "{url}: {took:?}");
+        }
     }
 
     /// A client trusting the test's certificate authority, and only it.
