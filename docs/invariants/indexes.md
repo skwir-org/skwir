@@ -88,16 +88,34 @@ what is built.
   read that failed) is handed unread to the indexes of names among them
   alone, and counts as not read until a run reads it for every index.
   One that caught up holds every file once a run is whole
-  (`harvest::Status::holds_all`). A record of a layout before, which
-  does not say what its files were read with, is read again whole, for
-  every index.
+  (`harvest::Status::holds_all`). One that comes to a run with nowhere
+  to go on from (no cursor: its plugin turned on again, or absent from a
+  run since) while it holds files of the root is told to forget the root
+  first, then handed every file: what went while it was away, which no
+  run told it, is not kept. A record of a layout before, which does not
+  say what its files were read with, is read again whole, for every
+  index.
+- An index past its room (`Indexer::room_left` 0) while another has room
+  leaves the run before the next batch: it is handed nothing more (no
+  file, nothing to let go of), still makes durable what it was handed,
+  and the record no longer says it holds every file, so no proof rests
+  on it and its searches walk. It catches up once a run finds room made,
+  from where it left, never past a file it was not handed: what the
+  record says read after that is read for it alone. Every index past
+  its room: the run ends there, full, as before. The Index page says
+  full only then; one index full among others is not said yet.
 - The proof an index's answers rest on is the root's only where that
   index holds every file: `Harvest::covering(id, path)` says nothing
   proved for an index catching up, so a search there walks.
 - A file is read for the keys of the indexes that want it, and opened
   only where they ask one: an index of names (no key) is handed every
   file it wants unread, a file too large or unreadable for the others
-  too; the others are handed only what was read for them.
+  too; the others are handed only what was read for them. A file read
+  before (or waiting to be read again) that cannot be read now (grown
+  past `index.max_mb`, a read that failed) is forgotten by every index
+  with keys that wants it, before anything of the batch is handed, and
+  its record says it not read; one never read, or not readable already,
+  asks nothing of them.
 - A field provider of what the indexes ask that answers in another
   version than the record's files were read with
   (`FieldProvider::version`), or that came since, has read again the
@@ -105,10 +123,18 @@ what is built.
   versions, and each file's provider is the one a read of its name
   chooses (`Fields::answerer`, by type, the readers before the
   fallback). A provider gone since leaves its files to the fallback or
-  to none: those are read again too. Until read again, such a file is
-  counted as not read (`harvest`'s stale state), so a search resting on
-  the index reads it as the walk would; the root's proof stands for the
-  rest. The fingerprint makes the run walk (below).
+  to none: those are read again too. A file the reader its name chose
+  declined (`fields::NotMine`: a protein's `.pdb`, no Palm book) was
+  answered by the key's fallback, and its record says so (layout 10;
+  one of layout 9 says it of none until each file is read again): it is
+  read again where that fallback answers otherwise
+  (`Fields::fallback_answerer`), or any provider went. Until read again,
+  such a file is counted as not read (`harvest`'s stale state), so a
+  search resting on the index reads it as the walk would; and while any
+  file waits so (marked by a provider, or by a plan's change, below),
+  the root's proof is "as of" its last check, for the whole root, until
+  a whole run checks it again. The fingerprint makes the run walk
+  (below).
 
 ## Scope
 
@@ -196,8 +222,11 @@ what is built.
   left aside deleted at the next run; the room counts what stays.
 - **One index a root, kept once.** All of the above, and an index opened
   on demand, let go of after minutes unused, told again what plans
-  changed while it was let go of, proved by its mark, and shut out from
-  a forget or a drive retaken until the next run begins, is
+  changed while it was let go of or turned off (`Rooted::stop` keeps
+  what it was told and did not write, writing nothing), proved by its
+  mark, and shut out from a forget or a drive retaken until the next run
+  begins (a checkpoint of a root let go of during a run fails: it
+  vouches for nothing its index did not write), is
   `harvest::Rooted`, over the plugin's own index (`harvest::RootIndex`:
   open from a folder, write, clear, what it buffers and was told, what
   it does after a run). An index of roots takes it (the index of
@@ -275,7 +304,11 @@ what is built.
   linear in what it reads (some four times the record over a first
   run), never the whole record at each write. A save cut off leaves a
   frame that ends short or whose hash differs: read back, what came
-  before it stands, and the next save writes it whole.
+  before it stands, and the next save writes it whole. Each write asks
+  first whether its root is still read (forgotten, its drive gone or
+  another: `Harvest::read_no_more`, as before a batch), and none is made
+  of a root let go of. A record of the layout before (9) is read back
+  and written whole, in this one, at its next save.
 - `posix_fadvise(DONTNEED)` after extracting a file over a megabyte (not
   built: what the harvest reads stays in the page cache as any read's,
   a text file streamed up to `index.max_mb` included); one file at a
@@ -338,13 +371,26 @@ what is built.
   used, failing that saying it holds nothing; its passages' index moves
   a file's rows as they are, its text unchanged), so an
   indexer that does not makes every index read a moved file again;
-  trashing forgets, writes re-read. What the plans let go of (trashed, deleted,
-  moved out) is kept per root, 4096 paths at most (past them every file
-  of the root is read again), and the next run's record forgets it, so
-  a file put back by Undo, the same size and time, is read again. These
-  are kept in the process that ran the plan: a `skwir index` run does
-  not see what a window's plans let go of, which the window's next run
-  reads.
+  trashing forgets, writes re-read; two files that swap names are
+  forgotten at both, by every index, and read again. What the plans
+  changed (moved, let go of: trashed, deleted, moved out) is kept per
+  root in one list, in the order done, 4096 changes at most, each with
+  the indexes it was told to (by identity: one registered anew, its
+  plugin turned off and on, is another); the next run does them to its
+  record in that order: a move followed where every index of the run was
+  told it and follows renames, both its paths taken out otherwise, what
+  went taken out, so a file put back by Undo, the same size and time, is
+  read again. A change an index of the run was not told leaves its
+  paths, and what is below them, to be read again (stale: what is there
+  is read for every index, what went is found gone and told to every
+  index). Past 4096 changes, only their paths are kept, marked to read
+  again as the run begins, a folder standing for what is below it past
+  as many paths (the root at worst); a change after one past goes past
+  too, as those are done after the list. A run that ends before it
+  writes its record (paused or cancelled in its walk) keeps what it took
+  for the next, unless its root is read no more. These are kept in the
+  process that ran the plan: a `skwir index` run does not see what a
+  window's plans changed, which the window's next run reads.
 - A loaded index is "as of" until the session's first reconcile ends.
 
 ## Formats
@@ -394,7 +440,9 @@ what is built.
 - Each way coverage can be lost has a test: a change while Skwir was
   down, a folder whose times `tar` set back, a folder denied then
   readable, a read cut short, a root over its room, a remote under a
-  root, a `.private` marker added later.
+  root, a `.private` marker added later, an index past its room among
+  others, a plan's change an index was not told, a file that cannot be
+  read now, a file its reader declined whose fallback answers anew.
 - The harvest pauses within one batch of a simulated input, and resumes;
   a private folder added mid-harvest is not read; an index deleted
   mid-search answers from the scan.
