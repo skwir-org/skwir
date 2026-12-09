@@ -5,58 +5,78 @@
 //! model's: its pack's fingerprint and how chunks are made,
 //! `vectors::Shape`).
 //!
+//! A file has rows: one of its own ([`Store::add`]), or one a passage of
+//! its text ([`Store::add_files`]), each its passage's range and vector. A
+//! row's name is its file's key (its path under the root, its components'
+//! `OsStr::as_encoded_bytes` joined by `/`), and for a passage a NUL byte
+//! and its range (two `u32`s, big-endian): a file's rows are one run among
+//! names in order, before what is below it, and a NUL is in no name. A
+//! file added again takes the place of every row of it, and its live rows
+//! are always in one place, one segment or the rows added since: rows die
+//! by whole files.
+//!
 //! A search is exact: the query's vector is compared with every live row
-//! of every segment, the best `k` kept, and only the winners' paths are
-//! read after. Its rows are cut in slices of [`SLICE_BLOCKS`] blocks (a
+//! of every segment, the best `k` files kept, each at its best row's
+//! score, and only the winners' names are read after. Its rows are cut in slices of [`SLICE_BLOCKS`] blocks (a
 //! segment's last fewer, a segment never shared by two), which the
 //! calling thread and the idle workers of its pool take in turn
 //! (`scheduler::share`): each reads its rows from the file by blocks of
 //! at most [`BLOCK`] bytes into a buffer (one a thread, lent from slice
-//! to slice) and keeps its best `k` in a heap of its own, and the caller
-//! merges them. `int8` rows are scored by one portable code, compiled a
+//! to slice) and keeps its best `k` files in a heap of its own, and the
+//! caller merges them. A file is scored by the slice where its run begins,
+//! to its end (a segment says where its files begin, so that no name is
+//! read to know it): each file is found once, by one slice, whatever
+//! thread read it, and the best `k` files of the slices hold the best `k`
+//! of all, since a file in none of them is beaten by `k` of its own
+//! slice's. Where each row is a file's alone, nothing more is read. `int8` rows are scored by one portable code, compiled a
 //! second time for AVX2 where the processor has it (`avx2`, `x86_64`
 //! alone), each score the same to the bit. The caller never
 //! waits for a slice no thread began: where no worker is free, or outside
 //! a job, it reads every slice itself, and a store of one slice is read
 //! there alone. Rows are ordered by score, then the later segment, then
-//! the first row, a total order: the answer is the same whatever thread
-//! read which slice, ties included. A row that died (its path forgotten,
-//! or added again since) is in a dead range of its segment, which the
-//! search skips as it scans: the answer is the best `k` live rows,
-//! exactly, and no dead row takes the place of a live one. Nothing is
+//! the first row, a total order (a file's best row is the first of its
+//! best): the answer is the same whatever thread read which slice, ties
+//! included. A row that died (its file forgotten, or added again since) is
+//! in a dead range of its segment, which the search skips as it scans: the
+//! answer is the best `k` files by their live rows, exactly, and no dead
+//! row takes the place of a live one. Nothing is
 //! memory-mapped, and nothing of a segment is held between searches but
 //! what the list says of it: while a search runs, a buffer a thread
 //! reading it, a heap a slice being read, and each slice's best until
 //! they are merged.
 //!
-//! A segment (`<number>.vec`) holds its rows in the order of their paths'
-//! bytes, in five parts, every number little-endian:
+//! A segment (`<number>.vec`) holds its rows in the order of their names'
+//! bytes, in six parts, every number little-endian:
 //!
 //! - the header, [`HEADER`] bytes: [`MAGIC`], the model's fingerprint
 //!   (32 bytes, zeros after it), the dimension (`u32`), the kind (`u8`: 0
-//!   for `f32`, 1 for `int8`, then three zeros), the rows (`u32`, then
-//!   four zeros), the names' bytes (`u64`), the filter's 64-bit words
-//!   (`u64`), the hashes of the vectors, of the names and offsets, and of
-//!   the filter, and a check of itself (the first 8 bytes of its hash);
+//!   for `f32`, 1 for `int8`, then three zeros), the rows (`u32`), the
+//!   files (`u32`), the names' bytes (`u64`), the filter's 64-bit words
+//!   (`u64`), the hashes of the vectors, of the names, offsets and starts,
+//!   and of the filter, and a check of itself (the first 8 bytes of its
+//!   hash);
 //! - the vectors, one row after the other: `dims` `f32`s, or an `f32`
 //!   scale then `dims` signed bytes, each value the scale times its byte
 //!   ([`Kind`]); hashed by blocks of [`BLOCK`] bytes' worth of whole rows
 //!   (one at least), the last fewer, their hash the hash of the blocks'
 //!   hashes in order, so that each slice of a search checks the blocks it
 //!   reads;
-//! - the names: each row's path under the root, its components'
-//!   `OsStr::as_encoded_bytes` joined by `/`, one after the other;
+//! - the names: each row's, one after the other;
 //! - the offsets: where each row's name starts among the names (`u64`),
 //!   then where the last ends;
-//! - a Bloom filter ([`BLOOM_BITS`] bits a row) of the names and of the
-//!   folders above them, so that a path added again or forgotten is looked
-//!   for, by halving the rows' names, only in a segment that may hold it.
-//!   Read only to add or forget, the first time a path is looked for in
-//!   the segment, and kept while the store is open; a search never reads
-//!   it.
+//! - the starts: a bit a row (`u64` words, row `r` the bit `r % 64` of
+//!   word `r / 64`, those past the rows clear), set where a file begins,
+//!   as many as the files; read by a search only where the files are
+//!   fewer than the rows;
+//! - a Bloom filter ([`BLOOM_BITS`] bits a row) of the files' keys and of
+//!   the folders above them, so that a path added again or forgotten is
+//!   looked for, by halving the rows' names, only in a segment that may
+//!   hold it. Read only to add or forget, the first time a path is looked
+//!   for in the segment, and kept while the store is open; a search never
+//!   reads it.
 //!
-//! Hashes are BLAKE3. The header, the names and the offsets are checked
-//! when a store opens; the filter when it is read; the vectors when a
+//! Hashes are BLAKE3. The header, the names, the offsets and the starts
+//! are checked when a store opens; the filter when it is read; the vectors when a
 //! search or a merge first reads them whole, as it reads them, once for
 //! the store's life. A segment found otherwise (of another model,
 //! dimension or kind, cut short, missing, a hash that differs) is left
@@ -65,7 +85,7 @@
 //!
 //! The list (`list`) names the model, the dimension and the kind, the next
 //! segment's number, and each segment with its length, its header's
-//! check, its rows and the rows of it dead since (a path forgotten or
+//! check, its rows and the rows of it dead since (a file forgotten or
 //! added again), as ranges of row numbers; its last 32 bytes hash what
 //! comes before. A segment's file is never written again: rows die in the
 //! list, a search passes over them as it reads, and a merge writes the
@@ -76,10 +96,13 @@
 //! meanwhile dying in it, and searches, rows added and rows forgotten go
 //! on while the merge reads and writes.
 //!
-//! A search below a path ([`Store::search_below`]) is the search of the
-//! rows there alone: a segment's rows under a folder are one range, found
-//! by halving its names, and the slices that hold none of them are not
-//! read, but in a segment not checked yet, read whole once to check it.
+//! A search below a path ([`Store::search_below`], [`Store::nearest`]) is
+//! the search of the files there alone: a segment's rows under a folder
+//! are one range, found by halving its names, and the slices that hold
+//! none of them are not read, but in a segment not checked yet, read whole
+//! once to check it. A file or a folder renamed takes its rows along
+//! ([`Store::move_rows`]), their vectors as kept: nothing is embedded
+//! again.
 //!
 //! One writer at a time (the harvest holds the user's lock). Another store
 //! open on the folder sees what was written since once opened again
@@ -88,7 +111,7 @@
 //! again.
 
 use std::cmp::{Ordering, Reverse};
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet};
 use std::fs::File;
 use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
 use std::ops::{DerefMut, Range};
@@ -102,15 +125,20 @@ use skwir_core::CancelToken;
 use skwir_core::fs::file::read_exact_at;
 use skwir_core::scheduler::{self, Priority};
 
-/// A segment file's first bytes: `02` since its vectors are hashed by
-/// blocks.
-pub const MAGIC: &[u8; 8] = b"SKWSEM02";
+/// A segment file's first bytes: `03` since it says which rows begin a
+/// file (`02`: its vectors hashed by blocks).
+pub const MAGIC: &[u8; 8] = b"SKWSEM03";
+/// The number of the segments' format: [`MAGIC`]'s, advanced with it. A
+/// caller that names a store's folder by it (`vectors::Shape`'s print)
+/// opens a new folder where the format changed, and sweeps the old,
+/// rather than finding its segments damaged.
+pub const LAYOUT: u32 = 3;
 /// The list's first bytes.
 const LIST_MAGIC: &[u8; 8] = b"SKWSEML1";
 /// The most bytes a fingerprint holds.
 pub const FINGERPRINT: usize = 32;
-/// A segment's header: magic, fingerprint, dimension, kind, rows, the
-/// names' bytes, the filter's words, three hashes and its own check.
+/// A segment's header: magic, fingerprint, dimension, kind, rows, files,
+/// the names' bytes, the filter's words, three hashes and its own check.
 pub const HEADER: usize = 8 + FINGERPRINT + 4 + 4 + 8 + 8 + 8 + 32 * 3 + 8;
 /// The most bytes a search or a merge reads of a segment's vectors at
 /// once: whole rows, one at least. Part of the layout:
@@ -194,6 +222,26 @@ impl Kind {
         }
     }
 
+    /// The values a row keeps: an `int8` value its scale times its byte.
+    fn decode(self, row: &[u8]) -> Vec<f32> {
+        match self {
+            Kind::F32 => row
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|b| f32::from_le_bytes(*b))
+                .collect(),
+            Kind::Int8 => {
+                let scale = f32::from_le_bytes(*row.first_chunk::<4>().unwrap_or(&[0; 4]));
+                row.get(4..)
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|b| scale * f32::from(b.cast_signed()))
+                    .collect()
+            }
+        }
+    }
+
     /// The row of `vector`, appended to `out`.
     fn encode(self, vector: &[f32], out: &mut Vec<u8>) {
         match self {
@@ -224,16 +272,7 @@ impl Kind {
 pub fn as_kept(kind: Kind, vector: &[f32]) -> Vec<f32> {
     let mut row = Vec::with_capacity(kind.row_bytes(vector.len()));
     kind.encode(vector, &mut row);
-    match kind {
-        Kind::F32 => vector.to_vec(),
-        Kind::Int8 => {
-            let scale = f32::from_le_bytes(row[..4].try_into().unwrap_or_default());
-            row[4..]
-                .iter()
-                .map(|b| scale * f32::from(b.cast_signed()))
-                .collect()
-        }
-    }
+    kind.decode(&row)
 }
 
 /// Lanes of the dot products: sums kept apart, which the compiler makes
@@ -314,9 +353,12 @@ pub struct Store {
     next: u64,
     /// In the order of their numbers.
     segments: Vec<Segment>,
-    /// Rows added since the last flush, a path once.
+    /// Rows added since the last flush, a name once.
     pending: Vec<Pending>,
+    /// Where each of them is, by its name.
     pending_at: HashMap<Box<[u8]>, usize>,
+    /// The rows added of each file, by its key.
+    pending_files: HashMap<Box<[u8]>, u32>,
     /// A list was read whole, or written since: what the segments hold is
     /// durable.
     listed: bool,
@@ -374,16 +416,76 @@ struct Segment {
 /// to.
 #[derive(Clone, Copy, Debug)]
 struct Shape {
+    /// The files its rows are of: as many as its rows where each is a
+    /// file's alone, and its starts are then not read.
+    files: u32,
     names_len: u64,
     bloom_words: u64,
     vectors_hash: [u8; 32],
     bloom_hash: [u8; 32],
 }
 
+/// Where a segment's parts after its vectors begin.
+#[derive(Clone, Copy, Debug)]
+struct Parts {
+    names: u64,
+    offsets: u64,
+    starts: u64,
+    bloom: u64,
+}
+
+impl Parts {
+    /// Those of a segment of `rows` rows of `row_bytes` bytes, its names
+    /// `names_len` bytes; `None` where they pass what a file may hold.
+    fn of(rows: u32, row_bytes: usize, names_len: u64) -> Option<Parts> {
+        let names = (row_bytes as u64)
+            .checked_mul(u64::from(rows))?
+            .checked_add(HEADER as u64)?;
+        let offsets = names.checked_add(names_len)?;
+        let starts = offsets.checked_add(8 * (u64::from(rows) + 1))?;
+        let bloom = starts.checked_add(8 * starts_words(rows))?;
+        Some(Parts {
+            names,
+            offsets,
+            starts,
+            bloom,
+        })
+    }
+}
+
+/// The words of a segment's starts: a bit a row.
+fn starts_words(rows: u32) -> u64 {
+    u64::from(rows).div_ceil(64)
+}
+
+/// Whether `words` are the starts of `rows` rows of `files` files: as many
+/// bits set as files, the first row's, none past the rows.
+fn starts_whole(words: &[u64], rows: u32, files: u32) -> bool {
+    let ones: u64 = words.iter().map(|w| u64::from(w.count_ones())).sum();
+    let tail = rows % 64;
+    words.len() as u64 == starts_words(rows)
+        && ones == u64::from(files)
+        && words.first().is_none_or(|w| w & 1 == 1)
+        && (tail == 0 || words.last().is_none_or(|w| w >> tail == 0))
+}
+
+/// What letting go of paths kills ([`Store::forget`]): rows of segments
+/// written (each a segment's place and rows), and the rows added of files
+/// by their keys and of folders by theirs and a `/`; or every row.
+#[derive(Default)]
+struct Gone {
+    all: bool,
+    runs: Vec<(usize, Range<u32>)>,
+    keys: HashSet<Vec<u8>>,
+    belows: HashSet<Vec<u8>>,
+}
+
 /// A row added and not flushed yet.
 #[derive(Debug)]
 struct Pending {
-    key: Box<[u8]>,
+    /// Its name: its file's key, and its passage's range where it has one
+    /// ([`passage_name`]).
+    name: Box<[u8]>,
     row: Box<[u8]>,
 }
 
@@ -490,6 +592,7 @@ impl Store {
             segments: Vec::new(),
             pending: Vec::new(),
             pending_at: HashMap::new(),
+            pending_files: HashMap::new(),
             listed: false,
             lost: false,
             changed: false,
@@ -621,17 +724,22 @@ impl Store {
             "of another model, dimension or kind"
         );
         ensure!(header.rows == segment.rows, "its rows are not the list's");
-        let names = names_at(header.rows, self.row_bytes());
-        let offsets = names.checked_add(header.names_len);
-        let whole = offsets
-            .and_then(|n| n.checked_add(8 * (u64::from(header.rows) + 1)))
-            .and_then(|n| n.checked_add(8 * header.bloom_words));
-        ensure!(whole == Some(len), "its parts are not its length");
+        let parts = Parts::of(header.rows, self.row_bytes(), header.names_len)
+            .context("its parts are not its length")?;
+        ensure!(
+            header
+                .bloom_words
+                .checked_mul(8)
+                .and_then(|bytes| parts.bloom.checked_add(bytes))
+                == Some(len),
+            "its parts are not its length"
+        );
         ensure!(header.bloom_words > 0, "it has no filter");
+        // Its names, offsets and starts.
         let mut hasher = blake3::Hasher::new();
         let mut buf = vec![0u8; BLOCK];
-        let mut at = names;
-        let end = len - 8 * header.bloom_words;
+        let mut at = parts.names;
+        let end = parts.bloom;
         while at < end {
             let n = (end - at).min(BLOCK as u64) as usize;
             read_exact_at(&file, &mut buf[..n], at)?;
@@ -642,16 +750,29 @@ impl Store {
             *hasher.finalize().as_bytes() == header.names_hash,
             "its names are damaged"
         );
-        let offsets = names + header.names_len;
         let mut first = [0u8; 8];
         let mut last = [0u8; 8];
-        read_exact_at(&file, &mut first, offsets)?;
-        read_exact_at(&file, &mut last, offsets + 8 * u64::from(header.rows))?;
+        read_exact_at(&file, &mut first, parts.offsets)?;
+        read_exact_at(&file, &mut last, parts.offsets + 8 * u64::from(header.rows))?;
         ensure!(
             u64::from_le_bytes(first) == 0 && u64::from_le_bytes(last) == header.names_len,
             "its offsets are damaged"
         );
+        // Its starts, hashed with its names: as many as it says.
+        let mut starts = vec![0u8; usize::try_from(8 * starts_words(header.rows))?];
+        read_exact_at(&file, &mut starts, parts.starts)?;
+        let words: Vec<u64> = starts
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|w| u64::from_le_bytes(*w))
+            .collect();
+        ensure!(
+            starts_whole(&words, header.rows, header.files),
+            "its starts are damaged"
+        );
         Ok(Shape {
+            files: header.files,
             names_len: header.names_len,
             bloom_words: header.bloom_words,
             vectors_hash: header.vectors_hash,
@@ -733,153 +854,319 @@ impl Store {
         self.dropped.extend(gone);
         self.segments.clear();
         self.pending.clear();
-        self.pending_at.clear();
+        self.reindex_pending();
         self.lost = false;
         self.listed = false;
         self.changed = true;
     }
 
-    /// Add `rows`, each a path under the root (relative) and its vector:
-    /// a path added again (here, or written before) takes the place of
-    /// what was held of it. Searched at once; durable from the next
-    /// [`flush`](Store::flush).
+    /// Add `rows`, each a path under the root (relative) and its vector,
+    /// its file's one row: a path added again (here, or written before)
+    /// takes the place of every row held of it. Searched at once; durable
+    /// from the next [`flush`](Store::flush).
     ///
     /// # Errors
     /// A path that is not under the root (absolute, or with `..`), a
     /// vector not of the store's dimension or with a value that is not a
     /// number: no row is added then. A read of a segment that fails.
     pub fn add(&mut self, rows: &[(PathBuf, Vec<f32>)]) -> Result<()> {
-        let mut keyed = Vec::with_capacity(rows.len());
+        let mut files = Vec::with_capacity(rows.len());
         for (path, vector) in rows {
-            let key = key_of(path)
-                .filter(|k| !k.is_empty())
-                .ok_or_else(|| anyhow!("{} is not a path under the root", path.display()))?;
-            ensure!(
-                vector.len() == self.dims,
-                "a vector of {} values, where the store keeps {}",
-                vector.len(),
-                self.dims
-            );
-            ensure!(
-                vector.iter().all(|x| x.is_finite()),
-                "a vector with a value that is not a number"
-            );
-            keyed.push((key, vector));
+            let key = key_under(path)?;
+            let row = self.row_of(vector)?;
+            files.push((key.clone(), vec![(key, row)]));
         }
+        self.put(files)
+    }
+
+    /// Add the rows of `files`, each a path under the root (relative) and
+    /// its passages: each the range of its bytes in the file's text and
+    /// its vector. A file's rows take the place of every row held of it
+    /// (here, or written before), passages or one row of its own; a file
+    /// given no passage is let go of; a file given twice keeps its last.
+    /// Searched at once; durable from the next [`flush`](Store::flush).
+    ///
+    /// # Errors
+    /// As [`add`](Store::add), and a range that ends before it starts: no
+    /// row is added then.
+    pub fn add_files(&mut self, files: &[(PathBuf, Vec<(Range<u32>, Vec<f32>)>)]) -> Result<()> {
+        let mut named = Vec::with_capacity(files.len());
+        for (path, passages) in files {
+            let key = key_under(path)?;
+            let mut rows = Vec::with_capacity(passages.len());
+            for (range, vector) in passages {
+                ensure!(
+                    range.start <= range.end,
+                    "a passage of {} that ends before it starts",
+                    path.display()
+                );
+                rows.push((passage_name(&key, range), self.row_of(vector)?));
+            }
+            named.push((key, rows));
+        }
+        self.put(named)
+    }
+
+    /// The row that keeps `vector`.
+    ///
+    /// # Errors
+    /// A vector not of the store's dimension, or with a value that is not
+    /// a number.
+    fn row_of(&self, vector: &[f32]) -> Result<Box<[u8]>> {
+        ensure!(
+            vector.len() == self.dims,
+            "a vector of {} values, where the store keeps {}",
+            vector.len(),
+            self.dims
+        );
+        ensure!(
+            vector.iter().all(|x| x.is_finite()),
+            "a vector with a value that is not a number"
+        );
+        let mut row = Vec::with_capacity(self.row_bytes());
+        self.kind.encode(vector, &mut row);
+        Ok(row.into_boxed_slice())
+    }
+
+    /// Each of `files` (its key, and its rows' names and rows) in place of
+    /// every row held of it; of a file given twice, the last. Its rows
+    /// written are found first, by halving names, and only then do they
+    /// die and the rows given take their place.
+    ///
+    /// # Errors
+    /// A read of a segment that fails: nothing changed then.
+    fn put(&mut self, files: Vec<(Vec<u8>, Vec<(Vec<u8>, Box<[u8]>)>)>) -> Result<()> {
+        let mut seen = HashSet::with_capacity(files.len());
+        let mut files: Vec<_> = files
+            .into_iter()
+            .rev()
+            .filter(|(key, _)| seen.insert(key.clone()))
+            .collect();
+        drop(seen);
+        files.reverse();
+        let runs = self.written_runs(files.iter().map(|(key, _)| key.as_slice()))?;
+        self.place(files, runs);
+        Ok(())
+    }
+
+    /// The runs of the files of `keys` in the segments written (each
+    /// segment's place and rows), dead or not.
+    ///
+    /// # Errors
+    /// A read of a segment that fails.
+    fn written_runs<'k>(
+        &mut self,
+        keys: impl Iterator<Item = &'k [u8]>,
+    ) -> Result<Vec<(usize, Range<u32>)>> {
         let mut files = Files::default();
-        for (key, vector) in keyed {
-            self.kill_written(&key, &mut files)?;
-            let mut row = Vec::with_capacity(self.row_bytes());
-            self.kind.encode(vector, &mut row);
-            let row = row.into_boxed_slice();
-            let key = key.into_boxed_slice();
-            if let Some(&at) = self.pending_at.get(&key) {
-                self.pending[at].row = row;
-            } else {
-                self.pending_at.insert(key.clone(), self.pending.len());
-                self.pending.push(Pending { key, row });
+        let mut runs = Vec::new();
+        for key in keys {
+            let hash = bloom_hash(key);
+            for i in 0..self.segments.len() {
+                if !self.may_hold(i, hash, &mut files) {
+                    continue;
+                }
+                let file = files.get(self, i)?;
+                if let Some(rows) = self.run_of(i, file, key)? {
+                    runs.push((i, rows));
+                }
             }
         }
-        Ok(())
+        Ok(runs)
+    }
+
+    /// Whether segment `i` may hold a live row of the key or the folder
+    /// `hash` is of: it is not left out, some of its rows live, and its
+    /// filter (read the first time) has it.
+    fn may_hold(&mut self, i: usize, hash: (u64, u64), files: &mut Files) -> bool {
+        !self.segments[i].is_damaged()
+            && self.segments[i].live_rows() > 0
+            && self.load_bloom(i, files).is_none_or(|b| bloom_has(b, hash))
+    }
+
+    /// `runs` dead (each a segment's place and rows), then each of `files`
+    /// (unique) in place of its rows added, then its rows added.
+    fn place(
+        &mut self,
+        files: Vec<(Vec<u8>, Vec<(Vec<u8>, Box<[u8]>)>)>,
+        runs: Vec<(usize, Range<u32>)>,
+    ) {
+        self.kill_runs(runs);
+        let replaced: HashSet<&[u8]> = files
+            .iter()
+            .map(|(key, _)| key.as_slice())
+            .filter(|key| self.pending_files.contains_key(*key))
+            .collect();
+        if !replaced.is_empty() {
+            self.pending
+                .retain(|p| !replaced.contains(file_key(&p.name)));
+            drop(replaced);
+            self.reindex_pending();
+        }
+        for (key, rows) in files {
+            let mut added = 0;
+            for (name, row) in rows {
+                let name = name.into_boxed_slice();
+                if let Some(&at) = self.pending_at.get(&name) {
+                    self.pending[at].row = row;
+                } else {
+                    self.pending_at.insert(name.clone(), self.pending.len());
+                    self.pending.push(Pending { name, row });
+                    added += 1;
+                }
+            }
+            if added > 0 {
+                *self
+                    .pending_files
+                    .entry(key.into_boxed_slice())
+                    .or_default() += added;
+            }
+        }
+    }
+
+    /// Rows of segments written dead: each a segment's place and rows.
+    fn kill_runs(&mut self, runs: Vec<(usize, Range<u32>)>) {
+        for (i, rows) in runs {
+            let segment = &mut self.segments[i];
+            let killed = kill(&mut segment.dead, rows.start, rows.end);
+            segment.dead_rows += killed;
+            self.changed |= killed > 0;
+        }
+    }
+
+    /// The maps of the rows added made again from them.
+    fn reindex_pending(&mut self) {
+        self.pending_at = self
+            .pending
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (p.name.clone(), i))
+            .collect();
+        self.pending_files.clear();
+        for p in &self.pending {
+            *self
+                .pending_files
+                .entry(file_key(&p.name).into())
+                .or_default() += 1;
+        }
     }
 
     /// Let go of `paths` (under the root: a file, or a folder and what is
     /// below it; the root itself, an empty path, is every row): their rows
     /// die at once, durably from the next [`flush`](Store::flush). Paths
-    /// not under the root are passed over.
+    /// not under the root are passed over. Their rows written are found
+    /// first, by halving names, and the rows added looked through once,
+    /// whatever the paths.
     ///
     /// # Errors
-    /// A read of a segment that fails: the paths before it are let go of.
+    /// A read of a segment that fails: nothing is let go of then.
     pub fn forget(&mut self, paths: &[PathBuf]) -> Result<()> {
+        let gone = self.find_gone(paths)?;
+        self.let_go(gone);
+        Ok(())
+    }
+
+    /// What letting go of `paths` kills, found and not killed yet.
+    ///
+    /// # Errors
+    /// A read of a segment that fails.
+    fn find_gone(&mut self, paths: &[PathBuf]) -> Result<Gone> {
         let mut files = Files::default();
+        let mut gone = Gone::default();
         for path in paths {
-            let Some(key) = key_of(path) else {
+            let Some(key) = key_of(path).filter(|key| !key.contains(&0)) else {
                 continue;
             };
             if key.is_empty() {
-                for segment in &mut self.segments {
-                    segment.dead_rows += kill(&mut segment.dead, 0, segment.rows);
-                }
-                self.pending.clear();
-                self.pending_at.clear();
-                self.changed = true;
-                continue;
+                return Ok(Gone {
+                    all: true,
+                    ..Gone::default()
+                });
             }
-            self.kill_written(&key, &mut files)?;
-            let mut below = key.clone();
-            below.push(b'/');
-            self.kill_written_below(&below, &mut files)?;
-            let before = self.pending.len();
-            self.pending
-                .retain(|p| *p.key != *key && !p.key.starts_with(&below));
-            if self.pending.len() != before {
-                self.pending_at = self
-                    .pending
+            let under = Under::at(key);
+            gone.runs
+                .extend(self.written_runs(std::iter::once(under.key.as_slice()))?);
+            let hash = bloom_hash(&under.below);
+            for i in 0..self.segments.len() {
+                if !self.may_hold(i, hash, &mut files) {
+                    continue;
+                }
+                let file = files.get(self, i)?;
+                let from = self.lower_bound(i, file, &under.below)?;
+                let to = self.lower_bound(i, file, &under.after)?;
+                if from < to {
+                    gone.runs.push((i, from..to));
+                }
+            }
+            gone.keys.insert(under.key);
+            gone.belows.insert(under.below);
+        }
+        Ok(gone)
+    }
+
+    /// What was found gone, dead: in the segments written, and among the
+    /// rows added (looked through once).
+    fn let_go(&mut self, gone: Gone) {
+        if gone.all {
+            for segment in &mut self.segments {
+                segment.dead_rows += kill(&mut segment.dead, 0, segment.rows);
+            }
+            self.pending.clear();
+            self.reindex_pending();
+            self.changed = true;
+            return;
+        }
+        self.kill_runs(gone.runs);
+        if gone.keys.is_empty() || self.pending.is_empty() {
+            return;
+        }
+        let before = self.pending.len();
+        self.pending.retain(|p| {
+            let key = file_key(&p.name);
+            // The file itself, or a folder above it.
+            let gone = gone.keys.contains(key)
+                || key
                     .iter()
                     .enumerate()
-                    .map(|(i, p)| (p.key.clone(), i))
-                    .collect();
-            }
+                    .filter(|(_, b)| **b == b'/')
+                    .any(|(at, _)| gone.belows.contains(&key[..=at]));
+            !gone
+        });
+        if self.pending.len() != before {
+            self.reindex_pending();
         }
-        Ok(())
     }
 
-    /// The row of `key` in the segments written, where there is one: dead.
-    fn kill_written(&mut self, key: &[u8], files: &mut Files) -> Result<()> {
-        let hash = bloom_hash(key);
-        for i in 0..self.segments.len() {
-            if self.segments[i].is_damaged() || self.segments[i].live_rows() == 0 {
-                continue;
+    /// The rows of the file of `key` in segment `i`, dead or not: one run,
+    /// its rows' names being in order; `None` where it has none.
+    fn run_of(&self, i: usize, file: &File, key: &[u8]) -> Result<Option<Range<u32>>> {
+        let rows = self.segments[i].rows;
+        let from = self.lower_bound(i, file, key)?;
+        if from >= rows || *file_key(&self.key_at(i, file, from)?) != *key {
+            return Ok(None);
+        }
+        // Its end, galloping: one row more for a file of one row.
+        let (mut lo, mut step) = (from + 1, 1u32);
+        let mut hi = loop {
+            let probe = from.saturating_add(step);
+            if probe >= rows {
+                break rows;
             }
-            if self
-                .load_bloom(i, files)
-                .is_some_and(|b| !bloom_has(b, hash))
-            {
-                continue;
+            if *file_key(&self.key_at(i, file, probe)?) != *key {
+                break probe;
             }
-            let file = files.get(self, i)?;
-            let row = self.lower_bound(i, file, key)?;
-            if row < self.segments[i].rows && *self.key_at(i, file, row)? == *key {
-                let segment = &mut self.segments[i];
-                let killed = kill(&mut segment.dead, row, row + 1);
-                segment.dead_rows += killed;
-                self.changed |= killed > 0;
+            lo = probe + 1;
+            step = step.saturating_mul(2);
+        };
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            if *file_key(&self.key_at(i, file, mid)?) == *key {
+                lo = mid + 1;
+            } else {
+                hi = mid;
             }
         }
-        Ok(())
-    }
-
-    /// The rows in the segments written whose names start with `below` (a
-    /// folder's, ending in `/`): dead.
-    fn kill_written_below(&mut self, below: &[u8], files: &mut Files) -> Result<()> {
-        let hash = bloom_hash(below);
-        // Every name that starts with `below` sorts before this, and every
-        // other after it: no byte is between `/` and `0`.
-        let mut after = below.to_vec();
-        if let Some(last) = after.last_mut() {
-            *last = b'/' + 1;
-        }
-        for i in 0..self.segments.len() {
-            if self.segments[i].is_damaged() || self.segments[i].live_rows() == 0 {
-                continue;
-            }
-            if self
-                .load_bloom(i, files)
-                .is_some_and(|b| !bloom_has(b, hash))
-            {
-                continue;
-            }
-            let file = files.get(self, i)?;
-            let from = self.lower_bound(i, file, below)?;
-            let to = self.lower_bound(i, file, &after)?;
-            if from < to {
-                let segment = &mut self.segments[i];
-                let killed = kill(&mut segment.dead, from, to);
-                segment.dead_rows += killed;
-                self.changed |= killed > 0;
-            }
-        }
-        Ok(())
+        Ok(Some(from..lo))
     }
 
     /// The filter of segment `i`, read and checked the first time; `None`
@@ -890,9 +1177,7 @@ impl Store {
         if self.segments[i].bloom.is_none() {
             let segment = &self.segments[i];
             let shape = segment.shape?;
-            let at = names_at(segment.rows, self.row_bytes())
-                + shape.names_len
-                + 8 * (u64::from(segment.rows) + 1);
+            let at = Parts::of(segment.rows, self.row_bytes(), shape.names_len)?.bloom;
             let mut bytes = vec![0u8; usize::try_from(shape.bloom_words * 8).ok()?];
             read_exact_at(files.get(self, i).ok()?, &mut bytes, at).ok()?;
             let words = if *blake3::hash(&bytes).as_bytes() == shape.bloom_hash {
@@ -960,25 +1245,20 @@ impl Store {
     pub fn flush(&mut self) -> Result<()> {
         if !self.pending.is_empty() {
             std::fs::create_dir_all(&self.folder)?;
-            self.pending.sort_unstable_by(|a, b| a.key.cmp(&b.key));
-            self.pending_at = self
-                .pending
-                .iter()
-                .enumerate()
-                .map(|(i, p)| (p.key.clone(), i))
-                .collect();
+            self.pending.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+            self.reindex_pending();
             let number = self.next;
             let form = self.form();
             let mut writer = Writer::new(&form, self.pending.len())?;
             for p in &self.pending {
-                writer.push(&p.key, &p.row)?;
+                writer.push(&p.name, &p.row)?;
             }
             let segment = writer.finish(&form)?.place(&self.folder, number)?;
             self.written += segment.file_bytes;
             self.next = number + 1;
             self.segments.push(segment);
             self.pending.clear();
-            self.pending_at.clear();
+            self.reindex_pending();
             self.changed = true;
         }
         if self.changed || !self.listed {
@@ -1309,11 +1589,13 @@ impl Store {
         Ok(true)
     }
 
-    /// The `k` rows whose vectors score highest against `query` (their dot
-    /// product), highest first, with their paths under the root: every
-    /// live row compared, exactly, in slices that the calling thread and
-    /// the idle workers of its pool share (see the module's doc). A
-    /// segment found damaged as it is read is left out of the answer.
+    /// The `k` files whose rows score highest against `query` (their dot
+    /// product), highest first, each at its best row's score, with their
+    /// paths under the root: every live row compared, exactly, in slices
+    /// that the calling thread and the idle workers of its pool share (see
+    /// the module's doc). A segment found damaged as it is read is left
+    /// out of the answer. [`nearest`](Store::nearest) with the root, its
+    /// passages' ranges left out.
     ///
     /// # Errors
     /// A query not of the store's dimension, a read that fails (a segment
@@ -1325,18 +1607,22 @@ impl Store {
         k: usize,
         cancel: &CancelToken,
     ) -> Result<Vec<(PathBuf, f32)>> {
-        self.search_under(query, k, None, cancel)
+        Ok(self
+            .search_under(query, k, None, cancel)?
+            .into_iter()
+            .map(|n| (n.path, n.score))
+            .collect())
     }
 
-    /// The `k` best rows at `below` (a path under the root: a file, or a
+    /// The `k` best files at `below` (a path under the root: a file, or a
     /// folder) and under it, as [`search`](Store::search) has them: its
-    /// answer with only those rows, in its order, ties included. In one
+    /// answer with only those files, in its order, ties included. In one
     /// pass: rows are in the order of their names in each segment, so
     /// those under a folder are one range there, found by halving its
     /// names, and only the slices that hold them are read, where the
     /// segment is checked already; one not checked yet is read whole, to
     /// check it, where it holds some of them. The root (an empty path) is
-    /// every row.
+    /// every file.
     ///
     /// # Errors
     /// As [`search`](Store::search), and a path that is not under the root
@@ -1348,15 +1634,38 @@ impl Store {
         below: &Path,
         cancel: &CancelToken,
     ) -> Result<Vec<(PathBuf, f32)>> {
+        Ok(self
+            .nearest(query, k, below, cancel)?
+            .into_iter()
+            .map(|n| (n.path, n.score))
+            .collect())
+    }
+
+    /// The `k` best files at `below` and under it, as
+    /// [`search_below`](Store::search_below) has them, each with the range
+    /// of its best row's passage in its text, where its rows are passages
+    /// ([`add_files`](Store::add_files)).
+    ///
+    /// # Errors
+    /// As [`search_below`](Store::search_below).
+    pub fn nearest(
+        &self,
+        query: &[f32],
+        k: usize,
+        below: &Path,
+        cancel: &CancelToken,
+    ) -> Result<Vec<Nearest>> {
         let under = Under::of(below)?;
         self.search_under(query, k, under.as_ref(), cancel)
     }
 
-    /// The paths of the live rows at `below` (a path under the root) and
-    /// under it, written and added, in the order of their bytes: what a
-    /// folder moved held, to be read again where it went. Only names are
-    /// read, those of the rows there. The root (an empty path) is every
-    /// row.
+    /// The paths of the live files at `below` (a path under the root) and
+    /// under it, written and added, each once, in the order the store
+    /// keeps them (by the bytes of their components joined by `/`,
+    /// whatever the system's separator), each made of its components (the
+    /// system's separator between them): what a folder moved held, to be
+    /// read again where it went. Only names are read, those of the rows
+    /// there. The root (an empty path) is every file.
     ///
     /// # Errors
     /// A path that is not under the root (absolute, or with `..`), a read
@@ -1374,34 +1683,60 @@ impl Store {
                 None => [0..segment.rows, 0..0],
             };
             for range in ranges {
-                self.live_keys(i, &file, range, &mut keys)?;
+                self.live_files(i, &file, range, &mut keys)?;
             }
         }
         keys.extend(
             self.pending
                 .iter()
-                .filter(|p| under.as_ref().is_none_or(|u| u.holds(&p.key)))
-                .map(|p| p.key.to_vec()),
+                .map(|p| file_key(&p.name))
+                .filter(|key| under.as_ref().is_none_or(|u| u.holds(key)))
+                .map(<[u8]>::to_vec),
         );
         keys.sort_unstable();
+        keys.dedup();
         Ok(keys.iter().map(|key| path_of(key)).collect())
     }
 
-    /// The names of the live rows `range` of segment `i`, read in order a
-    /// buffer at a time, added to `keys`.
-    fn live_keys(
+    /// The keys of the files of the live rows `range` of segment `i`, each
+    /// once, added to `keys`.
+    fn live_files(
         &self,
         i: usize,
         file: &File,
         range: Range<u32>,
         keys: &mut Vec<Vec<u8>>,
     ) -> Result<()> {
+        self.each_live(i, file, range, false, &mut |name, _| {
+            let key = file_key(name);
+            // A file's rows are one run.
+            if keys.last().is_none_or(|last| **last != *key) {
+                keys.push(key.to_vec());
+            }
+        })
+    }
+
+    /// `each` called with the name of every live row `range` of segment
+    /// `i`, in order, and its row where `rows` (else nothing), its names
+    /// (and vectors) read in order a buffer at a time.
+    ///
+    /// # Errors
+    /// A read that fails, offsets found otherwise than written.
+    fn each_live(
+        &self,
+        i: usize,
+        file: &File,
+        range: Range<u32>,
+        rows: bool,
+        each: &mut dyn FnMut(&[u8], &[u8]),
+    ) -> Result<()> {
         let segment = &self.segments[i];
         if range.is_empty() || all_dead(&segment.dead, range.start, range.end) {
             return Ok(());
         }
         let shape = segment.shape.context("a segment left out")?;
-        let names = names_at(segment.rows, self.row_bytes());
+        let row_bytes = self.row_bytes();
+        let names = names_at(segment.rows, row_bytes);
         let offsets = names + shape.names_len;
         let mut first = [0u8; 8];
         read_exact_at(file, &mut first, offsets + 8 * u64::from(range.start))?;
@@ -1414,7 +1749,13 @@ impl Store {
             false,
         );
         let mut text = Stream::new(names + start, offsets, STREAM, false);
-        let (mut end, mut key) = (Vec::new(), Vec::new());
+        let mut vectors = Stream::new(
+            names_at(range.start, row_bytes),
+            names_at(range.end, row_bytes),
+            STREAM,
+            false,
+        );
+        let (mut end, mut name, mut row_read) = (Vec::new(), Vec::new(), Vec::new());
         let dead = &segment.dead;
         let mut d = dead.partition_point(|&(_, e)| e <= range.start);
         for row in range {
@@ -1424,23 +1765,26 @@ impl Store {
                 start <= to && to <= shape.names_len,
                 "a segment's offsets are damaged"
             );
-            text.take(file, usize::try_from(to - start)?, &mut key)?;
+            text.take(file, usize::try_from(to - start)?, &mut name)?;
             start = to;
+            if rows {
+                vectors.take(file, row_bytes, &mut row_read)?;
+            }
             while d < dead.len() && dead[d].1 <= row {
                 d += 1;
             }
             if dead.get(d).is_none_or(|&(s, _)| s > row) {
-                keys.push(key.clone());
+                each(&name, &row_read);
             }
         }
         Ok(())
     }
 
     /// The rows of segment `i` at `under`'s path and below it, dead or
-    /// not, as two ranges: the row of its own name (one at most), then
-    /// those below it, the rows being in the order of their names; empty
-    /// where there are none. A filter read already passes over a segment
-    /// that holds neither; none is read here.
+    /// not, as two ranges: those of the file of its own name (one run),
+    /// then those below it, the rows being in the order of their names;
+    /// empty where there are none. A filter read already passes over a
+    /// segment that holds neither; none is read here.
     fn rows_under(&self, i: usize, file: &File, under: &Under) -> Result<[Range<u32>; 2]> {
         let segment = &self.segments[i];
         let (own, below) = match &segment.bloom {
@@ -1451,11 +1795,8 @@ impl Store {
             None => (true, true),
         };
         let mut rows = [0..0, 0..0];
-        if own {
-            let row = self.lower_bound(i, file, &under.key)?;
-            if row < segment.rows && *self.key_at(i, file, row)? == *under.key {
-                rows[0] = row..row + 1;
-            }
+        if own && let Some(run) = self.run_of(i, file, &under.key)? {
+            rows[0] = run;
         }
         if below {
             let from = self.lower_bound(i, file, &under.below)?;
@@ -1465,14 +1806,144 @@ impl Store {
         Ok(rows)
     }
 
-    /// The `k` best rows, of every row or of those at `under` and below it.
+    /// The live rows of the file at `path` (under the root), written and
+    /// added, in the order of their passages: each its passage's range in
+    /// the file's text (`0..0` for a row that is the file's alone,
+    /// [`add`](Store::add)) and its vector as kept (an `int8` value its
+    /// row's scale times its byte). The vectors of a segment that holds
+    /// some are read whole first where they were not checked yet.
+    ///
+    /// # Errors
+    /// A path that is not a file's under the root, a read that fails, a
+    /// segment found damaged (left out from then on).
+    pub fn rows_of(&self, path: &Path) -> Result<Vec<(Range<u32>, Vec<f32>)>> {
+        let key = key_under(path)?;
+        let mut rows = Vec::new();
+        self.each_row(&Under::at(key.clone()), true, |name, row| {
+            rows.push((range_of(name).unwrap_or(0..0), self.kind.decode(row)));
+        })?;
+        rows.sort_by_key(|(range, _)| (range.start, range.end));
+        Ok(rows)
+    }
+
+    /// Move every live row at `from` (a path under the root: a file, or a
+    /// folder and what is below it) to `to`, as a file or a folder renamed
+    /// does: each keeps its bytes, its passage's range and its vector as
+    /// kept, under its new name, and takes the place of what was held
+    /// there; the rows at `from` die. Nothing is embedded again: what a
+    /// passage of a text says does not change with its file's name. The
+    /// vectors of a segment that holds some are read whole first where
+    /// they were not checked yet; the rows moved are held in memory
+    /// meanwhile.
+    ///
+    /// # Errors
+    /// A path that is not a file's under the root, a read that fails (the
+    /// rows stay where they were), a segment found damaged.
+    pub fn move_rows(&mut self, from: &Path, to: &Path) -> Result<()> {
+        let (from_key, to_key) = (key_under(from)?, key_under(to)?);
+        if from_key == to_key {
+            return Ok(());
+        }
+        let mut moved: BTreeMap<Vec<u8>, Vec<(Vec<u8>, Box<[u8]>)>> = BTreeMap::new();
+        self.each_row(&Under::at(from_key.clone()), false, |name, row| {
+            let mut renamed = to_key.clone();
+            renamed.extend_from_slice(&name[from_key.len()..]);
+            moved
+                .entry(file_key(&renamed).to_vec())
+                .or_default()
+                .push((renamed, row.into()));
+        })?;
+        // Found whole before anything dies: a read that fails changes
+        // nothing.
+        let gone = self.find_gone(&[from.to_owned()])?;
+        let runs = self.written_runs(moved.keys().map(Vec::as_slice))?;
+        self.let_go(gone);
+        self.place(moved.into_iter().collect(), runs);
+        Ok(())
+    }
+
+    /// `each` called with the name and the row of every live row of the
+    /// file at `under`'s path and, unless `own` alone, below it, written
+    /// (the vectors of its segment checked first) and added.
+    ///
+    /// # Errors
+    /// A read that fails, a segment found damaged.
+    fn each_row(&self, under: &Under, own: bool, mut each: impl FnMut(&[u8], &[u8])) -> Result<()> {
+        for (i, segment) in self.segments.iter().enumerate() {
+            if segment.is_damaged() || segment.live_rows() == 0 {
+                continue;
+            }
+            let file = skwir_core::fs::file::open_regular(&self.segment_path(segment.number))?;
+            let mut ranges = self.rows_under(i, &file, under)?;
+            if own {
+                ranges[1] = 0..0;
+            }
+            if ranges
+                .iter()
+                .all(|r| r.is_empty() || all_dead(&segment.dead, r.start, r.end))
+            {
+                continue;
+            }
+            self.check_vectors(i, &file)?;
+            for range in ranges {
+                self.each_live(i, &file, range, true, &mut each)?;
+            }
+        }
+        for p in &self.pending {
+            let key = file_key(&p.name);
+            if *key == *under.key || (!own && key.starts_with(&under.below)) {
+                each(&p.name, &p.row);
+            }
+        }
+        Ok(())
+    }
+
+    /// The vectors of segment `i` read whole and checked, where they were
+    /// not yet.
+    ///
+    /// # Errors
+    /// A read that fails, or vectors found otherwise than written (the
+    /// segment left out from then on).
+    fn check_vectors(&self, i: usize, file: &File) -> Result<()> {
+        let segment = &self.segments[i];
+        if segment.verified.load(Atomic::Relaxed) {
+            return Ok(());
+        }
+        let shape = segment.shape.context("a segment left out")?;
+        let row_bytes = self.row_bytes();
+        let block = block_rows(row_bytes) as usize * row_bytes;
+        let mut hasher = BlocksHash::new(block);
+        let mut buf = vec![0u8; block];
+        let (mut at, end) = (HEADER as u64, names_at(segment.rows, row_bytes));
+        while at < end {
+            let n = (end - at).min(block as u64) as usize;
+            read_exact_at(file, &mut buf[..n], at)?;
+            hasher.update(&buf[..n]);
+            at += n as u64;
+        }
+        if hasher.finalize() == shape.vectors_hash {
+            segment.verified.store(true, Atomic::Relaxed);
+            Ok(())
+        } else {
+            tracing::info!(
+                segment = segment.number,
+                folder = %self.folder.display(),
+                "a segment of vectors is damaged: left out"
+            );
+            segment.damaged.store(true, Atomic::Relaxed);
+            bail!("a segment of vectors is damaged")
+        }
+    }
+
+    /// The `k` best files, of every file or of those at `under` and below
+    /// it.
     fn search_under(
         &self,
         query: &[f32],
         k: usize,
         under: Option<&Under>,
         cancel: &CancelToken,
-    ) -> Result<Vec<(PathBuf, f32)>> {
+    ) -> Result<Vec<Nearest>> {
         ensure!(
             query.len() == self.dims,
             "a query of {} values, where the store keeps {}",
@@ -1534,25 +2005,14 @@ impl Store {
                 top.offer(hit);
             }
         }
-        for (i, p) in self.pending.iter().enumerate() {
-            if under.is_some_and(|u| !u.holds(&p.key)) {
-                continue;
-            }
-            let s = score(self.kind, &p.row, query);
-            if s >= top.floor {
-                top.offer(Hit {
-                    score: s,
-                    segment: self.next,
-                    row: i as u32,
-                });
-            }
-        }
+        self.offer_added(query, under, &mut top);
         let mut hits = top.into_hits();
         hits.sort_unstable_by(|a, b| b.cmp(a));
         let mut out = Vec::with_capacity(hits.len());
+        let mut seen: HashSet<Vec<u8>> = HashSet::with_capacity(hits.len());
         for hit in hits {
-            let key = if hit.segment == self.next {
-                self.pending[hit.row as usize].key.to_vec()
+            let name = if hit.segment == self.next {
+                self.pending[hit.row as usize].name.to_vec()
             } else {
                 // The segments are read in the order of their numbers.
                 let read = plan
@@ -1563,9 +2023,52 @@ impl Store {
                     .context("a segment not read")?;
                 self.key_at(read.at, &read.file, hit.row)?
             };
-            out.push((path_of(&key), hit.score));
+            let key = file_key(&name);
+            // A file's live rows are in one place, its best once.
+            let first = seen.insert(key.to_vec());
+            debug_assert!(first, "a file's rows found in two places");
+            if first {
+                out.push(Nearest {
+                    path: path_of(key),
+                    score: hit.score,
+                    range: range_of(&name),
+                });
+            }
         }
         Ok(out)
+    }
+
+    /// The best row of each file of the rows added (at `under` and below
+    /// it), offered to `top`.
+    fn offer_added(&self, query: &[f32], under: Option<&Under>, top: &mut Top) {
+        let hit = |i: usize, p: &Pending| Hit {
+            score: score(self.kind, &p.row, query),
+            segment: self.next,
+            row: i as u32,
+        };
+        let there = |p: &Pending| under.is_none_or(|u| u.holds(file_key(&p.name)));
+        if self.pending_files.len() == self.pending.len() {
+            // Each row a file's alone.
+            for (i, p) in self.pending.iter().enumerate() {
+                if there(p) {
+                    top.offer(hit(i, p));
+                }
+            }
+            return;
+        }
+        let mut best: HashMap<&[u8], Hit> = HashMap::with_capacity(self.pending_files.len());
+        for (i, p) in self.pending.iter().enumerate() {
+            if !there(p) {
+                continue;
+            }
+            let hit = hit(i, p);
+            best.entry(file_key(&p.name))
+                .and_modify(|b| *b = (*b).max(hit))
+                .or_insert(hit);
+        }
+        for hit in best.into_values() {
+            top.offer(hit);
+        }
     }
 
     /// What a search of the `k` best against `query` reads: every segment
@@ -1573,7 +2076,8 @@ impl Store {
     /// [`slice_blocks`](Store::slice_blocks) blocks, those whose rows all
     /// died left out once the segment is checked. Below a path (`under`),
     /// a segment that holds none of its rows is left out, and the rows of
-    /// the others elsewhere are passed over as the dead are.
+    /// the others elsewhere are passed over as the dead are: whole files,
+    /// as the dead are.
     ///
     /// # Errors
     /// A segment's file that cannot be opened, or its names read.
@@ -1622,10 +2126,22 @@ impl Store {
                 }
                 from = to;
             }
+            // Where a row is not a file's alone, where its files begin.
+            let starts = if shape.files < segment.rows {
+                Some(
+                    Parts::of(segment.rows, row_bytes, shape.names_len)
+                        .context("a segment's parts are not its length")?
+                        .starts,
+                )
+            } else {
+                None
+            };
             reads.push(SegmentRead {
                 at,
                 number: segment.number,
                 file,
+                rows: segment.rows,
+                starts,
                 dead: dead.into_boxed_slice(),
                 verifying,
                 vectors_hash: shape.vectors_hash,
@@ -1749,7 +2265,11 @@ struct SegmentRead {
     at: usize,
     number: u64,
     file: File,
-    /// Its dead rows as the search began.
+    rows: u32,
+    /// Where its starts are in its file, where a row is not a file's
+    /// alone: its rows are then scored by file ([`Plan::scan`]).
+    starts: Option<u64>,
+    /// Its dead rows as the search began: whole files.
     dead: Box<[(u32, u32)]>,
     /// Its vectors are checked as they are read: every block read, those
     /// whose rows all died too.
@@ -1767,8 +2287,8 @@ struct Slice {
     to: u32,
 }
 
-/// What a slice found: its best `k` rows, and the hash of each block it
-/// read, in order, where its segment is checked.
+/// What a slice found: the best row of each of its best `k` files, and the
+/// hash of each block it read, in order, where its segment is checked.
 struct Found {
     hits: Vec<Hit>,
     blocks: Vec<[u8; 32]>,
@@ -1794,79 +2314,213 @@ impl Plan {
     }
 
     /// Slice `s` read by blocks into one buffer, each live row scored by
-    /// `score`, the best `k` kept. Inlined where it is called, so that the
-    /// AVX2 entry compiles it, and the scores within, for AVX2.
+    /// `score`, the best `k` files kept, each by its best row. A file's
+    /// rows are one run (in the order of their names), scored by the slice
+    /// where it begins, to its end, past the slice's where it goes on: a
+    /// file is found once, by one slice, and its best row is the best of
+    /// those it holds. Where each row is a file's alone (the segment's
+    /// files are its rows), its starts are not read. The blocks of the
+    /// slice's rows are hashed where its segment is checked, those after
+    /// them never (their slice's are). Inlined where it is called, so that
+    /// the AVX2 entry compiles it, and the scores within, for AVX2.
     #[inline(always)]
     #[allow(clippy::inline_always)] // Inlined into the AVX2 entry, it is compiled for AVX2.
     fn scan(&self, s: usize, cancel: &CancelToken, score: impl Fn(&[u8]) -> f32) -> Result<Found> {
         let Slice { read, from, to } = self.slices[s];
         let read = &self.reads[read];
         let row_bytes = self.row_bytes;
+        // The rows scored: those of the files that begin in the slice.
+        let (first, last, mut starts) = match read.starts {
+            None => (from, to, None),
+            Some(at) => {
+                let mut bits = Starts::new(&read.file, at, read.rows);
+                let first = bits.next(from)?.min(to);
+                let last = if first < to { bits.next(to)? } else { to };
+                (first, last, Some(bits))
+            }
+        };
+        if first == last && !read.verifying {
+            return Ok(Found {
+                hits: Vec::new(),
+                blocks: Vec::new(),
+            });
+        }
+        // The blocks read: from the first scored, or the slice's first
+        // where they are hashed.
+        let read_from = if read.verifying {
+            from
+        } else {
+            from + (first - from) / self.block_rows * self.block_rows
+        };
+        let read_to = if read.verifying { last.max(to) } else { last };
         let mut buf = Lent {
             plan: self,
             buf: self.buffers.lock().pop().unwrap_or_default(),
         };
-        let size = self.block_rows.min(to - from) as usize * row_bytes;
+        let size = self.block_rows.min(read_to - read_from) as usize * row_bytes;
         if buf.buf.len() < size {
             buf.buf.resize(size, 0);
         }
-        let mut top = Top::new(self.k, (to - from) as usize);
+        let mut top = Top::new(self.k, (last - first) as usize);
         let mut blocks = Vec::new();
+        // The best row of the file scored, and the row the next begins at.
+        let mut best: Option<Hit> = None;
+        let mut next = first;
         let dead = &read.dead;
-        let mut d = dead.partition_point(|&(_, e)| e <= from);
-        let mut row = from;
-        while row < to {
+        let mut d = dead.partition_point(|&(_, e)| e <= read_from);
+        let mut row = read_from;
+        while row < read_to {
             if cancel.is_cancelled() {
                 return Err(Cancelled.into());
             }
-            let end = row.saturating_add(self.block_rows).min(to);
+            // A slice's blocks end at its end: its rows are whole blocks
+            // from row 0.
+            let end = row.saturating_add(self.block_rows).min(read_to);
+            let hashed = read.verifying && row < to;
             while d < dead.len() && dead[d].1 <= row {
                 d += 1;
             }
             let all_dead = dead.get(d).is_some_and(|&(s, e)| s <= row && e >= end);
-            if all_dead && !read.verifying {
+            if all_dead && !hashed {
                 row = end;
                 continue;
             }
             let bytes = &mut buf.buf[..(end - row) as usize * row_bytes];
             read_exact_at(&read.file, bytes, names_at(row, row_bytes))?;
-            if read.verifying {
+            if hashed {
                 blocks.push(*blake3::hash(bytes).as_bytes());
             }
-            let mut at = row;
+            let stop = end.min(last);
+            let mut at = row.max(first);
             let mut j = d;
-            while at < end {
+            while at < stop {
                 while j < dead.len() && dead[j].1 <= at {
                     j += 1;
                 }
                 let live_end = match dead.get(j) {
                     Some(&(s, e)) if s <= at => {
-                        at = e.min(end);
+                        at = e.min(stop);
                         continue;
                     }
-                    Some(&(s, _)) => s.min(end),
-                    None => end,
+                    Some(&(s, _)) => s.min(stop),
+                    None => stop,
                 };
                 let lo = (at - row) as usize * row_bytes;
                 let hi = (live_end - row) as usize * row_bytes;
-                for (r, bytes) in (at..live_end).zip(bytes[lo..hi].chunks_exact(row_bytes)) {
-                    let s = score(bytes);
-                    if s >= top.floor {
-                        top.offer(Hit {
-                            score: s,
-                            segment: read.number,
-                            row: r,
-                        });
+                let rows = (at..live_end).zip(bytes[lo..hi].chunks_exact(row_bytes));
+                if let Some(bits) = &mut starts {
+                    for (r, bytes) in rows {
+                        if r >= next {
+                            // A file begins at `next` or after it, up to
+                            // `r`, which is its: the last one's best is
+                            // known.
+                            if let Some(hit) = best.take() {
+                                top.offer(hit);
+                            }
+                            next = bits.next(r + 1)?;
+                        }
+                        let s = score(bytes);
+                        // Of two rows of a file that score alike, the
+                        // first.
+                        if s >= top.floor && best.is_none_or(|b| s > b.score) {
+                            best = Some(Hit {
+                                score: s,
+                                segment: read.number,
+                                row: r,
+                            });
+                        }
+                    }
+                } else {
+                    for (r, bytes) in rows {
+                        let s = score(bytes);
+                        if s >= top.floor {
+                            top.offer(Hit {
+                                score: s,
+                                segment: read.number,
+                                row: r,
+                            });
+                        }
                     }
                 }
                 at = live_end;
             }
             row = end;
         }
+        if let Some(hit) = best {
+            top.offer(hit);
+        }
         Ok(Found {
             hits: top.into_hits(),
             blocks,
         })
+    }
+}
+
+/// The starts of a segment's rows (a bit a row, set where a file begins)
+/// read from its file a few words at a time, as a slice asks.
+struct Starts<'a> {
+    file: &'a File,
+    /// Where its words are in the file.
+    at: u64,
+    rows: u32,
+    /// The words read, from word `first`.
+    words: Vec<u64>,
+    first: u32,
+    bytes: Vec<u8>,
+}
+
+impl<'a> Starts<'a> {
+    /// The words read at once: a file of more rows is rare, and a slice
+    /// asks for the words of its rows and a few after them.
+    const WORDS: u32 = 64;
+
+    fn new(file: &'a File, at: u64, rows: u32) -> Starts<'a> {
+        Starts {
+            file,
+            at,
+            rows,
+            words: Vec::new(),
+            first: 0,
+            bytes: Vec::new(),
+        }
+    }
+
+    /// The first row at `row` or after it where a file begins; the rows'
+    /// count where none does.
+    ///
+    /// # Errors
+    /// A read that fails.
+    fn next(&mut self, mut row: u32) -> Result<u32> {
+        while row < self.rows {
+            let w = row / 64;
+            if w < self.first || w - self.first >= self.words.len() as u32 {
+                self.load(w)?;
+            }
+            // The bits past the rows' are clear (`read_shape`).
+            let word = self.words[(w - self.first) as usize] >> (row % 64);
+            if word != 0 {
+                return Ok(row + word.trailing_zeros());
+            }
+            row = (w + 1) * 64;
+        }
+        Ok(self.rows)
+    }
+
+    /// Words from word `w`.
+    fn load(&mut self, w: u32) -> Result<()> {
+        let n = Self::WORDS.min(self.rows.div_ceil(64) - w) as usize;
+        self.bytes.resize(8 * n, 0);
+        read_exact_at(self.file, &mut self.bytes, self.at + 8 * u64::from(w))?;
+        self.words.clear();
+        self.words.extend(
+            self.bytes
+                .as_chunks::<8>()
+                .0
+                .iter()
+                .map(|b| u64::from_le_bytes(*b)),
+        );
+        self.first = w;
+        Ok(())
     }
 }
 
@@ -1884,6 +2538,16 @@ impl Files {
             ),
         })
     }
+}
+
+/// A file a search found: its path under the root, its best row's score,
+/// and that row's passage's range in its text, where its rows are
+/// passages ([`Store::add_files`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Nearest {
+    pub path: PathBuf,
+    pub score: f32,
+    pub range: Option<Range<u32>>,
 }
 
 /// A row in the running: its score and where it is.
@@ -2036,7 +2700,7 @@ fn kill(dead: &mut Vec<(u32, u32)>, from: u32, to: u32) -> u32 {
 /// A path under the root and what is below it, as their names are found
 /// among a segment's.
 struct Under {
-    /// Its own name.
+    /// Its own key: the file's whose rows are its own.
     key: Vec<u8>,
     /// What every name below it starts with: its own and `/`.
     below: Vec<u8>,
@@ -2049,21 +2713,69 @@ impl Under {
     /// `None` for the root: every row.
     fn of(path: &Path) -> Result<Option<Under>> {
         let key = key_of(path)
+            .filter(|key| !key.contains(&0))
             .ok_or_else(|| anyhow!("{} is not a path under the root", path.display()))?;
-        if key.is_empty() {
-            return Ok(None);
-        }
+        Ok((!key.is_empty()).then(|| Under::at(key)))
+    }
+
+    /// The path of `key` (not empty) and what is below it.
+    fn at(key: Vec<u8>) -> Under {
         let mut below = key.clone();
         below.push(b'/');
         let mut after = key.clone();
         after.push(b'/' + 1);
-        Ok(Some(Under { key, below, after }))
+        Under { key, below, after }
     }
 
-    /// Whether `key` names its path or one below it.
+    /// Whether the file of `key` is its path or below it.
     fn holds(&self, key: &[u8]) -> bool {
         *key == *self.key || key.starts_with(&self.below)
     }
+}
+
+/// The key of `path`, a file under the root.
+///
+/// # Errors
+/// A path that is not under the root (absolute, or with `..`), the root
+/// itself, a name with a NUL byte (no system's).
+fn key_under(path: &Path) -> Result<Vec<u8>> {
+    key_of(path)
+        .filter(|key| !key.is_empty() && !key.contains(&0))
+        .ok_or_else(|| anyhow!("{} is not a path under the root", path.display()))
+}
+
+/// The bytes a passage's range adds to its file's key in a row's name: a
+/// NUL, then its start and its end.
+const PASSAGE: usize = 9;
+
+/// The name of the row of a passage of the file of `key`: the key, a NUL
+/// byte (in no name, and before `/`: a file's rows are one run, before
+/// what is below it), then the passage's start and end in the file's text
+/// (`u32`s, big-endian: its rows in the order of their passages).
+fn passage_name(key: &[u8], range: &Range<u32>) -> Vec<u8> {
+    let mut name = Vec::with_capacity(key.len() + PASSAGE);
+    name.extend_from_slice(key);
+    name.push(0);
+    name.extend_from_slice(&range.start.to_be_bytes());
+    name.extend_from_slice(&range.end.to_be_bytes());
+    name
+}
+
+/// The key of the file a row's name is of: its bytes before a NUL.
+fn file_key(name: &[u8]) -> &[u8] {
+    name.iter()
+        .position(|b| *b == 0)
+        .map_or(name, |at| &name[..at])
+}
+
+/// The range of the passage a row's name says; `None` for a row that is a
+/// file's alone ([`Store::add`]).
+fn range_of(name: &[u8]) -> Option<Range<u32>> {
+    let at = name.iter().position(|b| *b == 0)?;
+    let tail = name.get(at + 1..)?;
+    let (start, end) = tail.split_first_chunk::<4>()?;
+    let end: &[u8; 4] = end.try_into().ok()?;
+    Some(u32::from_be_bytes(*start)..u32::from_be_bytes(*end))
 }
 
 /// A segment's number, from its file's name.
@@ -2081,6 +2793,7 @@ struct Header {
     dims: u32,
     kind: u8,
     rows: u32,
+    files: u32,
     names_len: u64,
     bloom_words: u64,
     vectors_hash: [u8; 32],
@@ -2098,7 +2811,7 @@ impl Header {
         out.extend_from_slice(&self.dims.to_le_bytes());
         out.extend_from_slice(&[self.kind, 0, 0, 0]);
         out.extend_from_slice(&self.rows.to_le_bytes());
-        out.extend_from_slice(&[0; 4]);
+        out.extend_from_slice(&self.files.to_le_bytes());
         out.extend_from_slice(&self.names_len.to_le_bytes());
         out.extend_from_slice(&self.bloom_words.to_le_bytes());
         out.extend_from_slice(&self.vectors_hash);
@@ -2124,12 +2837,13 @@ impl Header {
         let dims = r.u32()?;
         let [kind, ..] = r.array::<4>()?;
         let rows = r.u32()?;
-        r.array::<4>()?;
+        let files = r.u32()?;
         Some(Header {
             fingerprint,
             dims,
             kind,
             rows,
+            files,
             names_len: r.u64()?,
             bloom_words: r.u64()?,
             vectors_hash: r.array()?,
@@ -2507,18 +3221,21 @@ fn died_since(now: &[(u32, u32)], then: &[(u32, u32)]) -> Vec<(u32, u32)> {
 }
 
 /// A segment being written: its vectors after a header left blank, its
-/// names in a file of their own until the end, its offsets and filter in
-/// memory (ten bytes a row).
+/// names in a file of their own until the end, its offsets, starts and
+/// filter in memory (ten bytes a row and a bit).
 struct Writer {
     main: BufWriter<tempfile::NamedTempFile>,
     names: BufWriter<File>,
     offsets: Vec<u64>,
+    starts: Vec<u64>,
     bloom: Vec<u64>,
     names_len: u64,
     rows: u32,
+    files: u32,
     vectors: BlocksHash,
-    /// The name written last.
+    /// The name written last, and its file's key.
     last: Vec<u8>,
+    last_file: Vec<u8>,
 }
 
 impl Writer {
@@ -2538,51 +3255,65 @@ impl Writer {
             main,
             names,
             offsets,
+            starts: Vec::with_capacity(rows.div_ceil(64)),
             bloom: vec![0; bloom_words(rows)],
             names_len: 0,
             rows: 0,
+            files: 0,
             vectors: BlocksHash::new(block_rows(form.row_bytes()) as usize * form.row_bytes()),
             last: Vec::new(),
+            last_file: Vec::new(),
         })
     }
 
-    /// Add a row; rows come in the order of their names, each once. The
-    /// filter takes its name and each folder above it not taken yet (the
-    /// folder's name and a `/`).
-    fn push(&mut self, key: &[u8], row: &[u8]) -> Result<()> {
-        debug_assert!(self.rows == 0 || *key > *self.last);
+    /// Add a row; rows come in the order of their names, each once. A row
+    /// whose file is not the last row's begins a file: its start is set,
+    /// and the filter takes the file's key and each folder above it not
+    /// taken yet (the folder's name and a `/`).
+    fn push(&mut self, name: &[u8], row: &[u8]) -> Result<()> {
+        debug_assert!(self.rows == 0 || *name > *self.last);
         self.main.write_all(row)?;
         self.vectors.update(row);
-        self.names.write_all(key)?;
-        self.names_len += key.len() as u64;
+        self.names.write_all(name)?;
+        self.names_len += name.len() as u64;
         self.offsets.push(self.names_len);
-        let words = self.bloom.len();
-        for (w, bit) in bloom_bits(words, bloom_hash(key)) {
-            self.bloom[w] |= bit;
+        if self.rows.is_multiple_of(64) {
+            self.starts.push(0);
         }
-        // The folders the last name was not in: those past the bytes the
-        // two names share.
-        let shared = key
-            .iter()
-            .zip(&self.last)
-            .take_while(|(a, b)| a == b)
-            .count();
-        let from = key[..shared]
-            .iter()
-            .rposition(|b| *b == b'/')
-            .map_or(0, |at| at + 1);
-        for (at, _) in key
-            .iter()
-            .enumerate()
-            .skip(from)
-            .filter(|(_, b)| **b == b'/')
-        {
-            for (w, bit) in bloom_bits(words, bloom_hash(&key[..=at])) {
+        let key = file_key(name);
+        if self.rows == 0 || *key != *self.last_file {
+            self.starts[(self.rows / 64) as usize] |= 1 << (self.rows % 64);
+            self.files += 1;
+            let words = self.bloom.len();
+            for (w, bit) in bloom_bits(words, bloom_hash(key)) {
                 self.bloom[w] |= bit;
             }
+            // The folders the last file was not in: those past the bytes
+            // the two keys share.
+            let shared = key
+                .iter()
+                .zip(&self.last_file)
+                .take_while(|(a, b)| a == b)
+                .count();
+            let from = key[..shared]
+                .iter()
+                .rposition(|b| *b == b'/')
+                .map_or(0, |at| at + 1);
+            for (at, _) in key
+                .iter()
+                .enumerate()
+                .skip(from)
+                .filter(|(_, b)| **b == b'/')
+            {
+                for (w, bit) in bloom_bits(words, bloom_hash(&key[..=at])) {
+                    self.bloom[w] |= bit;
+                }
+            }
+            self.last_file.clear();
+            self.last_file.extend_from_slice(key);
         }
         self.last.clear();
-        self.last.extend_from_slice(key);
+        self.last.extend_from_slice(name);
         self.rows = self
             .rows
             .checked_add(1)
@@ -2596,11 +3327,14 @@ impl Writer {
             mut main,
             names,
             offsets,
+            starts,
             bloom,
             names_len,
             rows,
+            files,
             vectors,
             last: _,
+            last_file: _,
         } = self;
         let mut meta = blake3::Hasher::new();
         let mut filter = blake3::Hasher::new();
@@ -2615,18 +3349,15 @@ impl Writer {
             meta.update(&buf[..n]);
             main.write_all(&buf[..n])?;
         }
-        for (words, hasher) in [(&offsets, &mut meta), (&bloom, &mut filter)] {
-            for chunk in words.chunks(STREAM / 8) {
-                let bytes: Vec<u8> = chunk.iter().flat_map(|w| w.to_le_bytes()).collect();
-                hasher.update(&bytes);
-                main.write_all(&bytes)?;
-            }
-        }
+        write_words(&offsets, &mut meta, &mut main)?;
+        write_words(&starts, &mut meta, &mut main)?;
+        write_words(&bloom, &mut filter, &mut main)?;
         let header = Header {
             fingerprint: form.fingerprint,
             dims: form.dims as u32,
             kind: form.kind.tag(),
             rows,
+            files,
             names_len,
             bloom_words: bloom.len() as u64,
             vectors_hash: vectors.finalize(),
@@ -2649,6 +3380,7 @@ impl Writer {
             dead: Vec::new(),
             dead_rows: 0,
             shape: Some(Shape {
+                files,
                 names_len,
                 bloom_words: bloom.len() as u64,
                 vectors_hash: header.vectors_hash,
@@ -2661,6 +3393,16 @@ impl Writer {
         };
         Ok(Staged { file: tmp, segment })
     }
+}
+
+/// `words` written to `out`, little-endian, and hashed by `hasher`.
+fn write_words(words: &[u64], hasher: &mut blake3::Hasher, out: &mut impl Write) -> Result<()> {
+    for chunk in words.chunks(STREAM / 8) {
+        let bytes: Vec<u8> = chunk.iter().flat_map(|w| w.to_le_bytes()).collect();
+        hasher.update(&bytes);
+        out.write_all(&bytes)?;
+    }
+    Ok(())
 }
 
 /// A part of a segment read in order, a buffer at a time, hashed where
@@ -2806,7 +3548,6 @@ impl Source {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::{BTreeMap, HashSet};
     use std::thread::ThreadId;
     use std::time::{Duration, Instant};
 
@@ -3156,11 +3897,12 @@ mod tests {
                 .collect();
             assert_eq!(names, [std::ffi::OsString::from("list")]);
         };
-        // Its names, its offsets (the last, before the filter's one word),
-        // its header.
+        // Its names, its offsets (the last, before its starts' one word
+        // and the filter's), its starts, its header.
         for at in [
-            (|len| len - 8 * 3 - 4 - 2) as fn(u64) -> u64,
-            |len| len - 8 - 3,
+            (|len| len - 8 * 4 - 4 - 2) as fn(u64) -> u64,
+            |len| len - 16 - 3,
+            |len| len - 8 - 8,
             |_| 20,
         ] {
             let (dir, q) = harmed(|p| flip(p, at));
@@ -3422,13 +4164,31 @@ mod tests {
         hits.into_iter().map(|(p, s)| (p, s.to_bits())).collect()
     }
 
-    /// The best `k` of `store` against `query`, every live row scored as
-    /// the store scores it, one at a time, and ordered as it orders them:
-    /// by score, then the later segment (the rows added last), then the
-    /// first row.
-    fn reference(store: &Store, query: &[f32], k: usize) -> Exact {
+    /// A found file with its score's bits: two answers alike are the same
+    /// files in the same order with the same scores and passages.
+    type ExactFile = (PathBuf, u32, Option<Range<u32>>);
+
+    fn exact_files(found: Vec<Nearest>) -> Vec<ExactFile> {
+        found
+            .into_iter()
+            .map(|n| (n.path, n.score.to_bits(), n.range))
+            .collect()
+    }
+
+    /// The best `k` files of `store` against `query`, every live row
+    /// scored as the store scores it, one at a time, each file at its best
+    /// row as the store orders rows: by score, then the later segment (the
+    /// rows added last), then the first row.
+    fn reference_files(store: &Store, query: &[f32], k: usize) -> Vec<ExactFile> {
         let row_bytes = store.row_bytes();
-        let mut all: Vec<(Hit, Vec<u8>)> = Vec::new();
+        let mut best: HashMap<Vec<u8>, (Hit, Vec<u8>)> = HashMap::new();
+        let mut offer = |hit: Hit, name: Vec<u8>| {
+            let key = file_key(&name).to_vec();
+            let better = best.get(&key).is_none_or(|(b, _)| hit > *b);
+            if better {
+                best.insert(key, (hit, name));
+            }
+        };
         for (i, segment) in store.segments.iter().enumerate() {
             if segment.is_damaged() {
                 continue;
@@ -3446,7 +4206,7 @@ mod tests {
                     segment: segment.number,
                     row,
                 };
-                all.push((hit, store.key_at(i, &file, row).unwrap()));
+                offer(hit, store.key_at(i, &file, row).unwrap());
             }
         }
         for (i, p) in store.pending.iter().enumerate() {
@@ -3455,12 +4215,28 @@ mod tests {
                 segment: store.next,
                 row: i as u32,
             };
-            all.push((hit, p.key.to_vec()));
+            offer(hit, p.name.to_vec());
         }
+        let mut all: Vec<(Hit, Vec<u8>)> = best.into_values().collect();
         all.sort_by_key(|a| Reverse(a.0));
         all.truncate(k);
         all.into_iter()
-            .map(|(hit, key)| (path_of(&key), hit.score.to_bits()))
+            .map(|(hit, name)| {
+                (
+                    path_of(file_key(&name)),
+                    hit.score.to_bits(),
+                    range_of(&name),
+                )
+            })
+            .collect()
+    }
+
+    /// The best `k` of `store` against `query`, as
+    /// [`reference_files`] has them, without their passages.
+    fn reference(store: &Store, query: &[f32], k: usize) -> Exact {
+        reference_files(store, query, k)
+            .into_iter()
+            .map(|(path, score, _)| (path, score))
             .collect()
     }
 
@@ -4198,8 +4974,9 @@ mod tests {
     }
 
     /// The paths of the live rows at a path or under it, written and
-    /// added, in the order of their bytes; none for a path not there or
-    /// forgotten; every one for the root.
+    /// added, in the order the store keeps them (their components joined
+    /// by `/`, on every system: Windows' separator sorts otherwise); none
+    /// for a path not there or forgotten; every one for the root.
     #[test]
     fn paths_below_are_the_live_rows_there() {
         let dir = scratch();
@@ -4214,18 +4991,13 @@ mod tests {
             .into_iter()
             .map(|(p, _)| p)
             .collect();
-        let by_bytes = |a: &PathBuf, b: &PathBuf| {
-            a.as_os_str()
-                .as_encoded_bytes()
-                .cmp(b.as_os_str().as_encoded_bytes())
-        };
         for below in BELOW {
             let mut want: Vec<PathBuf> = every
                 .iter()
                 .filter(|p| is_under(p, Path::new(below)))
                 .cloned()
                 .collect();
-            want.sort_by(by_bytes);
+            want.sort_by_key(|p| key_of(p).unwrap());
             assert_eq!(
                 store.paths_below(Path::new(below)).unwrap(),
                 want,
@@ -4239,6 +5011,648 @@ mod tests {
         assert!(store.paths_below(Path::new("dir-4")).unwrap().is_empty());
         for bad in ["/dir-1", "../dir-1"] {
             assert!(store.paths_below(Path::new(bad)).is_err());
+        }
+    }
+
+    /// Passages `0..n` of a file, `100` bytes apart, each `80` long, their
+    /// vectors drawn by `draw`.
+    fn passages(n: usize, mut draw: impl FnMut() -> Vec<f32>) -> Vec<(Range<u32>, Vec<f32>)> {
+        (0..n as u32)
+            .map(|j| (j * 100..j * 100 + 80, draw()))
+            .collect()
+    }
+
+    /// Files of many passages (one of more rows than a slice reads of its
+    /// starts at once, and than any slice holds), files of one row of
+    /// their own, over three segments and rows added since: files added
+    /// again (written, and added), one given no passage, a folder
+    /// forgotten; their vectors drawn from five, so that many rows tie,
+    /// within a file and across files.
+    fn passage_store(dir: &Path, kind: Kind, dims: usize) -> (Store, Vec<Vec<f32>>) {
+        let mut rng = Rng(61);
+        let palette: Vec<Vec<f32>> = (0..5).map(|_| rng.unit(dims)).collect();
+        let mut store = Store::open(dir, PRINT, dims, kind).unwrap();
+        let files = |range: Range<usize>, n: &dyn Fn(usize) -> usize, rng: &mut Rng| {
+            range
+                .map(|i| {
+                    let path = name(i);
+                    (
+                        path,
+                        passages(n(i), || palette[(rng.next() % 5) as usize].clone()),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        store
+            .add_files(&files(0..60, &|i| i * 7 % 37 + 1, &mut rng))
+            .unwrap();
+        store.flush().unwrap();
+        let mut second = files(60..100, &|i| i * 5 % 23 + 1, &mut rng);
+        second.push((
+            PathBuf::from("dir-2/big.txt"),
+            passages(4200, || palette[(rng.next() % 5) as usize].clone()),
+        ));
+        store.add_files(&second).unwrap();
+        store.flush().unwrap();
+        let own: Vec<(PathBuf, Vec<f32>)> = (100..140)
+            .map(|i| (name(i), palette[i % 5].clone()))
+            .collect();
+        store.add(&own).unwrap();
+        store.flush().unwrap();
+        store
+            .add_files(&files(140..160, &|i| i % 9 + 1, &mut rng))
+            .unwrap();
+        let again: Vec<usize> = (0..160).step_by(11).collect();
+        let again: Vec<_> = again
+            .iter()
+            .flat_map(|&i| files(i..i + 1, &|i| i % 4 + 1, &mut rng))
+            .collect();
+        store.add_files(&again).unwrap();
+        store.add_files(&files(141..142, &|_| 3, &mut rng)).unwrap();
+        store.add_files(&[(name(5), Vec::new())]).unwrap();
+        store.forget(&[PathBuf::from("dir-4")]).unwrap();
+        (store, palette)
+    }
+
+    /// `store`'s files below `below`, asked from a job of `pool`.
+    fn nearest_in_pool(
+        pool: &Scheduler,
+        store: &Arc<Store>,
+        query: &[f32],
+        k: usize,
+        below: &str,
+    ) -> Vec<ExactFile> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (store, query, below) = (Arc::clone(store), query.to_vec(), PathBuf::from(below));
+        pool.spawn(Priority::Normal, "test", CancelToken::new(), move || {
+            let found = store.nearest(&query, k, &below, &CancelToken::new());
+            drop(store);
+            tx.send(found.map(exact_files).map_err(|e| e.to_string()))
+                .unwrap();
+        });
+        rx.recv_timeout(Duration::from_secs(120)).unwrap().unwrap()
+    }
+
+    /// Where a file's rows are passages, the answer is the best `k` files,
+    /// each at its best row (the first of its best) with that row's
+    /// passage, to the bit, ties included: the reference's, whatever
+    /// thread read what, by slices of one block (a file's rows over many),
+    /// eight or a segment, below a path or not, its segments checked
+    /// already or read first; each file once; and `paths_below` names each
+    /// file once.
+    #[test]
+    fn files_answer_as_the_reference_ties_included() {
+        let pool = Scheduler::new(4);
+        let none = CancelToken::new();
+        for (kind, dims) in [(Kind::F32, 100), (Kind::Int8, 100)] {
+            let dir = scratch();
+            let (store, palette) = passage_store(dir.path(), kind, dims);
+            assert!(store.pending_files.len() < store.pending.len());
+            let mut rng = Rng(67);
+            let queries: Vec<Vec<f32>> = [palette[0].clone(), palette[1].clone(), rng.unit(dims)]
+                .into_iter()
+                .collect();
+            let mut store = Arc::new(store);
+            for opened in [false, true] {
+                if opened {
+                    Arc::get_mut(&mut store).unwrap().flush().unwrap();
+                    store = Arc::new(Store::open(dir.path(), PRINT, dims, kind).unwrap());
+                }
+                let every: Vec<Vec<ExactFile>> = queries
+                    .iter()
+                    .map(|q| reference_files(&store, q, usize::MAX))
+                    .collect();
+                // Each file once, some at a passage after their first.
+                let mut paths: Vec<PathBuf> = every[0].iter().map(|(p, ..)| p.clone()).collect();
+                assert!(
+                    every[0]
+                        .iter()
+                        .any(|(.., r)| r.as_ref().is_some_and(|r| r.start > 0))
+                );
+                assert!(every[0].iter().any(|(.., r)| r.is_none()));
+                paths.sort_by_key(|p| key_of(p).unwrap());
+                let unique = paths.len();
+                paths.dedup();
+                assert_eq!(paths.len(), unique);
+                assert_eq!(store.paths_below(Path::new("")).unwrap(), paths);
+                assert!(paths.contains(&PathBuf::from("dir-2/big.txt")));
+                assert!(!paths.contains(&name(5)));
+                for blocks in [1, SLICE_BLOCKS, usize::MAX] {
+                    Arc::get_mut(&mut store).unwrap().slice_blocks(blocks);
+                    for (q, every) in queries.iter().zip(&every) {
+                        for below in BELOW {
+                            for k in [1, 7, 10_000] {
+                                let want: Vec<ExactFile> = every
+                                    .iter()
+                                    .filter(|(p, ..)| is_under(p, Path::new(below)))
+                                    .take(k)
+                                    .cloned()
+                                    .collect();
+                                let at = format!(
+                                    "{kind:?}, opened {opened}, {blocks} blocks, {below:?}, k {k}"
+                                );
+                                let here = store.nearest(q, k, Path::new(below), &none).unwrap();
+                                assert_eq!(exact_files(here), want, "{at}, here");
+                                let shared = nearest_in_pool(&pool, &store, q, k, below);
+                                assert_eq!(shared, want, "{at}, shared");
+                                if k != 7 {
+                                    continue;
+                                }
+                                let paths: Exact =
+                                    want.iter().map(|(p, s, _)| (p.clone(), *s)).collect();
+                                let below_search =
+                                    store.search_below(q, k, Path::new(below), &none).unwrap();
+                                assert_eq!(exact(below_search), paths, "{at}, search_below");
+                                if below.is_empty() {
+                                    let search = store.search(q, k, &none).unwrap();
+                                    assert_eq!(exact(search), paths, "{at}, search");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            // Ties cut by `k`: the best of a query in the palette are rows
+            // of many files, all of one score.
+            let top = reference_files(&store, &queries[0], 50);
+            assert!(top.iter().all(|(_, s, _)| *s == top[0].1));
+        }
+    }
+
+    /// The format's number is its magic's.
+    #[test]
+    fn the_layout_is_the_magics_number() {
+        assert_eq!(MAGIC[..6], *b"SKWSEM");
+        let digits = std::str::from_utf8(&MAGIC[6..]).unwrap();
+        assert_eq!(digits.parse::<u32>().unwrap(), LAYOUT);
+    }
+
+    /// The starts of a segment are whole where as many bits are set as it
+    /// has files, the first row's among them, none past its rows.
+    #[test]
+    fn starts_are_checked() {
+        assert!(starts_whole(&[], 0, 0));
+        assert!(starts_whole(&[1], 1, 1));
+        assert!(starts_whole(&[0b1011], 4, 3));
+        assert!(starts_whole(&[1, 1 << 63], 128, 2));
+        assert!(!starts_whole(&[1], 0, 0), "a word too many");
+        assert!(!starts_whole(&[], 1, 1), "a word too few");
+        assert!(!starts_whole(&[0b1010], 4, 2), "the first row begins none");
+        assert!(!starts_whole(&[0b1011], 4, 2), "a file more");
+        assert!(!starts_whole(&[0b1011], 4, 4), "a file fewer");
+        assert!(!starts_whole(&[0b1_0001], 4, 2), "a bit past the rows");
+        assert!(!starts_whole(&[1, 0b11], 65, 3), "a bit past the rows");
+    }
+
+    /// A file's rows take the place of every row it had, written or added,
+    /// passages or one of its own; given twice, the last; given none, it
+    /// is let go of. Files whose names sort beside its rows (a byte 1, a
+    /// space, a dot, a file below it, a `0`) keep theirs. A call with a
+    /// passage that ends before it starts, a name with a NUL or a path
+    /// not under the root changes nothing.
+    #[test]
+    fn a_files_rows_take_the_place_of_all_it_had() {
+        let dims = 8;
+        let mut rng = Rng(71);
+        let none = CancelToken::new();
+        let v: Vec<Vec<f32>> = (0..12).map(|_| rng.unit(dims)).collect();
+        let names = ["a", "a\u{1}", "a b", "a.txt", "a/x", "a0", "b"];
+        let all: Vec<(PathBuf, Vec<(Range<u32>, Vec<f32>)>)> = names
+            .iter()
+            .enumerate()
+            .map(|(i, n)| {
+                (
+                    PathBuf::from(n),
+                    vec![(0..10, v[i].clone()), (10..20, v[i + 1].clone())],
+                )
+            })
+            .collect();
+        for flushed in [false, true] {
+            let dir = scratch();
+            let mut store = Store::open(dir.path(), PRINT, dims, Kind::F32).unwrap();
+            let flush = |store: &mut Store| {
+                if flushed {
+                    store.flush().unwrap();
+                }
+            };
+            store.add_files(&all).unwrap();
+            flush(&mut store);
+            assert_eq!(store.len(), 14);
+            let three = vec![
+                (0..5, v[9].clone()),
+                (5..9, v[10].clone()),
+                (9..9, v[11].clone()),
+            ];
+            store
+                .add_files(&[(PathBuf::from("a"), three.clone())])
+                .unwrap();
+            flush(&mut store);
+            assert_eq!(store.len(), 15);
+            assert_eq!(store.rows_of(Path::new("a")).unwrap(), three);
+            for (n, (_, rows)) in names.iter().zip(&all).skip(1) {
+                assert_eq!(store.rows_of(Path::new(n)).unwrap(), *rows, "{n:?}");
+            }
+            store.add(&[(PathBuf::from("a"), v[0].clone())]).unwrap();
+            flush(&mut store);
+            assert_eq!(
+                store.rows_of(Path::new("a")).unwrap(),
+                [(0..0, v[0].clone())]
+            );
+            assert_eq!(store.len(), 13);
+            store
+                .add_files(&[
+                    (PathBuf::from("a"), three.clone()),
+                    (PathBuf::from("a"), vec![(1..2, v[1].clone())]),
+                ])
+                .unwrap();
+            flush(&mut store);
+            assert_eq!(
+                store.rows_of(Path::new("a")).unwrap(),
+                [(1..2, v[1].clone())]
+            );
+            let len = store.len();
+            for refused in [
+                vec![
+                    (PathBuf::from("b"), Vec::new()),
+                    // Written as a struct: clippy refuses `5..4`.
+                    (
+                        PathBuf::from("c"),
+                        vec![(Range { start: 5, end: 4 }, v[0].clone())],
+                    ),
+                ],
+                vec![
+                    (PathBuf::from("b"), Vec::new()),
+                    (PathBuf::from("a\0b"), three.clone()),
+                ],
+                vec![
+                    (PathBuf::from("b"), Vec::new()),
+                    (PathBuf::from("/c"), three.clone()),
+                ],
+                vec![
+                    (PathBuf::from("b"), Vec::new()),
+                    (PathBuf::from(""), three.clone()),
+                ],
+                vec![
+                    (PathBuf::from("b"), Vec::new()),
+                    (PathBuf::from("c"), vec![(0..1, v[0][..3].to_vec())]),
+                ],
+            ] {
+                assert!(store.add_files(&refused).is_err(), "{refused:?}");
+            }
+            assert!(store.add(&[(PathBuf::from("a\0b"), v[0].clone())]).is_err());
+            assert_eq!(store.len(), len);
+            assert_eq!(store.rows_of(Path::new("b")).unwrap(), all[6].1);
+            store
+                .add_files(&[(PathBuf::from("a b"), Vec::new())])
+                .unwrap();
+            assert!(store.rows_of(Path::new("a b")).unwrap().is_empty());
+            store.forget(&[PathBuf::from("a")]).unwrap();
+            flush(&mut store);
+            let left = ["a\u{1}", "a.txt", "a0", "b"].map(PathBuf::from);
+            assert_eq!(store.paths_below(Path::new("")).unwrap(), left);
+            assert_eq!(store.len(), 8);
+            // Each file once, at its best passage.
+            let found = store.nearest(&v[4], 10, Path::new(""), &none).unwrap();
+            assert_eq!(found[0].path, PathBuf::from("a.txt"));
+            assert_eq!(found[0].range, Some(10..20));
+            let mut paths: Vec<PathBuf> = found.into_iter().map(|n| n.path).collect();
+            paths.sort_by_key(|p| key_of(p).unwrap());
+            assert_eq!(paths, left);
+            if flushed {
+                let store = Store::open(dir.path(), PRINT, dims, Kind::F32).unwrap();
+                assert_eq!(store.paths_below(Path::new("")).unwrap(), left);
+                assert_eq!(store.rows_of(Path::new("a0")).unwrap(), all[5].1);
+            }
+        }
+    }
+
+    /// A file's rows come back in the order of their passages, each its
+    /// range and its vector as kept: an `f32` one as given, an `int8` one
+    /// within half its scale of it; one of its own with an empty range;
+    /// written, added, or read from a segment not checked yet (checked
+    /// first). Its vectors damaged, the segment is left out.
+    #[test]
+    fn rows_of_a_file_come_back_as_kept() {
+        for kind in [Kind::F32, Kind::Int8] {
+            let dir = scratch();
+            let dims = 24;
+            let mut rng = Rng(79);
+            let mut store = Store::open(dir.path(), PRINT, dims, kind).unwrap();
+            let f = passages(9, || rng.unit(dims));
+            let mut shuffled = f.clone();
+            shuffled.reverse();
+            let own = rng.unit(dims);
+            store
+                .add_files(&[(PathBuf::from("dir/f"), shuffled)])
+                .unwrap();
+            store.add(&[(PathBuf::from("dir/g"), own.clone())]).unwrap();
+            let kept = |rows: &[(Range<u32>, Vec<f32>)]| -> Vec<(Range<u32>, Vec<f32>)> {
+                rows.iter()
+                    .map(|(r, v)| (r.clone(), as_kept(kind, v)))
+                    .collect()
+            };
+            let check = |store: &Store| {
+                let rows = store.rows_of(Path::new("dir/f")).unwrap();
+                assert_eq!(rows, kept(&f));
+                for ((_, got), (_, given)) in rows.iter().zip(&f) {
+                    let scale = given.iter().fold(0f32, |m, x| m.max(x.abs())) / 127.0;
+                    for (a, b) in got.iter().zip(given) {
+                        match kind {
+                            Kind::F32 => assert_eq!(a.to_bits(), b.to_bits()),
+                            Kind::Int8 => assert!((a - b).abs() <= scale / 2.0 + 1e-6),
+                        }
+                    }
+                }
+                assert_eq!(
+                    store.rows_of(Path::new("dir/g")).unwrap(),
+                    kept(&[(0..0, own.clone())])
+                );
+                assert!(store.rows_of(Path::new("dir")).unwrap().is_empty());
+                assert!(store.rows_of(Path::new("nowhere")).unwrap().is_empty());
+            };
+            check(&store);
+            store.flush().unwrap();
+            check(&store);
+            let store = Store::open(dir.path(), PRINT, dims, kind).unwrap();
+            assert!(!store.segments[0].verified.load(Atomic::Relaxed));
+            check(&store);
+            assert!(store.segments[0].verified.load(Atomic::Relaxed));
+            assert!(store.rows_of(Path::new("/dir/f")).is_err());
+            assert!(store.rows_of(Path::new("")).is_err());
+            flip(&dir.path().join("0.vec"), |_| HEADER as u64 + 5);
+            let store = Store::open(dir.path(), PRINT, dims, kind).unwrap();
+            assert!(store.rows_of(Path::new("dir/f")).is_err());
+            assert!(!store.holds());
+            assert!(store.rows_of(Path::new("dir/f")).unwrap().is_empty());
+        }
+    }
+
+    /// A file or a folder moved takes its rows along, written and added:
+    /// each its passage and its vector's bytes, so that every answer is
+    /// the same to the bit, its paths renamed; what was at the place it
+    /// went is let go of, and files beside it (a name it begins, one that
+    /// begins it) stay. Moved to itself, or from nowhere, nothing changes.
+    #[test]
+    fn rows_moved_keep_their_vectors_to_the_bit() {
+        for kind in [Kind::F32, Kind::Int8] {
+            for flushed in [false, true] {
+                let dir = scratch();
+                let dims = 16;
+                let mut rng = Rng(73);
+                let none = CancelToken::new();
+                let mut store = Store::open(dir.path(), PRINT, dims, kind).unwrap();
+                let names = [
+                    "dir-1/a",
+                    "dir-1/b/c",
+                    "dir-1/b/d",
+                    "dir-1.txt",
+                    "dir-10/e",
+                    "moved/a",
+                    "moved/dir/old",
+                    "other/f",
+                ];
+                let files: Vec<(PathBuf, Vec<(Range<u32>, Vec<f32>)>)> = names
+                    .iter()
+                    .enumerate()
+                    .map(|(i, n)| (PathBuf::from(n), passages(i % 3 + 1, || rng.unit(dims))))
+                    .collect();
+                store.add_files(&files).unwrap();
+                if flushed {
+                    store.flush().unwrap();
+                }
+                let added = passages(2, || rng.unit(dims));
+                store
+                    .add_files(&[(PathBuf::from("dir-1/b/new"), added)])
+                    .unwrap();
+                let rows = |store: &Store, path: &str| store.rows_of(Path::new(path)).unwrap();
+                let before: HashMap<&str, Vec<(Range<u32>, Vec<f32>)>> = names
+                    .iter()
+                    .chain(&["dir-1/b/new"])
+                    .map(|n| (*n, rows(&store, n)))
+                    .collect();
+                let queries: Vec<Vec<f32>> = (0..4).map(|_| rng.unit(dims)).collect();
+                let answers = |store: &Store| -> Vec<Vec<ExactFile>> {
+                    queries
+                        .iter()
+                        .map(|q| {
+                            let mut found =
+                                exact_files(store.nearest(q, 100, Path::new(""), &none).unwrap());
+                            found.sort_by(|a, b| a.0.cmp(&b.0));
+                            found
+                        })
+                        .collect()
+                };
+                let then = answers(&store);
+                let len = store.len();
+                store
+                    .move_rows(Path::new("dir-1/a"), Path::new("dir-1/a"))
+                    .unwrap();
+                store
+                    .move_rows(Path::new("nowhere"), Path::new("dir-1/a"))
+                    .unwrap();
+                assert_eq!(answers(&store), then);
+                store
+                    .move_rows(Path::new("dir-1/a"), Path::new("moved/a"))
+                    .unwrap();
+                store
+                    .move_rows(Path::new("dir-1"), Path::new("moved/dir"))
+                    .unwrap();
+                let renamed = |path: &Path| -> PathBuf {
+                    if path == Path::new("dir-1/a") {
+                        PathBuf::from("moved/a")
+                    } else if let Ok(rest) = path.strip_prefix("dir-1") {
+                        Path::new("moved/dir").join(rest)
+                    } else {
+                        path.to_owned()
+                    }
+                };
+                let want: Vec<Vec<ExactFile>> = then
+                    .iter()
+                    .map(|found| {
+                        let mut found: Vec<ExactFile> = found
+                            .iter()
+                            .filter(|(p, ..)| p != Path::new("moved/a"))
+                            .map(|(p, s, r)| (renamed(p), *s, r.clone()))
+                            .collect();
+                        found.sort_by(|a, b| a.0.cmp(&b.0));
+                        found
+                    })
+                    .collect();
+                assert_eq!(answers(&store), want);
+                assert_eq!(rows(&store, "moved/a"), before["dir-1/a"]);
+                for n in ["b/c", "b/d", "b/new"] {
+                    assert_eq!(
+                        rows(&store, &format!("moved/dir/{n}")),
+                        before[format!("dir-1/{n}").as_str()]
+                    );
+                }
+                for n in ["dir-1.txt", "dir-10/e", "moved/dir/old", "other/f"] {
+                    assert_eq!(rows(&store, n), before[n], "{n}");
+                }
+                assert!(store.paths_below(Path::new("dir-1")).unwrap().is_empty());
+                assert_eq!(store.len(), len - before["moved/a"].len() as u64);
+                assert!(
+                    store
+                        .move_rows(Path::new("/dir-1"), Path::new("x"))
+                        .is_err()
+                );
+                assert!(store.move_rows(Path::new("x"), Path::new("")).is_err());
+                store.flush().unwrap();
+                let store = Store::open(dir.path(), PRINT, dims, kind).unwrap();
+                assert_eq!(answers(&store), want);
+            }
+        }
+    }
+
+    /// The files of a model: each its passages.
+    type Passages = BTreeMap<PathBuf, Vec<(Range<u32>, Vec<f32>)>>;
+
+    /// The answers of `store` are the brute force's over `model`'s files,
+    /// each at its best passage, as kept, in double precision; it holds
+    /// their rows and names each once.
+    fn check_files(store: &Store, model: &Passages, rng: &mut Rng) {
+        let none = CancelToken::new();
+        for k in [1, 10, 50, 5000] {
+            for _ in 0..4 {
+                let q = rng.unit(store.dims());
+                let found = store.nearest(&q, k, Path::new(""), &none).unwrap();
+                let mut want: Vec<(PathBuf, f32, Range<u32>)> = model
+                    .iter()
+                    .map(|(path, rows)| {
+                        let (range, s) = rows
+                            .iter()
+                            .map(|(r, v)| {
+                                let s: f64 = as_kept(store.kind(), v)
+                                    .iter()
+                                    .zip(&q)
+                                    .map(|(a, b)| f64::from(*a) * f64::from(*b))
+                                    .sum();
+                                (r.clone(), s)
+                            })
+                            .max_by(|a, b| a.1.total_cmp(&b.1))
+                            .unwrap();
+                        (path.clone(), s as f32, range)
+                    })
+                    .collect();
+                want.sort_by(|a, b| b.1.total_cmp(&a.1));
+                want.truncate(k);
+                let got: Vec<(PathBuf, f32)> =
+                    found.iter().map(|n| (n.path.clone(), n.score)).collect();
+                let paths: Vec<(PathBuf, f32)> =
+                    want.iter().map(|(p, s, _)| (p.clone(), *s)).collect();
+                same(&got, &paths);
+                for (n, (p, _, r)) in found.iter().zip(&want) {
+                    if n.path == *p {
+                        assert_eq!(n.range.as_ref(), Some(r), "{p:?}");
+                    }
+                }
+            }
+        }
+        let rows: usize = model.values().map(Vec::len).sum();
+        assert_eq!(store.len(), rows as u64);
+        assert_eq!(store.paths_below(Path::new("")).unwrap().len(), model.len());
+    }
+
+    /// One change a merge races with, of files of passages: a file added,
+    /// one added again (more passages or fewer), one forgotten, a folder
+    /// forgotten, a file moved, a flush.
+    fn change_files(store: &mut Store, model: &mut Passages, rng: &mut Rng, dims: usize) {
+        let pick = |model: &Passages, rng: &mut Rng| {
+            let len = model.len() as u64;
+            (len > 0).then(|| {
+                model
+                    .keys()
+                    .nth((rng.next() % len) as usize)
+                    .unwrap()
+                    .clone()
+            })
+        };
+        match rng.next() % 14 {
+            0..=2 => {
+                let path = name(1000 + (rng.next() % 1000) as usize);
+                let rows = passages(1 + (rng.next() % 6) as usize, || rng.unit(dims));
+                store.add_files(&[(path.clone(), rows.clone())]).unwrap();
+                model.insert(path, rows);
+            }
+            3..=6 => {
+                if let Some(path) = pick(model, rng) {
+                    let rows = passages(1 + (rng.next() % 6) as usize, || rng.unit(dims));
+                    store.add_files(&[(path.clone(), rows.clone())]).unwrap();
+                    model.insert(path, rows);
+                }
+            }
+            7..=8 => {
+                if let Some(path) = pick(model, rng) {
+                    store.forget(std::slice::from_ref(&path)).unwrap();
+                    model.remove(&path);
+                }
+            }
+            9 => {
+                let folder = PathBuf::from(format!("dir-{}", rng.next() % 7));
+                store.forget(std::slice::from_ref(&folder)).unwrap();
+                model.retain(|p, _| !p.starts_with(&folder));
+            }
+            10..=11 => {
+                if let Some(path) = pick(model, rng) {
+                    let to = name(2000 + (rng.next() % 1000) as usize);
+                    store.move_rows(&path, &to).unwrap();
+                    let rows = model.remove(&path).unwrap();
+                    model.insert(to, rows);
+                }
+            }
+            _ => store.flush().unwrap(),
+        }
+    }
+
+    /// Files of passages added, added again, moved and forgotten while a
+    /// merge apart writes: the store answers as the brute force over the
+    /// files that live, before and after it is opened again, and its
+    /// folder holds its list and segments alone.
+    #[test]
+    fn a_merge_apart_keeps_the_passages_changed_meanwhile() {
+        for (seed, kind) in [(5, Kind::F32), (6, Kind::Int8), (7, Kind::F32)] {
+            let dir = scratch();
+            let dims = 12;
+            let mut rng = Rng(seed);
+            let mut model = Passages::new();
+            let mut store = Store::open(dir.path(), PRINT, dims, kind).unwrap();
+            for s in 0..12 {
+                let files: Vec<(PathBuf, Vec<(Range<u32>, Vec<f32>)>)> = (s * 50..s * 50 + 25 + s)
+                    .map(|i| (name(i), passages(i % 5 + 1, || rng.unit(dims))))
+                    .collect();
+                store.add_files(&files).unwrap();
+                model.extend(files);
+                store.flush().unwrap();
+            }
+            assert!(store.merge_due());
+            let lock = Arc::new(RwLock::new(store));
+            let model = Arc::new(Mutex::new(model));
+            let acts = Arc::new(AtomicU64::new(0));
+            let (held, kept, acted) = (Arc::clone(&lock), Arc::clone(&model), Arc::clone(&acts));
+            let mut ops = Rng(seed + 100);
+            while_merging(move |_| {
+                if acted.load(Atomic::Relaxed) >= 12 || !ops.next().is_multiple_of(40) {
+                    return;
+                }
+                acted.fetch_add(1, Atomic::Relaxed);
+                let mut store = held.try_write().expect("the merge holds no lock");
+                let mut model = kept.lock();
+                for _ in 0..4 {
+                    change_files(&mut store, &mut model, &mut ops, dims);
+                }
+            });
+            let merged = Store::merge_apart(|| Some(lock.write()), &CancelToken::new());
+            while_merging(|_| {});
+            assert!(merged.unwrap());
+            assert!(acts.load(Atomic::Relaxed) >= 4, "changed while merging");
+            let model = model.lock().clone();
+            let mut store = lock.write();
+            check_files(&store, &model, &mut rng);
+            store.flush().unwrap();
+            holds_its_files_alone(dir.path(), &store);
+            let store = Store::open(dir.path(), PRINT, dims, kind).unwrap();
+            assert!(store.holds());
+            check_files(&store, &model, &mut rng);
         }
     }
 }
