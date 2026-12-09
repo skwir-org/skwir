@@ -9,7 +9,8 @@ Similar by meaning; the budgets. Not built: Find Similar by looks and
 pictures (step F), the dense tier (step E), a passage shown beside a
 file found by it.
 Amended 2026-12-08 (below, "Amendments"): the model measured and chosen,
-the search exact and nothing memory-mapped, the user's choice; and
+the search exact and nothing memory-mapped, vectors of 256 int8 columns,
+the user's choices; and
 2026-12-09: `like:`, texts' passages, several rows a file.
 Amends ADR-026 (hints gain a proof and a score) and takes Phase 7's
 `semantic` and `models-small` items. Brought up to date 2026-12-01: the
@@ -131,11 +132,14 @@ Each cell is hit@10 / P@10 / MRR@10. Load times ran under machine loads up to
    reads a root's vectors from the disk by blocks into one buffer.
 3. **The search is exact** (decision 4), the user's choice: every vector
    of the root is compared with the query's, the best kept in a bounded
-   heap; vectors are kept as the model makes them (f32, all its
-   columns). Fewer columns (the model was trained for its first 256:
-   −0.00 to −0.02 above), int8 (no loss measured on this set), a 1-bit
-   prefilter rescored exactly, or an approximate index, are the user's
-   to choose from measurements of their cost and gain, not taken before.
+   heap. Vectors are kept as the user chose the same day (ADR-093 as
+   amended 2026-12-08): the model's first 256 columns, for which it was
+   trained (−0.00 to −0.02 above), each vector as int8 with one `f32`
+   scale (`store::Kind::Int8`: no loss measured on this set; 3.6 to 3.9
+   times smaller than `f32`, recall@50 0.986 to 0.995 of `f32`'s on
+   random vectors, `docs/STATUS-LOG.md`, 2026-12-08). A 1-bit prefilter
+   rescored exactly, or an approximate index, are the user's to choose
+   from measurements of their cost and gain, not taken before.
 
 ### 2026-12-09: `like:`, texts' passages, several rows a file
 
