@@ -1418,6 +1418,10 @@ impl Harvest {
         let mut lost = false;
         // Every index past its room: nothing more is read.
         let mut full = false;
+        // The indexes past their room while another has room, each with
+        // where in the run's order it went ([`leave`]): handed nothing
+        // more, and holding every file no more.
+        let mut left: Vec<(&'static str, usize)> = Vec::new();
         // Forgotten since it began, here or in another Skwir: nothing it
         // read is kept, its record nor its proof.
         let mut dropped = false;
@@ -1440,9 +1444,29 @@ impl Harvest {
                     break;
                 }
             }
-            if indexers.iter().all(|i| i.room_left() == 0) {
-                full = true;
-                break;
+            // Every index past its room (`Indexer::room_left`): the run
+            // stops learning. One past its room while another has some
+            // leaves the run there, and goes on from there once room is
+            // made, as one that came.
+            {
+                let staying: Vec<&Arc<dyn Indexer>> = indexers
+                    .iter()
+                    .filter(|i| !left.iter().any(|(id, _)| *id == i.id()))
+                    .collect();
+                let roomless: Vec<&'static str> = staying
+                    .iter()
+                    .filter(|i| i.room_left() == 0)
+                    .map(|i| i.id())
+                    .collect();
+                if roomless.len() == staying.len() {
+                    full = true;
+                    break;
+                }
+                for id in roomless {
+                    left.push((id, at));
+                    record.indexers.retain(|held| held != id);
+                    self.set_status(root, |s| s.indexers.retain(|held| held != id));
+                }
             }
             // Before a batch is read, as after: forgotten, or another drive
             // at its path.
@@ -1476,6 +1500,7 @@ impl Harvest {
                 };
                 let wanting: Vec<Arc<dyn Indexer>> = indexers
                     .iter()
+                    .filter(|i| !left.iter().any(|(id, _)| *id == i.id()))
                     .filter(|i| !only_came || catches(i.id(), rel))
                     .filter(|i| i.wants(name, found.identity.1))
                     .cloned()
@@ -1572,7 +1597,12 @@ impl Harvest {
             }
             // What an index held of a file it can have nothing of now goes,
             // made durable before the record says the file not read.
-            for indexer in &indexers {
+            let staying = || {
+                indexers
+                    .iter()
+                    .filter(|i| !left.iter().any(|(id, _)| *id == i.id()))
+            };
+            for indexer in staying() {
                 let paths = handing.let_go_by(indexer.as_ref());
                 if !paths.is_empty() {
                     indexer.forget(root, &paths);
@@ -1581,7 +1611,7 @@ impl Harvest {
             }
             if !handing.is_empty() {
                 let mut kept = true;
-                for indexer in &indexers {
+                for indexer in staying() {
                     let wanted = handing.to(indexer.as_ref());
                     if wanted.is_empty() {
                         continue;
@@ -1615,6 +1645,7 @@ impl Harvest {
                         to_read[..at].last().map(|(rel, ..)| *rel),
                     );
                 }
+                leave(&mut record, &left, &to_read);
                 // Nor written where the drive at its path went or is another
                 // now (its index let go of while the batch was handed), as
                 // before a batch: what the record would say read, the index
@@ -1658,6 +1689,7 @@ impl Harvest {
         } else {
             summary.whole = false;
         }
+        leave(&mut record, &left, &to_read);
         let (read, unread) = record.counts();
         summary.read += to_read.iter().take(at).count() as u64;
         summary.unread += unread;
@@ -1773,6 +1805,44 @@ fn caught_up_to(
                 }
                 None => record.catching.push(((*id).to_owned(), last.clone())),
             }
+        }
+    }
+}
+
+/// What the indexes that left the run (`left`: each past its room while
+/// another had room, with where in the run's order it went) hold, in the
+/// record: not every file, and every file before the first said read they
+/// were not handed, from where the next run goes on for them, as for an
+/// index that came ([`Record::catching`]). Back where it must be: what
+/// comes after is said read for the others. What the record says not read
+/// is read again for every index anyway. Asked before the record is
+/// written, after what they were handed is made durable ([`checkpoint`]).
+fn leave(
+    record: &mut Record,
+    left: &[(&'static str, usize)],
+    to_read: &[(&PathBuf, &Found, bool)],
+) {
+    for (id, at) in left {
+        record.indexers.retain(|held| held != id);
+        record.catching.retain(|(by, _)| by != id);
+        let missed = to_read
+            .iter()
+            .skip(*at)
+            .map(|(rel, ..)| *rel)
+            .find(|rel| record.files.get(*rel).is_some_and(Kept::is_read));
+        let last = match missed {
+            Some(missed) => record
+                .files
+                .range::<Path, _>((
+                    std::ops::Bound::Unbounded,
+                    std::ops::Bound::Excluded(missed.as_path()),
+                ))
+                .next_back(),
+            None => record.files.iter().next_back(),
+        };
+        // None before it: every file read again for it.
+        if let Some((last, _)) = last {
+            record.catching.push(((*id).to_owned(), last.clone()));
         }
     }
 }
@@ -5307,6 +5377,88 @@ mod tests {
         let texts = kept.texts.lock();
         assert_eq!(texts[&a], "other");
         assert_eq!(texts[&b], "first");
+    }
+
+    /// An index of its own whose room is a count of files, each file it is
+    /// handed taking one.
+    struct Roomy {
+        index: Arc<Index>,
+        room: std::sync::atomic::AtomicU64,
+    }
+    impl Indexer for Roomy {
+        fn id(&self) -> &'static str {
+            "roomy"
+        }
+        fn keys(&self) -> &'static [&'static str] {
+            &[keys::TEXT]
+        }
+        fn wants(&self, name: &OsStr, size: u64) -> bool {
+            self.index.wants(name, size)
+        }
+        fn index(
+            &self,
+            root: &Path,
+            batch: &[Harvested],
+            cancel: &CancelToken,
+        ) -> anyhow::Result<()> {
+            let taken = batch.len() as u64;
+            let before = self.room.load(Ordering::SeqCst);
+            self.room
+                .store(before.saturating_sub(taken), Ordering::SeqCst);
+            self.index.index(root, batch, cancel)
+        }
+        fn forget(&self, root: &Path, paths: &[PathBuf]) {
+            self.index.forget(root, paths);
+        }
+        fn rename(&self, root: &Path, from: &Path, to: &Path) {
+            self.index.rename(root, from, to);
+        }
+        fn follows_renames(&self) -> bool {
+            true
+        }
+        fn room_left(&self) -> u64 {
+            self.room.load(Ordering::SeqCst)
+        }
+    }
+
+    /// An index past its room while another has room leaves the run there:
+    /// it is handed nothing more and holds every file no more (nothing
+    /// proved for it), while the other reads on and proves its root; once
+    /// room is made, it is handed what it missed, and the other nothing.
+    #[test]
+    fn an_index_past_its_room_among_others_is_handed_nothing_until_room_is_made() {
+        let f = fixture();
+        let kept = Arc::new(Index::default());
+        let h = harvest(&kept);
+        let roomy = Arc::new(Roomy {
+            index: Arc::new(Index::default()),
+            room: std::sync::atomic::AtomicU64::new(u64::MAX),
+        });
+        h.register("roomy", Arc::clone(&roomy) as Arc<dyn Indexer>);
+        assert!(run(&f, &h, &Always).whole);
+        assert_eq!(roomy.index.texts.lock().len(), 2);
+        assert!(h.covering("roomy", &f.root).unwrap().1.proof.proves());
+        // Room for two batches of what came since.
+        let count = BATCH_FILES * 4;
+        many(&f, count, "many");
+        roomy.room.store(BATCH_FILES as u64 * 2, Ordering::SeqCst);
+        assert!(run(&f, &h, &Always).whole);
+        assert_eq!(kept.texts.lock().len(), 2 + count);
+        let held = roomy.index.texts.lock().len();
+        assert!(held < 2 + count, "{held}");
+        assert!(h.covering("kept", &f.root).unwrap().1.proof.proves());
+        assert!(!h.covering("roomy", &f.root).unwrap().1.proof.proves());
+        assert!(!h.status(&f.root).full);
+        // Still none: handed nothing.
+        assert!(run(&f, &h, &Always).whole);
+        assert_eq!(roomy.index.texts.lock().len(), held);
+        // Room made: handed what it missed alone.
+        let batches = kept.batches.load(Ordering::SeqCst);
+        roomy.room.store(u64::MAX, Ordering::SeqCst);
+        assert!(run(&f, &h, &Always).whole);
+        assert_eq!(roomy.index.texts.lock().len(), 2 + count);
+        assert_eq!(kept.batches.load(Ordering::SeqCst), batches);
+        assert!(h.covering("roomy", &f.root).unwrap().1.proof.proves());
     }
 
     /// A file read before that grows past what is read (or whose read now
