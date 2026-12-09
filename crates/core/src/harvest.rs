@@ -1484,6 +1484,12 @@ impl Harvest {
                     continue;
                 }
                 let file_keys = keys_of(&wanting);
+                // Whether the indexes may hold what was read of it before:
+                // where nothing can be read of it now, they let go of it.
+                let held = record
+                    .files
+                    .get(rel)
+                    .is_some_and(|kept| matches!(kept.state, State::Read | State::Stale));
                 let harvested = |fields, streamed| Harvested {
                     path: path.clone(),
                     identity: found.identity,
@@ -1495,7 +1501,7 @@ impl Harvest {
                     handed.push(rel.clone());
                     State::Read
                 } else if found.size > run.scope.max_bytes {
-                    handing.unread(harvested(Vec::new(), Vec::new()), &wanting, only_came);
+                    handing.unread(harvested(Vec::new(), Vec::new()), &wanting, only_came, held);
                     State::TooLarge
                 } else {
                     bytes += found.size;
@@ -1523,7 +1529,12 @@ impl Harvest {
                             break;
                         }
                         Ok(None) => {
-                            handing.unread(harvested(Vec::new(), Vec::new()), &wanting, only_came);
+                            handing.unread(
+                                harvested(Vec::new(), Vec::new()),
+                                &wanting,
+                                only_came,
+                                held,
+                            );
                             State::Failed
                         }
                         // The pace ended the run within the file: not
@@ -1558,6 +1569,15 @@ impl Harvest {
             if forgotten(run.slot, &key) != forgets || self.read_no_more(scope, root) {
                 dropped = true;
                 break;
+            }
+            // What an index held of a file it can have nothing of now goes,
+            // made durable before the record says the file not read.
+            for indexer in &indexers {
+                let paths = handing.let_go_by(indexer.as_ref());
+                if !paths.is_empty() {
+                    indexer.forget(root, &paths);
+                    forgot = true;
+                }
             }
             if !handing.is_empty() {
                 let mut kept = true;
@@ -1772,6 +1792,10 @@ struct Handing {
     /// holds it already, which would take what was read for others' keys as
     /// what it read: no text, and its own let go of.
     caught: Vec<(Harvested, Vec<&'static str>)>,
+    /// What nothing could be read of for the indexes that read what a file
+    /// holds and want it (too large now, a read that failed): what they hold
+    /// of it from before, let go of, as the record says it not read.
+    let_go: Vec<(PathBuf, Vec<&'static str>)>,
 }
 
 impl Handing {
@@ -1795,8 +1819,24 @@ impl Handing {
     }
 
     /// A file nothing could be read of for `wanting` (too large, a read
-    /// that failed): handed unread to the indexes of names among them.
-    fn unread(&mut self, file: Harvested, wanting: &[Arc<dyn Indexer>], only_came: bool) {
+    /// that failed): handed unread to the indexes of names among them; let
+    /// go of by the others where they may hold what was read of it before
+    /// (`held`).
+    fn unread(
+        &mut self,
+        file: Harvested,
+        wanting: &[Arc<dyn Indexer>],
+        only_came: bool,
+        held: bool,
+    ) {
+        let reading: Vec<&'static str> = wanting
+            .iter()
+            .filter(|i| !i.keys().is_empty())
+            .map(|i| i.id())
+            .collect();
+        if held && !reading.is_empty() {
+            self.let_go.push((file.path.clone(), reading));
+        }
         if !only_came {
             self.unread.push(file);
             return;
@@ -1830,6 +1870,16 @@ impl Handing {
                     .is_some_and(|name| indexer.wants(name, file.identity.1))
             })
             .cloned()
+            .collect()
+    }
+
+    /// What `indexer` lets go of in the batch.
+    fn let_go_by(&self, indexer: &dyn Indexer) -> Vec<PathBuf> {
+        let id = indexer.id();
+        self.let_go
+            .iter()
+            .filter(|(_, ids)| ids.contains(&id))
+            .map(|(path, _)| path.clone())
             .collect()
     }
 
@@ -5257,6 +5307,24 @@ mod tests {
         let texts = kept.texts.lock();
         assert_eq!(texts[&a], "other");
         assert_eq!(texts[&b], "first");
+    }
+
+    /// A file read before that grows past what is read (or whose read now
+    /// fails): what an index of its contents held of it goes, so no search
+    /// finds in it what it may no longer hold, and the record says it not
+    /// read.
+    #[test]
+    fn what_cannot_be_read_now_is_let_go_of_by_the_indexes_of_contents() {
+        let f = fixture();
+        let kept = Arc::new(Index::default());
+        let h = harvest(&kept);
+        assert!(run(&f, &h, &Always).whole);
+        let notes = f.root.join(NOTES);
+        assert!(kept.texts.lock().contains_key(&notes));
+        std::fs::write(&notes, "a summer note ".repeat(100)).unwrap();
+        assert!(run(&f, &h, &Always).whole);
+        assert!(!kept.texts.lock().contains_key(&notes));
+        assert_eq!(h.status(&f.root).unread_below(&notes), 1);
     }
 
     /// A rename past the changes kept between two runs: what was read of
