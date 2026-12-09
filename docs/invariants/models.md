@@ -2,16 +2,19 @@
 
 Read this before working on `skwir_core::models`, the `ai`, `suggest`,
 `organize`, `cleaners` or `agent` plugins, `query.ask`, the inference
-helper, or anything that puts a file's name or content in a prompt.
-Binding, like `AGENTS.md`. Reasoning: ADR-093 (providers and the
-helper), ADR-095 (suggestions and plans); the design is
-`docs/indexing-and-ai.md`. Only the cleaners are built (2026-12-01);
-the rules bind what is built.
+helper, model packs (`skwir_platform::packs`), the static model of
+searches by meaning (`skwir_platform::embed`), or anything that puts a
+file's name or content in a prompt. Binding, like `AGENTS.md`.
+Reasoning: ADR-093 (providers, the helper, and packs as amended
+2026-12-08), ADR-094 (the static model), ADR-095 (suggestions and
+plans); the design is `docs/indexing-and-ai.md`. Built: the cleaners
+(2026-12-01), packs and the static model (2026-12-08); the rules bind
+what is built.
 
 - The plugins that ask a model are the AI group's (`ai`, `suggest`,
   `organize`, `agent`; ADR-153 as amended), each off by default. What
-  finds files (`index`, `fulltext`, `semantic`'s first tier) and the
-  cleaners need no model and are not in it: switching AI off never
+  finds files (`index`, `fulltext`, `semantic`'s static tier) and the
+  cleaners ask no provider and are not in it: switching AI off never
   turns a search off. `models` is the 3D models plugin's id.
 
 ## Models are asked by task
@@ -20,6 +23,11 @@ the rules bind what is built.
   (`TextEmbedding`, `ImageEmbedding`, `Chat`, `Ocr`, `Speech`,
   `Describe`); no plugin links a runtime or speaks to a service itself.
   The settings choose the provider per task; Automatic is local only.
+  The one exception is the static model of searches by meaning
+  (ADR-094): a token table and a matrix, read in Skwir's process by
+  `skwir_platform::embed` from its pack, a row at a time by offset,
+  nothing mapped; it asks no provider and nothing leaves the machine.
+  Its dense tier (step E) goes through `Models`.
 - Providers in order: the system's own, installed programs and services
   (Ollama when it answers, never started by Skwir), Skwir's helper, a
   remote. A provider says what it offers now (`offers`), from a probe
@@ -49,9 +57,21 @@ the rules bind what is built.
   listed in `tools/package/programs` and `packages` (in `skwir-ai`, the
   AI group's package), the packages' file lists, the macOS and Windows
   programs; notices made.
-- A model pack is a folder with `model.toml` under `skwir/models/` in
-  the data folders; the catalogue is `tools/models/catalogue.toml`. A
-  pack changes what the helper can answer, never what Skwir does.
+- A model pack is a folder `skwir/models/<id>/` holding `model.toml`
+  and the files it names, found by `skwir_platform::packs` (ADR-093 as
+  amended 2026-12-08) in the user's data folder, the system's, then
+  what a package carries (`share/skwir/models`): the first whole one,
+  its files there at their sizes; one whose manifest does not hold
+  together, names another id or a path out of the pack is left out.
+  There is no catalogue: each plugin offers the packs it needs, its
+  manifest compiled in, its files pinned to a revision with their sizes
+  and hashes (`crates/plugins/semantic/packs/`). A pack made smaller
+  from its original (`[made]`, `packs::shrink`) is the same bytes
+  wherever it is made, and carries the original's licence and a notice
+  of what was changed; it is made only from an original under a licence
+  whose text Skwir carries. A pack changes what a model can answer,
+  never what Skwir does. Skwir removes only a pack in the user's own
+  folder, never one the system or a package put elsewhere.
 
 ## What leaves the machine
 
@@ -62,9 +82,21 @@ the rules bind what is built.
 - `Models::call` refuses a private path (`App::privacy()`, on a worker)
   before anything is read or sent; an agent's call that would leave is
   asked first (`App::ask`); nothing a file names is fetched.
-- The one download is `ai.fetch` of a catalogued pack, the user's
-  act, hash verified, progress shown. A new way to reach the network is
-  an ADR.
+- The one download of a model is a pack its plugin offers, fetched
+  when the user asks (`semantic.fetch`, the Index page's Fetch, the
+  question asked once a start; an agent's call is asked first) through
+  `packs::fetch`: Skwir's copy from its release in
+  `skwir-org/skwir-models`, or its original from its authors', made
+  smaller here, as the plugin's setting says (`semantic.source`), the
+  original read where Skwir's copy cannot be had. Every address is
+  `https` and a redirect never leaves it; nothing else is asked of
+  either server. Each file is checked against its pinned size and hash
+  as it comes, and the pack whole before it is put in place, whichever
+  was read; nothing is left of a fetch that failed. One fetch of a pack
+  at a time, a stopped one included until it ends (a lock beside the
+  pack, `packs::hold`); Activity shows it with the server it reads, and
+  Cancel is seen within a quarter of a second, waiting for a server
+  included. A new way to reach the network is an ADR.
 - The remote's key is a secret: in the keyring (`platform::secrets`),
   typed by the user alone, never a setting's value, an argument, a log
   line or a trace.
