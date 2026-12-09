@@ -425,6 +425,11 @@ fn launch_defaults(
         }
         let lineage = mime::lineage(&target.mime());
         let opener = catalog.default_for_lineage(&lineage);
+        // A Mac opens a file as Finder does, by the system's opener: a
+        // file's own application (Get Info's Open with) is no type's
+        // default.
+        #[cfg(target_os = "macos")]
+        let opener = opener.filter(|_| cache.sources.is_some());
         // A program by its name and its bytes, opened as the user chose
         // (ADR-159, amended: issue #29). Its head is read only where what
         // is done hangs on it.
@@ -1061,6 +1066,21 @@ fn menu(args: &MenuArgs, cache: &Cached, app: &App) -> anyhow::Result<Outcome> {
         args["app"] = serde_json::json!(application.id);
         Invocation::with_args("open_with", &args)
     };
+    // What the system answers (a Mac's) is asked on a worker: this menu
+    // answers from what is known, the next from what is asked now.
+    let unknown: Vec<Mime> = types
+        .iter()
+        .flat_map(mime::lineage)
+        .filter(|m| !catalog.knows(m.as_str()))
+        .collect();
+    if !unknown.is_empty() {
+        let catalog = Arc::clone(&catalog);
+        spawn(app, "open-with.ask", move |_| {
+            for m in &unknown {
+                let _ = catalog.for_type(m.as_str());
+            }
+        });
+    }
     // The default the files share opens them first; without one, Open
     // stays, said again since this answer takes its place.
     let ranked = rank(&catalog, &types);
@@ -1202,8 +1222,12 @@ struct OpenWithArgs {
 struct SetDefaultArgs {
     /// The type, as `image/png`, or `inode/directory` for folders.
     mime: String,
-    /// The application's desktop file ID.
+    /// The application's desktop file ID (a Mac's bundle identifier).
     app: String,
+    /// Whether this takes a default back: what is said then offers Redo
+    /// (a Mac's Undo, whose defaults are the system's, runs this).
+    #[serde(default)]
+    undo: bool,
 }
 
 /// An [`AssociationEdit`] as a command argument: the lines one type has in
@@ -1844,7 +1868,7 @@ fn open_with(args: OpenWithArgs, cache: &Cached, app: &App) -> anyhow::Result<Ou
             if types.any(|m| m != first) {
                 app.notify(NotifyLevel::Error, one_type_at_a_time());
             } else {
-                make_default(app, &cache, first.as_str(), &id);
+                make_default(app, &cache, first.as_str(), &id, false);
             }
         }
         let paths: Vec<PathBuf> = targets.into_iter().map(|t| t.path).collect();
@@ -1956,20 +1980,70 @@ fn not_changed(error: anyhow::Error) -> Words {
     )
 }
 
-/// Make `id` the default for `mime` in the user's lists, and say so with
-/// Undo. On a worker.
-fn make_default(app: &App, cache: &Cached, mime: &str, id: &str) {
-    if catalog(cache).get(id).is_none() {
+/// Make `id` the default for `mime` in the user's lists (a Mac's, the
+/// system's), and say so with Undo, or Redo where this is an `undo`. On
+/// a worker.
+fn make_default(app: &App, cache: &Cached, mime: &str, id: &str, undo: bool) {
+    let catalog = catalog(cache);
+    let Some(chosen) = catalog.get(id) else {
         answered(app, cache);
         app.notify(NotifyLevel::Error, not_installed(id));
         return;
+    };
+    #[cfg(target_os = "macos")]
+    if cache.sources.is_none() {
+        system_default(app, cache, &catalog, mime, chosen, undo);
+        return;
     }
+    #[cfg(not(target_os = "macos"))]
+    let _ = chosen;
     match AssociationEdit::make_default_in(&cache.user_lists(), mime, id) {
-        Ok(edit) => apply_edit(app, cache, &edit, false),
+        Ok(edit) => apply_edit(app, cache, &edit, undo),
         Err(e) => {
             answered(app, cache);
             app.notify(NotifyLevel::Error, not_changed(e));
         }
+    }
+}
+
+/// Make `chosen` the default for `mime` as a Mac keeps defaults (Launch
+/// Services, issue #39), and say so with the way back: the application
+/// that was the default made it again. None was (a type the system
+/// opens with nothing of its own choosing): no way back, the system
+/// keeping no default that is none. On a worker.
+#[cfg(target_os = "macos")]
+fn system_default(
+    app: &App,
+    cache: &Cached,
+    catalog: &Catalog,
+    mime: &str,
+    chosen: &Application,
+    undo: bool,
+) {
+    let before = catalog.default_for(mime).map(|a| a.id.clone());
+    let changed = before.as_deref() != Some(chosen.id.as_str());
+    if changed {
+        if let Err(e) = skwir_platform::apps::set_system_default(mime, &chosen.source) {
+            answered(app, cache);
+            app.notify(NotifyLevel::Error, not_changed(e));
+            return;
+        }
+        catalog.forget_answers();
+    }
+    cache.properties.fetch_add(1, Ordering::Release);
+    cache.file_manager.source.changed();
+    app.wake();
+    let text = default_said(catalog.default_for(mime), changed, mime);
+    match before.filter(|_| changed) {
+        Some(before) => app.notify_undoable(
+            text,
+            undo,
+            Invocation::with_args(
+                "open_with.set_default",
+                &serde_json::json!({ "mime": mime, "app": before, "undo": !undo }),
+            ),
+        ),
+        None => app.notify(NotifyLevel::Info, text),
     }
 }
 
@@ -1984,7 +2058,6 @@ fn answered(app: &App, cache: &Cached) {
 /// Write `edit` and say what opens its type now, with the way back: Undo,
 /// or Redo when this was an undo. On a worker.
 fn apply_edit(app: &App, cache: &Cached, edit: &AssociationEdit, undo: bool) {
-    let (kind, of) = files_of(&edit.mime);
     match skwir_platform::apps::edit_associations(edit) {
         Ok(changed) => {
             let catalog = catalog(cache);
@@ -1996,40 +2069,7 @@ fn apply_edit(app: &App, cache: &Cached, edit: &AssociationEdit, undo: bool) {
             // What opens the type now, named or not: an undo may leave
             // the desktop's own choice.
             let now = catalog.default_for_lineage(&mime::lineage(&Mime(edit.mime.clone())));
-            let text = match (now, &changed) {
-                (Some(application), Some(_)) => words!(
-                    open_with_now_opens = "{ $app } now opens { $kind ->
-                        [folder] folders
-                        [unnamed] files of this type
-                       *[file] { $description } files
-                    }",
-                    app = application.name.clone(),
-                    kind = kind,
-                    description = of,
-                    note = "Said once a default application is chosen, with Undo. The application is named as its desktop entry names it; the type as the system describes it (PNG image), else as the extension its files are named by, in capitals (PNG); unnamed: a type said neither way."
-                ),
-                (Some(application), None) => words!(
-                    open_with_already_opens = "{ $app } already opens { $kind ->
-                        [folder] folders
-                        [unnamed] files of this type
-                       *[file] { $description } files
-                    }",
-                    app = application.name.clone(),
-                    kind = kind,
-                    description = of,
-                    note = "Said when the application chosen as the default was it already. The type as the system describes it (PNG image), else as the extension its files are named by, in capitals (PNG); unnamed: a type said neither way."
-                ),
-                (None, _) => words!(
-                    open_with_none_opens = "No application opens { $kind ->
-                        [folder] folders
-                        [unnamed] files of this type
-                       *[file] { $description } files
-                    }",
-                    kind = kind,
-                    description = of,
-                    note = "Said once a default is taken back and nothing opens the type. The type as the system describes it (PNG image), else as the extension its files are named by, in capitals (PNG); unnamed: a type said neither way."
-                ),
-            };
+            let text = default_said(now, changed.is_some(), &edit.mime);
             match changed {
                 Some(inverse) => app.notify_undoable(text, undo, edit_invocation(&inverse, !undo)),
                 None => app.notify(NotifyLevel::Info, text),
@@ -2039,6 +2079,47 @@ fn apply_edit(app: &App, cache: &Cached, edit: &AssociationEdit, undo: bool) {
             answered(app, cache);
             app.notify(NotifyLevel::Error, not_changed(e));
         }
+    }
+}
+
+/// What is said once a default for `mime` is chosen: what opens it `now`,
+/// newly where it `changed`, already where not; else that nothing does
+/// (an undo may leave none).
+fn default_said(now: Option<&Application>, changed: bool, mime: &str) -> Words {
+    let (kind, of) = files_of(mime);
+    match (now, changed) {
+        (Some(application), true) => words!(
+            open_with_now_opens = "{ $app } now opens { $kind ->
+                    [folder] folders
+                    [unnamed] files of this type
+                   *[file] { $description } files
+                }",
+            app = application.name.clone(),
+            kind = kind,
+            description = of,
+            note = "Said once a default application is chosen, with Undo. The application is named as its desktop entry names it; the type as the system describes it (PNG image), else as the extension its files are named by, in capitals (PNG); unnamed: a type said neither way."
+        ),
+        (Some(application), false) => words!(
+            open_with_already_opens = "{ $app } already opens { $kind ->
+                    [folder] folders
+                    [unnamed] files of this type
+                   *[file] { $description } files
+                }",
+            app = application.name.clone(),
+            kind = kind,
+            description = of,
+            note = "Said when the application chosen as the default was it already. The type as the system describes it (PNG image), else as the extension its files are named by, in capitals (PNG); unnamed: a type said neither way."
+        ),
+        (None, _) => words!(
+            open_with_none_opens = "No application opens { $kind ->
+                    [folder] folders
+                    [unnamed] files of this type
+                   *[file] { $description } files
+                }",
+            kind = kind,
+            description = of,
+            note = "Said once a default is taken back and nothing opens the type. The type as the system describes it (PNG image), else as the extension its files are named by, in capitals (PNG); unnamed: a type said neither way."
+        ),
     }
 }
 
@@ -2308,7 +2389,7 @@ impl Plugin for OpenWithPlugin {
             move |a, app| {
                 let cache = Arc::clone(&cache);
                 spawn(app, "open-with.default", move |app| {
-                    make_default(app, &cache, &a.mime, &a.app);
+                    make_default(app, &cache, &a.mime, &a.app, a.undo);
                 });
                 Ok(Outcome::Done)
             },

@@ -103,7 +103,10 @@ start a program that is gone.
    files before and after.
 4. **Types and pictures** (try). Files show the right kind and icon (UTType,
    `NSWorkspace`); thumbnails come from Quick Look (PORTING sections 7, 8).
-   Report which files look wrong.
+   Report which files look wrong. Open With… lists the applications
+   Finder's Open With lists, the default first, each with its icon; Always
+   use for… changes the default Finder's Get Info shows, and Undo puts it
+   back (PORTING section 7).
 5. **Colors** (try). With Colors from on Automatic, the window wears the
    colors macOS draws its own windows in, light and dark: compare a
    folder with Finder's. Change the accent and turn Increase contrast on

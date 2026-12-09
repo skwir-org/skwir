@@ -1247,7 +1247,7 @@ pub fn package_test() -> Option<skwir_core::package::Test> {
 
 // The system's own registry, asked before the database (ADR-037).
 #[cfg(target_os = "macos")]
-mod uttype;
+pub(crate) mod uttype;
 #[cfg(target_os = "macos")]
 use uttype as system;
 #[cfg(windows)]

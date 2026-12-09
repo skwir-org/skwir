@@ -978,6 +978,7 @@ mod tests {
                 mime_types: vec!["inode/directory".into()],
                 shown: true,
                 source: "/apps/org.skwir.skwir.desktop".into(),
+                package: false,
             }
         }
 

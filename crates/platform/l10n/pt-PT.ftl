@@ -7,6 +7,12 @@ access_acl_default = Predefinição para novos itens
 access_acl_user = utilizador { $user }: { $permissions }
 
 # draft
+apps_default_refused = o sistema não tornou { $app } a aplicação predefinida
+
+# draft
+apps_default_unanswered = o sistema não disse se { $app } é a aplicação predefinida
+
+# draft
 apps_list_read_only = a lista de aplicações predefinidas é só de leitura; mude-a onde é gerida
 
 # draft

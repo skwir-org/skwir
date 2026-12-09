@@ -120,11 +120,11 @@ windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Globali
 windows = { version = "0.62", features = ["Data_Xml_Dom", "Foundation", "UI", "UI_Notifications", "UI_ViewManagement", "Win32_UI_Accessibility", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Power", "Win32_System_Shutdown", "Win32_System_Threading", "Win32_UI_Controls", "Win32_UI_Controls_Dialogs", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 # macOS's own calls (ADR-035): the calendar's first weekday, the
-# Keychain, the types the system knows (ADR-037). The versions already in
-# the tree.
+# Keychain, the types the system knows (ADR-037), the applications'
+# names (`apps::mac`). The versions already in the tree.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSBundle", "NSCalendar", "NSDictionary", "NSEnumerator", "NSError", "NSGeometry", "NSLocale", "NSProcessInfo", "NSString", "NSURL", "NSValue"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSBundle", "NSCalendar", "NSDictionary", "NSEnumerator", "NSError", "NSFileManager", "NSGeometry", "NSLocale", "NSProcessInfo", "NSString", "NSURL", "NSValue"] }
 objc2-uniform-type-identifiers = { version = "0.3", default-features = false, features = ["std", "UTCoreTypes", "UTType"] }
 # The system's icons, drawn by NSImage (system_icons). The dock tile's
 # badge (`desktop`).

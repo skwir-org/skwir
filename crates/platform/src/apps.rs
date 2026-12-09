@@ -5,6 +5,11 @@
 //! Reading the catalog walks every applications directory: load it on a
 //! worker, keep it, and ask [`Stamp::current`] (a few `stat`s) whether an
 //! install or a changed default made it stale.
+//!
+//! A Mac keeps no desktop entries: its catalog is the bundles of its
+//! applications folders, and which open a type, and its default, the
+//! system's answer (Launch Services, `mac`), asked on a worker once a
+//! type a catalog ([`Catalog::from_system`], issue #39).
 
 use crate::keyfile;
 use std::collections::{HashMap, HashSet};
@@ -13,6 +18,9 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use crate::mime::{self, Mime};
+
+#[cfg(target_os = "macos")]
+mod mac;
 
 /// One installed application, from its desktop entry.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -38,8 +46,13 @@ pub struct Application {
     /// from this desktop by `OnlyShowIn` / `NotShowIn`. An entry that is
     /// not shown still opens the types it declares.
     pub shown: bool,
-    /// Where the entry was read, for `%k`.
+    /// Where the entry was read, for `%k`; a Mac's application, the
+    /// bundle itself.
     pub source: PathBuf,
+    /// A Mac's application, a package (ADR-158) at `source` that the
+    /// system's opener starts with the files (`open -a`), not a command
+    /// line of its own.
+    pub package: bool,
 }
 
 /// What `mimeapps.list` files say about one type.
@@ -61,6 +74,78 @@ pub struct Catalog {
     /// Declared by the entries, in the order the entries were read.
     declared: HashMap<String, Vec<usize>>,
     lists: HashMap<String, Associations>,
+    /// Where the system says what opens a type (a Mac's): what it
+    /// answered, in place of the entries' and the lists'.
+    system: Option<std::sync::Arc<System>>,
+}
+
+/// An application the system names: where it is, and its identifier
+/// (a Mac's `com.apple.Preview`), which finds it where it is listed
+/// under another path (a link to it).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Handler {
+    pub path: PathBuf,
+    pub id: Option<String>,
+}
+
+/// What the system answers for a type: the applications that open it,
+/// and its default.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Handlers {
+    pub apps: Vec<Handler>,
+    pub default: Option<Handler>,
+}
+
+/// The system's answers for a catalog ([`Catalog::from_system`]): asked
+/// once a type, on a worker, and kept as the catalog's applications.
+/// The window's thread never asks: a type not asked yet has none there
+/// (the menu, which answers from memory, asks ahead: [`Catalog::knows`]).
+#[derive(Debug)]
+struct System {
+    ask: fn(&str) -> Handlers,
+    by_path: HashMap<PathBuf, usize>,
+    answers: parking_lot::Mutex<HashMap<String, Answer>>,
+}
+
+/// What the system answered for a type, as the catalog's applications.
+#[derive(Clone, Debug, Default)]
+struct Answer {
+    apps: Vec<usize>,
+    default: Option<usize>,
+}
+
+impl System {
+    /// The answer for `mime`, asked now where it was not and this is no
+    /// window's thread. `by_id` finds an application the system names by
+    /// a path it is not listed at.
+    fn answer(&self, by_id: &HashMap<String, usize>, mime: &str) -> Option<Answer> {
+        if let Some(known) = self.answers.lock().get(mime) {
+            return Some(known.clone());
+        }
+        if skwir_core::scheduler::on_window_thread() {
+            return None;
+        }
+        // Asked with no lock held: the system may take its time.
+        let handlers = (self.ask)(mime);
+        let find = |handler: &Handler| {
+            self.by_path
+                .get(&handler.path)
+                .or_else(|| handler.id.as_ref().and_then(|id| by_id.get(id)))
+                .copied()
+        };
+        let mut seen = HashSet::new();
+        let answer = Answer {
+            apps: handlers
+                .apps
+                .iter()
+                .filter_map(find)
+                .filter(|&index| seen.insert(index))
+                .collect(),
+            default: handlers.default.as_ref().and_then(find),
+        };
+        self.answers.lock().insert(mime.to_owned(), answer.clone());
+        Some(answer)
+    }
 }
 
 /// What [`Catalog::load`] reads the list of, as it stands: each
@@ -76,8 +161,15 @@ pub struct Stamp(Vec<(Option<PathBuf>, Option<SystemTime>)>, u64);
 impl Stamp {
     /// Stats the directories and lists: call from a worker.
     pub fn current() -> Self {
-        let paths = Sources::from_env();
-        Self::of(&paths.app_dirs, &paths.lists)
+        #[cfg(target_os = "macos")]
+        {
+            mac::stamp()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let paths = Sources::from_env();
+            Self::of(&paths.app_dirs, &paths.lists)
+        }
     }
 
     /// The stamp of explicit directories and lists, as
@@ -181,16 +273,63 @@ pub fn current_desktops() -> Vec<String> {
 }
 
 impl Catalog {
-    /// Read the desktop's applications and associations. Walks every
+    /// Read the desktop's applications and associations (a Mac's
+    /// applications, whose types the system answers). Walks every
     /// applications directory: call from a worker.
     pub fn load() -> Self {
-        let sources = Sources::from_env();
-        Self::read(
-            &sources.app_dirs,
-            &sources.lists,
-            &Locale::from_languages(&skwir_core::locale::preferred()),
-            &current_desktops(),
-        )
+        #[cfg(target_os = "macos")]
+        {
+            mac::load()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let sources = Sources::from_env();
+            Self::read(
+                &sources.app_dirs,
+                &sources.lists,
+                &Locale::from_languages(&skwir_core::locale::preferred()),
+                &current_desktops(),
+            )
+        }
+    }
+
+    /// The catalog of `apps` where the system says which open a type, and
+    /// its default (`ask`: a Mac's Launch Services), asked once a type on
+    /// a worker. Of two applications with one ID, the first is listed.
+    pub fn from_system(apps: Vec<Application>, ask: fn(&str) -> Handlers) -> Self {
+        let mut catalog = Catalog::default();
+        let mut by_path = HashMap::new();
+        for app in apps {
+            if catalog.by_id.contains_key(&app.id) {
+                continue;
+            }
+            let index = catalog.apps.len();
+            by_path.insert(app.source.clone(), index);
+            catalog.by_id.insert(app.id.clone(), index);
+            catalog.apps.push(app);
+        }
+        catalog.system = Some(std::sync::Arc::new(System {
+            ask,
+            by_path,
+            answers: parking_lot::Mutex::default(),
+        }));
+        catalog
+    }
+
+    /// Whether what opens `mime` is known without asking: always, but
+    /// where the system answers and was not asked of it yet. What answers
+    /// from memory (a menu) asks it ahead on a worker.
+    pub fn knows(&self, mime: &str) -> bool {
+        self.system
+            .as_ref()
+            .is_none_or(|system| system.answers.lock().contains_key(mime))
+    }
+
+    /// Forget what the system answered, once a default changed.
+    pub fn forget_answers(&self) {
+        if let Some(system) = &self.system {
+            system.answers.lock().clear();
+        }
     }
 
     /// Read from explicit directories and lists, most important first.
@@ -287,6 +426,10 @@ impl Catalog {
     /// that is installed. Not inherited from a parent type: see
     /// [`Catalog::default_for_lineage`].
     pub fn default_for(&self, mime: &str) -> Option<&Application> {
+        if let Some(system) = &self.system {
+            let default = system.answer(&self.by_id, mime)?.default?;
+            return self.apps.get(default);
+        }
         self.lists
             .get(mime)?
             .defaults
@@ -310,6 +453,11 @@ impl Catalog {
     /// type, the user's choice, and stays listed among the applications
     /// that open it (Open With).
     pub fn default_for_lineage(&self, lineage: &[Mime]) -> Option<&Application> {
+        // The system's default already goes by what the type is a kind
+        // of (a Mac's conformance).
+        if self.system.is_some() {
+            return self.default_for(lineage.first()?.as_str());
+        }
         let chosen = |nearest: bool, app: &&Application| nearest || !is_own_viewer(app);
         lineage
             .iter()
@@ -328,6 +476,18 @@ impl Catalog {
     /// the lists' additions, then the entries that declare it, without the
     /// lists' removals. Each once.
     pub fn for_type(&self, mime: &str) -> Vec<&Application> {
+        if let Some(system) = &self.system {
+            return system
+                .answer(&self.by_id, mime)
+                .map(|answer| {
+                    answer
+                        .apps
+                        .iter()
+                        .filter_map(|&i| self.apps.get(i))
+                        .collect()
+                })
+                .unwrap_or_default();
+        }
         let associations = self.lists.get(mime);
         let removed = |id: &str| associations.is_some_and(|a| a.removed.contains(id));
         let added = associations
@@ -539,6 +699,7 @@ pub(crate) fn parse_entry(
             .unwrap_or_default(),
         shown,
         source: path.to_path_buf(),
+        package: false,
     })
 }
 
@@ -574,6 +735,12 @@ impl Application {
     /// When the program cannot be started, or the entry's command line is
     /// empty.
     pub fn launch(&self, files: &[PathBuf]) -> anyhow::Result<()> {
+        if self.package {
+            let name = self.name.clone();
+            return crate::open::open_with_package(&self.source, files, move |why| {
+                tracing::warn!(app = name, %why, "an application did not take its files");
+            });
+        }
         let dir = self
             .working_dir
             .clone()
@@ -755,6 +922,17 @@ pub struct AssociationEdit {
     pub added: Option<String>,
     /// `[Removed Associations]`.
     pub removed: Option<String>,
+}
+
+/// Make the application at `app` (a Mac's bundle) the system's default
+/// for `mime`, as Finder's Change All does: a Mac keeps no lists of
+/// defaults (`AssociationEdit`). Waits for the system: call from a worker.
+///
+/// # Errors
+/// When the system refuses it, knows no such type, or does not answer.
+#[cfg(target_os = "macos")]
+pub fn set_system_default(mime: &str, app: &Path) -> anyhow::Result<()> {
+    mac::set_default(mime, app)
 }
 
 /// The lists in `$XDG_CONFIG_HOME`, the only ones a default is written to:
@@ -970,6 +1148,7 @@ mod tests {
             mime_types: Vec::new(),
             shown: true,
             source: "/apps/x.desktop".into(),
+            package: false,
         }
     }
 
@@ -1463,5 +1642,106 @@ mod tests {
         edit_associations(&inverse).unwrap().unwrap();
         let catalog = Catalog::from_paths(&[apps], &[list]);
         assert!(catalog.default_for("image/png").is_none());
+    }
+
+    /// Where the system says what opens a type (a Mac's, issue #39), it
+    /// is asked once a type, on a worker: its applications found where
+    /// they are listed, or by their identifier where it names them by
+    /// another path; one it names that is not listed left out; the
+    /// type's own default whatever its lineage. Asked again once a
+    /// default changed; never on the window's thread, where a type not
+    /// asked yet has none, and one asked is answered from memory.
+    #[test]
+    fn what_the_system_answers_is_asked_once_a_type() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static ASKED: AtomicUsize = AtomicUsize::new(0);
+        fn at(path: &str, id: Option<&str>) -> Handler {
+            Handler {
+                path: path.into(),
+                id: id.map(str::to_owned),
+            }
+        }
+        fn ask(mime: &str) -> Handlers {
+            ASKED.fetch_add(1, Ordering::SeqCst);
+            match mime {
+                "image/png" => Handlers {
+                    apps: vec![
+                        at("/Applications/Preview.app", Some("com.apple.Preview")),
+                        at("/elsewhere/Unlisted.app", Some("org.example.Unlisted")),
+                        at("/System/Cryptexes/Photos.app", Some("com.apple.Photos")),
+                        at("/Applications/Preview.app", Some("com.apple.Preview")),
+                    ],
+                    default: Some(at("/Applications/Preview.app", None)),
+                },
+                _ => Handlers::default(),
+            }
+        }
+        let asked = || ASKED.load(Ordering::SeqCst);
+        let bundle = |id: &str, path: &str| Application {
+            id: id.into(),
+            name: id.rsplit('.').next().unwrap().into(),
+            generic_name: None,
+            icon: Some(path.into()),
+            exec: String::new(),
+            terminal: false,
+            working_dir: None,
+            mime_types: Vec::new(),
+            shown: true,
+            source: path.into(),
+            package: true,
+        };
+        let catalog = Catalog::from_system(
+            vec![
+                bundle("com.apple.Preview", "/Applications/Preview.app"),
+                bundle("com.apple.Photos", "/Applications/Photos.app"),
+                bundle("com.apple.Preview", "/Users/me/Applications/Preview.app"),
+            ],
+            ask,
+        );
+        let names = |apps: Vec<&Application>| -> Vec<String> {
+            apps.iter().map(|app| app.name.clone()).collect()
+        };
+        let on_the_windows_thread = |check: &(dyn Fn() + Sync)| {
+            std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    let scheduler = skwir_core::scheduler::Scheduler::new(1);
+                    skwir_core::scheduler::mark_window_thread(&scheduler);
+                    check();
+                });
+            });
+        };
+        // Two copies of one application: the first listed.
+        assert_eq!(catalog.all().len(), 2);
+        on_the_windows_thread(&|| {
+            assert!(catalog.for_type("image/png").is_empty());
+            assert!(catalog.default_for("image/png").is_none());
+        });
+        assert_eq!(asked(), 0, "nothing asked on the window's thread");
+        assert!(!catalog.knows("image/png"));
+        assert_eq!(names(catalog.for_type("image/png")), ["Preview", "Photos"]);
+        let lineage = [
+            Mime("image/png".into()),
+            Mime("application/octet-stream".into()),
+        ];
+        assert_eq!(
+            catalog
+                .default_for_lineage(&lineage)
+                .map(|app| app.id.as_str()),
+            Some("com.apple.Preview")
+        );
+        assert_eq!(asked(), 1, "asked once a type");
+        assert!(catalog.knows("image/png"));
+        on_the_windows_thread(&|| {
+            assert_eq!(names(catalog.for_type("image/png")), ["Preview", "Photos"]);
+        });
+        assert_eq!(asked(), 1);
+        // A default changed: asked again.
+        catalog.forget_answers();
+        assert!(!catalog.knows("image/png"));
+        assert!(catalog.default_for("text/plain").is_none());
+        assert_eq!(catalog.for_type("image/png").len(), 2);
+        assert_eq!(asked(), 3);
+        // The desktop's entries and lists are known without asking.
+        assert!(Catalog::default().knows("image/png"));
     }
 }

@@ -27,6 +27,12 @@ access_acl_user = user { $user }: { $permissions }
 # A row of a program's Properties: the privileges it is given when it runs (file capabilities, as setcap sets them).
 access_capabilities = Capabilities
 
+# Why a default application was not chosen on a Mac: the system (Launch Services) refused it, or knows no such type. app: the application's name.
+apps_default_refused = the system did not make { $app } the default
+
+# Why a default application may not be chosen on a Mac: the system (Launch Services) did not answer in time. app: the application's name.
+apps_default_unanswered = the system did not say whether { $app } is the default
+
 # An application could not be started. app: its name, as it names itself; error: why.
 apps_launch_failed = launch { $app }: { $error }
 

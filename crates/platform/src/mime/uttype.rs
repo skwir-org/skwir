@@ -86,8 +86,9 @@ fn named(declared: &UTType) -> Mime {
 }
 
 /// The type `m` names: declared with that MIME name, by this name or
-/// another, or with that identifier ([`super::UTI`]).
-fn declared(m: &Mime) -> Option<Retained<UTType>> {
+/// another, or with that identifier ([`super::UTI`]). Call inside an
+/// `autoreleasepool`.
+pub(crate) fn declared(m: &Mime) -> Option<Retained<UTType>> {
     match m.as_str().strip_prefix(super::UTI) {
         Some(identifier) => UTType::typeWithIdentifier(&NSString::from_str(identifier)),
         None => UTType::typeWithMIMEType(&NSString::from_str(m.as_str())),

@@ -28,6 +28,12 @@ access_acl_user = utilisateur { $user } : { $permissions }
 access_capabilities = Capacités
 
 # draft
+apps_default_refused = le système n’a pas fait de { $app } l’application par défaut
+
+# draft
+apps_default_unanswered = le système n’a pas dit si { $app } est l’application par défaut
+
+# draft
 apps_launch_failed = lancer { $app } : { $error }
 
 # draft

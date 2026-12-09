@@ -367,8 +367,19 @@ Left:
   Windows' jumbo list; a folder with its own icon (not asked: every folder
   is drawn as a folder).
 - `platform/apps.rs` **(c)**: desktop entries, `mimeapps.list`, the locale,
-  `Exec` codes. Open With lists nothing off Linux (Launch Services and
-  Windows' association handlers are not read).
+  `Exec` codes. On a Mac (issue #39, `apps/mac.rs`, compiled only): the
+  bundles of its applications folders, named as Finder names them and
+  drawn with their own icons; which open a type, and its default, as
+  Launch Services answers (`NSWorkspace`, macOS 12), asked on a worker
+  once a type a catalog (`Catalog::from_system`, its logic tested on
+  Linux; the menu, which answers from memory, asks ahead); started by
+  `open -a`; Always use for sets the system's default
+  (`setDefaultApplicationAtURL:toOpenContentType:`), Undo setting the one
+  before again (none before: no Undo). Open itself stays the system's
+  opener there, which keeps a file's own application (Get Info). The
+  full checks' macOS job asks a runner's Launch Services
+  (`a_macs_applications_open_its_types`). Windows lists nothing yet (its
+  association handlers are not read).
 - Show in folder for other programs (ADR-140, `platform/file_manager.rs`,
   the FileManager1 object in `handover.rs`): the bus service is Linux's
   alone. macOS open URLs use the shared file-and-package normalizer on

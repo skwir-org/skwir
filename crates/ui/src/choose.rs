@@ -10,7 +10,8 @@
 //! the list (Alt+A) that, when on, runs the chosen command with `field` set
 //! to `true` ("Always use for PNG image files").
 //! A choice is `{ title, detail?, icon?, section?, command }`: `icon` is a
-//! theme icon name or an absolute path, and consecutive choices of one
+//! theme icon name or an absolute path (a picture's, or a Mac's
+//! application's, `IconCache::named`), and consecutive choices of one
 //! `section` are shown under its name. Until the source answers the list is
 //! blank, never "nothing found", so a quick answer does not flash.
 

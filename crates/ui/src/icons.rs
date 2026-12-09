@@ -1449,8 +1449,17 @@ impl IconCache {
     }
 
     /// An icon by the name the desktop's themes give it (`user-home`,
-    /// `drive-harddisk`): the theme's, or the system's for it.
+    /// `drive-harddisk`): the theme's, or the system's for it. A whole
+    /// path is a picture's, or a Mac's application's (as Open With names
+    /// one, issue #39), drawn as the system draws it.
     pub fn named(&mut self, name: &str, size: u16) -> Option<Pic> {
+        let path = Path::new(name);
+        if system_icons::AVAILABLE
+            && path.is_absolute()
+            && path.file_name().is_some_and(mime::is_application)
+        {
+            return self.lookup(Want::System(SystemIcon::Path(path.to_path_buf())), size);
+        }
         self.lookup(Want::Named(name.to_owned()), size)
     }
 

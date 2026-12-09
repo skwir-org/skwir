@@ -29730,3 +29730,38 @@ as keystrokes, so only a binding makes them work.
   default members' suite (5,176 passed, 49 skipped).
 - **Not run:** a Mac (skwir-ui is compiled for Windows only, never for
   a Mac); the reporter is asked to try.
+
+## 2026-12-09: Open With lists a Mac's applications (issue #39)
+
+Reported (issue #39, macOS 27): Open With said "No applications found"
+whatever was typed. The catalog was desktop entries and `mimeapps.list`
+alone, which a Mac has none of (PORTING said so).
+
+- **Built:** a Mac's catalog (`platform/apps/mac.rs`): the bundles of
+  `/Applications` (and the vendors' folders in it), `~/Applications`,
+  their Utilities, `/System/Applications` and CoreServices'
+  applications, named as Finder names them (`displayNameAtPath`), known
+  by their bundle identifiers. Which open a type, and its default, are
+  Launch Services' answers (`NSWorkspace`, macOS 12), asked on a worker
+  once a type a catalog and kept by application
+  (`Catalog::from_system`: found where listed, else by identifier); the
+  window's thread never asks, so the menu, which answers from memory,
+  asks ahead (`Catalog::knows`). Started with `open -a`
+  (`Application::package`). Always use for and Properties' Change… set
+  the system's default (`apps::set_system_default`), waiting for it to
+  be recorded, with Undo setting the one before again (no Undo where
+  none was). Open itself stays the system's opener on a Mac, which keeps
+  a file's own application (Get Info). The chooser draws an application
+  by its bundle as the system does (`IconCache::named`). Stamped by the
+  folders and Launch Services' file of defaults.
+- **Checked:** `what_the_system_answers_is_asked_once_a_type` on Linux
+  (found by path or identifier, one unlisted left out, asked once, never
+  on the window's thread, answered from memory there once asked, asked
+  again after a default changed); the platform's and the open-with
+  plugin's tests (731), `just lint`, `check-cross` (the Mac code
+  compiled and linted for aarch64-apple-darwin), the default members'
+  suite (5,176 passed, 49 skipped), `words --release` (the two new
+  messages drafted in the five languages offered).
+- **Not run:** a Mac. `a_macs_applications_open_its_types` (TextEdit
+  for plain text, Preview for a PNG, plain text's default) runs in the
+  full checks' macOS job once pushed. Windows still lists nothing.

@@ -4753,8 +4753,10 @@ ran there, in a prefix of its own.
   the database compiled from `vendor/shared-mime-info` (2.5.1) by
   `tools/package/mime-database.sh`. Icons (2026-10-06, ADR-041 point 4,
   `system_icons`): NSWorkspace compiled only; Windows' system image list
-  under Wine, whose stock icons are a stub (no trash icon there). Not
-  done: Open With (Launch Services, Windows' handlers), owners by SID.
+  under Wine, whose stock icons are a stub (no trash icon there). Open
+  With on macOS (2026-12-09, issue #39): Launch Services, compiled only.
+  Not done: Open With on Windows (its association handlers), owners by
+  SID.
 - **F. Places and volumes.** *In part, 2026-10-05.* Windows lists local
   drives as devices and the user's folders (under Wine); macOS its root,
   `/Volumes` as the Finder shows it (`getmntinfo`) and the user's
