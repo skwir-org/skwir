@@ -463,7 +463,9 @@ sends by itself:
   walk would (`Reach`: hidden files, depth, exclusions counted), then
   tested; a round that may pass more than the answer keeps is decided
   whole and cut to its best by rank, and the ranking held past the last
-  file kept is let go of (`Results::rank_up_to`). Each row carries
+  file kept is let go of (`Results::rank_up_to`), with any result a
+  recheck showed there meanwhile (a plan made it pass while the round
+  was decided): taken out, it is past the answer. Each row carries
   `keys::SCORE`, never stored, sent again with every Added, Renamed and
   Updated (a row's metadata is replaced whole). The ranking is held by
   the path the walk would find each file at, and each round's read
@@ -473,7 +475,11 @@ sends by itself:
   again (it keeps its score), follow a rename, take out what went, and
   read a ranked file where a plan put it or put another file at its name
   (`Results::rerank`); a file the index did not rank is never added: F5
-  asks the index again. Where no index of meaning
+  asks the index again. The ranking is in path order and a plan's
+  changes follow only what it holds at or below the paths they name
+  (`ranked_under`), as the results are found (`Results::under`): where
+  few pass it holds every file the index gave below the root, for the
+  search's life. Where no index of meaning
   answers at all, the search fails with an error that names no plugin.
   Its answer rests on `Hints::coverage` as far as it covers the root: the
   strongest coverage that answers, as of a time included, with that
