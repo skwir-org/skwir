@@ -1956,10 +1956,10 @@ commands_review_toggle = Keep or leave out the step
 
 commands_review_toggle_description = In a plan's review whose steps carry marks: keep or leave out the step the keyboard is on; Apply applies the steps kept
 
-# A window command's title: in a plan's review whose steps say how sure their maker is, uncheck every step under the plan's threshold.
-commands_review_unsure = Leave out the unsure
+# A window command's title (Alt+U): in a plan's review whose steps say how sure their maker is, uncheck every step under the plan's threshold, or check them all again once none of them is checked. The review's button says which: Leave out the unsure, Keep the unsure.
+commands_review_unsure_toggle = Keep or leave out the unsure
 
-commands_review_unsure_description = In a plan's review whose steps carry marks: leave out every step its maker is less sure of than the plan's threshold
+commands_review_unsure_toggle_description = In a plan's review whose steps carry marks: leave out every step its maker is less sure of than the plan's threshold, or keep them all once none of them is kept; the review's button says which it does
 
 commands_search = Search…
 
@@ -6539,6 +6539,9 @@ review_discarded = Discarded proposal: { $title }
 
 review_has_conflicts = This proposal has conflicts; discard it or fix them
 
+# A button of a plan's review whose steps say how sure their maker is, where every step under the plan's threshold of confidence is unchecked: check them all again. In its place, once one is checked: Leave out the unsure.
+review_keep_unsure = Keep the unsure
+
 # Beside the title of a proposed plan whose steps the user may leave out (each has a checkbox): how many are kept (checked) of how many.
 review_kept = { $count ->
         [one] { $kept } of { $count } step kept
@@ -6551,7 +6554,7 @@ review_kept_and_waiting = { $count ->
        *[other] { $kept } of { $count } steps kept
     } · { $waiting } more waiting
 
-# A button of a plan's review whose steps say how sure their maker is: uncheck every step under the plan's threshold of confidence.
+# A button of a plan's review whose steps say how sure their maker is: uncheck every step under the plan's threshold of confidence. In its place, once none of them is checked: Keep the unsure.
 review_leave_out_unsure = Leave out the unsure
 
 # Beside a bar under a proposed plan's step: how sure its maker is of it, in percent (80%).
@@ -6566,8 +6569,8 @@ review_names_taken = { $count ->
        *[other] { $count } names already taken: you choose what becomes of them as it is applied (shown here as both kept, folders merged).
     }
 
-# Said when Leave out the unsure is pressed in a plan's review and every step it would leave out is left out already, or none is unsure.
-review_none_unsure = No step kept is unsure
+# Said when Leave out the unsure (Alt+U) is pressed in a plan's review and no step with a checkbox is under the plan's threshold of confidence.
+review_none_unsure = No step you can keep or leave out is unsure
 
 # A proposed plan's own note (what it leaves out), then that names are taken where it puts items.
 review_note_then_names_taken = { $said } { $asked }

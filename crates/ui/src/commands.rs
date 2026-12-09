@@ -2663,11 +2663,11 @@ pub fn declare_all(app: &App) {
         Topic::Window,
         "ui.review_unsure",
         words!(
-            commands_review_unsure = "Leave out the unsure",
-            note = "A window command's title: in a plan's review whose steps say how sure their maker is, uncheck every step under the plan's threshold."
+            commands_review_unsure_toggle = "Keep or leave out the unsure",
+            note = "A window command's title (Alt+U): in a plan's review whose steps say how sure their maker is, uncheck every step under the plan's threshold, or check them all again once none of them is checked. The review's button says which: Leave out the unsure, Keep the unsure."
         ),
         words!(
-            commands_review_unsure_description = "In a plan's review whose steps carry marks: leave out every step its maker is less sure of than the plan's threshold"
+            commands_review_unsure_toggle_description = "In a plan's review whose steps carry marks: leave out every step its maker is less sure of than the plan's threshold, or keep them all once none of them is kept; the review's button says which it does"
         ),
     );
     declare::<Delta>(

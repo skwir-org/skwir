@@ -2179,9 +2179,15 @@ listing them on a worker (`choose.rs`; `option` adds a flag such as
   move the keys among the steps (the row in an accent's frame, kept in
   sight), Space keeps or leaves out the one they are on, a press on a row
   does the same, and "Leave out the unsure" (Alt+U, a button before
-  Discard) unchecks those under the plan's threshold; Tab walks the list,
-  that button, Discard and Apply. Above the list, how many are kept of
-  how many. A conflict holds Apply back only while its step is kept;
+  Discard) unchecks those under the plan's threshold; once none of them
+  is checked (a review of similar pictures starts so), the button says
+  "Keep the unsure" and Alt+U checks them all again. Which it does is
+  read from the boxes as they stand (`Checked::keeps_unsure`, counted as
+  steps are kept or left out), never from the last press: one checked by
+  hand makes it leave them out. Its command's title names both ("Keep or
+  leave out the unsure", as Space's does), its button what it does now,
+  as Pause all and Resume all do. Tab walks the list, that button,
+  Discard and Apply. Above the list, how many are kept of how many. A conflict holds Apply back only while its step is kept;
   nothing kept, Apply says so. What applies is the plan proposed, its
   kept steps (`Plan::leaving_out`), one undo entry. A step whose files
   changed since the plan was made (or cannot be read) says "left out" in

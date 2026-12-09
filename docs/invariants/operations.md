@@ -127,8 +127,10 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   (`remove_recursive`).
 - **A step may carry a mark** (ADR-095, 3; `op::StepMark`, `op::Marked`,
   `Plan::push_marked`): how sure its maker is (0 to 1) and why, in words.
-  Its review lets the user leave a marked step out ("Leave out the
-  unsure": under `Plan::threshold`), and Apply applies the steps kept
+  Its review lets the user leave a marked step out, and those under
+  `Plan::threshold` at once ("Leave out the unsure", which keeps them all
+  again once none of them is kept: [shell.md](shell.md), "Asking the
+  user"), and Apply applies the steps kept
   (`Plan::keeping`): the plan proposed, its id, one undo entry. A step
   left out so is no failure: it is not applied, and not in the undo. A
   wrapper forwards what another holds (`seen`, `mark`), so a step may be

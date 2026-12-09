@@ -193,6 +193,10 @@ pub(crate) struct Marks {
     /// how many of them are kept: kept as each is kept or left out.
     marked: usize,
     kept_count: usize,
+    /// How many of those are unsure, and how many of them are kept: what
+    /// Alt+U does (`Checked::keeps_unsure`), kept likewise.
+    unsure: usize,
+    unsure_kept: usize,
 }
 
 impl Marks {
@@ -207,6 +211,8 @@ impl Marks {
             cursor: 0,
             marked: 0,
             kept_count: 0,
+            unsure: 0,
+            unsure_kept: 0,
         })
     }
 }
@@ -249,13 +255,20 @@ impl Checked {
             }
         }
         let marks = marks.map(|mut marks| {
-            marks.marked = marks
-                .each
-                .iter()
-                .enumerate()
-                .filter(|(step, mark)| mark.is_some() && !left.contains_key(step))
+            let boxed = || {
+                marks
+                    .each
+                    .iter()
+                    .enumerate()
+                    .filter(|(step, _)| !left.contains_key(step))
+                    .filter_map(|(_, mark)| mark.as_ref())
+            };
+            let marked = boxed().count();
+            let unsure = boxed()
+                .filter(|mark| mark.is_unsure(marks.threshold))
                 .count();
-            marks.kept_count = marks.marked;
+            (marks.marked, marks.kept_count) = (marked, marked);
+            (marks.unsure, marks.unsure_kept) = (unsure, unsure);
             marks
         });
         let home = skwir_core::os_path::home();
@@ -278,7 +291,7 @@ impl Checked {
             .as_ref()
             .is_some_and(|marks| marks.unsure_left_out)
         {
-            checked.leave_out_unsure();
+            checked.set_unsure(false);
         }
         checked
     }
@@ -354,9 +367,16 @@ impl Checked {
     /// The step asked `step` kept or left out by the user: counted.
     fn set_kept(&mut self, step: usize, kept: bool) {
         let conflicts = self.conflicting.contains(&step);
+        let shown_left = self.is_left(step);
         let Some(marks) = self.marks.as_mut() else {
             return;
         };
+        let unsure = !shown_left
+            && marks
+                .each
+                .get(step)
+                .and_then(Option::as_ref)
+                .is_some_and(|mark| mark.is_unsure(marks.threshold));
         let Some(was) = marks.kept.get_mut(step) else {
             return;
         };
@@ -366,10 +386,12 @@ impl Checked {
         *was = kept;
         if kept {
             marks.kept_count += 1;
+            marks.unsure_kept += usize::from(unsure);
             self.applies += 1;
             self.conflicts_applied += usize::from(conflicts);
         } else {
             marks.kept_count -= 1;
+            marks.unsure_kept -= usize::from(unsure);
             self.applies -= 1;
             self.conflicts_applied -= usize::from(conflicts);
         }
@@ -386,9 +408,29 @@ impl Checked {
         true
     }
 
-    /// Leave out every marked step under the plan's threshold: "Leave out
-    /// the unsure". How many it left out.
-    fn leave_out_unsure(&mut self) -> usize {
+    /// Whether Alt+U keeps the unsure (`ui.review_unsure`, its button "Keep
+    /// the unsure"): some marked step with a box is under the plan's
+    /// threshold, and none of them is kept. Else it leaves them out. Read
+    /// from the boxes as they stand, never from the last press, so one
+    /// checked by hand makes it leave them out; counted as steps are kept
+    /// or left out, never as the review is drawn.
+    fn keeps_unsure(&self) -> bool {
+        self.marks
+            .as_ref()
+            .is_some_and(|marks| marks.unsure > 0 && marks.unsure_kept == 0)
+    }
+
+    /// Alt+U: "Keep the unsure" where none of them is kept
+    /// (`keeps_unsure`), else "Leave out the unsure". How many steps it
+    /// changed: none only where no step with a box is unsure.
+    fn press_unsure(&mut self) -> usize {
+        let keep = self.keeps_unsure();
+        self.set_unsure(keep)
+    }
+
+    /// Keep, or leave out, every marked step with a box under the plan's
+    /// threshold. How many it changed.
+    fn set_unsure(&mut self, kept: bool) -> usize {
         let Some(marks) = &self.marks else {
             return 0;
         };
@@ -397,8 +439,8 @@ impl Checked {
             .iter()
             .zip(&marks.kept)
             .enumerate()
-            .filter(|(step, (mark, kept))| {
-                **kept
+            .filter(|(step, (mark, was))| {
+                **was != kept
                     && !self.left.contains_key(step)
                     && mark
                         .as_ref()
@@ -407,7 +449,7 @@ impl Checked {
             .map(|(step, _)| step)
             .collect();
         for &step in &unsure {
-            self.set_kept(step, false);
+            self.set_kept(step, kept);
         }
         unsure.len()
     }
@@ -635,18 +677,21 @@ impl Shell {
         self.review_toggle(cx);
     }
 
-    /// "Leave out the unsure" (`ui.review_unsure`): every marked step under
-    /// the plan's threshold left out; said where none was.
+    /// Alt+U (`ui.review_unsure`), its button saying which it does: every
+    /// marked step under the plan's threshold left out ("Leave out the
+    /// unsure"), or kept once none of them is ("Keep the unsure",
+    /// `Checked::keeps_unsure`); said where none is unsure.
     pub fn review_unsure(&mut self, cx: &mut Context<Self>) {
         let Some(checked) = self.reviews.front_mut().and_then(Review::marked_mut) else {
             return;
         };
-        if checked.leave_out_unsure() == 0 {
+        if checked.press_unsure() == 0 {
             self.set_status(
                 words!(
-                    review_none_unsure = "No step kept is unsure",
-                    note = "Said when Leave out the unsure is pressed in a plan's review and \
-                            every step it would leave out is left out already, or none is unsure."
+                    review_none_unsure = "No step you can keep or leave out is unsure",
+                    note = "Said when Leave out the unsure (Alt+U) is pressed in a plan's review \
+                            and no step with a checkbox is under the plan's threshold of \
+                            confidence."
                 ),
                 false,
                 cx,
@@ -1087,17 +1132,29 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
         _ => None,
     };
     let (title, size) = (title.say(), size.say());
-    // Marked, "Leave out the unsure" before Discard and Apply.
-    let unsure = review.marked().is_some().then(|| {
+    // Marked, "Leave out the unsure" before Discard and Apply, or "Keep
+    // the unsure" once none of them is kept: what Alt+U does now.
+    let unsure = review.marked().map(|checked| {
+        let said = if checked.keeps_unsure() {
+            words!(
+                review_keep_unsure = "Keep the unsure",
+                note = "A button of a plan's review whose steps say how sure their maker is, \
+                        where every step under the plan's threshold of confidence is unchecked: \
+                        check them all again. In its place, once one is checked: Leave out the \
+                        unsure."
+            )
+        } else {
+            words!(
+                review_leave_out_unsure = "Leave out the unsure",
+                note = "A button of a plan's review whose steps say how sure their maker is: \
+                        uncheck every step under the plan's threshold of confidence. In its \
+                        place, once none of them is checked: Keep the unsure."
+            )
+        };
         modal::pressed(
             controls::button(
                 "review-unsure",
-                words!(
-                    review_leave_out_unsure = "Leave out the unsure",
-                    note = "A button of a plan's review whose steps say how sure their maker is: \
-                            uncheck every step under the plan's threshold of confidence."
-                )
-                .say(),
+                said.say(),
                 None,
                 ButtonStyle::Plain,
                 &handles.unsure,
@@ -1566,6 +1623,8 @@ mod tests {
             cursor: 0,
             marked: 0,
             kept_count: 0,
+            unsure: 0,
+            unsure_kept: 0,
         };
         let mut checked = Checked::of(reviewed(steps), Some(marks), 4);
         let left = |checked: &Checked| -> Vec<Option<bool>> {
@@ -1576,8 +1635,8 @@ mod tests {
         assert!(!checked.applicable(), "a conflict kept holds Apply back");
         assert_eq!(checked.marked_kept(), Some((3, 3)));
         assert!(!checked.leaves_any(), "all kept: the plan as it is");
-        assert_eq!(checked.leave_out_unsure(), 2);
-        assert_eq!(checked.leave_out_unsure(), 0, "none left to leave out");
+        assert_eq!(checked.set_unsure(false), 2);
+        assert_eq!(checked.set_unsure(false), 0, "none left to leave out");
         assert!(checked.applicable(), "its conflict left out");
         assert_eq!(left(&checked), [None, Some(true), None, Some(true)]);
         assert!(!checked.toggle(2), "a step not marked is always kept");
@@ -1671,6 +1730,146 @@ mod tests {
         assert_eq!(applied.steps.len(), 1);
     }
 
+    /// Alt+U toggles (the user's choice, 2026-12-09). With every unsure
+    /// step left out, as a review of similar pictures starts, it is "Keep
+    /// the unsure" and checks them all, Apply then applying them; pressed
+    /// again, "Leave out the unsure" unchecks them. Which it does is read
+    /// from the boxes as they stand, never from the last press: one unsure
+    /// step checked by hand makes it leave them out. A sure step, a step
+    /// not marked and a step shown left out are never touched, and with no
+    /// unsure step to check nothing changes.
+    #[test]
+    fn alt_u_keeps_the_unsure_once_none_is_kept_else_leaves_them_out() {
+        use skwir_core::Plan;
+        use skwir_core::op::{EntryRef, Operation, Seen, Trash};
+        let pending = StepStatus::Pending { reversible: true };
+        let at = |name: &str| PathBuf::from(format!("/data/it's “{name}”"));
+        let why = || Words::as_written("looks like the one kept");
+        let step = |name: &str, sure: Option<f32>| -> Box<dyn Operation> {
+            let trash = skwir_core::op::AsSeen::new(
+                Trash {
+                    entry: EntryRef::new(skwir_core::FileId::new(1, 1), at(name)),
+                },
+                Seen::new(),
+            );
+            match sure {
+                Some(sure) => Box::new(trash.marked(StepMark::new(sure, why()))),
+                None => Box::new(trash),
+            }
+        };
+        let changed = Words::as_written("“d” changed since the plan was made");
+        let lines = |names: &[&str]| -> Vec<(Change, StepStatus)> {
+            names
+                .iter()
+                .map(|name| {
+                    let status = if *name == "d" {
+                        StepStatus::LeftOut {
+                            reason: changed.clone(),
+                        }
+                    } else {
+                        pending.clone()
+                    };
+                    (Change::Trash { path: at(name) }, status)
+                })
+                .collect()
+        };
+        let left = |checked: &Checked, count: usize| -> Vec<Option<bool>> {
+            (0..count)
+                .map(|step| checked.left_out(step).map(|(_, by_user)| by_user))
+                .collect()
+        };
+        let applied = |plan: &Plan, checked: &Checked| -> Vec<PathBuf> {
+            plan.clone()
+                .leaving_out(|step| checked.left_out(step))
+                .steps
+                .iter()
+                .flat_map(|step| {
+                    step.describe()
+                        .paths()
+                        .map(PathBuf::from)
+                        .collect::<Vec<_>>()
+                })
+                .collect()
+        };
+        // a sure, b and c unsure, d unsure but shown left out (its file
+        // changed), e not marked; the unsure start left out.
+        let plan = Plan::with_steps(
+            Words::as_written("move them to the trash"),
+            vec![
+                step("a", Some(0.9)),
+                step("b", Some(0.3)),
+                step("c", Some(0.2)),
+                step("d", Some(0.1)),
+                step("e", None),
+            ],
+        )
+        .leaving_unsure_out();
+        let names = ["a", "b", "c", "d", "e"];
+        let mut checked = Checked::of(reviewed(lines(&names)), Marks::of(&plan), 5);
+        let start = [None, Some(true), Some(true), Some(false), None];
+        assert_eq!(left(&checked, 5), start);
+        assert_eq!(checked.marked_kept(), Some((1, 3)));
+        assert!(checked.keeps_unsure(), "none kept: Keep the unsure");
+        // Pressed: every unsure step with a box kept, and applied.
+        assert_eq!(checked.press_unsure(), 2);
+        assert_eq!(left(&checked, 5), [None, None, None, Some(false), None]);
+        assert_eq!(checked.marked_kept(), Some((3, 3)));
+        assert!(!checked.keeps_unsure(), "kept: Leave out the unsure");
+        assert_eq!(
+            applied(&plan, &checked),
+            [at("a"), at("b"), at("c"), at("e")]
+        );
+        // Again: left out, as it started.
+        assert_eq!(checked.press_unsure(), 2);
+        assert_eq!(left(&checked, 5), start);
+        assert!(checked.keeps_unsure());
+        // The sure step left out by hand stays so either way.
+        assert!(checked.toggle(0));
+        assert_eq!(checked.press_unsure(), 2);
+        assert_eq!(
+            left(&checked, 5),
+            [Some(true), None, None, Some(false), None]
+        );
+        assert_eq!(checked.press_unsure(), 2);
+        assert_eq!(checked.marked_kept(), Some((0, 3)));
+        assert!(checked.keeps_any(), "the step not marked");
+        // One unsure step checked by hand: Alt+U leaves it out, whatever
+        // was pressed last.
+        assert!(checked.toggle(2));
+        assert!(!checked.keeps_unsure(), "one is kept");
+        assert_eq!(checked.press_unsure(), 1);
+        assert_eq!(
+            left(&checked, 5),
+            [Some(true), Some(true), Some(true), Some(false), None]
+        );
+        assert!(checked.keeps_unsure());
+
+        // Every step unsure, as similar pictures are: nothing kept until
+        // Alt+U keeps them all, then Apply applies every one.
+        let plan = Plan::with_steps(
+            Words::as_written("move them to the trash"),
+            vec![step("b", Some(0.3)), step("c", Some(0.2))],
+        )
+        .leaving_unsure_out();
+        let mut checked = Checked::of(reviewed(lines(&["b", "c"])), Marks::of(&plan), 2);
+        assert!(!checked.applicable() && checked.keeps_unsure());
+        assert_eq!(checked.press_unsure(), 2);
+        assert!(checked.applicable() && !checked.leaves_any());
+        assert_eq!(applied(&plan, &checked), [at("b"), at("c")]);
+        assert_eq!(checked.press_unsure(), 2);
+        assert!(!checked.applicable());
+
+        // No step unsure: the button leaves out, and nothing changes.
+        let plan = Plan::with_steps(
+            Words::as_written("t"),
+            vec![step("a", Some(0.9)), step("e", None)],
+        );
+        let mut checked = Checked::of(reviewed(lines(&["a", "e"])), Marks::of(&plan), 2);
+        assert!(!checked.keeps_unsure());
+        assert_eq!(checked.press_unsure(), 0);
+        assert_eq!(checked.marked_kept(), Some((1, 1)));
+    }
+
     /// A step the review shows left out (what it acts on changed since the
     /// plan was made) has no box, is not counted, and Apply leaves it out
     /// whatever it reads then (review R2A-2); with every step so, nothing
@@ -1699,6 +1898,8 @@ mod tests {
             cursor: 0,
             marked: 0,
             kept_count: 0,
+            unsure: 0,
+            unsure_kept: 0,
         };
         let mut checked = Checked::of(reviewed(steps.clone()), Some(marks), 3);
         assert_eq!(checked.marked_kept(), Some((2, 2)), "no box for it");
