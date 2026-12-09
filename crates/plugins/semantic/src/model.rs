@@ -111,14 +111,30 @@ struct Loaded {
 
 impl Model {
     /// The model of `pack`, read when first needed; `None` where its pack
-    /// is no static model's.
+    /// is no static model's. Read each time from the pack found, never
+    /// another put in its place since (a package updated), whose vectors
+    /// would be kept among this one's: its manifest is read again and its
+    /// fingerprint compared, no file of it hashed.
     pub fn of_pack(pack: &Pack) -> Option<Model> {
         let layout = pack.static_layout()?;
+        let print = pack.fingerprint();
+        let (dir, id) = (pack.dir.clone(), pack.manifest.id.clone());
         Some(Model::with(
             pack.manifest.id.clone(),
-            Shape::of(&pack.fingerprint(), pack.manifest.dimension),
+            Shape::of(&print, pack.manifest.dimension),
             Some(pack.dir.clone()),
-            move || Ok(Arc::new(StaticModel::open(&layout)?) as Arc<dyn Embed>),
+            move || {
+                let folders = [dir.parent().unwrap_or(&dir).to_owned()];
+                let now = skwir_platform::packs::find_in(&folders, None, &id);
+                if now.is_none_or(|now| now.fingerprint() != print) {
+                    anyhow::bail!(skwir_core::words!(
+                        semantic_model_replaced = "{ $path } no longer holds the model Skwir found",
+                        path = dir.as_path(),
+                        note = "Why the model that searches by meaning could not be read, after \"The model could not be read:\": its folder was changed since Skwir found it (a package put another model there, or it was removed); it is looked for again when a window comes to the front. path: the model's folder."
+                    ));
+                }
+                Ok(Arc::new(StaticModel::open(&layout)?) as Arc<dyn Embed>)
+            },
         ))
     }
 

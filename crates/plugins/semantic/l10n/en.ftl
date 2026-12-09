@@ -72,6 +72,9 @@ semantic_model_fetching = Being fetched: Activity shows how far
 # How the model of searches by meaning stands, on its line in Settings › Index: it is there and in use.
 semantic_model_in_place = On this computer
 
+# Why the model that searches by meaning could not be read, after "The model could not be read:": its folder was changed since Skwir found it (a package put another model there, or it was removed); it is looked for again when a window comes to the front. path: the model's folder.
+semantic_model_replaced = { $path } no longer holds the model Skwir found
+
 # Why searches by meaning find nothing: the model that makes the index of meaning is there but could not be read (damaged). error: what failed.
 semantic_model_unread = The model could not be read: { $error }
 

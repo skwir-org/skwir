@@ -1229,3 +1229,40 @@ fn a_file_put_in_place_of_a_text_leaves_nothing_of_that_text() {
         }
     }
 }
+
+/// The model is read from the pack found, again after a while unused:
+/// another pack put in its place since (a package updated, its manifest
+/// another) is refused, never read as the one whose vectors the indexes
+/// keep. With the real pack where the tests keep it, else skipped.
+#[test]
+fn a_pack_other_than_the_one_found_is_never_read() {
+    let folder = std::env::home_dir()
+        .unwrap()
+        .join(".cache/skwir-tests/models");
+    let Some(found) =
+        skwir_platform::packs::find_in(std::slice::from_ref(&folder), None, crate::pack::OFFERED)
+    else {
+        eprintln!("skipped: no pack in {}", folder.display());
+        return;
+    };
+    let model = Arc::new(Model::of_pack(&found).unwrap());
+    let read = model.embedder().unwrap();
+    assert!(read.embed("facture").unwrap().is_some());
+    // As found before another was put in its place.
+    let mut manifest = found.manifest.clone();
+    manifest.files[0].sha256 = "0".repeat(64);
+    let before = skwir_platform::packs::Pack {
+        manifest,
+        ..found.clone()
+    };
+    let model = Arc::new(Model::of_pack(&before).unwrap());
+    assert_ne!(model.shape, Model::of_pack(&found).unwrap().shape);
+    let error = model
+        .embedder()
+        .err()
+        .expect("another pack read as the one found");
+    assert!(
+        format!("{error:#}").contains("no longer holds the model"),
+        "{error:#}"
+    );
+}

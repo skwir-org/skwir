@@ -99,7 +99,8 @@ impl StaticModel {
     /// # Errors
     /// When a file cannot be read, or says otherwise than a static model
     /// does (a matrix not of f32, or of int8 without its scales, not of two
-    /// dimensions, fewer rows than the tokenizer has tokens).
+    /// dimensions, fewer rows than the tokenizer has tokens, fewer columns
+    /// than `layout.dims`).
     pub fn open(layout: &Layout) -> Result<Self> {
         let tokenizer = tokenizers::Tokenizer::from_file(&layout.tokenizer)
             .map_err(|e| anyhow::anyhow!("{e}"))
@@ -136,7 +137,13 @@ impl StaticModel {
             tokenizer.get_vocab_size(true)
         );
         let unknown = unknown_of(&tokenizer);
-        let dims = layout.dims.map_or(width, |dims| dims.min(width));
+        // Never fewer than asked: an index keeps vectors of the length its
+        // pack says, and one shorter would fail every vector it is given.
+        let dims = layout.dims.unwrap_or(width);
+        ensure!(
+            (1..=width).contains(&dims),
+            "the matrix has {width} columns, where its vectors are to keep {dims}"
+        );
         Ok(StaticModel {
             tokenizer,
             rows: Rows {
@@ -430,6 +437,18 @@ mod tests {
         })
         .unwrap();
         assert_eq!(narrower.embed("summer bill").unwrap().unwrap(), mean[..2]);
+        // More columns than the matrix has, or none: refused, never
+        // narrowed to what it has.
+        for dims in [width + 1, 0] {
+            assert!(
+                StaticModel::open(&Layout {
+                    dims: Some(dims),
+                    ..layout.clone()
+                })
+                .is_err(),
+                "{dims} of {width}"
+            );
+        }
 
         // Read as f32, or without its scales: refused.
         assert!(
