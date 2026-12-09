@@ -528,11 +528,14 @@ impl State {
     ) -> anyhow::Result<()> {
         let cancel = &begun.cancel;
         let put_in_place = Arc::clone(&*self.fetcher.lock());
+        // Under way until it ends, stopped or not: what ends it, a panic
+        // included.
+        let ending = self.fetching.ending(begun);
         let fetched = {
             let shown = fetch::Shown::new(app, cancel.clone());
             put_in_place(source, cancel, &|told| shown.tell(told))
         };
-        self.fetching.end(begun);
+        drop(ending);
         self.models.changed();
         if cancel.is_cancelled() {
             anyhow::bail!(words!(

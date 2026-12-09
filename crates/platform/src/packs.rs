@@ -572,13 +572,14 @@ impl Failed {
 /// was read. Every address is `https`. `progress` is told as bytes come
 /// and as the fetch moves on, which server it reads and, once it fell
 /// back, why. Making a pack reads and writes for a while on the caller's
-/// thread: a worker's runtime.
+/// thread: a worker's runtime. One fetch of a pack at a time in `own`,
+/// whoever fetches ([`hold`]).
 ///
 /// # Errors
 /// A manifest that does not hold together or names a file without its
-/// address, a download that failed (the original's, where it fell back), a
-/// file not as the manifest says, a cancel, or a folder that could not be
-/// written.
+/// address, another fetch of the pack under way, a download that failed
+/// (the original's, where it fell back), a file not as the manifest says,
+/// a cancel, or a folder that could not be written.
 #[cfg(feature = "http")]
 pub async fn fetch(
     http: &crate::http::Http,
@@ -597,6 +598,9 @@ pub async fn fetch(
         words!(packs_manifest_broken = "the model's description does not hold together")
     );
     std::fs::create_dir_all(own).with_context(|| own.display().to_string())?;
+    // Held until the fetch has ended, its staging folders removed or put
+    // in place: they are this fetch's alone.
+    let _held = hold(own, &offer.id)?;
     let staging = own.join(format!(".fetching-{}", offer.id));
     let original_dir = own.join(format!(".original-{}", offer.id));
     let _ = std::fs::remove_dir_all(&staging);
@@ -691,6 +695,43 @@ pub async fn fetch(
         let _ = std::fs::remove_dir_all(&original_dir);
     }
     fetched
+}
+
+/// The fetch of the pack `id` into `own` held while it runs, whoever
+/// fetches (another Skwir, a bench): one at a time, so that what it stages
+/// beside the pack (`.fetching-<id>`, `.original-<id>`), which it removes
+/// when it begins and when it fails, is never another's. A lock on a file
+/// beside them, let go of when the file returned is dropped (or the
+/// process ends); the file stays, as one removed could be held by two.
+/// Where the folder's file system takes no lock, the fetch goes on unheld.
+///
+/// # Errors
+/// Another fetch of the pack under way; a file that could not be made.
+#[cfg(feature = "http")]
+fn hold(own: &Path, id: &str) -> anyhow::Result<Option<std::fs::File>> {
+    let path = own.join(format!(".fetching-{id}.lock"));
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(&path)
+        .with_context(|| path.display().to_string())?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(std::fs::TryLockError::WouldBlock) => Err(anyhow::anyhow!(words!(
+            packs_fetch_under_way = "the model is being fetched already",
+            note = "Why a fetch of a model did not begin: another fetch of the same model, by another Skwir on this computer, is under way."
+        ))),
+        Err(std::fs::TryLockError::Error(error))
+            if error.kind() == std::io::ErrorKind::Unsupported =>
+        {
+            tracing::info!(path = %path.display(), "a model's fetch is not held: the folder takes no lock");
+            Ok(None)
+        }
+        Err(std::fs::TryLockError::Error(error)) => {
+            Err(anyhow::Error::new(error).context(path.display().to_string()))
+        }
+    }
 }
 
 /// Reads `pack`'s files from their addresses into its folder, each
@@ -1306,12 +1347,17 @@ mod tests {
             assert_eq!(self.left(), std::slice::from_ref(&self.offer.id));
         }
 
-        /// What the folder of packs holds.
+        /// What the folder of packs holds, but the fetches' locks, which
+        /// stay ([`super::hold`]).
         fn left(&self) -> Vec<String> {
             let mut names: Vec<String> = std::fs::read_dir(&self.own)
                 .map(|entries| {
                     entries
                         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                        .filter(|name| {
+                            !(name.starts_with(".fetching-")
+                                && Path::new(name).extension() == Some("lock".as_ref()))
+                        })
                         .collect()
                 })
                 .unwrap_or_default();
@@ -1461,6 +1507,48 @@ mod tests {
         assert!(!servers.asked("/offered/"));
         assert_eq!(steps(&told), [Step::Original, Step::Making]);
         assert!(told.iter().all(|f| f.fell_back.is_none()));
+    }
+
+    /// Two fetches of a pack at once (one stopped still ending as another
+    /// begins, or another Skwir's): while one holds the pack's fetch, with
+    /// a file of its half written, another does not begin, asks nothing
+    /// and leaves its staging alone; once it is let go of, a fetch goes on
+    /// and puts the pack in place.
+    #[cfg(feature = "http")]
+    #[tokio::test]
+    async fn a_second_fetch_of_a_pack_under_way_does_not_begin() {
+        let servers = Servers::new(|_, _| {}, None).await;
+        let id = &servers.offer.id;
+        // The first fetch, as another process holds it.
+        let staging = servers.own.join(format!(".fetching-{id}"));
+        std::fs::create_dir_all(&staging).unwrap();
+        std::fs::write(staging.join("tokenizer.json"), b"a tok").unwrap();
+        let lock = std::fs::File::create(servers.own.join(format!(".fetching-{id}.lock"))).unwrap();
+        lock.try_lock().unwrap();
+
+        let (second, told) = servers
+            .fetch(Source::Offered, &CancelToken::new(), |_| {})
+            .await;
+        assert_eq!(
+            skwir_core::words::Words::of_error(second.unwrap_err()).english(),
+            "the model is being fetched already"
+        );
+        assert!(told.is_empty());
+        assert!(servers.asked.lock().unwrap().is_empty());
+        assert_eq!(
+            std::fs::read(staging.join("tokenizer.json")).unwrap(),
+            b"a tok",
+            "the first fetch's staging was touched"
+        );
+        assert!(!servers.own.join(id).exists());
+
+        // The first ended (its staging gone with it): a fetch goes on.
+        std::fs::remove_dir_all(&staging).unwrap();
+        drop(lock);
+        let (fetched, _) = servers
+            .fetch(Source::Offered, &CancelToken::new(), |_| {})
+            .await;
+        servers.check_fetched(&fetched.unwrap());
     }
 
     /// A cancel in any step ends the fetch, never falls back, and leaves

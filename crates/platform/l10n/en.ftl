@@ -621,6 +621,9 @@ open_with_package_not_yet = Opening files with an application package is not ava
 # Why fetching a model ended: it was cancelled.
 packs_cancelled = the model's fetch was stopped
 
+# Why a fetch of a model did not begin: another fetch of the same model, by another Skwir on this computer, is under way.
+packs_fetch_under_way = the model is being fetched already
+
 # Why a model is not used, or a fetch failed: one of its files is not of the size or hash its description says. file: the file's path in the model.
 packs_file_altered = { $file } is not the file the model names
 

@@ -406,7 +406,9 @@ fn title(step: Step, server: Option<&str>) -> Words {
     }
 }
 
-/// A fetch's state for whoever started it: one at a time.
+/// A fetch's state for whoever started it: one at a time, a fetch stopped
+/// included until its thread ends, as it writes in the folder of packs
+/// until it sees the cancel.
 #[derive(Default)]
 pub struct Fetching {
     under_way: Mutex<Option<(u64, CancelToken)>>,
@@ -414,16 +416,29 @@ pub struct Fetching {
 }
 
 /// A fetch begun ([`Fetching::begin`]): what stops it, and what tells it
-/// from one begun after it was stopped.
+/// from another.
 #[derive(Clone)]
 pub struct Begun {
     pub cancel: CancelToken,
     id: u64,
 }
 
+/// A fetch's thread running ([`Fetching::ending`]): ends it when dropped,
+/// a panic included.
+pub struct Ending<'a> {
+    fetching: &'a Fetching,
+    begun: &'a Begun,
+}
+
+impl Drop for Ending<'_> {
+    fn drop(&mut self) {
+        self.fetching.end(self.begun);
+    }
+}
+
 impl Fetching {
     /// Begin one, cancelled with `lifetime` and by Activity's Cancel:
-    /// `None` while one is under way.
+    /// `None` while one is under way, or stopped and not yet ended.
     pub fn begin(&self, lifetime: &CancelToken) -> Option<Begun> {
         let mut under_way = self.under_way.lock();
         if under_way.is_some() {
@@ -435,8 +450,7 @@ impl Fetching {
         Some(Begun { cancel, id })
     }
 
-    /// `begun` came to its end: no longer under way, unless it was stopped
-    /// and another begun since, which goes on.
+    /// `begun` came to its end: no longer under way.
     pub fn end(&self, begun: &Begun) {
         let mut under_way = self.under_way.lock();
         if under_way.as_ref().is_some_and(|(id, _)| *id == begun.id) {
@@ -444,13 +458,22 @@ impl Fetching {
         }
     }
 
+    /// What ends `begun` once dropped: held while its thread fetches.
+    pub fn ending<'a>(&'a self, begun: &'a Begun) -> Ending<'a> {
+        Ending {
+            fetching: self,
+            begun,
+        }
+    }
+
     pub fn is_under_way(&self) -> bool {
         self.under_way.lock().is_some()
     }
 
-    /// Stop the one under way.
+    /// Stop the one under way: under way still until its thread ends
+    /// ([`Fetching::end`]), so that no other begins meanwhile.
     pub fn cancel(&self) {
-        if let Some((_, cancel)) = self.under_way.lock().take() {
+        if let Some((_, cancel)) = self.under_way.lock().as_ref() {
             cancel.cancel();
         }
     }
@@ -485,25 +508,32 @@ mod tests {
         }
     }
 
-    /// A fetch stopped and another begun: the first, ending late, ends
-    /// only itself; the one under way goes on, and is what Cancel stops.
+    /// A fetch stopped (the plugin turned off) is under way until its
+    /// thread ends: no other begins while it may still write in the folder
+    /// of packs. Ended, another begins; one that ended before ends nothing.
     #[test]
-    fn a_fetch_ending_late_ends_only_itself() {
+    fn a_fetch_stopped_is_under_way_until_its_thread_ends() {
         let fetching = Fetching::default();
         let lifetime = CancelToken::new();
         let first = fetching.begin(&lifetime).unwrap();
         fetching.cancel();
-        assert!(first.cancel.is_cancelled() && !fetching.is_under_way());
-        let second = fetching.begin(&lifetime).unwrap();
-        // The first one's thread comes to its end.
-        fetching.end(&first);
+        assert!(first.cancel.is_cancelled());
         assert!(
-            fetching.is_under_way(),
-            "the second fetch is no longer told under way"
+            fetching.is_under_way() && fetching.begin(&lifetime).is_none(),
+            "another fetch begins while the one stopped still runs"
         );
+        // The first one's thread comes to its end, even by a panic.
+        let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ending = fetching.ending(&first);
+            panic!("the fetch's thread panics");
+        }));
+        assert!(ended.is_err() && !fetching.is_under_way());
+        let second = fetching.begin(&lifetime).unwrap();
+        fetching.end(&first);
+        assert!(fetching.is_under_way(), "the first ended the second");
         fetching.cancel();
         assert!(second.cancel.is_cancelled());
-        fetching.end(&second);
+        drop(fetching.ending(&second));
         assert!(!fetching.is_under_way());
     }
 }
