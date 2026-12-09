@@ -100,9 +100,10 @@ const OVERLAP_UNITS: usize = PASSAGE_UNITS / 4;
 /// The passages of `text`, of its first `cap` bytes (cut where a
 /// character ends): each about [`PASSAGE_UNITS`] tokens, ended where a
 /// sentence or a line ends, a sentence longer than that cut between its
-/// words (between its characters in a script written without spaces);
-/// each begins with the last sentence of the one before where that is
-/// short ([`OVERLAP_UNITS`]). Each is its byte range in `text`, spaces at
+/// words (between its characters in a script written without spaces, or
+/// a run of letters as long); each begins with the last sentence of the
+/// one before where that is short ([`OVERLAP_UNITS`]), a line's end after
+/// it or not. Each is its byte range in `text`, spaces at
 /// its ends left out, and its text; one with no letter nor digit is left
 /// out.
 pub fn passages(text: &str, cap: usize) -> Vec<(std::ops::Range<u32>, &str)> {
@@ -118,17 +119,16 @@ pub fn passages(text: &str, cap: usize) -> Vec<(std::ops::Range<u32>, &str)> {
     };
     for (start, end) in sentences(text) {
         for piece in pieces(text, start, end) {
-            if units_held + piece.2 > PASSAGE_UNITS
-                && let Some(&last) = held.last()
-            {
+            if units_held + piece.2 > PASSAGE_UNITS && !held.is_empty() {
                 emit(&held, &mut out);
-                // The last piece again, where short: the overlap.
-                held.clear();
-                units_held = 0;
-                if last.2 <= OVERLAP_UNITS {
-                    held.push(last);
-                    units_held = last.2;
-                }
+                // The last piece that says something again, where short,
+                // with the line ends after it: the overlap. A sentence
+                // ended at a line's end is followed by that end alone
+                // (`\n`, `\r\n`, blank lines), which says nothing.
+                let last = held.iter().rposition(|held| held.2 > 0);
+                let kept = last.filter(|&at| held[at].2 <= OVERLAP_UNITS);
+                units_held = kept.map_or(0, |at| held[at].2);
+                held.drain(..kept.unwrap_or(held.len()));
             }
             units_held += piece.2;
             held.push(piece);
@@ -187,7 +187,9 @@ fn sentences(text: &str) -> Vec<(usize, usize)> {
 
 /// `text[start..end]` as pieces of at most [`PASSAGE_UNITS`]: itself where
 /// it is that short, else cut between its words, a word longer than that
-/// (a script without spaces) between its characters. Each with its units.
+/// (a script without spaces, a run of letters) between its characters,
+/// each piece of it counted as [`units`] counts a word. Each with its
+/// units.
 fn pieces(text: &str, start: usize, end: usize) -> Vec<(usize, usize, usize)> {
     let whole = units(&text[start..end]);
     if whole <= PASSAGE_UNITS {
@@ -205,19 +207,20 @@ fn pieces(text: &str, start: usize, end: usize) -> Vec<(usize, usize, usize)> {
                 out.push((from, at, held));
             }
             let mut piece_from = at;
-            let mut piece_units = 0;
+            let mut piece = Word::default();
             for (offset, c) in word.char_indices() {
-                let c_units = char_units(c);
-                if piece_units + c_units > PASSAGE_UNITS && piece_units > 0 {
-                    out.push((piece_from, at + offset, piece_units));
+                let longer = piece.and(c);
+                if longer.units() > PASSAGE_UNITS && piece.units() > 0 {
+                    out.push((piece_from, at + offset, piece.units()));
                     piece_from = at + offset;
-                    piece_units = 0;
+                    piece = Word::default().and(c);
+                } else {
+                    piece = longer;
                 }
-                piece_units += c_units;
             }
             at += word.len();
             from = piece_from;
-            held = piece_units;
+            held = piece.units();
             continue;
         }
         if held + word_units > PASSAGE_UNITS && at > from {
@@ -239,25 +242,43 @@ fn pieces(text: &str, start: usize, end: usize) -> Vec<(usize, usize, usize)> {
 /// a Chinese or Japanese character one each.
 fn units(text: &str) -> usize {
     text.split_whitespace()
-        .map(|word| {
-            let (wide, narrow) = word.chars().fold((0usize, 0usize), |(wide, narrow), c| {
-                if is_wide(c) {
-                    (wide + 1, narrow)
-                } else {
-                    (wide, narrow + 1)
-                }
-            });
-            wide + usize::from(narrow > 0) * (1 + narrow.saturating_sub(1) / 8)
-        })
+        .map(|word| word.chars().fold(Word::default(), Word::and).units())
         .sum()
 }
 
-/// What `c` counts for in a word cut between its characters.
-fn char_units(c: char) -> usize {
-    if is_wide(c) {
-        1
-    } else {
-        usize::from(!c.is_whitespace())
+/// The characters of a word, or of a piece of one, as [`units`] counts
+/// them: what a word cut between its characters ([`pieces`]) counts too,
+/// so that its pieces are as long as the rest of a passage reckons.
+#[derive(Clone, Copy, Default)]
+struct Word {
+    /// Chinese characters and kana: a token each.
+    wide: usize,
+    /// Other letters, digits and marks.
+    narrow: usize,
+}
+
+impl Word {
+    /// With `c` after it; a space counts for nothing.
+    fn and(self, c: char) -> Word {
+        if is_wide(c) {
+            Word {
+                wide: self.wide + 1,
+                ..self
+            }
+        } else if c.is_whitespace() {
+            self
+        } else {
+            Word {
+                narrow: self.narrow + 1,
+                ..self
+            }
+        }
+    }
+
+    /// Its units: a wide character one, and its other characters one, and
+    /// one more for each eight past their first eight.
+    fn units(self) -> usize {
+        self.wide + usize::from(self.narrow > 0) * (1 + self.narrow.saturating_sub(1) / 8)
     }
 }
 
@@ -366,6 +387,62 @@ mod tests {
             assert!(units(passage) <= PASSAGE_UNITS);
         }
         assert_eq!(made.last().map(|(r, _)| r.end as usize), Some(han.len()));
+    }
+
+    /// A sentence ended at a line's end (`\n`, `\r\n`, a blank line after
+    /// it) is the overlap all the same: the next passage begins with it.
+    #[test]
+    fn passages_overlap_where_sentences_end_lines() {
+        for end in ["\n", "\r\n", "\n\n", " \r\n\r\n"] {
+            let mut text = String::new();
+            for n in 0..80 {
+                text.push_str("Le bail numéro ");
+                text.push_str(&n.to_string());
+                text.push_str(" précise le loyer et les charges.");
+                text.push_str(end);
+            }
+            let made = passages(&text, usize::MAX);
+            assert!(made.len() > 2, "{end:?}: {} passages", made.len());
+            for pair in made.windows(2) {
+                let (before, after) = (&pair[0], &pair[1]);
+                let last = before.1.lines().last().unwrap().trim();
+                assert!(
+                    after.1.starts_with(last),
+                    "{end:?}: {:?} does not begin with {last:?}",
+                    after.1.chars().take(40).collect::<String>()
+                );
+                assert!(after.0.start < before.0.end, "{end:?}");
+            }
+        }
+    }
+
+    /// A run of letters with no space is counted as a word is, a unit for
+    /// each eight letters: cut where its units fill a passage, never at
+    /// each 256 letters. Just short of a passage it is one; just past, two.
+    #[test]
+    fn a_run_of_letters_is_cut_as_its_units_count() {
+        let run = "abcdefgh".repeat(1000);
+        assert_eq!(units(&run), 1000);
+        let made = passages(&run, usize::MAX);
+        assert_eq!(made.len(), 4, "{} passages", made.len());
+        let mut at = 0;
+        for (range, passage) in &made {
+            assert_eq!(range.start as usize, at);
+            assert!(units(passage) <= PASSAGE_UNITS, "{}", units(passage));
+            at = range.end as usize;
+        }
+        assert_eq!(at, run.len());
+        let letters = |n: usize| "x".repeat(n);
+        assert_eq!(units(&letters(8 * PASSAGE_UNITS)), PASSAGE_UNITS);
+        assert_eq!(passages(&letters(8 * PASSAGE_UNITS), usize::MAX).len(), 1);
+        assert_eq!(
+            passages(&letters(8 * PASSAGE_UNITS + 1), usize::MAX).len(),
+            2
+        );
+        // Within a sentence of words, its pieces as long.
+        let text = format!("Une pièce jointe : {} fin.", "q".repeat(5000));
+        let made = passages(&text, usize::MAX);
+        assert!(made.len() <= 4, "{} passages", made.len());
     }
 
     #[test]
