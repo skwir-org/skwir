@@ -12,7 +12,8 @@ Amended 2026-12-08 (below, "Amendments"): the model measured and chosen,
 the search exact and nothing memory-mapped, vectors of 256 int8 columns,
 the user's choices;
 2026-12-09: `like:`, texts' passages, several rows a file; and
-2026-12-09: a search by meaning asks no deeper than 51,200.
+2026-12-09: a search by meaning asks no deeper than 51,200 and keeps
+the ranks of what it shows.
 Amends ADR-026 (hints gain a proof and a score) and takes Phase 7's
 `semantic` and `models-small` items. Brought up to date 2026-12-01: the
 hints' proof was built with ADR-150 (`HintProvider::coverage`), so
@@ -208,7 +209,7 @@ Each cell is hit@10 / P@10 / MRR@10. Load times ran under machine loads up to
    The store of several rows a file costs a store of one row a file
    nothing measurable (alternated with `SKWSEM02`'s build).
 
-### 2026-12-09: a search by meaning asks no deeper than 51,200
+### 2026-12-09: a search by meaning asks no deeper than 51,200; keeps the ranks of what it shows
 
 The user's choice (2026-12-09), after the review since 0.9.2 measured
 what a search by meaning holds: every path its index ranked, by the path
@@ -230,3 +231,25 @@ round asking the index for four times as many (200, 800, 3,200…) until
    folder, other words), and `entries` says `nearest` in its `index`.
    Where the index ranked fewer than asked, or 200 passed, nothing is
    said: the answer is whole.
+2. **The ranks of what it shows, once the run ends.** While the run
+   goes on, the ranking is held whole, so that a plan learned meanwhile
+   is followed (a ranked file it makes pass is read and shown). Once the
+   run is complete, the ranking keeps the ranks of the files shown alone
+   (`Results::walked`: each file shown looked up under the results'
+   lock, the rest let go of after it, on the worker that built it): a
+   search holds about 200 ranks for its life, whatever its run held. A
+   result renamed or moved takes its rank along, one a plan takes out
+   keeps it where it was for an Undo, and a file put at a shown one's
+   name takes its score, as before. What the user accepted: after the
+   run, a plan that makes another ranked file pass the other terms no
+   longer adds it; F5 asks the index again. Measured (the query plugin's
+   `a_ranking_held_costs_per_file`, a debug build): 51,200 ranked paths,
+   the most a run holds now, take about 207 bytes resident each (10.6
+   MB); once the run ends, the 200 shown are kept in 1.3 ms under the
+   lock and the rest let go of in 9.6 ms after it. A million (what a run
+   could hold before the cap): 153 bytes each (153 MB), the 200 shown
+   kept in 2 ms, the rest let go of in 0.2 s. The test process's
+   allocator (glibc's) keeps what is let go of resident, so its size
+   does not show it; the program's (mimalloc,
+   `scheduler::release_when_idle`) gives it back once the worker is
+   idle, not measured here.

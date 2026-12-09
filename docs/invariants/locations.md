@@ -488,7 +488,13 @@ sends by itself:
   changes follow only what it holds at or below the paths they name
   (`ranked_under`), as the results are found (`Results::under`): where
   few pass it holds every file the index gave below the root, 51,200 at
-  most, for the search's life. Where no index of meaning
+  most, while the run goes on. Once the run is complete it keeps the
+  ranks of the files shown alone (`Results::walked`: each shown looked
+  up under the lock, the rest let go of after it), about 200 for the
+  search's life: a result renamed or moved takes its rank along, one a
+  plan took out keeps it where it was for an Undo, and another ranked
+  file a plan makes pass is no longer added (F5 asks again). Where no
+  index of meaning
   answers at all, the search fails with an error that names no plugin.
   Its answer rests on `Hints::coverage` as far as it covers the root: the
   strongest coverage that answers, as of a time included, with that
