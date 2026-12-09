@@ -80,7 +80,15 @@ folder gone to is filled) and the held preview of 2026-12-06
 4. **Past the hold, the wait is said at once.** A switch made at the
    hold's end with the next file not whole shows "Loading…" (or the
    desktop's thumbnail standing for it) from that frame: it lasted the
-   hold already. An empty body is never drawn between two files.
+   hold already. An empty body is never drawn between two files. A
+   switch from that wait, the file known since, goes on from it: made at
+   once, nothing drawn to keep, it begins no hold of its own, and the
+   next file's wait stays said until it is whole; a hold whose parts let
+   go by their own time (the folder left no longer drawable, the file not
+   known past it) ended past it too (`Shell::settle`). Amended
+   2026-12-09, after a race the slow pass found: the folder gone to not
+   read by the hold's end, the switch to it began a hold of its own, and
+   its wait was drawn as a step within it.
 5. **Recently shown previews kept** (the user's choice: four, of any
    kind, each let go sixty seconds unseen), so that Back and Forward show
    at once. Built 2026-12-09 (`kept_preview::Recent`, `preview::Kept`):

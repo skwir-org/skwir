@@ -85,7 +85,16 @@ impl Shell {
             .collect();
         let preview = self.preview.waits();
         if !tab && lists.is_empty() && !preview {
-            self.hold = None;
+            // Each part let go by its own time (the files of the folder
+            // left no longer drawable, the preview's file not known past
+            // the hold, its wait said): past it, what they drew is so too.
+            if self
+                .hold
+                .take()
+                .is_some_and(|hold| Instant::now() >= hold.until)
+            {
+                self.settled_due = true;
+            }
             return;
         }
         let mut ready = (!tab || self.tab_ready)

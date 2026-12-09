@@ -1202,7 +1202,12 @@ is still to come are in `docs/preview-frame.md`.
   waits); then all of it changes in one frame, the pane's with it. Past
   the hold, the next file's wait is said at once ("Loading…", or the
   desktop's thumbnail standing for it: `finish_switch`): an empty body
-  is never drawn between two files.
+  is never drawn between two files. A switch made at once (nothing drawn
+  to keep: the wait said past a hold, its file known since) begins no
+  hold of its own (`Shell::hold_or_switch`): it goes on from that state,
+  the next file's wait said until it is whole, never drawn as a step
+  within a hold; what it showed before, kept, is shown again whole
+  (`take_kept`), not read again.
   - **What the preview is to show is an entry, nothing, or not known
     yet** (`preview::Target`). Not known yet: a link's or a plan's file
     about to be selected, none of them selected yet

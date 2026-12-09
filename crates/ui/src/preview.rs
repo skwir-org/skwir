@@ -3764,8 +3764,16 @@ impl Shell {
         left.swap(&mut self.preview);
         // The window's hold, whose wake settles it then, drawn or not (a
         // window not shown never draws): what the file left held goes then,
-        // never at the next draw.
-        let until = until.unwrap_or_else(|| self.hold_until(window, cx));
+        // never at the next draw. A switch made at once holds nothing, and
+        // begins no hold: from the wait said past one (the pane's file not
+        // known by its end, known since), it goes on from that state, the
+        // next file's wait said until it is whole (ADR-163, 4), never as a
+        // step of its own drawn in a hold not past.
+        let until = match until {
+            Some(until) => until,
+            None if held => self.hold_until(window, cx),
+            None => std::time::Instant::now(),
+        };
         self.preview.pending = Some(Pending {
             next: left,
             until,
