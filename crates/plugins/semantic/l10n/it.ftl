@@ -73,6 +73,12 @@ semantic_model_fetching = Download in corso: Attività mostra a che punto è
 semantic_model_in_place = Su questo computer
 
 # draft
+semantic_model_replaced = { $path } non contiene più il modello trovato da Skwir
+
+# draft
+semantic_model_rows_unread = impossibile leggerne le righe
+
+# draft
 semantic_model_unread = Impossibile leggere il modello: { $error }
 
 # draft
@@ -95,6 +101,9 @@ semantic_models_name = Modello
 
 # draft
 semantic_models_state = Stato
+
+# draft
+semantic_no_data_folder = Non c’è una cartella dei dati in cui mettere il modello
 
 # draft
 semantic_no_model = Nessun modello per trovare i file in base al significato: scaricalo

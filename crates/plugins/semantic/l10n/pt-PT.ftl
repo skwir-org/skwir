@@ -31,6 +31,12 @@ semantic_fetching_original = Transferência do original do modelo das pesquisas 
 semantic_model_fetching = A ser transferido: a Atividade mostra o progresso
 
 # draft
+semantic_model_replaced = { $path } já não contém o modelo que o Skwir encontrou
+
+# draft
+semantic_model_rows_unread = não foi possível ler as suas linhas
+
+# draft
 semantic_models_description_more = É transferido uma só vez, quando o pedir, do servidor escolhido abaixo: nada mais é enviado nem transferido.
 
 # draft

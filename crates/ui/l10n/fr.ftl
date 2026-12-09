@@ -8936,6 +8936,12 @@ status_items = { $count ->
 status_items_weigh = { $items } · { $size }
 
 # draft
+status_left_out_of_index = exclu de { $index }
+
+# draft
+status_left_out_of_index_tip = Résultats tirés de { $index }, qui laisse ce dossier de côté : ce qu’il n’a pas lu n’apparaît pas dans cette réponse.
+
+# draft
 status_live = index à jour
 
 # draft
@@ -8961,6 +8967,12 @@ status_not_covered = lu en partie par { $index }
 
 # draft
 status_not_covered_tip = Résultats tirés de { $index }, qui n’a pas lu tout ce dossier : ce qu’il n’a pas lu n’apparaît pas dans cette réponse.
+
+# draft
+status_not_read_yet = pas encore lu par { $index }
+
+# draft
+status_not_read_yet_tip = Résultats tirés de { $index }, qui n’a pas encore lu ce dossier : ce qu’il n’a pas lu n’apparaît pas dans cette réponse.
 
 # draft
 status_nothing_to_paste = Rien à coller

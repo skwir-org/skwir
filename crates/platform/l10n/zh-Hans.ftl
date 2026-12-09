@@ -613,6 +613,9 @@ open_with_package_not_yet = { $system } 暂不支持用应用程序包打开文�
 packs_cancelled = 模型的下载已停止
 
 # draft
+packs_fetch_under_way = 模型已在下载中
+
+# draft
 packs_file_altered = { $file } 不是模型所指定的文件
 
 # draft

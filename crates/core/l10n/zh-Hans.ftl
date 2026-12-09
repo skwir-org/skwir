@@ -2008,6 +2008,9 @@ op_pipe_not_made = 无法创建管道{ $name }
 op_place_taken_in_trash = 另一个{ $name }已在回收站中占据了它的位置
 
 # draft
+op_plan_given_kept = { $title }（{ $asked } 个步骤中的 { $kept } 个）
+
+# draft
 op_plan_steps_kind = 计划须逐一列出其每个步骤：`{ $kind }` 不是单个步骤
 
 # draft

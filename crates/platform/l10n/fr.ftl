@@ -620,6 +620,9 @@ open_with_package_not_yet = Ouvrir des fichiers avec un paquet d’application n
 packs_cancelled = le téléchargement du modèle a été arrêté
 
 # draft
+packs_fetch_under_way = le modèle est déjà en cours de téléchargement
+
+# draft
 packs_file_altered = { $file } n’est pas le fichier que nomme le modèle
 
 # draft

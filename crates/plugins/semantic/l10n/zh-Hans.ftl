@@ -73,6 +73,12 @@ semantic_model_fetching = 正在下载：进度见“活动”
 semantic_model_in_place = 已在本机上
 
 # draft
+semantic_model_replaced = { $path } 中已不再是 Skwir 找到的模型
+
+# draft
+semantic_model_rows_unread = 无法读取其各行
+
+# draft
 semantic_model_unread = 无法读取模型：{ $error }
 
 # draft
@@ -95,6 +101,9 @@ semantic_models_name = 模型
 
 # draft
 semantic_models_state = 状态
+
+# draft
+semantic_no_data_folder = 没有可存放模型的数据文件夹
 
 # draft
 semantic_no_model = 没有用于按含义查找文件的模型：请下载

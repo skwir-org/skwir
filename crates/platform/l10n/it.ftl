@@ -619,6 +619,9 @@ open_with_package_not_yet = Aprire file con un pacchetto di applicazione non è 
 packs_cancelled = il download del modello è stato interrotto
 
 # draft
+packs_fetch_under_way = il download del modello è già in corso
+
+# draft
 packs_file_altered = { $file } non è il file indicato dal modello
 
 # draft

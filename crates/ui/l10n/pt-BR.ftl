@@ -8943,6 +8943,12 @@ status_items = { $count ->
 status_items_weigh = { $items } · { $size }
 
 # draft
+status_left_out_of_index = excluída de { $index }
+
+# draft
+status_left_out_of_index_tip = Encontrado em { $index }, que deixa esta pasta de fora: o que ele não leu não está nesta resposta.
+
+# draft
 status_live = índice atualizado
 
 # draft
@@ -8968,6 +8974,12 @@ status_not_covered = lida em parte por { $index }
 
 # draft
 status_not_covered_tip = Encontrado em { $index }, que não leu toda esta pasta: o que ele não leu não está nesta resposta.
+
+# draft
+status_not_read_yet = ainda não lida por { $index }
+
+# draft
+status_not_read_yet_tip = Encontrado em { $index }, que ainda não leu esta pasta: o que ele não leu não está nesta resposta.
 
 # draft
 status_nothing_to_paste = Nada para colar

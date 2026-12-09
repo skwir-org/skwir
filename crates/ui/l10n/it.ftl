@@ -8942,6 +8942,12 @@ status_items = { $count ->
 status_items_weigh = { $items } · { $size }
 
 # draft
+status_left_out_of_index = esclusa da { $index }
+
+# draft
+status_left_out_of_index_tip = Ha risposto { $index }, che esclude questa cartella: ciò che non ha letto non è in questa risposta.
+
+# draft
 status_live = indice in tempo reale
 
 # draft
@@ -8967,6 +8973,12 @@ status_not_covered = letta in parte da { $index }
 
 # draft
 status_not_covered_tip = Ha risposto { $index }, che non ha letto tutta questa cartella: ciò che non ha letto non è in questa risposta.
+
+# draft
+status_not_read_yet = non ancora letta da { $index }
+
+# draft
+status_not_read_yet_tip = Ha risposto { $index }, che non ha ancora letto questa cartella: ciò che non ha letto non è in questa risposta.
 
 # draft
 status_nothing_to_paste = Niente da incollare

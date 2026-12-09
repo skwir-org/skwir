@@ -8618,6 +8618,12 @@ status_items = { $count } 个项目
 status_items_weigh = { $items } · { $size }
 
 # draft
+status_left_out_of_index = 未纳入 { $index }
+
+# draft
+status_left_out_of_index_tip = 在 { $index } 中找到，它未纳入此文件夹：未读取的内容不在此结果中。
+
+# draft
 status_live = 索引已是最新
 
 # draft
@@ -8640,6 +8646,12 @@ status_not_covered = { $index } 仅读取了部分
 
 # draft
 status_not_covered_tip = 在 { $index } 中找到，它尚未读取此文件夹的全部内容：未读取的内容不在此结果中。
+
+# draft
+status_not_read_yet = { $index } 尚未读取
+
+# draft
+status_not_read_yet_tip = 在 { $index } 中找到，它尚未读取此文件夹：未读取的内容不在此结果中。
 
 # draft
 status_nothing_to_paste = 没有可粘贴的内容

@@ -2038,6 +2038,12 @@ op_pipe_not_made = non è stato possibile creare la pipe { $name }
 op_place_taken_in_trash = un altro { $name } ha preso il suo posto nel cestino
 
 # draft
+op_plan_given_kept = { $kept ->
+        [one] { $title } ({ $kept } passaggio su { $asked })
+       *[other] { $title } ({ $kept } passaggi su { $asked })
+    }
+
+# draft
 op_plan_steps_kind = un piano elenca ciascuno dei suoi passaggi: `{ $kind }` non lo è
 
 # draft

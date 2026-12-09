@@ -247,6 +247,9 @@ open_with_package_not_yet = Abrir ficheiros com um pacote de aplicação ainda n
 packs_cancelled = a transferência do modelo foi interrompida
 
 # draft
+packs_fetch_under_way = o modelo já está a ser transferido
+
+# draft
 packs_file_altered = { $file } não é o ficheiro que o modelo indica
 
 # draft

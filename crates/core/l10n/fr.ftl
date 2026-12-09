@@ -2056,6 +2056,12 @@ op_pipe_not_made = le tube nommé { $name } n’a pas pu être créé
 op_place_taken_in_trash = un autre élément { $name } a pris sa place dans la corbeille
 
 # draft
+op_plan_given_kept = { $kept ->
+        [one] { $title } ({ $kept } étape sur { $asked })
+       *[other] { $title } ({ $kept } étapes sur { $asked })
+    }
+
+# draft
 op_plan_steps_kind = un plan liste chacune de ses étapes : `{ $kind }` n’en est pas une
 
 # draft
