@@ -743,10 +743,10 @@ the helper exits.
 Budgets, in `crates/bench/budgets.toml` once measured, kept by
 `just bench-check`: `extract_text_us` (a thousand text files),
 `trigram_segment_us` (one 32 MB segment built), `trigram_query_us`,
-`static_embed_us` (a thousand names), `vector_search_us` (100,000 int8
-vectors), `harvest_yield_us` (from the user's input to the harvest
-pausing; at most one batch), and `just idle-pss` with the indexes'
-plugins and the AI group's on and idle equal to the baseline.
+`static_embed_us` (ten thousand names, one thread), `vector_search_us`
+(100,000 int8 vectors), `harvest_yield_us` (from the user's input to
+the harvest pausing; at most one batch), and `just idle-pss` with the
+indexes' plugins and the AI group's on and idle equal to the baseline.
 
 ## Privacy and what leaves the machine
 

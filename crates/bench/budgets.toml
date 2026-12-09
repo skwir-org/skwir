@@ -139,6 +139,25 @@ harvest_yield_us = 600_000
 # is measured only where `skwir-pdf-worker` was built beside the bench,
 # which `bench-check` does not build. 20.8 to 362 ms under loads of 1 to
 # 59.
+# A search by meaning (ADR-094, D's "done when"), with the model pack the
+# semantic plugin offers, fetched once from Skwir's release into
+# `bench-data/models/` (`meaning`). Three runs' minima of 5, 2026-12-09,
+# the store SKWSEM03, under loads of 10 to 12 (other agents' tests and
+# Wine); the median of the three. SKWSEM02's alongside, alternated: no
+# change beyond the noise.
+# 10,000 made-up names (the embed bench's) made vectors on one thread as
+# the plugin's index makes them: 122 to 131 ms, median 130 (SKWSEM02's
+# build: 120 to 130 ms; 152 to 372 ms under loads of 11 to 20).
+static_embed_us = 390_000
+# A question made a vector and its 200 best of 100,000 rows (int8, 256
+# columns, merged into one segment) asked below the root, in a job of a
+# pool, warm: 2.76 to 2.90 ms, median 2.83 (SKWSEM02: 2.69 to 3.09 ms).
+vector_search_us = 8_500
+# Reported without a budget: vector_merge_us, the 100,000 rows written as
+# eight segments merged into one (82 to 92 ms, median 84; SKWSEM02: 77 to
+# 90 ms), and vector_search_below_us, the search below a folder of a
+# hundredth of the rows (0.51 to 0.65 ms, median 0.55; SKWSEM02: 0.54 to
+# 0.69 ms).
 
 [deep1m]
 first_batch_us = 500

@@ -179,11 +179,25 @@ pub struct Report {
     /// MiB, or `BATCH_TIME` of reading), to the harvest asking its pace
     /// again, where it pauses.
     pub harvest_yield: Stat,
+    /// The model pack the `semantic` plugin offers making vectors of
+    /// 10,000 made-up names on one thread, as its index makes them
+    /// (`meaning`).
+    pub static_embed: Stat,
+    /// A search by meaning of 100,000 names' vectors (int8, merged into
+    /// one segment): the question made a vector and the 200 best rows
+    /// asked in a job of a pool, warm.
+    pub vector_search: Stat,
+    /// Those rows written as `MERGE_WIDTH` segments merged into one: the
+    /// merge alone.
+    pub vector_merge: Stat,
+    /// The search by meaning below a folder holding a hundredth of the
+    /// rows.
+    pub vector_search_below: Stat,
 }
 
 impl Report {
     /// Each measurement by its key in the budgets file.
-    fn metrics(&self) -> [(&'static str, &Stat); 46] {
+    fn metrics(&self) -> [(&'static str, &Stat); 50] {
         [
             ("first_batch_us", &self.first_batch),
             ("list_getdents_us", &self.list_getdents),
@@ -231,13 +245,17 @@ impl Report {
             ("extract_pdf_us", &self.extract_pdf),
             ("harvest_text_us", &self.harvest_text),
             ("harvest_yield_us", &self.harvest_yield),
+            ("static_embed_us", &self.static_embed),
+            ("vector_search_us", &self.vector_search),
+            ("vector_merge_us", &self.vector_merge),
+            ("vector_search_below_us", &self.vector_search_below),
         ]
     }
 }
 
 /// The measurements made in memory or in a scratch folder of their own:
 /// they read no generated tree.
-const OWN_DATA: [&str; 19] = [
+const OWN_DATA: [&str; 23] = [
     "tags_index_learn_us",
     "tags_index_tally_us",
     "tags_index_change_us",
@@ -257,10 +275,14 @@ const OWN_DATA: [&str; 19] = [
     "extract_pdf_us",
     "harvest_text_us",
     "harvest_yield_us",
+    "static_embed_us",
+    "vector_search_us",
+    "vector_merge_us",
+    "vector_search_below_us",
 ];
 
 /// The measurements of the flat tree alone.
-const FLAT_ONLY: [&str; 25] = [
+const FLAT_ONLY: [&str; 29] = [
     "folder_whole_us",
     "collate_keys_us",
     "collate_keys_folded_us",
@@ -286,6 +308,10 @@ const FLAT_ONLY: [&str; 25] = [
     "extract_pdf_us",
     "harvest_text_us",
     "harvest_yield_us",
+    "static_embed_us",
+    "vector_search_us",
+    "vector_merge_us",
+    "vector_search_below_us",
 ];
 
 /// The metrics a run measures, by their keys in the budgets file: those
@@ -1716,6 +1742,16 @@ pub fn run(root: &Path, profile: Profile, runs: usize, only: &Only) -> Report {
         } else {
             [Stat::NONE, Stat::NONE, Stat::NONE, Stat::NONE]
         };
+    let [
+        static_embed,
+        vector_search,
+        vector_merge,
+        vector_search_below,
+    ] = if flat && crate::meaning::METRICS.iter().any(|m| want(m)) {
+        crate::meaning::budgets(root, runs, want)
+    } else {
+        [Stat::NONE, Stat::NONE, Stat::NONE, Stat::NONE]
+    };
     Report {
         files: profile.file_count(),
         runs,
@@ -1782,6 +1818,10 @@ pub fn run(root: &Path, profile: Profile, runs: usize, only: &Only) -> Report {
         extract_pdf,
         harvest_text,
         harvest_yield,
+        static_embed,
+        vector_search,
+        vector_merge,
+        vector_search_below,
     }
 }
 
@@ -1896,6 +1936,9 @@ mod tests {
         let harvest =
             Only::named(vec!["harvest_yield_us".into(), "extract_text_us".into()]).unwrap();
         assert!(!harvest.reads_tree(Profile::Flat100k));
+        // A search by meaning's rows are made up (`meaning`), not a tree's.
+        let meaning = Only::named(vec!["vector_search_us".into()]).unwrap();
+        assert!(!meaning.reads_tree(Profile::Flat100k));
         let selection = Only::named(vec!["entry_at_selection_us".into()]).unwrap();
         assert!(selection.reads_tree(Profile::Flat100k));
         assert!(!selection.reads_tree(Profile::Images10k), "the flat tree's");

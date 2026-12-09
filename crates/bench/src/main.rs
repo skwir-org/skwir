@@ -3,10 +3,13 @@
 //! `budgets.toml` and fails on regression.
 //!
 //! Trees are generated under `bench-data/` (git-ignored) and never committed.
+//! The model pack a search by meaning is measured with (`meaning`) is
+//! fetched once from Skwir's release into `bench-data/models/`, and kept.
 
 mod embed;
 mod generate;
 mod harvest;
+mod meaning;
 mod measure;
 mod models;
 mod profiles;
@@ -127,6 +130,26 @@ enum Cmd {
         /// Write the set as JSON there, for a model measured elsewhere.
         #[arg(long)]
         dump: Option<PathBuf>,
+    },
+    /// Whether a search by meaning finds documents by their text
+    /// (ADR-094): made-up text documents about the embed bench's concepts
+    /// in English or French, among documents about nothing asked, ranked
+    /// by their names, their passages and the two merged, with the model
+    /// pack kept under `--root` (`models/`, fetched there once). Prints JSON
+    /// lines: counts, scores and times.
+    Documents {
+        #[arg(long, default_value_t = 1)]
+        seed: u64,
+        /// Documents about nothing asked.
+        #[arg(long, default_value_t = 2_000)]
+        noise: usize,
+        /// How much of each document's text is read, in KiB.
+        #[arg(long, default_value_t = 64)]
+        cap_kib: usize,
+        /// Write the set as files there (a folder empty or absent), for
+        /// a run of the plugin over it.
+        #[arg(long)]
+        write: Option<PathBuf>,
     },
     /// Skwir's copies of the model packs the plugins offer made smaller
     /// (ADR-093): each made from its authors' files, fetched into `dir`
@@ -350,6 +373,18 @@ fn main() -> Result<()> {
             seed,
             models,
             dump,
+        })?,
+        Cmd::Documents {
+            seed,
+            noise,
+            cap_kib,
+            write,
+        } => embed::documents::run(&embed::documents::Options {
+            root: cli.root.clone(),
+            seed,
+            noise,
+            cap_kib,
+            write,
         })?,
         Cmd::Models { dir, fetch } => models::run(&models::Options { dir, fetch })?,
         Cmd::Harvest { runs } => harvest::report(&cli.root, usize::from(runs))?,

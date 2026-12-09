@@ -20,6 +20,7 @@
 //! sizes and times, never a name of the machine's.
 
 mod concepts;
+pub(crate) mod documents;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -46,15 +47,15 @@ pub struct Options {
 
 /// A file of the set: its path under the root, and its concept's index
 /// where it has one.
-struct Named {
-    path: String,
-    concept: Option<usize>,
+pub(crate) struct Named {
+    pub(crate) path: String,
+    pub(crate) concept: Option<usize>,
 }
 
 /// A question of the set.
 #[derive(Serialize)]
-struct Query {
-    text: String,
+pub(crate) struct Query {
+    pub(crate) text: String,
     concept: usize,
     /// `en` or `fr`.
     lang: &'static str,
@@ -126,7 +127,7 @@ impl Rng {
 
 /// The languages a concept's files are named in.
 #[derive(Clone, Copy)]
-struct Langs {
+pub(crate) struct Langs {
     en: bool,
     fr: bool,
 }
@@ -181,7 +182,7 @@ const PARENTS: &[&str] = &[
 
 /// The set: `n` names, those of the concepts first, then names that mean
 /// nothing asked; and the languages each concept's files are named in.
-fn generate(n: usize, seed: u64) -> (Vec<Named>, Vec<Langs>) {
+pub(crate) fn generate(n: usize, seed: u64) -> (Vec<Named>, Vec<Langs>) {
     let mut rng = Rng(seed);
     let mut files = Vec::with_capacity(n);
     let mut langs = Vec::with_capacity(CONCEPTS.len());
@@ -491,7 +492,7 @@ pub fn chunk_of(path: &str) -> String {
     skwir_plugin_semantic::chunk::of_path(std::path::Path::new(path))
 }
 
-fn queries(langs: &[Langs]) -> Vec<Query> {
+pub(crate) fn queries(langs: &[Langs]) -> Vec<Query> {
     let mut out = Vec::new();
     for (i, (concept, l)) in CONCEPTS.iter().zip(langs).enumerate() {
         out.push(Query {
