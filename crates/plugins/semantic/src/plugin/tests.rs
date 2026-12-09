@@ -1059,3 +1059,85 @@ fn by_meaning_is_offered_only_while_on() {
     app.plugins.set_enabled(ID, true, &app);
     assert_eq!(by_meaning(&app).len(), 1);
 }
+
+/// What a search by meaning rests on, names and passages asked together,
+/// proves what both prove: the weaker proof of each kind of fact; of two
+/// alike, the one that speaks of the older moment (checked or as of
+/// earlier, live for less time); and the holes of both, whichever is
+/// weaker.
+#[test]
+fn two_indexes_prove_what_both_prove() {
+    use skwir_core::coverage::Hole;
+    let t = |s: u64| std::time::UNIX_EPOCH + Duration::from_secs(s);
+    let hole = |path: &str| Hole {
+        path: PathBuf::from(path),
+        why: Why::Denied,
+    };
+    let of = |proof: Proof, holes: Vec<Hole>| Coverage {
+        names: proof,
+        attrs: proof,
+        holes,
+    };
+    // Alike: the older moment, whichever index says it.
+    for (a, b, want) in [
+        (
+            Proof::Checked { at: t(200) },
+            Proof::Checked { at: t(100) },
+            Proof::Checked { at: t(100) },
+        ),
+        (
+            Proof::AsOf { at: Some(t(100)) },
+            Proof::AsOf { at: Some(t(200)) },
+            Proof::AsOf { at: Some(t(100)) },
+        ),
+        (
+            Proof::AsOf { at: Some(t(100)) },
+            Proof::AsOf { at: None },
+            Proof::AsOf { at: None },
+        ),
+        (
+            Proof::Live { since: t(100) },
+            Proof::Live { since: t(200) },
+            Proof::Live { since: t(200) },
+        ),
+    ] {
+        for (a, b) in [(a, b), (b, a)] {
+            let both = weaker(of(a, vec![hole("/r/a")]), of(b, vec![hole("/r/b")]));
+            assert_eq!(both.names, want, "{a:?} and {b:?}");
+            assert_eq!(both.attrs, want, "{a:?} and {b:?}");
+            assert_eq!(both.holes.len(), 2, "{both:?}");
+        }
+    }
+    // Apart: the weaker kind, as of the older moment either speaks of
+    // (what was checked at 100 is known as of then), with the stronger's
+    // holes too, each once; a live index speaks of no older moment.
+    let both = weaker(
+        of(
+            Proof::Checked { at: t(100) },
+            vec![hole("/r/a"), hole("/r/b")],
+        ),
+        of(Proof::AsOf { at: Some(t(300)) }, vec![hole("/r/b")]),
+    );
+    assert_eq!(both.names, Proof::AsOf { at: Some(t(100)) });
+    assert_eq!(both.holes, [hole("/r/a"), hole("/r/b")]);
+    let both = weaker(
+        of(Proof::Live { since: t(100) }, Vec::new()),
+        of(Proof::Checked { at: t(300) }, Vec::new()),
+    );
+    assert_eq!(both.names, Proof::Checked { at: t(300) });
+    // Names checked, sizes and times only as of: each kind its weaker.
+    let mixed = Coverage {
+        names: Proof::Checked { at: t(200) },
+        attrs: Proof::AsOf { at: Some(t(50)) },
+        holes: Vec::new(),
+    };
+    let both = weaker(mixed, of(Proof::Checked { at: t(100) }, Vec::new()));
+    assert_eq!(both.names, Proof::Checked { at: t(100) });
+    assert_eq!(both.attrs, Proof::AsOf { at: Some(t(50)) });
+    // Nothing covered: why, and no hole.
+    let none = weaker(
+        of(Proof::Checked { at: t(100) }, vec![hole("/r/a")]),
+        Coverage::not_covered(Why::Unread),
+    );
+    assert_eq!(none, Coverage::not_covered(Why::Unread));
+}

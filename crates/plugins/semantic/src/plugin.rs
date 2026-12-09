@@ -1578,21 +1578,59 @@ impl Meaning {
     }
 }
 
-/// The weaker of two coverages: the one that proves less, where one
-/// proves less; else the first, with the holes of both.
+/// What an answer resting on two coverages proves (a search by meaning
+/// asks the names' index and the passages'): for each kind of fact, the
+/// weaker proof ([`weaker_proof`]), and the holes of both, each once;
+/// nothing covered, why, and no hole.
 fn weaker(a: Coverage, b: Coverage) -> Coverage {
-    match a.names.strength().cmp(&b.names.strength()) {
-        std::cmp::Ordering::Less => a,
-        std::cmp::Ordering::Greater => b,
-        std::cmp::Ordering::Equal => {
-            let mut a = a;
-            for hole in b.holes {
-                if !a.holes.contains(&hole) {
-                    a.holes.push(hole);
-                }
-            }
-            a
+    let names = weaker_proof(a.names, b.names);
+    let attrs = weaker_proof(a.attrs, b.attrs);
+    if let Proof::NotCovered(why) = names {
+        return Coverage::not_covered(why);
+    }
+    let mut seen: std::collections::HashSet<(PathBuf, Why)> = a
+        .holes
+        .iter()
+        .map(|hole| (hole.path.clone(), hole.why))
+        .collect();
+    let mut holes = a.holes;
+    for hole in b.holes {
+        if seen.insert((hole.path.clone(), hole.why)) {
+            holes.push(hole);
         }
+    }
+    Coverage {
+        names,
+        attrs,
+        holes,
+    }
+}
+
+/// The weaker of two proofs: the kind that proves less, said as of the
+/// older moment either speaks of. What was checked at a time, or is as of
+/// it, is known as of then (one whose time cannot be told, as of no time
+/// known); a live index is current, so speaks of no older moment, and of
+/// two live, the one live for less time.
+fn weaker_proof(a: Proof, b: Proof) -> Proof {
+    // `at`, or the older moment the facts of `a` or `b` are known as of:
+    // `None` where one cannot be told.
+    let older = |at: Option<std::time::SystemTime>| {
+        [a, b].into_iter().fold(at, |at, proof| match proof {
+            Proof::Checked { at: other } => at.map(|at| at.min(other)),
+            Proof::AsOf { at: other } => at.zip(other).map(|(x, y)| x.min(y)),
+            Proof::Live { .. } | Proof::NotCovered(_) => at,
+        })
+    };
+    let weaker = if b.strength() < a.strength() { b } else { a };
+    match (weaker, a, b) {
+        (Proof::Live { .. }, Proof::Live { since: x }, Proof::Live { since: y }) => {
+            Proof::Live { since: x.max(y) }
+        }
+        (Proof::Checked { at }, ..) => Proof::Checked {
+            at: older(Some(at)).unwrap_or(at),
+        },
+        (Proof::AsOf { at }, ..) => Proof::AsOf { at: older(at) },
+        (Proof::NotCovered(_) | Proof::Live { .. }, ..) => weaker,
     }
 }
 
