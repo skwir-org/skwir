@@ -29577,3 +29577,86 @@ D. Every commit local.
     another order), passed to their session.
 - **Not run:** `just release-check`; `idle-pss` on the session's display
   (measured on Xvfb alone).
+
+## 2026-12-09: `like:`, texts by meaning, the budgets (ADR-094)
+
+The night's plan of 2026-12-09, after the user's choices that evening
+(D's last three items), built by three helpers and the integrator once
+the other session's work was committed (b1922db1).
+
+- **Several rows a file** (77de4829): the store's rows named by their
+  file's key, a zero byte and a byte range, a file's rows one run whose
+  starts a bit table marks (`SKWSEM03`); `add_files`, `rows_of`,
+  `move_rows`, `nearest` (the best k files, each at its best row, by
+  the slice its run begins in). Six new tests, answers compared to the
+  bit with a reference (ties, a file of 4,200 passages, reopened,
+  pooled); 22 of 23 mutants killed (the survivor skips a repeat
+  `paths_below` removes anyway); the Windows test of the rows below a
+  folder fixed (it sorted by `\`, the store by `/`); 61 of 61 under
+  Wine.
+- **`like:` and Find Similar** (888e1bf8): the term, one ranking a
+  search, the hints' `LIKE` with the file's real path, the file never
+  shown, a path naming nothing or not UTF-8 said; `query.similar` by
+  meaning; Find Similar's items in core's `submenus::find_similar`. The
+  seven new tests failed first on the day's code, each at run time; 201
+  pass on Linux, 178 of 178 under Wine (first run: 4 past their 10 s
+  deadlines at a load near 20, each passing alone in 2.4 to 3.8 s, then
+  the whole crate in 17 s). The query tests' folders named with `"`
+  are made with `'` on Windows.
+- **Texts by meaning** (89e3d5a7): the switch, off by default, and the
+  dropdown of how much is read (the user's choices); passages of about
+  256 tokens ended at a sentence or a line, each with its byte range;
+  an index of passages beside the names' in each root, sharing the
+  room; a search at each file's best score, on the weaker coverage;
+  `like:` by the file's name vector and its passages' mean; By Meaning
+  the plugin's item, gone with it. The store's layout is in the
+  indexes' folder name, so the 12-08 indexes are removed and built
+  again rather than found damaged. Tests: a file found by its text, its
+  name saying nothing; another length, another index, caught up; off,
+  names alone; `like:` by name and by passages; By Meaning gone and
+  back. Texts handed again came from the fields' cache, not read again
+  (the test first counted reads and was changed to what the index
+  holds).
+- **Budgets** (5d228d13), the real pack fetched once into
+  bench-data/models from Skwir's release (no fall back): median of three
+  runs' minima of five, loads 10 to 12, alternated with a build of the
+  store before (SKWSEM02):
+
+  | Metric | SKWSEM03 | SKWSEM02 | Budget |
+  | --- | --- | --- | --- |
+  | `static_embed_us` (10,000 names, one thread) | 130 ms | 128 ms | 390 ms |
+  | `vector_search_us` (200 best of 100,000) | 2.83 ms | 2.88 ms | 8.5 ms |
+  | `vector_merge_us` (8 segments into 1) | 84 ms | 81 ms | reported |
+  | `vector_search_below_us` (1,000 rows) | 0.55 ms | 0.55 ms | reported |
+
+  Under a load near 20 the embed reached 301 to 372 ms and the search
+  7.8 ms: release-check wants a quiet machine.
+- **What texts add, measured** (`skwir-bench documents`: 2,323 made-up
+  text documents, 323 about 60 concepts, 120 questions, the real pack):
+
+  | Ranking | hit@10 | P@10 | MRR | about it, name says nothing |
+  | --- | --- | --- | --- | --- |
+  | Names alone | 0.775 | 0.305 | 0.642 | 0.7 % |
+  | Passages alone | 0.525 | 0.175 | 0.376 | 29 % |
+  | Best of the two | 0.767 | 0.323 | 0.632 | 11 % |
+  | Rank fusion | 0.750 | 0.265 | 0.485 | 9 % |
+
+  Passages score lower than names, so the best of the two mostly keeps
+  the name's. The set names a concept in 2 to 4 sentences of small
+  talk, likely understating real documents. Passages are made at about
+  3,900 a second on one thread (3.8 MiB of text; the tokenizer 80 %):
+  17 ms a document at 64 KiB. A first run at a load near 20 measured a
+  tenth of that, not explained.
+- **Checked:** clippy over the default members, `check-cross`, the words
+  check, fmt; core's 1,305 tests; the binary's plugins_toggle,
+  meaning_index, search_tags, settings, keymap_titles and search_hints
+  (73 tests), then lens, lens_folders, search_scope, search_tree,
+  search_hidden, cli, timeline_query, contents_index, skwird_search and
+  similar_pictures (43, one skipped as ever). The full default suite
+  was stopped by the disk watchdog
+  (3 GB free: four agents' builds, the mutants' and a second release
+  target) and not run again whole; a prune gave back 21 GB. Wine
+  flagged two semantic tests leaky (`chunk`'s cap test,
+  `fetch`'s offer test), both passing.
+- **Not run:** `just release-check`, `bench-check` whole (the four new
+  metrics alone), the app in a window.
