@@ -1746,6 +1746,42 @@ link into a remote (`~/tablet`) is taken for this machine's there. The
 fix is to name each folder a plan meets as the mount table does, once
 (`as_listed`, read on a worker), not to follow the link in each.
 
+**The review since 0.9.2** (2026-12-09, fixed that day; STATUS-LOG). For
+the user: a search by meaning holds every path it ranked for the
+search's life (163 bytes a path, 163 MB for a million in a debug build),
+which grows where few files pass the other terms and the rounds ask the
+index again and again (200, 800, 3,200…): a cap on how deep the rounds
+ask, or keeping only the ranks of the files shown once the run ends; a
+fetched model pack cannot be removed from inside Skwir (`packs::remove`
+and `packs::all` built, called by nothing): Remove on the model's line
+of Settings › Index, or the AI page of ADR-093; the Index page says full
+only when every index is, one index past its room among others (meaning
+full, contents not) handed nothing and unproved but said nowhere: in
+that plugin's settings beside its room, or under the folder; a review of
+similar pictures starts every step unchecked, and nothing checks them
+all (Alt+U a toggle, "Keep the unsure", or keys of their own). Left: a
+plan that ends while the index of meaning is asked, reusing a name (A→B,
+then C→A), is followed twice, the index answering at the new names
+already (fix if seen: its answer says up to which plan it applied
+renames, `Hints::scored`'s as-of, and the search follows only change
+sets stamped after it, swaps always, ADR-094); a folder renamed holds
+all its rows in the index of meaning's memory until the next run writes
+them (estimated at some hundreds of MB for 100,000 texts, not measured:
+carry renames as a key rewrite applied at the next merge, or write them
+in bounded segments at the next run's checkpoint); plans' changes under
+a drive are dropped when the drive goes before the next run, its record
+not knowing them; a file the record does not know (a record lost) that
+cannot be read is not forgotten by indexes that may hold it from before;
+a record of layout 9 says no file declined, so such a file is read again
+on its fallback's move only once read again for another reason; a
+staging folder keeps an entry under a placed name of the placed file's
+kind, size and time, or once the placed file has moved on; gio in place
+cannot say how far a run cut short by Cancel came, so a name another
+made meanwhile that gio never reached is taken back with it, and GVfs's
+MTP and gPhoto2 are assumed to answer a taken name as there (not tried
+on a device); a hand-written plan as data whose step's `seen` names only
+the kept file is not held to its own file.
+
 **Phase 7 after the review before 0.9.0** (2026-12-04, at the freeze,
 9c66e764; Phase 7's own status says what was built). The index: texts already kept in the fields' cache for files of a folder made
 private since stay until the cache's room trims them; the harvest runs
@@ -1786,9 +1822,7 @@ changed during a long run is not caught (per-step checks would take
 the plan's own changes for changes); a reviewed plan's Trash or Move of
 a folder is held to the folder's own entry alone (only a Delete for good
 is checked below it: what is trashed or moved can be brought back);
-marks travel only in the
-process, a plan as data (`PlanData`: agents, `skwir cmd`) carrying
-none; not seen in a window: a cleaner's task in Activity with Cancel
+not seen in a window: a cleaner's task in Activity with Cancel
 and the window free while it hashes, an unsure step's bar (no fixture
 can set a change time back), the review after round two's changes (its
 left-out lines without a box), a screen reader's view of the marked
@@ -5828,10 +5862,12 @@ Linux the night of 2026-12-01 (STATUS-LOG, that night's entry):
   `cleaners.similar_pictures` (within 10 bits by default, measured on
   synthetic pictures; grouped by a multi-index, no pair compared with
   each; every step unsure and starting left out,
-  `Plan::leaving_unsure_out`). Left: real photographs (only synthetic
-  ones measured), a budget for the grouping in `just bench-check`, and
-  agents' plan data, which carries no marks, threshold or left-out
-  start.
+  `Plan::leaving_unsure_out`). Then a plan as data says what its review
+  shows (e7f1fc8c, 2026-12-08; 54cec363, 2026-12-09): each step's mark
+  and what its maker saw, the threshold, whether the unsure start left
+  out, and whether it asks for review. Left: real photographs (only
+  synthetic ones measured), and a budget for the grouping in `just
+  bench-check`.
 - **D, built 2026-12-08 (Linux):** the static model chosen by
   `skwir-bench embed` (ADR-094 as amended) and read in process
   (`skwir_platform::embed`); its pack Skwir's copy made smaller (256

@@ -29248,6 +29248,18 @@ D. Every commit local.
   cleaners' 48, plugins_toggle, an end-to-end test through the three
   plugins (1.6 s); clippy. Not checked: a real window, real
   photographs, the cross-compiles.
+- **A plan's marks said to agents and scripts** (e7f1fc8c, 8427d6dd):
+  `PlanDiff` says each line's mark (from the step of the plan it comes
+  from, through unfolding and settling), the threshold and whether the
+  review starts the unsure left out. `PlanData` carries each step's
+  mark (one on several as one is each one's), the threshold and the
+  flag, built back as marked steps with confidences kept within 0 and
+  1. A plan without marks prints as before. Checked: core's plan tests,
+  control's, the review's, and through `skwir_plugin_control::run`:
+  Similar Pictures printed with its three marks, its data given back to
+  `apply_plan` and `plan_diff` (printed only), the schema agents read,
+  `--apply` without a window refused. (Recorded 2026-12-09, by the
+  review.)
 - **The harvest measured** (`skwir-bench harvest`, budgets set): files
   the bench makes, read through the index and fulltext plugins in an
   app of their own, at the bench's priority; sixteen rounds' minima of 5
@@ -29765,3 +29777,108 @@ alone, which a Mac has none of (PORTING said so).
 - **Not run:** a Mac. `a_macs_applications_open_its_types` (TextEdit
   for plain text, Preview for a PNG, plain text's default) runs in the
   full checks' macOS job once pushed. Windows still lists nothing.
+
+## 2026-12-09: the review of what came since 0.9.2, fixed
+
+Seven reviewers read v0.9.2..e55005c6 (72 commits: D's index of
+meaning and its packs, the harvest's wrap-up, similar pictures, plan
+marks, kept previews and the hold's race, the Wine runner, the release
+gate and its night, rsync 3.5.2's progress, issues #37 to #39), an
+area each; fixers then took what was real, each fix with a test that
+fails on the code before it (run on that code, or, where said, read
+against it).
+
+- **Kept previews** (66c67784): a kept preview's header says the
+  entry's tags and rating as they stand (notes move no version, so
+  what was noted when it was left could be stale); its weight counts
+  an inspection's rows (2,000 archive rows weighed nothing). A kept
+  PDF held open is no Windows problem: PDFium opens with Rust's
+  `File::open` (shared for delete), and MuPDF and Poppler are not
+  shipped there.
+- **Search by meaning** (bfbff579, e5a0775a, eddfd286): the footer
+  says why the index has not read the folder (not read yet, read in
+  part, left out), agents' `entries` the same as `why`; the ranking is
+  kept in path order, a plan followed only in the ranges at or below
+  what it changed (188 µs, against 2.49 s for a million ranked paths
+  in a debug build), and what a change makes pass past the 200th is
+  taken out; Find Similar › By Meaning writes `like:` with the whole
+  path, and `like:~/…` names a file in the home folder; `about:` and
+  `like:` are found inside a group ANDed with others. Not real: the
+  indexers are handed regular files alone (no link), and the index is
+  told a plan's renames as it ends, before the search; a narrower
+  double follow is left (PLAN).
+- **The index of meaning** (88cc6d31, 3acfa229, 1aee092b, 6f0f6861,
+  3eac45c3): of two indexes, what both prove (the weaker proof, the
+  older moment, the holes of both); a text emptied lets go of its
+  passages; rows made of renames are counted in its room; a model
+  narrower than its pack, or replaced since found, is refused; ADR-094
+  says the vectors are kept as 256 int8 columns.
+- **Packs and passages** (413ae119, cbf23f07, 52098424, 20bd57e2,
+  a012f644, 555cb406): one fetch of a pack at a time (the plugin's
+  state until its thread ends; a lock beside the pack between Skwirs);
+  a download's cancel seen within 250 ms while the server has not
+  answered (it waited for the 15 s deadline); passages overlap at line
+  ends too, and a run of letters is counted as words are (2,049
+  letters: 2 passages, were 9); safetensors' offsets checked (a wrap
+  read other bytes in a release build); why the model failed is said
+  link by link, in the reader's language; models.md says packs as they
+  are (ADR-093 amended).
+- **The harvest** (e05a1cae, 45c49cec, 06c7869f, 4f10c4c2, 1aab0d47,
+  d09f22c8, d1ed3f5a): no checkpoint or interval save vouches for a
+  root let go of during the run; what plans changed is done to the
+  record in order (one list a root, up to 4,096 changes, past them
+  their paths marked to read again, folders standing for files past as
+  many), swaps make both paths read again, and what a run that wrote
+  no record took is kept for the next; what an index held of a file it
+  cannot read now (grown past `index.max_mb`, a read failed) is let go
+  of; an index past its room while another has room is handed nothing,
+  unproved, and catches up once room is made; a change not told to
+  every index of a run (one turned off and on meanwhile) marks its
+  paths to read again, an index back with nothing to go on from first
+  lets go of the root, and one turned off keeps what plans told it and
+  it did not write; the record says which files their reader declined
+  (layout 10, a layout 9 read back with none), read again when the
+  fallback that answered them moves; indexes.md says the proof while
+  files wait to be read again, and each rule above.
+- **Similar pictures and plans as data** (58dcfc38, 54cec363): a
+  thumbnail provider that panics while a thumbnail is made now ends
+  that request as a worker does (the picture counted unread, the walk
+  going on; the cleaners' thread died, and every later run at the same
+  file); a plan as data carries whether it asks for review
+  (`PlanData::asks_review`) and what each step's maker saw
+  (`OpData::seen`), so `apply_plan --apply` of a cleaner's plan waits
+  for the review and a step stays held to the copy kept, and a plan
+  built back is titled by how many of its steps apply
+  (`TitleOf::Given`, behind an `Arc`: `Plan` no larger).
+- **Operations** (c3f634d7, 6b1b76ba, 28575e8f, 622bc7fe, a511d476,
+  62f5291a): a copy written in place takes back only what it made,
+  noted as made, and a name another program took meanwhile is left to
+  its step; gio, which says nothing of a file until its run ends, tells
+  as each run ends what it began (the names it asked of never its own;
+  a run that failed began the rest, copied again whatever is there), so
+  a failed run's part on a phone is taken back and a retry no longer
+  takes a part for a copy (a stand-in gio around the system's 2.88.3);
+  a staging folder's removal leaves an entry under a placed name only
+  where it may be the placed file (kind, size, time), and a note's
+  record cut short is left out (each ended by `0`; no release wrote the
+  old form); a Mac's Open With keeps no answer asked before a default
+  changed (a generation); rsync's `\#ooo` escapes are read back, so a
+  name with a line break follows its progress (checked against rsync
+  3.5.2); the night's gate counts a run as a check only once its
+  checks ran, and runs them when GitHub does not answer (a stand-in
+  `gh`, nine cases, the step before failing four).
+- **Words** (a7c94339): the nine messages these fixes added, drafted in
+  French, Italian, both Portuguese and Simplified Chinese.
+- **Checked:** by each fix, its new tests failing on the code before it
+  and passing, and clippy with warnings as errors on the crates it
+  touched; the suites of those crates (core's with the index plugins',
+  1,515; the query plugin's, 203; the remote plugin's, 186; core's
+  operations, 257; semantic's, 74; the binary's searches and similar
+  pictures, 45; control and cleaners, 46), each on the tree as the
+  other fixers left it. The full gate, run on all of it once
+  committed, is below.
+- **Not run:** a window for any of it (the footer's reasons, Find
+  Similar › By Meaning after a change, a plugin turned off and on, a
+  review of similar pictures given back as data); a real pack fetched
+  twice at once by two Skwirs; a camera, a phone or a Mac; real
+  photographs.
