@@ -1177,3 +1177,55 @@ fn a_text_emptied_is_no_longer_found_by_what_it_said() {
     assert!(!after.contains(&"x1.txt".to_owned()), "{after:?}");
     assert!(after.contains(&"y2.txt".to_owned()), "{after:?}");
 }
+
+/// A plan moving a file onto another's name trashes what was there first
+/// (a Replace, `op::clash`): told so, in that order, what the passages
+/// kept of the text replaced goes, even where the file in its place holds
+/// none, as told and after a run (a move from where nothing is held
+/// changes nothing, `Store::move_rows`, so that one told again never
+/// undoes what another Skwir read there since).
+#[test]
+fn a_file_put_in_place_of_a_text_leaves_nothing_of_that_text() {
+    let tmp = base();
+    let root = tmp.path().join("Documents");
+    tree(&root);
+    texts(&root);
+    let quiet = root.join("notes/dots.txt");
+    std::fs::write(&quiet, "… — …").unwrap();
+    let plugin = Arc::new(SemanticPlugin::with_model(|| Some(words("words"))));
+    let app = app_with(tmp.path(), &plugin);
+    let _content = with_content(&app);
+    let hints = meaning(&plugin, &app);
+    indexed(&app, std::slice::from_ref(&root));
+    plugin.state.set_contents(Some(64));
+    assert!(run(&app, std::slice::from_ref(&root)).whole);
+    let kept = |rel: &str| {
+        let passages = plugin.in_use().unwrap().passages().unwrap();
+        let index = passages.indexes.existing(&root).unwrap();
+        index.read().rows_of(Path::new(rel)).unwrap().len()
+    };
+    assert!(kept("misc/x1.txt") > 0);
+    assert_eq!(kept("notes/dots.txt"), 0);
+
+    // Replace: what was there to the trash, then the file in its place.
+    let x1 = root.join("misc/x1.txt");
+    let trash = tmp.path().join("trash");
+    std::fs::create_dir_all(&trash).unwrap();
+    std::fs::rename(&x1, trash.join("x1.txt")).unwrap();
+    std::fs::rename(&quiet, &x1).unwrap();
+    app.harvest.observe(&[
+        skwir_core::op::Change::Trash { path: x1.clone() },
+        skwir_core::op::Change::Move {
+            from: quiet,
+            to: x1.clone(),
+        },
+    ]);
+    for when in ["as told", "after a run"] {
+        let found = ranked(&hints, "invoice", &root, 3).unwrap();
+        assert!(!found.contains(&"x1.txt".to_owned()), "{when}: {found:?}");
+        assert_eq!(kept("misc/x1.txt"), 0, "{when}");
+        if when == "as told" {
+            assert!(run(&app, std::slice::from_ref(&root)).whole);
+        }
+    }
+}

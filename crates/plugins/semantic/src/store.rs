@@ -1834,15 +1834,21 @@ impl Store {
     /// passage of a text says does not change with its file's name. The
     /// vectors of a segment that holds some are read whole first where
     /// they were not checked yet; the rows moved are held in memory
-    /// meanwhile.
+    /// meanwhile. The rows moved, counted.
+    ///
+    /// From where nothing is held, nothing changes, what is at `to`
+    /// included: a move told again as a store opens again
+    /// (`vectors::Vectors`) finds what another Skwir read at `to` since,
+    /// which stays; what a plan put in another's place is told gone first
+    /// (a Replace trashes what was there, `op::clash`).
     ///
     /// # Errors
     /// A path that is not a file's under the root, a read that fails (the
     /// rows stay where they were), a segment found damaged.
-    pub fn move_rows(&mut self, from: &Path, to: &Path) -> Result<()> {
+    pub fn move_rows(&mut self, from: &Path, to: &Path) -> Result<u64> {
         let (from_key, to_key) = (key_under(from)?, key_under(to)?);
         if from_key == to_key {
-            return Ok(());
+            return Ok(0);
         }
         let mut moved: BTreeMap<Vec<u8>, Vec<(Vec<u8>, Box<[u8]>)>> = BTreeMap::new();
         self.each_row(&Under::at(from_key.clone()), false, |name, row| {
@@ -1857,9 +1863,10 @@ impl Store {
         // nothing.
         let gone = self.find_gone(&[from.to_owned()])?;
         let runs = self.written_runs(moved.keys().map(Vec::as_slice))?;
+        let count = moved.values().map(|rows| rows.len() as u64).sum();
         self.let_go(gone);
         self.place(moved.into_iter().collect(), runs);
-        Ok(())
+        Ok(count)
     }
 
     /// `each` called with the name and the row of every live row of the
@@ -5444,19 +5451,23 @@ mod tests {
                 };
                 let then = answers(&store);
                 let len = store.len();
-                store
-                    .move_rows(Path::new("dir-1/a"), Path::new("dir-1/a"))
-                    .unwrap();
-                store
-                    .move_rows(Path::new("nowhere"), Path::new("dir-1/a"))
-                    .unwrap();
+                let moving = |store: &mut Store, from: &str, to: &str| {
+                    store.move_rows(Path::new(from), Path::new(to)).unwrap()
+                };
+                assert_eq!(moving(&mut store, "dir-1/a", "dir-1/a"), 0);
+                assert_eq!(moving(&mut store, "nowhere", "dir-1/a"), 0);
                 assert_eq!(answers(&store), then);
-                store
-                    .move_rows(Path::new("dir-1/a"), Path::new("moved/a"))
-                    .unwrap();
-                store
-                    .move_rows(Path::new("dir-1"), Path::new("moved/dir"))
-                    .unwrap();
+                assert_eq!(
+                    moving(&mut store, "dir-1/a", "moved/a"),
+                    before["dir-1/a"].len() as u64
+                );
+                assert_eq!(
+                    moving(&mut store, "dir-1", "moved/dir"),
+                    ["b/c", "b/d", "b/new"]
+                        .iter()
+                        .map(|n| before[format!("dir-1/{n}").as_str()].len() as u64)
+                        .sum::<u64>()
+                );
                 let renamed = |path: &Path| -> PathBuf {
                     if path == Path::new("dir-1/a") {
                         PathBuf::from("moved/a")

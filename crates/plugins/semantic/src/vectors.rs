@@ -153,6 +153,10 @@ pub struct Vectors {
     store: Option<Store>,
     /// Rows handed by a run and not written.
     buffered: u64,
+    /// Rows made of what plans told ([`Vectors::apply`]) and not written:
+    /// held in memory, so counted in its room, never kept from being let
+    /// go of (the changes that made them are told again as it opens).
+    made: u64,
     /// The changes told it made since it last wrote: told again where it
     /// opens again.
     since_written: Vec<Change>,
@@ -197,6 +201,7 @@ impl Vectors {
             shape: shape.clone(),
             store,
             buffered: 0,
+            made: 0,
             since_written: Vec::new(),
             pending: Vec::new(),
             rebuild: None,
@@ -320,7 +325,7 @@ impl Vectors {
                     }
                     // A passage says what it said wherever its file is.
                     if self.shape.tier == Tier::Passages {
-                        store.move_rows(&from, &to)?;
+                        self.made += store.move_rows(&from, &to)?;
                         self.since_written.push(Change::Moved { from, to });
                         continue;
                     }
@@ -342,6 +347,7 @@ impl Vectors {
                             }
                         }
                         store.add(&rows)?;
+                        self.made += rows.len() as u64;
                     }
                     self.since_written.push(Change::Moved { from, to });
                 }
@@ -491,6 +497,7 @@ impl RootIndex for Vectors {
             .ok_or_else(|| io_error(&Vectors::refused()))?;
         store.flush().map_err(|error| io_error(&error))?;
         self.buffered = 0;
+        self.made = 0;
         self.since_written.clear();
         self.listed = true;
         Ok(())
@@ -501,6 +508,7 @@ impl RootIndex for Vectors {
             store.clear();
         }
         self.buffered = 0;
+        self.made = 0;
         // Never done again on what another Skwir writes since: a clear is
         // written at once by its caller, or not at all.
         self.since_written.clear();
@@ -526,7 +534,7 @@ impl RootIndex for Vectors {
 
     fn pending_bytes(&self) -> u64 {
         let row = self.shape.kind.row_bytes(self.shape.dims) as u64;
-        self.buffered * row
+        (self.buffered + self.made) * row
     }
 
     fn take_unwritten(&mut self) -> Unwritten {
@@ -798,5 +806,51 @@ mod tests {
         vectors.let_go();
         RootIndex::flush(&mut vectors).unwrap();
         assert!(!folder.exists());
+    }
+
+    /// What renames told it made and did not write is held in memory:
+    /// counted in its room as the rows a run hands it are, a name's made
+    /// again and a passage's carried, yet never keeping it from being let
+    /// go of (the renames are told again as it opens); none once written.
+    #[test]
+    fn rows_made_of_renames_count_in_its_room_until_written() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("root");
+        for shape in [shape(), shape().passages(64)] {
+            let mut vectors = Vectors::open(&tmp.path().join(&shape.print), &shape);
+            let rows = match shape.tier {
+                Tier::Names => {
+                    vectors
+                        .add(&[
+                            (PathBuf::from("a/one.txt"), unit(0)),
+                            (PathBuf::from("a/two.txt"), unit(1)),
+                        ])
+                        .unwrap();
+                    2
+                }
+                Tier::Passages => {
+                    vectors
+                        .add_files(&[
+                            (
+                                PathBuf::from("a/one.txt"),
+                                vec![(0..4, unit(0)), (4..8, unit(1))],
+                            ),
+                            (PathBuf::from("a/two.txt"), vec![(0..3, unit(2))]),
+                        ])
+                        .unwrap();
+                    3
+                }
+            };
+            RootIndex::flush(&mut vectors).unwrap();
+            assert_eq!(vectors.pending_bytes(), 0);
+            vectors.rename(&root, &root.join("a"), &root.join("b"));
+            vectors.apply(&stand_in()).unwrap();
+            let row = shape.kind.row_bytes(shape.dims) as u64;
+            assert_eq!(vectors.pending_bytes(), rows * row, "{:?}", shape.tier);
+            assert!(!vectors.has_buffered());
+            RootIndex::flush(&mut vectors).unwrap();
+            assert_eq!(vectors.pending_bytes(), 0, "{:?}", shape.tier);
+            assert_eq!(vectors.rows(), rows);
+        }
     }
 }
