@@ -5215,8 +5215,11 @@ fn say_left_out(answer: &mut serde_json::Value, left_out: usize) {
 
 /// An `entries` answer an index gave says so (`Listing::rests_on`):
 /// `index`, which and how far it is proven (`proof`: `live`, `checked` or
-/// `as_of`; `at` in seconds since 1970), and `as_of` as it always said, for
-/// a snapshot; one a walk gave says nothing (ADR-150, 1).
+/// `as_of`; `at` in seconds since 1970; `not_covered` for a search by
+/// meaning under a folder its index has not read all of, with `why`,
+/// `coverage::Why::word`: `unread`, `outside`, or why it leaves the folder
+/// out), and `as_of` as it always said, for a snapshot; one a walk gave
+/// says nothing (ADR-150, 1).
 fn say_rests_on(answer: &mut serde_json::Value, rests_on: Option<&crate::location::RestsOn>) {
     use crate::coverage::Proof;
     let (Some(rests_on), Some(answer)) = (rests_on, answer.as_object_mut()) else {
@@ -5237,6 +5240,11 @@ fn say_rests_on(answer: &mut serde_json::Value, rests_on: Option<&crate::locatio
     };
     let at = rests_on.proof.at().and_then(seconds);
     let mut index = serde_json::json!({ "by": rests_on.by, "proof": proof, "at": at });
+    // Why it has not read all of the folder: none of it yet, only folders
+    // below it, or a reason it leaves the folder out.
+    if let Proof::NotCovered(why) = rests_on.proof {
+        index["why"] = why.word().into();
+    }
     // The files it could not read, which the answer did not look into.
     if rests_on.unread > 0 {
         index["unread"] = rests_on.unread.into();

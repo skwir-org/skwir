@@ -100,6 +100,27 @@ impl Why {
     pub fn passed_over(self) -> bool {
         matches!(self, Why::Snapshot)
     }
+
+    /// The reason as agents and scripts are told it (`entries`'s
+    /// `index.why`): a word that stays, never said to a person, an error
+    /// number left out.
+    pub fn word(self) -> &'static str {
+        match self {
+            Why::Outside => "outside",
+            Why::Excluded => "excluded",
+            Why::Private => "private",
+            Why::Denied => "denied",
+            Why::Failed(_) => "failed",
+            Why::CutShort(_) => "cut_short",
+            Why::Gone => "gone",
+            Why::Replaced => "replaced",
+            Why::Mount => "mount",
+            Why::NetworkMount => "network_mount",
+            Why::Snapshot => "snapshot",
+            Why::Unread => "unread",
+            Why::WatchLimit => "watch_limit",
+        }
+    }
 }
 
 /// A subtree not covered, and why.

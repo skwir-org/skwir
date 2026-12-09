@@ -480,8 +480,11 @@ sends by itself:
   index's unread, its holes counted as left out (`LeftOut`), since no
   walk answers there. Where none covers the root, or its hole is the
   root, the search lists what the index ranks below and says not covered
-  (`Proof::NotCovered`: "partly read by" in the footer, `not_covered` to
-  agents); it is no error.
+  (`Proof::NotCovered`), as the index says why: the footer says "not
+  read yet by" (`Why::Unread`), "partly read by" (`Why::Outside`: what
+  indexes of folders below rank), or "left out of" (any other reason: a
+  rule, a private or unreadable folder, another drive); agents read
+  `not_covered` with `why` (`Why::word`). It is no error.
 - **A names index answers where it proves it (ADR-050, ADR-150).** A
   search asks the names indexes (`skwir_core::names`: plocate's, skwird's)
   whether they cover its root, the strongest proof first, with what of

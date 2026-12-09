@@ -8060,6 +8060,12 @@ status_items = { $count ->
 # A pane's footer, nothing selected: how many items it lists (12 items), then what the files shown weigh.
 status_items_weigh = { $items } · { $size }
 
+# In a pane's footer, after its count, when the index that answered a search (the index of meaning) leaves the folder searched out (a rule, a private folder, one it cannot read, another drive). index: what answered.
+status_left_out_of_index = left out of { $index }
+
+# The tooltip of a footer's "left out of": index: what answered (the index of meaning).
+status_left_out_of_index_tip = Found in { $index }, which leaves this folder out: what it has not read is not in this answer.
+
 # In a pane's footer, after its count, when an index that follows every change (skwird's) answered a search.
 status_live = index up to date
 
@@ -8081,11 +8087,17 @@ status_looking = { $items } · Looking in folders…
 # In a search's footer, after its count, when the search went through the folders one by one because the index that would answer it is not installed (skwird). Its tooltip says why; a click opens Settings at Index, where the window offers Settings.
 status_no_index = no index
 
-# In a pane's footer, after its count, when the index that answered a search (the index of meaning) has not read all of the folder searched: the folder was read in part. index: what answered.
+# In a pane's footer, after its count, when the index that answered a search (the index of meaning) reads only some folders below the folder searched: the folder was read in part. index: what answered.
 status_not_covered = partly read by { $index }
 
 # The tooltip of a footer's "partly read by": index: what answered (the index of meaning).
 status_not_covered_tip = Found in { $index }, which has not read all of this folder: what it has not read is not in this answer.
+
+# In a pane's footer, after its count, when the index that answered a search (the index of meaning) has not read the folder searched yet. index: what answered.
+status_not_read_yet = not read yet by { $index }
+
+# The tooltip of a footer's "not read yet by": index: what answered (the index of meaning).
+status_not_read_yet_tip = Found in { $index }, which has not read this folder yet: what it has not read is not in this answer.
 
 # Said when Paste is asked and nothing waits to be pasted.
 status_nothing_to_paste = Nothing to paste

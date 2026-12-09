@@ -2335,6 +2335,23 @@ mod tests {
             (sort.key, sort.ascending),
             (skwir_core::location::SortKey::Score, false)
         );
+        // Said to agents: the index it rests on, which says nothing of the
+        // folder searched (the stand-in), so outside of what it covers.
+        let Outcome::Value(answer) = app
+            .dispatch(&Invocation::with_args("entries", &serde_json::json!({})))
+            .unwrap()
+        else {
+            panic!("entries answers a value");
+        };
+        assert_eq!(
+            answer["index"],
+            serde_json::json!({
+                "by": "the index of meaning",
+                "proof": "not_covered",
+                "at": null,
+                "why": "outside",
+            })
+        );
         search("about:\"what bills say\" ext:pdf");
         assert_eq!(shown(), ["near é.pdf", "l'été bills.pdf", "far ü.pdf"]);
 

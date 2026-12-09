@@ -10,7 +10,7 @@
 use crate::sizes::TextSizes;
 use crate::sizes::sized;
 use gpui::{AnyElement, Context, div, prelude::*};
-use skwir_core::coverage::Proof;
+use skwir_core::coverage::{Proof, Why};
 use skwir_core::location::RestsOn;
 
 use crate::elements::clip::clipped;
@@ -113,9 +113,11 @@ pub const HEIGHT: f32 = 26.;
 /// checked Today 14:02`, `index as of Today 03:00`, then what answered and
 /// what that leaves out. The moment is said as the list says its dates
 /// (`format::friendly_arg`), the exact one as written; what answered as
-/// its plugin said it; `partly read by` where it has not read all of the
-/// folder searched (a search by meaning, ADR-094, 5). Nothing where no
-/// index answered: then no `RestsOn` is said.
+/// its plugin said it; where it has not read all of the folder searched (a
+/// search by meaning, ADR-094, 5), as the index says why: `not read yet
+/// by`, `partly read by` (it reads only folders below), `left out of` (it
+/// leaves the folder out). Nothing where no index answered: then no
+/// `RestsOn` is said.
 fn rests_on_said(rests_on: &RestsOn, now: &jiff::ZonedDateTime) -> (Words, Words) {
     let index = || rests_on.by.clone();
     match rests_on.proof {
@@ -184,20 +186,55 @@ fn rests_on_said(rests_on: &RestsOn, now: &jiff::ZonedDateTime) -> (Words, Words
             ),
         ),
         // A search by meaning, under a root its index has not read all of
-        // (ADR-094, 5): no walk answers what it left out.
-        Proof::NotCovered(_) => (
+        // (ADR-094, 5): no walk answers what it left out. Said as the index
+        // says why: none of the folder read yet, only folders below it
+        // (`Outside`: the index of a folder below), or the folder left out.
+        Proof::NotCovered(Why::Unread) => (
+            words!(
+                status_not_read_yet = "not read yet by { $index }",
+                index = index(),
+                note = "In a pane's footer, after its count, when the index that answered a \
+                        search (the index of meaning) has not read the folder searched yet. \
+                        index: what answered."
+            ),
+            words!(
+                status_not_read_yet_tip = "Found in { $index }, which has not read this folder \
+                                           yet: what it has not read is not in this answer.",
+                index = index(),
+                note = "The tooltip of a footer's \"not read yet by\": index: what answered \
+                        (the index of meaning)."
+            ),
+        ),
+        Proof::NotCovered(Why::Outside) => (
             words!(
                 status_not_covered = "partly read by { $index }",
                 index = index(),
                 note = "In a pane's footer, after its count, when the index that answered a \
-                        search (the index of meaning) has not read all of the folder searched: \
-                        the folder was read in part. index: what answered."
+                        search (the index of meaning) reads only some folders below the folder \
+                        searched: the folder was read in part. index: what answered."
             ),
             words!(
                 status_not_covered_tip = "Found in { $index }, which has not read all of this \
                                           folder: what it has not read is not in this answer.",
                 index = index(),
                 note = "The tooltip of a footer's \"partly read by\": index: what answered (the \
+                        index of meaning)."
+            ),
+        ),
+        Proof::NotCovered(_) => (
+            words!(
+                status_left_out_of_index = "left out of { $index }",
+                index = index(),
+                note = "In a pane's footer, after its count, when the index that answered a \
+                        search (the index of meaning) leaves the folder searched out (a rule, a \
+                        private folder, one it cannot read, another drive). index: what \
+                        answered."
+            ),
+            words!(
+                status_left_out_of_index_tip = "Found in { $index }, which leaves this folder \
+                                                out: what it has not read is not in this answer.",
+                index = index(),
+                note = "The tooltip of a footer's \"left out of\": index: what answered (the \
                         index of meaning)."
             ),
         ),
@@ -883,12 +920,21 @@ mod tests {
         assert_eq!(text, "index up to date");
         assert!(tip.ends_with("the files as they are now."), "{tip}");
 
-        // A search by meaning under a root its index has not read all of.
-        let (text, tip) = said(
-            "the index of meaning",
-            Proof::NotCovered(skwir_core::coverage::Why::Outside),
-        );
+        // A search by meaning under a root its index has not read all of,
+        // said as the index says why: folders below it read alone, none
+        // of it read yet, or the folder left out.
+        let (text, tip) = said("the index of meaning", Proof::NotCovered(Why::Outside));
         assert_eq!(text, "partly read by the index of meaning");
         assert!(tip.ends_with("is not in this answer."), "{tip}");
+
+        let (text, tip) = said("the index of meaning", Proof::NotCovered(Why::Unread));
+        assert_eq!(text, "not read yet by the index of meaning");
+        assert!(tip.contains("has not read this folder yet"), "{tip}");
+
+        for why in [Why::Excluded, Why::Private, Why::Denied, Why::Failed(13)] {
+            let (text, tip) = said("the index of meaning", Proof::NotCovered(why));
+            assert_eq!(text, "left out of the index of meaning", "{why:?}");
+            assert!(tip.contains("which leaves this folder out"), "{tip}");
+        }
     }
 }
