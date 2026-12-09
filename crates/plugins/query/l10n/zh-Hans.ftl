@@ -10,6 +10,9 @@ query_about_not_within_place = { $key } 只搜索文件夹，不搜索 { $place 
 query_about_once = { $key } 只能使用一次
 
 # draft
+query_about_with_like = { $about } 和 { $like } 不能同时使用
+
+# draft
 query_accept_filter = 筛选
 
 # draft
@@ -262,9 +265,6 @@ query_filter_tags = 筛选标签
 query_filter_taken = 此筛选已保存为{ $name }
 
 # draft
-query_find_similar_submenu = 查找相似项
-
-# draft
 query_forget = 移除已保存的搜索
 
 # draft
@@ -509,6 +509,12 @@ query_key_taken_example = 2023、last-year，按相机的时钟
 
 # draft
 query_key_type = 文件、文件夹或链接
+
+# draft
+query_like_no_file = { $key } 所指的位置 { $path } 没有文件
+
+# draft
+query_like_not_utf8 = 无法搜索与 { $path } 相似的文件：其路径不是 UTF-8
 
 # draft
 query_list = 列出已保存的搜索
@@ -1119,7 +1125,7 @@ query_similar = 查找相似项
 query_similar_day = 同一天
 
 # draft
-query_similar_description = 在所搜索或显示的文件夹中，搜索与所选文件相似的文件：种类相同、在同一天修改、大小相近或有相同的标签
+query_similar_description = 在所搜索或显示的文件夹中，搜索与所选文件相似的文件：种类相同、在同一天修改、大小相近、有相同的标签，或含义最接近（由语义索引排序）
 
 # draft
 query_similar_kind = 相同种类

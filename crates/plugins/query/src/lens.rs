@@ -31,6 +31,7 @@ fn reads_file(t: &Term) -> bool {
             | Term::Inside { .. }
             | Term::Taken { .. }
             | Term::About(_)
+            | Term::Like(_)
     )
 }
 
@@ -156,7 +157,7 @@ impl Waits {
             ),
             Waits::Meaning => words!(
                 query_waits_meaning = "what files are about",
-                note = "What a filter leaves to a search (Enter), an item of a list placed after “Only a search can tell” (omnibox_waits): about:, a search by meaning."
+                note = "What a filter leaves to a search (Enter), an item of a list placed after “Only a search can tell” (omnibox_waits): about: or like:, a search by meaning."
             ),
         }
     }
@@ -195,7 +196,7 @@ pub fn read_filter(text: &str) -> Option<ReadFilter> {
         if item.any_term(&reads_file) {
             let what = if item.any_term(&|t| matches!(t, Term::Content(_))) {
                 Waits::Contents
-            } else if item.any_term(&|t| matches!(t, Term::About(_))) {
+            } else if item.any_term(&|t| t.ranking().is_some()) {
                 Waits::Meaning
             } else if item.any_term(&|t| matches!(t, Term::Taken { .. })) {
                 Waits::Taken
@@ -455,6 +456,25 @@ mod tests {
             .collect();
         assert_eq!(waits, ["what files contain"]);
         assert!(!read.metadata);
+        let names: Vec<String> = folder()
+            .iter()
+            .filter(|e| (read.keeps)(e))
+            .map(|e| e.name.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, ["README.md"]);
+    }
+
+    /// Files like one, by meaning, are what an index ranks: only a search
+    /// tells them, so the filter says it waits and keeps the rest at work.
+    #[test]
+    fn files_like_one_wait_for_a_search() {
+        let read = read_filter(r#"README like:"it's é.txt""#).expect("read");
+        let waits: Vec<String> = read
+            .waits
+            .iter()
+            .map(skwir_core::words::Words::english)
+            .collect();
+        assert_eq!(waits, ["what files are about"]);
         let names: Vec<String> = folder()
             .iter()
             .filter(|e| (read.keeps)(e))

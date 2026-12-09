@@ -1,13 +1,16 @@
 # Made from the code by `just words` (tools/words/extract.py): never edit by hand.
 
-# An error in a search's text: about: (a search by meaning) was put after NOT or beside OR. key: a key of the search language, as written; NOT and OR are the search language's words.
+# An error in a search's text: about: or like: (a search by meaning) was put after NOT or beside OR. key: a key of the search language, as written; NOT and OR are the search language's words.
 query_about_inside = { $key } cannot be negated nor joined with OR
 
-# An error of a search by meaning (about:) whose in: names a place that is no folder (recent:, a tag). key: a key of the search language; place: what in: names. Both as written.
+# An error of a search by meaning (about: or like:) whose in: names a place that is no folder (recent:, a tag). key: a key of the search language; place: what in: names. Both as written.
 query_about_not_within_place = { $key } searches folders, not { $place }
 
-# An error in a search's text: a search by meaning has one about: term. key: a key of the search language, as written.
+# An error in a search's text: a search by meaning has one about: or like: term. key: a key of the search language, as written.
 query_about_once = { $key } can be given only once
+
+# An error in a search's text: a search by meaning starts from words (about:) or from a file (like:), not both. about and like: keys of the search language, as written.
+query_about_with_like = { $about } and { $like } cannot be given together
 
 # The button that filters the folder with a value typed in a chip.
 query_accept_filter = Filter
@@ -250,9 +253,6 @@ query_filter_tags = Filter tags
 # Why a saved place's filter was not changed: another saved place is that.
 query_filter_taken = this filter is already saved as { $name }
 
-# A submenu of a file's menu: searches for files like the one selected (same kind, size, date).
-query_find_similar_submenu = Find Similar
-
 query_forget = Remove saved search
 
 query_forget_description = Take a saved search out of the sidebar, named by its search (a saved place by its filter and `at`) or its name
@@ -354,7 +354,7 @@ query_group_over_1_hour = Over 1 hour
 # A group's heading, grouped by a picture's dimensions: MP, megapixels.
 query_group_over_24_mp = Over 24 MP
 
-# A group's heading, grouped by relevance: the files a search by meaning (about:) ranked.
+# A group's heading, grouped by relevance: the files a search by meaning (about: or like:) ranked.
 query_group_ranked = Ranked by meaning
 
 # A group's heading, grouped by Git state: files nothing was said of (in no repository, not read yet).
@@ -495,6 +495,12 @@ query_key_taken_example = 2023, last-year, by the camera's clock
 # What the key type: of a search tests.
 query_key_type = Files, folders or links
 
+# An error of a search for files like a file (like:, by meaning) that names no file there, or one that cannot be reached. key: a key of the search language, as written; path: where it looked.
+query_like_no_file = { $key } names no file at { $path }
+
+# Why a search for files like a file (like:, Find Similar › By Meaning) cannot be made: an index of meaning is asked the file's path as text, and this one has bytes that are not UTF-8. path: the file.
+query_like_not_utf8 = files like { $path } cannot be searched for: its path is not UTF-8
+
 query_list = List saved searches
 
 query_list_description = Return the saved searches, in sidebar order
@@ -507,7 +513,7 @@ query_location_description = { $shape }: the search for one facet's value (`tag`
 # An error in a search's text. term: the term typed, as written (size<0).
 query_matches_nothing = { $term } matches nothing
 
-# What answered a search by meaning (about:), said in its footer and its tooltip: the index Skwir keeps of what files are about.
+# What answered a search by meaning (about: or like:), said in its footer and its tooltip: the index Skwir keeps of what files are about.
 query_meaning_index = the index of meaning
 
 # An error in a search's text: a parenthesis opened and never closed.
@@ -545,7 +551,7 @@ query_no_facet = no facet `{ $facet }`
 # An error of a value given a search's Kind chip: kind, as given, is no kind: of the search language.
 query_no_kind = no kind `{ $kind }`
 
-# A search by meaning (about:) in a folder no index of what files are about covers. path: the folder searched.
+# A search by meaning (about: or like:) in a folder no index of what files are about covers. path: the folder searched.
 query_no_meaning_index = no index of meaning covers { $path }
 
 query_no_pane = no such pane
@@ -1040,7 +1046,7 @@ query_similar = Find similar
 # An item of the context menu's Find Similar: files modified the same day.
 query_similar_day = Same Day
 
-query_similar_description = Search for files like the selected one: of the same kind, modified the same day, of a similar size, or sharing a tag, in the folder searched or shown
+query_similar_description = Search for files like the selected one: of the same kind, modified the same day, of a similar size, sharing a tag, or nearest in meaning (an index of meaning ranks them), in the folder searched or shown
 
 # An item of the context menu's Find Similar: files of the same kind.
 query_similar_kind = Same Kind
@@ -1183,7 +1189,7 @@ query_value_true = True
 # What a filter leaves to a search (Enter), an item of a list placed after “Only a search can tell” (omnibox_waits).
 query_waits_contents = what files contain
 
-# What a filter leaves to a search (Enter), an item of a list placed after “Only a search can tell” (omnibox_waits): about:, a search by meaning.
+# What a filter leaves to a search (Enter), an item of a list placed after “Only a search can tell” (omnibox_waits): about: or like:, a search by meaning.
 query_waits_meaning = what files are about
 
 # What a filter leaves to a search (Enter), an item of a list placed after “Only a search can tell” (omnibox_waits).

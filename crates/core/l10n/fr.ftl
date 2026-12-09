@@ -2449,6 +2449,9 @@ reference_word_char = Une lettre, un chiffre ou _
 registry_compress = Compresser
 
 # draft
+registry_find_similar = Trouver des fichiers similaires
+
+# draft
 registry_group_bookmarks = Signets
 
 # draft

@@ -2432,6 +2432,9 @@ reference_word_char = Uma letra, um dígito ou _
 registry_compress = Compactar
 
 # draft
+registry_find_similar = Encontrar semelhantes
+
+# draft
 registry_group_bookmarks = Marcadores
 
 # draft

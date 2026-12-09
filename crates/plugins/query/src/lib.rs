@@ -46,18 +46,6 @@ use saved::{Edit, Key, KeyArg};
 
 const ID: &str = "query";
 
-/// The context menu's submenu of the searches for files like the one
-/// selected: the query plugin's alone.
-fn find_similar() -> skwir_core::registry::Submenu {
-    skwir_core::registry::Submenu::new(
-        "query.find_similar",
-        words!(
-            query_find_similar_submenu = "Find Similar",
-            note = "A submenu of a file's menu: searches for files like the one selected (same kind, size, date)."
-        ),
-    )
-}
-
 const SAVED_KEY: &str = "query.saved";
 /// The sidebar section of saved searches and saved places, "Saved".
 const GROUP: &str = skwir_core::registry::groups::SEARCHES.id;
@@ -1338,7 +1326,7 @@ impl Plugin for QueryPlugin {
             "query.similar",
             words!(query_similar = "Find similar"),
             words!(
-                query_similar_description = "Search for files like the selected one: of the same kind, modified the same day, of a similar size, or sharing a tag, in the folder searched or shown"
+                query_similar_description = "Search for files like the selected one: of the same kind, modified the same day, of a similar size, sharing a tag, or nearest in meaning (an index of meaning ranks them), in the folder searched or shown"
             ),
             move |a, app| {
                 similar::start(app, a.pane, a.entries, a.by, &similar_lifetime)?;
@@ -1346,6 +1334,8 @@ impl Plugin for QueryPlugin {
             },
         )
         .shows();
+        // By meaning is the index of meaning's item, in the same submenu,
+        // withdrawn with it.
         for (title, by, when, order) in [
             // A file's likes: a place (a tag's) has none.
             // Found from the file, among what is made from it (ADR-099).
@@ -1397,7 +1387,7 @@ impl Plugin for QueryPlugin {
                     Invocation::with_args("query.similar", &serde_json::json!({ "by": by })),
                 )
                 .when(when)
-                .submenu(find_similar()),
+                .submenu(skwir_core::registry::submenus::find_similar()),
             );
         }
         app.commands.register::<RefineArgs, _>(
@@ -2220,10 +2210,24 @@ mod tests {
         assert!(app.dispatch(&Invocation::new("keep")).is_err());
     }
 
-    /// A terminal or a command run from a search works in the folder that
-    /// holds the selection: the search itself is no folder.
+    /// Find Similar's items are in the submenu core owns, where an index
+    /// of meaning adds its own (By Meaning): one submenu, whoever fills it.
+    #[test]
+    fn find_similar_is_the_submenu_core_owns() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
+        app.plugins.add(Arc::new(QueryPlugin::default()), &app);
+        let items = app.registry.menus.all();
+        let similar: Vec<Option<&str>> = items
+            .iter()
+            .filter(|item| &*item.command.name == "query.similar")
+            .map(skwir_core::registry::MenuItem::submenu_id)
+            .collect();
+        assert_eq!(similar, [Some("find_similar"); 4]);
+    }
+
     /// An index of meaning standing in: ranks these files (real paths)
-    /// whatever the words, as of no time it says.
+    /// whatever the words or the file, as of no time it says.
     struct Ranking(Vec<(PathBuf, f32)>);
 
     impl skwir_core::hints::HintProvider for Ranking {
@@ -2241,19 +2245,26 @@ mod tests {
             limit: usize,
             _: &CancelToken,
         ) -> Option<Vec<(PathBuf, f32)>> {
-            (key == skwir_core::hints::MEANING)
+            [skwir_core::hints::MEANING, skwir_core::hints::LIKE]
+                .contains(&key)
                 .then(|| self.0.iter().take(limit).cloned().collect())
         }
     }
 
-    /// A search by meaning run as the address field runs it: shown best
-    /// first, whatever the pane was sorted by, its other terms filtering
-    /// the ranking, never what was not ranked; the pane's own order back
-    /// once it shows a folder. Refused within a place that is no folder.
+    /// A search by meaning run as the address field runs it (`about:`, or
+    /// `like:` a file, never shown itself): shown best first, whatever the
+    /// pane was sorted by, its other terms filtering the ranking, never
+    /// what was not ranked; the pane's own order back once it shows a
+    /// folder. Refused within a place that is no folder.
     #[test]
     fn a_search_by_meaning_is_shown_best_first() {
         let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path().join("it's \"bills\" é");
+        // Windows refuses a double quote in a name (os error 123).
+        let root = tmp.path().join(if cfg!(windows) {
+            "it's 'bills' é"
+        } else {
+            "it's \"bills\" é"
+        });
         std::fs::create_dir(&root).unwrap();
         let files = [
             ("l'été bills.pdf", Some(0.6)),
@@ -2296,6 +2307,19 @@ mod tests {
             assert!(app.pump_until_complete(pane, Duration::from_secs(10)));
         };
 
+        // Like a file, never itself. First, before `ext:pdf` below is kept
+        // as the pane's lens.
+        search("like:\"near é.pdf\"");
+        assert_eq!(shown(), ["it's a bill.txt", "l'été bills.pdf", "far ü.pdf"]);
+        let sort = app.workspace.read().pane(pane).unwrap().sort;
+        assert_eq!(
+            (sort.key, sort.ascending),
+            (skwir_core::location::SortKey::Score, false)
+        );
+        app.navigate(pane, &Location::from_path(&root)).unwrap();
+        assert!(app.pump_until_complete(pane, Duration::from_secs(10)));
+        assert_eq!(app.workspace.read().pane(pane).unwrap().sort, own);
+
         search("about:bills");
         assert_eq!(
             shown(),
@@ -2324,8 +2348,16 @@ mod tests {
             format!("{refused:#}").contains("about: searches folders, not recent:"),
             "{refused:#}"
         );
+        let within = location_for("like:a.pdf in:recent:", None);
+        let refused = app.open_location(&within).err().expect("refused");
+        assert!(
+            format!("{refused:#}").contains("like: searches folders, not recent:"),
+            "{refused:#}"
+        );
     }
 
+    /// A terminal or a command run from a search works in the folder that
+    /// holds the selection: the search itself is no folder.
     #[test]
     fn a_search_works_in_the_folder_of_its_selection() {
         let tmp = tempfile::tempdir().unwrap();

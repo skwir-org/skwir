@@ -1,11 +1,12 @@
 //! Find Similar: a search built from one file's own properties (its kind,
-//! the day it was modified, its size, its tags), opened with the chips so
-//! it can be adjusted. It searches where the pane is searching, or the
-//! folder it shows. What it needs of the file is read on a worker: a stat
-//! can block on a sleeping disk.
+//! the day it was modified, its size, its tags), or for the files nearest
+//! to it in meaning (`like:`), opened with the chips so it can be
+//! adjusted. It searches where the pane is searching, or the folder it
+//! shows. What it needs of the file is read on a worker: a stat can block
+//! on a sleeping disk.
 
 use std::ffi::OsStr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use skwir_core::app::{App, NotifyLevel};
@@ -27,16 +28,25 @@ use crate::{SCHEME, lang, location_for};
 )]
 #[serde(rename_all = "snake_case")]
 pub enum By {
+    /// Its kind (`kind:`), else its type or its extension.
     Kind,
+    /// The day it was modified.
     Day,
+    /// Half to twice its size.
     Size,
+    /// One of its tags.
     Tags,
+    /// Nearest in meaning (`like:`), as an index of meaning ranks them:
+    /// the search fails, saying so, where none covers the folder.
+    Meaning,
 }
 
 /// What a file is, for [`terms`].
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Sample<'a> {
     pub name: &'a OsStr,
+    /// Where it is, as the pane names it.
+    pub path: &'a Path,
     /// How it is typed (`Entry::typed`: a link by its target's name, a
     /// pipe whatever its name, a package as the system types it); `None`
     /// for a file typed by its own name.
@@ -61,8 +71,9 @@ fn bytes(n: u64) -> String {
     format!("{n}")
 }
 
-/// The terms that find files like `s` by `by`, or why there are none.
-pub fn terms(s: &Sample<'_>, by: By, cal: &Calendar) -> Result<String, Words> {
+/// The terms that find files like `s` by `by`, in a search of `root`, or
+/// why there are none.
+pub fn terms(s: &Sample<'_>, by: By, root: &Path, cal: &Calendar) -> Result<String, Words> {
     let name = || Name(s.name.to_string_lossy().into_owned());
     match by {
         By::Kind if s.dir => Ok("kind:folder".into()),
@@ -135,6 +146,18 @@ pub fn terms(s: &Sample<'_>, by: By, cal: &Calendar) -> Result<String, Words> {
                 Ok(format!("({})", any.join(" OR ")))
             }
         },
+        // Below the folder searched, as the search's own files are
+        // written; elsewhere, whole.
+        By::Meaning => {
+            let path = s
+                .path
+                .strip_prefix(root)
+                .ok()
+                .filter(|below| !below.as_os_str().is_empty())
+                .unwrap_or(s.path);
+            let text = path.to_str().ok_or_else(|| lang::like_not_utf8(s.path))?;
+            Ok(format!("like:{}", lang::quote(text)))
+        }
     }
 }
 
@@ -223,6 +246,7 @@ pub fn start(
             }
             let sample = Sample {
                 name: &entry.name,
+                path: &path,
                 typed: Some(entry.typed()),
                 dir: entry.is_dir(),
                 size: entry.metadata.value(keys::SIZE).and_then(Value::as_u64),
@@ -235,7 +259,7 @@ pub fn start(
             if cancel.is_cancelled() {
                 return;
             }
-            match terms(&sample, by, &Calendar::system()) {
+            match terms(&sample, by, &root, &Calendar::system()) {
                 Ok(terms) => {
                     let location: Location = location_for(&terms, Some(&root));
                     if let Err(e) = app.navigate(pane, &location) {
@@ -259,7 +283,12 @@ mod tests {
     fn sample(name: &str) -> Sample<'_> {
         Sample {
             name: OsStr::new(name),
-            ..Sample::default()
+            path: Path::new(name),
+            typed: None,
+            dir: false,
+            size: None,
+            modified: None,
+            tags: Vec::new(),
         }
     }
 
@@ -270,7 +299,7 @@ mod tests {
     )]
     fn a_file_says_what_to_search_by() {
         let cal = Calendar::utc();
-        let t = |s: &Sample<'_>, by| terms(s, by, &cal);
+        let t = |s: &Sample<'_>, by| terms(s, by, Path::new("/x"), &cal);
         assert_eq!(t(&sample("beach.JPG"), By::Kind).unwrap(), "kind:image");
         assert_eq!(t(&sample("notes.md"), By::Kind).unwrap(), "kind:document");
         assert_eq!(t(&sample("scene.blend1"), By::Kind).unwrap(), "ext:blend1");
@@ -313,16 +342,97 @@ mod tests {
             r#"(tag:work OR tag:"to do")"#
         );
         assert!(t(&tagged(&[]), By::Tags).is_err());
+
+        // By meaning: below the folder searched as its files are written,
+        // elsewhere whole; never by a path the index cannot be asked.
+        let at = |path: &'static str| Sample {
+            path: Path::new(path),
+            ..sample("a")
+        };
+        assert_eq!(
+            t(&at("/x/sub dir/l'été \"a\".txt"), By::Meaning).unwrap(),
+            r#"like:"sub dir/l'été \"a\".txt""#
+        );
+        assert_eq!(t(&at("/x/a.txt"), By::Meaning).unwrap(), "like:a.txt");
+        assert_eq!(
+            t(&at("/y/a b.txt"), By::Meaning).unwrap(),
+            r#"like:"/y/a b.txt""#
+        );
+        assert_eq!(t(&at("/x"), By::Meaning).unwrap(), "like:/x");
+        {
+            use std::os::unix::ffi::OsStrExt;
+            let bytes = Path::new(OsStr::from_bytes(b"/x/caf\xe9.txt"));
+            let not_utf8 = Sample {
+                path: bytes,
+                ..sample("a")
+            };
+            let why = t(&not_utf8, By::Meaning).unwrap_err().english();
+            assert!(why.ends_with("its path is not UTF-8"), "{why}");
+        }
+
         // Each reads back as a query.
-        for by in [By::Kind, By::Day, By::Size, By::Tags] {
+        for by in [By::Kind, By::Day, By::Size, By::Tags, By::Meaning] {
             let s = Sample {
                 size: Some(1 << 20),
                 modified: day.modified,
                 tags: vec!["x y".into()],
+                path: Path::new("/x/it's (a).png"),
                 ..sample("a.png")
             };
-            lang::parse(&t(&s, by).unwrap()).unwrap();
+            let q = lang::parse(&t(&s, by).unwrap()).unwrap();
+            if by == By::Meaning {
+                assert_eq!(q.ranking(), Some(lang::Ranking::Like("it's (a).png")));
+            }
         }
+    }
+
+    /// By meaning, the search opened is for the files like the one
+    /// selected, written below the folder shown, or whole when it is
+    /// elsewhere; the search is the pane's, where the other ways open
+    /// theirs.
+    #[test]
+    fn find_similar_by_meaning_opens_a_search_for_files_like_it() {
+        use skwir_core::command::Invocation;
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("it's \"here\" é");
+        let other = tmp.path().join("élsewhere (1)");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        let name = "l'été \"x\" ü.txt";
+        std::fs::write(dir.join(name), "a").unwrap();
+        std::fs::write(other.join("b -OR.txt"), "b").unwrap();
+        let app = App::new(skwir_core::app::AppConfig::ephemeral(
+            tmp.path().join("state"),
+        ))
+        .unwrap();
+        app.plugins
+            .add(std::sync::Arc::new(crate::QueryPlugin::default()), &app);
+        let pane = app.workspace.read().active_id();
+        let similar = |args: serde_json::Value| {
+            app.navigate(pane, &Location::from_path(&dir)).unwrap();
+            assert!(app.pump_until_complete(pane, Duration::from_secs(10)));
+            app.dispatch(&Invocation::with_args(
+                "select",
+                &serde_json::json!({ "names": [name] }),
+            ))
+            .unwrap();
+            app.dispatch(&Invocation::with_args("query.similar", &args))
+                .unwrap();
+            assert!(app.scheduler.wait_idle(Duration::from_secs(10)));
+            app.pane_location(pane).expect("shown")
+        };
+        assert_eq!(
+            similar(serde_json::json!({ "by": "meaning" })),
+            location_for(&format!("like:{}", lang::quote(name)), Some(&dir))
+        );
+        let elsewhere = other.join("b -OR.txt");
+        assert_eq!(
+            similar(serde_json::json!({ "by": "meaning", "entries": [elsewhere] })),
+            location_for(
+                &format!("like:{}", lang::quote_os(elsewhere.as_os_str())),
+                Some(&dir)
+            )
+        );
     }
 
     /// The pane's: shown elsewhere before the search is built, the pane

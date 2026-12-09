@@ -28,7 +28,7 @@ use skwir_core::walks::{Below, LeftOut};
 use skwir_core::words;
 use skwir_core::words::Words;
 
-use crate::lang::{self, Candidate, Late, Query, Verdict};
+use crate::lang::{self, Candidate, Late, Query, Ranking, Verdict};
 
 pub const SCHEME: &str = "query";
 
@@ -233,13 +233,14 @@ impl LocationProvider for QueryProvider {
         true
     }
 
-    /// A search by meaning (`about:`) is shown nearest first, as its
-    /// index ranked it (`keys::SCORE`), whatever the pane was sorted by:
-    /// any other order of its few files says nothing a ranking does not.
+    /// A search by meaning (`about:`, `like:`) is shown nearest first, as
+    /// its index ranked it (`keys::SCORE`), whatever the pane was sorted
+    /// by: any other order of its few files says nothing a ranking does
+    /// not.
     fn order(&self, location: &Location) -> Option<skwir_core::orders::Order> {
         lang::parse(&location.rest)
             .ok()?
-            .about()
+            .ranking()
             .map(|_| skwir_core::orders::Order {
                 key: skwir_core::location::SortKey::Score,
                 ascending: false,
@@ -1752,13 +1753,35 @@ fn consider(
 /// takes (`ignore`'s own bound).
 const HINTED_THREADS: usize = 12;
 
-/// The most files a search by meaning (`about:`, ADR-094, 5) shows: the
-/// nearest that pass every other term, best first, so `about:bills
-/// type:pdf` shows the 200 PDFs nearest to "bills", however many other
-/// files are nearer. Its index is asked for as many first, then for four
-/// times as many each round while fewer passed (`Shared::ranked`). Enough
-/// to look over; a ranking is worth little past it.
+/// The most files a search by meaning (`about:`, `like:`, ADR-094, 5)
+/// shows: the nearest that pass every other term, best first, so
+/// `about:bills type:pdf` shows the 200 PDFs nearest to "bills", however
+/// many other files are nearer. Its index is asked for as many first,
+/// then for four times as many each round while fewer passed
+/// (`Shared::ranked`). Enough to look over; a ranking is worth little
+/// past it.
 pub const MEANING_LIMIT: usize = 200;
+
+/// The file `like:` names (`written`, below `root` when relative) at its
+/// real path, as an index of meaning knows it (`hints::LIKE`), and that
+/// path as the index is asked it; or why there is none. Reads the folders
+/// above it: on the search's worker.
+fn like_file(root: &Path, written: &str) -> Result<(PathBuf, String), Words> {
+    let path = root.join(written);
+    let real = skwir_core::os_path::canonical(&path).map_err(|_| {
+        words!(
+            query_like_no_file = "{ $key } names no file at { $path }",
+            key = "like:",
+            path = path.as_path(),
+            note = "An error of a search for files like a file (like:, by meaning) that names no file there, or one that cannot be reached. key: a key of the search language, as written; path: where it looked."
+        )
+    })?;
+    let text = real
+        .to_str()
+        .ok_or_else(|| lang::like_not_utf8(&real))?
+        .to_owned();
+    Ok((real, text))
+}
 
 /// Consider each of `items` (what an index named, admitted as the walk
 /// would find it) on at most `threads` threads, each with its stats; one
@@ -2248,8 +2271,8 @@ impl Shared {
         let _reading = self.reading();
         // By meaning: what an index ranks, never a walk, its read begun
         // once the ranking is held.
-        if let Some(about) = q.about() {
-            self.ranked(q, about, &self.below(q), cancel);
+        if let Some(by) = q.ranking() {
+            self.ranked(q, by, &self.below(q), cancel);
             return;
         }
         let batcher = Batcher::new(self, cancel, self.tickets.take());
@@ -2725,8 +2748,9 @@ impl Shared {
         }
     }
 
-    /// Search by meaning (`about:`, ADR-094, 5): the files an index of
-    /// meaning ranks nearest to `about` below the root, each considered as
+    /// Search by meaning (`about:`, `like:`, ADR-094, 5): the files an
+    /// index of meaning ranks nearest to what `by` says below the root
+    /// (words, or a file, which is never among them), each considered as
     /// the walk would have found it (`Reach`: hidden files, depth, what
     /// walks leave out, counted) and tested by every other term, the best
     /// [`MEANING_LIMIT`] that pass, each sent with its score
@@ -2749,10 +2773,10 @@ impl Shared {
     /// as it covers the root, never more (`docs/invariants/indexes.md`):
     /// as of when it read, with what it could not read, the holes it says
     /// left out; one that covers less than the root says not covered, what
-    /// it ranks listed still. No index of meaning answering at all, the
-    /// search fails, saying so.
-    fn ranked(&self, q: &Query, about: &str, below: &Below, cancel: &CancelToken) {
-        use skwir_core::hints::MEANING;
+    /// it ranks listed still. No index of meaning answering at all, or no
+    /// file where `like:` says, the search fails, saying so.
+    fn ranked(&self, q: &Query, by: Ranking<'_>, below: &Below, cancel: &CancelToken) {
+        use skwir_core::hints::{LIKE, MEANING};
         if !self.asking_meaning(cancel) {
             return;
         }
@@ -2760,6 +2784,18 @@ impl Shared {
         let Ok(real_root) = skwir_core::os_path::canonical(&q.root) else {
             self.no_meaning_index(q, cancel);
             return;
+        };
+        // What the index is asked: the words, or the file the others are
+        // like at its real path, which it never gives.
+        let (key, value, itself) = match by {
+            Ranking::About(text) => (MEANING, text.to_owned(), None),
+            Ranking::Like(written) => match like_file(&q.root, written) {
+                Ok((real, text)) => (LIKE, text, Some(real)),
+                Err(why) => {
+                    self.fails(cancel, why);
+                    return;
+                }
+            },
         };
         let mut reach = Reach::new(q, &real_root, below);
         let mut considered = HashSet::new();
@@ -2771,7 +2807,7 @@ impl Shared {
             let Some(ranking) = self
                 .ctx
                 .hints
-                .scored(MEANING, about, &real_root, limit, cancel)
+                .scored(key, &value, &real_root, limit, cancel)
             else {
                 if ticket.is_none() {
                     self.no_meaning_index(q, cancel);
@@ -2787,11 +2823,14 @@ impl Shared {
                 break;
             };
             let ranks_no_more = ranking.len() < limit;
-            // Each where the walk would find it, those given before left
-            // out.
+            // Each where the walk would find it, those given before and the
+            // file the others are like left out.
             let ranking: Vec<(PathBuf, Ranked)> = ranking
                 .into_iter()
                 .filter_map(|(real, score)| {
+                    if itself.as_ref() == Some(&real) {
+                        return None;
+                    }
                     let relative = real.strip_prefix(&real_root).ok()?;
                     let path = q.root.join(relative);
                     if !given.insert(real) {
@@ -2902,7 +2941,7 @@ impl Shared {
             Some(RestsOn {
                 by: words!(
                     query_meaning_index = "the index of meaning",
-                    note = "What answered a search by meaning (about:), said in its footer and its tooltip: the index Skwir keeps of what files are about."
+                    note = "What answered a search by meaning (about: or like:), said in its footer and its tooltip: the index Skwir keeps of what files are about."
                 ),
                 proof,
                 unread: unread_by_index + unread,
@@ -2927,15 +2966,24 @@ impl Shared {
     /// No index of meaning answers a search by meaning of `q`'s root (or
     /// its root cannot be read): it fails, saying so, unless it ended.
     fn no_meaning_index(&self, q: &Query, cancel: &CancelToken) {
+        self.fails(
+            cancel,
+            words!(
+                query_no_meaning_index = "no index of meaning covers { $path }",
+                path = q.root.as_path(),
+                note = "A search by meaning (about: or like:) in a folder no index of what files are about covers. path: the folder searched."
+            ),
+        );
+    }
+
+    /// A search by meaning cannot be answered: it fails, saying `why`,
+    /// unless it ended.
+    fn fails(&self, cancel: &CancelToken, why: Words) {
         let _walk = self.walk.lock();
         if !cancel.is_cancelled() {
             self.results.lock().asking = None;
             self.tx
-                .send(ListingEvent::Error(skwir_core::ListingError::new(words!(
-                    query_no_meaning_index = "no index of meaning covers { $path }",
-                    path = q.root.as_path(),
-                    note = "A search by meaning (about:) in a folder no index of what files are about covers. path: the folder searched."
-                ))));
+                .send(ListingEvent::Error(skwir_core::ListingError::new(why)));
         }
     }
 
@@ -2982,7 +3030,7 @@ impl Shared {
         // read where a plan put it (`Results::rerank`), but a file no
         // index ranked is never added, matched or not (F5 asks the index
         // again).
-        let ranked = q.about().is_some();
+        let ranked = q.ranking().is_some();
         let (results, moving, reranked) = {
             let _walk = self.walk.lock();
             if cancel.is_cancelled() {
@@ -4544,10 +4592,22 @@ mod tests {
         SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_007)
     }
 
+    /// `name` as the system takes it in a file's name: Windows refuses a
+    /// double quote there (os error 123), so the names these tests make
+    /// hold an apostrophe in its place, the quoting of `in:` and `like:`
+    /// tested there by the apostrophes, spaces and accents they keep.
+    fn on_disk(name: &str) -> String {
+        if cfg!(windows) {
+            name.replace('"', "'")
+        } else {
+            name.to_owned()
+        }
+    }
+
     /// Files whose names hold quotes, accents and spaces, below a root
-    /// that does too, with the score the stand-in ranks each by: a hidden
-    /// one, one deeper, and one every other term would keep that it ranks
-    /// not.
+    /// that does too ([`on_disk`]), with the score the stand-in ranks each
+    /// by: a hidden one, one deeper, and one every other term would keep
+    /// that it ranks not.
     const MEANING_TREE: [(&str, Option<f32>); 6] = [
         ("l'été \"bills\".pdf", Some(0.9)),
         ("it's a bill.txt", Some(0.8)),
@@ -4561,15 +4621,15 @@ mod tests {
     /// root, and what the stand-in ranks.
     fn meaning_tree() -> (tempfile::TempDir, PathBuf, Vec<(PathBuf, f32)>) {
         let tmp = home_tempdir();
-        let root = tmp.path().join("it's \"bills\" é");
+        let root = tmp.path().join(on_disk("it's \"bills\" é"));
         std::fs::create_dir_all(root.join("sub dir ü")).unwrap();
         for (name, _) in MEANING_TREE {
-            std::fs::write(root.join(name), "x").unwrap();
+            std::fs::write(root.join(on_disk(name)), "x").unwrap();
         }
         let real = skwir_core::os_path::canonical(&root).unwrap();
         let ranked = MEANING_TREE
             .iter()
-            .filter_map(|(name, score)| Some((real.join(name), (*score)?)))
+            .filter_map(|(name, score)| Some((real.join(on_disk(name)), (*score)?)))
             .collect();
         (tmp, root, ranked)
     }
@@ -4613,13 +4673,13 @@ mod tests {
         }
     }
 
-    /// Each file as the stand-in scores it.
+    /// Each file as the stand-in scores it, by its name as made.
     fn scores_of(names: &[&str]) -> BTreeMap<String, f64> {
         names
             .iter()
             .map(|name| {
                 let (_, score) = MEANING_TREE.iter().find(|(n, _)| n == name).unwrap();
-                ((*name).to_owned(), f64::from(score.unwrap()))
+                (on_disk(name), f64::from(score.unwrap()))
             })
             .collect()
     }
@@ -4693,13 +4753,128 @@ mod tests {
                 ListingEvent::Error(e) => {
                     let said = e.message.english();
                     assert!(said.starts_with("no index of meaning covers"), "{said}");
-                    assert!(said.contains("it's \"bills\" é"), "{said}");
+                    assert!(said.contains(&on_disk("it's \"bills\" é")), "{said}");
                     break;
                 }
                 ListingEvent::Added(_) | ListingEvent::Complete => panic!("found something"),
                 _ => {}
             }
         }
+    }
+
+    /// An index of meaning standing in for `like:` (ADR-094, 5): ranks
+    /// fixed files (real paths) whatever the file, as of a time, the file
+    /// itself among them as an index that keeps it would; keeps the files
+    /// it was asked about. Its coverage is the one of meaning.
+    struct Like {
+        ranked: Vec<(PathBuf, f32)>,
+        asked: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl skwir_core::hints::HintProvider for Like {
+        fn id(&self) -> &'static str {
+            "like"
+        }
+        fn candidates(&self, _: &str, _: &str, _: &Path, _: &CancelToken) -> Option<Vec<PathBuf>> {
+            None
+        }
+        fn coverage(&self, key: &str, _: &Path) -> Option<Coverage> {
+            (key == skwir_core::hints::MEANING).then(|| Coverage::as_of(Some(meaning_as_of())))
+        }
+        fn scored(
+            &self,
+            key: &str,
+            value: &str,
+            _: &Path,
+            limit: usize,
+            _: &CancelToken,
+        ) -> Option<Vec<(PathBuf, f32)>> {
+            if key != skwir_core::hints::LIKE {
+                return None;
+            }
+            self.asked.lock().push(value.to_owned());
+            Some(self.ranked.iter().take(limit).cloned().collect())
+        }
+    }
+
+    /// Files like one (`like:`) are what an index of meaning ranks nearest
+    /// to it, asked by its real path whether written below the search's
+    /// folder or whole, never the file itself whatever the index says,
+    /// filtered by every other term, the answer resting on the index of
+    /// meaning as `about:`'s does.
+    #[test]
+    fn files_like_one_are_what_its_index_ranks_never_itself() {
+        let (_tmp, root, ranked) = meaning_tree();
+        let real = skwir_core::os_path::canonical(&root).unwrap();
+        let like = |expr: &str| {
+            let asked = Arc::new(Mutex::new(Vec::new()));
+            let hints = Arc::new(skwir_core::hints::Hints::default());
+            let ranked = ranked.clone();
+            let index = Like {
+                ranked,
+                asked: Arc::clone(&asked),
+            };
+            hints.register("test", Arc::new(index));
+            let (open, _) = open_hinted(&root, expr, Arc::default(), hints);
+            let (found, rests_on) = scored(&open, &root);
+            // As paths: a system may write the same path otherwise.
+            let asked: Vec<PathBuf> = asked.lock().iter().map(PathBuf::from).collect();
+            (found, rests_on.expect("rests on the index"), asked)
+        };
+        let itself = on_disk("l'été \"bills\".pdf");
+        let whole = root.join(&itself);
+        for written in [lang::quote(&itself), lang::quote_os(whole.as_os_str())] {
+            let (found, rests_on, asked) = like(&format!("like:{written}"));
+            assert_eq!(
+                found,
+                scores_of(&["it's a bill.txt", "sub dir ü/deep ü.pdf", "near é.pdf"]),
+                "{written}: the ranked but itself, no hidden file"
+            );
+            assert_eq!(asked, [real.join(&itself)], "{written}");
+            assert_eq!(
+                rests_on.proof,
+                Proof::AsOf {
+                    at: Some(meaning_as_of())
+                },
+                "{written}"
+            );
+        }
+        let (found, _, asked) = like("like:\"sub dir ü/deep ü.pdf\" ext:pdf");
+        assert_eq!(
+            found,
+            scores_of(&["l'été \"bills\".pdf", "near é.pdf"]),
+            "the PDFs ranked but itself"
+        );
+        assert_eq!(asked, [real.join("sub dir ü/deep ü.pdf")]);
+    }
+
+    /// Files like one that is not there: the search fails, saying where it
+    /// looked, and the index is never asked.
+    #[test]
+    fn files_like_one_not_there_say_so() {
+        let (_tmp, root, ranked) = meaning_tree();
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let hints = Arc::new(skwir_core::hints::Hints::default());
+        let index = Like {
+            ranked,
+            asked: Arc::clone(&asked),
+        };
+        hints.register("test", Arc::new(index));
+        let (open, _) = open_hinted(&root, "like:\"gone ü.pdf\"", Arc::default(), hints);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            match open.rx.recv_deadline(deadline).expect("the search ends") {
+                ListingEvent::Error(e) => {
+                    let said = e.message.english();
+                    assert!(said.starts_with("like: names no file at"), "{said}");
+                    assert!(said.contains("gone ü.pdf"), "{said}");
+                    break;
+                }
+                ListingEvent::Added(_) | ListingEvent::Complete => panic!("found something"),
+                _ => {}
+            }
+        }
+        assert!(asked.lock().is_empty());
     }
 
     /// A search by meaning ended while its index ranks sends nothing.
@@ -4806,7 +4981,7 @@ mod tests {
         assert_eq!(updated.len(), 1);
         assert_eq!(score(&updated[0]), Some(f64::from(0.5_f32)));
 
-        let gone = root.join("l'été \"bills\".pdf");
+        let gone = root.join(on_disk("l'été \"bills\".pdf"));
         let gone_id = result_at(&open, &gone);
         std::fs::remove_file(&gone).unwrap();
         searches.changed(&[Change::Trash { path: gone }]);
@@ -4876,7 +5051,7 @@ mod tests {
         let searches = followed(&open, location);
         let held = root.join("near é.pdf");
         let replaced = result_at(&open, &held);
-        let from = root.join("l'été \"bills\".pdf");
+        let from = root.join(on_disk("l'été \"bills\".pdf"));
         let moved = result_at(&open, &from);
         std::fs::rename(&from, &held).unwrap();
         searches.changed(&[Change::Rename {
@@ -5190,7 +5365,7 @@ mod tests {
             "read again, its score kept: {told:?}"
         );
 
-        let from = root.join("l'été \"bills\".pdf");
+        let from = root.join(on_disk("l'été \"bills\".pdf"));
         let moved = result_at(&open, &from);
         let replaced = result_at(&open, &held);
         std::fs::rename(&from, &held).unwrap();
@@ -5465,17 +5640,22 @@ mod tests {
         1.0 - rank as f32 / 10_000.0
     }
 
+    /// The name of the PDF at `i` among [`deep_tree`]'s ([`on_disk`]).
+    fn bill(i: usize) -> String {
+        on_disk(&format!("bill {i} \"ü\".pdf"))
+    }
+
     /// `notes` text files ranked first, then `bills` PDFs, below a root
-    /// whose name holds quotes and accents, as do theirs: the folder, the
-    /// root, and what the stand-in ranks.
+    /// whose name holds quotes and accents, as do theirs ([`on_disk`]): the
+    /// folder, the root, and what the stand-in ranks.
     fn deep_tree(notes: usize, bills: usize) -> (tempfile::TempDir, PathBuf, Vec<(PathBuf, f32)>) {
         let tmp = home_tempdir();
-        let root = tmp.path().join("it's \"bills\" é");
+        let root = tmp.path().join(on_disk("it's \"bills\" é"));
         std::fs::create_dir_all(&root).unwrap();
         let real = skwir_core::os_path::canonical(&root).unwrap();
         let names = (0..notes)
             .map(|i| format!("note {i} l'été.txt"))
-            .chain((0..bills).map(|i| format!("bill {i} \"ü\".pdf")));
+            .chain((0..bills).map(bill));
         let ranked = names
             .enumerate()
             .map(|(rank, name)| {
@@ -5510,7 +5690,7 @@ mod tests {
         (0..n)
             .map(|i| {
                 let score = f64::from(deep_score(notes + i));
-                (format!("bill {i} \"ü\".pdf"), score)
+                (bill(i), score)
             })
             .collect()
     }
@@ -5547,7 +5727,7 @@ mod tests {
         assert!(
             !results
                 .ranking
-                .contains_key(&root.join(format!("bill {MEANING_LIMIT} \"ü\".pdf")))
+                .contains_key(&root.join(bill(MEANING_LIMIT)))
         );
         drop(results);
 
@@ -5586,7 +5766,7 @@ mod tests {
     #[test]
     fn a_search_by_meaning_ended_between_rounds_asks_no_more() {
         let tmp = home_tempdir();
-        let root = tmp.path().join("l'été \"é\"");
+        let root = tmp.path().join(on_disk("l'été \"é\""));
         std::fs::create_dir_all(&root).unwrap();
         let real = skwir_core::os_path::canonical(&root).unwrap();
         // Gone since the index saw them: none passes, every round asks

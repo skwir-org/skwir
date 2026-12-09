@@ -10,6 +10,9 @@ query_about_not_within_place = { $key } pesquisa em pastas, não em { $place }
 query_about_once = { $key } só pode aparecer uma vez
 
 # draft
+query_about_with_like = { $about } e { $like } não podem aparecer juntos
+
+# draft
 query_accept_filter = Filtrar
 
 # draft
@@ -289,9 +292,6 @@ query_filter_tags = Filtrar etiquetas
 query_filter_taken = este filtro já está salvo como { $name }
 
 # draft
-query_find_similar_submenu = Encontrar semelhantes
-
-# draft
 query_forget = Remover pesquisa salva
 
 # draft
@@ -539,6 +539,12 @@ query_key_taken_example = 2023, last-year, pelo relógio da câmera
 
 # draft
 query_key_type = Arquivos, pastas ou links
+
+# draft
+query_like_no_file = { $key } não indica nenhum arquivo em { $path }
+
+# draft
+query_like_not_utf8 = não é possível pesquisar arquivos como { $path }: o caminho dele não é UTF-8
 
 # draft
 query_list = Listar pesquisas salvas
@@ -1156,7 +1162,7 @@ query_similar = Encontrar semelhantes
 query_similar_day = Mesmo dia
 
 # draft
-query_similar_description = Pesquisar arquivos como o selecionado: da mesma categoria, modificados no mesmo dia, de um tamanho semelhante, ou que compartilham uma etiqueta, na pasta pesquisada ou mostrada
+query_similar_description = Pesquisar arquivos como o selecionado: da mesma categoria, modificados no mesmo dia, de um tamanho semelhante, que compartilham uma etiqueta, ou os mais próximos no sentido (um índice semântico os classifica), na pasta pesquisada ou mostrada
 
 # draft
 query_similar_kind = Mesma categoria

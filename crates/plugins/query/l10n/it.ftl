@@ -10,6 +10,9 @@ query_about_not_within_place = { $key } cerca nelle cartelle, non in { $place }
 query_about_once = { $key } può essere indicato una sola volta
 
 # draft
+query_about_with_like = { $about } e { $like } non possono essere indicati insieme
+
+# draft
 query_accept_filter = Filtra
 
 # draft
@@ -285,9 +288,6 @@ query_filter_tags = Filtra etichette
 query_filter_taken = questo filtro è già salvato come { $name }
 
 # draft
-query_find_similar_submenu = Trova simili
-
-# draft
 query_forget = Rimuovi ricerca salvata
 
 # draft
@@ -535,6 +535,12 @@ query_key_taken_example = 2023, last-year, secondo l’orologio della fotocamera
 
 # draft
 query_key_type = File, cartelle o collegamenti
+
+# draft
+query_like_no_file = { $key } non indica alcun file al percorso { $path }
+
+# draft
+query_like_not_utf8 = i file simili a { $path } non possono essere cercati: il suo percorso non è UTF-8
 
 # draft
 query_list = Elenca ricerche salvate
@@ -1152,7 +1158,7 @@ query_similar = Trova simili
 query_similar_day = Stesso giorno
 
 # draft
-query_similar_description = Cerca file simili a quello selezionato: dello stesso genere, modificati lo stesso giorno, di dimensione simile o con un’etichetta in comune, nella cartella cercata o mostrata
+query_similar_description = Cerca file simili a quello selezionato: dello stesso genere, modificati lo stesso giorno, di dimensione simile, con un’etichetta in comune o i più vicini per significato (li classifica un indice semantico), nella cartella cercata o mostrata
 
 # draft
 query_similar_kind = Stesso genere

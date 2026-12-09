@@ -2264,6 +2264,9 @@ reference_word_char = A letter, a digit or _
 # A submenu of a file's menu: the ways to compress it (archives' formats, a smaller copy).
 registry_compress = Compress
 
+# A submenu of a file's menu: searches for files like the one selected (same kind, size, date, tags, meaning).
+registry_find_similar = Find Similar
+
 # A heading of the sidebar: folders the user keeps there.
 registry_group_bookmarks = Bookmarks
 

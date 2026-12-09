@@ -26,6 +26,14 @@ pub const CONTENT: &str = "content";
 /// that may match: a search by meaning shows its ranking, and never walks.
 pub const MEANING: &str = "meaning";
 
+/// The key of the files nearest a file in meaning (`like:`, ADR-094, 5): a
+/// hint's value is the file's absolute path as the indexes know it (its
+/// links resolved), and an index by meaning ranks the files it holds by how
+/// near their meaning is to that file's ([`HintProvider::scored`]), the
+/// file itself never among them. How far its answer can be trusted is
+/// [`MEANING`]'s coverage: the same index answers both.
+pub const LIKE: &str = "like";
+
 /// Answers, from an index, which files may have a value in a field.
 pub trait HintProvider: Send + Sync {
     fn id(&self) -> &'static str;

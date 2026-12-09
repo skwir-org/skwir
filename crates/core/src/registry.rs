@@ -671,7 +671,7 @@ pub struct MenuItem {
 /// words its row says. Items of several owners meet by the id, never by
 /// the words (ADR-139, 8): a submenu several plugins fill is core's
 /// ([`submenus`]); one a single owner fills is that owner's, its id
-/// prefixed by the owner's (`query.find_similar`).
+/// prefixed by the owner's (`remote.thumbnails`).
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Submenu {
     pub id: Cow<'static, str>,
@@ -892,6 +892,19 @@ pub mod submenus {
             words!(
                 registry_open_folder_with = "Open Folder With",
                 note = "A submenu of a folder's background menu: the applications that open the folder."
+            ),
+        )
+    }
+
+    /// Searches for files like the one selected: of the same kind, day,
+    /// size or tags (the query plugin's), and by meaning (an index of
+    /// meaning's, while one is on).
+    pub fn find_similar() -> Submenu {
+        Submenu::new(
+            "find_similar",
+            words!(
+                registry_find_similar = "Find Similar",
+                note = "A submenu of a file's menu: searches for files like the one selected (same kind, size, date, tags, meaning)."
             ),
         )
     }

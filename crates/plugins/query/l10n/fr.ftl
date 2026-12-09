@@ -10,6 +10,9 @@ query_about_not_within_place = { $key } cherche dans des dossiers, pas dans { $p
 query_about_once = { $key } ne peut être donné qu’une fois
 
 # draft
+query_about_with_like = { $about } et { $like } ne peuvent pas être donnés ensemble
+
+# draft
 query_accept_filter = Filtrer
 
 # draft
@@ -269,9 +272,6 @@ query_filter_tags = Filtrer les étiquettes
 query_filter_taken = ce filtre est déjà enregistré sous { $name }
 
 # draft
-query_find_similar_submenu = Trouver des fichiers similaires
-
-# draft
 query_forget = Retirer une recherche enregistrée
 
 # draft
@@ -519,6 +519,12 @@ query_key_taken_example = 2023, last-year, selon l’horloge de l’appareil
 
 # draft
 query_key_type = Fichiers, dossiers ou liens
+
+# draft
+query_like_no_file = { $key } ne désigne aucun fichier à l’emplacement { $path }
+
+# draft
+query_like_not_utf8 = les fichiers semblables à { $path } ne peuvent pas être cherchés : son chemin n’est pas de l’UTF-8
 
 # draft
 query_list = Lister les recherches enregistrées
@@ -1084,7 +1090,7 @@ query_similar = Trouver des fichiers similaires
 query_similar_day = Même jour
 
 # draft
-query_similar_description = Rechercher des fichiers semblables à celui qui est sélectionné : du même genre, modifiés le même jour, d’une taille proche ou partageant une étiquette, dans le dossier recherché ou affiché
+query_similar_description = Rechercher des fichiers semblables à celui qui est sélectionné : du même genre, modifiés le même jour, d’une taille proche, partageant une étiquette ou les plus proches par le sens (un index sémantique les classe), dans le dossier recherché ou affiché
 
 # draft
 query_similar_kind = Même genre

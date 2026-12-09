@@ -106,6 +106,12 @@ query_key_taken_example = 2023, last-year, pelo relógio da câmara
 query_key_type = Ficheiros, pastas ou ligações
 
 # draft
+query_like_no_file = { $key } não indica nenhum ficheiro em { $path }
+
+# draft
+query_like_not_utf8 = não é possível pesquisar ficheiros como { $path }: o caminho dele não é UTF-8
+
+# draft
 query_list = Listar pesquisas guardadas
 
 # draft
@@ -375,7 +381,7 @@ query_search_saved_already = Esta pesquisa já está guardada como { $name }
 query_search_taken = esta pesquisa já está guardada como { $name }
 
 # draft
-query_similar_description = Pesquisar ficheiros como o selecionado: da mesma categoria, modificados no mesmo dia, de um tamanho semelhante, ou que partilham uma etiqueta, na pasta pesquisada ou mostrada
+query_similar_description = Pesquisar ficheiros como o selecionado: da mesma categoria, modificados no mesmo dia, de um tamanho semelhante, que partilham uma etiqueta, ou os mais próximos no sentido (um índice semântico classifica-os), na pasta pesquisada ou mostrada
 
 # draft
 query_similar_one = selecione um ficheiro para encontrar outros como ele

@@ -2398,6 +2398,9 @@ reference_word_char = 字母、数字或 _
 registry_compress = 压缩
 
 # draft
+registry_find_similar = 查找相似项
+
+# draft
 registry_group_bookmarks = 书签
 
 # draft

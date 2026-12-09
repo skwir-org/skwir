@@ -822,7 +822,7 @@ fn by_score() -> Keyer {
         1,
         &words!(
             query_group_ranked = "Ranked by meaning",
-            note = "A group's heading, grouped by relevance: the files a search by meaning (about:) ranked."
+            note = "A group's heading, grouped by relevance: the files a search by meaning (about: or like:) ranked."
         )
         .say(),
     ));

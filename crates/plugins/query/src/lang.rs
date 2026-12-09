@@ -14,6 +14,7 @@
 //!          | "tag:" word | "tag:*" (any tag) | "comment:" text | "rating" cmp
 //!          | "content:" text | "content:/" regex "/" flags?
 //!          | "near:" lat "," lon ("~" distance)? | "inside:" south "," west "," north "," east
+//!          | "about:" text | "like:" path
 //! options := "in:" path | "depth:" n | "hidden:" bool | "excluded:" bool | "case:" ("sensitive"|"insensitive")
 //! ```
 //!
@@ -73,6 +74,13 @@
 //! east crosses ±180°). A file says where it was made through the field
 //! `position`, read on demand from its content (a picture's EXIF), so
 //! these terms are decided last, as `content:` is.
+//!
+//! Meaning (ADR-094, 5): `about:bills` holds the files an index of
+//! meaning ranks nearest to those words, `like:"Q3 report.pdf"` those it
+//! ranks nearest to that file (a path below the search's folder, or a
+//! whole path), never the file itself. Either is where the search starts,
+//! not a test: one of them, once, among the terms the search ANDs, every
+//! other term then filtering what was ranked ([`Query::ranking`]).
 //!
 //! Regexes: `content:/re/` runs to the first `/` not escaped with `\` (so
 //! it may hold spaces and parentheses), followed by flags: `i` ignores
@@ -317,9 +325,44 @@ pub enum Term {
     /// About this, by meaning (ADR-094, 5): the files an index of meaning
     /// ranks nearest to it (`hints::MEANING`), as written. Not a test of a
     /// file but where the search starts: once in a query, and only among
-    /// the terms it ANDs ([`Query::about`]), every other term then
+    /// the terms it ANDs ([`Query::ranking`]), every other term then
     /// filtering what was ranked. Holds of every file it is asked of.
     About(String),
+    /// Like this file, by meaning (ADR-094, 5): the files an index of
+    /// meaning ranks nearest to it (`hints::LIKE`), never itself. Its path
+    /// as written: below the search's folder when relative. Where the
+    /// search starts, as [`Term::About`] is, and never with it.
+    Like(String),
+}
+
+/// Where a search by meaning starts ([`Query::ranking`]), as written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ranking<'a> {
+    /// `about:`: the files nearest in meaning to these words.
+    About(&'a str),
+    /// `like:`: the files nearest in meaning to this file, below the
+    /// search's folder when relative.
+    Like(&'a str),
+}
+
+impl Ranking<'_> {
+    /// Its key, as written.
+    pub fn key(self) -> &'static str {
+        match self {
+            Ranking::About(_) => "about:",
+            Ranking::Like(_) => "like:",
+        }
+    }
+}
+
+/// Why no search for files like `path` can be made: an index of meaning
+/// is asked a path as text (`hints::LIKE`), and `like:` takes one.
+pub(crate) fn like_not_utf8(path: &Path) -> Words {
+    words!(
+        query_like_not_utf8 = "files like { $path } cannot be searched for: its path is not UTF-8",
+        path = path,
+        note = "Why a search for files like a file (like:, Find Similar › By Meaning) cannot be made: an index of meaning is asked the file's path as text, and this one has bytes that are not UTF-8. path: the file."
+    )
 }
 
 /// What is wrong in a search's text: its words, said in the reader's
@@ -355,10 +398,10 @@ impl std::error::Error for ParseError {}
 
 /// The keys a word can start with. Only these open a quote after their
 /// colon; any other word with a colon (`http://x`, `a:'b`) is a name.
-const KEYS: [&str; 22] = [
+const KEYS: [&str; 23] = [
     "name", "ext", "type", "mime", "kind", "tag", "comment", "rating", "content", "size",
     "modified", "created", "accessed", "taken", "in", "depth", "hidden", "excluded", "case",
-    "near", "inside", "about",
+    "near", "inside", "about", "like",
 ];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -632,7 +675,7 @@ pub fn parse_in(text: &str, now: SystemTime, cal: &Calendar) -> Result<Query, Pa
         return Err(unexpected_paren());
     }
     if let Some(e) = &expr {
-        about_once(e)?;
+        ranks_once(e)?;
     }
     let root_given = root.is_some();
     let root =
@@ -650,37 +693,48 @@ pub fn parse_in(text: &str, now: SystemTime, cal: &Calendar) -> Result<Query, Pa
     })
 }
 
-/// Refuse `about:` anywhere but once among the terms `e` ANDs: it says
-/// where the search starts (what an index of meaning ranks), which no OR
-/// nor NOT can widen, and a search starts from one ranking.
-fn about_once(e: &Expr) -> Result<(), ParseError> {
-    let is_about = |t: &Term| matches!(t, Term::About(_));
+/// Refuse `about:` and `like:` anywhere but among the terms `e` ANDs,
+/// and more than one of them there: each says where the search starts
+/// (what an index of meaning ranks), which no OR nor NOT can widen, and a
+/// search starts from one ranking.
+fn ranks_once(e: &Expr) -> Result<(), ParseError> {
     let top: &[Expr] = match e {
         Expr::And(items) => items,
         e => std::slice::from_ref(e),
     };
-    let mut at_top = 0;
+    let mut at_top = Vec::new();
     for item in top {
-        match item {
-            Expr::Term(Term::About(_)) => at_top += 1,
-            item if item.any_term(&is_about) => {
-                return Err(ParseError::new(words!(
-                    query_about_inside = "{ $key } cannot be negated nor joined with OR",
-                    key = "about:",
-                    note = "An error in a search's text: about: (a search by meaning) was put after NOT or beside OR. key: a key of the search language, as written; NOT and OR are the search language's words."
-                )));
-            }
-            _ => {}
+        if let Expr::Term(t) = item
+            && let Some(ranking) = t.ranking()
+        {
+            at_top.push(ranking.key());
+            continue;
+        }
+        let inside = ["about:", "like:"]
+            .into_iter()
+            .find(|&key| item.any_term(&|t| t.ranking().map(Ranking::key) == Some(key)));
+        if let Some(key) = inside {
+            return Err(ParseError::new(words!(
+                query_about_inside = "{ $key } cannot be negated nor joined with OR",
+                key = key,
+                note = "An error in a search's text: about: or like: (a search by meaning) was put after NOT or beside OR. key: a key of the search language, as written; NOT and OR are the search language's words."
+            )));
         }
     }
-    if at_top > 1 {
-        return Err(ParseError::new(words!(
+    match at_top[..] {
+        [] | [_] => Ok(()),
+        [first, ..] if at_top.iter().all(|&key| key == first) => Err(ParseError::new(words!(
             query_about_once = "{ $key } can be given only once",
-            key = "about:",
-            note = "An error in a search's text: a search by meaning has one about: term. key: a key of the search language, as written."
-        )));
+            key = first,
+            note = "An error in a search's text: a search by meaning has one about: or like: term. key: a key of the search language, as written."
+        ))),
+        _ => Err(ParseError::new(words!(
+            query_about_with_like = "{ $about } and { $like } cannot be given together",
+            about = "about:",
+            like = "like:",
+            note = "An error in a search's text: a search by meaning starts from words (about:) or from a file (like:), not both. about and like: keys of the search language, as written."
+        ))),
     }
-    Ok(())
 }
 
 /// The place an `in:` names when it is not a folder: a scheme of two
@@ -931,6 +985,7 @@ impl Parser<'_> {
             "rating" => parse_rating(&format!(":{v}")),
             "content" => Ok(Term::Content(parse_content(v, w.quoted, cs)?)),
             "about" => Ok(Term::About(v.to_owned())),
+            "like" => Ok(Term::Like(v.to_owned())),
             "near" => parse_near(v),
             "inside" => parse_inside(v),
             "size" => parse_size(&format!(":{v}")),
@@ -1550,6 +1605,7 @@ impl fmt::Display for Term {
             }
             Term::Content(p) => write!(f, "content:{}", quote(&p.text)),
             Term::About(text) => write!(f, "about:{}", quote(text)),
+            Term::Like(path) => write!(f, "like:{}", quote(path)),
         }
     }
 }
@@ -1719,6 +1775,18 @@ impl Expr {
     }
 }
 
+impl Term {
+    /// Where a search by meaning starts, said by a term that ranks
+    /// (`about:`, `like:`); `None` for a term that tests.
+    pub fn ranking(&self) -> Option<Ranking<'_>> {
+        match self {
+            Term::About(text) => Some(Ranking::About(text)),
+            Term::Like(path) => Some(Ranking::Like(path)),
+            _ => None,
+        }
+    }
+}
+
 impl Query {
     fn any(&self, pred: &dyn Fn(&Term) -> bool) -> bool {
         self.expr.as_ref().is_some_and(|e| e.any_term(pred))
@@ -1780,24 +1848,23 @@ impl Query {
                     | Term::Inside { .. }
                     | Term::Taken { .. }
                     | Term::About(_)
+                    | Term::Like(_)
             )
         })
     }
 
-    /// What the search is about (`about:`, ADR-094, 5), as written: once
-    /// at most, among the terms it ANDs, as the parser holds it. A search
-    /// by meaning then starts from what an index of meaning ranks, never
+    /// Where a search by meaning starts (`about:` or `like:`, ADR-094, 5),
+    /// as written: once at most, among the terms it ANDs, as the parser
+    /// holds it. It then shows what an index of meaning ranks, never
     /// walking.
-    pub fn about(&self) -> Option<&str> {
-        fn about(e: &Expr) -> Option<&str> {
-            match e {
-                Expr::Term(Term::About(text)) => Some(text.as_str()),
-                _ => None,
-            }
-        }
+    pub fn ranking(&self) -> Option<Ranking<'_>> {
         match self.expr.as_ref()? {
-            Expr::And(items) => items.iter().find_map(about),
-            e => about(e),
+            Expr::And(items) => items.iter().find_map(|item| match item {
+                Expr::Term(t) => t.ranking(),
+                _ => None,
+            }),
+            Expr::Term(t) => t.ranking(),
+            _ => None,
         }
     }
 
@@ -2290,8 +2357,8 @@ impl Term {
                 yes_no(c.position().is_some_and(|at| self.holds(at)))
             }
             // Where the search starts, not a test: what reaches a test was
-            // ranked (`Query::about`).
-            Term::About(_) => Verdict::Yes,
+            // ranked (`Query::ranking`).
+            Term::About(_) | Term::Like(_) => Verdict::Yes,
             // The clock as it reads: digits order as the clocks do, and a
             // day's bounds are its midnights on the clock.
             Term::Taken { after, before, .. } => {
@@ -3008,7 +3075,7 @@ mod tests {
     #[test]
     fn about_is_said_once_among_what_the_search_ands() {
         let p = q("about:bills ext:pdf");
-        assert_eq!(p.about(), Some("bills"));
+        assert_eq!(p.ranking(), Some(Ranking::About("bills")));
         assert!(p.reads_files() && !p.needs_content());
         let text = "l'été \"bills\" \\ ü";
         let written = Query {
@@ -3016,9 +3083,31 @@ mod tests {
             ..q("")
         }
         .to_string();
-        assert_eq!(q(&written).about(), Some(text), "{written}");
-        assert_eq!(q(&format!("{written} type:file")).about(), Some(text));
-        assert_eq!(q("bills").about(), None);
+        assert_eq!(
+            q(&written).ranking(),
+            Some(Ranking::About(text)),
+            "{written}"
+        );
+        assert_eq!(
+            q(&format!("{written} type:file")).ranking(),
+            Some(Ranking::About(text))
+        );
+        assert_eq!(q("bills").ranking(), None);
+        let path = "sub dir/l'été \"x\" \\ ü.pdf";
+        let written = Query {
+            expr: Some(Expr::Term(Term::Like(path.to_owned()))),
+            ..q("")
+        }
+        .to_string();
+        assert_eq!(
+            q(&written).ranking(),
+            Some(Ranking::Like(path)),
+            "{written}"
+        );
+        assert_eq!(
+            q(&format!("ext:pdf {written}")).ranking(),
+            Some(Ranking::Like(path))
+        );
         for (bad, says) in [
             ("about:bills about:taxes", "can be given only once"),
             (
@@ -3038,6 +3127,52 @@ mod tests {
         let path = Path::new("/x/it's é.txt");
         let c = Candidate::new(path.file_name().unwrap(), EntryKind::File, path, None);
         assert_eq!(q("about:bills").expr.unwrap().eval(&c, false), Verdict::Yes);
+    }
+
+    /// `like:` names a file, below the search's folder or whole, read back
+    /// as written whatever its name holds. It ranks as `about:` does:
+    /// never beside it, once, only among the terms the search ANDs; it
+    /// holds of every file, reads what an index read of the files, and is
+    /// no filter.
+    #[test]
+    fn like_names_a_file_ranked_once_as_about_is() {
+        for written in [
+            "like:notes.txt",
+            r#"like:"it's é \"x\" \\ ü.pdf" ext:pdf"#,
+            r#"like:"sub dir/l'été.pdf""#,
+            "type:file like:/x/OR.txt",
+        ] {
+            let p = q(written);
+            assert_eq!(p.to_string(), written);
+            assert!(p.reads_files() && !p.needs_content(), "{written}");
+        }
+        for (bad, says) in [
+            (
+                "like:a.txt about:bills",
+                "about: and like: cannot be given together",
+            ),
+            (
+                "about:bills like:a.txt",
+                "about: and like: cannot be given together",
+            ),
+            ("like:a.txt like:b.txt", "like: can be given only once"),
+            (
+                "like:a.txt OR ext:pdf",
+                "like: cannot be negated nor joined with OR",
+            ),
+            (
+                "NOT (like:a.txt ext:pdf)",
+                "like: cannot be negated nor joined with OR",
+            ),
+            ("-like:a.txt", "like: cannot be negated nor joined with OR"),
+            ("like:", "like: expects a value"),
+        ] {
+            let e = parse_at(bad, now()).unwrap_err().to_string();
+            assert!(e.contains(says), "{bad}: {e}");
+        }
+        let path = Path::new("/x/it's é.txt");
+        let c = Candidate::new(path.file_name().unwrap(), EntryKind::File, path, None);
+        assert_eq!(q("like:a.txt").expr.unwrap().eval(&c, false), Verdict::Yes);
     }
 
     #[test]
