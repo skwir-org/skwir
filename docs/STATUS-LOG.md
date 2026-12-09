@@ -29893,3 +29893,74 @@ against it).
   review of similar pictures given back as data); a real pack fetched
   twice at once by two Skwirs; a camera, a phone or a Mac; real
   photographs.
+
+## 2026-12-09 (evening): the user's four choices after the review
+
+The four questions the review since 0.9.2 left (PLAN), answered by the
+user that evening and built by three tracks (515525cd..5b1b9228).
+
+- **A search by meaning asks no deeper than 51,200** (e4a372b8,
+  ADR-094 amended). Where few files pass its other terms, the index is
+  asked for 200, 800, 3,200, 12,800 and 51,200 files, then no more
+  (`MEANING_DEEPEST`, `MEANING_LIMIT` × 4⁴); when that last round gave
+  all it was asked and fewer than 200 passed, what the search rests on
+  says so (`RestsOn::nearest`): the footer "more may match", its tip
+  the sentence with the count, agents `nearest` in `entries`. A stand-in
+  index ranking one file there and 51,200 the search leaves out is
+  asked those five rounds and says nearest 51,200; 51,199 left out, the
+  same rounds and nothing said (the code before asked for 204,800).
+- **Once its run ends it keeps the ranks of what it shows** (4d25d2f2):
+  `Results::walked` looks up each file shown and keeps those alone, the
+  rest dropped after the locks are let go of, on the worker that built
+  it. Measured in a debug test (`a_ranking_held_costs_per_file`,
+  ignored, the process's resident size): 51,200 paths, the most a run
+  now holds, 207 bytes each, 10.6 MB; the 200 shown kept in 1.3 ms under
+  the lock, the rest freed in 9.6 ms after; 1,000,000 paths (what a run
+  could hold before), 153 MB, kept in 2 ms, freed in 0.2 s. The test's
+  allocator keeps what was freed, so the resident size does not fall
+  there; mimalloc's release when idle in the program not measured. A
+  plan that makes another ranked file pass after the run no longer adds
+  it (the user's choice).
+- **An index full among others says so beside its room** (608b4657): a
+  setting may say what its owner knows now (`SettingSpec::warning`,
+  never saved), drawn under its description with the warning icon and
+  heard after it; the contents' and meaning's indexes note their room
+  from `Indexer::room_left` and declare their room's setting again only
+  when that changes. Seen on Xvfb: the contents' index holding 17 MiB
+  with a room of 16 MB says "Full: …"; raised to 18 MB, nothing.
+- **Settings › AI** (52fc9779, 9f339d63, ADR-093 amended): every model
+  pack found, read on a worker (`packs::all_placed`, `Pack::place`: the
+  user's own, the system's, carried by a package), with what it does,
+  its size and whose folder holds it. The search by meaning's line says
+  its pack (`semantic.packs`); the window lists the others by the ids
+  the lines say (`models.list`), naming no plugin. Remove
+  (`semantic.remove`, `models.remove`) takes a pack from the user's own
+  folder alone, never while it is fetched (the fetch's hold), put aside
+  then removed; the plugin using it lets go of its model first and
+  offers Fetch again, its vectors kept. Seen on Xvfb with synthetic
+  packs (the offered one and another in the test's data folder, a third
+  in a system folder of its own): Remove on the plugin's line and on the
+  unused pack of the user's, none on the system's; after each, the
+  plugin's line back to Fetch and the system's pack alone left.
+- **Alt+U keeps the unsure once none is kept** (515525cd, 2221ef47,
+  ADR-095 amended): read from the boxes as they stand
+  (`Checked::keeps_unsure`), never the last press; the button says what
+  a press does, the command is named for both. Seen on Xvfb: a review
+  of three similar pictures, 0 of 3 kept and "Keep the unsure"; Alt+U,
+  3 of 3; again, 0 of 3; one kept by Space then Alt+U, 0 of 3.
+- **Words** (5b1b9228): the 36 messages these add, and two reworded,
+  drafted in French, Italian, both Portuguese and Simplified Chinese.
+- **Checked:** by each track, its new tests failing on the code before
+  and passing, clippy with warnings as errors on the crates it touched
+  and their suites (the query plugin's, 206; ui's, 979; platform's and
+  semantic's, 797; fulltext's and semantic's, 108; the binary's
+  settings, plugins_toggle, meaning_index, search_hints,
+  similar_pictures, skwird_search, keymap_titles); `just a11y-check`
+  on the debug build (ai, uk). Then on all of it (5b1b9228): `just
+  lint-all` (clippy with warnings as errors, Windows' and a Mac's
+  included, and the texts) green; `just test-all`, 5,285 of 5,285
+  passed (50 skipped).
+- **Not run:** Windows and macOS (no code under `cfg`; a pack removed
+  while a search holds it open on Windows not tried under Wine); a real
+  pack removed (synthetic ones); the program's memory after a search by
+  meaning's run.
