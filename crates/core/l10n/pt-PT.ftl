@@ -631,7 +631,7 @@ op_move_original_changed = { $name } ficou onde estava, mudado desde que foi mov
 op_moved_while_deleted = foi movido ou mudou de nome enquanto era eliminado
 
 # draft
-op_moves_nothing = este dispositivo (uma câmara) não move ficheiros entre as suas pastas: só cópias podem ser feitas lá
+op_moves_nothing = este dispositivo (uma câmara ou um telemóvel) só aceita cópias gravadas diretamente nele: nada feito à parte pode ser movido para lá
 
 # draft
 op_name_control = um nome não pode conter um carácter de controlo

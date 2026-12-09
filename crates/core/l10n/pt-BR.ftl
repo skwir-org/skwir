@@ -1895,7 +1895,7 @@ op_moved_stays = o que foi movido fica onde estava
 op_moved_while_deleted = foi movido ou renomeado enquanto era excluído
 
 # draft
-op_moves_nothing = este dispositivo (uma câmera) não move arquivos entre suas pastas: só cópias podem ser feitas lá
+op_moves_nothing = este dispositivo (uma câmera ou um celular) só aceita cópias gravadas diretamente nele: nada feito à parte pode ser movido para lá
 
 # draft
 op_name_character = um nome não pode conter { $character }

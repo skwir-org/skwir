@@ -135,9 +135,9 @@ pub trait Transfer: Send + Sync {
 
     /// Whether, without `aside.temp`, it may be given as `into` the
     /// destination itself, which moves nothing between its folders (a
-    /// camera, ADR-083: `fs::reach::writes_in_place`): it makes there only
-    /// the trees of the names it is given, under those names, never over
-    /// what is there. Asked as [`Transfer::serves`] is.
+    /// camera, a phone, ADR-083: `StepContext::writes_in_place`): it makes
+    /// there only the trees of the names it is given, under those names,
+    /// never over what is there. Asked as [`Transfer::serves`] is.
     fn writes_in_place(&self, into: &Path) -> bool {
         let _ = into;
         false
@@ -1105,10 +1105,11 @@ fn batch(from: &Path, dest: &Path, taken: &[Taken], ctx: &StepContext) -> Result
             ctx.batched_state(&t.src, *state);
         }
     };
-    // A destination that moves nothing between its folders (a camera,
-    // ADR-083): what is free there is copied in place, by a transfer that
-    // writes so or Skwir's own; a name taken is left to its step.
-    if crate::fs::reach::writes_in_place(dest) {
+    // A destination that moves nothing between its folders (a camera, a
+    // phone, ADR-083): what is free there is copied in place, by a
+    // transfer that writes so or Skwir's own; a name taken is left to its
+    // step.
+    if ctx.writes_in_place(dest) {
         return batch_in_place(from, dest, taken, ctx, &made_by_batch);
     }
     // What the destination holds now: a name free there may be placed.
@@ -1672,7 +1673,7 @@ fn serving_for(from: &Path, into: &Path, alone: bool, ctx: &StepContext) -> Vec<
         .is_some_and(|(a, b)| a.point == b.point);
     // Into a destination that moves nothing between its folders, only a
     // transfer that writes in place (ADR-083).
-    let in_place = crate::fs::reach::writes_in_place(into);
+    let in_place = ctx.writes_in_place(into);
     ctx.transfers()
         .map(|t| t.serving(from, into, alone && !within))
         .unwrap_or_default()
@@ -2402,6 +2403,33 @@ mod tests {
         assert!(names(&dest).is_empty(), "each step's undo takes its copy");
     }
 
+    /// A phone GVfs mounted, reached through a link into its mount
+    /// (`~/phone`), takes copies as a camera does: written in place,
+    /// nothing staged, which its moves between folders cannot be trusted
+    /// with (issue #37, ADR-083 amended).
+    #[test]
+    fn copies_onto_a_phone_through_a_link_are_made_in_place() {
+        let tmp = home_tempdir();
+        let entries = served(tmp.path());
+        let phone = tmp.path().join("mtp:host=Phone");
+        std::fs::create_dir_all(phone.join("Internal storage")).unwrap();
+        crate::fs::reach::pretend_camera(&phone);
+        let link = tmp.path().join("phone");
+        std::os::unix::fs::symlink(phone.join("Internal storage"), &link).unwrap();
+        let before = staged();
+        let executor = Executor::new(Scheduler::new(2));
+        let r = executor.execute_blocking(&copies(&entries, &link), &CancelToken::new());
+        assert!(r.error.is_none(), "{:?}", r.error);
+        for e in &entries {
+            same(e, &link.join(e.file_name().unwrap()));
+        }
+        assert_eq!(staged(), before, "no staging folder made");
+        assert_eq!(
+            names(&link),
+            ["it's a.txt", "kept.txt", "run.sh", "sub folder", "to a"]
+        );
+    }
+
     /// A transfer that writes onto a camera as Skwir's own copy does, and
     /// leaves each file a time that cannot be read as one (before 1970).
     struct Untimed;
@@ -2506,7 +2534,7 @@ mod tests {
         assert!(
             refused
                 .to_string()
-                .contains("cannot move files between its folders")
+                .contains("takes only copies written straight onto it")
         );
         assert!(names(&dest).is_empty());
         let other = tmp.path().join("elsewhere");

@@ -15,8 +15,15 @@ use std::path::Path;
 const CLONE_NOFOLLOW: u32 = 0x0001;
 
 /// Rename `from` to `to`, refusing to replace what is there
-/// (`AlreadyExists`); across volumes it fails with `CrossesDevices`.
+/// (`AlreadyExists`); across volumes it fails with `CrossesDevices`. What
+/// it places out of a staging folder is noted, for the folder's removal
+/// to leave it where its volume lists it still (`staging::moving`).
 pub(super) fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
+    super::staging::moving(from, to, || renamed_noreplace(from, to))
+}
+
+/// [`rename_noreplace`], nothing noted.
+fn renamed_noreplace(from: &Path, to: &Path) -> io::Result<()> {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         use rustix::io::Errno;

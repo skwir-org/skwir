@@ -1931,12 +1931,12 @@ impl op::Effect for MakePdf {
             return conflict(not_a_folder(&self.dest_dir));
         }
         // A PDF is made aside and moved into place, which a folder that
-        // takes only copies written in place (a camera) does not do.
-        if !StepContext::stages_in(&self.dest_dir) {
+        // takes only copies written in place (a camera, a phone) does not do.
+        if !ctx.stages_in(&self.dest_dir) {
             return conflict(words!(
                 print_copies_only = "{ $name } takes only copies: no PDF is made there",
                 name = Name::of(&self.dest_dir),
-                note = "Why a PDF is not saved: the folder (a camera's) cannot take a file made aside and moved in."
+                note = "Why a PDF is not saved: the folder (a camera's or a phone's) cannot take a file made aside and moved in."
             ));
         }
         if ctx.exists(&self.target()) {

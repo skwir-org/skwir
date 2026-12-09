@@ -237,8 +237,10 @@ ADR-077 (which revises ADR-021).
 - **Devices GVfs reads** (a phone over MTP or AFC, a camera over
   gPhoto2: `Recognised::device`) are near, whatever their address, and
   listed among the sidebar's devices; they keep a lane of their own. A
-  camera moves nothing between its folders: copies there are written in
-  place, never staged (ADR-083, operations.md).
+  camera moves nothing between its folders, and a phone over MTP may
+  list a file it moved in the folder it left, where removing it removes
+  the file (issue #37): copies onto either are written in place, never
+  staged (ADR-083, operations.md).
 - **A device has an address** (`mtp://`, `gphoto2://`, `afc://`,
   `Scheme::device`, ADR-096), GVfs's name for it, which GVfs alone opens
   and Eject lets go of. It is no server: its name (a serial) is never

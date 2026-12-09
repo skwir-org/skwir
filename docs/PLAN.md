@@ -1734,6 +1734,18 @@ Gathered on 2026-10-20 from the notes of this plan and of
 may have covered one: check the source before starting it. Work that
 closes an item removes its line; work that leaves one adds it here.
 
+**A link into a remote** (2026-12-09, issue #37, ADR-083 amended). A
+plan asks whether a folder it writes in is on a remote with a link on
+its way followed (`fs::reach::holding`, `StepContext::remote_of`) only
+to choose between staging and writing in place, and where its staging
+folders are noted. Its other questions still go by a path's text
+(`fs::reach::of`, some 45 in `crates/core/src/op/`): which lane its work
+runs in, whether a batch copies, whether the trash is kept there, an
+undo's kind, whether its mount sends later. A folder reached through a
+link into a remote (`~/tablet`) is taken for this machine's there. The
+fix is to name each folder a plan meets as the mount table does, once
+(`as_listed`, read on a worker), not to follow the link in each.
+
 **Phase 7 after the review before 0.9.0** (2026-12-04, at the freeze,
 9c66e764; Phase 7's own status says what was built). The index: texts already kept in the fields' cache for files of a folder made
 private since stay until the cache's room trims them; the harvest runs

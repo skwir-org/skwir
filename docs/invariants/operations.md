@@ -514,13 +514,26 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
 - A step that makes something in a destination stages it
   (`StepContext::stage`, then `Staging::place`): copies, extracted
   archives. Except where the destination moves nothing between its
-  folders (`fs::reach::writes_in_place`: a camera through GVfs's
-  gPhoto2, ADR-083): a copy there is written in place under its name,
-  never over what is there, and taken back whole when it fails, what it
-  made and nothing else (`builtin::copy_in_place`: a sidecar there before
-  it stays); a batch there writes in place too, by a
-  transfer that does (`Transfer::writes_in_place`) or Skwir's own
+  folders, or cannot be trusted to (`StepContext::writes_in_place`: a
+  camera through GVfs's gPhoto2, a phone through its MTP, ADR-083,
+  amended for issue #37), asked of the remote holding the folder, a link
+  on the way followed (`fs::reach::holding`): a copy there is written in
+  place under its name, never over what is there, and taken back whole
+  when it fails, what it made and nothing else (`builtin::copy_in_place`:
+  a sidecar there before it stays); a batch there writes in place too,
+  by a transfer that does (`Transfer::writes_in_place`) or Skwir's own
   (`transfer::batch_in_place`); anything else staged is refused there.
+- **What was placed out of a staging folder is never removed through
+  it.** A volume may list an entry moved out of a folder in that folder
+  still, where removing it removes the entry moved (a phone through
+  GVfs, issue #37). Every placement's rename (`sys::rename_noreplace`)
+  notes what leaves a staging folder of this process, and what is taken
+  back into it (`staging::moving`); the folder's removal leaves an entry
+  listed where one was, under its old name or its new, and the folders
+  holding it (`staging::remove_staged`). A folder that stays so, holding
+  nothing else, is forgotten. On a remote, each placement is written in
+  the folder's note before it is made, so the sweep of what a run that
+  ended left leaves it too.
 - A copy holds a lock on its staging folder while it runs. Unlocked
   staging folders are leftovers of a crash or kill: swept by a later copy
   into that destination, and at start for the destinations an earlier run

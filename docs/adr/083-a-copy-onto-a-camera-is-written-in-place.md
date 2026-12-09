@@ -3,6 +3,9 @@
 Status: accepted, 2026-10-22, the user's choice ("Write in place"), after
 `just mtp-check` ran a camera's copies for the first time and every batch
 up failed. Amends the staging rule (operations.md, "Staging"; ADR-078).
+Amended 2026-12-09 (a phone through GVfs written in place too; what was
+placed never removed through a staging folder; a link into a device
+followed; issue #37).
 
 ## Context
 
@@ -63,3 +66,62 @@ up failed. Amends the staging rule (operations.md, "Staging"; ADR-078).
   place asked; on the phone as a camera by `just mtp-check`
   (`gvfs_gphoto2_takes_by_gio_up_and_within`: by `gio`, then Skwir's own
   batch and a file alone by its step).
+
+## Amendments
+
+- 2026-12-09, **a phone through GVfs is written in place too, and what
+  was placed is never removed through a staging folder** (issue #37).
+  - Context: a tablet over MTP through GVfs (1.62): a copy into its
+    Download folder said done and left only `.skwir-copy-…/lock` there;
+    a move lost its source too. Traced by its reporter: the file was
+    placed by its rename, then the staging folder's removal listed it in
+    the staging folder under its new name, and removing that removed it
+    on the device. Without Skwir: `mv` from one folder to another, then
+    `rm` of what the first still lists, removes the file moved. GVfs's
+    `do_move` leaves the old path in its cache, but its listing of a
+    folder asks the device again (`do_enumerate`), and the file is
+    listed under its new name: the listing is likely the device's (or
+    libmtp's). A Pixel 5 passed `just mtp-check`'s staged copies in
+    October. A move removes its source in its step, just after placing,
+    while the copy is there; the staging folder goes with the plan,
+    after. The tablet was reached through a link (`~/tablet` into GVfs's
+    folder), which `fs::reach::of`, by the path's text, took for a local
+    folder.
+  - Decided:
+    1. GVfs's phones (its bridge's folder `mtp:…`) are written in place,
+       as its cameras: `Remote::moves_between_folders` is false for
+       them. The rule is now a destination whose program moves nothing
+       between its folders, or cannot be trusted to.
+    2. What was placed out of a staging folder is never removed through
+       it. Every placement's rename (`sys::rename_noreplace`) notes what
+       leaves a staging folder of this process and what is taken back
+       into one (`staging::moving`); the folder's removal leaves an
+       entry listed where one was, under its old name or its new, and
+       the folders holding it (`staging::remove_staged`); a folder left
+       so, holding nothing else, is forgotten. On a remote each
+       placement is written in the folder's note before it is made, so
+       the sweep of what a run that ended left leaves it too
+       (`UnderWay::sweep_noted`).
+    3. Whether a folder a plan writes in is on a remote is asked with a
+       link on its way followed (`fs::reach::holding`: `as_listed`,
+       nothing on a remote read), once a folder a plan
+       (`StepContext::remote_of`): whether it is written in place, and
+       where its staging folders are noted (`staging::noted_as`).
+  - Not chosen: `canonicalize` for the link, which reads through the
+    remote (a server not answering would hold the step). Removing only
+    `lock`, then the folder emptied: a failed extraction's or batch's
+    leftovers are the folder's to remove. Looking at the copy again
+    before a move removes its source: it is there then. Sweeping only
+    names of Skwir's own making: a plugin's names are its own, and a
+    file placed may be named `0`.
+  - Consequences: on a phone through GVfs, a copy cut short by a crash
+    leaves a partial file under its name, as on a camera, and Retry
+    starts it again. An archive extracted, a PDF saved, a smaller copy
+    made there are refused, as on a camera: made elsewhere, they are
+    copied. Where a volume lists what was placed out of a staging
+    folder, the folder stays (hidden, `.skwir-copy-…`), holding nothing
+    of Skwir's, and is never removed: that would remove the files. A
+    name a placement took that something in the same folder not placed
+    also has is left with it. The plan's other questions asked by a
+    path's text (its lane, a batch, the trash, sending later) still
+    miss a link into a remote (`docs/PLAN.md`, What is left).

@@ -1864,7 +1864,7 @@ op_moved_stays = 已移动的内容仍留在原处
 op_moved_while_deleted = 删除过程中它被移动或重命名了
 
 # draft
-op_moves_nothing = 此设备（相机）无法在其文件夹之间移动文件：只能在其中创建副本
+op_moves_nothing = 此设备（相机或手机）只接受直接写入其中的副本：在别处制作的内容无法移入
 
 # draft
 op_name_character = 名称不能包含{ $character }

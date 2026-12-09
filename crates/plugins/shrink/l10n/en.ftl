@@ -53,7 +53,7 @@ shrink_gray_help = In shades of gray
 
 shrink_gray_help_pdfs = Pictures, and a PDF's images, in shades of gray
 
-# Why a smaller copy is not made: the folder (a camera's) cannot take a file made aside and moved in.
+# Why a smaller copy is not made: the folder (a camera's or a phone's) cannot take a file made aside and moved in.
 shrink_in_place_only = { $name } takes only copies written in place: no smaller copy is made there
 
 # A card of the dialog: nothing re-encoded, what is stored twice kept once.

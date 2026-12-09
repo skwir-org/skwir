@@ -1912,7 +1912,7 @@ op_moved_stays = ce qui a été déplacé reste où il était
 op_moved_while_deleted = il a été déplacé ou renommé pendant sa suppression
 
 # draft
-op_moves_nothing = cet appareil (un appareil photo) ne peut pas déplacer de fichiers entre ses dossiers : seules des copies peuvent y être faites
+op_moves_nothing = cet appareil (un appareil photo ou un téléphone) ne prend que des copies écrites directement dessus : rien de ce qui est fait à part ne peut y être déplacé
 
 # draft
 op_name_character = un nom ne peut pas contenir { $character }

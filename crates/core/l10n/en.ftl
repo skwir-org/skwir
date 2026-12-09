@@ -1754,8 +1754,8 @@ op_moved_stays = what was moved stays where it was
 # Why a folder a reviewed plan deleted for good was not all deleted: it, or a folder in it, was moved or renamed by another program while its files were being removed. Begins in lower case: said after the step's own words.
 op_moved_while_deleted = it was moved or renamed while it was being deleted
 
-# Why a step that moves or stages files in a folder failed: the device it is on (a camera) does not move files between its folders.
-op_moves_nothing = this device (a camera) cannot move files between its folders: only copies can be made there
+# Why a step that makes something aside and moves it into a folder failed: the device the folder is on (a camera, or a phone through GVfs) is written to only by copies made in place.
+op_moves_nothing = this device (a camera or a phone) takes only copies written straight onto it: nothing made aside can be moved there
 
 # Why a name typed for a file is refused on Windows: it holds a character Windows keeps for itself (\ : * ? " < > |).
 op_name_character = a name cannot contain { $character }

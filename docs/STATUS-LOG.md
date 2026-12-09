@@ -29660,3 +29660,50 @@ the other session's work was committed (b1922db1).
   `fetch`'s offer test), both passing.
 - **Not run:** `just release-check`, `bench-check` whole (the four new
   metrics alone), the app in a window.
+
+## 2026-12-09: a phone's copies written in place, what was placed never removed (ADR-083 amended, issue #37)
+
+Reported (issue #37): a tablet over MTP through GVfs 1.62, reached
+through a link into GVfs's folder of it. A copy into its Download folder
+said done and left only `.skwir-copy-…/lock`; a move lost its source
+too. The reporter's trace: the file placed by its rename, then the
+staging folder's removal listed it there under its new name, and
+removing that removed it on the device; `mv` then `rm` without Skwir
+does the same. GVfs 1.62's `do_move` keeps the old path in its cache,
+but its `do_enumerate` asks the device again, and the entry carries the
+new name: likely the device's own listing (or libmtp's). A move removes
+its source in its step, before the plan's staging folder goes.
+
+- **Built:** GVfs's phones (`mtp:…`) written in place as its cameras
+  (`Remote::moves_between_folders`). Every placement's rename
+  (`sys::rename_noreplace`) notes what leaves a staging folder of this
+  process and what is taken back (`staging::moving`, `PLACED`); the
+  folder's removal and the remote's sweep leave what is listed where
+  something placed was, under its old name or its new
+  (`staging::remove_staged`); a folder left so is forgotten. On a remote
+  each placement is written in the folder's note before it is made
+  (`write_placed`, read back by `placed_in`). Whether a folder a plan
+  writes in is on a remote is asked with a link followed
+  (`fs::reach::holding`, through `as_listed`), once a folder a plan
+  (`StepContext::remote_of`, `writes_in_place`, `stages_in`, now a
+  method: the shrink and print plugins' checks call it so), and a
+  staging folder there is noted as the table names it
+  (`staging::noted_as`). `op_moves_nothing` reworded for phones, its five
+  drafts with it. ADR-083 amended; operations.md, remote.md; PLAN's
+  What is left records the plan's other questions asked by a path's
+  text (some 45 in `op/`).
+- **Changed behaviour:** on a phone through GVfs, an archive extracted,
+  a PDF saved or a smaller copy made there is refused, as on a camera;
+  a copy cut short by a crash leaves a partial file under its name.
+- **Checked:** new tests: `fs::reach` (a phone moves nothing between
+  its folders; a link into one is held by it), `op::staging` (what was
+  placed left where it is listed, under both names, the folder
+  forgotten; a sweep after a run that ended leaves it, a copy taken back
+  removed; a note's records read back, one cut short left out),
+  `op::transfer` (copies onto a phone through a link written in place,
+  no staging folder). The default members' suite (5,174 passed, 49
+  skipped), `just lint` (fmt, the words check, clippy `-D warnings`),
+  `check-cross`, `words --release`.
+- **Not run:** a real phone (the one at hand, a Pixel 5, kept every
+  staged copy in October's `mtp-check`), `test-windows`,
+  `release-check`.

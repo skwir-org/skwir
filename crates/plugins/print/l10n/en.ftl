@@ -84,7 +84,7 @@ print_contact_sheet_detail = The pictures, several to a page
 # The title of a contact sheet's document, in its header and the system's print dialog.
 print_contact_sheet_title = Contact sheet
 
-# Why a PDF is not saved: the folder (a camera's) cannot take a file made aside and moved in.
+# Why a PDF is not saved: the folder (a camera's or a phone's) cannot take a file made aside and moved in.
 print_copies_only = { $name } takes only copies: no PDF is made there
 
 print_count_needs_reader = Counting a PDF's pages needs a document reader, which is not there

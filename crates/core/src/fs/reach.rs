@@ -69,27 +69,41 @@ impl Remote {
     }
 
     /// Whether its program moves an entry from one of its folders to
-    /// another: not GVfs's for a camera (gPhoto2, its bridge's folder
-    /// `gphoto2:…`), nor Skwir's own for a phone KDE's kmtpd holds
-    /// (`fuse.skwir-kmtp`, ADR-097), which rename within a folder alone.
-    /// What is made there is written in place, never staged and moved
-    /// (ADR-083).
+    /// another, and can be trusted to: not GVfs's for a camera (gPhoto2,
+    /// its bridge's folder `gphoto2:…`), nor Skwir's own for a phone KDE's
+    /// kmtpd holds (`fuse.skwir-kmtp`, ADR-097), which rename within a
+    /// folder alone; nor GVfs's for a phone (MTP, `mtp:…`), after whose
+    /// move a phone may still list the file in the folder it left, where
+    /// removing it removes the file moved (ADR-083 amended, issue #37).
+    /// What is made there is written in place, never staged and moved.
     pub fn moves_between_folders(&self) -> bool {
-        let camera = self.fstype == "fuse.gvfsd-fuse"
-            && self
-                .point
-                .file_name()
-                .is_some_and(|name| name.as_encoded_bytes().starts_with(b"gphoto2:"));
-        !(camera || self.fstype == "fuse.skwir-kmtp")
+        let device = self.fstype == "fuse.gvfsd-fuse"
+            && self.point.file_name().is_some_and(|name| {
+                let name = name.as_encoded_bytes();
+                name.starts_with(b"gphoto2:") || name.starts_with(b"mtp:")
+            });
+        !(device || self.fstype == "fuse.skwir-kmtp")
     }
 }
 
 /// Whether what is made in the folder `dest` is written in place there,
-/// its remote moving nothing between its folders
-/// ([`Remote::moves_between_folders`], ADR-083). Asked of the table in
-/// memory.
+/// the remote holding it ([`holding`]) moving nothing between its folders
+/// ([`Remote::moves_between_folders`], ADR-083). Reads the links on the
+/// way: on a worker.
 pub fn writes_in_place(dest: &Path) -> bool {
-    of(dest).is_some_and(|remote| !remote.moves_between_folders())
+    holding(dest).is_some_and(|remote| !remote.moves_between_folders())
+}
+
+/// The remote holding `path`, a link on its way followed (`~/phone` to
+/// GVfs's folder of it): [`of`] the path, else of the path
+/// [`as_listed`]. Reads this machine's folders on the way, never a
+/// remote's: on a worker. What a plan decides of a folder it writes in
+/// asks this, never the path's text alone.
+pub fn holding(path: &Path) -> Option<Arc<Remote>> {
+    of(path).or_else(|| {
+        let listed = as_listed(path);
+        if listed == path { None } else { of(&listed) }
+    })
 }
 
 /// What a plugin knows of a remote that the mount table does not say
@@ -365,16 +379,15 @@ pub(crate) fn pretend_mount(point: &Path, fstype: &'static str, device: Option<u
         .push((point.to_path_buf(), fstype, device));
 }
 
-/// Say, for this test's process, that a camera GVfs mounted is at
-/// `point`, a folder named as GVfs's are (`gphoto2:…`): what is made below
-/// it is written in place ([`writes_in_place`]).
+/// Say, for this test's process, that a camera or a phone GVfs mounted is
+/// at `point`, a folder named as GVfs's are (`gphoto2:…`, `mtp:…`): what
+/// is made below it is written in place ([`writes_in_place`]).
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) fn pretend_camera(point: &Path) {
-    debug_assert!(
-        point
-            .file_name()
-            .is_some_and(|n| n.as_encoded_bytes().starts_with(b"gphoto2:"))
-    );
+    debug_assert!(point.file_name().is_some_and(|n| {
+        let n = n.as_encoded_bytes();
+        n.starts_with(b"gphoto2:") || n.starts_with(b"mtp:")
+    }));
     pretend_mount(point, "fuse.gvfsd-fuse", None);
 }
 
@@ -2416,7 +2429,7 @@ mod tests {
     }
 
     #[test]
-    fn a_camera_moves_nothing_between_its_folders() {
+    fn a_camera_or_a_phone_moves_nothing_between_its_folders() {
         let remote = |point: &str, fstype: &str| Remote {
             point: PathBuf::from(point),
             fstype: fstype.to_owned(),
@@ -2438,9 +2451,14 @@ mod tests {
         );
         assert!(!held.moves_between_folders(), "nor does KDE's kmtpd");
         assert!(network("fuse.skwir-kmtp", std::ffi::OsStr::new("kmtpd")));
+        let phone = remote(&format!("{gvfs}/mtp:host=Phone"), "fuse.gvfsd-fuse");
+        assert!(
+            !phone.moves_between_folders(),
+            "a phone through GVfs may list a file moved where it was"
+        );
         for (point, fstype) in [
-            (format!("{gvfs}/mtp:host=Phone"), "fuse.gvfsd-fuse"),
             (format!("{gvfs}/sftp:host=nas"), "fuse.gvfsd-fuse"),
+            ("/home/me/srv/mtp:x".to_owned(), "fuse.sshfs"),
             ("/home/me/srv/gphoto2:x".to_owned(), "fuse.sshfs"),
             ("/mnt/nas".to_owned(), "nfs4"),
         ] {
@@ -2584,5 +2602,31 @@ mod tests {
             served.join("inner"),
             "a link above it, on this machine, resolved"
         );
+    }
+
+    /// A folder reached through a link into a phone's mount (`~/phone`) is
+    /// held by the phone, which its text alone never tells: a copy there
+    /// is written in place as one by the mount's own path is (issue #37).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_link_into_a_phone_is_held_by_the_phone() {
+        use super::{holding, of, pretend_camera, writes_in_place};
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let root = crate::os_path::canonical(dir.path()).unwrap();
+        let phone = root.join("gvfs").join("mtp:host=Phone");
+        let download = phone.join("Internal storage").join("Download");
+        std::fs::create_dir_all(&download).unwrap();
+        pretend_camera(&phone);
+        let link = root.join("phone");
+        symlink(phone.join("Internal storage"), &link).unwrap();
+        let through = link.join("Download");
+
+        assert!(of(&through).is_none(), "its text names no remote");
+        assert_eq!(holding(&through).unwrap().point, phone);
+        assert!(writes_in_place(&through) && writes_in_place(&download));
+        let home = root.join("home");
+        std::fs::create_dir(&home).unwrap();
+        assert!(holding(&home).is_none() && !writes_in_place(&home));
     }
 }

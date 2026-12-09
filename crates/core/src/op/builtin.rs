@@ -2157,9 +2157,10 @@ fn copy_staged(
         };
         ctx.add_total(size);
     }
-    // A destination that moves nothing between its folders (a camera)
-    // takes the copy in place, never staged and moved (ADR-083).
-    if crate::fs::reach::writes_in_place(dest_dir) {
+    // A destination that moves nothing between its folders, or cannot be
+    // trusted to (a camera, a phone), takes the copy in place, never
+    // staged and moved (ADR-083).
+    if ctx.writes_in_place(dest_dir) {
         if let Some(super::transfer::Batched::Placed(at, _)) = &batched
             && at == target
         {
@@ -5201,9 +5202,10 @@ impl super::Effect for RestoreDirectory {
     }
     fn apply(&self, ctx: &StepContext) -> anyhow::Result<Option<Box<dyn Operation>>> {
         let parent = self.path.parent().with_context(no_folder_to_go_in)?;
-        if crate::fs::reach::writes_in_place(parent) {
-            // Cameras cannot rename a staged directory. As with in-place
-            // copies, roll back only what this step created, while empty.
+        if ctx.writes_in_place(parent) {
+            // A camera or a phone takes no staged directory moved in. As
+            // with in-place copies, roll back only what this step created,
+            // while empty.
             std::fs::create_dir(&self.path)?;
             let made = id_of(&self.path);
             if let Err(error) = self.metadata(&self.path) {

@@ -787,6 +787,10 @@ pub struct StepContext {
     /// plan stages in, each swept once and noted while the plan runs.
     under_way: Option<super::staging::UnderWay>,
     staged_in: RefCell<HashMap<PathBuf, Option<super::staging::Mark>>>,
+    /// The remote holding each folder this plan writes in, a link on its
+    /// way followed (`fs::reach::holding`), asked once a folder
+    /// ([`Self::remote_of`]).
+    holding: RefCell<HashMap<PathBuf, Option<Arc<crate::fs::reach::Remote>>>>,
     /// How this plan's copies are written through to each volume of a
     /// drive the user can unplug (`pace::Pace`), by its device: one per
     /// volume, so the drive's queue runs on from one item to the next, and
@@ -1220,6 +1224,7 @@ impl StepContext {
             foreseen: RefCell::default(),
             under_way: None,
             staged_in: RefCell::default(),
+            holding: RefCell::default(),
             paces: RefCell::default(),
             waiting: RefCell::default(),
             written_out: std::cell::Cell::new((None, Duration::ZERO)),
@@ -1961,9 +1966,11 @@ impl StepContext {
         if self.staged_in.borrow().contains_key(dest_dir) {
             return;
         }
-        if crate::fs::reach::of(dest_dir).is_some() {
-            if let Some(under_way) = &self.under_way {
-                under_way.sweep_noted(dest_dir);
+        if self.remote_of(dest_dir).is_some() {
+            if let Some(under_way) = &self.under_way
+                && let Some(noted_as) = super::staging::noted_as(dest_dir)
+            {
+                under_way.sweep_noted(&noted_as);
             }
             self.staged_in
                 .borrow_mut()
@@ -1977,12 +1984,34 @@ impl StepContext {
             .insert(dest_dir.to_path_buf(), mark);
     }
 
+    /// The remote holding `dir`, a link on its way followed
+    /// (`fs::reach::holding`): asked once a folder in a plan.
+    pub(super) fn remote_of(&self, dir: &Path) -> Option<Arc<crate::fs::reach::Remote>> {
+        if let Some(known) = self.holding.borrow().get(dir) {
+            return known.clone();
+        }
+        let remote = crate::fs::reach::holding(dir);
+        self.holding
+            .borrow_mut()
+            .insert(dir.to_path_buf(), remote.clone());
+        remote
+    }
+
+    /// Whether what this plan makes in `dest_dir` is written in place
+    /// there, its remote moving nothing between its folders, or not to be
+    /// trusted to (a camera, a phone, ADR-083): `fs::reach::writes_in_place`,
+    /// asked once a folder, a link on the way followed.
+    pub fn writes_in_place(&self, dest_dir: &Path) -> bool {
+        self.remote_of(dest_dir)
+            .is_some_and(|remote| !remote.moves_between_folders())
+    }
+
     /// Whether something can be staged in `dest_dir` (`stage`) and moved
-    /// into place: not where only copies go, written in place (a camera,
-    /// whose folders move nothing between them, ADR-083). What a step that
-    /// stages refuses in its `check`, so it is refused before it runs.
-    pub fn stages_in(dest_dir: &Path) -> bool {
-        !crate::fs::reach::writes_in_place(dest_dir)
+    /// into place: not where only copies go, written in place
+    /// ([`Self::writes_in_place`]: a camera, a phone, ADR-083). What a step
+    /// that stages refuses in its `check`, so it is refused before it runs.
+    pub fn stages_in(&self, dest_dir: &Path) -> bool {
+        !self.writes_in_place(dest_dir)
     }
 
     /// A staging folder in `dest_dir` for a step to make something in and
@@ -1991,16 +2020,16 @@ impl StepContext {
     /// run should this one end mid-way, as a copy's is.
     ///
     /// # Errors
-    /// When the folder cannot be made in `dest_dir`, or `dest_dir` moves
-    /// nothing between its folders (`fs::reach::writes_in_place`: a
-    /// camera, where only copies go, written in place).
+    /// When the folder cannot be made in `dest_dir`, or what is made there
+    /// is written in place ([`Self::writes_in_place`]: a camera, a phone,
+    /// where only copies go).
     pub fn stage(&self, dest_dir: &Path) -> std::io::Result<super::staging::Staging> {
-        if !Self::stages_in(dest_dir) {
+        if !self.stages_in(dest_dir) {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::Unsupported,
                 crate::words!(
-                    op_moves_nothing = "this device (a camera) cannot move files between its folders: only copies can be made there",
-                    note = "Why a step that moves or stages files in a folder failed: the device it is on (a camera) does not move files between its folders."
+                    op_moves_nothing = "this device (a camera or a phone) takes only copies written straight onto it: nothing made aside can be moved there",
+                    note = "Why a step that makes something aside and moves it into a folder failed: the device the folder is on (a camera, or a phone through GVfs) is written to only by copies made in place."
                 ),
             ));
         }
