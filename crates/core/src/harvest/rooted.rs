@@ -771,12 +771,22 @@ impl<I: RootIndex> Rooted<I> {
     /// harvest's record says next that those files were read.
     ///
     /// # Errors
-    /// Where it could not be written, or the plugin is off.
+    /// Where it could not be written, the plugin is off, or the root was
+    /// let go of since the run began (its index forgotten, its drive gone
+    /// or another there): what the run handed it may have gone with the
+    /// index let go of, and is read again, never said read.
     pub fn checkpoint(self: &Arc<Self>, root: &Path) -> std::io::Result<()> {
         if !self.is_on() {
             return Err(std::io::Error::other(format!(
                 "{} is turned off",
                 self.name
+            )));
+        }
+        if self.forgotten.lock().contains(root) || self.retaken.lock().contains(root) {
+            return Err(std::io::Error::other(format!(
+                "{}'s index of {} was let go of during the run",
+                self.name,
+                root.display()
             )));
         }
         let Some(index) = self.existing(root) else {

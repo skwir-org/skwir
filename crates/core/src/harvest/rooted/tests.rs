@@ -862,6 +862,42 @@ fn what_an_index_does_after_a_run_stops_when_turned_off() {
     assert_eq!(index.read().after_runs, 0);
 }
 
+/// A root let go of while a run hands its index what it read (the drive
+/// went or is another there, the index forgotten): no checkpoint says what
+/// the run handed is written, so the harvest's record never says it read
+/// it; the next run's checkpoints write again.
+#[test]
+fn no_checkpoint_vouches_for_a_root_let_go_of_during_the_run() {
+    let (tmp, indexes, root) = indexes();
+    let point = tmp.path().join("STICK");
+    std::fs::create_dir(&point).unwrap();
+    let scope = InScope::new(std::slice::from_ref(&root), drive(&point));
+    indexes.roots(&scope);
+    let folder = indexed(&indexes, &point);
+    // The drive goes while a batch is handed, under the lock the run holds.
+    let index = indexes.of_in_run(&point).unwrap();
+    {
+        let mut held = index.write();
+        held.add("late.txt", 1);
+        indexes.let_go(&point);
+    }
+    assert!(indexes.checkpoint(&point).is_err());
+    assert!(!Listed::open(&folder, &()).has("late.txt"));
+
+    // Its index forgotten while a batch is handed.
+    let index = indexes.of_in_run(&root).unwrap();
+    index.write().add("late.txt", 1);
+    indexes.forget_root(&root);
+    assert!(indexes.checkpoint(&root).is_err());
+
+    // The next run's checkpoints write again.
+    indexes.roots(&scope);
+    let index = indexes.of_in_run(&root).unwrap();
+    index.write().add("again.txt", 1);
+    indexes.checkpoint(&root).unwrap();
+    assert!(Listed::open(&indexes.folder_of(&root).unwrap(), &()).has("again.txt"));
+}
+
 /// A run's checkpoint writes what the index was handed; nothing for a root
 /// with no index.
 #[test]

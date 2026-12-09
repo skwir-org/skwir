@@ -1586,7 +1586,13 @@ impl Harvest {
                         to_read[..at].last().map(|(rel, ..)| *rel),
                     );
                 }
-                if !save_unless_forgotten(&mut record, run.slot, &key, forgets) {
+                // Nor written where the drive at its path went or is another
+                // now (its index let go of while the batch was handed), as
+                // before a batch: what the record would say read, the index
+                // let go of may never have written.
+                if self.read_no_more(scope, root)
+                    || !save_unless_forgotten(&mut record, run.slot, &key, forgets)
+                {
                     dropped = true;
                     break;
                 }
@@ -6669,6 +6675,91 @@ mod tests {
         assert_eq!(h.key_of(&point), root_key(&point));
         let scope = InScope::new(std::slice::from_ref(&point), h.asked.read().clone());
         assert!(h.read_no_more(&scope, &point));
+    }
+
+    /// Hands what it is handed to its index; in the batch that makes the
+    /// run's record due, the drive at the root is another now (skwird's
+    /// answer changed while the batch was handed).
+    struct Retakes {
+        index: Arc<Index>,
+        harvest: Mutex<std::sync::Weak<Harvest>>,
+        root: PathBuf,
+        handed: AtomicUsize,
+        retook: Mutex<Vec<PathBuf>>,
+    }
+    impl Indexer for Retakes {
+        fn id(&self) -> &'static str {
+            "kept"
+        }
+        fn keys(&self) -> &'static [&'static str] {
+            &[keys::TEXT]
+        }
+        fn wants(&self, name: &OsStr, size: u64) -> bool {
+            self.index.wants(name, size)
+        }
+        fn index(
+            &self,
+            root: &Path,
+            batch: &[Harvested],
+            cancel: &CancelToken,
+        ) -> anyhow::Result<()> {
+            let before = self.handed.fetch_add(batch.len(), Ordering::SeqCst);
+            if before < SAVE_FILES
+                && before + batch.len() >= SAVE_FILES
+                && let Some(harvest) = self.harvest.lock().upgrade()
+            {
+                harvest.ask_roots(
+                    "skwird",
+                    vec![(self.root.clone(), "uuid-2".into())],
+                    Vec::new(),
+                    Vec::new(),
+                );
+                self.retook
+                    .lock()
+                    .extend(batch.iter().map(|h| h.path.clone()));
+            }
+            self.index.index(root, batch, cancel)
+        }
+        fn forget(&self, root: &Path, paths: &[PathBuf]) {
+            self.index.forget(root, paths);
+        }
+    }
+
+    /// A drive another takes the place of while a batch is handed, in the
+    /// batch that makes the run's record due: the record is not written
+    /// then, so it never says read what the drive's index, let go of
+    /// meanwhile, may never have written.
+    #[test]
+    fn a_drive_retaken_while_a_batch_is_handed_has_no_record_written_of_it() {
+        let f = fixture();
+        // Every file read and handed: the record is due by files handed.
+        std::fs::remove_file(f.root.join("large.txt")).unwrap();
+        std::fs::remove_file(f.root.join("broken.txt")).unwrap();
+        many(&f, SAVE_FILES + 100, "many");
+        let h = Arc::new(Harvest::gated(Arc::default()));
+        h.ask_roots(
+            "skwird",
+            vec![(f.root.clone(), "uuid-1".into())],
+            Vec::new(),
+            Vec::new(),
+        );
+        let retakes = Arc::new(Retakes {
+            index: Arc::new(Index::default()),
+            harvest: Mutex::new(Arc::downgrade(&h)),
+            root: f.root.clone(),
+            handed: AtomicUsize::new(0),
+            retook: Mutex::default(),
+        });
+        h.register("test", Arc::clone(&retakes) as Arc<dyn Indexer>);
+        assert!(!run(&f, &h, &Always).whole);
+        let retook = retakes.retook.lock().clone();
+        assert!(!retook.is_empty(), "retaken in a batch");
+        if let Some(record) = Record::load(&f.slot, &volume_key("uuid-1")) {
+            for path in &retook {
+                let rel = path.strip_prefix(&f.root).unwrap();
+                assert!(!record.files.contains_key(rel), "{rel:?} said read");
+            }
+        }
     }
 
     /// What an index's folder says of its root is read back as written,
