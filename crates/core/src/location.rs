@@ -1348,7 +1348,7 @@ impl SortKey {
             ),
             SortKey::Score => words!(
                 sort_title_score = "Relevance",
-                note = "A sort's name: how near a search by meaning (about:) ranked each file to the words searched."
+                note = "A sort's name: how near a search by meaning (about: or like:) ranked each file to the words or the file searched."
             ),
         }
     }
@@ -1561,7 +1561,7 @@ impl SortKey {
                 (
                     words!(
                         sort_least_relevant = "Least relevant",
-                        note = "A sort's direction by relevance (a search by meaning's ranking), on a button: the farthest from the words searched first."
+                        note = "A sort's direction by relevance (a search by meaning's ranking), on a button: the farthest from the words or the file searched first."
                     ),
                     words!(
                         sort_least_relevant_first = "least relevant first",
@@ -1571,7 +1571,7 @@ impl SortKey {
                 (
                     words!(
                         sort_most_relevant = "Most relevant",
-                        note = "A sort's direction by relevance (a search by meaning's ranking), on a button: the nearest to the words searched first."
+                        note = "A sort's direction by relevance (a search by meaning's ranking), on a button: the nearest to the words or the file searched first."
                     ),
                     words!(
                         sort_most_relevant_first = "most relevant first",

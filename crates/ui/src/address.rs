@@ -435,7 +435,7 @@ fn direction_said(key: skwir_core::SortKey, up: bool) -> (Words, Words) {
         (SortKey::Score, true) => (
             words!(
                 address_least_relevant_first = "Least relevant first",
-                note = "A sort by relevance, a search by meaning's ranking (about:): the files farthest from the words searched first."
+                note = "A sort by relevance, a search by meaning's ranking (about: or like:): the files farthest from the words or the file searched first."
             ),
             words!(
                 address_least_relevant = "least relevant",
@@ -445,7 +445,7 @@ fn direction_said(key: skwir_core::SortKey, up: bool) -> (Words, Words) {
         (SortKey::Score, false) => (
             words!(
                 address_most_relevant_first = "Most relevant first",
-                note = "A sort by relevance, a search by meaning's ranking (about:): the files nearest to the words searched first."
+                note = "A sort by relevance, a search by meaning's ranking (about: or like:): the files nearest to the words or the file searched first."
             ),
             words!(
                 address_most_relevant = "most relevant",

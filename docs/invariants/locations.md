@@ -452,11 +452,14 @@ sends by itself:
   index hints, the walk answers. One exception: whether a folder holds
   anything a lens keeps is answered by an index that covers it
   (`HintProvider::covers`, ADR-126), as the sidebar's counts are.
-- **A search by meaning never walks** (`about:`, ADR-094, 5). It shows
-  the best `MEANING_LIMIT` (200) files below its root that pass every
-  other term, so `about:bills type:pdf` shows the 200 PDFs nearest to
-  "bills", however many other files are nearer. It asks
-  `Hints::scored(MEANING, …)` for 200 files, then, while fewer passed,
+- **A search by meaning never walks** (`about:` and `like:`, ADR-094,
+  5). It shows the best `MEANING_LIMIT` (200) files below its root that
+  pass every other term, so `about:bills type:pdf` shows the 200 PDFs
+  nearest to "bills", however many other files are nearer. It asks
+  `Hints::scored` (`MEANING` for `about:`'s words, `LIKE` for the file
+  `like:` names, at its real path; a relative one below the search's
+  folder, an unquoted `~` the home folder as `in:` has it, and Find
+  Similar writes it whole) for 200 files, then, while fewer passed,
   for four times as many each round, reading only those not given
   before, until 200 passed or the index gives fewer than asked; the
   run's token is looked at between rounds. Each file is admitted as the

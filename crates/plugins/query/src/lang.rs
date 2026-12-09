@@ -767,6 +767,16 @@ fn expand_root(w: &Word) -> PathBuf {
     PathBuf::from(skwir_core::os_path::from_bytes(v.to_vec()))
 }
 
+/// The file `like:` names, as written: an unquoted `~` the home folder,
+/// as `in:` takes it ([`expand_root`]); a path below the search's folder
+/// where relative (`provider::like_file`).
+fn like_path(w: &Word) -> Result<String, ParseError> {
+    expand_root(w)
+        .into_os_string()
+        .into_string()
+        .map_err(|path| ParseError::new(like_not_utf8(Path::new(&path))))
+}
+
 fn parse_bool(v: &str) -> Result<bool, ParseError> {
     match v {
         "true" | "yes" | "1" => Ok(true),
@@ -820,7 +830,13 @@ impl Parser<'_> {
         loop {
             match self.peek() {
                 None | Some(Tok::RParen | Tok::Or) => break,
-                _ => items.push(self.unary()?),
+                // A group ANDed is ANDed with the rest, one list: what
+                // reads the terms a search ANDs (`about:` and `like:`,
+                // `ranks_once`) finds them in a group too.
+                _ => match self.unary()? {
+                    Expr::And(group) => items.extend(group),
+                    e => items.push(e),
+                },
             }
         }
         if items.is_empty() {
@@ -985,7 +1001,7 @@ impl Parser<'_> {
             "rating" => parse_rating(&format!(":{v}")),
             "content" => Ok(Term::Content(parse_content(v, w.quoted, cs)?)),
             "about" => Ok(Term::About(v.to_owned())),
-            "like" => Ok(Term::Like(v.to_owned())),
+            "like" => like_path(w).map(Term::Like),
             "near" => parse_near(v),
             "inside" => parse_inside(v),
             "size" => parse_size(&format!(":{v}")),
@@ -3093,6 +3109,19 @@ mod tests {
             Some(Ranking::About(text))
         );
         assert_eq!(q("bills").ranking(), None);
+        // In a group ANDed with the rest: one list of terms.
+        for written in [
+            "ext:pdf (about:bills report)",
+            "(about:bills ext:pdf) report",
+            "((ext:pdf about:bills)) (report)",
+        ] {
+            let p = q(written);
+            assert_eq!(p.ranking(), Some(Ranking::About("bills")), "{written}");
+            assert!(
+                matches!(&p.expr, Some(Expr::And(items)) if items.len() == 3),
+                "{written}"
+            );
+        }
         let path = "sub dir/l'été \"x\" \\ ü.pdf";
         let written = Query {
             expr: Some(Expr::Term(Term::Like(path.to_owned()))),
@@ -3173,6 +3202,24 @@ mod tests {
         let path = Path::new("/x/it's é.txt");
         let c = Candidate::new(path.file_name().unwrap(), EntryKind::File, path, None);
         assert_eq!(q("like:a.txt").expr.unwrap().eval(&c, false), Verdict::Yes);
+
+        // An unquoted `~` is the home folder, as `in:` takes it; quoted, a
+        // name.
+        let home = skwir_core::os_path::home().expect("a home folder");
+        let at_home = home.join("été-ü.pdf");
+        let at_home = at_home.to_str().expect("UTF-8");
+        assert_eq!(
+            q(r#"like:"~/l'été ü.pdf""#).ranking(),
+            Some(Ranking::Like("~/l'été ü.pdf"))
+        );
+        let tilde = "like:~/été-ü.pdf";
+        assert_eq!(q(tilde).ranking(), Some(Ranking::Like(at_home)));
+        assert_eq!(
+            q("like:~").ranking(),
+            Some(Ranking::Like(home.to_str().expect("UTF-8")))
+        );
+        // Read back whole: it names the file whatever folder is searched.
+        assert_eq!(q(tilde).to_string(), format!("like:{}", quote(at_home)));
     }
 
     #[test]

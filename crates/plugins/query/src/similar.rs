@@ -71,9 +71,8 @@ fn bytes(n: u64) -> String {
     format!("{n}")
 }
 
-/// The terms that find files like `s` by `by`, in a search of `root`, or
-/// why there are none.
-pub fn terms(s: &Sample<'_>, by: By, root: &Path, cal: &Calendar) -> Result<String, Words> {
+/// The terms that find files like `s` by `by`, or why there are none.
+pub fn terms(s: &Sample<'_>, by: By, cal: &Calendar) -> Result<String, Words> {
     let name = || Name(s.name.to_string_lossy().into_owned());
     match by {
         By::Kind if s.dir => Ok("kind:folder".into()),
@@ -148,14 +147,10 @@ pub fn terms(s: &Sample<'_>, by: By, root: &Path, cal: &Calendar) -> Result<Stri
         },
         // Below the folder searched, as the search's own files are
         // written; elsewhere, whole.
+        // Whole: the search opens with its chips, and a file written below
+        // its folder would be another, or none, once its folder is changed.
         By::Meaning => {
-            let path = s
-                .path
-                .strip_prefix(root)
-                .ok()
-                .filter(|below| !below.as_os_str().is_empty())
-                .unwrap_or(s.path);
-            let text = path.to_str().ok_or_else(|| lang::like_not_utf8(s.path))?;
+            let text = s.path.to_str().ok_or_else(|| lang::like_not_utf8(s.path))?;
             Ok(format!("like:{}", lang::quote(text)))
         }
     }
@@ -259,7 +254,7 @@ pub fn start(
             if cancel.is_cancelled() {
                 return;
             }
-            match terms(&sample, by, &root, &Calendar::system()) {
+            match terms(&sample, by, &Calendar::system()) {
                 Ok(terms) => {
                     let location: Location = location_for(&terms, Some(&root));
                     if let Err(e) = app.navigate(pane, &location) {
@@ -299,7 +294,7 @@ mod tests {
     )]
     fn a_file_says_what_to_search_by() {
         let cal = Calendar::utc();
-        let t = |s: &Sample<'_>, by| terms(s, by, Path::new("/x"), &cal);
+        let t = |s: &Sample<'_>, by| terms(s, by, &cal);
         assert_eq!(t(&sample("beach.JPG"), By::Kind).unwrap(), "kind:image");
         assert_eq!(t(&sample("notes.md"), By::Kind).unwrap(), "kind:document");
         assert_eq!(t(&sample("scene.blend1"), By::Kind).unwrap(), "ext:blend1");
@@ -343,22 +338,22 @@ mod tests {
         );
         assert!(t(&tagged(&[]), By::Tags).is_err());
 
-        // By meaning: below the folder searched as its files are written,
-        // elsewhere whole; never by a path the index cannot be asked.
+        // By meaning: by its whole path, which names it whatever folder
+        // the search is changed to; never by a path the index cannot be
+        // asked.
         let at = |path: &'static str| Sample {
             path: Path::new(path),
             ..sample("a")
         };
         assert_eq!(
             t(&at("/x/sub dir/l'été \"a\".txt"), By::Meaning).unwrap(),
-            r#"like:"sub dir/l'été \"a\".txt""#
+            r#"like:"/x/sub dir/l'été \"a\".txt""#
         );
-        assert_eq!(t(&at("/x/a.txt"), By::Meaning).unwrap(), "like:a.txt");
+        assert_eq!(t(&at("/x/a.txt"), By::Meaning).unwrap(), "like:/x/a.txt");
         assert_eq!(
             t(&at("/y/a b.txt"), By::Meaning).unwrap(),
             r#"like:"/y/a b.txt""#
         );
-        assert_eq!(t(&at("/x"), By::Meaning).unwrap(), "like:/x");
         {
             use std::os::unix::ffi::OsStrExt;
             let bytes = Path::new(OsStr::from_bytes(b"/x/caf\xe9.txt"));
@@ -381,15 +376,14 @@ mod tests {
             };
             let q = lang::parse(&t(&s, by).unwrap()).unwrap();
             if by == By::Meaning {
-                assert_eq!(q.ranking(), Some(lang::Ranking::Like("it's (a).png")));
+                assert_eq!(q.ranking(), Some(lang::Ranking::Like("/x/it's (a).png")));
             }
         }
     }
 
     /// By meaning, the search opened is for the files like the one
-    /// selected, written below the folder shown, or whole when it is
-    /// elsewhere; the search is the pane's, where the other ways open
-    /// theirs.
+    /// selected, by its whole path, below the folder shown or elsewhere;
+    /// the search is the pane's, where the other ways open theirs.
     #[test]
     fn find_similar_by_meaning_opens_a_search_for_files_like_it() {
         use skwir_core::command::Invocation;
@@ -423,7 +417,10 @@ mod tests {
         };
         assert_eq!(
             similar(serde_json::json!({ "by": "meaning" })),
-            location_for(&format!("like:{}", lang::quote(name)), Some(&dir))
+            location_for(
+                &format!("like:{}", lang::quote_os(dir.join(name).as_os_str())),
+                Some(&dir)
+            )
         );
         let elsewhere = other.join("b -OR.txt");
         assert_eq!(
