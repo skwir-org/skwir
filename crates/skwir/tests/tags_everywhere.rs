@@ -465,6 +465,7 @@ fn a_tags_pin_and_color_follow_it_renamed_everywhere_and_come_back_with_undo() {
             kind: "tags_follow".into(),
             args: serde_json::json!({ "from": ["Trip"], "to": "travel", "root": PathArg::from(tmp.path()) }),
             mark: None,
+            seen: Vec::new(),
         })
         .unwrap();
     assert_eq!(

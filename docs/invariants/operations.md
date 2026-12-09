@@ -132,14 +132,21 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   (`Plan::keeping`): the plan proposed, its id, one undo entry. A step
   left out so is no failure: it is not applied, and not in the undo. A
   wrapper forwards what another holds (`seen`, `mark`), so a step may be
-  both. As data a mark goes with its step (`OpData::mark`; one on several
-  as one is each one's), and the plan says its threshold and whether its
-  review starts the unsure left out (`PlanData::threshold`,
-  `unsure_left_out`); its dry run says each line's mark beside it
-  (`PlanDiff::marks`, by the step of the plan the line comes from, as
-  `Reviewed::origins` does). A plan built back from data is marked as
-  its data says, a confidence kept within 0 and 1: what an agent or a
-  script is shown of a plan, and gives back, is what its review shows.
+  both. As data a mark goes with its step, and so does what its maker saw
+  of each file it acts on and relies on (`OpData::mark`, `OpData::seen`:
+  each file's path, identity, size and time; one on several as one is
+  each one's), and the plan says its threshold, whether its review starts
+  the unsure left out and whether it asks for review
+  (`PlanData::threshold`, `unsure_left_out`, `asks_review`); its dry run
+  says each line's mark beside it (`PlanDiff::marks`, by the step of the
+  plan the line comes from, as `Reviewed::origins` does). A plan built
+  back from data is marked and held to what was seen as its data says, a
+  confidence kept within 0 and 1, and asks for review where it did (a
+  script's `--apply` of a cleaner's plan waits for the review, as the
+  cleaner's own does): what an agent or a script is shown of a plan, and
+  gives back, is what its review shows. Its title, given as data, says
+  no count that could be said again: once steps of it are left out, it
+  says how many of its steps apply (`op::TitleOf::Given`).
 - **A step is data.** One that reaches the app beyond what its data says
   (the previews a PDF is made with, the readers a copy is checked with)
   holds its plugin's `plugin::AppRef`, a field no part of its data

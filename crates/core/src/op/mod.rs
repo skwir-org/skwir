@@ -1226,6 +1226,91 @@ pub struct OpData {
     /// None for a step its maker did not mark.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mark: Option<StepMark>,
+    /// What its maker saw of each file it acts on and relies on (the copy
+    /// a duplicate's or a similar picture's trash keeps) as it made the
+    /// plan ([`AsSeen`], `op::seen`): built back, the step is held to it,
+    /// and left out as its run begins where one of them is gone or
+    /// changed. Empty where its maker saw nothing (the plan is then seen
+    /// as it is proposed).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub seen: Vec<SeenFile>,
+}
+
+impl OpData {
+    /// `step` as data: its kind and arguments, its mark, and what its
+    /// maker saw.
+    pub fn of(step: &dyn Operation) -> Self {
+        OpData {
+            kind: step.kind().into(),
+            args: step.args(),
+            mark: step.mark().cloned(),
+            seen: step.seen().map(SeenFile::all_of).unwrap_or_default(),
+        }
+    }
+}
+
+/// A file a step's maker saw ([`Look`]), as data (`OpData::seen`): where,
+/// and what a stat said of it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct SeenFile {
+    #[serde(with = "crate::os_path")]
+    #[schemars(with = "crate::os_path::PathArg")]
+    pub path: PathBuf,
+    pub file: crate::entry::FileId,
+    pub size: u64,
+    /// Its time modified, in nanoseconds from 1970-01-01 UTC (before it,
+    /// below zero); none where a stat said none (a link is its own file
+    /// alone), or past what 64 bits hold, which no file then matches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modified: Option<i64>,
+    /// A folder on disk.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub folder: bool,
+}
+
+impl SeenFile {
+    /// Each file `seen` holds, as data.
+    pub fn all_of(seen: &Seen) -> Vec<SeenFile> {
+        seen.files()
+            .map(|(path, look)| SeenFile {
+                path: path.to_path_buf(),
+                file: look.file,
+                size: look.size,
+                modified: look.modified.and_then(|time| {
+                    match time.duration_since(std::time::UNIX_EPOCH) {
+                        Ok(after) => i64::try_from(after.as_nanos()).ok(),
+                        Err(before) => i64::try_from(before.duration().as_nanos())
+                            .ok()
+                            .map(|nanos| -nanos),
+                    }
+                }),
+                folder: look.folder,
+            })
+            .collect()
+    }
+
+    /// What `files` say was seen.
+    pub fn seen(files: &[SeenFile]) -> Seen {
+        files.iter().fold(Seen::new(), |seen, file| {
+            let modified = file.modified.and_then(|nanos| {
+                let apart = std::time::Duration::from_nanos(nanos.unsigned_abs());
+                if nanos < 0 {
+                    std::time::UNIX_EPOCH.checked_sub(apart)
+                } else {
+                    std::time::UNIX_EPOCH.checked_add(apart)
+                }
+            });
+            seen.with(
+                file.path.clone(),
+                Look {
+                    file: file.file,
+                    size: file.size,
+                    modified,
+                    folder: file.folder,
+                },
+            )
+        })
+    }
 }
 
 type OpDeserializer =
@@ -1266,8 +1351,9 @@ impl OpRegistry {
         self.kinds.write().retain(|_, (o, _)| &**o != owner);
     }
 
-    /// The step `data` says, marked where it says how sure its maker was
-    /// (a confidence kept within 0 and 1). Never several as one
+    /// The step `data` says, held to what its maker saw where it says it
+    /// ([`AsSeen`]), and marked where it says how sure its maker was (a
+    /// confidence kept within 0 and 1). Never several as one
     /// ([`Steps`]): a plan lists each step it takes, which its review shows
     /// and its run foresees and journals one by one (`Plan::to_data`
     /// writes a [`Steps`] so).
@@ -1293,6 +1379,11 @@ impl OpRegistry {
             ))
         })?;
         let step = d(data.args.clone())?;
+        let step: Box<dyn Operation> = if data.seen.is_empty() {
+            step
+        } else {
+            Box::new(AsSeen::boxed(step, SeenFile::seen(&data.seen)))
+        };
         Ok(match &data.mark {
             Some(mark) => Box::new(Marked::boxed(
                 step,
@@ -1368,13 +1459,47 @@ pub struct Plan {
     /// review alone reads it: what applies a plan without one applies its
     /// steps, as it applies them whatever their marks.
     pub unsure_left_out: bool,
-    /// Its title for a number of steps ([`Plan::titled_by`]): said again as
-    /// steps are left out (`leaving_out`, its run's `op::seen`), so the
-    /// History and Undo count what is applied.
-    pub title_of: Option<fn(usize) -> Words>,
+    /// How it is titled for a number of its steps ([`TitleOf`]): said
+    /// again as steps are left out (`leaving_out`, its run's `op::seen`),
+    /// so the History and Undo count what is applied. Behind a pointer: a
+    /// plan is moved whole, in enums beside smaller things.
+    pub title_of: Option<Arc<TitleOf>>,
     /// The steps left out before it ran ([`Plan::leaving_out`]), which
     /// whoever waits for it hears (`Verdict::Applied`'s `left_out`).
     pub left_out: Vec<LeftStep>,
+}
+
+/// How a plan is titled for the number of its steps that apply, as some
+/// are left out ([`Plan::leaving_out`], its run's `op::seen`): so the
+/// History and Undo count what is applied.
+#[derive(Clone, Debug)]
+pub enum TitleOf {
+    /// Its maker's title for a number of steps ([`Plan::titled_by`]:
+    /// "move 3 duplicate copies to the trash").
+    Counted(fn(usize) -> Words),
+    /// The title it was given as data ([`Plan::from_data`]), which no
+    /// number can be said in again: said with how many of its `asked`
+    /// steps apply.
+    Given { title: Words, asked: usize },
+}
+
+impl TitleOf {
+    /// The title of a plan of which `kept` steps apply.
+    pub fn of(&self, kept: usize) -> Words {
+        match self {
+            TitleOf::Counted(title_of) => title_of(kept),
+            TitleOf::Given { title, asked } => crate::words!(
+                op_plan_given_kept = "{ $asked ->
+                    [one] { $title } ({ $kept } of { $asked } step)
+                   *[other] { $title } ({ $kept } of { $asked } steps)
+                }",
+                title = title.clone(),
+                kept = kept,
+                asked = *asked,
+                note = "The title of a plan given as data (by an agent or a script) some of whose steps were left out (in its review, or as what they act on changed since): its own title as given, then how many of its steps apply; in the History, and after Undo (Undo rename the photos (2 of 3 steps)). title: the plan's title, often in lower case; kept: how many steps apply; asked: how many it had."
+            ),
+        }
+    }
 }
 
 /// A step of a plan left out before its run (ADR-095): by the user in its
@@ -1596,6 +1721,12 @@ pub struct PlanData {
     /// applied without one applies every step.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unsure_left_out: bool,
+    /// Shown for review before it applies wherever it is asked from, a
+    /// script's `--apply` included, which waits for the verdict
+    /// (`Plan::asks_review`: what a cleaner found to put in the trash).
+    /// False when omitted.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub asks_review: bool,
 }
 
 /// What a review shows of a plan ([`Plan::reviewed`]).
@@ -1663,7 +1794,7 @@ impl Plan {
     #[must_use]
     pub fn titled_by(mut self, title_of: fn(usize) -> Words) -> Self {
         self.title = title_of(self.steps.len());
-        self.title_of = Some(title_of);
+        self.title_of = Some(Arc::new(TitleOf::Counted(title_of)));
         self
     }
 
@@ -1691,8 +1822,8 @@ impl Plan {
         if !noted.is_empty() {
             self.left_out.extend(noted);
             self.items = None;
-            if let Some(title_of) = self.title_of {
-                self.title = title_of(self.steps.len());
+            if let Some(title_of) = &self.title_of {
+                self.title = title_of.of(self.steps.len());
             }
         }
         self
@@ -2014,18 +2145,24 @@ impl Plan {
 
     /// The plan as data, each step it takes listed on its own: several as
     /// one ([`Steps`]) as each of them, which `from_data` builds back. Each
-    /// says its mark (one on several as one is each one's), and the plan
-    /// its threshold and whether its review starts the unsure left out.
+    /// says its mark and what its maker saw (one on several as one is each
+    /// one's), and the plan its threshold, whether its review starts the
+    /// unsure left out, and whether it asks for review.
     pub fn to_data(&self) -> PlanData {
         let mut data = Vec::with_capacity(self.steps.len());
         let mut each = Vec::new();
         for step in &self.steps {
             steps::each_ref(step.as_ref(), &mut each);
-            let mark = step.mark();
-            data.extend(each.drain(..).map(|s| OpData {
-                kind: s.kind().into(),
-                args: s.args(),
-                mark: s.mark().or(mark).cloned(),
+            let (mark, seen) = (step.mark(), step.seen());
+            data.extend(each.drain(..).map(|s| {
+                let mut one = OpData::of(s);
+                if one.mark.is_none() {
+                    one.mark = mark.cloned();
+                }
+                if one.seen.is_empty() {
+                    one.seen = seen.map(SeenFile::all_of).unwrap_or_default();
+                }
+                one
             }));
         }
         PlanData {
@@ -2035,20 +2172,36 @@ impl Plan {
             steps: data,
             threshold: self.threshold,
             unsure_left_out: self.unsure_left_out,
+            asks_review: self.asks_review,
         }
     }
 
+    /// The plan `data` says, each step built by `registry` (held to what
+    /// was seen of it and marked as its data says), asking for review as
+    /// it says; titled again with how many of its steps apply once some
+    /// are left out ([`TitleOf::Given`]).
+    ///
+    /// # Errors
+    /// A step of a kind none knows, or whose arguments it refuses.
     pub fn from_data(data: &PlanData, registry: &OpRegistry) -> anyhow::Result<Self> {
         let steps = data
             .steps
             .iter()
             .map(|d| registry.build(d))
             .collect::<anyhow::Result<Vec<_>>>()?;
+        let asked = steps.len();
         let mut plan = Plan::with_steps(data.title.clone(), steps);
         plan.note.clone_from(&data.note);
         plan.on_conflict = data.on_conflict;
         plan.threshold = data.threshold;
         plan.unsure_left_out = data.unsure_left_out;
+        plan.asks_review = data.asks_review;
+        // Its title says no number we could say again: said with how many
+        // of its steps apply, once some are left out.
+        plan.title_of = Some(Arc::new(TitleOf::Given {
+            title: data.title.clone(),
+            asked,
+        }));
         Ok(plan)
     }
 }

@@ -1898,6 +1898,12 @@ op_pipe_not_made = the pipe { $name } could not be made
 # Why a file restored from a trashed folder is not put back in it: another file took its place there.
 op_place_taken_in_trash = another { $name } has taken its place in the trash
 
+# The title of a plan given as data (by an agent or a script) some of whose steps were left out (in its review, or as what they act on changed since): its own title as given, then how many of its steps apply; in the History, and after Undo (Undo rename the photos (2 of 3 steps)). title: the plan's title, often in lower case; kept: how many steps apply; asked: how many it had.
+op_plan_given_kept = { $asked ->
+        [one] { $title } ({ $kept } of { $asked } step)
+       *[other] { $title } ({ $kept } of { $asked } steps)
+    }
+
 # Why a plan given as data is refused: one of its steps is of a kind that holds several. kind: that kind's identifier.
 op_plan_steps_kind = a plan lists each of its steps: `{ $kind }` is none
 

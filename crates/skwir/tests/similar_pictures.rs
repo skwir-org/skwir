@@ -371,3 +371,55 @@ fn a_script_is_shown_how_sure_each_step_of_similar_pictures_is() {
         assert!(root.join(name).exists(), "{name} kept");
     }
 }
+
+/// Similar pictures given back as data ask for review as the cleaner's
+/// own plan does: a script's `--apply` of them (`apply_plan`) waits for
+/// the review, refused with no window to show it, nothing put in the
+/// trash. Built back, they are held to what the cleaner saw: with the
+/// picture kept gone since, every step is left out in the review, never
+/// every copy of the group trashed.
+#[test]
+fn similar_pictures_given_back_as_data_ask_for_review_and_hold_to_the_one_kept() {
+    use serde_json::json;
+    use skwir_core::op::StepStatus;
+    use skwir_plugin_control::PlanMode;
+
+    let tmp = common::home_tempdir();
+    let root = tmp.path().join("pictures ‘alike’ café");
+    pictures(&root);
+    let app = app_in(tmp.path());
+    let args = json!({ "root": PathArg::from(root.as_path()) });
+    let plan = match app.dispatch(&Invocation::with_args("cleaners.similar_pictures", &args)) {
+        Ok(Outcome::Plan(plan)) => plan,
+        other => panic!("no plan: {other:?}"),
+    };
+    let data = serde_json::to_value(plan.to_data()).unwrap();
+    assert_eq!(data["asks_review"], json!(true), "{data:#}");
+
+    let invocation = Invocation::with_args("apply_plan", &json!({ "plan": data }));
+    let answer = skwir_plugin_control::run(&app, &invocation, PlanMode::Apply, &|| false)
+        .unwrap_or_else(|error| panic!("apply_plan: {error:#}"));
+    assert!(answer.failed, "{:#}", answer.value);
+    assert_eq!(answer.value["verdict"], "unanswered", "{:#}", answer.value);
+    for name in ["copy “small”.jpg", "cropped.png", "same copy.jpg"] {
+        assert!(root.join(name).exists(), "{name} kept");
+    }
+
+    let given: skwir_core::op::PlanData = serde_json::from_value(data).unwrap();
+    let back = Plan::from_data(&given, &app.ops).unwrap();
+    let left = |plan: &Plan| -> Vec<bool> {
+        plan.reviewed(&app.companions)
+            .diff
+            .steps
+            .iter()
+            .map(|(_, status)| matches!(status, StepStatus::LeftOut { .. }))
+            .collect()
+    };
+    assert_eq!(left(&back), [false, false, false]);
+    std::fs::rename(
+        root.join("it's the original.png"),
+        tmp.path().join("moved away.png"),
+    )
+    .unwrap();
+    assert_eq!(left(&back), [true, true, true]);
+}

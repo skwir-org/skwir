@@ -220,3 +220,123 @@ fn a_plan_as_data_keeps_its_marks() {
     }
     assert!(data["steps"][0].get("mark").is_none(), "{data:#}");
 }
+
+/// What `path` looks like now, as a plan's maker sees it.
+fn look(path: &Path) -> skwir_core::op::Look {
+    skwir_core::fs::stat_path(path)
+        .as_ref()
+        .and_then(skwir_core::op::Look::of)
+        .expect("there")
+}
+
+/// A plan as data says that it asks for review, and what its maker saw of
+/// each file a step acts on and of each it relies on (the copy a trash
+/// keeps): built back, it asks for review, and a step whose kept copy went
+/// since is left out in its review, as in the plan its maker made; a step
+/// whose own file changed too.
+#[test]
+fn a_plan_as_data_keeps_its_review_and_what_was_seen() {
+    use skwir_core::op::{AsSeen, Seen, StepStatus, Trash};
+    let tmp = home_tempdir();
+    let app = app(&tmp.path().join("app"));
+    let dir = tmp.path().join("seen ‘as data’");
+    std::fs::create_dir_all(&dir).unwrap();
+    let [kept, copy, other] =
+        ["it's kept.txt", "copy café.txt", "other copy.txt"].map(|n| dir.join(n));
+    for path in [&kept, &copy, &other] {
+        std::fs::write(path, b"the same").unwrap();
+    }
+    let trash = |path: &Path| {
+        AsSeen::new(
+            Trash {
+                entry: EntryRef::from_path(path).expect("there"),
+            },
+            Seen::new().with(path, look(path)).with(&kept, look(&kept)),
+        )
+        .marked(StepMark::new(0.4, Words::as_written("like the one kept")))
+    };
+    let mut plan = Plan::new(Words::as_written("trash the copies")).asking_review();
+    plan.push(trash(&copy));
+    plan.push(trash(&other));
+
+    let data = serde_json::to_value(plan.to_data()).unwrap();
+    assert_eq!(data["asks_review"], true, "{data:#}");
+    let given: skwir_core::op::PlanData = serde_json::from_value(data).unwrap();
+    let back = Plan::from_data(&given, &app.ops).unwrap();
+    assert!(back.asks_review);
+    let seen: Vec<Vec<PathBuf>> = back
+        .steps
+        .iter()
+        .map(|step| {
+            step.seen()
+                .map(|seen| seen.files().map(|(path, _)| path.to_path_buf()).collect())
+                .unwrap_or_default()
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            vec![copy.clone(), kept.clone()],
+            vec![other.clone(), kept.clone()]
+        ]
+    );
+    assert!(
+        back.steps.iter().all(|step| step.mark().is_some()),
+        "still marked"
+    );
+    let pending = |plan: &Plan| {
+        plan.reviewed(&app.companions)
+            .diff
+            .steps
+            .iter()
+            .map(|(_, status)| matches!(status, StepStatus::Pending { .. }))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(pending(&back), [true, true]);
+
+    // One copy edited since: its step alone left out.
+    std::thread::sleep(Duration::from_millis(20));
+    std::fs::write(&other, b"edited since").unwrap();
+    assert_eq!(pending(&back), [true, false]);
+    // The copy kept gone: every step that relies on it left out.
+    std::fs::rename(&kept, dir.join("moved away.txt")).unwrap();
+    assert_eq!(pending(&back), [false, false]);
+}
+
+/// A plan built from data has no number in its title its maker could say
+/// again: once steps of it are left out (by the user in its review, or as
+/// what they act on changed), it says how many of its steps apply, and the
+/// History counts what applied.
+#[test]
+fn a_plan_from_data_is_titled_for_what_applies() {
+    let tmp = home_tempdir();
+    let app = app(&tmp.path().join("app"));
+    let dir = tmp.path().join("titled ‘as data’");
+    std::fs::create_dir_all(&dir).unwrap();
+    let paths: Vec<PathBuf> = ["a.txt", "b café.txt", "it's c.txt"]
+        .iter()
+        .map(|name| dir.join(name))
+        .collect();
+    for path in &paths {
+        std::fs::write(path, b"x").unwrap();
+    }
+    let data = marked_renames(&paths, &[0.9, 0.2, 0.8]).to_data();
+    let back = Plan::from_data(&data, &app.ops).unwrap();
+    assert_eq!(back.title.english(), "rename them");
+    let kept = back.keeping(&[true, false, true]);
+    assert_eq!(kept.title.english(), "rename them (2 of 3 steps)");
+    // Left out again as it runs: counted from what it was given.
+    let fewer = kept.leaving_out(|at| (at == 0).then(|| (Words::as_written("changed"), false)));
+    assert_eq!(fewer.title.english(), "rename them (1 of 3 steps)");
+    apply(&app, &fewer);
+    assert!(renamed(&paths[2]).exists() && paths[0].exists() && paths[1].exists());
+    assert_eq!(
+        app.executor.last_undo_title().map(|title| title.english()),
+        Some("rename them (1 of 3 steps)".to_owned())
+    );
+    // Nothing left out: its title as given.
+    let whole = Plan::from_data(&data, &app.ops)
+        .unwrap()
+        .keeping(&[true, true, true]);
+    assert_eq!(whole.title.english(), "rename them");
+}

@@ -70,11 +70,7 @@ impl Operation for Steps {
         let steps: Vec<OpData> = self
             .0
             .iter()
-            .map(|step| OpData {
-                kind: step.kind().to_owned(),
-                args: step.args(),
-                mark: step.mark().cloned(),
-            })
+            .map(|step| OpData::of(step.as_ref()))
             .collect();
         serde_json::to_value(steps).expect("serializable")
     }
@@ -244,6 +240,7 @@ mod tests {
                     kind: both.kind().into(),
                     args: both.args(),
                     mark: None,
+                    seen: Vec::new(),
                 })
                 .is_err()
         );

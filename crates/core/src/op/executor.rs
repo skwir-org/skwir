@@ -5413,8 +5413,8 @@ impl Executor {
         }
         inverses.reverse();
         // Titled by its count, titled again for what applied.
-        let title = match plan.title_of {
-            Some(title_of) if late > 0 => title_of(plan.steps.len().saturating_sub(late)),
+        let title = match &plan.title_of {
+            Some(title_of) if late > 0 => title_of.of(plan.steps.len().saturating_sub(late)),
             _ => plan.title.clone(),
         };
         let inverse = if inverses.is_empty() {
