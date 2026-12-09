@@ -1083,7 +1083,9 @@ impl Thumbnails {
     ///
     /// # Errors
     /// When `cancel` or the service's lifetime stops it: nothing is
-    /// remembered of the file.
+    /// remembered of the file. When a provider panics (a decoder's bug):
+    /// the request ends as one nothing draws, as on a worker (`Unwound`),
+    /// never an unwind through its caller, which says the file unread.
     pub fn made_now(
         &self,
         req: &ThumbRequest,
@@ -1100,6 +1102,25 @@ impl Thumbnails {
             }
             s.providers
         };
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.make_now(req, key, generation, cancel)
+        }))
+        .unwrap_or_else(|_| {
+            self.state.lock().mark_unavailable(key);
+            tracing::error!(path = %req.entry.path.display(), "a thumbnail provider panicked");
+            Err(anyhow::anyhow!("a thumbnail provider failed"))
+        })
+    }
+
+    /// [`Thumbnails::made_now`] once what the service holds was asked:
+    /// the providers run, `generation` the set they were asked as.
+    fn make_now(
+        &self,
+        req: &ThumbRequest,
+        key: Key,
+        generation: u64,
+        cancel: &CancelToken,
+    ) -> anyhow::Result<Option<Arc<Image>>> {
         let cancel = cancel.linked(&self.lifetime);
         let providers: Vec<Arc<dyn ThumbnailProvider>> = self
             .providers
@@ -1918,6 +1939,40 @@ mod tests {
             earlier.calls.load(Ordering::Relaxed),
             2,
             "once a request, not again once free"
+        );
+    }
+
+    /// A provider that panics (a decoder's bug) while a thumbnail is made
+    /// now ends that request as a worker ends it: an error to its caller,
+    /// never an unwind through it (a cleaner's whole walk), the file
+    /// remembered as one nothing draws and not asked of the provider
+    /// again; the next file is made.
+    #[test]
+    fn a_provider_that_panics_while_made_now_ends_that_request() {
+        let t = Thumbnails::new(Scheduler::new(2));
+        let decoder = Fake::new("decoder", Stage::Generate, true);
+        *decoder.during.lock() = Some(Box::new(|| panic!("a decoder's bug")));
+        t.register("core", decoder.clone());
+        let cancel = CancelToken::new();
+        let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            t.made_now(&req(1), &cancel)
+        }))
+        .expect("no unwind through its caller");
+        assert!(made.is_err(), "an error: the file is said unread");
+        assert!(matches!(
+            t.get(req(1), Priority::Visible),
+            ThumbState::Unavailable
+        ));
+        let calls = decoder.calls.load(Ordering::Relaxed);
+        assert!(t.made_now(&req(1), &cancel).unwrap().is_none());
+        assert_eq!(
+            decoder.calls.load(Ordering::Relaxed),
+            calls,
+            "not asked again"
+        );
+        assert!(
+            t.made_now(&req(2), &cancel).unwrap().is_some(),
+            "the next made"
         );
     }
 

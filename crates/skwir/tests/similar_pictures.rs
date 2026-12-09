@@ -177,6 +177,74 @@ fn copies_of_a_picture_are_found_through_their_thumbnails() {
     );
 }
 
+/// A provider of thumbnails with a decoder's bug: it panics on a file
+/// named `broken…`, before any other makes one (a cache, asked first).
+struct Broken;
+
+impl skwir_core::thumbs::ThumbnailProvider for Broken {
+    fn id(&self) -> &'static str {
+        "test.broken"
+    }
+
+    fn stage(&self) -> skwir_core::thumbs::Stage {
+        skwir_core::thumbs::Stage::Cache
+    }
+
+    fn accepts(&self, req: &skwir_core::thumbs::ThumbRequest) -> bool {
+        req.entry
+            .path
+            .file_name()
+            .is_some_and(|name| name.as_encoded_bytes().starts_with(b"broken"))
+    }
+
+    fn thumbnail(
+        &self,
+        _: &skwir_core::thumbs::ThumbRequest,
+        _: &skwir_core::cancel::CancelToken,
+    ) -> anyhow::Result<Option<skwir_core::thumbs::Image>> {
+        panic!("a decoder's bug")
+    }
+}
+
+/// A picture whose thumbnail's decoder panics is a picture not read: the
+/// others are still grouped, and the note says one could not be read
+/// (the panic never ends the walk).
+#[test]
+fn a_picture_whose_decoder_panics_is_left_out_unread() {
+    let tmp = common::home_tempdir();
+    let root = tmp.path().join("pictures ‘alike’ café");
+    pictures(&root);
+    std::fs::copy(
+        root.join("it's the original.png"),
+        root.join("broken copy.png"),
+    )
+    .unwrap();
+    let app = app_in(tmp.path());
+    app.thumbnails.register("test", Arc::new(Broken));
+    let args = serde_json::json!({ "root": PathArg::from(root.as_path()) });
+    let plan = match app.dispatch(&Invocation::with_args("cleaners.similar_pictures", &args)) {
+        Ok(Outcome::Plan(plan)) => plan,
+        other => panic!("no plan: {other:?}"),
+    };
+    assert_eq!(
+        trashed(&plan),
+        [
+            root.join("copy “small”.jpg"),
+            root.join("cropped.png"),
+            root.join("same copy.jpg"),
+        ]
+    );
+    let note = plan
+        .note
+        .as_ref()
+        .map(skwir_core::words::Words::english)
+        .unwrap_or_default();
+    assert!(
+        note.contains("1 picture could not be read, and is left out."),
+        "{note}"
+    );
+}
+
 /// Whether a schema, anywhere in it, declares a property `name`.
 fn declares(schema: &serde_json::Value, name: &str) -> bool {
     match schema {
