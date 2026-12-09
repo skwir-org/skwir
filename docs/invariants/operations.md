@@ -540,12 +540,16 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   still, where removing it removes the entry moved (a phone through
   GVfs, issue #37). Every placement's rename (`sys::rename_noreplace`)
   notes what leaves a staging folder of this process, and what is taken
-  back into it (`staging::moving`); the folder's removal leaves an entry
-  listed where one was, under its old name or its new, and the folders
-  holding it (`staging::remove_staged`). A folder that stays so, holding
-  nothing else, is forgotten. On a remote, each placement is written in
-  the folder's note before it is made, so the sweep of what a run that
-  ended left leaves it too.
+  back into it, with where it went (`staging::moving`); the folder's
+  removal leaves an entry listed where one was, under its old name, or
+  its new where it may be the one placed (`staging::may_be`: its kind,
+  size and time those of what is where it went; a name the folder has
+  for an entry of its own, `0`, may be taken), and the folders holding it
+  (`staging::remove_staged`). A folder that stays so, holding nothing
+  else, is forgotten. On a remote, each placement is written in the
+  folder's note before it is made, each record ended so that one cut
+  short is left out (`staging::write_placed`), so the sweep of what a
+  run that ended left leaves it too.
 - A copy holds a lock on its staging folder while it runs. Unlocked
   staging folders are leftovers of a crash or kill: swept by a later copy
   into that destination, and at start for the destinations an earlier run

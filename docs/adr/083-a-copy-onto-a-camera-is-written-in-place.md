@@ -6,7 +6,8 @@ up failed. Amends the staging rule (operations.md, "Staging"; ADR-078).
 Amended 2026-12-09 (a phone through GVfs written in place too; what was
 placed never removed through a staging folder; a link into a device
 followed; issue #37), and after that day's review (what a copy in place
-takes back is what it made).
+takes back is what it made; a staging folder's own entry under a name a
+placed file took goes with it; a note's record cut short left out).
 
 ## Context
 
@@ -146,3 +147,28 @@ takes back is what it made).
     never said it began (`gio`, followed by what it holds open, ADR-135,
     may not have seen it) leaves that partial file there, as a crash
     does, and its step then says the name is taken.
+
+- 2026-12-09, after review, **a staging folder's own entry under a name
+  a placed file took goes with the folder; a note's record cut short is
+  left out.** Staged entries are named `0`, `1`, … (and a plugin's
+  names are its own): a file placed as `3` kept the folder's own entry
+  `3` (a partial kept for Retry, a removal that failed), and the folder,
+  forgotten, was never swept. A record of a note was framed by the `0`
+  that began the next, so one cut inside the name it took read as a
+  placement.
+  - Decided: what was placed is noted with where it went, whole
+    (`Placed::out`, the note's records); the folder's removal leaves an
+    entry under the new name only where it may be the one placed: its
+    kind, size and time those of what is at where it went, or where it
+    went not looked at (`staging::may_be`). An entry listed under its
+    old name is left as before. Each record of a note ends with a `0`
+    (tag, place in the folder, `0`, where it went, `0`), the folder's
+    path too; a record without both is cut short and left out
+    (`staging::placed_in`). No released Skwir wrote the old form (it
+    came after 0.9.2): it is not read.
+  - Consequences: replaces the consequence above that such an entry is
+    left with the name. One that has the size and time of what was
+    placed (the same file copied twice into the folder) is still left,
+    and so is one whose placed file is gone or moved on by the time the
+    folder goes: leaving a file costs less than removing the one placed
+    on a volume that lists it there.

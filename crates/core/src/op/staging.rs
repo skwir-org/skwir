@@ -56,13 +56,14 @@
 //! of a staging folder of this process is noted by the rename that makes
 //! it ([`moving`], every placement's: `sys::rename_noreplace`), and the
 //! folder's removal leaves what is listed under those names, the folders
-//! holding it with it ([`remove_staged`]); a folder left so, holding
-//! nothing else, is forgotten, for no sweep to remove it. On a remote,
+//! holding it with it ([`remove_staged`]): under its new name, unless it
+//! is shown to be another entry than the one placed (a staged one whose
+//! name a placed file took, `0`). A folder left so, holding nothing else,
+//! is forgotten, for no sweep to remove it. On a remote,
 //! each placement is written in the folder's note before it is made, for
 //! a sweep of what a run that ended left to leave it too.
 
 use std::collections::HashMap;
-use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -93,8 +94,8 @@ static PLACED: parking_lot::Mutex<std::collections::BTreeMap<PathBuf, Placed>> =
 /// What was placed out of one staging folder ([`PLACED`]).
 #[derive(Default)]
 struct Placed {
-    /// By where each was in the folder, the name it took where it went.
-    out: HashMap<PathBuf, OsString>,
+    /// By where each was in the folder, where it went.
+    out: HashMap<PathBuf, PathBuf>,
     /// The folder's note, on a remote ([`UnderWay::mark`]): each placement
     /// written there before it is made ([`write_placed`]).
     note: Option<File>,
@@ -619,7 +620,7 @@ fn still_named(file: &File, path: &Path) -> bool {
 /// in a tree of our own making; one open already is left as it is, on a
 /// volume that keeps no modes (a phone's MTP through GVfs refuses any).
 pub(super) fn remove_tree(path: &Path) -> io::Result<()> {
-    remove_but(path, &std::collections::HashSet::new()).map(|_| ())
+    remove_but(path, &HashMap::new()).map(|_| ())
 }
 
 /// What removing a staging folder came to ([`remove_staged`]).
@@ -632,20 +633,25 @@ enum Removed {
 }
 
 /// Remove the staging folder `dir` as [`remove_tree`] does, but what was
-/// placed out of it (`placed`: by where each was in it, the name it took,
+/// placed out of it (`placed`: by where each was in it, where it went,
 /// [`PLACED`]): an entry listed where one was, under its old name or its
 /// new, is left, and the folders holding it with it. A volume that lists
 /// an entry moved out of a folder there still removes the entry moved
-/// when that is removed (a phone through GVfs, issue #37). Linear in what
-/// it holds.
-fn remove_staged(dir: &Path, placed: &HashMap<PathBuf, OsString>) -> io::Result<Removed> {
-    let mut left = std::collections::HashSet::with_capacity(placed.len() * 2);
-    for (within, name) in placed {
+/// when that is removed (a phone through GVfs, issue #37). Under its new
+/// name, it is left unless it is shown to be another ([`may_be`]): a name
+/// a placed file took may be one of the folder's own (`0`, `batch-2`),
+/// whose entry would stay, and the folder with it, forgotten. Linear in
+/// what it holds.
+fn remove_staged(dir: &Path, placed: &HashMap<PathBuf, PathBuf>) -> io::Result<Removed> {
+    let mut left = HashMap::with_capacity(placed.len() * 2);
+    for within in placed.keys() {
+        left.insert(dir.join(within), None);
+    }
+    for (within, to) in placed {
         let was = dir.join(within);
-        if let Some(folder) = was.parent() {
-            left.insert(folder.join(name));
+        if let (Some(folder), Some(name)) = (was.parent(), to.file_name()) {
+            left.entry(folder.join(name)).or_insert(Some(to.as_path()));
         }
-        left.insert(was);
     }
     Ok(if remove_but(dir, &left)? {
         Removed::Placed
@@ -654,9 +660,33 @@ fn remove_staged(dir: &Path, placed: &HashMap<PathBuf, OsString>) -> io::Result<
     })
 }
 
-/// Remove the tree at `path` but the entries `left` names: true when it
-/// stays for them, its folder not removed once all else was.
-fn remove_but(path: &Path, left: &std::collections::HashSet<PathBuf>) -> io::Result<bool> {
+/// Whether `listed`, an entry of a staging folder named as what was placed
+/// at `placed` is, may be that entry listed where it was: unless its kind,
+/// size or time is not that of what is at `placed`. Where `placed` cannot
+/// be looked at, or is no path (a note's record cut short), it may be.
+fn may_be(listed: &Path, placed: &Path) -> bool {
+    let seconds = |meta: &std::fs::Metadata| {
+        meta.modified()
+            .ok()
+            .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|at| at.as_secs())
+    };
+    let (Ok(listed), true, Ok(placed)) = (
+        std::fs::symlink_metadata(listed),
+        placed.is_absolute(),
+        std::fs::symlink_metadata(placed),
+    ) else {
+        return true;
+    };
+    listed.file_type() == placed.file_type()
+        && (listed.is_dir()
+            || (listed.len() == placed.len() && seconds(&listed) == seconds(&placed)))
+}
+
+/// Remove the tree at `path` but the entries `left` names (each where it
+/// may be what was placed at the path given, if one is: [`may_be`]): true
+/// when it stays for them, its folder not removed once all else was.
+fn remove_but(path: &Path, left: &HashMap<PathBuf, Option<&Path>>) -> io::Result<bool> {
     let metadata = std::fs::symlink_metadata(path)?;
     if !metadata.is_dir() {
         std::fs::remove_file(path)?;
@@ -669,7 +699,9 @@ fn remove_but(path: &Path, left: &std::collections::HashSet<PathBuf>) -> io::Res
     let mut stays = false;
     for entry in std::fs::read_dir(path)? {
         let entry = entry?.path();
-        if left.contains(&entry) {
+        if let Some(placed) = left.get(&entry)
+            && placed.is_none_or(|placed| may_be(&entry, placed))
+        {
             stays = true;
             continue;
         }
@@ -685,7 +717,7 @@ fn remove_but(path: &Path, left: &std::collections::HashSet<PathBuf>) -> io::Res
 
 /// What was placed out of the staging folder `dir`, the folder forgotten
 /// ([`PLACED`]).
-fn forget(dir: &Path) -> HashMap<PathBuf, OsString> {
+fn forget(dir: &Path) -> HashMap<PathBuf, PathBuf> {
     PLACED
         .lock()
         .remove(dir)
@@ -708,14 +740,13 @@ pub(super) fn moving(
     if !names_staging(from) && !names_staging(to) {
         return rename();
     }
-    let name = to.file_name().unwrap_or_default();
     let out = {
         let mut placed = PLACED.lock();
         let out = inside(&placed, from).filter(|(folder, _)| !to.starts_with(folder));
         if let Some((folder, within)) = &out
             && let Some(entry) = placed.get_mut(folder)
         {
-            write_placed(entry, b'+', within, name);
+            write_placed(entry, b'+', within, to);
         }
         out
     };
@@ -725,9 +756,9 @@ pub(super) fn moving(
         && let Some(entry) = placed.get_mut(&folder)
     {
         if renamed.is_ok() {
-            entry.out.insert(within, name.to_owned());
+            entry.out.insert(within, to.to_path_buf());
         } else {
-            write_placed(entry, b'-', &within, OsStr::new(""));
+            write_placed(entry, b'-', &within, Path::new(""));
         }
     }
     if renamed.is_ok()
@@ -735,7 +766,7 @@ pub(super) fn moving(
         && let Some(entry) = placed.get_mut(&folder)
         && entry.out.remove(&within).is_some()
     {
-        write_placed(entry, b'-', &within, OsStr::new(""));
+        write_placed(entry, b'-', &within, Path::new(""));
     }
     renamed
 }
@@ -760,18 +791,21 @@ fn inside(
 }
 
 /// Write in a staging folder's note that what was at `within` in it is
-/// placed as `name` (`+`), or is not (`-`: back, or never moved). Where
-/// it cannot be, the note says nothing more, its folder named no more
-/// (emptied: a sweep forgets it): a sweep that knew not what was placed
-/// could remove it.
-fn write_placed(placed: &mut Placed, tag: u8, within: &Path, name: &OsStr) {
+/// placed at `to` (`+`), or is not (`-`: back, or never moved): a record
+/// of its own after the folder's path ([`UnderWay::mark`]), its tag,
+/// `within`, `0`, `to`, `0`, so that one cut short is known so
+/// ([`placed_in`]). Where it cannot be written, the note says nothing
+/// more, its folder named no more (emptied: a sweep forgets it): a sweep
+/// that knew not what was placed could remove it.
+fn write_placed(placed: &mut Placed, tag: u8, within: &Path, to: &Path) {
     let Some(note) = placed.note.as_mut() else {
         return;
     };
-    let mut record = vec![0, tag];
+    let mut record = vec![tag];
     record.extend_from_slice(within.as_os_str().as_encoded_bytes());
     record.push(0);
-    record.extend_from_slice(name.as_encoded_bytes());
+    record.extend_from_slice(to.as_os_str().as_encoded_bytes());
+    record.push(0);
     if let Err(e) = note.write_all(&record) {
         tracing::warn!("a staging folder's note is emptied, its folder left: {e}");
         let _ = note.set_len(0);
@@ -780,20 +814,25 @@ fn write_placed(placed: &mut Placed, tag: u8, within: &Path, name: &OsStr) {
 }
 
 /// What a note says was placed out of its folder ([`write_placed`]), its
-/// records after its folder's path: by where each was, the name it took.
-/// A record cut short (its run ended as it wrote) is left out: it was
-/// written before its placement began.
-fn placed_in(records: &[u8]) -> HashMap<PathBuf, OsString> {
+/// records after its folder's path: by where each was, where it went. A
+/// record cut short (its run ended as it wrote), its `0`s not both
+/// written, is left out: it was written before its placement began.
+fn placed_in(records: &[u8]) -> HashMap<PathBuf, PathBuf> {
     let mut out = HashMap::new();
-    let mut parts = records.split(|b| *b == 0);
-    while let (Some(at), Some(name)) = (parts.next(), parts.next()) {
+    let mut parts = records
+        .split_inclusive(|b| *b == 0)
+        .map_while(|part| part.strip_suffix(&[0]));
+    while let (Some(at), Some(to)) = (parts.next(), parts.next()) {
         let Some((&tag, within)) = at.split_first() else {
             continue;
         };
         let within = PathBuf::from(crate::os_path::from_bytes(within.to_vec()));
         match tag {
             b'+' => {
-                out.insert(within, crate::os_path::from_bytes(name.to_vec()));
+                out.insert(
+                    within,
+                    PathBuf::from(crate::os_path::from_bytes(to.to_vec())),
+                );
             }
             b'-' => {
                 out.remove(&within);
@@ -905,9 +944,12 @@ impl UnderWay {
             .tempfile_in(&self.dir)
             .ok()?;
         // Locked before it says anything: a sweep never reads half of it.
+        // The path ends with a `0`, before what is placed out of it
+        // ([`write_placed`]).
         mark.as_file().try_lock().ok()?;
-        mark.write_all(dest_dir.as_os_str().as_encoded_bytes())
-            .ok()?;
+        let mut path = dest_dir.as_os_str().as_encoded_bytes().to_vec();
+        path.push(0);
+        mark.write_all(&path).ok()?;
         Some(mark)
     }
 
@@ -1265,29 +1307,79 @@ mod tests {
         assert!(!under_way.notes_under(&dest), "forgotten");
     }
 
-    /// A note's records read back: a placement taken back is one no more,
-    /// and one cut short as its run ended (written before its rename) is
-    /// left out.
+    /// A note's records read back as they were written ([`write_placed`]),
+    /// the note cut at each of its bytes as a run that ends as it writes
+    /// leaves it: what was placed is what the records written whole say, a
+    /// placement taken back one no more; a record cut short, in its place
+    /// in the folder or in where it went, is left out (it was written
+    /// before its rename).
     #[test]
     fn a_note_says_what_was_placed() {
-        let mut records = Vec::new();
-        for (tag, within, name) in [
-            (b'+', "0", "it's a.jpg"),
-            (b'+', "1", "b"),
-            (b'-', "1", ""),
-            (b'+', "batch-2/c\nd", "c\nd"),
-        ] {
-            records.push(tag);
-            records.extend_from_slice(within.as_bytes());
-            records.push(0);
-            records.extend_from_slice(name.as_bytes());
-            records.push(0);
+        let tmp = scratch();
+        let under_way = UnderWay::new(tmp.path().join("cache"));
+        let dest = tmp.path().join("phone");
+        let note = under_way.mark(&dest.join(".skwir-copy-noted")).unwrap();
+        let mut placed = Placed {
+            out: HashMap::new(),
+            note: Some(note.as_file().try_clone().unwrap()),
+        };
+        let records = [
+            (b'+', "0", dest.join("it's a.jpg")),
+            (b'+', "1", dest.join("b")),
+            (b'-', "1", PathBuf::new()),
+            (b'+', "batch-2/c\nd", dest.join("c\nd")),
+            (b'+', "3", dest.join("a longer name.txt")),
+        ];
+        let mut ends = Vec::new();
+        for (tag, within, to) in &records {
+            write_placed(&mut placed, *tag, Path::new(within), to);
+            ends.push(note.as_file().metadata().unwrap().len());
         }
-        records.extend_from_slice(b"+3");
-        let placed = placed_in(&records);
-        assert_eq!(placed.len(), 2, "{placed:?}");
-        assert_eq!(placed[Path::new("0")], OsStr::new("it's a.jpg"));
-        assert_eq!(placed[Path::new("batch-2/c\nd")], OsStr::new("c\nd"));
+        let bytes = std::fs::read(note.path()).unwrap();
+        // What `noted` reads: the records after the folder's path.
+        let header = bytes.iter().position(|b| *b == 0).unwrap() + 1;
+        assert_eq!(
+            &bytes[..header - 1],
+            dest.join(".skwir-copy-noted")
+                .as_os_str()
+                .as_encoded_bytes()
+        );
+        for cut in header..=bytes.len() {
+            let mut whole = HashMap::new();
+            for ((tag, within, to), &end) in records.iter().zip(&ends) {
+                if end > cut as u64 {
+                    break;
+                }
+                if *tag == b'+' {
+                    whole.insert(PathBuf::from(within), to.clone());
+                } else {
+                    whole.remove(Path::new(within));
+                }
+            }
+            assert_eq!(placed_in(&bytes[header..cut]), whole, "cut at {cut}");
+        }
+    }
+
+    /// A file placed under a name the staging folder has for one of its
+    /// own (`3`, numbered files), on a volume that lists nothing moved out
+    /// of a folder there: the folder's own entry of that name, another
+    /// than the one placed (what a copy cut short left of a file), goes
+    /// with the folder, which is never left forgotten.
+    #[test]
+    fn a_name_a_placed_file_takes_in_its_staging_folder_leaves_nothing() {
+        let tmp = scratch();
+        let dest = tmp.path().join("numbered");
+        std::fs::create_dir(&dest).unwrap();
+        let staging = Staging::new(&dest, None).unwrap();
+        let folder = staging.path().to_path_buf();
+        std::fs::write(folder.join("0"), b"placed whole").unwrap();
+        std::fs::write(folder.join("3"), b"half").unwrap();
+        let placed = dest.join("3");
+        staging.place(&folder.join("0"), &placed).unwrap();
+        staging.remove().unwrap();
+        assert!(!folder.exists(), "removed whole");
+        assert_eq!(std::fs::read(&placed).unwrap(), b"placed whole");
+        assert!(PLACED.lock().get(&folder).is_none());
     }
 
     /// A staging folder let go of with its volume, out of reach as it goes
