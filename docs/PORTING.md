@@ -578,9 +578,12 @@ Left:
   pointer's Ctrl gestures (Ctrl+click, Ctrl+wheel, a band kept) are Cmd
   there. Ctrl is kept on a Mac where macOS reserves Cmd or gives it another
   meaning (Cmd+H hides an app, Cmd+Space is Spotlight, Ctrl+arrows switch
-  Spaces), for the terminal's keys, Ctrl+Tab, and word moves (a Mac's are
-  Option+arrows: not done). Compiled for Windows, never for a Mac
-  (skwir-ui).
+  Spaces), for the terminal's keys and Ctrl+Tab. A text field's keys are a
+  Mac field's there (issue #38, `input::bindings_for`, its table tested on
+  Linux): Option goes by words, Cmd to the line's ends (Cmd+Backspace
+  deletes to the start), and Control-A, E, B, F, H, D and K act as in
+  every Mac field; never pressed on a Mac. Compiled for Windows, never for
+  a Mac (skwir-ui).
 - **The screen kept awake** during a slideshow or a film is gpui patch
   0023: Wayland's idle inhibitor and X11's screen saver, tried on Linux;
   Windows' display requirement, compiled only; nothing on a Mac yet (an

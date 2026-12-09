@@ -29707,3 +29707,26 @@ its source in its step, before the plan's staging folder goes.
 - **Not run:** a real phone (the one at hand, a Pixel 5, kept every
   staged copy in October's `mtp-check`), `test-windows`,
   `release-check`.
+
+## 2026-12-09: a Mac's text fields take a Mac's keys (issue #38)
+
+Reported (issue #38, macOS 27 on Apple silicon): a field's words went by
+Ctrl (Ctrl+Backspace), not Option. A field's keys were Linux's on every
+system; gpui hands a Mac's text commands (`doCommandBySelector:`) back
+as keystrokes, so only a binding makes them work.
+
+- **Built:** a field's keys are its system's (`input::bindings_for`): on
+  a Mac Option and the arrows, Backspace and Delete go by words, Cmd and
+  the arrows to the ends (Cmd+Backspace deletes to the start, a new
+  action, as Control-K deletes to the end), and Control-A, E, B, F, H, D
+  and K act as in every Mac field; Ctrl and the arrows, Mission
+  Control's there, are no field's. Linux and Windows unchanged. Ctrl+Y
+  stays the field's Redo on a Mac too: the window's Ctrl+Y redoes a file
+  operation there as elsewhere. PORTING and the Mac checklist say so.
+- **Checked:** `a_fields_keys_are_its_systems` reads the table for
+  Linux, Windows and a Mac on Linux (each key's action, none bound
+  twice); the field's, the keymap's, the overview's and Settings' key
+  tests (70); with #39's change, `just lint`, `check-cross` and the
+  default members' suite (5,176 passed, 49 skipped).
+- **Not run:** a Mac (skwir-ui is compiled for Windows only, never for
+  a Mac); the reporter is asked to try.

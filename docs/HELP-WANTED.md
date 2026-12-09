@@ -125,6 +125,9 @@ start a program that is gone.
    a Mac (PORTING section 8).
 8. **Keys** (try). Cmd is the standard modifier; Ctrl where macOS keeps Cmd
    for itself (PORTING "10–15"). Report shortcuts that do the wrong thing.
+   In a text field (the address, a rename), Option and the arrows or
+   Backspace go by words, Cmd and the arrows to the ends, Cmd+Backspace
+   deletes to the start, and Control-A, E, K act as in TextEdit's fields.
    A drag's copy modifier should be Option (not done).
 9. **Isolation** (code). Converters (LibreOffice, Pandoc, ImageMagick) and
    plugins from outside run under `sandbox-exec` with Skwir's profile

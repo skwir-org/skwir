@@ -3,8 +3,9 @@
 //! Modeled on gpui's `examples/input.rs`.
 //!
 //! Its words are a person's in any script (`skwir_core::segment`, ICU4X's):
-//! Ctrl and the arrows, Ctrl+Backspace and Ctrl+Delete go by them, a double
-//! click selects one and a drag after it goes on a word at a time, a triple
+//! Ctrl and the arrows, Ctrl+Backspace and Ctrl+Delete go by them (Option's
+//! on a Mac, whose fields' keys it has: `bindings_for`), a double click
+//! selects one and a drag after it goes on a word at a time, a triple
 //! click selects the whole text, and a screen reader is told where each
 //! begins. Chinese, Japanese and Thai, written without spaces, are words
 //! as English is. A secret is one word: nothing tells where its words are.
@@ -60,6 +61,8 @@ actions!(
         Redo,
         DeleteWordLeft,
         DeleteWordRight,
+        DeleteToStart,
+        DeleteToEnd,
         OpenMenu,
     ]
 );
@@ -67,41 +70,82 @@ actions!(
 /// Key context every text input renders with.
 pub const KEY_CONTEXT: &str = "TextInput";
 
-/// A binding of Skwir's own keys whose `secondary-` is this system's
-/// (`KeyBinding::new` takes none).
-fn for_os<A: gpui::Action>(keys: &'static str, action: A, context: Option<&str>) -> KeyBinding {
-    crate::keymap::binding(keys, action, context).expect("Skwir's own keys parse")
+/// A binding of a field's own `keys` as `os` reads them (`secondary-` its
+/// own) to `action`, in [`KEY_CONTEXT`].
+fn bind<A: gpui::Action>(keys: &str, action: A, os: gpui::OperatingSystem) -> KeyBinding {
+    KeyBinding::new_for_os(keys, action, Some(KEY_CONTEXT), os).expect("a field's own keys parse")
 }
 
-/// Bindings for the input's own actions, scoped to [`KEY_CONTEXT`].
+/// Bindings for the input's own actions, scoped to [`KEY_CONTEXT`], as
+/// this system's fields have them.
 pub fn key_bindings() -> Vec<KeyBinding> {
-    let c = Some(KEY_CONTEXT);
+    bindings_for(crate::keymap::HOST_OS)
+}
+
+/// A field's keys as `os`'s own fields have them (issue #38): words by
+/// Ctrl on Linux and Windows; on a Mac by Option, the line's ends by Cmd
+/// (Cmd+Backspace deleting to the start), and the Control keys every
+/// Mac field has (Control-A and Control-E to the ends, Control-B and
+/// Control-F a character, Control-H and Control-D deleting one,
+/// Control-K deleting to the end). Ctrl and the arrows are Mission
+/// Control's there.
+fn bindings_for(os: gpui::OperatingSystem) -> Vec<KeyBinding> {
     let mut bindings = vec![
-        KeyBinding::new("backspace", Backspace, c),
-        KeyBinding::new("left", Left, c),
-        KeyBinding::new("right", Right, c),
-        KeyBinding::new("shift-left", SelectLeft, c),
-        KeyBinding::new("shift-right", SelectRight, c),
-        KeyBinding::new("ctrl-left", WordLeft, c),
-        KeyBinding::new("ctrl-right", WordRight, c),
-        KeyBinding::new("ctrl-shift-left", SelectWordLeft, c),
-        KeyBinding::new("ctrl-shift-right", SelectWordRight, c),
-        KeyBinding::new("home", Home, c),
-        KeyBinding::new("end", End, c),
-        KeyBinding::new("shift-home", SelectHome, c),
-        KeyBinding::new("shift-end", SelectEnd, c),
-        KeyBinding::new("ctrl-backspace", DeleteWordLeft, c),
-        KeyBinding::new("ctrl-delete", DeleteWordRight, c),
-        // The field's own undo, before the window's (the file operations').
-        KeyBinding::new("ctrl-y", Redo, c),
-        KeyBinding::new("enter", Submit, c),
-        KeyBinding::new("escape", Cancel, c),
+        bind("backspace", Backspace, os),
+        bind("left", Left, os),
+        bind("right", Right, os),
+        bind("shift-left", SelectLeft, os),
+        bind("shift-right", SelectRight, os),
+        bind("home", Home, os),
+        bind("end", End, os),
+        bind("shift-home", SelectHome, os),
+        bind("shift-end", SelectEnd, os),
+        // The field's own redo, before the window's (the file operations',
+        // Ctrl+Y on every system).
+        bind("ctrl-y", Redo, os),
+        bind("enter", Submit, os),
+        bind("escape", Cancel, os),
         // The field's menu from the keyboard, as the files' is.
-        KeyBinding::new("menu", OpenMenu, c),
-        KeyBinding::new("shift-f10", OpenMenu, c),
+        bind("menu", OpenMenu, os),
+        bind("shift-f10", OpenMenu, os),
     ];
+    if os == gpui::OperatingSystem::Mac {
+        bindings.extend([
+            bind("alt-left", WordLeft, os),
+            bind("alt-right", WordRight, os),
+            bind("alt-shift-left", SelectWordLeft, os),
+            bind("alt-shift-right", SelectWordRight, os),
+            bind("alt-backspace", DeleteWordLeft, os),
+            bind("alt-delete", DeleteWordRight, os),
+            bind("cmd-left", Home, os),
+            bind("cmd-right", End, os),
+            bind("cmd-up", Home, os),
+            bind("cmd-down", End, os),
+            bind("cmd-shift-left", SelectHome, os),
+            bind("cmd-shift-right", SelectEnd, os),
+            bind("cmd-shift-up", SelectHome, os),
+            bind("cmd-shift-down", SelectEnd, os),
+            bind("cmd-backspace", DeleteToStart, os),
+            bind("ctrl-a", Home, os),
+            bind("ctrl-e", End, os),
+            bind("ctrl-b", Left, os),
+            bind("ctrl-f", Right, os),
+            bind("ctrl-h", Backspace, os),
+            bind("ctrl-d", Delete, os),
+            bind("ctrl-k", DeleteToEnd, os),
+        ]);
+    } else {
+        bindings.extend([
+            bind("ctrl-left", WordLeft, os),
+            bind("ctrl-right", WordRight, os),
+            bind("ctrl-shift-left", SelectWordLeft, os),
+            bind("ctrl-shift-right", SelectWordRight, os),
+            bind("ctrl-backspace", DeleteWordLeft, os),
+            bind("ctrl-delete", DeleteWordRight, os),
+        ]);
+    }
     // What its menu does, by the keys its rows say (`Edit::keys`).
-    bindings.extend(Edit::ALL.into_iter().map(|edit| edit.bound(c)));
+    bindings.extend(Edit::ALL.into_iter().map(|edit| edit.bound(os)));
     bindings
 }
 
@@ -148,17 +192,17 @@ impl Edit {
         }
     }
 
-    /// Its keys, bound to the field's action for it.
-    fn bound(self, context: Option<&str>) -> KeyBinding {
+    /// Its keys as `os` reads them, bound to the field's action for it.
+    fn bound(self, os: gpui::OperatingSystem) -> KeyBinding {
         let keys = self.keys();
         match self {
-            Edit::Undo => for_os(keys, Undo, context),
-            Edit::Redo => for_os(keys, Redo, context),
-            Edit::Cut => for_os(keys, Cut, context),
-            Edit::Copy => for_os(keys, Copy, context),
-            Edit::Paste => for_os(keys, Paste, context),
-            Edit::Delete => for_os(keys, Delete, context),
-            Edit::SelectAll => for_os(keys, SelectAll, context),
+            Edit::Undo => bind(keys, Undo, os),
+            Edit::Redo => bind(keys, Redo, os),
+            Edit::Cut => bind(keys, Cut, os),
+            Edit::Copy => bind(keys, Copy, os),
+            Edit::Paste => bind(keys, Paste, os),
+            Edit::Delete => bind(keys, Delete, os),
+            Edit::SelectAll => bind(keys, SelectAll, os),
         }
     }
 
@@ -1048,6 +1092,22 @@ impl TextInput {
     ) {
         if self.selected_range.is_empty() {
             self.select_to(self.next_word(self.cursor_offset()), cx);
+        }
+        self.replace_text_in_range(None, "", window, cx);
+    }
+
+    /// A Mac's Cmd+Backspace: what is selected, else all before the caret.
+    fn delete_to_start(&mut self, _: &DeleteToStart, window: &mut Window, cx: &mut Context<Self>) {
+        if self.selected_range.is_empty() {
+            self.select_to(0, cx);
+        }
+        self.replace_text_in_range(None, "", window, cx);
+    }
+
+    /// A Mac's Control-K: what is selected, else all after the caret.
+    fn delete_to_end(&mut self, _: &DeleteToEnd, window: &mut Window, cx: &mut Context<Self>) {
+        if self.selected_range.is_empty() {
+            self.select_to(self.content.len(), cx);
         }
         self.replace_text_in_range(None, "", window, cx);
     }
@@ -2130,6 +2190,8 @@ impl Render for TextInput {
             .on_action(cx.listener(Self::redo))
             .on_action(cx.listener(Self::delete_word_left))
             .on_action(cx.listener(Self::delete_word_right))
+            .on_action(cx.listener(Self::delete_to_start))
+            .on_action(cx.listener(Self::delete_to_end))
             .on_action(cx.listener(Self::open_menu))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::on_right_down))
@@ -2313,6 +2375,74 @@ mod tests {
                 bound[0].action().partial_eq(edit.action().as_ref()),
                 "{edit:?}: its keys run its action"
             );
+        }
+    }
+
+    /// A field's keys are its system's (issue #38): on a Mac Option goes
+    /// by words, Cmd to the line's ends, and the Control keys of every Mac
+    /// field act there; elsewhere Ctrl goes by words. No keys run two
+    /// actions.
+    #[test]
+    fn a_fields_keys_are_its_systems() {
+        use gpui::Action as _;
+        use gpui::OperatingSystem::{Linux, Mac, Windows};
+        let runs = |os, keys: &str| -> Vec<&'static str> {
+            let stroke =
+                gpui::KeyBinding::new_for_os(keys, gpui::NoAction, Some(super::KEY_CONTEXT), os)
+                    .unwrap();
+            super::bindings_for(os)
+                .iter()
+                .filter(|binding| binding.keystrokes() == stroke.keystrokes())
+                .map(|binding| binding.action().name())
+                .collect()
+        };
+        let mac = [
+            ("alt-left", super::WordLeft.name()),
+            ("alt-shift-right", super::SelectWordRight.name()),
+            ("alt-backspace", super::DeleteWordLeft.name()),
+            ("alt-delete", super::DeleteWordRight.name()),
+            ("cmd-left", super::Home.name()),
+            ("cmd-shift-right", super::SelectEnd.name()),
+            ("cmd-backspace", super::DeleteToStart.name()),
+            ("ctrl-a", super::Home.name()),
+            ("ctrl-e", super::End.name()),
+            ("ctrl-h", super::Backspace.name()),
+            ("ctrl-d", super::Delete.name()),
+            ("ctrl-k", super::DeleteToEnd.name()),
+            ("cmd-a", super::SelectAll.name()),
+            ("cmd-z", super::Undo.name()),
+        ];
+        for (keys, action) in mac {
+            assert_eq!(runs(Mac, keys), [action], "a Mac's {keys}");
+        }
+        for keys in ["ctrl-left", "ctrl-backspace", "ctrl-delete"] {
+            assert!(runs(Mac, keys).is_empty(), "a Mac's {keys}: not a field's");
+        }
+        for os in [Linux, Windows] {
+            let theirs = [
+                ("ctrl-left", super::WordLeft.name()),
+                ("ctrl-shift-right", super::SelectWordRight.name()),
+                ("ctrl-backspace", super::DeleteWordLeft.name()),
+                ("ctrl-delete", super::DeleteWordRight.name()),
+                ("ctrl-a", super::SelectAll.name()),
+                ("ctrl-z", super::Undo.name()),
+            ];
+            for (keys, action) in theirs {
+                assert_eq!(runs(os, keys), [action], "{os:?}'s {keys}");
+            }
+            for keys in ["alt-left", "alt-backspace", "ctrl-k", "ctrl-e"] {
+                assert!(runs(os, keys).is_empty(), "{os:?}'s {keys}: not a field's");
+            }
+        }
+        for os in [Linux, Windows, Mac] {
+            let bindings = super::bindings_for(os);
+            for binding in &bindings {
+                let same = bindings
+                    .iter()
+                    .filter(|other| other.keystrokes() == binding.keystrokes())
+                    .count();
+                assert_eq!(same, 1, "{os:?}: {:?} bound once", binding.keystrokes());
+            }
         }
     }
 
