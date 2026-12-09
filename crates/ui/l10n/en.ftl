@@ -8087,6 +8087,15 @@ status_loading_items = Loading… { $count ->
 # A pane's footer while a filter looks in the folders below for what it matches: how many items it shows so far (3 of 12 items).
 status_looking = { $items } · Looking in folders…
 
+# In a search's footer, after what answered it, when a search by meaning (about: or like:) stopped asking its index for more files before enough of them matched the rest of the search: files it did not look at may match too. Its tooltip says how many it looked at and what finds more.
+status_more_may_match = more may match
+
+# The tooltip of a search footer's "more may match"; count: how many of the files the index of meaning ranks nearest the search looked at (51,200).
+status_more_may_match_tip = { $count ->
+        [one] Only the { $count } file nearest by meaning was looked at, and files past it may match the rest of the search too: search a smaller folder, or describe what you look for in other words, to find them.
+       *[other] Only the { $count } files nearest by meaning were looked at, and files past them may match the rest of the search too: search a smaller folder, or describe what you look for in other words, to find them.
+    }
+
 # In a search's footer, after its count, when the search went through the folders one by one because the index that would answer it is not installed (skwird). Its tooltip says why; a click opens Settings at Index, where the window offers Settings.
 status_no_index = no index
 

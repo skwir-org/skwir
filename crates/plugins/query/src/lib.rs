@@ -2373,6 +2373,55 @@ mod tests {
         );
     }
 
+    /// A search by meaning that asked its index no deeper while the index
+    /// may rank more says so to agents: `entries`' `index` says how many of
+    /// the files nearest by meaning it looked at (`nearest`), more may pass
+    /// (ADR-094, amended 2026-12-09).
+    #[test]
+    fn a_search_by_meaning_asked_no_deeper_says_so_to_agents() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("l'été ü");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(root.join("bill é.pdf"), "x").unwrap();
+        let real = skwir_core::os_path::canonical(&root).unwrap();
+        // The one file there ranked first, then hidden files the search
+        // leaves out: none of those passes, every round asks for more.
+        let hidden =
+            (0..provider::MEANING_DEEPEST).map(|i| (real.join(format!(".{i} ü.pdf")), 0.5));
+        let ranked = std::iter::once((real.join("bill é.pdf"), 1.0))
+            .chain(hidden)
+            .collect();
+        let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
+        app.plugins.add(Arc::new(QueryPlugin::default()), &app);
+        app.hints.register("test", Arc::new(Ranking(ranked)));
+        let pane = app.workspace.read().active_id();
+        app.dispatch(&Invocation::with_args(
+            "query.search",
+            &serde_json::json!({ "expr": "about:bills", "root": root }),
+        ))
+        .unwrap();
+        // Tens of thousands of paths ranked: seconds in a debug build, more
+        // under Wine.
+        assert!(app.pump_until_complete(pane, Duration::from_secs(120)));
+        let Outcome::Value(answer) = app
+            .dispatch(&Invocation::with_args("entries", &serde_json::json!({})))
+            .unwrap()
+        else {
+            panic!("entries answers a value");
+        };
+        assert_eq!(answer["total"], 1);
+        assert_eq!(
+            answer["index"],
+            serde_json::json!({
+                "by": "the index of meaning",
+                "proof": "not_covered",
+                "at": null,
+                "why": "outside",
+                "nearest": 51_200,
+            })
+        );
+    }
+
     /// A terminal or a command run from a search works in the folder that
     /// holds the selection: the search itself is no folder.
     #[test]
@@ -3578,6 +3627,7 @@ mod tests {
                 by: plocate::by(),
                 proof: Proof::AsOf { at: Some(updated) },
                 unread: 0,
+                nearest: None,
             })
         );
         assert_eq!(

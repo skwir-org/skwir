@@ -213,6 +213,13 @@ pub struct RestsOn {
     /// it named that the search could not read either (past what it
     /// reads, denied, a line too long). Said where it is shown.
     pub unread: u64,
+    /// How many of the files its index ranks nearest a search by meaning
+    /// looked at, where it asked no deeper (ADR-094, amended 2026-12-09)
+    /// while the index may rank more and fewer than the answer shows at
+    /// most passed its other terms: more may pass past them, which a
+    /// smaller folder or other words find. Said where it is shown. `None`
+    /// for every other answer.
+    pub nearest: Option<u64>,
 }
 
 /// What an open location streams. Every variant is a batch.
@@ -5569,6 +5576,7 @@ mod tests {
                 at: Some(std::time::SystemTime::UNIX_EPOCH),
             },
             unread: 0,
+            nearest: None,
         };
         let before = listing.version();
         assert!(listing.apply(ListingEvent::RestsOn(Some(as_of.clone()))));

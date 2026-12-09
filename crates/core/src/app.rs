@@ -5218,8 +5218,9 @@ fn say_left_out(answer: &mut serde_json::Value, left_out: usize) {
 /// `as_of`; `at` in seconds since 1970; `not_covered` for a search by
 /// meaning under a folder its index has not read all of, with `why`,
 /// `coverage::Why::word`: `unread`, `outside`, or why it leaves the folder
-/// out), and `as_of` as it always said, for a snapshot; one a walk gave
-/// says nothing (ADR-150, 1).
+/// out; `nearest` for a search by meaning that asked its index no deeper
+/// while it may rank more, `RestsOn::nearest`), and `as_of` as it always
+/// said, for a snapshot; one a walk gave says nothing (ADR-150, 1).
 fn say_rests_on(answer: &mut serde_json::Value, rests_on: Option<&crate::location::RestsOn>) {
     use crate::coverage::Proof;
     let (Some(rests_on), Some(answer)) = (rests_on, answer.as_object_mut()) else {
@@ -5248,6 +5249,11 @@ fn say_rests_on(answer: &mut serde_json::Value, rests_on: Option<&crate::locatio
     // The files it could not read, which the answer did not look into.
     if rests_on.unread > 0 {
         index["unread"] = rests_on.unread.into();
+    }
+    // A search by meaning that looked at the files its index ranks
+    // nearest, this many, and asked no deeper: more may pass past them.
+    if let Some(nearest) = rests_on.nearest {
+        index["nearest"] = nearest.into();
     }
     answer.insert("index".into(), index);
     if proof == "as_of" {
@@ -6655,7 +6661,7 @@ mod builtin {
                 note = "An action's name, for scripts and agents."
             ),
             words!(
-                app_entries_description = "What a pane shows, in its order (sorted, filtered, with the folders opened in place), or with `location` what a folder holds, listed without showing it: each entry's id, name, path, kind, size and modification time (seconds since 1970), and whether it is selected; from `offset`, at most `limit`. `complete: false`: the listing was still arriving, ask again. `index`, when present: an index gave the answer (`by` says which; `proof` how far it is proven: `live`, the files as they are, `checked`, compared with its folders at `at`, or `as_of`, as of `at`, so a file made, renamed or removed since is not in it; `at` in seconds since 1970). `as_of`, when present: the answer is an index's as of its last update (`by` says which, `updated` when, in seconds since 1970). `excluded`, when present: how many files and folders below the root the search walked past (the folders left out in Settings › Exclusions, caches, trash, network folders); `excluded:yes` in the search walks those folders too",
+                app_entries_description = "What a pane shows, in its order (sorted, filtered, with the folders opened in place), or with `location` what a folder holds, listed without showing it: each entry's id, name, path, kind, size and modification time (seconds since 1970), and whether it is selected; from `offset`, at most `limit`. `complete: false`: the listing was still arriving, ask again. `index`, when present: an index gave the answer (`by` says which; `proof` how far it is proven: `live`, the files as they are, `checked`, compared with its folders at `at`, or `as_of`, as of `at`, so a file made, renamed or removed since is not in it; `at` in seconds since 1970; `nearest`, when present: a search by meaning looked only at that many of the files its index ranks nearest, and more may match past them, which a search of a smaller folder or with other words finds). `as_of`, when present: the answer is an index's as of its last update (`by` says which, `updated` when, in seconds since 1970). `excluded`, when present: how many files and folders below the root the search walked past (the folders left out in Settings › Exclusions, caches, trash, network folders); `excluded:yes` in the search walks those folders too",
                 note = "kind: whether an entry is a file, a folder or a link, the field's name in the answer."
             ),
             |a, app| {

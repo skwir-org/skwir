@@ -241,6 +241,36 @@ fn rests_on_said(rests_on: &RestsOn, now: &jiff::ZonedDateTime) -> (Words, Words
     }
 }
 
+/// What the footer says of a search by meaning that asked its index no
+/// deeper while the index may rank more, and fewer files than it shows at
+/// most passed its other terms (`RestsOn::nearest`, ADR-094, amended
+/// 2026-12-09), and its tooltip: how many of the files nearest by meaning
+/// it looked at, and what finds more.
+fn nearest_said(nearest: u64) -> (Words, Words) {
+    (
+        words!(
+            status_more_may_match = "more may match",
+            note = "In a search's footer, after what answered it, when a search by meaning \
+                    (about: or like:) stopped asking its index for more files before enough of \
+                    them matched the rest of the search: files it did not look at may match too. \
+                    Its tooltip says how many it looked at and what finds more."
+        ),
+        words!(
+            status_more_may_match_tip = "{ $count ->
+                [one] Only the { $count } file nearest by meaning was looked at, and files past \
+                it may match the rest of the search too: search a smaller folder, or describe \
+                what you look for in other words, to find them.
+               *[other] Only the { $count } files nearest by meaning were looked at, and files \
+                past them may match the rest of the search too: search a smaller folder, or \
+                describe what you look for in other words, to find them.
+            }",
+            count = nearest,
+            note = "The tooltip of a search footer's \"more may match\"; count: how many of the \
+                    files the index of meaning ranks nearest the search looked at (51,200)."
+        ),
+    )
+}
+
 /// The footer of the pane being rendered; `window` adds the window's own
 /// state at its end (the last pane's), with what runs as this frame reads
 /// it once (`Shell::under_way`).
@@ -449,6 +479,9 @@ pub(crate) fn render(
                     search did not look into."
         )
     });
+    // A search by meaning that asked its index no deeper while it may rank
+    // more: more may pass past what it looked at, said with what finds it.
+    let nearest = rests_on.as_ref().and_then(|r| r.nearest).map(nearest_said);
     // An index's answer says how far it is proven (ADR-050, ADR-150): as
     // of when, what was made, renamed or removed since not in it.
     let as_of = rests_on.map(|r| rests_on_said(&r, &skwir_core::locale::now()));
@@ -487,6 +520,7 @@ pub(crate) fn render(
             .iter()
             .map(|(text, _)| text)
             .chain(unread.as_ref())
+            .chain(nearest.iter().map(|(text, _)| text))
             .chain(no_index.as_ref())
             .chain(left_out.as_ref())
             .chain(folded.as_ref())
@@ -549,6 +583,16 @@ pub(crate) fn render(
                         cx,
                     )
                 })
+                .child(text.say()),
+        );
+    }
+    if let Some((text, tip)) = nearest {
+        let tip: gpui::SharedString = tip.say().into();
+        bar = bar.child(
+            div()
+                .id("listing-nearest")
+                .flex_none()
+                .tooltip(move |_, cx| crate::toolbar::tooltip(tip.clone(), cx))
                 .child(text.say()),
         );
     }
@@ -884,6 +928,7 @@ mod tests {
                     by: Words::as_written(by),
                     proof,
                     unread: 0,
+                    nearest: None,
                 },
                 &now,
             );
@@ -936,5 +981,20 @@ mod tests {
             assert_eq!(text, "left out of the index of meaning", "{why:?}");
             assert!(tip.contains("which leaves this folder out"), "{tip}");
         }
+    }
+
+    /// A search by meaning that asked its index no deeper while it may
+    /// rank more says more may match, and in its tooltip how many it
+    /// looked at and what finds more.
+    #[test]
+    fn a_search_by_meaning_asked_no_deeper_says_more_may_match() {
+        let (text, tip) = nearest_said(51_200);
+        assert_eq!(text.english(), "more may match");
+        assert_eq!(
+            tip.english(),
+            "Only the 51,200 files nearest by meaning were looked at, and files past them may \
+             match the rest of the search too: search a smaller folder, or describe what you \
+             look for in other words, to find them."
+        );
     }
 }

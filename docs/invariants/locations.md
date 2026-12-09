@@ -461,8 +461,14 @@ sends by itself:
   folder, an unquoted `~` the home folder as `in:` has it, and Find
   Similar writes it whole) for 200 files, then, while fewer passed,
   for four times as many each round, reading only those not given
-  before, until 200 passed or the index gives fewer than asked; the
-  run's token is looked at between rounds. Each file is admitted as the
+  before, until 200 passed, the index gives fewer than asked, or it was
+  asked for 51,200 (`MEANING_DEEPEST`, the fifth round: what a run
+  holds of its ranking stays bounded); the run's token is looked at
+  between rounds. Stopped there while the index gave as many as asked,
+  more may pass past the files it looked at: its answer says how many
+  (`RestsOn::nearest`), the footer "more may match", its tooltip how
+  many and what finds more (a smaller folder, other words), and agents
+  read `nearest` in `entries`' `index`. Each file is admitted as the
   walk would (`Reach`: hidden files, depth, exclusions counted), then
   tested; a round that may pass more than the answer keeps is decided
   whole and cut to its best by rank, and the ranking held past the last
@@ -481,8 +487,8 @@ sends by itself:
   asks the index again. The ranking is in path order and a plan's
   changes follow only what it holds at or below the paths they name
   (`ranked_under`), as the results are found (`Results::under`): where
-  few pass it holds every file the index gave below the root, for the
-  search's life. Where no index of meaning
+  few pass it holds every file the index gave below the root, 51,200 at
+  most, for the search's life. Where no index of meaning
   answers at all, the search fails with an error that names no plugin.
   Its answer rests on `Hints::coverage` as far as it covers the root: the
   strongest coverage that answers, as of a time included, with that

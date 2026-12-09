@@ -1808,9 +1808,21 @@ const HINTED_THREADS: usize = 12;
 /// `about:bills type:pdf` shows the 200 PDFs nearest to "bills", however
 /// many other files are nearer. Its index is asked for as many first,
 /// then for four times as many each round while fewer passed
-/// (`Shared::ranked`). Enough to look over; a ranking is worth little
-/// past it.
+/// (`Shared::ranked`), no deeper than [`MEANING_DEEPEST`]. Enough to look
+/// over; a ranking is worth little past it.
 pub const MEANING_LIMIT: usize = 200;
+
+/// The most files a search by meaning asks its index for: the fifth round
+/// ([`MEANING_LIMIT`] × 4⁴, the files it ranks nearest). The ranking a run
+/// asks for is held while it runs (`Results::ranking`), about 160 bytes a
+/// file (a million ranked paths took 163 MB, 3.2 s to hold): where few
+/// files pass the other terms, asking deeper would hold every file the
+/// index ranks below the root. Where the last round gave as many as it
+/// asked (the index may rank more) and fewer than [`MEANING_LIMIT`]
+/// passed, the answer says how many it looked at (`RestsOn::nearest`):
+/// more may pass past them, which a smaller folder or other words find
+/// (ADR-094, amended 2026-12-09, the user's choice).
+pub const MEANING_DEEPEST: usize = MEANING_LIMIT * 4usize.pow(4);
 
 /// The file `like:` names (`written`, below `root` when relative) at its
 /// real path, as an index of meaning knows it (`hints::LIKE`), and that
@@ -2361,6 +2373,7 @@ impl Shared {
                     ),
                     proof: coverage.names,
                     unread,
+                    nearest: None,
                 }),
             );
             self.walked_without(cancel, None);
@@ -2536,6 +2549,7 @@ impl Shared {
                     proof: answer.coverage.names,
                     // A names index reads every name it holds.
                     unread: 0,
+                    nearest: None,
                 },
                 holes: answer.coverage.holes,
                 left_out: reach.left_out(),
@@ -2809,11 +2823,14 @@ impl Shared {
     ///
     /// The index is asked for [`MEANING_LIMIT`] files, then, while fewer
     /// passed, again for four times as many, each round reading only the
-    /// files it had not given before, until enough passed or it gives
-    /// fewer than asked (it ranks no more), the run's token looked at
-    /// between rounds. A round that may find more than the answer keeps
-    /// is decided whole, then cut to its best; what the ranking holds past
-    /// the last file kept is let go of (`Results::rank_up_to`).
+    /// files it had not given before, until enough passed, it gives fewer
+    /// than asked (it ranks no more) or [`MEANING_DEEPEST`] were asked,
+    /// the run's token looked at between rounds. Stopped there while the
+    /// index gave as many as asked, the answer says how many it looked at
+    /// (`RestsOn::nearest`): more may pass. A round that may find more
+    /// than the answer keeps is decided whole, then cut to its best; what
+    /// the ranking holds past the last file kept is let go of
+    /// (`Results::rank_up_to`).
     ///
     /// Each round's ranking is held, and its read begins (its ticket), at
     /// once under the walk's lock: a plan learned while the index was
@@ -2853,6 +2870,9 @@ impl Shared {
         let mut given: HashSet<PathBuf> = HashSet::new();
         let (mut limit, mut next_rank, mut kept, mut unread) = (MEANING_LIMIT, 0, 0, 0);
         let mut ticket = None;
+        // How many it looked at, nearest first, where it asked no deeper
+        // while the index may rank more.
+        let mut nearest = None;
         loop {
             let Some(ranking) = self
                 .ctx
@@ -2966,6 +2986,13 @@ impl Shared {
             if ranks_no_more {
                 break;
             }
+            // As deep as it asks: what the index ranks past it is never
+            // held, and the answer says more may pass (ADR-094, amended
+            // 2026-12-09).
+            if limit >= MEANING_DEEPEST {
+                nearest = u64::try_from(limit).ok();
+                break;
+            }
             limit = limit.saturating_mul(4);
             if !self.asking_meaning(cancel) {
                 return;
@@ -2999,6 +3026,7 @@ impl Shared {
                 ),
                 proof,
                 unread: unread_by_index + unread,
+                nearest,
             }),
         );
         self.walked_without(cancel, None);
@@ -4704,7 +4732,16 @@ mod tests {
     /// What a search by meaning found, until complete: each file by its
     /// path below `root` with its score, and what its answer rests on.
     fn scored(open: &QueryLocation, root: &Path) -> (BTreeMap<String, f64>, Option<RestsOn>) {
-        let deadline = Instant::now() + Duration::from_secs(10);
+        scored_within(open, root, Duration::from_secs(10))
+    }
+
+    /// [`scored`], complete `within`.
+    fn scored_within(
+        open: &QueryLocation,
+        root: &Path,
+        within: Duration,
+    ) -> (BTreeMap<String, f64>, Option<RestsOn>) {
+        let deadline = Instant::now() + within;
         let (mut found, mut rests_on) = (BTreeMap::new(), None);
         loop {
             match open
@@ -5922,12 +5959,14 @@ mod tests {
             550,
             "each once"
         );
+        let rests_on = rests_on.expect("said");
         assert_eq!(
-            rests_on.expect("said").proof,
+            rests_on.proof,
             Proof::AsOf {
                 at: Some(meaning_as_of())
             }
         );
+        assert_eq!(rests_on.nearest, None, "enough passed");
         let results = open.shared.results.lock();
         assert_eq!(
             results.ranking.len(),
@@ -5962,13 +6001,73 @@ mod tests {
         let (found, rests_on) = scored(&open, &root);
         assert_eq!(found, best_bills(245, 5), "every PDF it ranks");
         assert_eq!(*limits.lock(), [MEANING_LIMIT, 4 * MEANING_LIMIT]);
-        assert!(rests_on.is_some());
+        assert_eq!(rests_on.expect("said").nearest, None, "it ranks no more");
 
         let (open, limits) = open_deep(&root, "about:bills ext:odt", ranked);
         let (found, rests_on) = scored(&open, &root);
         assert!(found.is_empty(), "{found:?}");
         assert_eq!(*limits.lock(), [MEANING_LIMIT, 4 * MEANING_LIMIT]);
-        assert!(rests_on.is_some());
+        assert_eq!(rests_on.expect("said").nearest, None, "it ranks no more");
+    }
+
+    /// A search by meaning where few files pass asks its index no deeper
+    /// than [`MEANING_DEEPEST`], its fifth round, and holds no more of its
+    /// ranking: where that round gave as many as it asked (the index may
+    /// rank more), its answer says how many of the nearest it looked at
+    /// (`RestsOn::nearest`), more may pass; where the index ranked fewer
+    /// than asked, it says nothing of it.
+    #[test]
+    fn a_search_by_meaning_asks_no_deeper_than_its_cap_and_says_more_may_pass() {
+        let tmp = home_tempdir();
+        let root = tmp.path().join(on_disk("l'été \"é\""));
+        std::fs::create_dir_all(&root).unwrap();
+        let real = skwir_core::os_path::canonical(&root).unwrap();
+        let there = bill(0);
+        std::fs::write(root.join(&there), "x").unwrap();
+        // The one file there ranked first, then `hidden` hidden files the
+        // search leaves out (no `hidden:yes`), each left before it is
+        // stat-ed: none of those passes, every round asks for more.
+        let ranking = |hidden: usize| -> Vec<(PathBuf, f32)> {
+            std::iter::once((real.join(&there), deep_score(0)))
+                .chain((1..=hidden).map(|rank| {
+                    let name = format!(".hidden {rank} ü.pdf");
+                    (real.join(name), deep_score(rank))
+                }))
+                .collect()
+        };
+        assert_eq!(MEANING_DEEPEST, 51_200);
+        let rounds = [200, 800, 3_200, 12_800, 51_200];
+        // Tens of thousands of paths ranked, each round: seconds in a debug
+        // build, more under Wine.
+        let within = Duration::from_secs(120);
+
+        let (open, limits) = open_deep(&root, "about:bills", ranking(MEANING_DEEPEST));
+        let (found, rests_on) = scored_within(&open, &root, within);
+        assert_eq!(
+            found,
+            BTreeMap::from([(there.clone(), f64::from(deep_score(0)))])
+        );
+        assert_eq!(*limits.lock(), rounds, "no deeper");
+        assert_eq!(
+            open.shared.results.lock().ranking.len(),
+            MEANING_DEEPEST,
+            "what the index ranks past it never held"
+        );
+        let rests_on = rests_on.expect("said");
+        assert_eq!(rests_on.nearest, Some(51_200), "more may pass");
+        assert_eq!(
+            rests_on.proof,
+            Proof::AsOf {
+                at: Some(meaning_as_of())
+            }
+        );
+
+        // The last round given fewer than it asked: the index ranks no more.
+        let (open, limits) = open_deep(&root, "about:bills", ranking(MEANING_DEEPEST - 2));
+        let (found, rests_on) = scored_within(&open, &root, within);
+        assert_eq!(found.len(), 1);
+        assert_eq!(*limits.lock(), rounds);
+        assert_eq!(rests_on.expect("said").nearest, None, "it ranks no more");
     }
 
     /// A search by meaning ended while its index is asked for more asks

@@ -10,8 +10,9 @@ pictures (step F), the dense tier (step E), a passage shown beside a
 file found by it.
 Amended 2026-12-08 (below, "Amendments"): the model measured and chosen,
 the search exact and nothing memory-mapped, vectors of 256 int8 columns,
-the user's choices; and
-2026-12-09: `like:`, texts' passages, several rows a file.
+the user's choices;
+2026-12-09: `like:`, texts' passages, several rows a file; and
+2026-12-09: a search by meaning asks no deeper than 51,200.
 Amends ADR-026 (hints gain a proof and a score) and takes Phase 7's
 `semantic` and `models-small` items. Brought up to date 2026-12-01: the
 hints' proof was built with ADR-150 (`HintProvider::coverage`), so
@@ -206,3 +207,26 @@ Each cell is hit@10 / P@10 / MRR@10. Load times ran under machine loads up to
    segments into one) and `vector_search_below_us` (0.55 ms) reported.
    The store of several rows a file costs a store of one row a file
    nothing measurable (alternated with `SKWSEM02`'s build).
+
+### 2026-12-09: a search by meaning asks no deeper than 51,200
+
+The user's choice (2026-12-09), after the review since 0.9.2 measured
+what a search by meaning holds: every path its index ranked, by the path
+the walk would find it at (the query plugin's `Results::ranking`), about
+163 bytes a path (a million ranked paths of 65 bytes on average took
+163 MB resident and 3.2 s to hold, in a debug build), for the search's
+life. It grows where few files pass the search's other terms, each
+round asking the index for four times as many (200, 800, 3,200…) until
+200 pass or the index ranks no more.
+
+1. **No deeper than 51,200.** The rounds ask for 200, 800, 3,200,
+   12,800 and 51,200 files (`MEANING_DEEPEST`, `MEANING_LIMIT` × 4⁴),
+   then no more: a run holds at most 51,200 ranked paths. Where the
+   last round gave as many as it asked (the index may rank more) and
+   fewer than 200 passed, the answer says how many of the nearest it
+   looked at (`RestsOn::nearest`, the smallest addition to what an
+   answer rests on, ADR-150): the footer says "more may match", its
+   tooltip how many were looked at and what finds more (a smaller
+   folder, other words), and `entries` says `nearest` in its `index`.
+   Where the index ranked fewer than asked, or 200 passed, nothing is
+   said: the answer is whole.

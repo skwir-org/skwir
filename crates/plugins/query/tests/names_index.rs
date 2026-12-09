@@ -332,6 +332,7 @@ fn rests_on(proof: Proof) -> Vec<Option<RestsOn>> {
         by: Words::as_written("the fake index"),
         proof,
         unread: 0,
+        nearest: None,
     })]
 }
 
@@ -813,6 +814,7 @@ fn a_search_shown_as_typed_asks_only_what_answers_at_once() {
             by: Words::as_written("a database"),
             proof: Proof::AsOf { at: Some(at()) },
             unread: 0,
+            nearest: None,
         })]
     );
     assert_eq!(*engine_calls.lock(), ["covers"], "never opened");

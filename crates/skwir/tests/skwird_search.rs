@@ -137,6 +137,7 @@ fn a_search_skwird_covers_is_answered_from_its_index() {
                 since: std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_007),
             },
             unread: 0,
+            nearest: None,
         })
     );
     assert_eq!(
