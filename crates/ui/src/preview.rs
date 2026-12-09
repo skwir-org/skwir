@@ -2177,6 +2177,16 @@ impl PreviewState {
             Some(PreviewContent::Inspection(display)) => {
                 let data = &display.data;
                 let text: usize = data.blocks.iter().map(|block| block.text.len()).sum();
+                // An archive's members, a table's rows, a history's commits:
+                // as many as the file holds.
+                let rows: usize = data
+                    .rows
+                    .iter()
+                    .map(|row| {
+                        std::mem::size_of_val(row)
+                            + row.cells.iter().map(String::len).sum::<usize>()
+                    })
+                    .sum();
                 let picture = data.image.as_ref().map_or(0, |image| image.rgba.len());
                 let pictures: usize = display
                     .images
@@ -2187,7 +2197,7 @@ impl PreviewState {
                 let mesh = display.model.as_ref().map_or(0, |model| {
                     usize::try_from(model.mesh.size_in_bytes()).unwrap_or(usize::MAX)
                 });
-                text + picture + pictures + mesh
+                text + rows + picture + pictures + mesh
             }
             _ => 0,
         };
@@ -6391,6 +6401,10 @@ impl Shell {
             ..
         } = kept;
         showing.swap(&mut self.preview);
+        // The header's tags and rating are the entry's as it stands: notes
+        // change no version, so what was noted when it was left may be
+        // out of date (`sync_shown` noted the entry before this).
+        self.preview.noted = Some(entry.clone());
         self.arm_kept_expiry(cx);
         self.preview.version = back.version;
         self.preview.named = back.named;
@@ -11437,6 +11451,36 @@ mod tests {
     /// A step back to the file held while a switch waits (A, B, A again
     /// within the hold) is no switch: the same key at the same version,
     /// or not stat-ed; another file, or the same one changed since, is.
+    /// A preview kept weighs what its inspection's rows hold (an
+    /// archive's members, a table's rows): four large archives kept would
+    /// otherwise count as nothing against `kept_preview::BYTES`.
+    #[test]
+    fn an_inspection_s_rows_weigh_what_they_hold() {
+        use skwir_core::inspection::{Inspection, InspectionKind, Row};
+        let name = |n: usize| format!("folder/member-{n:05}.txt");
+        let rows = (0..2000)
+            .map(|n| Row {
+                cells: vec![name(n), "12 KB".into()],
+                ..Row::default()
+            })
+            .collect();
+        let display = crate::inspector::Display::new(
+            Inspection {
+                kind: InspectionKind::Archive,
+                rows,
+                ..Inspection::default()
+            },
+            &crate::code_preview::CodeTheme::own(false),
+        );
+        let mut state = super::PreviewState::default();
+        state.content = Some(super::PreviewContent::Inspection(display));
+        assert!(
+            state.weight() >= 2000 * (name(0).len() + "12 KB".len()),
+            "{} bytes",
+            state.weight()
+        );
+    }
+
     #[test]
     fn a_step_back_to_the_file_held_is_no_switch() {
         use super::{Back, PreviewKey, Version};

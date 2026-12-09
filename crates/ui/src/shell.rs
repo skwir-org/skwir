@@ -522,7 +522,9 @@ pub struct Shell {
     /// The hold the window is in while what one action changes gets ready:
     /// the tab shown, a pane's files, the preview, which change together
     /// (`Shell::settle`, ADR-163), and whether the last one ended past its
-    /// time, each part drawn as it stood (until the next one begins).
+    /// time, each part drawn as it stood (until the next one begins: a
+    /// step that begins none still says it, which the frames check reads
+    /// with the hold the frame is in, `frames::Frame::hold`).
     pub(crate) hold: Option<crate::hold::WindowHold>,
     pub(crate) settled_due: bool,
     /// How many holds the window began: the one a frame is drawn in, for

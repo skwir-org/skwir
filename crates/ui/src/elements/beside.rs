@@ -345,8 +345,10 @@ impl Element for Beside {
 }
 
 /// How many rows whose texts ran out are remembered as said: a row laid
-/// so is said once, a row laid otherwise again (wider, another text), and
-/// the memory is forgotten whole once full.
+/// so is said once, a row laid otherwise again (wider, its texts of
+/// another size), and the memory is forgotten whole once full. Another
+/// text laid to the very same sizes is not said again: what is laid is
+/// all a row knows here, and the window checks need one line of it.
 const RAN_OUT_SAID: usize = 64;
 
 /// Whether texts running out of `row` as `texts` lie were not said yet
