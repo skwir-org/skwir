@@ -1141,3 +1141,39 @@ fn two_indexes_prove_what_both_prove() {
     );
     assert_eq!(none, Coverage::not_covered(Why::Unread));
 }
+
+/// A text emptied is handed to the passages' index again, which lets go
+/// of what it said: an empty file is wanted as any text is (the harvest
+/// tells an indexer only of a file gone, and the names' index keeps
+/// wanting this one), so a search by meaning never finds a file by a text
+/// it no longer holds.
+#[test]
+fn a_text_emptied_is_no_longer_found_by_what_it_said() {
+    let tmp = base();
+    let root = tmp.path().join("Documents");
+    tree(&root);
+    texts(&root);
+    let plugin = Arc::new(SemanticPlugin::with_model(|| Some(words("words"))));
+    let app = app_with(tmp.path(), &plugin);
+    let _content = with_content(&app);
+    let hints = meaning(&plugin, &app);
+    indexed(&app, std::slice::from_ref(&root));
+    plugin.state.set_contents(Some(64));
+    assert!(run(&app, std::slice::from_ref(&root)).whole);
+    let x1 = Path::new("misc/x1.txt");
+    let kept = || {
+        let passages = plugin.in_use().unwrap().passages().unwrap();
+        let index = passages.indexes.existing(&root).unwrap();
+        index.read().rows_of(x1).unwrap().len()
+    };
+    assert!(kept() > 0);
+    let before = ranked(&hints, "invoice", &root, 3).unwrap();
+    assert!(before.contains(&"x1.txt".to_owned()), "{before:?}");
+
+    std::fs::write(root.join(x1), b"").unwrap();
+    assert!(run(&app, std::slice::from_ref(&root)).whole);
+    assert_eq!(kept(), 0, "the passages of a text emptied are kept");
+    let after = ranked(&hints, "invoice", &root, 3).unwrap();
+    assert!(!after.contains(&"x1.txt".to_owned()), "{after:?}");
+    assert!(after.contains(&"y2.txt".to_owned()), "{after:?}");
+}

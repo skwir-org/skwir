@@ -1107,14 +1107,14 @@ impl Indexer for Feeder {
     /// Names: every file, each name says something. Passages: what reads
     /// as text, as the index of contents takes it: a document a reader
     /// gives the text of, a text file by its type, a file whose name says
-    /// nothing (its bytes tell).
-    fn wants(&self, name: &OsStr, size: u64) -> bool {
+    /// nothing (its bytes tell). An empty one too: a text emptied is
+    /// handed, and what was kept of it goes (`Feeder::made`), where a file
+    /// no longer wanted keeps it (the harvest tells an indexer only of a
+    /// file gone, and the names' index wants every file).
+    fn wants(&self, name: &OsStr, _size: u64) -> bool {
         match &self.what {
             Fed::Names => true,
             Fed::Passages { fields, .. } => {
-                if size == 0 {
-                    return false;
-                }
                 if fields.read_by_reader(keys::TEXT, name) {
                     return true;
                 }
