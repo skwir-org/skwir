@@ -1823,11 +1823,55 @@ say how far a run cut short by Cancel came, so a name another made
 meanwhile that gio never reached is taken back with it, and GVfs's MTP
 and gPhoto2 are assumed to answer a taken name as there (not tried on a
 device); a hand-written plan as data whose step's `seen` names only the
-kept file is not held to its own file. `frames-check`'s "a search,
-nothing selected" (plain pass) waits for the hold's end now and then
-(about 1 run in 10, before these fixes too): the search of four files is
-not complete within 150 ms, so the window holds what it drew until the
-hold is due; why it is late those times is not known.
+kept file is not held to its own file.
+
+**The review of 2026-12-10** (fixed that night; STATUS-LOG). Left:
+- The terminal panel follows the pane only at an empty prompt, a line
+  counting as run once the shell says so (fish's prompt marks, bash's
+  and zsh's bracketed paste; elsewhere a rule of keys). Still edited:
+  type-ahead while a command runs, a prompt the shell fills itself
+  (zsh's push-line, run with the `cd` in its vi keys), and a
+  continuation prompt in bash or zsh (an open `for … do`), which looks
+  empty, so the `cd` becomes a line of the block: only prompt marks
+  (OSC 133, fish's own; bash and zsh need a prompt that sends them)
+  tell it. A `read` through dash, ksh or PowerShell's own editor may
+  take the `cd`; a shell that stops showing its sign (`exec dash`) is
+  held for good. The panel does not follow on Windows.
+- A search by meaning: its deepest run peaks at 72 MB in use (debug),
+  mostly copies of the fifth round's paths (the rank map and
+  `considered` as hashes, about 15 MB less, estimated); holding a round
+  copies its paths under the lock, which could be done after it; the
+  footer's "more may match" described to a screen reader, not heard,
+  and a11y-check has no search by meaning.
+- Model packs: no command gives an agent a setting's spec, so an agent
+  sees no warning or value unavailable; a removed model's vectors go
+  only when another model runs; another running Skwir finds a removal
+  only when it reads its model again; once a second plugin uses packs,
+  a plugin's own Remove (`semantic.remove`) must refuse a pack another
+  line also says, as `packs.remove` does.
+- Windows: Open With's handlers, its dialog (Always as Windows offers
+  it, a thread of its own), opening by ShellExecuteExW and the dialog
+  for a file no application opens are compiled only (Wine lists no
+  handlers): for the full workflow's Windows job and testers; the worker
+  that asked for the dialog waits until it is closed; Properties'
+  Change… keeps Always ticked, as Explorer's own does.
+- `frames-check`: "a search, nothing selected" waited for the hold's end
+  about 1 run in 10 because its search was the window's first, which
+  started this machine's skwird, whose client looks for the engine's
+  socket after doubling waits (10 to 200 ms), so an engine up at 78 ms
+  is found at 157; the check now runs with the skwird plugin off, as on
+  GitHub's runner (`just skwird-check` covers the engine in the window).
+  For skwird: the engine says when it is ready (a line on a pipe given
+  as its stdout, the client waiting on it within its limit), 0 to 80 ms
+  sooner at each first search after its idle minute. A window loaded
+  past its cores (a load of 30 on this machine, builds beside it) drew
+  an action's first frame, then did not finish the switch at the hold's
+  end for over a second (seen twice, in "dot.png selected again, kept"
+  and in going into a folder): why the hold's end did not settle it, a
+  timer late or the main thread held, is not known; the check now waits
+  for a kept step's file drawn whole and says "no frame since" an
+  action, and the window says why a file come back to is read again
+  (`skwir_ui::frames`, trace).
 
 **Phase 7 after the review before 0.9.0** (2026-12-04, at the freeze,
 9c66e764; Phase 7's own status says what was built). The index: texts already kept in the fields' cache for files of a folder made

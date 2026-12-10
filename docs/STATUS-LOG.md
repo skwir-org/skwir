@@ -30014,3 +30014,97 @@ taking Linux's code to work elsewhere (AGENTS.md, "Every system").
   compiled only); a menu filling in seen in a window (on Linux the
   catalog knows every type ahead, so only a menu opened before its first
   read fills in; the logic is tested without a window).
+
+## 2026-12-10 (night): a line typed in the terminal, and the review since the evening
+
+The user asked, going to sleep, that a command typed in the terminal
+panel and not run survive the panel following the pane, then a review of
+what was built since 9e5df393 and its fixes, before 0.9.3.
+
+- **The terminal and a line typed** (ADR-019 amended; tm, reviewed by
+  r4 three times in ptys of its own with bash 5.3, zsh 5.9.2 with and
+  without zsh-autosuggestions 0.7.1, fish 4.9.3 and pwsh 7.6.9). First
+  built as asked (b8dc1266): the line killed into the line editor's kill
+  ring, the `cd`, the line yanked back. The review found what that does
+  where the panel cannot see the shell's state: inside an open `for …
+  do`, the line put back ran in the new folder and deleted its files;
+  `!$` and `!!` in it named the panel's `cd`; in vi's command mode `#`
+  accepted the line, and bash then yanked back an older kill and ran it;
+  the user's kill ring was overwritten. Older harms showed too: zsh's
+  default keymap is vi's where EDITOR names vi (as NixOS sets it), whose
+  Ctrl+U kills only back to where insert began, so part of a line ran
+  with the `cd`; zsh's and fish's multi-line buffers ran all but their
+  last line; PowerShell on Unix took Escape for a prefix. So the panel
+  now never edits a line typed (61cd4335): it types its `cd` only at an
+  empty prompt, the shell having the terminal, its editor reading and
+  quiet for 100 ms, and holds the folder otherwise until the line was
+  run or dropped. A second review found Alt+Enter (a newline in zsh and
+  fish) and an Enter taking an item of fish's pagers counted as a line
+  run; a line now counts as run once the shell says so (1b227def): fish
+  4's OSC 133 `C`, or bracketed paste turned off after the Enter in bash
+  and zsh, read as the output passes (`prompt::Scan` in a pty wrapper,
+  `Watched`; `polling` 3.12, already locked, named by alacritty's pty
+  trait; one narrow `#[allow(unsafe_code)]` forwarding its `register`),
+  and where no sign shows, an Enter with Alt or after Tab, Ctrl+R,
+  Ctrl+S or Ctrl+Space counts as a key. Tests with real shells (bash in
+  emacs and vi keys and with paste off, zsh in emacs keys and its
+  default under EDITOR=vi, zsh-autosuggestions, fish, dash; each skipped
+  with a reason where missing); rejected variants made them fail. In a
+  window on Xvfb: a line typed stayed whole, ran in its folder, then the
+  shell followed; Ctrl+C, then the shell followed; an empty prompt
+  followed at once.
+- **The review** (r1 to r3 on what the evening built; r5 to r7 a second
+  look at the fixes; read-only, findings proven by tests failing first):
+  - A search by meaning (fq; ADR-094): ranks of files plans touched
+    during a run kept, and a result trashed then restored, a folder's
+    too, comes back with its score; the cut a rank, so nothing as long
+    as the ranking runs under the locks at a run's end, each round's map
+    built before them (under the locks 200 to 285 ms down to 22 ms,
+    debug); what it was given known by 64-bit hashes (peak 78 to 72 MB
+    in use); asking 51,201 to say "more may match" only where the index
+    ranks more; an index gone mid-run said as such
+    (`Nearest { count, gone }`); the review's hint names the keys bound
+    to keep the unsure (`keys_for`, ⌥U on a Mac); the footer's reason
+    given to a screen reader.
+  - Settings › AI and the room (fa; ADR-093): the Full warning shown on
+    a folded page and gone once room is made (a root left out, the
+    texts' switch off, a run that finds nothing to read); the models'
+    commands named `packs.list` and `packs.remove` (`models.` is the 3D
+    plugin's id; `packs` reserved); the list read again when a plugin
+    turns on or off, reads serialized; a look and a removal under one
+    lock, so a model being removed is never taken into use, and a fetch
+    meanwhile says it is being removed; `.removing-<id>` cleared at a
+    fetch's start; Remove asks first (a second click, as Restore all),
+    saying what it frees, cleared once what it asked of moves; a model
+    of a task this Skwir does not know said so; a pack two lines claim
+    not removed by `packs.remove`.
+  - Menus that fill in (fm): a row known by what it runs, More's and an
+    open submenu's rows keyed anew each frame, so View › Sort by keeps
+    the keyboard on the criterion chosen; a submenu about to open still
+    opens; a click acts on the row drawn; a refill asks again only the
+    sources that moved, the ticks and stars set kept. Tests drive a
+    window of skwir's headless by its keys and frames.
+  - Open With on Windows (fw): asked by the file's own extension, as
+    Explorer does, parents' applications as related; one shell thread
+    (STA, message loop) and the Open with dialog on a thread of its own,
+    one at a time, its Always box as Windows offers it; Enter opens by
+    ShellExecuteExW on the shell thread (no PowerShell a file), and a
+    file no application opens gets the Open with dialog; More's Open
+    With there from the start (a chooser source of its own).
+  - frames-check (fl): its flaky step's search was the window's first,
+    which started this machine's skwird and found its socket up to 80 ms
+    late (1 in 15 traced; 10 of 10 with the engine 100 ms late; 0 of 10
+    with it off): the check runs with the skwird plugin off. A second
+    flake, not reproduced in 221 tries, is put down to a window loaded
+    past its cores: the check waits for a kept step's file drawn whole
+    and says when no frame came, and the window traces why a file come
+    back to is read again.
+- **Translations**: the review's 13 new messages and 3 changed drafted
+  in five languages (c5e307f0).
+- **Checked:** each step's clippy (`-D warnings`, for Windows by
+  cargo-zigbuild where it touched Windows) and the touched crates'
+  nextest; Wine for the shell threads and the opener; windows on Xvfb
+  for the terminal, the folded Index page, Remove asking, Sort by by the
+  keys. Then `just lint-all` before the release.
+- **Not run:** Windows' real shell (handlers, dialogs, ShellExecute);
+  a Mac; the footer's description heard by a screen reader.
