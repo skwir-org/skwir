@@ -214,6 +214,12 @@ working in an area, also read that area's rules (see
   (ADR-084). A new use of the network needs an ADR of its own.
 - **Every system (ADR-035).** Skwir is built for Linux, macOS and
   Windows; `just lint-all` compiles all three (`check-cross`).
+  - Parity is the aim: a feature is built for each system its own way,
+    never taken to work there as on Linux. A new feature adds its row to
+    `docs/PORTING.md`'s Parity table, a cell for each system (built,
+    compiled only, not yet), and a gap says so (`not_yet`), never by
+    answering nothing: an empty list, a place always empty, a setting
+    that does nothing, a file of Linux's looked for where none is.
   - Code only one system has sits behind `cfg` where it is used, with the
     others' answer beside it: their own code, or an error naming the
     system (`skwir_core::system::not_yet`: "Listing a folder is not
@@ -724,7 +730,7 @@ Binding. Read the file for the area before working in it.
 | [media.md](docs/invariants/media.md) | audio and video: GStreamer worker, frame slots, generations, fullscreen controls, the atlas |
 | [accessibility.md](docs/invariants/accessibility.md) | what a screen reader hears: roles and names, built only while one listens, focus and the active descendant, lists, what is exposed, `just a11y-check` |
 | [remote.md](docs/invariants/remote.md) | remote folders: reach and lanes, what differs on a network (thumbnails, refresh, walks, trash, references), addresses and their redirect, connectors, credentials, testing against servers on this machine |
-| [indexes.md](docs/invariants/indexes.md) | derived indexes (the harvest, the text field, the index of contents; built on Linux): every index an accelerator, coverage never overstated, scope, one read per file, pace, freshness, formats |
+| [indexes.md](docs/invariants/indexes.md) | derived indexes (the harvest, the text field, the index of contents): every index an accelerator, coverage never overstated, scope, one read per file, pace, freshness, formats |
 | [models.md](docs/invariants/models.md) | models (designed; only the cleaners built): providers by task, the helper, what leaves the machine, answers are data, suggestions, plans from models |
 | [words.md](docs/invariants/words.md) | what Skwir says, in every language (being built): whole messages, writing one, arguments, who reads it, words two owners share, nothing read back, catalogs, tests, what stays English |
 

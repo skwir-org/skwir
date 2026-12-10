@@ -6,10 +6,13 @@ Read this before working on `skwir_core::harvest`, the text field
 one asked to see. Binding, like `AGENTS.md`. Reasoning: ADR-089
 (lifetimes), ADR-090 (trigrams), ADR-091 (derived facts as fields),
 ADR-092 (scope and pace), ADR-094 (vectors); the design is
-`docs/indexing-and-ai.md`. Built on Linux 2026-12-01: the harvest, the
-text field and its readers, the index and fulltext plugins; `semantic`
-2026-12-08 and 2026-12-09 (names, then texts' passages). The rules bind
-what is built.
+`docs/indexing-and-ai.md`. Built 2026-12-01: the harvest, the text field
+and its readers, the index and fulltext plugins; `semantic` 2026-12-08 and
+2026-12-09 (names, then texts' passages). Their tests run on Linux, on
+GitHub's Mac and Windows runners and under Wine; what tells the pace when
+the machine is busy, on battery or short of memory, and the harvest's
+lowest priority, are Linux's alone (`docs/PORTING.md`, Parity). The rules
+bind what is built.
 
 ## Every index is an accelerator
 

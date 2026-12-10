@@ -8,7 +8,8 @@ are omitted: search for the function named.
 Everything compiles for Windows and macOS (`just check-cross`, part of
 `just lint-all`), except the Poppler, MuPDF and DjVuLibre helpers, which
 no package off Linux carries, and `skwir-ui` and `skwir` on macOS: gpui's
-Metal backend generates its bindings from Apple's SDK. The media helper
+Metal backend generates its bindings from Apple's SDK (GitHub's Mac runner
+builds both and runs their tests, `full.yml`'s `native` job). The media helper
 is linted against GStreamer's own build for each system
 (`tools/cross/clippy-media.sh`). The Windows build's tests run under Wine
 (`just test-windows`).
@@ -22,6 +23,427 @@ is linted against GStreamer's own build for each system
 
 "Under Wine" means it ran in the Windows build under Wine; "compiled only"
 means it never ran.
+
+## Parity
+
+Each feature a user would name, and its state on each system, as the tree
+stood on 2026-12-10 (479c148a). The aim is parity (AGENTS.md, "Every
+system"): no system takes Linux's code on trust, and a gap either has the
+system's own code or says "not available on \<system\> yet"
+(`skwir_core::system::not_yet_words`). A change that adds a feature adds
+its row here with a cell for each system; a port step changes its cells.
+
+| State | Meaning |
+| --- | --- |
+| **built** | the system's own code, and a test that exercises it ran there: GitHub's native runner (the full workflow's `native` job, every test of the default members) or Wine (`just test-windows`) |
+| **compiled only** | the system's own code, never exercised there |
+| **not yet** | absent, and Skwir says so (`not_yet_words`), or the item is hidden on purpose with the gap recorded |
+| **missing (silent)** | absent, and Skwir says nothing (an empty list, a place always empty, a setting with no effect, Linux's code finding nothing) |
+| **n/a** | no meaning on that system (footnotes N1–N16) |
+
+How the cells were read:
+
+- **What ran.** The full workflow's last run whole on all three systems was
+  0b042e45 (2026-12-06). Windows also passed on ae7dbfdd (2026-12-07). The
+  Mac also ran on 7cd73882 (2026-12-07), with failures in lint and rsync.
+  Work since then has not run on a Mac or on GitHub's Windows runner:
+  similar pictures, `semantic`, model packs, a Mac's field keys (issue #38)
+  and a Mac's Open With (issue #39). Windows' Wine run of 2026-12-09 covered
+  some of it.
+- **Portable code.** Code that takes the same path on every system is
+  **built** wherever its tests run.
+- **A test must check.** Code that only runs inside the app, unchecked (a
+  Mac's colors while `macos-reveal.yml` runs the window), is
+  **compiled only**.
+- **The window.** On Windows no window has ever drawn: Wine cannot, and the
+  native job opens none. On a Mac, only `macos-reveal.yml` starts the window,
+  and it checks the reveal alone. So a row whose substance is drawing follows
+  the window's row.
+- **Disagreements.** Where the docs and the code or CI disagreed, the code or
+  CI won, and the docs were set right the same day.
+
+### Files and identity
+
+| Feature | Linux | macOS | Windows | Where | Note |
+| --- | --- | --- | --- | --- | --- |
+| List a folder, identity and stat | built | built | built | `core/fs/dir.rs`, `fs/stat.rs`, `fs/win.rs`; ADR-036 | Windows: runner and Wine; 128-bit IDs (ReFS) never met |
+| Folders watched for changes | built | built | built | `core/fs/watch.rs` | inotify, FSEvents, `ReadDirectoryChangesW` |
+| A rename seen as a rename (row and selection follow) | built | built | built | `watch.rs` `RENAME_PARTNER`, `Dir::path_of` | Mac: pairing first ran in the 11th run |
+| A folder moved while shown is followed | built | missing (silent) | missing (silent) | `watch.rs` (`IN_MOVE_SELF`) | the listing keeps its old path until relisted |
+| Hidden files (by name; by the system's mark) | built | compiled only | built | `fs/stat.rs`, `entry.rs` | Mac: no test sets `UF_HIDDEN`; Windows: `a_file_windows_hides_is_hidden` |
+| Created (birth) date | built | compiled only | compiled only | `fs/stat.rs` | no test reads it off Linux |
+| A file being written is marked | built | compiled only | compiled only | `watch.rs` `WRITTEN_WINDOW`; `core/tests/written.rs` | tests are Linux's; told by writes there, not the close |
+| Owners and groups | built | missing (silent) | not yet | `platform/users.rs` | Mac: `/etc/passwd` misses Directory Services, so numbers show; Windows: Properties omits the rows (SIDs) |
+| Permissions shown and changed | built | built | not yet | `core/op/access.rs`; ADR-058 | Windows: read-only attribute for agents only; Properties offers none |
+| Access lists, capabilities, SELinux in Properties | built | missing (silent) | missing (silent) | `platform/access.rs` | Linux's attributes only: a Mac's and Windows' ACLs are not read |
+| Disk usage (Usage) | built | built | not yet | `plugins/usage` | "Disk usage is not available on Windows yet" |
+| Usage's reclaim marks (trash, caches) | built | missing (silent) | not yet | `usage/marks.rs` | Mac: asks XDG paths, so `~/.Trash` and `~/Library/Caches` are missed |
+| File names checked by the system's rules | built | built | built | `op::valid_file_name` | |
+| Windows paths: a drive as one segment, `file:///C:/`, UNC URIs | n/a | n/a | built | `ui/address.rs`, `platform/uri.rs` | N1 |
+| Settings and cache in the system's own folders | built | built | built | `core/folders.rs` | Mac: `macos-reveal` reads its settings there; Windows: Wine |
+
+### Operations
+
+| Feature | Linux | macOS | Windows | Where | Note |
+| --- | --- | --- | --- | --- | --- |
+| Copy, move, delete for good, with progress and Cancel | built | built | built | `core/op/builtin.rs` | Windows: `CopyFileExW` |
+| Undo and redo | built | built | built | `core/op` | property tests skip under Wine, run on the runner |
+| Rename without replacing | built | built | built | `op/sys.rs` `renamed_noreplace` | Mac: its Unix tests run on the runner |
+| Swap two names in one step | built | built | not yet | `op/sys.rs` `exchange` | Windows refuses by design ("cannot swap two names in one step"); bulk renames park a name |
+| Bulk rename | built | built | built | `plugins/rename-bulk` | |
+| A copy keeps attributes and the system's extras | built | built | built | `op/sys.rs` `copy_whole` | Mac: `clonefile` failed on the runner once, then fixed; Windows: alternate streams on the runner only |
+| A download's mark kept by a copy | built | built | built | `xattr::kept`, `copy_whole` | Mac: extraction keeping quarantine is compiled only |
+| A named pipe copied as a pipe | built | compiled only | n/a | `op/sys.rs` `make_fifo` | N2; the test is Linux's |
+| A sparse file stays sparse | built | missing (silent) | n/a | `op/sys.rs` `is_sparse` | Mac: holes filled unless cloned; N3 |
+| Write-through to a removable drive | built | missing (silent) | compiled only | `op/sys.rs` `written_through`, `flushed_as_closed`; `fs/volume.rs` | Mac: no drive known removable; Windows: Wine ran only the reopening fallback |
+| A file too large for FAT refused before the first byte | built | compiled only | compiled only | `op/sys.rs` `largest_file` | |
+| Links copied and made | built | built | compiled only | `op/sys.rs` `symlink_like` | Windows: needs a privilege; untested |
+| Pause a plan (its tool held) | built | built | built | `platform/process.rs`, `windows.rs` `hold` | Windows: runner and Wine |
+| Cancel ends a helper and what it started | built | built | built | `platform/windows.rs` `Job` | Windows: job object, runner and Wine |
+| Compress and extract archives | built | compiled only | built | `archive-worker`, `plugins/archives`; ADR-041 | Windows: Wine; Mac: linked, never run |
+| Smaller copies (Reduce Size) | built | built | built | `plugins/shrink`, `crates/shrink`; ADR-112 | portable |
+
+### Trash
+
+| Feature | Linux | macOS | Windows | Where | Note |
+| --- | --- | --- | --- | --- | --- |
+| Move to Trash | built | built | built | `op/sys.rs` `trash_item` | Mac: `trashItemAtURL` on the runner; Windows: the shell on the runner (Wine's trashes nothing) |
+| Undo a trashing | built | built | built | `op` `Restore`, `records.rs` | Windows: the runner found and checked the `$I` fix |
+| Trash place: list | built | missing (silent) | compiled only | `platform/trash.rs` `trashes`; `plugins/trash` | Mac: `trashes()` is empty, so the place says the trash is empty and `trash_list`'s not-yet is never reached; Windows: records parsed from fixtures only |
+| Restore from the Trash place | built | missing (silent) | compiled only | `plugins/trash`, `sys::trash_restore` | Mac: nothing listed, only Undo restores |
+| Empty the Trash | built | missing (silent) | compiled only | `plugins/trash` | Windows: the emptying test runs on a freedesktop fixture |
+
+### Notes and tags
+
+| Feature | Linux | macOS | Windows | Where | Note |
+| --- | --- | --- | --- | --- | --- |
+| Tags, rating, comment in attributes | built | built | n/a | `core/metadata.rs`, `tags/xdg.rs` | N4 |
+| Notes beside files where attributes are refused (`._`) | built | built | built | `tags/appledouble.rs`, `core/companions.rs`; ADR-028 | Mac: `macos_apple_double.rs` on the runner; Windows: every volume, Wine and runner |
+| Finder tags and comments | built | compiled only | compiled only | `tags/finder.rs` | Mac: runner tests write Linux's attribute names, never the Mac's own; Finder never asked |
+| XMP sidecars, TagSpaces, tags in names | built | built | built | `plugins/xmp`, `tagspaces`, `name-tags` | portable |
+| Tag counts and the tags index | built | built | built | `tags/count.rs`, `tags/index` | Mac: change times not trusted, so folders are read whole |
+| Where a download came from (Properties) | built | compiled only | missing (silent) | `tags/finder.rs`; ADR-023 | Windows: `Zone.Identifier` not read |
+
+### Places, volumes, bookmarks
+
+| Feature | Linux | macOS | Windows | Where | Note |
+| --- | --- | --- | --- | --- | --- |
+| Home and the user's folders | built | compiled only | built | `platform/places.rs` `user_dirs` | Windows: `windows_lists_its_drives_and_the_users_folders` |
+| User folders named as the system shows them | built | missing (silent) | missing (silent) | ADR-139, 16 | Mac's localized names and `desktop.ini`'s are not read |
+| Devices: drives with label and free space | built | compiled only | built | `places.rs` `mounts` | Mac: `/Volumes` by `getmntinfo`, no test |
+| A drive plugged in appears at once | built | compiled only | missing (silent) | places plugin `follow_mounts`; `reach.rs` (kqueue) | Windows: the panes follow `WM_DEVICECHANGE` (`devices.rs`), the sidebar waits for the next rescan |
+| Eject a drive | built | not yet | not yet | `places.rs` `unmount` | Eject is offered for udisks mounts only (recorded) |
+| Let go of a drive another program ejects | built | missing (silent) | built | `platform/devices.rs`; `follow_unmounts` | Mac: DiskArbitration's approval not asked; Windows: runner and Wine, never a real drive |
+| Mount a volume not mounted | built | compiled only | n/a | `places.rs` `mount`, `apfs` | Mac: locked APFS volumes only; N5 |
+| Unlock an encrypted volume | built | compiled only | compiled only | `places.rs` `unlock`; ADR-088 | Mac: `diskutil` (parser tested everywhere); Windows: BitLocker's own dialog (Wine has none) |
+| A folder comes back with its volume | built | compiled only | compiled only | `core/volumes.rs`; ADR-149 | |
+| Bookmarks shared with the desktop | built | missing (silent) | missing (silent) | `places.rs` `bookmarks` | GTK's file only; Finder's favorites and Quick Access are not read |
+| Recent files place | built | missing (silent) | missing (silent) | `jump/xbel.rs` | `recently-used.xbel` only: always empty there |
+| Jump to a folder (zoxide) | built | compiled only | compiled only | `jump/zoxide.rs` | portable; zoxide never asked by a test |
+| A folder that is a place drawn as its place | built | compiled only | compiled only | `icons::PlaceIcons`, `system_icons::for_name` | issue #20 |
+| A folder's own icon | built | not yet | not yet | `plugins/folder-icons`; ADR-156 | Change Icon… says so |
+
+### Types, icons, applications
+
+| Feature | Linux | macOS | Windows | Where | Note |
+| --- | --- | --- | --- | --- | --- |
+| File types and kinds (`kind:`) | built | built | built | `platform/mime` (`uttype.rs`, `registry.rs`); ADR-037 | Mac: the runner found a UTType bug; `uttype::KINDS` has no test of its own |
+| Packages shown and opened as one file | n/a | built | n/a | `uttype.rs`; ADR-158 | N6; Mac: types checked on the runner, opening by `/usr/bin/open` compiled only |
+| Icons from the system | built | compiled only | built | `platform/system_icons.rs` | Windows: runner and Wine (stock icons a stub there) |
+| Open with the default application | built | compiled only | compiled only | `platform/open.rs` | Mac `/usr/bin/open` and Windows' opener are never asked by a test |
+| Open With: the applications listed | built | compiled only | missing (silent) | `platform/apps.rs`, `apps/mac.rs` | Mac: built 2026-12-09, its test waits for the next Mac job; Windows reads desktop entries and finds none |
+| Always use for (set the default) | built | compiled only | missing (silent) | `apps.rs` | Windows: nothing listed to choose |
+| Default file manager setting | built | not yet | n/a | `open-with/src/file_manager.rs`; ADR-140 | Mac: row hidden, `NSFileViewer` set by hand (guide); N7 |
+| Run a program | built | compiled only | compiled only | `platform/program.rs`; ADR-159 | Windows: a `.exe` is no program by its bytes, and any file may run |
+| Files dropped on an application open with it | n/a | compiled only | n/a | `open.rs` `open_with_package` | N6 |
+
+### Thumbnails and previews
+
+| Feature | Linux | macOS | Windows | Where | Note |
+| --- | --- | --- | --- | --- | --- |
+| Pictures (JPEG, PNG, TIFF, WebP, JPEG XL, raw) | built | built | built | `platform/picture.rs` | portable |
+| HEIC and AVIF | built | not yet | not yet | `platform/heif.rs`; ADR-148 | said as a helper not found; the system's thumbnail stands in |
+| The system's thumbnails | built | compiled only | built | `thumb_providers.rs`, `system_thumbs.rs` | Linux: `.thumbnailer` files; Mac: Quick Look; Windows: the shell asked on the runner |
+| Share generated thumbnails | built | missing (silent) | missing (silent) | `platform/thumbnails.rs`; thumbnails plugin | setting offered, but no other program reads that cache |
+| PDFs (PDFium) | built | compiled only | built | `pdf-worker`; ADR-041 | Windows: Wine loaded `pdfium.dll` |
+| Poppler and MuPDF readers | built | not yet | not yet | `poppler-worker`, `mupdf-worker` | no package off Linux carries them; said as not found |
+| DjVu | built | compiled only | built | `djvu-worker`; ADR-061 | Windows: `--probe` under Wine; DjVuLibre's helper is Linux's |
+| Office documents (LibreOffice) | built | compiled only | not yet | `platform/preview.rs`, `sandbox.rs`; ADR-039 | Mac: `sandbox-exec` never run; Windows: refused without isolation |
+| ImageMagick conversions | built | compiled only | not yet | `platform/magick.rs` | as LibreOffice |
+| Pandoc documents | built | compiled only | compiled only | `documents/pandoc.rs` | own `--sandbox`; runs alone on Windows |
+| Audio and video | built | compiled only | built | `media-worker`; ADR-076 | Windows: package check plays under Wine; Mac: bundle never run |
+| Text, code, Markdown, tables, books, email, comics, fonts, math, hex | built | built | built | preview plugins, `tree-sitter-worker`, `math-worker` | portable |
+| Mermaid diagrams | built | not yet | not yet | `mermaid-worker` | pure Rust, but in neither package |
+| 3D models turned in the window | built | compiled only | compiled only | gpui patch 0033; ADR-067 | Windows: its Direct3D pass ran under Wine outside gpui's renderer |
+| Git state | built | built | built | `git-worker`, `plugins/git` | |
+| Maps and geotags | built | built | built | `plugins/geo`, `map-tiles` | portable |
+| Printing | built | compiled only | compiled only | `platform/print.rs`; ADR-111 | Linux: portal (a stand-in in tests, GTK's by hand) |
+
+### Processes, terminal, editors
+
+| Feature | Linux | macOS | Windows | Where | Note |
+| --- | --- | --- | --- | --- | --- |
+| Terminal panel | built | built | compiled only | `plugins/terminal` | Mac: PTY tests on the runner; Windows: ConPTY never run |
+| The terminal and the pane follow each other | built | built | missing (silent) | `terminal/tests/session.rs`; `process::working_dir` | Mac: `proc_pidinfo` runs in the session tests on the runner; Windows: where the shell is is unknown |
+| Open a terminal here | built | compiled only | compiled only | `platform/open.rs` `terminal` | Mac: `open -a`; Windows: Windows Terminal or a console |
+| Run Command… on the selection | built | compiled only | not yet | `plugins/shell` | Windows says so and hides the item (runner test) |
+| Copy paths for a shell | built | built | missing (silent) | `shell.copy_paths` | Windows: quoted for a POSIX shell |
+| Custom actions | built | built | compiled only | `plugins/custom-actions`; ADR-152 | tests are Unix's |
+| Other file managers' actions read | built | n/a | n/a | `custom-actions/src/others.rs` | N8 |
+| Edit names in `$EDITOR` (edit-as-buffer) | built | compiled only | missing (silent) | `plugins/edit-as-buffer` | Windows runs `/bin/sh -c`; Mac's end-to-end test is ignored |
+| Vim keys: go to folders (`g c`, `g d`…) | built | built | missing (silent) | `plugins/vim` | Windows: `g c` is `~\.config` |
+| Converters isolated | built | compiled only | not yet | `platform/sandbox.rs`; ADR-039 | bubblewrap, `sandbox-exec`, an AppContainer to come |
+
+### Search and indexes
+
+| Feature | Linux | macOS | Windows | Where | Note |
+| --- | --- | --- | --- | --- | --- |
+| Search by walking (name, type, date, size, `content:`) | built | built | built | `plugins/query` | |
+| Filters, the lens, exclusions | built | built | built | `core/name_match.rs`, query plugin | portable |
+| skwird's index answers a name search | built | built | compiled only | `plugins/skwird`; `skwir/tests/skwird_search.rs`; ADR-150 | Mac: a stand-in engine; tests are Unix's; no real engine asked off Linux |
+| Removable drives in skwird (asked once when plugged) | built | built | compiled only | `skwird/src/volumes.rs` | stand-in engine, never a real drive |
+| The system's index as a hint (plocate, Spotlight, Windows Search) | built | compiled only | missing (silent) | `query/plocate.rs`, `tags/hints.rs` | Mac: Spotlight for tag searches only; off Linux the Plugins page calls plocate missing |
+| Baloo tag hints | built | n/a | n/a | `tags/hints.rs` | N9 |
+| Index of contents and the harvest | built | built | built | `plugins/index`, `plugins/fulltext`; ADR-090, 091 | tests pass on both runners |
+| The index's "While idle" pace | built | missing (silent) | missing (silent) | `index/src/run.rs` | `busy`, `on_battery` and `memory_pressed` are false off Linux |
+| The harvest at the lowest priority | built | missing (silent) | missing (silent) | `core/harvest.rs` `lower_this_thread` | gap in ADR-092's status |
+| Index while Skwir is closed | built | compiled only | compiled only | `index/src/closed.rs`, `service_entry.rs`, `idle.rs` | launchd and the Task Scheduler never ran an entry |
+| Search by meaning | built | compiled only | built | `plugins/semantic`; ADR-094 | since 2026-12-08: Wine on 12-09, no Mac run |
+| Model packs fetched and checked | built | compiled only | built | `platform/packs.rs`; ADR-093 | Windows: Wine |
+| Cleaners: duplicates, empty folders, stale downloads | built | built | built | `plugins/cleaners`; ADR-095 | |
+| Similar pictures | built | compiled only | compiled only | `cleaners/src/similar.rs`, `index/src/looks.rs` | since 2026-12-08; end-to-end tests are Unix's |
+| Timeline | built | built | built | `plugins/timeline` | |
+
+### Remote folders
+
+| Feature | Linux | macOS | Windows | Where | Note |
+| --- | --- | --- | --- | --- | --- |
+| Connect to an SSH server | built | compiled only | compiled only | `remote/sshfs.rs`, `ssh_mount.rs`; ADR-077, 078 | Mac: macFUSE or FUSE-T (none on the runner); Windows: SFTP via rclone and WinFsp |
+| rclone remotes mounted | built | compiled only | compiled only | `remote/rclone.rs`, `winfsp.rs`; ADR-086 | Mac: a macFUSE mount is not recognised (PLAN) |
+| rclone configuration forms | built | compiled only | built | `rclone_config.rs` | Windows: rclone's own release under Wine |
+| GVfs and KIO addresses | built | n/a | n/a | `remote/gvfs.rs`, `kio.rs`; ADR-081 | N10 |
+| The system's own shares | n/a | compiled only | compiled only | `remote/system_shares.rs`, `platform/shares.rs` | N11. Code read, never run: Mac's SMB and NFS go to fstab (no Eject); a Windows share is never listed |
+| Servers found nearby | built | not yet | not yet | `remote/nearby.rs`; ADR-084 | place hidden; `nearby:` says not yet |
+| Where servers are kept (Skwir's or KDE's list) | built | missing (silent) | missing (silent) | `remote/servers.rs` | KDE's choice is offered and writes `~/.local/share/remoteview` |
+| Passwords in the keyring | built | compiled only | built | `platform/secrets.rs`; ADR-082 | Windows: Credential Manager under Wine; Keychain has no test |
+| Passwords asked through Skwir (askpass) | built | built | built | `platform/askpass.rs` | Mac: the socket's tests only |
+| A server that stops answering holds only its lane | built | compiled only | compiled only | `core/fs/reach.rs` | Windows: `GetDriveTypeW` tested, `share_of` not |
+| Disconnect (Eject) a remote | built | compiled only | compiled only | `remote/mounter.rs` | Windows: rclone's mounts only; shares never offered |
+| Connect at login | built | compiled only | compiled only | `remote/login.rs`, `service_entry.rs`; ADR-087 | entry files tested everywhere; `launchctl` and `schtasks` never run |
+| Network mounts other programs made, listed | built | compiled only | missing (silent) | `reach.rs`, `Remotes::mounted_with` | Windows: mapped drives and UNC connections never appear |
+| Copies within one rclone mount done on the server | built | compiled only | missing (silent) | `remote/rclone_copy.rs` | Windows: copied through the mount, unsaid |
+| Set Up Key Login | built | compiled only | compiled only | `remote/keys.rs` | |
+| Servers read again when another program changes them | built | built | built | `remote/sources.rs` | |
+| Phones and cameras (MTP, gPhoto2, AFC) | built | not yet | not yet | `remote/gvfs_devices`; ADR-096 | hidden, gap recorded |
+| A phone KDE's kmtpd holds | built | n/a | n/a | `kmtp-worker`; ADR-097 | N12 |
+
+### The window and the desktop
+
+| Feature | Linux | macOS | Windows | Where | Note |
+| --- | --- | --- | --- | --- | --- |
+| The window opens and draws | built | built | compiled only | `ui/src/lib.rs`; gpui patches 0034, 0035 | Mac: `macos-reveal.yml` (a native build; the release app made on Linux never ran); Windows: Wine draws none |
+| Title bar drawn by Skwir | built | compiled only | compiled only | `ui/src/title_bar.rs`; ADR-138 | the default there is the system's bar |
+| Colors from the desktop, followed | built | compiled only | built | `platform/desktop_style.rs`; ADR-071 | Windows: read on the runner and Wine, followed under Wine |
+| Interface font and text size from the desktop | built | compiled only | built | `desktop_style.rs`; ADR-117 | |
+| Font lists: Latin and monospace families | built | missing (silent) | missing (silent) | `platform/fonts.rs` | every family offered there |
+| Languages and formats from the system | built | compiled only | built | `platform/locale.rs`; ADR-139 | |
+| 12- or 24-hour clock | built | compiled only | built | `desktop_style.rs`, `windows.rs` | Windows: following a change compiled only |
+| First weekday from the locale | built | compiled only | built | `platform/calendar.rs` | |
+| Right-to-left text | built | compiled only | compiled only | gpui patches 0069, 0070, 0084 | |
+| Standard shortcuts (Cmd on a Mac) | built | built | built | `ui/src/keymap.rs` | tables only, never pressed |
+| A text field's keys as the system's | built | compiled only | built | `ui/src/input.rs`; issue #38 | Mac table since 2026-12-09 |
+| Option as a Mac's drag copy modifier | n/a | missing (silent) | n/a | `ui/src/dnd.rs` | N13 |
+| Shortcuts on layouts without Latin letters | built | compiled only | compiled only | gpui patch 0076 | gpui's own naming off Linux |
+| Drag files out to other programs | built | compiled only | missing (silent) | gpui patches 0001, 0092 | Linux: Wayland only, X11 hands none out (silent) |
+| Drop files from other programs | built | compiled only | compiled only | `ui/src/dnd.rs` | |
+| Promised drops (Ark, file promises, virtual files) | built | compiled only | compiled only | gpui 0093–0096; ADR-161 | Windows: the writer ran under Wine |
+| Files on the system clipboard | built | missing (silent) | missing (silent) | `ui/src/clipboard.rs`; ADR-062 | a paste says "Nothing to paste" |
+| Screen kept awake (slideshow, film) | built | missing (silent) | compiled only | gpui patch 0023 | |
+| Screen reader | built | compiled only | compiled only | AccessKit in gpui | |
+| Several windows | built | compiled only | compiled only | `ui/src/finishing.rs`; ADR-122 | Mac: `macos-reveal` opens them, unchecked |
+| Window placement remembered | built | compiled only | compiled only | gpui patch 0051 | Linux: X11 (Wayland keeps size only) |
+| Show in folder for other programs | built | built | not yet | `platform/file_manager.rs`; ADR-140 | Mac: 11 cases on GitHub's runner; Windows: `--file-manager` says not yet |
+| Other programs' Open and Save dialogs | built | n/a | n/a | `platform/chooser.rs`; ADR-141 | N14 |
+| A second launch hands over to the running Skwir | built | built | built | `platform/handover.rs` | Windows: the pipe only, no window opened from it |
+| Desktop notices | built | compiled only | compiled only | `platform/desktop/` | |
+| Work finishing after the window closes | built | compiled only | built | `desktop/mod.rs`; ADR-115 | Windows: tray icon, session end and sleep held (runner) |
+| Media keys | built | not yet | not yet | `plugins/mpris` | registered on the free desktops only |
+| Menu bar | n/a | missing (silent) | n/a | `cx.set_menus` called nowhere | N15 |
+| Metered connections respected | compiled only | missing (silent) | missing (silent) | `platform/network.rs` | Linux: no recorded call to a real portal |
+| Proxies | missing (silent) | missing (silent) | missing (silent) | `platform/http.rs` | none read anywhere: map tiles and the update check fail quietly |
+
+### Agents, scripts and plugins from outside
+
+| Feature | Linux | macOS | Windows | Where | Note |
+| --- | --- | --- | --- | --- | --- |
+| Agents and scripts reach the window | built | built | built | `plugins/control/src/channel.rs`; ADR-043 | Windows: any account may open the pipe and the client checks no server; nothing says so |
+| `skwir cmd` and `skwir mcp` | built | built | compiled only | `skwir/src/cli.rs`, `control/src/client.rs` | Mac: `skwir mcp`'s bridge compiled only |
+| Plugins from outside: discovery, Plugins page | built | built | built | `crates/extend` | |
+| WebAssembly modules | built | built | compiled only | `extend/tests/modules.rs`; ADR-046 | `cfg(not(windows))`: Wasmtime's tests do not run under Wine |
+| Plugins that run as programs | built | compiled only | not yet | `sandbox::plugin`; ADR-045 | Windows says so in the converter's words |
+| Where plugins and model packs are kept | built | missing (silent) | missing (silent) | `extend/src/lib.rs` `folders`, `platform/packs.rs` | `~/.local/share` there, not the system's data folder |
+
+### Updates and packaging
+
+| Feature | Linux | macOS | Windows | Where | Note |
+| --- | --- | --- | --- | --- | --- |
+| Daily check for a new version, What's new | built | built | built | `plugins/updates`, `platform/channel.rs`; ADR-142 | none for a copy Homebrew or a Linux package manager updates |
+| Linux packages (deb, rpm, AUR, AppImage, Nix) | built | n/a | n/a | `packages.yml`, `tools/package` | N16 |
+| Windows zip and installer | n/a | n/a | built | `tools/package/windows.sh`, `windows-check.sh`; ADR-074 | Wine: installs, answers, removes; never on Windows |
+| macOS app, disk image, Homebrew cask | n/a | compiled only | n/a | `tools/package/macos.sh`, `macos-check.sh`; ADR-075 | the cask job installs it on a runner and starts nothing |
+
+### Footnotes (n/a)
+
+- N1. Linux and macOS have no drive letters or UNC paths.
+- N2. Windows keeps no named pipes in folders.
+- N3. On Windows every copy is the system's (`CopyFileExW`), which decides what becomes of holes.
+- N4. Windows keeps no attributes Skwir uses (`xattr::kept_in` answers no). Notes go beside the file (next row).
+- N5. Windows mounts every drive itself, with a letter.
+- N6. Only a Mac shows folders as packages (applications, `.rtfd`).
+- N7. Explorer cannot be replaced for the shell's own folders (PORTING 7).
+- N8. Dolphin's, Nautilus's and Nemo's actions live in freedesktop folders. Finder's Quick Actions and Explorer's verbs would be features of their own.
+- N9. Baloo is KDE's index.
+- N10. GVfs and kio-fuse are Linux desktops' daemons. Off Linux they are listed as "on Linux only", not in not-yet words.
+- N11. Linux mounts shares with sshfs, GVfs, KIO, rclone or fstab: no system connector is needed.
+- N12. kmtpd is KDE's. The helper's `--probe` says so off Linux.
+- N13. Ctrl is the copy modifier on Linux and Windows. Only a Mac uses Option.
+- N14. NSOpenPanel and Windows' common item dialog cannot be replaced by another application. `--portal` says not yet and the Settings row is hidden.
+- N15. Only a Mac has a global menu bar.
+- N16. Each system's packages are its own rows.
+
+### Summary
+
+Rows: 165.
+
+| State | Linux | macOS | Windows |
+| --- | --- | --- | --- |
+| built | 155 | 53 | 59 |
+| compiled only | 1 | 70 | 45 |
+| not yet | 0 | 9 | 19 |
+| missing (silent) | 1 | 25 | 26 |
+| n/a | 8 | 8 | 16 |
+
+What separates each system from parity:
+
+- **macOS:** 104 rows are not built. Of those, 70 are compiled only: they need a Mac, or a test on GitHub's Mac runner.
+- **Windows:** 90 rows are not built. Of those, 45 are compiled only, and most need a window that draws.
+
+### Missing (silent)
+
+**Linux (1):**
+- Proxies.
+
+Two Linux cells are partial though rated built: dragging files out works on Wayland only (X11 hands none out, unsaid), and the window's placement is remembered on X11 only. Metered connections is the one Linux row compiled only.
+
+**macOS (25):**
+
+Files and identity:
+- A folder moved while shown is followed
+- Owners and groups (numbers shown for Directory Services users)
+- Access lists in Properties
+- Usage's reclaim marks
+
+Operations:
+- A sparse file stays sparse
+- Write-through to a removable drive
+
+Trash:
+- Trash place: list
+- Restore from the Trash place
+- Empty the Trash
+
+Places:
+- User folders named as the system shows them
+- Let go of a drive another program ejects
+- Bookmarks shared with the desktop
+- Recent files place
+
+Thumbnails:
+- Share generated thumbnails
+
+Indexes:
+- The "While idle" pace
+- The harvest at the lowest priority
+
+Remote:
+- Where servers are kept (KDE's choice offered)
+
+The window and the desktop:
+- Font lists
+- Option as the drag copy modifier
+- Files on the system clipboard
+- Screen kept awake
+- Menu bar
+- Metered connections
+- Proxies
+
+Plugins from outside:
+- Where plugins and model packs are kept
+
+**Windows (26):**
+
+Files and identity:
+- A folder moved while shown is followed
+- Access lists in Properties
+
+Notes:
+- Where a download came from
+
+Places:
+- User folders named as the system shows them
+- A drive plugged in appears at once (the sidebar)
+- Bookmarks shared with the desktop (Quick Access)
+- Recent files place
+
+Applications:
+- Open With: the applications listed
+- Always use for
+
+Thumbnails:
+- Share generated thumbnails
+
+Terminal and editors:
+- The terminal and the pane follow each other
+- Copy paths for a shell (POSIX quoting)
+- Edit names in `$EDITOR` (`/bin/sh -c`)
+- Vim keys' `g c`
+
+Search and indexes:
+- The system's index as a hint (Windows Search)
+- The "While idle" pace
+- The harvest at the lowest priority
+
+Remote:
+- Where servers are kept
+- Network mounts other programs made, listed
+- Copies within one rclone mount done on the server
+
+The window and the desktop:
+- Font lists
+- Drag files out to other programs
+- Files on the system clipboard
+- Metered connections
+- Proxies
+
+Plugins from outside:
+- Where plugins and model packs are kept
+
+### Cells to confirm
+
+- **Built versus compiled only for portable code.** I rated portable code built where its tests run on the runners. Some of those tests pass by skipping when a tool is missing (rclone, pandoc, zoxide, `sandbox-exec`'s availability), so a few built cells may be weaker than they look.
+- **Work since the last whole run.** The last whole run on all systems was 0b042e45 (2026-12-06). Mac cells for code changed since then rest on tests that have not run there yet: the keymap of ADR-164 ran on 7cd73882; the field keys and Open With have not run.
+- **Mac hidden flag and birth time.** The stat reading them runs in every Mac test, but no test checks either, so I rated them compiled only.
+- **Helpers not carried off Linux** (HEIC, Poppler, MuPDF, Mermaid). Rated not yet: Settings says the helper is not found, which is not the not-yet words. A user may take that to mean "install it".
+- **Windows' Show in folder and default file manager.** Rated not yet (said) and n/a. ADR-140 calls the first "not attempted", and Explorer's own verbs cannot be replaced.
+- **Swap on Windows.** Rated not yet. It is refused by design, with words of its own that do not say "yet".
+- **Phones off Linux.** Rated not yet because the gap is recorded and the place hidden. A typed `mtp://` gives "Linux only" reasons, not not-yet words. Windows' Portable Devices are no folders.
+- **The system's shares.** The Mac fstab capture and the Windows share never listed come from reading the code. Neither ran.
+- **Finder tags on Windows.** Rated compiled only. I did not confirm whether the AppleDouble reader takes Finder tags from a Mac's `._` files there.
+- **Run on Windows.** `program::of_reader` knows no PE executable, and `is_executable` is true for any file. Whether Run on a `.exe` works was not traced.
+- **3D models on Windows.** Rated compiled only, though the Direct3D pass ran under Wine outside the window.
+- **Metered connections on Linux.** Rated compiled only: no recorded call against a real portal, though released copies make it.
+- **Write-through on Windows.** Rated compiled only rather than missing: Windows' own quick-removal policy writes such drives through, and Skwir flushes each copy, untested.
+- **A drive plugged in on Windows.** Rated missing (silent) for the sidebar. When the next rescan comes was not traced fully (Refresh places, a bookmark change).
 
 ## Where each system's code goes
 
@@ -139,8 +561,8 @@ Done (step C):
 
 Left:
 
-- macOS rename without replacing and swap (`renameatx_np`): compiled, never
-  run.
+- macOS rename without replacing and swap (`renameatx_np`): run by the
+  operations' Unix tests on GitHub's Mac runner.
 - Write-through (`Pace`, `sys::write_range`, `Dir::sync_volume`) is **(n)**
   off Linux, never reached because nothing is removable there (section 6).
   - Linux hands the drive each window of bytes (`sync_file_range`), waits
@@ -185,9 +607,11 @@ Done (step D):
 
 Left:
 
-- None of the Windows side ran: Wine's Recycle Bin is the freedesktop trash
-  and its shell does not trash (trash tests skip under Wine). The record
-  format and the listing ran on Linux, on fixtures.
+- Under Wine none of the Windows side runs: Wine's Recycle Bin is the
+  freedesktop trash and its shell does not trash (trash tests skip there).
+  On GitHub's Windows runner trashing and its undo run (they found the
+  `$I` record fix of 2026-12-02); the record format and the listing ran on
+  Linux, on fixtures.
 - macOS: `trashItemAtURL` trashes an item (`op/sys.rs` `trash_item`); undo
   keeps the resulting path (`Restore::item`, companions in
   `Restore::landed`) and moves them back (compiled only). `~/.Trash` records
@@ -218,8 +642,8 @@ Left:
   HFS+ disk (a file another system left there) or where macOS refuses
   them. Its tests copy, rename and delete on a FAT image
   `hdiutil` mounts and on the Mac's own disk
-  (`core/tests/macos_apple_double.rs`): compiled only here, for the full
-  workflow's macOS job, not run yet.
+  (`core/tests/macos_apple_double.rs`), run by the full workflow's macOS
+  job since 2026-12-03.
 - Windows refuses every attribute (`xattr::kept_in` answers no for every
   folder), so AppleDouble applies on every volume: an edit goes to the
   store the folder already uses, else a `._` file, with Windows' hidden
@@ -263,8 +687,9 @@ Left:
 - Bookmarks are GTK's **(c)**: Finder's favorites and Windows' Quick Access
   are not read.
 - `plugins/places` watches `/dev/disk/by-uuid` and `/run/media/$USER`
-  **(c)**, absent elsewhere. On Windows a drive plugged in appears at the
-  next rescan, not at once (`WM_DEVICECHANGE` not heard).
+  **(c)**, absent elsewhere. On Windows the panes follow a drive plugged in
+  or let go of (`WM_DEVICECHANGE`, `platform/devices.rs`), but the sidebar
+  lists it only at its next rescan.
 - Linux's own: `core/fs/volume.rs` (sysfs, mountinfo),
   `platform/places.rs` (udev, `lsblk`, udisks on the system bus,
   `flush`'s `syncfs`).
@@ -502,7 +927,8 @@ Done:
   running instance's cache folders are never swept off Linux (they were, by
   `/proc`).
 - The shell's working folder is read on macOS too (`process::working_dir`,
-  `proc_pidinfo`, compiled only).
+  `proc_pidinfo`), run by the terminal's session tests on GitHub's Mac
+  runner.
 - The `cd` line is written for PowerShell and `cmd` too (tested on Linux).
 
 Left:
@@ -593,8 +1019,8 @@ Left:
   Mac field's there (issue #38, `input::bindings_for`, its table tested on
   Linux): Option goes by words, Cmd to the line's ends (Cmd+Backspace
   deletes to the start), and Control-A, E, B, F, H, D and K act as in
-  every Mac field; never pressed on a Mac. Compiled for Windows, never for
-  a Mac (skwir-ui).
+  every Mac field; never pressed on a Mac. `check-cross` compiles skwir-ui
+  for Windows alone; GitHub's Mac runner builds it and runs its tests.
 - **The screen kept awake** during a slideshow or a film is gpui patch
   0023: Wayland's idle inhibitor and X11's screen saver, tried on Linux;
   Windows' display requirement, compiled only; nothing on a Mac yet (an
@@ -627,9 +1053,11 @@ Left:
   is taken for Skwir's (the window does not listen, and `skwir mcp` would
   talk to it). The pipe needs a DACL of the user alone, and the client a
   check of the server's account (`GetNamedPipeServerProcessId`). On macOS
-  the socket is in the user's own `$TMPDIR`, compiled only.
+  the socket is in the user's own `$TMPDIR`, run by the channel's tests on
+  GitHub's Mac runner.
 - **Plugins from outside Skwir** (ADR-045, ADR-046): a module runs the same
-  everywhere (Wasmtime; compiled for Windows and macOS, run on Linux only).
+  everywhere (Wasmtime; run on Linux and GitHub's Mac runner, compiled
+  only for Windows, where its tests are left out).
   A program is isolated by bubblewrap on Linux and `sandbox-exec` on macOS
   (`sandbox::plugin`, compiled only), and does not run on Windows, which has
   no isolation yet (ADR-039): it says so (`system::not_yet`).
