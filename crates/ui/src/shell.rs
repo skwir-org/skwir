@@ -5451,6 +5451,11 @@ impl Shell {
         // What the program took from the core for this window
         // (`finishing::deliver`).
         let inbox = std::mem::take(&mut self.inbox);
+        // A save asked before the commands just taken may still run: while
+        // a window is open, `settings.apply` answers once it has begun and
+        // saves on a worker. Asked before the settings are read below, so
+        // one not running now has been taken in by them.
+        let saving = self.app.settings.save_status().1 == skwir_core::settings::SaveState::Saving;
         self.take_plans(inbox.taken, cx);
         for n in inbox.notifications {
             let error = matches!(n.level, NotifyLevel::Error | NotifyLevel::Warning);
@@ -5649,12 +5654,14 @@ impl Shell {
         // The window's commands asked from elsewhere (an agent, a
         // script): run as if pressed, on the active pane, in the order
         // asked, once what changed in the settings is taken in (a command
-        // asked after a setting changed acts with it). One the dialog
+        // asked after a setting changed acts with it): while a save runs
+        // (`saving`), they wait for the sync its end wakes. One the dialog
         // open would take (Settings, the F1 overview, About) waits, with
         // those after it, until it closes: the caller was told it reached
         // the window.
         self.front_waiting.extend(inbox.front);
-        while let Some(request) = self.front_waiting.front()
+        while !saving
+            && let Some(request) = self.front_waiting.front()
             && self.takes_now(&request.name, false)
         {
             let request = self.front_waiting.pop_front().expect("one waits");

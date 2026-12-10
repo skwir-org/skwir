@@ -285,7 +285,11 @@ ADR-045 to ADR-047 (plugins from outside) hold the reasoning.
   the window's thread, where nothing wakes the window, so the channel
   wakes it (`App::wake`) after any command that does more than read
   (`control::dispatched`). A `ui.*` command reaches the window through
-  `App::request_front`, which wakes it too.
+  `App::request_front`, which wakes it too. With a window open,
+  `settings.apply` answers once its save has begun, which runs on a
+  worker: a `ui.*` command the window takes while a save runs waits for
+  the sync its end wakes, so one asked after a setting changed acts with
+  it (`Shell::sync_pumped`).
 
 ## The permission layer (ADR-044)
 
