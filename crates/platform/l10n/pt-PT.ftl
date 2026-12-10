@@ -19,6 +19,12 @@ apps_list_read_only = a lista de aplicações predefinidas é só de leitura; mu
 apps_no_command = { $app } não tem nenhum comando a executar
 
 # draft
+apps_windows_no_shell = a shell do Windows não respondeu
+
+# draft
+apps_windows_not_registered = O Windows já não abre estes ficheiros com { $app }
+
+# draft
 archive_changed = O arquivo mudou desde que foi listado; selecione-o de novo
 
 # draft

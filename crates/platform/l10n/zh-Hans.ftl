@@ -46,6 +46,12 @@ apps_no_command = { $app } 没有可运行的命令
 apps_no_config_dir = 没有配置目录
 
 # draft
+apps_windows_no_shell = Windows 外壳没有响应
+
+# draft
+apps_windows_not_registered = Windows 不再用 { $app } 打开这些文件
+
+# draft
 archive_changed = 压缩文件在列出后已更改；请重新选择它
 
 # draft

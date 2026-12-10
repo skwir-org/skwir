@@ -1734,6 +1734,47 @@ Gathered on 2026-10-20 from the notes of this plan and of
 may have covered one: check the source before starting it. Work that
 closes an item removes its line; work that leaves one adds it here.
 
+**Parity on every system** (2026-12-10; AGENTS.md, "Every system";
+`docs/PORTING.md`, Parity). Open With was planned for every system (Phase
+5) but listed nowhere here: off Linux it ran Linux's code, found no
+desktop entries and said nothing, until issue #39. A sweep for the same
+pattern made PORTING's Parity table (165 features, each system's state),
+and the user chose parity as the aim. Built 2026-12-10: an open menu
+fills in once its source learns more (`MenuSource::revision`), and Open
+With on Windows (`apps/windows.rs`, compiled only, its test for the full
+workflow's Windows job). Left, each silent today, in the order the user
+approved:
+- small: owners named by a Mac's Directory Services (`/etc/passwd`
+  misses its accounts); the KDE list of servers and thumbnail sharing
+  offered on Linux alone (both do nothing elsewhere); vim's `g c` on
+  Windows (`~\.config`); edit-as-buffer saying not yet on Windows (it
+  runs `/bin/sh -c`); the control channel's pipe on Windows (open to
+  every account to read, its client checking no server: a DACL of the
+  user alone and `GetNamedPipeServerProcessId`).
+- one at a time: the Recent place from Finder's recents and Windows'
+  Recent folder (only `recently-used.xbel` is read); files on the
+  system's clipboard to and from Finder and Explorer (a paste says
+  "Nothing to paste"); a Mac's Trash place listed, restored and emptied
+  (it shows empty).
+- a guard at compile time: what reads freedesktop's files alone (desktop
+  entries, `recently-used.xbel`, `mimeapps.list`, `/etc/passwd`, `/proc`)
+  compiled on Linux alone, so `check-cross` names every caller elsewhere;
+  the type database's XDG folders stay on every system.
+- then the table's other silent rows, for the next major release, tried
+  on GitHub's runners where no machine here runs the system: Usage's
+  reclaim marks on a Mac; the index's While idle pace and the harvest's
+  lowest priority off Linux; plugins and model packs kept in the
+  system's data folder; user folders named as the system names them;
+  Finder's favorites and Quick Access as bookmarks; a drive plugged in
+  shown in Windows' sidebar at once; a folder moved while shown followed
+  off Linux; access lists in Properties; where a download came from on
+  Windows; the font lists; dragging files out on Windows; the screen kept
+  awake and the menu bar on a Mac; Option as a Mac's copy key; metered
+  connections and proxies; mounts other programs made, and rclone's
+  copies on the server, on Windows; Windows Search as a hint; sparse
+  files and write-through on a Mac; paths copied for PowerShell; the
+  terminal and the pane following each other on Windows.
+
 **A link into a remote** (2026-12-09, issue #37, ADR-083 amended). A
 plan asks whether a folder it writes in is on a remote with a link on
 its way followed (`fs::reach::holding`, `StepContext::remote_of`) only

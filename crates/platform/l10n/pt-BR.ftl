@@ -46,6 +46,12 @@ apps_no_command = { $app } não tem nenhum comando a rodar
 apps_no_config_dir = nenhum diretório de configuração
 
 # draft
+apps_windows_no_shell = o shell do Windows não respondeu
+
+# draft
+apps_windows_not_registered = O Windows não abre mais estes arquivos com { $app }
+
+# draft
 archive_changed = O arquivo compactado mudou desde que foi listado; selecione-o de novo
 
 # draft

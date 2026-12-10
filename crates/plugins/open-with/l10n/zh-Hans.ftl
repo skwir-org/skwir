@@ -279,10 +279,13 @@ open_with_section_opening = 打开文件
 open_with_set_default = 设置某个类型的默认应用
 
 # draft
-open_with_set_default_description = 在用户的 mimeapps.list 中，将桌面文件 ID 为 `app` 的应用设为 MIME 类型 `mime` 的默认应用；通知中提供撤销
+open_with_set_default_description = 在用户的 mimeapps.list 中，将桌面文件 ID 为 `app` 的应用设为 MIME 类型 `mime` 的默认应用；通知中提供撤销。在 Windows 上，系统不允许任何程序选择默认应用，会为 `entries` 中指定的文件显示其自带的“打开方式”对话框，由用户选择
 
 # draft
 open_with_show_package_contents = 显示包内容
 
 # draft
 open_with_show_package_contents_description = 以文件夹的形式显示所选包（macOS 显示为单个文件的文件夹：应用、.rtfd 文稿）包含的内容，而不是打开它
+
+# draft
+open_with_windows_names_a_file = 在 Windows 上，默认应用在其“打开方式”对话框中针对某个文件选择：请指定一个文件（entries）

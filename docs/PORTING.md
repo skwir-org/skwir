@@ -151,8 +151,8 @@ How the cells were read:
 | Packages shown and opened as one file | n/a | built | n/a | `uttype.rs`; ADR-158 | N6; Mac: types checked on the runner, opening by `/usr/bin/open` compiled only |
 | Icons from the system | built | compiled only | built | `platform/system_icons.rs` | Windows: runner and Wine (stock icons a stub there) |
 | Open with the default application | built | compiled only | compiled only | `platform/open.rs` | Mac `/usr/bin/open` and Windows' opener are never asked by a test |
-| Open With: the applications listed | built | compiled only | missing (silent) | `platform/apps.rs`, `apps/mac.rs` | Mac: built 2026-12-09, its test waits for the next Mac job; Windows reads desktop entries and finds none |
-| Always use for (set the default) | built | compiled only | missing (silent) | `apps.rs` | Windows: nothing listed to choose |
+| Open With: the applications listed | built | compiled only | compiled only | `platform/apps.rs`, `apps/mac.rs`, `apps/windows.rs` | Mac 2026-12-09, Windows 2026-12-10: each test waits for the next full workflow's job (Wine's shell lists none); a menu fills in once the system answered |
+| Always use for (set the default) | built | compiled only | compiled only | `apps.rs`, `apps/windows.rs` | Windows: its own Open with dialog chooses it (no program may), no Undo |
 | Default file manager setting | built | not yet | n/a | `open-with/src/file_manager.rs`; ADR-140 | Mac: row hidden, `NSFileViewer` set by hand (guide); N7 |
 | Run a program | built | compiled only | compiled only | `platform/program.rs`; ADR-159 | Windows: a `.exe` is no program by its bytes, and any file may run |
 | Files dropped on an application open with it | n/a | compiled only | n/a | `open.rs` `open_with_package` | N6 |
@@ -318,15 +318,15 @@ Rows: 165.
 | State | Linux | macOS | Windows |
 | --- | --- | --- | --- |
 | built | 155 | 53 | 59 |
-| compiled only | 1 | 70 | 45 |
+| compiled only | 1 | 70 | 47 |
 | not yet | 0 | 9 | 19 |
-| missing (silent) | 1 | 25 | 26 |
+| missing (silent) | 1 | 25 | 24 |
 | n/a | 8 | 8 | 16 |
 
 What separates each system from parity:
 
 - **macOS:** 104 rows are not built. Of those, 70 are compiled only: they need a Mac, or a test on GitHub's Mac runner.
-- **Windows:** 90 rows are not built. Of those, 45 are compiled only, and most need a window that draws.
+- **Windows:** 90 rows are not built. Of those, 47 are compiled only, and most need a window that draws.
 
 ### Missing (silent)
 
@@ -380,7 +380,7 @@ The window and the desktop:
 Plugins from outside:
 - Where plugins and model packs are kept
 
-**Windows (26):**
+**Windows (24):**
 
 Files and identity:
 - A folder moved while shown is followed
@@ -394,10 +394,6 @@ Places:
 - A drive plugged in appears at once (the sidebar)
 - Bookmarks shared with the desktop (Quick Access)
 - Recent files place
-
-Applications:
-- Open With: the applications listed
-- Always use for
 
 Thumbnails:
 - Share generated thumbnails
@@ -797,14 +793,29 @@ Left:
   drawn with their own icons; which open a type, and its default, as
   Launch Services answers (`NSWorkspace`, macOS 12), asked on a worker
   once a type a catalog (`Catalog::from_system`, its logic tested on
-  Linux; the menu, which answers from memory, asks ahead); started by
+  Linux; the menu, which answers from memory, asks ahead, and an open
+  menu fills in once answered, `MenuSource::revision`); started by
   `open -a`; Always use for sets the system's default
   (`setDefaultApplicationAtURL:toOpenContentType:`), Undo setting the one
   before again (none before: no Undo). Open itself stays the system's
   opener there, which keeps a file's own application (Get Info). The
   full checks' macOS job asks a runner's Launch Services
-  (`a_macs_applications_open_its_types`). Windows lists nothing yet (its
-  association handlers are not read).
+  (`a_macs_applications_open_its_types`).
+  On Windows (`apps/windows.rs`, 2026-12-10, compiled only): the shell's
+  handlers of the type's extension (`SHAssocEnumHandlers`), those it
+  recommends first, then every other it registers (what Other
+  Application… lists); Windows lists no applications ahead, so the
+  catalog keeps each as it is named (`Late`, its logic tested on Linux).
+  The default is the one `AssocQueryStringW` names (program or Store
+  identity). A file opens through its handler, given the files' data
+  object (`IAssocHandler::Invoke`). A program cannot choose a default
+  since Windows 8: Always use for, and Properties' Change…, show Windows'
+  own Open with dialog for the file (`SHOpenWithDialog`), and Skwir then
+  says what opens the type, with no Undo. Every shell call is made on a
+  thread of its own in a single-threaded apartment. Wine's
+  `SHAssocEnumHandlers` lists nothing, so the full checks' Windows job
+  asks a runner's shell (`windows_applications_open_its_types`); opening
+  with a handler and the dialog are compiled only.
 - Show in folder for other programs (ADR-140, `platform/file_manager.rs`,
   the FileManager1 object in `handover.rs`): the bus service is Linux's
   alone. macOS open URLs use the shared file-and-package normalizer on

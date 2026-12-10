@@ -29964,3 +29964,53 @@ user that evening and built by three tracks (515525cd..5b1b9228).
   while a search holds it open on Windows not tried under Wine); a real
   pack removed (synthetic ones); the program's memory after a search by
   meaning's run.
+
+## 2026-12-10: parity on every system, menus that fill in, Open With on Windows
+
+Issue #39 showed Open With empty on a Mac's first menu of a type, and
+absent on Windows: planned for every system in Phase 5, it was in no list
+of what is left, and off Linux it ran Linux's code, found no desktop
+entries and said nothing. The user asked for parity as the aim, never
+taking Linux's code to work elsewhere (AGENTS.md, "Every system").
+
+- **The parity table** (`docs/PORTING.md`, Parity): 165 features a
+  user would name, each system's state (built, compiled only, not yet,
+  missing and silent, not applicable), read from the code and from the
+  full workflow's runs (last whole on 0b042e45). Silent: 1 on Linux
+  (proxies), 25 on a Mac, 24 on Windows once Open With was built. Where
+  the docs said less than the runners had run (a Mac's renames, `._`
+  files, the terminal's working folder, the channel's socket, modules;
+  Windows' trashing and its undo; Windows' panes following a drive), or
+  more (the control pipe "before it can be turned on"), they were set
+  right. PLAN's What is left and HELP-WANTED list every silent row.
+- **An open menu fills in** (`MenuSource::revision`, `menu::Refill`,
+  `Shell::refill_menus`; shell.md, Context menu): a source that learns
+  more on a worker moves its revision and wakes; the context menu and
+  the preview's More ask their sources again with what they were asked,
+  in the window's sync, and change their rows in place, the keyboard's
+  row kept on its item (`kept_row`). Open-with moves it when its
+  catalog is read anew and once the system answered for a type.
+- **Open With on Windows** (`apps/windows.rs`): the shell's handlers of
+  the type's extension, those it recommends first, then every other it
+  registers; the catalog keeps each application as the system names it
+  (`Late`, append-only, references stay good); the default by
+  `AssocQueryStringW`; a file opened through its handler with the
+  files' data object; Always use for and Properties' Change… show
+  Windows' own Open with dialog (the user's choice of 2026-12-09: no
+  program may set a default there), then Skwir says what opens the type,
+  with no Undo. Each shell call on a thread of its own in a
+  single-threaded apartment.
+- **Checked:** the new tests
+  (`the_menu_fills_in_once_the_system_answered`: a menu on the window's
+  thread says Open, the system asked on a worker moves the revision, the
+  next answer says Open With Viewer; `applications_the_system_names_late_are_kept`;
+  `a_row_keeps_its_place_as_the_menu_fills_in`); `just lint`, `just
+  check-cross` (Windows and a Mac) and the default members' tests, 5,233
+  of 5,233 passed (50 skipped); `extract.py --check` and `--release`
+  with the four new or changed messages drafted in five languages.
+- **Not run:** Windows' shell (Wine's `SHAssocEnumHandlers` lists
+  nothing: `windows_applications_open_its_types` waits for the full
+  workflow's Windows job; opening with a handler and the dialog are
+  compiled only); a menu filling in seen in a window (on Linux the
+  catalog knows every type ahead, so only a menu opened before its first
+  read fills in; the logic is tested without a window).

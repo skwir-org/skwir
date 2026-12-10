@@ -174,7 +174,10 @@ open_with_section_opening = Abertura de ficheiros
 open_with_set_default = Definir a aplicação predefinida para um tipo
 
 # draft
-open_with_set_default_description = Tornar a aplicação cujo ID de ficheiro .desktop é `app` a predefinida para o tipo MIME `mime`, no mimeapps.list do utilizador; a notificação oferece Desfazer
+open_with_set_default_description = Tornar a aplicação cujo ID de ficheiro .desktop é `app` a predefinida para o tipo MIME `mime`, no mimeapps.list do utilizador; a notificação oferece Desfazer. No Windows, que não deixa nenhum programa escolhê-la, abre-se a própria caixa de diálogo Abrir com para o ficheiro indicado em `entries`, onde o utilizador escolhe
 
 # draft
 open_with_show_package_contents_description = Mostrar o que o pacote selecionado contém (uma pasta que o macOS mostra como um ficheiro: uma aplicação, um documento .rtfd), como uma pasta, em vez de o abrir
+
+# draft
+open_with_windows_names_a_file = No Windows, a aplicação predefinida é escolhida na caixa de diálogo Abrir com, para um ficheiro: indique um (entries)

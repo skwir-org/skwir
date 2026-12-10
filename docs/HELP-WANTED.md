@@ -137,8 +137,16 @@ start a program that is gone.
    (`platform/src/sandbox.rs`, ADR-039). Find what the profile must let
    through for each to start; without it they are refused.
 10. **What is not written** (code): ejecting a volume (DiskArbitration); the
-   trash's listing (`~/.Trash` records no origin); Finder's favorites as
-   bookmarks; media keys (Now Playing). PORTING sections 4, 6, 8, "10–15".
+   Trash place's listing, restoring and emptying (`~/.Trash` records no
+   origin: the place shows it empty); Finder's recents as the Recent
+   place, which shows nothing there; files on the clipboard to and from
+   Finder; owners named by Directory Services (accounts it alone knows
+   show as numbers); Usage's reclaim marks (`~/.Trash`,
+   `~/Library/Caches`); Finder's favorites as bookmarks; user folders
+   named in your language; the menu bar; Option as the drag's copy key;
+   the screen kept awake during a film; media keys (Now Playing).
+   PORTING's Parity table lists each, with the rest that says nothing
+   when missing ("Missing (silent)").
 11. **The package** (code). `tools/package/macos.sh` makes `skwir.app` on
    Linux (ADR-075); try it on a fresh account, and moved to Applications.
    An Intel build and the helpers that link libraries (Poppler, MuPDF)
@@ -178,6 +186,12 @@ start a program that is gone.
    downloaded: it chooses its own copy of the app as the viewer for the
    run and puts your choice back, and stops only its own copies. GitHub's
    runners run it too; a Mac of yours says more (ADR-140, 7).
+16. **Open With** (try). Right-click a file of a type not opened since
+   Skwir started: the menu's Open becomes "Open With" its default
+   application while it is open, and Open With › lists the others, as
+   Launch Services answers. Other Application… lists them all; with
+   Always use for checked, the one chosen becomes the default, and Undo
+   sets the one before back (PORTING section 7).
 
 ## Windows
 
@@ -240,17 +254,23 @@ change under a service running as the system.
    section 8).
 8. **Control channel security** (code). Agents and scripts reach the window
    through a named pipe with Windows' default security, which lets other
-   accounts open it, and the client does not check the server's account.
-   Before Control can be turned on there, the pipe needs a DACL of the user
-   alone and the client a check of the server
+   accounts open it, and the client does not check the server's account;
+   nothing stops Control being turned on there meanwhile. The pipe needs
+   a DACL of the user alone and the client a check of the server
    (`plugins/control/src/channel.rs`, PORTING "10–15").
 9. **Isolation** (code). Windows has none yet (ADR-039): converters that
    need it are refused, and plugins from outside that run as programs do
    not run. The plan is an AppContainer (`platform/src/sandbox.rs`).
 10. **What is not written** (code): ejecting a drive; drives plugged in
-   appearing at once (`WM_DEVICECHANGE`); owners by SID; Quick Access as
-   bookmarks; Windows Search for hints; media keys (SMTC). PORTING sections
-   6, 7, 8, "10–15".
+   appearing in the sidebar at once (the panes follow `WM_DEVICECHANGE`);
+   owners by SID; the Recent folder as the Recent place, which shows
+   nothing there; files on the clipboard to and from Explorer; Quick
+   Access as bookmarks; user folders named in your language; mapped
+   drives and shares other programs connected; where a download came from
+   (`Zone.Identifier`); paths copied for PowerShell (they are quoted for
+   a POSIX shell); Windows Search for hints; media keys (SMTC). PORTING's
+   Parity table lists each, with the rest that says nothing when missing
+   ("Missing (silent)").
 11. **The package** (code). `tools/package/windows.sh` makes the zip and the
    installer on Linux (ADR-074); try the installer on a fresh account:
    installing, the Start menu entry, updating over an older one, removing.
@@ -285,6 +305,14 @@ change under a service running as the system.
    (DirectWrite's right-to-left runs, never drawn yet), and a code file's
    line that starts with an Arabic comment keeps its `//` at the left. The
    installer stays in English (ADR-139, PORTING "10–15").
+15. **Open With** (try). Right-click a file: Open becomes "Open With" its
+   default application, and Open With › lists those Windows recommends
+   for its type (the menu fills in as Windows answers, the first time a
+   type is asked). Choose one: the file opens with it. Other
+   Application… lists every application Windows registers for the type.
+   With Always use for checked, Windows' own Open with dialog comes up for
+   the file: choosing there with "Always use this app" makes the default,
+   and Skwir then says what opens the type (PORTING section 7).
 
 ## When a system is ready
 

@@ -45,6 +45,12 @@ apps_no_command = { $app } has no command to run
 # Why a default application cannot be chosen: the user has no configuration folder to write the choice in.
 apps_no_config_dir = no configuration directory
 
+# Why an application could not be asked to open a file, or Windows' Open with dialog could not be shown: the system's shell (COM) did not start.
+apps_windows_no_shell = Windows' shell did not answer
+
+# Why a file did not open with the application chosen, on Windows: the application no longer registers itself for the file's type (removed or changed meanwhile). app: the application's name.
+apps_windows_not_registered = Windows no longer opens these files with { $app }
+
 # Why a file inside an archive cannot be read: the archive was rewritten since it was shown.
 archive_changed = Archive changed since it was listed; select it again
 

@@ -21,6 +21,8 @@ use crate::mime::{self, Mime};
 
 #[cfg(target_os = "macos")]
 mod mac;
+#[cfg(windows)]
+mod windows;
 
 /// One installed application, from its desktop entry.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -81,11 +83,14 @@ pub struct Catalog {
 
 /// An application the system names: where it is, and its identifier
 /// (a Mac's `com.apple.Preview`), which finds it where it is listed
-/// under another path (a link to it).
+/// under another path (a link to it). Where the system lists no
+/// applications ahead (Windows names each with the types it opens), the
+/// application itself, which the catalog keeps from then on.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Handler {
     pub path: PathBuf,
     pub id: Option<String>,
+    pub app: Option<Application>,
 }
 
 /// What the system answers for a type: the applications that open it,
@@ -105,6 +110,56 @@ struct System {
     ask: fn(&str) -> Handlers,
     by_path: HashMap<PathBuf, usize>,
     answers: parking_lot::Mutex<Answers>,
+    /// The applications it named that the catalog did not list.
+    late: Late,
+}
+
+/// How many applications the system may name that the catalog did not
+/// list, in chunks made as they fill: more than a desktop has.
+const LATE_CHUNK: usize = 64;
+const LATE_CHUNKS: usize = 32;
+
+/// The applications a system names as it answers (Windows lists none
+/// ahead), kept for the catalog's life, each where it was put: what
+/// refers to one stays good while more come. Their indices follow the
+/// catalog's own applications'.
+#[derive(Debug, Default)]
+struct Late {
+    chunks: [std::sync::OnceLock<Box<[std::sync::OnceLock<Application>; LATE_CHUNK]>>; LATE_CHUNKS],
+    /// How many are kept, and each one's index by its ID.
+    named: parking_lot::Mutex<(usize, HashMap<String, usize>)>,
+}
+
+impl Late {
+    fn get(&self, index: usize) -> Option<&Application> {
+        self.chunks
+            .get(index / LATE_CHUNK)?
+            .get()?
+            .get(index % LATE_CHUNK)?
+            .get()
+    }
+
+    fn index_of(&self, id: &str) -> Option<usize> {
+        self.named.lock().1.get(id).copied()
+    }
+
+    /// `app`'s index, kept now where it was not; none once they are as
+    /// many as can be kept.
+    fn keep(&self, app: &Application) -> Option<usize> {
+        let mut named = self.named.lock();
+        if let Some(&index) = named.1.get(&app.id) {
+            return Some(index);
+        }
+        let index = named.0;
+        let chunk = self
+            .chunks
+            .get(index / LATE_CHUNK)?
+            .get_or_init(|| Box::new(std::array::from_fn(|_| std::sync::OnceLock::new())));
+        chunk[index % LATE_CHUNK].set(app.clone()).ok()?;
+        named.0 += 1;
+        named.1.insert(app.id.clone(), index);
+        Some(index)
+    }
 }
 
 /// What the system answered, by type, since they were last forgotten.
@@ -126,8 +181,9 @@ struct Answer {
 impl System {
     /// The answer for `mime`, asked now where it was not and this is no
     /// window's thread. `by_id` finds an application the system names by
-    /// a path it is not listed at.
-    fn answer(&self, by_id: &HashMap<String, usize>, mime: &str) -> Option<Answer> {
+    /// a path it is not listed at; one the catalog does not list at all
+    /// is kept after its `listed` applications ([`Late`]).
+    fn answer(&self, by_id: &HashMap<String, usize>, listed: usize, mime: &str) -> Option<Answer> {
         let generation = {
             let answers = self.answers.lock();
             if let Some(known) = answers.by_type.get(mime) {
@@ -145,6 +201,10 @@ impl System {
                 .get(&handler.path)
                 .or_else(|| handler.id.as_ref().and_then(|id| by_id.get(id)))
                 .copied()
+                .or_else(|| {
+                    let app = handler.app.as_ref()?;
+                    self.late.keep(app).map(|index| listed + index)
+                })
         };
         let mut seen = HashSet::new();
         let answer = Answer {
@@ -183,7 +243,11 @@ impl Stamp {
         {
             mac::stamp()
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(windows)]
+        {
+            windows::stamp()
+        }
+        #[cfg(not(any(target_os = "macos", windows)))]
         {
             let paths = Sources::from_env();
             Self::of(&paths.app_dirs, &paths.lists)
@@ -299,7 +363,11 @@ impl Catalog {
         {
             mac::load()
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(windows)]
+        {
+            windows::load()
+        }
+        #[cfg(not(any(target_os = "macos", windows)))]
         {
             let sources = Sources::from_env();
             Self::read(
@@ -330,8 +398,20 @@ impl Catalog {
             ask,
             by_path,
             answers: parking_lot::Mutex::default(),
+            late: Late::default(),
         }));
         catalog
+    }
+
+    /// The application at `index` of an answer: the catalog's own, else
+    /// one the system named late.
+    fn at(&self, index: usize) -> Option<&Application> {
+        self.apps.get(index).or_else(|| {
+            self.system
+                .as_ref()?
+                .late
+                .get(index.checked_sub(self.apps.len())?)
+        })
     }
 
     /// Whether what opens `mime` is known without asking: always, but
@@ -439,8 +519,13 @@ impl Catalog {
         &self.apps
     }
 
+    /// The application `id`: one read, or one the system named since.
     pub fn get(&self, id: &str) -> Option<&Application> {
-        self.by_id.get(id).map(|&i| &self.apps[i])
+        if let Some(&i) = self.by_id.get(id) {
+            return self.apps.get(i);
+        }
+        let system = self.system.as_ref()?;
+        system.late.get(system.late.index_of(id)?)
     }
 
     /// The application that opens `mime` itself, if the lists name one
@@ -448,8 +533,8 @@ impl Catalog {
     /// [`Catalog::default_for_lineage`].
     pub fn default_for(&self, mime: &str) -> Option<&Application> {
         if let Some(system) = &self.system {
-            let default = system.answer(&self.by_id, mime)?.default?;
-            return self.apps.get(default);
+            let default = system.answer(&self.by_id, self.apps.len(), mime)?.default?;
+            return self.at(default);
         }
         self.lists
             .get(mime)?
@@ -499,14 +584,8 @@ impl Catalog {
     pub fn for_type(&self, mime: &str) -> Vec<&Application> {
         if let Some(system) = &self.system {
             return system
-                .answer(&self.by_id, mime)
-                .map(|answer| {
-                    answer
-                        .apps
-                        .iter()
-                        .filter_map(|&i| self.apps.get(i))
-                        .collect()
-                })
+                .answer(&self.by_id, self.apps.len(), mime)
+                .map(|answer| answer.apps.iter().filter_map(|&i| self.at(i)).collect())
                 .unwrap_or_default();
         }
         let associations = self.lists.get(mime);
@@ -762,6 +841,11 @@ impl Application {
                 tracing::warn!(app = name, %why, "an application did not take its files");
             });
         }
+        // One the shell named (Windows'): started through its handler.
+        #[cfg(windows)]
+        if self.exec.is_empty() {
+            return windows::launch(self, files);
+        }
         let dir = self
             .working_dir
             .clone()
@@ -954,6 +1038,19 @@ pub struct AssociationEdit {
 #[cfg(target_os = "macos")]
 pub fn set_system_default(mime: &str, app: &Path) -> anyhow::Result<()> {
     mac::set_default(mime, app)
+}
+
+/// Hand `file` to Windows' own Open with dialog, where the user chooses
+/// what opens its type (a program cannot choose a default since Windows
+/// 8): with `open`, whether always, and the file opens with it; else the
+/// choice is the default, and nothing opens. False where the dialog was
+/// closed with no choice. Waits for the dialog: call from a worker.
+///
+/// # Errors
+/// When the shell could not show it.
+#[cfg(windows)]
+pub fn choose_system_default(file: &Path, open: bool) -> anyhow::Result<bool> {
+    windows::choose_default(file, open)
 }
 
 /// The lists in `$XDG_CONFIG_HOME`, the only ones a default is written to:
@@ -1680,6 +1777,7 @@ mod tests {
             Handler {
                 path: path.into(),
                 id: id.map(str::to_owned),
+                app: None,
             }
         }
         fn ask(mime: &str) -> Handlers {
@@ -1766,6 +1864,75 @@ mod tests {
         assert!(Catalog::default().knows("image/png"));
     }
 
+    /// Where the system lists no applications ahead and names each as it
+    /// answers (Windows'), the catalog keeps those it names, once each,
+    /// found by their ID from then on, after its own.
+    #[test]
+    fn applications_the_system_names_late_are_kept() {
+        fn named(id: &str, name: &str) -> Handler {
+            Handler {
+                path: id.into(),
+                id: Some(id.into()),
+                app: Some(Application {
+                    id: id.into(),
+                    name: name.into(),
+                    generic_name: None,
+                    icon: None,
+                    exec: String::new(),
+                    terminal: false,
+                    working_dir: None,
+                    mime_types: Vec::new(),
+                    shown: true,
+                    source: id.into(),
+                    package: false,
+                }),
+            }
+        }
+        fn ask(mime: &str) -> Handlers {
+            let viewer = named(r"C:\Apps\viewer.exe", "Viewer");
+            match mime {
+                "image/png" => Handlers {
+                    apps: vec![viewer.clone(), named(r"C:\Apps\paint.exe", "Paint")],
+                    default: Some(viewer),
+                },
+                "image/jpeg" => Handlers {
+                    apps: vec![named(r"C:\Apps\paint.exe", "Paint")],
+                    default: None,
+                },
+                _ => Handlers::default(),
+            }
+        }
+        let catalog = Catalog::from_system(Vec::new(), ask);
+        let names = |apps: Vec<&Application>| -> Vec<String> {
+            apps.iter().map(|app| app.name.clone()).collect()
+        };
+        assert!(
+            catalog.get(r"C:\Apps\paint.exe").is_none(),
+            "none named yet"
+        );
+        assert_eq!(names(catalog.for_type("image/png")), ["Viewer", "Paint"]);
+        assert_eq!(
+            catalog
+                .default_for("image/png")
+                .map(|app| app.name.as_str()),
+            Some("Viewer")
+        );
+        assert_eq!(names(catalog.for_type("image/jpeg")), ["Paint"]);
+        assert_eq!(
+            catalog
+                .get(r"C:\Apps\paint.exe")
+                .map(|app| app.name.as_str()),
+            Some("Paint"),
+            "found by its ID once named"
+        );
+        assert_eq!(
+            catalog.system.as_ref().unwrap().late.named.lock().0,
+            2,
+            "each once"
+        );
+        assert!(catalog.all().is_empty(), "none listed ahead");
+    }
+
     /// A default changed while the system was asked of a type: what it
     /// answered then is given to its asker, never kept, so the next
     /// asker hears the new default.
@@ -1792,6 +1959,7 @@ mod tests {
                 default: Some(Handler {
                     path: path.into(),
                     id: None,
+                    app: None,
                 }),
             }
         }

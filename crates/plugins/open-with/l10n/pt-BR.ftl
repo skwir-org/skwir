@@ -279,10 +279,13 @@ open_with_section_opening = Abertura de arquivos
 open_with_set_default = Definir o aplicativo padrão para um tipo
 
 # draft
-open_with_set_default_description = Tornar o aplicativo cuja ID de arquivo de área de trabalho é `app` o padrão para o tipo MIME `mime`, no mimeapps.list do usuário; a notificação oferece Desfazer
+open_with_set_default_description = Tornar o aplicativo cuja ID de arquivo de área de trabalho é `app` o padrão para o tipo MIME `mime`, no mimeapps.list do usuário; a notificação oferece Desfazer. No Windows, que não deixa nenhum programa escolhê-lo, abre-se a própria caixa de diálogo Abrir com para o arquivo indicado em `entries`, onde o usuário escolhe
 
 # draft
 open_with_show_package_contents = Mostrar conteúdo do pacote
 
 # draft
 open_with_show_package_contents_description = Mostrar o que o pacote selecionado contém (uma pasta que o macOS mostra como um arquivo: um aplicativo, um documento .rtfd), como uma pasta, em vez de abri-lo
+
+# draft
+open_with_windows_names_a_file = No Windows, o aplicativo padrão é escolhido na caixa de diálogo Abrir com, para um arquivo: indique um (entries)

@@ -1240,6 +1240,14 @@ struct SetDefaultArgs {
     /// (a Mac's Undo, whose defaults are the system's, runs this).
     #[serde(default)]
     undo: bool,
+    /// Windows': the file of the type its own Open with dialog is shown
+    /// for, where the user chooses the default (a program cannot choose
+    /// one there; `app` is not read).
+    // Taken on every system, as the command's schema is one; read on
+    // Windows alone.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    #[serde(default)]
+    entries: Vec<skwir_core::op::EntryArg>,
 }
 
 /// An [`AssociationEdit`] as a command argument: the lines one type has in
@@ -1650,6 +1658,16 @@ fn properties(args: TargetArgs, cache: &Cached, app: &App) -> anyhow::Result<Out
                     },
                 }),
             );
+            // Windows' own dialog chooses it there, for this file.
+            #[cfg(windows)]
+            let change = if cache.sources.is_none() {
+                Invocation::with_args(
+                    "open_with.set_default",
+                    &serde_json::json!({ "mime": m.as_str(), "app": "", "entries": named }),
+                )
+            } else {
+                change
+            };
             let change_words = words!(
                 open_with_change = "Change…",
                 note = "A link after Properties' Opens with: chooses another application for the file's type."
@@ -1880,6 +1898,20 @@ fn open_with(args: OpenWithArgs, cache: &Cached, app: &App) -> anyhow::Result<Ou
             if types.any(|m| m != first) {
                 app.notify(NotifyLevel::Error, one_type_at_a_time());
             } else {
+                // Windows' own dialog chooses it, and opens the first file;
+                // the others open with what it chose.
+                #[cfg(windows)]
+                if cache.sources.is_none() {
+                    let paths: Vec<PathBuf> = targets.into_iter().map(|t| t.path).collect();
+                    if windows_default(app, &cache, first.as_str(), &paths[0], true)
+                        && let Some(rest) = paths.get(1..).filter(|rest| !rest.is_empty())
+                        && let Some(now) = catalog(&cache).default_for(first.as_str())
+                        && let Err(e) = now.launch(rest)
+                    {
+                        app.notify(NotifyLevel::Error, Words::of_error(e));
+                    }
+                    return Ok(());
+                }
                 make_default(app, &cache, first.as_str(), &id, false);
             }
         }
@@ -2062,6 +2094,52 @@ fn system_default(
 /// A default asked and refused: Settings' default file manager is listed
 /// again all the same, as the dialog waits for that before asking anything
 /// more of it (`ChoiceSource`).
+/// Hand `file` to Windows' own Open with dialog for `mime`'s default (a
+/// program cannot choose one there), opening it where `open`; then say
+/// what opens the type now, the system asked again. No way back: the
+/// choice was Windows'. Whether one was chosen. On a worker.
+#[cfg(windows)]
+fn windows_default(
+    app: &App,
+    cache: &Cached,
+    mime: &str,
+    file: &std::path::Path,
+    open: bool,
+) -> bool {
+    let catalog = catalog(cache);
+    let before = catalog.default_for(mime).map(|a| a.id.clone());
+    match skwir_platform::apps::choose_system_default(file, open) {
+        Ok(true) => {}
+        Ok(false) => {
+            answered(app, cache);
+            return false;
+        }
+        Err(e) => {
+            answered(app, cache);
+            app.notify(NotifyLevel::Error, not_changed(e));
+            return false;
+        }
+    }
+    catalog.forget_answers();
+    cache.properties.fetch_add(1, Ordering::Release);
+    cache.menu.fetch_add(1, Ordering::AcqRel);
+    answered(app, cache);
+    let now = catalog.default_for(mime);
+    let changed = now.map(|a| a.id.as_str()) != before.as_deref();
+    app.notify(NotifyLevel::Info, default_said(now, changed, mime));
+    true
+}
+
+/// Why a default was not chosen on Windows from a command naming no file:
+/// its dialog is shown for one.
+#[cfg(windows)]
+fn windows_names_a_file() -> Words {
+    words!(
+        open_with_windows_names_a_file = "On Windows, the default application is chosen in its Open with dialog, for a file: name one (entries)",
+        note = "An error an agent or a script reads, on Windows: a default application can only be chosen in Windows' own dialog, which is shown for a file of the type."
+    )
+}
+
 fn answered(app: &App, cache: &Cached) {
     cache.file_manager.source.changed();
     app.wake();
@@ -2396,10 +2474,24 @@ impl Plugin for OpenWithPlugin {
             "open_with.set_default",
             words!(open_with_set_default = "Set the default application for a type"),
             words!(
-                open_with_set_default_description = "Make the application whose desktop file ID is `app` the default for the MIME type `mime`, in the user's mimeapps.list; the notification offers Undo"
+                open_with_set_default_description = "Make the application whose desktop file ID is `app` the default for the MIME type `mime`, in the user's mimeapps.list; the notification offers Undo. On Windows, which lets no program choose one, its own Open with dialog is shown for the file named in `entries`, where the user chooses"
             ),
             move |a, app| {
                 let cache = Arc::clone(&cache);
+                #[cfg(windows)]
+                if cache.sources.is_none() {
+                    let file = match a.entries.into_iter().next() {
+                        Some(
+                            skwir_core::op::EntryArg::Path(path)
+                            | skwir_core::op::EntryArg::Named { path, .. },
+                        ) => skwir_core::os_path::absolute(&path)?.to_path_buf(),
+                        None => anyhow::bail!(windows_names_a_file()),
+                    };
+                    spawn(app, "open-with.default", move |app| {
+                        windows_default(app, &cache, &a.mime, &file, false);
+                    });
+                    return Ok(Outcome::Done);
+                }
                 spawn(app, "open-with.default", move |app| {
                     make_default(app, &cache, &a.mime, &a.app, a.undo);
                 });

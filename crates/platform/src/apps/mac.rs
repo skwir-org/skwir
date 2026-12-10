@@ -139,7 +139,11 @@ fn handler(url: &NSURL) -> Option<Handler> {
     let id = NSBundle::bundleWithURL(url)
         .and_then(|bundle| bundle.bundleIdentifier())
         .map(|id| id.to_string());
-    Some(Handler { path, id })
+    Some(Handler {
+        path,
+        id,
+        app: None,
+    })
 }
 
 /// What the catalog is read from, as it stands: the applications folders

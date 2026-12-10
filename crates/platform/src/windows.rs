@@ -775,7 +775,8 @@ pub mod classes {
     use windows_sys::Win32::Foundation::{ERROR_SUCCESS, S_OK};
     use windows_sys::Win32::System::Registry::{HKEY_CLASSES_ROOT, RRF_RT_REG_SZ, RegGetValueW};
     use windows_sys::Win32::UI::Shell::{
-        ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR_FRIENDLYDOCNAME, AssocQueryStringW,
+        ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR, ASSOCSTR_APPID, ASSOCSTR_EXECUTABLE,
+        ASSOCSTR_FRIENDLYDOCNAME, AssocQueryStringW,
     };
 
     fn wide(text: &str) -> Vec<u16> {
@@ -838,6 +839,23 @@ pub mod classes {
     /// Document"), in the user's language; `None` for an extension
     /// nothing registered.
     pub fn friendly_name(extension: &str) -> Option<String> {
+        query(extension, ASSOCSTR_FRIENDLYDOCNAME)
+    }
+
+    /// The program that opens files named `*.extension` (`.txt`:
+    /// `C:\Windows\system32\NOTEPAD.EXE`); `None` where none does.
+    pub fn executable(extension: &str) -> Option<String> {
+        query(extension, ASSOCSTR_EXECUTABLE)
+    }
+
+    /// The application identity of what opens files named `*.extension`
+    /// where it is one of the Store's (its `AppUserModelID`).
+    pub fn app_id(extension: &str) -> Option<String> {
+        query(extension, ASSOCSTR_APPID)
+    }
+
+    /// What the shell's associations say of `*.extension`, as `what` asks.
+    fn query(extension: &str, what: ASSOCSTR) -> Option<String> {
         let extension = wide(extension);
         let mut len: u32 = 0;
         // SAFETY: a NUL-terminated extension that outlives the call; no
@@ -845,7 +863,7 @@ pub mod classes {
         unsafe {
             AssocQueryStringW(
                 ASSOCF_INIT_IGNOREUNKNOWN,
-                ASSOCSTR_FRIENDLYDOCNAME,
+                what,
                 extension.as_ptr(),
                 null(),
                 null_mut(),
@@ -861,7 +879,7 @@ pub mod classes {
         let answered = unsafe {
             AssocQueryStringW(
                 ASSOCF_INIT_IGNOREUNKNOWN,
-                ASSOCSTR_FRIENDLYDOCNAME,
+                what,
                 extension.as_ptr(),
                 null(),
                 units.as_mut_ptr(),
