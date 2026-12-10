@@ -464,8 +464,10 @@ sends by itself:
   before, until 200 passed, the index gives fewer than asked, or it was
   asked for 51,200 (`MEANING_DEEPEST`, the fifth round: what a run
   holds of its ranking stays bounded); the run's token is looked at
-  between rounds. Stopped there while the index gave as many as asked,
-  more may pass past the files it looked at: its answer says how many
+  between rounds. Stopped there while the index ranks more (the last
+  round asks for one more than it holds), or by the index going away
+  between rounds, more may pass past the files it looked at: its answer
+  says how many
   (`RestsOn::nearest`), the footer "more may match", its tooltip how
   many and what finds more (a smaller folder, other words), and agents
   read `nearest` in `entries`' `index`. Each file is admitted as the

@@ -222,15 +222,17 @@ round asking the index for four times as many (200, 800, 3,200…) until
 
 1. **No deeper than 51,200.** The rounds ask for 200, 800, 3,200,
    12,800 and 51,200 files (`MEANING_DEEPEST`, `MEANING_LIMIT` × 4⁴),
-   then no more: a run holds at most 51,200 ranked paths. Where the
-   last round gave as many as it asked (the index may rank more) and
-   fewer than 200 passed, the answer says how many of the nearest it
-   looked at (`RestsOn::nearest`, the smallest addition to what an
-   answer rests on, ADR-150): the footer says "more may match", its
-   tooltip how many were looked at and what finds more (a smaller
-   folder, other words), and `entries` says `nearest` in its `index`.
-   Where the index ranked fewer than asked, or 200 passed, nothing is
-   said: the answer is whole.
+   then no more: a run holds at most 51,200 ranked paths. The last
+   round asks for one more, never held: where the index gives it (it
+   ranks more) and fewer than 200 passed, the answer says how many of
+   the nearest it looked at (`RestsOn::nearest`, the smallest addition
+   to what an answer rests on, ADR-150): the footer says "more may
+   match", its tooltip how many were looked at and what finds more (a
+   smaller folder, other words), and `entries` says `nearest` in its
+   `index`. So does a run whose index went away between rounds (its
+   plugin turned off), saying how many the last round it answered
+   looked at. Where the index ranked no more than asked, or 200 passed,
+   nothing is said: the answer is whole.
 2. **The ranks of what it shows, once the run ends.** While the run
    goes on, the ranking is held whole, so that a plan learned meanwhile
    is followed (a ranked file it makes pass is read and shown). Once the

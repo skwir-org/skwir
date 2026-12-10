@@ -1907,16 +1907,17 @@ const HINTED_THREADS: usize = 12;
 /// over; a ranking is worth little past it.
 pub const MEANING_LIMIT: usize = 200;
 
-/// The most files a search by meaning asks its index for: the fifth round
-/// ([`MEANING_LIMIT`] × 4⁴, the files it ranks nearest). The ranking a run
-/// asks for is held while it runs (`Results::ranking`), about 160 bytes a
-/// file (a million ranked paths took 163 MB, 3.2 s to hold): where few
-/// files pass the other terms, asking deeper would hold every file the
-/// index ranks below the root. Where the last round gave as many as it
-/// asked (the index may rank more) and fewer than [`MEANING_LIMIT`]
-/// passed, the answer says how many it looked at (`RestsOn::nearest`):
-/// more may pass past them, which a smaller folder or other words find
-/// (ADR-094, amended 2026-12-09, the user's choice).
+/// The most files a search by meaning holds of what its index ranks: the
+/// fifth round's ([`MEANING_LIMIT`] × 4⁴, the files it ranks nearest). The
+/// ranking a run asks for is held while it runs (`Results::ranking`),
+/// about 160 bytes a file (a million ranked paths took 163 MB, 3.2 s to
+/// hold): where few files pass the other terms, asking deeper would hold
+/// every file the index ranks below the root. The last round asks for one
+/// more, never held: where the index gives it (it ranks more) and fewer
+/// than [`MEANING_LIMIT`] passed, the answer says how many it looked at
+/// (`RestsOn::nearest`): more may pass past them, which a smaller folder
+/// or other words find (ADR-094, amended 2026-12-09, the user's choice).
+/// So does one whose index went away between rounds.
 pub const MEANING_DEEPEST: usize = MEANING_LIMIT * 4usize.pow(4);
 
 /// The file `like:` names (`written`, below `root` when relative) at its
@@ -2923,9 +2924,10 @@ impl Shared {
     /// The index is asked for [`MEANING_LIMIT`] files, then, while fewer
     /// passed, again for four times as many, each round reading only the
     /// files it had not given before, until enough passed, it gives fewer
-    /// than asked (it ranks no more) or [`MEANING_DEEPEST`] were asked,
-    /// the run's token looked at between rounds. Stopped there while the
-    /// index gave as many as asked, the answer says how many it looked at
+    /// than asked (it ranks no more) or [`MEANING_DEEPEST`] were asked (and
+    /// one more, never held), the run's token looked at between rounds.
+    /// Stopped there while the index ranks more, or by the index going
+    /// away between rounds, the answer says how many it looked at
     /// (`RestsOn::nearest`): more may pass. A round that may find more
     /// than the answer keeps is decided whole, then cut to its best; what
     /// the ranking holds past the last file kept is no part of the answer
@@ -2978,28 +2980,36 @@ impl Shared {
         let (mut limit, mut next_rank, mut kept, mut unread) = (MEANING_LIMIT, 0, 0, 0);
         let mut ticket = None;
         // How many it looked at, nearest first, where it asked no deeper
-        // while the index may rank more.
+        // while the index ranks more.
         let mut nearest = None;
         loop {
-            let Some(ranking) = self
+            // The last round asks for one more than it holds: given it, the
+            // index ranks more than the run looked at.
+            let deepest = limit >= MEANING_DEEPEST;
+            let asked = limit + usize::from(deepest);
+            let Some(mut ranking) = self
                 .ctx
                 .hints
-                .scored(key, &value, &real_root, limit, cancel)
+                .scored(key, &value, &real_root, asked, cancel)
             else {
                 if ticket.is_none() {
                     self.no_meaning_index(q, cancel);
                     return;
                 }
                 // Gone since it answered (its plugin turned off): what it
-                // gave stands.
+                // gave stands, and its rounds were not over (they asked for
+                // more), so more may pass past the files the last looked at.
                 let _walk = self.walk.lock();
                 if cancel.is_cancelled() {
                     return;
                 }
                 self.results.lock().asking = None;
+                // The round before asked for a quarter of this one's.
+                nearest = u64::try_from(limit / 4).ok();
                 break;
             };
-            let ranks_no_more = ranking.len() < limit;
+            let ranks_no_more = ranking.len() < asked;
+            ranking.truncate(limit);
             // Each where the walk would find it, those given before and the
             // file the others are like left out.
             let ranking: Vec<(PathBuf, Ranked)> = ranking
@@ -3093,10 +3103,10 @@ impl Shared {
             if ranks_no_more {
                 break;
             }
-            // As deep as it asks: what the index ranks past it is never
-            // held, and the answer says more may pass (ADR-094, amended
-            // 2026-12-09).
-            if limit >= MEANING_DEEPEST {
+            // As deep as it asks while the index ranks more: what it ranks
+            // past is never held, and the answer says more may pass
+            // (ADR-094, amended 2026-12-09).
+            if deepest {
                 nearest = u64::try_from(limit).ok();
                 break;
             }
@@ -6408,7 +6418,8 @@ mod tests {
                 .collect()
         };
         assert_eq!(MEANING_DEEPEST, 51_200);
-        let rounds = [200, 800, 3_200, 12_800, 51_200];
+        // The last asks for one more than it holds.
+        let rounds = [200, 800, 3_200, 12_800, 51_201];
         // Tens of thousands of paths ranked, each round: seconds in a debug
         // build, more under Wine.
         let within = Duration::from_secs(120);
@@ -6436,12 +6447,55 @@ mod tests {
             }
         );
 
-        // The last round given fewer than it asked: the index ranks no more.
-        let (open, limits) = open_deep(&root, "about:bills", ranking(MEANING_DEEPEST - 2));
+        // Exactly as many ranked as it holds at most: the last round given
+        // fewer than it asked, the index ranks no more.
+        let (open, limits) = open_deep(&root, "about:bills", ranking(MEANING_DEEPEST - 1));
         let (found, rests_on) = scored_within(&open, &root, within);
         assert_eq!(found.len(), 1);
         assert_eq!(*limits.lock(), rounds);
+        assert_eq!(open.shared.results.lock().most_ranked, MEANING_DEEPEST);
         assert_eq!(rests_on.expect("said").nearest, None, "it ranks no more");
+    }
+
+    /// A stand-in index of meaning that ranks `0`'s files once, then goes
+    /// away (its plugin turned off): asked for more, it answers nothing.
+    struct Leaves(Vec<(PathBuf, f32)>);
+
+    impl skwir_core::hints::HintProvider for Leaves {
+        fn id(&self) -> &'static str {
+            "leaves"
+        }
+        fn candidates(&self, _: &str, _: &str, _: &Path, _: &CancelToken) -> Option<Vec<PathBuf>> {
+            None
+        }
+        fn coverage(&self, key: &str, _: &Path) -> Option<Coverage> {
+            (key == skwir_core::hints::MEANING).then(|| Coverage::as_of(Some(meaning_as_of())))
+        }
+        fn scored(
+            &self,
+            key: &str,
+            _: &str,
+            _: &Path,
+            limit: usize,
+            _: &CancelToken,
+        ) -> Option<Vec<(PathBuf, f32)>> {
+            (key == skwir_core::hints::MEANING && limit <= MEANING_LIMIT)
+                .then(|| self.0.iter().take(limit).cloned().collect())
+        }
+    }
+
+    /// A search by meaning whose index goes away between rounds, before
+    /// enough passed, shows what it gave and says how many of the nearest
+    /// it looked at: more may pass.
+    #[test]
+    fn a_search_by_meaning_whose_index_goes_away_says_more_may_pass() {
+        let (_tmp, root, ranked) = deep_tree(150, 250);
+        let hints = Arc::new(skwir_core::hints::Hints::default());
+        hints.register("test", Arc::new(Leaves(ranked)));
+        let (open, _) = open_hinted(&root, "about:bills ext:pdf", Arc::default(), hints);
+        let (found, rests_on) = scored(&open, &root);
+        assert_eq!(found, best_bills(150, 50), "what the first round gave");
+        assert_eq!(rests_on.expect("said").nearest, Some(200), "more may pass");
     }
 
     /// Once a search by meaning's run is complete, its ranking holds the
