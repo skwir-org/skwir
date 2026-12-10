@@ -513,6 +513,12 @@ pub(crate) fn render(
             note = "In a pane's footer: how many files its folded groups hold."
         )
     });
+    // What a screen reader hears of "more may match" beside the status
+    // line: its tooltip's words, which the line's own name leaves out.
+    let described = nearest
+        .as_ref()
+        .filter(|_| shell.a11y)
+        .map(|(_, tip)| tip.say_plain());
     // What it says is the status line a screen reader reads when asked,
     // never announced: it changes with every key.
     let mut said = shell.a11y.then(|| {
@@ -744,6 +750,7 @@ pub(crate) fn render(
     // the entries (`loading::message`), the pane itself with none.
     bar = bar
         .when_some(said, |d, said| d.aria_label(said.say()))
+        .when_some(described, gpui::StatefulInteractiveElement::aria_description)
         .child(div().flex_1());
     let Some(under) = window else {
         return bar.into_any_element();

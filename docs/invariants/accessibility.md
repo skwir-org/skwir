@@ -220,7 +220,7 @@ like `AGENTS.md`.
 | the media player | group; its seek bar a slider of seconds | "Player: ‹file›"; "Position", "0:02 of 0:03" |
 | a player's volume (the speaker's popup, the panel's and the dock's: `media::volume_panel`) | menu holding a slider of percent, upright, in the tab order before Mute (a menu item, selected while muted); the speaker a button saying the level | "Volume"; the slider "Volume", its value "80%" or "Muted"; the speaker "Volume · 80%" |
 | terminal | terminal: its screen as text, the cursor as the caret | "Terminal"; the program's title |
-| footer | status line, never announced | what it shows: the count, the selection |
+| footer | status line, never announced | what it shows: the count, the selection; described, where a search by meaning says "more may match", by what its tooltip says (how many it looked at, what finds more) |
 | a name being typed (type-ahead) | status line, never announced: the entry reached is said as the cursor moves | what names must begin with; "No match" after it |
 | timeline | list box of its bars, the keys' bar the active descendant | "Timeline", described by what it counts and its keys; each bar its period ("Week of 9 March 2026"), described by what it holds |
 | search chips | buttons; a tag's category a link | their titles |
