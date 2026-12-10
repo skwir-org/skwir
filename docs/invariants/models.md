@@ -81,10 +81,12 @@ what is built.
   (a file the system would not let go of) stays there, out of sight and
   its bytes still taken, until the next fetch or removal of the pack
   clears it. Another Skwir running on the computer and using the pack
-  is not asked: it reads what it mapped until it looks again (a window
-  come to the front), then finds the pack gone; on Windows, where a
-  file held open is not renamed, the removal fails and the pack stays
-  whole.
+  is not asked, and does not look for it again while it uses it: it
+  keeps what it read of the model until it lets go of it unused
+  (`model::IDLE`); its next read then finds the pack gone, its line
+  says "The model could not be read: … no longer holds the model Skwir
+  found" and offers Fetch. On Windows, where a file held open is not
+  renamed, the removal fails and the pack stays whole.
 - **Settings › AI lists every pack found** (ADR-093 as amended
   2026-12-09), read on a worker, never on the window's thread: what it
   does (`packs::task_words`: a task this Skwir does not know is said so,
@@ -112,15 +114,20 @@ what is built.
   saying it is being removed. The window hands such a pack's removal to
   the line that says it. Two lines saying one pack (two plugins turned
   on using it) is no pack removed: each would let go of it alone, and
-  the other would lose it under it; the window refuses, saying to turn
-  all of them but one off. The vectors made with a pack stay, kept by
-  its fingerprint: fetched again, they are used again. They are counted
-  in their index's room only once it is fetched again (the room is what
-  the model in use keeps), and the first run of another model removes
-  them; no command forgets them otherwise (`index.forget` reaches only
-  an index whose model is in use), as Remove's description says. A
-  removal is no plan and has no Undo (a pack is Skwir's data, as its
-  fetch writes no plan): the pack is fetched again.
+  the other would lose it under it; `packs.remove` refuses, saying to
+  turn all of them but one off. Only it holds to that rule now: the
+  window's list of models not in use never shows a pack a line says,
+  and a plugin's line removes its pack by its own command
+  (`semantic.remove`), so once a second plugin uses packs, a plugin's
+  Remove must ask the other lines first. The vectors made with a pack
+  stay, kept by its fingerprint: fetched again, they are used again.
+  They are counted in their index's room only once it is fetched again
+  (the room is what the model in use keeps), and the first run of
+  another model removes them; no command forgets them otherwise
+  (`index.forget` reaches only an index whose model is in use), as
+  Remove's description says. A removal is no plan and has no Undo (a
+  pack is Skwir's data, as its fetch writes no plan): the pack is
+  fetched again.
 
 ## What leaves the machine
 

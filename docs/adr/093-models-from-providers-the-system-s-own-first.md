@@ -247,7 +247,9 @@ page did, and a pack once fetched could not be removed from the window.
    `.removing-<id>`, made as the removal begins, so that a fetch
    meanwhile says the pack is being removed) before it is removed, so a
    file held open (on Windows) leaves it whole. Another Skwir using the
-   pack is not asked: it finds the pack gone at its next look.
+   pack is not asked, and looks for no pack while it has one: it finds
+   the pack gone once it reads the model again after letting go of it
+   unused, says the model could not be read and offers Fetch.
 4. **The plugin using a pack removes it,** letting go of it first: its
    model and what is read of it, its indexes, what the harvest hands
    them. It then looks for it again (one the system put there is used in
@@ -255,8 +257,12 @@ page did, and a pack once fetched could not be removed from the window.
    its line says it is being removed. Its line offers Fetch again
    after, and it does not ask again that start whether to fetch it. The
    window hands the removal of a pack a plugin's line says to that
-   line's Remove; one two lines say (two plugins turned on using it) it
-   refuses to remove. The vectors made with the pack stay, kept by its
+   line's Remove; one two lines say (two plugins turned on using it)
+   `packs.remove` refuses to remove. That rule is reached by no line of
+   the window yet: the list of models not in use never shows a pack a
+   line says, and a plugin's line removes its pack by its own command.
+   Once a second plugin uses packs, a plugin's Remove must ask the other
+   lines first. The vectors made with the pack stay, kept by its
    fingerprint: fetched again, they are used again and counted in the
    index's room; the first run of another model removes them. Remove's
    description says so; no command forgets them otherwise.
