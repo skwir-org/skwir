@@ -496,13 +496,15 @@ sends by itself:
   (`ranked_under`), as the results are found (`Results::under`): where
   few pass it holds every file the index gave below the root, 51,200 at
   most, while the run goes on. Once the run is complete it keeps the
-  ranks of the files shown, and of those a plan's changes followed while
-  it ran (`Results::touched`: a recheck still reading one shows it, an
-  Undo puts one back), alone (`Results::walked`: each looked up under
-  the lock, the rest let go of after it), about 200 for the search's
-  life: a result renamed or moved takes its rank along, one a plan took
-  out keeps it where it was for an Undo, and another ranked file a plan
-  makes pass is no longer added (F5 asks again). Where no index of
+  ranks of the files shown, of the results a plan took out while it ran
+  (`Results::taken_out`: an Undo puts one back) and of the files a
+  recheck still reads (`Results::rereading`: shown where they pass, each
+  let go of once read), alone (`Results::walked`: each looked up under
+  the lock, the rest let go of after it), about 200 and those taken out
+  for the search's life, never every file ranked below a folder a plan
+  moved or took away: a result renamed or moved takes its rank along,
+  one a plan took out keeps it where it was for an Undo, and another
+  ranked file a plan makes pass is no longer added (F5 asks again). Where no index of
   meaning answers at all, the search fails with an error that names no
   plugin.
   Its answer rests on `Hints::coverage` as far as it covers the root: the

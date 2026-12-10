@@ -236,15 +236,19 @@ round asking the index for four times as many (200, 800, 3,200…) until
 2. **The ranks of what it shows, once the run ends.** While the run
    goes on, the ranking is held whole, so that a plan learned meanwhile
    is followed (a ranked file it makes pass is read and shown). Once the
-   run is complete, the ranking keeps the ranks of the files shown, and
-   of the ranked files a plan's changes followed while it ran (moved,
-   changed, taken out, another file put at their name:
-   `Results::touched`), alone (`Results::walked`: each looked up under
-   the results' lock, the rest let go of after it, on the worker that
-   built it): a recheck still reading one as the run ends shows it with
-   its rank, and an Undo puts back a result a plan took out while the
-   run went on. A search holds about 200 ranks for its life, whatever
-   its run held. A result renamed or moved takes its rank along, one a
+   run is complete, the ranking keeps the ranks of the files shown, of
+   the results a plan took out while it ran (`Results::taken_out`), and
+   of the files a recheck reads as it ends (moved, changed, another file
+   put at their name: `Results::rereading`, each let go of as its read is
+   applied, its rank with it unless a result was or is there), alone
+   (`Results::walked`: each looked up under the results' lock, the rest
+   let go of after it, on the worker that built it): a recheck still
+   reading one as the run ends shows it with its rank, and an Undo puts
+   back a result a plan took out while the run went on. A search holds
+   the ranks of the files it shows, about 200, and of the results plans
+   took out while it ran, for its life, whatever its run held: never of
+   every file ranked below a folder a plan moved or took away (review
+   r5, 2026-12-10). A result renamed or moved takes its rank along, one a
    plan takes out keeps it where it was for an Undo, and a file put at a
    shown one's name takes its score, as before. A round cut to its
    answer's last file (more passed than the answer keeps) looks up the

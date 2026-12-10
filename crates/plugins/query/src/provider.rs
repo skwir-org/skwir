@@ -571,24 +571,34 @@ struct Results {
     /// Grows as the run asks the index for more (`Shared::ranked`, no
     /// deeper than `MEANING_DEEPEST`); what it ranks past the last file its
     /// answer keeps is no part of the answer (`Results::rank_up_to`), and,
-    /// once the run is complete, all is let go of but the files shown and
-    /// those a plan's changes followed while it ran (`Results::walked`,
-    /// `touched`): a search holds about `MEANING_LIMIT` ranks for its life
-    /// (ADR-094, amended 2026-12-09). In path order: a plan's changes
+    /// once the run is complete, all is let go of but the files shown, the
+    /// results a plan took out while it ran (`taken_out`) and the files a
+    /// recheck still reads (`rereading`), each let go of once read
+    /// (`Results::walked`): a search holds the ranks of about
+    /// `MEANING_LIMIT` files for its life (ADR-094, amended 2026-12-09). In path order: a plan's changes
     /// follow only what is at or below the paths they name
     /// (`ranked_under`), as `Results::under` finds the results, never the
     /// whole ranking, which holds every file the index gave below the root
     /// while a run where few pass goes on.
     ranking: BTreeMap<PathBuf, Ranked>,
-    /// The ranked paths a plan's changes followed while a search by
-    /// meaning's run goes on (`Results::rerank`), each where it is now:
-    /// moved or changed (a recheck reads it again), taken away (kept where
-    /// it was for an Undo), another file put at it. Kept by
-    /// `Results::walked` beside the files shown, so a recheck still reading
-    /// one as the run ends shows it with its rank, and an Undo puts back
-    /// a result a plan took out meanwhile (ADR-094, amended 2026-12-09,
-    /// 2). `Some` from the run's first ranking held until it is complete.
-    touched: Option<HashSet<PathBuf>>,
+    /// Where a plan's changes took out a result while a search by
+    /// meaning's run goes on (`Results::take_out`: gone, or read again and
+    /// no longer passing), its rank kept by `Results::walked` beside the
+    /// files shown, so an Undo puts it back (ADR-094, amended 2026-12-09,
+    /// 2): no more than the results it held, never every file ranked below
+    /// a folder a plan took away. `Some` from the run's first ranking held
+    /// until it is complete.
+    taken_out: Option<HashSet<PathBuf>>,
+    /// The ranked paths a recheck reads again, noted while a search by
+    /// meaning's run goes on (`Results::rerank`: moved, changed, another
+    /// file put there, a folder holding it put back), each by the ticket
+    /// that recheck learned at, as `moving` is: their ranks kept by
+    /// `Results::walked`, so a read still under way as the run ends shows
+    /// what passes with its rank. Each let go of as that recheck applies
+    /// what it read (`Results::reread`), its rank with it once the run is
+    /// complete unless a result was or is there: what the run keeps stays
+    /// about what it shows, however many files a plan moved.
+    rereading: HashMap<PathBuf, u64>,
     /// The rank of the last file a search by meaning's answer keeps, once a
     /// round was cut to its best (`Results::rank_up_to`): what the ranking
     /// holds past it is no part of the answer (`Results::ranked`), let go
@@ -811,8 +821,9 @@ impl Results {
     fn hold_ranking(&mut self, ranking: Vec<(PathBuf, Ranked)>) -> Vec<(PathBuf, usize)> {
         let changes = self.asking.take().unwrap_or_default();
         let follow = skwir_core::op::Follow::new(&changes);
-        // The run goes on: what plans' changes follow is noted from now.
-        self.touched.get_or_insert_default();
+        // The run goes on: what plans' changes take out or read again is
+        // noted from now.
+        self.taken_out.get_or_insert_default();
         let mut held = HashMap::with_capacity(ranking.len());
         let mut moved = Vec::new();
         let mut paths = Vec::with_capacity(ranking.len());
@@ -887,17 +898,19 @@ impl Results {
     /// providers say of it changed: those moved or changed, and those at
     /// or below where a change put something (a copy, a link, a rename, a
     /// move, a restore, a file made): a folder put back reads the ranked
-    /// files it holds. While its run goes on, each ranked path they
-    /// follow is noted where it is now (`touched`), its rank kept once the
-    /// run is complete. None but what it ranks: no file is added by
-    /// meaning, and once its run is complete it ranks only the files it
-    /// showed then and those noted (`Results::walked`): one of them a plan
-    /// took out and put back (Undo) is read again, any other ranked file no
-    /// more.
+    /// files it holds. While its run goes on, each path returned is noted
+    /// as the recheck that learned at `learned` reads it (`rereading`),
+    /// its rank kept until that read is applied. None but what it ranks: no
+    /// file is added by meaning, and once its run is complete it ranks only
+    /// the files it showed then and those kept (`Results::walked`): one of
+    /// them a plan took out and put back (Undo) is read again, any other
+    /// ranked file no more. A ranked path taken away is kept where it was,
+    /// and noted where a result is taken out with it (`Results::take_out`).
     fn rerank(
         &mut self,
         changes: &[Change],
         follow: &skwir_core::op::Follow<'_>,
+        learned: u64,
     ) -> Vec<(PathBuf, bool)> {
         if let Some(asking) = &mut self.asking {
             asking.extend_from_slice(changes);
@@ -922,19 +935,15 @@ impl Results {
         let mut moved = Vec::new();
         for path in touched {
             let through = follow.through(&path);
-            match through.at {
-                Some(at) if through.moved || through.changed => {
-                    again.push((at.clone(), through.changed));
-                    if at != path
-                        && let Some(ranked) = self.ranking.remove(&path)
-                    {
-                        moved.push((at.clone(), ranked));
-                    }
-                    self.note_touched(at);
-                }
-                // Gone, kept where it was: an undo brings it back.
-                None => self.note_touched(path),
-                Some(_) => {}
+            // Gone, kept where it was: an Undo brings it back.
+            let Some(at) = through.at.filter(|_| through.moved || through.changed) else {
+                continue;
+            };
+            again.push((at.clone(), through.changed));
+            if at != path
+                && let Some(ranked) = self.ranking.remove(&path)
+            {
+                moved.push((at, ranked));
             }
         }
         // A ranked file moved onto another's name is the file there now:
@@ -960,18 +969,38 @@ impl Results {
             .filter(|path| self.ranked(path).is_some() && picked.insert(path))
             .cloned()
             .collect();
-        for path in came {
-            again.push((path.clone(), false));
-            self.note_touched(path);
+        again.extend(came.into_iter().map(|path| (path, false)));
+        if self.taken_out.is_some() {
+            for (path, _) in &again {
+                self.rereading.insert(path.clone(), learned);
+            }
         }
         again
     }
 
-    /// A ranked path a plan's changes followed while the run goes on, where
-    /// it is now (`touched`): its rank is kept once the run is complete.
-    fn note_touched(&mut self, path: PathBuf) {
-        if let Some(touched) = &mut self.touched {
-            touched.insert(path);
+    /// `id`, a result at `path`, taken out by a plan's changes (gone, or
+    /// read again and no longer passing): while a search by meaning's run
+    /// goes on, its rank is kept for an Undo (`taken_out`).
+    fn take_out(&mut self, id: EntryId, path: &Path) {
+        self.remove(id);
+        if self.ranked(path).is_some()
+            && let Some(taken_out) = &mut self.taken_out
+        {
+            taken_out.insert(path.to_path_buf());
+        }
+    }
+
+    /// The recheck that learned at `learned` applied what it read at
+    /// `path`: no longer read for it (`rereading`). Once the run is
+    /// complete, its rank goes with it unless `kept` (a result was or is
+    /// there): only the files it shows, and those taken out, keep one.
+    fn reread(&mut self, path: &Path, learned: u64, kept: bool) {
+        if self.rereading.get(path) != Some(&learned) {
+            return;
+        }
+        self.rereading.remove(path);
+        if !kept && self.taken_out.is_none() {
+            self.ranking.remove(path);
         }
     }
 
@@ -990,7 +1019,8 @@ impl Results {
         self.filled.clear();
         // Asked again by the run after.
         self.ranking.clear();
-        self.touched = None;
+        self.taken_out = None;
+        self.rereading.clear();
         self.cut = None;
         self.asking = None;
         self.scores.clear();
@@ -1132,13 +1162,14 @@ impl Results {
 
     /// A walk ended: what it did not find is no longer asked for. A search
     /// by meaning's run ended whole keeps the ranks of the files it shows
-    /// alone (ADR-094, amended 2026-12-09, the user's choice), and of the
-    /// ranked files a plan's changes followed while it ran (`touched`): one
-    /// a recheck still reads is shown with its rank, one a plan took out
-    /// is put back by its Undo. The ranking held while it ran, every file
-    /// the index gave where few pass, up to `MEANING_DEEPEST`, is let go of
-    /// and its memory with it, so the search holds about `MEANING_LIMIT`
-    /// ranks for its life. What reads a rank after (`Results::score`,
+    /// alone (ADR-094, amended 2026-12-09, the user's choice), of the
+    /// results a plan took out while it ran (`taken_out`), put back by its
+    /// Undo, and of the files a recheck still reads (`rereading`), shown
+    /// with their ranks where they pass. The ranking held while it ran,
+    /// every file the index gave where few pass, up to `MEANING_DEEPEST`,
+    /// is let go of and its memory with it, so the search holds the ranks
+    /// of about `MEANING_LIMIT` files, and of those taken out, for its
+    /// life. What reads a rank after (`Results::score`,
     /// `Results::rerank`) asks it of a file kept: a result renamed or moved
     /// takes its rank along, one a plan takes out keeps it where it was for
     /// an Undo. Another ranked file a plan makes pass is no longer added;
@@ -1151,7 +1182,7 @@ impl Results {
     fn walked(&mut self) -> BTreeMap<PathBuf, Ranked> {
         let Results { asked, by_id, .. } = self;
         asked.retain(|id, _| by_id.contains_key(id));
-        let touched = self.touched.take().unwrap_or_default();
+        let taken_out = self.taken_out.take().unwrap_or_default();
         if self.ranking.is_empty() {
             return BTreeMap::new();
         }
@@ -1162,7 +1193,8 @@ impl Results {
             .by_path
             .keys()
             .map(|path| path.to_path_buf())
-            .chain(touched)
+            .chain(taken_out)
+            .chain(self.rereading.keys().cloned())
             .filter_map(|path| {
                 let ranked = self.ranked(&path)?;
                 Some((path, ranked))
@@ -2942,8 +2974,9 @@ impl Shared {
     /// than the answer keeps is decided whole, then cut to its best; what
     /// the ranking holds past the last file kept is no part of the answer
     /// from then on (`Results::rank_up_to`). Once the run is complete, the
-    /// ranking keeps the ranks of the files shown, and of those a plan's
-    /// changes followed while it ran, alone (`Results::walked`).
+    /// ranking keeps the ranks of the files shown, of the results a plan
+    /// took out while it ran and of the files a recheck still reads, alone
+    /// (`Results::walked`).
     ///
     /// Each round's ranking is held, and its read begins (its ticket), at
     /// once under the walk's lock: a plan learned while the index was
@@ -3237,8 +3270,8 @@ impl Shared {
         // result changed is read again and keeps its score, one renamed
         // is followed, one gone taken out, a ranked file not shown yet is
         // read where a plan put it while the run goes on (`Results::rerank`;
-        // once it is complete, only the files it showed are ranked, and
-        // those plans' changes followed meanwhile, `Results::walked`), but
+        // once it is complete, only the files it showed are ranked, and the
+        // results plans took out meanwhile, `Results::walked`), but
         // a file no index ranked is never added, matched or not (F5 asks the
         // index again).
         let ranked = q.ranking().is_some();
@@ -3251,7 +3284,7 @@ impl Shared {
             results.learn(changes, learned);
             let (followed, moving) = results.follow(changes, &follow, learned);
             let reranked = if ranked {
-                results.rerank(changes, &follow)
+                results.rerank(changes, &follow, learned)
             } else {
                 Vec::new()
             };
@@ -3344,7 +3377,7 @@ impl Shared {
             let mut added: Vec<Entry> = Vec::new();
             for (id, path) in gone {
                 if results.holds(id, &path) && results.stands(&path, learned) {
-                    results.remove(id);
+                    results.take_out(id, &path);
                     removed.push(id);
                 }
             }
@@ -3352,6 +3385,8 @@ impl Shared {
                 // The result held there, unless another read moved it since.
                 let was = was.filter(|(id, at)| results.holds(*id, at));
                 if !results.stands(&path, ticket) {
+                    // What a read begun later found stands: its rank too.
+                    results.reread(&path, learned, true);
                     // A read of `path` begun later told it: one that found
                     // the file there under the id it has there (a walk's),
                     // the result held there where the plan put it goes.
@@ -3367,6 +3402,7 @@ impl Shared {
                 // rename onto it): the result held there is the one it
                 // replaces.
                 let was = was.or_else(|| Some((results.first_at(&path)?, path.clone())));
+                let held = was.is_some();
                 let kept = match (matched, was) {
                     (Some(mut entry), Some((id, _))) if entry.id != id => {
                         results.rescore(id, entry.id);
@@ -3390,12 +3426,13 @@ impl Shared {
                         Some(kept)
                     }
                     (None, Some((id, _))) => {
-                        results.remove(id);
+                        results.take_out(id, &path);
                         removed.push(id);
                         None
                     }
                     (None, None) => None,
                 };
+                results.reread(&path, learned, held || kept.is_some());
                 // What else is held at `path` (the file a rename onto it
                 // replaced) is no file there now: this read, the latest,
                 // found what is.
@@ -5493,7 +5530,7 @@ mod tests {
             from: root.join("a ü"),
             to: root.join("b ü"),
         }];
-        let again = results.rerank(&asked, &skwir_core::op::Follow::new(&asked));
+        let again = results.rerank(&asked, &skwir_core::op::Follow::new(&asked), 1);
         assert!(again.is_empty(), "kept for the ranking: {again:?}");
         let paths = results.hold_ranking(ranks(
             &[
@@ -5534,7 +5571,7 @@ mod tests {
             },
         ];
         let again: std::collections::BTreeSet<(PathBuf, bool)> = results
-            .rerank(&changes, &skwir_core::op::Follow::new(&changes))
+            .rerank(&changes, &skwir_core::op::Follow::new(&changes), 1)
             .into_iter()
             .collect();
         assert_eq!(
@@ -5568,7 +5605,7 @@ mod tests {
             },
         ];
         let again: std::collections::BTreeSet<(PathBuf, bool)> = results
-            .rerank(&meanwhile, &skwir_core::op::Follow::new(&meanwhile))
+            .rerank(&meanwhile, &skwir_core::op::Follow::new(&meanwhile), 1)
             .into_iter()
             .collect();
         assert_eq!(
@@ -5626,7 +5663,7 @@ mod tests {
             to: renamed.clone(),
         }];
         let again: BTreeSet<(PathBuf, bool)> = results
-            .rerank(&one, &Follow::new(&one))
+            .rerank(&one, &Follow::new(&one), 1)
             .into_iter()
             .collect();
         assert_eq!(again, BTreeSet::from([(renamed.clone(), false)]));
@@ -5639,7 +5676,7 @@ mod tests {
             from: root.join("d 1 ü"),
             to: root.join("sub/d 1 ü"),
         }];
-        let again = results.rerank(&folder, &Follow::new(&folder));
+        let again = results.rerank(&folder, &Follow::new(&folder), 1);
         assert_eq!(again.len(), 100);
         assert_eq!(results.reranked, 100);
         assert!(
@@ -5680,7 +5717,7 @@ mod tests {
         assert!(results.ranked(&path(4)).is_some());
         assert!(results.ranked(&path(5)).is_none());
         let came = [Change::Restore { path: path(6) }];
-        assert!(results.rerank(&came, &Follow::new(&came)).is_empty());
+        assert!(results.rerank(&came, &Follow::new(&came), 1).is_empty());
         let let_go = results.walked();
         assert_eq!(let_go.len(), 10);
         let kept: Vec<&PathBuf> = results.ranking.keys().collect();
@@ -5801,7 +5838,7 @@ mod tests {
         }];
         let follow = Follow::new(&one);
         let start = Instant::now();
-        let again = results.rerank(&one, &follow);
+        let again = results.rerank(&one, &follow, 1);
         let now = start.elapsed();
         assert_eq!(results.reranked, 1);
         assert!(!again.is_empty());
@@ -6644,8 +6681,8 @@ mod tests {
 
     /// A ranked file a plan makes pass while a search by meaning's run
     /// goes on is shown with its score, however late its recheck's read
-    /// ends: the run, complete meanwhile, keeps the ranks of what a plan's
-    /// changes followed while it went on (ADR-094, amended 2026-12-09, 2).
+    /// ends: the run, complete meanwhile, keeps the ranks of what a recheck
+    /// still reads (ADR-094, amended 2026-12-09, 2).
     #[test]
     fn a_ranked_file_a_plan_makes_pass_while_the_run_goes_on_is_shown() {
         let (_tmp, root, ranked) = deep_tree(300, 250);
@@ -6787,6 +6824,115 @@ mod tests {
             BTreeMap::from([
                 (inside.join(bill(0)), Some(f64::from(deep_score(0)))),
                 (inside.join(bill(1)), Some(f64::from(deep_score(1)))),
+            ])
+        );
+    }
+
+    /// What a search by meaning keeps of its ranking once its run is
+    /// complete is bounded by its results, whatever plans did while it ran
+    /// (review r5, R5-2): a folder trashed meanwhile keeps the ranks of the
+    /// results it held alone, for an Undo, never of every file ranked
+    /// below it; a folder moved meanwhile, whose files a recheck read
+    /// again, keeps none past those it shows, each let go of once read.
+    /// Put back once the run is complete, the folder trashed shows its
+    /// results again with their scores.
+    #[test]
+    fn a_run_keeps_no_ranks_of_what_plans_moved_or_took_away_but_its_results() {
+        use std::collections::BTreeSet;
+        let tmp = home_tempdir();
+        let root = tmp.path().join(on_disk("it's \"bills\" é"));
+        let (trashed, moved) = (on_disk("Impôts \"l'été\""), on_disk("Projets ü"));
+        for folder in [&trashed, &moved] {
+            std::fs::create_dir_all(root.join(folder)).unwrap();
+        }
+        let real = skwir_core::os_path::canonical(&root).unwrap();
+        // Two PDFs in each folder ranked first, then a hundred notes in
+        // each, then PDFs beside them: the first round shows the four,
+        // and the second, asked while the plans run, the rest.
+        let names: Vec<PathBuf> = (0..2)
+            .map(|i| Path::new(&trashed).join(bill(i)))
+            .chain((2..4).map(|i| Path::new(&moved).join(bill(i))))
+            .chain((0..200).map(|i| {
+                let folder = if i < 100 { &trashed } else { &moved };
+                Path::new(folder).join(format!("note {i} l'été.txt"))
+            }))
+            .chain((4..50).map(|i| PathBuf::from(bill(i))))
+            .collect();
+        let ranked = names
+            .iter()
+            .enumerate()
+            .map(|(rank, name)| {
+                std::fs::write(root.join(name), "x").unwrap();
+                (real.join(name), deep_score(rank))
+            })
+            .collect();
+        let (open, location, asked, release) =
+            open_deep_gated(&root, "about:bills ext:pdf", ranked, Arc::default());
+        asked.recv_timeout(Duration::from_secs(10)).unwrap();
+        // What the first round told, all of it before the second asked.
+        while open.rx.try_recv().is_ok() {}
+        let searches = followed(&open, location);
+        let (gone, went) = (root.join(&trashed), root.join(&moved));
+        let gone_ids = [
+            result_at(&open, &gone.join(bill(0))),
+            result_at(&open, &gone.join(bill(1))),
+        ];
+        let moved_to = root.join(on_disk("Projets \"2\" ü"));
+        let aside = tmp.path().join("aside l'été");
+        std::fs::rename(&gone, &aside).unwrap();
+        std::fs::rename(&went, &moved_to).unwrap();
+        searches.changed(&[
+            Change::Trash { path: gone.clone() },
+            Change::Move {
+                from: went,
+                to: moved_to.clone(),
+            },
+        ]);
+        // One recheck: what it took out is said before what it told where
+        // the plan put it (a folder moved keeps its files' entries: told
+        // again, not renamed).
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let (mut removed, mut told) = (Vec::new(), 0);
+        while told < 2 {
+            match open.rx.recv_deadline(deadline).expect("the recheck tells") {
+                ListingEvent::Removed(ids) => removed.extend(ids),
+                ListingEvent::Renamed(pairs) => told += pairs.len(),
+                ListingEvent::Added(entries) => told += entries.len(),
+                _ => {}
+            }
+        }
+        assert_eq!(told, 2);
+        removed.sort();
+        let mut taken = gone_ids.to_vec();
+        taken.sort();
+        assert_eq!(removed, taken);
+        release.send(()).unwrap();
+        scored(&open, &root);
+        let results = open.shared.results.lock();
+        let kept: BTreeSet<PathBuf> = results.ranking.keys().cloned().collect();
+        let shown: BTreeSet<PathBuf> = results.by_path.keys().map(|p| p.to_path_buf()).collect();
+        assert_eq!(shown.len(), 48, "the moved two and the 46 beside");
+        let expected: BTreeSet<PathBuf> = shown
+            .iter()
+            .cloned()
+            .chain([gone.join(bill(0)), gone.join(bill(1))])
+            .collect();
+        assert_eq!(kept, expected);
+        assert!(results.rereading.is_empty());
+        drop(results);
+
+        std::fs::rename(&aside, &gone).unwrap();
+        searches.changed(&[Change::Restore { path: gone.clone() }]);
+        assert!(open.shared.ctx.scheduler.wait_idle(Duration::from_secs(10)));
+        let back: BTreeMap<PathBuf, Option<f64>> = added(open.rx.try_iter())
+            .iter()
+            .map(|entry| (open.path_of(entry.id).unwrap(), score(entry)))
+            .collect();
+        assert_eq!(
+            back,
+            BTreeMap::from([
+                (gone.join(bill(0)), Some(f64::from(deep_score(0)))),
+                (gone.join(bill(1)), Some(f64::from(deep_score(1)))),
             ])
         );
     }
