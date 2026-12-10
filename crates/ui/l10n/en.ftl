@@ -7390,6 +7390,9 @@ settings_models_kept = This model is in use, and its plugin does not remove it
 # A field of a model's line on the AI page: its name.
 settings_models_name = Model
 
+# Why a model was not removed: several plugins turned on use it, each on its own line in Settings › AI; removing it would take it from the others.
+settings_models_shared = More than one plugin turned on uses this model: turn all of them but one off to remove it
+
 # Why a model was not removed: none of that id was found. id: the model's id, as written (asked by an agent or a script).
 settings_models_unknown = No model { $id } is on this computer
 

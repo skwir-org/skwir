@@ -22,7 +22,7 @@ use std::collections::HashMap;
 use std::hash::{Hash as _, Hasher as _};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use parking_lot::Mutex;
 use skwir_core::App;
@@ -55,8 +55,22 @@ struct Models {
     places: Where,
     /// What was last read: every pack found.
     read: Mutex<Option<Vec<Pack>>>,
+    /// What the list said when they were: the ids no other line says, and
+    /// the read's ticket. A read begun later stands, whichever ends last.
+    said: Mutex<Said>,
+    /// The reads begun, each one's ticket taken as it begins.
+    tickets: AtomicU64,
     /// A worker reads them now.
     asking: AtomicBool,
+    /// Asked again since that worker began: it reads once more.
+    again: AtomicBool,
+}
+
+/// What the list said when the packs were last read ([`read_now`]).
+#[derive(Default)]
+struct Said {
+    ticket: u64,
+    ids: Option<Vec<String>>,
 }
 
 /// The list and its command, for the program's life.
@@ -64,13 +78,17 @@ pub(crate) fn register(app: &App) {
     register_in(app, Arc::new(skwir_platform::packs::placed));
 }
 
-/// The same, the packs looked for where `places` says.
-fn register_in(app: &App, places: Where) {
+/// The same, the packs looked for where `places` says: what the list is
+/// made of.
+fn register_in(app: &App, places: Where) -> Arc<Models> {
     let models = Arc::new(Models {
         source: RecordSource::new(LIST, "", "", REMOVE),
         places,
         read: Mutex::default(),
+        said: Mutex::default(),
+        tickets: AtomicU64::new(0),
         asking: AtomicBool::new(false),
+        again: AtomicBool::new(false),
     });
     let listed = Arc::clone(&models);
     app.commands
@@ -134,21 +152,27 @@ fn register_in(app: &App, places: Where) {
             Ok(Outcome::Done)
         },
     );
+    models
 }
 
 /// Remove the pack `id`: by the plugin whose line says it, which lets go
 /// of it first, or here where none does; read again after, whatever came
-/// of it.
+/// of it. Never one two lines say (two plugins turned on use it): each
+/// would let go of it alone, and the other would lose it under it.
 fn remove(app: &App, models: &Models, id: &str) -> anyhow::Result<()> {
-    let removed = match claimed(app).remove(id) {
-        Some(owner) if !owner.is_empty() => app
-            .dispatch_args(&owner, RecordId { id: id.to_owned() })
+    let removed = match claimed(app).remove(id).unwrap_or_default().as_slice() {
+        [] => remove_here(models, id),
+        [owner] if !owner.is_empty() => app
+            .dispatch_args(owner, RecordId { id: id.to_owned() })
             .map(drop),
-        Some(_) => Err(anyhow::anyhow!(words!(
+        [_] => Err(anyhow::anyhow!(words!(
             settings_models_kept = "This model is in use, and its plugin does not remove it",
             note = "Why a model was not removed: a plugin turned on uses it, and offers no Remove on its line in Settings › AI."
         ))),
-        None => remove_here(models, id),
+        _ => Err(anyhow::anyhow!(words!(
+            settings_models_shared = "More than one plugin turned on uses this model: turn all of them but one off to remove it",
+            note = "Why a model was not removed: several plugins turned on use it, each on its own line in Settings › AI; removing it would take it from the others."
+        ))),
     };
     read_now(app, models);
     removed
@@ -205,9 +229,11 @@ pub(crate) fn others_at<'a>(specs: impl Iterator<Item = &'a SettingSpec>) -> Opt
     Some(hasher.finish())
 }
 
-/// Read again on a worker, once at a time.
+/// Read again on a worker, one at a time; asked while one reads, read
+/// once more after it, never dropped.
 fn ask(app: &App, models: &Arc<Models>) {
-    if models.asking.swap(true, Ordering::AcqRel) {
+    models.again.store(true, Ordering::SeqCst);
+    if models.asking.swap(true, Ordering::SeqCst) {
         return;
     }
     let models = Arc::clone(models);
@@ -217,26 +243,51 @@ fn ask(app: &App, models: &Arc<Models>) {
         LIST,
         app.lifetime().child(),
         move || {
-            if let Some(app) = weak.upgrade() {
-                read_now(&app, &models);
+            loop {
+                models.again.store(false, Ordering::SeqCst);
+                if let Some(app) = weak.upgrade() {
+                    read_now(&app, &models);
+                }
+                models.asking.store(false, Ordering::SeqCst);
+                // Asked meanwhile, and no other worker took it: once more.
+                if !models.again.load(Ordering::SeqCst)
+                    || models.asking.swap(true, Ordering::SeqCst)
+                {
+                    break;
+                }
             }
-            models.asking.store(false, Ordering::Release);
         },
     );
 }
 
 /// Read the packs found, and declare the list while it has a line: told
-/// to the window where either moved.
+/// to the window where what it says moved (a pack found or gone, or
+/// another line of the page come to say one or gone: a plugin turned on
+/// or off). Of two reads, the one begun later stands, whichever ends
+/// last: an older one finding the list as it was never undoes a newer.
 fn read_now(app: &App, models: &Models) {
+    let ticket = models.tickets.fetch_add(1, Ordering::SeqCst) + 1;
     let found = skwir_platform::packs::all_placed(&(models.places)());
-    let listed = !unclaimed(app, &found).is_empty();
+    // Asked of the other lines with no lock held: their owners answer.
+    let ids: Vec<String> = unclaimed(app, &found)
+        .into_iter()
+        .map(|pack| pack.manifest.id.clone())
+        .collect();
+    let listed = !ids.is_empty();
+    let mut said = models.said.lock();
+    if said.ticket > ticket {
+        return;
+    }
+    said.ticket = ticket;
     let moved = models.read.lock().replace(found.clone()) != Some(found);
+    let moved = said.ids.replace(ids.clone()) != Some(ids) || moved;
     let declared = app.settings.spec(KEY).is_some();
     if listed && !declared {
         app.settings.declare(spec(&models.source));
     } else if !listed && declared {
         app.settings.undeclare(KEY);
     }
+    drop(said);
     if moved {
         models.source.changed();
     }
@@ -246,9 +297,9 @@ fn read_now(app: &App, models: &Models) {
 }
 
 /// The ids of the packs the other lists of the AI page say, each with
-/// what removes it there (empty where nothing does): theirs, each on its
-/// plugin's own line.
-fn claimed(app: &App) -> HashMap<String, String> {
+/// what removes it on each line that says it (empty where nothing does):
+/// theirs, each on its plugin's own line.
+fn claimed(app: &App) -> HashMap<String, Vec<String>> {
     app.settings
         .schema()
         .into_iter()
@@ -270,7 +321,10 @@ fn claimed(app: &App) -> HashMap<String, String> {
                 .map(|id| (id, remove.clone()))
                 .collect::<Vec<_>>()
         })
-        .collect()
+        .fold(HashMap::new(), |mut claimed, (id, remove)| {
+            claimed.entry(id).or_insert_with(Vec::new).push(remove);
+            claimed
+        })
 }
 
 /// The packs of `found` no other list of the page says.

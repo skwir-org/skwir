@@ -222,18 +222,19 @@ page did, and a pack once fetched could not be removed from the window.
    Skwir's package carries: `packs::Place`, `Pack::line`). Every pack
    found is listed, read on a worker (when the dialog opens, when the
    page is shown, each time it is listed, when another list of the page
-   moves), never on the window's thread; the Index page keeps its own
-   line of the model the index of meaning needs. A pack made for a task
-   this Skwir does not know says so, never the manifest's id for the
-   task.
+   moves: a read asked while one runs is made after it), never on the
+   window's thread; the Index page keeps its own line of the model the
+   index of meaning needs. A pack made for a task this Skwir does not
+   know says so, never the manifest's id for the task.
 2. **Each plugin lists the pack it uses,** on a line of its own
    (`semantic.packs`: its Fetch where the pack is not there, how it
    stands), which says the pack's id. The window lists the other packs
    (`packs.list`, "Models not in use") by those ids alone: it names no
    plugin (`docs/invariants/shell.md`), and a pack whose plugin is off
-   is still listed. That list is declared while it has a line. Its
-   commands are `packs.*`, reserved to Skwir (`manifest::RESERVED`):
-   `models` is the 3D models plugin's id.
+   is still listed. That list is declared while it has a line, and told
+   changed as another line comes to say a pack or stops. Its commands
+   are `packs.*`, reserved to Skwir (`manifest::RESERVED`): `models` is
+   the 3D models plugin's id.
 3. **Remove is a command** (`semantic.remove`, `packs.remove`; an
    agent's call is asked first), offered only on a pack in the user's
    own folder; one the system or a package put elsewhere says whose it
@@ -247,8 +248,9 @@ page did, and a pack once fetched could not be removed from the window.
    them. It then looks for it again (one the system put there is used in
    its place); its line offers Fetch again, and it does not ask again
    that start whether to fetch it. The window hands the removal of a
-   pack a plugin's line says to that line's Remove. The vectors made
-   with the pack stay, kept by its fingerprint: fetched again, they are
-   used again.
+   pack a plugin's line says to that line's Remove; one two lines say
+   (two plugins turned on using it) it refuses to remove. The vectors
+   made with the pack stay, kept by its fingerprint: fetched again,
+   they are used again.
 5. **No plan, no undo:** a pack is Skwir's data, not the user's files,
    as its fetch writes no plan; removed, it is fetched again.

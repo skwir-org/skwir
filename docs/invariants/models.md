@@ -85,18 +85,24 @@ what is built.
   a line of its own there (`semantic.packs`: its Fetch, how it stands),
   which says the pack's id; the window lists the others (`packs.list`,
   "Models not in use"), by those ids alone, never by which plugin it
-  is: a pack whose plugin is off is still listed. Its commands are
-  `packs.*` (`skwir_plugin_api::manifest` reserves the name), never
-  `models.*`, the 3D models plugin's id. Remove is a command
-  (`semantic.remove`, `packs.remove`; an agent's call is asked first),
-  offered only on a pack in the user's own folder that is not being
-  fetched. A plugin removes the pack it uses itself, letting go of it
-  first (its model, its indexes, what the harvest hands them), then
-  looks for it again; the window hands such a pack's removal to the
-  line that says it. The vectors made with a pack stay, kept by its
-  fingerprint: fetched again, they are used again. A removal is no
-  plan and has no Undo (a pack is Skwir's data, as its fetch writes no
-  plan): the pack is fetched again.
+  is: a pack whose plugin is off is still listed. That list is told
+  changed as another line comes to say a pack or stops (a plugin turned
+  on or off), not only as the packs found change; a read asked while
+  one runs is made after it, and of two reads the one begun later
+  stands. Its commands are `packs.*` (`skwir_plugin_api::manifest`
+  reserves the name), never `models.*`, the 3D models plugin's id.
+  Remove is a command (`semantic.remove`, `packs.remove`; an agent's
+  call is asked first), offered only on a pack in the user's own folder
+  that is not being fetched. A plugin removes the pack it uses itself,
+  letting go of it first (its model, its indexes, what the harvest
+  hands them), then looks for it again; the window hands such a pack's
+  removal to the line that says it. Two lines saying one pack (two
+  plugins turned on using it) is no pack removed: each would let go of
+  it alone, and the other would lose it under it; the window refuses,
+  saying to turn all of them but one off. The vectors made with a pack
+  stay, kept by its fingerprint: fetched again, they are used again. A
+  removal is no plan and has no Undo (a pack is Skwir's data, as its
+  fetch writes no plan): the pack is fetched again.
 
 ## What leaves the machine
 

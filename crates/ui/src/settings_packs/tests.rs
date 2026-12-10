@@ -303,3 +303,170 @@ fn remove_takes_the_user_s_own_and_hands_a_plugin_s_to_it() {
     assert_eq!(*asked.lock(), ["words"]);
     assert!(own.join("words/model.toml").is_file());
 }
+
+/// Declares a line of the AI page saying the models `says` lists, its
+/// Remove `remove` (none where empty), as a plugin's own line is: its
+/// command `<name>.list`, its setting `ui.<name>_line`.
+fn line_of(app: &App, name: &str, says: &Arc<Mutex<Vec<String>>>, remove: &str) {
+    let answers = Arc::clone(says);
+    let list = format!("{name}.list");
+    app.commands
+        .register::<NoArgs, _>(
+            OWNER,
+            Topic::Skwir,
+            &list,
+            Words::as_written("Probe"),
+            Words::as_written("A line of the AI page"),
+            move |_, _| {
+                let records: Vec<serde_json::Value> = answers
+                    .lock()
+                    .iter()
+                    .map(|id| serde_json::json!({ "id": id }))
+                    .collect();
+                Ok(Outcome::Value(serde_json::json!({ "records": records })))
+            },
+        )
+        .data();
+    app.settings.declare(
+        SettingSpec::records(
+            &format!("ui.{name}_line"),
+            Words::as_written("Probe"),
+            Words::as_written("A line of the AI page."),
+            Words::default(),
+            Vec::new(),
+        )
+        .records_kept_by(RecordSource::new(&list, "", "", remove))
+        .page(page::AI)
+        .section(section::AI_MODELS),
+    );
+}
+
+/// The ids the list answers, asked as an agent asks them.
+fn ids(app: &App) -> Vec<String> {
+    listed(app).into_iter().map(|(id, ..)| id).collect()
+}
+
+/// What the dialog follows of the list moves as what it answers moves,
+/// whatever moved it: a model found or gone, or another line of the page
+/// coming to say one (its plugin turned on). So the dialog never shows a
+/// model on two lines, nor on none.
+#[test]
+fn the_list_is_told_changed_as_another_line_comes_to_say_a_model() {
+    let tmp = base();
+    let (app, own, _) = app_with_packs(tmp.path());
+    put(&own, "words");
+    put(&own, "names");
+    assert_eq!(ids(&app), ["names", "words"]);
+    let source = app
+        .settings
+        .spec(KEY)
+        .and_then(|spec| spec.constraints.record_source)
+        .unwrap();
+    let at = source.revision();
+    line_of(
+        &app,
+        "probe",
+        &Arc::new(Mutex::new(vec!["words".to_owned()])),
+        "",
+    );
+    assert_eq!(ids(&app), ["names"]);
+    assert_ne!(source.revision(), at, "the dialog lists it again");
+    let at = source.revision();
+    assert_eq!(ids(&app), ["names"]);
+    assert_eq!(source.revision(), at, "nothing moved, nothing told");
+}
+
+/// A read asked while another runs is made once that one has ended,
+/// never dropped: the list says what was there when it was last asked.
+#[test]
+fn a_read_asked_while_one_runs_is_made_after_it() {
+    use std::sync::atomic::AtomicUsize;
+    let tmp = base();
+    let (before, after) = (tmp.path().join("before"), tmp.path().join("after"));
+    put(&after, "words");
+    let app = App::new(AppConfig::ephemeral(tmp.path().join("state"))).unwrap();
+    let reads = Arc::new(AtomicUsize::new(0));
+    let open = Arc::new(AtomicBool::new(false));
+    let (counted, gate) = (Arc::clone(&reads), Arc::clone(&open));
+    // The first read looks where nothing is, held until let go of; every
+    // later one where the model is now.
+    let models = register_in(
+        &app,
+        Arc::new(move || {
+            if counted.fetch_add(1, Ordering::SeqCst) == 0 {
+                while !gate.load(Ordering::SeqCst) {
+                    std::thread::park_timeout(std::time::Duration::from_millis(5));
+                }
+                vec![(before.clone(), Place::Own)]
+            } else {
+                vec![(after.clone(), Place::Own)]
+            }
+        }),
+    );
+    ask(&app, &models);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while reads.load(Ordering::SeqCst) == 0 {
+        assert!(std::time::Instant::now() < deadline, "never read");
+        std::thread::park_timeout(std::time::Duration::from_millis(5));
+    }
+    // Asked again while the first read runs.
+    ask(&app, &models);
+    open.store(true, Ordering::SeqCst);
+    assert!(
+        app.scheduler
+            .wait_idle_here(std::time::Duration::from_secs(20))
+    );
+    let read: Vec<String> = models
+        .read
+        .lock()
+        .clone()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|pack| pack.manifest.id)
+        .collect();
+    assert_eq!(read, ["words"], "the read asked last was made");
+}
+
+/// A model two lines of the page say (two plugins turned on use it) is
+/// not removed, by neither: each would let go of it alone, and the other
+/// would lose it under it.
+#[test]
+fn a_model_two_lines_say_is_not_removed() {
+    let tmp = base();
+    let (app, own, _) = app_with_packs(tmp.path());
+    put(&own, "words");
+    let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+    for name in ["one", "two"] {
+        let told = Arc::clone(&asked);
+        let remove = format!("{name}.remove");
+        app.commands.register::<RecordId, _>(
+            OWNER,
+            Topic::Skwir,
+            &remove,
+            Words::as_written("Probe's Remove"),
+            Words::as_written("Removes a model of the probe's line"),
+            move |args: RecordId, _| {
+                told.lock().push(args.id);
+                Ok(Outcome::Done)
+            },
+        );
+        line_of(
+            &app,
+            name,
+            &Arc::new(Mutex::new(vec!["words".to_owned()])),
+            &remove,
+        );
+    }
+    let refused = app
+        .dispatch(&Invocation::with_args(
+            REMOVE,
+            &serde_json::json!({ "id": "words" }),
+        ))
+        .unwrap_err();
+    assert_eq!(
+        Words::of_error(refused).english(),
+        "More than one plugin turned on uses this model: turn all of them but one off to remove it"
+    );
+    assert!(asked.lock().is_empty(), "no line asked to remove it");
+    assert!(own.join("words/model.toml").is_file());
+}
