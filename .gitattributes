@@ -1,0 +1,7 @@
+# A file embedded byte for byte (`include_str!`, `include_bytes!`) whose
+# bytes are what it is keeps them on every checkout: Git on Windows (and
+# GitHub's Windows runners, `core.autocrlf` on) would check text out with
+# CRLF line ends. The licence a model pack made here carries is
+# Apache-2.0's text as the Apache Software Foundation publishes it,
+# checked by its SHA-256 (`packs::shrink`).
+crates/platform/src/packs/Apache-2.0.txt -text
