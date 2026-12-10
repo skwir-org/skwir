@@ -1301,6 +1301,21 @@ mod tests {
             }
         }
         assert!(told <= 2, "told {told} times in a second of writes");
+        // Told a second after the watcher's thread read the first write:
+        // a thread started late (a loaded machine) tells it later, which
+        // must come before the close, or what it says of the file then is
+        // not what this test asks of the close's.
+        if told == 0 {
+            while let Ok(c) = rx.recv_timeout(SOON) {
+                if named(&c) {
+                    told += 1;
+                    writing +=
+                        usize::from(c.writing.contains(std::ffi::OsStr::new("growing.part")));
+                    break;
+                }
+            }
+        }
+        assert!(told > 0, "its writes told");
         assert_eq!(writing, told, "told as being written");
         let closed = Instant::now();
         drop(file);
