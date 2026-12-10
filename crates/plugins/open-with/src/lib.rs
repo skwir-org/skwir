@@ -1083,13 +1083,14 @@ fn menu(args: &MenuArgs, cache: &Cached, app: &App) -> anyhow::Result<Outcome> {
     // Each file by its type and the name it is typed by (Windows goes by
     // its extension).
     let mut files: Vec<FileType> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for (m, name) in mime::by_names(names.iter().map(std::ffi::OsString::as_os_str))
         .into_iter()
         .zip(&names)
     {
         let Some(m) = m else { return nothing() };
         let file = FileType::named(&m, name);
-        if !files.contains(&file) {
+        if seen.insert(file.clone()) {
             files.push(file);
         }
     }
