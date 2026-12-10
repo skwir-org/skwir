@@ -659,6 +659,17 @@ around the views is in [shell.md](shell.md).
   dialogs' (`core.chooser_orders`), apart from what it remembers in the
   user's windows (`Workspace::orders(dialogs)`, `orders_for`, every
   lookup by the pane it is for). Both follow what a plan moves.
+- **A new window starts in the last order** (ADR-130, 11, amended): a
+  window of the user's own made anew, the one the workspace starts with
+  included (`orders::register`, `Workspace::start_in`, before anything
+  is listed), starts in the own order of the pane last changed in one
+  (`Workspace::window_order`, `core.window_order`: the sort, the groups,
+  hidden files), its folders first the user's, while
+  `core.new_windows_keep_order` holds; off, a new pane's. The commands
+  that change a pane's own order note it for the next window of its kind
+  (`start_order_anew`: a dialog's for the dialogs, one of the user's for
+  theirs). A window opened from a pane takes that pane's, and the
+  windows left, reopened, each their own.
 - **A folder that remembers its order** (ADR-132) is shown in it in every
   pane: `Pane::sort` is what is shown, the pane's own set aside in
   `Pane::own` meanwhile (`show_order`, from `App::open_in` alone), and

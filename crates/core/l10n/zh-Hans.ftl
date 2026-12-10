@@ -2119,6 +2119,9 @@ orders_kept_dialogs = 各位置在应答其他程序对话框的窗口中记住�
 orders_not_saved = 未能记住该顺序：{ $error }
 
 # draft
+orders_window_order_state = 用户的新窗口列出文件的顺序，即最后一个窗口留下的顺序（ADR-130）：{ $fields }
+
+# draft
 os_path_not_absolute = { $path } 不是绝对路径
 
 # draft
@@ -2667,6 +2670,15 @@ settings_last_location = 窗口上次关闭时显示的文件夹
 
 # draft
 settings_managed = { $key } 由其所属的命令管理
+
+# draft
+settings_new_windows_keep_order = 新窗口沿用上次的顺序
+
+# draft
+settings_new_windows_keep_order_description = 新窗口按最后一个窗口留下的顺序列出文件：其排序、分组以及是否显示隐藏文件。
+
+# draft
+settings_new_windows_keep_order_description_more = 关闭后，新窗口按名称列出文件，不分组，并隐藏隐藏文件。记住了自身顺序的文件夹显示它自己的顺序，启动时重新打开的窗口和标签页则各自恢复原样。
 
 # draft
 settings_no_group = 此处没有插件组 { $id }：其他版本的 Skwir 可能有

@@ -2173,6 +2173,9 @@ orders_kept_dialogs = Les ordres de tri que les emplacements retiennent dans les
 orders_not_saved = L’ordre de tri n’a pas été retenu : { $error }
 
 # draft
+orders_window_order_state = L’ordre dans lequel les nouvelles fenêtres de l’utilisateur listent les fichiers, celui de la dernière (ADR-130) : { $fields }
+
+# draft
 os_path_not_absolute = { $path } n’est pas un chemin absolu
 
 # draft
@@ -2724,6 +2727,15 @@ settings_last_location = Le dossier affiché à la dernière fermeture de la fen
 
 # draft
 settings_managed = { $key } est géré par les commandes dont il relève
+
+# draft
+settings_new_windows_keep_order = Les nouvelles fenêtres gardent le dernier ordre
+
+# draft
+settings_new_windows_keep_order_description = Une nouvelle fenêtre liste les fichiers dans l’ordre où la dernière a été laissée : son tri, ses groupes, et si les fichiers cachés sont affichés.
+
+# draft
+settings_new_windows_keep_order_description_more = Désactivé, une nouvelle fenêtre les liste par nom, sans groupes, et masque les fichiers cachés. Un dossier qui mémorise son ordre affiche le sien, et les fenêtres et les onglets rouverts au démarrage reviennent chacun tels qu’ils étaient.
 
 # draft
 settings_no_group = pas de groupe de modules { $id } ici : une autre version de Skwir peut l’avoir

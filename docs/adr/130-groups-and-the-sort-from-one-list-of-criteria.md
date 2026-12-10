@@ -147,7 +147,17 @@ name's heading in every script, as CLDR's index for the locale says it.
     with the pane's tab and come back with it when the windows do,
     `core.startup = last`; a place's own is still for an ADR of its own.
     Settled by ADR-132, 2026-11-12: a folder remembers its order when
-    asked, the pane's own set aside meanwhile; the tab keeps the pane's.)
+    asked, the pane's own set aside meanwhile; the tab keeps the pane's.
+    Amended 2026-12-10, the user, on issue #41: a new window of the
+    user's own, the one Skwir starts with included, starts in the order
+    the pane last changed in one was left in, its sort, its groups and
+    hidden files (`Workspace::window_order`, kept as `core.window_order`,
+    as the dialogs keep theirs, ADR-145), unless the user turns off New
+    windows keep the last order (`core.new_windows_keep_order`, Settings
+    › Folders and views › Sorting), which starts each as a new pane. A
+    window opened from a pane takes that pane's, the windows and tabs
+    reopened at startup each its own, and a folder that remembers its
+    order shows it.)
 12. **A heading acts** (phase 4): a click selects its group; its menu
     offers Select these and Show only these, which sets the group's
     query term as the lens (ADR-107). Collapsing comes later.

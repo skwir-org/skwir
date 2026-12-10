@@ -6499,6 +6499,11 @@ pub struct Workspace {
     /// starting in the order of the user's window used last).
     dialog_orders: Orders,
     dialog_order: Option<SortSpec>,
+    /// The order a new window of the user's own starts with (ADR-130, 11,
+    /// amended 2026-12-10): the own order of the pane last changed in one
+    /// of them, its sort, groups and hidden files; none until one was
+    /// changed (`window_order`).
+    window_order: Option<SortSpec>,
 }
 
 /// A window's tabs, one shown at a time (ADR-122).
@@ -6670,6 +6675,7 @@ impl Default for Workspace {
             orders: Orders::default(),
             dialog_orders: Orders::default(),
             dialog_order: None,
+            window_order: None,
         };
         w.add_window(None, Vec::new());
         w
@@ -6807,6 +6813,58 @@ impl Workspace {
     /// The order the dialogs were left in, if one was.
     pub fn dialog_order_kept(&self) -> Option<SortSpec> {
         self.dialog_order
+    }
+
+    /// The order a new window of the user's own starts with (ADR-130, 11,
+    /// amended): where `keep` (the user's `orders::NEW_WINDOWS_KEEP`), the
+    /// one the pane last changed in one of them was left in, else a new
+    /// pane's; folders first the user's either way.
+    pub fn window_order(&self, keep: bool) -> SortSpec {
+        let left = self.window_order.filter(|_| keep).unwrap_or_default();
+        SortSpec {
+            folders_first: self.folders_first,
+            ..left
+        }
+    }
+
+    /// Take `sort` as the order the next window of the user's own starts
+    /// with: whether it was another.
+    pub(crate) fn set_window_order(&mut self, sort: SortSpec) -> bool {
+        if self.window_order == Some(sort) {
+            return false;
+        }
+        self.window_order = Some(sort);
+        true
+    }
+
+    /// The user's windows' order as the state file keeps it, read at the
+    /// start.
+    pub(crate) fn take_window_order(&mut self, sort: Option<SortSpec>) {
+        self.window_order = sort;
+    }
+
+    /// The order the user's windows were left in, if one was.
+    pub fn window_order_kept(&self) -> Option<SortSpec> {
+        self.window_order
+    }
+
+    /// Show the window the workspace starts with in `sort`, a new
+    /// window's (`window_order`), before anything is listed: its panes
+    /// that were never shown anything take it.
+    pub(crate) fn start_in(&mut self, sort: SortSpec) {
+        for pane in &mut self.panes {
+            if pane.history.is_empty() && pane.open.is_none() {
+                pane.sort = sort;
+            }
+        }
+    }
+
+    /// Whether `pane` is in a window of the user's own: not a dialog's, nor
+    /// a viewer's.
+    pub fn in_own_window(&self, pane: PaneId) -> bool {
+        self.window_of(pane)
+            .and_then(|w| self.window(w))
+            .is_some_and(WindowTabs::is_own)
     }
 
     /// The orders places remember (ADR-132) for the user's own windows,

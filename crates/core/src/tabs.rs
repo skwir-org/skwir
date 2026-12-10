@@ -861,14 +861,19 @@ impl App {
     }
 
     /// A new window showing `location` as it is, asked from outside (a
-    /// launch, ADR-122): no pane's sort or lens; made from the active
-    /// window, whose shape it takes, and made active.
+    /// launch, ADR-122): no pane's lens, in the order a new window starts
+    /// with (`Workspace::window_order`, ADR-130, 11, amended); made from
+    /// the active window, whose shape it takes, and made active.
     pub fn open_window(&self, location: Location) -> anyhow::Result<(WindowId, TabId, PaneId)> {
+        let keep = self
+            .settings
+            .get::<bool>(crate::orders::NEW_WINDOWS_KEEP)
+            .unwrap_or(true);
         let (window, tab, pane) = {
             let mut ws = self.workspace.write();
             let from = ws.active_window_id();
-            let (window, tab, panes) =
-                ws.add_window(Some(from), vec![(location, SortSpec::default())]);
+            let sort = ws.window_order(keep);
+            let (window, tab, panes) = ws.add_window(Some(from), vec![(location, sort)]);
             ws.set_active_window(window);
             (window, tab, panes[0])
         };

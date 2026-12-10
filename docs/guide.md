@@ -272,7 +272,10 @@ folders before files; off, they are sorted together, so by date the
 newest comes first whatever it is. A folder's own date changes when
 something directly in it is added, removed or renamed, not when a file
 in it is edited in place. By size a folder, which is not weighed (the
-Usage view weighs it), sorts as having none. The zoom sizes pictures and icons;
+Usage view weighs it), sorts as having none. A new window, the first
+one Skwir opens included, lists files as the last one changed was left:
+sorted and grouped alike, hidden files shown or not, unless you turn off
+Settings › Folders and views › New windows keep the last order. The zoom sizes pictures and icons;
 names and details have a text size of their own, from 80 to 200 %
 (Settings › Appearance › Files text size, or "Files text: larger" and
 "smaller" in the palette), and rows and labels grow with it.

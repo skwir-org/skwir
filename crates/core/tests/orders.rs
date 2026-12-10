@@ -8,11 +8,11 @@ use std::path::Path;
 use std::time::Duration;
 
 use common::{active, app, home_tempdir, navigate};
-use skwir_core::app::App;
+use skwir_core::app::{App, AppConfig};
 use skwir_core::command::{Invocation, Outcome};
 use skwir_core::grouping::GroupBy;
 use skwir_core::location::{Location, SortKey, SortSpec};
-use skwir_core::orders::{ORDERS, Order};
+use skwir_core::orders::{NEW_WINDOWS_KEEP, ORDERS, Order, WINDOW_ORDER};
 use skwir_core::words::Words;
 use skwir_core::workspace::PaneId;
 
@@ -409,6 +409,69 @@ fn a_dialog_lists_files_its_own_way() {
         "not the user's windows'"
     );
     assert!(!ws.pane(own).unwrap().keeps_order());
+}
+
+/// A new window of the user's own starts in the order the last pane
+/// changed in one was left in: its sort, its groups and hidden files
+/// (ADR-130, 11, amended; issue #41). Kept for the next start, where the
+/// window the workspace starts with takes it before anything is listed.
+/// Off (`orders::NEW_WINDOWS_KEEP`), a new window starts as a new pane
+/// does, folders first the user's either way.
+#[test]
+fn a_new_window_starts_in_the_order_the_last_was_left_in() {
+    let dir = home_tempdir();
+    tree(dir.path());
+    let plain = dir.path().join("plain folder");
+    let config = || {
+        let mut config = AppConfig::ephemeral(dir.path());
+        config.settings_path = Some(dir.path().join("settings.toml"));
+        config
+    };
+    let app = App::new(config()).unwrap();
+    assert_eq!(sort_of(&app, active(&app)), SortSpec::default());
+    navigate(&app, &plain);
+    run(
+        &app,
+        "sort",
+        serde_json::json!({ "key": "size", "ascending": false }),
+    );
+    run(&app, "group", serde_json::json!({ "by": "kind" }));
+    run(&app, "toggle_hidden", serde_json::json!({}));
+    let left = sort_of(&app, active(&app));
+    assert!(left.show_hidden && left.group == GroupBy::Key(SortKey::Kind));
+    assert_eq!((left.key, left.ascending), by_size());
+
+    let (_, _, opened) = app.open_window(Location::from_path(&plain)).unwrap();
+    assert_eq!(sort_of(&app, opened), left, "as the last was left");
+    assert_eq!(
+        app.settings.get::<SortSpec>(WINDOW_ORDER),
+        Some(left),
+        "kept for the next start"
+    );
+    let (_, _, dialog) = app.open_dialog_window(Location::from_path(&plain)).unwrap();
+    run(&app, "toggle_hidden", serde_json::json!({ "pane": dialog }));
+    assert_eq!(
+        app.settings.get::<SortSpec>(WINDOW_ORDER),
+        Some(left),
+        "a dialog's change is the dialogs' alone"
+    );
+    drop(app);
+
+    let next = App::new(config()).unwrap();
+    assert_eq!(sort_of(&next, active(&next)), left, "the first window too");
+    next.settings
+        .set(NEW_WINDOWS_KEEP, toml::Value::Boolean(false));
+    next.settings.save().unwrap();
+    let (_, _, plain_window) = next.open_window(Location::from_path(&plain)).unwrap();
+    assert_eq!(sort_of(&next, plain_window), SortSpec::default(), "off");
+    drop(next);
+
+    let off = App::new(config()).unwrap();
+    assert_eq!(
+        sort_of(&off, active(&off)),
+        SortSpec::default(),
+        "off at the start"
+    );
 }
 
 /// A folder a dialog remembers, moved by another program while a pane

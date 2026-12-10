@@ -4958,17 +4958,21 @@ fn remembered_anew(ws: &mut crate::workspace::Workspace, pane: PaneId) -> bool {
     ws.remember_order(pane, &at, Some(order))
 }
 
-/// Where `pane` is a dialog's, its own order as it is now taken as the one
-/// the next dialog starts with (ADR-145): whether that changed it. Under
-/// the caller's lock.
-fn dialog_order_anew(ws: &mut crate::workspace::Workspace, pane: PaneId) -> bool {
-    if !ws.is_dialogs(pane) {
-        return false;
-    }
+/// `pane`'s own order as it is now taken as the one the next window of
+/// its kind starts with: the next dialog where it is a dialog's (ADR-145),
+/// the user's next window where it is one of theirs (ADR-130, 11,
+/// amended). Whether that changed one. Under the caller's lock.
+fn start_order_anew(ws: &mut crate::workspace::Workspace, pane: PaneId) -> bool {
     let Some(sort) = ws.pane(pane).map(crate::workspace::Pane::own_sort) else {
         return false;
     };
-    ws.set_dialog_order(sort)
+    if ws.is_dialogs(pane) {
+        ws.set_dialog_order(sort)
+    } else if ws.in_own_window(pane) {
+        ws.set_window_order(sort)
+    } else {
+        false
+    }
 }
 
 /// `remember_order`: whether the place a pane shows remembers its order.
@@ -6062,13 +6066,13 @@ mod builtin {
                     }
                 }
                 let remembered = remembered_anew(&mut ws, pane);
-                let dialogs = dialog_order_anew(&mut ws, pane);
+                let started = start_order_anew(&mut ws, pane);
                 drop(ws);
                 if remembered {
                     crate::orders::save(app);
                 }
-                if dialogs {
-                    crate::orders::save_dialog_order(app);
+                if started {
+                    crate::orders::save_start_orders(app);
                 }
                 if let Some(first) = setting {
                     // As Settings changes it, saved, said where it cannot be.
@@ -6122,13 +6126,13 @@ mod builtin {
                 }
                 let regrouped = p.sort.group_key() != before.group_key();
                 let remembered = remembered_anew(&mut ws, pane);
-                let dialogs = dialog_order_anew(&mut ws, pane);
+                let started = start_order_anew(&mut ws, pane);
                 drop(ws);
                 if remembered {
                     crate::orders::save(app);
                 }
-                if dialogs {
-                    crate::orders::save_dialog_order(app);
+                if started {
+                    crate::orders::save_start_orders(app);
                 }
                 if regrouped {
                     app.make_keys_again(Some(pane));
@@ -6296,10 +6300,10 @@ mod builtin {
                 if let Some(p) = ws.pane_mut(pane) {
                     p.set_show_hidden(!p.sort.show_hidden);
                 }
-                let dialogs = dialog_order_anew(&mut ws, pane);
+                let started = start_order_anew(&mut ws, pane);
                 drop(ws);
-                if dialogs {
-                    crate::orders::save_dialog_order(app);
+                if started {
+                    crate::orders::save_start_orders(app);
                 }
                 Ok(Outcome::Done)
             },
@@ -6331,10 +6335,10 @@ mod builtin {
                 // In a dialog, its hidden files the next dialog's, as
                 // `toggle_hidden` keeps them (ADR-145); the companions'
                 // setting stays the user's one, in every window.
-                let dialogs = dialog_order_anew(&mut ws, pane);
+                let started = start_order_anew(&mut ws, pane);
                 drop(ws);
-                if dialogs {
-                    crate::orders::save_dialog_order(app);
+                if started {
+                    crate::orders::save_start_orders(app);
                 }
                 if !app.companions.shown() {
                     app.dispatch(&Invocation::with_args(

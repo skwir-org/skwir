@@ -32,6 +32,16 @@ pub const DIALOG_ORDERS: &str = "core.chooser_orders";
 /// (ADR-145): the sort, the groups, hidden files and folders first.
 pub const DIALOG_ORDER: &str = "core.chooser_order";
 
+/// The order a new window of the user's own starts with, the one the last
+/// was left in (ADR-130, 11, amended 2026-12-10): the sort, the groups and
+/// hidden files of the pane last changed in one.
+pub const WINDOW_ORDER: &str = "core.window_order";
+
+/// The user's choice that a new window of theirs starts in the order the
+/// last was left in (`WINDOW_ORDER`): on by default; off, it starts as a
+/// new pane does, by name, without groups, hidden files hidden.
+pub const NEW_WINDOWS_KEEP: &str = "core.new_windows_keep_order";
+
 /// The data setting of the orders the user's windows remember, or the
 /// dialogs' (`dialogs`).
 pub fn key(dialogs: bool) -> &'static str {
@@ -437,7 +447,24 @@ pub(crate) fn register(app: &App) {
         ),
         toml::Value::Table(toml::Table::new()),
     ));
+    app.settings.declare(SettingSpec::state(
+        WINDOW_ORDER,
+        crate::words!(
+            orders_window_order_state = "The order the user's new windows list files in, the last left (ADR-130): { $fields }",
+            fields = "{ key, ascending, show_hidden, folders_first, group, group_ascending }",
+            note = "What the window keeps, for agents and scripts: the fields, as written."
+        ),
+        toml::Value::Table(toml::Table::new()),
+    ));
     apply(app);
+    // The window the workspace starts with is a new window too: in the
+    // order the last was left in, before anything is listed there.
+    let keep = app.settings.get::<bool>(NEW_WINDOWS_KEEP).unwrap_or(true);
+    {
+        let mut ws = app.workspace.write();
+        let sort = ws.window_order(keep);
+        ws.start_in(sort);
+    }
     look_at_trash(app);
     let weak = app.weak();
     app.executor.observe(
@@ -539,10 +566,12 @@ pub(crate) fn apply(app: &App) {
     let orders = Orders::read(app.settings.get::<toml::Value>(ORDERS));
     let dialogs = Orders::read(app.settings.get::<toml::Value>(DIALOG_ORDERS));
     let order = app.settings.get::<SortSpec>(DIALOG_ORDER);
+    let windows = app.settings.get::<SortSpec>(WINDOW_ORDER);
     let mut ws = app.workspace.write();
     ws.set_orders(false, orders);
     ws.set_orders(true, dialogs);
     ws.take_dialog_order(order);
+    ws.take_window_order(windows);
 }
 
 /// Write down what places remember, in the data file: on a worker where a
@@ -565,24 +594,28 @@ pub(crate) fn save(app: &App) {
     write_down(app);
 }
 
-/// Write down the order the next dialog starts with (ADR-145), as `save`
-/// writes what places remember.
-pub(crate) fn save_dialog_order(app: &App) {
+/// Write down the orders the next windows start with, as `save` writes
+/// what places remember: the next dialog's (ADR-145) and the user's next
+/// window's (ADR-130, 11, amended), each once one was left.
+pub(crate) fn save_start_orders(app: &App) {
     {
         let ws = app.workspace.read();
-        let Some(value) = ws
-            .dialog_order_kept()
-            .and_then(|sort| toml::Value::try_from(sort).ok())
-        else {
-            return;
-        };
-        app.settings.set(DIALOG_ORDER, value);
+        for (key, sort) in [
+            (DIALOG_ORDER, ws.dialog_order_kept()),
+            (WINDOW_ORDER, ws.window_order_kept()),
+        ] {
+            if let Some(value) = sort.and_then(|sort| toml::Value::try_from(sort).ok())
+                && app.settings.get::<toml::Value>(key).as_ref() != Some(&value)
+            {
+                app.settings.set(key, value);
+            }
+        }
     }
     write_down(app);
 }
 
 /// The settings saved, on a worker where a window draws: what `save` and
-/// `save_dialog_order` set.
+/// `save_start_orders` set.
 fn write_down(app: &App) {
     let weak = app.weak();
     let write = move || {

@@ -2156,6 +2156,9 @@ orders_kept_dialogs = As ordens que os locais lembram nas janelas que respondem 
 orders_not_saved = A ordem não foi lembrada: { $error }
 
 # draft
+orders_window_order_state = A ordem em que as novas janelas do usuário listam arquivos, a última deixada (ADR-130): { $fields }
+
+# draft
 os_path_not_absolute = { $path } não é um caminho absoluto
 
 # draft
@@ -2708,6 +2711,15 @@ settings_last_location = A pasta mostrada quando a janela foi fechada pela últi
 
 # draft
 settings_managed = { $key } é gerenciado por seus comandos donos
+
+# draft
+settings_new_windows_keep_order = Novas janelas mantêm a última ordem
+
+# draft
+settings_new_windows_keep_order_description = Uma nova janela lista os arquivos na ordem em que a última foi deixada: sua ordenação, seus grupos e se os arquivos ocultos são mostrados.
+
+# draft
+settings_new_windows_keep_order_description_more = Desligado, uma nova janela os lista por nome, sem grupos, e esconde os arquivos ocultos. Uma pasta que lembra sua ordem mostra a sua, e as janelas e abas reabertas ao iniciar voltam cada uma como estava.
 
 # draft
 settings_no_group = nenhum grupo de plugins { $id } aqui: outra versão do Skwir pode tê-lo

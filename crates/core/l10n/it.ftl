@@ -2155,6 +2155,9 @@ orders_kept_dialogs = Gli ordinamenti che le posizioni ricordano nelle finestre 
 orders_not_saved = L’ordinamento non è stato ricordato: { $error }
 
 # draft
+orders_window_order_state = L’ordinamento con cui le nuove finestre dell’utente elencano i file, l’ultimo lasciato (ADR-130): { $fields }
+
+# draft
 os_path_not_absolute = { $path } non è un percorso assoluto
 
 # draft
@@ -2708,6 +2711,15 @@ settings_last_location = La cartella mostrata quando la finestra è stata chiusa
 
 # draft
 settings_managed = { $key } è gestita dai comandi a cui appartiene
+
+# draft
+settings_new_windows_keep_order = Le nuove finestre mantengono l’ultimo ordinamento
+
+# draft
+settings_new_windows_keep_order_description = Una nuova finestra elenca i file con l’ordinamento in cui è stata lasciata l’ultima: il criterio, i gruppi e se i file nascosti sono mostrati.
+
+# draft
+settings_new_windows_keep_order_description_more = Se disattivato, una nuova finestra li elenca per nome, senza gruppi, e nasconde i file nascosti. Una cartella che ricorda il proprio ordinamento mostra il suo, e le finestre e le schede riaperte all’avvio tornano ciascuna com’era.
 
 # draft
 settings_no_group = nessun gruppo di plugin { $id } qui: un’altra versione di Skwir potrebbe averlo

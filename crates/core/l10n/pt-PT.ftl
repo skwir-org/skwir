@@ -760,6 +760,9 @@ orders_kept = As ordens que os locais lembram (ADR-132), cada uma { $fields }: m
 orders_kept_dialogs = As ordens que os locais lembram nas janelas que respondem aos diálogos de outros programas (ADR-145), cada uma { $fields }: à parte das que as janelas do utilizador lembram
 
 # draft
+orders_window_order_state = A ordem em que as novas janelas do utilizador listam ficheiros, a última deixada (ADR-130): { $fields }
+
+# draft
 permissions_names_private = isto nomeia uma pasta privada, que o Skwir mantém longe dos agentes (Definições, Privacidade)
 
 # draft
@@ -953,6 +956,12 @@ settings_language_self = Português (Portugal)
 
 # draft
 settings_managed = { $key } é gerido pelos seus comandos donos
+
+# draft
+settings_new_windows_keep_order_description = Uma nova janela lista os ficheiros na ordem em que a última foi deixada: a sua ordenação, os seus grupos e se os ficheiros ocultos são mostrados.
+
+# draft
+settings_new_windows_keep_order_description_more = Desligado, uma nova janela lista-os por nome, sem grupos, e esconde os ficheiros ocultos. Uma pasta que se lembra da sua ordem mostra a sua, e as janelas e os separadores reabertos ao iniciar voltam cada um como estava.
 
 # draft
 settings_no_such = essa definição não existe

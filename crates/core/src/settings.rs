@@ -2539,6 +2539,24 @@ pub(crate) fn register(app: &crate::App) {
     );
     apply_folders_first(app);
     app.settings.declare(
+        SettingSpec::toggle(
+            crate::orders::NEW_WINDOWS_KEEP,
+            crate::words!(settings_new_windows_keep_order = "New windows keep the last order"),
+            (
+                crate::words!(
+                    settings_new_windows_keep_order_description = "A new window lists files in the order the last was left in: its sort, its groups, and whether hidden files are shown."
+                ),
+                crate::words!(
+                    settings_new_windows_keep_order_description_more = "Off, a new window lists them by name, without groups, and hides hidden files. A folder that remembers its order shows its own, and the windows and tabs reopened at startup come back each as it was.",
+                    note = "What a setting's description says after its first sentence, in its tooltip."
+                ),
+            ),
+            true,
+        )
+        .page(page::VIEWS)
+        .section(section::SORTING),
+    );
+    app.settings.declare(
         SettingSpec::choice_words(
             crate::fs::SIZE_UNITS_KEY,
             crate::words!(settings_size_units = "Units", note = "How sizes are counted: the setting's title."),
@@ -2903,6 +2921,7 @@ pub(crate) fn changed(app: &crate::App, keys: &[String]) {
         key == crate::orders::ORDERS
             || key == crate::orders::DIALOG_ORDERS
             || key == crate::orders::DIALOG_ORDER
+            || key == crate::orders::WINDOW_ORDER
     }) {
         crate::orders::apply(app);
         app.wake();

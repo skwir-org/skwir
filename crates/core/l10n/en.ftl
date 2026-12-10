@@ -2015,6 +2015,9 @@ orders_kept_dialogs = The orders places remember in the windows answering other 
 # A folder's order was chosen to be remembered, but the settings could not be written: why follows.
 orders_not_saved = The order was not remembered: { $error }
 
+# What the window keeps, for agents and scripts: the fields, as written.
+orders_window_order_state = The order the user's new windows list files in, the last left (ADR-130): { $fields }
+
 # Said to an agent or a script that gave a path relative to its own folder: the path as given.
 os_path_not_absolute = { $path } is not an absolute path
 
@@ -2518,6 +2521,13 @@ settings_last_location = The folder shown when the window was last closed
 
 # The key is a setting's, as a file writes it.
 settings_managed = { $key } is managed by its owning commands
+
+settings_new_windows_keep_order = New windows keep the last order
+
+settings_new_windows_keep_order_description = A new window lists files in the order the last was left in: its sort, its groups, and whether hidden files are shown.
+
+# What a setting's description says after its first sentence, in its tooltip.
+settings_new_windows_keep_order_description_more = Off, a new window lists them by name, without groups, and hides hidden files. A folder that remembers its order shows its own, and the windows and tabs reopened at startup come back each as it was.
 
 # A settings file names a group of plugins Skwir does not have: its id.
 settings_no_group = no group of plugins { $id } here: another version of Skwir may have it
