@@ -246,26 +246,55 @@ mod opener {
     }
 }
 
-/// Windows: the `open` crate's opener, which starts the shell's
-/// (`PowerShell`'s `Start-Process`, `winebrowser` under Wine) without a
-/// console window. It starts it with all of Skwir's environment, which
-/// holds nothing Skwir set for itself there: ADR-002's driver filter is
-/// Linux's.
+/// Windows: the shell's opener, its default verb (`ShellExecuteExW`, no
+/// verb named), what Explorer runs on a double click. No console window
+/// opens: no program of Skwir's comes between, and the shell starts the
+/// application as Explorer starts it, speaking DDE or starting a
+/// `DelegateExecute` handler itself where the type's verb asks. Made on
+/// the shell's thread, whose apartment lives on and hands its messages on
+/// (`crate::windows::shell`), so what goes on after the call returns finds
+/// it. The application gets all of Skwir's environment, which holds
+/// nothing Skwir set for itself there: ADR-002's driver filter is Linux's.
 #[cfg(windows)]
 mod opener {
     use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
 
-    /// Hand `target`, a path or an address, to the shell's opener.
-    #[allow(
-        clippy::disallowed_methods,
-        reason = "Windows' opener: Skwir sets no variable for itself there, and the crate starts PowerShell without a console"
-    )]
+    use windows_sys::Win32::UI::Shell::{SEE_MASK_FLAG_NO_UI, SHELLEXECUTEINFOW, ShellExecuteExW};
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    use crate::windows::shell::{no_shell, on_shell};
+
+    /// Hand `target`, a path or an address, to the shell's opener. What
+    /// Windows would say in a box of its own (no application for the
+    /// type, a file gone) comes back as the error. Waits for the shell:
+    /// call from a worker.
+    #[allow(unsafe_code)]
     pub(super) fn open(target: &OsStr) -> anyhow::Result<()> {
         debug_assert!(
             crate::process::own_variables().is_empty(),
-            "the open crate would hand what Skwir set for itself alone to the application"
+            "the shell would hand what Skwir set for itself alone to the application"
         );
-        open::that_detached(target).map_err(Into::into)
+        let wide: Vec<u16> = target.encode_wide().chain(Some(0)).collect();
+        on_shell(move || {
+            let mut info = SHELLEXECUTEINFOW {
+                cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+                fMask: SEE_MASK_FLAG_NO_UI,
+                lpFile: wide.as_ptr(),
+                nShow: SW_SHOWNORMAL,
+                ..SHELLEXECUTEINFOW::default()
+            };
+            // SAFETY: a structure of its own size naming a NUL-terminated
+            // target that outlives the call; no verb (the default), no
+            // window, nothing asked back.
+            if unsafe { ShellExecuteExW(&raw mut info) } != 0 {
+                Ok(())
+            } else {
+                // Read on the thread that called, at once.
+                Err(std::io::Error::last_os_error().into())
+            }
+        })
+        .unwrap_or_else(|| Err(no_shell()))
     }
 }
 
@@ -1671,5 +1700,18 @@ mod tests {
                 .contains("/a file"),
             "taken by the first"
         );
+    }
+
+    /// The shell's opener says what Windows would say in a box of its
+    /// own: a file that is not there is refused, and nothing opens. Wine
+    /// runs it (its type has no application, so nothing could open there
+    /// either).
+    #[cfg(windows)]
+    #[test]
+    fn the_shells_opener_says_why_it_opened_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let missing = tmp.path().join("not there 9q.skwir-test");
+        let said = super::open_path(&missing).expect_err("nothing there");
+        assert!(format!("{said:#}").contains("not there 9q"), "{said:#}");
     }
 }

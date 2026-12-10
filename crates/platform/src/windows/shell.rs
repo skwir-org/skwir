@@ -5,8 +5,8 @@
 //! `DelegateExecute` object) finds it there. Nothing of COM's leaves them:
 //! what goes wrong comes back as its code and its text ([`Refused`]).
 //!
-//! - `skwir-shell` ([`on_shell`]): what opens what, and opening files
-//!   with an application's handler.
+//! - `skwir-shell` ([`on_shell`]): what opens what, opening files with an
+//!   application's handler, and the system's opener.
 //! - `skwir-dialogs` ([`on_dialogs`]): the system's dialogs, modal there
 //!   until the user closes them, so that the shell's thread serves on
 //!   meanwhile; started with the first. Its apartment lives on too: the
@@ -72,7 +72,7 @@ pub(crate) fn plain(error: &::windows::core::Error) -> anyhow::Error {
 pub(crate) fn no_shell() -> anyhow::Error {
     skwir_core::words!(
         apps_windows_no_shell = "Windows' shell did not answer",
-        note = "Why an application could not be asked to open a file, or Windows' Open with dialog could not be shown: the system's shell (COM) did not start."
+        note = "Why a file could not be opened, an application asked to open one, or Windows' Open with dialog shown: the system's shell (COM) did not start."
     )
     .into()
 }

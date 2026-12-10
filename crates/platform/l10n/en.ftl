@@ -51,7 +51,7 @@ apps_windows_dialog_open = Windows' Open with dialog is already open, waiting fo
 # Why files did not open with the application chosen, on Windows: listed when the menu or the chooser was shown, it is no longer among the applications Windows names for these files nor for those it was listed for (removed meanwhile), and it is no program Skwir can start itself (a Store application). app: the application's name.
 apps_windows_gone = { $app } could not be started: Windows no longer lists it
 
-# Why an application could not be asked to open a file, or Windows' Open with dialog could not be shown: the system's shell (COM) did not start.
+# Why a file could not be opened, an application asked to open one, or Windows' Open with dialog shown: the system's shell (COM) did not start.
 apps_windows_no_shell = Windows' shell did not answer
 
 # Why a file inside an archive cannot be read: the archive was rewritten since it was shown.
