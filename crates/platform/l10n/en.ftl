@@ -45,6 +45,9 @@ apps_no_command = { $app } has no command to run
 # Why a default application cannot be chosen: the user has no configuration folder to write the choice in.
 apps_no_config_dir = no configuration directory
 
+# Why Windows' Open with dialog was not shown (Always use for, Properties' Change…): one is open already, waiting for the user's choice.
+apps_windows_dialog_open = Windows' Open with dialog is already open, waiting for a choice
+
 # Why files did not open with the application chosen, on Windows: listed when the menu or the chooser was shown, it is no longer among the applications Windows names for these files nor for those it was listed for (removed meanwhile), and it is no program Skwir can start itself (a Store application). app: the application's name.
 apps_windows_gone = { $app } could not be started: Windows no longer lists it
 

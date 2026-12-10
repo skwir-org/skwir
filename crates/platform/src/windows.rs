@@ -1262,6 +1262,8 @@ pub mod style {
     }
 }
 
+pub(crate) mod shell;
+
 #[cfg(test)]
 mod tests {
     use super::*;

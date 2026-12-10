@@ -833,11 +833,18 @@ Left:
   single-threaded apartment that serves them in order and hands its
   messages on for the program's life, so a handler that goes on after
   `Invoke` (DDE, `DelegateExecute`) finds it; what goes wrong comes back
-  as a code and a text. Wine runs that thread
-  (`the_shells_thread_serves_every_call_in_order`), but its
-  `SHAssocEnumHandlers` lists nothing, so the full checks' Windows job
-  asks a runner's shell (`windows_applications_open_its_types`); opening
-  with a handler and the dialog are compiled only.
+  as a code and a text (`windows/shell.rs`). The dialog, modal until the
+  user closes it, is shown on a thread of its own, `skwir-dialogs`, an
+  apartment that lives on alike (the file it opens may be opened by
+  DDE), so the shell's serves on meanwhile: menus fill in, Properties
+  answers, other files open. One dialog at a time: a second is refused
+  while one is open, and said. Wine runs both threads
+  (`the_shells_thread_serves_every_call_in_order`,
+  `the_shell_serves_on_while_a_dialog_is_open`) and the refusal
+  (`one_open_with_dialog_at_a_time`), but its `SHAssocEnumHandlers`
+  lists nothing, so the full checks' Windows job asks a runner's shell
+  (`windows_applications_open_its_types`); opening with a handler and
+  the dialog are compiled only.
 - Show in folder for other programs (ADR-140, `platform/file_manager.rs`,
   the FileManager1 object in `handover.rs`): the bus service is Linux's
   alone. macOS open URLs use the shared file-and-package normalizer on

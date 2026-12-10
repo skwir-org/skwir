@@ -14,30 +14,27 @@
 //! since Windows 8: Always use for… hands the file to Windows' own Open
 //! with dialog (`SHOpenWithDialog`), where the user chooses it.
 //!
-//! Every call to the shell is made on one thread, `skwir-shell`, in a
-//! single-threaded apartment that serves them in order for the program's
-//! life, its messages handed on while it waits: a handler that goes on
-//! after `Invoke` returns (a DDE conversation, a `DelegateExecute` object)
-//! finds it there. Nothing of COM's leaves it: what goes wrong comes back
-//! as its code and its text ([`Refused`]).
+//! Every call to the shell is made on its thread, `skwir-shell`, and the
+//! dialog on a thread of its own, so the shell's serves on while it is
+//! open (`crate::windows::shell`): a handler that goes on after `Invoke`
+//! returns (a DDE conversation, a `DelegateExecute` object) finds its
+//! apartment there. One dialog at a time: a second is refused while one
+//! is open.
 //!
 //! Wine's shell lists no handlers: the full checks' Windows job asks a
-//! runner's system (`windows_applications_open_its_types`); the thread is
-//! tried under Wine (`the_shells_thread_serves_every_call_in_order`);
-//! opening and the dialog are compiled only.
+//! runner's system (`windows_applications_open_its_types`); the threads
+//! are tried under Wine; opening and the dialog are compiled only.
 //!
 //! The shell's calls take raw pointers and hand texts over: each
 //! `unsafe` block says why its call is sound, and nothing unsafe leaves
 //! the module.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use ::windows::Win32::Foundation::{ERROR_CANCELLED, HWND};
-use ::windows::Win32::System::Com::{
-    COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, IBindCtx, IDataObject,
-};
+use ::windows::Win32::System::Com::{CoTaskMemFree, IBindCtx, IDataObject};
 use ::windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use ::windows::Win32::UI::Shell::{
     ASSOC_FILTER, ASSOC_FILTER_NONE, ASSOC_FILTER_RECOMMENDED, BHID_DataObject, IAssocHandler,
@@ -46,16 +43,13 @@ use ::windows::Win32::UI::Shell::{
     SHOpenWithDialog, SHParseDisplayName,
 };
 use ::windows::core::{HRESULT, HSTRING, PCWSTR, PWSTR};
-use windows_sys::Win32::Foundation::HANDLE;
-use windows_sys::Win32::System::Threading::{CreateEventW, INFINITE, SetEvent};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, GetForegroundWindow, GetWindowThreadProcessId, IsWindow, MSG,
-    MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, QS_ALLINPUT,
-    TranslateMessage,
+    GetForegroundWindow, GetWindowThreadProcessId, IsWindow,
 };
 
 use super::{Application, Catalog, Handler, Handlers, Stamp};
 use crate::mime::Mime;
+use crate::windows::shell::{no_shell, on_dialogs, on_shell, plain};
 
 /// The most handlers read for one extension: more than a machine has.
 const MOST: usize = 256;
@@ -71,160 +65,6 @@ pub(super) fn load() -> Catalog {
 /// (`Catalog::forget_answers`).
 pub(super) fn stamp() -> Stamp {
     Stamp(Vec::new(), skwir_core::locale::revision())
-}
-
-// ------------------------------------------------------ the shell's thread
-
-/// A call to make on the shell's thread.
-type Call = Box<dyn FnOnce() + Send>;
-
-/// The calls waiting for the shell's thread, in order.
-struct Queue {
-    calls: parking_lot::Mutex<VecDeque<Call>>,
-    /// An event set as a call is queued: the thread waits on it and on
-    /// its messages at once, and a call queued while a dialog's loop
-    /// handed its messages on is not missed.
-    queued: isize,
-}
-
-impl Queue {
-    #[allow(unsafe_code)]
-    fn push(&self, call: Call) {
-        self.calls.lock().push_back(call);
-        // SAFETY: the queue's event, made with it and never closed.
-        unsafe { SetEvent(self.queued as HANDLE) };
-    }
-
-    fn pop(&self) -> Option<Call> {
-        self.calls.lock().pop_front()
-    }
-}
-
-/// The shell's thread, once started: its queue, and which thread it is.
-struct Shell {
-    queue: Arc<Queue>,
-    thread: std::thread::ThreadId,
-}
-
-/// Started the first time the shell is asked; `None` where it could not
-/// start (COM refused).
-static SHELL: OnceLock<Option<Shell>> = OnceLock::new();
-
-/// `call` on the shell's thread, after those asked before it, and its
-/// answer; in place when asked there (from a call). `None` where the
-/// thread could not start, or the call panicked.
-fn on_shell<T: Send + 'static>(call: impl FnOnce() -> T + Send + 'static) -> Option<T> {
-    let shell = SHELL.get_or_init(start).as_ref()?;
-    if std::thread::current().id() == shell.thread {
-        return Some(call());
-    }
-    let (answer, answered) = std::sync::mpsc::sync_channel(1);
-    shell.queue.push(Box::new(move || {
-        let _ = answer.send(call());
-    }));
-    answered.recv().ok()
-}
-
-/// Start the shell's thread, and wait until COM started there.
-#[allow(unsafe_code)]
-fn start() -> Option<Shell> {
-    // SAFETY: no attributes nor name: an event that resets itself once
-    // waited on, not set, kept for the program's life.
-    let queued = unsafe { CreateEventW(std::ptr::null(), 0, 0, std::ptr::null()) };
-    if queued.is_null() {
-        return None;
-    }
-    let queue = Arc::new(Queue {
-        calls: parking_lot::Mutex::default(),
-        queued: queued as isize,
-    });
-    let (ready, started) = std::sync::mpsc::sync_channel(1);
-    let serving = Arc::clone(&queue);
-    let thread = std::thread::Builder::new()
-        .name("skwir-shell".into())
-        .spawn(move || serve(&serving, &ready))
-        .ok()?;
-    started.recv().ok().filter(|&up| up)?;
-    Some(Shell {
-        queue,
-        thread: thread.thread().id(),
-    })
-}
-
-/// The shell's thread: COM in a single-threaded apartment, for good; each
-/// call as it comes, in order; and the thread's messages handed on
-/// meanwhile, as the shell's objects ask of their apartment.
-#[allow(unsafe_code)]
-fn serve(queue: &Queue, ready: &std::sync::mpsc::SyncSender<bool>) {
-    // SAFETY: COM started on this thread, never ended: the thread serves
-    // for the program's life.
-    let up = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
-    let _ = ready.send(up);
-    if !up {
-        return;
-    }
-    let queued = queue.queued as HANDLE;
-    let mut message = MSG::default();
-    loop {
-        while let Some(call) = queue.pop() {
-            // A call that panics ends alone: its asker hears nothing, and
-            // the thread serves on.
-            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(call));
-        }
-        // SAFETY: this thread's own queue, read into a message it owns
-        // and handed back as the system asks.
-        unsafe {
-            while PeekMessageW(&raw mut message, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
-                TranslateMessage(&raw const message);
-                DispatchMessageW(&raw const message);
-            }
-        }
-        // SAFETY: the queue's event, alive for good; woken by a call, or
-        // by a message for a window of this thread's (a handler's).
-        unsafe {
-            MsgWaitForMultipleObjectsEx(
-                1,
-                &raw const queued,
-                INFINITE,
-                QS_ALLINPUT,
-                MWMO_INPUTAVAILABLE,
-            )
-        };
-    }
-}
-
-/// What the shell refused, made plain on its thread: its code and its
-/// text, nothing of COM's (an error object belongs to its apartment).
-#[derive(Debug)]
-struct Refused {
-    code: i32,
-    text: String,
-}
-
-impl std::fmt::Display for Refused {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} ({:#010X})", self.text, self.code)
-    }
-}
-
-impl std::error::Error for Refused {}
-
-/// `error` as [`Refused`]. On the shell's thread.
-fn plain(error: &::windows::core::Error) -> anyhow::Error {
-    Refused {
-        code: error.code().0,
-        text: error.message().trim_end().to_owned(),
-    }
-    .into()
-}
-
-/// Why nothing was asked of the shell: COM did not start for it.
-fn no_shell() -> anyhow::Error {
-    skwir_core::words!(
-        apps_windows_no_shell = "Windows' shell did not answer",
-        note = "Why an application could not be asked to open a file, or Windows' Open with dialog could not be shown: the system's shell (COM) did not start."
-    )
-    .into()
 }
 
 // ------------------------------------------------------ what opens what
@@ -484,8 +324,8 @@ impl Owner {
         (process == std::process::id()).then_some(Owner(window as isize))
     }
 
-    /// Its handle, where the window is still there. On the shell's
-    /// thread.
+    /// Its handle, where the window is still there. On the thread that
+    /// shows the dialog over it.
     #[allow(unsafe_code)]
     fn window(self) -> Option<HWND> {
         let window = self.0 as *mut core::ffi::c_void;
@@ -508,21 +348,59 @@ fn dialog_flags(open: bool) -> OPEN_AS_INFO_FLAGS {
     }
 }
 
+/// Whether Windows' Open with dialog is open ([`Showing`]).
+static SHOWING: AtomicBool = AtomicBool::new(false);
+
+/// Windows' Open with dialog while it is open: one at a time.
+struct Showing;
+
+impl Showing {
+    /// The dialog's turn, where none is open. Made only then: a guard
+    /// made and dropped would mark the open one closed.
+    fn take() -> Option<Self> {
+        if SHOWING.swap(true, Ordering::AcqRel) {
+            None
+        } else {
+            Some(Showing)
+        }
+    }
+}
+
+impl Drop for Showing {
+    fn drop(&mut self) {
+        SHOWING.store(false, Ordering::Release);
+    }
+}
+
+/// Why Windows' Open with dialog was not shown.
+fn one_dialog() -> anyhow::Error {
+    skwir_core::words!(
+        apps_windows_dialog_open = "Windows' Open with dialog is already open, waiting for a choice",
+        note = "Why Windows' Open with dialog was not shown (Always use for, Properties' Change…): one is open already, waiting for the user's choice."
+    )
+    .into()
+}
+
 /// Hand `file` to Windows' own Open with dialog, over `owner`, where the
 /// user chooses what opens the files named with its extension
-/// ([`dialog_flags`]). False where the dialog was closed with no choice.
-/// Waits for the dialog: call from a worker.
+/// ([`dialog_flags`]). Shown on the dialogs' thread, modal there, so the
+/// shell's serves on while it is open; refused while another is open.
+/// False where the dialog was closed with no choice. Waits for the
+/// dialog: call from a worker.
 ///
 /// # Errors
-/// When the shell could not show it.
+/// When another is open, or the shell could not show it.
 #[allow(unsafe_code)]
 pub(super) fn choose_default(
     file: &Path,
     open: bool,
     owner: Option<Owner>,
 ) -> anyhow::Result<bool> {
+    let Some(_showing) = Showing::take() else {
+        return Err(one_dialog());
+    };
     let file = file.to_path_buf();
-    on_shell(move || {
+    on_dialogs(move || {
         let name = HSTRING::from(file.as_os_str());
         let info = OPENASINFO {
             pcszFile: PCWSTR(name.as_ptr()),
@@ -583,43 +461,16 @@ mod tests {
         );
     }
 
-    /// One thread serves every call to the shell, in order, whoever asks,
-    /// for good: a call that panics ends alone, and one made from a call
-    /// runs in place. Wine runs it.
+    /// A second Open with dialog is refused while one is open, before
+    /// anything is shown, and may be shown once it closed. Wine runs it:
+    /// no dialog is shown.
     #[test]
-    fn the_shells_thread_serves_every_call_in_order() {
-        let thread = || std::thread::current().id();
-        let first = on_shell(thread).expect("COM starts");
-        let served = parking_lot::Mutex::new(Vec::new());
-        std::thread::scope(|scope| {
-            for asker in 0..4 {
-                let served = &served;
-                scope.spawn(move || {
-                    for call in 0..8 {
-                        let (on, order) = on_shell(move || (thread(), (asker, call))).unwrap();
-                        assert_eq!(on, first);
-                        served.lock().push(order);
-                    }
-                });
-            }
-        });
-        let served = served.into_inner();
-        assert_eq!(served.len(), 32);
-        for asker in 0..4 {
-            let calls: Vec<usize> = served
-                .iter()
-                .filter(|(of, _)| *of == asker)
-                .map(|&(_, call)| call)
-                .collect();
-            assert_eq!(calls, (0..8).collect::<Vec<_>>(), "each asker's in order");
-        }
-        assert_eq!(on_shell(|| -> u8 { panic!("a call that fails") }), None);
-        assert_eq!(on_shell(thread), Some(first), "served on after a panic");
-        assert_eq!(
-            on_shell(move || on_shell(thread)),
-            Some(Some(first)),
-            "a call's own call runs in place"
-        );
-        assert_ne!(first, thread(), "never the asker's");
+    fn one_open_with_dialog_at_a_time() {
+        let showing = Showing::take().expect("none open");
+        let refused = choose_default(Path::new("C:\\a.txt"), true, None).expect_err("one is open");
+        assert_eq!(refused.to_string(), one_dialog().to_string());
+        assert!(Showing::take().is_none(), "still the first's");
+        drop(showing);
+        assert!(Showing::take().is_some(), "closed: the next may show");
     }
 }
