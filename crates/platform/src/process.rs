@@ -2146,8 +2146,9 @@ fn uses(process: &Path, folder: &Path) -> bool {
 }
 
 /// The folder the process `pid` works in, as the system says: Linux's
-/// `/proc/<pid>/cwd`, macOS's `proc_pidinfo` (compiled, never run);
-/// `None` on Windows, which keeps it in the process's own memory.
+/// `/proc/<pid>/cwd`, macOS's `proc_pidinfo` (run by the terminal's
+/// session tests on GitHub's Mac runner); `None` on Windows, which keeps
+/// it in the process's own memory.
 pub fn working_dir(pid: u32) -> Option<PathBuf> {
     #[cfg(target_os = "linux")]
     {
