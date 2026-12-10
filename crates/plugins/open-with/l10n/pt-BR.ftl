@@ -289,3 +289,9 @@ open_with_show_package_contents_description = Mostrar o que o pacote selecionado
 
 # draft
 open_with_windows_names_a_file = No Windows, o aplicativo padrão é escolhido na caixa de diálogo Abrir com, para um arquivo: indique um (entries)
+
+# draft
+open_with_windows_others_left = { $count ->
+        [one] O outro arquivo não foi aberto: o Windows não diz qual aplicativo foi escolhido
+       *[other] Os outros { $count } arquivos não foram abertos: o Windows não diz qual aplicativo foi escolhido
+    }

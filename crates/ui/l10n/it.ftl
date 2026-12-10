@@ -2058,7 +2058,7 @@ commands_models_list_description = I modelli su questo computer che nessun plugi
 commands_models_remove = Rimuovi un modello
 
 # draft
-commands_models_remove_description = Elimina un modello dalla cartella dei dati di Skwir, tramite il suo identificativo come lo elenca `models.list` o l’elenco proprio di un plugin in Impostazioni › IA; il plugin che lo usa prima lo rilascia. Mai un modello installato dal sistema o da un pacchetto, né uno in fase di download
+commands_models_remove_description = Elimina un modello dalla cartella dei dati di Skwir, tramite il suo identificativo come lo elenca `packs.list` o l’elenco proprio di un plugin in Impostazioni › IA; il plugin che lo usa prima lo rilascia. Mai un modello installato dal sistema o da un pacchetto, né uno in fase di download
 
 # draft
 commands_move_other = Sposta nell’altro riquadro
@@ -7143,6 +7143,9 @@ records_none_yet = Ancora nessuno
 records_remove = Rimuovi
 
 # draft
+records_remove_confirm = Fai di nuovo clic per rimuovere
+
+# draft
 records_save = Salva
 
 # draft
@@ -7357,6 +7360,9 @@ review_nothing_kept = Tutti i passaggi sono tralasciati: spuntane uno per applic
 
 # draft
 review_nothing_kept_hint = Nessun passaggio mantenuto da applicare: Spazio ne mantiene uno, Esc scarta
+
+# draft
+review_nothing_kept_unsure_hint = Nessun passaggio mantenuto da applicare: { $keys } mantiene gli incerti, Spazio ne mantiene uno, Esc scarta
 
 # draft
 review_proposed = Proposta: { $title }
@@ -8218,6 +8224,12 @@ settings_models_kept = Questo modello è in uso, e il suo plugin non lo rimuove
 settings_models_name = Modello
 
 # draft
+settings_models_remove_asks = Rimuovere { $model } libera { $size } nella tua cartella dei dati: per usarlo andrà scaricato di nuovo.
+
+# draft
+settings_models_shared = Più di un plugin attivo usa questo modello: disattivali tutti tranne uno per rimuoverlo
+
+# draft
 settings_models_unknown = Nessun modello { $id } su questo computer
 
 # draft
@@ -9006,6 +9018,12 @@ status_looking = { $items } · Ricerca nelle cartelle…
 
 # draft
 status_more_may_match = altri potrebbero corrispondere
+
+# draft
+status_more_may_match_gone_tip = { $count ->
+        [one] È stato esaminato solo { $count } file, il più vicino per significato, prima che { $index } smettesse di rispondere, e i file oltre questo potrebbero corrispondere anch’essi al resto della ricerca.
+       *[other] Sono stati esaminati solo i { $count } file più vicini per significato prima che { $index } smettesse di rispondere, e i file oltre questi potrebbero corrispondere anch’essi al resto della ricerca.
+    }
 
 # draft
 status_more_may_match_tip = { $count ->

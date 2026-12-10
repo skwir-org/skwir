@@ -2044,7 +2044,7 @@ commands_models_list_description = Les modèles présents sur cet ordinateur qu�
 commands_models_remove = Supprimer un modèle
 
 # draft
-commands_models_remove_description = Supprimer un modèle du dossier de données de Skwir, par son identifiant tel que le liste `models.list` ou la liste propre à un module dans Paramètres › IA ; le module qui l’utilise le libère d’abord. Jamais un modèle que le système ou un paquet a installé, ni un modèle en cours de téléchargement
+commands_models_remove_description = Supprimer un modèle du dossier de données de Skwir, par son identifiant tel que le liste `packs.list` ou la liste propre à un module dans Paramètres › IA ; le module qui l’utilise le libère d’abord. Jamais un modèle que le système ou un paquet a installé, ni un modèle en cours de téléchargement
 
 # draft
 commands_move_other = Déplacer vers l’autre panneau
@@ -7136,6 +7136,9 @@ records_none_yet = Rien pour l’instant
 records_remove = Retirer
 
 # draft
+records_remove_confirm = Cliquez encore pour retirer
+
+# draft
 records_save = Enregistrer
 
 # draft
@@ -7347,6 +7350,9 @@ review_nothing_kept = Toutes les étapes sont laissées de côté : cochez-en u
 
 # draft
 review_nothing_kept_hint = Rien n’est gardé à appliquer : Espace garde une étape, Échap écarte
+
+# draft
+review_nothing_kept_unsure_hint = Rien n’est gardé à appliquer : { $keys } garde les incertaines, Espace garde une étape, Échap écarte
 
 # draft
 review_proposed = Proposition : { $title }
@@ -8208,6 +8214,12 @@ settings_models_kept = Ce modèle est utilisé, et son module ne le supprime pas
 settings_models_name = Modèle
 
 # draft
+settings_models_remove_asks = Supprimer { $model } libère { $size } dans votre dossier de données : il faudra le télécharger de nouveau pour s’en servir.
+
+# draft
+settings_models_shared = Plus d’un module activé utilise ce modèle : désactivez-les tous sauf un pour le supprimer
+
+# draft
 settings_models_unknown = Aucun modèle { $id } sur cet ordinateur
 
 # draft
@@ -9000,6 +9012,12 @@ status_looking = { $items } · Recherche dans les dossiers…
 
 # draft
 status_more_may_match = d’autres peuvent correspondre
+
+# draft
+status_more_may_match_gone_tip = { $count ->
+        [one] Seul { $count } fichier, le plus proche par le sens, a été examiné avant que { $index } cesse de répondre, et des fichiers au-delà peuvent aussi correspondre au reste de la recherche.
+       *[other] Seuls les { $count } fichiers les plus proches par le sens ont été examinés avant que { $index } cesse de répondre, et des fichiers au-delà peuvent aussi correspondre au reste de la recherche.
+    }
 
 # draft
 status_more_may_match_tip = { $count ->

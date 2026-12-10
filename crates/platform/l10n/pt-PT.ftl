@@ -19,10 +19,13 @@ apps_list_read_only = a lista de aplicações predefinidas é só de leitura; mu
 apps_no_command = { $app } não tem nenhum comando a executar
 
 # draft
-apps_windows_no_shell = a shell do Windows não respondeu
+apps_windows_dialog_open = a caixa de diálogo Abrir com do Windows já está aberta, à espera de uma escolha
 
 # draft
-apps_windows_not_registered = O Windows já não abre estes ficheiros com { $app }
+apps_windows_gone = não foi possível iniciar { $app }: o Windows já não o lista
+
+# draft
+apps_windows_no_shell = a shell do Windows não respondeu
 
 # draft
 archive_changed = O arquivo mudou desde que foi listado; selecione-o de novo
@@ -251,6 +254,9 @@ open_with_package_not_yet = Abrir ficheiros com um pacote de aplicação ainda n
 
 # draft
 packs_cancelled = a transferência do modelo foi interrompida
+
+# draft
+packs_fetch_removing = o modelo está a ser removido: transfira-o quando a remoção terminar
 
 # draft
 packs_fetch_under_way = o modelo já está a ser transferido

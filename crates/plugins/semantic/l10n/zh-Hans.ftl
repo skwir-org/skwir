@@ -40,6 +40,9 @@ semantic_fetch_description = 将语义搜索（about:）所需的模型下载到
 semantic_fetch_now = 下载
 
 # draft
+semantic_fetch_removing = 语义搜索模型正在移除：请在移除结束后再下载
+
+# draft
 semantic_fetch_stopped = 语义搜索模型的下载已停止
 
 # draft
@@ -71,6 +74,9 @@ semantic_model_fetching = 正在下载：进度见“活动”
 
 # draft
 semantic_model_in_place = 已在本机上
+
+# draft
+semantic_model_removing = 正在移除
 
 # draft
 semantic_model_replaced = { $path } 中已不再是 Skwir 找到的模型
@@ -151,7 +157,10 @@ semantic_read_now = 立即读取
 semantic_remove = 移除语义搜索模型
 
 # draft
-semantic_remove_description = 按 `semantic.packs` 所列的 ID，从 Skwir 的数据文件夹中删除语义搜索（about:）所需的模型：先释放它；在重新下载（`semantic.fetch`）之前，语义搜索什么也找不到，重新下载后会再次使用已生成的向量。绝不删除系统或软件包安装的模型，也不删除正在下载的模型
+semantic_remove_asks = 移除 { $model } 将释放您数据文件夹中的 { $size }：在重新下载之前，语义搜索什么也找不到。
+
+# draft
+semantic_remove_description = 按 `semantic.packs` 所列的 ID，从 Skwir 的数据文件夹中删除语义搜索（about:）所需的模型：先释放它；在重新下载（`semantic.fetch`）之前，语义搜索什么也找不到。用它生成的向量会留在缓存中，为它保留：重新下载后会再次使用，并计入语义索引的可用空间（`semantic.mb`）；另一个模型首次运行时会将其删除。绝不删除系统或软件包安装的模型，也不删除正在下载的模型
 
 # draft
 semantic_remove_fetching = 语义搜索模型正在下载：请在下载结束后再移除

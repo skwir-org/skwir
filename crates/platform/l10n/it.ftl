@@ -46,10 +46,13 @@ apps_no_command = { $app } non ha alcun comando da eseguire
 apps_no_config_dir = nessuna cartella di configurazione
 
 # draft
-apps_windows_no_shell = la shell di Windows non ha risposto
+apps_windows_dialog_open = la finestra Apri con di Windows è già aperta, in attesa di una scelta
 
 # draft
-apps_windows_not_registered = Windows non apre più questi file con { $app }
+apps_windows_gone = impossibile avviare { $app }: Windows non lo elenca più
+
+# draft
+apps_windows_no_shell = la shell di Windows non ha risposto
 
 # draft
 archive_changed = L’archivio è cambiato dopo essere stato elencato; selezionalo di nuovo
@@ -625,6 +628,9 @@ open_with_package_not_yet = Aprire file con un pacchetto di applicazione non è 
 packs_cancelled = il download del modello è stato interrotto
 
 # draft
+packs_fetch_removing = il modello è in fase di rimozione: scaricalo quando la rimozione sarà terminata
+
+# draft
 packs_fetch_under_way = il download del modello è già in corso
 
 # draft
@@ -653,6 +659,9 @@ packs_remove_fetching = il modello è in fase di download: rimuovilo quando il d
 
 # draft
 packs_task_text_embedding = Legge il significato dei testi
+
+# draft
+packs_task_unknown = Per un compito che questa versione di Skwir non conosce
 
 # draft
 open_terminal_never_ran = il terminale non ha eseguito il comando

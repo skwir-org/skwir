@@ -40,6 +40,9 @@ semantic_fetch_description = Télécharger le modèle dont les recherches séman
 semantic_fetch_now = Télécharger
 
 # draft
+semantic_fetch_removing = Le modèle des recherches sémantiques est en cours de suppression : téléchargez-le une fois sa suppression terminée
+
+# draft
 semantic_fetch_stopped = Le téléchargement du modèle des recherches sémantiques a été arrêté
 
 # draft
@@ -71,6 +74,9 @@ semantic_model_fetching = En cours de téléchargement : Activité montre où i
 
 # draft
 semantic_model_in_place = Sur cet ordinateur
+
+# draft
+semantic_model_removing = En cours de suppression
 
 # draft
 semantic_model_replaced = { $path } ne contient plus le modèle que Skwir avait trouvé
@@ -151,7 +157,10 @@ semantic_read_now = Les lire maintenant
 semantic_remove = Supprimer le modèle des recherches sémantiques
 
 # draft
-semantic_remove_description = Supprimer du dossier de données de Skwir le modèle dont les recherches sémantiques (about:) ont besoin, par son identifiant tel que le liste `semantic.packs` : il est d’abord libéré, et les recherches sémantiques ne trouvent rien jusqu’à ce qu’il soit de nouveau téléchargé (`semantic.fetch`), les vecteurs déjà calculés étant alors réutilisés. Jamais un modèle que le système ou un paquet a installé, ni un modèle en cours de téléchargement
+semantic_remove_asks = Supprimer { $model } libère { $size } dans votre dossier de données : les recherches sémantiques ne trouvent rien tant qu’il n’est pas de nouveau téléchargé.
+
+# draft
+semantic_remove_description = Supprimer du dossier de données de Skwir le modèle dont les recherches sémantiques (about:) ont besoin, par son identifiant tel que le liste `semantic.packs` : il est d’abord libéré, et les recherches sémantiques ne trouvent rien jusqu’à ce qu’il soit de nouveau téléchargé (`semantic.fetch`). Les vecteurs calculés avec lui restent dans le cache, gardés pour lui : réutilisés, et comptés dans la place de l’index sémantique (`semantic.mb`), une fois qu’il est de nouveau téléchargé ; la première exécution d’un autre modèle les supprime. Jamais un modèle que le système ou un paquet a installé, ni un modèle en cours de téléchargement
 
 # draft
 semantic_remove_fetching = Le modèle des recherches sémantiques est en cours de téléchargement : supprimez-le une fois son téléchargement terminé

@@ -289,3 +289,9 @@ open_with_show_package_contents_description = 以文件夹的形式显示所选�
 
 # draft
 open_with_windows_names_a_file = 在 Windows 上，默认应用在其“打开方式”对话框中针对某个文件选择：请指定一个文件（entries）
+
+# draft
+open_with_windows_others_left = { $count ->
+        [1] 另一个文件未打开：Windows 不会告知选择了哪个应用
+       *[other] 另外 { $count } 个文件未打开：Windows 不会告知选择了哪个应用
+    }

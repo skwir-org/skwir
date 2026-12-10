@@ -2067,7 +2067,7 @@ commands_models_list_description = Os modelos neste computador que nenhum plugin
 commands_models_remove = Remover um modelo
 
 # draft
-commands_models_remove_description = Excluir um modelo da pasta de dados do Skwir, pelo id como `models.list` ou a lista própria de um plugin em Configurações › IA o lista; o plugin que o usa o libera primeiro. Nunca um modelo que o sistema ou um pacote instalou, nem um que esteja sendo baixado
+commands_models_remove_description = Excluir um modelo da pasta de dados do Skwir, pelo id como `packs.list` ou a lista própria de um plugin em Configurações › IA o lista; o plugin que o usa o libera primeiro. Nunca um modelo que o sistema ou um pacote instalou, nem um que esteja sendo baixado
 
 # draft
 commands_move_other = Mover para o outro painel
@@ -7148,6 +7148,9 @@ records_not_saved_closed = { $record } não foi salvo em { $setting }: { $error 
 records_remove = Remover
 
 # draft
+records_remove_confirm = Clique de novo para remover
+
+# draft
 records_save = Salvar
 
 # draft
@@ -7362,6 +7365,9 @@ review_nothing_kept = Todas as etapas estão de fora: marque uma para aplicar, o
 
 # draft
 review_nothing_kept_hint = Nada mantido para aplicar: Espaço mantém uma etapa, Esc descarta
+
+# draft
+review_nothing_kept_unsure_hint = Nada mantido para aplicar: { $keys } mantém as incertas, Espaço mantém uma etapa, Esc descarta
 
 # draft
 review_proposed = Proposta: { $title }
@@ -8223,6 +8229,12 @@ settings_models_kept = Este modelo está em uso, e o plugin que o usa não o rem
 settings_models_name = Modelo
 
 # draft
+settings_models_remove_asks = Remover { $model } libera { $size } na sua pasta de dados: ele precisará ser baixado de novo para ser usado.
+
+# draft
+settings_models_shared = Mais de um plugin ativado usa este modelo: desative todos menos um para removê-lo
+
+# draft
 settings_models_unknown = Nenhum modelo { $id } está neste computador
 
 # draft
@@ -9007,6 +9019,12 @@ status_looking = { $items } · Procurando nas pastas…
 
 # draft
 status_more_may_match = outros podem corresponder
+
+# draft
+status_more_may_match_gone_tip = { $count ->
+        [one] Só { $count } arquivo, o mais próximo pelo significado, foi examinado antes de { $index } parar de responder, e arquivos além dele também podem corresponder ao resto da pesquisa.
+       *[other] Só os { $count } arquivos mais próximos pelo significado foram examinados antes de { $index } parar de responder, e arquivos além deles também podem corresponder ao resto da pesquisa.
+    }
 
 # draft
 status_more_may_match_tip = { $count ->

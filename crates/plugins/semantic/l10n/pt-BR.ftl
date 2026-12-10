@@ -40,6 +40,9 @@ semantic_fetch_description = Baixar o modelo de que as pesquisas semânticas (ab
 semantic_fetch_now = Baixar
 
 # draft
+semantic_fetch_removing = O modelo das pesquisas semânticas está sendo removido: baixe-o quando a remoção terminar
+
+# draft
 semantic_fetch_stopped = O download do modelo das pesquisas semânticas foi interrompido
 
 # draft
@@ -71,6 +74,9 @@ semantic_model_fetching = Sendo baixado: a Atividade mostra o andamento
 
 # draft
 semantic_model_in_place = Neste computador
+
+# draft
+semantic_model_removing = Sendo removido
 
 # draft
 semantic_model_replaced = { $path } não contém mais o modelo que o Skwir encontrou
@@ -151,7 +157,10 @@ semantic_read_now = Ler agora
 semantic_remove = Remover o modelo das pesquisas semânticas
 
 # draft
-semantic_remove_description = Excluir da pasta de dados do Skwir o modelo de que as pesquisas semânticas (about:) precisam, pelo id como `semantic.packs` o lista: ele é liberado primeiro, e as pesquisas semânticas não acham nada até ele ser baixado de novo (`semantic.fetch`), quando os vetores já feitos são usados de novo. Nunca um modelo que o sistema ou um pacote instalou, nem um que esteja sendo baixado
+semantic_remove_asks = Remover { $model } libera { $size } na sua pasta de dados: as pesquisas semânticas não acham nada até ele ser baixado de novo.
+
+# draft
+semantic_remove_description = Excluir da pasta de dados do Skwir o modelo de que as pesquisas semânticas (about:) precisam, pelo id como `semantic.packs` o lista: ele é liberado primeiro, e as pesquisas semânticas não acham nada até ele ser baixado de novo (`semantic.fetch`). Os vetores feitos com ele ficam no cache, guardados para ele: usados de novo, e contados no espaço do índice semântico (`semantic.mb`), quando ele for baixado de novo; a primeira execução de outro modelo os remove. Nunca um modelo que o sistema ou um pacote instalou, nem um que esteja sendo baixado
 
 # draft
 semantic_remove_fetching = O modelo das pesquisas semânticas está sendo baixado: remova-o quando o download terminar

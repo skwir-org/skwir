@@ -290,3 +290,9 @@ open_with_show_package_contents_description = Afficher ce que contient le paquet
 
 # draft
 open_with_windows_names_a_file = Sous Windows, l’application par défaut se choisit dans sa boîte de dialogue Ouvrir avec, pour un fichier : nommez-en un (entries)
+
+# draft
+open_with_windows_others_left = { $count ->
+        [one] L’autre fichier n’a pas été ouvert : Windows ne dit pas quelle application a été choisie
+       *[other] Les { $count } autres fichiers n’ont pas été ouverts : Windows ne dit pas quelle application a été choisie
+    }

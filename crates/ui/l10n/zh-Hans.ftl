@@ -1991,7 +1991,7 @@ commands_models_list_description = 本机上没有任何已启用插件使用的
 commands_models_remove = 移除模型
 
 # draft
-commands_models_remove_description = 按 `models.list` 或“设置 › AI”中某个插件自己的列表所列的 ID，从 Skwir 的数据文件夹中删除模型；使用它的插件会先释放它。绝不删除系统或软件包安装的模型，也不删除正在下载的模型
+commands_models_remove_description = 按 `packs.list` 或“设置 › AI”中某个插件自己的列表所列的 ID，从 Skwir 的数据文件夹中删除模型；使用它的插件会先释放它。绝不删除系统或软件包安装的模型，也不删除正在下载的模型
 
 # draft
 commands_move_other = 移到另一窗格
@@ -6881,6 +6881,9 @@ records_none_yet = 暂无
 records_remove = 移除
 
 # draft
+records_remove_confirm = 再次单击以移除
+
+# draft
 records_save = 保存
 
 # draft
@@ -7080,6 +7083,9 @@ review_nothing_kept = 所有步骤都已略过：勾选一个以应用，或放�
 
 # draft
 review_nothing_kept_hint = 没有保留要应用的步骤：空格键保留步骤，Esc 放弃
+
+# draft
+review_nothing_kept_unsure_hint = 没有保留要应用的步骤：{ $keys } 保留不确定的步骤，空格键保留步骤，Esc 放弃
 
 # draft
 review_proposed = 提议：{ $title }
@@ -7920,6 +7926,12 @@ settings_models_kept = 此模型正在使用中，其插件不会移除它
 settings_models_name = 模型
 
 # draft
+settings_models_remove_asks = 移除 { $model } 将释放您数据文件夹中的 { $size }：之后须重新下载才能使用。
+
+# draft
+settings_models_shared = 不止一个已启用的插件使用此模型：请停用其中除一个以外的所有插件，再移除它
+
+# draft
 settings_models_unknown = 本机上没有模型 { $id }
 
 # draft
@@ -8679,6 +8691,9 @@ status_looking = { $items } · 正在查找文件夹…
 
 # draft
 status_more_may_match = 可能还有更多匹配
+
+# draft
+status_more_may_match_gone_tip = 在 { $index } 停止响应之前，仅查看了按含义最接近的 { $count } 个文件，之后的文件也可能符合搜索的其余条件。
 
 # draft
 status_more_may_match_tip = 仅查看了按含义最接近的 { $count } 个文件，之后的文件也可能符合搜索的其余条件：要找到它们，请搜索更小的文件夹，或换一种说法描述您要找的内容。

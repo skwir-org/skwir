@@ -289,3 +289,9 @@ open_with_show_package_contents_description = Mostra cosa contiene il pacchetto 
 
 # draft
 open_with_windows_names_a_file = Su Windows, l’applicazione predefinita si sceglie nella sua finestra Apri con, per un file: indicane uno (entries)
+
+# draft
+open_with_windows_others_left = { $count ->
+        [one] L’altro file non è stato aperto: Windows non dice quale applicazione è stata scelta
+       *[other] Gli altri { $count } file non sono stati aperti: Windows non dice quale applicazione è stata scelta
+    }

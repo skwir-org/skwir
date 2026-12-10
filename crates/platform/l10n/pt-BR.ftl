@@ -46,10 +46,13 @@ apps_no_command = { $app } não tem nenhum comando a rodar
 apps_no_config_dir = nenhum diretório de configuração
 
 # draft
-apps_windows_no_shell = o shell do Windows não respondeu
+apps_windows_dialog_open = a caixa de diálogo Abrir com do Windows já está aberta, aguardando uma escolha
 
 # draft
-apps_windows_not_registered = O Windows não abre mais estes arquivos com { $app }
+apps_windows_gone = não foi possível iniciar { $app }: o Windows não o lista mais
+
+# draft
+apps_windows_no_shell = o shell do Windows não respondeu
 
 # draft
 archive_changed = O arquivo compactado mudou desde que foi listado; selecione-o de novo
@@ -628,6 +631,9 @@ open_with_package_not_yet = Abrir arquivos com um pacote de aplicativo ainda nã
 packs_cancelled = o download do modelo foi interrompido
 
 # draft
+packs_fetch_removing = o modelo está sendo removido: baixe-o quando a remoção terminar
+
+# draft
 packs_fetch_under_way = o modelo já está sendo baixado
 
 # draft
@@ -656,6 +662,9 @@ packs_remove_fetching = o modelo está sendo baixado: remova-o quando o download
 
 # draft
 packs_task_text_embedding = Lê o significado dos textos
+
+# draft
+packs_task_unknown = Para uma tarefa que esta versão do Skwir não conhece
 
 # draft
 places_bitlocker_asks = O Windows pede a senha de uma unidade BitLocker por conta própria: abra a unidade

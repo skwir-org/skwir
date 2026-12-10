@@ -46,10 +46,13 @@ apps_no_command = { $app } 没有可运行的命令
 apps_no_config_dir = 没有配置目录
 
 # draft
-apps_windows_no_shell = Windows 外壳没有响应
+apps_windows_dialog_open = Windows 的“打开方式”对话框已打开，正在等待选择
 
 # draft
-apps_windows_not_registered = Windows 不再用 { $app } 打开这些文件
+apps_windows_gone = 无法启动 { $app }：Windows 已不再列出它
+
+# draft
+apps_windows_no_shell = Windows 外壳没有响应
 
 # draft
 archive_changed = 压缩文件在列出后已更改；请重新选择它
@@ -619,6 +622,9 @@ open_with_package_not_yet = { $system } 暂不支持用应用程序包打开文�
 packs_cancelled = 模型的下载已停止
 
 # draft
+packs_fetch_removing = 模型正在移除：请在移除结束后再下载
+
+# draft
 packs_fetch_under_way = 模型已在下载中
 
 # draft
@@ -647,6 +653,9 @@ packs_remove_fetching = 模型正在下载：请在下载结束后再移除
 
 # draft
 packs_task_text_embedding = 理解文本的含义
+
+# draft
+packs_task_unknown = 用于此版本 Skwir 不了解的任务
 
 # draft
 open_terminal_never_ran = 终端未运行该命令

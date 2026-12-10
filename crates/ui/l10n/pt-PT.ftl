@@ -756,7 +756,7 @@ commands_model_perspective_description = Desenhar modelos 3D em perspetiva, com 
 commands_models_list_description = Os modelos neste computador que nenhum plugin ativado usa, como Definições › IA os lista: de cada um, o id, o nome, o que faz, o tamanho em bytes e de quem é a pasta em que está (`place`: own, system ou package). Um modelo que um plugin ativado usa aparece ali, na linha do próprio plugin
 
 # draft
-commands_models_remove_description = Eliminar um modelo da pasta de dados do Skwir, pelo id como `models.list` ou a lista própria de um plugin em Definições › IA o lista; o plugin que o usa liberta-o primeiro. Nunca um modelo que o sistema ou um pacote instalou, nem um que esteja a ser transferido
+commands_models_remove_description = Eliminar um modelo da pasta de dados do Skwir, pelo id como `packs.list` ou a lista própria de um plugin em Definições › IA o lista; o plugin que o usa liberta-o primeiro. Nunca um modelo que o sistema ou um pacote instalou, nem um que esteja a ser transferido
 
 # draft
 commands_new_file_prompt = Novo ficheiro…
@@ -3078,6 +3078,12 @@ settings_model_perspective_description_more = Desligado, cada parte mantém o se
 settings_model_smooth_description = Sombrear modelos 3D suavemente pelas suas faces, como uma superfície digitalizada ou esculpida se lê melhor.
 
 # draft
+settings_models_remove_asks = Remover { $model } liberta { $size } na sua pasta de dados: terá de ser transferido de novo para ser usado.
+
+# draft
+settings_models_shared = Mais de um plugin ativado usa este modelo: desative todos menos um para o remover
+
+# draft
 settings_more_settings = Mais definições ({ $count })
 
 # draft
@@ -3427,6 +3433,12 @@ status_loading_items = A carregar… { $count ->
 
 # draft
 status_looking = { $items } · A procurar nas pastas…
+
+# draft
+status_more_may_match_gone_tip = { $count ->
+        [one] Só { $count } ficheiro, o mais próximo pelo significado, foi examinado antes de { $index } deixar de responder, e os ficheiros além dele também podem corresponder ao resto da pesquisa.
+       *[other] Só os { $count } ficheiros mais próximos pelo significado foram examinados antes de { $index } deixar de responder, e os ficheiros além deles também podem corresponder ao resto da pesquisa.
+    }
 
 # draft
 status_more_may_match_tip = { $count ->

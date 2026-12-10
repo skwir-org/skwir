@@ -16,6 +16,9 @@ semantic_fetch_description = Transferir o modelo de que as pesquisas semânticas
 semantic_fetch_now = Transferir
 
 # draft
+semantic_fetch_removing = O modelo das pesquisas semânticas está a ser removido: transfira-o quando a remoção terminar
+
+# draft
 semantic_fetch_stopped = A transferência do modelo das pesquisas semânticas foi interrompida
 
 # draft
@@ -29,6 +32,9 @@ semantic_fetching_original = Transferência do original do modelo das pesquisas 
 
 # draft
 semantic_model_fetching = A ser transferido: a Atividade mostra o progresso
+
+# draft
+semantic_model_removing = A ser removido
 
 # draft
 semantic_model_replaced = { $path } já não contém o modelo que o Skwir encontrou
@@ -67,7 +73,10 @@ semantic_question_alone = As pesquisas semânticas precisam de um modelo, { $siz
 semantic_question_original = As pesquisas semânticas precisam de um modelo, { $size } de { $server }, reduzido aqui: transferi-lo agora?
 
 # draft
-semantic_remove_description = Eliminar da pasta de dados do Skwir o modelo de que as pesquisas semânticas (about:) precisam, pelo id como `semantic.packs` o lista: é libertado primeiro, e as pesquisas semânticas não encontram nada até ser transferido de novo (`semantic.fetch`), quando os vetores já feitos são usados de novo. Nunca um modelo que o sistema ou um pacote instalou, nem um que esteja a ser transferido
+semantic_remove_asks = Remover { $model } liberta { $size } na sua pasta de dados: as pesquisas semânticas não encontram nada até ser transferido de novo.
+
+# draft
+semantic_remove_description = Eliminar da pasta de dados do Skwir o modelo de que as pesquisas semânticas (about:) precisam, pelo id como `semantic.packs` o lista: é libertado primeiro, e as pesquisas semânticas não encontram nada até ser transferido de novo (`semantic.fetch`). Os vetores feitos com ele ficam na cache, guardados para ele: usados de novo, e contados no espaço do índice semântico (`semantic.mb`), quando for transferido de novo; a primeira execução de outro modelo remove-os. Nunca um modelo que o sistema ou um pacote instalou, nem um que esteja a ser transferido
 
 # draft
 semantic_remove_fetching = O modelo das pesquisas semânticas está a ser transferido: remova-o quando a transferência terminar
