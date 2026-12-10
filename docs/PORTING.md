@@ -151,8 +151,8 @@ How the cells were read:
 | Packages shown and opened as one file | n/a | built | n/a | `uttype.rs`; ADR-158 | N6; Mac: types checked on the runner, opening by `/usr/bin/open` compiled only |
 | Icons from the system | built | compiled only | built | `platform/system_icons.rs` | Windows: runner and Wine (stock icons a stub there) |
 | Open with the default application | built | compiled only | compiled only | `platform/open.rs` | Mac `/usr/bin/open` and Windows' opener are never asked by a test |
-| Open With: the applications listed | built | compiled only | compiled only | `platform/apps.rs`, `apps/mac.rs`, `apps/windows.rs` | Mac 2026-12-09, Windows 2026-12-10: each test waits for the next full workflow's job (Wine's shell lists none); a menu fills in once the system answered |
-| Always use for (set the default) | built | compiled only | compiled only | `apps.rs`, `apps/windows.rs` | Windows: its own Open with dialog chooses it (no program may), no Undo |
+| Open With: the applications listed | built | compiled only | compiled only | `platform/apps.rs`, `apps/mac.rs`, `apps/windows.rs` | Mac 2026-12-09, Windows 2026-12-10: each test waits for the next full workflow's job (Wine's shell lists none); a menu fills in once the system answered; Windows asks the file's own extension, as Explorer |
+| Always use for (set the default) | built | compiled only | compiled only | `apps.rs`, `apps/windows.rs` | Windows: its own Open with dialog chooses it (no program may), no Undo; other files selected open only when the default it leaves says what was chosen |
 | Default file manager setting | built | not yet | n/a | `open-with/src/file_manager.rs`; ADR-140 | Mac: row hidden, `NSFileViewer` set by hand (guide); N7 |
 | Run a program | built | compiled only | compiled only | `platform/program.rs`; ADR-159 | Windows: a `.exe` is no program by its bytes, and any file may run |
 | Files dropped on an application open with it | n/a | compiled only | n/a | `open.rs` `open_with_package` | N6 |
@@ -802,17 +802,31 @@ Left:
   full checks' macOS job asks a runner's Launch Services
   (`a_macs_applications_open_its_types`).
   On Windows (`apps/windows.rs`, 2026-12-10, compiled only): the shell's
-  handlers of the type's extension (`SHAssocEnumHandlers`), those it
-  recommends first, then every other it registers (what Other
-  Application… lists); Windows lists no applications ahead, so the
-  catalog keeps each as it is named (`Late`, its logic tested on Linux).
-  The default is the one `AssocQueryStringW` names (program or Store
-  identity). A file opens through its handler, given the files' data
-  object (`IAssocHandler::Invoke`). A program cannot choose a default
-  since Windows 8: Always use for, and Properties' Change…, show Windows'
-  own Open with dialog for the file (`SHOpenWithDialog`), and Skwir then
-  says what opens the type, with no Undo. Every shell call is made on a
-  thread of its own in a single-threaded apartment. Wine's
+  handlers (`SHAssocEnumHandlers`) of the file's own extension, as
+  Explorer asks (`.jpeg`, not JPEG images' `.jpg`:
+  `Catalog::from_system_by_names`), those it recommends first, then every
+  other it registers (what Other Application… lists); the types a file's
+  type is a kind of (plain text for a Rust source) by the extension their
+  files are named by, listed as related. Windows lists no applications
+  ahead, so the catalog keeps each as it is named (`Late`), and what
+  named it (its logic tested on Linux). The default is the one
+  `AssocQueryStringW` names for the file's extension (program or Store
+  identity). Files open through the application's handler for their own
+  extension, else for one it was named for, given the files' data object
+  (`IAssocHandler::Invoke`), else as its program, started with the files
+  (`Catalog::launch`). A program cannot choose a default since Windows 8:
+  Always use for, and Properties' Change…, show Windows' own Open with
+  dialog for the file (`SHOpenWithDialog`), over the window in front when
+  it is Skwir's, its Always box ticked and fixed; Skwir then says what
+  opens the files, with no Undo. The dialog opens the first file and
+  says not with what: the others open with the default it leaves where
+  that changed, or is what Skwir's chooser chose, else they are left and
+  that is said. Every shell call is made on one thread, `skwir-shell`, a
+  single-threaded apartment that serves them in order and hands its
+  messages on for the program's life, so a handler that goes on after
+  `Invoke` (DDE, `DelegateExecute`) finds it; what goes wrong comes back
+  as a code and a text. Wine runs that thread
+  (`the_shells_thread_serves_every_call_in_order`), but its
   `SHAssocEnumHandlers` lists nothing, so the full checks' Windows job
   asks a runner's shell (`windows_applications_open_its_types`); opening
   with a handler and the dialog are compiled only.

@@ -261,3 +261,9 @@ open_with_show_package_contents_description = Show what the selected package hol
 
 # An error an agent or a script reads, on Windows: a default application can only be chosen in Windows' own dialog, which is shown for a file of the type.
 open_with_windows_names_a_file = On Windows, the default application is chosen in its Open with dialog, for a file: name one (entries)
+
+# Said on Windows once its own Open with dialog opened the first of the files selected with the application chosen there: the dialog does not say which it was, and the default it left is not one Skwir can take for it, so the others were not opened.
+open_with_windows_others_left = { $count ->
+        [one] The other file was not opened: Windows does not say which application was chosen
+       *[other] The { $count } other files were not opened: Windows does not say which application was chosen
+    }

@@ -36,7 +36,7 @@ use skwir_core::scheduler::{Lane, Priority, on_window_thread};
 use skwir_core::words;
 use skwir_core::words::{Arg, Kind, Name, Words};
 use skwir_core::workspace::PaneId;
-use skwir_platform::apps::{Application, AssociationEdit, Catalog, Stamp};
+use skwir_platform::apps::{Application, AssociationEdit, Catalog, FileType, Stamp};
 use skwir_platform::mime::{self, Mime};
 
 mod file_manager;
@@ -427,8 +427,7 @@ fn launch_defaults(
             rest.push(target.path);
             continue;
         }
-        let lineage = mime::lineage(&target.mime());
-        let opener = catalog.default_for_lineage(&lineage);
+        let opener = catalog.default_for_file(&target.file_type(&target.mime()));
         // A Mac opens a file as Finder does, by the system's opener: a
         // file's own application (Get Info's Open with) is no type's
         // default.
@@ -480,7 +479,7 @@ fn launch_defaults(
     }
     let started = runs
         .iter()
-        .map(|(application, paths)| application.launch(paths))
+        .map(|(application, paths)| catalog.launch(application, paths))
         .chain(
             rest.iter()
                 .map(|path| skwir_platform::open::open_path(path)),
@@ -1062,11 +1061,17 @@ fn menu(args: &MenuArgs, cache: &Cached, app: &App) -> anyhow::Result<Outcome> {
             serde_json::json!({ "pane": pane, "entries": args.entries }),
         )
     };
-    let mut types: Vec<Mime> = Vec::new();
-    for m in mime::by_names(names.iter().map(std::ffi::OsString::as_os_str)) {
+    // Each file by its type and the name it is typed by (Windows goes by
+    // its extension).
+    let mut files: Vec<FileType> = Vec::new();
+    for (m, name) in mime::by_names(names.iter().map(std::ffi::OsString::as_os_str))
+        .into_iter()
+        .zip(&names)
+    {
         let Some(m) = m else { return nothing() };
-        if !types.contains(&m) {
-            types.push(m);
+        let file = FileType::named(&m, name);
+        if !files.contains(&file) {
+            files.push(file);
         }
     }
     let open_with = |application: &Application| {
@@ -1076,16 +1081,25 @@ fn menu(args: &MenuArgs, cache: &Cached, app: &App) -> anyhow::Result<Outcome> {
     };
     // What the system answers (a Mac's, Windows') is asked on a worker:
     // this menu answers from what is known, and fills in once it is
-    // answered (`MenuSource::revision`).
-    let unknown: Vec<Mime> = types
+    // answered (`MenuSource::revision`). The files' own types (Windows':
+    // their extensions), then the types they are kinds of.
+    let unknown_files: Vec<FileType> = files
         .iter()
-        .flat_map(mime::lineage)
+        .filter(|file| !catalog.knows_file(file))
+        .cloned()
+        .collect();
+    let unknown: Vec<Mime> = files
+        .iter()
+        .flat_map(|file| mime::lineage(&file.mime).into_iter().skip(1))
         .filter(|m| !catalog.knows(m.as_str()))
         .collect();
-    if !unknown.is_empty() {
+    if !unknown_files.is_empty() || !unknown.is_empty() {
         let catalog = Arc::clone(&catalog);
         let revision = Arc::clone(&cache.menu);
         spawn(app, "open-with.ask", move |app| {
+            for file in &unknown_files {
+                let _ = catalog.for_file(file);
+            }
             for m in &unknown {
                 let _ = catalog.for_type(m.as_str());
             }
@@ -1095,7 +1109,7 @@ fn menu(args: &MenuArgs, cache: &Cached, app: &App) -> anyhow::Result<Outcome> {
     }
     // The default the files share opens them first; without one, Open
     // stays, said again since this answer takes its place.
-    let ranked = rank(&catalog, &types);
+    let ranked = rank(&catalog, &files);
     let default = ranked
         .iter()
         .find(|(_, _, is_default)| *is_default)
@@ -1499,6 +1513,18 @@ impl Target {
         }
         self
     }
+    /// What it is opened as, of type `mime` ([`Target::mime`]): a file by
+    /// the name it is typed by too (a link's, what it leads to), which
+    /// Windows goes by; anything else by its type alone.
+    fn file_type(&self, mime: &Mime) -> FileType {
+        match &self.entry {
+            Some(entry) if entry.opens() == EntryKind::File => {
+                FileType::named(mime, entry.type_name())
+            }
+            _ => FileType::of(mime),
+        }
+    }
+
     /// What the entry is (a pipe is `inode/fifo`, never read), else what
     /// it opens says; reads the head of a file: call from a worker.
     fn mime(&self) -> Mime {
@@ -1539,30 +1565,36 @@ struct Choice {
     command: Invocation,
 }
 
-/// The applications for `types`, best first: the default of every type,
-/// then those that open each type as such, then those that open them as a
-/// parent type, then everything else the desktop lists.
-fn rank<'a>(catalog: &'a Catalog, types: &[Mime]) -> Vec<(&'a Application, Option<Fit>, bool)> {
-    let lineages: Vec<Vec<Mime>> = types.iter().map(mime::lineage).collect();
-    // Per type: each associated application's fit and first position.
-    let fits: Vec<Vec<(&Application, Fit)>> = lineages
+/// The applications for `files`, best first: the default of every type,
+/// then those that open each type as such (where the system goes by
+/// names, Windows', those its extension names), then those that open them
+/// as a parent type, then everything else the desktop lists.
+fn rank<'a>(catalog: &'a Catalog, files: &[FileType]) -> Vec<(&'a Application, Option<Fit>, bool)> {
+    // Per file type: each associated application's fit and first position.
+    let fits: Vec<Vec<(&Application, Fit)>> = files
         .iter()
-        .map(|lineage| {
+        .map(|file| {
             let mut out: Vec<(&Application, Fit)> = Vec::new();
-            for (depth, m) in lineage.iter().enumerate() {
-                let fit = if depth == 0 { Fit::Exact } else { Fit::Related };
-                for app in catalog.for_type(m.as_str()) {
-                    if !out.iter().any(|(a, _)| a.id == app.id) {
-                        out.push((app, fit));
-                    }
+            let exact = catalog
+                .for_file(file)
+                .into_iter()
+                .map(|app| (app, Fit::Exact));
+            let related = mime::lineage(&file.mime)
+                .into_iter()
+                .skip(1)
+                .flat_map(|m| catalog.for_type(m.as_str()))
+                .map(|app| (app, Fit::Related));
+            for (app, fit) in exact.chain(related) {
+                if !out.iter().any(|(a, _)| a.id == app.id) {
+                    out.push((app, fit));
                 }
             }
             out
         })
         .collect();
-    let defaults: Vec<Option<&Application>> = lineages
+    let defaults: Vec<Option<&Application>> = files
         .iter()
-        .map(|l| catalog.default_for_lineage(l))
+        .map(|file| catalog.default_for_file(file))
         .collect();
     let default = match defaults.split_first() {
         Some((Some(first), rest)) if rest.iter().all(|d| d.is_some_and(|d| d.id == first.id)) => {
@@ -1637,7 +1669,7 @@ fn properties(args: TargetArgs, cache: &Cached, app: &App) -> anyhow::Result<Out
         {
             let m = one.mime();
             let catalog = catalog(cache);
-            let value = catalog.default_for_lineage(&mime::lineage(&m)).map_or_else(
+            let value = catalog.default_for_file(&one.file_type(&m)).map_or_else(
                 || {
                     words!(
                         open_with_no_application = "No application",
@@ -1695,11 +1727,18 @@ fn choices(args: ChoicesArgs, cache: &Cached, app: &App) -> anyhow::Result<Outco
     // A choice opens what was asked about, as it was named.
     let named = args.entries.clone();
     let (pane, ids, targets) = targets(args, app)?;
+    // The targets' types, and each file by its type and name (Windows
+    // goes by its extension), each once.
     let mut types: Vec<Mime> = Vec::new();
+    let mut files: Vec<FileType> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for t in &targets {
-        let m = t.mime();
-        if !types.contains(&m) {
-            types.push(m);
+        let file = t.file_type(&t.mime());
+        if seen.insert(file.clone()) {
+            if !types.contains(&file.mime) {
+                types.push(file.mime.clone());
+            }
+            files.push(file);
         }
     }
     let catalog = catalog(cache);
@@ -1707,7 +1746,7 @@ fn choices(args: ChoicesArgs, cache: &Cached, app: &App) -> anyhow::Result<Outco
         let [only] = types.as_slice() else {
             anyhow::bail!(one_type_at_a_time());
         };
-        return Ok(Outcome::Value(default_choices(&catalog, only)));
+        return Ok(Outcome::Value(default_choices(&catalog, only, &files)));
     }
     let title = words!(
         open_with_chooser_title = "{ $count ->
@@ -1720,7 +1759,7 @@ fn choices(args: ChoicesArgs, cache: &Cached, app: &App) -> anyhow::Result<Outco
             .map_or_else(|| Name(String::new()), |one| Name::of(&one.path)),
         note = "The title of the chooser of applications: the file it opens, or how many."
     );
-    let choices: Vec<Choice> = rank(&catalog, &types)
+    let choices: Vec<Choice> = rank(&catalog, &files)
         .into_iter()
         .map(|(application, fit, is_default)| {
             let mut args = serde_json::json!({ "app": application.id, "pane": pane });
@@ -1779,10 +1818,11 @@ fn choices(args: ChoicesArgs, cache: &Cached, app: &App) -> anyhow::Result<Outco
     Ok(Outcome::Value(answer))
 }
 
-/// The choices that make an application the default for `only`, the one
-/// that is now first: what Properties' Opens with changes.
-fn default_choices(catalog: &Catalog, only: &Mime) -> serde_json::Value {
-    let choices: Vec<Choice> = rank(catalog, std::slice::from_ref(only))
+/// The choices that make an application the default for `only`, the type
+/// of `files`, the one that is now first: what Properties' Opens with
+/// changes.
+fn default_choices(catalog: &Catalog, only: &Mime, files: &[FileType]) -> serde_json::Value {
+    let choices: Vec<Choice> = rank(catalog, files)
         .into_iter()
         .map(|(application, fit, is_default)| Choice {
             title: Words::as_written(application.name.clone()),
@@ -1884,6 +1924,9 @@ fn open_with(args: OpenWithArgs, cache: &Cached, app: &App) -> anyhow::Result<Ou
     };
     let id = args.app;
     let set_default = args.set_default;
+    // Windows' dialog is shown over the window the command came from.
+    #[cfg(windows)]
+    let owner = skwir_platform::apps::Owner::in_front();
     // Reading the catalog, the types and the lists, and starting the
     // program, touch the disk.
     let cache = Arc::clone(cache);
@@ -1898,17 +1941,28 @@ fn open_with(args: OpenWithArgs, cache: &Cached, app: &App) -> anyhow::Result<Ou
             if types.any(|m| m != first) {
                 app.notify(NotifyLevel::Error, one_type_at_a_time());
             } else {
-                // Windows' own dialog chooses it, and opens the first file;
-                // the others open with what it chose.
+                // Windows' own dialog chooses it, and opens the first file
+                // with it; the others open with what the default it leaves
+                // says was chosen (`rest_open_with`).
                 #[cfg(windows)]
                 if cache.sources.is_none() {
                     let paths: Vec<PathBuf> = targets.into_iter().map(|t| t.path).collect();
-                    if windows_default(app, &cache, first.as_str(), &paths[0], true)
-                        && let Some(rest) = paths.get(1..).filter(|rest| !rest.is_empty())
-                        && let Some(now) = catalog(&cache).default_for(first.as_str())
-                        && let Err(e) = now.launch(rest)
+                    if let Some((before, now)) =
+                        windows_default(app, &cache, first.as_str(), &paths[0], true, owner)
+                        && let [_, rest @ ..] = paths.as_slice()
+                        && !rest.is_empty()
                     {
-                        app.notify(NotifyLevel::Error, Words::of_error(e));
+                        let catalog = catalog(&cache);
+                        let chosen = rest_open_with(before.as_deref(), now.as_deref(), &id)
+                            .and_then(|chosen| catalog.get(chosen));
+                        match chosen {
+                            Some(chosen) => {
+                                if let Err(e) = catalog.launch(chosen, rest) {
+                                    app.notify(NotifyLevel::Error, Words::of_error(e));
+                                }
+                            }
+                            None => app.notify(NotifyLevel::Info, others_left(rest.len())),
+                        }
                     }
                     return Ok(());
                 }
@@ -1921,7 +1975,7 @@ fn open_with(args: OpenWithArgs, cache: &Cached, app: &App) -> anyhow::Result<Ou
             return Ok(());
         }
         let result = match catalog.get(&id) {
-            Some(application) => application.launch(&paths),
+            Some(application) => catalog.launch(application, &paths),
             None => Err(not_installed(&id).into()),
         };
         if let Err(e) = result {
@@ -2091,13 +2145,12 @@ fn system_default(
     }
 }
 
-/// A default asked and refused: Settings' default file manager is listed
-/// again all the same, as the dialog waits for that before asking anything
-/// more of it (`ChoiceSource`).
-/// Hand `file` to Windows' own Open with dialog for `mime`'s default (a
-/// program cannot choose one there), opening it where `open`; then say
-/// what opens the type now, the system asked again. No way back: the
-/// choice was Windows'. Whether one was chosen. On a worker.
+/// Hand `file` to Windows' own Open with dialog for the default of the
+/// files named with its extension, of type `mime` (a program cannot
+/// choose one there), over `owner`, opening it where `open`; then say
+/// what opens them now, the system asked again. No way back: the choice
+/// was Windows'. Where one was chosen, the default before and now, by
+/// their IDs. On a worker.
 #[cfg(windows)]
 fn windows_default(
     app: &App,
@@ -2105,29 +2158,54 @@ fn windows_default(
     mime: &str,
     file: &std::path::Path,
     open: bool,
-) -> bool {
+    owner: Option<skwir_platform::apps::Owner>,
+) -> Option<(Option<String>, Option<String>)> {
     let catalog = catalog(cache);
-    let before = catalog.default_for(mime).map(|a| a.id.clone());
-    match skwir_platform::apps::choose_system_default(file, open) {
+    let named = FileType::named(&Mime(mime.to_owned()), file.file_name().unwrap_or_default());
+    let before = catalog.default_for_file(&named).map(|a| a.id.clone());
+    match skwir_platform::apps::choose_system_default(file, open, owner) {
         Ok(true) => {}
         Ok(false) => {
             answered(app, cache);
-            return false;
+            return None;
         }
         Err(e) => {
             answered(app, cache);
             app.notify(NotifyLevel::Error, not_changed(e));
-            return false;
+            return None;
         }
     }
     catalog.forget_answers();
     cache.properties.fetch_add(1, Ordering::Release);
     cache.menu.fetch_add(1, Ordering::AcqRel);
     answered(app, cache);
-    let now = catalog.default_for(mime);
+    let now = catalog.default_for_file(&named);
     let changed = now.map(|a| a.id.as_str()) != before.as_deref();
     app.notify(NotifyLevel::Info, default_said(now, changed, mime));
-    true
+    Some((before, now.map(|a| a.id.clone())))
+}
+
+/// What the other files open with once Windows' Open with dialog chose
+/// for the first and opened it, which it does not say: the default it
+/// leaves (`now`), where the dialog changed it from `before`, or where it
+/// is the application chosen in Skwir's chooser (`asked`); else nothing,
+/// the old default being no choice the user made.
+#[cfg(any(windows, test))]
+fn rest_open_with<'a>(before: Option<&str>, now: Option<&'a str>, asked: &str) -> Option<&'a str> {
+    now.filter(|&now| before != Some(now) || now == asked)
+}
+
+/// Said where the other files were left unopened ([`rest_open_with`]).
+#[cfg(windows)]
+fn others_left(count: usize) -> Words {
+    words!(
+        open_with_windows_others_left = "{ $count ->
+            [one] The other file was not opened: Windows does not say which application was chosen
+           *[other] The { $count } other files were not opened: Windows does not say which application was chosen
+        }",
+        count = count,
+        note = "Said on Windows once its own Open with dialog opened the first of the files selected with the application chosen there: the dialog does not say which it was, and the default it left is not one Skwir can take for it, so the others were not opened."
+    )
 }
 
 /// Why a default was not chosen on Windows from a command naming no file:
@@ -2140,6 +2218,9 @@ fn windows_names_a_file() -> Words {
     )
 }
 
+/// A default asked and refused: Settings' default file manager is listed
+/// again all the same, as the dialog waits for that before asking anything
+/// more of it (`ChoiceSource`).
 fn answered(app: &App, cache: &Cached) {
     cache.file_manager.source.changed();
     app.wake();
@@ -2480,6 +2561,8 @@ impl Plugin for OpenWithPlugin {
                 let cache = Arc::clone(&cache);
                 #[cfg(windows)]
                 if cache.sources.is_none() {
+                    // Shown over the window the command came from.
+                    let owner = skwir_platform::apps::Owner::in_front();
                     let file = match a.entries.into_iter().next() {
                         Some(
                             skwir_core::op::EntryArg::Path(path)
@@ -2488,7 +2571,7 @@ impl Plugin for OpenWithPlugin {
                         None => anyhow::bail!(windows_names_a_file()),
                     };
                     spawn(app, "open-with.default", move |app| {
-                        windows_default(app, &cache, &a.mime, &file, false);
+                        windows_default(app, &cache, &a.mime, &file, false, owner);
                     });
                     return Ok(Outcome::Done);
                 }
@@ -3268,11 +3351,92 @@ mod tests {
     }
 
     fn ranked(catalog: &Catalog, types: &[&str]) -> Vec<(String, Option<Fit>, bool)> {
-        let types: Vec<Mime> = types.iter().map(|t| Mime((*t).into())).collect();
-        rank(catalog, &types)
+        let files: Vec<FileType> = types
+            .iter()
+            .map(|t| FileType::of(&Mime((*t).into())))
+            .collect();
+        rank(catalog, &files)
             .into_iter()
             .map(|(app, fit, default)| (app.id.clone(), fit, default))
             .collect()
+    }
+
+    /// Windows' dialog opens the first file with what is chosen there and
+    /// says not what: the others open with the default it leaves only
+    /// where that says it (changed by the dialog, or the application
+    /// chosen in Skwir's chooser), never with the old default otherwise.
+    #[test]
+    fn the_other_files_open_only_with_what_windows_dialog_chose() {
+        assert_eq!(rest_open_with(Some("a"), Some("b"), "c"), Some("b"));
+        assert_eq!(rest_open_with(None, Some("b"), "c"), Some("b"));
+        assert_eq!(rest_open_with(Some("a"), Some("a"), "a"), Some("a"));
+        assert_eq!(rest_open_with(Some("a"), Some("a"), "c"), None);
+        assert_eq!(rest_open_with(Some("a"), None, "a"), None);
+    }
+
+    /// Where the system goes by names (Windows'), the files' own
+    /// extension names what opens them as such and their default (`.jpeg`
+    /// files, not JPEG images' `.jpg`), and parent types the related.
+    #[test]
+    fn applications_rank_by_the_files_own_extension_where_the_system_goes_by_names() {
+        use skwir_platform::apps::{Handler, Handlers};
+        fn at(id: &str) -> Handler {
+            Handler {
+                path: id.into(),
+                id: Some(id.into()),
+                app: Some(Application {
+                    id: id.into(),
+                    name: id.into(),
+                    generic_name: None,
+                    icon: None,
+                    exec: String::new(),
+                    terminal: false,
+                    working_dir: None,
+                    mime_types: Vec::new(),
+                    shown: true,
+                    source: id.into(),
+                    package: false,
+                }),
+            }
+        }
+        fn ask(extension: &str) -> Handlers {
+            match extension {
+                ".jpeg" => Handlers {
+                    apps: vec![at("paint"), at("photos")],
+                    default: Some(at("paint")),
+                },
+                ".jpg" => Handlers {
+                    apps: vec![at("photos")],
+                    default: Some(at("photos")),
+                },
+                ".bin" => Handlers {
+                    apps: vec![at("hex")],
+                    default: None,
+                },
+                _ => Handlers::default(),
+            }
+        }
+        fn extension_of(mime: &str) -> Option<String> {
+            match mime {
+                "image/jpeg" => Some(".jpg".into()),
+                "application/octet-stream" => Some(".bin".into()),
+                _ => None,
+            }
+        }
+        let catalog = Catalog::from_system_by_names(Vec::new(), ask, extension_of);
+        let jpeg = FileType::named(&Mime("image/jpeg".into()), "Holiday.jpeg".as_ref());
+        let ranked: Vec<(String, Option<Fit>, bool)> = rank(&catalog, &[jpeg])
+            .into_iter()
+            .map(|(app, fit, default)| (app.id.clone(), fit, default))
+            .collect();
+        assert_eq!(
+            ranked,
+            [
+                ("paint".to_owned(), Some(Fit::Exact), true),
+                ("photos".to_owned(), Some(Fit::Exact), false),
+                ("hex".to_owned(), Some(Fit::Related), false),
+            ]
+        );
     }
 
     #[test]

@@ -9,7 +9,10 @@
 //! A Mac keeps no desktop entries: its catalog is the bundles of its
 //! applications folders, and which open a type, and its default, the
 //! system's answer (Launch Services, `mac`), asked on a worker once a
-//! type a catalog ([`Catalog::from_system`], issue #39).
+//! type a catalog ([`Catalog::from_system`], issue #39). Windows lists
+//! none ahead: which open a file, and its default, are its shell's answer
+//! for the file's own extension, as Explorer asks
+//! ([`Catalog::from_system_by_names`], `windows`).
 
 use crate::keyfile;
 use std::collections::{HashMap, HashSet};
@@ -23,6 +26,8 @@ use crate::mime::{self, Mime};
 mod mac;
 #[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+pub use windows::Owner;
 
 /// One installed application, from its desktop entry.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -101,17 +106,84 @@ pub struct Handlers {
     pub default: Option<Handler>,
 }
 
+/// What files are opened as: their type, and the extension they are
+/// named with, which Windows goes by (Explorer lists what opens `.jpeg`
+/// files, and a Rust source's own handlers, not plain text's). Elsewhere
+/// the type alone counts.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct FileType {
+    /// By its canonical name (`mime::unalias`), as the catalog keeps types.
+    pub mime: Mime,
+    /// The name's extension as Windows reads it ([`extension_of_name`]).
+    pub extension: Option<String>,
+}
+
+impl FileType {
+    /// Files of type `mime` named `name` (a link's, what it leads to).
+    pub fn named(mime: &Mime, name: &std::ffi::OsStr) -> Self {
+        FileType {
+            mime: mime::unalias(mime),
+            extension: extension_of_name(name),
+        }
+    }
+
+    /// What has no name to go by (a folder, the pane's own).
+    pub fn of(mime: &Mime) -> Self {
+        FileType {
+            mime: mime::unalias(mime),
+            extension: None,
+        }
+    }
+}
+
+/// The extension of `name` as Windows reads it (`PathFindExtension`, by
+/// which Explorer finds what opens a file): from its last dot, lowercase,
+/// with the dot; a name that starts with one has it all the same
+/// (`.gitignore`), and a space after the dot ends it (`v1.2 final` has
+/// none). None where nothing follows the dot.
+pub fn extension_of_name(name: &std::ffi::OsStr) -> Option<String> {
+    let name = name.to_string_lossy();
+    let (_, extension) = name.rsplit_once('.')?;
+    (!extension.is_empty() && !extension.contains(' '))
+        .then(|| format!(".{}", extension.to_lowercase()))
+}
+
 /// The system's answers for a catalog ([`Catalog::from_system`]): asked
 /// once a type, on a worker, and kept as the catalog's applications.
 /// The window's thread never asks: a type not asked yet has none there
 /// (the menu, which answers from memory, asks ahead: [`Catalog::knows`]).
 #[derive(Debug)]
 struct System {
-    ask: fn(&str) -> Handlers,
+    asks: Asks,
     by_path: HashMap<PathBuf, usize>,
     answers: parking_lot::Mutex<Answers>,
     /// The applications it named that the catalog did not list.
     late: Late,
+    /// What reached each application, by its index, where the system
+    /// goes by names: the extensions it was named for, first first.
+    reached: parking_lot::Mutex<HashMap<usize, Vec<String>>>,
+}
+
+/// How the system is asked what opens files.
+#[derive(Debug)]
+enum Asks {
+    /// By their type (a Mac's Launch Services).
+    Types(fn(&str) -> Handlers),
+    /// By the extension they are named with (Windows' shell): `ask` takes
+    /// it with its dot (`.txt`); a type is asked by the extension its
+    /// files are named by (`extension_of`, its own dot), where it has one.
+    Names {
+        ask: fn(&str) -> Handlers,
+        extension_of: fn(&str) -> Option<String>,
+    },
+}
+
+/// What the system was asked: a type, or the extension files are named
+/// with ([`Asks::Names`]).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum Asked {
+    Type(String),
+    Extension(String),
 }
 
 /// How many applications the system may name that the catalog did not
@@ -162,10 +234,11 @@ impl Late {
     }
 }
 
-/// What the system answered, by type, since they were last forgotten.
+/// What the system answered, by what it was asked, since they were last
+/// forgotten.
 #[derive(Debug, Default)]
 struct Answers {
-    by_type: HashMap<String, Answer>,
+    by_type: HashMap<Asked, Answer>,
     /// Moved each time they are forgotten ([`Catalog::forget_answers`]):
     /// an answer asked before is given, never kept.
     generation: u64,
@@ -179,14 +252,28 @@ struct Answer {
 }
 
 impl System {
-    /// The answer for `mime`, asked now where it was not and this is no
+    /// What is asked of it for files of `file`'s type: their extension,
+    /// where it goes by names and they have one; else their type.
+    fn asked(&self, file: &FileType) -> Asked {
+        match (&self.asks, &file.extension) {
+            (Asks::Names { .. }, Some(extension)) => Asked::Extension(extension.clone()),
+            _ => Asked::Type(file.mime.0.clone()),
+        }
+    }
+
+    /// The answer for `asked`, asked now where it was not and this is no
     /// window's thread. `by_id` finds an application the system names by
     /// a path it is not listed at; one the catalog does not list at all
     /// is kept after its `listed` applications ([`Late`]).
-    fn answer(&self, by_id: &HashMap<String, usize>, listed: usize, mime: &str) -> Option<Answer> {
+    fn answer(
+        &self,
+        by_id: &HashMap<String, usize>,
+        listed: usize,
+        asked: &Asked,
+    ) -> Option<Answer> {
         let generation = {
             let answers = self.answers.lock();
-            if let Some(known) = answers.by_type.get(mime) {
+            if let Some(known) = answers.by_type.get(asked) {
                 return Some(known.clone());
             }
             answers.generation
@@ -194,8 +281,20 @@ impl System {
         if skwir_core::scheduler::on_window_thread() {
             return None;
         }
-        // Asked with no lock held: the system may take its time.
-        let handlers = (self.ask)(mime);
+        // Asked with no lock held: the system may take its time. Where it
+        // goes by names, the extension asked reaches what it names.
+        let (handlers, via) = match (&self.asks, asked) {
+            (Asks::Types(ask), Asked::Type(mime)) => (ask(mime), None),
+            (Asks::Names { ask, .. }, Asked::Extension(extension)) => {
+                (ask(extension), Some(extension.clone()))
+            }
+            (Asks::Names { ask, extension_of }, Asked::Type(mime)) => match extension_of(mime) {
+                Some(extension) => (ask(&extension), Some(extension)),
+                None => (Handlers::default(), None),
+            },
+            // Never asked so (`System::asked`).
+            (Asks::Types(_), Asked::Extension(_)) => (Handlers::default(), None),
+        };
         let find = |handler: &Handler| {
             self.by_path
                 .get(&handler.path)
@@ -216,11 +315,20 @@ impl System {
                 .collect(),
             default: handlers.default.as_ref().and_then(find),
         };
+        if let Some(via) = via {
+            let mut reached = self.reached.lock();
+            for &index in &answer.apps {
+                let through = reached.entry(index).or_default();
+                if !through.contains(&via) {
+                    through.push(via.clone());
+                }
+            }
+        }
         // Forgotten meanwhile (a default changed as it was asked): the
         // answer may say the old one, so the type is asked again.
         let mut answers = self.answers.lock();
         if answers.generation == generation {
-            answers.by_type.insert(mime.to_owned(), answer.clone());
+            answers.by_type.insert(asked.clone(), answer.clone());
         }
         Some(answer)
     }
@@ -383,6 +491,22 @@ impl Catalog {
     /// its default (`ask`: a Mac's Launch Services), asked once a type on
     /// a worker. Of two applications with one ID, the first is listed.
     pub fn from_system(apps: Vec<Application>, ask: fn(&str) -> Handlers) -> Self {
+        Self::asking(apps, Asks::Types(ask))
+    }
+
+    /// The catalog of `apps` where the system says what opens files by
+    /// the extension they are named with (`ask`, given it with its dot:
+    /// Windows' shell, as Explorer asks), a type by the extension its
+    /// files are named by (`extension_of`), each asked once on a worker.
+    pub fn from_system_by_names(
+        apps: Vec<Application>,
+        ask: fn(&str) -> Handlers,
+        extension_of: fn(&str) -> Option<String>,
+    ) -> Self {
+        Self::asking(apps, Asks::Names { ask, extension_of })
+    }
+
+    fn asking(apps: Vec<Application>, asks: Asks) -> Self {
         let mut catalog = Catalog::default();
         let mut by_path = HashMap::new();
         for app in apps {
@@ -395,10 +519,11 @@ impl Catalog {
             catalog.apps.push(app);
         }
         catalog.system = Some(std::sync::Arc::new(System {
-            ask,
+            asks,
             by_path,
             answers: parking_lot::Mutex::default(),
             late: Late::default(),
+            reached: parking_lot::Mutex::default(),
         }));
         catalog
     }
@@ -418,9 +543,27 @@ impl Catalog {
     /// where the system answers and was not asked of it yet. What answers
     /// from memory (a menu) asks it ahead on a worker.
     pub fn knows(&self, mime: &str) -> bool {
-        self.system
-            .as_ref()
-            .is_none_or(|system| system.answers.lock().by_type.contains_key(mime))
+        self.knows_file(&FileType::of(&Mime(mime.to_owned())))
+    }
+
+    /// Whether what opens files of `file`'s type is known without asking
+    /// ([`Catalog::knows`]): where the system goes by names, by their
+    /// extension.
+    pub fn knows_file(&self, file: &FileType) -> bool {
+        self.system.as_ref().is_none_or(|system| {
+            system
+                .answers
+                .lock()
+                .by_type
+                .contains_key(&system.asked(file))
+        })
+    }
+
+    /// The system's answer for files of `file`'s type: where it goes by
+    /// names, for their extension. `None` where it answers nothing.
+    fn answer_for(&self, file: &FileType) -> Option<Answer> {
+        let system = self.system.as_ref()?;
+        system.answer(&self.by_id, self.apps.len(), &system.asked(file))
     }
 
     /// Forget what the system answered, once a default changed, and
@@ -532,8 +675,10 @@ impl Catalog {
     /// that is installed. Not inherited from a parent type: see
     /// [`Catalog::default_for_lineage`].
     pub fn default_for(&self, mime: &str) -> Option<&Application> {
-        if let Some(system) = &self.system {
-            let default = system.answer(&self.by_id, self.apps.len(), mime)?.default?;
+        if self.system.is_some() {
+            let default = self
+                .answer_for(&FileType::of(&Mime(mime.to_owned())))?
+                .default?;
             return self.at(default);
         }
         self.lists
@@ -582,11 +727,8 @@ impl Catalog {
     /// the lists' additions, then the entries that declare it, without the
     /// lists' removals. Each once.
     pub fn for_type(&self, mime: &str) -> Vec<&Application> {
-        if let Some(system) = &self.system {
-            return system
-                .answer(&self.by_id, self.apps.len(), mime)
-                .map(|answer| answer.apps.iter().filter_map(|&i| self.at(i)).collect())
-                .unwrap_or_default();
+        if self.system.is_some() {
+            return self.for_file(&FileType::of(&Mime(mime.to_owned())));
         }
         let associations = self.lists.get(mime);
         let removed = |id: &str| associations.is_some_and(|a| a.removed.contains(id));
@@ -614,6 +756,85 @@ impl Catalog {
         }
         out
     }
+
+    /// The applications that open files of `file`'s type as such: where
+    /// the system goes by names (Windows'), those it names for their
+    /// extension, as Explorer lists them; else [`Catalog::for_type`].
+    pub fn for_file(&self, file: &FileType) -> Vec<&Application> {
+        if self.system.is_none() {
+            return self.for_type(file.mime.as_str());
+        }
+        self.answer_for(file)
+            .map(|answer| answer.apps.iter().filter_map(|&i| self.at(i)).collect())
+            .unwrap_or_default()
+    }
+
+    /// What opens files of `file`'s type: where the system goes by names
+    /// (Windows'), the default of their extension, as Explorer opens
+    /// them; else [`Catalog::default_for_lineage`] of their type.
+    pub fn default_for_file(&self, file: &FileType) -> Option<&Application> {
+        match &self.system {
+            Some(system) if matches!(system.asked(file), Asked::Extension(_)) => {
+                self.at(self.answer_for(file)?.default?)
+            }
+            _ => self.default_for_lineage(&mime::lineage(&file.mime)),
+        }
+    }
+
+    /// Open `files` with `app`, as the system reaches it: one it named
+    /// by an extension (Windows'), through its handler for the files' own
+    /// extension, else for one it was named for (an application listed
+    /// for a parent type: Notepad for a Rust source, by `.txt`), else its
+    /// program. Elsewhere [`Application::launch`].
+    ///
+    /// # Errors
+    /// As [`Application::launch`]; on Windows, when none of those reaches it.
+    pub fn launch(&self, app: &Application, files: &[PathBuf]) -> anyhow::Result<()> {
+        #[cfg(windows)]
+        if app.exec.is_empty() && !app.package {
+            return windows::launch(app, files, &self.reached_by(app));
+        }
+        app.launch(files)
+    }
+
+    /// The extensions whose handlers named `app`, the first first, where
+    /// the system goes by names.
+    #[cfg(any(windows, test))]
+    fn reached_by(&self, app: &Application) -> Vec<String> {
+        let Some(system) = &self.system else {
+            return Vec::new();
+        };
+        let index = self.by_id.get(&app.id).copied().or_else(|| {
+            system
+                .late
+                .index_of(&app.id)
+                .map(|late| self.apps.len() + late)
+        });
+        index
+            .and_then(|index| system.reached.lock().get(&index).cloned())
+            .unwrap_or_default()
+    }
+}
+
+/// The extensions an application named by an extension (Windows') is
+/// looked for under to open files, in order: the files' own (`own`), then
+/// those it was named for (`reached`), each once whatever its case.
+#[cfg(any(windows, test))]
+fn ways_in(own: Option<&str>, reached: &[String]) -> Vec<String> {
+    let mut seen = HashSet::new();
+    own.into_iter()
+        .chain(reached.iter().map(String::as_str))
+        .filter(|extension| seen.insert(extension.to_lowercase()))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The program an application named by the system is, to start with the
+/// files where no handler reaches it any more: its own path, where it is
+/// one (a Store application is named by its identity, no path).
+#[cfg(any(windows, test))]
+fn program_of(app: &Application) -> Option<&Path> {
+    app.source.is_absolute().then_some(app.source.as_path())
 }
 
 /// A type as the catalog keeps it: by its canonical name, as GIO keeps
@@ -841,10 +1062,12 @@ impl Application {
                 tracing::warn!(app = name, %why, "an application did not take its files");
             });
         }
-        // One the shell named (Windows'): started through its handler.
+        // One the shell named (Windows'): started through its handler for
+        // the files' extension, else as its program ([`Catalog::launch`]
+        // knows what else reaches it).
         #[cfg(windows)]
         if self.exec.is_empty() {
-            return windows::launch(self, files);
+            return windows::launch(self, files, &[]);
         }
         let dir = self
             .working_dir
@@ -877,17 +1100,22 @@ impl Application {
                 .stdout(std::process::Stdio::null())
                 .stderr(std::process::Stdio::null());
             crate::process::spawn_detached(&mut command)
-                .map_err(|e| {
-                    anyhow::Error::from(skwir_core::words!(
-                        apps_launch_failed = "launch { $app }: { $error }",
-                        app = self.name.clone(),
-                        error = anyhow::Error::from(e),
-                        note = "An application could not be started. app: its name, as it names itself; error: why."
-                    ))
-                })?;
+                .map_err(|e| launch_failed(&self.name, e))?;
         }
         Ok(())
     }
+}
+
+/// Why the application `name` could not be started.
+fn launch_failed(name: &str, error: std::io::Error) -> anyhow::Error {
+    skwir_core::words!(
+        apps_launch_failed = "launch { $app }: { $error }",
+        app = name.to_owned(),
+        error = anyhow::Error::from(error),
+        note =
+            "An application could not be started. app: its name, as it names itself; error: why."
+    )
+    .into()
 }
 
 /// The desktop file ID of Skwir's own viewer's entry (ADR-151:
@@ -1041,16 +1269,22 @@ pub fn set_system_default(mime: &str, app: &Path) -> anyhow::Result<()> {
 }
 
 /// Hand `file` to Windows' own Open with dialog, where the user chooses
-/// what opens its type (a program cannot choose a default since Windows
-/// 8): with `open`, whether always, and the file opens with it; else the
-/// choice is the default, and nothing opens. False where the dialog was
-/// closed with no choice. Waits for the dialog: call from a worker.
+/// what opens the files named with its extension (a program cannot
+/// choose a default since Windows 8): its Always box ticked and fixed, so
+/// what is chosen there is the default; with `open`, the file opens with
+/// it too. Shown over `owner`, the window it was asked from, where it is
+/// still there. False where the dialog was closed with no choice. Waits
+/// for the dialog: call from a worker.
 ///
 /// # Errors
 /// When the shell could not show it.
 #[cfg(windows)]
-pub fn choose_system_default(file: &Path, open: bool) -> anyhow::Result<bool> {
-    windows::choose_default(file, open)
+pub fn choose_system_default(
+    file: &Path,
+    open: bool,
+    owner: Option<Owner>,
+) -> anyhow::Result<bool> {
+    windows::choose_default(file, open, owner)
 }
 
 /// The lists in `$XDG_CONFIG_HOME`, the only ones a default is written to:
@@ -1988,5 +2222,133 @@ mod tests {
         });
         assert!(!catalog.knows("image/png"), "the old answer not kept");
         assert_eq!(default().as_deref(), Some("New"));
+    }
+
+    /// Windows reads a name's extension from its last dot, a name that
+    /// starts with one included, a space after it ending it.
+    #[test]
+    fn an_extension_is_read_as_windows_reads_it() {
+        let of = |name: &str| extension_of_name(std::ffi::OsStr::new(name));
+        assert_eq!(of("Holiday.JPEG").as_deref(), Some(".jpeg"));
+        assert_eq!(of("archive.tar.gz").as_deref(), Some(".gz"));
+        assert_eq!(of(".gitignore").as_deref(), Some(".gitignore"));
+        assert_eq!(of("Café.Ñ").as_deref(), Some(".ñ"));
+        assert_eq!(of("Makefile"), None);
+        assert_eq!(of("notes."), None);
+        assert_eq!(of("v1.2 final"), None);
+    }
+
+    /// Where the system goes by names (Windows'), a file's own extension
+    /// is asked, as Explorer asks (`.jpeg`, not JPEG images' `.jpg`), and
+    /// its default is that extension's; a type is asked by the extension
+    /// its files are named by, and a file without one by its type. What
+    /// named an application is kept, the first first, to reach it again.
+    /// A system that goes by types (a Mac's) asks the type whatever the
+    /// name.
+    #[test]
+    fn a_system_that_goes_by_names_is_asked_a_files_own_extension() {
+        fn at(id: &str) -> Handler {
+            Handler {
+                path: id.into(),
+                id: Some(id.into()),
+                app: Some(Application {
+                    id: id.into(),
+                    name: id.into(),
+                    source: id.into(),
+                    ..app("")
+                }),
+            }
+        }
+        fn ask(extension: &str) -> Handlers {
+            let (apps, default) = match extension {
+                ".jpg" => (vec!["photos.exe"], Some("photos.exe")),
+                ".jpeg" => (vec!["paint.exe", "photos.exe"], Some("paint.exe")),
+                ".txt" => (vec!["notepad.exe"], Some("notepad.exe")),
+                ".rs" => (vec!["code.exe"], None),
+                _ => (Vec::new(), None),
+            };
+            Handlers {
+                apps: apps.into_iter().map(at).collect(),
+                default: default.map(at),
+            }
+        }
+        fn extension_of(mime: &str) -> Option<String> {
+            match mime {
+                "image/jpeg" => Some(".jpg".into()),
+                "text/plain" => Some(".txt".into()),
+                _ => None,
+            }
+        }
+        fn by_type(mime: &str) -> Handlers {
+            ask(&extension_of(mime).unwrap_or_default())
+        }
+        let ids = |apps: Vec<&Application>| -> Vec<String> {
+            apps.iter().map(|app| app.id.clone()).collect()
+        };
+        let named = |mime: &str, name: &str| {
+            FileType::named(&Mime(mime.into()), std::ffi::OsStr::new(name))
+        };
+        let catalog = Catalog::from_system_by_names(Vec::new(), ask, extension_of);
+        let jpeg = named("image/jpeg", "Holiday.JPEG");
+        assert!(!catalog.knows_file(&jpeg));
+        assert_eq!(ids(catalog.for_file(&jpeg)), ["paint.exe", "photos.exe"]);
+        assert!(catalog.knows_file(&jpeg));
+        assert!(!catalog.knows("image/jpeg"), "the type is asked apart");
+        assert_eq!(
+            catalog.default_for_file(&jpeg).map(|app| app.id.as_str()),
+            Some("paint.exe")
+        );
+        assert_eq!(
+            catalog.default_for("image/jpeg").map(|app| app.id.as_str()),
+            Some("photos.exe"),
+            "JPEG images are named .jpg"
+        );
+        let source = named("text/rust", "main.rs");
+        assert_eq!(ids(catalog.for_file(&source)), ["code.exe"]);
+        assert!(
+            catalog.default_for_file(&source).is_none(),
+            "none of its own: plain text's is not borrowed"
+        );
+        assert_eq!(ids(catalog.for_type("text/plain")), ["notepad.exe"]);
+        assert_eq!(
+            ids(catalog.for_file(&named("text/plain", "Makefile"))),
+            ["notepad.exe"],
+            "no extension: by its type"
+        );
+        let reached = |id: &str| catalog.reached_by(catalog.get(id).unwrap());
+        assert_eq!(reached("notepad.exe"), [".txt"]);
+        assert_eq!(reached("photos.exe"), [".jpeg", ".jpg"], "the first first");
+        let by_types = Catalog::from_system(Vec::new(), by_type);
+        assert_eq!(ids(by_types.for_file(&jpeg)), ["photos.exe"]);
+        assert!(by_types.knows("image/jpeg"));
+        assert!(
+            by_types
+                .reached_by(by_types.get("photos.exe").unwrap())
+                .is_empty()
+        );
+    }
+
+    /// An application the system named by an extension is looked for by
+    /// the files' own, then by what named it, each once; where none names
+    /// it, it is started as its program, where it is one.
+    #[test]
+    fn an_application_named_by_an_extension_is_reached_again() {
+        let reached = [".txt".to_owned(), ".log".to_owned(), ".TXT".to_owned()];
+        assert_eq!(ways_in(Some(".rs"), &reached), [".rs", ".txt", ".log"]);
+        assert_eq!(ways_in(Some(".txt"), &reached), [".txt", ".log"]);
+        assert!(ways_in(None, &[]).is_empty());
+        let program = std::env::temp_dir().join("notepad.exe");
+        let named = |source: &Path| Application {
+            source: source.to_path_buf(),
+            ..app("")
+        };
+        assert_eq!(program_of(&named(&program)), Some(program.as_path()));
+        assert_eq!(
+            program_of(&named(Path::new(
+                "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App"
+            ))),
+            None,
+            "a Store application is no program"
+        );
     }
 }
