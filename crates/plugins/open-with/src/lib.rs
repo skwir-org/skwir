@@ -993,6 +993,12 @@ struct MenuArgs {
     /// lists them; the pane's selection when omitted.
     #[serde(default)]
     entries: Vec<skwir_core::op::EntryArg>,
+    /// The chooser alone (Other Application…, in Open With) for files
+    /// that open, whatever is known of their types: a source of the
+    /// preview's More of its own, so that its Open With stands from the
+    /// start and the applications learned later fill it in place.
+    #[serde(default)]
+    chooser: bool,
 }
 
 /// `open_with.menu`: the Open of a menu, for the pane's selection (the
@@ -1006,15 +1012,11 @@ struct MenuArgs {
 /// selected, a file the pane does not list) answers no items, and the
 /// menu keeps its plain Open (the preview's Open externally). What is
 /// read or asked of the system meanwhile fills the open menu in
-/// (`CatalogCache::menu`).
+/// (`CatalogCache::menu`). With `chooser`, Other Application… alone, for
+/// files that open.
 fn menu(args: &MenuArgs, cache: &Cached, app: &App) -> anyhow::Result<Outcome> {
     let nothing = || Ok(Outcome::Value(serde_json::json!({ "items": [] })));
     let pane = app.pane_or_active(args.pane);
-    let catalog = cache.remembered();
-    refresh(cache, app);
-    let Some(catalog) = catalog else {
-        return nothing();
-    };
     // A link opens what it leads to, typed by its name; a pipe or a device
     // is no file an application opens.
     let opened =
@@ -1060,6 +1062,19 @@ fn menu(args: &MenuArgs, cache: &Cached, app: &App) -> anyhow::Result<Outcome> {
             "preview",
             serde_json::json!({ "pane": pane, "entries": args.entries }),
         )
+    };
+    // The chooser lists every application: it needs nothing known.
+    if args.chooser {
+        let chooser = MenuItem::new(owner, other_application(), "open", 8, choose(&target))
+            .submenu(open_with_submenu());
+        return Ok(Outcome::Value(skwir_core::registry::menu_answer(&[
+            chooser,
+        ])));
+    }
+    let catalog = cache.remembered();
+    refresh(cache, app);
+    let Some(catalog) = catalog else {
+        return nothing();
     };
     // Each file by its type and the name it is typed by (Windows goes by
     // its extension).
@@ -1157,14 +1172,8 @@ fn menu(args: &MenuArgs, cache: &Cached, app: &App) -> anyhow::Result<Outcome> {
                 .submenu(open_with_submenu())
             }),
     );
-    // The context menu's chooser is its own (`register`), for the
-    // selection; the preview's names its files.
-    if owner == "preview" {
-        items.push(
-            MenuItem::new(owner, other_application(), "open", 8, choose(&target))
-                .submenu(open_with_submenu()),
-        );
-    }
+    // The chooser is the context menu's own item (`register`), and the
+    // preview's source of its own (`chooser`).
     Ok(Outcome::Value(skwir_core::registry::menu_answer(&items)))
 }
 
@@ -2675,6 +2684,19 @@ impl Plugin for OpenWithPlugin {
             )
             .moved_by(&self.catalog.menu),
         );
+        // Its chooser, answered whatever is known, so that More's Open
+        // With stands from the start: what the system answers later fills
+        // it in, and moves no row of More's (`docs/invariants/shell.md`).
+        app.registry.menu_sources.add(
+            ID,
+            MenuSource::new(
+                "preview",
+                None,
+                Invocation::with_args("open_with.menu", &serde_json::json!({ "chooser": true })),
+                Vec::new(),
+            )
+            .moved_by(&self.catalog.menu),
+        );
         // Read before the first menu asks.
         refresh(&self.catalog, app);
         app.registry.keymap.add(
@@ -3276,7 +3298,7 @@ mod tests {
         app.plugins.add(Arc::new(OpenWithPlugin::default()), &app);
         assert!(app.commands.get("open").is_some());
         assert_eq!(app.registry.menus.all().len(), 4 + RUN_ITEMS);
-        assert_eq!(app.registry.menu_sources.all().len(), 2);
+        assert_eq!(app.registry.menu_sources.all().len(), 3);
         app.plugins.set_enabled(ID, false, &app);
         assert!(app.commands.get("open").is_none());
         assert!(app.registry.menus.all().is_empty());
@@ -3657,6 +3679,149 @@ mod tests {
         assert_eq!(titles(), ["Open With Viewer"], "filled in from memory");
     }
 
+    /// The preview's More keeps its shape as the system answers: its Open
+    /// With stands from the start, the chooser answered by a source of its
+    /// own whatever is known, and what the system answers later retitles
+    /// Open externally in place and adds rows inside Open With, never a
+    /// row of More's own level, which would move the rows under the
+    /// pointer (`docs/invariants/shell.md`).
+    #[test]
+    fn mores_rows_stay_where_they_are_as_the_system_answers() {
+        use skwir_platform::apps::{Handler, Handlers};
+        fn ask(mime: &str) -> Handlers {
+            let handler = |path: &str| Handler {
+                path: path.into(),
+                ..Handler::default()
+            };
+            match mime {
+                "image/png" => Handlers {
+                    apps: vec![handler("/apps/viewer"), handler("/apps/editor")],
+                    default: Some(handler("/apps/viewer")),
+                },
+                _ => Handlers::default(),
+            }
+        }
+        let application = |id: &str, name: &str| Application {
+            id: id.into(),
+            name: name.into(),
+            generic_name: None,
+            icon: None,
+            exec: String::new(),
+            terminal: false,
+            working_dir: None,
+            mime_types: Vec::new(),
+            shown: true,
+            source: format!("/apps/{id}").into(),
+            package: false,
+        };
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("root");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("a.png"), b"").unwrap();
+        let cache = cached(tmp.path());
+        *cache.last.lock() = Some((
+            cache.stamp(),
+            Arc::new(Catalog::from_system(
+                vec![
+                    application("viewer", "Viewer"),
+                    application("editor", "Editor"),
+                ],
+                ask,
+            )),
+        ));
+        let plugin = OpenWithPlugin {
+            catalog: Arc::clone(&cache),
+        };
+        let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
+        app.plugins.add(Arc::new(plugin), &app);
+        let pane = app.workspace.read().active_id();
+        app.navigate(pane, &Location::from_path(&root)).unwrap();
+        assert!(app.pump_until_complete(pane, Duration::from_secs(5)));
+        select(&app, pane, &["a.png"]);
+        let shown = {
+            let ws = app.workspace.read();
+            let p = ws.pane(pane).unwrap();
+            let id = p.selection.iter().next().unwrap();
+            let file = p.entry(id).unwrap().file();
+            serde_json::json!([{ "id": file, "path": p.path_of(id).unwrap() }])
+        };
+        skwir_core::scheduler::mark_window_thread(&app.scheduler);
+        // More as the window makes it (`Shell::preview_entry_items`): its
+        // own rows, and each preview source asked with the file shown, its
+        // answer in place of what it replaces; a submenu's row stands at
+        // its first item's order. Its rows, and Open With's.
+        let more = || -> (Vec<String>, Vec<String>) {
+            let own = |title: &'static str, order, name: &str| {
+                MenuItem::new(
+                    "preview",
+                    Words::as_written(title),
+                    "",
+                    order,
+                    Invocation::new(name),
+                )
+            };
+            let mut items = vec![
+                own("Open externally", 0, "ui.preview_open_external"),
+                own("Copy path", 100, "ui.preview_copy_path"),
+            ];
+            let sources = app.registry.menu_sources.all();
+            for source in sources.iter().filter(|source| source.menu == "preview") {
+                let command = source
+                    .command
+                    .clone()
+                    .with("entries", &shown)
+                    .with("pane", pane);
+                let Outcome::Value(answer) = app.dispatch(&command).unwrap() else {
+                    panic!("the items are a value")
+                };
+                let answer: Vec<MenuItem> =
+                    serde_json::from_value(answer["items"].clone()).unwrap();
+                if !answer.is_empty() {
+                    items.retain(|item| !source.replaces.contains(&item.command));
+                    items.extend(answer);
+                }
+            }
+            items.sort_by_key(|item| item.order);
+            let mut rows = Vec::new();
+            let mut open_with = Vec::new();
+            for item in &items {
+                match &item.submenu {
+                    Some(submenu) => {
+                        let row = format!("{} ›", submenu.title.english());
+                        if !rows.contains(&row) {
+                            rows.push(row);
+                        }
+                        open_with.push(item.title.english());
+                    }
+                    None => rows.push(item.title.english()),
+                }
+            }
+            (rows, open_with)
+        };
+        // Nothing asked of the system yet: what More shows meanwhile.
+        let blocked = block_workers(&app);
+        let seen = cache.menu.load(Ordering::Acquire);
+        let (rows, open_with) = more();
+        assert_eq!(rows, ["Open externally", "Open With ›", "Copy path"]);
+        assert_eq!(open_with, ["Other Application…"]);
+        drop(blocked);
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while cache.menu.load(Ordering::Acquire) == seen {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the system never asked"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let (rows, open_with) = more();
+        assert_eq!(
+            rows,
+            ["Open With Viewer", "Open With ›", "Copy path"],
+            "Open externally retitled in place, no row moved"
+        );
+        assert_eq!(open_with, ["Editor", "Other Application…"]);
+    }
+
     // The free desktops' files (step E, ADR-035).
     #[cfg(target_os = "linux")]
     #[test]
@@ -3728,7 +3893,7 @@ mod tests {
         assert!(items(&[photo, "no-type-9q"]).is_empty(), "a type not known");
         assert!(items(&["sub"]).is_empty(), "a folder opens here");
         // The preview's: the file it shows, as the pane lists it, whatever
-        // is selected; each item names it, its chooser last of Open With.
+        // is selected; each item names it, its chooser asked apart.
         let shown = |name: &str| {
             select(&app, pane, &[name]);
             let ws = app.workspace.read();
@@ -3740,11 +3905,11 @@ mod tests {
         };
         let photo_shown = shown(photo);
         select(&app, pane, &["notes.txt"]);
-        let preview = |entries: &serde_json::Value| {
+        let asking = |entries: &serde_json::Value, chooser: bool| {
             let Outcome::Value(answer) = app
                 .dispatch(&Invocation::with_args(
                     "open_with.menu",
-                    &serde_json::json!({ "pane": pane, "entries": entries }),
+                    &serde_json::json!({ "pane": pane, "entries": entries, "chooser": chooser }),
                 ))
                 .unwrap()
             else {
@@ -3752,29 +3917,38 @@ mod tests {
             };
             answer["items"].as_array().unwrap().clone()
         };
+        let preview = |entries: &serde_json::Value| asking(entries, false);
+        let chooser = |entries: &serde_json::Value| asking(entries, true);
         let answer = preview(&photo_shown);
         let titles: Vec<String> = answer.iter().map(|item| english(&item["title"])).collect();
         assert_eq!(
             titles,
-            ["Open With Viewer", "Editor", "Hex", "Other Application…"],
+            ["Open With Viewer", "Editor", "Hex"],
             "the photo's, not the text selected"
         );
         assert!(answer.iter().all(|item| item["menu"] == "preview"));
         assert_eq!(answer[0]["command"]["args"]["entries"], photo_shown);
         assert_eq!(answer[1]["command"]["args"]["entries"], photo_shown);
-        let chooser = &answer[3];
-        assert_eq!(chooser["submenu"]["id"], &*open_with_submenu().id);
+        let [other] = chooser(&photo_shown).try_into().unwrap();
+        assert_eq!(english(&other["title"]), "Other Application…");
+        assert_eq!(other["menu"], "preview");
+        assert_eq!(other["submenu"]["id"], &*open_with_submenu().id);
         assert_eq!(
-            chooser["command"]["args"]["source"]["args"]["entries"],
+            other["command"]["args"]["source"]["args"]["entries"],
             photo_shown
         );
+        assert_eq!(
+            chooser(&shown("no-type-9q")).len(),
+            1,
+            "the chooser asks nothing of a file's type"
+        );
         assert!(
-            preview(&shown("sub")).is_empty(),
+            preview(&shown("sub")).is_empty() && chooser(&shown("sub")).is_empty(),
             "a folder: the window's Open externally stays"
         );
         let unlisted = serde_json::json!([{ "path": root.join("b.png") }]);
         assert!(
-            preview(&unlisted).is_empty(),
+            preview(&unlisted).is_empty() && chooser(&unlisted).is_empty(),
             "named by its path alone: nothing read to type it"
         );
     }
