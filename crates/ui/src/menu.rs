@@ -214,30 +214,127 @@ pub struct MenuState {
     /// How its rows are made again once a source it asked knows more
     /// (`Shell::refill_menus`): a menu of no source's has none.
     pub(crate) refill: Option<Refill>,
+    /// A refill put another item under the keys (`refill_with`), which no
+    /// frame has drawn yet: Enter waits for the frame that shows it
+    /// (`render`), so a key acts only on the item it was pressed on.
+    unseen: std::cell::Cell<bool>,
 }
 
 /// What a menu's sources were asked (`MenuSource`), to ask them again once
 /// one learned more on a worker (its `revision` moved, a Mac asked which
 /// applications open a type): the menu's own items, and each source with
-/// what it was asked and the revision it answered at. Its rows then change
-/// in place (`MenuState::refill_with`).
+/// what it was asked, the revision it answered at and its answer. Its rows
+/// then change in place (`MenuState::refill_with`).
 #[derive(Clone, Default)]
 pub(crate) struct Refill {
     own: Vec<MenuItem>,
-    asked: Vec<(MenuSource, skwir_core::command::Invocation, u64)>,
+    asked: Vec<Asked>,
+}
+
+/// A source a menu asked: with what, at which of its revisions, and what
+/// it answered then.
+#[derive(Clone)]
+struct Asked {
+    source: MenuSource,
+    command: skwir_core::command::Invocation,
+    seen: u64,
+    answer: Vec<MenuItem>,
+}
+
+impl Asked {
+    /// Its revision now.
+    fn now(&self) -> u64 {
+        self.source
+            .revision
+            .load(std::sync::atomic::Ordering::Acquire)
+    }
 }
 
 impl Refill {
+    /// Each source of `asked` asked with what it is given there (`ask`),
+    /// its revision read first (what it learns while answering moves it
+    /// again): `own` with their answers in place of what they replace
+    /// (`merge`), and how to ask them again.
+    fn asking(
+        own: Vec<MenuItem>,
+        asked: Vec<(MenuSource, skwir_core::command::Invocation)>,
+        ask: impl Fn(&skwir_core::command::Invocation) -> Vec<MenuItem>,
+    ) -> (Vec<MenuItem>, Refill) {
+        let asked = asked
+            .into_iter()
+            .map(|(source, command)| {
+                let seen = source.revision.load(std::sync::atomic::Ordering::Acquire);
+                let answer = ask(&command);
+                Asked {
+                    source,
+                    command,
+                    seen,
+                    answer,
+                }
+            })
+            .collect();
+        let refill = Refill { own, asked };
+        (refill.items(), refill)
+    }
+
     /// Whether a source asked learned more since.
     pub(crate) fn moved(&self) -> bool {
-        self.asked.iter().any(|(source, _, seen)| {
-            source.revision.load(std::sync::atomic::Ordering::Acquire) != *seen
-        })
+        self.asked.iter().any(|asked| asked.now() != asked.seen)
     }
 
     /// Whether any source was asked: a menu of none never fills in.
     fn asks(&self) -> bool {
         !self.asked.is_empty()
+    }
+
+    /// The sources that learned more since they answered asked again
+    /// (`ask`), as they were, each other keeping its last answer, never
+    /// asked: the menu's items made again of its own and the answers
+    /// (`merge`), and what the rows answered anew run (`item_key`), whose
+    /// state is their source's (`keep_state`).
+    pub(crate) fn again(
+        &mut self,
+        ask: impl Fn(&skwir_core::command::Invocation) -> Vec<MenuItem>,
+    ) -> (Vec<MenuItem>, HashSet<String>) {
+        let mut fresh = HashSet::new();
+        for asked in &mut self.asked {
+            let now = asked.now();
+            if now != asked.seen {
+                asked.seen = now;
+                asked.answer = ask(&asked.command);
+                fresh.extend(asked.answer.iter().map(item_key));
+            }
+        }
+        (self.items(), fresh)
+    }
+
+    /// Its own items with each source's last answer in place of what it
+    /// replaces.
+    fn items(&self) -> Vec<MenuItem> {
+        merge(
+            self.own.clone(),
+            self.asked
+                .iter()
+                .map(|asked| (asked.source.clone(), asked.answer.clone()))
+                .collect(),
+        )
+    }
+}
+
+/// `items` made again (`Refill::again`) keeping what the user did to the
+/// rows of `was` while the menu was open (a tag ticked, a rating chosen:
+/// their checks), but on the rows answered anew (`fresh`), which say what
+/// their source now knows.
+pub(crate) fn keep_state(items: &mut [MenuItem], was: &[MenuItem], fresh: &HashSet<String>) {
+    let checked: HashMap<String, Option<Check>> = was
+        .iter()
+        .map(|item| (item_key(item), item.checked))
+        .filter(|(key, _)| !fresh.contains(key))
+        .collect();
+    for item in items {
+        if let Some(&check) = checked.get(&item_key(item)) {
+            item.checked = check;
+        }
     }
 }
 
@@ -321,15 +418,26 @@ impl MenuState {
             pane: None,
             field,
             refill: None,
+            unseen: std::cell::Cell::new(false),
         }
     }
 
-    /// Its rows made again (`items`, what a source learned since): the
-    /// keyboard's row stays on its item, found by what it runs (else where
-    /// it was, a source's answer in place of what it replaced, "Open" to
-    /// "Open With Preview"), the submenu open stays open while it holds
-    /// rows, and what the pointer rests on is let go.
-    pub(crate) fn refill_with(&mut self, items: Vec<MenuItem>, refill: Refill) {
+    /// Its rows made again (`items`, what a source learned since; `fresh`,
+    /// what the rows it answered anew run): what the user did to the
+    /// others while it was open stays (`keep_state`, a tag ticked). The
+    /// keyboard's row stays on its item, found by what it runs, else where
+    /// it was (a source's answer in place of what it replaced, "Open" to
+    /// "Open With Preview"; Enter then waits for the frame that shows it),
+    /// and so do the value its keys ring and the star the pointer lights.
+    /// The submenu open stays open while it holds rows, and the one the
+    /// pointer rests on still opens once it rested (`rest_on`).
+    pub(crate) fn refill_with(
+        &mut self,
+        mut items: Vec<MenuItem>,
+        refill: Refill,
+        fresh: &HashSet<String>,
+    ) {
+        keep_state(&mut items, &self.items, fresh);
         let rows = self.rows();
         let was = self
             .highlighted
@@ -339,31 +447,49 @@ impl MenuState {
                 .get(i)
                 .map(|row| (i, row_key(&self.items, row)))
         });
+        // A value of a choice by what it runs: its index moves with the
+        // rows that come before it.
+        let value = |at: Option<usize>| at.and_then(|v| self.items.get(v)).map(item_key);
+        let (cursor, lit) = (value(self.cursor), value(self.lit));
         self.items = items;
         self.refill = Some(refill);
         self.keys.clear();
-        self.lit = None;
-        self.rest = None;
+        self.cursor = cursor.and_then(|key| index_of(&self.items, &key));
+        self.lit = lit.and_then(|key| index_of(&self.items, &key));
         let rows = self.rows();
+        let mut swapped = false;
         self.highlighted = was.map(|(i, key)| {
             let (at, found) = kept_row(&self.items, &rows, i, key.as_ref());
             if !found {
                 // Another row where it was: the keys start again on the
                 // value chosen there.
                 self.cursor = None;
+                swapped = true;
             }
             at
         });
         if let Some(name) = self.open.clone() {
             let sub = sub_rows_of(&self.items, &name);
             if sub.is_empty() {
+                swapped |= self.sub_highlighted.is_some();
                 self.close_sub();
             } else {
-                self.sub_highlighted =
-                    sub_was.map(|(i, key)| kept_row(&self.items, &sub, i, key.as_ref()).0);
+                self.sub_highlighted = sub_was.map(|(i, key)| {
+                    let (at, found) = kept_row(&self.items, &sub, i, key.as_ref());
+                    swapped |= !found;
+                    at
+                });
             }
         }
+        if swapped {
+            self.unseen.set(true);
+        }
     }
+}
+
+/// Where the item that runs `key` is among `items`.
+fn index_of(items: &[MenuItem], key: &str) -> Option<usize> {
+    items.iter().position(|item| item_key(item) == key)
 }
 
 /// Where a row that was at `at`, `key`, is among `rows` of `items`: where
@@ -381,13 +507,17 @@ fn kept_row(items: &[MenuItem], rows: &[Row], at: usize, key: Option<&String>) -
 
 /// What a row is, whatever its place: the command its item runs, the
 /// submenu it opens.
-fn row_key(items: &[MenuItem], row: &Row) -> Option<String> {
+pub(crate) fn row_key(items: &[MenuItem], row: &Row) -> Option<String> {
     match row {
-        Row::Item(i) | Row::Choice(i) => items
-            .get(*i)
-            .map(|item| format!("{}{}", item.command.name, item.command.args)),
+        Row::Item(i) | Row::Choice(i) => items.get(*i).map(item_key),
         Row::Parent(name) => Some(format!("›{name}")),
     }
+}
+
+/// What an item is, whatever its place and its words: the command it
+/// runs, with its arguments.
+pub(crate) fn item_key(item: &MenuItem) -> String {
+    format!("{}{}", item.command.name, item.command.args)
 }
 
 /// What the menu shows, top to bottom.
@@ -477,6 +607,9 @@ impl MenuState {
 /// The pointer rests on the menu's `row`: once it has rested `REST`, the
 /// submenu that row opens opens, or, on another row, the one open closes.
 /// A row of the submenu itself, reached in time, keeps it (`rest` dropped).
+/// Asked by its name, the submenu opens as the menu is then: filled in
+/// meanwhile (`MenuState::refill_with`), with the rows it has by then; none
+/// left, not at all.
 fn rest_on(shell: &mut Shell, row: &Row, window: &mut Window, cx: &mut Context<Shell>) {
     let Some(menu) = shell.menu.as_mut() else {
         return;
@@ -495,7 +628,10 @@ fn rest_on(shell: &mut Shell, row: &Row, window: &mut Window, cx: &mut Context<S
             if let Some(menu) = this.menu.as_mut() {
                 menu.rest = None;
                 match opens {
-                    Some(name) => menu.open_sub(name),
+                    Some(name) if !sub_rows_of(&menu.items, &name).is_empty() => {
+                        menu.open_sub(name);
+                    }
+                    Some(_) => {}
                     None => menu.close_sub(),
                 }
                 cx.notify();
@@ -886,54 +1022,38 @@ impl Shell {
         own: Vec<MenuItem>,
         asked: Vec<(MenuSource, skwir_core::command::Invocation)>,
     ) -> (Vec<MenuItem>, Refill) {
-        let asked: Vec<_> = asked
-            .into_iter()
-            .map(|(source, command)| {
-                let seen = source.revision.load(std::sync::atomic::Ordering::Acquire);
-                (source, command, seen)
-            })
-            .collect();
-        let answers = asked
-            .iter()
-            .map(|(source, command, _)| (source.clone(), self.source_answer(command)))
-            .collect();
-        (merge(own.clone(), answers), Refill { own, asked })
+        Refill::asking(own, asked, |command| self.source_answer(command))
     }
 
     /// The open menus whose sources learned more since they were asked
-    /// (`MenuSource::revision`), asked again and their rows made anew in
-    /// place: the context menu, the preview's More. Done as the window
-    /// syncs, a wake after the source's worker moved it.
-    pub(crate) fn refill_menus(&mut self, cx: &mut Context<Self>) {
-        if let Some(refill) = self
+    /// (`MenuSource::revision`), those sources asked again and their rows
+    /// made anew in place: the context menu, the preview's More. Done as
+    /// the window syncs, a wake after the source's worker moved it.
+    pub(crate) fn refill_menus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(mut refill) = self
             .menu
             .as_ref()
             .and_then(|menu| menu.refill.as_ref())
             .filter(|refill| refill.moved())
             .cloned()
         {
-            let (items, refill) = self.ask_again(refill);
+            let (items, fresh) = refill.again(|command| self.source_answer(command));
             let items = self.items_run_here(items);
-            // Its own items stay whatever the sources answer: never empty.
-            if let Some(menu) = self.menu.as_mut().filter(|_| !items.is_empty()) {
-                menu.refill_with(items, refill);
-                cx.notify();
+            if let Some(menu) = self.menu.as_mut() {
+                // Its own items stay whatever the sources answer: never
+                // empty. Not asked again until a source moves again.
+                if items.is_empty() {
+                    menu.refill = Some(refill);
+                } else {
+                    menu.refill_with(items, refill, &fresh);
+                    cx.notify();
+                }
             }
         }
         if self.preview_more_moved() {
-            self.refill_preview_more(cx);
+            self.refill_preview_more(window, cx);
             cx.notify();
         }
-    }
-
-    /// The sources `refill` asked, asked again as they were.
-    pub(crate) fn ask_again(&self, refill: Refill) -> (Vec<MenuItem>, Refill) {
-        let asked = refill
-            .asked
-            .into_iter()
-            .map(|(source, command, _)| (source, command))
-            .collect();
-        self.ask_menu_sources(refill.own, asked)
     }
 
     /// Open the menu of `items` at `position`, as every menu of the window
@@ -2057,6 +2177,11 @@ impl Shell {
         let Some(menu) = self.menu.as_mut() else {
             return;
         };
+        // Enter on a row a refill gave another item, which no frame has
+        // shown yet: pressed on the item before, it runs neither.
+        if name == "menu_activate" && menu.unseen.get() {
+            return;
+        }
         // The keys take over from the pointer resting somewhere.
         menu.rest = None;
         if let Some(at) = menu.sub_highlighted {
@@ -2177,6 +2302,8 @@ fn menu_copy_path() -> Words {
 
 pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
     let menu = shell.menu.as_ref()?;
+    // This frame shows the rows as they are: Enter acts on them again.
+    menu.unseen.set(false);
     let theme = cx.global::<Theme>().clone();
     // A menu to assistive technology, its highlighted row said as focused
     // while the menu keeps the keyboard.
@@ -2426,6 +2553,8 @@ fn row_element(
         None => bundled(&name).then_some(crate::icons::Named::Own(name)),
     });
     let Spot { row: i, sub, .. } = at;
+    // What a click on it acts on: what it is as drawn (`on_click`).
+    let drawn = row_key(&menu.items, &row);
     div()
         .id((if sub { "submenu" } else { "menu" }, i))
         .role(match state {
@@ -2491,7 +2620,15 @@ fn row_element(
         }))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_click(cx.listener(move |this, _, window, cx| {
-            if let (Row::Item(index), Some(menu)) = (&row, this.menu.as_ref())
+            let Some(menu) = this.menu.as_ref() else {
+                return;
+            };
+            // A click in the frame after a refill (`refill_with`) acts only
+            // where its row is still the item this frame drew.
+            if row_key(&menu.items, &row) != drawn {
+                return;
+            }
+            if let Row::Item(index) = &row
                 && let Some(command) = menu.items.get(*index).map(|item| item.command.clone())
             {
                 this.note_pointer_use(&command.name, &command.args, cx);
@@ -2548,6 +2685,8 @@ fn choice_value(
     let item = &menu.items[v];
     let title: gpui::SharedString = item.title.say().into();
     let tip = title.clone();
+    // What a click on it chooses: the value drawn (`on_click`).
+    let drawn = item_key(item);
     div()
         .id((id, v))
         .role(gpui::Role::MenuItemRadio)
@@ -2567,14 +2706,18 @@ fn choice_value(
         .tooltip(move |_, cx| crate::toolbar::tooltip(tip.clone(), cx))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_click(cx.listener(move |this, _, window, cx| {
-            if let Some(command) = this
+            // A click in the frame after a refill chooses only where its
+            // value is still the one this frame drew.
+            let Some(command) = this
                 .menu
                 .as_ref()
                 .and_then(|menu| menu.items.get(v))
+                .filter(|item| item_key(item) == drawn)
                 .map(|item| item.command.clone())
-            {
-                this.note_pointer_use(&command.name, &command.args, cx);
-            }
+            else {
+                return;
+            };
+            this.note_pointer_use(&command.name, &command.args, cx);
             this.choose(v, window, cx);
         }))
 }
@@ -2777,6 +2920,8 @@ fn choice_element(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use skwir_core::words::Words;
 
     use skwir_core::command::Invocation;
@@ -3258,5 +3403,260 @@ mod tests {
         assert_eq!(ctx(0, true, true).flags(), ["empty"]);
         assert_eq!(ctx(1, true, false).flags(), ["selection", "single", "dir"]);
         assert_eq!(ctx(3, false, true).flags(), ["selection", "file"]);
+    }
+
+    /// `f` with an app of gpui's and no window, for what holds a focus
+    /// handle or a task: on Linux, where gpui runs headless anywhere. It
+    /// quits from a task its loop runs: asked before, as the app starts,
+    /// the loop forgets it (calloop clears its stop as it starts running).
+    #[cfg(target_os = "linux")]
+    fn headless(f: impl FnOnce(&mut gpui::App) + 'static) {
+        gpui_platform::headless().run(move |cx| {
+            f(cx);
+            cx.spawn(async move |cx| cx.update(|cx| cx.quit())).detach();
+        });
+    }
+
+    /// A menu of `items` as it opened, the keyboard on none of its rows.
+    #[cfg(target_os = "linux")]
+    fn menu_of(items: Vec<MenuItem>, cx: &mut gpui::App) -> super::MenuState {
+        super::MenuState {
+            position: gpui::Point::default(),
+            items,
+            focus: cx.focus_handle(),
+            highlighted: None,
+            open: None,
+            sub_highlighted: None,
+            sub_row: crate::elements::popover::PopoverAnchor::default(),
+            sub_area: crate::elements::popover::PopoverAnchor::default(),
+            sub_scroll: gpui::ScrollHandle::new(),
+            rest: None,
+            lit: None,
+            cursor: None,
+            back: crate::modal::FocusReturn::none(),
+            keyboard: None,
+            keys: Vec::new(),
+            scroll: gpui::ScrollHandle::new(),
+            held: None,
+            pane: None,
+            field: false,
+            refill: None,
+            unseen: std::cell::Cell::new(false),
+        }
+    }
+
+    fn running(title: &str, name: &str, order: i32) -> MenuItem {
+        MenuItem {
+            command: Invocation::new(name),
+            order,
+            ..item(title, None)
+        }
+    }
+
+    /// The pointer resting on "Open With ›" waits for its submenu: the
+    /// applications coming in meanwhile leave it waiting (R3-4).
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_submenu_waited_for_stays_waited_for_as_the_menu_fills_in() {
+        headless(|cx| {
+            let other = MenuItem {
+                command: Invocation::new("choose"),
+                order: 8,
+                ..item("Other Application…", Some("open-with"))
+            };
+            let mut menu = menu_of(vec![running("Open", "open", 0), other.clone()], cx);
+            menu.highlighted = Some(1);
+            menu.rest = Some(cx.foreground_executor().spawn(async {}));
+            let editor = MenuItem {
+                command: Invocation::new("open_with_editor"),
+                order: 5,
+                ..item("Editor", Some("open-with"))
+            };
+            menu.refill_with(
+                vec![running("Open With Viewer", "open_with", 0), editor, other],
+                super::Refill::default(),
+                &HashSet::new(),
+            );
+            assert!(menu.rest.is_some(), "the submenu still opens once rested");
+        });
+    }
+
+    /// A tag ticked while the menu is open stays ticked when another
+    /// source fills the menu in: its own source did not move (R3-5).
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_tick_stays_as_the_user_left_it_as_the_menu_fills_in() {
+        headless(|cx| {
+            let tag = MenuItem {
+                command: Invocation::with_args(
+                    "tags.toggle",
+                    &serde_json::json!({ "tag": "draft", "on": true }),
+                ),
+                order: 500,
+                checked: Some(skwir_core::registry::Check::Off),
+                ..item("draft", Some("Tags"))
+            };
+            let mut menu = menu_of(vec![running("Open", "open", 0), tag.clone()], cx);
+            // Pressed: turned over in place (`menu_activate`).
+            menu.items[1].checked = Some(skwir_core::registry::Check::On);
+            menu.refill_with(
+                vec![running("Open With Viewer", "open_with", 0), tag.clone()],
+                super::Refill::default(),
+                &[super::item_key(&running(
+                    "Open With Viewer",
+                    "open_with",
+                    0,
+                ))]
+                .into(),
+            );
+            let ticked = |menu: &super::MenuState| {
+                menu.items
+                    .iter()
+                    .find(|item| &*item.command.name == "tags.toggle")
+                    .and_then(|item| item.checked)
+            };
+            assert_eq!(ticked(&menu), Some(skwir_core::registry::Check::On));
+            // The tags' own source answering anew says what it now knows.
+            menu.refill_with(
+                vec![running("Open With Viewer", "open_with", 0), tag.clone()],
+                super::Refill::default(),
+                &[super::item_key(&tag)].into(),
+            );
+            assert_eq!(ticked(&menu), Some(skwir_core::registry::Check::Off));
+        });
+    }
+
+    /// The keys' ring on a value of a choice stays on that value when a
+    /// row comes in before it (R3-4: a row's index moves, its item stays).
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn the_keys_ring_stays_on_its_value_as_the_menu_fills_in() {
+        headless(|cx| {
+            let star = |n: u8| MenuItem {
+                command: Invocation::with_args("rate", &serde_json::json!({ "stars": n })),
+                order: 510,
+                choice: Some(skwir_core::registry::Choice {
+                    id: "rating".into(),
+                    name: Words::as_written("Rating".to_owned()),
+                    look: skwir_core::registry::ChoiceLook::Stars,
+                }),
+                checked: Some(skwir_core::registry::Check::Off),
+                ..item(&format!("{n}"), None)
+            };
+            let stars: Vec<MenuItem> = (0..=5).rev().map(star).collect();
+            let mut items = vec![running("Open", "open", 0)];
+            items.extend(stars.clone());
+            let mut menu = menu_of(items, cx);
+            // The keys on the rating's row, their ring on three stars.
+            menu.highlighted = Some(1);
+            menu.cursor = Some(3);
+            let mut after = vec![
+                running("Open With Viewer", "open_with", 0),
+                running("Open in Terminal", "terminal", 10),
+            ];
+            after.extend(stars);
+            menu.refill_with(after, super::Refill::default(), &HashSet::new());
+            let ringed = menu
+                .cursor
+                .map(|v| menu.items[v].command.args["stars"].clone());
+            assert_eq!(ringed, Some(serde_json::json!(3)));
+            assert_eq!(menu.highlighted, Some(2), "the keys on the rating still");
+            assert!(
+                !menu.unseen.get(),
+                "the keys' item is the same: Enter runs it"
+            );
+        });
+    }
+
+    /// Enter on a row that a refill gave another item ("Open" to "Open
+    /// With Viewer") waits for a frame to show it (R3-4, and a click on it
+    /// acts only where its row still runs what was drawn, `row_key`).
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn enter_waits_for_the_item_a_refill_put_under_the_keys() {
+        headless(|cx| {
+            let before = vec![running("Open", "open", 0), running("Copy", "copy", 120)];
+            let after = vec![
+                running("Open With Viewer", "open_with", 0),
+                running("Copy", "copy", 120),
+            ];
+            let mut menu = menu_of(before.clone(), cx);
+            menu.highlighted = Some(0);
+            menu.refill_with(after.clone(), super::Refill::default(), &HashSet::new());
+            assert_eq!(menu.highlighted, Some(0), "where it was");
+            assert!(menu.unseen.get(), "Enter waits for the frame that shows it");
+            let drawn = super::row_key(&before, &Row::Item(0));
+            assert_ne!(super::row_key(&menu.items, &Row::Item(0)), drawn);
+            // The keys on Copy: its item stays, Enter runs it.
+            let mut menu = menu_of(before, cx);
+            menu.highlighted = Some(1);
+            menu.refill_with(after, super::Refill::default(), &HashSet::new());
+            assert_eq!(menu.highlighted, Some(1));
+            assert!(!menu.unseen.get());
+        });
+    }
+
+    /// A refill asks again only the sources whose revision moved since
+    /// they answered, each other keeping its last answer (R3-5).
+    #[test]
+    fn a_refill_asks_again_only_the_sources_that_moved() {
+        use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+        let opens = std::sync::Arc::new(AtomicU64::new(0));
+        let source = |name: &str, replaces: &str| {
+            MenuSource::new(
+                "context",
+                None,
+                Invocation::new(name),
+                vec![Invocation::new(replaces)],
+            )
+        };
+        let asked = vec![
+            (
+                source("open_with.menu", "open").moved_by(&opens),
+                Invocation::new("open_with.menu"),
+            ),
+            (source("tags.menu", "tags"), Invocation::new("tags.menu")),
+        ];
+        let calls = AtomicUsize::new(0);
+        let known = AtomicU64::new(0);
+        let ask = |command: &Invocation| {
+            calls.fetch_add(1, Ordering::Relaxed);
+            match &*command.name {
+                "open_with.menu" if known.load(Ordering::Relaxed) > 0 => {
+                    vec![running("Open With Viewer", "open_with", 0)]
+                }
+                "open_with.menu" => Vec::new(),
+                _ => vec![running("draft", "tags.toggle", 500)],
+            }
+        };
+        let own = vec![running("Open", "open", 0), running("Tags…", "tags", 500)];
+        let (items, mut refill) = super::Refill::asking(own, asked, ask);
+        let titles = |items: &[MenuItem]| -> Vec<String> {
+            items.iter().map(|item| item.title.english()).collect()
+        };
+        assert_eq!(titles(&items), ["Open", "draft"]);
+        assert_eq!(calls.load(Ordering::Relaxed), 2);
+        assert!(!refill.moved());
+        // Open-with learned the default on a worker.
+        known.store(1, Ordering::Relaxed);
+        opens.fetch_add(1, Ordering::AcqRel);
+        assert!(refill.moved());
+        let (items, fresh) = refill.again(ask);
+        assert_eq!(
+            calls.load(Ordering::Relaxed),
+            3,
+            "the tags' source not asked"
+        );
+        assert_eq!(titles(&items), ["Open With Viewer", "draft"]);
+        assert_eq!(
+            fresh,
+            [super::item_key(&running(
+                "Open With Viewer",
+                "open_with",
+                0
+            ))]
+            .into()
+        );
+        assert!(!refill.moved(), "asked at its revision");
     }
 }

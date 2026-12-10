@@ -3361,7 +3361,7 @@ impl Shell {
                 let (items, refill) = self.preview_entry_items();
                 self.preview.menu_entry = items;
                 self.preview.menu_refill = refill;
-                more_parents(&mut popup, &self.preview.menu_entry, cx);
+                more_rows(&mut popup, &self.preview.menu_entry, window, cx);
             }
             self.preview.menu = Some(popup);
             if kind == crate::media::VOLUME_POPUP {
@@ -3387,7 +3387,7 @@ impl Shell {
         else {
             return false;
         };
-        if popup.sub.rows.iter().any(|row| row.is_focused(window)) {
+        if popup.sub.focused(window).is_some() {
             let args = match name {
                 "toolbar_next" => serde_json::json!({ "step": 1 }),
                 "toolbar_prev" => serde_json::json!({ "step": -1 }),
@@ -3446,8 +3446,8 @@ impl Shell {
             }),
             None => None,
         };
-        let rows = open.as_deref().map_or(0, |name| {
-            crate::toolbar::row_count(&self.submenu_rows(name))
+        let rows = open.as_deref().map_or_else(Vec::new, |name| {
+            crate::toolbar::row_keys(&self.submenu_rows(name))
         });
         let Some(popup) = self.submenu_popup() else {
             return;
@@ -3455,7 +3455,7 @@ impl Shell {
         let sub = &mut popup.sub;
         if let Some(name) = open {
             sub.show(name.into(), rows, cx);
-            if let Some(first) = sub.rows.first() {
+            if let Some((_, first)) = sub.rows.first() {
                 window.focus(first, cx);
             }
         } else if here {
@@ -3471,7 +3471,7 @@ impl Shell {
                 window.focus(&parent, cx);
             }
         } else {
-            let at = sub.rows.iter().position(|row| row.is_focused(window));
+            let at = sub.focused(window);
             let last = sub.rows.len().saturating_sub(1);
             let to = match (
                 args.get("end").and_then(serde_json::Value::as_bool),
@@ -3486,7 +3486,7 @@ impl Shell {
                 })),
                 (None, None) => None,
             };
-            if let Some(row) = to.and_then(|to| sub.rows.get(to)) {
+            if let Some((_, row)) = to.and_then(|to| sub.rows.get(to)) {
                 window.focus(row, cx);
             }
         }
@@ -3500,11 +3500,7 @@ impl Shell {
     /// setting. Anywhere else, nothing.
     fn submenu_value(&mut self, step: i64, window: &mut Window, cx: &mut Context<Self>) {
         let Some((name, at)) = self.submenu_popup().and_then(|popup| {
-            let at = popup
-                .sub
-                .rows
-                .iter()
-                .position(|row| row.is_focused(window))?;
+            let at = popup.sub.focused(window)?;
             Some((popup.sub.open.clone()?, at))
         }) else {
             return;
@@ -3534,16 +3530,15 @@ impl Shell {
     /// The pointer rests on a row of the open popup (More, the View
     /// menu): once it has rested `menu::REST`, the submenu that row opens
     /// (`opens`) opens, or, on another row, the one open closes; the
-    /// keyboard stays where it is.
+    /// keyboard stays where it is. Asked by its name, it opens with the
+    /// rows it has by then (a source of More's filling it in meanwhile,
+    /// `Shell::refill_menus`); none, not at all.
     pub(crate) fn popup_sub_rest(
         &mut self,
         opens: Option<gpui::SharedString>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let rows = opens.as_deref().map_or(0, |name| {
-            crate::toolbar::row_count(&self.submenu_rows(name))
-        });
         let Some(popup) = self.submenu_popup() else {
             return;
         };
@@ -3555,6 +3550,9 @@ impl Shell {
         popup.sub.rest = Some(cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(crate::menu::REST).await;
             let _ = this.update(cx, |this, cx| {
+                let rows = opens.as_deref().map_or_else(Vec::new, |name| {
+                    crate::toolbar::row_keys(&this.submenu_rows(name))
+                });
                 let Some(popup) = this.submenu_popup() else {
                     return;
                 };
@@ -7970,15 +7968,30 @@ impl Shell {
             && self.preview.menu_refill.moved()
     }
 
-    /// More's rows about the entry asked again as they were, its submenus'
-    /// rows keeping their focus (a new one given its own).
-    pub(crate) fn refill_preview_more(&mut self, cx: &mut Context<Self>) {
-        let refill = std::mem::take(&mut self.preview.menu_refill);
-        let (items, refill) = self.ask_again(refill);
-        self.preview.menu_entry = self.items_run_here(items);
+    /// More's rows about the entry made again, the sources that learned
+    /// more asked again as they were (`menu::Refill::again`): each row,
+    /// and each row of the submenu open, keeps its focus, so the keyboard
+    /// stays on its row (`more_rows`, `Submenu::refill`).
+    pub(crate) fn refill_preview_more(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut refill = std::mem::take(&mut self.preview.menu_refill);
+        let (items, fresh) = refill.again(|command| self.source_answer(command));
+        let mut items = self.items_run_here(items);
+        crate::menu::keep_state(&mut items, &self.preview.menu_entry, &fresh);
+        self.preview.menu_entry = items;
         self.preview.menu_refill = refill;
+        let sub = self
+            .preview
+            .menu
+            .as_ref()
+            .and_then(|popup| popup.sub.open.clone())
+            .map(|name| crate::toolbar::row_keys(&self.submenu_rows(&name)));
         if let Some(popup) = self.preview.menu.as_mut() {
-            more_parents(popup, &self.preview.menu_entry, cx);
+            // The submenu first: emptied, it gives the keyboard back to its
+            // row, which then keeps it as More's rows do.
+            if let Some(keys) = sub {
+                popup.sub.refill(keys, window, cx);
+            }
+            more_rows(popup, &self.preview.menu_entry, window, cx);
         }
     }
 
@@ -11367,31 +11380,50 @@ pub(crate) fn render_viewed(shell: &Shell, cx: &mut Context<Shell>) -> AnyElemen
         .into_any_element()
 }
 
-/// The focus of each row of More's that opens a submenu, in its tab order
-/// as the others are (gpui keeps a tracked handle's own): one it had kept,
-/// a new one for a submenu new to it.
-fn more_parents(
+/// The focus of each of More's rows about the entry (`items`, drawn by
+/// `preview_bar::entry_rows_of`), in its tab order as the others are (gpui
+/// keeps a tracked handle's own), those that open a submenu its parents
+/// (`Submenu::parents`). As a source fills them in, each keeps its own,
+/// found by what it runs, else that of the row gone from its place
+/// (`toolbar::kept`): the keyboard stays on its row, or on what took its
+/// place ("Open externally" now "Open With Preview"), and from one gone
+/// with its place goes to the last.
+fn more_rows(
     popup: &mut crate::toolbar::Popup,
     items: &[skwir_core::registry::MenuItem],
+    window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
-    let mut had = std::mem::take(&mut popup.sub.parents);
-    popup.sub.parents = crate::menu::rows_of(items)
-        .into_iter()
-        .filter_map(|row| match row {
-            crate::menu::Row::Parent(name) => {
-                let focus = had
-                    .iter()
-                    .position(|(parent, _)| parent.as_ref() == name)
-                    .map_or_else(
-                        || cx.focus_handle().tab_stop(true).tab_index(0),
-                        |at| had.swap_remove(at).1,
-                    );
-                Some((name.into(), focus))
-            }
+    let rows = crate::preview_bar::entry_rows_of(items);
+    let keys = rows
+        .iter()
+        .map(|row| crate::menu::row_key(items, row).unwrap_or_default())
+        .collect();
+    let focused = popup
+        .rows
+        .iter()
+        .position(|(_, focus)| focus.is_focused(window));
+    popup.rows = crate::toolbar::kept(std::mem::take(&mut popup.rows), keys, || {
+        cx.focus_handle().tab_stop(true).tab_index(0)
+    });
+    popup.sub.parents = rows
+        .iter()
+        .zip(&popup.rows)
+        .filter_map(|(row, (_, focus))| match row {
+            crate::menu::Row::Parent(name) => Some((name.clone().into(), focus.clone())),
             crate::menu::Row::Item(_) | crate::menu::Row::Choice(_) => None,
         })
         .collect();
+    if let Some(at) = focused
+        && !popup.rows.iter().any(|(_, focus)| focus.is_focused(window))
+    {
+        let to = popup
+            .rows
+            .get(at)
+            .or(popup.rows.last())
+            .map(|(_, focus)| focus);
+        window.focus(to.unwrap_or(&popup.focus), cx);
+    }
 }
 
 #[cfg(test)]

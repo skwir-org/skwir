@@ -31,6 +31,7 @@
 use crate::sides::Sides;
 use crate::sizes::TextSizes;
 use crate::sizes::sized;
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use gpui::{AnyElement, Context, Div, div, prelude::*, px};
@@ -39,6 +40,7 @@ use crate::elements::{
     adaptive::{AdaptiveRow, Chosen},
     popover::PopoverAnchor,
 };
+use crate::menu::Row;
 use crate::shell::Shell;
 use crate::theme::Theme;
 use crate::toolbar::{self, Button};
@@ -894,25 +896,43 @@ fn has_more(bar: &Bar, mode: usize) -> bool {
 }
 
 /// What is about the entry (`Shell::preview_entry_items`, asked as More
-/// opened), in its order: a row each, and a row for each submenu where its
-/// first item stands, which opens the submenu beside it (`fly_out`), with
-/// the first icon among its items, as a context menu's does.
+/// opened, filled in once a source learned more): a row each, and a row
+/// for each submenu where its first item stands, which opens the submenu
+/// beside it (`fly_out`), with the first icon among its items, as a
+/// context menu's does (`entry_rows_of`). Each keeps its focus while a
+/// source fills them in (`Popup::rows`): the keyboard stays on its row.
 fn entry_rows(popup: &toolbar::Popup, shell: &Shell, cx: &mut Context<Shell>) -> Vec<AnyElement> {
-    let mut items: Vec<&MenuItem> = shell.preview.menu_entry.iter().collect();
-    items.sort_by_key(|item| item.order);
-    let mut parents: Vec<&str> = Vec::new();
-    let mut rows = Vec::new();
-    for item in items {
-        match item.submenu_id() {
-            None => rows.push(menu_row(item_button(item, shell), shell, cx)),
-            Some(name) if !parents.contains(&name) => {
-                parents.push(name);
-                rows.push(submenu_row(popup, name, shell, cx));
+    let items = &shell.preview.menu_entry;
+    entry_rows_of(items)
+        .into_iter()
+        .map(|row| match row {
+            Row::Item(at) | Row::Choice(at) => {
+                let item = &items[at];
+                let key = crate::menu::item_key(item);
+                let row = item_button(item, shell).menu_named().render(shell, cx);
+                match popup.rows.iter().find(|(kept, _)| *kept == key) {
+                    Some((_, focus)) => row.track_focus(focus).into_any_element(),
+                    None => row.into_any_element(),
+                }
             }
-            Some(_) => {}
-        }
-    }
-    rows
+            Row::Parent(name) => submenu_row(popup, &name, shell, cx),
+        })
+        .collect()
+}
+
+/// More's rows about the entry (`items`) in their order, as `entry_rows`
+/// draws them: an item each, and a submenu where its first item stands.
+pub(crate) fn entry_rows_of(items: &[MenuItem]) -> Vec<Row> {
+    let mut order: Vec<usize> = (0..items.len()).collect();
+    order.sort_by_key(|&at| items[at].order);
+    let mut parents: HashSet<&str> = HashSet::new();
+    order
+        .into_iter()
+        .filter_map(|at| match items[at].submenu_id() {
+            None => Some(Row::Item(at)),
+            Some(name) => parents.insert(name).then(|| Row::Parent(name.to_owned())),
+        })
+        .collect()
 }
 
 /// A menu's item as a popup's button: what it runs, checked while on, its

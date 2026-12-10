@@ -331,6 +331,12 @@ impl Button {
         self.id.clone()
     }
 
+    /// What it is, whatever its words: what it runs, with what (as
+    /// `menu::item_key` says of a menu's item).
+    pub fn key(&self) -> String {
+        format!("{}{}", self.command, self.args)
+    }
+
     /// What it does: its tooltip's words.
     pub fn title(&self) -> &Words {
         &self.title
@@ -1139,6 +1145,10 @@ pub struct Popup {
     scroll: ScrollHandle,
     /// The submenu open beside one of its rows, if any.
     pub sub: Submenu,
+    /// The focus of its rows a menu's items make (More's about the entry),
+    /// each with what its row is (`menu::row_key`): kept on its row while
+    /// a source fills them in (`kept`), as the keyboard is.
+    pub rows: Vec<(String, FocusHandle)>,
     /// Opened by the wheel over its button and not used since (`Passing`).
     pub passing: Option<Passing>,
 }
@@ -1173,8 +1183,10 @@ pub struct Submenu {
     /// prepaint: a press there is no press outside the popup.
     pub row: crate::elements::popover::PopoverAnchor,
     pub area: crate::elements::popover::PopoverAnchor,
-    /// Its rows' focus, in their order.
-    pub rows: Vec<FocusHandle>,
+    /// Its rows' focus, in their order, each with what its row is
+    /// (`FlyRow::key`): kept on its row while a source fills the submenu
+    /// in (`Submenu::refill`), as the keyboard is.
+    pub rows: Vec<(String, FocusHandle)>,
     /// The focus of each submenu's row, which Left and Escape go back to.
     pub parents: Vec<(SharedString, FocusHandle)>,
     /// The pointer resting on a row: the submenu it opens, or the one open
@@ -1191,16 +1203,72 @@ impl Submenu {
             .map(|(_, focus)| focus)
     }
 
-    /// Show `name` beside its row, with `rows` rows: the keyboard stays
-    /// where it is.
-    pub fn show(&mut self, name: SharedString, rows: usize, cx: &mut gpui::App) {
+    /// Show `name` beside its row, its rows `keys` (`row_keys`): the
+    /// keyboard stays where it is. One of no rows is not shown: the one
+    /// open closes.
+    pub fn show(&mut self, name: SharedString, keys: Vec<String>, cx: &mut gpui::App) {
         self.rest = None;
+        if keys.is_empty() {
+            self.hide();
+            return;
+        }
         if self.open.as_ref() == Some(&name) {
             return;
         }
         self.open = Some(name);
-        self.rows = (0..rows).map(|_| cx.focus_handle()).collect();
+        self.rows = keys
+            .into_iter()
+            .map(|key| (key, cx.focus_handle()))
+            .collect();
         self.area = crate::elements::popover::PopoverAnchor::default();
+    }
+
+    /// The one open, its rows now `keys` (a source of More's learned
+    /// more): each row keeps its focus, found by what it is, else that of
+    /// the row gone from its place (`kept`), so the keyboard stays on its
+    /// row; on a row gone with its place, it goes to the last. Left with no
+    /// rows, it closes, the keyboard back on its row.
+    pub fn refill(&mut self, keys: Vec<String>, window: &mut Window, cx: &mut gpui::App) {
+        if self.open.is_none() {
+            return;
+        }
+        let focused = self.focused(window);
+        if keys.is_empty() {
+            let parent = self
+                .open
+                .as_deref()
+                .and_then(|name| self.parent(name))
+                .cloned();
+            self.hide();
+            if focused.is_some()
+                && let Some(parent) = parent
+            {
+                window.focus(&parent, cx);
+            }
+            return;
+        }
+        self.rows = kept(std::mem::take(&mut self.rows), keys, || cx.focus_handle());
+        if let Some(at) = focused
+            && self.focused(window).is_none()
+            && let Some((_, focus)) = self.rows.get(at).or(self.rows.last())
+        {
+            window.focus(focus, cx);
+        }
+    }
+
+    /// Which of its rows has the keyboard.
+    pub fn focused(&self, window: &Window) -> Option<usize> {
+        self.rows
+            .iter()
+            .position(|(_, focus)| focus.is_focused(window))
+    }
+
+    /// The focus of its row that is `key` (`FlyRow::key`).
+    fn focus_of(&self, key: &str) -> Option<&FocusHandle> {
+        self.rows
+            .iter()
+            .find(|(row, _)| row == key)
+            .map(|(_, focus)| focus)
     }
 
     /// Close the one open, if any.
@@ -1225,9 +1293,9 @@ pub enum FlyRow {
     Line,
 }
 
-/// How many of `rows` the keyboard reaches.
-pub fn row_count(rows: &[FlyRow]) -> usize {
-    rows.iter().filter(|row| row.stops()).count()
+/// What each of `rows` the keyboard reaches is (`FlyRow::key`), in order.
+pub fn row_keys(rows: &[FlyRow]) -> Vec<String> {
+    rows.iter().filter_map(FlyRow::key).collect()
 }
 
 impl FlyRow {
@@ -1235,6 +1303,50 @@ impl FlyRow {
     fn stops(&self) -> bool {
         !matches!(self, FlyRow::Line)
     }
+
+    /// What it is, whatever its place and its words: what its button runs,
+    /// the setting it chooses. A line, which the keyboard never reaches, is
+    /// none.
+    pub fn key(&self) -> Option<String> {
+        match self {
+            FlyRow::Row(button) => Some(button.key()),
+            FlyRow::Choice(name, _) => Some(format!("={name}")),
+            FlyRow::Line => None,
+        }
+    }
+}
+
+/// The focus of rows `keys`, made again from `had`'s (each row's, with
+/// what it was) as a source fills a menu in: a row keeps the focus of the
+/// row it was, found by what it is, else that of the row gone from its
+/// place (a row retitled, "Open externally" to "Open With Preview"), else
+/// a new one (`new`). The keyboard on a row stays on it, or on what took
+/// its place; one gone with its place is let go.
+pub(crate) fn kept<T>(
+    had: Vec<(String, T)>,
+    keys: Vec<String>,
+    mut new: impl FnMut() -> T,
+) -> Vec<(String, T)> {
+    let staying: std::collections::HashSet<&str> = keys.iter().map(String::as_str).collect();
+    let mut was: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut gone = Vec::with_capacity(had.len());
+    for (at, (key, _)) in had.iter().enumerate() {
+        was.entry(key.clone()).or_insert(at);
+        gone.push(!staying.contains(key.as_str()));
+    }
+    let mut had: Vec<Option<T>> = had.into_iter().map(|(_, focus)| Some(focus)).collect();
+    keys.into_iter()
+        .enumerate()
+        .map(|(at, key)| {
+            let taken = match was.remove(&key) {
+                Some(was) => had[was].take(),
+                None if gone.get(at) == Some(&true) => had[at].take(),
+                None => None,
+            };
+            let focus = taken.unwrap_or_else(&mut new);
+            (key, focus)
+        })
+        .collect()
 }
 
 /// The row of `rows` the keyboard reaches `at`th.
@@ -1344,15 +1456,16 @@ pub fn fly_out(
         .flex_col()
         .min_h_0()
         .overflow_y_scroll();
-    let mut at = 0;
     for row in rows {
+        // Its focus by what it is, kept on it as a source fills the
+        // submenu in (`Submenu::refill`).
+        let focus = row.key().and_then(|key| popup.sub.focus_of(&key).cloned());
         panel = panel.child(match row {
             FlyRow::Row(button) => {
                 let mut row = button.menu().render(shell, cx);
-                if let Some(focus) = popup.sub.rows.get(at) {
+                if let Some(focus) = &focus {
                     row = row.track_focus(focus);
                 }
-                at += 1;
                 row.into_any_element()
             }
             FlyRow::Choice(name, values) => {
@@ -1379,10 +1492,9 @@ pub fn fly_out(
                             gpui::StatefulInteractiveElement::aria_active_descendant(d)
                         })
                     }));
-                if let Some(focus) = popup.sub.rows.get(at) {
+                if let Some(focus) = &focus {
                     values_row = values_row.track_focus(focus);
                 }
-                at += 1;
                 div()
                     .flex()
                     .flex_none()
@@ -1443,6 +1555,7 @@ impl Popup {
             previous,
             scroll: ScrollHandle::new(),
             sub: Submenu::default(),
+            rows: Vec::new(),
             passing: None,
         }
     }
@@ -1457,6 +1570,7 @@ impl Popup {
             previous: crate::modal::FocusReturn::none(),
             scroll: ScrollHandle::new(),
             sub: Submenu::default(),
+            rows: Vec::new(),
             passing: Some(Passing {
                 over: (true, false),
                 leaving: None,
@@ -1877,6 +1991,53 @@ mod tests {
             kept,
             ["preview: 2", "line", "ui.zoom", "line", "Group by: 0"]
         );
+    }
+
+    /// A source filling a menu in keeps each row's focus on its row: found
+    /// by what it is, else what took its place, else new (R3-2, R3-3).
+    #[test]
+    fn a_row_keeps_its_focus_as_a_source_fills_its_menu_in() {
+        let kept = |had: &[(&str, u32)], keys: &[&str]| -> Vec<(String, u32)> {
+            let mut next = 100;
+            super::kept(
+                had.iter()
+                    .map(|(key, focus)| ((*key).to_owned(), *focus))
+                    .collect(),
+                keys.iter().map(|key| (*key).to_owned()).collect(),
+                || {
+                    next += 1;
+                    next
+                },
+            )
+        };
+        let focus = |rows: Vec<(String, u32)>| -> Vec<u32> {
+            rows.into_iter().map(|(_, focus)| focus).collect()
+        };
+        // Open With's submenu: the applications come before Other
+        // Application…, which keeps its focus.
+        assert_eq!(
+            focus(kept(&[("other", 1)], &["editor", "hex", "other"])),
+            [101, 102, 1]
+        );
+        // More's rows, its shape kept: Open externally retitled in place.
+        assert_eq!(
+            focus(kept(
+                &[("external", 1), ("›open-with", 2), ("copy", 3)],
+                &["open_with viewer", "›open-with", "copy"]
+            )),
+            [1, 2, 3]
+        );
+        // A row come in: Copy found below it, Open in its place.
+        assert_eq!(
+            focus(kept(
+                &[("external", 1), ("copy", 2)],
+                &["open_with viewer", "›open-with", "copy"]
+            )),
+            [1, 101, 2]
+        );
+        // Rows moved keep theirs; rows gone with their place are let go.
+        assert_eq!(focus(kept(&[("a", 1), ("b", 2)], &["b", "a"])), [2, 1]);
+        assert_eq!(focus(kept(&[("a", 1), ("b", 2), ("c", 3)], &["a"])), [1]);
     }
 
     /// An icon added to the assets but not to `asset`'s list draws nothing,

@@ -1046,12 +1046,30 @@ asks the direction.
   Launch Services, Windows' shell) moves its `MenuSource::revision`, and
   the owner wakes the window. An open menu keeps how it asked its sources
   (`menu::Refill`: its own items, each source's command as asked, the
-  revision it answered at), and the window's sync asks them again where
-  one moved (`Shell::refill_menus`): the context menu and the preview's
-  More. Their rows change in place ("Open" becomes "Open With Preview"),
-  the keyboard's row staying on its item, found by what it runs, else
-  where it was; an open submenu stays open while it holds rows. A source
-  never waits for its answer to come: it answers what it knows.
+  revision it answered at, its answer), and the window's sync asks again
+  only those that moved (`Shell::refill_menus`, `Refill::again`): the
+  context menu and the preview's More. Every other row stays as it
+  stands, with what the user did to it while the menu was open (a tag
+  ticked, a rating chosen: `menu::keep_state`). A source never waits for
+  its answer to come: it answers what it knows.
+  - **A menu keeps its shape.** What a source learns retitles a row in
+    place ("Open" becomes "Open With Preview") or adds rows inside a
+    submenu whose row stands from the start, an item of its owner's
+    always there (Other Application… in Open With ›); never a row of the
+    menu's own level, which would move the rows under the pointer.
+  - **The keyboard stays on its row.** A row is known by what it runs
+    (`menu::row_key`, `toolbar::FlyRow::key`), else by its place: the
+    context menu's highlight, and the focus of More's rows and of its
+    submenu's (`toolbar::kept`, `Submenu::refill`), stay on their item,
+    else on what took its place, else on the last row. An open submenu is
+    made again so, its new rows reached by the keys, and closes, the
+    keyboard back on its row, once it holds none. A submenu the pointer
+    rests on still opens once it rested, with the rows it has by then.
+  - **What is pressed is what was drawn.** A click in the frame after a
+    refill acts only where its row still runs the item that frame drew
+    (the context menu's rows and values, by `row_key`; More's buttons run
+    what they drew); Enter on a row a refill gave another item waits for
+    the frame that shows it (`MenuState::unseen`).
 - Rare items set `submenu`. Give items an `icon`. An item may join a
   submenu others fill by its id alone (`Submenu::joining`: a custom
   action put in Open With): the menu says it as an item naming it does

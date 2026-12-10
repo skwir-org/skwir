@@ -5447,7 +5447,7 @@ impl Shell {
         self.icons.follow_places(&self.app.registry.places);
         self.sync_keymap(cx);
         // An open menu whose source learned more fills in.
-        self.refill_menus(cx);
+        self.refill_menus(window, cx);
         // What the program took from the core for this window
         // (`finishing::deliver`).
         let inbox = std::mem::take(&mut self.inbox);
