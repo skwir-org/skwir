@@ -8026,20 +8026,7 @@ impl Shell {
         crate::menu::keep_state(&mut items, &self.preview.menu_entry, &fresh);
         self.preview.menu_entry = items;
         self.preview.menu_refill = refill;
-        let sub = self
-            .preview
-            .menu
-            .as_ref()
-            .and_then(|popup| popup.sub.open.clone())
-            .map(|name| crate::toolbar::row_keys(&self.submenu_rows(&name)));
-        if let Some(popup) = self.preview.menu.as_mut() {
-            // The submenu first: emptied, it gives the keyboard back to its
-            // row, which then keeps it as More's rows do.
-            if let Some(keys) = sub {
-                popup.sub.refill(keys, window, cx);
-            }
-            more_rows(popup, &self.preview.menu_entry, window, cx);
-        }
+        self.key_popup_rows(window, cx);
     }
 
     pub fn preview_copy_path(&mut self, cx: &mut Context<Self>) {
@@ -11434,18 +11421,23 @@ pub(crate) fn render_viewed(shell: &Shell, cx: &mut Context<Shell>) -> AnyElemen
 /// found by what it runs, else that of the row gone from its place
 /// (`toolbar::kept`): the keyboard stays on its row, or on what took its
 /// place ("Open externally" now "Open With Preview"), and from one gone
-/// with its place goes to the last.
-fn more_rows(
+/// with its place goes to the last. Asked at every frame
+/// (`Shell::key_popup_rows`): rows that are what they were keep what they
+/// have.
+pub(crate) fn more_rows(
     popup: &mut crate::toolbar::Popup,
     items: &[skwir_core::registry::MenuItem],
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
     let rows = crate::preview_bar::entry_rows_of(items);
-    let keys = rows
+    let keys: Vec<String> = rows
         .iter()
         .map(|row| crate::menu::row_key(items, row).unwrap_or_default())
         .collect();
+    if popup.rows.iter().map(|(key, _)| key).eq(&keys) {
+        return;
+    }
     let focused = popup
         .rows
         .iter()

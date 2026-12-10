@@ -56,7 +56,15 @@ Views are in [views.md](views.md); what locations decide, in
   them by `ui.toolbar_submenu` (`toolbar_submenu`), Right on its row
   opens it (the row's `submenu` flag), and the arrows or Escape on the
   popup's own rows close it first. A press on it is no press outside the
-  popup (`Submenu::area`). A row with a handle of its own
+  popup (`Submenu::area`). A row's focus is found by what it runs
+  (`FlyRow::key`), which may change while the popup is open (Sort by's
+  criterion, chosen, carries its direction; a source fills More in): the
+  open popup's rows, its submenu's and More's own, are keyed anew from
+  the rows each frame draws, before anything is built
+  (`Shell::key_popup_rows`, from `render`), each keeping its focus where
+  `toolbar::kept` finds it. A focused row no frame draws loses the
+  keyboard: gpui sends the keys from the window's root, and the shell
+  gives it to the files. A row with a handle of its own
   (`track_focus`) takes gpui's tab stop from the handle, not the element:
   make it `tab_stop(true)` where the arrows walk it.
 - Previews share one frame (`preview.rs`) and one toolbar
@@ -1060,7 +1068,8 @@ asks the direction.
   - **The keyboard stays on its row.** A row is known by what it runs
     (`menu::row_key`, `toolbar::FlyRow::key`), else by its place: the
     context menu's highlight, and the focus of More's rows and of its
-    submenu's (`toolbar::kept`, `Submenu::refill`), stay on their item,
+    submenu's (`toolbar::kept`, keyed at every frame:
+    `Shell::key_popup_rows`), stay on their item,
     else on what took its place, else on the last row. An open submenu is
     made again so, its new rows reached by the keys, and closes, the
     keyboard back on its row, once it holds none. A submenu the pointer
@@ -1069,7 +1078,10 @@ asks the direction.
     refill acts only where its row still runs the item that frame drew
     (the context menu's rows and values, by `row_key`; More's buttons run
     what they drew); Enter on a row a refill gave another item waits for
-    the frame that shows it (`MenuState::unseen`).
+    the frame that shows it (`MenuState::unseen`): shown, not drawn, for
+    gpui draws a window that changed before it hands it a key, a frame
+    shown only at the next, which first runs what waits for it
+    (`menu::render`'s `on_next_frame`).
 - Rare items set `submenu`. Give items an `icon`. An item may join a
   submenu others fill by its id alone (`Submenu::joining`: a custom
   action put in Open With): the menu says it as an item naming it does

@@ -215,9 +215,9 @@ pub struct MenuState {
     /// (`Shell::refill_menus`): a menu of no source's has none.
     pub(crate) refill: Option<Refill>,
     /// A refill put another item under the keys (`refill_with`), which no
-    /// frame has drawn yet: Enter waits for the frame that shows it
+    /// frame has shown yet: Enter waits for the frame that shows it
     /// (`render`), so a key acts only on the item it was pressed on.
-    unseen: std::cell::Cell<bool>,
+    unseen: std::rc::Rc<std::cell::Cell<bool>>,
 }
 
 /// What a menu's sources were asked (`MenuSource`), to ask them again once
@@ -418,7 +418,7 @@ impl MenuState {
             pane: None,
             field,
             refill: None,
-            unseen: std::cell::Cell::new(false),
+            unseen: std::rc::Rc::default(),
         }
     }
 
@@ -2300,10 +2300,18 @@ fn menu_copy_path() -> Words {
     )
 }
 
-pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
+pub fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> Option<AnyElement> {
     let menu = shell.menu.as_ref()?;
-    // This frame shows the rows as they are: Enter acts on them again.
-    menu.unseen.set(false);
+    // This frame shows the rows as they are, once it is shown: then Enter
+    // acts on them again. gpui draws a window that changed before it hands
+    // it a key (`Window::dispatch_key_event`), a frame shown only at the
+    // next one, which runs what waits for it (`on_next_frame`) just before
+    // it shows it; Enter on the item a refill gave the row, before then,
+    // would act on what no one saw.
+    if menu.unseen.get() {
+        let unseen = std::rc::Rc::clone(&menu.unseen);
+        window.on_next_frame(move |_, _| unseen.set(false));
+    }
     let theme = cx.global::<Theme>().clone();
     // A menu to assistive technology, its highlighted row said as focused
     // while the menu keeps the keyboard.
@@ -2919,7 +2927,7 @@ fn choice_element(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::HashSet;
 
     use skwir_core::words::Words;
@@ -3441,7 +3449,7 @@ mod tests {
             pane: None,
             field: false,
             refill: None,
-            unseen: std::cell::Cell::new(false),
+            unseen: std::rc::Rc::default(),
         }
     }
 
@@ -3658,5 +3666,406 @@ mod tests {
             .into()
         );
         assert!(!refill.moved(), "asked at its revision");
+    }
+
+    /// A window of skwir's, headless.
+    #[cfg(target_os = "linux")]
+    pub(crate) type ShellWindow = gpui::WindowHandle<crate::shell::Shell>;
+
+    /// `f`, run once a window of skwir's is up, headless (gpui's Linux
+    /// platform opens windows that lay out and take keys, drawing nothing):
+    /// the shell as the program makes it (`Shell::new`), its pane listing a
+    /// folder of two files, its keys bound as the program binds them, drawn
+    /// once. `f` runs as the window's loop does, waiting where it awaits;
+    /// one that has not ended within a minute fails.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn with_shell(f: impl AsyncFnOnce(ShellWindow, &mut gpui::AsyncApp) + 'static) {
+        use gpui::{AppContext as _, px};
+        use skwir_core::location::Location;
+        let base = std::env::home_dir()
+            .expect("home")
+            .join(".cache")
+            .join("skwir-tests");
+        std::fs::create_dir_all(&base).unwrap();
+        let tmp = tempfile::Builder::new()
+            .prefix("menu-")
+            .tempdir_in(base)
+            .unwrap();
+        let files = tmp.path().join("files");
+        std::fs::create_dir(&files).unwrap();
+        for name in ["a note.txt", "b plan.txt"] {
+            std::fs::write(files.join(name), name).unwrap();
+        }
+        let app = skwir_core::App::new(skwir_core::app::AppConfig::ephemeral(
+            tmp.path().join("state"),
+        ))
+        .unwrap();
+        crate::commands::declare_all(&app);
+        for spec in crate::views::specs() {
+            app.registry.views.add("ui", spec);
+        }
+        let pane = app.workspace.read().active_id();
+        app.navigate(pane, &Location::from_path(&files)).unwrap();
+        assert!(app.pump_until_complete(pane, std::time::Duration::from_secs(10)));
+        let id = app.workspace.read().windows().first().expect("a window").id;
+        gpui_platform::headless().run(move |cx| {
+            let keymap = crate::keymap::install(&app, Vec::new(), cx);
+            let work = std::rc::Rc::new(std::cell::RefCell::new(crate::work::Work::new(&app)));
+            let start = crate::shell::Start {
+                shape: None,
+                split: false,
+                first_frame: crate::shell::FirstFrame {
+                    from: std::time::Instant::now(),
+                    after: "start",
+                },
+                placed: crate::session::Placement {
+                    width: 1000.,
+                    height: 700.,
+                    maximized: false,
+                    at: None,
+                },
+            };
+            let bounds =
+                gpui::Bounds::new(gpui::point(px(0.), px(0.)), gpui::size(px(1000.), px(700.)));
+            let shell = cx
+                .open_window(
+                    gpui::WindowOptions {
+                        window_bounds: Some(gpui::WindowBounds::Windowed(bounds)),
+                        ..Default::default()
+                    },
+                    |window, cx| {
+                        cx.new(|cx| {
+                            crate::shell::Shell::new(app, id, start, keymap, work, window, cx)
+                        })
+                    },
+                )
+                .expect("a headless window");
+            cx.spawn(async |cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(60))
+                    .await;
+                panic!("the test did not end within a minute");
+            })
+            .detach();
+            // It quits from a task its loop runs: asked before, as the app
+            // starts, the loop forgets it (`headless`).
+            cx.spawn(async move |cx| {
+                f(shell, cx).await;
+                drop(tmp);
+                cx.update(|cx| cx.quit());
+            })
+            .detach();
+        });
+    }
+
+    /// `f` on the window's shell.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn on_shell<R>(
+        shell: ShellWindow,
+        cx: &mut gpui::AsyncApp,
+        f: impl FnOnce(
+            &mut crate::shell::Shell,
+            &mut gpui::Window,
+            &mut gpui::Context<crate::shell::Shell>,
+        ) -> R,
+    ) -> R {
+        cx.update(|cx| shell.update(cx, f).expect("the window is up"))
+    }
+
+    /// A frame of the window as gpui draws one: `render` built, laid out
+    /// and painted (headless, nothing shown); a keyboard left on what the
+    /// frame draws nowhere is lost, and the shell gives it to the pane.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn draw(shell: ShellWindow, cx: &mut gpui::AsyncApp) {
+        use gpui::AppContext as _;
+        cx.update(|cx| {
+            cx.update_window(shell.into(), |_, window, cx| window.draw(cx).clear(cx))
+                .expect("the window is up");
+        });
+    }
+
+    /// `key` pressed (gpui's notation), sent where the keyboard is in the
+    /// frame last drawn, through the keys the program binds.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn press(shell: ShellWindow, key: &'static str, cx: &mut gpui::AsyncApp) {
+        use gpui::AppContext as _;
+        cx.update(|cx| {
+            cx.update_window(shell.into(), |_, window, cx| {
+                window.dispatch_keystroke(gpui::Keystroke::parse(key).expect("a key"), cx);
+            })
+            .expect("the window is up");
+        });
+    }
+
+    /// The pointer moved to `at`, and pressed and let go there if `click`,
+    /// on what the frame last drawn has there.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn pointer(
+        shell: ShellWindow,
+        at: gpui::Point<gpui::Pixels>,
+        click: bool,
+        cx: &mut gpui::AsyncApp,
+    ) {
+        use gpui::{AppContext as _, MouseButton, PlatformInput};
+        cx.update(|cx| {
+            cx.update_window(shell.into(), |_, window, cx| {
+                let modifiers = gpui::Modifiers::default();
+                window.dispatch_event(
+                    PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                        position: at,
+                        pressed_button: None,
+                        modifiers,
+                    }),
+                    cx,
+                );
+                if click {
+                    window.dispatch_event(
+                        PlatformInput::MouseDown(gpui::MouseDownEvent {
+                            button: MouseButton::Left,
+                            position: at,
+                            modifiers,
+                            click_count: 1,
+                            first_mouse: false,
+                        }),
+                        cx,
+                    );
+                    window.dispatch_event(
+                        PlatformInput::MouseUp(gpui::MouseUpEvent {
+                            button: MouseButton::Left,
+                            position: at,
+                            modifiers,
+                            click_count: 1,
+                        }),
+                        cx,
+                    );
+                }
+            })
+            .expect("the window is up");
+        });
+    }
+
+    /// A source of the context menu as one that reads on a worker is (the
+    /// applications that open a file): what it answers (`answer`), moved by
+    /// `revision` once it knows more; and what its items ran (`ran`).
+    #[cfg(target_os = "linux")]
+    #[derive(Clone, Default)]
+    struct LateSource {
+        answer: std::sync::Arc<parking_lot::Mutex<Vec<MenuItem>>>,
+        revision: std::sync::Arc<std::sync::atomic::AtomicU64>,
+        ran: std::sync::Arc<parking_lot::Mutex<Vec<String>>>,
+    }
+
+    #[cfg(target_os = "linux")]
+    impl LateSource {
+        /// Asked as `test.opens`, its items running `test.ran { what }`.
+        fn register(&self, app: &skwir_core::App) {
+            #[derive(serde::Deserialize, schemars::JsonSchema)]
+            struct Asked {
+                #[serde(default)]
+                #[allow(dead_code)] // what the menu gives, never read
+                pane: Option<serde_json::Value>,
+            }
+            #[derive(serde::Deserialize, schemars::JsonSchema)]
+            struct Ran {
+                what: String,
+            }
+            let answer = std::sync::Arc::clone(&self.answer);
+            app.commands.register(
+                "test",
+                skwir_core::command::Topic::Files,
+                "test.opens",
+                Words::as_written("Opens".to_owned()),
+                Words::as_written("What opens the files, as a test knows it".to_owned()),
+                move |_: Asked, _| {
+                    Ok(skwir_core::command::Outcome::Value(
+                        serde_json::json!({ "items": *answer.lock() }),
+                    ))
+                },
+            );
+            let ran = std::sync::Arc::clone(&self.ran);
+            app.commands.register(
+                "test",
+                skwir_core::command::Topic::Files,
+                "test.ran",
+                Words::as_written("Ran".to_owned()),
+                Words::as_written("An item of a test's menu, run".to_owned()),
+                move |args: Ran, _| {
+                    ran.lock().push(args.what);
+                    Ok(skwir_core::command::Outcome::Done)
+                },
+            );
+            app.registry.menu_sources.add(
+                "test",
+                MenuSource::new("context", None, Invocation::new("test.opens"), Vec::new())
+                    .moved_by(&self.revision),
+            );
+        }
+
+        /// It now answers `items`, and says so.
+        fn learns(&self, items: Vec<MenuItem>) {
+            *self.answer.lock() = items;
+            self.revision
+                .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        }
+    }
+
+    /// An item of the context menu running `test.ran { what }`, at `order`
+    /// (first of all, below 0), in `submenu` if any.
+    #[cfg(target_os = "linux")]
+    fn late(title: &str, what: &str, order: i32, submenu: Option<&str>) -> MenuItem {
+        MenuItem {
+            menu: "context".into(),
+            command: Invocation::with_args("test.ran", &serde_json::json!({ "what": what })),
+            order,
+            ..item(title, submenu)
+        }
+    }
+
+    /// Where the context menu opened at `MENU_AT` has its `row`th row (no
+    /// line above it): its panel's border and padding, then the rows.
+    #[cfg(target_os = "linux")]
+    fn row_at(row: f32) -> gpui::Point<gpui::Pixels> {
+        gpui::point(
+            MENU_AT.x + gpui::px(60.),
+            MENU_AT.y + super::SUB_INSET + gpui::px(crate::toolbar::MENU_ROW * (row + 0.5)),
+        )
+    }
+
+    /// Where the test opens the context menu: high in the window, so the
+    /// menu fits below it and stands where it was asked.
+    #[cfg(target_os = "linux")]
+    const MENU_AT: gpui::Point<gpui::Pixels> = gpui::point(gpui::px(300.), gpui::px(40.));
+
+    /// The context menu opened at `MENU_AT`, `source` among its sources;
+    /// the keys on its first row.
+    #[cfg(target_os = "linux")]
+    fn context_menu(shell: ShellWindow, source: &LateSource, cx: &mut gpui::AsyncApp) {
+        let registered = source.clone();
+        on_shell(shell, cx, move |shell, window, cx| {
+            registered.register(&shell.app);
+            shell.open_context_menu(MENU_AT, window, cx);
+        });
+        draw(shell, cx);
+        press(shell, "down", cx);
+        draw(shell, cx);
+    }
+
+    /// The title of the context menu's row the keys are on.
+    #[cfg(target_os = "linux")]
+    fn highlighted(shell: ShellWindow, cx: &mut gpui::AsyncApp) -> Option<String> {
+        on_shell(shell, cx, |shell, _, _| {
+            let menu = shell.menu.as_ref()?;
+            let row = menu.rows().get(menu.highlighted?)?.clone();
+            match row {
+                Row::Item(i) | Row::Choice(i) => Some(menu.items[i].title.say()),
+                Row::Parent(name) => Some(format!("›{name}")),
+            }
+        })
+    }
+
+    /// Enter on a row whose item a source changed, before a frame shows
+    /// it, runs nothing: what it was pressed on is gone, and what came is
+    /// not seen yet (`MenuState::unseen`, `menu_command`), though gpui
+    /// draws it to hand the key over. Once shown, Enter runs it (`render`).
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn enter_runs_only_what_a_frame_showed_under_the_keys() {
+        with_shell(async |shell, cx| {
+            let source = LateSource::default();
+            source.learns(vec![late("Open With Viewer", "viewer", -10, None)]);
+            context_menu(shell, &source, cx);
+            assert_eq!(highlighted(shell, cx).as_deref(), Some("Open With Viewer"));
+            source.learns(vec![late("Open With Editor", "editor", -10, None)]);
+            on_shell(shell, cx, crate::shell::Shell::sync);
+            assert_eq!(highlighted(shell, cx).as_deref(), Some("Open With Editor"));
+            // gpui draws the frame that shows it as it hands the key over:
+            // a frame not shown yet.
+            press(shell, "enter", cx);
+            assert!(
+                source.ran.lock().is_empty(),
+                "pressed on what no frame showed: {:?}",
+                source.ran.lock()
+            );
+            assert!(on_shell(shell, cx, |shell, _, _| shell.menu.is_some()));
+            draw(shell, cx);
+            press(shell, "enter", cx);
+            assert!(source.ran.lock().is_empty(), "drawn, not shown yet");
+            // The next frame shows it, running what waits for it first,
+            // which headless gpui never asks for: what it runs, here.
+            on_shell(shell, cx, |shell, _, _| {
+                shell.menu.as_ref().unwrap().unseen.set(false);
+            });
+            press(shell, "enter", cx);
+            assert_eq!(*source.ran.lock(), ["editor"]);
+        });
+    }
+
+    /// A click on a row whose item a source changed since the frame it
+    /// lands on was drawn runs nothing; on the frame that shows it, it runs
+    /// what it shows.
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_click_runs_only_what_its_frame_drew() {
+        with_shell(async |shell, cx| {
+            let source = LateSource::default();
+            source.learns(vec![late("Open With Viewer", "viewer", -10, None)]);
+            context_menu(shell, &source, cx);
+            source.learns(vec![late("Open With Editor", "editor", -10, None)]);
+            on_shell(shell, cx, crate::shell::Shell::sync);
+            pointer(shell, row_at(0.), true, cx);
+            assert!(
+                source.ran.lock().is_empty(),
+                "clicked on what it drew no more"
+            );
+            draw(shell, cx);
+            pointer(shell, row_at(0.), true, cx);
+            assert_eq!(*source.ran.lock(), ["editor"], "clicked on what it drew");
+        });
+    }
+
+    /// The pointer resting on "Open With ›" while its applications come in:
+    /// once it has rested, the submenu opens with every row it has then,
+    /// and the keys reach the one that came (R3-4).
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_submenu_rested_on_opens_with_what_came_meanwhile() {
+        with_shell(async |shell, cx| {
+            let source = LateSource::default();
+            let other = late("Other Application…", "other", -5, Some("test-open-with"));
+            source.learns(vec![
+                late("Open With Viewer", "viewer", -10, None),
+                other.clone(),
+            ]);
+            context_menu(shell, &source, cx);
+            assert_eq!(
+                on_shell(shell, cx, |shell, _, _| shell.menu.as_ref().unwrap().rows()
+                    [1]
+                .clone()),
+                Row::Parent("test-open-with".into())
+            );
+            pointer(shell, row_at(1.), false, cx);
+            source.learns(vec![
+                late("Open With Viewer", "viewer", -10, None),
+                late("Editor", "editor", -7, Some("test-open-with")),
+                other,
+            ]);
+            on_shell(shell, cx, crate::shell::Shell::sync);
+            cx.background_executor().timer(super::REST * 3).await;
+            draw(shell, cx);
+            let (open, rows) = on_shell(shell, cx, |shell, _, _| {
+                let menu = shell.menu.as_ref().unwrap();
+                (menu.open.clone(), menu.sub_rows().len())
+            });
+            assert_eq!(
+                open.as_deref(),
+                Some("test-open-with"),
+                "it opened once rested"
+            );
+            assert_eq!(rows, 2, "with the application that came");
+            press(shell, "right", cx);
+            draw(shell, cx);
+            press(shell, "enter", cx);
+            assert_eq!(*source.ran.lock(), ["editor"]);
+        });
     }
 }

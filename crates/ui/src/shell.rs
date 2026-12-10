@@ -6348,6 +6348,9 @@ impl Render for Shell {
         let recorded = crate::frames::traced();
         crate::frames::begin(recorded);
         self.sync(window, cx);
+        // An open popup's rows keyed as this frame draws them, so the one
+        // the keyboard is on is drawn with its focus.
+        self.key_popup_rows(window, cx);
         // Where the keyboard is, for what this frame draws of it.
         self.keys_found(window, cx);
         // What of the title bar skwir draws, read before anything is
@@ -6493,7 +6496,7 @@ impl Render for Shell {
         let about = crate::about::render(self, cx);
         let overlays = [
             address::more_popup(self, cx),
-            menu::render(self, cx),
+            menu::render(self, window, cx),
             prompts::render_prompt(self, window, cx),
             crate::form::render(self, window, cx),
             prompts::render_confirm(self, cx),
@@ -6687,7 +6690,7 @@ impl Shell {
         let sequence = crate::sequence::render(self, cx);
         let shortcuts = crate::shortcuts::render(self, window, cx);
         let overlays = [
-            menu::render(self, cx),
+            menu::render(self, window, cx),
             prompts::render_prompt(self, window, cx),
             crate::form::render(self, window, cx),
             prompts::render_confirm(self, cx),

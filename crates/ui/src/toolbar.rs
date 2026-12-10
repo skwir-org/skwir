@@ -1229,7 +1229,9 @@ impl Submenu {
     /// row; on a row gone with its place, it goes to the last. Left with no
     /// rows, it closes, the keyboard back on its row.
     pub fn refill(&mut self, keys: Vec<String>, window: &mut Window, cx: &mut gpui::App) {
-        if self.open.is_none() {
+        // Asked at every frame (`Shell::key_popup_rows`): rows that are
+        // what they were keep what they have.
+        if self.open.is_none() || self.rows.iter().map(|(key, _)| key).eq(&keys) {
             return;
         }
         let focused = self.focused(window);
@@ -1367,6 +1369,37 @@ impl Shell {
             return self.preview.menu.as_mut();
         }
         self.toolbar_menu.as_mut()
+    }
+
+    /// The open popup's rows keyed anew from what this frame draws, before
+    /// anything is built (`render`): its submenu's (`Submenu::refill`),
+    /// then More's own (`preview::more_rows`). A row is keyed by what it
+    /// runs, which may change while the popup is open, by a source of More
+    /// that learned more or by the row itself chosen (Sort by's criterion
+    /// carries its direction): keyed from the rows drawn, each keeps its
+    /// focus where `kept` finds it, so the keyboard is never on a row no
+    /// frame draws, where gpui would send the keys from the window's root
+    /// and the shell give the keyboard to the files.
+    pub(crate) fn key_popup_rows(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let open = self
+            .submenu_popup()
+            .and_then(|popup| popup.sub.open.clone());
+        if let Some(name) = open {
+            let keys = row_keys(&self.submenu_rows(&name));
+            if let Some(popup) = self.submenu_popup() {
+                // The submenu first: emptied, it gives the keyboard back to
+                // its row, which then keeps it as More's rows do.
+                popup.sub.refill(keys, window, cx);
+            }
+        }
+        if let Some(popup) = self
+            .preview
+            .menu
+            .as_mut()
+            .filter(|popup| popup.kind == "preview")
+        {
+            crate::preview::more_rows(popup, &self.preview.menu_entry, window, cx);
+        }
     }
 
     /// The rows of the open popup's submenu `name`.
@@ -2055,5 +2088,160 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The View menu opened, and its submenu `name` beside its row, as
+    /// Right on that row opens it: the keyboard on its first row.
+    #[cfg(target_os = "linux")]
+    fn view_submenu(
+        shell: crate::menu::tests::ShellWindow,
+        name: &'static str,
+        cx: &mut gpui::AsyncApp,
+    ) -> Vec<String> {
+        use crate::menu::tests::{draw, on_shell};
+        on_shell(shell, cx, |shell, window, cx| {
+            let view = serde_json::json!({ "kind": crate::address::VIEW_OPTIONS });
+            shell.run("ui.toolbar_menu", view, window, cx);
+        });
+        draw(shell, cx);
+        on_shell(shell, cx, |shell, window, cx| {
+            shell.run(
+                "ui.toolbar_submenu",
+                serde_json::json!({ "open": name }),
+                window,
+                cx,
+            );
+        });
+        draw(shell, cx);
+        assert_eq!(keys_on(shell, cx), Some(0), "the keyboard on its first row");
+        on_shell(shell, cx, |shell, _, _| {
+            super::row_keys(&shell.submenu_rows(name))
+        })
+    }
+
+    /// Which row of the open submenu has the keyboard, if one has.
+    #[cfg(target_os = "linux")]
+    fn keys_on(shell: crate::menu::tests::ShellWindow, cx: &mut gpui::AsyncApp) -> Option<usize> {
+        crate::menu::tests::on_shell(shell, cx, |shell, window, _| {
+            let popup = shell.submenu_popup()?;
+            popup.sub.open.as_ref()?;
+            popup.sub.focused(window)
+        })
+    }
+
+    /// The row of `keys` that is `criterion` (its name in the arguments).
+    #[cfg(target_os = "linux")]
+    fn row_of(keys: &[String], field: &str, criterion: &str) -> usize {
+        let named = format!(r#""{field}":"{criterion}""#);
+        keys.iter()
+            .position(|key| key.contains(&named))
+            .unwrap_or_else(|| panic!("no {criterion} among {keys:?}"))
+    }
+
+    /// The keys down `to` the row `to` of the open submenu, from its first,
+    /// a frame drawn after each as the window draws one.
+    #[cfg(target_os = "linux")]
+    fn walk_to(shell: crate::menu::tests::ShellWindow, to: usize, cx: &mut gpui::AsyncApp) {
+        for _ in 0..to {
+            crate::menu::tests::press(shell, "down", cx);
+            crate::menu::tests::draw(shell, cx);
+        }
+        assert_eq!(keys_on(shell, cx), Some(to));
+    }
+
+    /// View › Sort by by the keys: Enter on Size sorts by it, and the
+    /// keyboard stays on Size, though what its row runs changed as it was
+    /// chosen (its direction with it); Down and Enter again, on the next
+    /// alike (R6-1).
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn sort_by_keeps_the_keyboard_on_the_criterion_chosen() {
+        use crate::menu::tests::{draw, on_shell, press, with_shell};
+        with_shell(async |shell, cx| {
+            let keys = view_submenu(shell, "Sort by", cx);
+            let size = row_of(&keys, "key", "size");
+            walk_to(shell, size, cx);
+            press(shell, "enter", cx);
+            draw(shell, cx);
+            let sorted = on_shell(shell, cx, |shell, _, _| shell.sort_spec().key);
+            assert_eq!(sorted, skwir_core::SortKey::Size);
+            assert_eq!(keys_on(shell, cx), Some(size), "the keyboard stays on Size");
+            press(shell, "down", cx);
+            draw(shell, cx);
+            press(shell, "enter", cx);
+            draw(shell, cx);
+            let sorted = on_shell(shell, cx, |shell, _, _| shell.sort_spec().key);
+            let named = serde_json::to_string(&sorted).unwrap();
+            assert!(
+                keys[size + 1].contains(&format!(r#""key":{named}"#)),
+                "sorted by the row under Size, not {named}"
+            );
+            assert_eq!(
+                keys_on(shell, cx),
+                Some(size + 1),
+                "the keyboard stays on it"
+            );
+        });
+    }
+
+    /// View › Sort by by the keys: the direction changed on its row (Right,
+    /// or Left), then Down onto the criterion sorted by, whose row's
+    /// arguments say the direction: the keyboard is on it (R6-1).
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn sort_by_keeps_the_keyboard_as_the_direction_changes() {
+        use crate::menu::tests::{draw, on_shell, press, with_shell};
+        with_shell(async |shell, cx| {
+            let keys = view_submenu(shell, "Sort by", cx);
+            let spec = on_shell(shell, cx, |shell, _, _| shell.sort_spec());
+            let named = serde_json::to_string(&spec.key).unwrap();
+            let current = keys
+                .iter()
+                .position(|key| key.contains(&format!(r#""key":{named}"#)))
+                .expect("the criterion sorted by");
+            press(shell, if spec.ascending { "right" } else { "left" }, cx);
+            draw(shell, cx);
+            let now = on_shell(shell, cx, |shell, _, _| shell.sort_spec());
+            assert_eq!(now.ascending, !spec.ascending, "the direction changed");
+            assert_eq!(
+                keys_on(shell, cx),
+                Some(0),
+                "the keyboard stays on the direction"
+            );
+            walk_to(shell, current, cx);
+            press(shell, "up", cx);
+            draw(shell, cx);
+            assert_eq!(keys_on(shell, cx), Some(current - 1));
+        });
+    }
+
+    /// View › Group by by the keys: Enter on a criterion groups by it, and
+    /// the keyboard stays on it, its row's arguments now saying its
+    /// direction (R6-1).
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn group_by_keeps_the_keyboard_on_the_criterion_chosen() {
+        use crate::menu::tests::{draw, on_shell, press, with_shell};
+        with_shell(async |shell, cx| {
+            // Grouped only while a sorter is there (the query plugin's,
+            // `Shell::group_keys`): one that knows no groups.
+            on_shell(shell, cx, |shell, _, _| {
+                let sorter = skwir_core::registry::Sorter {
+                    keys: std::sync::Arc::new(|_, _| None),
+                };
+                shell.app.registry.sorters.add("test", sorter);
+            });
+            let keys = view_submenu(shell, "Group by", cx);
+            let size = row_of(&keys, "by", "size");
+            walk_to(shell, size, cx);
+            press(shell, "enter", cx);
+            draw(shell, cx);
+            let grouped = on_shell(shell, cx, |shell, _, _| shell.sort_spec().group);
+            assert_eq!(
+                grouped,
+                skwir_core::grouping::GroupBy::Key(skwir_core::SortKey::Size)
+            );
+            assert_eq!(keys_on(shell, cx), Some(size), "the keyboard stays on Size");
+        });
     }
 }
