@@ -487,8 +487,10 @@ sends by itself:
   what a plan moved while the index was asked is followed there first,
   what was held before followed at once. A plan's changes read a result
   again (it keeps its score), follow a rename, take out what went, and
-  read a ranked file where a plan put it or put another file at its name
-  (`Results::rerank`); a file the index did not rank is never added: F5
+  read a ranked file where a plan put it or put another file at its name,
+  and each one below a folder put back (an Undo of its trash): no index
+  ranks the folder (`Results::rerank`); a file the index did not rank is
+  never added: F5
   asks the index again. The ranking is in path order and a plan's
   changes follow only what it holds at or below the paths they name
   (`ranked_under`), as the results are found (`Results::under`): where

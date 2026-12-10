@@ -884,9 +884,10 @@ impl Results {
     /// ranked path held followed where they put it, and, while its index
     /// is asked for more (`asking`), kept for what it will give. Returns
     /// the ranked paths to read again, each with whether what the
-    /// providers say of it changed: those moved or changed, and those
-    /// another file was put at (a copy, a link, a rename, a move, a
-    /// restore, a file made). While its run goes on, each ranked path they
+    /// providers say of it changed: those moved or changed, and those at
+    /// or below where a change put something (a copy, a link, a rename, a
+    /// move, a restore, a file made): a folder put back reads the ranked
+    /// files it holds. While its run goes on, each ranked path they
     /// follow is noted where it is now (`touched`), its rank kept once the
     /// run is complete. None but what it ranks: no file is added by
     /// meaning, and once its run is complete it ranks only the files it
@@ -939,20 +940,29 @@ impl Results {
         // A ranked file moved onto another's name is the file there now:
         // put back once every one moved is taken out.
         self.ranking.extend(moved);
-        for change in changes {
-            let (Change::Copy { to: came, .. }
-            | Change::Link { to: came, .. }
-            | Change::Rename { to: came, .. }
-            | Change::Move { to: came, .. }
-            | Change::Create { path: came, .. }
-            | Change::Restore { path: came }) = change
-            else {
-                continue;
-            };
-            if self.ranked(came).is_some() {
-                again.push((came.clone(), false));
-                self.note_touched(came.clone());
-            }
+        // What a change put somewhere (a file copied, made or put back, a
+        // folder restored): each ranked path at or below it, the file a
+        // plan took out put back (an Undo) or another file put at its
+        // name, read again where not read already.
+        let mut picked: HashSet<&Path> = again.iter().map(|(path, _)| path.as_path()).collect();
+        let came: Vec<PathBuf> = changes
+            .iter()
+            .filter_map(|change| match change {
+                Change::Copy { to: came, .. }
+                | Change::Link { to: came, .. }
+                | Change::Rename { to: came, .. }
+                | Change::Move { to: came, .. }
+                | Change::Create { path: came, .. }
+                | Change::Restore { path: came } => Some(came),
+                _ => None,
+            })
+            .flat_map(|came| ranked_under(&self.ranking, came))
+            .filter(|path| self.ranked(path).is_some() && picked.insert(path))
+            .cloned()
+            .collect();
+        for path in came {
+            again.push((path.clone(), false));
+            self.note_touched(path);
         }
         again
     }
@@ -6694,6 +6704,91 @@ mod tests {
         assert_eq!(back.len(), 1, "{back:?}");
         assert_eq!(open.path_of(back[0].id), Some(gone));
         assert_eq!(score(&back[0]), Some(f64::from(deep_score(155))));
+    }
+
+    /// `bills` PDFs ranked in that order, the first `inside` in a folder
+    /// below the root (names with quotes, accents and apostrophes,
+    /// [`on_disk`]): the tempdir, the root, the folder's name, and what the
+    /// stand-in ranks.
+    fn bills_in_a_folder(
+        bills: usize,
+        inside: usize,
+    ) -> (tempfile::TempDir, PathBuf, String, Vec<(PathBuf, f32)>) {
+        let tmp = home_tempdir();
+        let root = tmp.path().join(on_disk("it's \"bills\" é"));
+        let folder = on_disk("Impôts \"l'été\"");
+        std::fs::create_dir_all(root.join(&folder)).unwrap();
+        let real = skwir_core::os_path::canonical(&root).unwrap();
+        let ranked = (0..bills)
+            .map(|rank| {
+                let name = if rank < inside {
+                    Path::new(&folder).join(bill(rank))
+                } else {
+                    PathBuf::from(bill(rank))
+                };
+                std::fs::write(root.join(&name), "x").unwrap();
+                (real.join(name), deep_score(rank))
+            })
+            .collect();
+        (tmp, root, folder, ranked)
+    }
+
+    /// A folder holding results of a search by meaning, trashed once its
+    /// run is complete and put back (Undo), shows them again with their
+    /// scores: what a change puts back reads the ranked files below it,
+    /// not the folder alone, which no index ranks.
+    #[test]
+    fn a_folder_of_results_put_back_shows_them_again() {
+        let (tmp, root, folder, ranked) = bills_in_a_folder(10, 2);
+        let hints = Arc::new(skwir_core::hints::Hints::default());
+        let deep = Deep {
+            ranked,
+            limits: Arc::default(),
+            gate: None,
+        };
+        hints.register("test", Arc::new(deep));
+        let (open, location) = open_hinted(&root, "about:bills ext:pdf", Arc::default(), hints);
+        assert_eq!(scored(&open, &root).0.len(), 10);
+        let searches = followed(&open, location);
+        let inside = root.join(&folder);
+        let mut ids = vec![
+            result_at(&open, &inside.join(bill(0))),
+            result_at(&open, &inside.join(bill(1))),
+        ];
+        ids.sort();
+        let aside = tmp.path().join("aside l'été");
+        std::fs::rename(&inside, &aside).unwrap();
+        searches.changed(&[Change::Trash {
+            path: inside.clone(),
+        }]);
+        assert!(open.shared.ctx.scheduler.wait_idle(Duration::from_secs(10)));
+        let mut removed: Vec<EntryId> = open
+            .rx
+            .try_iter()
+            .flat_map(|event| match event {
+                ListingEvent::Removed(ids) => ids,
+                _ => Vec::new(),
+            })
+            .collect();
+        removed.sort();
+        assert_eq!(removed, ids);
+
+        std::fs::rename(&aside, &inside).unwrap();
+        searches.changed(&[Change::Restore {
+            path: inside.clone(),
+        }]);
+        assert!(open.shared.ctx.scheduler.wait_idle(Duration::from_secs(10)));
+        let back: BTreeMap<PathBuf, Option<f64>> = added(open.rx.try_iter())
+            .iter()
+            .map(|entry| (open.path_of(entry.id).unwrap(), score(entry)))
+            .collect();
+        assert_eq!(
+            back,
+            BTreeMap::from([
+                (inside.join(bill(0)), Some(f64::from(deep_score(0)))),
+                (inside.join(bill(1)), Some(f64::from(deep_score(1)))),
+            ])
+        );
     }
 
     /// A search by meaning ended while its index is asked for more asks
