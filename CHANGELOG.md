@@ -1,5 +1,293 @@
 # Changes
 
+## 0.9.3 (2026-12-10)
+
+Skwir 0.9.3 finds pictures that look alike for you to review, shows a
+file you go back to at once, and fixes five issues you reported. A
+search by meaning comes as an unfinished preview to try, off until you
+turn it on.
+
+[Installation instructions](README.md#installing)
+
+- **Find similar pictures**: copies resized, saved again or lightly
+  edited are shown beside the picture they look like, in a review where
+  you choose what goes to the Trash (from the palette).
+- **Going back to a file shows it at once**, as you left it: the last
+  four previews are kept a minute.
+- **Indexing gives way to you within a quarter of a second.**
+- **A command typed in the terminal panel is no longer erased** when
+  the pane goes to another folder: the panel follows once it is run.
+- **Copies and moves onto an Android phone over MTP keep the file**:
+  thanks to @benabraham for it (#37).
+- **A Mac's text fields take a Mac's keys** (Option for words, Cmd for
+  the ends): thanks to @fireirohuncle for it (#38).
+- **Open With lists a Mac's applications**: thanks to @fireirohuncle
+  for it (#39).
+- **Shift, Ctrl or both held as you drag files into another Skwir
+  window decide the drop there**, as within one window: thanks to
+  @chrizbee for it (#40).
+- **A new window lists files as you left the last**: sorted, grouped,
+  hidden files shown or not, the first one at startup too (Settings ›
+  Folders and views turns it off): thanks to @l7v2uj for it (#41).
+- **Open With on Windows** lists the applications Windows registers for
+  a file.
+- **Search by meaning, an unfinished preview to try**:
+  `about:"summer holidays"` finds files whose names mean something near,
+  in many languages. Turn on Index of Meaning in Settings › Plugins and
+  fetch its model when asked (30 MB, from Skwir's own release); nothing
+  else is sent or fetched. Settings › AI lists the models found and
+  removes one you fetched.
+
+**Changed from 0.9.2**: in a plan's review, Alt+U keeps the unsure steps
+once none is kept, where it only left them out; the terminal panel
+follows the pane only at an empty prompt; on a phone reached through
+GVfs, copies are written in place, as on a camera, so extracting an
+archive, saving a PDF or making a smaller copy there is refused; on a
+Mac, a text field's words go by Option, no longer by Ctrl; a new
+window starts in the order the last was left in, hidden files included,
+where it started by name.
+
+**Windows and macOS builds to try** come with this release too, made on
+Linux and never run there: please [try them and tell us what
+happens](docs/HELP-WANTED.md).
+
+### All changes
+
+- **Similar pictures**
+  ([ADR-091](docs/adr/091-derived-facts-are-fields-asked-ahead.md),
+  [ADR-095](docs/adr/095-suggestions-and-organizing-end-in-reviewed-plans.md);
+  the Cleaners and Index plugins): Find similar pictures to trash, in
+  the palette, looks below the folder shown, as a task in Activity, for
+  pictures that look alike, as copies resized, saved again or lightly
+  edited do. The Index plugin reads a hash of each picture's looks from
+  its smallest thumbnail (115 µs a thumbnail; none for a picture of one
+  color). Of each group, the one with the most pixels is kept, then the
+  one modified first; each other is offered for the trash with the one
+  it looks like ("Looks like …, which is kept"), marked unsure and left
+  out until you check it. A file with several names is one file. Agents
+  and scripts may ask a distance (0 to 16 of the hash's 64 bits, 10 by
+  default): on 48 made-up pictures of six kinds, each in 16 variants, it
+  found 82 % of the copies and took no two unrelated pictures for alike;
+  100,000 hashes are grouped in about a third of a second. On macOS and
+  Windows compiled only.
+- **Reviewing a plan** (ADR-095, amended): Alt+U leaves out the unsure
+  steps or, once none of them is kept, keeps them all; which it does is
+  read from the boxes as they stand, and its button says it ("Leave out
+  the unsure", "Keep the unsure"), as a screen reader hears it. With no
+  unsure step to check, it says so; with nothing kept, its hint names
+  the keys bound to keep the unsure (Alt+U, ⌥U on a Mac).
+- **Plans for agents and scripts** (ADR-095): a plan printed for a
+  script (`skwir cmd` without `--apply`) or an agent says how sure each
+  step is and why, the plan's threshold, and whether its review starts
+  with the unsure left out. A plan given back as data keeps them, with
+  whether it asks for your review and what each step's maker saw: a
+  script's `skwir cmd apply_plan … --apply` of a cleaner's plan waits
+  for your review, as the cleaner's own does, and each step stays held
+  to what was seen, so a copy is left alone once the one kept is gone;
+  the History and Undo count the steps that applied.
+- **Previews kept**
+  ([ADR-163](docs/adr/163-a-window-changes-in-one-frame.md)): the last
+  four previews shown, of any kind, are kept up to a minute unseen (128
+  MiB at most, as the window counts), so Back, Forward or a file
+  selected again shows its preview in the step's first frame, with the
+  files, as it was left and nothing read again; a file changed since is
+  read again, and its tags, rating and comment are said as they stand.
+  Kept, a preview rests: its pictures and pages leave the graphics
+  memory, their pixels kept, and a film or a track is paused and its
+  player closed, opened again where it stood. Never kept: a failure, the
+  pinned track, a file on a drive being unmounted. It takes the place of
+  the two pictures kept before
+  ([ADR-146](docs/adr/146-a-picture-is-held-at-the-pixels-it-covers.md)).
+  Four large previews kept took 1.0 to 2.4 MiB more memory, given back
+  once let go of.
+- **Indexing gives way sooner**
+  ([ADR-092](docs/adr/092-the-harvest-is-scoped-and-yields.md)): a batch
+  of files ends after 250 ms of reading, so indexing pauses for your
+  input within about a quarter of a second, where a batch of PDFs, read
+  by their helper, read on for 6 s or more without pausing.
+- **Indexing reads what it needs**
+  ([ADR-089](docs/adr/089-derived-indexes-are-harvested-in-skwir-s-own-run.md)):
+  each file is read only for the indexes that want it. An index turned
+  on later is handed what the others hold, read for itself alone, and
+  goes on from where its last run stopped; a search relies on it once
+  it holds every file. A reader of files updated (of slides, say) has
+  only the files it reads read again, not every indexed file; until then
+  they count as not read, and a search reads them as the walk would.
+  The record of what was read is saved by appending what changed (20
+  times less written over 200 saves), every 2,048 files or 30 s of
+  reading; what a run reads waits on disk, not in memory, and the
+  indexing thread gives back what it freed while it sleeps.
+- **An index full among others** (the index of contents beside the
+  index of meaning) says so beside its room on Settings › Index, with a
+  warning mark, the page folded or not, while the other reads on: it
+  learns nothing more, its searches walk, and raising its room indexes
+  the rest. The warning goes once room is made, the room raised or the
+  index made smaller (a folder left out, the texts' switch turned off).
+  The page said so only once every index was full.
+- **What an index holds stays true**: it lets go of what it held of a
+  file it can no longer read (grown past Largest file read, or a read
+  that failed), rather than answering from it; what Skwir's plans
+  changed is applied to its record in order, two files swapped are read
+  again, and a change an index was not told (turned off and on
+  meanwhile) is read again for it.
+- **The terminal panel and a line typed**
+  ([ADR-019](docs/adr/019-terminal-panel.md), amended): when the pane
+  went to another folder, the panel cleared what was typed at the prompt
+  and not run, to type its `cd`. It now types its `cd` only at an empty
+  prompt: a line typed is left as it is, runs in the folder where it
+  was typed, and the shell follows once it was run or dropped with
+  Ctrl+C. A line counts as run once the shell says so (fish's prompt
+  marks, bash's and zsh's bracketed paste), so Alt+Enter, a completion
+  or a history entry taken with Enter is not taken for one; in other
+  shells, an Enter after Tab, Ctrl+R or with Alt waits for the next.
+  Still edited: what is typed ahead while a command runs, and a prompt
+  the shell fills itself (zsh's push-line); a continuation prompt (an
+  open `for … do` in bash or zsh) looks empty, so the `cd` becomes a
+  line of the block. On Windows the panel does not follow yet.
+- **Phones over MTP** (#37,
+  [ADR-083](docs/adr/083-a-copy-onto-a-camera-is-written-in-place.md),
+  amended): onto a phone or a tablet through GVfs, a copy said done and
+  left only `.skwir-copy-…/lock`, and a move lost its source too: the
+  file, placed by its rename, was still listed in the staging folder
+  under its new name as that folder was removed, which removed it on the
+  device. A phone through GVfs (`mtp:`) is now written in place, as a
+  camera is, reached through a link into GVfs's folder too; and wherever
+  Skwir stages a copy, removing the staging folder leaves what was
+  placed, under its old name or its new. On such a phone, extracting an
+  archive, saving a PDF or making a smaller copy is refused, as on a
+  camera, and a copy cut short by a crash leaves a partial file under
+  its name. A copy in place, onto a camera too, takes back on failure
+  only what it made, never a file another program put at its name
+  meanwhile, and a run of `gio` that failed no longer leaves a part that
+  Retry takes for the copy. Not yet tried on a phone: tests stand in for
+  it. Thanks to @benabraham for it.
+- **A Mac's text fields** (#38): Option and the arrows, Backspace and
+  Delete go by words; Cmd and the arrows go to the ends, and
+  Cmd+Backspace deletes to the start, as Control-K deletes to the end;
+  Control-A, E, B, F, H, D and K act as in every Mac field. Ctrl and the
+  arrows, Mission Control's, are no field's; Linux and Windows are
+  unchanged. Not yet run on a Mac. Thanks to @fireirohuncle for it.
+- **Open With on a Mac** (#39): it said "No applications found"
+  whatever was typed. It now lists the applications in `/Applications`
+  (and the folders of their makers there), `~/Applications`, their
+  Utilities, `/System/Applications` and CoreServices, named as Finder
+  names them; which open a type, and its default, are asked of Launch
+  Services, away from the window. Always use for and Properties' Change…
+  set the system's default, with Undo; Open itself stays the system's
+  opener, which keeps a file's own application. Compiled only, not yet
+  run on a Mac. Thanks to @fireirohuncle for it.
+- **Open With on Windows**: it read Linux's desktop entries, found none
+  and said nothing. It now asks Windows by the file's own extension, as
+  Explorer does: the applications it recommends, then every other it
+  registers, with its default, then those of the type's parents, and
+  opens the file through the one chosen. Always use for and Properties'
+  Change… show Windows' own Open with dialog, as no program may choose a
+  default there, its Always box as Windows offers it, then say what
+  opens the type, with no Undo; the dialog has a thread of its own, so
+  menus and other files go on meanwhile. Opening a file (Enter, a double
+  click) goes through the shell as Explorer does, no longer one
+  PowerShell a file, and a file of a type no application opens shows
+  the Open with dialog. Compiled only: Wine lists no applications.
+- **Dropping into another window** (#40): a drag from one Skwir window
+  to another, Shift (move), Ctrl (copy) or Ctrl+Shift (link) held since
+  before it left the first window, always asked with the Move, Copy and
+  Link menu: the second window was never told the keys. They now decide
+  there too. On sway and other wlroots compositors, a key pressed or let
+  go of during the drag is not told to any program, so hold it before
+  the drag leaves the window. A key Skwir saw held as another program
+  took the keyboard never counts for a drop from that program. On
+  Windows, a drop from another program takes the keys Windows says the
+  drag carries (not yet tried on Windows). Thanks to @chrizbee for it.
+- **A new window starts in the last order** (#41,
+  [ADR-130](docs/adr/130-groups-and-the-sort-from-one-list-of-criteria.md)):
+  hidden files, like the sort and the groups, were a pane's, and came
+  back after a restart only with General › At startup set to the windows
+  and tabs left open. A new window, the first one Skwir opens included,
+  now lists files as the last one changed was left: sorted and grouped
+  alike, hidden files shown or not, as another program's dialog already
+  did. Settings › Folders and views › New windows keep the last order,
+  on by default, turns it off: a new window then starts by name, without
+  groups, hidden files hidden. A window opened from a pane takes that
+  pane's order, and a folder that remembers its order shows its own.
+  Thanks to @l7v2uj for it.
+- **Agents and scripts changing a setting**: a command for the window
+  asked right after `settings.apply` (the tabs moved into the sidebar,
+  then the sidebar focused) could act before the setting was taken in,
+  as the setting is saved apart from the window; it now waits for the
+  save.
+- **An open menu fills in**: the right-click menu and the preview's More
+  ask their sources again once one knows more, so "Open" becomes "Open
+  With Preview" in place once the system answered for a type. The
+  keyboard stays on its row (known by what it runs), an open submenu is
+  rebuilt with what came, one about to open still opens, the ticks and
+  stars you set stay, and a click acts on the row drawn where you
+  clicked. More's Open With is there from the start.
+- **rsync**
+  ([ADR-078](docs/adr/078-copies-to-and-from-a-remote-go-in-batches.md),
+  amended): an sshfs mount's rsync is taken for each use (up, down, a
+  removal) only once a dry run of the very command it will run, with
+  nothing to copy, does what Skwir asks, and its progress can be read; a
+  check costs a login and changes nothing. One that refuses Skwir's
+  options (macOS 15's own openrsync, Samba's 2.6.9, a 3.0) failed every
+  batch, its copies then going one by one through the mount; such a
+  mount now goes as it would without rsync. Of the rsyncs installed,
+  the first that passes is taken (on a Mac, Homebrew's after the
+  system's). On a Mac, sshfs mounts are now reached at all: Skwir's own
+  by its record of them, one you made by the sshfs that made it
+  (compiled only). A name rsync writes with an escape (a line break in
+  it) is read back, so its progress is followed.
+- **The log**: a notice whose texts run out of their row is said once in
+  the log, not at every frame it stays on screen.
+- **Search by meaning, a preview**
+  ([ADR-094](docs/adr/094-vectors-in-two-tiers.md), amended; the Index
+  of Meaning plugin, in Finding and overview, off by default): not
+  finished, to be taken up again in a later release, and offered to try.
+  `about:"summer holidays"` lists the files below the folder searched
+  whose names, with those of their folders, mean something near the
+  words, in many languages, best first (Relevance). The search's other
+  terms filter them, and it shows the best 200 that pass, asking the
+  index for 51,200 at most (the footer then says more may match, only
+  where the index ranks more; and says so when the index went away
+  mid-run, turned off). What plans change while it runs is followed: a
+  file made to match is added, and Undo of a file or a folder trashed
+  brings its results back with their scores. It never walks: it answers in the folders Settings › Index lists, once
+  indexing has read their names, and its footer says when the index has
+  not read the folder yet, read it in part or left it out; F5 asks
+  again. `like:"notes/plan.txt"` lists the files nearest one in meaning,
+  never the file itself, as Find Similar › By Meaning does from a file's
+  menu. Renames are followed without reading a file again. On macOS
+  compiled only.
+- **What texts say, by meaning** (ADR-094): Also index what texts say,
+  under Settings › Index › Index of meaning, off by default, adds the
+  texts indexing reads, cut into passages of about 256 tokens, as much
+  of each as you choose (16 KiB, 64 KiB by default, 256 KiB, 1 MiB or
+  all of it, 2 MiB at most); a search by meaning then takes each file at
+  its best, name or passage. On a set of made-up documents, the texts
+  added little beside the names.
+- **The model of meaning**
+  ([ADR-093](docs/adr/093-models-from-providers-the-system-s-own-first.md),
+  amended): fetched only when you ask, by Fetch on its line in Settings
+  › Index or › AI, by Fetch the Model of Searches by Meaning in the
+  palette, or by the question asked once a start while the plugin is on
+  without it; an agent's call asks you first. It comes from Skwir's own
+  release on github.com (30 MB: static-similarity-mrl-multilingual-v1,
+  kept at 256 columns of int8) or, where that cannot be had or you
+  choose so (Where the model comes from), from its authors on
+  huggingface.co (436 MB), made smaller here; each file is checked
+  against its pinned size and SHA-256, and the fetch shows in Activity,
+  with Cancel. Nothing else is sent or fetched. The model is read when
+  first used and let go of after three minutes. Settings › AI, a new
+  page, lists every model on the computer, with what it does, its size
+  and whose folder holds it, and Remove for one in your own folder,
+  which asks first (a second click) and says what it frees. The index's
+  vectors stay in the cache, counted in its room, for the model fetched
+  again; another model's first run removes them. A model being removed
+  cannot be fetched meanwhile, and one used by two plugins is not
+  removed. Agents and scripts list and remove models by `packs.list`
+  and `packs.remove`.
+- **Translations**: the release's new messages drafted in French,
+  Italian, Simplified Chinese and Portuguese.
+
 ## 0.9.2 (2026-12-07)
 
 Skwir 0.9.2 changes the window in one frame, with nothing flashing in
