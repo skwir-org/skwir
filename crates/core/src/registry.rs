@@ -1091,6 +1091,13 @@ pub fn menu_answer(items: &[MenuItem]) -> serde_json::Value {
 /// the source; one with items takes the place of the static items whose
 /// command is in `replaces`, which stay registered as the fallback and for
 /// the palette.
+///
+/// What a worker learns after a menu opened (the system asked which
+/// applications open a type, a Mac's Launch Services) fills the open menu
+/// in: the owner moves `revision` once it knows more, and wakes the
+/// window, which asks the menu's sources again with what they were asked
+/// and shows their new answer in place (`menu::Refill` in the UI). Never
+/// moved, the answer is the one the menu opened with.
 #[derive(Clone, Debug, Serialize)]
 pub struct MenuSource {
     /// Which menu: `context` (the files', like [`MenuItem::menu`]),
@@ -1100,6 +1107,35 @@ pub struct MenuSource {
     pub when: Option<String>,
     pub command: Invocation,
     pub replaces: Vec<Invocation>,
+    /// Moved by the owner when what it would answer changed.
+    #[serde(skip)]
+    pub revision: Arc<AtomicU64>,
+}
+
+impl MenuSource {
+    /// A source of `menu`'s items, answered by `command` where `when`
+    /// holds, in place of `replaces`, its revision its own.
+    pub fn new(
+        menu: &str,
+        when: Option<&str>,
+        command: Invocation,
+        replaces: Vec<Invocation>,
+    ) -> Self {
+        MenuSource {
+            menu: menu.into(),
+            when: when.map(Into::into),
+            command,
+            replaces,
+            revision: Arc::default(),
+        }
+    }
+
+    /// Its revision, shared with the owner, who moves it.
+    #[must_use]
+    pub fn moved_by(mut self, revision: &Arc<AtomicU64>) -> Self {
+        self.revision = Arc::clone(revision);
+        self
+    }
 }
 
 /// A plugin's rows in Properties (ADR-058). `command`, dispatched on a

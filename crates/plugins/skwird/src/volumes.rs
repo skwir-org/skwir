@@ -1546,12 +1546,12 @@ pub(crate) fn register(app: &App, engines: &Engines, mounted: Option<Mounted>) -
     // Asked as a place's menu opens: from memory.
     app.registry.menu_sources.add(
         ID,
-        MenuSource {
-            menu: "place".into(),
-            when: None,
-            command: Invocation::new("skwird.volume_menu"),
-            replaces: Vec::new(),
-        },
+        MenuSource::new(
+            "place",
+            None,
+            Invocation::new("skwird.volume_menu"),
+            Vec::new(),
+        ),
     );
     if follows_system && !matches!(engines, Engines::None) {
         let weak = Arc::downgrade(&volumes);

@@ -1004,12 +1004,12 @@ impl Plugin for TagsPlugin {
         );
         app.registry.menu_sources.add(
             ID,
-            skwir_core::registry::MenuSource {
-                menu: "context".into(),
-                when: Some("place".into()),
-                command: Invocation::new("tags.place_menu"),
-                replaces: Vec::new(),
-            },
+            skwir_core::registry::MenuSource::new(
+                "context",
+                Some("place"),
+                Invocation::new("tags.place_menu"),
+                Vec::new(),
+            ),
         );
         // A tag's one menu wherever else it is shown: its pill in the
         // sidebar (asked with the place's location), its chip in Properties
@@ -1017,12 +1017,12 @@ impl Plugin for TagsPlugin {
         for menu in ["place", "tag"] {
             app.registry.menu_sources.add(
                 ID,
-                skwir_core::registry::MenuSource {
-                    menu: menu.into(),
-                    when: None,
-                    command: Invocation::new("tags.tag_menu"),
-                    replaces: Vec::new(),
-                },
+                skwir_core::registry::MenuSource::new(
+                    menu,
+                    None,
+                    Invocation::new("tags.tag_menu"),
+                    Vec::new(),
+                ),
             );
         }
         // An edit applied is learned by the index at once: a file edited
@@ -1915,26 +1915,26 @@ impl Plugin for TagsPlugin {
         // Tags submenu.
         app.registry.menu_sources.add(
             ID,
-            MenuSource {
-                menu: "context".into(),
-                when: Some("selection !place".into()),
-                command: Invocation::new("tags.files_menu"),
-                replaces: Vec::new(),
-            },
+            MenuSource::new(
+                "context",
+                Some("selection !place"),
+                Invocation::new("tags.files_menu"),
+                Vec::new(),
+            ),
         );
         // The comment already there, to edit rather than retype.
         app.registry.menu_sources.add(
             ID,
-            MenuSource {
-                menu: "context".into(),
-                when: Some("selection !place".into()),
-                command: Invocation::new("tags.menu"),
-                replaces: rating_items(None)
+            MenuSource::new(
+                "context",
+                Some("selection !place"),
+                Invocation::new("tags.menu"),
+                rating_items(None)
                     .into_iter()
                     .map(|item| item.command)
                     .chain([ask_comment(None)])
                     .collect(),
-            },
+            ),
         );
     }
 }

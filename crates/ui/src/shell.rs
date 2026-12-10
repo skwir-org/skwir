@@ -5446,6 +5446,8 @@ impl Shell {
         // A folder that is a place is drawn as its place (`PlaceIcons`).
         self.icons.follow_places(&self.app.registry.places);
         self.sync_keymap(cx);
+        // An open menu whose source learned more fills in.
+        self.refill_menus(cx);
         // What the program took from the core for this window
         // (`finishing::deliver`).
         let inbox = std::mem::take(&mut self.inbox);

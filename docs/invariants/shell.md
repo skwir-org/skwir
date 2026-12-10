@@ -1041,6 +1041,17 @@ asks the direction.
   preview's file shown, `entries`): one that
   refuses an argument answers nothing, unsaid
   (`crates/skwir/tests/plugins_toggle.rs` gives every source its menu's).
+- **An open menu fills in.** What a source learns on a worker after the
+  menu opened (the system asked which applications open a type: a Mac's
+  Launch Services, Windows' shell) moves its `MenuSource::revision`, and
+  the owner wakes the window. An open menu keeps how it asked its sources
+  (`menu::Refill`: its own items, each source's command as asked, the
+  revision it answered at), and the window's sync asks them again where
+  one moved (`Shell::refill_menus`): the context menu and the preview's
+  More. Their rows change in place ("Open" becomes "Open With Preview"),
+  the keyboard's row staying on its item, found by what it runs, else
+  where it was; an open submenu stays open while it holds rows. A source
+  never waits for its answer to come: it answers what it knows.
 - Rare items set `submenu`. Give items an `icon`. An item may join a
   submenu others fill by its id alone (`Submenu::joining`: a custom
   action put in Open With): the menu says it as an item naming it does

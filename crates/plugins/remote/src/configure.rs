@@ -777,12 +777,12 @@ pub(crate) fn register(remotes: &Remotes, app: &App) {
         .data();
     app.registry.menu_sources.add(
         ID,
-        skwir_core::registry::MenuSource {
-            menu: "context".into(),
-            when: Some("selection single !place".into()),
-            command: Invocation::new("remote.public_link_menu"),
-            replaces: Vec::new(),
-        },
+        skwir_core::registry::MenuSource::new(
+            "context",
+            Some("selection single !place"),
+            Invocation::new("remote.public_link_menu"),
+            Vec::new(),
+        ),
     );
     app.commands.register::<EntriesArgs, _>(
         ID, Topic::Places,
@@ -1103,12 +1103,12 @@ pub(crate) fn register(remotes: &Remotes, app: &App) {
         .data();
     app.registry.menu_sources.add(
         ID,
-        skwir_core::registry::MenuSource {
-            menu: "place".into(),
-            when: None,
-            command: Invocation::new("remote.keep_as_server_menu"),
-            replaces: Vec::new(),
-        },
+        skwir_core::registry::MenuSource::new(
+            "place",
+            None,
+            Invocation::new("remote.keep_as_server_menu"),
+            Vec::new(),
+        ),
     );
     // A server found nearby (ADR-084): added as one, its form filled in
     // with what it announced.
@@ -1149,12 +1149,12 @@ pub(crate) fn register(remotes: &Remotes, app: &App) {
         .data();
     app.registry.menu_sources.add(
         ID,
-        skwir_core::registry::MenuSource {
-            menu: "context".into(),
-            when: Some("place".into()),
-            command: Invocation::new("remote.nearby_menu"),
-            replaces: Vec::new(),
-        },
+        skwir_core::registry::MenuSource::new(
+            "context",
+            Some("place"),
+            Invocation::new("remote.nearby_menu"),
+            Vec::new(),
+        ),
     );
     let remotes_ = remotes.clone();
     // It acts, as making a bookmark does (ADR-044): the server the Network

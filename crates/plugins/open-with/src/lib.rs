@@ -57,6 +57,10 @@ struct CatalogCache {
     /// The revision of Properties' Opens with (`open_with.properties`),
     /// moved when a default changes.
     properties: Arc<std::sync::atomic::AtomicU64>,
+    /// The revision of the menus' Open (`open_with.menu`), moved when the
+    /// catalog is read anew or the system answered for a type: a menu
+    /// open meanwhile fills in (`MenuSource::revision`).
+    menu: Arc<std::sync::atomic::AtomicU64>,
     /// What that worker lives for: until the plugin is disabled.
     work: Mutex<Option<CancelToken>>,
     /// The default file manager's line in Settings (ADR-140).
@@ -937,9 +941,9 @@ fn catalog(cache: &Cached) -> Arc<Catalog> {
     catalog
 }
 
-/// Read the catalog again on a worker if it changed, once at a time: what
-/// the next menu names. An install or a default chosen elsewhere shows
-/// from the menu after the one that noticed it.
+/// Read the catalog again on a worker if it changed, once at a time: an
+/// install or a default chosen elsewhere fills in the menu that noticed
+/// it (`CatalogCache::menu`).
 fn refresh(cache: &Cached, app: &App) {
     if cache.refreshing.swap(true, Ordering::AcqRel) {
         return;
@@ -963,9 +967,11 @@ fn refresh(cache: &Cached, app: &App) {
                 cache.last.lock().take();
             }
             cache.refreshing.store(false, Ordering::Release);
-            // Read anew: what Settings lists of it is listed again.
+            // Read anew: what Settings lists of it is listed again, and a
+            // menu open meanwhile names what it read.
             if !job.is_cancelled() && !before.is_some_and(|before| Arc::ptr_eq(&before, &now)) {
                 cache.file_manager.source.changed();
+                cache.menu.fetch_add(1, Ordering::AcqRel);
                 wake();
             }
         },
@@ -999,7 +1005,9 @@ struct MenuArgs {
 /// Anything else (a folder, a type the name does not say, types with no
 /// common default, the catalog not read yet, more than `MENU_TYPES`
 /// selected, a file the pane does not list) answers no items, and the
-/// menu keeps its plain Open (the preview's Open externally).
+/// menu keeps its plain Open (the preview's Open externally). What is
+/// read or asked of the system meanwhile fills the open menu in
+/// (`CatalogCache::menu`).
 fn menu(args: &MenuArgs, cache: &Cached, app: &App) -> anyhow::Result<Outcome> {
     let nothing = || Ok(Outcome::Value(serde_json::json!({ "items": [] })));
     let pane = app.pane_or_active(args.pane);
@@ -1066,8 +1074,9 @@ fn menu(args: &MenuArgs, cache: &Cached, app: &App) -> anyhow::Result<Outcome> {
         args["app"] = serde_json::json!(application.id);
         Invocation::with_args("open_with", &args)
     };
-    // What the system answers (a Mac's) is asked on a worker: this menu
-    // answers from what is known, the next from what is asked now.
+    // What the system answers (a Mac's, Windows') is asked on a worker:
+    // this menu answers from what is known, and fills in once it is
+    // answered (`MenuSource::revision`).
     let unknown: Vec<Mime> = types
         .iter()
         .flat_map(mime::lineage)
@@ -1075,10 +1084,13 @@ fn menu(args: &MenuArgs, cache: &Cached, app: &App) -> anyhow::Result<Outcome> {
         .collect();
     if !unknown.is_empty() {
         let catalog = Arc::clone(&catalog);
-        spawn(app, "open-with.ask", move |_| {
+        let revision = Arc::clone(&cache.menu);
+        spawn(app, "open-with.ask", move |app| {
             for m in &unknown {
                 let _ = catalog.for_type(m.as_str());
             }
+            revision.fetch_add(1, Ordering::AcqRel);
+            app.wake();
         });
     }
     // The default the files share opens them first; without one, Open
@@ -2469,22 +2481,24 @@ impl Plugin for OpenWithPlugin {
         .data();
         app.registry.menu_sources.add(
             ID,
-            MenuSource {
-                menu: "context".into(),
-                when: Some("selection !place".into()),
-                command: Invocation::new("open_with.menu"),
-                replaces: vec![Invocation::new("open")],
-            },
+            MenuSource::new(
+                "context",
+                Some("selection !place"),
+                Invocation::new("open_with.menu"),
+                vec![Invocation::new("open")],
+            )
+            .moved_by(&self.catalog.menu),
         );
         // The preview's More: Open externally, for the file it shows.
         app.registry.menu_sources.add(
             ID,
-            MenuSource {
-                menu: "preview".into(),
-                when: None,
-                command: Invocation::new("open_with.menu"),
-                replaces: vec![Invocation::new("ui.preview_open_external")],
-            },
+            MenuSource::new(
+                "preview",
+                None,
+                Invocation::new("open_with.menu"),
+                vec![Invocation::new("ui.preview_open_external")],
+            )
+            .moved_by(&self.catalog.menu),
         );
         // Read before the first menu asks.
         refresh(&self.catalog, app);
@@ -3155,6 +3169,7 @@ mod tests {
             last: Mutex::default(),
             refreshing: AtomicBool::default(),
             properties: Arc::default(),
+            menu: Arc::default(),
             work: Mutex::default(),
             file_manager: file_manager::Row::default(),
         })
@@ -3298,6 +3313,93 @@ mod tests {
             app.dispatch(&Invocation::new("open_with.choices")).is_err(),
             "nothing selected is nothing to open"
         );
+    }
+
+    /// A menu asked before the system said what opens its file (a Mac's
+    /// Launch Services, Windows' shell: never asked on the window's
+    /// thread) answers what is known, and fills in once it has: the
+    /// system asked on a worker moves the menus' revision, which an open
+    /// menu asks again on (`MenuSource::revision`).
+    #[test]
+    fn the_menu_fills_in_once_the_system_answered() {
+        use skwir_platform::apps::{Handler, Handlers};
+        fn ask(mime: &str) -> Handlers {
+            let viewer = Handler {
+                path: "/apps/viewer".into(),
+                ..Handler::default()
+            };
+            match mime {
+                "image/png" => Handlers {
+                    apps: vec![viewer.clone()],
+                    default: Some(viewer),
+                },
+                _ => Handlers::default(),
+            }
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("root");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("a.png"), b"").unwrap();
+        let cache = cached(tmp.path());
+        // The system's catalog, read as it stands: registering keeps it.
+        let viewer = Application {
+            id: "viewer".into(),
+            name: "Viewer".into(),
+            generic_name: None,
+            icon: None,
+            exec: String::new(),
+            terminal: false,
+            working_dir: None,
+            mime_types: Vec::new(),
+            shown: true,
+            source: "/apps/viewer".into(),
+            package: false,
+        };
+        *cache.last.lock() = Some((
+            cache.stamp(),
+            Arc::new(Catalog::from_system(vec![viewer], ask)),
+        ));
+        let plugin = OpenWithPlugin {
+            catalog: Arc::clone(&cache),
+        };
+        let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
+        app.plugins.add(Arc::new(plugin), &app);
+        let sources = app.registry.menu_sources.all();
+        assert!(
+            sources
+                .iter()
+                .all(|source| Arc::ptr_eq(&source.revision, &cache.menu)),
+            "both menus' sources move with the catalog"
+        );
+        let pane = app.workspace.read().active_id();
+        app.navigate(pane, &Location::from_path(&root)).unwrap();
+        assert!(app.pump_until_complete(pane, Duration::from_secs(5)));
+        assert!(app.scheduler.wait_idle(Duration::from_secs(10)));
+        select(&app, pane, &["a.png"]);
+        skwir_core::scheduler::mark_window_thread(&app.scheduler);
+        let titles = || -> Vec<String> {
+            let Outcome::Value(answer) = app.dispatch(&Invocation::new("open_with.menu")).unwrap()
+            else {
+                panic!("the items are a value")
+            };
+            answer["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|item| english(&item["title"]))
+                .collect()
+        };
+        let seen = cache.menu.load(Ordering::Acquire);
+        assert_eq!(titles(), ["Open"], "nothing known yet: Open stays");
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while cache.menu.load(Ordering::Acquire) == seen {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the system never asked"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(titles(), ["Open With Viewer"], "filled in from memory");
     }
 
     // The free desktops' files (step E, ADR-035).

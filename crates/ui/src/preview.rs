@@ -1409,8 +1409,10 @@ pub struct PreviewState {
     pub media: crate::media::MediaState,
     pub menu: Option<crate::toolbar::Popup>,
     /// What More holds about the entry shown, asked as it opened
-    /// (`Shell::preview_entry_items`).
+    /// (`Shell::preview_entry_items`), and how its sources are asked again
+    /// once one learned more (`Shell::refill_menus`).
     pub(crate) menu_entry: Vec<skwir_core::registry::MenuItem>,
+    pub(crate) menu_refill: crate::menu::Refill,
     /// The Preview switch (F11, the Preview button): the panel shows the
     /// preview of what is selected. With `properties_on`, one of the two
     /// switches the panel is made of (`panel_open`); part of the window's
@@ -1919,6 +1921,7 @@ impl Default for PreviewState {
             media: crate::media::MediaState::default(),
             menu: None,
             menu_entry: Vec::new(),
+            menu_refill: crate::menu::Refill::default(),
             preview_on: false,
             peek: false,
             width: DEFAULT_WIDTH,
@@ -3352,20 +3355,13 @@ impl Shell {
             self.preview.menu_parked = self.container_has_keyboard(window, cx);
             let mut popup = crate::toolbar::Popup::new(kind, window, cx);
             if kind == "preview" {
-                // Its rows about the entry, asked once, and the focus of
-                // each of their submenus' rows.
-                self.preview.menu_entry = self.preview_entry_items();
-                popup.sub.parents = crate::menu::rows_of(&self.preview.menu_entry)
-                    .into_iter()
-                    .filter_map(|row| match row {
-                        // A row of More's, in its tab order as the others are:
-                        // gpui keeps a tracked handle's own.
-                        crate::menu::Row::Parent(name) => {
-                            Some((name.into(), cx.focus_handle().tab_stop(true).tab_index(0)))
-                        }
-                        crate::menu::Row::Item(_) | crate::menu::Row::Choice(_) => None,
-                    })
-                    .collect();
+                // Its rows about the entry, asked as it opens (again once a
+                // source learned more), and the focus of each of their
+                // submenus' rows.
+                let (items, refill) = self.preview_entry_items();
+                self.preview.menu_entry = items;
+                self.preview.menu_refill = refill;
+                more_parents(&mut popup, &self.preview.menu_entry, cx);
             }
             self.preview.menu = Some(popup);
             if kind == crate::media::VOLUME_POPUP {
@@ -7928,11 +7924,13 @@ impl Shell {
     /// (`PreviewState::about`), as the bar is: Open With answers for it
     /// where the pane lists it (the folder the pane is in), Open externally
     /// and Copy path everywhere.
-    pub(crate) fn preview_entry_items(&self) -> Vec<skwir_core::registry::MenuItem> {
+    pub(crate) fn preview_entry_items(
+        &self,
+    ) -> (Vec<skwir_core::registry::MenuItem>, crate::menu::Refill) {
         use skwir_core::command::Invocation;
         use skwir_core::registry::MenuItem;
         let Some((about, pane)) = self.preview.about() else {
-            return Vec::new();
+            return (Vec::new(), crate::menu::Refill::default());
         };
         let mut items = own_entry_items(self.viewer.is_some());
         let (plugins, sources) = self.preview_menu_parts();
@@ -7944,7 +7942,7 @@ impl Shell {
             ..item
         }));
         let shown = skwir_core::op::EntryArg::from(about);
-        let answers = sources
+        let asked = sources
             .into_iter()
             .map(|source| {
                 let command = source
@@ -7952,15 +7950,36 @@ impl Shell {
                     .clone()
                     .with("entries", serde_json::json!([shown]))
                     .with("pane", pane);
-                let answer = self.source_answer(&command);
-                (source, answer)
+                (source, command)
             })
             .collect();
+        let (items, refill) = self.ask_menu_sources(items, asked);
         // What the window runs of them (ADR-144, 1; ADR-151, 5): an
         // application to open the file with, Print…, opening it elsewhere
         // are no rows of a dialog's window, and what changes the file
         // (Reduce Size…) none of a viewer's.
-        self.items_run_here(crate::menu::merge(items, answers))
+        (self.items_run_here(items), refill)
+    }
+
+    /// Whether More is open and a source it asked learned more since.
+    pub(crate) fn preview_more_moved(&self) -> bool {
+        self.preview
+            .menu
+            .as_ref()
+            .is_some_and(|popup| popup.kind == "preview")
+            && self.preview.menu_refill.moved()
+    }
+
+    /// More's rows about the entry asked again as they were, its submenus'
+    /// rows keeping their focus (a new one given its own).
+    pub(crate) fn refill_preview_more(&mut self, cx: &mut Context<Self>) {
+        let refill = std::mem::take(&mut self.preview.menu_refill);
+        let (items, refill) = self.ask_again(refill);
+        self.preview.menu_entry = self.items_run_here(items);
+        self.preview.menu_refill = refill;
+        if let Some(popup) = self.preview.menu.as_mut() {
+            more_parents(popup, &self.preview.menu_entry, cx);
+        }
     }
 
     pub fn preview_copy_path(&mut self, cx: &mut Context<Self>) {
@@ -11346,6 +11365,33 @@ pub(crate) fn render_viewed(shell: &Shell, cx: &mut Context<Shell>) -> AnyElemen
             cx,
         ))
         .into_any_element()
+}
+
+/// The focus of each row of More's that opens a submenu, in its tab order
+/// as the others are (gpui keeps a tracked handle's own): one it had kept,
+/// a new one for a submenu new to it.
+fn more_parents(
+    popup: &mut crate::toolbar::Popup,
+    items: &[skwir_core::registry::MenuItem],
+    cx: &mut Context<Shell>,
+) {
+    let mut had = std::mem::take(&mut popup.sub.parents);
+    popup.sub.parents = crate::menu::rows_of(items)
+        .into_iter()
+        .filter_map(|row| match row {
+            crate::menu::Row::Parent(name) => {
+                let focus = had
+                    .iter()
+                    .position(|(parent, _)| parent.as_ref() == name)
+                    .map_or_else(
+                        || cx.focus_handle().tab_stop(true).tab_index(0),
+                        |at| had.swap_remove(at).1,
+                    );
+                Some((name.into(), focus))
+            }
+            crate::menu::Row::Item(_) | crate::menu::Row::Choice(_) => None,
+        })
+        .collect();
 }
 
 #[cfg(test)]

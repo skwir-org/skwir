@@ -1120,12 +1120,12 @@ pub(crate) fn register(kept: &Arc<Kept>, app: &App) {
     // Asked as a folder's menu opens: from memory.
     app.registry.menu_sources.add(
         ID,
-        MenuSource {
-            menu: "context".into(),
-            when: Some("single dir".into()),
-            command: Invocation::new("skwird.keep_live_menu"),
-            replaces: Vec::new(),
-        },
+        MenuSource::new(
+            "context",
+            Some("single dir"),
+            Invocation::new("skwird.keep_live_menu"),
+            Vec::new(),
+        ),
     );
     // Nothing is asked of skwird here (ADR-150, 3): the list asks when it
     // is listed, a search at its connection.
