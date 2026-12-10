@@ -895,8 +895,6 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
             let steps = diff.as_ref().map_or(plan.steps.len(), |d| d.steps.len());
             // Marked (ADR-095, 3): how many of its marked steps are kept.
             let kept = diff.as_deref().and_then(Checked::marked_kept);
-            let nothing_kept = diff.as_ref().is_some_and(|d| !d.keeps_any());
-            let marked = kept.is_some_and(|(_, boxes)| boxes > 0);
             // The names taken, asked about as it is applied: its lines say
             // what the defaults would do.
             let asked = diff.as_ref().map_or(0, |d| d.asked);
@@ -992,41 +990,7 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
                 },
                 note,
                 plan_lines(diff.as_deref(), &handles.scroll, shell.a11y, &theme, cx),
-                match applicable {
-                    Some(true) if kept.is_some() => words!(
-                        review_marked_hint = "Space keeps or leaves out a step, Enter applies \
-                                              what is kept (undoable), Escape discards",
-                        note = "The keys of a plan proposed for review whose steps the user may \
-                                leave out (each has a checkbox)."
-                    ),
-                    Some(true) => words!(
-                        review_apply_hint = "Enter applies (undoable), Escape discards",
-                        note = "The keys of a plan proposed for review."
-                    ),
-                    Some(false) if nothing_kept && marked => words!(
-                        review_nothing_kept_hint = "Nothing is kept to apply: Space keeps a step, \
-                                                    Escape discards",
-                        note = "Where the keys of a proposed plan are said, when the user left \
-                                out (unchecked) every step."
-                    ),
-                    Some(false) if nothing_kept => words!(
-                        review_all_left_out_hint = "Every step is left out, as what it acts on \
-                                                    changed: Escape discards",
-                        note = "Where the keys of a proposed plan are said, when every step is \
-                                left out as the files they act on changed (or cannot be read) \
-                                since the plan was made."
-                    ),
-                    Some(false) => words!(
-                        review_cannot_apply = "Cannot apply: fix the conflicts first",
-                        note = "Where the keys of a proposed plan are said, when a step of it \
-                                cannot be done."
-                    ),
-                    None => words!(
-                        review_checking = "Checking…",
-                        note = "Where the keys of a proposed plan are said, while each step is \
-                                checked."
-                    ),
-                },
+                plan_hint(diff.as_deref()),
                 words!(
                     review_discard = "Discard",
                     note = "A button: drop a plan proposed for review, doing nothing."
@@ -1233,6 +1197,61 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
     // Neither a press outside nor Escape on another dialog discards a
     // proposal: only its own buttons and keys answer it.
     Some(modal::modal(panel, 80., 6, |_, _, _| {}, &theme, cx))
+}
+
+/// The keys a plan's review says beside its buttons, as its dry run
+/// (`checked`, `None` while each step is checked) stands: where nothing is
+/// kept, how to keep some, Alt+U first where unsure steps are left out
+/// (`Checked::keeps_unsure`).
+fn plan_hint(checked: Option<&Checked>) -> Words {
+    // Marked (ADR-095, 3): how many of its marked steps are kept.
+    let kept = checked.and_then(Checked::marked_kept);
+    let nothing_kept = checked.is_some_and(|d| !d.keeps_any());
+    let marked = kept.is_some_and(|(_, boxes)| boxes > 0);
+    match checked.map(Checked::applicable) {
+        Some(true) if kept.is_some() => words!(
+            review_marked_hint = "Space keeps or leaves out a step, Enter applies \
+                                  what is kept (undoable), Escape discards",
+            note = "The keys of a plan proposed for review whose steps the user may \
+                    leave out (each has a checkbox)."
+        ),
+        Some(true) => words!(
+            review_apply_hint = "Enter applies (undoable), Escape discards",
+            note = "The keys of a plan proposed for review."
+        ),
+        Some(false) if nothing_kept && marked && checked.is_some_and(Checked::keeps_unsure) => {
+            words!(
+                review_nothing_kept_unsure_hint = "Nothing is kept to apply: Alt+U keeps the \
+                                                   unsure, Space keeps a step, Escape discards",
+                note = "Where the keys of a proposed plan are said, when the user left out \
+                        (unchecked) every step and some of them are unsure (under the plan's \
+                        threshold of confidence): Alt+U checks those again."
+            )
+        }
+        Some(false) if nothing_kept && marked => words!(
+            review_nothing_kept_hint = "Nothing is kept to apply: Space keeps a step, \
+                                        Escape discards",
+            note = "Where the keys of a proposed plan are said, when the user left \
+                    out (unchecked) every step."
+        ),
+        Some(false) if nothing_kept => words!(
+            review_all_left_out_hint = "Every step is left out, as what it acts on \
+                                        changed: Escape discards",
+            note = "Where the keys of a proposed plan are said, when every step is \
+                    left out as the files they act on changed (or cannot be read) \
+                    since the plan was made."
+        ),
+        Some(false) => words!(
+            review_cannot_apply = "Cannot apply: fix the conflicts first",
+            note = "Where the keys of a proposed plan are said, when a step of it \
+                    cannot be done."
+        ),
+        None => words!(
+            review_checking = "Checking…",
+            note = "Where the keys of a proposed plan are said, while each step is \
+                    checked."
+        ),
+    }
 }
 
 /// A plan's steps, each one's change and status once its dry run is done,
@@ -1572,7 +1591,7 @@ mod tests {
 
     use skwir_core::op::{Reviewed, StepMark};
 
-    use super::{Checked, LineKind, Marks, line, shared_folder};
+    use super::{Checked, LineKind, Marks, line, plan_hint, shared_folder};
 
     /// What a review of `steps` shows, each line its own step.
     fn reviewed(steps: Vec<(Change, StepStatus)>) -> Reviewed {
@@ -1853,8 +1872,16 @@ mod tests {
         .leaving_unsure_out();
         let mut checked = Checked::of(reviewed(lines(&["b", "c"])), Marks::of(&plan), 2);
         assert!(!checked.applicable() && checked.keeps_unsure());
+        // Its keys say Alt+U first, which keeps them.
+        let hint = |checked: &Checked| plan_hint(Some(checked)).english();
+        assert_eq!(
+            hint(&checked),
+            "Nothing is kept to apply: Alt+U keeps the unsure, Space keeps a step, Escape \
+             discards"
+        );
         assert_eq!(checked.press_unsure(), 2);
         assert!(checked.applicable() && !checked.leaves_any());
+        assert!(hint(&checked).starts_with("Space keeps or leaves out a step"));
         assert_eq!(applied(&plan, &checked), [at("b"), at("c")]);
         assert_eq!(checked.press_unsure(), 2);
         assert!(!checked.applicable());
@@ -1868,6 +1895,17 @@ mod tests {
         assert!(!checked.keeps_unsure());
         assert_eq!(checked.press_unsure(), 0);
         assert_eq!(checked.marked_kept(), Some((1, 1)));
+
+        // Every step sure, each left out by hand: nothing for Alt+U to
+        // keep, its keys say Space.
+        let plan = Plan::with_steps(Words::as_written("t"), vec![step("a", Some(0.9))]);
+        let mut checked = Checked::of(reviewed(lines(&["a"])), Marks::of(&plan), 1);
+        assert!(checked.toggle(0));
+        assert!(!checked.keeps_any() && !checked.keeps_unsure());
+        assert_eq!(
+            hint(&checked),
+            "Nothing is kept to apply: Space keeps a step, Escape discards"
+        );
     }
 
     /// A step the review shows left out (what it acts on changed since the
