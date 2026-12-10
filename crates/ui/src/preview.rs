@@ -4727,8 +4727,12 @@ impl Shell {
     }
 
     /// Nothing selected where there is no folder (a search, the shelf,
-    /// Recent): the header names the location and what it holds.
+    /// Recent): the header names the location and what it holds, with no
+    /// icon: none is to come (`icons::Found::Lacks`), never one not known
+    /// yet for good, which whatever asks whether it is whole
+    /// (`next_whole`) would wait for.
     fn name_location(&mut self) {
+        self.preview.info.icon = icons::Found::Lacks;
         let Some(location) = self.app.pane_location(self.pane) else {
             return;
         };
