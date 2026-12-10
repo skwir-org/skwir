@@ -162,6 +162,13 @@ struct State {
     /// Held while the model in use changes, and what the harvest is
     /// handed with it: one change at a time, none once turned off.
     installing: Mutex<()>,
+    /// Held while the packs are looked for and what was found is taken,
+    /// and by a removal from before it lets go of the model until it has
+    /// looked again: a look never adopts a pack being removed, nor says
+    /// one there that is gone. Taken before `installing`.
+    looking: Mutex<()>,
+    /// A removal runs: no Fetch offered, a fetch asked refused.
+    removing: AtomicBool,
     in_use: RwLock<Option<Arc<InUse>>>,
     /// The plugin's while it is on: cancelled when it is turned off.
     lifetime: Mutex<CancelToken>,
@@ -201,6 +208,10 @@ struct State {
     /// What the room's setting says now (`SettingSpec::warning`): whether
     /// the indexes are past their room; `None` until said.
     room_full: Mutex<Option<bool>>,
+    /// Run by a removal once the model is let go of, before the pack is
+    /// put aside: what a test does meanwhile.
+    #[cfg(test)]
+    between: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
 }
 
 /// The model in use and the indexes of its vectors.
@@ -262,6 +273,8 @@ impl State {
         State {
             finding,
             installing: Mutex::default(),
+            looking: Mutex::default(),
+            removing: AtomicBool::new(false),
             in_use: RwLock::default(),
             lifetime: Mutex::default(),
             corner: Mutex::default(),
@@ -279,6 +292,8 @@ impl State {
             fields: Mutex::default(),
             app: Mutex::new(Weak::new()),
             room_full: Mutex::default(),
+            #[cfg(test)]
+            between: Mutex::default(),
         }
     }
 
@@ -293,8 +308,14 @@ impl State {
     }
 
     /// Look for the model and use it where found: reads the folders of
-    /// packs, on a worker.
+    /// packs, on a worker; one look at a time, never while a removal runs.
     fn look(self: &Arc<Self>, lifetime: &CancelToken) {
+        let _looking = self.looking.lock();
+        self.look_held(lifetime);
+    }
+
+    /// [`State::look`], `looking` held.
+    fn look_held(self: &Arc<Self>, lifetime: &CancelToken) {
         let model = match &self.finding {
             Finding::Given(model) => model(),
             Finding::Packs(folders) => {
@@ -569,6 +590,13 @@ impl State {
     /// is asked, what failed its error. One at a time; stopped by
     /// Activity's Cancel and when the plugin is turned off.
     fn fetch_asked(self: &Arc<Self>, app: &App) -> anyhow::Result<Outcome> {
+        anyhow::ensure!(
+            !self.removing.load(Ordering::SeqCst),
+            words!(
+                semantic_fetch_removing = "The model of searches by meaning is being removed: fetch it once its removal has ended",
+                note = "Said where fetching the model of searches by meaning is asked while it is being removed from the user's folder."
+            )
+        );
         let lifetime = self.lifetime.lock().clone();
         let Some(begun) = self.fetching.begin(&lifetime) else {
             anyhow::bail!(words!(
@@ -666,7 +694,9 @@ impl State {
     /// model offered, how it stands, Fetch where it is not in use.
     fn list(&self, app: &App) -> serde_json::Value {
         let fetching = self.fetching.is_under_way();
-        let (state, fetch) = if fetching {
+        let (state, fetch) = if self.removing.load(Ordering::SeqCst) {
+            (being_removed(), false)
+        } else if fetching {
             (being_fetched(), false)
         } else if self.in_use().is_some() {
             (in_place(), false)
@@ -690,7 +720,10 @@ impl State {
         let why = self.why.lock().clone();
         let failed = self.failed.lock().is_some();
         let fetching = self.fetching.is_under_way();
-        let (state, fetch) = if fetching {
+        let removing = self.removing.load(Ordering::SeqCst);
+        let (state, fetch) = if removing {
+            (being_removed(), false)
+        } else if fetching {
             (being_fetched(), false)
         } else if let (Some(why), true) = (why.clone(), failed) {
             (why, true)
@@ -709,7 +742,18 @@ impl State {
             record["name"] = Words::name_alone(pack.manifest.title.clone()).to_data();
             record["place"] = pack.place.as_str().into();
             record["size"] = pack.size().into();
-            record["fixed"] = (fetching || !pack.is_own()).into();
+            let fixed = fetching || removing || !pack.is_own();
+            record["fixed"] = fixed.into();
+            // What its Remove does, said before it is done.
+            if !fixed {
+                record["asks"] = words!(
+                    semantic_remove_asks = "Removing “{ $model }” frees { $size } in your data folder: searches by meaning find nothing until it is fetched again.",
+                    model = pack.manifest.title.clone(),
+                    size = skwir_core::words::Size(pack.size()),
+                    note = "Under the model's line in Settings › AI once its Remove was clicked, which asks to be clicked again: what removing it does. model: the model's name, as its makers wrote it; size: what it takes on disk (63 MB)."
+                )
+                .to_data();
+            }
         }
         serde_json::json!({ "records": [record] })
     }
@@ -728,11 +772,14 @@ impl State {
     /// model let go of first (its indexes stopped, nothing more handed to
     /// them, what is read of it let go of), the fetch's hold held from
     /// before, then the pack removed and looked for again (one the system
-    /// put there used in its place). Its vectors stay, kept by its
-    /// fingerprint: fetched again, they are used again. Never one being
-    /// fetched, nor one the user did not put there; not asked to fetch it
-    /// again this start.
+    /// put there used in its place). No look meanwhile (`looking`): a
+    /// window come to the front never adopts the pack being removed. Its
+    /// vectors stay, kept by its fingerprint: fetched again, they are used
+    /// again. Never one being fetched, nor one the user did not put there;
+    /// not asked to fetch it again this start, and no fetch begins while it
+    /// runs.
     fn remove(self: &Arc<Self>, id: &str) -> anyhow::Result<()> {
+        let _looking = self.looking.lock();
         let pack = self
             .found
             .lock()
@@ -756,6 +803,7 @@ impl State {
                 )
             );
             let removal = skwir_platform::packs::begin_removal(&pack, &own)?;
+            self.removing.store(true, Ordering::SeqCst);
             if let Some(before) = self.in_use.write().take() {
                 before.stop();
                 if let Some(harvest) = self.harvest.lock().upgrade() {
@@ -766,17 +814,32 @@ impl State {
             self.asked.store(true, Ordering::Relaxed);
             removal
         };
+        // Its lines say it is being removed, and offer nothing meanwhile.
+        self.changed();
+        #[cfg(test)]
+        if let Some(between) = &*self.between.lock() {
+            between();
+        }
         let removed = removal.remove();
         if let Err(error) = &removed {
             tracing::warn!(error = %format!("{error:#}"), "the model of the index of meaning was not removed");
         }
         // Whatever came of it, looked for again: the model kept where it
         // was not removed, another used where one is.
-        self.look(&lifetime);
+        self.look_held(&lifetime);
+        self.removing.store(false, Ordering::SeqCst);
         self.say_room();
         self.changed();
         removed
     }
+}
+
+/// How the model stands while it is removed.
+fn being_removed() -> Words {
+    words!(
+        semantic_model_removing = "Being removed",
+        note = "How the model of searches by meaning stands, on its line in Settings › Index and › AI: it is being deleted from the user's folder now."
+    )
 }
 
 /// How the model stands while it is fetched.
@@ -1168,8 +1231,8 @@ impl SemanticPlugin {
                 note = "An action's name, for agents and on Settings › AI as its line's Remove: delete the model that searches by meaning (about:) need from Skwir's data folder."
             ),
             words!(
-                semantic_remove_description = "Delete the model searches by meaning (about:) need from Skwir's data folder, by its id as `semantic.packs` lists it: it is let go of first, and searches by meaning find nothing until it is fetched again (`semantic.fetch`), when the vectors already made are used again. Never a model the system or a package installed, nor one being fetched",
-                note = "Read by agents. about:, semantic.packs and semantic.fetch are written as is."
+                semantic_remove_description = "Delete the model searches by meaning (about:) need from Skwir's data folder, by its id as `semantic.packs` lists it: it is let go of first, and searches by meaning find nothing until it is fetched again (`semantic.fetch`). The vectors made with it stay in the cache, kept for it: used again, and counted in the room of the index of meaning (`semantic.mb`), once it is fetched again; the first run of another model removes them. Never a model the system or a package installed, nor one being fetched",
+                note = "Read by agents. about:, semantic.packs, semantic.fetch and semantic.mb are written as is."
             ),
             move |args: RecordId, app| {
                 if !skwir_core::scheduler::on_window_thread() {

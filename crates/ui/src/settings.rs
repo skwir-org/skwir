@@ -4017,6 +4017,10 @@ pub struct SettingsView {
     /// outside skwir): every one folded as the dialog opens (ADR-153, 7).
     pub(crate) plugins_unfolded: std::collections::BTreeSet<Option<skwir_core::plugin::Group>>,
     pub(crate) reset_armed: bool,
+    /// The record whose Remove was clicked once where it asks first (a
+    /// model's: `settings_records`), by its list's key and its id: a second
+    /// click removes it.
+    pub(crate) remove_armed: Option<(String, String)>,
     /// The dropdown open: a setting's, by its key, or the page menu
     /// (`settings_view::PAGES_MENU`).
     pub(crate) dropdown: Option<String>,
@@ -4262,6 +4266,7 @@ impl SettingsView {
             group_toggling: BTreeMap::new(),
             plugins_unfolded: std::collections::BTreeSet::new(),
             reset_armed: false,
+            remove_armed: None,
             dropdown: None,
             pages_anchor: PopoverAnchor::default(),
             pages_scroll: gpui::ScrollHandle::new(),
@@ -5212,6 +5217,7 @@ impl SettingsView {
         self.page = page;
         self.close_lists();
         self.reset_armed = false;
+        self.remove_armed = None;
         self.keys.editor = None;
         self.keys.new = None;
         self.leave_exclusions();

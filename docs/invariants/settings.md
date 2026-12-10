@@ -38,7 +38,11 @@ the reasoning.
   `RecordSource`: its commands list, add, edit and remove; a record may
   say what else its line does, `actions`, each a `label`, a `command` and
   its `args`, that another program changes it, `fixed`, which takes
-  Edit and Remove away, and a `choice` of its own, a dropdown on its line:
+  Edit and Remove away, what removing it does where that cannot be
+  undone, `asks` (words: its Remove then asks as Restore all does, a
+  first click saying it under the line and turning it into Click again
+  to remove, a second removing it), and a `choice` of its own, a
+  dropdown on its line:
   its `value` and `label`, its `choices` (each a `value`, `label`,
   `detail`, and whether `disabled`, greyed with why) and the `command`
   choosing runs, with `args` and the value in its `field`: a language's

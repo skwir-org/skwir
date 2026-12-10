@@ -569,11 +569,14 @@ pub fn remove(pack: &Pack, own: &Path) -> anyhow::Result<()> {
 /// elsewhere, nor one being fetched there (by this Skwir or another),
 /// which would put it back. The fetch's hold ([`hold`]) is taken until it
 /// ends, so that no fetch begins meanwhile: what uses the pack lets go of
-/// it in between (a file held open is not removed on Windows).
+/// it in between (a file held open is not removed on Windows). Where it
+/// is put aside (`.removing-<id>`) is made at once, what an earlier
+/// removal left there removed first: a fetch finding the hold taken says
+/// the pack is being removed, not fetched.
 ///
 /// # Errors
-/// A pack not the user's, one being fetched, or a hold that could not be
-/// taken.
+/// A pack not the user's, one being fetched, a hold that could not be
+/// taken, or what an earlier removal left that could not be removed.
 pub fn begin_removal(pack: &Pack, own: &Path) -> anyhow::Result<Removal> {
     anyhow::ensure!(
         pack.is_own() && pack.dir.parent() == Some(own) && pack.dir.join(MANIFEST).is_file(),
@@ -583,11 +586,18 @@ pub fn begin_removal(pack: &Pack, own: &Path) -> anyhow::Result<Removal> {
         )
     );
     match take_hold(own, &pack.manifest.id)? {
-        Hold::Taken(held) => Ok(Removal {
-            dir: pack.dir.clone(),
-            aside: own.join(format!(".removing-{}", pack.manifest.id)),
-            _held: held,
-        }),
+        Hold::Taken(held) => {
+            let aside = removing(own, &pack.manifest.id);
+            if aside.exists() {
+                std::fs::remove_dir_all(&aside).with_context(|| aside.display().to_string())?;
+            }
+            std::fs::create_dir(&aside).with_context(|| aside.display().to_string())?;
+            Ok(Removal {
+                dir: pack.dir.clone(),
+                aside,
+                _held: held,
+            })
+        }
         Hold::Busy => anyhow::bail!(words!(
             packs_remove_fetching =
                 "the model is being fetched: remove it once its fetch has ended",
@@ -596,29 +606,42 @@ pub fn begin_removal(pack: &Pack, own: &Path) -> anyhow::Result<Removal> {
     }
 }
 
+/// Where the removal of the pack `id` from `own` puts it first, out of
+/// sight of what looks for packs; there while a removal runs.
+fn removing(own: &Path, id: &str) -> PathBuf {
+    own.join(format!(".removing-{id}"))
+}
+
 /// A pack's removal begun ([`begin_removal`]), the fetch's hold held.
 pub struct Removal {
     dir: PathBuf,
-    /// Where it is put first, out of sight of what looks for packs.
+    /// Where it is put first, out of sight of what looks for packs: made
+    /// as the removal begins, so that a fetch knows it for one.
     aside: PathBuf,
     _held: Option<std::fs::File>,
 }
 
+impl Drop for Removal {
+    /// Where it was put, let go of just before the hold is: what the
+    /// system would not let go of stays there, out of sight, until the
+    /// next fetch or removal of the pack clears it.
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir(&self.aside);
+    }
+}
+
 impl Removal {
-    /// Remove the pack: put aside under a name no pack has (a rename,
-    /// which a file held open refuses on Windows, leaving the pack whole),
-    /// then removed there; what a removal that ended midway left aside
-    /// removed first.
+    /// Remove the pack: put aside into the folder made as the removal
+    /// began, under its own name there (a rename onto a name that is not
+    /// there, as every system takes it; a file held open refuses it on
+    /// Windows, leaving the pack whole), then removed there.
     ///
     /// # Errors
     /// A pack that could not be put aside or removed.
     pub fn remove(self) -> anyhow::Result<()> {
-        if self.aside.exists() {
-            std::fs::remove_dir_all(&self.aside)
-                .with_context(|| self.aside.display().to_string())?;
-        }
-        std::fs::rename(&self.dir, &self.aside).with_context(|| self.dir.display().to_string())?;
-        std::fs::remove_dir_all(&self.aside).with_context(|| self.aside.display().to_string())
+        let inside = self.aside.join(self.dir.file_name().unwrap_or_default());
+        std::fs::rename(&self.dir, &inside).with_context(|| self.dir.display().to_string())?;
+        std::fs::remove_dir_all(&inside).with_context(|| inside.display().to_string())
     }
 }
 
@@ -775,6 +798,9 @@ pub async fn fetch(
     let original_dir = own.join(format!(".original-{}", offer.id));
     let _ = std::fs::remove_dir_all(&staging);
     let _ = std::fs::remove_dir_all(&original_dir);
+    // What a removal that ended midway left aside (a file the system would
+    // not let go of): no removal runs while the hold is this fetch's.
+    let _ = std::fs::remove_dir_all(removing(own, &offer.id));
     let fetched = async {
         let staged = Pack {
             dir: staging.clone(),
@@ -877,11 +903,18 @@ pub async fn fetch(
 /// A removal takes it too ([`remove`]).
 ///
 /// # Errors
-/// Another fetch of the pack under way; a file that could not be made.
+/// Another fetch of the pack under way, or its removal; a file that could
+/// not be made.
 #[cfg(feature = "http")]
 fn hold(own: &Path, id: &str) -> anyhow::Result<Option<std::fs::File>> {
     match take_hold(own, id)? {
         Hold::Taken(file) => Ok(file),
+        // Held by a removal, which puts the pack aside first.
+        Hold::Busy if removing(own, id).exists() => Err(anyhow::anyhow!(words!(
+            packs_fetch_removing =
+                "the model is being removed: fetch it once its removal has ended",
+            note = "Why a fetch of a model did not begin: the same model is being removed from the user's folder now, by this Skwir or another on this computer."
+        ))),
         Hold::Busy => Err(anyhow::anyhow!(words!(
             packs_fetch_under_way = "the model is being fetched already",
             note = "Why a fetch of a model did not begin: another fetch of the same model, by another Skwir on this computer, is under way."
@@ -1813,6 +1846,44 @@ mod tests {
         // The first ended (its staging gone with it): a fetch goes on.
         std::fs::remove_dir_all(&staging).unwrap();
         drop(lock);
+        let (fetched, _) = servers
+            .fetch(Source::Offered, &CancelToken::new(), |_| {})
+            .await;
+        servers.check_fetched(&fetched.unwrap());
+    }
+
+    /// A fetch while the pack is being removed (by this Skwir or another)
+    /// does not begin, and says the pack is being removed, not fetched;
+    /// what a removal that ended midway left aside goes once a fetch has
+    /// the folder to itself.
+    #[cfg(feature = "http")]
+    #[tokio::test]
+    async fn a_fetch_while_the_pack_is_removed_says_so_and_clears_what_a_removal_left() {
+        let servers = Servers::new(|_, _| {}, None).await;
+        let id = servers.offer.id.clone();
+        let (fetched, _) = servers
+            .fetch(Source::Offered, &CancelToken::new(), |_| {})
+            .await;
+        let pack = fetched.unwrap();
+        let removal = begin_removal(&pack, &servers.own).unwrap();
+        servers.asked.lock().unwrap().clear();
+        let (during, told) = servers
+            .fetch(Source::Offered, &CancelToken::new(), |_| {})
+            .await;
+        assert_eq!(
+            skwir_core::words::Words::of_error(during.unwrap_err()).english(),
+            "the model is being removed: fetch it once its removal has ended"
+        );
+        assert!(told.is_empty());
+        assert!(servers.asked.lock().unwrap().is_empty());
+        removal.remove().unwrap();
+        assert!(!servers.own.join(&id).exists());
+
+        // A removal that ended midway (a file the system would not let go
+        // of): what it put aside goes with the next fetch.
+        let left = servers.own.join(format!(".removing-{id}"));
+        std::fs::create_dir_all(left.join("matrix")).unwrap();
+        std::fs::write(left.join("matrix/model.safetensors"), b"left").unwrap();
         let (fetched, _) = servers
             .fetch(Source::Offered, &CancelToken::new(), |_| {})
             .await;

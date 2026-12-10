@@ -39,6 +39,9 @@ semantic_fetch_description = Download the model searches by meaning (about:) nee
 # A button of the question asking whether to download the model of searches by meaning.
 semantic_fetch_now = Fetch
 
+# Said where fetching the model of searches by meaning is asked while it is being removed from the user's folder.
+semantic_fetch_removing = The model of searches by meaning is being removed: fetch it once its removal has ended
+
 # Said where fetching the model of searches by meaning was cancelled.
 semantic_fetch_stopped = Fetching the model of searches by meaning was stopped
 
@@ -71,6 +74,9 @@ semantic_model_fetching = Being fetched: Activity shows how far
 
 # How the model of searches by meaning stands, on its line in Settings › Index: it is there and in use.
 semantic_model_in_place = On this computer
+
+# How the model of searches by meaning stands, on its line in Settings › Index and › AI: it is being deleted from the user's folder now.
+semantic_model_removing = Being removed
 
 # Why the model that searches by meaning could not be read, after "The model could not be read:": its folder was changed since Skwir found it (a package put another model there, or it was removed); it is looked for again when a window comes to the front. path: the model's folder.
 semantic_model_replaced = { $path } no longer holds the model Skwir found
@@ -148,8 +154,11 @@ semantic_read_now = Read Them Now
 # An action's name, for agents and on Settings › AI as its line's Remove: delete the model that searches by meaning (about:) need from Skwir's data folder.
 semantic_remove = Remove the Model of Searches by Meaning
 
-# Read by agents. about:, semantic.packs and semantic.fetch are written as is.
-semantic_remove_description = Delete the model searches by meaning (about:) need from Skwir's data folder, by its id as `semantic.packs` lists it: it is let go of first, and searches by meaning find nothing until it is fetched again (`semantic.fetch`), when the vectors already made are used again. Never a model the system or a package installed, nor one being fetched
+# Under the model's line in Settings › AI once its Remove was clicked, which asks to be clicked again: what removing it does. model: the model's name, as its makers wrote it; size: what it takes on disk (63 MB).
+semantic_remove_asks = Removing “{ $model }” frees { $size } in your data folder: searches by meaning find nothing until it is fetched again.
+
+# Read by agents. about:, semantic.packs, semantic.fetch and semantic.mb are written as is.
+semantic_remove_description = Delete the model searches by meaning (about:) need from Skwir's data folder, by its id as `semantic.packs` lists it: it is let go of first, and searches by meaning find nothing until it is fetched again (`semantic.fetch`). The vectors made with it stay in the cache, kept for it: used again, and counted in the room of the index of meaning (`semantic.mb`), once it is fetched again; the first run of another model removes them. Never a model the system or a package installed, nor one being fetched
 
 # Why the model of searches by meaning was not removed: it is being downloaded now.
 semantic_remove_fetching = The model of searches by meaning is being fetched: remove it once its fetch has ended

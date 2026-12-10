@@ -6379,6 +6379,9 @@ records_not_saved_closed = { $record } was not saved in { $setting }: { $error }
 # A button of a record in a list of the settings (a tile server): take it out.
 records_remove = Remove
 
+# A record's Remove, once clicked where removing asks first (a model, fetched again only from the network): click it again to remove the record. What removing does is said under the record meanwhile.
+records_remove_confirm = Click again to remove
+
 # The button of the form editing a record of a list in the settings: keep it.
 records_save = Save
 
@@ -7389,6 +7392,9 @@ settings_models_kept = This model is in use, and its plugin does not remove it
 
 # A field of a model's line on the AI page: its name.
 settings_models_name = Model
+
+# Under a model's line in Settings › AI once its Remove was clicked, which asks to be clicked again: what removing it does. model: the model's name, as its makers wrote it; size: what it takes on disk (63 MB).
+settings_models_remove_asks = Removing “{ $model }” frees { $size } in your data folder: it must be fetched again to be used.
 
 # Why a model was not removed: several plugins turned on use it, each on its own line in Settings › AI; removing it would take it from the others.
 settings_models_shared = More than one plugin turned on uses this model: turn all of them but one off to remove it

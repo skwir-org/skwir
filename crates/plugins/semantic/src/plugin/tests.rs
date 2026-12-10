@@ -1481,6 +1481,14 @@ fn removing_the_model_lets_go_of_it_and_offers_fetch_again() {
     let before = line(&app);
     assert_eq!(before["place"], "own");
     assert_eq!(before["fixed"], false, "Remove is offered");
+    // It asks first, saying what it does.
+    let size = skwir_core::fs::size_words(18).english();
+    assert_eq!(
+        said(&before["asks"]),
+        format!(
+            "Removing “A synthetic model” frees {size} in your data folder: searches by meaning find nothing until it is fetched again."
+        )
+    );
     let at = app
         .settings
         .spec(fetch::PACKS)
@@ -1519,4 +1527,72 @@ fn removing_the_model_lets_go_of_it_and_offers_fetch_again() {
             .is_file()
     );
     assert!(plugin.in_use().is_some());
+}
+
+/// While the model is being removed, a look (a window come to the front)
+/// adopts nothing and a fetch asked is refused as the removal's, never
+/// begun; nor is Fetch offered meanwhile. Once removed, nothing is in use
+/// and its line offers Fetch.
+#[test]
+fn nothing_is_adopted_nor_fetched_while_the_model_is_removed() {
+    let tmp = base();
+    let (own, system) = (tmp.path().join("own"), tmp.path().join("system"));
+    put_offered(&own);
+    let fetched = Arc::new(AtomicBool::new(false));
+    let told = Arc::clone(&fetched);
+    let plugin = Arc::new(
+        SemanticPlugin::with_packs(vec![own.clone(), system]).fetching_with(move |_, _, _| {
+            told.store(true, Ordering::SeqCst);
+            Ok(())
+        }),
+    );
+    let app = app_with(tmp.path(), &plugin);
+    let looked = Arc::new(AtomicBool::new(false));
+    let said: Arc<Mutex<Option<String>>> = Arc::default();
+    let listed: Arc<Mutex<Option<serde_json::Value>>> = Arc::default();
+    {
+        let state = Arc::clone(&plugin.state);
+        let weak = app.weak();
+        let (looked, said, listed) = (Arc::clone(&looked), Arc::clone(&said), Arc::clone(&listed));
+        *plugin.state.between.lock() = Some(Box::new(move || {
+            let app = weak.upgrade().unwrap();
+            // A fetch asked meanwhile, as an agent asks it.
+            *said.lock() = Some(match state.fetch_asked(&app) {
+                Ok(_) => "begun".to_owned(),
+                Err(error) => skwir_core::words::Words::of_error(error).english(),
+            });
+            *listed.lock() = Some(state.list(&app));
+            // A window come to the front meanwhile, looking on a worker:
+            // given the time to end where nothing holds it.
+            let (state, looked) = (Arc::clone(&state), Arc::clone(&looked));
+            let lifetime = state.lifetime.lock().clone();
+            let looking = Arc::clone(&looked);
+            std::thread::spawn(move || {
+                state.look(&lifetime);
+                looking.store(true, Ordering::SeqCst);
+            });
+            let deadline = Instant::now() + Duration::from_secs(1);
+            while !looked.load(Ordering::SeqCst) && Instant::now() < deadline {
+                std::thread::park_timeout(Duration::from_millis(5));
+            }
+        }));
+    }
+    let remove = Invocation::with_args(
+        fetch::REMOVE,
+        &serde_json::json!({ "id": crate::pack::OFFERED }),
+    );
+    app.dispatch(&remove).unwrap();
+    until("the look ended", || looked.load(Ordering::SeqCst));
+    assert_eq!(
+        said.lock().as_deref(),
+        Some(
+            "The model of searches by meaning is being removed: fetch it once its removal has ended"
+        )
+    );
+    assert!(!fetched.load(Ordering::SeqCst), "no fetch begun");
+    let during = listed.lock().clone().unwrap();
+    assert_eq!(during["records"][0]["actions"], serde_json::json!([]));
+    assert!(!own.join(crate::pack::OFFERED).exists());
+    assert!(plugin.in_use().is_none(), "the pack removed is not in use");
+    assert_eq!(line(&app)["actions"][0]["command"], fetch::FETCH);
 }

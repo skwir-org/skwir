@@ -354,6 +354,18 @@ fn answer(app: &App, found: &[Pack]) -> serde_json::Value {
                 // Removed from the user's own folder alone: its line says
                 // whose another is.
                 "fixed": !pack.is_own(),
+                // What its Remove does, said before it is done.
+                "asks": if pack.is_own() {
+                    words!(
+                        settings_models_remove_asks = "Removing “{ $model }” frees { $size } in your data folder: it must be fetched again to be used.",
+                        model = pack.manifest.title.clone(),
+                        size = skwir_core::words::Size(pack.size()),
+                        note = "Under a model's line in Settings › AI once its Remove was clicked, which asks to be clicked again: what removing it does. model: the model's name, as its makers wrote it; size: what it takes on disk (63 MB)."
+                    )
+                    .to_data()
+                } else {
+                    serde_json::Value::Null
+                },
             })
         })
         .collect();

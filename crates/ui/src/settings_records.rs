@@ -167,6 +167,14 @@ fn remove_words() -> Words {
     )
 }
 
+/// The label of a record's Remove once clicked, where it asks first.
+fn remove_again_words() -> Words {
+    words!(
+        records_remove_confirm = "Click again to remove",
+        note = "A record's Remove, once clicked where removing asks first (a model, fetched again only from the network): click it again to remove the record. What removing does is said under the record meanwhile."
+    )
+}
+
 /// A row of a list inset in its setting's card: a line between rows.
 fn inset_row(theme: &Theme, first: bool) -> gpui::Div {
     div()
@@ -2215,8 +2223,12 @@ impl SettingsView {
     /// Edit and Remove run the owner's commands, which ask what they need
     /// themselves; it is not moved. The record may say what else its line
     /// does (`actions`: each a `label`, a `command` and its `args`), drawn
-    /// under its words, and that another program changes it (`fixed`: no
-    /// Edit, no Remove).
+    /// under its words, that another program changes it (`fixed`: no
+    /// Edit, no Remove), and what removing it does where Remove asks first
+    /// (`asks`: a model that must be fetched again). Such a Remove asks as
+    /// Restore all does: a first click turns it into Click again to remove
+    /// and says that under the line; a second removes it; another page
+    /// reached, or another Remove clicked, lets it go.
     #[allow(clippy::too_many_arguments)] // a row of the list and its place in it
     fn sourced_row(
         &mut self,
@@ -2231,6 +2243,17 @@ impl SettingsView {
     ) -> AnyElement {
         let fixed = record.get("fixed").and_then(serde_json::Value::as_bool) == Some(true);
         let wraps = record.get("wraps").and_then(serde_json::Value::as_bool) == Some(true);
+        // What removing it does, said before it is done.
+        let asks: Option<String> = record
+            .get("asks")
+            .and_then(serde_json::Value::as_str)
+            .filter(|asks| !asks.is_empty())
+            .map(str::to_owned);
+        let armed = asks.is_some()
+            && self
+                .remove_armed
+                .as_ref()
+                .is_some_and(|(at, which)| at == key && which == id);
         // Each by a name of its own, for its focus and its element, and its
         // words.
         let verbs = [
@@ -2258,6 +2281,14 @@ impl SettingsView {
             self.record_stops
                 .push((focus.clone(), key.to_owned(), id.to_owned()));
             let args = serde_json::json!({ "id": id });
+            // A Remove that asks first: armed by a first click.
+            let asks_first = verb == "Remove" && asks.is_some();
+            let label = if asks_first && armed {
+                remove_again_words()
+            } else {
+                label
+            };
+            let armed_as = (key.to_owned(), id.to_owned());
             actions = actions.child(
                 controls::button(
                     format!("{verb}-{key}-{id}"),
@@ -2267,7 +2298,13 @@ impl SettingsView {
                     &focus,
                     theme,
                 )
-                .on_click(cx.listener(move |this, _, _, _| {
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if asks_first && this.remove_armed.as_ref() != Some(&armed_as) {
+                        this.remove_armed = Some(armed_as.clone());
+                        cx.notify();
+                        return;
+                    }
+                    this.remove_armed = None;
                     let invocation =
                         skwir_core::command::Invocation::with_args(command.as_str(), &args);
                     if let Err(error) = this.app.dispatch(&invocation) {
@@ -2397,6 +2434,14 @@ impl SettingsView {
                                 .text_body()
                                 .text_color(theme.text_muted)
                                 .child(detail.clone()),
+                        )
+                    })
+                    // Remove clicked once: what a second click does.
+                    .when_some(asks.filter(|_| armed), |d, asks| {
+                        d.child(
+                            controls::noted("warning", theme.warning, 13., asks)
+                                .text_body()
+                                .text_color(theme.text_muted),
                         )
                     })
                     .when(owns, |d| d.child(own)),

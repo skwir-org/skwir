@@ -470,3 +470,36 @@ fn a_model_two_lines_say_is_not_removed() {
     assert!(asked.lock().is_empty(), "no line asked to remove it");
     assert!(own.join("words/model.toml").is_file());
 }
+
+/// A model's Remove asks first, saying what it frees and that the model
+/// must be fetched again; one the system put there has no Remove, and
+/// says nothing of it.
+#[test]
+fn a_model_s_remove_says_what_it_does() {
+    let tmp = base();
+    let (app, own, system) = app_with_packs(tmp.path());
+    put(&own, "words");
+    put(&system, "names");
+    let Ok(Outcome::Value(answer)) = app.dispatch(&Invocation::new(LIST)) else {
+        panic!("{LIST} answers a value");
+    };
+    let asks = |id: &str| {
+        answer["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|record| record["id"] == id)
+            .map(|record| record["asks"].clone())
+            .unwrap()
+    };
+    let size = skwir_core::fs::size_words(18).english();
+    assert_eq!(
+        <Words as serde::Deserialize>::deserialize(&asks("words"))
+            .unwrap()
+            .english(),
+        format!(
+            "Removing “Model words” frees {size} in your data folder: it must be fetched again to be used."
+        )
+    );
+    assert!(asks("names").is_null());
+}

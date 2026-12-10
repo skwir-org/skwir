@@ -627,6 +627,9 @@ open_with_package_not_yet = Opening files with an application package is not ava
 # Why fetching a model ended: it was cancelled.
 packs_cancelled = the model's fetch was stopped
 
+# Why a fetch of a model did not begin: the same model is being removed from the user's folder now, by this Skwir or another on this computer.
+packs_fetch_removing = the model is being removed: fetch it once its removal has ended
+
 # Why a fetch of a model did not begin: another fetch of the same model, by another Skwir on this computer, is under way.
 packs_fetch_under_way = the model is being fetched already
 
