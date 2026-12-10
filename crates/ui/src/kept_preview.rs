@@ -6,7 +6,10 @@
 //!
 //! What a preview is and how it rests while kept is the preview's
 //! (`preview::Kept`, `Shell::rest_shown`); this is the keeping alone: which
-//! are kept, in which order, how long, and how much they hold together.
+//! are kept, in which order, how long, and how much they hold together;
+//! and, while the window's frames are traced, how the last files left were
+//! left (`Leaving`), for the frames to say why one come back to is read
+//! again (`frames::again`).
 //! Time is given, never read here, so the order and the sixty seconds are
 //! checked with a clock a test sets.
 
@@ -157,9 +160,99 @@ impl<K: PartialEq, T> Recent<K, T> {
     }
 }
 
+/// How a file was left, or found when come back to: what the window's
+/// frames say of a file read again rather than shown as it was
+/// (`frames::again`), for `just frames-check` to tell why.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Left {
+    /// Kept: read again, it was let go of since (a minute unseen, past
+    /// `COUNT` or `BYTES`, its volume let go of, the panel closed).
+    Kept,
+    /// Still on its way when it was left: nothing whole to keep.
+    NotWhole,
+    /// Asked for and left before the window drew it: a switch made over
+    /// it while it waited, or a step back to the file held.
+    NeverDrawn,
+    /// Shown whole, but not what is kept (a failure, a member gone into,
+    /// the pinned track, a volume being let go of).
+    NotKept,
+    /// Kept, but the file changed since, or is shown otherwise.
+    Changed,
+}
+
+impl Left {
+    /// What the frames say of a file left so and read again.
+    pub(crate) fn why(self) -> &'static str {
+        match self {
+            Left::Kept => "none kept",
+            Left::NotWhole => "left not whole",
+            Left::NeverDrawn => "never drawn",
+            Left::NotKept => "not kept",
+            Left::Changed => "not current",
+        }
+    }
+}
+
+/// How many files left the window remembers how (`Leaving`).
+const LEAVING: usize = 16;
+
+/// The last files left and how (`Left`), the last left first, `LEAVING` at
+/// most: noted only while the frames are traced (frames-check), each once
+/// a switch, never a frame.
+pub(crate) struct Leaving<K> {
+    items: VecDeque<(K, Left)>,
+}
+
+impl<K> Default for Leaving<K> {
+    fn default() -> Self {
+        Leaving {
+            items: VecDeque::new(),
+        }
+    }
+}
+
+impl<K: PartialEq> Leaving<K> {
+    /// `key` left `how`: what was noted of it before goes, and the oldest
+    /// past `LEAVING`.
+    pub(crate) fn note(&mut self, key: K, how: Left) {
+        self.items.retain(|(noted, _)| *noted != key);
+        self.items.push_front((key, how));
+        self.items.truncate(LEAVING);
+    }
+
+    /// How `key` was last left, taken out: it is shown again.
+    pub(crate) fn take(&mut self, key: &K) -> Option<Left> {
+        let at = self.items.iter().position(|(noted, _)| noted == key)?;
+        self.items.remove(at).map(|(_, how)| how)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn how_a_file_was_left_is_said_once_the_last_noted() {
+        let mut leaving = Leaving::default();
+        leaving.note("a", Left::NotWhole);
+        leaving.note("b", Left::Kept);
+        leaving.note("a", Left::NeverDrawn);
+        assert_eq!(leaving.take(&"a"), Some(Left::NeverDrawn), "the last noted");
+        assert_eq!(leaving.take(&"a"), None, "taken once");
+        assert_eq!(leaving.take(&"b").map(Left::why), Some("none kept"));
+        assert_eq!(leaving.take(&"c"), None, "never left");
+    }
+
+    #[test]
+    fn so_many_files_left_are_remembered() {
+        let mut leaving = Leaving::default();
+        for n in 0..=LEAVING {
+            leaving.note(n, Left::Kept);
+        }
+        assert_eq!(leaving.take(&0), None, "the oldest went");
+        assert_eq!(leaving.take(&1), Some(Left::Kept));
+        assert_eq!(leaving.take(&LEAVING), Some(Left::Kept));
+    }
 
     fn keys(recent: &Recent<&'static str, u32>) -> Vec<&'static str> {
         recent.iter().map(|(key, _)| *key).collect()

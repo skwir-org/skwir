@@ -27,6 +27,7 @@ use skwir_core::{CancelToken, EntryId};
 
 use crate::format;
 use crate::icons;
+use crate::kept_preview::Left;
 use crate::keymap;
 use crate::shell::Shell;
 use crate::theme::Theme;
@@ -1508,6 +1509,9 @@ pub struct PreviewState {
     /// minute (`Shell::arm_kept_expiry`), which draws nothing.
     kept: crate::kept_preview::Recent<PreviewKey, Kept>,
     kept_expiry: Option<gpui::Task<()>>,
+    /// How the last files left were left, while the frames are traced:
+    /// what they say of one come back to and read again (`frames::again`).
+    leaving: crate::kept_preview::Leaving<PreviewKey>,
     /// Where a film or a track kept and shown again stood, its player let
     /// go while it was kept: its request opens a player alone, its picture
     /// drawn already (`Shell::take_kept`), sought there once it opens
@@ -1961,6 +1965,7 @@ impl Default for PreviewState {
             settled: 0,
             kept: crate::kept_preview::Recent::default(),
             kept_expiry: None,
+            leaving: crate::kept_preview::Leaving::default(),
             play_from: None,
             page_side: None,
             area: Arc::default(),
@@ -2157,6 +2162,23 @@ impl PreviewState {
             played,
             stand_in_asked: self.stand_in_asked.clone(),
             laid_out_at: self.laid_out_at,
+        }
+    }
+
+    /// `key` left `how`, noted while the frames are traced: what they say
+    /// of it if it is come back to and read again (`frames::again`).
+    fn note_left(&mut self, key: &PreviewKey, how: Left) {
+        if crate::frames::traced() {
+            self.leaving.note(key.clone(), how);
+        }
+    }
+
+    /// The file asked for (`key`) left `how` (`note_left`).
+    fn note_shown_left(&mut self, how: Left) {
+        if crate::frames::traced()
+            && let Some(key) = &self.key
+        {
+            self.leaving.note(key.clone(), how);
         }
     }
 
@@ -3597,6 +3619,10 @@ impl Shell {
         });
         match (after, waiting, switching) {
             (AfterSync::Chain, Some(pending), Some(mut switching)) => {
+                // The next file asked before goes as it was: never drawn.
+                if let Some(key) = switching.key.as_ref() {
+                    self.preview.note_left(key, Left::NeverDrawn);
+                }
                 let mut asked = std::mem::replace(&mut switching.left, pending.next);
                 asked.swap(&mut self.preview);
                 self.let_held_go(window, cx);
@@ -3658,6 +3684,8 @@ impl Shell {
         let Some(back) = pending.back.take() else {
             return;
         };
+        // The next file's state goes, never drawn.
+        self.preview.note_shown_left(Left::NeverDrawn);
         self.cancel_pending_preview();
         self.let_held_go(window, cx);
         pending.next.swap(&mut self.preview);
@@ -3703,6 +3731,11 @@ impl Shell {
         // Whole, the file left is found again by a step back to it.
         let back = (key.is_some() && self.preview.phase == PreviewPhase::Idle)
             .then(|| self.preview.back(played));
+        if let Some(key) = key.as_ref()
+            && back.is_none()
+        {
+            self.preview.note_left(key, Left::NotWhole);
+        }
         let mut left = self.fresh_showing();
         left.swap(&mut self.preview);
         self.preview.switching = Some(Switching {
@@ -4552,9 +4585,19 @@ impl Shell {
         }
         if self.take_kept(&key, &version, &entry, window, cx) {
             self.name_as_reached(here, &entry, &key);
-        } else if !self.take_ahead(&key, &version, window, cx) {
-            let book = self.preview.book_text_size(&cx.global::<Theme>().sizes);
-            self.preview_request(&key, &version, &entry, book);
+        } else {
+            // A file come back to, read again: the frames say why (how it
+            // was left, `kept_preview::Left`), for frames-check.
+            let left = self.preview.leaving.take(&key);
+            if !self.take_ahead(&key, &version, window, cx) {
+                if let Some(left) = left
+                    && let Some(name) = key.path.file_name()
+                {
+                    crate::frames::again(&name.to_string_lossy(), left.why());
+                }
+                let book = self.preview.book_text_size(&cx.global::<Theme>().sizes);
+                self.preview_request(&key, &version, &entry, book);
+            }
         }
         false
     }
@@ -6269,8 +6312,10 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> bool {
         if !self.keeps(&key) {
+            self.preview.note_left(&key, Left::NotKept);
             return false;
         }
+        self.preview.note_left(&key, Left::Kept);
         let play_from = self.rest_shown(window, cx);
         let bytes = self.preview.weight();
         let mut showing = self.fresh_showing();
@@ -6373,6 +6418,7 @@ impl Shell {
         let Some(kept) = kept else {
             return false;
         };
+        self.preview.leaving.take(key);
         let wanted = self.stand_ins_wanted();
         let folder = entry
             .is_dir()
@@ -6383,6 +6429,7 @@ impl Shell {
             && self.preview.nested.is_empty()
             && self.preview.descend.is_none();
         if !current {
+            self.preview.note_left(key, Left::Changed);
             self.let_kept_go(vec![kept]);
             self.arm_kept_expiry(cx);
             return false;

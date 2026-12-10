@@ -24,9 +24,17 @@ changes for a while are checked:
   no "Loading…", no other file); what streams (a search) shows as it
   comes, never going back;
 - each pane and the preview change in the same frame;
-- a file shown before and after is not read again (no preview asked);
+- a file shown before and after is not read again (no preview asked;
+  the window says why one is, `frames::again`: left not whole, never
+  drawn, none kept, not kept, not current);
 - no row is drawn with its icon unknown or its picture unread, once the
   folder's files show.
+
+A step starts once the window answered what the check did before it with
+a frame and went quiet (`settled`): a window that stops drawing while it
+takes commands fails the pass, "no frame since …", rather than a step
+starting from a state never drawn. A step coming back to a file kept
+starts once that file was drawn whole (`whole`).
 
 A frame says the window's hold it is drawn in (`hold`, counted from the
 start) and whether that hold ended past its time (`past_hold`): only past
@@ -226,8 +234,12 @@ class Window:
         self.read_at = 0
         self.frames = []
         self.asked = []
-        # When the check last did something to the window (`settled`).
+        # Files come back to and read again, and why (`frames::again`).
+        self.again = []
+        # When the check last did something to the window (`settled`), and
+        # what, with the frames drawn before it, until a frame answers it.
         self.acted = 0.0
+        self.waiting = None
 
     def env(self):
         drop = {"WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "AT_SPI_BUS_ADDRESS"}
@@ -301,7 +313,8 @@ class Window:
         self.log = self.root / "skwir.log"
         self.log.write_text("")
         self.read_at = 0
-        self.frames, self.asked = [], []
+        self.frames, self.asked, self.again = [], [], []
+        self.waiting = None
         if self.portal:
             self.portal.restart()
         slow = {"SKWIR_SLOW_WORKERS": self.slow} if self.slow else None
@@ -332,6 +345,9 @@ class Window:
             if "asked" in said:
                 said["at"] = len(self.frames)
                 self.asked.append(said)
+            elif "again" in said:
+                said["at"] = len(self.frames)
+                self.again.append(said)
             else:
                 said["seen"] = time.time()
                 self.frames.append(said)
@@ -345,11 +361,21 @@ class Window:
             time.sleep(0.05)
         return False
 
-    def settled(self):
+    def acting(self, what):
+        """The check does `what` to the window now: the frames drawn so far
+        are before it (`settled`)."""
+        self.read()
+        self.waiting = (what, len(self.frames))
+
+    def settled(self, drawn=True):
         """Frames until what is drawn has not changed for `QUIET` since the
         check last acted (`acted`: a start, a command, a key): at once
         where it has not since the last settle, the time waited then not
-        waited again before a step."""
+        waited again before a step. Once the window drew a frame since
+        then: a window that stops drawing while it takes commands (a
+        machine starved, 2026-12-10) is quiet too, and what follows would
+        start from a state never drawn. No frame by `LONGEST` fails, but
+        where the action may change nothing drawn (`drawn` false)."""
         started = time.time()
         while time.time() - started < LONGEST:
             self.read()
@@ -360,10 +386,27 @@ class Window:
                 if now != last:
                     changed = max(changed, frame["seen"])
                     last = now
-            if time.time() - changed >= QUIET:
+            answered = not drawn or self.waiting is None or len(self.frames) > self.waiting[1]
+            if answered and time.time() - changed >= QUIET:
+                self.waiting = None
                 return
             time.sleep(0.05)
+        if self.waiting is not None and len(self.frames) <= self.waiting[1]:
+            fail(f"no frame since {self.waiting[0]} ({time.time() - self.acted:.1f} s): the "
+                 f"window drew nothing after it, though it takes commands (a stall)")
         fail("the window never settled")
+
+    def whole(self, name):
+        """Until the preview draws `name` whole: its content, not a wait
+        for it, nor the file left held. A file left is kept only so
+        (ADR-163, 5): a step coming back to it starts from there."""
+        def drawn():
+            p = self.frames[-1]["preview"] if self.frames else {}
+            return (p.get("open") and p.get("file") == name and not p.get("held")
+                    and p.get("body") not in ("loading", "placeholder", "empty"))
+        if not self.until(drawn, LONGEST):
+            fail(f"{name} never drawn whole: the last frame drew "
+                 f"{preview_of(self.frames[-1]) if self.frames else 'nothing'}")
 
     def kept_look(self):
         """Whether the look the desktop said is kept in the cache for the
@@ -376,6 +419,7 @@ class Window:
     def select(self, name):
         """`name` selected once the pane lists it."""
         deadline = time.time() + 15
+        self.acting(f"selecting {name}")
         while True:
             run = subprocess.run([self.args.skwir, "cmd", "select",
                                   json.dumps({"names": [name]})],
@@ -397,6 +441,7 @@ class Window:
         if not wid:
             fail("no window to press keys in")
         subprocess.run([xdotool, "windowfocus", "--sync", wid[0]], env=env, check=True)
+        self.acting(f"pressing {key}")
         subprocess.run([xdotool, "key", "--window", wid[0], key], env=env, check=True)
         self.acted = time.time()
 
@@ -404,6 +449,7 @@ class Window:
         argv = [self.args.skwir, "cmd", command]
         if args is not None:
             argv.append(json.dumps(args))
+        self.acting(f"`{command}`")
         run = subprocess.run(argv, env=self.env(), capture_output=True, text=True,
                              timeout=60)
         if run.returncode != 0:
@@ -445,6 +491,7 @@ class Window:
                              "clientInfo": {"name": "frames-check", "version": "1"}}})
             answer(0)
             send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+            self.acting("the quick steps")
             started = time.time()
             for number, call in enumerate(calls, start=1):
                 if callable(call):
@@ -600,9 +647,11 @@ ANY = object()
 
 
 class Step:
-    def __init__(self, name, before, frames, asked, first=0):
+    def __init__(self, name, before, frames, asked, first=0, again=()):
         self.name, self.before, self.frames, self.asked = name, before, frames, asked
         self.first = first
+        # Why a file come back to was read again, as the window said.
+        self.again = list(again)
         self.after = frames[-1] if frames else before
         self.faults = []
         self.notes = []
@@ -703,11 +752,13 @@ class Step:
         if read_again is not None:
             again = [a["asked"] for a in self.asked if a["asked"] == read_again]
             if again:
+                why = "; ".join(a["why"] for a in self.again if a["again"] == read_again)
                 asked = ", ".join(f'{a["asked"]} (frame {a["at"] - self.first + 1})'
                                   for a in self.asked)
                 holds = runs([(f.get("hold", 0) - self.before.get("hold", 0), bool(f.get("past_hold")))
                               for f in self.frames])
-                self.faults.append(f"{read_again} read again ({len(again)}×); asked: {asked}; "
+                self.faults.append(f"{read_again} read again ({len(again)}×"
+                                   f"{', ' + why if why else ''}); asked: {asked}; "
                                    f"previews drawn: {runs([preview_of(self.before)] + [preview_of(f) for f in self.frames])}; "
                                    f"holds (begun in the step, past): {holds}")
         if icons:
@@ -776,13 +827,15 @@ class Step:
             self.faults.append("ended elsewhere: " + "; ".join(wrong))
 
 
-def act(w, name, do):
+def act(w, name, do, drawn=True):
+    """`do`, a step: what it drew, from the frame before it. `drawn` false:
+    it may change nothing drawn (a step back within the hold)."""
     w.settled()
     before = w.frames[-1]
-    count, asked = len(w.frames), len(w.asked)
+    count, asked, again = len(w.frames), len(w.asked), len(w.again)
     do()
-    w.settled()
-    return Step(name, before, w.frames[count:], w.asked[asked:], count)
+    w.settled(drawn)
+    return Step(name, before, w.frames[count:], w.asked[asked:], count, w.again[again:])
 
 
 def fixture(files):
@@ -971,7 +1024,7 @@ def run_steps(w, f1, f2, far, kinds, quick):
     steps.append(act(w, "a file and back to it within the hold",
                      lambda: w.quick(("select", {"names": ["long.txt"]}),
                                      w.asks("long.txt"),
-                                     ("select", {"names": ["a.md"]})))
+                                     ("select", {"names": ["a.md"]})), drawn=False)
                  .check({"rows": 2, "first": "a.md", "file": "a.md"}, read_again="a.md",
                         asks="long.txt", one_hold=True))
     # A file asked for, then a search with nothing selected within the
@@ -1014,15 +1067,21 @@ def run_steps(w, f1, f2, far, kinds, quick):
                                f"({step.frames[0]['preview'].get('file')})")
         return step
 
+    # Each file is left drawn whole (`whole`), as a preview is kept only so:
+    # left on its way, or never drawn (a machine slow to draw), it is read
+    # again by design (2026-12-10).
     for name in ("notes.txt", "rows.txt", "page.md", "dot.png", "doc.pdf"):
         go(kept, select=name)
+        w.whole(name)
         w.select("other.txt")
         w.settled()
+        w.whole("other.txt")
         steps.append(kept_drawn(act(w, f"{name} selected again, kept",
                                     lambda name=name: w.select(name))
                                 .check(in_kept | {"file": name}, read_again=name,
                                        at_once=True), name))
     go(kept, select="page.md")
+    w.whole("page.md")
     w.cmd("navigate", {"location": str(kept / "sub")})
     w.settled()
     steps.append(kept_drawn(act(w, "back to a file kept", lambda: w.cmd("back"))
@@ -1056,9 +1115,9 @@ def keys_steps(w):
     w.select("a.md")
     w.settled()
 
-    def step(name, key, part, outlined=True):
+    def step(name, key, part, outlined=True, drawn=True):
         w.press(key)
-        w.settled()
+        w.settled(drawn)
         last = w.frames[-1]
         got = (last.get("keys"), last.get("outlined"))
         results.append((name, got == (part, outlined), f"{got}, wanted {(part, outlined)}"))
@@ -1073,7 +1132,7 @@ def keys_steps(w):
     step("F6: the preview", "F6", "preview")
     step("F6: the sidebar", "F6", "sidebar")
     step("F6: the files again", "F6", "files")
-    step("Alt+M with nothing to play: stays", "alt+m", "files")
+    step("Alt+M with nothing to play: stays", "alt+m", "files", drawn=False)
     return results
 
 

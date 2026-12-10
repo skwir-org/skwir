@@ -162,6 +162,15 @@ folder gone to is filled) and the held preview of 2026-12-06
    where no engine is started, failed one run in ten or fifteen here and
    never on GitHub's runner, which has none. A search an engine answers,
    its start included, is `just skwird-check`'s (ADR-150, 11).
+   A step starts once the window answered the check's last action with a
+   frame and went quiet (amended 2026-12-10): a window that stops drawing
+   while it takes commands (seen once under heavy load, for seconds) is
+   quiet too, and a step from there started from a state never drawn; it
+   now fails the pass, "no frame since …". A step coming back to a file
+   kept starts once that file was drawn whole, as a preview is kept only
+   so. A file come back to and read again says why (`frames::again`:
+   left not whole, never drawn, none kept, not kept, not current), which
+   a failure of the check repeats.
 
 ## Consequences
 

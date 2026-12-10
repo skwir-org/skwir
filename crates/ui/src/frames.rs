@@ -96,6 +96,20 @@ pub(crate) fn asked(name: &str) {
     }
 }
 
+/// A file come back to read again rather than shown as it was drawn, and
+/// why (`kept_preview::Left::why`): said once, just before it is asked
+/// for (`asked`), for the check to tell a step's precondition missed (the
+/// file left never drawn, or not whole) from a preview kept and lost.
+pub(crate) fn again(name: &str, why: &str) {
+    if traced() {
+        tracing::trace!(
+            target: "skwir_ui::frames",
+            "{}",
+            serde_json::json!({ "again": name, "why": why })
+        );
+    }
+}
+
 /// What a pane draws.
 #[derive(serde::Serialize)]
 pub(crate) struct Pane {
