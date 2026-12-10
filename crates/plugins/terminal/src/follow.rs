@@ -1,11 +1,14 @@
 //! The terminal and the pane shown keep to the same folder, as in Dolphin.
 //!
 //! Pane to terminal: when the pane goes elsewhere, the plugin types a `cd`
-//! for the user, but only while the shell itself has the terminal (its
-//! process group is the foreground one): a `cd` typed into an editor would
-//! be text in a file. A folder asked for while a program runs is caught up
-//! with when the shell has the terminal back. What the user had typed at
-//! the prompt and not run is put back after the `cd` (`cd_line`), on Unix.
+//! for the user, but only at an empty prompt (`Line`): the shell itself
+//! has the terminal (its process group is the foreground one; a `cd`
+//! typed into an editor would be text in a file), nothing has been typed
+//! there since the user's last Enter or Ctrl+C, and its line editor reads
+//! (the session's `at_prompt`). A line the user typed and did not run is
+//! never edited: the folder the pane went to is held (`Follow::wanted`)
+//! and typed once that line is run or cleared, as one asked for while a
+//! program runs is caught up with when the shell has the terminal back.
 //!
 //! Terminal to pane: after the shell's output, the plugin reads the shell's
 //! working directory from the system (`/proc/<pid>/cwd`: no shell
@@ -21,9 +24,9 @@ use std::path::{Path, PathBuf};
 pub enum Family {
     /// sh, zsh and their kin: `'\''` closes, escapes and reopens.
     Posix,
-    /// bash: quoted as `Posix`. Its line editor, readline, takes Home and
-    /// End in its emacs mode and in vi's insert mode alike; vi's types
-    /// Ctrl+A and Ctrl+E as text.
+    /// bash: quoted as `Posix`. Its line editor, readline, takes End in its
+    /// emacs mode and in vi's insert mode alike; vi's types Ctrl+E as
+    /// text.
     Bash,
     /// fish: inside single quotes a backslash escapes `'` and itself.
     Fish,
@@ -104,47 +107,95 @@ pub fn word(family: Family, path: &Path) -> Option<String> {
     })
 }
 
-/// The keys that take `family`'s shell to `dir`, the `cd` run alone, and
-/// what was typed at the prompt put back after it. `None` for a path a
-/// shell line cannot carry (`word`).
+/// The keys that take `family`'s shell to `dir`: the `cd` and Enter, a
+/// space first, which keeps it out of the history of shells that honour
+/// that. `None` for a path a shell line cannot carry (`word`).
 ///
-/// On Unix, keys of the line editor's emacs mode, written at once: what
-/// follows the `cd` waits in the terminal for the next prompt, and a key
-/// the user types meanwhile comes after it.
-/// - To the end of the line from its start (Ctrl+A Ctrl+E; bash's Home
-///   End), never from its end, where fish and zsh-autosuggestions would
-///   take the suggestion shown into the line.
-/// - [`MARK`] typed there, then Ctrl+U, which kills the line into the
-///   editor's kill ring: never an empty kill, which kills nothing and
-///   leaves an older one to be yanked back.
-/// - The `cd` and Enter, a space first, which keeps it out of the history
-///   of shells that honour that.
-/// - Ctrl+Y at the next prompt, which yanks the line back, and Backspace
-///   (0x7f, as the key sends it), which takes [`MARK`] away.
-///
-/// The cursor comes back at the end of the line, and the kill ring holds
-/// one line more. A shell with no line editor (dash) has the terminal's
-/// own: Ctrl+U clears that line, Ctrl+Y and Backspace cancel out in the
-/// next, and what was typed is lost, as are lines in zsh's and fish's vi
-/// modes. On Windows, Escape, which clears the line in `cmd` and in
-/// PowerShell's line editor; neither keeps what it cleared for a key to
-/// put back.
+/// Typed only at a prompt the user left empty (`Line`), so nothing the
+/// user typed is there. Before the `cd`, Ctrl+E Ctrl+U (End Ctrl+U for
+/// bash, whose vi insert mode types Ctrl+E as text) clears what the shell
+/// filled the prompt with itself (zsh's push-line, a `print -z`) in emacs
+/// keys; zsh's vi keys kill only back to where insert began, which leaves
+/// such a line (ADR-019's limits). At an empty prompt they do nothing in
+/// either. PowerShell's line, typed on Unix alone, is the `Set-Location`
+/// alone: Escape is a prefix of its emacs keys there. Off Unix nothing is
+/// typed yet, as who has the terminal is not known there (ADR-035);
+/// `cmd`'s line keeps the Escape that clears it.
 pub fn cd_line(family: Family, dir: &Path) -> Option<Vec<u8>> {
     let dir = word(family, dir)?;
     let line = match family {
-        Family::Posix | Family::Fish => format!("\x01\x05{MARK}\x15 cd {dir}\r\x19\x7f"),
-        Family::Bash => format!("\x1b[H\x1b[F{MARK}\x15 cd {dir}\r\x19\x7f"),
-        Family::PowerShell => format!("\x1b Set-Location -LiteralPath {dir}\r"),
+        Family::Posix | Family::Fish => format!("\x05\x15 cd {dir}\r"),
+        Family::Bash => format!("\x1b[F\x15 cd {dir}\r"),
+        Family::PowerShell => format!(" Set-Location -LiteralPath {dir}\r"),
         Family::Cmd => format!("\x1b cd /d {dir}\r"),
     };
     Some(line.into_bytes())
 }
 
-/// The mark `cd_line` types at the end of the line before killing it: one
-/// byte (Backspace takes one byte away under a C locale), which no line
-/// editor acts on as it is typed, and which a line in the history or a
-/// completion rarely goes on with.
-const MARK: char = '#';
+/// The line at the shell's prompt, as the keys the plugin sent for the
+/// user while the shell had the terminal left it: empty after an Enter or
+/// Ctrl+C, typed after any other key, a paste, or paths typed
+/// (`ui.terminal_paths`); of bytes holding an Enter, what follows the last
+/// one decides. Keys sent while a program has the terminal are the
+/// program's, and are not looked at.
+///
+/// An Enter after zsh's push-line (Alt+Q) leaves the prompt typed, as zsh
+/// fills it again with the line pushed; bash's Ctrl+O and zsh's
+/// accept-and-hold (Alt+A) run the line and fill the next prompt, and
+/// leave it typed as any key does. An Enter leaves the line waiting for
+/// the shell to answer (with output) before it is empty: until the shell
+/// has read it, a `cd` typed would come after it, read by whatever the
+/// line starts.
+#[derive(Debug, Default)]
+pub struct Line {
+    typed: Typed,
+    /// The last byte was an Escape: the next is a key with Alt.
+    escape: bool,
+    /// An Enter typed that the shell has not answered yet.
+    unanswered: bool,
+}
+
+/// What was typed since the last Enter or Ctrl+C.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Typed {
+    #[default]
+    Nothing,
+    Keys,
+    /// Keys, zsh's push-line among them: the prompt after the next Enter
+    /// or Ctrl+C is filled again.
+    Pushed,
+}
+
+impl Line {
+    /// Bytes sent to the shell for the user.
+    pub fn keys(&mut self, bytes: &[u8]) {
+        for &byte in bytes {
+            match byte {
+                b'\r' | 0x03 => {
+                    self.typed = match self.typed {
+                        Typed::Pushed => Typed::Keys,
+                        Typed::Nothing | Typed::Keys => Typed::Nothing,
+                    };
+                    self.unanswered |= byte == b'\r';
+                }
+                b'q' | b'Q' if self.escape => self.typed = Typed::Pushed,
+                _ if self.typed == Typed::Nothing => self.typed = Typed::Keys,
+                _ => {}
+            }
+            self.escape = byte == 0x1b;
+        }
+    }
+
+    /// The shell wrote something: an Enter typed before was read.
+    pub fn answered(&mut self) {
+        self.unanswered = false;
+    }
+
+    /// Whether the prompt is empty, as far as the keys tell.
+    pub fn is_empty(&self) -> bool {
+        self.typed == Typed::Nothing && !self.unanswered
+    }
+}
 
 /// What the plugin typed and what it saw, to tell the user's `cd` from its
 /// own.
@@ -155,7 +206,8 @@ pub struct Follow {
     /// The folders the plugin typed a `cd` to and has not seen reached,
     /// oldest first.
     typed: VecDeque<PathBuf>,
-    /// A folder the pane went to while a program had the terminal.
+    /// A folder the pane went to while the shell was not at an empty
+    /// prompt: a program had the terminal, or a line was typed.
     wanted: Option<PathBuf>,
     /// The user's changes of directory, counted.
     pub moved: u64,
@@ -178,14 +230,14 @@ impl Follow {
     }
 
     /// The pane shows `dir`. Returns the folder to type a `cd` to now, if
-    /// any: the shell must have the terminal (`foreground`) and be
-    /// elsewhere.
-    pub fn pane_at(&mut self, dir: PathBuf, foreground: bool) -> Option<PathBuf> {
+    /// any: the shell must wait at an empty prompt (`ready`) and be
+    /// elsewhere; else it is held until it does.
+    pub fn pane_at(&mut self, dir: PathBuf, ready: bool) -> Option<PathBuf> {
         if self.seen.as_deref() == Some(dir.as_path()) && self.typed.is_empty() {
             self.wanted = None;
             return None;
         }
-        if !foreground {
+        if !ready {
             self.wanted = Some(dir);
             return None;
         }
@@ -200,6 +252,11 @@ impl Follow {
         self.type_cd(dir)
     }
 
+    /// Whether a folder waits for the shell to be at an empty prompt.
+    pub fn wants(&self) -> bool {
+        self.wanted.is_some()
+    }
+
     fn type_cd(&mut self, dir: PathBuf) -> Option<PathBuf> {
         if self.typed.back() == Some(&dir) {
             return None;
@@ -211,11 +268,12 @@ impl Follow {
         Some(dir)
     }
 
-    /// The shell was seen in `cwd`, having the terminal or not. Returns a
-    /// folder to type a `cd` to: one the pane went to while a program ran,
-    /// once the shell has the terminal back. Each such folder is typed
-    /// once, so a `cd` that fails is not retried after every prompt.
-    pub fn shell_at(&mut self, cwd: &Path, foreground: bool) -> Option<PathBuf> {
+    /// The shell was seen in `cwd`, at an empty prompt (`ready`) or not.
+    /// Returns a folder to type a `cd` to: one the pane went to while a
+    /// program ran or a line was typed, once the shell waits at an empty
+    /// prompt again. Each such folder is typed once, so a `cd` that fails
+    /// is not retried after every prompt.
+    pub fn shell_at(&mut self, cwd: &Path, ready: bool) -> Option<PathBuf> {
         if let Some(reached) = self.typed.iter().rposition(|dir| dir == cwd) {
             // One of ours, and every one typed before it is behind us, even
             // when the shell went through them between two looks and came
@@ -228,7 +286,7 @@ impl Follow {
             self.wanted = None;
         }
         self.seen = Some(cwd.to_owned());
-        if !foreground {
+        if !ready {
             return None;
         }
         let wanted = self.wanted.take()?;
@@ -243,19 +301,19 @@ mod tests {
     #[test]
     fn a_cd_line_quotes_for_its_shell() {
         let dir = Path::new("/tmp/it's a \\ dir");
-        // To the end from the start, `#`, killed; the `cd`; yanked back,
-        // the `#` taken away.
+        // To the end, what is there killed, the `cd` and Enter: nothing
+        // else, no key left for the next prompt.
         assert_eq!(
             cd_line(Family::Posix, dir).unwrap(),
-            b"\x01\x05#\x15 cd '/tmp/it'\\''s a \\ dir'\r\x19\x7f"
+            b"\x05\x15 cd '/tmp/it'\\''s a \\ dir'\r"
         );
         assert_eq!(
             cd_line(Family::Bash, dir).unwrap(),
-            b"\x1b[H\x1b[F#\x15 cd '/tmp/it'\\''s a \\ dir'\r\x19\x7f"
+            b"\x1b[F\x15 cd '/tmp/it'\\''s a \\ dir'\r"
         );
         assert_eq!(
             cd_line(Family::Fish, dir).unwrap(),
-            b"\x01\x05#\x15 cd '/tmp/it\\'s a \\\\ dir'\r\x19\x7f"
+            b"\x05\x15 cd '/tmp/it\\'s a \\\\ dir'\r"
         );
         assert!(cd_line(Family::Posix, Path::new("relative")).is_none());
         assert!(cd_line(Family::Bash, Path::new("/a\nrm -rf b")).is_none());
@@ -313,7 +371,7 @@ mod tests {
         );
         assert_eq!(
             cd_line(Family::PowerShell, Path::new("/m/Jo’s Music")).unwrap(),
-            "\x1b Set-Location -LiteralPath '/m/Jo’’s Music'\r".as_bytes()
+            " Set-Location -LiteralPath '/m/Jo’’s Music'\r".as_bytes()
         );
     }
 
@@ -322,7 +380,7 @@ mod tests {
         let dir = Path::new(r"C:\Users\it's a dir");
         assert_eq!(
             cd_line(Family::PowerShell, dir).unwrap(),
-            b"\x1b Set-Location -LiteralPath 'C:\\Users\\it''s a dir'\r"
+            b" Set-Location -LiteralPath 'C:\\Users\\it''s a dir'\r"
         );
         assert_eq!(
             cd_line(Family::Cmd, dir).unwrap(),
@@ -333,9 +391,11 @@ mod tests {
         assert!(cd_line(Family::PowerShell, Path::new(r"\\server\share")).is_some());
         assert_eq!(family("pwsh.exe"), Some(Family::PowerShell));
         assert_eq!(family("/usr/bin/pwsh"), Some(Family::PowerShell));
+        // No Escape on Unix, the only place it is typed: there it is a
+        // prefix of the emacs keys of PowerShell's line editor.
         assert_eq!(
             cd_line(Family::PowerShell, Path::new("/home/me")).unwrap(),
-            b"\x1b Set-Location -LiteralPath '/home/me'\r"
+            b" Set-Location -LiteralPath '/home/me'\r"
         );
         assert_eq!(family("cmd.exe"), Some(Family::Cmd));
     }
@@ -375,6 +435,76 @@ mod tests {
         // The cd failed (no permission): it is not typed again.
         assert_eq!(follow.shell_at(Path::new("/home"), true), None);
         assert_eq!(follow.moved, 0);
+    }
+
+    #[test]
+    fn a_line_is_empty_after_enter_answered_or_ctrl_c() {
+        let mut line = Line::default();
+        assert!(line.is_empty());
+        line.keys(b"rm -r build");
+        assert!(!line.is_empty());
+        // Enter: empty once the shell answers.
+        line.keys(b"\r");
+        assert!(!line.is_empty(), "not read yet");
+        line.answered();
+        assert!(line.is_empty());
+        // What follows the last Enter decides: a paste of two lines.
+        line.keys(b"echo one\recho two");
+        line.answered();
+        assert!(!line.is_empty());
+        line.keys(b"\x03");
+        assert!(line.is_empty(), "Ctrl+C drops the line");
+        // A bracketed paste, line ends and all, is typed, not run.
+        line.keys(b"\x1b[200~echo one\recho two\r\x1b[201~");
+        line.answered();
+        assert!(!line.is_empty());
+        line.keys(b"\x03");
+        // An arrow (the history), Ctrl+O, Alt+A: typed.
+        for keys in [&b"\x1b[A"[..], b"\x0f", b"\x1ba"] {
+            let mut line = Line::default();
+            line.keys(keys);
+            assert!(!line.is_empty(), "{keys:?}");
+        }
+    }
+
+    #[test]
+    fn zsh_push_line_fills_the_prompt_after_the_next_enter() {
+        let mut line = Line::default();
+        // Alt+Q pushes the line; another is typed and run.
+        line.keys(b"rm -r build");
+        line.keys(b"\x1bq");
+        line.keys(b"ls\r");
+        line.answered();
+        assert!(!line.is_empty(), "the line pushed is back");
+        line.keys(b"\r");
+        line.answered();
+        assert!(line.is_empty());
+        // Escape, then the key: the same.
+        line.keys(b"\x1b");
+        line.keys(b"Q\r");
+        line.answered();
+        assert!(!line.is_empty());
+    }
+
+    #[test]
+    fn a_line_typed_holds_the_pane_s_folder_until_it_is_run() {
+        let mut follow = Follow::starting_in("/home".into());
+        // The prompt holds a line: nothing typed, the folder held.
+        assert_eq!(follow.pane_at("/a".into(), false), None);
+        assert!(follow.wants());
+        // The line runs where it was typed; the shell answers.
+        assert_eq!(follow.shell_at(Path::new("/home"), false), None);
+        // At an empty prompt again: the shell follows.
+        assert_eq!(follow.shell_at(Path::new("/home"), true), Some("/a".into()));
+        assert!(!follow.wants());
+        assert_eq!(follow.shell_at(Path::new("/a"), true), None);
+        assert_eq!(follow.moved, 0);
+        // A line that moved the shell is the user's: the pane follows it,
+        // and what it wanted before is forgotten.
+        assert_eq!(follow.pane_at("/b".into(), false), None);
+        assert_eq!(follow.shell_at(Path::new("/c"), true), None);
+        assert_eq!(follow.moved, 1);
+        assert!(!follow.wants());
     }
 
     #[test]

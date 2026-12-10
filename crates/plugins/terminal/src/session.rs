@@ -53,6 +53,12 @@ const HIDDEN_INTERVAL: Duration = Duration::from_millis(250);
 /// it floods in, every word of every new line would be a path to check.
 /// Once it pauses, the screen is published again with them.
 const QUIET: Duration = Duration::from_millis(60);
+/// How long the terminal must be still (nothing written, nothing typed)
+/// before a `cd` is typed at what looks like an empty prompt: the shell
+/// has done what follows an Enter it answered (its line editor leaving the
+/// terminal, a program taking it), which a look between the two would
+/// miss.
+const SETTLE: Duration = Duration::from_millis(100);
 
 /// How a terminal is started, from the plugin's settings.
 #[derive(Clone, Debug)]
@@ -71,8 +77,19 @@ struct State {
     inputs: Vec<Input>,
     /// The engine has news: output was parsed, the title changed.
     dirty: bool,
+    /// When output last came from the shell or a program it runs, since
+    /// the session's thread last looked.
+    wrote: Option<Instant>,
     exited: bool,
     stopped: bool,
+}
+
+impl State {
+    /// The terminal's program wrote: its output was parsed.
+    fn output(&mut self) {
+        self.dirty = true;
+        self.wrote = Some(Instant::now());
+    }
 }
 
 /// What the session's threads share with the engine's listener and with
@@ -117,14 +134,14 @@ impl EventListener for Listener {
     fn send_event(&self, event: Event) {
         let shared = &self.0;
         match event {
-            Event::Wakeup | Event::MouseCursorDirty => shared.with_state(|s| s.dirty = true),
+            Event::Wakeup | Event::MouseCursorDirty => shared.with_state(State::output),
             Event::Title(title) => {
                 *shared.title.lock() = title;
-                shared.with_state(|s| s.dirty = true);
+                shared.with_state(State::output);
             }
             Event::ResetTitle => {
                 shared.title.lock().clear();
-                shared.with_state(|s| s.dirty = true);
+                shared.with_state(State::output);
             }
             // Answers the terminal owes the program: device attributes,
             // cursor position, the colours and size it asks about.
@@ -406,6 +423,10 @@ pub(crate) fn open(
         follow_on: Arc::clone(&options.follow),
         cwd: Some(spawn.dir.clone()),
         follow: Follow::starting_in(spawn.dir),
+        line: follow::Line::default(),
+        editor: Editor::default(),
+        stirred: Instant::now(),
+        recheck: None,
         // A path found to lead somewhere is a link more to publish.
         links: links::Finder::new(move || found.with_state(|state| state.dirty = true)),
         shown: true,
@@ -438,6 +459,34 @@ fn last_written<T>(term: &Term<T>) -> Line {
     line
 }
 
+/// The strongest sign seen that the shell's line editor reads a line,
+/// learned from the shell at its prompts: what tells its prompt from a
+/// command it runs that has the terminal (`read`, `$(head -n1)`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+enum Editor {
+    /// None seen: the terminal's own line (dash), a prompt whenever the
+    /// shell has the terminal.
+    #[default]
+    None,
+    /// The terminal out of its canonical mode while it reads (mksh, ksh,
+    /// yash, PowerShell, bash without bracketed paste).
+    Raw,
+    /// Bracketed paste on while it reads (bash, zsh, fish), off as soon as
+    /// it takes a line.
+    Paste,
+}
+
+/// Whether the shell waits at an empty prompt, where a `cd` may be typed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Prompt {
+    Ready,
+    /// It looks so: ready once the terminal is still until then.
+    Settling(Instant),
+    /// A line is typed, a program has the terminal, or the shell runs a
+    /// command.
+    Busy,
+}
+
 /// The session's thread.
 struct Worker {
     shared: Arc<Shared>,
@@ -447,6 +496,14 @@ struct Worker {
     family: Option<follow::Family>,
     follow_on: Arc<AtomicBool>,
     follow: Follow,
+    /// The prompt's line, as the user's keys left it.
+    line: follow::Line,
+    editor: Editor,
+    /// When the terminal last moved: output, or bytes sent to it.
+    stirred: Instant,
+    /// When to look at the shell again for a folder held while it looked
+    /// at its prompt (`Prompt::Settling`), output or none.
+    recheck: Option<Instant>,
     /// Where the shell is, as last read: what paths printed now are read
     /// from.
     cwd: Option<PathBuf>,
@@ -474,18 +531,34 @@ impl Worker {
                 let mut state = self.shared.state.lock();
                 loop {
                     pending |= std::mem::take(&mut state.dirty);
+                    if let Some(at) = state.wrote.take() {
+                        self.stirred = self.stirred.max(at);
+                        self.line.answered();
+                    }
                     if state.stopped || !state.inputs.is_empty() {
                         break;
                     }
-                    if !pending && self.unread && self.shown {
-                        // Read for links once output pauses.
-                        if self.shared.nudge.wait_for(&mut state, QUIET).timed_out() {
-                            pending = true;
-                        }
-                        continue;
-                    }
                     if !pending {
-                        self.shared.nudge.wait(&mut state);
+                        let now = Instant::now();
+                        if self.recheck.is_some_and(|at| at <= now) {
+                            // A folder held: looked at again, as after
+                            // output.
+                            self.recheck = None;
+                            pending = true;
+                            continue;
+                        }
+                        // Read for links once output pauses.
+                        let quiet = (self.unread && self.shown).then(|| now + QUIET);
+                        match quiet.into_iter().chain(self.recheck).min() {
+                            Some(until) => {
+                                if self.shared.nudge.wait_until(&mut state, until).timed_out()
+                                    && quiet == Some(until)
+                                {
+                                    pending = true;
+                                }
+                            }
+                            None => self.shared.nudge.wait(&mut state),
+                        }
                         continue;
                     }
                     let since = published.elapsed();
@@ -548,14 +621,94 @@ impl Worker {
         false
     }
 
+    /// Whether the terminal is out of its canonical mode, as a line editor
+    /// (or a full-screen program) sets it: the controller's answer is the
+    /// terminal's.
+    #[cfg(unix)]
+    fn terminal_raw(&self) -> bool {
+        use rustix::termios::LocalModes;
+        rustix::termios::tcgetattr(&self.controller)
+            .is_ok_and(|modes| !modes.local_modes.contains(LocalModes::ICANON))
+    }
+
+    #[cfg(not(unix))]
+    #[allow(clippy::unused_self)]
+    fn terminal_raw(&self) -> bool {
+        false
+    }
+
+    /// Whether the shell waits at an empty prompt, where a `cd` may be
+    /// typed: it has the terminal, nothing is typed there (`Line`), its
+    /// line editor reads (as it showed at its prompts: `Editor`), and the
+    /// terminal has been still for `SETTLE`.
+    fn at_prompt(&mut self) -> Prompt {
+        // A full-screen program has the alternate screen, in the shell's
+        // own process group too: PowerShell runs its programs there.
+        let mode = self.mode();
+        if !self.shell_has_terminal() || mode.contains(TermMode::ALT_SCREEN) {
+            return Prompt::Busy;
+        }
+        let paste = mode.contains(TermMode::BRACKETED_PASTE);
+        let raw = self.terminal_raw();
+        // PowerShell's line editor shows no bracketed paste; a program it
+        // runs that does (a REPL) is not its prompt.
+        let shows_paste = self.family != Some(follow::Family::PowerShell);
+        let sign = if paste && shows_paste {
+            Editor::Paste
+        } else if raw {
+            Editor::Raw
+        } else {
+            Editor::None
+        };
+        self.editor = self.editor.max(sign);
+        let reads = match self.editor {
+            Editor::Paste => paste,
+            Editor::Raw => raw,
+            Editor::None => true,
+        };
+        if !reads || !self.line.is_empty() {
+            return Prompt::Busy;
+        }
+        let still = self.stirred + SETTLE;
+        if Instant::now() < still {
+            Prompt::Settling(still)
+        } else {
+            Prompt::Ready
+        }
+    }
+
+    /// Look again once the shell may be at its prompt, for a folder held.
+    fn settle(&mut self, prompt: Prompt) {
+        self.recheck = match prompt {
+            Prompt::Settling(at) if self.follow.wants() => Some(at),
+            _ => None,
+        };
+    }
+
+    /// Send `bytes` to the shell for the user: keys, text, a paste. While
+    /// the shell has the terminal they are its line's.
+    fn type_for_user(&mut self, bytes: Vec<u8>) {
+        if self.shell_has_terminal() {
+            self.line.keys(&bytes);
+        }
+        self.stirred = Instant::now();
+        self.shared.write(bytes);
+        // Emptied without a word from the shell (fish's Ctrl+C at an empty
+        // prompt): look again once still.
+        if self.line.is_empty() && self.follow.wants() {
+            self.recheck = Some(self.stirred + SETTLE);
+        }
+    }
+
     /// Where the shell is now, as the system says
     /// (`process::working_dir`: not on Windows yet, ADR-035).
     fn shell_dir(&self) -> Option<PathBuf> {
         skwir_platform::process::working_dir(self.pid)
     }
 
-    fn type_cd(&self, dir: &std::path::Path) {
+    fn type_cd(&mut self, dir: &std::path::Path) {
         if let Some(line) = self.family.and_then(|family| follow::cd_line(family, dir)) {
+            self.stirred = Instant::now();
             self.shared.write(line);
         }
     }
@@ -589,17 +742,17 @@ impl Worker {
     fn apply(&mut self, input: Input) -> bool {
         match input {
             Input::Text(text) => {
-                self.shared.write(text.into_bytes());
+                self.type_for_user(text.into_bytes());
                 self.to_bottom()
             }
             Input::Key(key) => {
                 let app_cursor = self.mode().contains(TermMode::APP_CURSOR);
-                self.shared.write(keys::encode(key, app_cursor));
+                self.type_for_user(keys::encode(key, app_cursor));
                 self.to_bottom()
             }
             Input::Paste(text) => {
                 let bracketed = self.mode().contains(TermMode::BRACKETED_PASTE);
-                self.shared.write(keys::paste(&text, bracketed));
+                self.type_for_user(keys::paste(&text, bracketed));
                 self.to_bottom()
             }
             Input::Resize(size) => {
@@ -643,7 +796,7 @@ impl Worker {
                         mode.contains(TermMode::APP_CURSOR),
                     );
                     let bytes = arrow.repeat(lines.unsigned_abs() as usize);
-                    self.shared.write(bytes);
+                    self.type_for_user(bytes);
                     false
                 } else {
                     self.term.lock().scroll_display(Scroll::Delta(lines));
@@ -708,16 +861,20 @@ impl Worker {
             }
             Input::Follow(dir) => {
                 if self.follow_on.load(Ordering::Relaxed) && self.family.is_some() {
-                    let foreground = self.shell_has_terminal();
-                    if let Some(dir) = self.follow.pane_at(dir, foreground) {
+                    let prompt = self.at_prompt();
+                    if let Some(dir) = self.follow.pane_at(dir, prompt == Prompt::Ready) {
                         self.type_cd(&dir);
                     }
+                    self.settle(prompt);
                 }
                 false
             }
             Input::Leave { below, to } => {
+                // Not held for later: the volume is let go of now. A prompt
+                // still settling will do: a volume let go of does not come
+                // right after an Enter typed, which the shell answered.
                 if self.family.is_some()
-                    && self.shell_has_terminal()
+                    && self.at_prompt() != Prompt::Busy
                     && self.shell_dir().is_some_and(|dir| dir.starts_with(&below))
                     && let Some(dir) = self.follow.leave_to(to)
                 {
@@ -753,13 +910,16 @@ impl Worker {
             return;
         };
         self.cwd = Some(cwd.clone());
+        // Also learns how its line editor shows that it reads, at each
+        // prompt, for a volume to leave when following is off.
+        let prompt = self.at_prompt();
         if !self.follow_on.load(Ordering::Relaxed) {
             return;
         }
-        let foreground = self.shell_has_terminal();
-        if let Some(dir) = self.follow.shell_at(&cwd, foreground) {
+        if let Some(dir) = self.follow.shell_at(&cwd, prompt == Prompt::Ready) {
             self.type_cd(&dir);
         }
+        self.settle(prompt);
     }
 
     /// Publish the screen. `quiet`: output paused, so its links are read,

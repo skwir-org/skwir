@@ -2960,21 +2960,27 @@ listing them on a worker (`choose.rs`; `option` adds a flag such as
   path a line, would run line by line in a shell that takes no
   bracketed paste). A shell whose quoting is not known (nu, xonsh) is
   typed nothing, and says so; neither is a name a line cannot carry.
-- The plugin types a `cd` only while the shell's process group has the
-  terminal. Test with a real `/bin/sh`
-  (`crates/plugins/terminal/tests/session.rs`).
-- What the user typed at the prompt and did not run is put back after
-  that `cd` (`follow::cd_line`, ADR-019 amended): killed into the line
-  editor's kill ring, the `cd` run, yanked back, all typed at once, so a
-  key typed meanwhile comes after it. The end of the line is reached
-  from its start (Ctrl+A Ctrl+E; bash's Home End, which its vi insert
-  mode takes too), never from its end, where fish and
-  zsh-autosuggestions take a suggestion into the line; a `#` typed there
-  keeps the kill from being empty, which would yank an older one back.
-  The cursor comes back at the end of the line. A shell with no line
-  editor (dash), zsh's and fish's vi modes, PowerShell and `cmd` lose
-  the line, as before. Test a change with every shell it reaches: the
-  tests run bash, zsh, zsh-autosuggestions, fish and dash where found.
+- The plugin types a `cd` only at an empty prompt (the session's
+  `at_prompt`, ADR-019 amended): the shell's process group has the
+  terminal, on the main screen; nothing was typed there since the user's last Enter or
+  Ctrl+C (`follow::Line`: every byte sent for the user while the shell
+  has the terminal, keys, pastes and `ui.terminal_paths`; what follows
+  the last Enter in them decides); the shell answered that Enter; its
+  line editor reads (bracketed paste, else the terminal out of its
+  canonical mode, as the shell showed at its prompts); and the terminal
+  was still for `SETTLE`. Otherwise the pane's folder is held, as while
+  a program runs, and typed once the line is run or cleared: the user's
+  line runs where it was typed and is never edited. Keys sent while a
+  program has the terminal are the program's. The `cd` line
+  (`follow::cd_line`) only clears what the shell filled the prompt with
+  itself (End or Ctrl+E, then Ctrl+U): no mark, no yank, nothing left
+  for the next prompt. Its limits are listed in ADR-019: a continuation
+  prompt counts as empty; a `read` with the shell's line editor (fish's,
+  bash's `-e`), or in dash, gets the `cd`; zsh's vi keys keep a prompt
+  zsh filled itself. Test a change with every shell it reaches: the
+  tests run a real `/bin/sh`, and bash (emacs, vi, no bracketed paste),
+  zsh (emacs keys, and vi's under `$EDITOR=vi`), zsh-autosuggestions,
+  fish and dash where found (`crates/plugins/terminal/tests/session.rs`).
 
 ## The player
 
