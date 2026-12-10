@@ -11,7 +11,7 @@ use crate::sizes::TextSizes;
 use crate::sizes::sized;
 use gpui::{AnyElement, Context, div, prelude::*};
 use skwir_core::coverage::{Proof, Why};
-use skwir_core::location::RestsOn;
+use skwir_core::location::{Nearest, RestsOn};
 
 use crate::elements::clip::clipped;
 use crate::format;
@@ -245,16 +245,29 @@ fn rests_on_said(rests_on: &RestsOn, now: &jiff::ZonedDateTime) -> (Words, Words
 /// deeper while the index may rank more, and fewer files than it shows at
 /// most passed its other terms (`RestsOn::nearest`, ADR-094, amended
 /// 2026-12-09), and its tooltip: how many of the files nearest by meaning
-/// it looked at, and what finds more.
-fn nearest_said(nearest: u64) -> (Words, Words) {
-    (
+/// it looked at, and what finds more, or that its index (`index`, what
+/// answered) went away while it was asked for more.
+fn nearest_said(nearest: Nearest, index: &Words) -> (Words, Words) {
+    let Nearest { count, gone } = nearest;
+    let tip = if gone {
         words!(
-            status_more_may_match = "more may match",
-            note = "In a search's footer, after what answered it, when a search by meaning \
-                    (about: or like:) stopped asking its index for more files before enough of \
-                    them matched the rest of the search: files it did not look at may match too. \
-                    Its tooltip says how many it looked at and what finds more."
-        ),
+            status_more_may_match_gone_tip = "{ $count ->
+                [one] Only the { $count } file nearest by meaning was looked at before \
+                { $index } stopped answering, and files past it may match the rest of the \
+                search too.
+               *[other] Only the { $count } files nearest by meaning were looked at before \
+                { $index } stopped answering, and files past them may match the rest of the \
+                search too.
+            }",
+            count = count,
+            index = index.clone(),
+            note = "The tooltip of a search footer's \"more may match\" when what answered a \
+                    search by meaning went away while the search asked it for more files (its \
+                    plugin turned off, the folder no longer indexed); count: how many of the \
+                    files it ranks nearest the search looked at (200, 800, 3,200 or 12,800); \
+                    index: what answered (the index of meaning)."
+        )
+    } else {
         words!(
             status_more_may_match_tip = "{ $count ->
                 [one] Only the { $count } file nearest by meaning was looked at, and files past \
@@ -264,10 +277,21 @@ fn nearest_said(nearest: u64) -> (Words, Words) {
                 past them may match the rest of the search too: search a smaller folder, or \
                 describe what you look for in other words, to find them.
             }",
-            count = nearest,
+            count = count,
             note = "The tooltip of a search footer's \"more may match\"; count: how many of the \
                     files the index of meaning ranks nearest the search looked at (51,200)."
+        )
+    };
+    (
+        words!(
+            status_more_may_match = "more may match",
+            note = "In a search's footer, after what answered it, when a search by meaning \
+                    (about: or like:) stopped asking its index for more files before enough of \
+                    them matched the rest of the search: files it did not look at may match too. \
+                    Its tooltip says how many it looked at, and what finds more or that the \
+                    index stopped answering."
         ),
+        tip,
     )
 }
 
@@ -481,7 +505,9 @@ pub(crate) fn render(
     });
     // A search by meaning that asked its index no deeper while it may rank
     // more: more may pass past what it looked at, said with what finds it.
-    let nearest = rests_on.as_ref().and_then(|r| r.nearest).map(nearest_said);
+    let nearest = rests_on
+        .as_ref()
+        .and_then(|r| r.nearest.map(|nearest| nearest_said(nearest, &r.by)));
     // An index's answer says how far it is proven (ADR-050, ADR-150): as
     // of when, what was made, renamed or removed since not in it.
     let as_of = rests_on.map(|r| rests_on_said(&r, &skwir_core::locale::now()));
@@ -750,7 +776,10 @@ pub(crate) fn render(
     // the entries (`loading::message`), the pane itself with none.
     bar = bar
         .when_some(said, |d, said| d.aria_label(said.say()))
-        .when_some(described, gpui::StatefulInteractiveElement::aria_description)
+        .when_some(
+            described,
+            gpui::StatefulInteractiveElement::aria_description,
+        )
         .child(div().flex_1());
     let Some(under) = window else {
         return bar.into_any_element();
@@ -995,13 +1024,31 @@ mod tests {
     /// looked at and what finds more.
     #[test]
     fn a_search_by_meaning_asked_no_deeper_says_more_may_match() {
-        let (text, tip) = nearest_said(51_200);
+        let index = Words::as_written("the index of meaning");
+        let deepest = Nearest {
+            count: 51_200,
+            gone: false,
+        };
+        let (text, tip) = nearest_said(deepest, &index);
         assert_eq!(text.english(), "more may match");
         assert_eq!(
             tip.english(),
             "Only the 51,200 files nearest by meaning were looked at, and files past them may \
              match the rest of the search too: search a smaller folder, or describe what you \
              look for in other words, to find them."
+        );
+        // Its index gone while it asked for more: no smaller folder or
+        // other words find them, the index answering again does.
+        let gone = Nearest {
+            count: 800,
+            gone: true,
+        };
+        let (text, tip) = nearest_said(gone, &index);
+        assert_eq!(text.english(), "more may match");
+        assert_eq!(
+            tip.english(),
+            "Only the 800 files nearest by meaning were looked at before the index of meaning \
+             stopped answering, and files past them may match the rest of the search too."
         );
     }
 }

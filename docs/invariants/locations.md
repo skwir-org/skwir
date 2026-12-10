@@ -470,7 +470,9 @@ sends by itself:
   says how many
   (`RestsOn::nearest`), the footer "more may match", its tooltip how
   many and what finds more (a smaller folder, other words), and agents
-  read `nearest` in `entries`' `index`. Each file is admitted as the
+  read `nearest` in `entries`' `index`; stopped by its index going
+  away, it says so (`Nearest::gone`): the tooltip says the index stopped
+  answering, and agents read `gone`. Each file is admitted as the
   walk would (`Reach`: hidden files, depth, exclusions counted), then
   tested; a round that may pass more than the answer keeps is decided
   whole and cut to its best by rank, and the ranking held past the last

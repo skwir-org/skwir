@@ -18,8 +18,8 @@ use skwir_core::coverage::{Coverage, Hole, Proof, Why};
 use skwir_core::entry::{Entry, EntryId, EntryKind};
 use skwir_core::fs::{Dir, Newest, Read, Reading, Statter, Tickets, reach};
 use skwir_core::location::{
-    EmptyState, EventSink, ListingEvent, Location, LocationProvider, OpenContext, OpenLocation,
-    RestsOn,
+    EmptyState, EventSink, ListingEvent, Location, LocationProvider, Nearest, OpenContext,
+    OpenLocation, RestsOn,
 };
 use skwir_core::names::Absent;
 use skwir_core::op::Change;
@@ -1971,7 +1971,8 @@ pub const MEANING_LIMIT: usize = 200;
 /// than [`MEANING_LIMIT`] passed, the answer says how many it looked at
 /// (`RestsOn::nearest`): more may pass past them, which a smaller folder
 /// or other words find (ADR-094, amended 2026-12-09, the user's choice).
-/// So does one whose index went away between rounds.
+/// So does one whose index went away between rounds, saying it went
+/// (`Nearest::gone`): there, it finds more once its index answers again.
 pub const MEANING_DEEPEST: usize = MEANING_LIMIT * 4usize.pow(4);
 
 /// The file `like:` names (`written`, below `root` when relative) at its
@@ -3059,8 +3060,11 @@ impl Shared {
                     return;
                 }
                 self.results.lock().asking = None;
-                // The round before asked for a quarter of this one's.
-                nearest = u64::try_from(limit / 4).ok();
+                // The round before asked for a quarter of this one's; what
+                // finds more is its index answering again.
+                nearest = u64::try_from(limit / 4)
+                    .ok()
+                    .map(|count| Nearest { count, gone: true });
                 break;
             };
             let ranks_no_more = ranking.len() < asked;
@@ -3166,7 +3170,9 @@ impl Shared {
             // past is never held, and the answer says more may pass
             // (ADR-094, amended 2026-12-09).
             if deepest {
-                nearest = u64::try_from(limit).ok();
+                nearest = u64::try_from(limit)
+                    .ok()
+                    .map(|count| Nearest { count, gone: false });
                 break;
             }
             limit = limit.saturating_mul(4);
@@ -5973,7 +5979,8 @@ mod tests {
         let most = sampler.join().unwrap();
         let (peak, after, held_after) = (status("VmHWM:"), status("VmRSS:"), in_use());
         assert!(found.is_empty());
-        assert_eq!(rests_on.expect("said").nearest, Some(51_200));
+        let nearest = rests_on.expect("said").nearest.expect("more may pass");
+        assert_eq!(nearest.count, 51_200);
         assert_eq!(limits.lock().len(), 5);
         let mb = |bytes: u64| bytes / 1_000_000;
         println!(
@@ -6506,7 +6513,11 @@ mod tests {
         assert_eq!(results.ranking.len(), 1, "once complete, the one shown");
         drop(results);
         let rests_on = rests_on.expect("said");
-        assert_eq!(rests_on.nearest, Some(51_200), "more may pass");
+        let deepest = Nearest {
+            count: 51_200,
+            gone: false,
+        };
+        assert_eq!(rests_on.nearest, Some(deepest), "more may pass");
         assert_eq!(
             rests_on.proof,
             Proof::AsOf {
@@ -6553,7 +6564,8 @@ mod tests {
 
     /// A search by meaning whose index goes away between rounds, before
     /// enough passed, shows what it gave and says how many of the nearest
-    /// it looked at: more may pass.
+    /// it looked at, and that its index went: more may pass, which a
+    /// search finds once it answers again (review r5, R5-3).
     #[test]
     fn a_search_by_meaning_whose_index_goes_away_says_more_may_pass() {
         let (_tmp, root, ranked) = deep_tree(150, 250);
@@ -6562,7 +6574,11 @@ mod tests {
         let (open, _) = open_hinted(&root, "about:bills ext:pdf", Arc::default(), hints);
         let (found, rests_on) = scored(&open, &root);
         assert_eq!(found, best_bills(150, 50), "what the first round gave");
-        assert_eq!(rests_on.expect("said").nearest, Some(200), "more may pass");
+        let gone = Nearest {
+            count: 200,
+            gone: true,
+        };
+        assert_eq!(rests_on.expect("said").nearest, Some(gone), "more may pass");
     }
 
     /// Once a search by meaning's run is complete, its ranking holds the

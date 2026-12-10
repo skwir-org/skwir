@@ -216,10 +216,23 @@ pub struct RestsOn {
     /// How many of the files its index ranks nearest a search by meaning
     /// looked at, where it asked no deeper (ADR-094, amended 2026-12-09)
     /// while the index may rank more and fewer than the answer shows at
-    /// most passed its other terms: more may pass past them, which a
-    /// smaller folder or other words find. Said where it is shown. `None`
-    /// for every other answer.
-    pub nearest: Option<u64>,
+    /// most passed its other terms: more may pass past them. Said where it
+    /// is shown, with why it looked no further. `None` for every other
+    /// answer.
+    pub nearest: Option<Nearest>,
+}
+
+/// How far a search by meaning looked among the files its index ranks
+/// nearest, where more may pass past them (`RestsOn::nearest`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Nearest {
+    /// How many it looked at.
+    pub count: u64,
+    /// Its index went away while it was asked for more (its plugin turned
+    /// off, the folder no longer indexed): more is found once it answers
+    /// again. Else it asked as deep as it asks (`MEANING_DEEPEST`), and a
+    /// smaller folder or other words find more.
+    pub gone: bool,
 }
 
 /// What an open location streams. Every variant is a batch.

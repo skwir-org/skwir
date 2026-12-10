@@ -5219,7 +5219,8 @@ fn say_left_out(answer: &mut serde_json::Value, left_out: usize) {
 /// meaning under a folder its index has not read all of, with `why`,
 /// `coverage::Why::word`: `unread`, `outside`, or why it leaves the folder
 /// out; `nearest` for a search by meaning that asked its index no deeper
-/// while it may rank more, `RestsOn::nearest`), and `as_of` as it always
+/// while it may rank more, `RestsOn::nearest`, with `gone` where its index
+/// went away), and `as_of` as it always
 /// said, for a snapshot; one a walk gave says nothing (ADR-150, 1).
 fn say_rests_on(answer: &mut serde_json::Value, rests_on: Option<&crate::location::RestsOn>) {
     use crate::coverage::Proof;
@@ -5252,8 +5253,12 @@ fn say_rests_on(answer: &mut serde_json::Value, rests_on: Option<&crate::locatio
     }
     // A search by meaning that looked at the files its index ranks
     // nearest, this many, and asked no deeper: more may pass past them.
+    // Its index gone, what finds them is the index answering again.
     if let Some(nearest) = rests_on.nearest {
-        index["nearest"] = nearest.into();
+        index["nearest"] = nearest.count.into();
+        if nearest.gone {
+            index["gone"] = true.into();
+        }
     }
     answer.insert("index".into(), index);
     if proof == "as_of" {
@@ -6661,7 +6666,7 @@ mod builtin {
                 note = "An action's name, for scripts and agents."
             ),
             words!(
-                app_entries_description = "What a pane shows, in its order (sorted, filtered, with the folders opened in place), or with `location` what a folder holds, listed without showing it: each entry's id, name, path, kind, size and modification time (seconds since 1970), and whether it is selected; from `offset`, at most `limit`. `complete: false`: the listing was still arriving, ask again. `index`, when present: an index gave the answer (`by` says which; `proof` how far it is proven: `live`, the files as they are, `checked`, compared with its folders at `at`, or `as_of`, as of `at`, so a file made, renamed or removed since is not in it; `at` in seconds since 1970; `nearest`, when present: a search by meaning looked only at that many of the files its index ranks nearest, and more may match past them, which a search of a smaller folder or with other words finds). `as_of`, when present: the answer is an index's as of its last update (`by` says which, `updated` when, in seconds since 1970). `excluded`, when present: how many files and folders below the root the search walked past (the folders left out in Settings › Exclusions, caches, trash, network folders); `excluded:yes` in the search walks those folders too",
+                app_entries_description = "What a pane shows, in its order (sorted, filtered, with the folders opened in place), or with `location` what a folder holds, listed without showing it: each entry's id, name, path, kind, size and modification time (seconds since 1970), and whether it is selected; from `offset`, at most `limit`. `complete: false`: the listing was still arriving, ask again. `index`, when present: an index gave the answer (`by` says which; `proof` how far it is proven: `live`, the files as they are, `checked`, compared with its folders at `at`, or `as_of`, as of `at`, so a file made, renamed or removed since is not in it; `at` in seconds since 1970; `nearest`, when present: a search by meaning looked only at that many of the files its index ranks nearest, and more may match past them, which a search of a smaller folder or with other words finds; with `gone: true`, its index went away while it was asked for more (turned off, or the folder no longer indexed), and a search finds them once it answers again). `as_of`, when present: the answer is an index's as of its last update (`by` says which, `updated` when, in seconds since 1970). `excluded`, when present: how many files and folders below the root the search walked past (the folders left out in Settings › Exclusions, caches, trash, network folders); `excluded:yes` in the search walks those folders too",
                 note = "kind: whether an entry is a file, a folder or a link, the field's name in the answer."
             ),
             |a, app| {
@@ -7494,6 +7499,33 @@ fn group_forms() -> Vec<Form> {
 mod tests {
     use super::common_parent;
     use std::path::{Path, PathBuf};
+
+    /// A search by meaning that looked at only the files its index ranks
+    /// nearest tells agents how many, and, where its index went away while
+    /// it was asked for more, that it went (`gone`): what finds more there
+    /// is the index answering again, not a smaller folder (review r5, R5-3).
+    #[test]
+    fn a_search_by_meaning_tells_agents_how_far_it_looked_and_why() {
+        use crate::coverage::{Proof, Why};
+        use crate::location::{Nearest, RestsOn};
+        let said = |gone: bool| {
+            let rests_on = RestsOn {
+                by: crate::words::Words::as_written("the index of meaning"),
+                proof: Proof::NotCovered(Why::Outside),
+                unread: 0,
+                nearest: Some(Nearest { count: 800, gone }),
+            };
+            let mut answer = serde_json::json!({});
+            super::say_rests_on(&mut answer, Some(&rests_on));
+            answer["index"].clone()
+        };
+        let index = said(true);
+        assert_eq!(index["nearest"], 800);
+        assert_eq!(index["gone"], true);
+        let index = said(false);
+        assert_eq!(index["nearest"], 800);
+        assert!(index.get("gone").is_none());
+    }
 
     #[test]
     fn the_common_parent_is_the_nearest_folder_they_share() {

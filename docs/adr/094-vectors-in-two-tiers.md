@@ -230,9 +230,13 @@ round asking the index for four times as many (200, 800, 3,200…) until
    match", its tooltip how many were looked at and what finds more (a
    smaller folder, other words), and `entries` says `nearest` in its
    `index`. So does a run whose index went away between rounds (its
-   plugin turned off), saying how many the last round it answered
-   looked at. Where the index ranked no more than asked, or 200 passed,
-   nothing is said: the answer is whole.
+   plugin turned off, the folder no longer indexed), saying how many the
+   last round it answered looked at, and that its index went
+   (`Nearest::gone`): its tooltip says the index stopped answering,
+   never a smaller folder or other words, which find nothing more while
+   it is gone, and `entries` says `gone` (review r5, 2026-12-10). Where
+   the index ranked no more than asked, or 200 passed, nothing is said:
+   the answer is whole.
 2. **The ranks of what it shows, once the run ends.** While the run
    goes on, the ranking is held whole, so that a plan learned meanwhile
    is followed (a ranked file it makes pass is read and shown). Once the
