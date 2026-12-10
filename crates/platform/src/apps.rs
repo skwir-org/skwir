@@ -28,6 +28,8 @@ mod mac;
 mod windows;
 #[cfg(windows)]
 pub use windows::Owner;
+#[cfg(all(windows, test))]
+pub(crate) use windows::dialog_held;
 
 /// One installed application, from its desktop entry.
 #[derive(Clone, Debug, PartialEq, Eq)]

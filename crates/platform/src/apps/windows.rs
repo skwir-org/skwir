@@ -372,6 +372,14 @@ impl Drop for Showing {
     }
 }
 
+/// Windows' Open with dialog taken as if it were open, until dropped,
+/// and what is said of another asked meanwhile: for tests of what is
+/// refused, which show none.
+#[cfg(test)]
+pub(crate) fn dialog_held() -> Option<(impl Drop, anyhow::Error)> {
+    Showing::take().map(|showing| (showing, one_dialog()))
+}
+
 /// Why Windows' Open with dialog was not shown.
 fn one_dialog() -> anyhow::Error {
     skwir_core::words!(

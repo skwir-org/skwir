@@ -62,7 +62,13 @@ pub fn open_geo_uri(uri: &str) -> anyhow::Result<()> {
 
 /// Open `path` with the system default application, detached.
 pub fn open_path(path: &Path) -> anyhow::Result<()> {
-    opener::open(path.as_os_str()).map_err(|error| {
+    // Windows asks which application, as Explorer does, where none takes
+    // the file's type.
+    #[cfg(windows)]
+    let opened = opener::open_file(path);
+    #[cfg(not(windows))]
+    let opened = opener::open(path.as_os_str());
+    opened.map_err(|error| {
         words!(
             open_path_failed = "open { $path }: { $error }",
             path = path.display().to_string(),
@@ -259,18 +265,81 @@ mod opener {
 mod opener {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
+    use std::path::Path;
 
-    use windows_sys::Win32::UI::Shell::{SEE_MASK_FLAG_NO_UI, SHELLEXECUTEINFOW, ShellExecuteExW};
+    use windows_sys::Win32::Foundation::ERROR_NO_ASSOCIATION;
+    use windows_sys::Win32::UI::Shell::{
+        SE_ERR_ASSOCINCOMPLETE, SE_ERR_NOASSOC, SEE_MASK_FLAG_NO_UI, SHELLEXECUTEINFOW,
+        ShellExecuteExW,
+    };
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
     use crate::windows::shell::{no_shell, on_shell};
+
+    /// Why the shell's default verb opened nothing: Windows' reason, and
+    /// whether it is that no application takes the target's type.
+    pub(super) struct Unopened {
+        pub(super) reason: std::io::Error,
+        pub(super) no_application: bool,
+    }
 
     /// Hand `target`, a path or an address, to the shell's opener. What
     /// Windows would say in a box of its own (no application for the
     /// type, a file gone) comes back as the error. Waits for the shell:
     /// call from a worker.
-    #[allow(unsafe_code)]
     pub(super) fn open(target: &OsStr) -> anyhow::Result<()> {
+        match execute(target)? {
+            None => Ok(()),
+            Some(unopened) => Err(unopened.reason.into()),
+        }
+    }
+
+    /// Open `file` as Explorer does on a double click: by its default
+    /// verb, and where no application takes its type, by Windows' Open
+    /// with dialog for it, which opens it with what is chosen there, its
+    /// Always box as Windows offers it (Explorer's "How do you want to
+    /// open this file?"). Over the window in front where it is Skwir's,
+    /// as the menus' dialog; refused while another is open. Waits for
+    /// the dialog: call from a worker.
+    pub(super) fn open_file(file: &Path) -> anyhow::Result<()> {
+        let owner = crate::apps::Owner::in_front();
+        open_file_by(file, execute, |file| {
+            crate::apps::choose_system_default(file, true, owner).map(drop)
+        })
+    }
+
+    /// `file` handed to `execute`, then to `choose` where no application
+    /// takes its type.
+    pub(super) fn open_file_by(
+        file: &Path,
+        execute: impl FnOnce(&OsStr) -> anyhow::Result<Option<Unopened>>,
+        choose: impl FnOnce(&Path) -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
+        match execute(file.as_os_str())? {
+            None => Ok(()),
+            Some(Unopened {
+                no_application: true,
+                ..
+            }) => choose(file),
+            Some(Unopened { reason, .. }) => Err(reason.into()),
+        }
+    }
+
+    /// Whether what `ShellExecute` said (its error, and the code it leaves
+    /// in `hInstApp`) is that no application takes the target's type,
+    /// or that what does is registered only in part.
+    pub(super) fn no_application(error: Option<i32>, instance: usize) -> bool {
+        error.is_some_and(|code| code.cast_unsigned() == ERROR_NO_ASSOCIATION)
+            || matches!(
+                u32::try_from(instance),
+                Ok(SE_ERR_NOASSOC | SE_ERR_ASSOCINCOMPLETE)
+            )
+    }
+
+    /// The shell's default verb for `target`, on its thread: nothing
+    /// where it opened, else why not.
+    #[allow(unsafe_code)]
+    pub(super) fn execute(target: &OsStr) -> anyhow::Result<Option<Unopened>> {
         debug_assert!(
             crate::process::own_variables().is_empty(),
             "the shell would hand what Skwir set for itself alone to the application"
@@ -286,15 +355,19 @@ mod opener {
             };
             // SAFETY: a structure of its own size naming a NUL-terminated
             // target that outlives the call; no verb (the default), no
-            // window, nothing asked back.
+            // window, nothing asked back but its code.
             if unsafe { ShellExecuteExW(&raw mut info) } != 0 {
-                Ok(())
-            } else {
-                // Read on the thread that called, at once.
-                Err(std::io::Error::last_os_error().into())
+                return None;
             }
+            // Read on the thread that called, at once.
+            let reason = std::io::Error::last_os_error();
+            let no_application = no_application(reason.raw_os_error(), info.hInstApp.addr());
+            Some(Unopened {
+                reason,
+                no_application,
+            })
         })
-        .unwrap_or_else(|| Err(no_shell()))
+        .ok_or_else(no_shell)
     }
 }
 
@@ -1703,15 +1776,75 @@ mod tests {
     }
 
     /// The shell's opener says what Windows would say in a box of its
-    /// own: a file that is not there is refused, and nothing opens. Wine
-    /// runs it (its type has no application, so nothing could open there
-    /// either).
+    /// own: a file that is not there is refused, said so (not taken for
+    /// one no application opens, which would ask which), and nothing
+    /// opens. Wine runs it (its type has no application, so nothing could
+    /// open there either).
     #[cfg(windows)]
     #[test]
     fn the_shells_opener_says_why_it_opened_nothing() {
         let tmp = tempfile::tempdir().unwrap();
         let missing = tmp.path().join("not there 9q.skwir-test");
+        let unopened = super::opener::execute(missing.as_os_str())
+            .expect("the shell answers")
+            .expect("nothing there");
+        assert_eq!(unopened.reason.kind(), std::io::ErrorKind::NotFound);
+        assert!(!unopened.no_application);
         let said = super::open_path(&missing).expect_err("nothing there");
         assert!(format!("{said:#}").contains("not there 9q"), "{said:#}");
+    }
+
+    /// A file no application takes is handed to Windows' Open with
+    /// dialog, as Explorer asks "How do you want to open this file?";
+    /// any other reason is said, and the dialog is not shown. Asked with
+    /// the shell's answer stood in for, the dialog stood in for, then
+    /// refused as one is open: Wine runs it, and nothing opens.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_no_application_takes_asks_which_as_explorer_does() {
+        use super::opener::{Unopened, no_application, open_file_by};
+        use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_NO_ASSOCIATION};
+        use windows_sys::Win32::UI::Shell::{SE_ERR_FNF, SE_ERR_NOASSOC};
+        let code = |code: u32| Some(code.cast_signed());
+        assert!(no_application(code(ERROR_NO_ASSOCIATION), 0));
+        assert!(no_application(None, SE_ERR_NOASSOC as usize));
+        assert!(!no_application(
+            code(ERROR_FILE_NOT_FOUND),
+            SE_ERR_FNF as usize
+        ));
+        let file = std::path::Path::new("C:\\files\\it's a “photo”.skwir-test");
+        let unopened = |no_application: bool| {
+            move |_: &std::ffi::OsStr| {
+                Ok(Some(Unopened {
+                    reason: std::io::Error::from_raw_os_error(
+                        (if no_application {
+                            ERROR_NO_ASSOCIATION
+                        } else {
+                            ERROR_FILE_NOT_FOUND
+                        })
+                        .cast_signed(),
+                    ),
+                    no_application,
+                }))
+            }
+        };
+        let asked = std::cell::RefCell::new(Vec::new());
+        let choose = |chosen: &std::path::Path| {
+            asked.borrow_mut().push(chosen.to_path_buf());
+            Ok(())
+        };
+        open_file_by(file, unopened(true), choose).expect("asked which");
+        assert_eq!(*asked.borrow(), [file], "the dialog, for the file");
+        asked.borrow_mut().clear();
+        open_file_by(file, unopened(false), choose).expect_err("said why");
+        open_file_by(file, |_| Ok(None), choose).expect("opened");
+        assert!(asked.borrow().is_empty(), "no dialog");
+        // The dialog itself, refused while another is open.
+        let (_open, said) = crate::apps::dialog_held().expect("none open");
+        let refused = open_file_by(file, unopened(true), |file| {
+            crate::apps::choose_system_default(file, true, None).map(drop)
+        })
+        .expect_err("one is open");
+        assert_eq!(refused.to_string(), said.to_string());
     }
 }

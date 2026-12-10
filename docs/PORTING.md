@@ -150,7 +150,7 @@ How the cells were read:
 | File types and kinds (`kind:`) | built | built | built | `platform/mime` (`uttype.rs`, `registry.rs`); ADR-037 | Mac: the runner found a UTType bug; `uttype::KINDS` has no test of its own |
 | Packages shown and opened as one file | n/a | built | n/a | `uttype.rs`; ADR-158 | N6; Mac: types checked on the runner, opening by `/usr/bin/open` compiled only |
 | Icons from the system | built | compiled only | built | `platform/system_icons.rs` | Windows: runner and Wine (stock icons a stub there) |
-| Open with the default application | built | compiled only | compiled only | `platform/open.rs` | Mac `/usr/bin/open` is never asked by a test; Windows: the shell's default verb (`ShellExecuteExW`) on its thread, a file not there refused under Wine, nothing opened by a test |
+| Open with the default application | built | compiled only | compiled only | `platform/open.rs` | Mac `/usr/bin/open` is never asked by a test; Windows: the shell's default verb (`ShellExecuteExW`) on its thread; a file no application takes asks which in Windows' Open with dialog, as Explorer does; under Wine, a file not there refused and the dialog asked (stood in for, then refused as one is open), nothing opened by a test |
 | Open With: the applications listed | built | compiled only | compiled only | `platform/apps.rs`, `apps/mac.rs`, `apps/windows.rs` | Mac 2026-12-09, Windows 2026-12-10: each test waits for the next full workflow's job (Wine's shell lists none); a menu fills in once the system answered; Windows asks the file's own extension, as Explorer |
 | Always use for (set the default) | built | compiled only | compiled only | `apps.rs`, `apps/windows.rs` | Windows: its own Open with dialog chooses it (no program may), no Undo; the Always box as Windows offers it; other files selected open only where the default changed |
 | Default file manager setting | built | not yet | n/a | `open-with/src/file_manager.rs`; ADR-140 | Mac: row hidden, `NSFileViewer` set by hand (guide); N7 |
@@ -820,9 +820,12 @@ Left:
   given too), the shell speaking DDE or starting a `DelegateExecute`
   handler itself where the type's verb asks; nothing is asked of the
   catalog for it, no program comes between, and what Windows would say
-  in a box of its own comes back as Skwir's notice. A program cannot
-  choose a default since Windows 8: Always use for, and Properties'
-  Change…, show Windows' own Open with dialog for the file
+  in a box of its own comes back as Skwir's notice; where no application
+  takes the file's type, Windows' Open with dialog asks which, as
+  Explorer's "How do you want to open this file?" does, opening it with
+  what is chosen there, its Always box as Windows offers it. A program
+  cannot choose a default since Windows 8: Always use for, and
+  Properties' Change…, show Windows' own Open with dialog for the file
   (`SHOpenWithDialog`), over the window in front when it is Skwir's;
   Skwir then says what opens the files, with no Undo.
   Always use for opens the file there, its Always box as Windows offers
