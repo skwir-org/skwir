@@ -427,12 +427,16 @@ fn launch_defaults(
             rest.push(target.path);
             continue;
         }
-        let opener = catalog.default_for_file(&target.file_type(&target.mime()));
-        // A Mac opens a file as Finder does, by the system's opener: a
-        // file's own application (Get Info's Open with) is no type's
-        // default.
-        #[cfg(target_os = "macos")]
-        let opener = opener.filter(|_| cache.sources.is_some());
+        // A Mac and Windows open a file as Finder and Explorer do, by the
+        // system's opener, nothing asked of the system's catalog: on a Mac,
+        // a file's own application (Get Info's Open with) is no type's
+        // default; on Windows, ShellExecute's default verb is what a
+        // double click runs, the shell speaking DDE or starting a
+        // `DelegateExecute` handler itself where the type's verb asks.
+        let by_system = cfg!(any(target_os = "macos", windows)) && cache.sources.is_none();
+        let opener = (!by_system)
+            .then(|| catalog.default_for_file(&target.file_type(&target.mime())))
+            .flatten();
         // A program by its name and its bytes, opened as the user chose
         // (ADR-159, amended: issue #29). Its head is read only where what
         // is done hangs on it.

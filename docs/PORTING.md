@@ -811,13 +811,18 @@ Left:
   ahead, so the catalog keeps each as it is named (`Late`), and what
   named it (its logic tested on Linux). The default is the one
   `AssocQueryStringW` names for the file's extension (program or Store
-  identity). Files open through the application's handler for their own
-  extension, else for one it was named for, given the files' data object
-  (`IAssocHandler::Invoke`), else as its program, started with the files
-  (`Catalog::launch`). A program cannot choose a default since Windows 8:
-  Always use for, and Properties' Change…, show Windows' own Open with
-  dialog for the file (`SHOpenWithDialog`), over the window in front when
-  it is Skwir's; Skwir then says what opens the files, with no Undo.
+  identity). Open With opens files through the application's handler
+  for their own extension, else for one it was named for, given the
+  files' data object (`IAssocHandler::Invoke`), else as its program,
+  started with the files (`Catalog::launch`). Open itself (Enter, a
+  double click) is the system's opener, as Explorer's is: ShellExecute's
+  default verb (`open::open_path`), the shell speaking DDE or starting a
+  `DelegateExecute` handler itself where the type's verb asks; nothing is
+  asked of the catalog for it. A program cannot choose a default since
+  Windows 8: Always use for, and Properties' Change…, show Windows' own
+  Open with dialog for the file (`SHOpenWithDialog`), over the window in
+  front when it is Skwir's; Skwir then says what opens the files, with
+  no Undo.
   Always use for opens the file there, its Always box as Windows offers
   it: opening with an application never changes the default unless the
   user ticks it. The dialog opens the first file and says not with what:
