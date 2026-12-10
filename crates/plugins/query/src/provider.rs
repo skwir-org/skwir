@@ -570,14 +570,15 @@ struct Results {
     /// file put at a ranked one's name (a copy onto it) takes its score.
     /// Grows as the run asks the index for more (`Shared::ranked`, no
     /// deeper than `MEANING_DEEPEST`); what it ranks past the last file its
-    /// answer keeps is let go of (`Results::rank_up_to`), and, once the run
-    /// is complete, all but the files shown and those a plan's changes
-    /// followed while it ran (`Results::walked`, `touched`): a search
-    /// holds about `MEANING_LIMIT` ranks for its life (ADR-094, amended
-    /// 2026-12-09). In path order: a plan's changes follow only what is at
-    /// or below the paths they name (`ranked_under`), as `Results::under`
-    /// finds the results, never the whole ranking, which holds every file
-    /// the index gave below the root while a run where few pass goes on.
+    /// answer keeps is no part of the answer (`Results::rank_up_to`), and,
+    /// once the run is complete, all is let go of but the files shown and
+    /// those a plan's changes followed while it ran (`Results::walked`,
+    /// `touched`): a search holds about `MEANING_LIMIT` ranks for its life
+    /// (ADR-094, amended 2026-12-09). In path order: a plan's changes
+    /// follow only what is at or below the paths they name
+    /// (`ranked_under`), as `Results::under` finds the results, never the
+    /// whole ranking, which holds every file the index gave below the root
+    /// while a run where few pass goes on.
     ranking: BTreeMap<PathBuf, Ranked>,
     /// The ranked paths a plan's changes followed while a search by
     /// meaning's run goes on (`Results::rerank`), each where it is now:
@@ -588,6 +589,11 @@ struct Results {
     /// a result a plan took out meanwhile (ADR-094, amended 2026-12-09,
     /// 2). `Some` from the run's first ranking held until it is complete.
     touched: Option<HashSet<PathBuf>>,
+    /// The rank of the last file a search by meaning's answer keeps, once a
+    /// round was cut to its best (`Results::rank_up_to`): what the ranking
+    /// holds past it is no part of the answer (`Results::ranked`), let go
+    /// of as the run ends (`Results::walked`), never walked under the lock.
+    cut: Option<usize>,
     /// What plans changed while a search by meaning's index is asked: what
     /// the ranking it gives is followed through (`Results::hold_ranking`),
     /// as the index may not know it yet. `None` once that ranking is held.
@@ -753,7 +759,7 @@ impl Results {
         let score = if let Some(score) = self.scores.get(&entry.id) {
             *score
         } else {
-            let Some(&Ranked { score, .. }) = self.ranking.get(path) else {
+            let Some(Ranked { score, .. }) = self.ranked(path) else {
                 return;
             };
             self.scores.insert(entry.id, score);
@@ -835,21 +841,26 @@ impl Results {
         paths
     }
 
-    /// Let go of what a search by meaning's ranking holds past `rank`: no
-    /// file its answer keeps is ranked after it (`Shared::ranked`), so a
-    /// plan that changes one never adds it. A result held at a path let go
-    /// of (a plan made it pass while its round was decided whole, read
-    /// again and shown before the round was cut to its best) is past the
-    /// answer's last file: taken out, its id returned.
+    /// What a search by meaning's ranking holds past `rank` is no part of
+    /// its answer: no file it keeps is ranked after it (`Shared::ranked`),
+    /// so a plan that changes one never adds it (`Results::ranked`). A
+    /// result ranked past it (a plan made it pass while its round was
+    /// decided whole, read again and shown before the round was cut to its
+    /// best) is past the answer's last file: taken out, its id returned.
+    /// Each result's rank looked up, never the whole ranking walked: it is
+    /// let go of as the run ends, after the lock (`Results::walked`).
     fn rank_up_to(&mut self, rank: usize) -> Vec<EntryId> {
-        let mut past = Vec::new();
-        self.ranking.retain(|path, ranked| {
-            let kept = ranked.rank <= rank;
-            if !kept {
-                past.push(path.clone());
-            }
-            kept
-        });
+        self.cut = Some(rank);
+        let past: Vec<Arc<Path>> = self
+            .by_path
+            .keys()
+            .filter(|path| {
+                self.ranking
+                    .get(&***path)
+                    .is_some_and(|ranked| ranked.rank > rank)
+            })
+            .cloned()
+            .collect();
         let out: Vec<EntryId> = past
             .iter()
             .flat_map(|path| self.others_than(path, None))
@@ -858,6 +869,15 @@ impl Results {
             self.remove(*id);
         }
         out
+    }
+
+    /// The rank of the file at `path` in a search by meaning's ranking, if
+    /// its answer may hold it: none past the last file it keeps (`cut`).
+    fn ranked(&self, path: &Path) -> Option<Ranked> {
+        let ranked = self.ranking.get(path)?;
+        self.cut
+            .is_none_or(|cut| ranked.rank <= cut)
+            .then_some(*ranked)
     }
 
     /// What a plan's `changes` do to a search by meaning's ranking: each
@@ -890,7 +910,7 @@ impl Results {
             .iter()
             .flat_map(Change::paths)
             .flat_map(|path| ranked_under(&self.ranking, path))
-            .filter(|path| picked.insert(*path))
+            .filter(|path| self.ranked(path).is_some() && picked.insert(*path))
             .cloned()
             .collect();
         #[cfg(test)]
@@ -929,7 +949,7 @@ impl Results {
             else {
                 continue;
             };
-            if self.ranking.contains_key(came) {
+            if self.ranked(came).is_some() {
                 again.push((came.clone(), false));
                 self.note_touched(came.clone());
             }
@@ -961,6 +981,7 @@ impl Results {
         // Asked again by the run after.
         self.ranking.clear();
         self.touched = None;
+        self.cut = None;
         self.asking = None;
         self.scores.clear();
         // The rechecks to tell them were the old walk's, ended with it.
@@ -1118,31 +1139,26 @@ impl Results {
     /// never every path held.
     #[must_use]
     fn walked(&mut self) -> BTreeMap<PathBuf, Ranked> {
-        let Results {
-            asked,
-            by_id,
-            by_path,
-            ranking,
-            touched,
-            ..
-        } = self;
+        let Results { asked, by_id, .. } = self;
         asked.retain(|id, _| by_id.contains_key(id));
-        let touched = touched.take().unwrap_or_default();
-        if ranking.is_empty() {
+        let touched = self.touched.take().unwrap_or_default();
+        if self.ranking.is_empty() {
             return BTreeMap::new();
         }
-        // A map of its own, as many as are kept: none of the room the
-        // ranking took is kept for more.
-        let kept = by_path
+        // A map of its own, as many as are kept, none past the answer's
+        // last file (`cut`): none of the room the ranking took is kept for
+        // more.
+        let kept = self
+            .by_path
             .keys()
             .map(|path| path.to_path_buf())
             .chain(touched)
             .filter_map(|path| {
-                let ranked = *ranking.get(&path)?;
+                let ranked = self.ranked(&path)?;
                 Some((path, ranked))
             })
             .collect();
-        std::mem::replace(ranking, kept)
+        std::mem::replace(&mut self.ranking, kept)
     }
 
     /// Whether what the read that took `ticket` found at `path` is applied:
@@ -2912,10 +2928,10 @@ impl Shared {
     /// index gave as many as asked, the answer says how many it looked at
     /// (`RestsOn::nearest`): more may pass. A round that may find more
     /// than the answer keeps is decided whole, then cut to its best; what
-    /// the ranking holds past the last file kept is let go of
-    /// (`Results::rank_up_to`). Once the run is complete, the ranking keeps
-    /// the ranks of the files shown, and of those a plan's changes followed
-    /// while it ran, alone (`Results::walked`).
+    /// the ranking holds past the last file kept is no part of the answer
+    /// from then on (`Results::rank_up_to`). Once the run is complete, the
+    /// ranking keeps the ranks of the files shown, and of those a plan's
+    /// changes followed while it ran, alone (`Results::walked`).
     ///
     /// Each round's ranking is held, and its read begins (its ticket), at
     /// once under the walk's lock: a plan learned while the index was
@@ -3338,7 +3354,7 @@ impl Shared {
                     }
                     // Neither a result it held nor a file it ranks: never
                     // added by meaning.
-                    (Some(_), None) if ranked && !results.ranking.contains_key(&path) => None,
+                    (Some(_), None) if ranked && results.ranked(&path).is_none() => None,
                     (Some(mut entry), _) => {
                         results.score(&mut entry, &path);
                         results.insert(entry.id, path.clone(), entry.metadata.is_filled());
@@ -5555,8 +5571,8 @@ mod tests {
             ])
         );
         assert!(results.rank_up_to(4).is_empty(), "no result held past it");
-        assert!(!results.ranking.contains_key(&root.join("g é")));
-        assert_eq!(results.ranking.len(), 4);
+        assert!(results.ranked(&root.join("g é")).is_none(), "past the answer");
+        assert!(results.ranked(&root.join("f ü")).is_some());
     }
 
     /// A plan's changes follow only what a ranking holds at or below the
@@ -5608,6 +5624,38 @@ mod tests {
                 .contains_key(&root.join("d 10 ü/f 10 é.pdf"))
         );
         assert_eq!(results.ranking.len(), 10_000);
+    }
+
+    /// Cut to its answer's last file, a search by meaning's ranking ranks
+    /// nothing past it: a result shown there is taken out, a plan putting
+    /// a file at a name past it reads nothing, and the run's end keeps the
+    /// ranks of what the answer may hold alone. What it holds past the cut
+    /// is not walked under the lock: let go of as the run ends, after it.
+    #[test]
+    fn a_ranking_cut_to_its_answer_ranks_nothing_past_it() {
+        use skwir_core::entry::FileId;
+        use skwir_core::op::Follow;
+        let root = Path::new("/r/l'été \"ü\"");
+        let path = |i: usize| root.join(format!("f {i} é.pdf"));
+        let id = |i: usize| EntryId::at_path(FileId::new(7, i as u64), &path(i));
+        let mut results = Results::default();
+        let ranking = (0..10)
+            .map(|rank| (path(rank), Ranked { score: 0.5, rank }))
+            .collect();
+        assert_eq!(results.hold_ranking(ranking).len(), 10);
+        for i in [2, 7] {
+            results.insert(id(i), path(i), false);
+        }
+        assert_eq!(results.rank_up_to(4), [id(7)], "past the last kept");
+        assert_eq!(results.ranking.len(), 10, "let go of as the run ends");
+        assert!(results.ranked(&path(4)).is_some());
+        assert!(results.ranked(&path(5)).is_none());
+        let came = [Change::Restore { path: path(6) }];
+        assert!(results.rerank(&came, &Follow::new(&came)).is_empty());
+        let let_go = results.walked();
+        assert_eq!(let_go.len(), 10);
+        let kept: Vec<&PathBuf> = results.ranking.keys().collect();
+        assert_eq!(kept, [&path(2)]);
     }
 
     /// What a ranking held costs where few pass and it holds every file
@@ -5663,6 +5711,11 @@ mod tests {
         let deepest_held = start.elapsed();
         let deepest_after = resident();
         shown(&mut deepest, MEANING_DEEPEST);
+        // Cut to the answer's last file: each result's rank looked up.
+        let start = Instant::now();
+        let past = deepest.rank_up_to(MEANING_DEEPEST - 1);
+        let deepest_cut = start.elapsed();
+        assert!(past.is_empty());
         let start = Instant::now();
         let let_go = deepest.walked();
         let deepest_kept = start.elapsed();
@@ -5673,15 +5726,38 @@ mod tests {
         let deepest_ended = resident();
         println!(
             "{MEANING_DEEPEST} paths, the most a run holds: {} bytes resident each \
-             ({} kB), held in {deepest_held:?}; once the run ended, the \
-             {MEANING_LIMIT} shown kept in {deepest_kept:?} under the lock, \
-             the rest let go of in {deepest_let_go:?} after it, {} kB \
+             ({} kB), held in {deepest_held:?}; cut to the answer's last \
+             file in {deepest_cut:?} under the lock; once the run ended, \
+             the {MEANING_LIMIT} shown kept in {deepest_kept:?} under the \
+             lock, the rest let go of in {deepest_let_go:?} after it, {} kB \
              resident above the start",
             (deepest_after - before) / MEANING_DEEPEST as u64,
             (deepest_after - before) / 1000,
             deepest_ended.saturating_sub(before) / 1000,
         );
         drop(deepest);
+
+        // The fifth round's ranking held, under the locks: the files it
+        // gives past the fourth's, beside those.
+        let ranked = |files: std::ops::Range<usize>| -> Vec<(PathBuf, Ranked)> {
+            files
+                .map(|rank| (path(rank), Ranked { score: 0.5, rank }))
+                .collect()
+        };
+        let mut round = Results::default();
+        let fourth = MEANING_DEEPEST / 4;
+        round.hold_ranking(ranked(0..fourth));
+        let fifth = ranked(fourth..MEANING_DEEPEST);
+        let start = Instant::now();
+        let read = round.hold_ranking(fifth);
+        let fifth_held = start.elapsed();
+        assert_eq!(read.len(), MEANING_DEEPEST - fourth);
+        println!(
+            "the fifth round's {} paths held beside the {fourth} before in \
+             {fifth_held:?} under the lock",
+            MEANING_DEEPEST - fourth,
+        );
+        drop((round, read));
 
         let bytes: usize = (0..FILES).map(|i| path(i).as_os_str().len()).sum();
         let before = resident();

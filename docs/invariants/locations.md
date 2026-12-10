@@ -472,13 +472,16 @@ sends by itself:
   walk would (`Reach`: hidden files, depth, exclusions counted), then
   tested; a round that may pass more than the answer keeps is decided
   whole and cut to its best by rank, and the ranking held past the last
-  file kept is let go of (`Results::rank_up_to`), with any result a
-  recheck showed there meanwhile (a plan made it pass while the round
-  was decided): taken out, it is past the answer. Each row carries
-  `keys::SCORE`, never stored, sent again with every Added, Renamed and
-  Updated (a row's metadata is replaced whole). The ranking is held by
-  the path the walk would find each file at, and each round's read
-  begins as it is held, under the walk's lock (`Results::hold_ranking`):
+  file kept is no part of the answer (`Results::rank_up_to`), nor any
+  result a recheck showed there meanwhile (a plan made it pass while the
+  round was decided): taken out, it is past the answer. Each result's
+  rank is looked up there, and the run's end looks up those it keeps:
+  never the whole ranking under the lock, which is let go of after it.
+  Each row carries `keys::SCORE`, never stored, sent again with every
+  Added, Renamed and Updated (a row's metadata is replaced whole). The
+  ranking is held by the path the walk would find each file at, and each
+  round's read begins as it is held, under the walk's lock
+  (`Results::hold_ranking`):
   what a plan moved while the index was asked is followed there first,
   what was held before followed at once. A plan's changes read a result
   again (it keeps its score), follow a rename, take out what went, and

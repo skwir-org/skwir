@@ -244,16 +244,24 @@ round asking the index for four times as many (200, 800, 3,200…) until
    run went on. A search holds about 200 ranks for its life, whatever
    its run held. A result renamed or moved takes its rank along, one a
    plan takes out keeps it where it was for an Undo, and a file put at a
-   shown one's name takes its score, as before. What the user accepted: after the
+   shown one's name takes its score, as before. A round cut to its
+   answer's last file (more passed than the answer keeps) looks up the
+   results' ranks alone, under the lock: what it ranks past that file is
+   no part of the answer from then on, and is let go of with the rest
+   as the run ends, after the lock. What the user accepted: after the
    run, a plan that makes another ranked file pass the other terms no
-   longer adds it; F5 asks the index again. Measured (the query plugin's
-   `a_ranking_held_costs_per_file`, a debug build): 51,200 ranked paths,
-   the most a run holds now, take about 207 bytes resident each (10.6
-   MB); once the run ends, the 200 shown are kept in 1.3 ms under the
-   lock and the rest let go of in 9.6 ms after it. A million (what a run
-   could hold before the cap): 153 bytes each (153 MB), the 200 shown
-   kept in 2 ms, the rest let go of in 0.2 s. The test process's
-   allocator (glibc's) keeps what is let go of resident, so its size
-   does not show it; the program's (mimalloc,
-   `scheduler::release_when_idle`) gives it back once the worker is
-   idle, not measured here.
+   longer adds it; F5 asks the index again. Measured again 2026-12-10
+   (the query plugin's `a_ranking_held_costs_per_file`, a debug build):
+   51,200 ranked paths, the most a run holds now, take about 220 bytes
+   resident each (11.3 MB); cut to the answer's last file in 0.5 ms
+   under the lock; once the run ends, the 200 shown are kept in 0.6 ms
+   under the lock and the rest let go of in 4.3 ms after it. Holding the
+   fifth round's 38,400 paths beside the 12,800 before, in a run where
+   so few pass that it asks five times, still takes 167 ms under the
+   locks: left as it is (each round held as a map of its own, made
+   before the lock, would take it out). A million (what a run could
+   hold before the cap): 149 bytes each (149 MB), the 200 shown kept in
+   0.8 ms, the rest let go of in 79 ms. The test process's allocator
+   (glibc's) keeps what is let go of resident, so its size does not
+   show it; the program's (mimalloc, `scheduler::release_when_idle`)
+   gives it back once the worker is idle, not measured here.
