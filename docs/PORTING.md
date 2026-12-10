@@ -152,7 +152,7 @@ How the cells were read:
 | Icons from the system | built | compiled only | built | `platform/system_icons.rs` | Windows: runner and Wine (stock icons a stub there) |
 | Open with the default application | built | compiled only | compiled only | `platform/open.rs` | Mac `/usr/bin/open` and Windows' opener are never asked by a test |
 | Open With: the applications listed | built | compiled only | compiled only | `platform/apps.rs`, `apps/mac.rs`, `apps/windows.rs` | Mac 2026-12-09, Windows 2026-12-10: each test waits for the next full workflow's job (Wine's shell lists none); a menu fills in once the system answered; Windows asks the file's own extension, as Explorer |
-| Always use for (set the default) | built | compiled only | compiled only | `apps.rs`, `apps/windows.rs` | Windows: its own Open with dialog chooses it (no program may), no Undo; other files selected open only when the default it leaves says what was chosen |
+| Always use for (set the default) | built | compiled only | compiled only | `apps.rs`, `apps/windows.rs` | Windows: its own Open with dialog chooses it (no program may), no Undo; the Always box as Windows offers it; other files selected open only where the default changed |
 | Default file manager setting | built | not yet | n/a | `open-with/src/file_manager.rs`; ADR-140 | Mac: row hidden, `NSFileViewer` set by hand (guide); N7 |
 | Run a program | built | compiled only | compiled only | `platform/program.rs`; ADR-159 | Windows: a `.exe` is no program by its bytes, and any file may run |
 | Files dropped on an application open with it | n/a | compiled only | n/a | `open.rs` `open_with_package` | N6 |
@@ -817,11 +817,14 @@ Left:
   (`Catalog::launch`). A program cannot choose a default since Windows 8:
   Always use for, and Properties' Change…, show Windows' own Open with
   dialog for the file (`SHOpenWithDialog`), over the window in front when
-  it is Skwir's, its Always box ticked and fixed; Skwir then says what
-  opens the files, with no Undo. The dialog opens the first file and
-  says not with what: the others open with the default it leaves where
-  that changed, or is what Skwir's chooser chose, else they are left and
-  that is said. Every shell call is made on one thread, `skwir-shell`, a
+  it is Skwir's; Skwir then says what opens the files, with no Undo.
+  Always use for opens the file there, its Always box as Windows offers
+  it: opening with an application never changes the default unless the
+  user ticks it. The dialog opens the first file and says not with what:
+  the others open with the new default only where the default changed,
+  else they are left and that is said. Properties' Change…, which asks
+  for the default alone, ticks the box and fixes it, as Explorer's own
+  Change… does. Every shell call is made on one thread, `skwir-shell`, a
   single-threaded apartment that serves them in order and hands its
   messages on for the program's life, so a handler that goes on after
   `Invoke` (DDE, `DelegateExecute`) finds it; what goes wrong comes back

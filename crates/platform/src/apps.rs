@@ -1270,11 +1270,12 @@ pub fn set_system_default(mime: &str, app: &Path) -> anyhow::Result<()> {
 
 /// Hand `file` to Windows' own Open with dialog, where the user chooses
 /// what opens the files named with its extension (a program cannot
-/// choose a default since Windows 8): its Always box ticked and fixed, so
-/// what is chosen there is the default; with `open`, the file opens with
-/// it too. Shown over `owner`, the window it was asked from, where it is
-/// still there. False where the dialog was closed with no choice. Waits
-/// for the dialog: call from a worker.
+/// choose a default since Windows 8): with `open`, the file opens with
+/// what is chosen, which is the default only where the user ticks Always
+/// there; else what is chosen is the default, and nothing opens. Shown
+/// over `owner`, the window it was asked from, where it is still there.
+/// False where the dialog was closed with no choice. Waits for the
+/// dialog: call from a worker.
 ///
 /// # Errors
 /// When the shell could not show it.

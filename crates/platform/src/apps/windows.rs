@@ -41,8 +41,9 @@ use ::windows::Win32::System::Com::{
 use ::windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use ::windows::Win32::UI::Shell::{
     ASSOC_FILTER, ASSOC_FILTER_NONE, ASSOC_FILTER_RECOMMENDED, BHID_DataObject, IAssocHandler,
-    OAIF_EXEC, OAIF_FORCE_REGISTRATION, OAIF_REGISTER_EXT, OPEN_AS_INFO_FLAGS, OPENASINFO,
-    SHAssocEnumHandlers, SHCreateShellItemArrayFromIDLists, SHOpenWithDialog, SHParseDisplayName,
+    OAIF_ALLOW_REGISTRATION, OAIF_EXEC, OAIF_FORCE_REGISTRATION, OAIF_REGISTER_EXT,
+    OPEN_AS_INFO_FLAGS, OPENASINFO, SHAssocEnumHandlers, SHCreateShellItemArrayFromIDLists,
+    SHOpenWithDialog, SHParseDisplayName,
 };
 use ::windows::core::{HRESULT, HSTRING, PCWSTR, PWSTR};
 use windows_sys::Win32::Foundation::HANDLE;
@@ -493,13 +494,18 @@ impl Owner {
     }
 }
 
-/// What the Open with dialog is asked to do: register the choice as the
-/// default, its Always box ticked and fixed, so that what is chosen is
-/// what opens the type from then on; and with `open`, open the file with
-/// it.
+/// What the Open with dialog is asked to do. With `open` (Open With's
+/// Always use for…), open the file with what is chosen, its Always box
+/// as Windows offers it: opening with an application never changes the
+/// default unless the user ticks it there. Else (Properties' Change…,
+/// asked for the default alone) make what is chosen the default, the box
+/// ticked and fixed, as Explorer's own Change… does.
 fn dialog_flags(open: bool) -> OPEN_AS_INFO_FLAGS {
-    let always = OAIF_REGISTER_EXT | OAIF_FORCE_REGISTRATION;
-    if open { always | OAIF_EXEC } else { always }
+    if open {
+        OAIF_ALLOW_REGISTRATION | OAIF_REGISTER_EXT | OAIF_EXEC
+    } else {
+        OAIF_FORCE_REGISTRATION | OAIF_REGISTER_EXT
+    }
 }
 
 /// Hand `file` to Windows' own Open with dialog, over `owner`, where the

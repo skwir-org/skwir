@@ -1941,9 +1941,9 @@ fn open_with(args: OpenWithArgs, cache: &Cached, app: &App) -> anyhow::Result<Ou
             if types.any(|m| m != first) {
                 app.notify(NotifyLevel::Error, one_type_at_a_time());
             } else {
-                // Windows' own dialog chooses it, and opens the first file
-                // with it; the others open with what the default it leaves
-                // says was chosen (`rest_open_with`).
+                // Windows' own dialog chooses, and opens the first file
+                // with what was chosen; the others open with it only where
+                // the default changed to it (`rest_open_with`).
                 #[cfg(windows)]
                 if cache.sources.is_none() {
                     let paths: Vec<PathBuf> = targets.into_iter().map(|t| t.path).collect();
@@ -1953,7 +1953,7 @@ fn open_with(args: OpenWithArgs, cache: &Cached, app: &App) -> anyhow::Result<Ou
                         && !rest.is_empty()
                     {
                         let catalog = catalog(&cache);
-                        let chosen = rest_open_with(before.as_deref(), now.as_deref(), &id)
+                        let chosen = rest_open_with(before.as_deref(), now.as_deref())
                             .and_then(|chosen| catalog.get(chosen));
                         match chosen {
                             Some(chosen) => {
@@ -2187,12 +2187,12 @@ fn windows_default(
 
 /// What the other files open with once Windows' Open with dialog chose
 /// for the first and opened it, which it does not say: the default it
-/// leaves (`now`), where the dialog changed it from `before`, or where it
-/// is the application chosen in Skwir's chooser (`asked`); else nothing,
-/// the old default being no choice the user made.
+/// leaves (`now`), where the dialog changed it from `before` (the user
+/// ticked Always there); else nothing, the default being no choice the
+/// user made there.
 #[cfg(any(windows, test))]
-fn rest_open_with<'a>(before: Option<&str>, now: Option<&'a str>, asked: &str) -> Option<&'a str> {
-    now.filter(|&now| before != Some(now) || now == asked)
+fn rest_open_with<'a>(before: Option<&str>, now: Option<&'a str>) -> Option<&'a str> {
+    now.filter(|&now| before != Some(now))
 }
 
 /// Said where the other files were left unopened ([`rest_open_with`]).
@@ -3363,15 +3363,14 @@ mod tests {
 
     /// Windows' dialog opens the first file with what is chosen there and
     /// says not what: the others open with the default it leaves only
-    /// where that says it (changed by the dialog, or the application
-    /// chosen in Skwir's chooser), never with the old default otherwise.
+    /// where the dialog changed it, never with a default it left as it was.
     #[test]
     fn the_other_files_open_only_with_what_windows_dialog_chose() {
-        assert_eq!(rest_open_with(Some("a"), Some("b"), "c"), Some("b"));
-        assert_eq!(rest_open_with(None, Some("b"), "c"), Some("b"));
-        assert_eq!(rest_open_with(Some("a"), Some("a"), "a"), Some("a"));
-        assert_eq!(rest_open_with(Some("a"), Some("a"), "c"), None);
-        assert_eq!(rest_open_with(Some("a"), None, "a"), None);
+        assert_eq!(rest_open_with(Some("a"), Some("b")), Some("b"));
+        assert_eq!(rest_open_with(None, Some("b")), Some("b"));
+        assert_eq!(rest_open_with(Some("a"), Some("a")), None);
+        assert_eq!(rest_open_with(Some("a"), None), None);
+        assert_eq!(rest_open_with(None, None), None);
     }
 
     /// Where the system goes by names (Windows'), the files' own
