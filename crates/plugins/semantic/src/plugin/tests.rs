@@ -1372,6 +1372,37 @@ fn turning_texts_off_takes_the_room_s_warning_back() {
     until("the warning taken back", || warning().is_empty());
 }
 
+/// A run begun before the model was let go of asks the indexers it began
+/// with: what they hold says nothing of the room of the model in use, nor
+/// of none.
+#[test]
+fn an_indexer_of_a_model_let_go_of_says_nothing_of_the_room() {
+    let tmp = base();
+    let root = tmp.path().join("Documents");
+    tree(&root);
+    let plugin = Arc::new(SemanticPlugin::with_model(|| Some(words("words"))));
+    let app = app_with(tmp.path(), &plugin);
+    indexed(&app, std::slice::from_ref(&root));
+    assert!(run(&app, std::slice::from_ref(&root)).whole);
+    let warning = || {
+        app.settings
+            .spec(ROOM_MB)
+            .map(|spec| spec.warning.english())
+            .unwrap_or_default()
+    };
+    let before = plugin.in_use().unwrap();
+    assert!(before.indexes.bytes() > 0);
+    let old = Feeder::names(&before, Arc::downgrade(&plugin.state));
+    // Let go of, as a removal does; no room left to any index.
+    plugin.state.in_use.write().take();
+    before.stop();
+    plugin.state.set_room(1);
+    plugin.state.say_room();
+    assert_eq!(warning(), "");
+    assert_eq!(old.room_left(), 0, "it is full itself");
+    assert_eq!(warning(), "", "said of no model in use");
+}
+
 /// Writes a pack of the offered id in `folder`, whole as a pack is found
 /// (its manifest, its files at their sizes), though no model: never read
 /// here.

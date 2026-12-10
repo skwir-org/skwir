@@ -395,6 +395,9 @@ impl State {
         *self.why.lock() = None;
         self.changed();
         self.install_passages(&new, &harvest, lifetime);
+        // Whether its indexes are full, said of it rather than of the one
+        // before, once read.
+        self.say_room_later();
     }
 
     /// The passages' indexes of `in_use` as the switch says: started for
@@ -1544,14 +1547,22 @@ impl Indexer for Feeder {
     }
 
     /// Every root's index counts, open or not, names and passages
-    /// together; past it, said beside the room's setting.
+    /// together; past it, said beside the room's setting while its model
+    /// is the one in use. A run begun before the model was let go of
+    /// (removed, another found) asks the indexers it began with until it
+    /// ends: what they hold is said of no model in use.
     fn room_left(&self) -> u64 {
         let Some(state) = self.state.upgrade() else {
             return self.in_use.room_left(u64::MAX);
         };
         let room = *state.room.lock();
         let left = self.in_use.room_left(room);
-        state.note_room(left == 0);
+        if state
+            .in_use()
+            .is_some_and(|now| Arc::ptr_eq(&now, &self.in_use))
+        {
+            state.note_room(left == 0);
+        }
         left
     }
 
