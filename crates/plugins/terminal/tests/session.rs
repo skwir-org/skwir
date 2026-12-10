@@ -958,26 +958,32 @@ fn zsh_widgets_reading_keys_leave_the_line_typed() {
     }
 }
 
-/// fzf's Alt+C, where fzf is found: fzf turns bracketed paste on again
-/// while it reads, its Enter runs the widget's `cd`, and the user's line
-/// comes back at the next prompt, in the folder chosen.
-#[test]
-fn zsh_fzf_alt_c_leaves_the_line_typed() {
-    let Some(zsh) = installed("zsh", "true", &[]) else {
-        return;
-    };
+/// zsh with fzf's keys (`fzf --zsh`), in its emacs keys or vi's, where
+/// both are found, with none of the user's fzf settings.
+fn zsh_with_fzf(root: &Path, vi: bool) -> Option<PathBuf> {
+    let zsh = installed("zsh", "true", &[])?;
     let Some(fzf) = skwir_core::os_path::find_programs("fzf").into_iter().next() else {
         eprintln!("skipped: no fzf here");
-        return;
+        return None;
     };
-    let tmp = home_tempdir();
-    let root = skwir_core::os_path::canonical(tmp.path()).unwrap();
     let rc = format!(
         "unset FZF_DEFAULT_OPTS FZF_DEFAULT_OPTS_FILE FZF_DEFAULT_COMMAND FZF_ALT_C_COMMAND \
-         FZF_ALT_C_OPTS FZF_TMUX FZF_TMUX_OPTS\nsource <('{}' --zsh)\n",
+         FZF_ALT_C_OPTS FZF_CTRL_R_OPTS FZF_TMUX FZF_TMUX_OPTS\nsource <('{}' --zsh)\n",
         fzf.display()
     );
-    let program = wrapped_zsh(&root, &zsh, false, &rc);
+    Some(wrapped_zsh(root, &zsh, vi, &rc))
+}
+
+/// fzf's Alt+C: fzf turns bracketed paste on again while it reads, its
+/// Enter runs the widget's `cd`, and the user's line comes back at the
+/// next prompt, in the folder chosen.
+#[test]
+fn zsh_fzf_alt_c_leaves_the_line_typed() {
+    let tmp = home_tempdir();
+    let root = skwir_core::os_path::canonical(tmp.path()).unwrap();
+    let Some(program) = zsh_with_fzf(&root, false) else {
+        return;
+    };
     // fzf counts what it lists (`1/1`) once it reads.
     let keys = [
         (alt(KeyCode::Char('c')), "1/1"),
@@ -985,6 +991,71 @@ fn zsh_fzf_alt_c_leaves_the_line_typed() {
         (Input::Text("\r".to_owned()), ""),
     ];
     a_widget_leaves_the_line_typed(&root, &program, &keys, Some("sub"));
+}
+
+/// fzf's Ctrl+R left with Escape, then its Alt+C: each fzf gives the
+/// terminal back to the line editor, its line kept, so the second fzf's
+/// Enter is not the line's either, in zsh's emacs keys and vi's.
+#[test]
+fn zsh_fzf_ctrl_r_left_then_alt_c_leaves_the_line_typed() {
+    for vi in [false, true] {
+        eprintln!("zsh, vi keys: {vi}");
+        let tmp = home_tempdir();
+        let root = skwir_core::os_path::canonical(tmp.path()).unwrap();
+        let Some(program) = zsh_with_fzf(&root, vi) else {
+            return;
+        };
+        let escape = Input::Key(Key {
+            code: KeyCode::Escape,
+            mods: Mods::default(),
+        });
+        let keys = [
+            (ctrl('r'), ""),
+            (escape, ""),
+            (alt(KeyCode::Char('c')), "1/1"),
+            (Input::Text("sub".to_owned()), ""),
+            (Input::Text("\r".to_owned()), ""),
+        ];
+        a_widget_leaves_the_line_typed(&root, &program, &keys, Some("sub"));
+    }
+}
+
+/// A line taken from fzf's Ctrl+R and run leaves the prompt empty: the
+/// shell follows at once.
+#[test]
+fn zsh_fzf_ctrl_r_line_run_follows_at_once() {
+    let tmp = home_tempdir();
+    let root = skwir_core::os_path::canonical(tmp.path()).unwrap();
+    let Some(program) = zsh_with_fzf(&root, false) else {
+        return;
+    };
+    let first = root.join("first");
+    let second = root.join("second");
+    std::fs::create_dir_all(&first).unwrap();
+    std::fs::create_dir_all(&second).unwrap();
+    let (app, _plugin) = app_running(&root, program.to_str().unwrap());
+    let shell = Shell::open(&app, &first);
+    let line = r#"echo "$PWD"-hist"#;
+    shell.type_line(line);
+    let ran = format!("{}-hist", first.display());
+    shell.until("a line run", |s| has_line(s, &ran) && last_line(s) == "$");
+    shell.session.send(ctrl('r'));
+    shell.settled();
+    shell.session.send(Input::Text("-hist".to_owned()));
+    shell.settled();
+    shell.session.send(Input::Text("\r".to_owned()));
+    shell.until("the line taken from the history", |s| {
+        last_line(s) == format!("$ {line}")
+    });
+    shell.session.send(Input::Text("\r".to_owned()));
+    shell.until("the line run again", |s| {
+        text(s).matches(&ran).count() == 2 && last_line(s) == "$"
+    });
+    shell.session.send(Input::Follow(second.clone()));
+    shell.until("the shell following at once", |s| {
+        s.cwd.as_deref() == Some(second.as_path())
+    });
+    drop(app);
 }
 
 /// A line typed, then `keys` running a widget that runs a line of its own

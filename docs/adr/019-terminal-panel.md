@@ -189,10 +189,12 @@ next. So the plugin no longer edits a line the user typed: it types a
   - Bracketed paste (bash, zsh): the line editor turns it off as it
     takes a line, on as it reads again; a line is run once it is turned
     off after its Enter. Turned on again while it is on, it is a
-    program a widget runs (fzf, skim), whose turning it off is no line
-    taken: the editor reads again once it is turned on after that. fish
-    turns it off and on around code of its own too (a completion, an
-    abbreviation, Alt+Enter), its line kept: there only its marks tell.
+    program a widget runs (fzf, skim), which ends turning it off, or on
+    as it found it (fzf, where the terminal answers its question, as
+    the engine does): either gives the line back to the editor, kept,
+    and is no line taken. fish turns it off and on around code of its
+    own too (a completion, an abbreviation, Alt+Enter), its line kept:
+    there only its marks tell.
   - The marks are read in the shell's output as it passes to the engine
     (`prompt::Scan`, in the pty the event loop reads, `Watched`), so
     none blinks by between two looks. A sign is learned once an Enter
@@ -302,8 +304,9 @@ Other limits:
 - A widget's program that turns nothing on, bound to a key that edits
   (a word key with Alt, a letter) or in a shell that shows no sign,
   where its Enter is taken for the line's.
-- A program that leaves bracketed paste on as it ends makes the next
-  prompt look like a widget's program, so the shell follows once a line
-  is run there.
+- A program of its own process group that leaves bracketed paste on as
+  it ends (killed) makes the shell's prompts look like a widget's
+  program, so the shell follows no more until the terminal is reset
+  (`reset`, which writes `RIS`).
 - dash drops the line it reads after a Ctrl+C at its prompt, a `cd`
   included.

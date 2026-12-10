@@ -36,9 +36,11 @@ pub enum Pasting {
     On,
     /// Turned on again while it was on: a program the line editor runs
     /// (fzf, skim, from a widget) has the terminal, and the editor reads
-    /// no more until that program turns it off, which is not the editor
-    /// letting go of its line. A program that left it on is taken for one
-    /// until the next line is run.
+    /// no more until that program ends, turning it off, or on as it found
+    /// it (fzf, which asks the terminal): either gives the terminal back
+    /// to the editor (`On`), its line kept. A program of its own process
+    /// group that ends with it left on (killed) makes the shell's prompts
+    /// look so, until the terminal is reset (`RIS`, `reset`).
     Again,
 }
 
@@ -50,20 +52,26 @@ enum Mark {
     Prompt,
     Ran,
     Done,
+    /// The terminal reset whole (`RIS`, `ESC c`): bracketed paste off.
+    Reset,
 }
 
 impl Seen {
     fn apply(&mut self, mark: Mark) {
         match mark {
+            // The program's, as it ends: the editor reads again, and let go
+            // of nothing.
+            Mark::PasteOn | Mark::PasteOff if self.paste == Pasting::Again => {
+                self.paste = Pasting::On;
+            }
             Mark::PasteOn if self.paste == Pasting::Off => self.paste = Pasting::On,
             Mark::PasteOn => self.paste = Pasting::Again,
             Mark::PasteOff => {
-                if self.paste != Pasting::Again {
-                    self.let_go += 1;
-                }
+                self.let_go += 1;
                 // The editor reads again once it turns it on again.
                 self.paste = Pasting::Off;
             }
+            Mark::Reset => self.paste = Pasting::Off,
             Mark::Prompt => self.prompt |= !self.running,
             Mark::Ran => {
                 self.ran += 1;
@@ -145,6 +153,10 @@ impl Scan {
                         Scanning::Osc
                     }
                     ESC => Scanning::Escape,
+                    b'c' => {
+                        self.state = Scanning::Text;
+                        return Some(Mark::Reset);
+                    }
                     _ => Scanning::Text,
                 };
                 None
@@ -570,12 +582,21 @@ mod tests {
         let seen =
             seen_after(b"\x1b[?2004l\x1b[?2004h\x1b[?2004h\x1b[?2004l\x1b[?2004l\x1b[?2004h");
         assert_eq!((seen.let_go, seen.paste), (2, Pasting::On));
+        // fzf's Ctrl+R where the terminal answers its question (as the
+        // engine does): it ends turning paste on, as it found it.
+        let seen = seen_after(
+            b"\x1b[?2004h\x1b[?1000h\x1b[?2004h\x1b[?1000l\x1b[?2004h\x1b[?2004l\x1b[?2004h",
+        );
+        assert_eq!((seen.let_go, seen.paste), (1, Pasting::On));
         // A string is text, as to the engine: an Escape in it ends it, and
         // a sequence follows (tmux's passthrough, its Escapes doubled).
         let seen = seen_after(b"\x1bPq#0;2;0;0;0[?2004l\x1b\\\x1b_G[?2004l\x1b\\");
         assert_eq!(seen.let_go, 0);
         let seen = seen_after(b"\x1bPtmux;\x1b\x1b[?2004l\x1b\\");
         assert_eq!(seen.let_go, 1);
+        // A reset (`reset`): bracketed paste off, no line taken.
+        let seen = seen_after(b"\x1b[?2004h\x1b[?2004h\x1bc");
+        assert_eq!((seen.let_go, seen.paste), (0, Pasting::Off));
     }
 
     fn seen_after(text: &[u8]) -> Seen {
@@ -638,7 +659,6 @@ mod tests {
         // An Enter the editor keeps (a completion, a menu): typed still,
         // whatever it writes after.
         shell.keys(b"echo al\t\r");
-        shell.shows(Mark::PasteOn);
         assert!(!shell.is_empty());
         // Keys typed after an Enter, before the shell took the line: what
         // they are is not known.
@@ -742,15 +762,45 @@ mod tests {
         shell.runs();
         assert!(shell.is_empty());
 
-        // A program that left bracketed paste on: the next prompt is
-        // taken for a program's until a line is run there.
+        // fzf's Ctrl+R left with Escape, then its Alt+C: each fzf gives
+        // the terminal back to the line, kept. fzf ends turning paste off,
+        // or on as it found it where the terminal answers it (the engine).
+        for ends in [Mark::PasteOff, Mark::PasteOn] {
+            shell.keys(b"echo pushed");
+            let let_go = shell.seen.let_go;
+            for key in [&b"\x12"[..], b"\x1bc"] {
+                shell.keys(key);
+                shell.shows(Mark::PasteOn);
+                shell.keys(b"\x1b\r");
+                shell.shows(ends);
+                assert!(shell.line.look(&shell.seen, true), "the line read again");
+                assert_eq!(shell.seen.let_go, let_go, "no line taken");
+            }
+            shell.runs();
+            assert!(!shell.is_empty(), "the line pushed is back");
+            shell.keys(b"\x03");
+            shell.runs();
+        }
+        // fzf's Ctrl+R, its line taken, then run: the prompt is empty.
+        shell.keys(b"\x12");
+        shell.shows(Mark::PasteOn);
+        shell.keys(b"-hist\r");
+        shell.shows(Mark::PasteOn);
+        shell.keys(b"\r");
+        shell.runs();
+        assert!(shell.is_empty());
+
+        // A program that left bracketed paste on: the shell's prompts look
+        // like a program's until the terminal is reset.
         shell.keys(b"crash\r");
         shell.shows(Mark::PasteOff);
         shell.shows(Mark::PasteOn);
         shell.shows(Mark::PasteOn);
         assert!(!shell.is_empty());
-        shell.keys(b"ls\r");
-        shell.runs();
+        shell.keys(b"reset\r");
+        shell.shows(Mark::PasteOff);
+        shell.shows(Mark::Reset);
+        shell.shows(Mark::PasteOn);
         assert!(shell.is_empty());
     }
 
