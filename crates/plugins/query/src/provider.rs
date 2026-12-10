@@ -810,41 +810,53 @@ impl Results {
         })
     }
 
-    /// Hold what a search by meaning's index ranked (best first, each path
-    /// where the walk would find it), beside what the run held of it
-    /// before, followed through what plans changed while its index was
-    /// asked (`asking`), which it may not know yet: each ranked file where
-    /// they put it, one they took away where it was. A file held already
-    /// there (ranked before, or a plan put it where one is) is not held
-    /// again: what changed it reads it. Returns the paths to read, best
-    /// first, each with its rank.
-    fn hold_ranking(&mut self, ranking: Vec<(PathBuf, Ranked)>) -> Vec<(PathBuf, usize)> {
+    /// Hold a round of what a search by meaning's index ranked (`round`,
+    /// each path where the walk would find it, a map made before the
+    /// locks), beside what the run held of it before, followed through
+    /// what plans changed while its index was asked (`asking`), which it
+    /// may not know yet: each ranked file at or below a path they name
+    /// where they put it, one they took away where it was. A file held
+    /// already there (ranked before, or a plan put it where one is) is not
+    /// held again: what changed it reads it. Under the locks, in as many
+    /// steps as the two hold, never a lookup each: both in path order,
+    /// walked side by side and merged. Returns the paths to read, in path
+    /// order, each with its rank.
+    fn hold_ranking(&mut self, mut round: BTreeMap<PathBuf, Ranked>) -> Vec<(PathBuf, usize)> {
         let changes = self.asking.take().unwrap_or_default();
-        let follow = skwir_core::op::Follow::new(&changes);
         // The run goes on: what plans' changes take out or read again is
         // noted from now.
         self.taken_out.get_or_insert_default();
-        let mut held = HashMap::with_capacity(ranking.len());
-        let mut moved = Vec::new();
-        let mut paths = Vec::with_capacity(ranking.len());
-        for (path, ranked) in ranking {
-            let (at, went) = match follow.through(&path).at {
-                Some(at) if at != path => (at, true),
-                _ => (path, false),
-            };
-            if self.ranking.contains_key(&at) {
-                continue;
+        if !changes.is_empty() {
+            let follow = skwir_core::op::Follow::new(&changes);
+            let mut picked = HashSet::new();
+            let reached: Vec<PathBuf> = changes
+                .iter()
+                .flat_map(Change::paths)
+                .flat_map(|path| ranked_under(&round, path))
+                .filter(|path| picked.insert(*path))
+                .cloned()
+                .collect();
+            let mut moved = Vec::new();
+            for path in reached {
+                if let Some(at) = follow.through(&path).at.filter(|at| *at != path)
+                    && let Some(ranked) = round.remove(&path)
+                {
+                    moved.push((at, ranked));
+                }
             }
-            paths.push((at.clone(), ranked.rank));
-            if went {
-                moved.push((at, ranked));
-            } else {
-                held.insert(at, ranked);
-            }
+            // A ranked file moved onto another's name is the file there now.
+            round.extend(moved);
         }
-        // A ranked file moved onto another's name is the file there now.
-        held.extend(moved);
-        self.ranking.extend(held);
+        let mut before = self.ranking.keys().peekable();
+        round.retain(|path, _| {
+            while before.next_if(|at| *at < path).is_some() {}
+            before.peek() != Some(&path)
+        });
+        let paths = round
+            .iter()
+            .map(|(path, ranked)| (path.clone(), ranked.rank))
+            .collect();
+        self.ranking.append(&mut round);
         #[cfg(test)]
         {
             self.most_ranked = self.most_ranked.max(self.ranking.len());
@@ -3054,8 +3066,10 @@ impl Shared {
             let ranks_no_more = ranking.len() < asked;
             ranking.truncate(limit);
             // Each where the walk would find it, those given before and the
-            // file the others are like left out.
-            let ranking: Vec<(PathBuf, Ranked)> = ranking
+            // file the others are like left out: in path order, a map of its
+            // own made before the locks, which merge it with what was held
+            // (`Results::hold_ranking`).
+            let ranking: BTreeMap<PathBuf, Ranked> = ranking
                 .into_iter()
                 .filter_map(|(real, score)| {
                     if itself.as_ref() == Some(&real) {
@@ -3072,7 +3086,7 @@ impl Shared {
                     Some((path, Ranked { score, rank }))
                 })
                 .collect();
-            let (paths, read) = {
+            let (mut paths, read) = {
                 let _walk = self.walk.lock();
                 if cancel.is_cancelled() {
                     return;
@@ -3080,6 +3094,8 @@ impl Shared {
                 let paths = self.results.lock().hold_ranking(ranking);
                 (paths, self.tickets.take())
             };
+            // Read best first.
+            paths.sort_unstable_by_key(|&(_, rank)| rank);
             ticket = Some(read);
             let mut admitted = Vec::new();
             let mut ranks = HashMap::with_capacity(paths.len());
@@ -5488,8 +5504,8 @@ mod tests {
     }
 
     /// `ranked` (each path with its score), ranked in that order from
-    /// `first` on.
-    fn ranks(ranked: &[(PathBuf, f64)], first: usize) -> Vec<(PathBuf, Ranked)> {
+    /// `first` on, as a round is held (`Results::hold_ranking`).
+    fn ranks(ranked: &[(PathBuf, f64)], first: usize) -> BTreeMap<PathBuf, Ranked> {
         ranked
             .iter()
             .enumerate()
@@ -5804,7 +5820,7 @@ mod tests {
         drop(deepest);
 
         // The fifth round's ranking held, under the locks: the files it
-        // gives past the fourth's, beside those.
+        // gives past the fourth's, beside those, made a map before them.
         let ranked = |files: std::ops::Range<usize>| -> Vec<(PathBuf, Ranked)> {
             files
                 .map(|rank| (path(rank), Ranked { score: 0.5, rank }))
@@ -5812,15 +5828,19 @@ mod tests {
         };
         let mut round = Results::default();
         let fourth = MEANING_DEEPEST / 4;
-        round.hold_ranking(ranked(0..fourth));
+        round.hold_ranking(ranked(0..fourth).into_iter().collect());
         let fifth = ranked(fourth..MEANING_DEEPEST);
+        let start = Instant::now();
+        let fifth: BTreeMap<PathBuf, Ranked> = fifth.into_iter().collect();
+        let fifth_made = start.elapsed();
         let start = Instant::now();
         let read = round.hold_ranking(fifth);
         let fifth_held = start.elapsed();
         assert_eq!(read.len(), MEANING_DEEPEST - fourth);
         println!(
-            "the fifth round's {} paths held beside the {fourth} before in \
-             {fifth_held:?} under the lock",
+            "the fifth round's {} paths made a map in {fifth_made:?} before \
+             the lock, held beside the {fourth} before in {fifth_held:?} \
+             under it",
             MEANING_DEEPEST - fourth,
         );
         drop((round, read));

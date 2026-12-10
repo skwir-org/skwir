@@ -483,7 +483,9 @@ sends by itself:
   Added, Renamed and Updated (a row's metadata is replaced whole). The
   ranking is held by the path the walk would find each file at, and each
   round's read begins as it is held, under the walk's lock
-  (`Results::hold_ranking`):
+  (`Results::hold_ranking`: the round made a map in path order before
+  the lock, merged with what was held in as many steps as the two hold,
+  never a lookup each):
   what a plan moved while the index was asked is followed there first,
   what was held before followed at once. A plan's changes read a result
   again (it keeps its score), follow a rename, take out what went, and

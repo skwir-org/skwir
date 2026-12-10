@@ -263,14 +263,18 @@ round asking the index for four times as many (200, 800, 3,200…) until
    under the lock; once the run ends, the 200 shown are kept in 0.6 ms
    under the lock and the rest let go of in 4.3 ms after it. Holding the
    fifth round's 38,400 paths beside the 12,800 before, in a run where
-   so few pass that it asks five times, still takes 167 ms under the
-   locks: left as it is (each round held as a map of its own, made
-   before the lock, would take it out). A million (what a run could
-   hold before the cap): 149 bytes each (149 MB), the 200 shown kept in
-   0.8 ms, the rest let go of in 79 ms. The test process's allocator
-   (glibc's) keeps what is let go of resident, so its size does not
-   show it; the program's (mimalloc, `scheduler::release_when_idle`)
-   gives it back once the worker is idle, not measured here.
+   so few pass that it asks five times, took 200 to 285 ms under the
+   locks (a lookup and an insertion each); each round is now made a map
+   in path order before the locks (11 ms), which merge it with what was
+   held in as many steps as the two hold (`Results::hold_ranking`): 22
+   ms under them, the paths it reads copied included (review r5,
+   2026-12-10, three runs each, in successive jobs). A million (what a
+   run could hold before the cap): 149 bytes each (149 MB), the 200
+   shown kept in 0.8 ms, the rest let go of in 79 ms. The test
+   process's allocator (glibc's) keeps what is let go of resident, so
+   its size does not show it; the program's (mimalloc,
+   `scheduler::release_when_idle`) gives it back once the worker is
+   idle, not measured here.
 
    What a run holds at once, at its deepest, is more than its ranking.
    Measured 2026-12-10 (the query plugin's
