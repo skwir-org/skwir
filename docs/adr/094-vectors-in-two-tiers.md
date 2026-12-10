@@ -234,13 +234,17 @@ round asking the index for four times as many (200, 800, 3,200…) until
 2. **The ranks of what it shows, once the run ends.** While the run
    goes on, the ranking is held whole, so that a plan learned meanwhile
    is followed (a ranked file it makes pass is read and shown). Once the
-   run is complete, the ranking keeps the ranks of the files shown alone
-   (`Results::walked`: each file shown looked up under the results'
-   lock, the rest let go of after it, on the worker that built it): a
-   search holds about 200 ranks for its life, whatever its run held. A
-   result renamed or moved takes its rank along, one a plan takes out
-   keeps it where it was for an Undo, and a file put at a shown one's
-   name takes its score, as before. What the user accepted: after the
+   run is complete, the ranking keeps the ranks of the files shown, and
+   of the ranked files a plan's changes followed while it ran (moved,
+   changed, taken out, another file put at their name:
+   `Results::touched`), alone (`Results::walked`: each looked up under
+   the results' lock, the rest let go of after it, on the worker that
+   built it): a recheck still reading one as the run ends shows it with
+   its rank, and an Undo puts back a result a plan took out while the
+   run went on. A search holds about 200 ranks for its life, whatever
+   its run held. A result renamed or moved takes its rank along, one a
+   plan takes out keeps it where it was for an Undo, and a file put at a
+   shown one's name takes its score, as before. What the user accepted: after the
    run, a plan that makes another ranked file pass the other terms no
    longer adds it; F5 asks the index again. Measured (the query plugin's
    `a_ranking_held_costs_per_file`, a debug build): 51,200 ranked paths,
