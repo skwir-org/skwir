@@ -858,9 +858,14 @@ def fixture(files):
     (quick / "one" / "x1.txt").write_text("one\n")
     (quick / "two" / "x2.txt").write_text("two\n")
     (files / "after" / "after.txt").write_text("after\n")
-    # A file and one whose preview takes longer than the hold.
+    # A file and one whose preview takes longer than the hold, and
+    # another such for a step of its own: the first, drawn whole where a
+    # step's second key comes after it is read (a slow runner), is kept
+    # once left, and shown again without being asked for (ADR-163, 5).
     (back / "a.md").write_text("# A\n\nA file to come back to.\n")
     (back / "long.txt").write_text("".join(f"line {n} of a long text\n" for n in range(150000)))
+    (back / "longer.txt").write_text("".join(f"line {n} of a longer text\n"
+                                             for n in range(150000)))
     # Files of many types, each its icon to find and read.
     for name, text in [
         ("page.html", "<html><body>page</body></html>\n"), ("data.json", "{}\n"),
@@ -1025,17 +1030,19 @@ def run_steps(w, f1, f2, far, kinds, quick):
                      lambda: w.quick(("select", {"names": ["long.txt"]}),
                                      w.asks("long.txt"),
                                      ("select", {"names": ["a.md"]})), drawn=False)
-                 .check({"rows": 2, "first": "a.md", "file": "a.md"}, read_again="a.md",
+                 .check({"rows": 3, "first": "a.md", "file": "a.md"}, read_again="a.md",
                         asks="long.txt", one_hold=True))
     # A file asked for, then a search with nothing selected within the
     # hold, its files' icons read only then: nothing shows with the
-    # search's files, the file held until then.
+    # search's files, the file held until then. A file never shown: the
+    # step before may have drawn long.txt whole and kept it (its second
+    # key late, two steps), which selected again is shown unasked.
     steps.append(act(w, "a file, then a search within the hold",
-                     lambda: w.quick(("select", {"names": ["long.txt"]}),
-                                     w.asks("long.txt"),
+                     lambda: w.quick(("select", {"names": ["longer.txt"]}),
+                                     w.asks("longer.txt"),
                                      ("query.search", {"expr": "*",
                                                        "root": str(files / "found")})))
-                 .check({"rows": 4, "file": None}, streams=True, asks="long.txt",
+                 .check({"rows": 4, "file": None}, streams=True, asks="longer.txt",
                         one_hold=True))
     # Previews kept (ADR-163, 5): a file left and come back to, selected
     # again or by Back, is drawn as it was from the step's first frame,
@@ -1091,7 +1098,7 @@ def run_steps(w, f1, f2, far, kinds, quick):
     w.cmd("tab.new", {"location": str(far)})
     w.settled()
     steps.append(act(w, "a tab switch", lambda: w.cmd("tab.select", {"delta": -1}))
-                 .check({"rows": 2, "first": "a.md", "file": "a.md"},
+                 .check({"rows": 3, "first": "a.md", "file": "a.md"},
                         apart="ADR-163: a tab and its preview change in two steps, left for later"))
     go(quick / "two", view="grid")
     steps.append(act(w, "the grid view going into a folder",
