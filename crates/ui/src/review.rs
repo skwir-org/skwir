@@ -990,7 +990,10 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
                 },
                 note,
                 plan_lines(diff.as_deref(), &handles.scroll, shell.a11y, &theme, cx),
-                plan_hint(diff.as_deref()),
+                plan_hint(
+                    diff.as_deref(),
+                    shell.keys_for("ui.review_unsure", &serde_json::json!({})),
+                ),
                 words!(
                     review_discard = "Discard",
                     note = "A button: drop a plan proposed for review, doing nothing."
@@ -1201,52 +1204,55 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
 
 /// The keys a plan's review says beside its buttons, as its dry run
 /// (`checked`, `None` while each step is checked) stands: where nothing is
-/// kept, how to keep some, Alt+U first where unsure steps are left out
-/// (`Checked::keeps_unsure`).
-fn plan_hint(checked: Option<&Checked>) -> Words {
+/// kept, how to keep some, first the keys bound to keep the unsure
+/// (`unsure`, `ui.review_unsure`'s: Alt+U unless the user binds others)
+/// where unsure steps are left out (`Checked::keeps_unsure`) and a key
+/// keeps them.
+fn plan_hint(checked: Option<&Checked>, unsure: Option<String>) -> Words {
     // Marked (ADR-095, 3): how many of its marked steps are kept.
     let kept = checked.and_then(Checked::marked_kept);
     let nothing_kept = checked.is_some_and(|d| !d.keeps_any());
     let marked = kept.is_some_and(|(_, boxes)| boxes > 0);
-    match checked.map(Checked::applicable) {
-        Some(true) if kept.is_some() => words!(
+    let unsure =
+        unsure.filter(|_| nothing_kept && marked && checked.is_some_and(Checked::keeps_unsure));
+    match (checked.map(Checked::applicable), unsure) {
+        (Some(true), _) if kept.is_some() => words!(
             review_marked_hint = "Space keeps or leaves out a step, Enter applies \
                                   what is kept (undoable), Escape discards",
             note = "The keys of a plan proposed for review whose steps the user may \
                     leave out (each has a checkbox)."
         ),
-        Some(true) => words!(
+        (Some(true), _) => words!(
             review_apply_hint = "Enter applies (undoable), Escape discards",
             note = "The keys of a plan proposed for review."
         ),
-        Some(false) if nothing_kept && marked && checked.is_some_and(Checked::keeps_unsure) => {
-            words!(
-                review_nothing_kept_unsure_hint = "Nothing is kept to apply: Alt+U keeps the \
-                                                   unsure, Space keeps a step, Escape discards",
-                note = "Where the keys of a proposed plan are said, when the user left out \
-                        (unchecked) every step and some of them are unsure (under the plan's \
-                        threshold of confidence): Alt+U checks those again."
-            )
-        }
-        Some(false) if nothing_kept && marked => words!(
+        (Some(false), Some(keys)) => words!(
+            review_nothing_kept_unsure_hint = "Nothing is kept to apply: { $keys } keeps the \
+                                               unsure, Space keeps a step, Escape discards",
+            keys = skwir_core::words::Keys(keys),
+            note = "Where the keys of a proposed plan are said, when the user left out \
+                    (unchecked) every step and some of them are unsure (under the plan's \
+                    threshold of confidence). keys: the keys that check those again (Alt+U)."
+        ),
+        (Some(false), None) if nothing_kept && marked => words!(
             review_nothing_kept_hint = "Nothing is kept to apply: Space keeps a step, \
                                         Escape discards",
             note = "Where the keys of a proposed plan are said, when the user left \
                     out (unchecked) every step."
         ),
-        Some(false) if nothing_kept => words!(
+        (Some(false), None) if nothing_kept => words!(
             review_all_left_out_hint = "Every step is left out, as what it acts on \
                                         changed: Escape discards",
             note = "Where the keys of a proposed plan are said, when every step is \
                     left out as the files they act on changed (or cannot be read) \
                     since the plan was made."
         ),
-        Some(false) => words!(
+        (Some(false), None) => words!(
             review_cannot_apply = "Cannot apply: fix the conflicts first",
             note = "Where the keys of a proposed plan are said, when a step of it \
                     cannot be done."
         ),
-        None => words!(
+        (None, _) => words!(
             review_checking = "Checking…",
             note = "Where the keys of a proposed plan are said, while each step is \
                     checked."
@@ -1873,11 +1879,21 @@ mod tests {
         let mut checked = Checked::of(reviewed(lines(&["b", "c"])), Marks::of(&plan), 2);
         assert!(!checked.applicable() && checked.keeps_unsure());
         // Its keys say Alt+U first, which keeps them.
-        let hint = |checked: &Checked| plan_hint(Some(checked)).english();
+        let hint = |checked: &Checked| plan_hint(Some(checked), Some("Alt+U".into())).english();
         assert_eq!(
             hint(&checked),
             "Nothing is kept to apply: Alt+U keeps the unsure, Space keeps a step, Escape \
              discards"
+        );
+        // The keys bound to it, whichever (a Mac names Option), and none
+        // named where no key keeps the unsure.
+        assert_eq!(
+            plan_hint(Some(&checked), Some("⌥U".into())).english(),
+            "Nothing is kept to apply: ⌥U keeps the unsure, Space keeps a step, Escape discards"
+        );
+        assert_eq!(
+            plan_hint(Some(&checked), None).english(),
+            "Nothing is kept to apply: Space keeps a step, Escape discards"
         );
         assert_eq!(checked.press_unsure(), 2);
         assert!(checked.applicable() && !checked.leaves_any());

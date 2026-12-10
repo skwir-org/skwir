@@ -6596,8 +6596,8 @@ review_nothing_kept = Every step is left out: check one to apply, or discard the
 # Where the keys of a proposed plan are said, when the user left out (unchecked) every step.
 review_nothing_kept_hint = Nothing is kept to apply: Space keeps a step, Escape discards
 
-# Where the keys of a proposed plan are said, when the user left out (unchecked) every step and some of them are unsure (under the plan's threshold of confidence): Alt+U checks those again.
-review_nothing_kept_unsure_hint = Nothing is kept to apply: Alt+U keeps the unsure, Space keeps a step, Escape discards
+# Where the keys of a proposed plan are said, when the user left out (unchecked) every step and some of them are unsure (under the plan's threshold of confidence). keys: the keys that check those again (Alt+U).
+review_nothing_kept_unsure_hint = Nothing is kept to apply: { $keys } keeps the unsure, Space keeps a step, Escape discards
 
 # The title of a plan proposed for review; title: the plan's title (rename 3 items).
 review_proposed = Proposed: { $title }
