@@ -2945,6 +2945,7 @@ impl Shared {
     /// file where `like:` says, the search fails, saying so.
     fn ranked(&self, q: &Query, by: Ranking<'_>, below: &Below, cancel: &CancelToken) {
         use skwir_core::hints::{LIKE, MEANING};
+        use std::hash::BuildHasher as _;
         if !self.asking_meaning(cancel) {
             return;
         }
@@ -2967,8 +2968,13 @@ impl Shared {
         };
         let mut reach = Reach::new(q, &real_root, below);
         let mut considered = HashSet::new();
-        // Every file the index gave, as it gave it: never read twice.
-        let mut given: HashSet<PathBuf> = HashSet::new();
+        // Every file the index gave, as it gave it, by a hash of its path
+        // keyed for this run: never read twice, and no second copy of each
+        // path the run ranks (the ranking holds them). Two of 51,200 paths
+        // share a hash about once in ten billion runs: the second is not
+        // read.
+        let given_by = std::hash::RandomState::new();
+        let mut given: HashSet<u64> = HashSet::new();
         let (mut limit, mut next_rank, mut kept, mut unread) = (MEANING_LIMIT, 0, 0, 0);
         let mut ticket = None;
         // How many it looked at, nearest first, where it asked no deeper
@@ -3003,10 +3009,10 @@ impl Shared {
                         return None;
                     }
                     let relative = real.strip_prefix(&real_root).ok()?;
-                    let path = q.root.join(relative);
-                    if !given.insert(real) {
+                    if !given.insert(given_by.hash_one(&real)) {
                         return None;
                     }
+                    let path = q.root.join(relative);
                     let rank = next_rank;
                     next_rank += 1;
                     let score = f64::from(score);
@@ -5571,7 +5577,10 @@ mod tests {
             ])
         );
         assert!(results.rank_up_to(4).is_empty(), "no result held past it");
-        assert!(results.ranked(&root.join("g é")).is_none(), "past the answer");
+        assert!(
+            results.ranked(&root.join("g é")).is_none(),
+            "past the answer"
+        );
         assert!(results.ranked(&root.join("f ü")).is_some());
     }
 
@@ -5804,6 +5813,102 @@ mod tests {
             (after - before) / FILES as u64,
             (after - before) / 1_000_000,
             ended.saturating_sub(before) / 1_000_000,
+        );
+    }
+
+    /// What a search by meaning holds at most, at its deepest (ADR-094,
+    /// amended 2026-12-09): `MEANING_DEEPEST` files ranked, each admitted
+    /// and read, none passing, the index's answer as the stand-in gives it
+    /// (a copy of each path it ranks, a round). The most the allocator held
+    /// in use at once above what it held as the search opened, every
+    /// thread's arena (`mallinfo2(3)`, sampled every 2 ms), and the
+    /// process's peak resident size above where it was (`VmHWM`, reset
+    /// first), which counts what each reading thread's arena keeps of what
+    /// it freed: `cargo nextest run -p skwir-plugin-query --run-ignored
+    /// only -E 'test(a_run_by_meaning_at_its_deepest_peaks)' --no-capture`.
+    #[test]
+    #[ignore = "a measurement"]
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    fn a_run_by_meaning_at_its_deepest_peaks() {
+        fn status(key: &str) -> u64 {
+            let status = std::fs::read_to_string("/proc/self/status").unwrap();
+            let line = status.lines().find(|l| l.starts_with(key)).unwrap();
+            let kb: u64 = line.split_whitespace().nth(1).unwrap().parse().unwrap();
+            kb * 1024
+        }
+        /// What glibc's allocator holds in use, every arena's.
+        // A measurement reads the allocator's own count: glibc's
+        // `mallinfo2`, which takes nothing and returns a plain struct.
+        #[allow(unsafe_code)]
+        fn in_use() -> u64 {
+            #[repr(C)]
+            struct MallInfo2 {
+                arena: usize,
+                ordblks: usize,
+                smblks: usize,
+                hblks: usize,
+                hblkhd: usize,
+                usmblks: usize,
+                fsmblks: usize,
+                uordblks: usize,
+                fordblks: usize,
+                keepcost: usize,
+            }
+            unsafe extern "C" {
+                fn mallinfo2() -> MallInfo2;
+            }
+            // SAFETY: glibc 2.33 or later (the dev shell's), no argument,
+            // its answer a struct of counts returned by value.
+            let info = unsafe { mallinfo2() };
+            (info.uordblks + info.hblkhd) as u64
+        }
+        // What any search's first run makes once for the process (its
+        // workers, what it reads of the system), made before.
+        let (_warm, warm_root, warm) = deep_tree(300, 0);
+        let (open, _) = open_deep(&warm_root, "about:bills ext:pdf", warm);
+        scored(&open, &warm_root);
+        drop(open);
+        let (_tmp, root, ranked) = deep_tree(MEANING_DEEPEST + 1, 0);
+        let bytes: usize = ranked.iter().map(|(path, _)| path.as_os_str().len()).sum();
+        let average = bytes / ranked.len();
+        // The peak from here (Linux 4.0's clear_refs: 5 resets VmHWM).
+        std::fs::write("/proc/self/clear_refs", "5").unwrap();
+        let (before, held) = (status("VmRSS:"), in_use());
+        let done = Arc::new(AtomicBool::new(false));
+        let sampler = {
+            let done = Arc::clone(&done);
+            std::thread::spawn(move || {
+                let mut most = 0;
+                while !done.load(Ordering::Relaxed) {
+                    most = in_use().max(most);
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+                most
+            })
+        };
+        let start = Instant::now();
+        let (open, limits) = open_deep(&root, "about:bills ext:pdf", ranked);
+        let (found, rests_on) = scored_within(&open, &root, Duration::from_secs(300));
+        let took = start.elapsed();
+        // What the run let go of as it ended, freed.
+        assert!(open.shared.ctx.scheduler.wait_idle(Duration::from_secs(10)));
+        done.store(true, Ordering::Relaxed);
+        let most = sampler.join().unwrap();
+        let (peak, after, held_after) = (status("VmHWM:"), status("VmRSS:"), in_use());
+        assert!(found.is_empty());
+        assert_eq!(rests_on.expect("said").nearest, Some(51_200));
+        assert_eq!(limits.lock().len(), 5);
+        let mb = |bytes: u64| bytes / 1_000_000;
+        println!(
+            "a run at its deepest ({MEANING_DEEPEST} paths of {average} bytes on \
+             average, each read, none passing) in {took:?}: at most {} MB in use \
+             above where it opened ({} bytes a path), {} MB once complete; \
+             resident, at most {} MB above, {} MB once complete",
+            mb(most.saturating_sub(held)),
+            most.saturating_sub(held) / MEANING_DEEPEST as u64,
+            mb(held_after.saturating_sub(held)),
+            mb(peak.saturating_sub(before)),
+            mb(after.saturating_sub(before)),
         );
     }
 

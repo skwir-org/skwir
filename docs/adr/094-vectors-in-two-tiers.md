@@ -265,3 +265,22 @@ round asking the index for four times as many (200, 800, 3,200…) until
    (glibc's) keeps what is let go of resident, so its size does not
    show it; the program's (mimalloc, `scheduler::release_when_idle`)
    gives it back once the worker is idle, not measured here.
+
+   What a run holds at once, at its deepest, is more than its ranking.
+   Measured 2026-12-10 (the query plugin's
+   `a_run_by_meaning_at_its_deepest_peaks`, a debug build: 51,200 files
+   ranked below a folder, paths of 81 bytes on average, every one read
+   and none passing, a stand-in index answering a copy of each path a
+   round): at most 72 MB in use above where the search opened (glibc's
+   count over every thread's arena, sampled every 2 ms), about 1.4 kB a
+   ranked path, and back where it was once the run's worker is idle;
+   resident, at most 66 MB above. During the fifth round it holds the
+   ranking (11 MB) beside what the round reads, each a copy of the
+   round's paths: the index's answer, the paths to read, those admitted,
+   a map of their ranks, and the paths considered. The files the index
+   gave before are known by a hash of each path keyed for the run (8
+   bytes), not by a copy of it (78 MB at most with copies). The
+   semantic plugin's own answer (each tier's best, a map of up to
+   102,400 paths) is made before the round's ranking is held, while the
+   run holds the fourth round's: estimated at most 20 MB, below that
+   peak, not measured.
