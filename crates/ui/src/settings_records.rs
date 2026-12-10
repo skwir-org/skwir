@@ -167,6 +167,43 @@ fn remove_words() -> Words {
     )
 }
 
+/// Whether a click on the Remove of the record `at` (its list's key and
+/// its id) removes it: where it asks first (`asks_first`), a first click
+/// only arms it (`armed`), and the second removes; any other Remove
+/// clicked lets an armed one go.
+pub(crate) fn remove_goes(
+    armed: &mut Option<(String, String)>,
+    asks_first: bool,
+    at: &(String, String),
+) -> bool {
+    if asks_first && armed.as_ref() != Some(at) {
+        *armed = Some(at.clone());
+        return false;
+    }
+    *armed = None;
+    true
+}
+
+/// Whether the record `id` among `records` (a list's records as listed,
+/// JSON) still offers a Remove that asks first: there, not changed by
+/// another program (`fixed`), saying what removing it does (`asks`).
+pub(crate) fn still_asks(records: &str, id: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(records)
+        .ok()
+        .as_ref()
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|record| record.get("id").and_then(serde_json::Value::as_str) == Some(id))
+        .any(|record| {
+            record.get("fixed").and_then(serde_json::Value::as_bool) != Some(true)
+                && record
+                    .get("asks")
+                    .and_then(serde_json::Value::as_str)
+                    .is_some_and(|asks| !asks.is_empty())
+        })
+}
+
 /// The label of a record's Remove once clicked, where it asks first.
 fn remove_again_words() -> Words {
     words!(
@@ -2289,6 +2326,12 @@ impl SettingsView {
                 label
             };
             let armed_as = (key.to_owned(), id.to_owned());
+            // What removing it does, heard with the button: a screen reader
+            // hears its label alone, not the words under the line.
+            let heard = asks
+                .clone()
+                .filter(|_| asks_first && self.a11y)
+                .map(gpui::SharedString::from);
             actions = actions.child(
                 controls::button(
                     format!("{verb}-{key}-{id}"),
@@ -2298,13 +2341,12 @@ impl SettingsView {
                     &focus,
                     theme,
                 )
+                .when_some(heard, StatefulInteractiveElement::aria_description)
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    if asks_first && this.remove_armed.as_ref() != Some(&armed_as) {
-                        this.remove_armed = Some(armed_as.clone());
+                    if !remove_goes(&mut this.remove_armed, asks_first, &armed_as) {
                         cx.notify();
                         return;
                     }
-                    this.remove_armed = None;
                     let invocation =
                         skwir_core::command::Invocation::with_args(command.as_str(), &args);
                     if let Err(error) = this.app.dispatch(&invocation) {
@@ -2895,11 +2937,51 @@ mod tests {
     use super::{
         Desktop, Held, KeptClosed, Keyring, KeyringDone, KeyringDones, Line, Menus, Record,
         SecretRef, Shape, Undo, change_secrets, give_back, keyring_job, lines, moved, not_kept,
-        put_in, record_form, records, said_answer, save_closed, stepped,
+        put_in, record_form, records, remove_goes, said_answer, save_closed, stepped, still_asks,
     };
     use skwir_core::words::Words;
     use std::cell::RefCell;
     use std::collections::{BTreeMap, BTreeSet};
+
+    /// A Remove that asks first dispatches nothing at its first click,
+    /// which arms it; the second removes. Another record's Remove clicked
+    /// meanwhile is armed in its place; a Remove that does not ask goes at
+    /// once, and lets an armed one go.
+    #[test]
+    fn a_remove_that_asks_removes_only_at_its_second_click() {
+        let words = ("ui.models".to_owned(), "words".to_owned());
+        let names = ("ui.models".to_owned(), "names".to_owned());
+        let mut armed = None;
+        assert!(!remove_goes(&mut armed, true, &words), "the first click");
+        assert_eq!(armed.as_ref(), Some(&words));
+        assert!(!remove_goes(&mut armed, true, &names), "another's first");
+        assert_eq!(armed.as_ref(), Some(&names));
+        assert!(remove_goes(&mut armed, true, &names), "its second click");
+        assert_eq!(armed, None);
+        assert!(!remove_goes(&mut armed, true, &words));
+        assert!(
+            remove_goes(&mut armed, false, &names),
+            "one that asks nothing"
+        );
+        assert_eq!(armed, None);
+    }
+
+    /// An armed Remove stays armed only while its record, listed anew,
+    /// still asks first: gone, changed by another program, or saying
+    /// nothing, it is let go of, so that the line, back later, asks again.
+    #[test]
+    fn an_armed_remove_is_let_go_of_once_its_record_asks_no_more() {
+        let asks = r#"[{"id": "words", "asks": "Removing frees 63 MB."}]"#;
+        assert!(still_asks(asks, "words"));
+        assert!(!still_asks(asks, "names"), "another record");
+        assert!(!still_asks("[]", "words"), "removed");
+        assert!(!still_asks(
+            r#"[{"id": "words", "asks": "Removing frees 63 MB.", "fixed": true}]"#,
+            "words"
+        ));
+        assert!(!still_asks(r#"[{"id": "words", "asks": null}]"#, "words"));
+        assert!(!still_asks(r#"[{"id": "words"}]"#, "words"));
+    }
 
     /// A field suggesting what the list's other records hold offers each
     /// value once, in order, none for a record holding none, and sets the

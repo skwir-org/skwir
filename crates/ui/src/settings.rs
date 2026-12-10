@@ -4048,11 +4048,9 @@ pub struct SettingsView {
     /// own. Restoring one moves nothing.
     pub(crate) revealed: std::collections::BTreeSet<String>,
     pub(crate) revealed_plugins: std::collections::BTreeSet<String>,
-    /// The settings that warned of something (`SettingSpec::warning`)
-    /// since the page shown was reached: shown whether it is folded or
-    /// not until another is, so that a row never goes as its warning does
-    /// (the room just raised). Never "changed by you".
-    pub(crate) warned: std::collections::BTreeSet<String>,
+    /// The settings that warned of something since the page shown was
+    /// reached (`settings_view::Warned`).
+    pub(crate) warned: crate::settings_view::Warned,
     scroll_to: Option<String>,
     /// The record edited, per records setting (`settings_records`).
     pub(crate) drafts: BTreeMap<String, crate::settings_records::Draft>,
@@ -4277,7 +4275,7 @@ impl SettingsView {
             unfolded: app_unfolded,
             revealed: std::collections::BTreeSet::new(),
             revealed_plugins: std::collections::BTreeSet::new(),
-            warned: std::collections::BTreeSet::new(),
+            warned: crate::settings_view::Warned::default(),
             scroll_to: None,
             _subscriptions: subscriptions,
         };
@@ -4419,6 +4417,14 @@ impl SettingsView {
             if let Some(row) = self.rows.iter_mut().find(|row| row.spec.key == key) {
                 row.value.clone_from(&records);
             }
+            // A Remove clicked once is let go of where its record, listed
+            // anew, no longer asks first (removed, being removed): fetched
+            // again later, its line asks from the start.
+            if self.remove_armed.as_ref().is_some_and(|(at, id)| {
+                *at == key && !crate::settings_records::still_asks(&records, id)
+            }) {
+                self.remove_armed = None;
+            }
             self.sourced.insert(key, ((revision, said_at), records));
             changed = true;
         }
@@ -4484,7 +4490,18 @@ impl SettingsView {
             };
             self.rows.push(row);
         }
-        self.note_warned();
+        // The settings that warn now, kept among those that warned since
+        // the page shown was reached.
+        self.warned.note(self.rows.iter().map(|row| &row.spec));
+        // A Remove clicked once is let go of with its list's row (its
+        // owner turned off).
+        if self
+            .remove_armed
+            .as_ref()
+            .is_some_and(|(at, _)| !self.rows.iter().any(|row| row.spec.key == *at))
+        {
+            self.remove_armed = None;
+        }
         // A setting its page draws is no row: its error stays with it.
         let settings = &self.app.settings;
         self.errors.retain(|key, _| {
@@ -4692,6 +4709,7 @@ impl SettingsView {
     pub(crate) fn change(&mut self, key: &str, text: String, cx: &mut Context<Self>) {
         self.highlight = None;
         self.reset_armed = false;
+        self.remove_armed = None;
         // A setting under a switch off, or a choice of another value,
         // waits for it.
         if !self
@@ -4751,6 +4769,7 @@ impl SettingsView {
     ) -> Result<(), Words> {
         self.highlight = None;
         self.reset_armed = false;
+        self.remove_armed = None;
         self.app
             .settings
             .validate(&changes)
@@ -5240,19 +5259,7 @@ impl SettingsView {
             .filter(|plugin| plugin.ticked != plugin.enabled_by_default)
             .map(|plugin| plugin.id.to_owned())
             .collect();
-        self.warned.clear();
-        self.note_warned();
-    }
-
-    /// The settings that warn of something now, kept among those that
-    /// warned since the page shown was reached (`warned`).
-    fn note_warned(&mut self) {
-        self.warned.extend(
-            self.rows
-                .iter()
-                .filter(|row| !row.spec.warning.is_empty())
-                .map(|row| row.spec.key.clone()),
-        );
+        self.warned.reached(self.rows.iter().map(|row| &row.spec));
     }
 
     /// Whether a page shows only its essentials: it has some, and was not

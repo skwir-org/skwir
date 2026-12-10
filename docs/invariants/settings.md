@@ -41,8 +41,10 @@ the reasoning.
   Edit and Remove away, what removing it does where that cannot be
   undone, `asks` (words: its Remove then asks as Restore all does, a
   first click saying it under the line and turning it into Click again
-  to remove, a second removing it), and a `choice` of its own, a
-  dropdown on its line:
+  to remove, a second removing it; another page, a setting changed, or
+  the record listed anew without it lets it go, `remove_goes` and
+  `still_asks`; a screen reader hears it as the button's description),
+  and a `choice` of its own, a dropdown on its line:
   its `value` and `label`, its `choices` (each a `value`, `label`,
   `detail`, and whether `disabled`, greyed with why) and the `command`
   choosing runs, with `args` and the value in its `field`: a language's

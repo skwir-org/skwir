@@ -111,6 +111,36 @@ pub(crate) fn narrows(spec: &SettingSpec) -> bool {
         || !spec.constraints.swatches.is_empty()
 }
 
+/// The settings that warned of something (`SettingSpec::warning`) since
+/// the page shown was reached: shown whether it is folded or not until
+/// another is, so that a row never goes as its warning does (the room
+/// just raised). Never "changed by you".
+#[derive(Default)]
+pub(crate) struct Warned(std::collections::BTreeSet<String>);
+
+impl Warned {
+    /// Those of `specs` that warn now, kept beside those that warned since
+    /// the page was reached.
+    pub(crate) fn note<'a>(&mut self, specs: impl IntoIterator<Item = &'a SettingSpec>) {
+        self.0.extend(
+            specs
+                .into_iter()
+                .filter(|spec| !spec.warning.is_empty())
+                .map(|spec| spec.key.clone()),
+        );
+    }
+
+    /// A page reached: those of `specs` that warn now, and no other.
+    pub(crate) fn reached<'a>(&mut self, specs: impl IntoIterator<Item = &'a SettingSpec>) {
+        self.0.clear();
+        self.note(specs);
+    }
+
+    fn holds(&self, key: &str) -> bool {
+        self.0.contains(key)
+    }
+}
+
 /// Whether `spec` is shown while its page is folded (ADR-072): one of the
 /// page's essentials, one `revealed` on the page reached (changed by you,
 /// asked for by name), or one whose owner warns of something
@@ -119,12 +149,25 @@ pub(crate) fn narrows(spec: &SettingSpec) -> bool {
 fn shown_folded(
     spec: &SettingSpec,
     revealed: &std::collections::BTreeSet<String>,
-    warned: &std::collections::BTreeSet<String>,
+    warned: &Warned,
 ) -> bool {
     spec.essential
         || !spec.warning.is_empty()
         || revealed.contains(&spec.key)
-        || warned.contains(&spec.key)
+        || warned.holds(&spec.key)
+}
+
+/// How many of a folded page's settings (`specs`) its More settings
+/// holds: those not [`shown_folded`].
+fn fold_holds<'a>(
+    specs: impl IntoIterator<Item = &'a SettingSpec>,
+    revealed: &std::collections::BTreeSet<String>,
+    warned: &Warned,
+) -> usize {
+    specs
+        .into_iter()
+        .filter(|spec| !shown_folded(spec, revealed, warned))
+        .count()
 }
 
 /// The family a font setting's control and specimen are written in when
@@ -1964,17 +2007,23 @@ impl SettingsView {
             .iter()
             .any(|row| row.spec.essential && row.page() == *page);
         let folded = self.folded(page);
-        let mut count = 0;
-        let rows: Vec<Snapshot> = self
-            .rows
-            .iter()
-            .filter(|row| row.page() == *page)
-            .inspect(|_| count += 1)
+        let on_page: Vec<&Row> = self.rows.iter().filter(|row| row.page() == *page).collect();
+        let count = on_page.len();
+        let hidden = if folded {
+            fold_holds(
+                on_page.iter().map(|row| &row.spec),
+                &self.revealed,
+                &self.warned,
+            )
+        } else {
+            0
+        };
+        let rows: Vec<Snapshot> = on_page
+            .into_iter()
             .filter(|row| !folded || shown_folded(&row.spec, &self.revealed, &self.warned))
             .map(|row| Snapshot::of(row, self))
             .collect();
         self.section_rows(&rows, items, theme, window, cx);
-        let hidden = count - rows.len();
         if folds && (!folded || hidden > 0) {
             self.fold_row(page, folded, hidden, items, theme, cx);
         }
@@ -3300,7 +3349,7 @@ fn lack_said(lack: &Lack) -> Words {
 
 #[cfg(test)]
 mod tests {
-    use super::{lists_pages_at, shown_folded, size_part, written_at};
+    use super::{Warned, fold_holds, lists_pages_at, shown_folded, size_part, written_at};
     use crate::sizes::{Part, Text};
     use crate::theme::{Base, Contrast, Theme};
     use skwir_core::words::Words;
@@ -3324,12 +3373,41 @@ mod tests {
         };
         let none = std::collections::BTreeSet::new();
         let it = std::collections::BTreeSet::from(["probe.mb".to_owned()]);
-        assert!(!shown_folded(&room(), &none, &none), "under More settings");
-        assert!(shown_folded(&room().essential(), &none, &none));
-        assert!(shown_folded(&room(), &it, &none));
-        let warned = room().warning(Words::as_written("Full: raise the room."));
-        assert!(shown_folded(&warned, &none, &none), "its warning seen");
-        assert!(shown_folded(&room(), &none, &it), "warned since");
+        let quiet = Warned::default();
+        assert!(!shown_folded(&room(), &none, &quiet), "under More settings");
+        assert!(shown_folded(&room().essential(), &none, &quiet));
+        assert!(shown_folded(&room(), &it, &quiet));
+        let warning = room().warning(Words::as_written("Full: raise the room."));
+        assert!(shown_folded(&warning, &none, &quiet), "its warning seen");
+        let mut warned = Warned::default();
+        warned.note([&warning]);
+        assert!(shown_folded(&room(), &none, &warned), "warned since");
+
+        // The fold holds one setting fewer while one warns.
+        let other = || {
+            SettingSpec::integer(
+                "probe.other",
+                Words::as_written("Other"),
+                Words::as_written("In megabytes."),
+                8,
+                (1, 64),
+            )
+        };
+        let (essential, small, plain) = (room().essential(), other(), room());
+        assert_eq!(fold_holds([&essential, &small, &plain], &none, &quiet), 2);
+        assert_eq!(fold_holds([&essential, &small, &warning], &none, &quiet), 1);
+
+        // Its warning taken back, it stays until another page is reached;
+        // then only what warns then is.
+        warned.note([&plain]);
+        assert!(shown_folded(&plain, &none, &warned), "kept on this page");
+        warned.reached([&plain]);
+        assert!(
+            !shown_folded(&plain, &none, &warned),
+            "another page reached"
+        );
+        warned.reached([&warning]);
+        assert!(shown_folded(&room(), &none, &warned));
     }
 
     /// A group's line names what installs what it lacks, where it can be
