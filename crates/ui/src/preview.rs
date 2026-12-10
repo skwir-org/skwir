@@ -725,7 +725,10 @@ pub struct Info {
     /// with the type, never per frame: the arrows on the whole screen and
     /// the slideshow walk the pane's pictures.
     pub picture: bool,
-    pub icon: Option<icons::Pic>,
+    /// Its type's icon as the cache answers it (`icons::Found`): one the
+    /// theme lacks is known too, drawn as nothing for good, never waited
+    /// for (`next_whole`).
+    pub icon: icons::Found,
     pub link: icons::Link,
     /// Named as where the pane is (nothing selected: the location's
     /// title), not as an entry selected: the same folder reached either
@@ -2066,11 +2069,14 @@ impl PreviewState {
     }
 
     /// Whether the next file's preview is whole as far as the state says:
-    /// its content come, its type read, its icon known. Asked of what the
-    /// sync runs on (`Shell::sync_preview`); `Shell::next_whole` asks its
-    /// icon's pixels too.
+    /// its content come, its type read, its icon known (a picture, or none
+    /// in the theme, for good). Asked of what the sync runs on
+    /// (`Shell::sync_preview`); `Shell::next_whole` asks its icon's pixels
+    /// too.
     fn next_whole(&self) -> bool {
-        self.content.is_some() && self.info.typing != Typing::Unsettled && self.info.icon.is_some()
+        self.content.is_some()
+            && self.info.typing != Typing::Unsettled
+            && self.info.icon != icons::Found::NotYet
     }
 
     /// Whether what is drawn is the file left's, held while the next one's
@@ -3854,7 +3860,8 @@ impl Shell {
         self.preview
             .info
             .icon
-            .clone()
+            .pic()
+            .cloned()
             .is_none_or(|icon| icons::ready(&icon, ICON, ink, window, cx))
     }
 
@@ -4318,7 +4325,7 @@ impl Shell {
                 is_dir: entry.is_dir(),
                 holds_folders: entry.is_folder_on_disk(),
                 picture,
-                icon: self.icons.for_entry(&entry, || Some(key.path.clone()), 48),
+                icon: self.icons.entry_icon(&entry, || Some(key.path.clone()), 48),
                 link: icons::Link::of(&entry),
                 here: false,
             };
@@ -4369,9 +4376,11 @@ impl Shell {
             self.name_as_reached(here, &entry, &key);
         }
         // An icon not known when the entry was shown is asked for again
-        // until it is (the theme is read on a worker, `icons.request`).
-        if self.preview.info.icon.is_none() {
-            self.preview.info.icon = self.icons.for_entry(&entry, || Some(key.path.clone()), 48);
+        // until it is (the theme is read on a worker, `icons.request`);
+        // one the theme lacked, as the theme stands (another chosen since
+        // may have it), from what the cache knows.
+        if self.preview.info.icon.pic().is_none() {
+            self.preview.info.icon = self.icons.entry_icon(&entry, || Some(key.path.clone()), 48);
         }
         if self.preview.properties_at != Some(seen)
             || self.preview.properties_entry.as_ref() != Some(&entry)
@@ -4867,7 +4876,7 @@ impl Shell {
         self.preview.named = Some(Named::of(entry));
         self.preview.info.name = crate::views::entry::DrawnName::of(&entry.name).to_string();
         // A folder's icon may be its name's (one named for what it holds).
-        self.preview.info.icon = self.icons.for_entry(entry, || Some(key.path.clone()), 48);
+        self.preview.info.icon = self.icons.entry_icon(entry, || Some(key.path.clone()), 48);
         cx.notify();
     }
 
@@ -9441,7 +9450,7 @@ pub(crate) fn content(
                 Some(PreviewContent::Dir { items, .. }) => Some(crate::format::items(*items)),
                 _ => None,
             };
-            match p.info.icon.as_ref().filter(|_| !p.properties_on) {
+            match p.info.icon.pic().filter(|_| !p.properties_on) {
                 Some(icon) => {
                     div()
                         .flex_1()
@@ -9749,6 +9758,8 @@ fn header(
     let (start, end) = ends.unwrap_or((None, None));
     let preview = &shell.preview;
     let info = &preview.info;
+    // Its type's icon; none where the theme lacks it, or not known yet.
+    let icon = info.icon.pic();
     // Each fact is one unbreakable segment of a wrapping line: a narrow
     // panel wraps between the facts, never inside the date. One alone on
     // its line and still too wide is cut, and says itself whole, before
@@ -9812,7 +9823,7 @@ fn header(
     let next_icon = preview
         .pending
         .as_ref()
-        .and_then(|pending| pending.next.info.icon.as_ref())
+        .and_then(|pending| pending.next.info.icon.pic())
         .map(|icon| {
             div()
                 .absolute()
@@ -9845,12 +9856,12 @@ fn header(
         // entry shown (`icons.request`): the name and the facts beside it
         // wrap the same before it comes and after, and nothing under the
         // card moves.
-        .when(info.icon.is_some() || preview.drawn_key().is_some(), |d| {
+        .when(icon.is_some() || preview.drawn_key().is_some(), |d| {
             d.child(
                 div()
                     .flex_none()
                     .size(px(ICON))
-                    .children(info.icon.as_ref().map(|icon| {
+                    .children(icon.map(|icon| {
                         icons::marked(
                             icons::element(icon, ICON, icons::Ink::of(theme, theme.text_muted)),
                             ICON,
@@ -11477,8 +11488,8 @@ mod tests {
     /// A switch to another file holds what the file left shows
     /// (`Showing`): traded out of the state and back whole, drawn as the
     /// file left (its key, so its elements' scroll and places), the next
-    /// file whole only once its content, its type and its icon are there,
-    /// and the switch due by its time.
+    /// file whole only once its content, its type and its icon are there
+    /// (or known to be none), and the switch due by its time.
     #[test]
     fn a_file_left_is_held_whole_until_the_next_is() {
         use super::{Pending, PreviewContent, PreviewKey, Showing, Typing};
@@ -11516,7 +11527,12 @@ mod tests {
         assert!(!state.next_whole(), "its type not read yet");
         state.info.typing = Typing::Settled;
         assert!(!state.next_whole(), "its icon not known yet");
-        state.info.icon = Some(crate::icons::Pic::Shape(
+        // None in the theme is known too: its stand-in for good, nothing
+        // to wait for (a machine with no icon theme, as GitHub's runner,
+        // held every switch until the hold was due).
+        state.info.icon = crate::icons::Found::Lacks;
+        assert!(state.next_whole(), "no icon to come");
+        state.info.icon = crate::icons::Found::Pic(crate::icons::Pic::Shape(
             std::path::Path::new("x.svg").into(),
         ));
         assert!(state.next_whole());

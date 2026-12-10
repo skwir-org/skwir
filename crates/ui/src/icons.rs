@@ -810,12 +810,17 @@ type Resolved = Vec<((Want, u16), Option<Pic>)>;
 /// What the cache answers of an icon: its picture; none, the theme having
 /// none for it, so that its stand-in is what it is drawn as, for good; or
 /// not known yet, asked of a worker, its stand-in drawn meanwhile. Only
-/// the last is a row whose picture is still to come (`frames`, and what a
-/// folder gone to waits for, `Shell::next_icons_ready`).
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// the last is a picture still to come (`frames`, what a folder gone to
+/// waits for, `Shell::next_icons_ready`, and what the next file's preview
+/// waits for, `PreviewState::next_whole`): what waits for an icon asks
+/// this, never whether it has a picture, which none from a theme lacking
+/// it never gives (a machine with no icon theme at all, as GitHub's
+/// runner, waited out every hold). Nothing asked yet is not known yet.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Found {
     Pic(Pic),
     Lacks,
+    #[default]
     NotYet,
 }
 
@@ -1464,18 +1469,9 @@ impl IconCache {
     }
 
     /// The icon for an entry (`Want::of_entry`), its file at `path` asked
-    /// for only where the system draws its own.
-    pub fn for_entry(
-        &mut self,
-        e: &Entry,
-        path: impl FnOnce() -> Option<PathBuf>,
-        size: u16,
-    ) -> Option<Pic> {
-        self.lookup(Want::of_entry(e, path, &self.places), size)
-    }
-
-    /// The icon for an entry as a row draws it (`Found`): whether none is
-    /// to come, the theme having none, or it is not known yet.
+    /// for only where the system draws its own, as a row or the preview's
+    /// header draws it (`Found`): whether none is to come, the theme having
+    /// none, or it is not known yet.
     pub fn entry_icon(
         &mut self,
         e: &Entry,
@@ -1485,7 +1481,7 @@ impl IconCache {
         self.answer(Want::of_entry(e, path, &self.places), size)
     }
 
-    /// The icon `for_entry` gives, as pixels `side` wide, in `ink`: what
+    /// The icon `entry_icon` gives, as pixels `side` wide, in `ink`: what
     /// `pixels` draws, for a picture that leaves the window.
     pub fn pixels_for_entry(
         &self,
