@@ -1836,7 +1836,10 @@ kept file is not held to its own file.
   (OSC 133, fish's own; bash and zsh need a prompt that sends them)
   tell it. A `read` through dash, ksh or PowerShell's own editor may
   take the `cd`; a shell that stops showing its sign (`exec dash`) is
-  held for good. The panel does not follow on Windows.
+  held for good. A program a widget runs that turns no paste on, bound
+  to a key that edits, takes its Enter for the line's; a program killed
+  with bracketed paste on holds the panel until `reset` (ADR-019's
+  limits). The panel does not follow on Windows.
 - A search by meaning: its deepest run peaks at 72 MB in use (debug),
   mostly copies of the fifth round's paths (the rank map and
   `considered` as hashes, about 15 MB less, estimated); holding a round
@@ -1872,6 +1875,14 @@ kept file is not held to its own file.
   for a kept step's file drawn whole and says "no frame since" an
   action, and the window says why a file come back to is read again
   (`skwir_ui::frames`, trace).
+- Seen once each while 0.9.3 was rehearsed (2026-12-10 morning,
+  STATUS-LOG), not repeated, not explained: `a11y-check` on GitHub's
+  runner heard the sidebar's Places focused, not its tabs, right after
+  `ui.tabs_at` was set to the sidebar; `release-check`'s test-all had
+  `remote_configs::a_browser_s_sign_in_waits_with_its_page_and_is_cancelled`
+  wait 60 s for rclone's next question and find "rclone refused
+  config/update: couldn't find type field in config" (the disk nearly
+  full, frames runs beside it; 3 of 3 alone and on GitHub).
 
 **Phase 7 after the review before 0.9.0** (2026-12-04, at the freeze,
 9c66e764; Phase 7's own status says what was built). The index: texts already kept in the fields' cache for files of a folder made

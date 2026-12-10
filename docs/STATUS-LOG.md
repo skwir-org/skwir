@@ -30108,3 +30108,68 @@ what was built since 9e5df393 and its fixes, before 0.9.3.
   keys. Then `just lint-all` before the release.
 - **Not run:** Windows' real shell (handlers, dialogs, ShellExecute);
   a Mac; the footer's description heard by a screen reader.
+
+## 2026-12-10 (morning): 0.9.3's rehearsals
+
+What the release's checks found once the night's fixes were in, before
+its commit was tagged.
+
+- **serde 1.0.229 yanked**: `just deny` refuses a yanked crate;
+  `cargo update -p serde` took 1.0.230, nothing else moving. The
+  packages' notices had not been made again since the tokenizers of
+  the static embedding models came (1985161a, 12-08), which
+  `notices-check` would have refused: made again (bb29be70).
+- **The first rehearsal** (GitHub run 48496275644) failed on Windows
+  alone, one test: the Apache-2.0 text a model pack made here carries,
+  checked by its SHA-256, hashed otherwise, as Git on Windows checks
+  text out with CRLF and the file is embedded byte for byte
+  (`include_str!`). The packages, made on Linux, were not touched; a
+  build from a Windows checkout carried another text. `.gitattributes`
+  keeps that file's bytes on every checkout (67518bee). The second run's
+  Windows job passed.
+- **Every "kept" step of `frames-check` failed on GitHub's runner**, in
+  both passes of both runs, never here. Reproduced by giving the window
+  the dev shell's store paths alone as `XDG_DATA_DIRS`, as the runner
+  has them: no icon theme at all (the MIME database alone, or the
+  system's hicolor with it, did not make it pass; the profile's themes
+  did; one processor alone passed). The kept preview was taken at once,
+  but the next file's preview counted as whole only once its icon was a
+  picture: `IconCache::for_entry` folded the cache's "none in the
+  theme, for good" (`Found::Lacks`) and "not known yet" into one
+  `None`, so with no theme no switch of the preview was ever whole and
+  each waited out the window's hold (150 ms). The rows of a folder gone
+  to already told the two apart. The preview keeps the cache's answer
+  (`Info::icon` is an `icons::Found`), whole once it is not `NotYet`;
+  `for_entry` is gone; a location's preview (nothing selected in a
+  search) says none is to come (fi). With no theme, the whole of
+  `frames.py` passed in both passes (76 steps); with the themes, the
+  kept steps too.
+- **a11y-check** failed once on the first run's runner ("listed in the
+  sidebar, the tabs are its first group": the focus went to Places, the
+  tabs not yet listed), not on the second; not seen here.
+- **The terminal** (R4-13, r4's third and fourth looks, tm):
+  bbadb624 counted an Enter typed
+  into a program a widget runs (fzf's Alt+C, a widget reading a key) as
+  the line's, and zsh's vi keys could run the line it pushed with the
+  `cd`: a `?2004h` while paste is on is now another program's
+  (`Pasting::Again`), and with bracketed paste an Enter after a widget's
+  key (`prompt::widget_key`) counts as a key; DCS and APC are read as
+  vte reads them (50323a03, bbadb624 reworded). r4's fourth look found
+  Ctrl+R left with Escape, then Alt+C, still open, and the shell
+  following one line late after fzf's Ctrl+R and Enter: here fzf ends
+  turning paste back on (it asks the terminal, which answers), so
+  either toggle in that state now gives the line back to the editor,
+  and a terminal reset (RIS) turns paste off (2af37631). A program
+  killed with paste on holds the panel until `reset` (ADR-019). Tests:
+  fzf 0.75 from nixpkgs (skipped where missing), the widget in zsh's
+  emacs and vi keys, fzf's Ctrl+R then Enter following at once.
+- **release-check stopped once at test-all**:
+  `remote_configs::a_browser_s_sign_in_waits_with_its_page_and_is_cancelled`
+  waited 60 s for rclone's next question and found "rclone refused
+  config/update: couldn't find type field in config", while the disk
+  was nearly full and frames runs went beside it. It passed 3 times in
+  3 alone and in both GitHub test jobs; not explained (PLAN).
+- **Disk**: test-all brought the root to 4.5 GB free (target/ 392 GB):
+  the package roots' cargo caches (`~/.cache/skwir-tests/roots/*-build/
+  build/target`, 11 GB and more each, which release-build makes again)
+  were removed, then `just prune` freed 63 GB.
