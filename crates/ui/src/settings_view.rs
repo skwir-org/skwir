@@ -111,6 +111,22 @@ pub(crate) fn narrows(spec: &SettingSpec) -> bool {
         || !spec.constraints.swatches.is_empty()
 }
 
+/// Whether `spec` is shown while its page is folded (ADR-072): one of the
+/// page's essentials, one `revealed` on the page reached (changed by you,
+/// asked for by name), or one whose owner warns of something
+/// (`SettingSpec::warning`: an index past its room), now or since the page
+/// was reached (`warned`): what it says is never left under More settings.
+fn shown_folded(
+    spec: &SettingSpec,
+    revealed: &std::collections::BTreeSet<String>,
+    warned: &std::collections::BTreeSet<String>,
+) -> bool {
+    spec.essential
+        || !spec.warning.is_empty()
+        || revealed.contains(&spec.key)
+        || warned.contains(&spec.key)
+}
+
 /// The family a font setting's control and specimen are written in when
 /// it says Automatic: what its role resolved to (`Theme::font`…).
 fn font_role(key: &str, theme: &Theme) -> Option<SharedString> {
@@ -1954,7 +1970,7 @@ impl SettingsView {
             .iter()
             .filter(|row| row.page() == *page)
             .inspect(|_| count += 1)
-            .filter(|row| !folded || row.spec.essential || self.revealed.contains(&row.spec.key))
+            .filter(|row| !folded || shown_folded(&row.spec, &self.revealed, &self.warned))
             .map(|row| Snapshot::of(row, self))
             .collect();
         self.section_rows(&rows, items, theme, window, cx);
@@ -3284,10 +3300,37 @@ fn lack_said(lack: &Lack) -> Words {
 
 #[cfg(test)]
 mod tests {
-    use super::{lists_pages_at, size_part, written_at};
+    use super::{lists_pages_at, shown_folded, size_part, written_at};
     use crate::sizes::{Part, Text};
     use crate::theme::{Base, Contrast, Theme};
     use skwir_core::words::Words;
+
+    /// A page folded shows its essentials, what the page reached revealed,
+    /// and a setting whose owner warns of something now (an index past its
+    /// room), which waits under More settings otherwise: what it says must
+    /// be seen; and once it warned, until another page is reached, so its
+    /// row does not go as its warning does.
+    #[test]
+    fn a_setting_that_warns_is_shown_while_its_page_is_folded() {
+        use skwir_core::settings::SettingSpec;
+        let room = || {
+            SettingSpec::integer(
+                "probe.mb",
+                Words::as_written("Room"),
+                Words::as_written("In megabytes."),
+                256,
+                (16, 1024),
+            )
+        };
+        let none = std::collections::BTreeSet::new();
+        let it = std::collections::BTreeSet::from(["probe.mb".to_owned()]);
+        assert!(!shown_folded(&room(), &none, &none), "under More settings");
+        assert!(shown_folded(&room().essential(), &none, &none));
+        assert!(shown_folded(&room(), &it, &none));
+        let warned = room().warning(Words::as_written("Full: raise the room."));
+        assert!(shown_folded(&warned, &none, &none), "its warning seen");
+        assert!(shown_folded(&room(), &none, &it), "warned since");
+    }
 
     /// A group's line names what installs what it lacks, where it can be
     /// named (ADR-041 amended): the package, the packages any one of

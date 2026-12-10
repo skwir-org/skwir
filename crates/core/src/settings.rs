@@ -1561,10 +1561,10 @@ impl SettingSpec {
 
     /// What its owner warns of now, from what it knows (an index past its
     /// room, which it is handed nothing more): the dialog says it under the
-    /// row's description, marked as a warning, and a screen reader hears it
-    /// with the description; an agent reads it with the setting. The owner
-    /// declares the setting again as it changes, never probing to say it;
-    /// it is never saved.
+    /// row's description, marked as a warning, shows the row while its
+    /// page is folded, and a screen reader hears it with the description.
+    /// The owner declares the setting again as it changes, never probing to
+    /// say it; it is never saved.
     #[must_use]
     pub fn warning(mut self, warning: Words) -> Self {
         self.warning = warning;

@@ -4044,6 +4044,11 @@ pub struct SettingsView {
     /// own. Restoring one moves nothing.
     pub(crate) revealed: std::collections::BTreeSet<String>,
     pub(crate) revealed_plugins: std::collections::BTreeSet<String>,
+    /// The settings that warned of something (`SettingSpec::warning`)
+    /// since the page shown was reached: shown whether it is folded or
+    /// not until another is, so that a row never goes as its warning does
+    /// (the room just raised). Never "changed by you".
+    pub(crate) warned: std::collections::BTreeSet<String>,
     scroll_to: Option<String>,
     /// The record edited, per records setting (`settings_records`).
     pub(crate) drafts: BTreeMap<String, crate::settings_records::Draft>,
@@ -4267,6 +4272,7 @@ impl SettingsView {
             unfolded: app_unfolded,
             revealed: std::collections::BTreeSet::new(),
             revealed_plugins: std::collections::BTreeSet::new(),
+            warned: std::collections::BTreeSet::new(),
             scroll_to: None,
             _subscriptions: subscriptions,
         };
@@ -4473,6 +4479,7 @@ impl SettingsView {
             };
             self.rows.push(row);
         }
+        self.note_warned();
         // A setting its page draws is no row: its error stays with it.
         let settings = &self.app.settings;
         self.errors.retain(|key, _| {
@@ -5227,6 +5234,19 @@ impl SettingsView {
             .filter(|plugin| plugin.ticked != plugin.enabled_by_default)
             .map(|plugin| plugin.id.to_owned())
             .collect();
+        self.warned.clear();
+        self.note_warned();
+    }
+
+    /// The settings that warn of something now, kept among those that
+    /// warned since the page shown was reached (`warned`).
+    fn note_warned(&mut self) {
+        self.warned.extend(
+            self.rows
+                .iter()
+                .filter(|row| !row.spec.warning.is_empty())
+                .map(|row| row.spec.key.clone()),
+        );
     }
 
     /// Whether a page shows only its essentials: it has some, and was not

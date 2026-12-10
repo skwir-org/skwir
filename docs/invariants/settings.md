@@ -97,16 +97,19 @@ the reasoning.
   disabled to a screen reader. A value among them set otherwise (the
   file, an agent, a tool gone since) is kept, never refused nor
   rewritten (a synced file serves other machines), and its row says it
-  "does nothing here". An agent reads them with the setting; the
-  answer of `settings.apply` stays its save's id. Never probe to say it:
+  "does nothing here". No command answers a setting's spec to agents
+  yet (`settings.check` and `settings.apply` take values), so an agent
+  reads none of it, and the answer of `settings.apply` stays its save's
+  id. Never probe to say it:
   only the dialog's probe and the owner's knowledge. A long list (fonts,
   icon themes) has none yet.
 - **What a setting's owner warns of now** (an index past its room:
   `fulltext.mb`, `semantic.mb`) is its spec's warning
   (`SettingSpec::warning`), one sentence that says what follows and what
   to do: the dialog draws it under the row's description, marked as a
-  warning, a screen reader hears it after the description, and an agent
-  reads it with the setting. Its owner says it from what it knows (the
+  warning, and shows the row while its page is folded (above); a screen
+  reader hears it after the description. No agent reads it: no command
+  answers a setting's spec yet. Its owner says it from what it knows (the
   harvest asking its room before each batch, the room changed, the
   plugin turned on, read on a worker), declared again only as it changes,
   never probed for it; it is never saved, and goes with the setting.
@@ -353,9 +356,11 @@ The key is the owner's; the page is the subject's (ADR-072).
   nothing. What a page reached shows whether folded or not, until
   another page is reached (`SettingsView::revealed`): every setting that
   differs from its default, the one a link pointed at, a plugin's
-  settings reached from its Settings button. The search finds every
-  setting, folded or not. Never hide a setting a mode or a link would
-  then not find.
+  settings reached from its Settings button, and one whose owner warns
+  of something (`SettingSpec::warning`), from when it warns, so that its
+  row never goes as its warning does (`settings_view::shown_folded`).
+  The search finds every setting, folded or not. Never hide a setting a
+  mode or a link would then not find, nor what a setting warns of.
 - **Sections alike are a table** (`settings::blocks`): consecutive
   sections of a page made of the same settings (titles and kinds, in
   order) draw as one, a line a section (its title and its first
