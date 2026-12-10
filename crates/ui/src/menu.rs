@@ -2928,6 +2928,7 @@ fn choice_element(
 
 #[cfg(test)]
 pub(crate) mod tests {
+    #[cfg(target_os = "linux")]
     use std::collections::HashSet;
 
     use skwir_core::words::Words;
