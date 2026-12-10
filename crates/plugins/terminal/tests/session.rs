@@ -856,7 +856,8 @@ fn zsh_follows_only_at_an_empty_prompt() {
             &wrapped_zsh(&root, &zsh, vi, ""),
         );
     }
-    // In vi's keys, Escape and Enter take the line: Alt+Enter runs it.
+    // In emacs keys only: in vi's, Escape then Enter takes the line, and
+    // Alt+Enter runs it.
     let tmp = home_tempdir();
     let root = skwir_core::os_path::canonical(tmp.path()).unwrap();
     lines_typed_with_alt_enter_run_where_they_were_typed(
@@ -928,6 +929,110 @@ fn zsh_clears_a_prompt_it_filled_for_the_cd() {
     let screen = shell.until("a line typed after", |s| has_line(s, "after"));
     assert!(
         has_line(&screen, "$ echo after") && !has_line(&screen, "filled"),
+        "{}",
+        text(&screen)
+    );
+    drop(app);
+}
+
+/// A widget on Ctrl+G that reads a key itself, as fzf's do, pushes the
+/// user's line and runs one of its own, turning nothing on.
+const READING_WIDGET: &str = "w() { local k; read -k1 k </dev/tty; zle push-line; \
+    BUFFER=true; zle accept-line }\nzle -N w\nbindkey -M viins '^G' w\nbindkey -M emacs '^G' w\n";
+
+/// The Enter a widget's program reads is not the user's line run: the
+/// widget runs its own line, the user's comes back at the next prompt, and
+/// the shell follows once that is run, in zsh's emacs keys and vi's.
+#[test]
+fn zsh_widgets_reading_keys_leave_the_line_typed() {
+    let Some(zsh) = installed("zsh", "true", &[]) else {
+        return;
+    };
+    for vi in [false, true] {
+        eprintln!("zsh, vi keys: {vi}");
+        let tmp = home_tempdir();
+        let root = skwir_core::os_path::canonical(tmp.path()).unwrap();
+        let program = wrapped_zsh(&root, &zsh, vi, READING_WIDGET);
+        let keys = [(ctrl('g'), ""), (Input::Text("\r".to_owned()), "")];
+        a_widget_leaves_the_line_typed(&root, &program, &keys, None);
+    }
+}
+
+/// fzf's Alt+C, where fzf is found: fzf turns bracketed paste on again
+/// while it reads, its Enter runs the widget's `cd`, and the user's line
+/// comes back at the next prompt, in the folder chosen.
+#[test]
+fn zsh_fzf_alt_c_leaves_the_line_typed() {
+    let Some(zsh) = installed("zsh", "true", &[]) else {
+        return;
+    };
+    let Some(fzf) = skwir_core::os_path::find_programs("fzf").into_iter().next() else {
+        eprintln!("skipped: no fzf here");
+        return;
+    };
+    let tmp = home_tempdir();
+    let root = skwir_core::os_path::canonical(tmp.path()).unwrap();
+    let rc = format!(
+        "unset FZF_DEFAULT_OPTS FZF_DEFAULT_OPTS_FILE FZF_DEFAULT_COMMAND FZF_ALT_C_COMMAND \
+         FZF_ALT_C_OPTS FZF_TMUX FZF_TMUX_OPTS\nsource <('{}' --zsh)\n",
+        fzf.display()
+    );
+    let program = wrapped_zsh(&root, &zsh, false, &rc);
+    // fzf counts what it lists (`1/1`) once it reads.
+    let keys = [
+        (alt(KeyCode::Char('c')), "1/1"),
+        (Input::Text("sub".to_owned()), ""),
+        (Input::Text("\r".to_owned()), ""),
+    ];
+    a_widget_leaves_the_line_typed(&root, &program, &keys, Some("sub"));
+}
+
+/// A line typed, then `keys` running a widget that runs a line of its own
+/// (a `cd` to `moved`, below the first folder, where given), each sent
+/// once the text paired with it shows, or once the screen is still: the
+/// user's line comes back, is held through a follow, and runs where the
+/// shell is.
+fn a_widget_leaves_the_line_typed(
+    root: &Path,
+    program: &Path,
+    keys: &[(Input, &str)],
+    moved: Option<&str>,
+) {
+    let first = root.join("first");
+    let second = root.join("second");
+    std::fs::create_dir_all(first.join("sub")).unwrap();
+    std::fs::create_dir_all(&second).unwrap();
+    let (app, _plugin) = app_running(root, program.to_str().unwrap());
+    let shell = Shell::open(&app, &first);
+    shell.type_line("echo ready");
+    shell.until("a line run", |s| {
+        has_line(s, "ready") && last_line(s) == "$"
+    });
+    let line = r#"echo "$PWD"-pushed"#;
+    shell.session.send(Input::Text(line.to_owned()));
+    shell.until("the line typed", |s| last_line(s) == format!("$ {line}"));
+    for (key, shows) in keys {
+        shell.session.send(key.clone());
+        if shows.is_empty() {
+            shell.settled();
+        } else {
+            shell.until(shows, |s| text(s).contains(shows));
+        }
+    }
+    let there = moved.map_or_else(|| first.clone(), |sub| first.join(sub));
+    shell.until("the widget's line run, the user's back", |s| {
+        last_line(s) == format!("$ {line}") && s.cwd.as_deref() == Some(there.as_path())
+    });
+    shell.session.send(Input::Follow(second.clone()));
+    held(&shell, &there, &format!("$ {line}"), 0);
+    shell.session.send(Input::Text("\r".to_owned()));
+    let ran = format!("{}-pushed", there.display());
+    let screen = shell.until("the line run, then the shell following", |s| {
+        has_line(s, &ran) && s.cwd.as_deref() == Some(second.as_path())
+    });
+    assert_eq!(
+        text(&screen).matches(" cd '").count(),
+        1,
         "{}",
         text(&screen)
     );

@@ -15,8 +15,8 @@ pub struct Seen {
     /// signal, or around a job's notice); fish's whenever it runs code of
     /// its own (an abbreviation, a completion), its line kept.
     pub let_go: u64,
-    /// Whether bracketed paste was last turned on.
-    pub paste: bool,
+    /// Bracketed paste, as last turned on or off.
+    pub paste: Pasting,
     /// Command lines the shell said it runs (`OSC 133 ; C`), counted:
     /// fish's own marks (since fish 4), and a shell integration's.
     pub ran: u64,
@@ -26,6 +26,20 @@ pub struct Seen {
     pub prompt: bool,
     /// Between a command line's `C` and its `D`.
     running: bool,
+}
+
+/// Bracketed paste, as the shell's output last turned it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Pasting {
+    #[default]
+    Off,
+    On,
+    /// Turned on again while it was on: a program the line editor runs
+    /// (fzf, skim, from a widget) has the terminal, and the editor reads
+    /// no more until that program turns it off, which is not the editor
+    /// letting go of its line. A program that left it on is taken for one
+    /// until the next line is run.
+    Again,
 }
 
 /// A mark the shell wrote.
@@ -41,10 +55,14 @@ enum Mark {
 impl Seen {
     fn apply(&mut self, mark: Mark) {
         match mark {
-            Mark::PasteOn => self.paste = true,
+            Mark::PasteOn if self.paste == Pasting::Off => self.paste = Pasting::On,
+            Mark::PasteOn => self.paste = Pasting::Again,
             Mark::PasteOff => {
-                self.paste = false;
-                self.let_go += 1;
+                if self.paste != Pasting::Again {
+                    self.let_go += 1;
+                }
+                // The editor reads again once it turns it on again.
+                self.paste = Pasting::Off;
             }
             Mark::Prompt => self.prompt |= !self.running,
             Mark::Ran => {
@@ -64,7 +82,10 @@ const ESC: u8 = 0x1b;
 
 /// Reads the marks in what the shell writes, as it passes: bytes in any
 /// pieces, a sequence split between two reads included. Everything else
-/// passes unread; text is skipped to the next Escape.
+/// passes unread; text is skipped to the next Escape. A string (DCS, APC,
+/// PM, SOS) is text to it as to the engine (vte 0.15), where any Escape
+/// ends one: a sequence in it after an Escape (tmux's passthrough doubles
+/// them) is one the engine applies too.
 #[derive(Debug, Default)]
 pub struct Scan {
     state: Scanning,
@@ -267,6 +288,15 @@ pub enum Editor {
 /// fills it again with the line pushed; bash's Ctrl+O and zsh's
 /// accept-and-hold (Alt+A) run the line and fill the next prompt, and
 /// leave it typed as any key does.
+///
+/// A program a widget runs (fzf's Alt+C, Ctrl+R, Ctrl+T) has the terminal
+/// in the shell's process group, on the main screen: its keys are not the
+/// line's where it turns bracketed paste on again (`Pasting::Again`). Where
+/// the line editor shows bracketed paste (`Paste`), an Enter after an
+/// Alt+letter that edits no word, or a Ctrl key that edits nothing
+/// (`widget_key`), since the last Enter leaves the line typed, as a widget
+/// may have read that Enter and run a line of its own, pushing the user's
+/// to the next prompt: the next Enter empties it.
 #[derive(Debug)]
 pub struct Line {
     editor: Editor,
@@ -283,12 +313,37 @@ pub struct Line {
     taught: Option<Asked>,
     /// An Enter typed that the shell has not answered yet (`Raw`, `None`).
     unanswered: bool,
-    /// Tab, Shift+Tab, Ctrl+R, Ctrl+S or Ctrl+Space since the last Enter
-    /// (`Raw`, `None`): what may offer a completion or a search, which an
-    /// Enter takes without running the line.
-    offered: bool,
+    /// A key since the last Enter after which an Enter may run no line,
+    /// which then counts as a key: where nothing shows a line run (`Raw`,
+    /// `None`), Tab, Shift+Tab, Ctrl+R, Ctrl+S or Ctrl+Space, what may
+    /// offer a completion or a search that an Enter takes; where bracketed
+    /// paste does (`Paste`), one that may run a widget (`widget_key`).
+    doubt: bool,
     /// The last byte was an Escape: the next is a key with Alt.
     escape: bool,
+}
+
+/// Whether `byte`, after `before` in the same bytes, is a key that may run
+/// a widget rather than edit the line: an Alt+letter other than the word
+/// keys bash's and zsh's emacs keys share (back, forward, delete,
+/// transpose, case) and zsh's push-line (`Typed::Pushed`), or a Ctrl key
+/// neither binds to an edit (Ctrl+G, O, Q, X, Z, \, ], ^). The editor's
+/// own searches and completions (Tab, Ctrl+R, Ctrl+S) are not: the Enter
+/// that ends them runs the line, or lets go of nothing.
+fn widget_key(before: Option<u8>, byte: u8, more: bool) -> bool {
+    match byte {
+        0x07 | 0x0f | 0x11 | 0x18 | 0x1a | 0x1c..=0x1e => true,
+        // `ESC O` starts a key's own sequence (SS3) when more follows.
+        b'O' if more => false,
+        b'a'..=b'z' | b'A'..=b'Z' => {
+            before == Some(ESC)
+                && !matches!(
+                    byte.to_ascii_lowercase(),
+                    b'b' | b'c' | b'd' | b'f' | b'l' | b'q' | b't' | b'u'
+                )
+        }
+        _ => false,
+    }
 }
 
 /// What the shell had written when an Enter was typed.
@@ -332,7 +387,7 @@ impl Line {
             asked: None,
             taught: None,
             unanswered: false,
-            offered: false,
+            doubt: false,
             escape: false,
         }
     }
@@ -342,7 +397,7 @@ impl Line {
     fn reads(&self, seen: &Seen, raw: bool) -> bool {
         match self.editor {
             Editor::Marks => seen.prompt,
-            Editor::Paste => seen.paste,
+            Editor::Paste => seen.paste == Pasting::On,
             Editor::Raw => raw,
             Editor::None => true,
         }
@@ -367,7 +422,7 @@ impl Line {
         };
         let shown = if seen.ran > taught.ran && seen.prompt {
             Editor::Marks
-        } else if seen.let_go > taught.let_go && seen.paste && !taught.marked {
+        } else if seen.let_go > taught.let_go && seen.paste == Pasting::On && !taught.marked {
             Editor::Paste
         } else {
             return;
@@ -402,7 +457,7 @@ impl Line {
                 0x03 => {
                     self.typed = self.typed.after_line();
                     self.asked = None;
-                    self.offered = false;
+                    self.doubt = false;
                 }
                 b'q' | b'Q' if self.escape => {
                     self.typed = Typed::Pushed;
@@ -411,14 +466,17 @@ impl Line {
                 // Shift+Tab, a completion backwards, is `CSI Z`.
                 b'\t' | 0x12 | 0x13 | 0x00 => {
                     self.key();
-                    self.offered = true;
+                    self.doubt |= self.editor < Editor::Paste;
                 }
                 b'Z' if at >= 2 && bytes[at - 2..at] == [ESC, b'['] => {
                     self.key();
-                    self.offered = true;
+                    self.doubt |= self.editor < Editor::Paste;
                 }
                 _ => self.key(),
             }
+            let before = at.checked_sub(1).map(|before| bytes[before]);
+            self.doubt |=
+                self.editor == Editor::Paste && widget_key(before, byte, at + 1 < bytes.len());
             self.escape = byte == ESC;
         }
     }
@@ -436,16 +494,16 @@ impl Line {
             ran: seen.ran,
             marked: seen.prompt,
         };
-        if self.editor >= Editor::Paste {
-            self.asked = Some(asked);
-        } else if self.offered {
+        if self.doubt {
             self.key();
+        } else if self.editor >= Editor::Paste {
+            self.asked = Some(asked);
         } else {
             self.typed = self.typed.after_line();
             self.unanswered = true;
         }
         self.taught = Some(asked);
-        self.offered = false;
+        self.doubt = false;
     }
 
     /// The shell wrote something: an Enter typed before was read.
@@ -491,22 +549,33 @@ mod tests {
             let seen = read(fish, piece);
             assert_eq!(
                 (seen.let_go, seen.paste, seen.ran, seen.prompt),
-                (1, true, 1, true),
+                (1, Pasting::On, 1, true),
                 "{piece}"
             );
         }
         // Modes set together, and others left alone.
         let seen = read(b"\x1b[?1;2004h\x1b[?20045l\x1b[2004l\x1b[?2004$p", 1);
-        assert_eq!((seen.let_go, seen.paste), (0, true));
+        assert_eq!((seen.let_go, seen.paste), (0, Pasting::On));
         let seen = seen_after(b"\x1b[?2004;1l");
-        assert_eq!((seen.let_go, seen.paste), (1, false));
+        assert_eq!((seen.let_go, seen.paste), (1, Pasting::Off));
         // A prompt drawn while a line runs (fish's `read`) is not the
         // shell's; an OSC that only starts so is not one of the marks.
         let seen = seen_after(b"\x1b]133;C\x07\x1b]133;A\x07read> \x1b]1337;A\x07");
         assert_eq!((seen.ran, seen.prompt), (1, false));
         // An Escape that ends an OSC without `\` starts a sequence anew.
         let seen = seen_after(b"\x1b]0;title\x1b[?2004h");
-        assert!(seen.paste);
+        assert_eq!(seen.paste, Pasting::On);
+        // fzf from zsh's Alt+C: the prompt's on, fzf's on and off, the
+        // widget's line taken, the next prompt's on.
+        let seen =
+            seen_after(b"\x1b[?2004l\x1b[?2004h\x1b[?2004h\x1b[?2004l\x1b[?2004l\x1b[?2004h");
+        assert_eq!((seen.let_go, seen.paste), (2, Pasting::On));
+        // A string is text, as to the engine: an Escape in it ends it, and
+        // a sequence follows (tmux's passthrough, its Escapes doubled).
+        let seen = seen_after(b"\x1bPq#0;2;0;0;0[?2004l\x1b\\\x1b_G[?2004l\x1b\\");
+        assert_eq!(seen.let_go, 0);
+        let seen = seen_after(b"\x1bPtmux;\x1b\x1b[?2004l\x1b\\");
+        assert_eq!(seen.let_go, 1);
     }
 
     fn seen_after(text: &[u8]) -> Seen {
@@ -625,6 +694,64 @@ mod tests {
         shell.keys(b"Q\r");
         shell.runs();
         assert!(!shell.is_empty());
+    }
+
+    #[test]
+    fn keys_a_program_a_widget_runs_are_not_the_line() {
+        // fzf's Alt+C: fzf turns bracketed paste on again, and its Enter
+        // runs the widget's `cd`, the user's line pushed to the next prompt.
+        let mut shell = Paste::new();
+        shell.keys(b"echo pushed");
+        shell.keys(b"\x1bc");
+        shell.shows(Mark::PasteOn);
+        assert!(!shell.line.look(&shell.seen, true), "fzf reads");
+        shell.keys(b"sub\r");
+        shell.shows(Mark::PasteOff);
+        assert_eq!(shell.seen.let_go, 1, "fzf's is no line taken");
+        shell.runs();
+        assert!(!shell.is_empty(), "the line pushed is back");
+        shell.keys(b"\r");
+        shell.runs();
+        assert!(shell.is_empty());
+
+        // A widget on Ctrl+G that reads a key (`read -k1`), pushes the
+        // line and runs one of its own, turning nothing on.
+        shell.keys(b"echo pushed");
+        shell.keys(b"\x07");
+        shell.keys(b"\r");
+        shell.runs();
+        assert!(!shell.is_empty(), "the line pushed is back");
+        shell.keys(b"\r");
+        shell.runs();
+        assert!(shell.is_empty());
+        // Alt+letters that edit words, arrows: an Enter runs the line.
+        shell.keys(b"echo a b");
+        for key in [&b"\x1bb"[..], b"\x1bF", b"\x1b[D", b"\x1bOD", b"\x05"] {
+            shell.keys(key);
+        }
+        shell.keys(b"\r");
+        shell.runs();
+        assert!(shell.is_empty());
+        // Another Alt+letter may run a widget, until Ctrl+C.
+        shell.keys(b"echo a");
+        shell.keys(b"\x1bh");
+        shell.keys(b"\r");
+        shell.runs();
+        assert!(!shell.is_empty());
+        shell.keys(b"\x03");
+        shell.runs();
+        assert!(shell.is_empty());
+
+        // A program that left bracketed paste on: the next prompt is
+        // taken for a program's until a line is run there.
+        shell.keys(b"crash\r");
+        shell.shows(Mark::PasteOff);
+        shell.shows(Mark::PasteOn);
+        shell.shows(Mark::PasteOn);
+        assert!(!shell.is_empty());
+        shell.keys(b"ls\r");
+        shell.runs();
+        assert!(shell.is_empty());
     }
 
     #[test]

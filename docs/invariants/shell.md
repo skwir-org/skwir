@@ -2985,8 +2985,12 @@ listing them on a worker (`choose.rs`; `option` adds a flag such as
   output after the Enter, where an Enter with Alt, or after Tab,
   Shift+Tab, Ctrl+R, Ctrl+S or Ctrl+Space, counts as a key. Keys count
   only while the line editor reads them: keys sent to a program, on the
-  alternate screen or to a command reading are not the line's.
-  Otherwise the pane's folder is held, as while a program runs, and
+  alternate screen or to a command reading are not the line's, nor
+  those sent to a program a widget runs that turns bracketed paste on
+  again (fzf; `prompt::Pasting::Again`). Where one turns nothing on, an
+  Enter after an Alt+letter or a Ctrl key that edits nothing
+  (`prompt::widget_key`) counts as a key in bash and zsh. Otherwise the
+  pane's folder is held, as while a program runs, and
   typed once the line is run or cleared: the user's line runs where it
   was typed. The `cd` line (`follow::cd_line`) is End or Ctrl+E, then
   Ctrl+U, then the `cd`: no mark, no yank. Where a line is edited after
@@ -2998,7 +3002,8 @@ listing them on a worker (`choose.rs`; `option` adds a flag such as
   in dash, gets the `cd`. Test a change with every shell it reaches: the
   tests run a real `/bin/sh`, and bash (emacs, vi, no bracketed paste),
   zsh (emacs keys, and vi's under `$EDITOR=vi`), zsh-autosuggestions,
-  fish (its pagers, an open block, `read`) and dash where found
+  zsh's widgets (one reading a key, fzf's Alt+C), fish (its pagers, an
+  open block, `read`) and dash where found
   (`crates/plugins/terminal/tests/session.rs`).
 
 ## The player

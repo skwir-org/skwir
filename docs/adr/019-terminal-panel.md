@@ -188,9 +188,11 @@ next. So the plugin no longer edits a line the user typed: it types a
     (fish's `read` draws its prompt while one does).
   - Bracketed paste (bash, zsh): the line editor turns it off as it
     takes a line, on as it reads again; a line is run once it is turned
-    off after its Enter. fish turns it off and on around code of its own
-    too (a completion, an abbreviation, Alt+Enter), its line kept: there
-    only its marks tell.
+    off after its Enter. Turned on again while it is on, it is a
+    program a widget runs (fzf, skim), whose turning it off is no line
+    taken: the editor reads again once it is turned on after that. fish
+    turns it off and on around code of its own too (a completion, an
+    abbreviation, Alt+Enter), its line kept: there only its marks tell.
   - The marks are read in the shell's output as it passes to the engine
     (`prompt::Scan`, in the pty the event loop reads, `Watched`), so
     none blinks by between two looks. A sign is learned once an Enter
@@ -211,10 +213,19 @@ next. So the plugin no longer edits a line the user typed: it types a
   `ui.terminal_paths`) while the line editor reads them; keys sent while
   a program has the terminal or the alternate screen, or a command reads
   (`read`), are not the line's, so quitting `less` with `q` or answering
-  a `read` holds nothing. An Enter that only took what the editor
-  offered (fish's pagers, after Tab or Ctrl+R; zsh's menu selection) or
-  opened a line more (Alt+Enter in zsh and fish; an open block in fish)
-  leaves the line typed. An Enter after zsh's push-line (Alt+Q) leaves
+  a `read` holds nothing. A program a widget runs (fzf's Alt+C, Ctrl+R,
+  Ctrl+T) has the terminal in the shell's process group, on the main
+  screen: its keys are not the line's where it turns bracketed paste on
+  again. Where it turns nothing on, in bash and zsh, an Enter after an
+  Alt+letter that edits no word, or a Ctrl key that edits nothing
+  (`^G ^O ^Q ^X ^Z ^\ ^] ^^`), since the last Enter leaves the line
+  typed: a widget may have read it, run a line of its own and pushed the
+  user's to the next prompt, which runs with the `cd` in zsh's vi keys
+  and is killed by it in emacs keys. The next Enter empties it. An
+  Enter that only took what the editor offered (fish's pagers, after
+  Tab or Ctrl+R; zsh's menu selection) or opened a line more
+  (Alt+Enter in zsh and fish; an open block in fish) leaves the line
+  typed. An Enter after zsh's push-line (Alt+Q) leaves
   the next prompt typed, as zsh fills it again; bash's Ctrl+O and zsh's
   Alt+A, which run the line and fill the next prompt, are keys like any
   other.
@@ -286,6 +297,13 @@ Other limits:
   (a job writing in the background at least every 100 ms) holds the
   `cd` back while it writes.
 - A line emptied with its own keys (Ctrl+U, Backspace) counts as typed
-  until it is run or Ctrl+C.
+  until it is run or Ctrl+C; so does a line run with an Enter after a
+  key that may run a widget (above) where none ran, until the next line.
+- A widget's program that turns nothing on, bound to a key that edits
+  (a word key with Alt, a letter) or in a shell that shows no sign,
+  where its Enter is taken for the line's.
+- A program that leaves bracketed paste on as it ends makes the next
+  prompt look like a widget's program, so the shell follows once a line
+  is run there.
 - dash drops the line it reads after a Ctrl+C at its prompt, a `cd`
   included.
