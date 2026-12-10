@@ -30227,3 +30227,46 @@ its commit was tagged.
   the package roots' cargo caches (`~/.cache/skwir-tests/roots/*-build/
   build/target`, 11 GB and more each, which release-build makes again)
   were removed, then `just prune` freed 63 GB.
+- **The fourth rehearsal** (3fb664a7, GitHub run 48556090804) failed
+  on Windows alone, one test of 4,213:
+  `open-with tests::the_menu_fills_in_once_the_system_answered` (new
+  12-09, passed there the time before). `open_with.menu` spawns the
+  system's ask on a worker before ranking what is known, so a worker
+  that answers first makes the first menu say "Open With Viewer"
+  already: right for a user, not what the test holds. The job passed
+  run again; the fix, ranking before asking, comes after the release,
+  as the user chose (PLAN).
+- **release-check, sixth run**: 15 of 16 passed, then bench-check:
+  `flat100k.vector_search_us` 9,317 µs over its 8,500 budget, with the
+  machine's load at 17. Measured alone right after, three times: 5,124,
+  4,651, 4,886 µs. Nothing of 0.9.3's touches it. The run before it
+  stopped in test-windows, the disk full (208 MB free): `just prune`
+  and the Arch package root's cargo cache freed what it needed.
+- **release-check, seventh run**, stopped at test-all:
+  `fs::watch::tests::a_file_only_written_to_waits_and_its_close_is_told_at_once`
+  found the first message after the file's close still saying it was
+  being written. The watcher tells a file only written to a second
+  after its thread read the first write; that thread starts with the
+  first watch, and, started late (test-all's first minute, 32 test
+  processes at once, load 11), it read the writes late, so the tell came
+  due as the test closed the file, taken after `poll` gave up and before
+  the close was read: what it says of the file is what was known then,
+  the close told unmarked a moment after. A user sees a mark for one
+  sync. The test closed at a fixed 1.3 s; it now waits for the first
+  tell before closing. 96 runs under CPU contention (8 runs at once and
+  8 busy processes on 2 CPUs) passed before the change (2aded020).
+- **Issue #41** (the user's answer): hidden files, like the sort and the
+  groups, belonged to the pane and came back only with the windows left
+  open (General › At startup). A new window now starts in the order the
+  last was left in: the sort, the groups, hidden files (ADR-130, 11,
+  amended), as the dialogs already did (ADR-145); the first window too,
+  before it lists anything. Settings › Folders and views › Sorting has
+  New windows keep the last order, on by default; off, a new window
+  starts by name, without groups, hidden files hidden. The commands that
+  change a pane's own order (`sort`, `group`, `toggle_hidden`,
+  `show_companions`) note it for the next window of its kind, kept as
+  `core.window_order`. A test makes an order in one window, opens
+  another, checks the state written, starts a second App over the same
+  file (its first window in that order), and turns the switch off. Its
+  words are drafted in the five languages offered (`just words
+  --release` passes; 99483ea0).
