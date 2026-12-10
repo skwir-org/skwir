@@ -76,8 +76,9 @@ RUNS = [
         "mesh::",
         # Upstream's tooltips, and a press before one shows (0038).
         "elements::div::tests::tooltip",
-        # A drop from elsewhere on a window last used by keyboard (0050).
-        "window::tests::a_drop_lands",
+        # A drop from elsewhere on a window last used by keyboard (0050),
+        # with the keys the platform says are held (0098).
+        "window::tests::a_drop_lands", "window::tests::a_drop_carries",
         # A deferred draw paints in the text style it stands in (0057).
         "window::tests::a_deferred_draw",
         # A rounded mask on device pixels (0058), its corners only where a

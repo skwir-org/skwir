@@ -1547,16 +1547,21 @@ impl X11Client {
                 );
                 let modifiers = modifiers_from_xkb(&state.xkb);
                 let capslock = capslock_from_xkb(&state.xkb);
+                // SKWIR: the server tells the keyboard's state whichever
+                // window has the focus: kept while none of ours has it, so a
+                // drop from another program reads the keys held then, not
+                // those held as the focus left. A window gaining the focus
+                // reads them as it goes active.
+                state.modifiers = modifiers;
+                state.capslock = capslock;
                 if state.last_modifiers_changed_event == modifiers
                     && state.last_capslock_changed_event == capslock
                 {
                     drop(state);
                 } else {
-                    let focused_window_id = state.keyboard_focused_window?;
-                    state.modifiers = modifiers;
                     state.last_modifiers_changed_event = modifiers;
-                    state.capslock = capslock;
                     state.last_capslock_changed_event = capslock;
+                    let focused_window_id = state.keyboard_focused_window?;
                     drop(state);
 
                     let focused_window = self.get_window(focused_window_id)?;

@@ -64,6 +64,10 @@ pub struct WindowsWindowState {
     pub pending_surrogate: Cell<Option<u16>>,
     pub last_reported_modifiers: Cell<Option<Modifiers>>,
     pub last_reported_capslock: Cell<Option<Capslock>>,
+    /// SKWIR: the keys another program's drag carries while it is over the
+    /// window, as OLE says them: the window's thread is told no key while
+    /// another has the keyboard, so its own state may be stale.
+    pub drag_modifiers: Cell<Option<Modifiers>>,
     pub hovered: Cell<bool>,
     pub last_visibility: Cell<Option<WindowVisibility>>,
     pub direct_manipulation: DirectManipulationHandler,
@@ -181,6 +185,7 @@ impl WindowsWindowState {
             pending_surrogate: Cell::new(pending_surrogate),
             last_reported_modifiers: Cell::new(last_reported_modifiers),
             last_reported_capslock: Cell::new(last_reported_capslock),
+            drag_modifiers: Cell::new(None),
             hovered: Cell::new(hovered),
             last_visibility: Cell::new(None),
             renderer: RefCell::new(renderer),
@@ -763,7 +768,11 @@ impl PlatformWindow for WindowsWindow {
     }
 
     fn modifiers(&self) -> Modifiers {
-        current_modifiers()
+        // SKWIR: a drag's keys while one is over the window.
+        self.state
+            .drag_modifiers
+            .get()
+            .unwrap_or_else(current_modifiers)
     }
 
     fn capslock(&self) -> Capslock {
@@ -1243,6 +1252,18 @@ impl WindowsDragDropHandler {
         logical_point(position.x as f32, position.y as f32, scale_factor)
     }
 
+    /// SKWIR: the keys OLE says the drag carries (Shift, Ctrl and Alt; it
+    /// tells no other), read as the window's until it leaves or drops.
+    fn hold_keys(&self, keys: MODIFIERKEYS_FLAGS) {
+        self.0.state.drag_modifiers.set(Some(Modifiers {
+            control: keys.contains(MK_CONTROL),
+            alt: keys.0 & MK_ALT != 0,
+            shift: keys.contains(MK_SHIFT),
+            platform: false,
+            function: false,
+        }));
+    }
+
     /// SKWIR: lets go of the files the drag offered, unless they are being
     /// written.
     fn end_promise(&self) {
@@ -1257,12 +1278,13 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
     fn DragEnter(
         &self,
         pdataobj: windows::core::Ref<IDataObject>,
-        _grfkeystate: MODIFIERKEYS_FLAGS,
+        grfkeystate: MODIFIERKEYS_FLAGS,
         pt: &POINTL,
         pdweffect: *mut DROPEFFECT,
     ) -> windows::core::Result<()> {
         // SKWIR: a drag that entered before and never left.
         self.end_promise();
+        self.hold_keys(grfkeystate);
         unsafe {
             let idata_obj = pdataobj.ok()?;
             let config = FORMATETC {
@@ -1333,10 +1355,11 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
 
     fn DragOver(
         &self,
-        _grfkeystate: MODIFIERKEYS_FLAGS,
+        grfkeystate: MODIFIERKEYS_FLAGS,
         pt: &POINTL,
         pdweffect: *mut DROPEFFECT,
     ) -> windows::core::Result<()> {
+        self.hold_keys(grfkeystate);
         let mut cursor_position = POINT { x: pt.x, y: pt.y };
         unsafe {
             *pdweffect = DROPEFFECT_COPY;
@@ -1369,6 +1392,7 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
         }
         let input = PlatformInput::FileDrop(FileDropEvent::Exited);
         self.handle_drag_drop(input);
+        self.0.state.drag_modifiers.set(None);
 
         Ok(())
     }
@@ -1376,10 +1400,11 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
     fn Drop(
         &self,
         pdataobj: windows::core::Ref<IDataObject>,
-        _grfkeystate: MODIFIERKEYS_FLAGS,
+        grfkeystate: MODIFIERKEYS_FLAGS,
         pt: &POINTL,
         pdweffect: *mut DROPEFFECT,
     ) -> windows::core::Result<()> {
+        self.hold_keys(grfkeystate);
         let idata_obj = pdataobj.ok()?;
         // SKWIR: files the source writes are asked for by the element that
         // takes them, while the drop is dispatched: the drop is copied where
@@ -1391,6 +1416,7 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
                 position: self.position_in_window(cursor_position),
             });
             self.handle_drag_drop(input);
+            self.0.state.drag_modifiers.set(None);
             let effect = if promise.transfer().began() {
                 DROPEFFECT_COPY
             } else {
@@ -1426,6 +1452,7 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
             ),
         });
         self.handle_drag_drop(input);
+        self.0.state.drag_modifiers.set(None);
 
         Ok(())
     }

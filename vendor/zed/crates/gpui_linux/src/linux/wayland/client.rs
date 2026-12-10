@@ -763,6 +763,15 @@ impl WaylandClientState {
         if own { None } else { self.external_drag.take() }
     }
 
+    /// SKWIR: the keys kept past the keyboard's leave for a drag of the
+    /// application's own go when it ends: without the focus, none is known
+    /// held.
+    fn forget_keys_unfocused(&mut self) {
+        if self.keyboard_focused_window.is_none() {
+            self.modifiers = Modifiers::default();
+        }
+    }
+
     fn consume_startup_activation_token(&mut self, surface: &wl_surface::WlSurface) {
         let Some(startup_activation_token) = self.startup_activation_token.take() else {
             return;
@@ -2389,6 +2398,17 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                 let keyboard_focused_window = get_window(&mut state, &surface.id());
                 state.keyboard_focused_window = None;
                 state.enter_token.take();
+                // SKWIR: without the keyboard's focus the client is told no
+                // key, so it knows none held (a drop from another program
+                // would read a key let go of elsewhere); the window reads
+                // them again as it goes inactive, and the compositor sends
+                // them anew after the next enter. While a drag of its own is
+                // under way they are kept as it began: a compositor may take
+                // the focus for the drag, and no key change is told meanwhile
+                // (they go when it ends, `forget_keys_unfocused`).
+                if state.external_drag.is_none() {
+                    state.modifiers = Modifiers::default();
+                }
                 // Prevent keyboard events from repeating after opening e.g. a file chooser and closing it quickly
                 state.repeat.current_id += 1;
                 state.restore_cursor_after_hide();
@@ -3188,6 +3208,7 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                 // SKWIR: another program's drag ends the one this one handed
                 // over, before it is taken.
                 if let Some(ended) = state.take_ended_external_drag(data_offer.as_ref()) {
+                    state.forget_keys_unfocused();
                     drop(state);
                     ended
                         .let_go()
@@ -3460,6 +3481,7 @@ impl Dispatch<wl_data_source::WlDataSource, DataSourceKind> for WaylandClientSta
                     return;
                 };
                 let window = external_drag.let_go();
+                state.forget_keys_unfocused();
 
                 let input = PlatformInput::FileDrop(FileDropEvent::Ended);
                 drop(state);

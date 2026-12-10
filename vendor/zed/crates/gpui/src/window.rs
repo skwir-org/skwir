@@ -6276,9 +6276,16 @@ impl Window {
             }
             // Translate dragging and dropping of external files from the operating system
             // to internal drag and drop events.
+            // SKWIR: the window takes the keys the platform says are held, as
+            // a mouse event's: a key held since before a drag left another
+            // window of the application counts where it is dropped, as it
+            // does in the window it began in (only the window with the
+            // keyboard's focus is told a change of them). A platform that
+            // does not know them (its windows without that focus) says none.
             PlatformInput::FileDrop(file_drop) => match file_drop {
                 FileDropEvent::Entered { position, paths } => {
                     self.mouse_position = position;
+                    self.modifiers = self.platform_window.modifiers();
                     let source_window = self.handle.window_id();
                     if !cx.restore_platform_drag(source_window) && cx.active_drag.is_none() {
                         cx.active_drag = Some(AnyDrag {
@@ -6292,12 +6299,13 @@ impl Window {
                     PlatformInput::MouseMove(MouseMoveEvent {
                         position,
                         pressed_button: Some(MouseButton::Left),
-                        modifiers: Modifiers::default(),
+                        modifiers: self.modifiers,
                     })
                 }
                 // SKWIR: files to be written are dragged as files are.
                 FileDropEvent::PromiseEntered { position, promised } => {
                     self.mouse_position = position;
+                    self.modifiers = self.platform_window.modifiers();
                     let source_window = self.handle.window_id();
                     if !cx.restore_platform_drag(source_window) && cx.active_drag.is_none() {
                         // Kept on the main thread, as every drag's value is:
@@ -6315,24 +6323,26 @@ impl Window {
                     PlatformInput::MouseMove(MouseMoveEvent {
                         position,
                         pressed_button: Some(MouseButton::Left),
-                        modifiers: Modifiers::default(),
+                        modifiers: self.modifiers,
                     })
                 }
                 FileDropEvent::Pending { position } => {
                     self.mouse_position = position;
+                    self.modifiers = self.platform_window.modifiers();
                     PlatformInput::MouseMove(MouseMoveEvent {
                         position,
                         pressed_button: Some(MouseButton::Left),
-                        modifiers: Modifiers::default(),
+                        modifiers: self.modifiers,
                     })
                 }
                 FileDropEvent::Submit { position } => {
                     cx.activate(true);
                     self.mouse_position = position;
+                    self.modifiers = self.platform_window.modifiers();
                     PlatformInput::MouseUp(MouseUpEvent {
                         button: MouseButton::Left,
                         position,
-                        modifiers: Modifiers::default(),
+                        modifiers: self.modifiers,
                         click_count: 1,
                     })
                 }
@@ -9859,6 +9869,62 @@ mod tests {
         })
         .unwrap();
         assert_eq!(dropped.get(), 1);
+    }
+
+    /// SKWIR: a drag the platform brings in carries the keys the platform
+    /// says are held, though this window was told no change of them: Shift
+    /// held since before a drag left another window of the application
+    /// counts where it is dropped.
+    #[gpui::test]
+    fn a_drop_carries_the_keys_held(cx: &mut TestAppContext) {
+        use crate::Modifiers;
+
+        struct DropView(Rc<RefCell<Vec<Modifiers>>>);
+
+        impl Render for DropView {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let seen = self.0.clone();
+                div()
+                    .size_full()
+                    .on_drop(move |_: &ExternalPaths, window, _| {
+                        seen.borrow_mut().push(window.modifiers());
+                    })
+            }
+        }
+
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let window: AnyWindowHandle = cx
+            .add_window({
+                let seen = seen.clone();
+                move |_, _| DropView(seen)
+            })
+            .into();
+        let shift = Modifiers::shift();
+        cx.test_window(window).set_modifiers(shift);
+        let at = point(px(30.), px(30.));
+        cx.update_window(window, |_, window, cx| {
+            window.draw(cx).clear(cx);
+            assert_eq!(window.modifiers(), Modifiers::default());
+            window.dispatch_event(
+                FileDropEvent::Entered {
+                    position: at,
+                    paths: ExternalPaths([PathBuf::from("/dropped")].into_iter().collect()),
+                }
+                .to_platform_input(),
+                cx,
+            );
+            assert_eq!(window.modifiers(), shift, "entered with Shift held");
+            window.dispatch_event(
+                FileDropEvent::Pending { position: at }.to_platform_input(),
+                cx,
+            );
+            window.dispatch_event(
+                FileDropEvent::Submit { position: at }.to_platform_input(),
+                cx,
+            );
+        })
+        .unwrap();
+        assert_eq!(*seen.borrow(), [shift], "the drop reads Shift held");
     }
 
     /// SKWIR: files another program will write are dropped as files are,

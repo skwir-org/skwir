@@ -132,6 +132,7 @@ carry: the script takes it from the Inter release Skwir's packages pin
 | `0095-promised-files-macos` | macOS: a drag offering file promises (`NSFilePromiseReceiver`) and no paths is promised files, the drop answered YES only where its handler asked for them; received on an operation queue of their own into a folder of the destination's volume (`NSItemReplacementDirectory`), then each moved into place at the name the application chooses, never replacing (`renamex_np`, `RENAME_EXCL`) | — |
 | `0096-promised-files-windows` | Windows: a drag offering virtual files (`FileGroupDescriptorW`, `FileContents`) and no `CF_HDROP` is promised files; at the drop the data object goes to a thread of its own (an agile reference; the source's asynchronous mode where it has one), which writes each item (a stream, a memory block or a compound file, in chunks), a name taken placed beside by the application's rule, a file failing midway removed, write times kept; a name that would leave the folder is refused and never asked for | — |
 | `0097-software-recovers-in-software` | A context that drew on the CPU, where no GPU could, recovers a lost device on the CPU too (`recover`), rather than rejecting software renderers as for a GPU that came back, which there fails again at every frame, each try sleeping 350 ms on the window's thread; the renderer keeps whether it drew on the CPU (`drew_on_the_cpu`), so a recovery that failed tries the CPU again | — |
+| `0098-drop-carries-the-keys-held` | A drag the platform brings into a window carries the keys the platform says are held, never none (issue #40): Wayland forgets them as the keyboard's focus leaves, but while a drag of its own lasts, X11 keeps them from the keyboard's state whatever has the focus, Windows takes those OLE says a drag carries | — |
 
 The numbers are those of the gpui 0.2.2 series where a patch came from it.
 
@@ -2312,3 +2313,42 @@ and `window::tests::an_image_wider_than_a_texture_is_drawn_in_pieces` (a
 holding 16 383 columns and the second the rest and one, meeting on the
 device pixel nearest the seam, dropped with both). Metal's and Direct3D
 11's draws are compiled only.
+
+### 0098: A drop carries the keys held
+
+`Window::dispatch_event` made the platform's drag (`FileDropEvent::Entered`,
+`PromiseEntered`, `Pending`, `Submit`) a mouse move or release holding no
+key, and left the window's `modifiers` as they were: only the window with
+the keyboard's focus is told a change of them. A drag between two of the
+application's windows on Wayland, Shift held since before it left the first,
+dropped in the second with none (issue #40): Skwir asked rather than moved.
+The window now takes `PlatformWindow::modifiers` there, as a mouse event's,
+and the event carries them. Each platform says only what it was told:
+
+- **Wayland:** the client's, which `wl_keyboard.modifiers` sets while one of
+  its surfaces has the keyboard's focus. They are cleared as the focus
+  leaves; the window reads them again as it goes inactive, and the
+  compositor sends them anew after the next enter. While a drag the client
+  handed to the compositor lasts, a leave keeps them: a compositor may take
+  the focus for the drag, and none tells a change meanwhile. They go when
+  that drag ends without the focus back (`forget_keys_unfocused`). Within a
+  drag, wlroots keeps the keyboard's focus where it was and tells no
+  change, so a key held before the drag left counts, one pressed during it
+  does not.
+- **X11:** the client's, from XKB's state notices, which the server sends
+  whichever window has the focus: they are kept while none of the client's
+  has it (they were dropped then), and the last told noted too.
+- **Windows:** another program's drag holds the keyboard, so the window's
+  thread is told no key (`GetKeyState`). While a drag is over the window its
+  keys are those OLE gives the drop target (`grfKeyState`: Shift, Ctrl,
+  Alt), until it leaves or drops.
+- **macOS:** `NSEvent.modifierFlags`, the keyboard's as it is.
+
+gpui still reads no action the platform chooses for a drag (Wayland's
+`wl_data_offer` action, X11's `XdndAction*`, OLE's effect): the keys decide.
+The test is `window::tests::a_drop_carries_the_keys_held` (the test window's
+`set_modifiers`). Checked on a headless sway (wayvnc's pointer and keys):
+between two windows of one process, Shift held from before the drag, the
+file moved, where 0.9.3 asked; from a second process, Shift pressed in the
+first and let go in the second, the drop asked. X11, Windows and macOS are
+compiled only.

@@ -59,6 +59,7 @@ pub(crate) struct TestWindowState {
     appearance: WindowAppearance,
     external_drag_files: Vec<(PathBuf, bool)>,
     start_external_drag_result: bool,
+    modifiers: crate::Modifiers,
 }
 
 #[derive(Clone)]
@@ -135,6 +136,7 @@ impl TestWindow {
             appearance: WindowAppearance::Light,
             external_drag_files: Vec::new(),
             start_external_drag_result: false,
+            modifiers: crate::Modifiers::default(),
         })))
     }
     pub fn simulate_close(&self) {
@@ -312,6 +314,12 @@ impl TestWindow {
     pub fn set_start_external_drag_result(&self, result: bool) {
         self.0.lock().start_external_drag_result = result;
     }
+
+    /// SKWIR: the keys the platform says are held (`PlatformWindow::modifiers`),
+    /// without an event.
+    pub fn set_modifiers(&self, modifiers: crate::Modifiers) {
+        self.0.lock().modifiers = modifiers;
+    }
 }
 
 impl PlatformWindow for TestWindow {
@@ -380,7 +388,7 @@ impl PlatformWindow for TestWindow {
     }
 
     fn modifiers(&self) -> crate::Modifiers {
-        crate::Modifiers::default()
+        self.0.lock().modifiers
     }
 
     fn capslock(&self) -> crate::Capslock {

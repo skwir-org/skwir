@@ -1,0 +1,376 @@
+0098 drop-carries-the-keys-held: a drag the platform brings into a window carries the keys the platform says are held, never none, so Shift, Ctrl or both held since before a drag left another of the application's windows decide its drop there (issue #40); a platform says only what it was told: Wayland forgets them as the keyboard's focus leaves, but while a drag of its own lasts (the compositor sends them again after the next enter), X11 keeps them from the keyboard's state notices whatever has the focus, Windows takes those OLE says a drag carries (grfKeyState) while it is over the window
+
+diff --git a/crates/gpui/src/platform/test/window.rs b/crates/gpui/src/platform/test/window.rs
+index 4a8ccc67..396bc4a0 100644
+--- a/crates/gpui/src/platform/test/window.rs
++++ b/crates/gpui/src/platform/test/window.rs
+@@ -59,6 +59,7 @@ pub(crate) struct TestWindowState {
+     appearance: WindowAppearance,
+     external_drag_files: Vec<(PathBuf, bool)>,
+     start_external_drag_result: bool,
++    modifiers: crate::Modifiers,
+ }
+ 
+ #[derive(Clone)]
+@@ -135,6 +136,7 @@ impl TestWindow {
+             appearance: WindowAppearance::Light,
+             external_drag_files: Vec::new(),
+             start_external_drag_result: false,
++            modifiers: crate::Modifiers::default(),
+         })))
+     }
+     pub fn simulate_close(&self) {
+@@ -312,6 +314,12 @@ impl TestWindow {
+     pub fn set_start_external_drag_result(&self, result: bool) {
+         self.0.lock().start_external_drag_result = result;
+     }
++
++    /// SKWIR: the keys the platform says are held (`PlatformWindow::modifiers`),
++    /// without an event.
++    pub fn set_modifiers(&self, modifiers: crate::Modifiers) {
++        self.0.lock().modifiers = modifiers;
++    }
+ }
+ 
+ impl PlatformWindow for TestWindow {
+@@ -380,7 +388,7 @@ impl PlatformWindow for TestWindow {
+     }
+ 
+     fn modifiers(&self) -> crate::Modifiers {
+-        crate::Modifiers::default()
++        self.0.lock().modifiers
+     }
+ 
+     fn capslock(&self) -> crate::Capslock {
+diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
+index 15c6a8b9..adc1d8c1 100644
+--- a/crates/gpui/src/window.rs
++++ b/crates/gpui/src/window.rs
+@@ -6276,9 +6276,16 @@ impl Window {
+             }
+             // Translate dragging and dropping of external files from the operating system
+             // to internal drag and drop events.
++            // SKWIR: the window takes the keys the platform says are held, as
++            // a mouse event's: a key held since before a drag left another
++            // window of the application counts where it is dropped, as it
++            // does in the window it began in (only the window with the
++            // keyboard's focus is told a change of them). A platform that
++            // does not know them (its windows without that focus) says none.
+             PlatformInput::FileDrop(file_drop) => match file_drop {
+                 FileDropEvent::Entered { position, paths } => {
+                     self.mouse_position = position;
++                    self.modifiers = self.platform_window.modifiers();
+                     let source_window = self.handle.window_id();
+                     if !cx.restore_platform_drag(source_window) && cx.active_drag.is_none() {
+                         cx.active_drag = Some(AnyDrag {
+@@ -6292,12 +6299,13 @@ impl Window {
+                     PlatformInput::MouseMove(MouseMoveEvent {
+                         position,
+                         pressed_button: Some(MouseButton::Left),
+-                        modifiers: Modifiers::default(),
++                        modifiers: self.modifiers,
+                     })
+                 }
+                 // SKWIR: files to be written are dragged as files are.
+                 FileDropEvent::PromiseEntered { position, promised } => {
+                     self.mouse_position = position;
++                    self.modifiers = self.platform_window.modifiers();
+                     let source_window = self.handle.window_id();
+                     if !cx.restore_platform_drag(source_window) && cx.active_drag.is_none() {
+                         // Kept on the main thread, as every drag's value is:
+@@ -6315,24 +6323,26 @@ impl Window {
+                     PlatformInput::MouseMove(MouseMoveEvent {
+                         position,
+                         pressed_button: Some(MouseButton::Left),
+-                        modifiers: Modifiers::default(),
++                        modifiers: self.modifiers,
+                     })
+                 }
+                 FileDropEvent::Pending { position } => {
+                     self.mouse_position = position;
++                    self.modifiers = self.platform_window.modifiers();
+                     PlatformInput::MouseMove(MouseMoveEvent {
+                         position,
+                         pressed_button: Some(MouseButton::Left),
+-                        modifiers: Modifiers::default(),
++                        modifiers: self.modifiers,
+                     })
+                 }
+                 FileDropEvent::Submit { position } => {
+                     cx.activate(true);
+                     self.mouse_position = position;
++                    self.modifiers = self.platform_window.modifiers();
+                     PlatformInput::MouseUp(MouseUpEvent {
+                         button: MouseButton::Left,
+                         position,
+-                        modifiers: Modifiers::default(),
++                        modifiers: self.modifiers,
+                         click_count: 1,
+                     })
+                 }
+@@ -9861,6 +9871,62 @@ mod tests {
+         assert_eq!(dropped.get(), 1);
+     }
+ 
++    /// SKWIR: a drag the platform brings in carries the keys the platform
++    /// says are held, though this window was told no change of them: Shift
++    /// held since before a drag left another window of the application
++    /// counts where it is dropped.
++    #[gpui::test]
++    fn a_drop_carries_the_keys_held(cx: &mut TestAppContext) {
++        use crate::Modifiers;
++
++        struct DropView(Rc<RefCell<Vec<Modifiers>>>);
++
++        impl Render for DropView {
++            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
++                let seen = self.0.clone();
++                div()
++                    .size_full()
++                    .on_drop(move |_: &ExternalPaths, window, _| {
++                        seen.borrow_mut().push(window.modifiers());
++                    })
++            }
++        }
++
++        let seen = Rc::new(RefCell::new(Vec::new()));
++        let window: AnyWindowHandle = cx
++            .add_window({
++                let seen = seen.clone();
++                move |_, _| DropView(seen)
++            })
++            .into();
++        let shift = Modifiers::shift();
++        cx.test_window(window).set_modifiers(shift);
++        let at = point(px(30.), px(30.));
++        cx.update_window(window, |_, window, cx| {
++            window.draw(cx).clear(cx);
++            assert_eq!(window.modifiers(), Modifiers::default());
++            window.dispatch_event(
++                FileDropEvent::Entered {
++                    position: at,
++                    paths: ExternalPaths([PathBuf::from("/dropped")].into_iter().collect()),
++                }
++                .to_platform_input(),
++                cx,
++            );
++            assert_eq!(window.modifiers(), shift, "entered with Shift held");
++            window.dispatch_event(
++                FileDropEvent::Pending { position: at }.to_platform_input(),
++                cx,
++            );
++            window.dispatch_event(
++                FileDropEvent::Submit { position: at }.to_platform_input(),
++                cx,
++            );
++        })
++        .unwrap();
++        assert_eq!(*seen.borrow(), [shift], "the drop reads Shift held");
++    }
++
+     /// SKWIR: files another program will write are dropped as files are,
+     /// on the element that takes them, never on one that takes paths, and
+     /// asked for there, while the drop is dispatched.
+diff --git a/crates/gpui_linux/src/linux/wayland/client.rs b/crates/gpui_linux/src/linux/wayland/client.rs
+index 0b414902..8747b8d7 100644
+--- a/crates/gpui_linux/src/linux/wayland/client.rs
++++ b/crates/gpui_linux/src/linux/wayland/client.rs
+@@ -763,6 +763,15 @@ impl WaylandClientState {
+         if own { None } else { self.external_drag.take() }
+     }
+ 
++    /// SKWIR: the keys kept past the keyboard's leave for a drag of the
++    /// application's own go when it ends: without the focus, none is known
++    /// held.
++    fn forget_keys_unfocused(&mut self) {
++        if self.keyboard_focused_window.is_none() {
++            self.modifiers = Modifiers::default();
++        }
++    }
++
+     fn consume_startup_activation_token(&mut self, surface: &wl_surface::WlSurface) {
+         let Some(startup_activation_token) = self.startup_activation_token.take() else {
+             return;
+@@ -2389,6 +2398,17 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
+                 let keyboard_focused_window = get_window(&mut state, &surface.id());
+                 state.keyboard_focused_window = None;
+                 state.enter_token.take();
++                // SKWIR: without the keyboard's focus the client is told no
++                // key, so it knows none held (a drop from another program
++                // would read a key let go of elsewhere); the window reads
++                // them again as it goes inactive, and the compositor sends
++                // them anew after the next enter. While a drag of its own is
++                // under way they are kept as it began: a compositor may take
++                // the focus for the drag, and no key change is told meanwhile
++                // (they go when it ends, `forget_keys_unfocused`).
++                if state.external_drag.is_none() {
++                    state.modifiers = Modifiers::default();
++                }
+                 // Prevent keyboard events from repeating after opening e.g. a file chooser and closing it quickly
+                 state.repeat.current_id += 1;
+                 state.restore_cursor_after_hide();
+@@ -3188,6 +3208,7 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
+                 // SKWIR: another program's drag ends the one this one handed
+                 // over, before it is taken.
+                 if let Some(ended) = state.take_ended_external_drag(data_offer.as_ref()) {
++                    state.forget_keys_unfocused();
+                     drop(state);
+                     ended
+                         .let_go()
+@@ -3460,6 +3481,7 @@ impl Dispatch<wl_data_source::WlDataSource, DataSourceKind> for WaylandClientSta
+                     return;
+                 };
+                 let window = external_drag.let_go();
++                state.forget_keys_unfocused();
+ 
+                 let input = PlatformInput::FileDrop(FileDropEvent::Ended);
+                 drop(state);
+diff --git a/crates/gpui_linux/src/linux/x11/client.rs b/crates/gpui_linux/src/linux/x11/client.rs
+index c8c8ee07..78619f37 100644
+--- a/crates/gpui_linux/src/linux/x11/client.rs
++++ b/crates/gpui_linux/src/linux/x11/client.rs
+@@ -1547,16 +1547,21 @@ impl X11Client {
+                 );
+                 let modifiers = modifiers_from_xkb(&state.xkb);
+                 let capslock = capslock_from_xkb(&state.xkb);
++                // SKWIR: the server tells the keyboard's state whichever
++                // window has the focus: kept while none of ours has it, so a
++                // drop from another program reads the keys held then, not
++                // those held as the focus left. A window gaining the focus
++                // reads them as it goes active.
++                state.modifiers = modifiers;
++                state.capslock = capslock;
+                 if state.last_modifiers_changed_event == modifiers
+                     && state.last_capslock_changed_event == capslock
+                 {
+                     drop(state);
+                 } else {
+-                    let focused_window_id = state.keyboard_focused_window?;
+-                    state.modifiers = modifiers;
+                     state.last_modifiers_changed_event = modifiers;
+-                    state.capslock = capslock;
+                     state.last_capslock_changed_event = capslock;
++                    let focused_window_id = state.keyboard_focused_window?;
+                     drop(state);
+ 
+                     let focused_window = self.get_window(focused_window_id)?;
+diff --git a/crates/gpui_windows/src/window.rs b/crates/gpui_windows/src/window.rs
+index 7c8c2470..7752307a 100644
+--- a/crates/gpui_windows/src/window.rs
++++ b/crates/gpui_windows/src/window.rs
+@@ -64,6 +64,10 @@ pub struct WindowsWindowState {
+     pub pending_surrogate: Cell<Option<u16>>,
+     pub last_reported_modifiers: Cell<Option<Modifiers>>,
+     pub last_reported_capslock: Cell<Option<Capslock>>,
++    /// SKWIR: the keys another program's drag carries while it is over the
++    /// window, as OLE says them: the window's thread is told no key while
++    /// another has the keyboard, so its own state may be stale.
++    pub drag_modifiers: Cell<Option<Modifiers>>,
+     pub hovered: Cell<bool>,
+     pub last_visibility: Cell<Option<WindowVisibility>>,
+     pub direct_manipulation: DirectManipulationHandler,
+@@ -181,6 +185,7 @@ impl WindowsWindowState {
+             pending_surrogate: Cell::new(pending_surrogate),
+             last_reported_modifiers: Cell::new(last_reported_modifiers),
+             last_reported_capslock: Cell::new(last_reported_capslock),
++            drag_modifiers: Cell::new(None),
+             hovered: Cell::new(hovered),
+             last_visibility: Cell::new(None),
+             renderer: RefCell::new(renderer),
+@@ -763,7 +768,11 @@ impl PlatformWindow for WindowsWindow {
+     }
+ 
+     fn modifiers(&self) -> Modifiers {
+-        current_modifiers()
++        // SKWIR: a drag's keys while one is over the window.
++        self.state
++            .drag_modifiers
++            .get()
++            .unwrap_or_else(current_modifiers)
+     }
+ 
+     fn capslock(&self) -> Capslock {
+@@ -1243,6 +1252,18 @@ impl WindowsDragDropHandler {
+         logical_point(position.x as f32, position.y as f32, scale_factor)
+     }
+ 
++    /// SKWIR: the keys OLE says the drag carries (Shift, Ctrl and Alt; it
++    /// tells no other), read as the window's until it leaves or drops.
++    fn hold_keys(&self, keys: MODIFIERKEYS_FLAGS) {
++        self.0.state.drag_modifiers.set(Some(Modifiers {
++            control: keys.contains(MK_CONTROL),
++            alt: keys.0 & MK_ALT != 0,
++            shift: keys.contains(MK_SHIFT),
++            platform: false,
++            function: false,
++        }));
++    }
++
+     /// SKWIR: lets go of the files the drag offered, unless they are being
+     /// written.
+     fn end_promise(&self) {
+@@ -1257,12 +1278,13 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
+     fn DragEnter(
+         &self,
+         pdataobj: windows::core::Ref<IDataObject>,
+-        _grfkeystate: MODIFIERKEYS_FLAGS,
++        grfkeystate: MODIFIERKEYS_FLAGS,
+         pt: &POINTL,
+         pdweffect: *mut DROPEFFECT,
+     ) -> windows::core::Result<()> {
+         // SKWIR: a drag that entered before and never left.
+         self.end_promise();
++        self.hold_keys(grfkeystate);
+         unsafe {
+             let idata_obj = pdataobj.ok()?;
+             let config = FORMATETC {
+@@ -1333,10 +1355,11 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
+ 
+     fn DragOver(
+         &self,
+-        _grfkeystate: MODIFIERKEYS_FLAGS,
++        grfkeystate: MODIFIERKEYS_FLAGS,
+         pt: &POINTL,
+         pdweffect: *mut DROPEFFECT,
+     ) -> windows::core::Result<()> {
++        self.hold_keys(grfkeystate);
+         let mut cursor_position = POINT { x: pt.x, y: pt.y };
+         unsafe {
+             *pdweffect = DROPEFFECT_COPY;
+@@ -1369,6 +1392,7 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
+         }
+         let input = PlatformInput::FileDrop(FileDropEvent::Exited);
+         self.handle_drag_drop(input);
++        self.0.state.drag_modifiers.set(None);
+ 
+         Ok(())
+     }
+@@ -1376,10 +1400,11 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
+     fn Drop(
+         &self,
+         pdataobj: windows::core::Ref<IDataObject>,
+-        _grfkeystate: MODIFIERKEYS_FLAGS,
++        grfkeystate: MODIFIERKEYS_FLAGS,
+         pt: &POINTL,
+         pdweffect: *mut DROPEFFECT,
+     ) -> windows::core::Result<()> {
++        self.hold_keys(grfkeystate);
+         let idata_obj = pdataobj.ok()?;
+         // SKWIR: files the source writes are asked for by the element that
+         // takes them, while the drop is dispatched: the drop is copied where
+@@ -1391,6 +1416,7 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
+                 position: self.position_in_window(cursor_position),
+             });
+             self.handle_drag_drop(input);
++            self.0.state.drag_modifiers.set(None);
+             let effect = if promise.transfer().began() {
+                 DROPEFFECT_COPY
+             } else {
+@@ -1426,6 +1452,7 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
+             ),
+         });
+         self.handle_drag_drop(input);
++        self.0.state.drag_modifiers.set(None);
+ 
+         Ok(())
+     }
