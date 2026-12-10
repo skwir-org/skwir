@@ -30144,9 +30144,35 @@ its commit was tagged.
   search) says none is to come (fi). With no theme, the whole of
   `frames.py` passed in both passes (76 steps); with the themes, the
   kept steps too.
-- **a11y-check** failed once on the first run's runner ("listed in the
+- **The third rehearsal's window job** stopped frames-check once at the
+  quick steps ("what a call made the window do never came"), and passed
+  whole when run again on the same commit. A check's fault, reproduced
+  by sending the first quick step's second key 0.6 s late: long.txt's
+  preview is now whole about 25 ms after it is asked (where before the
+  fix above, with no theme, none was until the hold's end), so a late
+  key makes that step two steps, which it allows; long.txt is then drawn
+  whole and kept once left (ADR-163, 5), and the next step, selecting it
+  again, waited for a request the window rightly never makes. That step
+  selects a file of its own now (8e473ad7, fi): with the late key, 38 of
+  38; at two processors with the runner's data folders, both passes,
+  twice, 76 of 76. The first quick step's "B takes longer than the
+  hold" no longer holds there, so whether A, B, then A within the hold
+  switches nothing is checked only when its keys come within B's 25 ms.
+  At two processors, "a search, nothing selected" failed once in three
+  ("waited for the hold's end"): the window's thread was held at least
+  322 ms after painting the held frame, so the search came complete
+  after the hold was due; not a hold that waited. Frames came every 200
+  to 450 ms there, slower than the hold, and the check cannot tell late
+  from waited without the window saying so; left as is.
+- **a11y-check** failed on the runner in two runs of four ("listed in the
   sidebar, the tabs are its first group": the focus went to Places, the
-  tabs not yet listed), not on the second; not seen here.
+  tabs not yet listed); never here, on all cores or one. With a window
+  open, `settings.apply` answers once its save has begun and saves on a
+  worker, so the check's `ui.focus_sidebar`, asked right after, could be
+  carried out before the setting was taken in: a bug for any agent or
+  script, which the shell said could not happen. The window's commands
+  asked from elsewhere now wait while a save runs, noted as the inbox is
+  taken, before the settings are read (8fc35d40; commands.md).
 - **The terminal** (R4-13, r4's third and fourth looks, tm):
   bbadb624 counted an Enter typed
   into a program a widget runs (fzf's Alt+C, a widget reading a key) as
@@ -30159,10 +30185,38 @@ its commit was tagged.
   following one line late after fzf's Ctrl+R and Enter: here fzf ends
   turning paste back on (it asks the terminal, which answers), so
   either toggle in that state now gives the line back to the editor,
-  and a terminal reset (RIS) turns paste off (2af37631). A program
-  killed with paste on holds the panel until `reset` (ADR-019). Tests:
+  and a terminal reset (RIS) turns paste off (2af37631). Tests:
   fzf 0.75 from nixpkgs (skipped where missing), the widget in zsh's
-  emacs and vi keys, fzf's Ctrl+R then Enter following at once.
+  emacs and vi keys, fzf's Ctrl+R then Enter following at once. r4's
+  fifth look, on a port answering the terminal's paste-mode question as
+  alacritty does, found every path closed, and one case where the panel
+  stopped following for the session: a shell killed at its prompt (ssh
+  dropped) left paste on, so every later prompt read as a widget's
+  program. A paste toggle read while another process group has the
+  terminal is now that program's (one `tcgetpgrp` per mark, the check
+  the session's thread already made): tests kill an inner `bash -i`
+  under bash and an inner zsh under zsh at their prompts, then the outer
+  shell follows; both fail before (de2aa5f1). Left (ADR-019): a widget's
+  program killed with paste on, or a program turning it on as it ends.
+- **Issue #40, keys held across windows** (fd): a drag from one Skwir
+  window into another, Shift, Ctrl or both held since before it left
+  the first, always asked with the menu: gpui made a platform drag a
+  mouse event holding no key and left the window's keys as they were,
+  and only the window with the keyboard's focus is told a change. gpui
+  patch 0098 has the four drop translations take the keys the platform
+  says are held. Each platform says only what it was told, so no stale
+  key moves another program's files: Wayland forgets the keys at the
+  keyboard's leave, unless a drag of the client's own is under way (a
+  compositor may take the focus for it), then once it ends; X11 keeps
+  XKB's state notices while none of its windows has the focus (gpui
+  re-reads them as a window goes active); Windows takes OLE's
+  `grfKeyState` while a drag is over the window; macOS unchanged. A
+  test of the drop's keys fails before. On a headless sway 1.12, two
+  windows of one process, Shift held: 0.9.2's drop asked, this one moves
+  the file, with Undo; a drop from a second Skwir process after Shift
+  was let go there asks (07ccefbb). X11, Windows and macOS compiled
+  only. On wlroots a key changed during the drag reaches no client; gpui
+  reads no action the platform chooses for a drop.
 - **release-check stopped once at test-all**:
   `remote_configs::a_browser_s_sign_in_waits_with_its_page_and_is_cancelled`
   waited 60 s for rclone's next question and found "rclone refused

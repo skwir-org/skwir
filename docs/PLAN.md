@@ -1837,9 +1837,10 @@ kept file is not held to its own file.
   tell it. A `read` through dash, ksh or PowerShell's own editor may
   take the `cd`; a shell that stops showing its sign (`exec dash`) is
   held for good. A program a widget runs that turns no paste on, bound
-  to a key that edits, takes its Enter for the line's; a program killed
-  with bracketed paste on holds the panel until `reset` (ADR-019's
-  limits). The panel does not follow on Windows.
+  to a key that edits, takes its Enter for the line's; a widget's
+  program killed with bracketed paste on, or a program turning it on as
+  it ends, holds the panel until `reset` (ADR-019's limits). The panel
+  does not follow on Windows.
 - A search by meaning: its deepest run peaks at 72 MB in use (debug),
   mostly copies of the fifth round's paths (the rank map and
   `considered` as hashes, about 15 MB less, estimated); holding a round
@@ -1874,11 +1875,15 @@ kept file is not held to its own file.
   timer late or the main thread held, is not known; the check now waits
   for a kept step's file drawn whole and says "no frame since" an
   action, and the window says why a file come back to is read again
-  (`skwir_ui::frames`, trace).
-- Seen once each while 0.9.3 was rehearsed (2026-12-10 morning,
-  STATUS-LOG), not repeated, not explained: `a11y-check` on GitHub's
-  runner heard the sidebar's Places focused, not its tabs, right after
-  `ui.tabs_at` was set to the sidebar; `release-check`'s test-all had
+  (`skwir_ui::frames`, trace). On two processors a window drawing a
+  frame every 200 to 450 ms fails "a search, nothing selected" now and
+  then, its thread held past the hold's due time: the check cannot tell
+  a late window from one that waited until the window says which. The
+  first quick step tests "A, B, then A within the hold" only when its
+  keys come within B's preview time, about 25 ms since 48273736 (B was
+  meant to take longer than the hold).
+- Seen once while 0.9.3 was rehearsed (2026-12-10, STATUS-LOG), not
+  repeated, not explained: `release-check`'s test-all had
   `remote_configs::a_browser_s_sign_in_waits_with_its_page_and_is_cancelled`
   wait 60 s for rclone's next question and find "rclone refused
   config/update: couldn't find type field in config" (the disk nearly
