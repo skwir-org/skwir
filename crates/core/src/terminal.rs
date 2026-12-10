@@ -277,11 +277,14 @@ pub enum Input {
     SelectAll,
     /// Forget the history above the screen; the screen stays.
     ClearHistory,
-    /// The pane shows this folder: change to it, if the shell has the
-    /// terminal and is not there already. Ignored when following is off.
+    /// The pane shows this folder: change to it once the shell waits at an
+    /// empty prompt (nothing typed since the user's last Enter or Ctrl+C)
+    /// and is not there already; a line typed is never touched, and the
+    /// shell follows once it was run or dropped. Ignored when following is
+    /// off.
     Follow(PathBuf),
     /// The volume at `below` is about to be let go of (`App::release`,
-    /// ADR-149 amended): a shell in a folder there, with the terminal,
+    /// ADR-149 amended): a shell in a folder there, at an empty prompt,
     /// changes to `to`, following or not, as the shell's folder would keep
     /// the volume busy. Not followed by the pane.
     Leave {
