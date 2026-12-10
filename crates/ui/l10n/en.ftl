@@ -7393,8 +7393,8 @@ settings_models_kept = This model is in use, and its plugin does not remove it
 # A field of a model's line on the AI page: its name.
 settings_models_name = Model
 
-# Under a model's line in Settings › AI once its Remove was clicked, which asks to be clicked again: what removing it does. model: the model's name, as its makers wrote it; size: what it takes on disk (63 MB).
-settings_models_remove_asks = Removing “{ $model }” frees { $size } in your data folder: it must be fetched again to be used.
+# Under a model's line in Settings › AI once its Remove was clicked, which asks to be clicked again: what removing it does. model: the model's name, as its makers wrote it, quoted as a name is; size: what it takes on disk (63 MB).
+settings_models_remove_asks = Removing { $model } frees { $size } in your data folder: it must be fetched again to be used.
 
 # Why a model was not removed: several plugins turned on use it, each on its own line in Settings › AI; removing it would take it from the others.
 settings_models_shared = More than one plugin turned on uses this model: turn all of them but one off to remove it

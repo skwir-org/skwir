@@ -357,10 +357,10 @@ fn answer(app: &App, found: &[Pack]) -> serde_json::Value {
                 // What its Remove does, said before it is done.
                 "asks": if pack.is_own() {
                     words!(
-                        settings_models_remove_asks = "Removing “{ $model }” frees { $size } in your data folder: it must be fetched again to be used.",
-                        model = pack.manifest.title.clone(),
+                        settings_models_remove_asks = "Removing { $model } frees { $size } in your data folder: it must be fetched again to be used.",
+                        model = words::Named(Words::name_alone(pack.manifest.title.clone())),
                         size = skwir_core::words::Size(pack.size()),
-                        note = "Under a model's line in Settings › AI once its Remove was clicked, which asks to be clicked again: what removing it does. model: the model's name, as its makers wrote it; size: what it takes on disk (63 MB)."
+                        note = "Under a model's line in Settings › AI once its Remove was clicked, which asks to be clicked again: what removing it does. model: the model's name, as its makers wrote it, quoted as a name is; size: what it takes on disk (63 MB)."
                     )
                     .to_data()
                 } else {

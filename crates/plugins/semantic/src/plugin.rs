@@ -747,10 +747,10 @@ impl State {
             // What its Remove does, said before it is done.
             if !fixed {
                 record["asks"] = words!(
-                    semantic_remove_asks = "Removing “{ $model }” frees { $size } in your data folder: searches by meaning find nothing until it is fetched again.",
-                    model = pack.manifest.title.clone(),
+                    semantic_remove_asks = "Removing { $model } frees { $size } in your data folder: searches by meaning find nothing until it is fetched again.",
+                    model = words::Named(Words::name_alone(pack.manifest.title.clone())),
                     size = skwir_core::words::Size(pack.size()),
-                    note = "Under the model's line in Settings › AI once its Remove was clicked, which asks to be clicked again: what removing it does. model: the model's name, as its makers wrote it; size: what it takes on disk (63 MB)."
+                    note = "Under the model's line in Settings › AI once its Remove was clicked, which asks to be clicked again: what removing it does. model: the model's name, as its makers wrote it, quoted as a name is; size: what it takes on disk (63 MB)."
                 )
                 .to_data();
             }
