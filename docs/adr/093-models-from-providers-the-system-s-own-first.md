@@ -223,14 +223,18 @@ page did, and a pack once fetched could not be removed from the window.
    found is listed, read on a worker (when the dialog opens, when the
    page is shown, each time it is listed, when another list of the page
    moves), never on the window's thread; the Index page keeps its own
-   line of the model the index of meaning needs.
+   line of the model the index of meaning needs. A pack made for a task
+   this Skwir does not know says so, never the manifest's id for the
+   task.
 2. **Each plugin lists the pack it uses,** on a line of its own
    (`semantic.packs`: its Fetch where the pack is not there, how it
    stands), which says the pack's id. The window lists the other packs
-   (`models.list`, "Models not in use") by those ids alone: it names no
+   (`packs.list`, "Models not in use") by those ids alone: it names no
    plugin (`docs/invariants/shell.md`), and a pack whose plugin is off
-   is still listed. That list is declared while it has a line.
-3. **Remove is a command** (`semantic.remove`, `models.remove`; an
+   is still listed. That list is declared while it has a line. Its
+   commands are `packs.*`, reserved to Skwir (`manifest::RESERVED`):
+   `models` is the 3D models plugin's id.
+3. **Remove is a command** (`semantic.remove`, `packs.remove`; an
    agent's call is asked first), offered only on a pack in the user's
    own folder; one the system or a package put elsewhere says whose it
    is and has none, and the command refuses it. Never one being

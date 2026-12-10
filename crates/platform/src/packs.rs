@@ -467,14 +467,19 @@ pub fn all_placed(placed: &[(PathBuf, Place)]) -> Vec<Pack> {
 }
 
 /// What a pack's task says it does, as its line says it: a task this
-/// Skwir knows by words of its own, another as its manifest writes it.
+/// Skwir knows by words of its own, another as one it does not know, never
+/// by the manifest's id for it (`docs/invariants/words.md`: no label made
+/// from an id).
 pub fn task_words(task: &str) -> skwir_core::words::Words {
     match task {
         "text-embedding" => words!(
             packs_task_text_embedding = "Reads what texts mean",
             note = "What a model does, on its line in Settings › AI: it turns words into numbers saying what they mean, for searches by meaning."
         ),
-        other => skwir_core::words::Words::as_written(other.to_owned()),
+        _ => words!(
+            packs_task_unknown = "For a task this Skwir does not know",
+            note = "What a model does, on its line in Settings › AI, where it was made for a task this version of Skwir knows nothing of (a model a later version uses, found in the same folder)."
+        ),
     }
 }
 
@@ -1039,8 +1044,8 @@ mod tests {
     }
 
     /// Every pack found says whose folder it is in, what it takes and
-    /// what it does, a task this Skwir does not know as its manifest
-    /// writes it.
+    /// what it does, a task this Skwir does not know by words of its own,
+    /// never by the manifest's id for it (`docs/invariants/words.md`).
     #[test]
     fn every_pack_says_where_it_is_and_what_it_takes() {
         let tmp = tempfile::tempdir().unwrap();
@@ -1085,7 +1090,9 @@ mod tests {
                     "pictures",
                     Place::Carried,
                     size,
-                    format!("image-embedding · {said_size} · carried by Skwir's package")
+                    format!(
+                        "For a task this Skwir does not know · {said_size} · carried by Skwir's package"
+                    )
                 ),
                 (
                     "words",

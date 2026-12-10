@@ -1717,8 +1717,8 @@ commands_models_list_description = The models on this computer that no plugin tu
 # An action's name, for agents and on Settings › AI as a model's Remove: delete a model from Skwir's data folder.
 commands_models_remove = Remove a Model
 
-# Read by agents. models.list is written as is.
-commands_models_remove_description = Delete a model from Skwir's data folder, by its id as `models.list` or a plugin's own list of Settings › AI lists it; the plugin using it lets go of it first. Never a model the system or a package installed, nor one being fetched
+# Read by agents. packs.list is written as is.
+commands_models_remove_description = Delete a model from Skwir's data folder, by its id as `packs.list` or a plugin's own list of Settings › AI lists it; the plugin using it lets go of it first. Never a model the system or a package installed, nor one being fetched
 
 commands_move_other = Move to the other pane
 

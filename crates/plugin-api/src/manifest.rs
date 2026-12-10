@@ -326,6 +326,9 @@ pub const RESERVED: &[&str] = &[
     "keys",
     "names",
     "notes",
+    // The models found on this computer, as Settings › AI lists them
+    // (`packs.list`, `packs.remove`: the window's, ADR-093 as amended).
+    "packs",
     "player",
     "plugins",
     "privacy",

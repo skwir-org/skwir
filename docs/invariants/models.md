@@ -78,14 +78,17 @@ what is built.
   it goes whole or stays whole).
 - **Settings › AI lists every pack found** (ADR-093 as amended
   2026-12-09), read on a worker, never on the window's thread: what it
-  does (`packs::task_words`), what it takes, and whose folder it is in
-  (`packs::Place`: the user's, the system's, what Skwir's package
-  carries; `Pack::line`). A plugin that uses a pack lists it on a line
-  of its own there (`semantic.packs`: its Fetch, how it stands), which
-  says the pack's id; the window lists the others (`models.list`,
+  does (`packs::task_words`: a task this Skwir does not know is said so,
+  never by the manifest's id for it), what it takes, and whose folder
+  it is in (`packs::Place`: the user's, the system's, what Skwir's
+  package carries; `Pack::line`). A plugin that uses a pack lists it on
+  a line of its own there (`semantic.packs`: its Fetch, how it stands),
+  which says the pack's id; the window lists the others (`packs.list`,
   "Models not in use"), by those ids alone, never by which plugin it
-  is: a pack whose plugin is off is still listed. Remove is a command
-  (`semantic.remove`, `models.remove`; an agent's call is asked first),
+  is: a pack whose plugin is off is still listed. Its commands are
+  `packs.*` (`skwir_plugin_api::manifest` reserves the name), never
+  `models.*`, the 3D models plugin's id. Remove is a command
+  (`semantic.remove`, `packs.remove`; an agent's call is asked first),
   offered only on a pack in the user's own folder that is not being
   fetched. A plugin removes the pack it uses itself, letting go of it
   first (its model, its indexes, what the harvest hands them), then

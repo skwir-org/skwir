@@ -13,7 +13,7 @@
 //! anywhere else (an agent's call). The list is declared while it has a
 //! line.
 //!
-//! Remove (`models.remove`) removes a pack from the user's own folder,
+//! Remove (`packs.remove`) removes a pack from the user's own folder,
 //! never one the system or a package put elsewhere (each such line says
 //! so, and has no Remove). One a plugin's line says is that line's to
 //! remove: its owner lets go of it first; the window hands it the id.
@@ -37,10 +37,12 @@ use skwir_platform::packs::{Pack, Place};
 /// The setting: the list of the models no plugin turned on uses.
 pub(crate) const KEY: &str = "ui.models";
 /// The command listing them: the core answers it, not the window (`ui.*`
-/// the window carries out itself).
-const LIST: &str = "models.list";
+/// the window carries out itself). `packs.*`, never `models.*`, the 3D
+/// models plugin's id (`skwir_plugin_api::manifest::RESERVED` keeps it
+/// from a plugin from outside).
+const LIST: &str = "packs.list";
 /// The command removing one of them.
-const REMOVE: &str = "models.remove";
+const REMOVE: &str = "packs.remove";
 const OWNER: &str = "ui";
 
 /// Where packs are looked for, each with whose folder it is: the
@@ -106,8 +108,8 @@ fn register_in(app: &App, places: Where) {
             note = "An action's name, for agents and on Settings › AI as a model's Remove: delete a model from Skwir's data folder."
         ),
         words!(
-            commands_models_remove_description = "Delete a model from Skwir's data folder, by its id as `models.list` or a plugin's own list of Settings › AI lists it; the plugin using it lets go of it first. Never a model the system or a package installed, nor one being fetched",
-            note = "Read by agents. models.list is written as is."
+            commands_models_remove_description = "Delete a model from Skwir's data folder, by its id as `packs.list` or a plugin's own list of Settings › AI lists it; the plugin using it lets go of it first. Never a model the system or a package installed, nor one being fetched",
+            note = "Read by agents. packs.list is written as is."
         ),
         move |args: RecordId, app| {
             if !skwir_core::scheduler::on_window_thread() {
@@ -212,7 +214,7 @@ fn ask(app: &App, models: &Arc<Models>) {
     let weak = app.weak();
     app.scheduler.spawn(
         Priority::Background,
-        "models.list",
+        LIST,
         app.lifetime().child(),
         move || {
             if let Some(app) = weak.upgrade() {

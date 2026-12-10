@@ -657,6 +657,9 @@ packs_remove_fetching = the model is being fetched: remove it once its fetch has
 # What a model does, on its line in Settings › AI: it turns words into numbers saying what they mean, for searches by meaning.
 packs_task_text_embedding = Reads what texts mean
 
+# What a model does, on its line in Settings › AI, where it was made for a task this version of Skwir knows nothing of (a model a later version uses, found in the same folder).
+packs_task_unknown = For a task this Skwir does not know
+
 # BitLocker is Windows' encryption of drives (a name).
 places_bitlocker_asks = Windows asks for a BitLocker drive's password itself: open the drive
 
