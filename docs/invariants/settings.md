@@ -110,9 +110,11 @@ the reasoning.
   warning, and shows the row while its page is folded (above); a screen
   reader hears it after the description. No agent reads it: no command
   answers a setting's spec yet. Its owner says it from what it knows (the
-  harvest asking its room before each batch, the room changed, the
-  plugin turned on, read on a worker), declared again only as it changes,
-  never probed for it; it is never saved, and goes with the setting.
+  harvest asking its room before each batch and after what makes room,
+  `Indexer::room_left`; the room changed, the plugin turned on, what it
+  keeps beside changed, read on a worker), declared again only as it
+  changes, never probed for it; it is never saved, and goes with the
+  setting.
 - **A choice of looks** (Colors from's palettes) gives each value a
   swatch (`SettingSpec::swatches`, the colors of a miniature window, as
   data): the dialog draws it in miniature before each value's name, in

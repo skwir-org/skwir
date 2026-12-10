@@ -934,4 +934,66 @@ mod tests {
         plugin.on_settings_changed(&app, &[ROOM_MB.to_owned()]);
         until("the warning taken back", &|| warning().is_empty());
     }
+
+    /// Room made otherwise than by the room's setting (the index of a
+    /// folder no longer indexed removed as a run begins) takes the warning
+    /// back, though that run reads nothing.
+    #[test]
+    fn room_made_as_a_run_begins_takes_the_warning_back() {
+        use skwir_core::harvest::{Always, Run, Scope};
+        let base = std::env::home_dir().unwrap().join(".cache/skwir-tests");
+        std::fs::create_dir_all(&base).unwrap();
+        let tmp = tempfile::tempdir_in(base).unwrap();
+        let root = tmp.path().join("Notes");
+        for i in 0..5 {
+            let path = root.join(format!("d{i}/note {i}.txt"));
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, format!("needle {i} in a synthetic text")).unwrap();
+        }
+        let app = skwir_core::app::App::new(skwir_core::app::AppConfig::ephemeral(
+            tmp.path().join("state"),
+        ))
+        .unwrap();
+        let plugin = Arc::new(FulltextPlugin::default());
+        app.plugins.add(
+            Arc::clone(&plugin) as Arc<dyn skwir_core::plugin::Plugin>,
+            &app,
+        );
+        let warning = || {
+            app.settings
+                .spec(ROOM_MB)
+                .map(|spec| spec.warning.english())
+                .unwrap_or_default()
+        };
+        assert!(app.scheduler.wait_idle_here(Duration::from_secs(20)));
+        fill(&plugin.indexes.of(&root).unwrap(), 0, 1);
+        plugin.indexes.set_room(1);
+        let run = |roots: Vec<PathBuf>| {
+            let scope = Scope {
+                roots,
+                hidden: false,
+                max_bytes: 1 << 20,
+                left_out: Arc::new(skwir_core::walks::LeftOut::none()),
+                privacy: skwir_core::permissions::Privacy::folders([]),
+            };
+            let slot = app.cache.namespace("index");
+            app.harvest.run(&Run {
+                scope: &scope,
+                fields: &app.fields,
+                slot: &slot,
+                pace: &Always,
+                cancel: &CancelToken::new(),
+                names: None,
+                only: None,
+            })
+        };
+        run(vec![root.clone()]);
+        assert!(warning().starts_with("Full:"), "{}", warning());
+
+        // The folder no longer indexed: the next run, of none, removes its
+        // index first.
+        run(Vec::new());
+        assert_eq!(plugin.indexes.bytes(), 0);
+        assert_eq!(warning(), "", "the room made is said");
+    }
 }

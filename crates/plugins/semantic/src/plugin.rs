@@ -440,6 +440,9 @@ impl State {
             return;
         };
         self.install_passages(&in_use, &harvest, &lifetime);
+        // What the passages took counts no more, or another length's starts
+        // empty: room made, said once read.
+        self.say_room_later();
     }
 
     /// The model of `in_use` could not be read: no longer used, its
@@ -525,6 +528,20 @@ impl State {
             .in_use()
             .is_some_and(|in_use| in_use.room_left(room) == 0);
         self.note_room(full);
+    }
+
+    /// [`State::say_room`] on a worker, while the plugin is on.
+    fn say_room_later(self: &Arc<Self>) {
+        let Some(app) = self.app.lock().upgrade() else {
+            return;
+        };
+        let state = Arc::clone(self);
+        app.scheduler.spawn(
+            Priority::Background,
+            "semantic-room",
+            self.lifetime.lock().clone(),
+            move || state.say_room(),
+        );
     }
 
     /// The room's setting declared again where whether the indexes are
@@ -1048,13 +1065,7 @@ impl SemanticPlugin {
     fn follow_room(&self, app: &App) {
         let mb = app.settings.get::<i64>(ROOM_MB).unwrap_or(256).max(16);
         self.state.set_room(u64::try_from(mb).unwrap_or(256) << 20);
-        let state = Arc::clone(&self.state);
-        app.scheduler.spawn(
-            Priority::Background,
-            "semantic-room",
-            self.state.lifetime.lock().clone(),
-            move || state.say_room(),
-        );
+        self.state.say_room_later();
     }
 
     /// Look for the model on a worker (reading the folders of packs may

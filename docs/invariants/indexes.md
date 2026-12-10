@@ -108,9 +108,14 @@ bind what is built.
   its room: the run ends there, full, as before. The Index page says
   full only then; one index full, among others or alone, says so beside
   its room's setting (`SettingSpec::warning`): its plugin knows it as
-  the harvest asks its room, and once the room changed or the plugin was
-  turned on (what its folder takes, read on a worker), and declares the
-  setting again only as that changes.
+  the harvest asks its room, before each batch and once more after what
+  may make room (the roots told as a run begins, each root's run ended,
+  a root or a drive forgotten: `Indexer::room_left`), and once the room
+  changed, the plugin was turned on or what it keeps changed beside
+  (meaning's texts turned off or read to another length: what its folder
+  takes, read on a worker), and declares the setting again only as that
+  changes. Room made otherwise than by the setting is said though no run
+  reads anything.
 - The proof an index's answers rest on is the root's only where that
   index holds every file: `Harvest::covering(id, path)` says nothing
   proved for an index catching up, so a search there walks.

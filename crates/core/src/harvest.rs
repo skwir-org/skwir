@@ -172,7 +172,12 @@ pub trait Indexer: Send + Sync {
         false
     }
     /// What it may still take under its cap; zero stops the harvest
-    /// reading for it (said on the Index page).
+    /// reading for it (said on the Index page). Asked before each batch,
+    /// and once more after what may make room: the roots told as a run
+    /// begins (what it keeps of a root no longer read let go of), each
+    /// root's run ended (merged), a root or a drive forgotten. So an index
+    /// that says beside its room whether it is full (`SettingSpec::warning`)
+    /// hears room made otherwise than by its cap, though no batch follows.
     fn room_left(&self) -> u64 {
         u64::MAX
     }
@@ -798,6 +803,8 @@ impl Harvest {
         }
         for indexer in self.indexers.all() {
             indexer.forget_asked(owner, volume, &named);
+            // Room made (`Indexer::room_left`).
+            indexer.room_left();
         }
         if let Some(slot) = &slot {
             forget_records_of(slot, owner, volume, &named);
@@ -942,6 +949,8 @@ impl Harvest {
         self.plans.lock().remove(root);
         for indexer in self.indexers.all() {
             indexer.forget(root, &[root.to_owned()]);
+            // Room made (`Indexer::room_left`).
+            indexer.room_left();
         }
         // A root it knows (one taken out of the scope since is not put
         // back).
@@ -1093,6 +1102,9 @@ impl Harvest {
         scope.sweeps = theirs.is_some();
         for indexer in &indexers {
             indexer.roots(&scope);
+            // What it let go of is room made, though this run may hand it
+            // nothing (`Indexer::room_left`).
+            indexer.room_left();
         }
         if scope.sweeps {
             forget_records_out_of(run.slot, &scope);
@@ -1760,6 +1772,8 @@ impl Harvest {
         if !dropped {
             for indexer in &indexers {
                 indexer.ended(root, &status);
+                // What its end merged is room made (`Indexer::room_left`).
+                indexer.room_left();
             }
         }
         ended

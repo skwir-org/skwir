@@ -1339,6 +1339,39 @@ fn a_full_index_says_so_beside_its_room() {
     until("the warning taken back", || warning().is_empty());
 }
 
+/// Turning the index of texts off makes the room it took: the warning
+/// beside the room goes at once, though no run reads anything.
+#[test]
+fn turning_texts_off_takes_the_room_s_warning_back() {
+    let tmp = base();
+    let root = tmp.path().join("Documents");
+    tree(&root);
+    texts(&root);
+    let plugin = Arc::new(SemanticPlugin::with_model(|| Some(words("words"))));
+    let app = app_with(tmp.path(), &plugin);
+    let _content = with_content(&app);
+    indexed(&app, std::slice::from_ref(&root));
+    plugin.state.set_contents(Some(64));
+    assert!(run(&app, std::slice::from_ref(&root)).whole);
+    let warning = || {
+        app.settings
+            .spec(ROOM_MB)
+            .map(|spec| spec.warning.english())
+            .unwrap_or_default()
+    };
+    let in_use = plugin.in_use().unwrap();
+    let names = in_use.indexes.bytes();
+    let passages = in_use.passages().unwrap().indexes.bytes();
+    assert!(names > 0 && passages > 0);
+    // Room for the names, not for the texts beside.
+    plugin.state.set_room(names + passages / 2);
+    plugin.state.say_room();
+    assert!(warning().starts_with("Full:"), "{}", warning());
+
+    plugin.state.set_contents(None);
+    until("the warning taken back", || warning().is_empty());
+}
+
 /// Writes a pack of the offered id in `folder`, whole as a pack is found
 /// (its manifest, its files at their sizes), though no model: never read
 /// here.
