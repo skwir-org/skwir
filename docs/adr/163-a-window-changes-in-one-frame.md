@@ -154,6 +154,14 @@ folder gone to is filled) and the held preview of 2026-12-06
    2026-12-06). Each step is checked twice, the second time with every
    job of the workers made late (`SKWIR_SLOW_WORKERS`; amended
    2026-12-07), so that a race a fast machine wins is lost every time.
+   Its window has the `skwird` plugin off, so that its searches walk on
+   every machine (amended 2026-12-10): a window's first search started
+   the skwird a machine has and waited for it (ADR-150, 3), past the
+   hold where the engine was up just after its client's fourth look for
+   its socket (72 ms), and a search with nothing selected, drawn at once
+   where no engine is started, failed one run in ten or fifteen here and
+   never on GitHub's runner, which has none. A search an engine answers,
+   its start included, is `just skwird-check`'s (ADR-150, 11).
 
 ## Consequences
 

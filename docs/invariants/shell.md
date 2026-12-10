@@ -1636,7 +1636,10 @@ asks the direction.
   `SKWIR_SLOW_WORKERS` (`skwir_core::scheduler`), each job taken 20 to
   40 ms after it was queued, the delays drawn from a seed that a failure
   says (`--seed` runs them again). There such a race (a search drawn
-  before its walk sent anything) is lost every time.
+  before its walk sent anything) is lost every time. Its window has the
+  `skwird` plugin off: a first search that starts an engine waits for it
+  (ADR-150, 3), which may outlast the hold whatever the window does, and
+  is `just skwird-check`'s to check.
 - **An order that waits for its reading says so** (ADR-121, amended):
   while the listing reads what its order needs of the entries
   (`Listing::reading`), the footer adds "Reading… N of M" once it has

@@ -63,10 +63,11 @@ its delays again.
 
 Nothing of the user's is touched: everything lives under
 ~/.cache/skwir-tests/frames-*, with XDG folders, a runtime folder and a
-session bus of its own, removed at the end with what the window started
-(skwird, which a search starts and which writes its index a minute after
-its last client). `--keep` leaves the last window up, `--report` says the
-failures without failing.
+session bus of its own, removed at the end with what the window started.
+Nor is the machine's skwird asked: the window's searches walk, as on a
+machine without it (`Window.start`; `just skwird-check` checks a search
+an engine answers). `--keep` leaves the last window up, `--report` says
+the failures without failing.
 """
 
 import argparse
@@ -282,10 +283,21 @@ class Window:
             self.portal = Portal(self.bus, scheme, delay)
 
     def start(self, where, settings=""):
+        """The window at `where`, its channel for scripts on and the
+        `skwird` plugin off. With it on, a window's first search starts the
+        skwird on the `PATH` (this machine's, none on GitHub's runner) and
+        waits for it (ADR-150, 3), whose client looks for its socket after
+        2, 12, 32, 72 and 152 ms: an engine up just after the fourth look
+        is seen at the fifth, and the search ends past the window's hold
+        (150 ms), which a step drawing it at once then fails (one run in
+        ten or fifteen, 2026-12-09 and 10). What this check checks is the
+        frames, the same on every machine; a search an engine answers, its
+        start included, is `just skwird-check`'s (ADR-150, 11)."""
         config = self.root / "config" / "skwir"
         config.mkdir(parents=True, exist_ok=True)
         (config / "settings.toml").write_text(
-            "[plugins.control]\nenabled = true\n" + settings)
+            "[plugins.control]\nenabled = true\n"
+            "[plugins.skwird]\nenabled = false\n" + settings)
         self.log = self.root / "skwir.log"
         self.log.write_text("")
         self.read_at = 0
@@ -483,9 +495,9 @@ class Window:
 
     def left_running(self):
         """What the window started and still runs, in a process group of
-        its own (skwird, which skwird's client starts so), outliving it:
-        known by the runtime folder its environment names, this check's
-        alone. A zombie has ended."""
+        its own (as skwird's client starts skwird, were its plugin on),
+        outliving it: known by the runtime folder its environment names,
+        this check's alone. A zombie has ended."""
         mine = f"XDG_RUNTIME_DIR={self.runtime}".encode()
         found = []
         for proc in pathlib.Path("/proc").iterdir():
@@ -502,9 +514,10 @@ class Window:
 
     def end_left(self):
         """End what the window left running before its root is removed:
-        skwird, which a search starts, serves a minute after its last
-        client, then writes its index into the window's cache, a folder
-        left behind once the root is gone. Asked to end, waited for."""
+        a program outliving it (skwird, were its plugin on, serves a minute
+        after its last client, then writes its index into the window's
+        cache) would leave a folder behind once the root is gone. Asked to
+        end, waited for."""
         left = self.left_running()
         for pid in left:
             try:
