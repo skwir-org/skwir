@@ -47,6 +47,34 @@ type Controller = std::os::fd::OwnedFd;
 #[cfg(not(unix))]
 type Controller = ();
 
+/// Who has the terminal: the shell's process group, or a program it runs
+/// in the foreground (a command, a shell it starts, `ssh`). Asked by the
+/// session's thread, and by the pty as a mark passes (`Watched`): a mark
+/// read while a program has the terminal is the program's.
+struct Front {
+    controller: Controller,
+    /// The shell's, which leads its process group.
+    #[cfg(unix)]
+    pid: u32,
+}
+
+impl Front {
+    /// Whether the shell's process group has the terminal.
+    #[cfg(unix)]
+    fn shell_has_terminal(&self) -> bool {
+        rustix::termios::tcgetpgrp(&self.controller)
+            .is_ok_and(|group| u32::try_from(group.as_raw_nonzero().get()).ok() == Some(self.pid))
+    }
+
+    /// Not known off Unix yet (ADR-035): never, so no `cd` is typed over
+    /// a program the shell runs.
+    #[cfg(not(unix))]
+    fn shell_has_terminal(&self) -> bool {
+        let () = self.controller;
+        false
+    }
+}
+
 /// The least time between two screens published: about one frame.
 const INTERVAL: Duration = Duration::from_millis(8);
 /// How often a hidden session looks at its shell while output comes: for
@@ -181,12 +209,15 @@ struct Watched {
     pty: tty::Pty,
     scan: prompt::Scan,
     seen: Arc<Mutex<prompt::Seen>>,
+    front: Arc<Front>,
 }
 
 impl std::io::Read for Watched {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         let read = self.pty.reader().read(buf)?;
-        self.scan.feed(&buf[..read], &self.seen);
+        let front = &self.front;
+        self.scan
+            .feed(&buf[..read], &self.seen, || front.shell_has_terminal());
         Ok(read)
     }
 }
@@ -480,10 +511,16 @@ pub(crate) fn open(
         .and_then(|program| Path::new(program).file_name())
         .map(|name| name.to_string_lossy().into_owned());
     let seen = Arc::new(Mutex::new(prompt::Seen::default()));
+    let front = Arc::new(Front {
+        controller,
+        #[cfg(unix)]
+        pid,
+    });
     let pty = Watched {
         pty,
         scan: prompt::Scan::default(),
         seen: Arc::clone(&seen),
+        front: Arc::clone(&front),
     };
     let event_loop = EventLoop::new(
         Arc::clone(&term),
@@ -500,7 +537,7 @@ pub(crate) fn open(
     let worker = Worker {
         shared: Arc::clone(&shared),
         term,
-        controller,
+        front,
         pid,
         family,
         follow_on: Arc::clone(&options.follow),
@@ -565,7 +602,7 @@ enum Prompt {
 struct Worker {
     shared: Arc<Shared>,
     term: Arc<FairMutex<Term<Listener>>>,
-    controller: Controller,
+    front: Arc<Front>,
     pid: u32,
     family: Option<follow::Family>,
     follow_on: Arc<AtomicBool>,
@@ -684,19 +721,8 @@ impl Worker {
 
     /// Whether the shell's process group has the terminal: a program it
     /// runs in the foreground has it instead.
-    #[cfg(unix)]
     fn shell_has_terminal(&self) -> bool {
-        rustix::termios::tcgetpgrp(&self.controller)
-            .is_ok_and(|group| u32::try_from(group.as_raw_nonzero().get()).ok() == Some(self.pid))
-    }
-
-    /// Not known off Unix yet (ADR-035): never, so no `cd` is typed over
-    /// a program the shell runs.
-    #[cfg(not(unix))]
-    #[allow(clippy::unused_self)]
-    fn shell_has_terminal(&self) -> bool {
-        let () = self.controller;
-        false
+        self.front.shell_has_terminal()
     }
 
     /// Whether the terminal is out of its canonical mode, as a line editor
@@ -705,7 +731,7 @@ impl Worker {
     #[cfg(unix)]
     fn terminal_raw(&self) -> bool {
         use rustix::termios::LocalModes;
-        rustix::termios::tcgetattr(&self.controller)
+        rustix::termios::tcgetattr(&self.front.controller)
             .is_ok_and(|modes| !modes.local_modes.contains(LocalModes::ICANON))
     }
 

@@ -1110,6 +1110,103 @@ fn a_widget_leaves_the_line_typed(
     drop(app);
 }
 
+/// A shell the user's line starts (`inner`, as `ssh` starts one on a
+/// server), killed at its prompt as a lost connection ends it: it leaves
+/// bracketed paste on, but that was its own (its process group had the
+/// terminal), and the shell follows once back at its prompt.
+fn a_shell_killed_at_its_prompt_leaves_nothing_held(root: &Path, program: &Path, inner: &str) {
+    let first = root.join("first");
+    let second = root.join("second");
+    std::fs::create_dir_all(&first).unwrap();
+    std::fs::create_dir_all(&second).unwrap();
+    let pid_file = root.join("inner.pid");
+    let (app, _plugin) = app_running(root, program.to_str().unwrap());
+    let shell = Shell::open(&app, &first);
+    shell.type_line("echo ready");
+    shell.until("a line run", |s| {
+        has_line(s, "ready") && last_line(s) == "$"
+    });
+    shell.type_line(&format!(
+        "sh -c 'echo $$ > \"{}\"; exec {inner}'",
+        pid_file.display()
+    ));
+    shell.until("the inner shell's prompt", |s| last_line(s) == "inner>");
+    let pid = std::fs::read_to_string(&pid_file).unwrap();
+    let killed = skwir_platform::process::command("kill")
+        .args(["-KILL", pid.trim()])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+    shell.until("the shell's prompt again", |s| {
+        last_line(s) == "$" && text(s).contains("inner>")
+    });
+    shell.session.send(Input::Follow(second.clone()));
+    shell.until("the shell following", |s| {
+        s.cwd.as_deref() == Some(second.as_path())
+    });
+    drop(app);
+}
+
+#[test]
+fn bash_follows_after_a_shell_killed_at_its_prompt() {
+    let Some(bash) = bash() else { return };
+    let tmp = home_tempdir();
+    let root = skwir_core::os_path::canonical(tmp.path()).unwrap();
+    let program = wrapped_bash(&root, &bash, "");
+    let inner = format!(
+        "env INPUTRC=/dev/null PS1=\"inner> \" \"{}\" --norc --noprofile -i",
+        bash.display()
+    );
+    a_shell_killed_at_its_prompt_leaves_nothing_held(&root, &program, &inner);
+}
+
+#[test]
+fn zsh_follows_after_a_shell_killed_at_its_prompt() {
+    let Some(zsh) = installed("zsh", "true", &[]) else {
+        return;
+    };
+    let tmp = home_tempdir();
+    let root = skwir_core::os_path::canonical(tmp.path()).unwrap();
+    let program = wrapped_zsh(&root, &zsh, false, "");
+    let dir = root.join("inner");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(".zshenv"), "unsetopt GLOBAL_RCS\n").unwrap();
+    std::fs::write(dir.join(".zshrc"), "PS1='inner> '\nbindkey -e\n").unwrap();
+    let inner = format!("env ZDOTDIR=\"{}\" \"{}\" -i", dir.display(), zsh.display());
+    a_shell_killed_at_its_prompt_leaves_nothing_held(&root, &program, &inner);
+}
+
+/// A pager run twice from the prompt and quit leaves nothing typed there.
+#[test]
+fn bash_follows_after_a_pager_quit_twice() {
+    let Some(bash) = bash() else { return };
+    if skwir_core::os_path::find_programs("less").is_empty() {
+        eprintln!("skipped: no less here");
+        return;
+    }
+    let tmp = home_tempdir();
+    let root = skwir_core::os_path::canonical(tmp.path()).unwrap();
+    let first = root.join("first");
+    let second = root.join("second");
+    std::fs::create_dir_all(&first).unwrap();
+    std::fs::create_dir_all(&second).unwrap();
+    std::fs::write(first.join("notes.txt"), "a line\n".repeat(200)).unwrap();
+    let program = wrapped_bash(&root, &bash, "");
+    let (app, _plugin) = app_running(&root, program.to_str().unwrap());
+    let shell = Shell::open(&app, &first);
+    for _ in 0..2 {
+        shell.type_line("LESS= less notes.txt");
+        shell.until("the pager", |s| text(s).matches("a line").count() > 10);
+        shell.session.send(Input::Text("q".to_owned()));
+        shell.until("the prompt again", |s| last_line(s) == "$");
+    }
+    shell.session.send(Input::Follow(second.clone()));
+    shell.until("the shell following", |s| {
+        s.cwd.as_deref() == Some(second.as_path())
+    });
+    drop(app);
+}
+
 /// fish, whose Ctrl+C clears its line without a word.
 #[test]
 fn fish_follows_only_at_an_empty_prompt() {

@@ -38,9 +38,10 @@ pub enum Pasting {
     /// (fzf, skim, from a widget) has the terminal, and the editor reads
     /// no more until that program ends, turning it off, or on as it found
     /// it (fzf, which asks the terminal): either gives the terminal back
-    /// to the editor (`On`), its line kept. A program of its own process
-    /// group that ends with it left on (killed) makes the shell's prompts
-    /// look so, until the terminal is reset (`RIS`, `reset`).
+    /// to the editor (`On`), its line kept. A program of another process
+    /// group never makes it so (`Seen::apply`); one of the shell's own
+    /// that ends with it left on (killed) makes the shell's prompts look
+    /// so, until the terminal is reset (`RIS`, `reset`).
     Again,
 }
 
@@ -57,8 +58,22 @@ enum Mark {
 }
 
 impl Seen {
-    fn apply(&mut self, mark: Mark) {
+    /// `front`: the shell's process group had the terminal as the mark
+    /// was read.
+    fn apply(&mut self, mark: Mark, front: bool) {
         match mark {
+            // A program of another process group has the terminal (a
+            // command, a shell the shell starts, `ssh`): its toggles are
+            // its own, and the line editor let go before it ran, so a
+            // shell that ended with paste on (killed at its prompt, a
+            // connection lost) leaves none. One read while the editor's
+            // was on is the editor's own turning it off, read once the
+            // command had the terminal: the line taken.
+            Mark::PasteOff if !front && self.paste == Pasting::On => {
+                self.let_go += 1;
+                self.paste = Pasting::Off;
+            }
+            Mark::PasteOn | Mark::PasteOff if !front => self.paste = Pasting::Off,
             // The program's, as it ends: the editor reads again, and let go
             // of nothing.
             Mark::PasteOn | Mark::PasteOff if self.paste == Pasting::Again => {
@@ -120,8 +135,12 @@ enum Scanning {
 }
 
 impl Scan {
-    /// Read `bytes`, the next the shell wrote, for marks.
-    pub fn feed(&mut self, bytes: &[u8], seen: &Mutex<Seen>) {
+    /// Read `bytes`, the next the shell wrote, for marks; `front` tells
+    /// whether the shell's process group has the terminal, asked once a
+    /// mark is read. A mark is read just after it was written, so a
+    /// program's is taken for the shell's only where the program lost
+    /// the terminal in between: one that ends just after writing it.
+    pub fn feed(&mut self, bytes: &[u8], seen: &Mutex<Seen>, front: impl Fn() -> bool) {
         let mut at = 0;
         while at < bytes.len() {
             if self.state == Scanning::Text {
@@ -131,7 +150,8 @@ impl Scan {
                 }
             }
             if let Some(mark) = self.step(bytes[at]) {
-                seen.lock().apply(mark);
+                let front = front();
+                seen.lock().apply(mark, front);
             }
             at += 1;
         }
@@ -547,7 +567,7 @@ mod tests {
         let seen = Mutex::new(Seen::default());
         let mut scan = Scan::default();
         for part in text.chunks(piece) {
-            scan.feed(part, &seen);
+            scan.feed(part, &seen, || true);
         }
         *seen.lock()
     }
@@ -625,12 +645,18 @@ mod tests {
         }
 
         fn shows(&mut self, mark: Mark) {
-            self.seen.apply(mark);
+            self.seen.apply(mark, true);
             self.line.look(&self.seen, true);
         }
 
         fn keys(&mut self, bytes: &[u8]) {
             self.line.keys(bytes, &self.seen);
+        }
+
+        /// A mark read while a program of another process group has the
+        /// terminal.
+        fn apart(&mut self, mark: Mark) {
+            self.seen.apply(mark, false);
         }
 
         /// The editor takes the line, then reads again.
@@ -790,8 +816,9 @@ mod tests {
         shell.runs();
         assert!(shell.is_empty());
 
-        // A program that left bracketed paste on: the shell's prompts look
-        // like a program's until the terminal is reset.
+        // A program of the shell's own process group that left bracketed
+        // paste on: the shell's prompts look like a program's until the
+        // terminal is reset.
         shell.keys(b"crash\r");
         shell.shows(Mark::PasteOff);
         shell.shows(Mark::PasteOn);
@@ -805,12 +832,38 @@ mod tests {
     }
 
     #[test]
+    fn a_program_of_another_group_leaves_no_paste_on() {
+        // A shell started at the prompt (`bash -i`, `ssh`) and killed at
+        // its own: what it turned on is its own, and the next prompt reads.
+        let mut shell = Paste::new();
+        shell.keys(b"bash -i\r");
+        shell.shows(Mark::PasteOff);
+        shell.apart(Mark::PasteOn);
+        shell.apart(Mark::PasteOff);
+        shell.apart(Mark::PasteOn);
+        shell.shows(Mark::PasteOn);
+        assert_eq!(shell.seen.paste, Pasting::On);
+        assert!(shell.is_empty());
+        // The editor's own turning off, read once the command it ran has
+        // the terminal: the line taken.
+        let let_go = shell.seen.let_go;
+        shell.keys(b"ls\r");
+        shell.apart(Mark::PasteOff);
+        assert_eq!(shell.seen.let_go, let_go + 1);
+        shell.shows(Mark::PasteOn);
+        assert!(shell.is_empty());
+        // fzf from a widget is in the shell's own group: Again still.
+        shell.shows(Mark::PasteOn);
+        assert_eq!(shell.seen.paste, Pasting::Again);
+    }
+
+    #[test]
     fn fish_marks_tell_a_line_run_from_its_own_code() {
         let mut line = Line::new(Editor::Marks);
         let mut seen = Seen::default();
         let mut shows = |line: &mut Line, marks: &[Mark]| {
             for &mark in marks {
-                seen.apply(mark);
+                seen.apply(mark, true);
             }
             line.look(&seen, true);
             seen
@@ -888,11 +941,11 @@ mod tests {
         let mut seen = Seen::default();
         line.look(&seen, true);
         line.keys(b"printf '\\e[?2004h'\r", &seen);
-        seen.apply(Mark::PasteOn);
+        seen.apply(Mark::PasteOn, true);
         line.wrote();
         assert!(line.look(&seen, true));
         line.keys(b"printf '\\e[?2004l'\r", &seen);
-        seen.apply(Mark::PasteOff);
+        seen.apply(Mark::PasteOff, true);
         line.wrote();
         assert!(line.look(&seen, true) && line.is_empty());
         assert_eq!(line.editor, Editor::Raw);
@@ -900,10 +953,10 @@ mod tests {
         // process group.
         let mut line = Line::new(Editor::Raw);
         let mut seen = Seen::default();
-        seen.apply(Mark::PasteOn);
+        seen.apply(Mark::PasteOn, true);
         line.keys(b"python3\r", &seen);
-        seen.apply(Mark::PasteOff);
-        seen.apply(Mark::PasteOn);
+        seen.apply(Mark::PasteOff, true);
+        seen.apply(Mark::PasteOn, true);
         line.look(&seen, true);
         assert_eq!(line.editor, Editor::Raw);
     }

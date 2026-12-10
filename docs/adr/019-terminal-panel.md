@@ -201,6 +201,16 @@ next. So the plugin no longer edits a line the user typed: it types a
     was answered so and the editor then showed that it reads: a command
     that writes one (`printf`) does not teach it. PowerShell, whose
     programs run in its own process group, learns none.
+  - A turning of bracketed paste read while a program of another
+    process group has the terminal (a command, a shell the user's line
+    starts, `ssh`) is that program's, as the session asks the terminal
+    once a mark is read: the line editor let go before it ran, so a
+    shell killed at its prompt, or a connection lost there, leaves
+    nothing on. One turning it off while the editor's was on is the
+    editor's own, read once the command had the terminal. A mark is
+    read just after it is written: a program's is taken for the shell's
+    only where the program lost the terminal in between, writing it as
+    it ends, which a shell waiting at its prompt does not.
   - Neither shown (mksh, ksh, yash, PowerShell and bash without
     bracketed paste, by the terminal out of its canonical mode; dash,
     with no line editor, whenever it has the terminal): an Enter is
@@ -304,8 +314,9 @@ Other limits:
 - A widget's program that turns nothing on, bound to a key that edits
   (a word key with Alt, a letter) or in a shell that shows no sign,
   where its Enter is taken for the line's.
-- A program of its own process group that leaves bracketed paste on as
-  it ends (killed) makes the shell's prompts look like a widget's
+- A program of the shell's own process group (a widget's) that ends
+  with bracketed paste left on (killed), or one of another that turns
+  it on as it ends, makes the shell's prompts look like a widget's
   program, so the shell follows no more until the terminal is reset
   (`reset`, which writes `RIS`).
 - dash drops the line it reads after a Ctrl+C at its prompt, a `cd`
