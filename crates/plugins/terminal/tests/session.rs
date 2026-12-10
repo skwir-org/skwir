@@ -1,7 +1,9 @@
 //! A real shell on a real pseudo-terminal, through the provider the UI uses:
-//! what is typed runs, the shell and the pane keep to the same folder, and
-//! disabling the plugin hangs up on the shell. A POSIX shell: Unix's (the
-//! Windows terminal is step H, ADR-035).
+//! what is typed runs, the shell and the pane keep to the same folder, a
+//! line typed at the prompt comes back after the shell follows, and
+//! disabling the plugin hangs up on the shell. A POSIX shell, and bash,
+//! zsh, fish and dash where the machine has them: Unix's (the Windows
+//! terminal is step H, ADR-035).
 #![cfg(unix)]
 
 use std::path::{Path, PathBuf};
@@ -85,15 +87,23 @@ impl Shell {
     /// prints follows the prompt on its line (`$ left`), as on a busy
     /// runner where the shell starts or runs a `cd` later.
     fn type_line(&self, line: &str) {
-        self.until("the shell's prompt", |s| {
-            text(s)
-                .lines()
-                .rev()
-                .find(|line| !line.trim().is_empty())
-                .is_some_and(|line| line.trim_end().ends_with('$'))
-        });
+        self.until("the shell's prompt", |s| last_line(s).ends_with('$'));
         self.session.send(Input::Text(format!("{line}\r")));
     }
+}
+
+/// The last line with something on it: the prompt, and what is typed there.
+fn last_line(screen: &Screen) -> String {
+    text(screen)
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or_default()
+        .to_owned()
+}
+
+fn has_line(screen: &Screen, wanted: &str) -> bool {
+    text(screen).lines().any(|line| line == wanted)
 }
 
 /// A terminal of the usual size in `dir`.
@@ -437,4 +447,286 @@ fn paths_typed_at_the_prompt_are_read_back_as_they_are() {
         .expect_err("a line break is refused")
         .to_string();
     assert!(error.contains(r"two\nlines"), "{error}");
+}
+
+/// The first `name` on `PATH`, else at one of `also`, that runs `check`
+/// (with `-c`), or none, said so: a test of a shell the machine lacks is
+/// skipped.
+fn installed(name: &str, check: &str, also: &[&str]) -> Option<PathBuf> {
+    let found = skwir_core::os_path::find_programs(name)
+        .into_iter()
+        .chain(also.iter().map(PathBuf::from))
+        .find(|shell| {
+            skwir_platform::process::command(shell)
+                .args(["-c", check])
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|status| status.success())
+        });
+    match &found {
+        Some(shell) => eprintln!("{name}: {}", shell.display()),
+        None => eprintln!("skipped: no {name} here that runs `{check}`"),
+    }
+    found
+}
+
+/// A bash with its line editor (readline; a build without it, as Nix's
+/// plain `bash`, has the terminal's line), wherever systems put one.
+fn bash() -> Option<PathBuf> {
+    installed(
+        "bash",
+        r#"[ -n "$BASH_VERSION" ] && set -o emacs"#,
+        &[
+            "/bin/bash",
+            "/usr/bin/bash",
+            "/usr/local/bin/bash",
+            "/opt/homebrew/bin/bash",
+            "/run/current-system/sw/bin/bash",
+        ],
+    )
+}
+
+/// The panel's shell as the user's would start, with none of the machine's
+/// or the user's startup files but those the test writes: a script named
+/// `name` in `dir`, which starts `real` with `vars` set and `args`.
+fn wrapped(dir: &Path, name: &str, real: &Path, vars: &[(&str, String)], args: &[&str]) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let quoted = |word: &str| format!("'{}'", word.replace('\'', r"'\''"));
+    let mut words = vec!["exec".to_owned(), "env".to_owned()];
+    words.extend(
+        vars.iter()
+            .map(|(name, value)| quoted(&format!("{name}={value}"))),
+    );
+    words.push(quoted(real.to_str().expect("a shell's path is text")));
+    words.extend(args.iter().map(|arg| quoted(arg)));
+    std::fs::create_dir_all(dir).unwrap();
+    let script = dir.join(name);
+    std::fs::write(&script, format!("#!/bin/sh\n{}\n", words.join(" "))).unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    script
+}
+
+/// bash with `inputrc` read for its line editor, and `$ ` for a prompt.
+fn wrapped_bash(root: &Path, bash: &Path, inputrc: &str) -> PathBuf {
+    let dir = root.join("shell");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("inputrc"), inputrc).unwrap();
+    let vars = [
+        ("INPUTRC", dir.join("inputrc").display().to_string()),
+        ("HISTFILE", String::new()),
+        ("PS1", "$ ".to_owned()),
+    ];
+    wrapped(&dir, "bash", bash, &vars, &["--norc", "--noprofile"])
+}
+
+/// zsh in its emacs keys (`$EDITOR` naming vi would choose vi's), `$ `
+/// for a prompt, and `more` in its `.zshrc`.
+fn wrapped_zsh(root: &Path, zsh: &Path, more: &str) -> PathBuf {
+    let dir = root.join("shell");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(".zshenv"), "unsetopt GLOBAL_RCS\n").unwrap();
+    std::fs::write(
+        dir.join(".zshrc"),
+        format!("PS1='$ '\nunsetopt PROMPT_SP\nbindkey -e\n{more}\n"),
+    )
+    .unwrap();
+    wrapped(
+        &dir,
+        "zsh",
+        zsh,
+        &[("ZDOTDIR", dir.display().to_string())],
+        &[],
+    )
+}
+
+/// fish with `$ ` for a prompt, no greeting, and a history of its own run
+/// (private mode: none read or written).
+fn wrapped_fish(root: &Path, fish: &Path) -> PathBuf {
+    let dir = root.join("shell");
+    std::fs::create_dir_all(dir.join("config/fish")).unwrap();
+    std::fs::write(
+        dir.join("config/fish/config.fish"),
+        "set -g fish_greeting ''\nfunction fish_prompt; echo -n '$ '; end\nfunction fish_right_prompt; end\n",
+    )
+    .unwrap();
+    let vars = [
+        ("XDG_CONFIG_HOME", dir.join("config").display().to_string()),
+        ("fish_private_mode", "1".to_owned()),
+    ];
+    wrapped(&dir, "fish", fish, &vars, &[])
+}
+
+/// What was typed at the prompt and not run comes back once the shell has
+/// followed the pane, and runs there; an empty prompt stays empty, though
+/// a line was killed before (the kill ring's last line is not yanked).
+fn a_line_typed_comes_back(root: &Path, program: &Path) {
+    let first = root.join("it's here");
+    let second = root.join(r"an\other one");
+    std::fs::create_dir_all(&first).unwrap();
+    std::fs::create_dir_all(&second).unwrap();
+    let (app, _plugin) = app_running(root, program.to_str().unwrap());
+    let shell = Shell::open(&app, &first);
+    // A line killed (Ctrl+U), then another run.
+    shell.type_line("stale words\x15echo killed-before");
+    shell.until("a line run after one killed", |s| {
+        has_line(s, "killed-before")
+    });
+
+    let typed = r#"$ echo "kept=$PWD""#;
+    shell
+        .session
+        .send(Input::Text(r#"echo "kept=$PWD""#.to_owned()));
+    shell.until("the line typed", |s| last_line(s) == typed);
+    shell.session.send(Input::Follow(second.clone()));
+    shell.until("the shell following the pane, the line typed back", |s| {
+        s.cwd.as_deref() == Some(second.as_path()) && last_line(s) == typed
+    });
+    shell.session.send(Input::Text("\r".to_owned()));
+    let ran = format!("kept={}", second.display());
+    shell.until("the line run where the pane is", |s| has_line(s, &ran));
+
+    // The prompt empty: nothing comes back, the line killed last (the one
+    // typed, with the `#` after it) included.
+    shell.session.send(Input::Follow(first.clone()));
+    shell.until("the shell back", |s| {
+        s.cwd.as_deref() == Some(first.as_path())
+    });
+    shell.type_line("echo after");
+    let screen = shell.until("a line typed after", |s| has_line(s, "after"));
+    assert!(
+        has_line(&screen, "$ echo after"),
+        "typed at an empty prompt:\n{}",
+        text(&screen)
+    );
+    assert_eq!(screen.moved, 0, "the plugin's cds are not the user's");
+    drop(app);
+}
+
+/// A shell that suggests the rest of a line (fish, zsh-autosuggestions)
+/// takes it into the line on Ctrl+E at its end: the line comes back as
+/// typed, the suggestion left out.
+fn a_suggestion_is_not_taken(root: &Path, program: &Path) {
+    let there = root.join("there");
+    std::fs::create_dir_all(&there).unwrap();
+    let (app, _plugin) = app_running(root, program.to_str().unwrap());
+    let shell = Shell::open(&app, root);
+    shell.type_line("echo kept and more");
+    shell.until("a line in the history", |s| has_line(s, "kept and more"));
+    shell.session.send(Input::Text("echo kept".to_owned()));
+    shell.until("the rest of it suggested", |s| {
+        last_line(s) == "$ echo kept and more"
+    });
+    shell.session.send(Input::Follow(there.clone()));
+    shell.until("the shell following the pane", |s| {
+        s.cwd.as_deref() == Some(there.as_path())
+    });
+    shell.session.send(Input::Text("\r".to_owned()));
+    shell.until("the line typed run, alone", |s| has_line(s, "kept"));
+    drop(app);
+}
+
+/// bash's line editor, readline: in its emacs keys, and in vi's insert
+/// mode, where Ctrl+A and Ctrl+E are text.
+#[test]
+fn bash_puts_back_a_line_typed() {
+    let Some(bash) = bash() else { return };
+    for (mode, inputrc) in [("emacs", ""), ("vi", "set editing-mode vi\n")] {
+        let tmp = home_tempdir();
+        let root = skwir_core::os_path::canonical(tmp.path()).unwrap();
+        eprintln!("bash, {mode}");
+        a_line_typed_comes_back(&root, &wrapped_bash(&root, &bash, inputrc));
+    }
+}
+
+#[test]
+fn zsh_puts_back_a_line_typed() {
+    let Some(zsh) = installed("zsh", "true", &[]) else {
+        return;
+    };
+    let tmp = home_tempdir();
+    let root = skwir_core::os_path::canonical(tmp.path()).unwrap();
+    a_line_typed_comes_back(&root, &wrapped_zsh(&root, &zsh, ""));
+}
+
+#[test]
+fn fish_puts_back_a_line_typed_not_its_suggestion() {
+    let Some(fish) = installed("fish", "true", &[]) else {
+        return;
+    };
+    let tmp = home_tempdir();
+    let root = skwir_core::os_path::canonical(tmp.path()).unwrap();
+    a_line_typed_comes_back(&root, &wrapped_fish(&root, &fish));
+    let tmp = home_tempdir();
+    let root = skwir_core::os_path::canonical(tmp.path()).unwrap();
+    a_suggestion_is_not_taken(&root, &wrapped_fish(&root, &fish));
+}
+
+/// zsh-autosuggestions, where a package put it (a data folder's
+/// `zsh-autosuggestions`, Arch's `zsh/plugins`).
+#[test]
+fn zsh_autosuggestions_suggestion_is_not_taken() {
+    let Some(zsh) = installed("zsh", "true", &[]) else {
+        return;
+    };
+    let script = skwir_core::xdg::data_dirs()
+        .into_iter()
+        .chain(["/usr/share", "/usr/local/share", "/opt/homebrew/share"].map(PathBuf::from))
+        .flat_map(|dir| {
+            [
+                dir.join("zsh-autosuggestions"),
+                dir.join("zsh/plugins/zsh-autosuggestions"),
+            ]
+        })
+        .map(|dir| dir.join("zsh-autosuggestions.zsh"))
+        .find(|script| script.is_file());
+    let Some(script) = script else {
+        eprintln!("skipped: no zsh-autosuggestions here");
+        return;
+    };
+    eprintln!("zsh-autosuggestions: {}", script.display());
+    let tmp = home_tempdir();
+    let root = skwir_core::os_path::canonical(tmp.path()).unwrap();
+    let source = format!(
+        "source '{}'",
+        script.display().to_string().replace('\'', r"'\''")
+    );
+    a_suggestion_is_not_taken(&root, &wrapped_zsh(&root, &zsh, &source));
+}
+
+/// A shell with no line editor (dash) has the terminal's own line: the
+/// line typed is cleared and lost, as before the plugin put lines back,
+/// and Ctrl+Y and Backspace cancel out in the next line: nothing is left
+/// in front of what is typed at the next prompt.
+#[test]
+fn a_shell_without_a_line_editor_is_left_a_clean_line() {
+    let Some(dash) = installed("dash", "true", &[]) else {
+        return;
+    };
+    let tmp = home_tempdir();
+    let root = skwir_core::os_path::canonical(tmp.path()).unwrap();
+    let there = root.join("there");
+    std::fs::create_dir_all(&there).unwrap();
+    let program = wrapped(
+        &root.join("shell"),
+        "dash",
+        &dash,
+        &[("PS1", "$ ".to_owned()), ("ENV", String::new())],
+        &[],
+    );
+    let (app, _plugin) = app_running(&root, program.to_str().unwrap());
+    let shell = Shell::open(&app, &root);
+    shell.type_line("echo ready");
+    shell.until("the shell ready", |s| has_line(s, "ready"));
+    shell.session.send(Input::Text("echo lost".to_owned()));
+    shell.until("the line typed", |s| last_line(s) == "$ echo lost");
+    shell.session.send(Input::Follow(there.clone()));
+    shell.until("the shell following the pane", |s| {
+        s.cwd.as_deref() == Some(there.as_path())
+    });
+    shell.type_line("echo after");
+    let screen = shell.until("a line typed after", |s| has_line(s, "after"));
+    assert!(!has_line(&screen, "lost"), "{}", text(&screen));
+    drop(app);
 }

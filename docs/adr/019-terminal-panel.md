@@ -162,3 +162,30 @@ the terminal for the rest of the command.
 - A drop asks nothing there: no file is copied or moved.
 - Only the user types paths into a shell: an agent may not run
   `ui.terminal_paths`, as it may not paste.
+
+### 2026-12-10: the line typed at the prompt is put back
+
+A `cd` typed for the pane cleared what the user had typed at the prompt
+and not run, which was lost. Line editors keep what Ctrl+U kills in a
+kill ring, which Ctrl+Y yanks back; the plugin now types the line away,
+the `cd`, and the line back, at once (`follow::cd_line`): what follows
+the `cd` waits in the terminal for the next prompt, and a key typed
+meanwhile comes after it.
+
+- The end of the line is reached from its start, Ctrl+A then Ctrl+E,
+  never from its end, where fish and zsh-autosuggestions take the
+  suggestion shown into the line. bash's are Home and End, which
+  readline's vi insert mode takes as its emacs mode does (there Ctrl+A
+  and Ctrl+E are text).
+- A `#` typed there is killed with the line: an empty kill kills
+  nothing, and Ctrl+Y would yank an older one back. Backspace takes it
+  away after the yank.
+- The cursor comes back at the end of the line; the kill ring holds one
+  line more. A shell with no line editor (dash, ksh93 with none chosen)
+  clears the terminal's own line on Ctrl+U, and Ctrl+Y and Backspace
+  cancel out in the next: the line is lost, as before; so in zsh's and
+  fish's vi modes. PowerShell and `cmd` keep Escape, which puts nothing
+  back.
+- zsh's push-line (Esc q) would bring the cursor back too, but Escape
+  in a vi mode leaves insert mode and the `cd` would be read as vi's
+  commands; one way for every shell.

@@ -4,7 +4,8 @@
 //! for the user, but only while the shell itself has the terminal (its
 //! process group is the foreground one): a `cd` typed into an editor would
 //! be text in a file. A folder asked for while a program runs is caught up
-//! with when the shell has the terminal back.
+//! with when the shell has the terminal back. What the user had typed at
+//! the prompt and not run is put back after the `cd` (`cd_line`), on Unix.
 //!
 //! Terminal to pane: after the shell's output, the plugin reads the shell's
 //! working directory from the system (`/proc/<pid>/cwd`: no shell
@@ -14,11 +15,16 @@
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 
-/// How a shell reads a quoted word.
+/// How a shell reads a quoted word, and which keys edit its line
+/// (`cd_line`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Family {
-    /// sh, bash, zsh and their kin: `'\''` closes, escapes and reopens.
+    /// sh, zsh and their kin: `'\''` closes, escapes and reopens.
     Posix,
+    /// bash: quoted as `Posix`. Its line editor, readline, takes Home and
+    /// End in its emacs mode and in vi's insert mode alike; vi's types
+    /// Ctrl+A and Ctrl+E as text.
+    Bash,
     /// fish: inside single quotes a backslash escapes `'` and itself.
     Fish,
     /// PowerShell: inside single quotes `''` is a quote; `-LiteralPath`
@@ -38,7 +44,8 @@ pub fn family(program: &str) -> Option<Family> {
         .or_else(|| name.strip_suffix(".EXE"))
         .unwrap_or(name);
     match name {
-        "sh" | "bash" | "zsh" | "dash" | "ksh" | "mksh" | "yash" | "ash" => Some(Family::Posix),
+        "bash" => Some(Family::Bash),
+        "sh" | "zsh" | "dash" | "ksh" | "mksh" | "yash" | "ash" => Some(Family::Posix),
         "fish" => Some(Family::Fish),
         "pwsh" | "powershell" => Some(Family::PowerShell),
         "cmd" => Some(Family::Cmd),
@@ -71,7 +78,7 @@ pub fn word(family: Family, path: &Path) -> Option<String> {
         return None;
     }
     Some(match family {
-        Family::Posix => format!("'{}'", path.replace('\'', r"'\''")),
+        Family::Posix | Family::Bash => format!("'{}'", path.replace('\'', r"'\''")),
         Family::Fish => format!("'{}'", path.replace('\\', r"\\").replace('\'', r"\'")),
         Family::PowerShell => {
             // PowerShell ends a single-quoted string on any of its single
@@ -97,21 +104,47 @@ pub fn word(family: Family, path: &Path) -> Option<String> {
     })
 }
 
-/// The line that takes `family`'s shell to `dir`. On Unix it starts with
-/// a space, which keeps it out of the history of shells that honour that,
-/// and with Ctrl+E Ctrl+U, which clears what was typed at the prompt so
-/// the `cd` runs alone; on Windows with Escape, which clears the line in
-/// `cmd` and in PowerShell's line editor. `None` for a path a shell line
-/// cannot carry (`word`).
+/// The keys that take `family`'s shell to `dir`, the `cd` run alone, and
+/// what was typed at the prompt put back after it. `None` for a path a
+/// shell line cannot carry (`word`).
+///
+/// On Unix, keys of the line editor's emacs mode, written at once: what
+/// follows the `cd` waits in the terminal for the next prompt, and a key
+/// the user types meanwhile comes after it.
+/// - To the end of the line from its start (Ctrl+A Ctrl+E; bash's Home
+///   End), never from its end, where fish and zsh-autosuggestions would
+///   take the suggestion shown into the line.
+/// - [`MARK`] typed there, then Ctrl+U, which kills the line into the
+///   editor's kill ring: never an empty kill, which kills nothing and
+///   leaves an older one to be yanked back.
+/// - The `cd` and Enter, a space first, which keeps it out of the history
+///   of shells that honour that.
+/// - Ctrl+Y at the next prompt, which yanks the line back, and Backspace
+///   (0x7f, as the key sends it), which takes [`MARK`] away.
+///
+/// The cursor comes back at the end of the line, and the kill ring holds
+/// one line more. A shell with no line editor (dash) has the terminal's
+/// own: Ctrl+U clears that line, Ctrl+Y and Backspace cancel out in the
+/// next, and what was typed is lost, as are lines in zsh's and fish's vi
+/// modes. On Windows, Escape, which clears the line in `cmd` and in
+/// PowerShell's line editor; neither keeps what it cleared for a key to
+/// put back.
 pub fn cd_line(family: Family, dir: &Path) -> Option<Vec<u8>> {
     let dir = word(family, dir)?;
     let line = match family {
-        Family::Posix | Family::Fish => format!("\x05\x15 cd {dir}\r"),
+        Family::Posix | Family::Fish => format!("\x01\x05{MARK}\x15 cd {dir}\r\x19\x7f"),
+        Family::Bash => format!("\x1b[H\x1b[F{MARK}\x15 cd {dir}\r\x19\x7f"),
         Family::PowerShell => format!("\x1b Set-Location -LiteralPath {dir}\r"),
         Family::Cmd => format!("\x1b cd /d {dir}\r"),
     };
     Some(line.into_bytes())
 }
+
+/// The mark `cd_line` types at the end of the line before killing it: one
+/// byte (Backspace takes one byte away under a C locale), which no line
+/// editor acts on as it is typed, and which a line in the history or a
+/// completion rarely goes on with.
+const MARK: char = '#';
 
 /// What the plugin typed and what it saw, to tell the user's `cd` from its
 /// own.
@@ -210,20 +243,29 @@ mod tests {
     #[test]
     fn a_cd_line_quotes_for_its_shell() {
         let dir = Path::new("/tmp/it's a \\ dir");
+        // To the end from the start, `#`, killed; the `cd`; yanked back,
+        // the `#` taken away.
         assert_eq!(
             cd_line(Family::Posix, dir).unwrap(),
-            b"\x05\x15 cd '/tmp/it'\\''s a \\ dir'\r"
+            b"\x01\x05#\x15 cd '/tmp/it'\\''s a \\ dir'\r\x19\x7f"
+        );
+        assert_eq!(
+            cd_line(Family::Bash, dir).unwrap(),
+            b"\x1b[H\x1b[F#\x15 cd '/tmp/it'\\''s a \\ dir'\r\x19\x7f"
         );
         assert_eq!(
             cd_line(Family::Fish, dir).unwrap(),
-            b"\x05\x15 cd '/tmp/it\\'s a \\\\ dir'\r"
+            b"\x01\x05#\x15 cd '/tmp/it\\'s a \\\\ dir'\r\x19\x7f"
         );
         assert!(cd_line(Family::Posix, Path::new("relative")).is_none());
-        assert!(cd_line(Family::Posix, Path::new("/a\nrm -rf b")).is_none());
+        assert!(cd_line(Family::Bash, Path::new("/a\nrm -rf b")).is_none());
         assert_eq!(
             family("/run/current-system/sw/bin/fish"),
             Some(Family::Fish)
         );
+        assert_eq!(family("/bin/bash"), Some(Family::Bash));
+        assert_eq!(family("/bin/sh"), Some(Family::Posix), "maybe dash");
+        assert_eq!(family("/usr/bin/zsh"), Some(Family::Posix));
         assert_eq!(family("/usr/bin/nu"), None);
     }
 
@@ -234,6 +276,7 @@ mod tests {
             word(Family::Posix, path).unwrap(),
             r"'/tmp/it'\''s a \ dir'"
         );
+        assert_eq!(word(Family::Bash, path), word(Family::Posix, path));
         assert_eq!(word(Family::Fish, path).unwrap(), r"'/tmp/it\'s a \\ dir'");
         assert_eq!(
             word(Family::PowerShell, path).unwrap(),

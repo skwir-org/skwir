@@ -2942,6 +2942,18 @@ listing them on a worker (`choose.rs`; `option` adds a flag such as
 - The plugin types a `cd` only while the shell's process group has the
   terminal. Test with a real `/bin/sh`
   (`crates/plugins/terminal/tests/session.rs`).
+- What the user typed at the prompt and did not run is put back after
+  that `cd` (`follow::cd_line`, ADR-019 amended): killed into the line
+  editor's kill ring, the `cd` run, yanked back, all typed at once, so a
+  key typed meanwhile comes after it. The end of the line is reached
+  from its start (Ctrl+A Ctrl+E; bash's Home End, which its vi insert
+  mode takes too), never from its end, where fish and
+  zsh-autosuggestions take a suggestion into the line; a `#` typed there
+  keeps the kill from being empty, which would yank an older one back.
+  The cursor comes back at the end of the line. A shell with no line
+  editor (dash), zsh's and fish's vi modes, PowerShell and `cmd` lose
+  the line, as before. Test a change with every shell it reaches: the
+  tests run bash, zsh, zsh-autosuggestions, fish and dash where found.
 
 ## The player
 
