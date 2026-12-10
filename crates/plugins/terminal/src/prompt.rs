@@ -1,0 +1,733 @@
+//! Whether the shell waits at an empty prompt, where a `cd` may be typed
+//! for the pane (ADR-019): what the keys sent for the user left there
+//! (`Line`), and how the shell's line editor shows that it reads and that
+//! it took a line (`Editor`), learned from the shell itself: the marks it
+//! writes, read from its output as it passes to the engine (`Scan`), else
+//! the terminal's mode.
+
+use parking_lot::Mutex;
+
+/// The marks a shell's line editor wrote, as last read from its output.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Seen {
+    /// Bracketed paste turned off (`CSI ? 2004 l`), counted: bash's and
+    /// zsh's line editors turn it off when they take a line (and on a
+    /// signal, or around a job's notice); fish's whenever it runs code of
+    /// its own (an abbreviation, a completion), its line kept.
+    pub let_go: u64,
+    /// Whether bracketed paste was last turned on.
+    pub paste: bool,
+    /// Command lines the shell said it runs (`OSC 133 ; C`), counted:
+    /// fish's own marks (since fish 4), and a shell integration's.
+    pub ran: u64,
+    /// The shell said its prompt is drawn (`OSC 133 ; A` or `B`) since the
+    /// last command line it ran ended (`D`); not a prompt drawn while one
+    /// runs, as fish's `read` draws.
+    pub prompt: bool,
+    /// Between a command line's `C` and its `D`.
+    running: bool,
+}
+
+/// A mark the shell wrote.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mark {
+    PasteOn,
+    PasteOff,
+    Prompt,
+    Ran,
+    Done,
+}
+
+impl Seen {
+    fn apply(&mut self, mark: Mark) {
+        match mark {
+            Mark::PasteOn => self.paste = true,
+            Mark::PasteOff => {
+                self.paste = false;
+                self.let_go += 1;
+            }
+            Mark::Prompt => self.prompt |= !self.running,
+            Mark::Ran => {
+                self.ran += 1;
+                self.running = true;
+                self.prompt = false;
+            }
+            Mark::Done => {
+                self.running = false;
+                self.prompt = false;
+            }
+        }
+    }
+}
+
+const ESC: u8 = 0x1b;
+
+/// Reads the marks in what the shell writes, as it passes: bytes in any
+/// pieces, a sequence split between two reads included. Everything else
+/// passes unread; text is skipped to the next Escape.
+#[derive(Debug, Default)]
+pub struct Scan {
+    state: Scanning,
+    /// The private mode's number being read.
+    number: u16,
+    /// One of the private modes read was 2004, bracketed paste.
+    paste: bool,
+    /// The OSC's first bytes: enough for `133;A`.
+    osc: [u8; 5],
+    len: usize,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Scanning {
+    #[default]
+    Text,
+    Escape,
+    Csi,
+    /// `CSI ?`: private modes, set or reset.
+    Private,
+    Osc,
+    /// An Escape in an OSC: its end (`ST`), or a sequence anew.
+    OscEscape,
+}
+
+impl Scan {
+    /// Read `bytes`, the next the shell wrote, for marks.
+    pub fn feed(&mut self, bytes: &[u8], seen: &Mutex<Seen>) {
+        let mut at = 0;
+        while at < bytes.len() {
+            if self.state == Scanning::Text {
+                match bytes[at..].iter().position(|&byte| byte == ESC) {
+                    Some(skip) => at += skip,
+                    None => return,
+                }
+            }
+            if let Some(mark) = self.step(bytes[at]) {
+                seen.lock().apply(mark);
+            }
+            at += 1;
+        }
+    }
+
+    fn step(&mut self, byte: u8) -> Option<Mark> {
+        match self.state {
+            Scanning::Text => {
+                if byte == ESC {
+                    self.state = Scanning::Escape;
+                }
+                None
+            }
+            Scanning::Escape => {
+                self.state = match byte {
+                    b'[' => Scanning::Csi,
+                    b']' => {
+                        self.len = 0;
+                        Scanning::Osc
+                    }
+                    ESC => Scanning::Escape,
+                    _ => Scanning::Text,
+                };
+                None
+            }
+            Scanning::Csi => {
+                self.state = match byte {
+                    b'?' => {
+                        self.number = 0;
+                        self.paste = false;
+                        Scanning::Private
+                    }
+                    ESC => Scanning::Escape,
+                    // Another sequence: its bytes hold no Escape.
+                    _ => Scanning::Text,
+                };
+                None
+            }
+            Scanning::Private => match byte {
+                b'0'..=b'9' => {
+                    self.number = self
+                        .number
+                        .saturating_mul(10)
+                        .saturating_add(u16::from(byte - b'0'));
+                    None
+                }
+                b';' => {
+                    self.paste |= self.number == 2004;
+                    self.number = 0;
+                    None
+                }
+                b'h' | b'l' => {
+                    self.state = Scanning::Text;
+                    (self.paste || self.number == 2004).then_some(if byte == b'h' {
+                        Mark::PasteOn
+                    } else {
+                        Mark::PasteOff
+                    })
+                }
+                ESC => {
+                    self.state = Scanning::Escape;
+                    None
+                }
+                _ => {
+                    self.state = Scanning::Text;
+                    None
+                }
+            },
+            Scanning::Osc => match byte {
+                0x07 => {
+                    self.state = Scanning::Text;
+                    self.osc_mark()
+                }
+                ESC => {
+                    self.state = Scanning::OscEscape;
+                    None
+                }
+                // CAN and SUB end it unread.
+                0x18 | 0x1a => {
+                    self.state = Scanning::Text;
+                    None
+                }
+                _ => {
+                    if let Some(slot) = self.osc.get_mut(self.len) {
+                        *slot = byte;
+                        self.len += 1;
+                    }
+                    None
+                }
+            },
+            Scanning::OscEscape => {
+                if byte == b'\\' {
+                    self.state = Scanning::Text;
+                    self.osc_mark()
+                } else {
+                    self.state = Scanning::Escape;
+                    self.step(byte)
+                }
+            }
+        }
+    }
+
+    fn osc_mark(&self) -> Option<Mark> {
+        if self.len < self.osc.len() {
+            return None;
+        }
+        let [b'1', b'3', b'3', b';', kind] = self.osc else {
+            return None;
+        };
+        match kind {
+            b'A' | b'B' => Some(Mark::Prompt),
+            b'C' => Some(Mark::Ran),
+            b'D' => Some(Mark::Done),
+            _ => None,
+        }
+    }
+}
+
+/// How the shell's line editor shows that it reads a line and that it
+/// took one, learned from the shell, the strongest sign seen kept: what
+/// tells its prompt from a command it runs that has the terminal (`read`,
+/// `$(head -n1)`), and a line it ran from one it kept.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Editor {
+    /// None seen: the terminal's own line (dash), a prompt whenever the
+    /// shell has the terminal. An Enter is taken to run the line once the
+    /// shell answers it with output (`Line`).
+    #[default]
+    None,
+    /// The terminal out of its canonical mode while it reads (mksh, ksh,
+    /// yash, PowerShell, bash without bracketed paste). An Enter as with
+    /// `None`.
+    Raw,
+    /// Bracketed paste on while it reads, turned off when it takes the
+    /// line (bash, zsh): learned once an Enter was answered so and the
+    /// editor showed it again. An Enter runs the line once it is turned
+    /// off after it.
+    Paste,
+    /// The shell's own marks (`OSC 133`: fish 4, an integration): its
+    /// prompt drawn while nothing runs, and a line run said (`C`).
+    /// Learned as `Paste` is.
+    Marks,
+}
+
+/// The line at the shell's prompt, as the keys sent for the user left it
+/// (keys, pastes, paths typed by `ui.terminal_paths`), and the plugin's
+/// own `cd`s: what was typed since the last line the shell ran, or since
+/// Ctrl+C. Keys sent while the shell does not read its line (a program has
+/// the terminal or the alternate screen, a command reads) are the
+/// program's, and are not looked at.
+///
+/// An Enter empties the line only once the shell is seen to run it, as its
+/// `Editor` shows: an Enter that only took a completion or a search (fish's
+/// pager, zsh's menu), or opened a line more (Alt+Enter in zsh and fish, an
+/// open block in fish) leaves it typed. Where nothing shows it (`Raw`,
+/// `None`), an Enter empties it once the shell answered with output, but
+/// one with Alt (Escape before it in the same bytes) and one after Tab,
+/// Shift+Tab, Ctrl+R, Ctrl+S or Ctrl+Space since the last Enter leave it
+/// typed: the next Enter empties it.
+///
+/// An Enter after zsh's push-line (Alt+Q) leaves the prompt typed, as zsh
+/// fills it again with the line pushed; bash's Ctrl+O and zsh's
+/// accept-and-hold (Alt+A) run the line and fill the next prompt, and
+/// leave it typed as any key does.
+#[derive(Debug)]
+pub struct Line {
+    editor: Editor,
+    /// The strongest sign the shell may teach: below `Paste` for
+    /// PowerShell, whose programs run in its own process group, where
+    /// their marks would be taken for its.
+    most: Editor,
+    typed: Typed,
+    /// The last Enter typed, which the shell has not been seen to run yet
+    /// (`Paste`, `Marks`); keys after it leave it unknown.
+    asked: Option<Asked>,
+    /// The last Enter typed, for the shell to show its editor with: kept
+    /// until the editor is seen again, keys or none.
+    taught: Option<Asked>,
+    /// An Enter typed that the shell has not answered yet (`Raw`, `None`).
+    unanswered: bool,
+    /// Tab, Shift+Tab, Ctrl+R, Ctrl+S or Ctrl+Space since the last Enter
+    /// (`Raw`, `None`): what may offer a completion or a search, which an
+    /// Enter takes without running the line.
+    offered: bool,
+    /// The last byte was an Escape: the next is a key with Alt.
+    escape: bool,
+}
+
+/// What the shell had written when an Enter was typed.
+#[derive(Clone, Copy, Debug)]
+struct Asked {
+    let_go: u64,
+    ran: u64,
+    /// Its prompt was marked (`OSC 133`): its bracketed paste is no sign
+    /// (fish turns it off and on around its own code).
+    marked: bool,
+}
+
+/// What was typed since the last line run or Ctrl+C.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Typed {
+    #[default]
+    Nothing,
+    Keys,
+    /// Keys, zsh's push-line among them: the prompt after the line run or
+    /// Ctrl+C is filled again.
+    Pushed,
+}
+
+impl Typed {
+    /// After the line is run or dropped: a line pushed comes back.
+    fn after_line(self) -> Self {
+        match self {
+            Typed::Pushed => Typed::Keys,
+            Typed::Nothing | Typed::Keys => Typed::Nothing,
+        }
+    }
+}
+
+impl Line {
+    /// `most`: the strongest sign the shell may teach (`Editor`).
+    pub fn new(most: Editor) -> Self {
+        Self {
+            editor: Editor::None,
+            most,
+            typed: Typed::Nothing,
+            asked: None,
+            taught: None,
+            unanswered: false,
+            offered: false,
+            escape: false,
+        }
+    }
+
+    /// Whether the line editor reads its line, as its `Editor` shows:
+    /// `raw`, the terminal out of its canonical mode.
+    fn reads(&self, seen: &Seen, raw: bool) -> bool {
+        match self.editor {
+            Editor::Marks => seen.prompt,
+            Editor::Paste => seen.paste,
+            Editor::Raw => raw,
+            Editor::None => true,
+        }
+    }
+
+    /// An Enter typed was run, as the editor shows; and what its answer
+    /// shows of the editor, once the editor reads again.
+    fn answer(&mut self, seen: &Seen) {
+        if let Some(asked) = self.asked {
+            let ran = match self.editor {
+                Editor::Marks => seen.ran > asked.ran,
+                Editor::Paste => seen.let_go > asked.let_go,
+                Editor::Raw | Editor::None => false,
+            };
+            if ran {
+                self.asked = None;
+                self.typed = self.typed.after_line();
+            }
+        }
+        let Some(taught) = self.taught else {
+            return;
+        };
+        let shown = if seen.ran > taught.ran && seen.prompt {
+            Editor::Marks
+        } else if seen.let_go > taught.let_go && seen.paste && !taught.marked {
+            Editor::Paste
+        } else {
+            return;
+        };
+        self.taught = None;
+        self.editor = self.editor.max(shown.min(self.most));
+    }
+
+    /// The shell has the terminal, on the main screen: what its answers
+    /// and the terminal's mode (`raw`) show. Returns whether its line
+    /// editor reads.
+    pub fn look(&mut self, seen: &Seen, raw: bool) -> bool {
+        self.answer(seen);
+        if raw {
+            self.editor = self.editor.max(Editor::Raw.min(self.most));
+        }
+        self.reads(seen, raw)
+    }
+
+    /// Bytes sent to the shell while it has the terminal, on the main
+    /// screen: the user's, or the plugin's `cd` at an empty prompt.
+    pub fn keys(&mut self, bytes: &[u8], seen: &Seen) {
+        self.answer(seen);
+        if self.editor >= Editor::Paste && !self.reads(seen, false) {
+            // A command reads them, or the editor will once it is back.
+            return;
+        }
+        for (at, &byte) in bytes.iter().enumerate() {
+            match byte {
+                b'\r' if at > 0 && bytes[at - 1] == ESC => self.key(),
+                b'\r' => self.enter(seen),
+                0x03 => {
+                    self.typed = self.typed.after_line();
+                    self.asked = None;
+                    self.offered = false;
+                }
+                b'q' | b'Q' if self.escape => {
+                    self.typed = Typed::Pushed;
+                    self.asked = None;
+                }
+                // Shift+Tab, a completion backwards, is `CSI Z`.
+                b'\t' | 0x12 | 0x13 | 0x00 => {
+                    self.key();
+                    self.offered = true;
+                }
+                b'Z' if at >= 2 && bytes[at - 2..at] == [ESC, b'['] => {
+                    self.key();
+                    self.offered = true;
+                }
+                _ => self.key(),
+            }
+            self.escape = byte == ESC;
+        }
+    }
+
+    fn key(&mut self) {
+        if self.typed == Typed::Nothing {
+            self.typed = Typed::Keys;
+        }
+        self.asked = None;
+    }
+
+    fn enter(&mut self, seen: &Seen) {
+        let asked = Asked {
+            let_go: seen.let_go,
+            ran: seen.ran,
+            marked: seen.prompt,
+        };
+        if self.editor >= Editor::Paste {
+            self.asked = Some(asked);
+        } else if self.offered {
+            self.key();
+        } else {
+            self.typed = self.typed.after_line();
+            self.unanswered = true;
+        }
+        self.taught = Some(asked);
+        self.offered = false;
+    }
+
+    /// The shell wrote something: an Enter typed before was read.
+    pub fn wrote(&mut self) {
+        self.unanswered = false;
+    }
+
+    /// Whether the prompt is empty, as far as the keys and the shell's
+    /// answers tell.
+    pub fn is_empty(&self) -> bool {
+        self.typed == Typed::Nothing && (self.editor >= Editor::Paste || !self.unanswered)
+    }
+
+    /// Whether only output tells that an Enter was answered (`Raw`,
+    /// `None`), so the terminal must be still for a while before the
+    /// prompt is taken for empty.
+    pub fn settles_on_output(&self) -> bool {
+        self.editor < Editor::Paste
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What `text`, the shell's output, shows: read in pieces of `piece`
+    /// bytes.
+    fn read(text: &[u8], piece: usize) -> Seen {
+        let seen = Mutex::new(Seen::default());
+        let mut scan = Scan::default();
+        for part in text.chunks(piece) {
+            scan.feed(part, &seen);
+        }
+        *seen.lock()
+    }
+
+    #[test]
+    fn marks_are_read_from_output_in_any_pieces() {
+        let fish = b"\x1b[?2004h\x1b[?2031h\x1b]133;A;click_events=1\x1b\\$ \x1b]133;B\x1b\\\
+            echo a\x1b[?2004l\x1b[?2031l\r\n\x1b]133;C;cmdline_url=echo%20a\x1b\\a\r\n\
+            \x1b]133;D;0\x1b\\\x1b]0;\xc5\x93 title\x07\x1b[?2004h\x1b]133;A\x07$ ";
+        for piece in [1, 2, 3, 7, fish.len()] {
+            let seen = read(fish, piece);
+            assert_eq!(
+                (seen.let_go, seen.paste, seen.ran, seen.prompt),
+                (1, true, 1, true),
+                "{piece}"
+            );
+        }
+        // Modes set together, and others left alone.
+        let seen = read(b"\x1b[?1;2004h\x1b[?20045l\x1b[2004l\x1b[?2004$p", 1);
+        assert_eq!((seen.let_go, seen.paste), (0, true));
+        let seen = seen_after(b"\x1b[?2004;1l");
+        assert_eq!((seen.let_go, seen.paste), (1, false));
+        // A prompt drawn while a line runs (fish's `read`) is not the
+        // shell's; an OSC that only starts so is not one of the marks.
+        let seen = seen_after(b"\x1b]133;C\x07\x1b]133;A\x07read> \x1b]1337;A\x07");
+        assert_eq!((seen.ran, seen.prompt), (1, false));
+        // An Escape that ends an OSC without `\` starts a sequence anew.
+        let seen = seen_after(b"\x1b]0;title\x1b[?2004h");
+        assert!(seen.paste);
+    }
+
+    fn seen_after(text: &[u8]) -> Seen {
+        read(text, text.len())
+    }
+
+    /// A line editor that shows bracketed paste: bash's, zsh's.
+    struct Paste {
+        line: Line,
+        seen: Seen,
+    }
+
+    impl Paste {
+        /// At its first prompt, its editor learned with an Enter run.
+        fn new() -> Self {
+            let mut shell = Self {
+                line: Line::new(Editor::Marks),
+                seen: Seen::default(),
+            };
+            shell.shows(Mark::PasteOn);
+            shell.line.keys(b"\r", &shell.seen);
+            shell.shows(Mark::PasteOff);
+            shell.shows(Mark::PasteOn);
+            assert_eq!(shell.line.editor, Editor::Paste);
+            shell
+        }
+
+        fn shows(&mut self, mark: Mark) {
+            self.seen.apply(mark);
+            self.line.look(&self.seen, true);
+        }
+
+        fn keys(&mut self, bytes: &[u8]) {
+            self.line.keys(bytes, &self.seen);
+        }
+
+        /// The editor takes the line, then reads again.
+        fn runs(&mut self) {
+            self.shows(Mark::PasteOff);
+            assert!(!self.line.look(&self.seen, false), "not reading");
+            self.shows(Mark::PasteOn);
+        }
+
+        fn is_empty(&mut self) -> bool {
+            self.line.look(&self.seen, true) && self.line.is_empty()
+        }
+    }
+
+    #[test]
+    fn a_line_is_empty_once_the_shell_runs_it_or_after_ctrl_c() {
+        let mut shell = Paste::new();
+        assert!(shell.is_empty());
+        shell.keys(b"rm -r build");
+        assert!(!shell.is_empty());
+        // Enter: empty once the editor takes the line.
+        shell.keys(b"\r");
+        assert!(!shell.is_empty(), "not taken yet");
+        shell.runs();
+        assert!(shell.is_empty());
+        // An Enter the editor keeps (a completion, a menu): typed still,
+        // whatever it writes after.
+        shell.keys(b"echo al\t\r");
+        shell.shows(Mark::PasteOn);
+        assert!(!shell.is_empty());
+        // Keys typed after an Enter, before the shell took the line: what
+        // they are is not known.
+        shell.keys(b"\rls");
+        shell.runs();
+        assert!(!shell.is_empty());
+        shell.keys(b"\x03");
+        assert!(shell.is_empty(), "Ctrl+C drops the line");
+        // Alt+Enter, a line more in zsh, and the second Enter: run.
+        shell.keys(b"echo one");
+        shell.keys(b"\x1b\r");
+        shell.keys(b"echo two");
+        assert!(!shell.is_empty());
+        shell.keys(b"\r");
+        shell.runs();
+        assert!(shell.is_empty());
+        // An arrow (the history), Ctrl+O, Alt+A: typed, the line they run
+        // too.
+        for keys in [&b"\x1b[A"[..], b"\x0f", b"\x1ba"] {
+            shell.keys(keys);
+            shell.runs();
+            assert!(!shell.is_empty(), "{keys:?}");
+            shell.keys(b"\x03");
+        }
+    }
+
+    #[test]
+    fn keys_a_command_reads_are_not_the_line() {
+        let mut shell = Paste::new();
+        shell.keys(b"read x\r");
+        shell.shows(Mark::PasteOff);
+        // `read` has the line; the editor does not read.
+        assert!(!shell.is_empty());
+        shell.keys(b"an answer\r");
+        shell.shows(Mark::PasteOn);
+        assert!(shell.is_empty(), "the answer was read's");
+    }
+
+    #[test]
+    fn zsh_push_line_fills_the_prompt_after_the_line_run() {
+        let mut shell = Paste::new();
+        // Alt+Q pushes the line; another is typed and run.
+        shell.keys(b"rm -r build");
+        shell.keys(b"\x1bq");
+        shell.keys(b"ls\r");
+        shell.runs();
+        assert!(!shell.is_empty(), "the line pushed is back");
+        shell.keys(b"\r");
+        shell.runs();
+        assert!(shell.is_empty());
+        // Escape, then the key: the same.
+        shell.keys(b"\x1b");
+        shell.keys(b"Q\r");
+        shell.runs();
+        assert!(!shell.is_empty());
+    }
+
+    #[test]
+    fn fish_marks_tell_a_line_run_from_its_own_code() {
+        let mut line = Line::new(Editor::Marks);
+        let mut seen = Seen::default();
+        let mut shows = |line: &mut Line, marks: &[Mark]| {
+            for &mark in marks {
+                seen.apply(mark);
+            }
+            line.look(&seen, true);
+            seen
+        };
+        let prompt = [Mark::PasteOn, Mark::Prompt, Mark::Prompt];
+        let now = shows(&mut line, &prompt);
+        line.keys(b"echo a\r", &now);
+        shows(&mut line, &[Mark::PasteOff, Mark::Ran, Mark::Done]);
+        assert_eq!(line.editor, Editor::Raw, "learned once it reads again");
+        let now = shows(&mut line, &prompt);
+        assert_eq!(line.editor, Editor::Marks);
+        assert!(line.is_empty());
+        // Tab: fish runs its completions, bracketed paste off; the Enter
+        // in its pager takes one, and no line runs.
+        line.keys(b"echo al\t", &now);
+        let now = shows(&mut line, &[Mark::PasteOff]);
+        line.keys(b"\r", &now);
+        let now = shows(&mut line, &[Mark::PasteOn, Mark::PasteOff, Mark::PasteOn]);
+        assert!(!line.is_empty());
+        // `read`: its prompt, drawn while the line runs, is not the shell's.
+        line.keys(b"\x03read x\r", &now);
+        let now = shows(
+            &mut line,
+            &[Mark::PasteOff, Mark::Ran, Mark::PasteOn, Mark::Prompt],
+        );
+        assert!(!line.look(&now, true), "read's prompt");
+        line.keys(b"an answer\r", &now);
+        let now = shows(
+            &mut line,
+            &[Mark::PasteOff, Mark::Done, Mark::PasteOn, Mark::Prompt],
+        );
+        assert!(line.look(&now, true) && line.is_empty());
+    }
+
+    #[test]
+    fn without_marks_an_enter_after_a_completion_or_with_alt_waits_for_the_next() {
+        // dash, or a shell before its editor is learned.
+        let seen = Seen::default();
+        let mut line = Line::new(Editor::Marks);
+        line.keys(b"rm -r build", &seen);
+        line.keys(b"\r", &seen);
+        assert!(!line.is_empty(), "not answered yet");
+        line.wrote();
+        assert!(line.is_empty());
+        for keys in [
+            &b"echo al\t"[..],
+            b"echo al\x1b[Z",
+            b"\x12echo",
+            b"\x13echo",
+            b"echo \x00",
+        ] {
+            line.keys(keys, &seen);
+            line.keys(b"\r", &seen);
+            line.wrote();
+            assert!(!line.is_empty(), "{keys:?}");
+            line.keys(b"\r", &seen);
+            line.wrote();
+            assert!(line.is_empty(), "{keys:?}");
+        }
+        line.keys(b"echo one\x1b\r", &seen);
+        line.wrote();
+        assert!(!line.is_empty(), "Alt+Enter");
+        // Escape, then Enter apart: vi's command mode takes the line.
+        line.keys(b"\x1b", &seen);
+        line.keys(b"\r", &seen);
+        line.wrote();
+        assert!(line.is_empty());
+    }
+
+    #[test]
+    fn a_sign_the_shell_does_not_show_again_is_not_learned() {
+        // bash without bracketed paste, whose user turns it on and off
+        // with printf: the shell's prompt never shows it.
+        let mut line = Line::new(Editor::Marks);
+        let mut seen = Seen::default();
+        line.look(&seen, true);
+        line.keys(b"printf '\\e[?2004h'\r", &seen);
+        seen.apply(Mark::PasteOn);
+        line.wrote();
+        assert!(line.look(&seen, true));
+        line.keys(b"printf '\\e[?2004l'\r", &seen);
+        seen.apply(Mark::PasteOff);
+        line.wrote();
+        assert!(line.look(&seen, true) && line.is_empty());
+        assert_eq!(line.editor, Editor::Raw);
+        // PowerShell learns nothing from marks: its programs share its
+        // process group.
+        let mut line = Line::new(Editor::Raw);
+        let mut seen = Seen::default();
+        seen.apply(Mark::PasteOn);
+        line.keys(b"python3\r", &seen);
+        seen.apply(Mark::PasteOff);
+        seen.apply(Mark::PasteOn);
+        line.look(&seen, true);
+        assert_eq!(line.editor, Editor::Raw);
+    }
+}

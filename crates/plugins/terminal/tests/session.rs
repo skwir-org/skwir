@@ -84,6 +84,25 @@ impl Shell {
         }
     }
 
+    /// Wait until the screen has not changed for half a second: by then
+    /// the plugin has typed what it would on its own after the shell's
+    /// last output (a look, then `SETTLE`).
+    fn settled(&self) -> Arc<Screen> {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let revision = self.session.revision();
+            let woken = self.woken.recv_timeout(Duration::from_millis(500));
+            if woken.is_err() && self.session.revision() == revision {
+                return self.session.screen();
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the screen never settled:\n{}",
+                text(&self.session.screen())
+            );
+        }
+    }
+
     /// Type `line` once the shell waits at its prompt (`/bin/sh`'s ends in
     /// `$`): typed before, the terminal echoes it at once, and what it
     /// prints follows the prompt on its line (`$ left`), as on a busy
@@ -561,6 +580,17 @@ fn wrapped_fish(root: &Path, fish: &Path) -> PathBuf {
     wrapped(&dir, "fish", fish, &vars, &[])
 }
 
+/// A key with Alt, as the panel sends it.
+fn alt(code: KeyCode) -> Input {
+    Input::Key(Key {
+        code,
+        mods: Mods {
+            alt: true,
+            ..Mods::default()
+        },
+    })
+}
+
 /// A key with Ctrl, as the panel sends it.
 fn ctrl(c: char) -> Input {
     Input::Key(Key {
@@ -635,6 +665,51 @@ fn a_line_typed_runs_where_it_was_typed(root: &Path, program: &Path, ctrl_c: boo
         text(&screen)
     );
     assert_eq!(screen.moved, 0, "the plugin's cds are not the user's");
+    drop(app);
+}
+
+/// Lines typed with Alt+Enter, which zsh and fish take for a line more at
+/// the prompt, are not run by the `cd`'s Enter: the shell follows once the
+/// user's Enter ran them all, where they were typed.
+fn lines_typed_with_alt_enter_run_where_they_were_typed(root: &Path, program: &Path) {
+    let first = root.join("first");
+    let second = root.join("second");
+    std::fs::create_dir_all(&first).unwrap();
+    std::fs::create_dir_all(&second).unwrap();
+    let (app, _plugin) = app_running(root, program.to_str().unwrap());
+    let shell = Shell::open(&app, &first);
+    // A line run first: the shell has shown how its line editor takes one.
+    shell.type_line("echo ready");
+    shell.until("a line run", |s| {
+        has_line(s, "ready") && last_line(s) == "$"
+    });
+    shell
+        .session
+        .send(Input::Text(r#"echo "$PWD"-one"#.to_owned()));
+    shell.session.send(alt(KeyCode::Enter));
+    shell
+        .session
+        .send(Input::Text(r#"echo "$PWD"-two"#.to_owned()));
+    shell.session.send(alt(KeyCode::Enter));
+    shell.session.send(Input::Follow(second.clone()));
+    let screen = shell.settled();
+    assert!(
+        screen.cwd.as_deref() == Some(first.as_path()) && !text(&screen).contains(" cd '"),
+        "held:\n{}",
+        text(&screen)
+    );
+    shell.session.send(Input::Text("\r".to_owned()));
+    let one = format!("{}-one", first.display());
+    let two = format!("{}-two", first.display());
+    let screen = shell.until("the lines run, then the shell following", |s| {
+        has_line(s, &one) && has_line(s, &two) && s.cwd.as_deref() == Some(second.as_path())
+    });
+    assert_eq!(
+        text(&screen).matches(" cd '").count(),
+        1,
+        "{}",
+        text(&screen)
+    );
     drop(app);
 }
 
@@ -713,6 +788,55 @@ fn bash_follows_only_at_an_empty_prompt() {
     a_full_screen_command_is_not_given_the_cd(&root, &wrapped_bash(&root, &bash, inputrc));
 }
 
+/// bash shows bracketed paste at its prompt or never: a command of the
+/// user's that turns it on and off is not taken for its line editor, and
+/// the shell follows at its prompt after. Where it shows it, output that
+/// never stops (a job in the background) does not hold the shell back.
+#[test]
+fn bash_follows_whatever_its_commands_write() {
+    let Some(bash) = bash() else { return };
+    let tmp = home_tempdir();
+    let root = skwir_core::os_path::canonical(tmp.path()).unwrap();
+    let there = root.join("there");
+    std::fs::create_dir_all(&there).unwrap();
+    let program = wrapped_bash(&root, &bash, "set enable-bracketed-paste off\n");
+    let (app, _plugin) = app_running(&root, program.to_str().unwrap());
+    let shell = Shell::open(&app, &root);
+    shell.type_line(r"printf '\033[?2004h'");
+    shell.until("the first run", |s| {
+        last_line(s) == "$" && text(s).matches("printf").count() == 1
+    });
+    shell.type_line(r"printf '\033[?2004l'");
+    shell.until("the second run", |s| {
+        last_line(s) == "$" && text(s).matches("printf").count() == 2
+    });
+    shell.session.send(Input::Follow(there.clone()));
+    shell.until("the shell following", |s| {
+        s.cwd.as_deref() == Some(there.as_path())
+    });
+    drop(app);
+
+    let tmp = home_tempdir();
+    let root = skwir_core::os_path::canonical(tmp.path()).unwrap();
+    let there = root.join("there");
+    std::fs::create_dir_all(&there).unwrap();
+    let program = wrapped_bash(&root, &bash, "");
+    let (app, _plugin) = app_running(&root, program.to_str().unwrap());
+    let shell = Shell::open(&app, &root);
+    shell.type_line("echo ready");
+    shell.until("a line run", |s| {
+        has_line(s, "ready") && last_line(s) == "$"
+    });
+    // A dot every 50 ms for 20 s, longer than `until` waits.
+    shell.type_line("for ((i = 0; i < 400; i++)); do printf .; sleep 0.05; done &");
+    shell.until("the job writing", |s| last_line(s).ends_with(".."));
+    shell.session.send(Input::Follow(there.clone()));
+    shell.until("the shell following while the job writes", |s| {
+        s.cwd.as_deref() == Some(there.as_path())
+    });
+    drop(app);
+}
+
 /// zsh in its emacs keys, and in vi's, which it takes by itself where
 /// `$EDITOR` names vi.
 #[test]
@@ -732,6 +856,13 @@ fn zsh_follows_only_at_an_empty_prompt() {
             &wrapped_zsh(&root, &zsh, vi, ""),
         );
     }
+    // In vi's keys, Escape and Enter take the line: Alt+Enter runs it.
+    let tmp = home_tempdir();
+    let root = skwir_core::os_path::canonical(tmp.path()).unwrap();
+    lines_typed_with_alt_enter_run_where_they_were_typed(
+        &root,
+        &wrapped_zsh(&root, &zsh, false, ""),
+    );
 }
 
 /// In zsh's vi keys, Ctrl+U kills back only to where insert began: a line
@@ -815,6 +946,136 @@ fn fish_follows_only_at_an_empty_prompt() {
     let tmp = home_tempdir();
     let root = skwir_core::os_path::canonical(tmp.path()).unwrap();
     a_suggestion_is_left_to_the_user(&root, &wrapped_fish(&root, &fish));
+    let tmp = home_tempdir();
+    let root = skwir_core::os_path::canonical(tmp.path()).unwrap();
+    lines_typed_with_alt_enter_run_where_they_were_typed(&root, &wrapped_fish(&root, &fish));
+}
+
+/// The screen settled with the shell in `dir`, the line typed `line`, and
+/// `cds` lines of the plugin's on it: what was typed is held.
+fn held(shell: &Shell, dir: &Path, line: &str, cds: usize) {
+    let screen = shell.settled();
+    assert!(
+        screen.cwd.as_deref() == Some(dir)
+            && last_line(&screen) == line
+            && text(&screen).matches(" cd '").count() == cds,
+        "held at {line:?} in {}:\n{}",
+        dir.display(),
+        text(&screen)
+    );
+}
+
+/// An Enter in fish's pagers takes what they offer (a file after Tab, a
+/// line of the history after Ctrl+R) and runs nothing: the line it fills
+/// is left whole, and the shell follows once that line is run. fish says
+/// when it runs a line (OSC 133), and turns bracketed paste off and on
+/// around its completions too.
+#[test]
+fn fish_pagers_enter_runs_no_line() {
+    let Some(fish) = installed("fish", "true", &[]) else {
+        return;
+    };
+    let tmp = home_tempdir();
+    let root = skwir_core::os_path::canonical(tmp.path()).unwrap();
+    let first = root.join("first");
+    let second = root.join("second");
+    std::fs::create_dir_all(&first).unwrap();
+    std::fs::create_dir_all(&second).unwrap();
+    std::fs::write(first.join("alpha1"), "").unwrap();
+    std::fs::write(first.join("alpha2"), "").unwrap();
+    let program = wrapped_fish(&root, &fish);
+    let (app, _plugin) = app_running(&root, program.to_str().unwrap());
+    let shell = Shell::open(&app, &first);
+    let hist = r#"echo "$PWD"-hist"#;
+    shell.type_line(hist);
+    let ran = format!("{}-hist", first.display());
+    shell.until("a line run", |s| has_line(s, &ran) && last_line(s) == "$");
+
+    // Tab shows the files, Tab chooses the first, Enter takes it.
+    shell
+        .session
+        .send(Input::Text(r#"echo "$PWD" al"#.to_owned()));
+    shell.session.send(Input::Text("\t".to_owned()));
+    shell.until("the pager", |s| text(s).contains("alpha2"));
+    shell.session.send(Input::Text("\t".to_owned()));
+    shell.session.send(Input::Text("\r".to_owned()));
+    let taken = r#"$ echo "$PWD" alpha1"#;
+    shell.until("the file taken", |s| last_line(s) == taken);
+    shell.session.send(Input::Follow(second.clone()));
+    held(&shell, &first, taken, 0);
+    shell.session.send(Input::Text("\r".to_owned()));
+    let alpha = format!("{} alpha1", first.display());
+    shell.until("the line run, then the shell following", |s| {
+        has_line(s, &alpha) && s.cwd.as_deref() == Some(second.as_path())
+    });
+
+    // Ctrl+R shows the history, typing narrows it, Enter takes a line.
+    shell.until("the prompt", |s| last_line(s) == "$");
+    shell.session.send(ctrl('r'));
+    shell.session.send(Input::Text("-hist".to_owned()));
+    shell.until("the history", |s| last_line(s) != "$");
+    shell.session.send(Input::Text("\r".to_owned()));
+    let taken = format!("$ {hist}");
+    shell.until("the line taken", |s| last_line(s) == taken);
+    shell.session.send(Input::Follow(first.clone()));
+    held(&shell, &second, &taken, 1);
+    shell.session.send(Input::Text("\r".to_owned()));
+    let ran = format!("{}-hist", second.display());
+    shell.until("the line run, then the shell following", |s| {
+        has_line(s, &ran) && s.cwd.as_deref() == Some(first.as_path())
+    });
+    drop(app);
+}
+
+/// fish keeps reading a block left open, and its `read` draws a prompt of
+/// its own while the line runs: neither is given the `cd`, which waits for
+/// the block to run and for `read` to have its answer.
+#[test]
+fn fish_open_block_and_read_wait_for_their_line() {
+    let Some(fish) = installed("fish", "true", &[]) else {
+        return;
+    };
+    let tmp = home_tempdir();
+    let root = skwir_core::os_path::canonical(tmp.path()).unwrap();
+    let first = root.join("first");
+    let second = root.join("second");
+    std::fs::create_dir_all(&first).unwrap();
+    std::fs::create_dir_all(&second).unwrap();
+    let program = wrapped_fish(&root, &fish);
+    let (app, _plugin) = app_running(&root, program.to_str().unwrap());
+    let shell = Shell::open(&app, &first);
+    shell.type_line("echo ready");
+    shell.until("a line run", |s| {
+        has_line(s, "ready") && last_line(s) == "$"
+    });
+
+    shell.session.send(Input::Text("begin\r".to_owned()));
+    shell
+        .session
+        .send(Input::Text(r#"echo "$PWD"-in"#.to_owned()));
+    shell.session.send(Input::Text("\r".to_owned()));
+    shell.session.send(Input::Follow(second.clone()));
+    let screen = shell.settled();
+    assert!(
+        screen.cwd.as_deref() == Some(first.as_path()) && !text(&screen).contains(" cd '"),
+        "held in the block:\n{}",
+        text(&screen)
+    );
+    shell.session.send(Input::Text("end\r".to_owned()));
+    let ran = format!("{}-in", first.display());
+    shell.until("the block run, then the shell following", |s| {
+        has_line(s, &ran) && s.cwd.as_deref() == Some(second.as_path())
+    });
+
+    shell.type_line(r#"read x; echo "got=[$x]""#);
+    shell.until("read's prompt", |s| last_line(s) == "read>");
+    shell.session.send(Input::Follow(first.clone()));
+    held(&shell, &second, "read>", 1);
+    shell.session.send(Input::Text("an answer\r".to_owned()));
+    shell.until("read answered, then the shell following", |s| {
+        has_line(s, "got=[an answer]") && s.cwd.as_deref() == Some(first.as_path())
+    });
+    drop(app);
 }
 
 /// A shell that suggests the rest of a line (fish, zsh-autosuggestions)

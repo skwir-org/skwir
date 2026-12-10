@@ -16,6 +16,8 @@ rustix = { workspace = true, features = ["termios", "process"] }
 tracing.workspace = true
 # The VT engine (ADR-019): parsing, the grid and its history, the pty.
 alacritty_terminal = { version = "0.26", default-features = false }
+# The engine's own poller, which its pty trait names (`Watched`).
+polling = "3.12"
 
 [dev-dependencies]
 tempfile.workspace = true

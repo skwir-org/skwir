@@ -1,14 +1,15 @@
 //! The terminal and the pane shown keep to the same folder, as in Dolphin.
 //!
 //! Pane to terminal: when the pane goes elsewhere, the plugin types a `cd`
-//! for the user, but only at an empty prompt (`Line`): the shell itself
-//! has the terminal (its process group is the foreground one; a `cd`
-//! typed into an editor would be text in a file), nothing has been typed
-//! there since the user's last Enter or Ctrl+C, and its line editor reads
-//! (the session's `at_prompt`). A line the user typed and did not run is
-//! never edited: the folder the pane went to is held (`Follow::wanted`)
-//! and typed once that line is run or cleared, as one asked for while a
-//! program runs is caught up with when the shell has the terminal back.
+//! for the user, but only at an empty prompt (`prompt::Line`, the
+//! session's `at_prompt`): the shell itself has the terminal (its process
+//! group is the foreground one; a `cd` typed into an editor would be text
+//! in a file), its line editor reads, and nothing has been typed there
+//! since the last line it ran, or Ctrl+C. A line the user typed and did
+//! not run is never edited: the folder the pane went to is held
+//! (`Follow::wanted`) and typed once that line is run or cleared, as one
+//! asked for while a program runs is caught up with when the shell has
+//! the terminal back.
 //!
 //! Terminal to pane: after the shell's output, the plugin reads the shell's
 //! working directory from the system (`/proc/<pid>/cwd`: no shell
@@ -111,16 +112,18 @@ pub fn word(family: Family, path: &Path) -> Option<String> {
 /// space first, which keeps it out of the history of shells that honour
 /// that. `None` for a path a shell line cannot carry (`word`).
 ///
-/// Typed only at a prompt the user left empty (`Line`), so nothing the
-/// user typed is there. Before the `cd`, Ctrl+E Ctrl+U (End Ctrl+U for
-/// bash, whose vi insert mode types Ctrl+E as text) clears what the shell
-/// filled the prompt with itself (zsh's push-line, a `print -z`) in emacs
-/// keys; zsh's vi keys kill only back to where insert began, which leaves
-/// such a line (ADR-019's limits). At an empty prompt they do nothing in
-/// either. PowerShell's line, typed on Unix alone, is the `Set-Location`
-/// alone: Escape is a prefix of its emacs keys there. Off Unix nothing is
-/// typed yet, as who has the terminal is not known there (ADR-035);
-/// `cmd`'s line keeps the Escape that clears it.
+/// Typed only at a prompt the user left empty (`prompt::Line`), so
+/// nothing the user typed at it is there. Before the `cd`, Ctrl+E Ctrl+U
+/// (End Ctrl+U for bash, whose vi insert mode types Ctrl+E as text) clear
+/// what is there all the same: keys typed ahead while a command ran, and
+/// what the shell filled the prompt with itself (zsh's push-line, a
+/// `print -z`), in emacs keys; zsh's vi keys kill only back to where
+/// insert began, so a prompt zsh filled stays, and runs with the `cd`
+/// (ADR-019's limits). At an empty prompt they do nothing in either.
+/// PowerShell's line, typed on Unix alone, is the `Set-Location` alone:
+/// Escape is a prefix of its emacs keys there. Off Unix nothing is typed
+/// yet, as who has the terminal is not known there (ADR-035); `cmd`'s
+/// line keeps the Escape that clears it.
 pub fn cd_line(family: Family, dir: &Path) -> Option<Vec<u8>> {
     let dir = word(family, dir)?;
     let line = match family {
@@ -130,71 +133,6 @@ pub fn cd_line(family: Family, dir: &Path) -> Option<Vec<u8>> {
         Family::Cmd => format!("\x1b cd /d {dir}\r"),
     };
     Some(line.into_bytes())
-}
-
-/// The line at the shell's prompt, as the keys the plugin sent for the
-/// user while the shell had the terminal left it: empty after an Enter or
-/// Ctrl+C, typed after any other key, a paste, or paths typed
-/// (`ui.terminal_paths`); of bytes holding an Enter, what follows the last
-/// one decides. Keys sent while a program has the terminal are the
-/// program's, and are not looked at.
-///
-/// An Enter after zsh's push-line (Alt+Q) leaves the prompt typed, as zsh
-/// fills it again with the line pushed; bash's Ctrl+O and zsh's
-/// accept-and-hold (Alt+A) run the line and fill the next prompt, and
-/// leave it typed as any key does. An Enter leaves the line waiting for
-/// the shell to answer (with output) before it is empty: until the shell
-/// has read it, a `cd` typed would come after it, read by whatever the
-/// line starts.
-#[derive(Debug, Default)]
-pub struct Line {
-    typed: Typed,
-    /// The last byte was an Escape: the next is a key with Alt.
-    escape: bool,
-    /// An Enter typed that the shell has not answered yet.
-    unanswered: bool,
-}
-
-/// What was typed since the last Enter or Ctrl+C.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum Typed {
-    #[default]
-    Nothing,
-    Keys,
-    /// Keys, zsh's push-line among them: the prompt after the next Enter
-    /// or Ctrl+C is filled again.
-    Pushed,
-}
-
-impl Line {
-    /// Bytes sent to the shell for the user.
-    pub fn keys(&mut self, bytes: &[u8]) {
-        for &byte in bytes {
-            match byte {
-                b'\r' | 0x03 => {
-                    self.typed = match self.typed {
-                        Typed::Pushed => Typed::Keys,
-                        Typed::Nothing | Typed::Keys => Typed::Nothing,
-                    };
-                    self.unanswered |= byte == b'\r';
-                }
-                b'q' | b'Q' if self.escape => self.typed = Typed::Pushed,
-                _ if self.typed == Typed::Nothing => self.typed = Typed::Keys,
-                _ => {}
-            }
-            self.escape = byte == 0x1b;
-        }
-    }
-
-    /// The shell wrote something: an Enter typed before was read.
-    pub fn answered(&mut self) {
-        self.unanswered = false;
-    }
-
-    /// Whether the prompt is empty, as far as the keys tell.
-    pub fn is_empty(&self) -> bool {
-        self.typed == Typed::Nothing && !self.unanswered
-    }
 }
 
 /// What the plugin typed and what it saw, to tell the user's `cd` from its
@@ -435,55 +373,6 @@ mod tests {
         // The cd failed (no permission): it is not typed again.
         assert_eq!(follow.shell_at(Path::new("/home"), true), None);
         assert_eq!(follow.moved, 0);
-    }
-
-    #[test]
-    fn a_line_is_empty_after_enter_answered_or_ctrl_c() {
-        let mut line = Line::default();
-        assert!(line.is_empty());
-        line.keys(b"rm -r build");
-        assert!(!line.is_empty());
-        // Enter: empty once the shell answers.
-        line.keys(b"\r");
-        assert!(!line.is_empty(), "not read yet");
-        line.answered();
-        assert!(line.is_empty());
-        // What follows the last Enter decides: a paste of two lines.
-        line.keys(b"echo one\recho two");
-        line.answered();
-        assert!(!line.is_empty());
-        line.keys(b"\x03");
-        assert!(line.is_empty(), "Ctrl+C drops the line");
-        // A bracketed paste, line ends and all, is typed, not run.
-        line.keys(b"\x1b[200~echo one\recho two\r\x1b[201~");
-        line.answered();
-        assert!(!line.is_empty());
-        line.keys(b"\x03");
-        // An arrow (the history), Ctrl+O, Alt+A: typed.
-        for keys in [&b"\x1b[A"[..], b"\x0f", b"\x1ba"] {
-            let mut line = Line::default();
-            line.keys(keys);
-            assert!(!line.is_empty(), "{keys:?}");
-        }
-    }
-
-    #[test]
-    fn zsh_push_line_fills_the_prompt_after_the_next_enter() {
-        let mut line = Line::default();
-        // Alt+Q pushes the line; another is typed and run.
-        line.keys(b"rm -r build");
-        line.keys(b"\x1bq");
-        line.keys(b"ls\r");
-        line.answered();
-        assert!(!line.is_empty(), "the line pushed is back");
-        line.keys(b"\r");
-        line.answered();
-        assert!(line.is_empty());
-        // Escape, then the key: the same.
-        line.keys(b"\x1b");
-        line.keys(b"Q\r");
-        line.answered();
-        assert!(!line.is_empty());
     }
 
     #[test]

@@ -11,6 +11,7 @@
 mod follow;
 mod keys;
 mod links;
+mod prompt;
 mod screen;
 mod session;
 

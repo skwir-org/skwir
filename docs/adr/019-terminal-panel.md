@@ -177,41 +177,67 @@ next. So the plugin no longer edits a line the user typed: it types a
 `cd` only at an empty prompt, and holds the folder until there is one.
 
 - An empty prompt (the session's `at_prompt`): the shell's process group
-  has the terminal, and no full-screen program the alternate screen;
-  nothing has been typed there since the user's last
-  Enter or Ctrl+C (`follow::Line`, from every byte sent for the user
-  while the shell has the terminal: keys, pastes, `ui.terminal_paths`;
-  of bytes holding an Enter, what follows the last one decides; an Enter
-  after zsh's push-line, Alt+Q, leaves the prompt typed, as zsh fills it
-  again, and bash's Ctrl+O and zsh's Alt+A, which run the line and fill
-  the next prompt, are keys like any other); the shell has answered the
-  last Enter with output; its line editor reads, as it showed at its
-  prompts (bracketed paste on: bash, zsh, fish; else the terminal out of
-  its canonical mode: mksh, ksh, yash, PowerShell; a shell with no line
-  editor, dash, whenever it has the terminal); and the terminal has been
-  still for 100 ms (`SETTLE`), so the shell has done what follows the
-  Enter it answered (its line editor letting the terminal go, a program
-  taking it), which a look between the two would miss.
+  has the terminal, on the main screen (a full-screen program has the
+  alternate one); its line editor reads; and nothing is typed there
+  since the last line the shell ran, or Ctrl+C (`prompt::Line`).
+- How the line editor shows that it reads and that it ran a line is
+  learned from the shell (`prompt::Editor`), the strongest sign kept:
+  - Its own marks (OSC 133, which fish 4 writes, as does a shell
+    integration): a line is run once `C` follows its Enter, and the
+    editor reads while its prompt (`A`, `B`) is drawn and no line runs
+    (fish's `read` draws its prompt while one does).
+  - Bracketed paste (bash, zsh): the line editor turns it off as it
+    takes a line, on as it reads again; a line is run once it is turned
+    off after its Enter. fish turns it off and on around code of its own
+    too (a completion, an abbreviation, Alt+Enter), its line kept: there
+    only its marks tell.
+  - The marks are read in the shell's output as it passes to the engine
+    (`prompt::Scan`, in the pty the event loop reads, `Watched`), so
+    none blinks by between two looks. A sign is learned once an Enter
+    was answered so and the editor then showed that it reads: a command
+    that writes one (`printf`) does not teach it. PowerShell, whose
+    programs run in its own process group, learns none.
+  - Neither shown (mksh, ksh, yash, PowerShell and bash without
+    bracketed paste, by the terminal out of its canonical mode; dash,
+    with no line editor, whenever it has the terminal): an Enter is
+    taken to run the line once the shell answers it with output and the
+    terminal is then still for 100 ms (`SETTLE`), so the shell has done
+    what follows it (its line editor letting the terminal go, a program
+    taking it). But one with Alt (Escape before it in the same bytes),
+    and one after Tab, Shift+Tab, Ctrl+R, Ctrl+S or Ctrl+Space since the
+    last Enter (what may offer a completion or a search), count as keys:
+    the next Enter empties the line.
+- What is typed: every byte sent for the user (keys, pastes,
+  `ui.terminal_paths`) while the line editor reads them; keys sent while
+  a program has the terminal or the alternate screen, or a command reads
+  (`read`), are not the line's, so quitting `less` with `q` or answering
+  a `read` holds nothing. An Enter that only took what the editor
+  offered (fish's pagers, after Tab or Ctrl+R; zsh's menu selection) or
+  opened a line more (Alt+Enter in zsh and fish; an open block in fish)
+  leaves the line typed. An Enter after zsh's push-line (Alt+Q) leaves
+  the next prompt typed, as zsh fills it again; bash's Ctrl+O and zsh's
+  Alt+A, which run the line and fill the next prompt, are keys like any
+  other.
+- The `cd` waits 100 ms after the user's last key (a Ctrl+C), for the
+  shell to act on it; where the shell shows its marks, its output delays
+  nothing, so a job writing in the background does not hold it back.
 - Otherwise the pane's folder is held (`Follow::wanted`), as while a
   program has the terminal, and typed once the prompt is empty again:
-  after the user's Enter, once what it ran has ended, or after Ctrl+C.
-  The user's line runs in the folder where it was typed. A line that
-  moves the shell is the user's: the pane follows it there, and the
+  after the user's line is run, once what it ran has ended, or after
+  Ctrl+C. The user's line runs in the folder where it was typed. A line
+  that moves the shell is the user's: the pane follows it there, and the
   folder held is forgotten.
-- Keys sent while a program has the terminal are the program's and hold
-  nothing: quitting `less` with `q` does not keep the shell from
-  following.
 - The keys: End then Ctrl+U for bash (readline takes End in its emacs
   and vi insert modes; vi's types Ctrl+E as text), Ctrl+E then Ctrl+U
   for the others, then ` cd '<dir>'` and Enter. At an empty prompt they
-  kill nothing the user typed, in emacs keys or vi's (zsh's vi keys type
-  Ctrl+E as text, which Ctrl+U takes back); in emacs keys they clear a
-  prompt the shell filled again itself (zsh's push-line, `print -z`). No
-  mark, no yank: the kill ring stays the user's, and nothing waits for
-  the next prompt. PowerShell's line is the `Set-Location` alone: it is
-  typed on Unix only, where Escape is a prefix of its emacs keys (who
-  has the terminal is not known on Windows yet, so nothing is typed
-  there; `cmd`'s line keeps its Escape).
+  kill nothing, in emacs keys or vi's (zsh's vi keys type Ctrl+E as
+  text, which Ctrl+U takes back). No mark, no yank: the kill ring stays
+  the user's, and nothing waits for the next prompt. The `cd` is the
+  line's until the shell runs it. PowerShell's line is the
+  `Set-Location` alone: it is typed on Unix only, where Escape is a
+  prefix of its emacs keys (who has the terminal is not known on
+  Windows yet, so nothing is typed there; `cmd`'s line keeps its
+  Escape).
 - A volume let go of (ADR-149) is left only at an empty prompt too, at
   once while it settles, and never held: a shell with a line typed, as
   one running a program, keeps its folder, and the volume may be
@@ -221,33 +247,45 @@ This keeps the line rather than putting it back after the folder
 changes, as the user asked: it runs where it was typed, unedited, and
 the shell follows once it is run or cleared.
 
-Limits, each tried on a pseudo-terminal:
+Where a line is edited after all, each tried on a pseudo-terminal:
 
-- An Enter that leaves the shell at a continuation prompt (an open
-  block, a quote) counts as an empty line: the `cd` becomes a line of
-  the block. Only a shell's prompt marks (OSC 133, which fish 4 emits)
-  could tell; that is left for later.
-- A command the user's Enter starts that reads with the shell's own line
-  editor (fish's `read`, bash's `read -e`, ksh93's `read`, PowerShell's
+- Keys typed ahead while a command ran, which the shell reads at its
+  next prompt, are not seen: Ctrl+U clears them into the kill ring
+  before the `cd`.
+- A prompt the shell filled itself (zsh's `print -z`, a widget): its
+  emacs keys clear it; in zsh's vi keys, which zsh takes by itself where
+  `$EDITOR` names vi, Ctrl+U kills only back to where insert began, so
+  the `cd` joins that line, which runs. In emacs keys, a prompt filled
+  with several lines keeps all but the last, which run before the `cd`.
+- A continuation prompt in bash and zsh (an open block, a quote): their
+  line editor takes the line and reads again, so it counts as empty and
+  the `cd` becomes a line of the block. fish keeps reading there; a
+  shell integration's marks would tell in bash and zsh.
+
+Other limits:
+
+- A command the user's line starts that reads with the shell's own line
+  editor (bash's `read -e`, zsh's `vared`, ksh93's `read`, PowerShell's
   `Read-Host`), in a shell showing no bracketed paste one that reads
   keys one by one (`read -n 1`), and in dash any `read` or `$(…)`,
-  looks like the prompt: it gets the `cd` as its line, as it did before.
-  Those that read the terminal's line (bash's and zsh's `read`,
-  `$(head -n1)`) wait for the prompt, as do zsh's `read -q` and bash's
-  `read -n 1` where the shell shows bracketed paste.
-- In zsh's vi keys, which zsh takes by itself where `$EDITOR` names vi,
-  Ctrl+U kills only back to where insert began: a prompt zsh filled
-  again itself (`print -z`, a widget) is not cleared, and the `cd` joins
-  that line, which runs. In its emacs keys, a prompt it filled with
-  several lines keeps all but the last, which run before the `cd`.
+  looks like the prompt: it gets the `cd` as its line. Those that read
+  the terminal's line (bash's and zsh's `read`, `$(head -n1)`), fish's
+  `read`, zsh's `read -q` and bash's `read -n 1` where the shell shows
+  bracketed paste wait for the prompt.
 - PowerShell runs its programs in its own process group: one that reads
   the terminal out of its canonical mode on the main screen (ssh, a
-  REPL) looks like its prompt and gets the `cd`, as before. A
-  full-screen program, on the alternate screen, never does, whatever
-  the shell.
-- Keys typed ahead while a program runs, which the shell reads once it
-  ends, are not seen: the `cd` clears them into the kill ring.
+  REPL) looks like its prompt and gets the `cd`. A full-screen program,
+  on the alternate screen, never does, whatever the shell.
+- A sign the shell stops showing (bracketed paste turned off in bash or
+  zsh, `exec` into a shell without it) leaves its prompt looking like a
+  command that reads, and the shell follows no more in that session. A
+  sign dropped is not told from such a command (bash's `read` after a
+  prompt looks as dash's prompt after `exec dash`), which would get the
+  `cd` again if the sign were let go of.
+- Where neither marks nor bracketed paste show, output that never stops
+  (a job writing in the background at least every 100 ms) holds the
+  `cd` back while it writes.
 - A line emptied with its own keys (Ctrl+U, Backspace) counts as typed
-  until Enter or Ctrl+C.
+  until it is run or Ctrl+C.
 - dash drops the line it reads after a Ctrl+C at its prompt, a `cd`
   included.

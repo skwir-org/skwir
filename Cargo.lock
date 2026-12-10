@@ -10666,6 +10666,7 @@ dependencies = [
  "alacritty_terminal",
  "anyhow",
  "parking_lot 0.12.5",
+ "polling",
  "rustix",
  "skwir-core",
  "skwir-platform",

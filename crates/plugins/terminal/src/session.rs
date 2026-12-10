@@ -2,7 +2,8 @@
 //! screen, and the thread that answers the UI.
 //!
 //! Three threads, none of them the UI's. The engine's event loop reads the
-//! shell's output and parses it into the grid. This session's thread takes
+//! shell's output, reads in it the marks the shell's line editor writes
+//! (`Watched`), and parses it into the grid. This session's thread takes
 //! what the UI sent (keys, text, the wheel, the pointer, a new size), and
 //! after output publishes a new [`Screen`] and wakes the app; at most one
 //! screen per [`INTERVAL`], so a flood of output costs the UI a frame per
@@ -16,7 +17,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use alacritty_terminal::event::{Event, EventListener, WindowSize};
+use alacritty_terminal::event::{Event, EventListener, OnResize, WindowSize};
 use alacritty_terminal::event_loop::{EventLoop, EventLoopSender, Msg};
 use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::index::{Column, Line, Point, Side};
@@ -24,9 +25,10 @@ use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::sync::FairMutex;
 use alacritty_terminal::term::test::TermSize;
 use alacritty_terminal::term::{Config, Osc52, Term, TermMode};
-use alacritty_terminal::tty;
+use alacritty_terminal::tty::{self, EventedPty, EventedReadWrite};
 use alacritty_terminal::vte::ansi::{ClearMode, Handler};
 use parking_lot::{Condvar, Mutex, RwLock};
+use polling::{Event as Interest, PollMode, Poller};
 use skwir_core::location::Waker;
 use skwir_core::terminal::{
     At, Input, Key, KeyCode, Mods, Palette, Screen, Size, Spawn, TerminalSession, Unit,
@@ -35,6 +37,7 @@ use skwir_core::words;
 use skwir_core::words::Name;
 
 use crate::follow::{self, Follow};
+use crate::prompt::{self, Editor};
 use crate::{keys, links, screen};
 
 /// What the session keeps to ask who has the terminal: the controller's
@@ -53,11 +56,13 @@ const HIDDEN_INTERVAL: Duration = Duration::from_millis(250);
 /// it floods in, every word of every new line would be a path to check.
 /// Once it pauses, the screen is published again with them.
 const QUIET: Duration = Duration::from_millis(60);
-/// How long the terminal must be still (nothing written, nothing typed)
-/// before a `cd` is typed at what looks like an empty prompt: the shell
-/// has done what follows an Enter it answered (its line editor leaving the
-/// terminal, a program taking it), which a look between the two would
-/// miss.
+/// How long after the last key a `cd` may be typed at what looks like an
+/// empty prompt: the shell has done what the key asked (Ctrl+C), which a
+/// look between the two would miss. Where only output tells that an Enter
+/// was answered (`prompt::Line::settles_on_output`), the terminal must be
+/// still that long, nothing written either: the shell has done what
+/// follows the Enter (its line editor leaving the terminal, a program
+/// taking it).
 const SETTLE: Duration = Duration::from_millis(100);
 
 /// How a terminal is started, from the plugin's settings.
@@ -165,6 +170,78 @@ impl EventListener for Listener {
             | Event::CursorBlinkingChange
             | Event::Bell => {}
         }
+    }
+}
+
+/// The shell's side of the pseudo-terminal, as the engine's event loop
+/// reads it: what the shell writes is read for its line editor's marks
+/// (`prompt::Scan`) as it passes, just before the engine parses it, so
+/// none is missed between two looks.
+struct Watched {
+    pty: tty::Pty,
+    scan: prompt::Scan,
+    seen: Arc<Mutex<prompt::Seen>>,
+}
+
+impl std::io::Read for Watched {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let read = self.pty.reader().read(buf)?;
+        self.scan.feed(&buf[..read], &self.seen);
+        Ok(read)
+    }
+}
+
+impl EventedReadWrite for Watched {
+    type Reader = Self;
+    type Writer = <tty::Pty as EventedReadWrite>::Writer;
+
+    /// The pty's sources, which this holds for as long as they are
+    /// registered: the caller's promise that they outlive their
+    /// registration holds for them, and is passed on.
+    // Unsafe because alacritty's trait declares it so; it forwards the
+    // call unchanged to the pty this owns.
+    #[allow(unsafe_code)]
+    unsafe fn register(
+        &mut self,
+        poll: &Arc<Poller>,
+        interest: Interest,
+        mode: PollMode,
+    ) -> std::io::Result<()> {
+        // SAFETY: as above; the sources are the pty's, not this.
+        unsafe { self.pty.register(poll, interest, mode) }
+    }
+
+    fn reregister(
+        &mut self,
+        poll: &Arc<Poller>,
+        interest: Interest,
+        mode: PollMode,
+    ) -> std::io::Result<()> {
+        self.pty.reregister(poll, interest, mode)
+    }
+
+    fn deregister(&mut self, poll: &Arc<Poller>) -> std::io::Result<()> {
+        self.pty.deregister(poll)
+    }
+
+    fn reader(&mut self) -> &mut Self {
+        self
+    }
+
+    fn writer(&mut self) -> &mut Self::Writer {
+        self.pty.writer()
+    }
+}
+
+impl EventedPty for Watched {
+    fn next_child_event(&mut self) -> Option<tty::ChildEvent> {
+        self.pty.next_child_event()
+    }
+}
+
+impl OnResize for Watched {
+    fn on_resize(&mut self, size: WindowSize) {
+        self.pty.on_resize(size);
     }
 }
 
@@ -402,6 +479,12 @@ pub(crate) fn open(
         .as_deref()
         .and_then(|program| Path::new(program).file_name())
         .map(|name| name.to_string_lossy().into_owned());
+    let seen = Arc::new(Mutex::new(prompt::Seen::default()));
+    let pty = Watched {
+        pty,
+        scan: prompt::Scan::default(),
+        seen: Arc::clone(&seen),
+    };
     let event_loop = EventLoop::new(
         Arc::clone(&term),
         Listener(Arc::clone(&shared)),
@@ -423,8 +506,15 @@ pub(crate) fn open(
         follow_on: Arc::clone(&options.follow),
         cwd: Some(spawn.dir.clone()),
         follow: Follow::starting_in(spawn.dir),
-        line: follow::Line::default(),
-        editor: Editor::default(),
+        // PowerShell runs its programs in its own process group: a mark
+        // one writes would be taken for its line editor's.
+        line: prompt::Line::new(if family == Some(follow::Family::PowerShell) {
+            Editor::Raw
+        } else {
+            Editor::Marks
+        }),
+        seen,
+        keyed: Instant::now(),
         stirred: Instant::now(),
         recheck: None,
         // A path found to lead somewhere is a link more to publish.
@@ -459,28 +549,12 @@ fn last_written<T>(term: &Term<T>) -> Line {
     line
 }
 
-/// The strongest sign seen that the shell's line editor reads a line,
-/// learned from the shell at its prompts: what tells its prompt from a
-/// command it runs that has the terminal (`read`, `$(head -n1)`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
-enum Editor {
-    /// None seen: the terminal's own line (dash), a prompt whenever the
-    /// shell has the terminal.
-    #[default]
-    None,
-    /// The terminal out of its canonical mode while it reads (mksh, ksh,
-    /// yash, PowerShell, bash without bracketed paste).
-    Raw,
-    /// Bracketed paste on while it reads (bash, zsh, fish), off as soon as
-    /// it takes a line.
-    Paste,
-}
-
 /// Whether the shell waits at an empty prompt, where a `cd` may be typed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Prompt {
     Ready,
-    /// It looks so: ready once the terminal is still until then.
+    /// It looks so: ready then, the last key (or output, where only output
+    /// tells an Enter answered) far enough behind.
     Settling(Instant),
     /// A line is typed, a program has the terminal, or the shell runs a
     /// command.
@@ -496,9 +570,13 @@ struct Worker {
     family: Option<follow::Family>,
     follow_on: Arc<AtomicBool>,
     follow: Follow,
-    /// The prompt's line, as the user's keys left it.
-    line: follow::Line,
-    editor: Editor,
+    /// The prompt's line, as the user's keys and the shell's answers left
+    /// it.
+    line: prompt::Line,
+    /// The marks the shell's line editor wrote, as `Watched` read them.
+    seen: Arc<Mutex<prompt::Seen>>,
+    /// When bytes were last sent for the user: keys, text, a paste.
+    keyed: Instant,
     /// When the terminal last moved: output, or bytes sent to it.
     stirred: Instant,
     /// When to look at the shell again for a folder held while it looked
@@ -533,7 +611,7 @@ impl Worker {
                     pending |= std::mem::take(&mut state.dirty);
                     if let Some(at) = state.wrote.take() {
                         self.stirred = self.stirred.max(at);
-                        self.line.answered();
+                        self.line.wrote();
                     }
                     if state.stopped || !state.inputs.is_empty() {
                         break;
@@ -638,43 +716,38 @@ impl Worker {
     }
 
     /// Whether the shell waits at an empty prompt, where a `cd` may be
-    /// typed: it has the terminal, nothing is typed there (`Line`), its
-    /// line editor reads (as it showed at its prompts: `Editor`), and the
-    /// terminal has been still for `SETTLE`.
+    /// typed: it has the terminal, on the main screen (a full-screen
+    /// program has the alternate one, in the shell's own process group
+    /// too: PowerShell runs its programs there), its line editor reads and
+    /// nothing is typed there, as its marks and the keys tell
+    /// (`prompt::Line`), and the last key was `SETTLE` ago (the terminal
+    /// still that long where only output tells an Enter answered).
     fn at_prompt(&mut self) -> Prompt {
-        // A full-screen program has the alternate screen, in the shell's
-        // own process group too: PowerShell runs its programs there.
-        let mode = self.mode();
-        if !self.shell_has_terminal() || mode.contains(TermMode::ALT_SCREEN) {
+        if !self.at_shell() {
             return Prompt::Busy;
         }
-        let paste = mode.contains(TermMode::BRACKETED_PASTE);
+        let seen = *self.seen.lock();
         let raw = self.terminal_raw();
-        // PowerShell's line editor shows no bracketed paste; a program it
-        // runs that does (a REPL) is not its prompt.
-        let shows_paste = self.family != Some(follow::Family::PowerShell);
-        let sign = if paste && shows_paste {
-            Editor::Paste
-        } else if raw {
-            Editor::Raw
-        } else {
-            Editor::None
-        };
-        self.editor = self.editor.max(sign);
-        let reads = match self.editor {
-            Editor::Paste => paste,
-            Editor::Raw => raw,
-            Editor::None => true,
-        };
-        if !reads || !self.line.is_empty() {
+        if !self.line.look(&seen, raw) || !self.line.is_empty() {
             return Prompt::Busy;
         }
-        let still = self.stirred + SETTLE;
+        let since = if self.line.settles_on_output() {
+            self.stirred
+        } else {
+            self.keyed
+        };
+        let still = since + SETTLE;
         if Instant::now() < still {
             Prompt::Settling(still)
         } else {
             Prompt::Ready
         }
+    }
+
+    /// Whether the shell's process group has the terminal and the main
+    /// screen shows: the keys sent go to the shell.
+    fn at_shell(&self) -> bool {
+        self.shell_has_terminal() && !self.mode().contains(TermMode::ALT_SCREEN)
     }
 
     /// Look again once the shell may be at its prompt, for a folder held.
@@ -686,12 +759,15 @@ impl Worker {
     }
 
     /// Send `bytes` to the shell for the user: keys, text, a paste. While
-    /// the shell has the terminal they are its line's.
+    /// the shell has the terminal on the main screen, they may be its
+    /// line's (`prompt::Line::keys`).
     fn type_for_user(&mut self, bytes: Vec<u8>) {
-        if self.shell_has_terminal() {
-            self.line.keys(&bytes);
+        if self.at_shell() {
+            let seen = *self.seen.lock();
+            self.line.keys(&bytes, &seen);
         }
-        self.stirred = Instant::now();
+        self.keyed = Instant::now();
+        self.stirred = self.keyed;
         self.shared.write(bytes);
         // Emptied without a word from the shell (fish's Ctrl+C at an empty
         // prompt): look again once still.
@@ -706,8 +782,11 @@ impl Worker {
         skwir_platform::process::working_dir(self.pid)
     }
 
+    /// Type a `cd` at an empty prompt: the line's until the shell runs it.
     fn type_cd(&mut self, dir: &std::path::Path) {
         if let Some(line) = self.family.and_then(|family| follow::cd_line(family, dir)) {
+            let seen = *self.seen.lock();
+            self.line.keys(&line, &seen);
             self.stirred = Instant::now();
             self.shared.write(line);
         }
@@ -910,8 +989,9 @@ impl Worker {
             return;
         };
         self.cwd = Some(cwd.clone());
-        // Also learns how its line editor shows that it reads, at each
-        // prompt, for a volume to leave when following is off.
+        // Also reads the shell's answers and learns how its line editor
+        // shows them, at each look, for a volume to leave when following
+        // is off.
         let prompt = self.at_prompt();
         if !self.follow_on.load(Ordering::Relaxed) {
             return;
