@@ -30270,3 +30270,41 @@ its commit was tagged.
   file (its first window in that order), and turns the switch off. Its
   words are drafted in the five languages offered (`just words
   --release` passes; 99483ea0).
+- **The fifth rehearsal** (c7ee2bf1, the release commit with #41;
+  GitHub run 48613860438): every job passed but the native ones.
+  Windows failed the Open With test again (two of the three Windows runs
+  of 0.9.3's commits) and passed run again. The Mac's job was twice taken
+  by no runner (GitHub's "not acquired by Runner", with its notice of
+  capacity limits on macOS arm64), and once failed
+  `lens_folders::a_folder_renamed_keeps_its_place_and_its_selection`
+  ("stays shown, once renamed: {}": the lens showed nothing for a
+  moment), the rename on a Mac of 2026-12-03 seen again after the
+  pairing by number and `RENAME_PARTNER`; it passed on the fifth
+  attempt. Not read (PLAN).
+- **release-check, eighth run** (the rehearsal's): frames-check's slow
+  pass (`SKWIR_SLOW_WORKERS=20-40:3831397018`) drew a tab switch's pane
+  without rows for one frame inside the hold, `(1, 'far.md')×2 →
+  (0, None) → (3, 'a.md')×3`, the empty frame at hold 59, before the
+  hold was past. The step alone with that seed passed 3 of 3
+  (`--only tab`); its cause is not read (PLAN). The ninth run stopped in
+  test-all, the disk full (mold: "Disk full?"): `just prune` freed
+  46 GB. The tenth stopped at bench-check, four measures over budget
+  while another project's build ran at 500 % CPU (load 20): flat100k's
+  first batch 4,479 µs (budget 3,000), its whole listing 133,488 µs
+  (100,000), images10k's first batch 2,537 µs (2,500), a cold thumbnail
+  254 µs (250); alone, three times each: 1,547–2,095, 63,475–79,040,
+  1,723–2,035 and 200–229 µs. The eleventh passed whole in 39 minutes
+  (the builds kept) and stamped c7ee2bf1, which was tagged v0.9.3.
+- **release-build on that tag** stopped at Arch's package, the
+  AppImage, Debian's, Ubuntu's and Fedora's built and tried (45, 38, 37
+  and 37 minutes): the update from 0.9.2 did not print skwir-minimal's
+  `sudo pacman -D --asexplicit skwir-base`, which `try.sh` asked of
+  every update, while its install script says it on an update from
+  before 0.9.2 alone, once, as written on 2026-12-07. 0.9.2's own update
+  came from 0.9.1, where it is said; GitHub's Arch job tries no update
+  (its shallow checkout has no tag before it). The check now asks it on
+  an update from before the table's `since` alone, and silence from it
+  on (`packages.py since`), and a test holds each AUR install script's
+  version to the table's. Tried against that update's log, kept: from
+  0.9.2 the silence passes, from 0.9.1 the same log fails. The tag, not
+  pushed, moved to the fix, rehearsed again.

@@ -1893,8 +1893,13 @@ kept file is not held to its own file.
 - Open With's menu asks the system on a worker before it ranks what it
   knows (`open_with.menu`), so a worker that answers first can make its
   first menu already the system's: `the_menu_fills_in_once_the_system_answered`
-  failed so once on Windows while 0.9.3 was rehearsed (STATUS-LOG,
-  2026-12-10). Rank, then ask: after 0.9.3, as the user chose.
+  failed so on Windows in two of the three runs while 0.9.3 was
+  rehearsed (STATUS-LOG, 2026-12-10). Rank, then ask: after 0.9.3, as
+  the user chose.
+- A folder renamed outside left the lens for a moment on a Mac again
+  (`a_folder_renamed_keeps_its_place_and_its_selection`, 2026-12-10,
+  run 48613860438), after the rename's pairing by number and
+  `RENAME_PARTNER` (2026-12-03): passed run again; not read.
 
 **Phase 7 after the review before 0.9.0** (2026-12-04, at the freeze,
 9c66e764; Phase 7's own status says what was built). The index: texts already kept in the fields' cache for files of a folder made
@@ -2102,7 +2107,10 @@ in its steps (a tab switch is, its two steps allowed apart); nor are
 pictures' thumbnails, which arrive after their folder by design. Under
 load, the slow pass on a debug build now and then drew the folder gone
 to without its rows once the hold was past, the files' side of the hold
-(seen 2026-12-09, not since 02:00 that night; its cause not read).
+(seen 2026-12-09, not since 02:00 that night; its cause not read),
+and once a tab switch drew the tab shown without rows inside the hold
+(2026-12-10, `SKWIR_SLOW_WORKERS=20-40:3831397018`; the step alone
+with that seed passed 3 of 3), its cause not read either.
 `idle-pss` not measured (the window's hold adds no allocation kept; the
 folder left stays drawable up to 300 ms longer than before, its rows'
 marks one frame's). A test program under Wine that says its result and
