@@ -49,6 +49,9 @@ control_not_allowed = the user did not allow this command to run
 # Read by scripts and agents: no window answers. Agents and scripts is a plugin's name; Settings, Plugins is where it is turned on.
 control_not_listening = Skwir is not open, or Agents and scripts is off: open Skwir and turn it on in Settings, Plugins
 
+# An error read by scripts and agents, and in a notice after 'Agents and scripts cannot listen:': on Windows, another user account made the channel's named pipe first, so nothing is said there. In lower case.
+control_not_the_users = another account holds the channel for agents and scripts
+
 # Read by agents and scripts: a command needs files, named in its entries argument (as typed).
 control_nothing_selected = nothing is selected: name the files in `entries`, by absolute path
 

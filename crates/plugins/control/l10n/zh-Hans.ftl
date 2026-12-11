@@ -50,6 +50,9 @@ control_not_allowed = 用户不允许运行此命令
 control_not_listening = Skwir 未打开，或“智能体与脚本”已停用：请打开 Skwir，并在“设置 › 插件”中启用它
 
 # draft
+control_not_the_users = 另一个账户占用了代理和脚本的通道
+
+# draft
 control_nothing_selected = 未选择任何项目：请在 `entries` 中用绝对路径指明文件
 
 # draft

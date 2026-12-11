@@ -30387,3 +30387,33 @@ times in a row, its clippy. The full workflow of 1bab3cb8 had run
 `windows_applications_open_its_types` on GitHub's Windows runner and
 `a_macs_applications_open_its_types` on its Mac: both passed, the first
 time either system's Open With listing ran.
+
+## 2026-12-11: the control channel's pipe is the user's alone on Windows
+
+Parity step 2's first item (AGENTS.md, "Every system"). On Windows the
+window listened for agents and scripts on a named pipe made with
+Windows' default security, which lets every account open it to read,
+and `skwir cmd` and `skwir mcp` spoke to whatever pipe had the name: one
+another account made first was taken for the user's Skwir, which then
+did not listen.
+
+- **The pipe** is named by the user's SID (`skwir-control-<SID>`, no
+  longer `USERNAME`, which a local and a domain account can share), and
+  each instance is made with a DACL whose one entry is the user's: the
+  askpass's and the handover's descriptor, now `windows::pipe::Private`,
+  handed to tokio (`create_with_security_attributes_raw`).
+- **The client** says nothing before it finds the process serving the
+  pipe runs as the user (`windows::pipe::served_by_this_user`, through
+  `GetNamedPipeServerProcessId` and `process_user`, moved from the
+  handover), and opens it for identification alone (tokio's default).
+  A pipe of the name another account made first: the window says
+  "another account holds the channel for agents and scripts", and so
+  does a script, never taken for a window that listens.
+- **Checked:** under Wine, the platform's and control's tests (438
+  passed, 14 skipped), `channel::tests::the_user_s_own_window_is_reached`
+  and `tests/pipe.rs` among them; control's tests on Linux; clippy for
+  Linux and Windows; the catalogs (`--check`, `--release`), the new
+  message drafted in five languages.
+- **Not run:** another account kept out (Wine has one, GitHub's runner
+  one too); the second listener finding the user's own pipe (Wine
+  ignores `FILE_FLAG_FIRST_PIPE_INSTANCE`: for GitHub's Windows job).

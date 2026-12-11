@@ -277,7 +277,7 @@ How the cells were read:
 
 | Feature | Linux | macOS | Windows | Where | Note |
 | --- | --- | --- | --- | --- | --- |
-| Agents and scripts reach the window | built | built | built | `plugins/control/src/channel.rs`; ADR-043 | Windows: any account may open the pipe and the client checks no server; nothing says so |
+| Agents and scripts reach the window | built | built | built | `plugins/control/src/channel.rs`; ADR-043 | Windows: the pipe the user's alone, its client checking the server's account (2026-12-11; Wine keeps no accounts apart) |
 | `skwir cmd` and `skwir mcp` | built | built | compiled only | `skwir/src/cli.rs`, `control/src/client.rs` | Mac: `skwir mcp`'s bridge compiled only |
 | Plugins from outside: discovery, Plugins page | built | built | built | `crates/extend` | |
 | WebAssembly modules | built | built | compiled only | `extend/tests/modules.rs`; ADR-046 | `cfg(not(windows))`: Wasmtime's tests do not run under Wine |
@@ -1095,13 +1095,15 @@ Left:
   for gpui's own) **(5b)**. WARP, Windows' software rasterizer, gets the
   still, as lavapipe does.
 - **Agents and scripts** (ADR-043): on Windows the window listens on a named
-  pipe in the user's name (`plugins/control/src/channel.rs`), tried under
-  Wine (`tests/pipe.rs`), which keeps no accounts apart. Left for Phase 5b's
-  gate: the pipe has Windows' default security, which lets every account
-  open it to read, and a pipe another account created first under that name
-  is taken for Skwir's (the window does not listen, and `skwir mcp` would
-  talk to it). The pipe needs a DACL of the user alone, and the client a
-  check of the server's account (`GetNamedPipeServerProcessId`). On macOS
+  pipe named by the user's SID (`plugins/control/src/channel.rs`), tried
+  under Wine (`tests/pipe.rs`, `channel::tests`), which keeps no accounts
+  apart. Each instance has a DACL of the user alone
+  (`skwir_platform::windows::pipe::Private`, as the askpass's and the
+  handover's), and a client says nothing before it finds the user's own
+  process serving the pipe (`pipe::served_by_this_user`); a pipe another
+  account made first is refused on both sides, never taken for Skwir's
+  (2026-12-11). Another account kept out is not tried anywhere (Wine has
+  one, GitHub's runner one too). On macOS
   the socket is in the user's own `$TMPDIR`, run by the channel's tests on
   GitHub's Mac runner.
 - **Plugins from outside Skwir** (ADR-045, ADR-046): a module runs the same

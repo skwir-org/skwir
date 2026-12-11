@@ -50,6 +50,9 @@ control_not_allowed = l’utente non ha permesso l’esecuzione di questo comand
 control_not_listening = Skwir non è aperto, oppure Agenti e script è disattivato: apri Skwir e attivalo in Impostazioni, Plugin
 
 # draft
+control_not_the_users = un altro account detiene il canale per agenti e script
+
+# draft
 control_nothing_selected = nulla è selezionato: indica i file in `entries`, con percorso assoluto
 
 # draft

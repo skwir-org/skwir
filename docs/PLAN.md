@@ -1749,9 +1749,7 @@ approved:
   misses its accounts); the KDE list of servers and thumbnail sharing
   offered on Linux alone (both do nothing elsewhere); vim's `g c` on
   Windows (`~\.config`); edit-as-buffer saying not yet on Windows (it
-  runs `/bin/sh -c`); the control channel's pipe on Windows (open to
-  every account to read, its client checking no server: a DACL of the
-  user alone and `GetNamedPipeServerProcessId`).
+  runs `/bin/sh -c`).
 - one at a time: the Recent place from Finder's recents and Windows'
   Recent folder (only `recently-used.xbel` is read); files on the
   system's clipboard to and from Finder and Explorer (a paste says
@@ -4295,8 +4293,7 @@ window that downloads.
 **The extension boundary** (Phase 6): the packages carry no module; no
 typed WIT world (payloads are JSON); a module has no network; program
 plugins are isolated on Linux alone (compiled only on macOS, absent on
-Windows, where none runs); the Windows control pipe keeps the system's
-default security.
+Windows, where none runs).
 
 **Other systems,** beside `docs/PORTING.md`: files on the system's
 clipboard on macOS and Windows (ADR-062); Windows changes access by path,
@@ -5157,8 +5154,8 @@ rename-and-move task over MCP that ends in a reviewable plan.
 Left: the packages carry no module (the built-in hex preview stays
 theirs); no typed WIT world (payloads are JSON); a module has no
 network; program isolation is compiled only on macOS and absent on
-Windows, where no program plugin runs; the Windows pipe keeps the
-system's default security (`docs/PORTING.md`). Control stays off by
+Windows, where no program plugin runs; the Windows pipe was the
+system's default security until 2026-12-11 (ADR-043 amended). Control stays off by
 default. A command that only answers (`entries`, `tab.list`,
 `control.status`) is data, which the palette leaves out
 (`Declared::data`, 2026-10-13).

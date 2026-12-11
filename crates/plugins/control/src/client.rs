@@ -74,7 +74,7 @@ pub fn call(
                         note = "Read by scripts: the window running is an older Skwir's, which takes no script's command."
                     )
                 );
-                return Err(error.into());
+                return Err(error);
             }
         };
         let client = ().serve(stream).await?;

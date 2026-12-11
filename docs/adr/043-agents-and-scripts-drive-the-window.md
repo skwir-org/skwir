@@ -8,6 +8,8 @@ endpoints determine authority; request metadata never grants it.
 Amended 2026-11-07 by ADR-122: the windows are one program's, so the
 channel reaches every window; a window's command goes to the window of
 the pane it names, else the active one (`window.list` says which).
+Amended 2026-12-11: on Windows the pipe is the user's alone, and its
+client checks the server's account.
 
 ## Context
 
@@ -75,8 +77,15 @@ shows no plan and keeps a second undo history and settings writer.
 - Socket paths are short (108 bytes Linux, 104 macOS): a deeper runtime
   folder cannot hold the channel, which turning Control on reports
   (`control.status` says why).
-- On Windows the pipe keeps default security and trusts its creator;
-  `docs/PORTING.md` lists what it needs (Phase 5b).
+- On Windows the pipe is the user's alone (2026-12-11): each instance
+  is made with a DACL whose one entry is the user's SID (Windows'
+  default lets every account read it), and is named by that SID. Anyone
+  may make a pipe of a name not taken, so a client says nothing on the
+  pipe before it knows the process serving it runs as the user
+  (`GetNamedPipeServerProcessId`), and opens it so its server may
+  identify the client, never act as it. A pipe another account made
+  first is refused on both sides, "another account holds the channel",
+  never taken for a Skwir that listens.
 - Control costs a thread and a runtime when on, nothing when off.
 - Protocol revisions arrive with `rmcp` updates.
 - Clients show tool names with `__` for dots.

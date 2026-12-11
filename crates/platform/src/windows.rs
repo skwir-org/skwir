@@ -14,7 +14,9 @@ use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, LocalFree};
 use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
 use windows_sys::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser};
 use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
-use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+use windows_sys::Win32::System::Threading::{
+    GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
+};
 use windows_sys::Win32::System::WindowsProgramming::{DRIVE_FIXED, DRIVE_REMOVABLE};
 
 /// The roots of the drives on this machine (`C:\`), local ones only: a
@@ -48,6 +50,28 @@ pub fn user_sid() -> Option<String> {
     // SAFETY: the token just opened, closed once.
     unsafe { CloseHandle(token) };
     sid
+}
+
+/// The user the process `pid` runs as, by their SID; `None` where it
+/// cannot be opened to ask (another user's, or none).
+pub fn process_user(pid: u32) -> Option<String> {
+    // SAFETY: a process id; the handle, if any, closed below.
+    let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if process.is_null() {
+        return None;
+    }
+    let mut token: HANDLE = std::ptr::null_mut();
+    // SAFETY: the process just opened, and an out pointer.
+    let opened = unsafe { OpenProcessToken(process, TOKEN_QUERY, &raw mut token) } != 0;
+    // SAFETY: the process's handle, closed once.
+    unsafe { CloseHandle(process) };
+    if !opened {
+        return None;
+    }
+    let user = token_sid(token);
+    // SAFETY: the token just opened, closed once.
+    unsafe { CloseHandle(token) };
+    user
 }
 
 /// The user `token` names, by their SID: its `TokenUser`.
@@ -527,8 +551,10 @@ pub fn hold(pids: &[u32], held: bool) {
     }
 }
 
-/// Named pipes only the user opens (`crate::askpass`): each instance
-/// made with a DACL naming the user alone, local clients alone.
+/// Named pipes only the user opens (`crate::askpass`, the handover, the
+/// control channel's): each instance made with a DACL naming the user
+/// alone, local clients alone; and a client that says nothing on a pipe
+/// before it knows the user's own process serves it.
 pub mod pipe {
     use std::ffi::OsStr;
     use std::io;
@@ -546,12 +572,95 @@ pub mod pipe {
         FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX,
     };
     use windows_sys::Win32::System::Pipes::{
-        ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
-        PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
+        ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeServerProcessId, PIPE_READMODE_BYTE,
+        PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
     };
 
     /// The size of each way's buffer: a frame of a question or an answer.
     const BUFFER: u32 = 64 * 1024;
+
+    /// What makes a pipe the user's alone: a protected DACL whose one
+    /// entry gives the user all access, as the `SECURITY_ATTRIBUTES` a
+    /// pipe is made with ([`instance`], or tokio's
+    /// `ServerOptions::create_with_security_attributes_raw`). Freed when
+    /// dropped.
+    pub struct Private {
+        descriptor: PSECURITY_DESCRIPTOR,
+        attributes: SECURITY_ATTRIBUTES,
+    }
+
+    impl Private {
+        /// The user's alone, as Windows names them.
+        ///
+        /// # Errors
+        /// When Windows will not say who the user is, or makes no
+        /// descriptor.
+        pub fn new() -> io::Result<Self> {
+            let sid = super::user_sid().ok_or_else(|| {
+                io::Error::other(skwir_core::words!(
+                    windows_no_user = "Windows does not say who the user is",
+                    note = "Why a private channel for scripts and agents cannot be made: Windows did not name the user it is for."
+                ))
+            })?;
+            // Protected, its one entry the user's: all access, for them
+            // alone.
+            let sddl: Vec<u16> = format!("D:P(A;;GA;;;{sid})")
+                .encode_utf16()
+                .chain([0])
+                .collect();
+            let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+            // SAFETY: a NUL-terminated SDDL string, and an out pointer the
+            // system fills with a descriptor it allocated; no size asked.
+            if unsafe {
+                ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                    sddl.as_ptr(),
+                    SDDL_REVISION_1,
+                    &raw mut descriptor,
+                    std::ptr::null_mut(),
+                )
+            } == 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(Private {
+                descriptor,
+                attributes: SECURITY_ATTRIBUTES {
+                    nLength: u32::try_from(std::mem::size_of::<SECURITY_ATTRIBUTES>())
+                        .unwrap_or(u32::MAX),
+                    lpSecurityDescriptor: descriptor,
+                    bInheritHandle: 0,
+                },
+            })
+        }
+
+        /// Its `SECURITY_ATTRIBUTES`, for the call that makes a pipe: good
+        /// while this lives, where it is.
+        pub fn attributes(&mut self) -> *mut std::ffi::c_void {
+            (&raw mut self.attributes).cast()
+        }
+    }
+
+    impl Drop for Private {
+        fn drop(&mut self) {
+            // SAFETY: the descriptor the system allocated, freed once.
+            unsafe { LocalFree(self.descriptor) };
+        }
+    }
+
+    /// Whether the process serving `pipe`, a client's end just opened,
+    /// runs as this user. Anyone may make a pipe of a name not taken, so
+    /// a client says nothing on one before it knows. Who runs the server
+    /// is asked, not whose the pipe is (its owner): Wine makes that the
+    /// user's primary group, Windows the Administrators group for a user
+    /// running elevated; another user's process cannot be opened to ask.
+    pub fn served_by_this_user(pipe: &impl AsRawHandle) -> bool {
+        let mut server = 0u32;
+        // SAFETY: an open pipe's handle, and an out value.
+        let known =
+            unsafe { GetNamedPipeServerProcessId(pipe.as_raw_handle(), &raw mut server) } != 0;
+        let user = super::user_sid();
+        known && user.is_some() && super::process_user(server) == user
+    }
 
     /// A new instance of the pipe `name` (`\\.\pipe\…`), waiting for a
     /// client: the pipe's first where `first` (it fails where one of that
@@ -560,37 +669,7 @@ pub mod pipe {
     /// # Errors
     /// When Windows will not say who the user is, or makes no pipe.
     pub fn instance(name: &OsStr, first: bool) -> io::Result<OwnedHandle> {
-        let sid = super::user_sid()
-            .ok_or_else(|| {
-                io::Error::other(skwir_core::words!(
-                    windows_no_user = "Windows does not say who the user is",
-                    note = "Why a private channel for scripts and agents cannot be made: Windows did not name the user it is for."
-                ))
-            })?;
-        // Protected, its one entry the user's: all access, for them alone.
-        let sddl: Vec<u16> = format!("D:P(A;;GA;;;{sid})")
-            .encode_utf16()
-            .chain([0])
-            .collect();
-        let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
-        // SAFETY: a NUL-terminated SDDL string, and an out pointer the
-        // system fills with a descriptor it allocated; no size asked.
-        if unsafe {
-            ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                sddl.as_ptr(),
-                SDDL_REVISION_1,
-                &raw mut descriptor,
-                std::ptr::null_mut(),
-            )
-        } == 0
-        {
-            return Err(io::Error::last_os_error());
-        }
-        let attributes = SECURITY_ATTRIBUTES {
-            nLength: u32::try_from(std::mem::size_of::<SECURITY_ATTRIBUTES>()).unwrap_or(u32::MAX),
-            lpSecurityDescriptor: descriptor,
-            bInheritHandle: 0,
-        };
+        let mut private = Private::new()?;
         let wide: Vec<u16> = name.encode_wide().chain([0]).collect();
         let alone = if first {
             FILE_FLAG_FIRST_PIPE_INSTANCE
@@ -608,13 +687,10 @@ pub mod pipe {
                 BUFFER,
                 BUFFER,
                 0,
-                &raw const attributes,
+                private.attributes().cast::<SECURITY_ATTRIBUTES>(),
             )
         };
         let failed = io::Error::last_os_error();
-        // SAFETY: the descriptor the system allocated, freed once, after
-        // the call that read it.
-        unsafe { LocalFree(descriptor) };
         if handle == INVALID_HANDLE_VALUE {
             return Err(failed);
         }

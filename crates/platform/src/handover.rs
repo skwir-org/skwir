@@ -2298,17 +2298,13 @@ mod pipe {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::{Duration, Instant};
 
-    use windows_sys::Win32::Foundation::{CloseHandle, ERROR_PIPE_BUSY, HANDLE};
-    use windows_sys::Win32::Security::TOKEN_QUERY;
+    use windows_sys::Win32::Foundation::ERROR_PIPE_BUSY;
     use windows_sys::Win32::Storage::FileSystem::SECURITY_IDENTIFICATION;
     use windows_sys::Win32::System::Pipes::{
         GetNamedPipeClientProcessId, GetNamedPipeServerProcessId, GetNamedPipeServerSessionId,
         PeekNamedPipe,
     };
     use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
-    use windows_sys::Win32::System::Threading::{
-        OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
-    };
     use windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 
     use super::{Gate, NotTaken, Opening, PATIENCE, TakingOver, frame};
@@ -2430,29 +2426,8 @@ mod pipe {
                 && GetNamedPipeServerProcessId(connected.as_raw_handle(), &raw mut server) != 0
         };
         let user = crate::windows::user_sid();
-        (known && theirs == ours && user.is_some() && user_of(server) == user).then_some(server)
-    }
-
-    /// The user the process `pid` runs as, by their SID; `None` where it
-    /// cannot be opened to ask (another user's, or none).
-    pub(super) fn user_of(pid: u32) -> Option<String> {
-        // SAFETY: a process id; the handle, if any, closed below.
-        let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
-        if process.is_null() {
-            return None;
-        }
-        let mut token: HANDLE = std::ptr::null_mut();
-        // SAFETY: the process just opened, and an out pointer.
-        let opened = unsafe { OpenProcessToken(process, TOKEN_QUERY, &raw mut token) } != 0;
-        // SAFETY: the process's handle, closed once.
-        unsafe { CloseHandle(process) };
-        if !opened {
-            return None;
-        }
-        let user = crate::windows::token_sid(token);
-        // SAFETY: the token just opened, closed once.
-        unsafe { CloseHandle(token) };
-        user
+        (known && theirs == ours && user.is_some() && crate::windows::process_user(server) == user)
+            .then_some(server)
     }
 
     enum Waited {
@@ -5024,8 +4999,8 @@ mod windows_tests {
     fn only_a_process_of_this_user_is_handed_launches() {
         let user = crate::windows::user_sid();
         assert!(user.is_some());
-        assert_eq!(pipe::user_of(std::process::id()), user);
-        assert_eq!(pipe::user_of(u32::MAX - 3), None);
+        assert_eq!(crate::windows::process_user(std::process::id()), user);
+        assert_eq!(crate::windows::process_user(u32::MAX - 3), None);
         // The pipe a Skwir taking over serves is found to be its own.
         let pipe = test_pipe();
         let (_, taken) = taker();

@@ -252,11 +252,12 @@ change under a service running as the system.
    (GStreamer reads its plugins once). It plays through the GStreamer the
    package carries (ADR-076) and played clips under Wine (PORTING
    section 8).
-8. **Control channel security** (code). Agents and scripts reach the window
-   through a named pipe with Windows' default security, which lets other
-   accounts open it, and the client does not check the server's account;
-   nothing stops Control being turned on there meanwhile. The pipe needs
-   a DACL of the user alone and the client a check of the server
+8. **Control channel security** (try). With Agents and scripts on
+   (Settings › Plugins), `skwir cmd` reaches the window through the pipe
+   `skwir-control-<SID>` (`whoami /user` says your SID). Another account
+   on the machine cannot open it: in PowerShell there,
+   `$p = [System.IO.Pipes.NamedPipeClientStream]::new('.', 'skwir-control-<SID>', 'InOut'); $p.Connect(2000)`
+   fails with access denied. Nobody has tried two accounts
    (`plugins/control/src/channel.rs`, PORTING "10–15").
 9. **Isolation** (code). Windows has none yet (ADR-039): converters that
    need it are refused, and plugins from outside that run as programs do

@@ -21,6 +21,11 @@ rmcp = { version = "3.5", default-features = false, features = ["server", "clien
 # this plugin's own, on its thread, while it is on.
 tokio = { version = "1", features = ["rt", "net", "io-util", "io-std", "sync", "time", "macros"] }
 
+# Windows: the channel's pipe made the user's alone, and the user's own
+# process found serving it before a client says anything (ADR-043).
+[target.'cfg(windows)'.dependencies]
+skwir-platform.workspace = true
+
 [dev-dependencies]
 schemars.workspace = true
 serde.workspace = true
