@@ -7,6 +7,7 @@ and needs, the tiers, and the packages merged into another or renamed
     tools/package/packages.py made <format>       # what deb, rpm or arch makes: those, and the merged it makes again
     tools/package/packages.py merged <format>     # the packages merged into another that the format had
                                                   # (`bin`: those the AUR's skwir-bin had a twin of)
+    tools/package/packages.py since <package>     # the first version a merged package's files left it
     tools/package/packages.py closure <package>   # the packages installing it installs, itself first
     tools/package/packages.py holds <package>     # the programs a package, or a tier, installs
     tools/package/packages.py pin                 # write the workspace's version into the relations of
@@ -163,6 +164,8 @@ def main():
             print("\n".join(made(format)))
         case ["merged", format] if format in HAD:
             print("\n".join(merged(format)))
+        case ["since", package] if package in merged():
+            print(merged()[package][1])
         case ["closure", package] if package in names() or package in merged():
             print("\n".join(closure(package)))
         case ["holds", package] if package in names() or package in merged():

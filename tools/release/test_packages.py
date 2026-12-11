@@ -237,6 +237,27 @@ class Formats(unittest.TestCase):
                 self.assertEqual(set(self.arch_array(into, "conflicts")), below("arch"))
                 self.assertEqual(set(self.arch_array(into, "replaces")), below("arch"))
 
+    def test_a_merged_package_s_note_is_said_below_its_version_alone(self):
+        # An AUR package's install script that speaks as a merged package
+        # is updated (skwir-minimal's, to keep skwir-base) speaks on the
+        # update from a version that had its files, and on none after:
+        # the version it asks below is the table's (try.sh's update checks
+        # both sides of it).
+        aur = ROOT / "tools/package/aur"
+        scripts = {"arch": ["{}.install", "skwir-git/{}-git.install"], "bin": ["skwir-bin/{}-bin.install"]}
+        found = 0
+        for name, (_, since, formats) in packages.merged().items():
+            for format in set(formats) & set(scripts):
+                for place in scripts[format]:
+                    script = aur / place.format(name)
+                    if not script.exists():
+                        continue
+                    found += 1
+                    with self.subTest(script=place.format(name)):
+                        asked = re.findall(r'vercmp "\$2" (\S+)\)', script.read_text())
+                        self.assertEqual(asked, [since], "post_upgrade speaks below the table's version alone")
+        self.assertTrue(found, "skwir-minimal's install scripts")
+
     def test_the_packages_that_took_skwir_s_files_update_it(self):
         # Those holding a file skwir's own held before the split break that
         # skwir in Debian's and conflict with it in Fedora's, up to the same

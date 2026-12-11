@@ -385,16 +385,31 @@ update_from() {
             { pacman -U --noconfirm $files > /package/update.log || { cat /package/update.log >&2; exit 1; }; }" >/dev/null
         # What pacman said on that update, as an AUR helper shows it, for a
         # package whose install script speaks: skwir-minimal's, to keep
-        # skwir-base (ADR-041, amended 2026-12-07).
+        # skwir-base (ADR-041, amended 2026-12-07). It speaks once: on the
+        # update from a version that had its files (before the table's
+        # `since`), and on none after, which an update from a release since
+        # then shows.
         for package in $had; do
             install="$tree/tools/package/aur/$package.install"
             [ -f "$install" ] || continue
             said="$(sed -n 's/^ *echo " *\(sudo pacman .*\)"$/\1/p' "$install")"
-            if [ -z "$said" ] || ! grep -qF "$said" "$update/package/update.log"; then
-                echo "arch: the update of $package did not say: ${said:-a command}" >&2
+            if [ -z "$said" ]; then
+                echo "arch: $package's install script says no command" >&2
                 exit 1
             fi
-            echo "ok: arch: the update of $package said: $said"
+            since="$(python3 "$tree/tools/package/packages.py" since "$package")"
+            if [ "$(printf '%s\n' "$version" "$since" | sort -V | sed -n 1p)" = "$since" ]; then
+                if grep -qF "$said" "$update/package/update.log"; then
+                    echo "arch: the update of $package from $version said again: $said" >&2
+                    exit 1
+                fi
+                echo "ok: arch: the update of $package from $version said nothing, as from $since on"
+            elif grep -qF "$said" "$update/package/update.log"; then
+                echo "ok: arch: the update of $package from $version said: $said"
+            else
+                echo "arch: the update of $package from $version did not say: $said" >&2
+                exit 1
+            fi
         done
         ;;
     esac
