@@ -221,6 +221,7 @@ impl How {
                         this.tx.send(ListingEvent::Error(skwir_core::ListingError {
                             kind,
                             message,
+                            way_out: None,
                         }))
                     }
                 };

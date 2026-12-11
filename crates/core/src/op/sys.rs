@@ -1051,9 +1051,15 @@ pub(super) fn trash_item(path: &Path) -> anyhow::Result<Option<std::path::PathBu
                     note = "Why a file is not put in the trash on macOS, terse: its path, then what the system said."
                 ))
             })?;
-        Ok(landed
+        let landed = landed
             .and_then(|url| url.path())
-            .map(|p| std::path::PathBuf::from(p.to_string())))
+            .map(|p| std::path::PathBuf::from(p.to_string()));
+        // Where it came from, which the trash keeps no record of (ADR-165).
+        if let Some(landed) = &landed {
+            let original = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+            super::mac_trash::mark_item(landed, &original);
+        }
+        Ok(landed)
     }
     #[cfg(windows)]
     {

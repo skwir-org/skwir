@@ -295,7 +295,12 @@ pub fn of(shell: &Shell, pane: PaneId) -> Option<Placeholder> {
             .and_then(|path| reopening(shell, pane, &path));
         // Home, whatever the pane showed before: a step back may be on
         // the same volume.
-        return Some(failure(kind, error, reopen, go_home()));
+        let mut said = failure(kind, error, reopen, go_home());
+        // Its provider's way out first: what asks for the access refused.
+        if let Some((label, command)) = state.listing.way_out() {
+            said.actions.insert(0, (label.say(), command.clone()));
+        }
+        return Some(said);
     }
     if !state.listing.is_complete() {
         return None;

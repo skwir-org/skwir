@@ -59,3 +59,42 @@ trash_title = Corbeille
     .gender = feminine
     .definite = la Corbeille
     .de = de la Corbeille
+
+# draft
+trash_allow = Autoriser Skwir à afficher la corbeille
+
+# draft
+trash_allow_description = Ouvrir la page Accès complet au disque des Réglages Système, où un Mac permet à Skwir de lire la corbeille
+
+# draft
+trash_empty_locked = { $count ->
+        [one] Un élément est verrouillé : il est supprimé aussi.
+       *[other] { $count } éléments sont verrouillés : ils sont supprimés aussi.
+    }
+
+# draft
+trash_empty_others = { $count ->
+        [one] Un élément appartient à un autre utilisateur et reste : videz la corbeille dans le Finder pour le supprimer.
+       *[other] { $count } éléments appartiennent à un autre utilisateur et restent : videz la corbeille dans le Finder pour les supprimer.
+    }
+
+# draft
+trash_empty_locked_others = Les éléments verrouillés sont supprimés aussi. { $count ->
+        [one] Un élément appartient à un autre utilisateur et reste : videz la corbeille dans le Finder pour le supprimer.
+       *[other] { $count } éléments appartiennent à un autre utilisateur et restent : videz la corbeille dans le Finder pour les supprimer.
+    }
+
+# draft
+trash_needs_access = Skwir a besoin de l’accès complet au disque pour afficher la corbeille. Activez-le pour Skwir dans les Réglages Système, puis rouvrez Skwir.
+
+# draft
+trash_only_others = La corbeille ne contient que des fichiers d’un autre utilisateur : videz-la dans le Finder pour les supprimer.
+
+# draft
+trash_open_privacy = Ouvrir les réglages de confidentialité
+
+# draft
+trash_origin_unknown = { $count ->
+        [one] On ne sait pas d’où vient { $name } : faites-le glisser hors de la corbeille là où vous le voulez.
+       *[other] On ne sait pas d’où viennent { $count } de ces fichiers : faites-les glisser hors de la corbeille là où vous les voulez.
+    }

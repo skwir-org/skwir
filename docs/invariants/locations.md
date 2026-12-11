@@ -143,9 +143,17 @@ sends by itself:
 - `trash:` lists every trash (`skwir_platform::trash`: on Linux, the
   home trash and this machine's own volumes', as a plan reads them,
   `skwir_core::op::trash_folders_here`: no network mount's, no
-  automount's), each file under its original name, with
-  `keys::TRASHED_FROM` (Folder column) and `keys::TRASHED` (Deleted
-  column, `SortKey::Deleted`, newest first).
+  automount's; on a Mac, Finder's, ADR-165), each file under its
+  original name, with `keys::TRASHED_FROM` (Folder column) and
+  `keys::TRASHED` (Deleted column, `SortKey::Deleted`, newest first).
+- A Mac's trash keeps no record: where an item came from is Skwir's mark
+  on it while its arrival in the trash is the mark's, else Finder's
+  record, read from the trash's `.DS_Store` and never written
+  (`op::mac_trash`). One nothing speaks of keeps its name in the trash,
+  shows no folder, and is not restored, which says why. Refused (no Full
+  Disk Access), the listing fails as Denied with its way out
+  (`ListingError::way_out`, `trash.allow`), never shows the trash in
+  part, and Empty Trash and `trash.list` say the same.
 - A trashed folder opens inside the trash (`Trash › old project › sub`),
   listed by the core's folder listing (`Trail::one_folder`).
 - The trash plugin reads; the core acts ([operations.md](operations.md)).

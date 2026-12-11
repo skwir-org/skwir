@@ -3,9 +3,13 @@
 //! one `<name>.trashinfo` each, saying where it came from and when. The
 //! home trash is `$XDG_DATA_HOME/Trash`; a volume's are `.Trash/<uid>`
 //! (in a sticky `.Trash` the administrator made) and `.Trash-<uid>` at its
-//! top. Putting files there, restoring and deleting them is the core's
-//! (the trash crate, `skwir_core::op`); this reads what each trash holds,
-//! from the trashes a caller names.
+//! top. Windows keeps a `$I` record beside each `$R` item of a Recycle
+//! Bin. A Mac keeps its items as they are, in `~/.Trash` and each volume's
+//! `.Trashes/<uid>`, with no record of its own: where one came from is
+//! Skwir's mark on it, or Finder's record (`skwir_core::op::mac_trash`,
+//! ADR-165). Putting files there, restoring and deleting them is the
+//! core's (`skwir_core::op`); this reads what each trash holds, from the
+//! trashes a caller names.
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -15,12 +19,15 @@ use crate::calendar::Calendar;
 /// A file in a trash.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Trashed {
-    /// Where it is now: in the trash's `files`.
+    /// Where it is now: in the trash's `files` (a Mac's: in the trash).
     pub file: PathBuf,
-    /// What the trash says of it: its `info/<name>.trashinfo`.
-    pub info: PathBuf,
-    /// Where it was put there from, where restoring it puts it back.
-    pub original: PathBuf,
+    /// What the trash says of it: its `info/<name>.trashinfo`, its `$I`;
+    /// `None` in a Mac's trash, which keeps no record.
+    pub info: Option<PathBuf>,
+    /// Where it was put there from, where restoring it puts it back;
+    /// `None` where nothing says (an item of a Mac's that neither Skwir
+    /// nor Finder put there: it cannot be restored).
+    pub original: Option<PathBuf>,
     /// When it was put there; `None` when the trash does not say.
     pub deleted: Option<SystemTime>,
 }
@@ -85,11 +92,44 @@ fn is_sticky(_: &std::fs::Permissions) -> bool {
     false
 }
 
-/// Every trash of the user's on macOS: none read yet (ADR-035), its
-/// `~/.Trash` keeping no record of where a file came from.
+/// Every trash of the user's on macOS, as Finder shows them together
+/// (ADR-165): `~/.Trash`, each volume's `.Trashes/<uid>` that the sidebar
+/// shows (no network volume's, where asking can hang and Finder keeps
+/// none), and iCloud Drive's `.Trash`, each that exists. Asks each
+/// volume: call it from a worker.
 #[cfg(target_os = "macos")]
 pub fn trashes() -> Vec<PathBuf> {
-    Vec::new()
+    let uid = rustix::process::getuid().as_raw();
+    let home = dirs::home_dir();
+    let mut found: Vec<PathBuf> = home.iter().map(|home| home.join(".Trash")).collect();
+    for mount in crate::places::mounts() {
+        if mount.path == Path::new("/")
+            || skwir_core::fs::reach::network(&mount.fstype, mount.source.as_ref())
+        {
+            continue;
+        }
+        let trash = mount.path.join(".Trashes").join(uid.to_string());
+        if trash.is_dir() && !found.contains(&trash) {
+            found.push(trash);
+        }
+    }
+    if let Some(home) = &home {
+        let cloud = home.join("Library/Mobile Documents/com~apple~CloudDocs/.Trash");
+        if cloud.is_dir() {
+            found.push(cloud);
+        }
+    }
+    found
+}
+
+/// Open the page of System Settings where the user gives Skwir Full Disk
+/// Access, which a Mac asks before a program lists its trash (ADR-165).
+/// It starts a program: call it on a worker.
+#[cfg(target_os = "macos")]
+pub fn ask_for_access() -> anyhow::Result<()> {
+    crate::open::open_settings_page(
+        "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles",
+    )
 }
 
 /// Every trash of the user's on Windows: their folder (named by their
@@ -170,8 +210,8 @@ pub fn list(trash: &Path, calendar: &Calendar) -> Vec<Trashed> {
         };
         found.push(Trashed {
             file,
-            info,
-            original,
+            info: Some(info),
+            original: Some(original),
             deleted: deleted.and_then(|date| calendar.local_time(date)),
         });
     }
@@ -197,21 +237,97 @@ fn top_of(trash: &Path) -> Option<&Path> {
 /// Recycle Bin's `$R` item): its record alone read, the trash's others
 /// left unread. `None` for a file that is no item of a trash, or whose
 /// record says nothing of it. Reads the record: call it from a worker.
+/// Reading several, a [`Reading`] reads each trash's records once.
 pub fn item(file: &Path, calendar: &Calendar) -> Option<Trashed> {
-    use skwir_core::op::records::{self, Deleted};
-    let info = records::record_of(file)?;
-    let bytes = crate::file::read_regular(&info, crate::file::SIDE_FILE_LIMIT).ok()?;
-    let trash = info.parent().and_then(Path::parent);
-    let said = records::read(&info, &bytes, trash.and_then(top_of))?;
+    Reading::default().item(file, calendar)
+}
+
+/// Items of the trashes read one after another: Finder's records of a
+/// Mac's trash, one file for all its items, read once a trash.
+#[derive(Default)]
+pub struct Reading {
+    finders: std::collections::HashMap<PathBuf, skwir_core::op::mac_trash::Records>,
+}
+
+impl Reading {
+    /// What its trash says of the item `file`, as [`item`] says.
+    pub fn item(&mut self, file: &Path, calendar: &Calendar) -> Option<Trashed> {
+        use skwir_core::op::records::{self, Deleted};
+        if let Some(trash) = file.parent()
+            && let Some(folder) = skwir_core::op::mac_trash::folder(trash)
+        {
+            let records = self
+                .finders
+                .entry(trash.to_path_buf())
+                .or_insert_with(|| finders_records(trash, &folder));
+            return mac_item(file, &folder, records);
+        }
+        let info = records::record_of(file)?;
+        let bytes = crate::file::read_regular(&info, crate::file::SIDE_FILE_LIMIT).ok()?;
+        let trash = info.parent().and_then(Path::parent);
+        let said = records::read(&info, &bytes, trash.and_then(top_of))?;
+        Some(Trashed {
+            file: file.to_path_buf(),
+            info: Some(info),
+            original: Some(said.original),
+            deleted: match said.deleted {
+                Some(Deleted::Local(date)) => calendar.local_time(&date),
+                Some(Deleted::At(at)) => Some(at),
+                None => None,
+            },
+        })
+    }
+}
+
+/// The most of Finder's records of a trash read: about a hundred bytes an
+/// item, so a million items.
+const FINDERS_RECORDS_LIMIT: u64 = 128 << 20;
+
+/// Finder's records of the Mac's trash `trash` (its `.DS_Store`), where
+/// they are read (`Folder::top`); none where there are none, or they are
+/// not as expected.
+fn finders_records(
+    trash: &Path,
+    folder: &skwir_core::op::mac_trash::Folder,
+) -> skwir_core::op::mac_trash::Records {
+    use skwir_core::op::mac_trash::{FINDER_RECORDS, Records};
+    if folder.top.is_none() {
+        return Records::default();
+    }
+    crate::file::read_regular(&trash.join(FINDER_RECORDS), FINDERS_RECORDS_LIMIT)
+        .map(|bytes| Records::read(&bytes))
+        .unwrap_or_default()
+}
+
+/// An item of a Mac's trash: where it came from as Skwir's mark says
+/// while it holds, else as Finder's `records` say, and when it came.
+/// `None` for Finder's records themselves, or a volume's attribute file.
+fn mac_item(
+    file: &Path,
+    folder: &skwir_core::op::mac_trash::Folder,
+    records: &skwir_core::op::mac_trash::Records,
+) -> Option<Trashed> {
+    use skwir_core::op::mac_trash;
+    let name = file.file_name()?;
+    if !mac_trash::is_item_name(name) {
+        return None;
+    }
+    std::fs::symlink_metadata(file).ok()?;
+    let mark = skwir_core::fs::xattr::get(file, std::ffi::OsStr::new(mac_trash::MARK))
+        .ok()
+        .flatten();
+    let (original, deleted) = mac_trash::said(
+        name,
+        mark.as_deref(),
+        mac_trash::added(file),
+        folder,
+        records,
+    );
     Some(Trashed {
         file: file.to_path_buf(),
-        info,
-        original: said.original,
-        deleted: match said.deleted {
-            Some(Deleted::Local(date)) => calendar.local_time(&date),
-            Some(Deleted::At(at)) => Some(at),
-            None => None,
-        },
+        info: None,
+        original,
+        deleted,
     })
 }
 
@@ -239,8 +355,8 @@ fn list_recycle_bin(bin: &Path) -> Vec<Trashed> {
         };
         found.push(Trashed {
             file,
-            info,
-            original,
+            info: Some(info),
+            original: Some(original),
             deleted,
         });
     }
@@ -337,8 +453,8 @@ mod tests {
         let found = list(&trash, &Calendar::utc());
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].file, trash.join("files/notes.txt"));
-        assert_eq!(found[0].info, trash.join("info/notes.txt.trashinfo"));
-        assert_eq!(found[0].original, top.path().join("docs/notes.txt"));
+        assert_eq!(found[0].info, Some(trash.join("info/notes.txt.trashinfo")));
+        assert_eq!(found[0].original, Some(top.path().join("docs/notes.txt")));
         assert!(found[0].deleted.is_some());
         assert_eq!(
             volume_trashes(top.path(), 1000),
@@ -384,8 +500,11 @@ mod tests {
         let found = list(&bin, &Calendar::utc());
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].file, bin.join("$RAB12CD.txt"));
-        assert_eq!(found[0].info, bin.join("$IAB12CD.txt"));
-        assert_eq!(found[0].original, PathBuf::from(r"C:\Users\me\it's a.txt"));
+        assert_eq!(found[0].info, Some(bin.join("$IAB12CD.txt")));
+        assert_eq!(
+            found[0].original,
+            Some(PathBuf::from(r"C:\Users\me\it's a.txt"))
+        );
         assert_eq!(
             found[0].deleted,
             Some(std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_791_201_600))

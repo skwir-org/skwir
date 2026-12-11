@@ -6,11 +6,18 @@
 //! good (Delete, Empty Trash: the core's `Delete`, which takes the
 //! `.trashinfo` along, once the shell has asked); files dropped on it, or
 //! on its place in the sidebar, are put there. The trashes are read on a
-//! worker, and again when one changes (a watch on each `info` folder, and
-//! the plans skwir applies), so the listings open and the place's icon
-//! follow: what they hold by its files alone (`read_held`), and only
-//! while a listing shows them each item's record, those new since (the
-//! name it had, where from, when).
+//! worker, and again when one changes (a watch on each `info` folder, a
+//! Mac's trash itself, and the plans skwir applies), so the listings open
+//! and the place's icon follow: what they hold by its files alone
+//! (`read_held`), and only while a listing shows them each item's record,
+//! those new since (the name it had, where from, when).
+//!
+//! A Mac's trash keeps no record (ADR-165): where an item came from is
+//! Skwir's mark or Finder's record, and one with neither is listed but
+//! not restored, which says why. The system lets a program list it only
+//! with Full Disk Access: refused, the trash says so, its way out opening
+//! that page of System Settings (`trash.allow`). Emptying it, the items
+//! locked are asked of, and another user's stay, for Finder to remove.
 //!
 //! A trashed folder stays in the trash when opened (`trash:` and its
 //! path, a trail of `Trash › old project › sub`): its files are restored
@@ -37,7 +44,7 @@ use skwir_core::location::{
     OpenLocation, PATH_SCHEME, Tool, ToolPane, Trail, Verbs, escape, unescape,
 };
 use skwir_core::op::{
-    Change, Delete, EntryRef, Operation, Plan, Restore, RestorePart, Trash, in_trash,
+    Change, Delete, EntryRef, Operation, Plan, Restore, RestorePart, Trash, in_trash, mac_trash,
 };
 use skwir_core::os_path::PathArg;
 use skwir_core::plugin::Plugin;
@@ -95,8 +102,10 @@ fn folder_of(location: &Location) -> Option<PathBuf> {
 
 /// Names a trashed file's entry as the file was named, and says when it was
 /// put in the trash and where from.
+/// Where nothing says where it came from (a Mac's), it keeps its name in
+/// the trash, and says no folder.
 fn mark(entry: &mut Entry, trashed: &Trashed) {
-    if let Some(name) = trashed.original.file_name() {
+    if let Some(name) = trashed.original.as_deref().and_then(Path::file_name) {
         name.clone_into(&mut entry.name);
     }
     if let Some(when) = trashed.deleted {
@@ -104,7 +113,7 @@ fn mark(entry: &mut Entry, trashed: &Trashed) {
             .metadata
             .set(keys::TRASHED, Value::Time(when), Provenance::Filesystem);
     }
-    if let Some(from) = trashed.original.parent() {
+    if let Some(from) = trashed.original.as_deref().and_then(Path::parent) {
         entry.metadata.set(
             keys::TRASHED_FROM,
             Value::Text(from.to_string_lossy().into()),
@@ -121,10 +130,25 @@ fn mark(entry: &mut Entry, trashed: &Trashed) {
 /// An item is its record: two whose files are one (names of one file,
 /// hard links, trashed apart) are two items, and only the same record
 /// reached twice (one trash under two paths) is one.
-fn read_held(trashes: &[PathBuf]) -> Vec<EntryRef> {
+///
+/// A Mac's trash is its items themselves (`read_mac`); `emptied`, those
+/// whose last items skwir deleted, lose Finder's records with them.
+/// `Refused` where the system would not list one.
+fn read_held(trashes: &[PathBuf], emptied: &HashSet<PathBuf>) -> Result<Vec<EntryRef>, Refused> {
     let mut seen = HashSet::new();
     let mut held = Vec::new();
     for trash in trashes {
+        if mac_trash::folder(trash).is_some() {
+            for item in read_mac(trash, emptied.contains(trash))? {
+                if seen.insert((
+                    item.id,
+                    item.path.file_name().map(std::ffi::OsStr::to_os_string),
+                )) {
+                    held.push(item);
+                }
+            }
+            continue;
+        }
         let files = trash.join("files");
         let Ok(dir) = skwir_core::fs::Dir::open(&files) else {
             held.extend(read_bin(trash));
@@ -141,12 +165,53 @@ fn read_held(trashes: &[PathBuf]) -> Vec<EntryRef> {
             let mut record = listed.name.clone();
             record.push(".trashinfo");
             let id = skwir_core::fs::stat::file(dev, listed.ino);
-            if records.contains(&record) && seen.insert((id, listed.name.clone())) {
+            if records.contains(&record) && seen.insert((id, Some(listed.name.clone()))) {
                 held.push(EntryRef::new(id, files.join(&listed.name)));
             }
         }
     }
-    held
+    Ok(held)
+}
+
+/// The system refused to list a trash: on a Mac, Skwir was given no Full
+/// Disk Access (ADR-165).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Refused;
+
+/// A Mac's trash `trash`: its items, by their names in it (Finder's
+/// records and a volume's attribute files left out). `emptied`, skwir
+/// deleted its last items since it was read: left with none, Finder's
+/// records go too, which would otherwise speak of the next item of a name
+/// as of the one deleted.
+fn read_mac(trash: &Path, emptied: bool) -> Result<Vec<EntryRef>, Refused> {
+    let refused = |error: &std::io::Error| error.kind() == std::io::ErrorKind::PermissionDenied;
+    let dir = match skwir_core::fs::Dir::open(trash) {
+        Ok(dir) => dir,
+        Err(error) if refused(&error) => return Err(Refused),
+        Err(_) => return Ok(Vec::new()),
+    };
+    let names = match dir.read() {
+        Ok(names) => names,
+        Err(error) if refused(&error) => return Err(Refused),
+        Err(_) => return Ok(Vec::new()),
+    };
+    let Ok(dev) = dir.device() else {
+        return Ok(Vec::new());
+    };
+    let items: Vec<EntryRef> = names
+        .flatten()
+        .filter(|listed| mac_trash::is_item_name(&listed.name))
+        .map(|listed| {
+            EntryRef::new(
+                skwir_core::fs::stat::file(dev, listed.ino),
+                trash.join(&listed.name),
+            )
+        })
+        .collect();
+    if emptied && items.is_empty() {
+        let _ = std::fs::remove_file(trash.join(mac_trash::FINDER_RECORDS));
+    }
+    Ok(items)
 }
 
 /// A Recycle Bin's items, each beside its record: stat-ed, as Windows
@@ -173,12 +238,13 @@ fn read_items(
     calendar: &Calendar,
 ) -> Vec<Arc<Item>> {
     let mut seen = HashSet::new();
+    let mut reading = skwir_platform::trash::Reading::default();
     held.iter()
         .filter_map(|r| {
             let item = if let Some(item) = before.get(&r.path) {
                 Arc::clone(item)
             } else {
-                let trashed = skwir_platform::trash::item(&r.path, calendar)?;
+                let trashed = reading.item(&r.path, calendar)?;
                 let mut entry = stat_path(&trashed.file)?;
                 mark(&mut entry, &trashed);
                 Arc::new(Item { entry, trashed })
@@ -198,6 +264,12 @@ struct State {
     /// What the trashes hold, by file and identity (`read_held`): `None`
     /// until first read.
     held: Option<Vec<EntryRef>>,
+    /// Whether the system refused to list a trash when last read
+    /// (`Refused`): the listings say so in place of what they hold.
+    refused: bool,
+    /// A Mac's trashes skwir deleted items of since they were last read
+    /// (`read_mac`).
+    emptied: HashSet<PathBuf>,
     /// The items, whole, while a listing of the trash or of one of its
     /// folders shows them (`holders`): what each was named, where it came
     /// from and when. Let go of when the last closes: a trash of ten
@@ -220,10 +292,10 @@ struct State {
     generation: u64,
     /// The plugin's lifetime; `None` once disabled.
     lifetime: Option<CancelToken>,
-    /// Watches each trash's `info`; dropped on disable, which ends the
-    /// thread that waits for it.
+    /// Watches each trash's `info` (a Mac's trash itself); dropped on
+    /// disable, which ends the thread that waits for it.
     watcher: Option<skwir_core::fs::Settled>,
-    /// The `info` folders watched.
+    /// The folders watched.
     watched: Vec<PathBuf>,
     /// Whether the place said last that the trash holds something.
     full: Option<bool>,
@@ -232,6 +304,16 @@ struct State {
 impl State {
     fn broadcast(&mut self, event: &ListingEvent) {
         self.sinks.retain(|sink| sink.send(event.clone()));
+    }
+
+    /// Tell a listing of the trash what was read, `entries`, or that the
+    /// system refused: whether it still listens.
+    fn say_read(&self, sink: &EventSink, entries: &[Entry]) -> bool {
+        if self.refused {
+            return sink.send(ListingEvent::Error(refusal()));
+        }
+        (entries.is_empty() || sink.send(ListingEvent::Added(entries.to_vec())))
+            && sink.send(ListingEvent::Complete)
     }
 
     fn entries(&self) -> Vec<Entry> {
@@ -280,6 +362,33 @@ impl State {
     }
 }
 
+/// What a reading of the trashes found: what they hold, and whether the
+/// system refused to list one.
+struct Read {
+    held: Vec<EntryRef>,
+    refused: bool,
+}
+
+/// What a listing of the trash says when the system refused to list one:
+/// on a Mac, that Skwir needs Full Disk Access, and the way to give it.
+fn refusal() -> skwir_core::location::ListingError {
+    let error = skwir_core::location::ListingError::denied(words!(
+        trash_needs_access = "Skwir needs Full Disk Access to show the trash. Turn it on for Skwir in System Settings, then open Skwir again.",
+        note = "Under \"You don't have permission to open this folder\" in place of the trash's files, on a Mac: the system lets a program read the trash only once the user allows it Full Disk Access (Privacy & Security, in System Settings)."
+    ));
+    if cfg!(target_os = "macos") {
+        error.with_way_out(
+            words!(
+                trash_open_privacy = "Open Privacy Settings",
+                note = "A button under the words saying Skwir needs Full Disk Access to show the trash: it opens that page of the Mac's System Settings."
+            ),
+            Invocation::new("trash.allow"),
+        )
+    } else {
+        error
+    }
+}
+
 /// What the plugin's commands, listings and workers share.
 #[derive(Clone, Default)]
 struct Trashes {
@@ -316,7 +425,11 @@ impl Trashes {
             lifetime.child(),
             move || {
                 let trashes = this.trashes();
-                let held = read_held(&trashes);
+                let emptied = std::mem::take(&mut this.state.lock().emptied);
+                let (held, refused) = match read_held(&trashes, &emptied) {
+                    Ok(held) => (held, false),
+                    Err(Refused) => (Vec::new(), true),
+                };
                 let before: Option<HashMap<PathBuf, Arc<Item>>> = {
                     let s = this.state.lock();
                     (s.holders > 0).then(|| {
@@ -328,25 +441,26 @@ impl Trashes {
                 };
                 let items = before.map(|before| read_items(&held, &before, &Calendar::system()));
                 if let Some(app) = weak.upgrade() {
-                    this.publish(&app, generation, held, items, &trashes);
+                    this.publish(&app, generation, Read { held, refused }, items, &trashes);
                 }
             },
         );
     }
 
-    /// `held` (and `items`, when a listing showed them as it read), read
-    /// by the reading numbered `generation`, become what the trash holds:
-    /// the listings open are told what changed, the place says whether
-    /// the trash is empty, and the trashes found are watched. On the
-    /// worker that read them (watching is I/O).
+    /// What was `read` (and `items`, when a listing showed them as it
+    /// read), by the reading numbered `generation`, becomes what the trash
+    /// holds: the listings open are told what changed, or that the system
+    /// refused, the place says whether the trash is empty, and the trashes
+    /// found are watched. On the worker that read them (watching is I/O).
     fn publish(
         &self,
         app: &App,
         generation: u64,
-        held: Vec<EntryRef>,
+        read: Read,
         items: Option<Vec<Arc<Item>>>,
         trashes: &[PathBuf],
     ) {
+        let Read { held, refused } = read;
         let mut guard = self.state.lock();
         let s = &mut *guard;
         if s.generation != generation || s.lifetime.as_ref().is_none_or(CancelToken::is_cancelled) {
@@ -354,6 +468,8 @@ impl Trashes {
         }
         let full = !held.is_empty();
         s.held = Some(held);
+        let refusal_changed = s.refused != refused;
+        s.refused = refused;
         // A listing opened as this read: read again, whole.
         let again = items.is_none() && s.holders > 0;
         if let Some(items) = items.filter(|_| s.holders > 0) {
@@ -381,18 +497,31 @@ impl Trashes {
                 s.read = true;
                 let entries = s.entries();
                 for sink in std::mem::take(&mut s.waiting) {
-                    if (entries.is_empty() || sink.send(ListingEvent::Added(entries.clone())))
-                        && sink.send(ListingEvent::Complete)
-                    {
+                    if s.say_read(&sink, &entries) {
                         s.sinks.push(sink);
                     }
                 }
+            } else if refusal_changed {
+                // Refused now, or given access: `Complete` ends the refusal.
+                s.broadcast(&if refused {
+                    ListingEvent::Error(refusal())
+                } else {
+                    ListingEvent::Complete
+                });
             }
         }
         if let Some(watcher) = s.watcher.as_mut() {
-            for info in trashes.iter().map(|t| t.join("info")) {
-                if !s.watched.contains(&info) && info.is_dir() && watcher.watch(&info) {
-                    s.watched.push(info);
+            // A Mac's trash itself: its items are all there is.
+            let folders = trashes.iter().map(|t| {
+                if mac_trash::folder(t).is_some() {
+                    t.clone()
+                } else {
+                    t.join("info")
+                }
+            });
+            for folder in folders {
+                if !s.watched.contains(&folder) && folder.is_dir() && watcher.watch(&folder) {
+                    s.watched.push(folder);
                 }
             }
         }
@@ -682,10 +811,7 @@ impl LocationProvider for TrashProvider {
             let mut s = self.trashes.state.lock();
             if s.read {
                 let entries = s.entries();
-                if !entries.is_empty() {
-                    sink.send(ListingEvent::Added(entries));
-                }
-                sink.send(ListingEvent::Complete);
+                s.say_read(&sink, &entries);
                 s.sinks.push(sink.clone());
             } else {
                 s.waiting.push(sink.clone());
@@ -942,8 +1068,10 @@ struct RestoreArgs {
 struct Listed {
     #[serde(with = "skwir_core::os_path")]
     name: std::ffi::OsString,
-    #[serde(with = "skwir_core::os_path")]
-    original: PathBuf,
+    /// `null` where nothing says (a Mac's item neither Skwir nor Finder put
+    /// there).
+    #[serde(with = "skwir_core::os_path::opt")]
+    original: Option<PathBuf>,
     #[serde(with = "skwir_core::os_path")]
     file: PathBuf,
     /// Seconds since 1970, when the trash says.
@@ -971,25 +1099,80 @@ fn chosen(app: &App, pane: Option<PaneId>, ids: Vec<EntryId>) -> Vec<EntryRef> {
 /// alone, where that folder was.
 /// `trashed` is what the trash says of the item `entry` is in: what the
 /// plugin read (`State::item_at`), or for an entry named by path, what
-/// its trash says now (`read_item`).
+/// its trash says now (`read_item`). `None` for what is not in the trash;
+/// `Unknown` for an item of a Mac's that nothing says the origin of.
 fn restore_step(
     entry: EntryRef,
     trashed: impl FnOnce(&Path) -> Option<Trashed>,
-) -> Option<Box<dyn Operation>> {
+) -> Option<Result<Box<dyn Operation>, Unknown>> {
     let inside = in_trash(&entry.path)?;
     let trashed = trashed(&inside.item)?;
-    Some(if inside.inner.as_os_str().is_empty() {
+    let Some(original) = trashed.original else {
+        return Some(Err(Unknown(entry.path)));
+    };
+    Some(Ok(if inside.inner.as_os_str().is_empty() {
         Box::new(Restore {
-            path: trashed.original,
-            item: Some(PathArg(trashed.info)),
+            path: original,
+            // Its record; a Mac's item itself, which it moves back.
+            item: Some(PathArg(trashed.info.unwrap_or(trashed.file))),
             landed: Vec::new(),
         })
     } else {
         Box::new(RestorePart {
-            path: trashed.original.join(&inside.inner),
+            path: original.join(&inside.inner),
             entry,
         })
-    })
+    }))
+}
+
+/// A file of the trash nothing says the origin of (a Mac's item neither
+/// Skwir nor Finder put there): it is not restored.
+struct Unknown(PathBuf);
+
+/// Why the files `unknown` of the trash, the first named as `name`, are
+/// not restored: nothing says where they came from.
+fn not_restored(unknown: usize, name: &str) -> Words {
+    words!(
+        trash_origin_unknown = "{ $count ->
+            [one] Where { $name } came from is not known: drag it out of the trash to where you want it.
+           *[other] Where { $count } of these files came from is not known: drag them out of the trash to where you want them.
+        }",
+        count = unknown,
+        name = skwir_core::words::Name::of(Path::new(name)),
+        note = "Why files of a Mac's trash are not restored: neither Skwir nor Finder put them there, so nothing says where they were. name: the first such file, as the trash shows it."
+    )
+}
+
+/// What the review of emptying a Mac's trash says of its `locked` items,
+/// deleted too, and of the `others` (another user's), which stay.
+fn mac_note(locked: usize, others: usize) -> Option<Words> {
+    match (locked, others) {
+        (0, 0) => None,
+        (locked, 0) => Some(words!(
+            trash_empty_locked = "{ $count ->
+                [one] One item is locked: it is deleted too.
+               *[other] { $count } items are locked: they are deleted too.
+            }",
+            count = locked,
+            note = "Under the question before emptying a Mac's trash: items locked in Finder (Get Info, Locked) are unlocked and deleted with the rest."
+        )),
+        (0, others) => Some(words!(
+            trash_empty_others = "{ $count ->
+                [one] One item belongs to another user and stays: empty the trash in Finder to remove it.
+               *[other] { $count } items belong to another user and stay: empty the trash in Finder to remove them.
+            }",
+            count = others,
+            note = "Under the question before emptying a Mac's trash: what belongs to another user (an administrator's files) is left, for Finder to remove once given an administrator's password."
+        )),
+        (_, others) => Some(words!(
+            trash_empty_locked_others = "Locked items are deleted too. { $count ->
+                [one] One item belongs to another user and stays: empty the trash in Finder to remove it.
+               *[other] { $count } items belong to another user and stay: empty the trash in Finder to remove them.
+            }",
+            count = others,
+            note = "Under the question before emptying a Mac's trash: items locked in Finder are unlocked and deleted with the rest; what belongs to another user is left, for Finder to remove once given an administrator's password."
+        )),
+    }
 }
 
 /// What its trash says of the item `file`, read from its record.
@@ -998,6 +1181,25 @@ fn read_item(file: &Path) -> Option<Trashed> {
 }
 
 fn register_commands(app: &App, trashes: &Trashes) {
+    // A Mac's alone: elsewhere no system asks a program for access to it.
+    #[cfg(target_os = "macos")]
+    app.commands.register::<NoArgs, _>(
+        ID,
+        Topic::Skwir,
+        "trash.allow",
+        words!(
+            trash_allow = "Allow Skwir to show the trash",
+            note = "An action's name, on a Mac: it opens the page of System Settings where Skwir is given Full Disk Access, which the system asks before a program reads the trash."
+        ),
+        words!(
+            trash_allow_description = "Open the Full Disk Access page of System Settings, where a Mac lets Skwir read the trash",
+            note = "Read by agents and in F1's list of actions."
+        ),
+        |_, _| {
+            skwir_platform::trash::ask_for_access()?;
+            Ok(Outcome::Done)
+        },
+    );
     app.commands.register::<PutArgs, _>(
         ID, Topic::Files,
         "trash.put",
@@ -1034,7 +1236,7 @@ fn register_commands(app: &App, trashes: &Trashes) {
         ),
         move |a, app| {
             let named = !a.entries.is_empty();
-            let steps: Vec<Box<dyn Operation>> = if named {
+            let found: Vec<Result<Box<dyn Operation>, Unknown>> = if named {
                 // Named by whoever asked, on their thread: the trash is
                 // read, which the plugin may not have done yet (`skwir
                 // cmd` runs a skwir just started).
@@ -1051,17 +1253,40 @@ fn register_commands(app: &App, trashes: &Trashes) {
                     })
                     .collect()
             };
+            let (steps, unknown): (Vec<_>, Vec<_>) = found.into_iter().partition(Result::is_ok);
+            let steps: Vec<Box<dyn Operation>> = steps.into_iter().flatten().collect();
+            // Those nothing says the origin of, by their names as shown.
+            let unknown: Vec<String> = {
+                let s = t.state.lock();
+                unknown
+                    .into_iter()
+                    .filter_map(Result::err)
+                    .map(|Unknown(file)| {
+                        s.item_at(&file).map_or_else(
+                            || file.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+                            |item| item.entry.name_str().into_owned(),
+                        )
+                    })
+                    .collect()
+            };
             if steps.is_empty() {
+                if let Some(first) = unknown.first() {
+                    return Err(anyhow::Error::new(not_restored(unknown.len(), first)));
+                }
                 anyhow::ensure!(!named, "These are not in the trash");
                 return Err(skwir_core::command::NothingSelected.into());
             }
-            Ok(Outcome::Plan(Plan::with_steps(
+            let plan = Plan::with_steps(
                 words!(
                     trash_restore_title = "restore from the trash",
                     note = "An action's title: putting files of the trash back where they came from. Begins in lower case: said inside other words too."
                 ),
                 steps,
-            )))
+            );
+            Ok(Outcome::Plan(match unknown.first() {
+                Some(first) => plan.with_note(not_restored(unknown.len(), first)),
+                None => plan,
+            }))
         },
     )
         .plans();
@@ -1089,23 +1314,47 @@ fn register_commands(app: &App, trashes: &Trashes) {
                         !skwir_core::scheduler::on_window_thread(),
                         "The trash is still being read: try again in a moment"
                     );
-                    Some(read_held(&t.trashes()))
+                    Some(read_held(&t.trashes(), &HashSet::new()))
                 } else {
                     None
                 };
                 let s = t.state.lock();
-                let Some(held) = read_here.as_ref().or(s.held.as_ref()) else {
-                    anyhow::bail!("The trash is still being read: try again in a moment");
+                let held = match &read_here {
+                    Some(Ok(held)) => held,
+                    Some(Err(Refused)) => return Err(anyhow::Error::new(refusal().message)),
+                    None if s.refused => return Err(anyhow::Error::new(refusal().message)),
+                    None => s.held.as_ref().ok_or_else(|| {
+                        anyhow::anyhow!("The trash is still being read: try again in a moment")
+                    })?,
                 };
                 anyhow::ensure!(!held.is_empty(), "The trash is empty");
+                // A Mac's: what Finder would ask of (one stat an item).
+                let (mut locked, mut others) = (0usize, 0usize);
                 let steps: Vec<Box<dyn Operation>> = held
                     .iter()
+                    .filter(|entry| match mac_trash::holding(&entry.path) {
+                        mac_trash::Holding::Nothing => true,
+                        mac_trash::Holding::Locked => {
+                            locked += 1;
+                            true
+                        }
+                        mac_trash::Holding::Others => {
+                            others += 1;
+                            false
+                        }
+                    })
                     .map(|entry| {
                         Box::new(Delete {
                             entry: entry.clone(),
                         }) as Box<dyn Operation>
                     })
                     .collect();
+                if steps.is_empty() {
+                    return Err(anyhow::Error::new(words!(
+                        trash_only_others = "The trash holds only another user's files: empty it in Finder to remove them.",
+                        note = "Why Empty Trash does nothing on a Mac: what the trash holds belongs to another user (an administrator's files), which Finder removes once given an administrator's password."
+                    )));
+                }
                 let plan = Plan::with_steps(
                     words!(
                         trash_empty_title = "empty the trash",
@@ -1125,6 +1374,8 @@ fn register_commands(app: &App, trashes: &Trashes) {
                     })
                     .flatten()
                     .and_then(|kept| kept.words());
+                // What Finder asks, said first.
+                let kept = mac_note(locked, others).or(kept);
                 Ok(Outcome::Plan(match kept {
                     Some(note) => plan.with_note(note),
                     None => plan,
@@ -1143,6 +1394,9 @@ fn register_commands(app: &App, trashes: &Trashes) {
         move |_, _| {
             let items: Vec<Arc<Item>> = {
                 let s = t.state.lock();
+                if s.read && s.refused {
+                    return Err(anyhow::Error::new(refusal().message));
+                }
                 s.read.then(|| s.items.clone())
             }
             .map_or_else(
@@ -1153,7 +1407,8 @@ fn register_commands(app: &App, trashes: &Trashes) {
                         !skwir_core::scheduler::on_window_thread(),
                         "Open the trash to see what it holds"
                     );
-                    let held = read_held(&t.trashes());
+                    let held = read_held(&t.trashes(), &HashSet::new())
+                        .map_err(|Refused| anyhow::Error::new(refusal().message))?;
                     Ok(read_items(&held, &HashMap::new(), &Calendar::system()))
                 },
                 Ok,
@@ -1244,6 +1499,19 @@ impl Plugin for TrashPlugin {
         app.executor.observe(
             ID,
             Arc::new(move |changes| {
+                // A Mac's trashes whose items went for good (`read_mac`).
+                let emptied: Vec<PathBuf> = changes
+                    .iter()
+                    .filter_map(|c| match c {
+                        Change::Delete { path } => path.parent(),
+                        _ => None,
+                    })
+                    .filter(|trash| mac_trash::folder(trash).is_some())
+                    .map(Path::to_path_buf)
+                    .collect();
+                if !emptied.is_empty() {
+                    t.state.lock().emptied.extend(emptied);
+                }
                 let touched = changes.iter().any(|c| {
                     matches!(
                         c,

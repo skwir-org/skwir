@@ -57,3 +57,42 @@ trash_title = Lixo
     .definite = o Lixo
     .de = do Lixo
     .em = no Lixo
+
+# draft
+trash_allow = Permitir que o Skwir mostre o Lixo
+
+# draft
+trash_allow_description = Abrir a página Acesso total ao disco das Definições do Sistema, onde um Mac permite que o Skwir leia o Lixo
+
+# draft
+trash_empty_locked = { $count ->
+        [one] Um item está bloqueado: também é eliminado.
+       *[other] { $count } itens estão bloqueados: também são eliminados.
+    }
+
+# draft
+trash_empty_others = { $count ->
+        [one] Um item pertence a outro utilizador e fica: esvazie o Lixo no Finder para o remover.
+       *[other] { $count } itens pertencem a outro utilizador e ficam: esvazie o Lixo no Finder para os remover.
+    }
+
+# draft
+trash_empty_locked_others = Os itens bloqueados também são eliminados. { $count ->
+        [one] Um item pertence a outro utilizador e fica: esvazie o Lixo no Finder para o remover.
+       *[other] { $count } itens pertencem a outro utilizador e ficam: esvazie o Lixo no Finder para os remover.
+    }
+
+# draft
+trash_needs_access = O Skwir precisa de Acesso total ao disco para mostrar o Lixo. Ative-o para o Skwir nas Definições do Sistema e abra o Skwir novamente.
+
+# draft
+trash_only_others = O Lixo contém apenas ficheiros de outro utilizador: esvazie-o no Finder para os remover.
+
+# draft
+trash_open_privacy = Abrir definições de privacidade
+
+# draft
+trash_origin_unknown = { $count ->
+        [one] Não se sabe de onde veio { $name }: arraste-o para fora do Lixo para onde quiser.
+       *[other] Não se sabe de onde vieram { $count } destes ficheiros: arraste-os para fora do Lixo para onde quiser.
+    }

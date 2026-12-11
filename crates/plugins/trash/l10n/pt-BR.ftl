@@ -61,3 +61,42 @@ trash_title = Lixeira
     .definite = a Lixeira
     .de = da Lixeira
     .em = na Lixeira
+
+# draft
+trash_allow = Permitir que o Skwir mostre a Lixeira
+
+# draft
+trash_allow_description = Abrir a página Acesso Total ao Disco dos Ajustes do Sistema, onde um Mac permite que o Skwir leia a Lixeira
+
+# draft
+trash_empty_locked = { $count ->
+        [one] Um item está bloqueado: ele também é excluído.
+       *[other] { $count } itens estão bloqueados: eles também são excluídos.
+    }
+
+# draft
+trash_empty_others = { $count ->
+        [one] Um item pertence a outro usuário e fica: esvazie a Lixeira no Finder para removê-lo.
+       *[other] { $count } itens pertencem a outro usuário e ficam: esvazie a Lixeira no Finder para removê-los.
+    }
+
+# draft
+trash_empty_locked_others = Os itens bloqueados também são excluídos. { $count ->
+        [one] Um item pertence a outro usuário e fica: esvazie a Lixeira no Finder para removê-lo.
+       *[other] { $count } itens pertencem a outro usuário e ficam: esvazie a Lixeira no Finder para removê-los.
+    }
+
+# draft
+trash_needs_access = O Skwir precisa de Acesso Total ao Disco para mostrar a Lixeira. Ative-o para o Skwir nos Ajustes do Sistema e abra o Skwir de novo.
+
+# draft
+trash_only_others = A Lixeira contém apenas arquivos de outro usuário: esvazie-a no Finder para removê-los.
+
+# draft
+trash_open_privacy = Abrir Ajustes de Privacidade
+
+# draft
+trash_origin_unknown = { $count ->
+        [one] Não se sabe de onde { $name } veio: arraste-o para fora da Lixeira até onde quiser.
+       *[other] Não se sabe de onde vieram { $count } destes arquivos: arraste-os para fora da Lixeira até onde quiser.
+    }

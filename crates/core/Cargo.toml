@@ -69,12 +69,13 @@ libc = "0.2"
 # it, writes it (`op::put_trash`).
 
 # macOS's own calls rustix lacks there (clonefile, mkfifo), and its trash
-# (`trashItemAtURL`, which says where an item went): ADR-035. The objc2
-# versions the `trash` crate already brings.
+# (`trashItemAtURL`, which says where an item went; the date a folder took
+# an item, ADR-165): ADR-035. The objc2 versions the `trash` crate already
+# brings.
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSError", "NSFileManager", "NSString", "NSURL"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSDate", "NSError", "NSFileManager", "NSString", "NSURL"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_SystemServices", "Win32_System_WindowsProgramming"] }

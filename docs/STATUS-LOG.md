@@ -30555,3 +30555,47 @@ back, with gpui's own reading of them; a URL that is no file) pass
 clippy for `aarch64-apple-darwin` with the SDK, compiled only: no Mac
 runs gpui's tests. Skwir's clipboard tests on Linux, clippy of skwir-ui
 on Linux and for Windows, the patches rebuilding `vendor/zed` exactly.
+
+## 2026-12-11: a Mac's Trash place
+
+Parity step 3, its third (ADR-165, the user's choices). The Trash place
+listed nothing on a Mac: `trash::trashes` answered none, as `~/.Trash`
+records no origin. Now:
+
+- **The trashes are Finder's**: `~/.Trash`, each volume's `.Trashes/<uid>`
+  but a network one's, iCloud Drive's `.Trash` where it is; each watched
+  itself; Finder's records and `._` files no items.
+- **Where from** (`core/op/mac_trash.rs`): Skwir's mark, an attribute
+  written as `trashItemAtURL` returns and again by an Undo of a restore,
+  holding while the date the folder added the item is within 30 s of it;
+  else Finder's `ptbL` and `ptbN` in the trash's `.DS_Store`, read by a
+  reader of its own (the buddy allocator's blocks, the B-tree's nodes,
+  each offset bounded, each block visited once, names compared in NFC;
+  the startup volume's `System/Volumes/Data/` taken off; a record leading
+  out of its volume none). An item with neither shows its name in the
+  trash, no folder, and Restore says why (`trash_origin_unknown`),
+  restoring the others with a note. `Trashed::info` and `original` are
+  options; `trash.list` says `original: null` for those.
+- **Refused** (no Full Disk Access), the listing fails as Denied with a
+  way out, a listing failure's new `ListingError::way_out` shown first in
+  the placeholder: Open Privacy Settings (`trash.allow`, a Mac's command).
+- **Restore** moves the item back, making its folder again, and removes
+  the mark; `InTrash::info` is `None` there, so `RestorePart` and a move
+  out of the trash work on a Mac's items (the name from the mark).
+- **Empty Trash** is Skwir's: a Delete of an item of a Mac's trash
+  unlocks it and what it holds first (`uchg`, `uappnd`); the review says
+  how many are locked, and another user's stay, said; a trash of only
+  those is not emptied. Once Skwir deleted a trash's last items, its
+  `.DS_Store` goes at the next reading.
+
+Checked on Linux: the `.DS_Store` reader against files made as Finder
+lays them out (one leaf, and a node over two leaves), every length of
+one cut short, and a node leading to itself; the mark's round trip and
+when it stops holding; which folders are a Mac's trashes; the core,
+platform and plugin trash tests (36, 4, 7 passed). Clippy on Linux, for
+`aarch64-apple-darwin` (core, platform, the trash and remote plugins) and
+for Windows (those and skwir-ui), warnings as errors; the words in the
+five offered languages drafted (`extract.py --release`). Nothing ran on
+a Mac: HELP-WANTED's macOS item 19 says what to try. Not done: a
+`Restore` naming its path alone (an agent's plan) still asks the trash
+crate's listing, not yet on a Mac.

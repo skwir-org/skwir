@@ -137,10 +137,8 @@ start a program that is gone.
    plugins from outside run under `sandbox-exec` with Skwir's profile
    (`platform/src/sandbox.rs`, ADR-039). Find what the profile must let
    through for each to start; without it they are refused.
-10. **What is not written** (code): ejecting a volume (DiskArbitration); the
-   Trash place's listing, restoring and emptying (`~/.Trash` records no
-   origin: the place shows it empty); Usage's reclaim marks (`~/.Trash`,
-   `~/Library/Caches`); Finder's favorites as bookmarks; user folders
+10. **What is not written** (code): ejecting a volume (DiskArbitration);
+   Usage's reclaim marks (`~/.Trash`, `~/Library/Caches`); Finder's favorites as bookmarks; user folders
    named in your language; the menu bar; Option as the drag's copy key;
    the screen kept awake during a film; media keys (Now Playing).
    PORTING's Parity table lists each, with the rest that says nothing
@@ -204,6 +202,19 @@ start a program that is gone.
    in TextEdit set to plain text: their paths, one a line (and in rich
    text: say what comes). A Mac's pasteboard has no cut, so Finder copies
    what Skwir cut (Cmd+Option+V moves it).
+19. **The Trash** (try, ADR-165). Open the Trash in Skwir's sidebar before
+   giving Skwir Full Disk Access: it says Skwir needs it, and its button
+   opens that page of System Settings. Give it, open Skwir again: the
+   Trash lists what Finder's lists, from your home's, a USB stick's and
+   iCloud Drive's (say whether iCloud Drive's shows). Move files to the
+   trash from Skwir and from Finder, one with an accent in its name and
+   two of one name: each shows the name it had, the folder it came from
+   and when; Restore puts each back where it was, a Finder's too (say
+   which do not). A file put there by another program shows no folder,
+   and Restore says why. Lock a file in Finder (Get Info, Locked), trash
+   it and Empty Trash in Skwir: the question says it is locked, and it
+   goes. Say whether the Dock's trash shows empty after, and whether
+   Finder's Put Back still works for what Skwir left.
 
 ## Windows
 

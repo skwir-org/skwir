@@ -1751,9 +1751,13 @@ then the Recent place from each system's list (`recent::used`:
 Spotlight's last used dates on a Mac, compiled only; the shell's Recent
 folder on Windows); then files on the system's clipboard as Explorer and
 Finder put them (gpui patches 0099 and 0100, ADR-062 amended: gpui's
-round trip under Wine, the Mac's compiled only).
+round trip under Wine, the Mac's compiled only); then a Mac's Trash place
+(ADR-165: Finder's trashes listed, where from by Skwir's mark or
+Finder's records, Full Disk Access asked where refused, restored by the
+item, emptied by Skwir with locked items said; compiled only, the
+readers tested on Linux; a `Restore` naming its path alone still says
+not yet there).
 Left, each silent today, in the order the user approved:
-- a Mac's Trash place listed, restored and emptied (it shows empty).
 - a guard at compile time: what reads freedesktop's files alone (desktop
   entries, `recently-used.xbel`, `mimeapps.list`, `/etc/passwd`, `/proc`)
   compiled on Linux alone, so `check-cross` names every caller elsewhere;

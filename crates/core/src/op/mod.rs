@@ -15,6 +15,7 @@ mod context;
 mod entry_ref;
 mod executor;
 mod listed;
+pub mod mac_trash;
 pub mod made;
 mod mark;
 mod order;

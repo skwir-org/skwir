@@ -47,6 +47,15 @@ pub fn open_address(uri: &str) -> anyhow::Result<()> {
     opener::open(OsStr::new(uri))
 }
 
+/// Open a page of the Mac's System Settings, by its address
+/// (`x-apple.systempreferences:` and the page): Skwir's own, never what a
+/// file names. It starts a program: call it on a worker.
+#[cfg(target_os = "macos")]
+pub(crate) fn open_settings_page(uri: &str) -> anyhow::Result<()> {
+    debug_assert!(uri.starts_with("x-apple.systempreferences:"));
+    opener::open(OsStr::new(uri))
+}
+
 /// Show a place in the desktop's maps application: a `geo:` URI (RFC 5870)
 /// and nothing else, so no other scheme's handler runs from here.
 pub fn open_geo_uri(uri: &str) -> anyhow::Result<()> {

@@ -3158,6 +3158,10 @@ impl FillJob {
 pub struct ListingError {
     pub kind: Failure,
     pub message: Words,
+    /// The way out its provider offers, a button under its words: what
+    /// asks the system for the access it refused (a Mac's Full Disk
+    /// Access, ADR-165). Shown before the window's own.
+    pub way_out: Option<(Words, crate::command::Invocation)>,
 }
 
 /// What kind of failure a listing's was.
@@ -3181,7 +3185,29 @@ impl ListingError {
         ListingError {
             kind: Failure::Other,
             message: message.into(),
+            way_out: None,
         }
+    }
+
+    /// The system refused it (no permission), said in its provider's
+    /// words.
+    pub fn denied(message: impl Into<Words>) -> Self {
+        ListingError {
+            kind: Failure::Denied,
+            message: message.into(),
+            way_out: None,
+        }
+    }
+
+    /// It offers `command`, said `label`, as the way out.
+    #[must_use]
+    pub fn with_way_out(
+        mut self,
+        label: impl Into<Words>,
+        command: crate::command::Invocation,
+    ) -> Self {
+        self.way_out = Some((label.into(), command));
+        self
     }
 
     /// What it lists is not there (a folder deleted while shown), said in
@@ -3190,6 +3216,7 @@ impl ListingError {
         ListingError {
             kind: Failure::Missing,
             message: message.into(),
+            way_out: None,
         }
     }
 
@@ -3199,6 +3226,7 @@ impl ListingError {
         ListingError {
             kind: Failure::Left,
             message: message.into(),
+            way_out: None,
         }
     }
 
@@ -3208,6 +3236,7 @@ impl ListingError {
         ListingError {
             kind: Failure::of(error.kind()),
             message: crate::op::io_words(error),
+            way_out: None,
         }
     }
 
@@ -3221,6 +3250,7 @@ impl ListingError {
         ListingError {
             kind,
             message: Words::of_error(error),
+            way_out: None,
         }
     }
 }
@@ -4932,6 +4962,11 @@ impl Listing {
     /// What its failure says, the system's message or its provider's.
     pub fn error(&self) -> Option<&Words> {
         self.error.as_ref().map(|error| &error.message)
+    }
+
+    /// The way out its failure's provider offers (`ListingError::way_out`).
+    pub fn way_out(&self) -> Option<&(Words, crate::command::Invocation)> {
+        self.error.as_ref()?.way_out.as_ref()
     }
 
     /// What kind of failure it was, which what shows it reads (a

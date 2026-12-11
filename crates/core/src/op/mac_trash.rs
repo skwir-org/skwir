@@ -1,0 +1,796 @@
+//! A Mac's trash (ADR-165). Its items lie in it as they are, in a folder
+//! of each volume (`~/.Trash` for the startup volume's, `.Trashes/<uid>`
+//! at another's top), and nothing beside them says where one came from:
+//! `trashItemAtURL`, which puts a file there, records nothing. Two things
+//! may say it:
+//!
+//! - Skwir's mark, an attribute it writes on what it puts there: where it
+//!   came from and when. It holds while the item's arrival in the trash
+//!   (the date the folder added it) is the mark's: an item taken out by
+//!   hand and put there again by Finder keeps a mark that no longer
+//!   speaks of it.
+//! - Finder's records of what it put there itself, in the trash's
+//!   `.DS_Store`: for each item's name, the folder it came from (`ptbL`)
+//!   and the name it had (`ptbN`), what Put Back reads. Its format is
+//!   Finder's own, never documented: read here, never written, and a file
+//!   that does not read as expected says nothing.
+//!
+//! Read from bytes and paths, so tried on every system; the folders are
+//! looked for on a Mac alone ([`folder`]).
+
+use std::collections::HashMap;
+use std::ffi::OsStr;
+use std::path::{Component, Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+use unicode_normalization::UnicodeNormalization;
+
+/// The attribute Skwir's mark is written in.
+pub const MARK: &str = "org.skwir.trashed-from";
+
+/// The file Finder keeps its records in, in each trash.
+pub const FINDER_RECORDS: &str = ".DS_Store";
+
+/// How far apart a mark's time and its item's arrival in the trash may
+/// be: the mark is written as `trashItemAtURL` returns.
+pub const MARK_WITHIN: Duration = Duration::from_secs(30);
+
+/// What Skwir writes on an item it put in a Mac's trash: when, then where
+/// it came from, its path's bytes as they are.
+pub fn mark(original: &Path, at: SystemTime) -> Vec<u8> {
+    let secs = at
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    let mut value = format!("{secs}\n").into_bytes();
+    value.extend_from_slice(original.as_os_str().as_encoded_bytes());
+    value
+}
+
+/// What a mark says: where its item came from and when it was put in the
+/// trash. `None` for bytes that are no mark of Skwir's.
+pub fn read_mark(value: &[u8]) -> Option<(PathBuf, SystemTime)> {
+    let newline = value.iter().position(|&b| b == b'\n')?;
+    let secs: u64 = std::str::from_utf8(&value[..newline]).ok()?.parse().ok()?;
+    let path = PathBuf::from(crate::os_path::from_bytes(value[newline + 1..].to_vec()));
+    path.is_absolute()
+        .then(|| (path, SystemTime::UNIX_EPOCH + Duration::from_secs(secs)))
+}
+
+/// Skwir's mark on `item`, just put in a Mac's trash from `original`:
+/// nothing elsewhere, and nothing where the volume keeps no attributes
+/// (the item is then listed without where it came from).
+pub fn mark_item(item: &Path, original: &Path) {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = crate::fs::xattr::set(item, OsStr::new(MARK), &mark(original, SystemTime::now()));
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (item, original);
+    }
+}
+
+/// Skwir's mark gone from `restored`, out of a Mac's trash: it speaks of
+/// no trash now. Nothing elsewhere.
+pub fn unmark(restored: &Path) {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = crate::fs::xattr::remove(restored, OsStr::new(MARK));
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = restored;
+    }
+}
+
+/// The name `item`, of a Mac's trash, had where it came from, as Skwir's
+/// mark says while it holds; `None` without one.
+pub fn marked_name(item: &Path) -> Option<std::ffi::OsString> {
+    let value = crate::fs::xattr::get(item, OsStr::new(MARK)).ok()??;
+    let (original, at) = read_mark(&value)?;
+    if let Some(added) = added(item)
+        && apart(at, added) > MARK_WITHIN
+    {
+        return None;
+    }
+    original.file_name().map(OsStr::to_os_string)
+}
+
+/// What stands in the way of deleting an item of a Mac's trash for good,
+/// as Finder asks of it when emptying.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Holding {
+    /// Nothing: it goes.
+    Nothing,
+    /// It is locked (`uchg`, Finder's Locked): the flag is cleared as it
+    /// is deleted ([`unlock`]), once asked.
+    Locked,
+    /// It is another user's: only Finder, asking for an administrator's
+    /// password, removes it.
+    Others,
+}
+
+/// What stands in the way of deleting `item` for good (one stat); nothing
+/// off a Mac.
+pub fn holding(item: &Path) -> Holding {
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::macos::fs::MetadataExt as _;
+        use std::os::unix::fs::MetadataExt as _;
+        let Ok(meta) = std::fs::symlink_metadata(item) else {
+            return Holding::Nothing;
+        };
+        if meta.uid() != rustix::process::getuid().as_raw() {
+            Holding::Others
+        } else if meta.st_flags() & LOCKS != 0 {
+            Holding::Locked
+        } else {
+            Holding::Nothing
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = item;
+        Holding::Nothing
+    }
+}
+
+/// The flags that keep a file from being removed by its owner: Finder's
+/// Locked (`uchg`) and append-only (`uappnd`).
+#[cfg(target_os = "macos")]
+const LOCKS: u32 = libc::UF_IMMUTABLE | libc::UF_APPEND;
+
+/// Unlock `item` and what it holds, an item of a Mac's trash about to be
+/// deleted for good: the flags that keep their owner from removing them
+/// cleared ([`Holding::Locked`]), links never followed. What cannot be
+/// read is left as it is: its removal says why. Nothing off a Mac.
+pub fn unlock(item: &Path) {
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::macos::fs::MetadataExt as _;
+        let mut stack = vec![item.to_path_buf()];
+        while let Some(path) = stack.pop() {
+            let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                continue;
+            };
+            let flags = meta.st_flags();
+            if flags & LOCKS != 0
+                && let Ok(c) = std::ffi::CString::new(path.as_os_str().as_encoded_bytes())
+            {
+                // SAFETY: a NUL-terminated path; the call reads it alone.
+                #[allow(unsafe_code)]
+                unsafe {
+                    libc::lchflags(c.as_ptr(), flags & !LOCKS);
+                }
+            }
+            if meta.is_dir()
+                && let Ok(names) = std::fs::read_dir(&path)
+            {
+                stack.extend(names.flatten().map(|e| e.path()));
+            }
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = item;
+    }
+}
+
+/// A trash of the user's on a Mac, by its folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Folder {
+    /// The top of the volume Finder's records there are read from;
+    /// `None` where they are not read (iCloud Drive's trash, whose
+    /// records' start is not known).
+    pub top: Option<PathBuf>,
+}
+
+/// Whether `dir` is a trash of the user's whose home is `home` and whose
+/// number is `uid`: `<home>/.Trash` (the startup volume's, its records
+/// read from `/`), `<top>/.Trashes/<uid>` (another volume's, from its
+/// top), or iCloud Drive's `.Trash`. Reads nothing.
+pub fn folder_in(dir: &Path, home: &Path, uid: u32) -> Option<Folder> {
+    if dir == home.join(".Trash") {
+        return Some(Folder {
+            top: Some(PathBuf::from("/")),
+        });
+    }
+    if dir == home.join("Library/Mobile Documents/com~apple~CloudDocs/.Trash") {
+        return Some(Folder { top: None });
+    }
+    let parent = dir.parent()?;
+    (dir.file_name()? == OsStr::new(&uid.to_string())
+        && parent.file_name()? == OsStr::new(".Trashes"))
+    .then(|| Folder {
+        top: parent.parent().map(Path::to_path_buf),
+    })
+}
+
+/// The user's trash `dir` is on a Mac ([`folder_in`]); `None` elsewhere,
+/// and for any other folder. Reads nothing.
+pub fn folder(dir: &Path) -> Option<Folder> {
+    #[cfg(target_os = "macos")]
+    {
+        let home = dirs::home_dir()?;
+        folder_in(dir, &home, rustix::process::getuid().as_raw())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = dir;
+        None
+    }
+}
+
+/// Whether `item` is an item of a Mac's trash: in it, and neither Finder's
+/// records nor an attribute file of the volume's (`._name`, where it
+/// keeps attributes beside files).
+pub fn is_item(item: &Path) -> bool {
+    item.parent().and_then(folder).is_some() && item.file_name().is_some_and(is_item_name)
+}
+
+/// Whether a name in a Mac's trash is an item's: neither Finder's records
+/// nor a volume's attribute file beside an item (`._name`).
+pub fn is_item_name(name: &OsStr) -> bool {
+    let bytes = name.as_encoded_bytes();
+    name != FINDER_RECORDS && !bytes.starts_with(b"._")
+}
+
+/// What Finder says an item came from: the folder, from its volume's
+/// top, and the name it had.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PutBack {
+    pub folder: String,
+    pub name: String,
+}
+
+/// Finder's records of a trash, by each item's name there.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Records(HashMap<String, PutBack>);
+
+impl Records {
+    /// What Finder's `.DS_Store` of a trash says, read from its `bytes`;
+    /// nothing from bytes that do not read as its format does.
+    pub fn read(bytes: &[u8]) -> Self {
+        Records(ds_store::put_back(bytes).unwrap_or_default())
+    }
+
+    /// What they say of the item named `name`, whichever form its accents
+    /// are written in.
+    pub fn of(&self, name: &OsStr) -> Option<&PutBack> {
+        let name: String = name.to_str()?.nfc().collect();
+        self.0.get(&name)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl PutBack {
+    /// Where it came from, from the volume's `top`: `None` where the record
+    /// would lead elsewhere (a name that is no one name, a folder that
+    /// climbs out).
+    pub fn original(&self, top: &Path) -> Option<PathBuf> {
+        let name = Path::new(&self.name);
+        if !matches!(
+            name.components().collect::<Vec<_>>()[..],
+            [Component::Normal(_)]
+        ) {
+            return None;
+        }
+        // The startup volume's records name its data volume's folders as
+        // the system mounts them (`System/Volumes/Data/Users/…`), which its
+        // firm links show at the top.
+        let folder = self.folder.trim_start_matches('/');
+        let folder = if top == Path::new("/") {
+            folder
+                .strip_prefix("System/Volumes/Data/")
+                .unwrap_or(folder)
+        } else {
+            folder
+        };
+        let folder = Path::new(folder);
+        if !folder
+            .components()
+            .all(|c| matches!(c, Component::Normal(_)))
+        {
+            return None;
+        }
+        Some(top.join(folder).join(name))
+    }
+}
+
+/// What a Mac's trash says of its item named `name`: where it came from,
+/// Skwir's `mark` where it holds (the item came when it says, `added`),
+/// else Finder's `records` where `folder` reads them; and when it came,
+/// as its mark says, else as the folder took it (`added`).
+pub fn said(
+    name: &OsStr,
+    mark: Option<&[u8]>,
+    added: Option<SystemTime>,
+    folder: &Folder,
+    records: &Records,
+) -> (Option<PathBuf>, Option<SystemTime>) {
+    if let Some((original, at)) = mark.and_then(read_mark)
+        && added.is_none_or(|added| apart(at, added) <= MARK_WITHIN)
+    {
+        return (Some(original), Some(at));
+    }
+    let original = folder
+        .top
+        .as_deref()
+        .and_then(|top| records.of(name)?.original(top));
+    (original, added)
+}
+
+fn apart(a: SystemTime, b: SystemTime) -> Duration {
+    a.duration_since(b)
+        .or_else(|_| b.duration_since(a))
+        .unwrap_or_default()
+}
+
+/// When `item` was put in the folder it is in: the date the system says
+/// the folder added it, which a Mac keeps (Finder's Date Added); none
+/// elsewhere, where no folder keeps it. Reads the item: a worker's.
+#[cfg(not(target_os = "macos"))]
+pub fn added(item: &Path) -> Option<SystemTime> {
+    let _ = item;
+    None
+}
+
+/// When `item` was put in the folder it is in: the date the system says
+/// the folder added it, which a Mac keeps (Finder's Date Added). Reads the
+/// item: a worker's.
+#[cfg(target_os = "macos")]
+pub fn added(item: &Path) -> Option<SystemTime> {
+    use objc2::rc::Retained;
+    use objc2_foundation::{NSDate, NSString, NSURL, NSURLAddedToDirectoryDateKey};
+    let url = NSURL::fileURLWithPath(&NSString::from_str(item.to_str()?));
+    let mut value = None;
+    // SAFETY: a key of the system's, whose value is an `NSDate` or none.
+    #[allow(unsafe_code)]
+    unsafe { url.getResourceValue_forKey_error(&mut value, NSURLAddedToDirectoryDateKey) }.ok()?;
+    let date: Retained<NSDate> = value?.downcast().ok()?;
+    let secs = date.timeIntervalSince1970();
+    (secs.is_finite() && secs >= 0.0)
+        .then(|| SystemTime::UNIX_EPOCH + Duration::from_secs_f64(secs))
+}
+
+/// Finder's `.DS_Store`: a buddy allocator's blocks ("Bud1"), its table
+/// naming the records' B-tree (`DSDB`), each record an item's name, a
+/// code and a typed value. As described by those who read it (Mark
+/// Mentovai, Wim Lewis); every offset and count checked, every block
+/// visited once.
+mod ds_store {
+    use super::{HashMap, PutBack};
+
+    /// A tree deeper than this, or more records than this, is no record
+    /// of a trash.
+    const DEPTH: u32 = 16;
+    const RECORDS: usize = 1 << 20;
+
+    fn be32(bytes: &[u8], at: usize) -> Option<u32> {
+        Some(u32::from_be_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
+    }
+
+    fn at(n: u32) -> Option<usize> {
+        usize::try_from(n).ok()
+    }
+
+    struct File<'a> {
+        /// The bytes after the first four, which offsets count from.
+        data: &'a [u8],
+        addresses: Vec<u32>,
+    }
+
+    impl File<'_> {
+        /// Block `n`: its offset in the address's high bits, its size a
+        /// power of two in its low five.
+        fn block(&self, n: u32) -> Option<&[u8]> {
+            let address = *self.addresses.get(at(n)?)?;
+            let offset = at(address & !0x1f)?;
+            let size = 1usize.checked_shl(address & 0x1f)?;
+            self.data.get(offset..offset.checked_add(size)?)
+        }
+    }
+
+    pub(super) fn put_back(bytes: &[u8]) -> Option<HashMap<String, PutBack>> {
+        if be32(bytes, 0)? != 1 || bytes.get(4..8)? != b"Bud1" {
+            return None;
+        }
+        let data = bytes.get(4..)?;
+        let (offset, size) = (at(be32(bytes, 8)?)?, at(be32(bytes, 12)?)?);
+        if be32(bytes, 16)? != u32::try_from(offset).ok()? {
+            return None;
+        }
+        let info = data.get(offset..offset.checked_add(size)?)?;
+        let count = at(be32(info, 0)?)?;
+        let addresses = (0..count)
+            .map(|n| be32(info, 8 + 4 * n))
+            .collect::<Option<Vec<u32>>>()?;
+        // The addresses take room for a multiple of 256, then the table.
+        let mut cursor = 8 + 4 * count.div_ceil(256).max(1) * 256;
+        let entries = be32(info, cursor)?;
+        cursor += 4;
+        let mut tree = None;
+        for _ in 0..entries {
+            let len = usize::from(*info.get(cursor)?);
+            let name = info.get(cursor + 1..cursor + 1 + len)?;
+            let value = be32(info, cursor + 1 + len)?;
+            cursor += 1 + len + 4;
+            if name == b"DSDB" {
+                tree = Some(value);
+            }
+        }
+        let file = File { data, addresses };
+        let master = file.block(tree?)?;
+        // Its root, then how many levels of nodes are above its leaves.
+        let (root, levels) = (be32(master, 0)?, be32(master, 4)?);
+        let mut walk = Walk {
+            file: &file,
+            seen: std::collections::HashSet::new(),
+            found: HashMap::new(),
+            records: 0,
+        };
+        walk.node(root, levels.min(DEPTH))?;
+        Some(
+            walk.found
+                .into_iter()
+                .filter_map(|(name, (folder, put_name))| {
+                    Some((
+                        name.clone(),
+                        PutBack {
+                            folder: folder?,
+                            name: put_name.unwrap_or(name),
+                        },
+                    ))
+                })
+                .collect(),
+        )
+    }
+
+    struct Walk<'a> {
+        file: &'a File<'a>,
+        seen: std::collections::HashSet<u32>,
+        /// By item name (in one form, NFC): `ptbL`, `ptbN`.
+        found: HashMap<String, (Option<String>, Option<String>)>,
+        records: usize,
+    }
+
+    impl Walk<'_> {
+        /// The records of node `n`, `depth` levels at most below it.
+        fn node(&mut self, n: u32, depth: u32) -> Option<()> {
+            if !self.seen.insert(n) {
+                return None;
+            }
+            let block = self.file.block(n)?;
+            let (last, count) = (be32(block, 0)?, be32(block, 4)?);
+            let mut cursor = 8;
+            for _ in 0..count {
+                if last != 0 {
+                    let child = be32(block, cursor)?;
+                    cursor += 4;
+                    self.node(child, depth.checked_sub(1)?)?;
+                }
+                cursor = self.record(block, cursor)?;
+            }
+            if last != 0 {
+                self.node(last, depth.checked_sub(1)?)?;
+            }
+            Some(())
+        }
+
+        /// The record at `cursor` in `block`; where the next starts.
+        fn record(&mut self, block: &[u8], cursor: usize) -> Option<usize> {
+            self.records += 1;
+            if self.records > RECORDS {
+                return None;
+            }
+            let (name, mut cursor) = utf16(block, cursor)?;
+            let code = block.get(cursor..cursor + 4)?;
+            let kind = block.get(cursor + 4..cursor + 8)?;
+            cursor += 8;
+            let text = match kind {
+                b"long" | b"shor" | b"type" => {
+                    cursor += 4;
+                    None
+                }
+                b"bool" => {
+                    cursor += 1;
+                    None
+                }
+                b"comp" | b"dutc" => {
+                    cursor += 8;
+                    None
+                }
+                b"blob" => {
+                    cursor += 4 + at(be32(block, cursor)?)?;
+                    None
+                }
+                b"ustr" => {
+                    let (text, next) = utf16(block, cursor)?;
+                    cursor = next;
+                    Some(text)
+                }
+                _ => return None,
+            };
+            if let Some(text) = text {
+                use unicode_normalization::UnicodeNormalization;
+                let key: String = name.nfc().collect();
+                let entry = self.found.entry(key).or_default();
+                match code {
+                    b"ptbL" => entry.0 = Some(text),
+                    b"ptbN" => entry.1 = Some(text),
+                    _ => {}
+                }
+            }
+            (cursor <= block.len()).then_some(cursor)
+        }
+    }
+
+    /// A length in UTF-16 units, then the units, big-endian; where what
+    /// follows starts.
+    fn utf16(block: &[u8], cursor: usize) -> Option<(String, usize)> {
+        let len = at(be32(block, cursor)?)?;
+        let start = cursor + 4;
+        let end = start.checked_add(len.checked_mul(2)?)?;
+        let units: Vec<u16> = block
+            .get(start..end)?
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| u16::from_be_bytes(*pair))
+            .collect();
+        Some((String::from_utf16(&units).ok()?, end))
+    }
+}
+
+// Unix paths: what a Mac's trash holds.
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    /// A `.DS_Store` as Finder lays one out, holding `records` (an item's
+    /// name, a code, a `ustr` or a `long` value), in one leaf, or split
+    /// between two leaves under a node.
+    pub(super) fn ds_store(records: &[(&str, &[u8; 4], Value)], split: bool) -> Vec<u8> {
+        fn utf16(text: &str, out: &mut Vec<u8>) {
+            let units: Vec<u16> = text.encode_utf16().collect();
+            out.extend_from_slice(&u32::try_from(units.len()).unwrap().to_be_bytes());
+            for unit in units {
+                out.extend_from_slice(&unit.to_be_bytes());
+            }
+        }
+        let record = |(name, code, value): &(&str, &[u8; 4], Value), out: &mut Vec<u8>| {
+            utf16(name, out);
+            out.extend_from_slice(*code);
+            match value {
+                Value::Text(text) => {
+                    out.extend_from_slice(b"ustr");
+                    utf16(text, out);
+                }
+                Value::Long(n) => {
+                    out.extend_from_slice(b"long");
+                    out.extend_from_slice(&n.to_be_bytes());
+                }
+            }
+        };
+        let leaf = |records: &[(&str, &[u8; 4], Value)]| {
+            let mut out = Vec::new();
+            out.extend_from_slice(&0u32.to_be_bytes());
+            out.extend_from_slice(&u32::try_from(records.len()).unwrap().to_be_bytes());
+            for r in records {
+                record(r, &mut out);
+            }
+            out
+        };
+        // Blocks: 1 the tree's master, 2 its root, 3 and 4 leaves.
+        let mut nodes: Vec<Vec<u8>> = Vec::new();
+        let root = if split && records.len() >= 3 {
+            let (left, rest) = records.split_at(records.len() / 2);
+            let (middle, right) = rest.split_first().unwrap();
+            let mut node = Vec::new();
+            node.extend_from_slice(&4u32.to_be_bytes());
+            node.extend_from_slice(&1u32.to_be_bytes());
+            node.extend_from_slice(&3u32.to_be_bytes());
+            record(middle, &mut node);
+            nodes.push(node);
+            nodes.push(leaf(left));
+            nodes.push(leaf(right));
+            2
+        } else {
+            nodes.push(leaf(records));
+            2
+        };
+        let mut master = Vec::new();
+        for n in [root, u32::from(split), 0, 0, 0x1000] {
+            master.extend_from_slice(&u32::to_be_bytes(n));
+        }
+        // Lay the blocks out from offset 0x100, each in 0x1000 bytes.
+        let mut data = vec![0u8; 0x100];
+        let mut addresses = Vec::new();
+        for block in std::iter::once(&master).chain(&nodes) {
+            let offset = u32::try_from(data.len()).unwrap();
+            assert!(block.len() <= 0x1000);
+            // 0x1000 bytes: two to the twelfth.
+            addresses.push(offset | 0xc);
+            let mut padded = block.clone();
+            padded.resize(0x1000, 0);
+            data.extend_from_slice(&padded);
+        }
+        // The allocator's own block: its addresses (block 0 itself), then
+        // the table naming the tree.
+        let mut info = Vec::new();
+        let all: Vec<u32> = std::iter::once(0).chain(addresses).collect();
+        info.extend_from_slice(&u32::try_from(all.len()).unwrap().to_be_bytes());
+        info.extend_from_slice(&0u32.to_be_bytes());
+        let mut table = all.clone();
+        table.resize(256, 0);
+        for address in table {
+            info.extend_from_slice(&address.to_be_bytes());
+        }
+        info.extend_from_slice(&1u32.to_be_bytes());
+        info.push(4);
+        info.extend_from_slice(b"DSDB");
+        info.extend_from_slice(&1u32.to_be_bytes());
+        let info_offset = u32::try_from(data.len()).unwrap();
+        data.extend_from_slice(&info);
+        let mut file = Vec::new();
+        file.extend_from_slice(&1u32.to_be_bytes());
+        file.extend_from_slice(b"Bud1");
+        file.extend_from_slice(&info_offset.to_be_bytes());
+        file.extend_from_slice(&u32::try_from(info.len()).unwrap().to_be_bytes());
+        file.extend_from_slice(&info_offset.to_be_bytes());
+        file.extend_from_slice(&data[16..]);
+        file
+    }
+
+    pub(super) enum Value {
+        Text(&'static str),
+        Long(u32),
+    }
+
+    fn finders() -> Vec<(&'static str, &'static [u8; 4], Value)> {
+        vec![
+            ("a b.txt", b"Iloc", Value::Long(7)),
+            ("a b.txt", b"ptbL", Value::Text("Users/me/Documents/")),
+            ("a b.txt", b"ptbN", Value::Text("a b.txt")),
+            // Two of one name: Finder renamed the second as it came.
+            (
+                "l\u{2019}e\u{301}te\u{301} 10.42.13.txt",
+                b"ptbL",
+                Value::Text("System/Volumes/Data/Users/me/"),
+            ),
+            (
+                "l\u{2019}e\u{301}te\u{301} 10.42.13.txt",
+                b"ptbN",
+                Value::Text("l\u{2019}été.txt"),
+            ),
+            // A name alone, its folder not said: no record to put back by.
+            ("lone", b"ptbN", Value::Text("lone")),
+            // A record that would lead out of its volume.
+            ("out", b"ptbL", Value::Text("Users/../../etc/")),
+            ("out", b"ptbN", Value::Text("out")),
+        ]
+    }
+
+    #[test]
+    fn finders_records_say_where_its_items_came_from() {
+        for split in [false, true] {
+            let records = Records::read(&ds_store(&finders(), split));
+            let original = |name: &str| records.of(OsStr::new(name))?.original(Path::new("/"));
+            assert_eq!(
+                original("a b.txt"),
+                Some(PathBuf::from("/Users/me/Documents/a b.txt")),
+                "split: {split}"
+            );
+            // The name on the disk in the other form of its accents.
+            assert_eq!(
+                original("l\u{2019}été 10.42.13.txt"),
+                Some(PathBuf::from("/Users/me/l\u{2019}été.txt"))
+            );
+            assert_eq!(original("lone"), None);
+            assert_eq!(original("out"), None);
+            assert_eq!(original("never trashed"), None);
+            // Another volume's records start at its top.
+            assert_eq!(
+                records
+                    .of(OsStr::new("a b.txt"))
+                    .and_then(|r| r.original(Path::new("/Volumes/Stick"))),
+                Some(PathBuf::from("/Volumes/Stick/Users/me/Documents/a b.txt"))
+            );
+        }
+    }
+
+    #[test]
+    fn what_does_not_read_as_finders_records_says_nothing() {
+        let whole = ds_store(&finders(), true);
+        // Cut anywhere, it reads as nothing or as what it holds still,
+        // never as anything else, and never panics.
+        for len in 0..whole.len() {
+            let records = Records::read(&whole[..len]);
+            assert!(records.0.len() <= 3);
+        }
+        assert!(Records::read(b"").is_empty());
+        assert!(Records::read(b"\0\0\0\x01Bud2").is_empty());
+        // A node that leads to itself is no tree.
+        let mut looping = whole.clone();
+        let root = 0x100 + 0x1000 + 4;
+        looping[root..root + 4].copy_from_slice(&2u32.to_be_bytes());
+        assert!(Records::read(&looping).is_empty());
+    }
+
+    #[test]
+    fn a_mark_says_where_its_item_came_from_while_it_is_the_items() {
+        let at = SystemTime::UNIX_EPOCH + Duration::from_hours(500_000);
+        let original = PathBuf::from(crate::os_path::from_bytes(
+            b"/data/lat\xe9 it's.txt".to_vec(),
+        ));
+        let value = mark(&original, at);
+        assert_eq!(read_mark(&value), Some((original.clone(), at)));
+        assert_eq!(read_mark(b"no mark"), None);
+        assert_eq!(read_mark(b"12\nrelative/path"), None);
+        let home = Folder {
+            top: Some(PathBuf::from("/")),
+        };
+        let records = Records::read(&ds_store(&finders(), false));
+        let name = OsStr::new("a b.txt");
+        // The mark holds where the item came when it says.
+        assert_eq!(
+            said(
+                name,
+                Some(&value[..]),
+                Some(at + Duration::from_secs(1)),
+                &home,
+                &records
+            ),
+            (Some(original.clone()), Some(at))
+        );
+        assert_eq!(
+            said(name, Some(&value[..]), None, &home, &records).0,
+            Some(original)
+        );
+        // Put there again since, by Finder: its record says it.
+        let later = at + Duration::from_secs(3600);
+        assert_eq!(
+            said(name, Some(&value[..]), Some(later), &home, &records),
+            (
+                Some(PathBuf::from("/Users/me/Documents/a b.txt")),
+                Some(later)
+            )
+        );
+        // iCloud Drive's trash: Finder's records are not read there.
+        assert_eq!(
+            said(name, None, Some(later), &Folder { top: None }, &records),
+            (None, Some(later))
+        );
+    }
+
+    #[test]
+    fn a_macs_trashes_are_known_by_their_folders() {
+        let home = Path::new("/Users/me");
+        let folder = |dir: &str| folder_in(Path::new(dir), home, 501);
+        assert_eq!(
+            folder("/Users/me/.Trash"),
+            Some(Folder {
+                top: Some(PathBuf::from("/"))
+            })
+        );
+        assert_eq!(
+            folder("/Volumes/Stick/.Trashes/501"),
+            Some(Folder {
+                top: Some(PathBuf::from("/Volumes/Stick"))
+            })
+        );
+        assert_eq!(
+            folder("/Users/me/Library/Mobile Documents/com~apple~CloudDocs/.Trash"),
+            Some(Folder { top: None })
+        );
+        assert_eq!(folder("/Volumes/Stick/.Trashes/502"), None);
+        assert_eq!(folder("/Volumes/Stick/photos/501"), None);
+        assert_eq!(folder("/Users/other/.Trash"), None);
+        assert!(is_item_name(OsStr::new("a b.txt")));
+        assert!(!is_item_name(OsStr::new(".DS_Store")));
+        assert!(!is_item_name(OsStr::new("._a b.txt")));
+    }
+}

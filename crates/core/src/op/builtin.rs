@@ -3710,8 +3710,12 @@ pub use super::records::parse_trash_info;
 /// The name the item of a trash at `item` had where it came from: a trash
 /// holding a file of that name already gives it another (`a.txt.2`), and
 /// taken out, it goes back to its own. `None` for a file that is no item
-/// of a trash. Reads its `.trashinfo`.
+/// of a trash. Reads its `.trashinfo`; in a Mac's trash, Skwir's mark
+/// alone (Finder's records are read for all a trash holds at once).
 pub(super) fn trashed_name(item: &Path) -> Option<OsString> {
+    if super::mac_trash::is_item(item) {
+        return super::mac_trash::marked_name(item);
+    }
     let info = trash_info_of(item)?;
     let bytes = read_record(&info).ok()?;
     let said = super::records::read(&info, &bytes, Some(Path::new("/")))?;
@@ -3730,10 +3734,11 @@ fn read_record(info: &Path) -> std::io::Result<Vec<u8>> {
 /// item, and where the file is in it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InTrash {
-    /// The item, in the trash's `files` folder.
+    /// The item, in the trash's `files` folder (on a Mac, in the trash).
     pub item: PathBuf,
-    /// The item's `.trashinfo`.
-    pub info: PathBuf,
+    /// The item's record (`.trashinfo`, `$I`); `None` in a Mac's trash,
+    /// which keeps none beside its items (`mac_trash`).
+    pub info: Option<PathBuf>,
     /// The file's path inside the item; empty for the item itself.
     pub inner: PathBuf,
 }
@@ -3744,9 +3749,13 @@ pub struct InTrash {
 /// trash.
 pub fn in_trash(path: &Path) -> Option<InTrash> {
     path.ancestors().find_map(|item| {
-        Some(InTrash {
-            info: trash_info_of(item)?,
-            inner: path.strip_prefix(item).ok()?.to_path_buf(),
+        let info = trash_info_of(item);
+        (info.is_some() || super::mac_trash::is_item(item)).then(|| InTrash {
+            info,
+            inner: path
+                .strip_prefix(item)
+                .unwrap_or(Path::new(""))
+                .to_path_buf(),
             item: item.to_path_buf(),
         })
     })
@@ -4161,10 +4170,17 @@ impl super::Effect for Restore {
     }
     fn apply(&self, ctx: &StepContext) -> anyhow::Result<Option<Box<dyn Operation>>> {
         if let Some(item) = self.landed_item() {
+            // Its folder made again where it went, as Linux's restore does.
+            if let Some(folder) = self.path.parent() {
+                std::fs::create_dir_all(folder).with_context(|| folder_path_not_made(folder))?;
+            }
             rename_noreplace(item, &self.path).couldnt(|| not_restored(&self.path))?;
+            super::mac_trash::unmark(&self.path);
             for companion in &self.landed {
-                if !exists(&companion.from) {
-                    let _ = rename_noreplace(&companion.at, &companion.from);
+                if !exists(&companion.from)
+                    && rename_noreplace(&companion.at, &companion.from).is_ok()
+                {
+                    super::mac_trash::unmark(&companion.from);
                 }
             }
             let r = EntryRef::from_path(&self.path)
@@ -4613,16 +4629,23 @@ impl super::Effect for RestorePart {
         // while the trash still says where it came from and when.
         let places = companion_places(ctx, &self.path);
         let with = if item && !places.is_empty() {
-            trashed_from(ctx, &inside.info).map_or_else(Vec::new, |(original, when)| {
-                take_trashed_with(ctx, &companion_places(ctx, &original), when, |n| {
-                    places.get(n).is_some_and(|p| !exists(p))
+            inside
+                .info
+                .as_deref()
+                .and_then(|info| trashed_from(ctx, info))
+                .map_or_else(Vec::new, |(original, when)| {
+                    take_trashed_with(ctx, &companion_places(ctx, &original), when, |n| {
+                        places.get(n).is_some_and(|p| !exists(p))
+                    })
                 })
-            })
         } else {
             Vec::new()
         };
         let info_text = if item {
-            Some(read_record(&inside.info).with_context(|| record_unread(&inside.info))?)
+            match &inside.info {
+                Some(info) => Some(read_record(info).with_context(|| record_unread(info))?),
+                None => None,
+            }
         } else {
             None
         };
@@ -4651,8 +4674,14 @@ impl super::Effect for RestorePart {
             }
         };
         if item {
-            ctx.trash_taken(&inside.info);
-            let _ = record_goes(ctx, &moved, &src, &inside.info);
+            match &inside.info {
+                Some(info) => {
+                    ctx.trash_taken(info);
+                    let _ = record_goes(ctx, &moved, &src, info);
+                }
+                // A Mac's: its mark goes with it, speaking of no trash now.
+                None => super::mac_trash::unmark(&self.path),
+            }
         }
         let mut returned = Vec::new();
         for (n, found) in with {
@@ -4741,6 +4770,10 @@ impl ReturnPart {
             && !exists(&info)
         {
             std::fs::write(&info, text).with_context(|| record_unwritten(&info))?;
+        }
+        // Back in a Mac's trash, it says again where it came from.
+        if super::mac_trash::is_item(&self.to) {
+            super::mac_trash::mark_item(&self.to, &self.path);
         }
         for companion in &self.companions {
             companion.put_back(ctx)?;
@@ -4852,6 +4885,7 @@ impl super::Effect for Delete {
             return Ok(None);
         }
         let companions = ctx.companions().existing(&src);
+        unlock_in_mac_trash(&src);
         remove_recursive(&src).couldnt(|| not_all_deleted(&src))?;
         forget_trashed(&src);
         for companion in companions {
@@ -4949,6 +4983,7 @@ impl Delete {
             only.clone()
                 .unwrap_or_else(|| std::sync::Arc::new(tree.keys())),
         );
+        unlock_in_mac_trash(&src);
         match tree.remove(&holding, name, only.as_deref()) {
             None => {}
             // A folder it emptied, not found to be removed.
@@ -4977,7 +5012,17 @@ impl Delete {
 /// Moved out of the trash, it takes the `.trashinfo` along
 /// (`Move::restoring`).
 fn trashed(path: &Path) -> Option<StepStatus> {
-    trash_info_of(path).map(|_| conflict(in_the_trash_first(path)))
+    (trash_info_of(path).is_some() || super::mac_trash::is_item(path))
+        .then(|| conflict(in_the_trash_first(path)))
+}
+
+/// What a Mac's trash holds, deleted for good, is unlocked first, as
+/// Finder does once asked (`mac_trash::unlock`, ADR-165): Empty Trash asks
+/// of the items locked. Nothing elsewhere.
+fn unlock_in_mac_trash(path: &Path) {
+    if cfg!(target_os = "macos") && in_trash(path).is_some_and(|t| t.info.is_none()) {
+        super::mac_trash::unlock(path);
+    }
 }
 
 /// A file deleted from the trash takes what the trash said of it along:
@@ -6514,8 +6559,8 @@ mod tests {
         let at = in_trash(Path::new("/m/.Trash-1000/files/old project/sub/a.txt")).unwrap();
         assert_eq!(at.item, Path::new("/m/.Trash-1000/files/old project"));
         assert_eq!(
-            at.info,
-            Path::new("/m/.Trash-1000/info/old project.trashinfo")
+            at.info.as_deref(),
+            Some(Path::new("/m/.Trash-1000/info/old project.trashinfo"))
         );
         assert_eq!(at.inner, Path::new("sub/a.txt"));
         let item = in_trash(Path::new("/m/.Trash-1000/files/a")).unwrap();

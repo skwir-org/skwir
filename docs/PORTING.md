@@ -110,9 +110,9 @@ How the cells were read:
 | --- | --- | --- | --- | --- | --- |
 | Move to Trash | built | built | built | `op/sys.rs` `trash_item` | Mac: `trashItemAtURL` on the runner; Windows: the shell on the runner (Wine's trashes nothing) |
 | Undo a trashing | built | built | built | `op` `Restore`, `records.rs` | Windows: the runner found and checked the `$I` fix |
-| Trash place: list | built | missing (silent) | compiled only | `platform/trash.rs` `trashes`; `plugins/trash` | Mac: `trashes()` is empty, so the place says the trash is empty and `trash_list`'s not-yet is never reached; Windows: records parsed from fixtures only |
-| Restore from the Trash place | built | missing (silent) | compiled only | `plugins/trash`, `sys::trash_restore` | Mac: nothing listed, only Undo restores |
-| Empty the Trash | built | missing (silent) | compiled only | `plugins/trash` | Windows: the emptying test runs on a freedesktop fixture |
+| Trash place: list | built | compiled only | compiled only | `platform/trash.rs` `trashes`, `Reading`; `core/op/mac_trash.rs`; `plugins/trash` | Mac (ADR-165): `~/.Trash`, the volumes' `.Trashes/<uid>`, iCloud Drive's; where from by Skwir's mark or Finder's `.DS_Store` (read tested on Linux, on a file made like Finder's); refused, it asks for Full Disk Access; Windows: records parsed from fixtures only |
+| Restore from the Trash place | built | compiled only | compiled only | `plugins/trash`, `sys::trash_restore` | Mac: by the item (`Restore`), its folder made again; what nothing says the origin of is not restored, and says why |
+| Empty the Trash | built | compiled only | compiled only | `plugins/trash`, `mac_trash::unlock` | Mac: locked items said in the review and unlocked, another user's left for Finder; Windows: the emptying test runs on a freedesktop fixture |
 
 ### Notes and tags
 
@@ -321,14 +321,14 @@ Rows: 165.
 | State | Linux | macOS | Windows |
 | --- | --- | --- | --- |
 | built | 155 | 53 | 63 |
-| compiled only | 1 | 73 | 46 |
+| compiled only | 1 | 76 | 46 |
 | not yet | 0 | 9 | 20 |
-| missing (silent) | 1 | 20 | 18 |
+| missing (silent) | 1 | 17 | 18 |
 | n/a | 8 | 10 | 18 |
 
 What separates each system from parity:
 
-- **macOS:** 102 rows are not built. Of those, 73 are compiled only: they need a Mac, or a test on GitHub's Mac runner.
+- **macOS:** 102 rows are not built. Of those, 76 are compiled only: they need a Mac, or a test on GitHub's Mac runner.
 - **Windows:** 84 rows are not built. Of those, 46 are compiled only, and most need a window that draws.
 
 ### Missing (silent)
@@ -338,7 +338,7 @@ What separates each system from parity:
 
 Two Linux cells are partial though rated built: dragging files out works on Wayland only (X11 hands none out, unsaid), and the window's placement is remembered on X11 only. Metered connections is the one Linux row compiled only.
 
-**macOS (20):**
+**macOS (17):**
 
 Files and identity:
 - A folder moved while shown is followed
@@ -348,11 +348,6 @@ Files and identity:
 Operations:
 - A sparse file stays sparse
 - Write-through to a removable drive
-
-Trash:
-- Trash place: list
-- Restore from the Trash place
-- Empty the Trash
 
 Places:
 - User folders named as the system shows them
@@ -595,12 +590,18 @@ Left:
   On GitHub's Windows runner trashing and its undo run (they found the
   `$I` record fix of 2026-12-02); the record format and the listing ran on
   Linux, on fixtures.
-- macOS: `trashItemAtURL` trashes an item (`op/sys.rs` `trash_item`); undo
-  keeps the resulting path (`Restore::item`, companions in
-  `Restore::landed`) and moves them back (compiled only). `~/.Trash` records
-  no origin, so the trash crate's listing and restoring stay **(n)**
-  (`trash_list`, `trash_restore`) and `trash::trashes` lists none **(u)**:
-  `trash:` is empty on a Mac, and only undo restores.
+- macOS: `trashItemAtURL` trashes an item (`op/sys.rs` `trash_item`) and
+  Skwir marks it with where it came from; undo keeps the resulting path
+  (`Restore::item`, companions in `Restore::landed`) and moves them back
+  (compiled only). `trash:` lists Finder's trashes (ADR-165,
+  `op/mac_trash.rs`): where an item came from is Skwir's mark, else
+  Finder's record in the trash's `.DS_Store`, read only; refused (no Full
+  Disk Access), the place says so and opens that page of System Settings.
+  Restore moves the item back; Empty Trash deletes the items itself,
+  locked ones unlocked once said, another user's left for Finder. All
+  compiled only; the readers tested on Linux. A `Restore` naming the path
+  alone (an agent's plan, no item) still asks the trash crate's listing,
+  **(n)** on a Mac (`trash_list`, `trash_restore`).
 - Windows: the `trash` crate does not say which `$I` record it wrote, so
   undoing a trash restores the latest item from the path, not its own
   (Linux names its record, ADR-054). A replace undone (a name taken,

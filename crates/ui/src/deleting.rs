@@ -684,7 +684,7 @@ fn read(
             Facts {
                 kind,
                 picture,
-                from: skwir_platform::trash::item(path, &calendar).map(|t| t.original),
+                from: skwir_platform::trash::item(path, &calendar).and_then(|t| t.original),
                 companions: found,
             },
         ));
