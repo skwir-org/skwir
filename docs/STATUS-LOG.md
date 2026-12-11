@@ -30308,3 +30308,41 @@ its commit was tagged.
   version to the table's. Tried against that update's log, kept: from
   0.9.2 the silence passes, from 0.9.1 the same log fails. The tag, not
   pushed, moved to the fix, rehearsed again.
+
+## 2026-12-11: 0.9.3's sixth rehearsal
+
+- **GitHub's run** of 1bab3cb8 (48693569629): every job passed but
+  Linux's tests, which failed Open With's
+  `the_menu_fills_in_once_the_system_answered` (the race of the fourth
+  and fifth rehearsals, on Linux this time; PLAN), passed run again.
+  The Mac's and Windows' jobs passed at once.
+- **release-check, twelfth run**: test-windows failed
+  `meaning_index::about_without_a_model_says_its_folder_is_not_read`
+  twice, the second time otherwise. The first time the folder indexed
+  was among the harvest's roots and a search by meaning there said no
+  index covered it; the second it never was, in 20 s. Read from the
+  code: the index plugin's thread started as it registers and the one a
+  settings change starts each read the roots the settings name, then
+  publish them (`Harvest::read_back`), under no lock in common, and
+  `read_back` publishes the roots before reading their records, under
+  the status's lock, from disk. The second thread published its roots
+  and waited for that lock, which the first held (the first time); the
+  first, which read the settings before the test set them, published
+  after the second (the second time). Under Wine, its own tests loading
+  the machine, the first thread is slow enough. The same code passed in
+  the eleventh run and on GitHub's Windows job; the fix comes after the
+  release (PLAN). Two tests passed only run again under Wine, as a run
+  there allows (`plugin_groups::a_group_switched_by_a_script_is_saved_before_it_answers`,
+  `app::tests::a_filter_is_read_again_when_its_words_read_otherwise`).
+  `just prune` before the build had removed test-all's units, which the
+  run built again; the disk fell to 8 GB, and the package roots' cargo
+  caches (17 GB, made again by release-build) and the Arch roots the
+  failed try left (19 GB) were removed.
+- **release-check, thirteenth run**, passed whole and stamped 1bab3cb8
+  (test-windows: an updates test said its result and ended with a
+  crash under Wine, code 139, and passed run again). GitHub's run of it
+  is green.
+- **release-build** of v0.9.3, on 1bab3cb8, passed in 3 h 12 min: the
+  AppImage 26 min, Debian 26, Ubuntu 27, Fedora 27, Arch 47 (its update
+  from 0.9.2: "the update of skwir-minimal from 0.9.2 said nothing, as
+  from 0.9.2 on"), Windows 19, macOS 20; `release-verify` passed.

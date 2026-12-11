@@ -1894,8 +1894,19 @@ kept file is not held to its own file.
   knows (`open_with.menu`), so a worker that answers first can make its
   first menu already the system's: `the_menu_fills_in_once_the_system_answered`
   failed so on Windows in two of the three runs while 0.9.3 was
-  rehearsed (STATUS-LOG, 2026-12-10). Rank, then ask: after 0.9.3, as
-  the user chose.
+  rehearsed, and once on Linux (STATUS-LOG, 2026-12-10). Rank, then
+  ask: after 0.9.3, as the user chose.
+- The index plugin's background threads (one as it registers, one
+  each settings change, `follow_settings`) each read the roots the
+  settings name, then publish them (`Harvest::read_back`), under no
+  lock in common: one cancelled, slow to start, can publish its roots
+  after the newer one's, and `read_back` publishes the roots before
+  their status. The folders indexed, changed right after a start, can
+  then be the ones before until the first run, and a search by
+  meaning there say no index covers it. Seen under Wine
+  (`about_without_a_model_says_its_folder_is_not_read`, 2026-12-11).
+  The roots read and published under one lock, their status first:
+  after 0.9.3.
 - A folder renamed outside left the lens for a moment on a Mac again
   (`a_folder_renamed_keeps_its_place_and_its_selection`, 2026-12-10,
   run 48613860438), after the rename's pairing by number and
