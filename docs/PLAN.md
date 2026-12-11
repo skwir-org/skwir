@@ -1745,8 +1745,7 @@ fills in once its source learns more (`MenuSource::revision`), and Open
 With on Windows (`apps/windows.rs`, compiled only, its test for the full
 workflow's Windows job). Left, each silent today, in the order the user
 approved:
-- small: the KDE list of servers and thumbnail sharing
-  offered on Linux alone (both do nothing elsewhere); vim's `g c` on
+- small: vim's `g c` on
   Windows (`~\.config`); edit-as-buffer saying not yet on Windows (it
   runs `/bin/sh -c`).
 - one at a time: the Recent place from Finder's recents and Windows'

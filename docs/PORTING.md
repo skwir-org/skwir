@@ -165,7 +165,7 @@ How the cells were read:
 | Pictures (JPEG, PNG, TIFF, WebP, JPEG XL, raw) | built | built | built | `platform/picture.rs` | portable |
 | HEIC and AVIF | built | not yet | not yet | `platform/heif.rs`; ADR-148 | said as a helper not found; the system's thumbnail stands in |
 | The system's thumbnails | built | compiled only | built | `thumb_providers.rs`, `system_thumbs.rs` | Linux: `.thumbnailer` files; Mac: Quick Look; Windows: the shell asked on the runner |
-| Share generated thumbnails | built | missing (silent) | missing (silent) | `platform/thumbnails.rs`; thumbnails plugin | setting offered, but no other program reads that cache |
+| Share generated thumbnails | built | n/a | n/a | `platform/thumb_providers.rs`; thumbnails plugin | N17; Mac and Windows keep what Skwir draws in Skwir's own cache, trimmed, the setting not offered (2026-12-11) |
 | PDFs (PDFium) | built | compiled only | built | `pdf-worker`; ADR-041 | Windows: Wine loaded `pdfium.dll` |
 | Poppler and MuPDF readers | built | not yet | not yet | `poppler-worker`, `mupdf-worker` | no package off Linux carries them; said as not found |
 | DjVu | built | compiled only | built | `djvu-worker`; ADR-061 | Windows: `--probe` under Wine; DjVuLibre's helper is Linux's |
@@ -225,7 +225,7 @@ How the cells were read:
 | GVfs and KIO addresses | built | n/a | n/a | `remote/gvfs.rs`, `kio.rs`; ADR-081 | N10 |
 | The system's own shares | n/a | compiled only | compiled only | `remote/system_shares.rs`, `platform/shares.rs` | N11. Code read, never run: Mac's SMB and NFS go to fstab (no Eject); a Windows share is never listed |
 | Servers found nearby | built | not yet | not yet | `remote/nearby.rs`; ADR-084 | place hidden; `nearby:` says not yet |
-| Where servers are kept (Skwir's or KDE's list) | built | missing (silent) | missing (silent) | `remote/servers.rs` | KDE's choice is offered and writes `~/.local/share/remoteview` |
+| Where servers are kept (Skwir's or KDE's list) | built | n/a | n/a | `remote/servers.rs` | N18; Mac and Windows keep Skwir's list, the choice not offered and KDE's folder never read (2026-12-11) |
 | Passwords in the keyring | built | compiled only | built | `platform/secrets.rs`; ADR-082 | Windows: Credential Manager under Wine; Keychain has no test |
 | Passwords asked through Skwir (askpass) | built | built | built | `platform/askpass.rs` | Mac: the socket's tests only |
 | A server that stops answering holds only its lane | built | compiled only | compiled only | `core/fs/reach.rs` | Windows: `GetDriveTypeW` tested, `share_of` not |
@@ -311,6 +311,8 @@ How the cells were read:
 - N14. NSOpenPanel and Windows' common item dialog cannot be replaced by another application. `--portal` says not yet and the Settings row is hidden.
 - N15. Only a Mac has a global menu bar.
 - N16. Each system's packages are its own rows.
+- N17. Only a Linux desktop shares a thumbnail cache between programs (freedesktop's). A Mac's and Windows' own thumbnails are the system's, cached by it.
+- N18. KDE's network folders are its desktop's, on Linux.
 
 ### Summary
 
@@ -321,13 +323,13 @@ Rows: 165.
 | built | 155 | 54 | 60 |
 | compiled only | 1 | 70 | 46 |
 | not yet | 0 | 9 | 19 |
-| missing (silent) | 1 | 24 | 24 |
-| n/a | 8 | 8 | 16 |
+| missing (silent) | 1 | 22 | 22 |
+| n/a | 8 | 10 | 18 |
 
 What separates each system from parity:
 
-- **macOS:** 103 rows are not built. Of those, 70 are compiled only: they need a Mac, or a test on GitHub's Mac runner.
-- **Windows:** 89 rows are not built. Of those, 46 are compiled only, and most need a window that draws.
+- **macOS:** 101 rows are not built. Of those, 70 are compiled only: they need a Mac, or a test on GitHub's Mac runner.
+- **Windows:** 87 rows are not built. Of those, 46 are compiled only, and most need a window that draws.
 
 ### Missing (silent)
 
@@ -336,7 +338,7 @@ What separates each system from parity:
 
 Two Linux cells are partial though rated built: dragging files out works on Wayland only (X11 hands none out, unsaid), and the window's placement is remembered on X11 only. Metered connections is the one Linux row compiled only.
 
-**macOS (24):**
+**macOS (22):**
 
 Files and identity:
 - A folder moved while shown is followed
@@ -358,15 +360,9 @@ Places:
 - Bookmarks shared with the desktop
 - Recent files place
 
-Thumbnails:
-- Share generated thumbnails
-
 Indexes:
 - The "While idle" pace
 - The harvest at the lowest priority
-
-Remote:
-- Where servers are kept (KDE's choice offered)
 
 The window and the desktop:
 - Font lists
@@ -380,7 +376,7 @@ The window and the desktop:
 Plugins from outside:
 - Where plugins and model packs are kept
 
-**Windows (24):**
+**Windows (22):**
 
 Files and identity:
 - A folder moved while shown is followed
@@ -395,9 +391,6 @@ Places:
 - Bookmarks shared with the desktop (Quick Access)
 - Recent files place
 
-Thumbnails:
-- Share generated thumbnails
-
 Terminal and editors:
 - The terminal and the pane follow each other
 - Copy paths for a shell (POSIX quoting)
@@ -410,7 +403,6 @@ Search and indexes:
 - The harvest at the lowest priority
 
 Remote:
-- Where servers are kept
 - Network mounts other programs made, listed
 - Copies within one rclone mount done on the server
 

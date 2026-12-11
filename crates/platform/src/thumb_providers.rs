@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use anyhow::Context;
 use image::DynamicImage;
+use skwir_core::cache::CacheSlot;
 use skwir_core::cancel::CancelToken;
 use skwir_core::thumbs::{Image, Stage, ThumbRequest, ThumbnailProvider};
 
@@ -70,14 +71,33 @@ pub(crate) fn fit(img: DynamicImage, px: u32) -> Image {
 
 // ------------------------------------------------------------- freedesktop cache
 
+/// Whether the desktop keeps a thumbnail cache other applications share
+/// (freedesktop's, `$XDG_CACHE_HOME/thumbnails`): Linux's. A Mac's and
+/// Windows' own thumbnails are the system's (Quick Look, the shell), each
+/// cached by it; what Skwir draws itself there is kept in Skwir's own
+/// cache ([`FreedesktopCache::own`]), which nothing else reads.
+pub const SHARED_CACHE: bool = cfg!(not(any(target_os = "macos", windows)));
+
+/// What the thumbnails Skwir keeps in its own cache may take
+/// ([`FreedesktopCache::own`]): some ten thousand large ones.
+pub const OWN_BUDGET: u64 = 512 << 20;
+
+/// The folder of a slot of Skwir's cache its thumbnails are kept in.
+const OWN: &str = "pictures";
+
 /// The freedesktop thumbnail cache. Its stage puts it first: it answers
 /// instantly for anything the desktop has already thumbnailed and stores what
 /// the other providers produce so every other application benefits too.
+/// Where no desktop shares one ([`SHARED_CACHE`]), the same cache in
+/// Skwir's own, for Skwir alone.
 #[derive(Debug, Clone)]
 pub struct FreedesktopCache {
     /// `None` when there is no cache directory at all.
     cache: Option<ThumbCache>,
     write_back: bool,
+    /// Where the cache is Skwir's own: its slot, trimmed to
+    /// [`OWN_BUDGET`] as it is written.
+    own: Option<CacheSlot>,
 }
 
 impl FreedesktopCache {
@@ -87,6 +107,19 @@ impl FreedesktopCache {
         Self {
             cache: ThumbCache::desktop(),
             write_back,
+            own: None,
+        }
+    }
+
+    /// The cache in `slot` of Skwir's own cache, where no desktop shares
+    /// one ([`SHARED_CACHE`]): always written, as nothing else would
+    /// read it to share, kept within [`OWN_BUDGET`] (its oldest
+    /// thumbnails let go first), and cleared with Skwir's cache.
+    pub fn own(slot: &CacheSlot) -> Self {
+        Self {
+            cache: Some(ThumbCache::at(slot.folder(OWN))),
+            write_back: true,
+            own: Some(slot.within(OWN)),
         }
     }
 
@@ -95,6 +128,7 @@ impl FreedesktopCache {
         Self {
             cache: Some(cache),
             write_back,
+            own: None,
         }
     }
 }
@@ -158,13 +192,21 @@ impl ThumbnailProvider for FreedesktopCache {
                 .ok()
         });
         let Some(mtime) = mtime else { return };
-        if let Err(e) = cache.store(
+        match cache.store(
             &req.entry.path,
             ThumbSize::from_core(req.size),
             image,
             mtime,
         ) {
-            tracing::debug!(path = %req.entry.path.display(), "thumbnail cache write failed: {e:#}");
+            Ok(written) => {
+                if let Some(slot) = &self.own {
+                    let bytes = std::fs::metadata(written).map_or(0, |meta| meta.len());
+                    slot.trim_soon(bytes, OWN_BUDGET);
+                }
+            }
+            Err(e) => {
+                tracing::debug!(path = %req.entry.path.display(), "thumbnail cache write failed: {e:#}");
+            }
         }
     }
 }
@@ -1102,5 +1144,40 @@ mod tests {
             "aspect kept, longest side 128"
         );
         assert_eq!(img.rgba.len(), 128 * 64 * 4);
+    }
+
+    /// Where no desktop shares a cache, what Skwir draws is kept in its
+    /// own (a slot of its cache), written whatever sharing would say, and
+    /// answered from there the next time.
+    #[test]
+    fn a_cache_of_skwirs_own_keeps_what_it_draws() {
+        let tmp = tempfile::tempdir().unwrap();
+        let picture = tmp.path().join("picture.png");
+        image::RgbaImage::from_pixel(20, 10, image::Rgba([0, 0, 255, 255]))
+            .save(&picture)
+            .unwrap();
+        let slot = skwir_core::cache::Cache::new(tmp.path().join("cache")).namespace("thumbnails");
+        let own = FreedesktopCache::own(&slot);
+        let req = ThumbRequest {
+            entry: EntryRef::from_path(&picture).unwrap(),
+            mime: None,
+            mtime: None,
+            size: CoreSize::Normal,
+        };
+        assert!(own.thumbnail(&req, &CancelToken::new()).unwrap().is_none());
+        let drawn = ImageDecoder
+            .thumbnail(&req, &CancelToken::new())
+            .unwrap()
+            .unwrap();
+        own.store(&req, &drawn);
+        let kept = own
+            .thumbnail(&req, &CancelToken::new())
+            .unwrap()
+            .expect("kept");
+        assert_eq!((kept.width, kept.height), (20, 10));
+        assert!(
+            slot.folder(OWN).join("normal").read_dir().unwrap().count() == 1,
+            "in the slot of Skwir's cache"
+        );
     }
 }

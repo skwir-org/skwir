@@ -238,7 +238,17 @@ fn every_setting_is_on_the_page_of_its_subject() {
     assert_eq!(page("documents.backend"), page("reading.continuous"));
     assert_eq!(page("reading.text_continuous"), page("reading.continuous"));
     assert_eq!(page("remote.servers"), Page::Network);
-    assert_eq!(page("remote.servers_kept_in"), Page::Network);
+    // KDE's network folders are Linux's: elsewhere where servers are kept
+    // is not asked.
+    if skwir_plugin_remote::servers::KDE_FOLDERS {
+        assert_eq!(page("remote.servers_kept_in"), Page::Network);
+    } else {
+        assert!(
+            schema
+                .iter()
+                .all(|spec| spec.key != "remote.servers_kept_in")
+        );
+    }
     assert_eq!(page("remote.connectors"), Page::Network);
 }
 

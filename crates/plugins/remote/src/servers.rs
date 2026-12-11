@@ -6,7 +6,9 @@
 //! the kind, Skwir's elsewhere. Both are read, whichever is chosen: each
 //! server is changed and removed where it is kept. They stand in the
 //! sidebar's Network section with rclone's remotes, never among the
-//! bookmarks, which are what the user bookmarked.
+//! bookmarks, which are what the user bookmarked. KDE's network folders
+//! are Linux's ([`KDE_FOLDERS`]): on a Mac and Windows, Skwir's list
+//! alone, and the choice is not offered.
 
 use std::path::{Path, PathBuf};
 
@@ -23,6 +25,11 @@ pub const LIST: &str = "remote.kept_servers";
 
 /// Where a server added by its address is kept.
 pub const KEPT_IN: &str = "remote.servers_kept_in";
+
+/// Whether KDE's network folders may be where servers are: where KDE's
+/// desktop runs, Linux's. Elsewhere none is read or written, and where
+/// servers are kept is not asked.
+pub const KDE_FOLDERS: bool = cfg!(not(any(target_os = "macos", windows)));
 
 /// Who keeps a server the Network section lists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -89,6 +96,21 @@ struct Entry {
 }
 
 pub fn declare(app: &App) {
+    if KDE_FOLDERS {
+        declare_kept_in(app);
+    }
+    app.settings.declare(SettingSpec::data(
+        LIST,
+        words!(
+            remote_servers_list = "The servers added by their address that Skwir keeps itself: each one's name and address"
+        ),
+        toml::Value::Array(Vec::new()),
+    ));
+}
+
+/// Offer where servers are kept, Skwir's list or KDE's network folders
+/// ([`KDE_FOLDERS`]).
+fn declare_kept_in(app: &App) {
     app.settings.declare(
         SettingSpec::choice_words(
             KEPT_IN,
@@ -124,18 +146,15 @@ pub fn declare(app: &App) {
         .page(skwir_core::settings::page::NETWORK)
         .section(skwir_core::settings::section::SERVERS),
     );
-    app.settings.declare(SettingSpec::data(
-        LIST,
-        words!(
-            remote_servers_list = "The servers added by their address that Skwir keeps itself: each one's name and address"
-        ),
-        toml::Value::Array(Vec::new()),
-    ));
 }
 
 /// Where a server of `scheme` added now is kept, as the setting says and
-/// the desktop is.
+/// the desktop is: Skwir's list where KDE's folders are not
+/// ([`KDE_FOLDERS`]), whatever a settings file brought from Linux says.
 pub fn keeper(app: &App, scheme: Scheme) -> Kept {
+    if !KDE_FOLDERS {
+        return Kept::Skwir;
+    }
     let chosen: String = app
         .settings
         .get(KEPT_IN)
@@ -327,6 +346,9 @@ fn server(label: &str, address: Address, kept: Kept) -> Server {
 
 /// KDE's network folders: `$XDG_DATA_HOME/remoteview`.
 fn kde_folder() -> Option<PathBuf> {
+    if !KDE_FOLDERS {
+        return None;
+    }
     skwir_core::xdg::data_home().map(|data| data.join("remoteview"))
 }
 

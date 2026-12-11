@@ -30433,3 +30433,29 @@ directory's `UserShell`. Checked: the listing's reading on Linux
 (`a_directory_listing_names_ids`), the platform's clippy, `just
 check-macos`. Not run: the directory itself
 (`a_macs_own_account_is_named`, for the full workflow's Mac job).
+
+## 2026-12-11: thumbnail sharing and KDE's servers, Linux's alone
+
+Parity step 2. Two settings were offered on every system and meant
+Linux's files elsewhere:
+
+- **Share generated thumbnails** wrote what Skwir draws into
+  `~/.cache/thumbnails` on a Mac and Windows too (`xdg::cache_home`'s
+  default there), a folder no other program reads, outside Skwir's own
+  cache and never trimmed. There the same cache is now kept in Skwir's
+  own (`FreedesktopCache::own`, the thumbnails plugin's slot), always
+  written, within 512 MiB (`OWN_BUDGET`, its oldest let go first through
+  `CacheSlot::trim_soon`), cleared with the cache; the setting is offered
+  where the desktop shares a cache (`thumb_providers::SHARED_CACHE`).
+  The system's own thumbnails (Quick Look, the shell) are its to cache.
+  What an older Skwir left in `~/.cache/thumbnails` there is left to the
+  user.
+- **Where servers are kept** offered KDE's network folders on a Mac and
+  Windows, writing `~/.local/share/remoteview`, and read that folder
+  for servers there. KDE's folders are Linux's now
+  (`servers::KDE_FOLDERS`): elsewhere Skwir's list alone, the choice not
+  offered, a value brought from Linux taken for Skwir's.
+
+Checked: `a_cache_of_skwirs_own_keeps_what_it_draws` (portable), the
+thumbnails' tests and the binary's settings and plugin tests on Linux,
+the settings test now saying what each system declares; clippy.

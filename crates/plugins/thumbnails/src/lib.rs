@@ -5,9 +5,11 @@
 //! preview the pictures skwir does not decode (`Pictures`). Thumbnailers
 //! and `ImageMagick` run isolated (ADR-031).
 //!
-//! Settings: `thumbnails.write_cache` (bool, default true),
-//! `thumbnails.budget_mb` (integer, default 64) and
-//! `thumbnails.imagemagick` (bool, default true).
+//! Settings: `thumbnails.write_cache` (bool, default true; where the
+//! desktop shares its cache, Linux's: on a Mac and Windows what Skwir
+//! draws is kept in its own cache, always), `thumbnails.budget_mb`
+//! (integer, default 64) and `thumbnails.imagemagick` (bool, default
+//! true).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -288,6 +290,26 @@ fn budget(app: &App) {
         .set_budget(usize::try_from(budget_mb).unwrap_or(64) << 20);
 }
 
+/// Offer "Share generated thumbnails", where the desktop shares its
+/// cache (`thumb_providers::SHARED_CACHE`).
+fn declare_sharing(app: &App) {
+    app.settings.declare(
+        SettingSpec::toggle(
+            WRITE_CACHE,
+            words!(
+                thumbnails_write_cache = "Share generated thumbnails",
+                note = "A setting's title: whether thumbnails Skwir makes are kept where other applications find them."
+            ),
+            words!(
+                thumbnails_write_cache_description = "Store new thumbnails in the desktop's thumbnail cache so other applications reuse them."
+            ),
+            true,
+        )
+        .page(skwir_core::settings::page::VIEWS)
+        .section(skwir_core::settings::section::THUMBNAILS),
+    );
+}
+
 impl ThumbnailsPlugin {
     /// The providers, in order: the cache first, then the decoder, then
     /// the system's thumbnails (macOS, Windows) or the desktop's
@@ -296,8 +318,12 @@ impl ThumbnailsPlugin {
         let write_back = app.settings.get::<bool>(WRITE_CACHE).unwrap_or(true);
         let magick = app.settings.get::<bool>(IMAGEMAGICK).unwrap_or(true);
         app.thumbnails.unregister_owner(ID);
-        app.thumbnails
-            .register(ID, Arc::new(FreedesktopCache::desktop(write_back)));
+        let cache = if thumb_providers::SHARED_CACHE {
+            FreedesktopCache::desktop(write_back)
+        } else {
+            FreedesktopCache::own(&app.cache.namespace(ID))
+        };
+        app.thumbnails.register(ID, Arc::new(cache));
         app.thumbnails.register(ID, Arc::new(ImageDecoder));
         // The system's own (Quick Look, the Windows shell; ADR-041), where
         // a Linux desktop's thumbnailers are.
@@ -388,21 +414,11 @@ impl Plugin for ThumbnailsPlugin {
         skwir_core::permissions::Capabilities::of(&[Capability::Read, Capability::Programs])
     }
     fn register(&self, app: &App) {
-        app.settings.declare(
-            SettingSpec::toggle(
-                WRITE_CACHE,
-                words!(
-                    thumbnails_write_cache = "Share generated thumbnails",
-                    note = "A setting's title: whether thumbnails Skwir makes are kept where other applications find them."
-                ),
-                words!(
-                    thumbnails_write_cache_description = "Store new thumbnails in the desktop's thumbnail cache so other applications reuse them."
-                ),
-                true,
-            )
-            .page(skwir_core::settings::page::VIEWS)
-            .section(skwir_core::settings::section::THUMBNAILS),
-        );
+        // Offered where the desktop shares its cache: elsewhere nothing
+        // else would read what is shared, and Skwir keeps its own.
+        if thumb_providers::SHARED_CACHE {
+            declare_sharing(app);
+        }
         app.settings.declare(
             SettingSpec::integer(
                 BUDGET_MB,

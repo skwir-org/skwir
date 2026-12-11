@@ -593,7 +593,9 @@ ADR-077 (which revises ADR-021).
   written as KDE writes them, through `file::rewrite`, and read back
   through KIO's own `remote:/` in `remote-check`:
   `kde_reads_the_network_folders_skwir_writes`), as
-  `remote.servers_kept_in` says, and never as a bookmark. Both are read
+  `remote.servers_kept_in` says, and never as a bookmark. KDE's folders
+  are Linux's (`servers::KDE_FOLDERS`): on a Mac and Windows, Skwir's
+  list alone, the choice not offered, `remoteview` never read. Both are read
   whatever is chosen and whatever connector is installed, and each is
   edited and removed where it is kept. Dolphin's remote places and
   fstab's entries stand there too, changed by their programs (`Kept`).
