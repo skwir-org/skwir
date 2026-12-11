@@ -35,6 +35,16 @@ NoDisplay=false\n[Desktop Action new]\nName=New\nExec=editor --new\n";
 const PASSWD: &str =
     "root:x:0:0:root:/root:/bin/sh\n# comment\nada:x:1000:100::/home/ada:/bin/sh\n";
 
+const RECENT: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<xbel version="1.0" xmlns:bookmark="http://www.freedesktop.org/standards/desktop-bookmarks"
+ xmlns:mime="http://www.freedesktop.org/standards/shared-mime-info">
+<bookmark href="file:///home/a/caf%C3%A9%20notes.txt" added="2026-03-12T08:00:00.000Z"
+ modified="2026-03-12T08:00:00.000Z" visited="2026-03-12T09:00:00.000Z">
+<info><metadata owner="http://freedesktop.org"><mime:mime-type type="text/plain"/>
+<bookmark:applications><bookmark:application name="Editor" exec="&apos;editor %u&apos;"
+ modified="2026-03-12T08:00:00Z" count="2"/></bookmark:applications></metadata></info>
+</bookmark></xbel>"#;
+
 const XHTML: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <html xmlns="http://www.w3.org/1999/xhtml"><head><title>T &amp; t</title>
 <style>p { color: red }</style></head><body><h1 id="a">Café &eacute; &#233; &#x2014;</h1>
@@ -115,6 +125,11 @@ proptest! {
         let _ = crate::uri::path_of(&text);
         let _ = crate::uri::percent_decode(&text);
         let _ = crate::package::normalize(&text);
+    }
+
+    #[test]
+    fn the_recently_used_files(text in prop_oneof![mutated_text(RECENT), any::<String>()]) {
+        let _ = crate::recent::listed(&text);
     }
 
     #[test]

@@ -139,8 +139,7 @@ start a program that is gone.
    through for each to start; without it they are refused.
 10. **What is not written** (code): ejecting a volume (DiskArbitration); the
    Trash place's listing, restoring and emptying (`~/.Trash` records no
-   origin: the place shows it empty); Finder's recents as the Recent
-   place, which shows nothing there; files on the clipboard to and from
+   origin: the place shows it empty); files on the clipboard to and from
    Finder; Usage's reclaim marks (`~/.Trash`,
    `~/Library/Caches`); Finder's favorites as bookmarks; user folders
    named in your language; the menu bar; Option as the drag's copy key;
@@ -192,6 +191,11 @@ start a program that is gone.
    Launch Services answers. Other Application… lists them all; with
    Always use for checked, the one chosen becomes the default, and Undo
    sets the one before back (PORTING section 7).
+17. **Recent** (try). The sidebar's Recent lists what Finder's Recents
+   lists: the documents, pictures and media you opened in the last 30
+   days, never a folder or an application; Jump ranks them by how lately
+   you used each. It asks Spotlight (`kMDItemLastUsedDate`), so it lists
+   nothing where Spotlight is off.
 
 ## Windows
 
@@ -264,8 +268,7 @@ change under a service running as the system.
    not run. The plan is an AppContainer (`platform/src/sandbox.rs`).
 10. **What is not written** (code): ejecting a drive; drives plugged in
    appearing in the sidebar at once (the panes follow `WM_DEVICECHANGE`);
-   owners by SID; the Recent folder as the Recent place, which shows
-   nothing there; files on the clipboard to and from Explorer; Quick
+   owners by SID; files on the clipboard to and from Explorer; Quick
    Access as bookmarks; user folders named in your language; mapped
    drives and shares other programs connected; where a download came from
    (`Zone.Identifier`); paths copied for PowerShell (they are quoted for
@@ -316,6 +319,11 @@ change under a service running as the system.
    With Always use for checked, Windows' own Open with dialog comes up for
    the file: choosing there with "Always use this app" makes the default,
    and Skwir then says what opens the type (PORTING section 7).
+16. **Recent** (try). The sidebar's Recent lists what Explorer's Recent
+   files lists: the files you opened, never a folder; nothing once "Show
+   recently opened items" is off (Settings › Personalization › Start).
+   It reads the shortcuts of your Recent folder, which the shell writes;
+   under Wine only the reading was tried.
 
 ## When a system is ready
 

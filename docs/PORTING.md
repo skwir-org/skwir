@@ -139,7 +139,7 @@ How the cells were read:
 | Unlock an encrypted volume | built | compiled only | compiled only | `places.rs` `unlock`; ADR-088 | Mac: `diskutil` (parser tested everywhere); Windows: BitLocker's own dialog (Wine has none) |
 | A folder comes back with its volume | built | compiled only | compiled only | `core/volumes.rs`; ADR-149 | |
 | Bookmarks shared with the desktop | built | missing (silent) | missing (silent) | `places.rs` `bookmarks` | GTK's file only; Finder's favorites and Quick Access are not read |
-| Recent files place | built | missing (silent) | missing (silent) | `jump/xbel.rs` | `recently-used.xbel` only: always empty there |
+| Recent files place | built | compiled only | built | `platform/recent.rs` (`used`); `jump` | Mac: Spotlight's last used dates (MDQuery), as Finder's Recents, its tests for the full workflow's Mac job; Windows: the Recent folder's shortcuts, as Explorer's Recent files, read under Wine (2026-12-11) |
 | Jump to a folder (zoxide) | built | compiled only | compiled only | `jump/zoxide.rs` | portable; zoxide never asked by a test |
 | A folder that is a place drawn as its place | built | compiled only | compiled only | `icons::PlaceIcons`, `system_icons::for_name` | issue #20 |
 | A folder's own icon | built | not yet | not yet | `plugins/folder-icons`; ADR-156 | Change Icon… says so |
@@ -320,16 +320,16 @@ Rows: 165.
 
 | State | Linux | macOS | Windows |
 | --- | --- | --- | --- |
-| built | 155 | 53 | 61 |
-| compiled only | 1 | 71 | 46 |
+| built | 155 | 53 | 62 |
+| compiled only | 1 | 72 | 46 |
 | not yet | 0 | 9 | 20 |
-| missing (silent) | 1 | 22 | 20 |
+| missing (silent) | 1 | 21 | 19 |
 | n/a | 8 | 10 | 18 |
 
 What separates each system from parity:
 
-- **macOS:** 102 rows are not built. Of those, 71 are compiled only: they need a Mac, or a test on GitHub's Mac runner.
-- **Windows:** 86 rows are not built. Of those, 46 are compiled only, and most need a window that draws.
+- **macOS:** 102 rows are not built. Of those, 72 are compiled only: they need a Mac, or a test on GitHub's Mac runner.
+- **Windows:** 85 rows are not built. Of those, 46 are compiled only, and most need a window that draws.
 
 ### Missing (silent)
 
@@ -338,7 +338,7 @@ What separates each system from parity:
 
 Two Linux cells are partial though rated built: dragging files out works on Wayland only (X11 hands none out, unsaid), and the window's placement is remembered on X11 only. Metered connections is the one Linux row compiled only.
 
-**macOS (22):**
+**macOS (21):**
 
 Files and identity:
 - A folder moved while shown is followed
@@ -358,7 +358,6 @@ Places:
 - User folders named as the system shows them
 - Let go of a drive another program ejects
 - Bookmarks shared with the desktop
-- Recent files place
 
 Indexes:
 - The "While idle" pace
@@ -376,7 +375,7 @@ The window and the desktop:
 Plugins from outside:
 - Where plugins and model packs are kept
 
-**Windows (20):**
+**Windows (19):**
 
 Files and identity:
 - A folder moved while shown is followed
@@ -389,7 +388,6 @@ Places:
 - User folders named as the system shows them
 - A drive plugged in appears at once (the sidebar)
 - Bookmarks shared with the desktop (Quick Access)
-- Recent files place
 
 Terminal and editors:
 - The terminal and the pane follow each other
@@ -680,7 +678,10 @@ Left:
 - Linux's own: `core/fs/volume.rs` (sysfs, mountinfo),
   `platform/places.rs` (udev, `lsblk`, udisks on the system bus,
   `flush`'s `syncfs`).
-- `vim/lib.rs`, `jump/xbel.rs` **(c)**.
+- `vim/lib.rs` **(c)**. The Recent place reads each system's list
+  (`platform/recent.rs`, `used`): `recently-used.xbel` on Linux,
+  Spotlight's last used dates on a Mac (compiled only), the shell's
+  Recent folder on Windows (its shortcuts read under Wine).
 - Remote folders (ADR-077): `fs::reach` reads `getfsstat`'s `MNT_LOCAL`
   on a Mac and a share's path or a mapped drive (`GetDriveTypeW`) on
   Windows, compiled only. The system's own shares are a connector

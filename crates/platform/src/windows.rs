@@ -1149,7 +1149,7 @@ pub mod style {
     }
 
     /// The number `name` of `key` under the user's registry.
-    fn dword(key: &str, name: &str) -> Option<u32> {
+    pub(crate) fn dword(key: &str, name: &str) -> Option<u32> {
         let (key, name) = (wide(key), wide(name));
         let mut value: u32 = 0;
         let mut size = u32::try_from(std::mem::size_of::<u32>()).ok()?;

@@ -30477,3 +30477,42 @@ check-cross`, `lint-text`; under Wine (`just test-windows`), vim's and
 edit-as-buffer's tests (13, the not-yet among them) and `system_folders`
 (`%APPDATA%`). A Mac's `g c` is compiled only: its test waits for the
 full workflow's Mac job.
+
+## 2026-12-11: the Recent place on every system
+
+Parity step 3, its first. The Recent place, and Jump's recent files,
+read `recently-used.xbel` on every system: on a Mac and Windows a file
+nothing writes, so the place was always empty there. What the system
+says was used lately is now the platform's, `recent::used`, each system
+its own way, the newest first, at most the thousand GTK keeps:
+
+- **Linux**: the desktop's `recently-used.xbel`, as before; its reading
+  moved from the jump plugin (`xbel.rs`, gone) to the platform, beside
+  what writes the list (ADR-144, 7), its tests and its fuzzing with it.
+- **macOS**: Spotlight's last used dates (`kMDItemLastUsedDate`), as
+  Finder's Recents lists: what conforms to content or to archives,
+  used in the last 30 days (the month GTK keeps by default), never a
+  folder or an application. Asked through MDQuery (objc2-core-services,
+  which notify's FSEvents already link), run asynchronously and
+  gathered by running the worker's run loop in 50 ms slices, the token
+  and a 5 s deadline looked at between them: a Spotlight that does not
+  answer holds no worker. The undocumented `com.apple.lastuseddate#PS`
+  attribute and `mdfind -attr`, whose output is not documented either,
+  were set aside. Compiled only: its tests (Spotlight reads the query,
+  the time from 2001, a list newest first within the deadline) wait
+  for the full workflow's Mac job.
+- **Windows**: the shortcuts of the user's Recent folder
+  (`FOLDERID_Recent`), which the shell writes as files are opened, as
+  Explorer's Recent files lists: each one's file (`IShellLinkW`, on the
+  shell's thread), used when its shortcut was last written, a folder's
+  left out by what the shortcut recorded (no stat); none where "Show
+  recently opened items" is off (`Start_TrackDocs`) or the user's
+  policy says none (`NoRecentDocsHistory`). Under Wine: shortcuts made
+  as the shell makes them read back (a file's named, a folder's and a
+  file that is no shortcut left out) and the Recent folder found; the
+  user's own Recent folder is never written by a test.
+
+Checked: platform's recent tests and fuzzing, jump's tests, and the
+binary's `network_mounts_below` and `plugins_toggle` on Linux; clippy;
+`just check-cross`; under Wine, the shortcuts' and the folder's tests
+and jump's.

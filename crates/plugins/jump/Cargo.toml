@@ -1,6 +1,6 @@
 [package]
 name = "skwir-plugin-jump"
-description = "skwir plugin: frecency jump from zoxide and recently-used.xbel, and a recent: location"
+description = "skwir plugin: frecency jump from zoxide and the system's recent files, and a recent: location"
 version.workspace = true
 publish.workspace = true
 edition.workspace = true
@@ -19,8 +19,6 @@ crossbeam-channel.workspace = true
 tracing.workspace = true
 dirs.workspace = true
 nucleo-matcher.workspace = true
-roxmltree.workspace = true
-jiff.workspace = true
 
 [dev-dependencies]
 skwir-core = { workspace = true, features = ["testing"] }

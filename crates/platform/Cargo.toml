@@ -141,7 +141,10 @@ dispatch2 = "0.3"
 objc2-quick-look-thumbnailing = { version = "0.3", default-features = false, features = ["std", "bitflags", "block2", "objc2-core-foundation", "objc2-core-graphics", "QLThumbnailGenerationRequest", "QLThumbnailGenerator", "QLThumbnailRepresentation"] }
 # The session's last input (`idle`).
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGBitmapContext", "CGColorSpace", "CGContext", "CGEventSource", "CGEventTypes", "CGImage"] }
-objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFArray", "CFCGTypes", "CFString", "CFURL"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFArray", "CFCGTypes", "CFDate", "CFRunLoop", "CFString", "CFURL"] }
+# Spotlight's last used dates (`recent`, the Recent place): the version
+# notify's FSEvents link.
+objc2-core-services = { version = "0.3", default-features = false, features = ["std", "Metadata", "MDItem", "MDQuery"] }
 block2 = "0.6"
 security-framework = "3"
 libc = "0.2"

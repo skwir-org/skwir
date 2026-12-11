@@ -1746,11 +1746,12 @@ With on Windows (`apps/windows.rs`; its listing ran on GitHub's runner
 2026-12-11). Built 2026-12-11, the small fixes (STATUS-LOG): the Windows
 control pipe the user's alone, a Mac's owners from Directory Services,
 thumbnail sharing and KDE's servers Linux's alone, vim's `g c` the
-system's folder of settings, edit-as-buffer saying not yet on Windows.
+system's folder of settings, edit-as-buffer saying not yet on Windows;
+then the Recent place from each system's list (`recent::used`:
+Spotlight's last used dates on a Mac, compiled only; the shell's Recent
+folder on Windows).
 Left, each silent today, in the order the user approved:
-- one at a time: the Recent place from Finder's recents and Windows'
-  Recent folder (only `recently-used.xbel` is read); files on the
-  system's clipboard to and from Finder and Explorer (a paste says
+- one at a time: files on the system's clipboard to and from Finder and Explorer (a paste says
   "Nothing to paste"); a Mac's Trash place listed, restored and emptied
   (it shows empty).
 - a guard at compile time: what reads freedesktop's files alone (desktop

@@ -1,10 +1,11 @@
 //! skwir plugin: jump. Frecency jump that reuses what the environment already
-//! tracks: zoxide's directory ranking and the desktop's recently used files.
+//! tracks: zoxide's directory ranking and the files the system says were
+//! used lately (`skwir_platform::recent::used`: the desktop's list on
+//! Linux, Spotlight's on a Mac, the shell's Recent folder on Windows).
 //! Also provides the `recent:` location listing those files.
 
 #[cfg(test)]
 mod any_input;
-pub mod xbel;
 pub mod zoxide;
 
 use std::collections::HashMap;
@@ -32,6 +33,7 @@ use skwir_core::scheduler::Priority;
 use skwir_core::words;
 use skwir_core::words::Words;
 use skwir_core::workspace::PaneId;
+use skwir_platform::recent::Used;
 
 const ID: &str = "jump";
 
@@ -58,12 +60,7 @@ pub struct Candidate {
 
 /// Rank `dirs` (zoxide) and `files` (recent) against `query`. An empty query
 /// ranks by source score alone.
-pub fn rank(
-    query: &str,
-    dirs: &[zoxide::ZEntry],
-    files: &[xbel::Recent],
-    limit: usize,
-) -> Vec<Candidate> {
+pub fn rank(query: &str, dirs: &[zoxide::ZEntry], files: &[Used], limit: usize) -> Vec<Candidate> {
     let mut matcher = Matcher::new(Config::DEFAULT.match_paths());
     let pattern = Pattern::parse(query, CaseMatching::Smart, Normalization::Smart);
     let mut buf = Vec::new();
@@ -97,7 +94,7 @@ pub fn rank_by_words(
     words: &str,
     home: Option<&Path>,
     dirs: &[zoxide::ZEntry],
-    files: &[xbel::Recent],
+    files: &[Used],
     limit: usize,
 ) -> Vec<Candidate> {
     let atoms: Vec<Atom> = skwir_core::segment::terms(words)
@@ -158,10 +155,7 @@ fn found_in(atom: &Atom, text: &str, matcher: &mut Matcher) -> Option<bool> {
 
 /// What zoxide and the desktop's recent files know, scored by use alone:
 /// a folder by zoxide's score, a file by how lately it was opened.
-fn used<'a>(
-    dirs: &'a [zoxide::ZEntry],
-    files: &'a [xbel::Recent],
-) -> impl Iterator<Item = Candidate> + 'a {
+fn used<'a>(dirs: &'a [zoxide::ZEntry], files: &'a [Used]) -> impl Iterator<Item = Candidate> + 'a {
     let now = SystemTime::now();
     let dirs = dirs.iter().map(|d| Candidate {
         path: d.path.clone(),
@@ -171,7 +165,7 @@ fn used<'a>(
     });
     let files = files.iter().map(move |r| {
         let days = now
-            .duration_since(r.visited)
+            .duration_since(r.at)
             .map_or(f64::MAX, |d| d.as_secs_f64() / 86_400.0);
         Candidate {
             path: r.path.clone(),
@@ -195,7 +189,7 @@ pub struct Score {
 /// folder's score is zoxide's for it and for every folder within it, so
 /// the way to where the user goes ranks first; a file's is how recently
 /// it was used. Names neither knows are left out.
-pub fn scores_in(folder: &Path, dirs: &[zoxide::ZEntry], files: &[xbel::Recent]) -> Vec<Score> {
+pub fn scores_in(folder: &Path, dirs: &[zoxide::ZEntry], files: &[Used]) -> Vec<Score> {
     let now = SystemTime::now();
     let mut by: HashMap<PathBuf, f64> = HashMap::new();
     for d in dirs {
@@ -207,7 +201,7 @@ pub fn scores_in(folder: &Path, dirs: &[zoxide::ZEntry], files: &[xbel::Recent])
     }
     for r in files.iter().filter(|r| r.path.parent() == Some(folder)) {
         let days = now
-            .duration_since(r.visited)
+            .duration_since(r.at)
             .map_or(f64::MAX, |d| d.as_secs_f64() / 86_400.0);
         *by.entry(r.path.clone()).or_default() += 1.0 / (1.0 + days);
     }
@@ -222,7 +216,7 @@ pub fn scores_in(folder: &Path, dirs: &[zoxide::ZEntry], files: &[xbel::Recent])
 #[derive(Default)]
 struct Index {
     dirs: Vec<zoxide::ZEntry>,
-    files: Vec<xbel::Recent>,
+    files: Vec<Used>,
     /// When the last refresh started.
     asked: Option<Instant>,
 }
@@ -293,7 +287,7 @@ fn first_need(
     }
     let cancel = lifetime.child();
     let dirs = zoxide::query(&cancel);
-    let files = recent_files();
+    let files = recent_files(&cancel);
     let done = !cancel.is_cancelled();
     if done {
         let mut ix = index.lock();
@@ -323,7 +317,7 @@ fn refresh(index: &Arc<Mutex<Index>>, lifetime: &CancelToken, app: &App) {
         cancel.clone(),
         move || {
             let dirs = zoxide::query(&cancel);
-            let files = recent_files();
+            let files = recent_files(&cancel);
             if cancel.is_cancelled() {
                 return;
             }
@@ -356,10 +350,18 @@ struct ToArgs {
 }
 
 /// Recently used files that still exist. Worker-only.
-fn recent_files() -> Vec<xbel::Recent> {
-    xbel::default_path()
-        .map(|p| xbel::existing(xbel::load(&p)))
-        .unwrap_or_default()
+fn recent_files(cancel: &CancelToken) -> Vec<Used> {
+    existing(skwir_platform::recent::used(cancel))
+}
+
+/// Entries whose file still exists. Stats each one on this machine:
+/// worker-only. One on a remote is kept unread (ADR-077): its server may
+/// not answer, and the mount table in memory tells it apart.
+fn existing(items: Vec<Used>) -> Vec<Used> {
+    items
+        .into_iter()
+        .filter(|r| skwir_core::fs::reach::of(&r.path).is_some() || r.path.exists())
+        .collect()
 }
 
 /// Open a folder, or a file's folder with the file selected. Whether the
@@ -785,9 +787,7 @@ impl Recent {
                 // later F5's, the list grown since) stays, whatever this
                 // one says of it.
                 let listed_at = recent.tickets.take();
-                let items = xbel::default_path()
-                    .map(|p| xbel::load(&p))
-                    .unwrap_or_default();
+                let items = skwir_platform::recent::used(&cancel);
                 #[cfg(test)]
                 {
                     let hook = BEFORE_STATS.lock().take();
@@ -1139,15 +1139,13 @@ mod tests {
             z(5.0, "/w"),
         ];
         let files = vec![
-            xbel::Recent {
+            Used {
                 path: "/w/todo.txt".into(),
-                mime: None,
-                visited: SystemTime::now(),
+                at: SystemTime::now(),
             },
-            xbel::Recent {
+            Used {
                 path: "/w/proj/readme.md".into(),
-                mime: None,
-                visited: SystemTime::now(),
+                at: SystemTime::now(),
             },
         ];
         let mut scores = scores_in(Path::new("/w"), &dirs, &files);
@@ -1171,10 +1169,9 @@ mod tests {
                 path: "/home/x/skwirrels".into(),
             },
         ];
-        let files = vec![xbel::Recent {
+        let files = vec![Used {
             path: "/home/x/Downloads/skwir-notes.txt".into(),
-            mime: None,
-            visited: SystemTime::now(),
+            at: SystemTime::now(),
         }];
         let r = rank("skwir", &dirs, &files, 10);
         assert_eq!(r.len(), 3);
@@ -1201,10 +1198,9 @@ mod tests {
             z(5.0, "/home/x/a/notes"),
             z(50.0, "/home/x/b/notes"),
         ];
-        let files = vec![xbel::Recent {
+        let files = vec![Used {
             path: "/home/x/Drafts/Field Guide/packing-list.txt".into(),
-            mime: None,
-            visited: SystemTime::now(),
+            at: SystemTime::now(),
         }];
         let home = Some(Path::new("/home/x"));
         let paths = |words| -> Vec<PathBuf> {

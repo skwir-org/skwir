@@ -1,7 +1,12 @@
+//! The files the system says were used lately ([`used`]), read by the
+//! jump plugin's Recent place as each system keeps them: the desktop's
+//! `recently-used.xbel` on Linux, Spotlight's last used dates on a Mac,
+//! the shell's Recent folder on Windows.
+//!
 //! The desktop's recently used files (`recently-used.xbel`, the
-//! freedesktop desktop bookmark specification): what the desktop's own
-//! Open and Save dialogs add to as a file is chosen, which Skwir's add to
-//! too (ADR-144, 7). Read by the jump plugin's Recent place.
+//! freedesktop desktop bookmark specification) are also what the
+//! desktop's own Open and Save dialogs add to as a file is chosen, which
+//! Skwir's add to too (ADR-144, 7).
 //!
 //! The file is the desktop's, written by every program and read by `GLib`'s
 //! `GBookmarkFile`, which refuses the whole of a list it finds one thing
@@ -20,6 +25,9 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use skwir_core::CancelToken;
 
 /// How Skwir names itself in a bookmark's applications, and how a file is
 /// opened with it (quoted as `GLib` quotes it, `g_shell_quote`).
@@ -53,6 +61,369 @@ const EMPTY: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<xbel version=\
 /// Where the list is: `$XDG_DATA_HOME/recently-used.xbel`.
 pub fn path() -> Option<PathBuf> {
     crate::xdg::data_home().map(|data| data.join("recently-used.xbel"))
+}
+
+/// A file the system says was used lately, and when.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Used {
+    pub path: PathBuf,
+    /// When it was last used, as the system says.
+    pub at: SystemTime,
+}
+
+/// The files the system says were used lately, the newest first, at most
+/// [`KEPT`], as its own file manager lists them as recent (ADR-035):
+/// - Linux: the desktop's `recently-used.xbel` ([`path`]), each bookmark
+///   of a file on this machine at its last visit;
+/// - macOS: what Spotlight says was last used in the last [`DAYS`] days
+///   (`kMDItemLastUsedDate`), as Finder's Recents lists: documents,
+///   media and archives, never a folder or an application;
+/// - Windows: the shortcuts of the user's Recent folder
+///   (`FOLDERID_Recent`), which the shell writes as files are opened, as
+///   Explorer's Recent files lists: each one's file, used when its
+///   shortcut was last written, never a folder; none where the user or
+///   an administrator turned the list off.
+///
+/// Whether each is there is not asked: the caller stats them, each in its
+/// lane (ADR-077). Reads a file or asks the system: on a worker. None
+/// once `cancel` is.
+pub fn used(cancel: &CancelToken) -> Vec<Used> {
+    #[cfg(target_os = "macos")]
+    let used = spotlight::used(cancel);
+    #[cfg(windows)]
+    let used = shortcuts::used(cancel);
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let used = path()
+        .and_then(|list| crate::file::read_regular_text(&list, LIMIT).ok())
+        .filter(|_| !cancel.is_cancelled())
+        .map(|text| listed(&text))
+        .unwrap_or_default();
+    used
+}
+
+/// For how many days a Mac's recent files go back: the month GTK keeps
+/// its list for by default (`gtk-recent-files-max-age`), Spotlight
+/// keeping every file's last use for good.
+pub const DAYS: u32 = 30;
+
+/// The files `recently-used.xbel` names (`text`), each at its last visit
+/// (or modification, or addition), the newest first, at most [`KEPT`]: a
+/// bookmark of another host's file, or of no file, left out.
+#[cfg(any(not(any(target_os = "macos", windows)), test))]
+pub(crate) fn listed(text: &str) -> Vec<Used> {
+    // Nested no deeper than the parser's recursion can go.
+    if crate::inspection::xml_depth(text.as_bytes()).is_err() {
+        return Vec::new();
+    }
+    let Ok(doc) = roxmltree::Document::parse(text) else {
+        return Vec::new();
+    };
+    let mut used: Vec<Used> = doc
+        .descendants()
+        .filter(|node| node.has_tag_name("bookmark"))
+        .filter_map(|bookmark| {
+            let path = crate::uri::path_of(bookmark.attribute("href")?)?;
+            let at = ["visited", "modified", "added"]
+                .iter()
+                .filter_map(|name| bookmark.attribute(*name))
+                .find_map(|text| SystemTime::try_from(text.parse::<jiff::Timestamp>().ok()?).ok())
+                .unwrap_or(SystemTime::UNIX_EPOCH);
+            Some(Used { path, at })
+        })
+        .collect();
+    used.sort_by_key(|file| std::cmp::Reverse(file.at));
+    used.truncate(KEPT);
+    used
+}
+
+/// Spotlight's last used dates, as Finder's Recents lists them.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)] // Spotlight's C API (MDQuery) on the objects it makes.
+mod spotlight {
+    use std::ffi::c_void;
+    use std::path::PathBuf;
+    use std::time::{Duration, Instant, SystemTime};
+
+    use objc2_core_foundation::{
+        CFArray, CFDate, CFRunLoop, CFString, CFType, ConcreteType,
+        kCFAbsoluteTimeIntervalSince1970, kCFRunLoopDefaultMode,
+    };
+    use objc2_core_services::{MDQuery, kMDItemLastUsedDate, kMDItemPath};
+    use skwir_core::CancelToken;
+
+    use super::{DAYS, KEPT, Used};
+
+    /// How long Spotlight may take: it answers from its index.
+    const PATIENCE: Duration = Duration::from_secs(5);
+
+    /// How long this thread's run loop runs, gathering, between two looks
+    /// at the token and the time.
+    const SLICE: f64 = 0.05;
+
+    /// What was used in the last [`DAYS`] days, as Finder's Recents
+    /// lists: what conforms to content (documents, pictures, media,
+    /// text) or to archives; a folder or an application conforms to
+    /// neither.
+    fn query() -> String {
+        format!(
+            "kMDItemLastUsedDate >= $time.today(-{DAYS}) && \
+             (kMDItemContentTypeTree == \"public.content\" || \
+             kMDItemContentTypeTree == \"public.archive\")"
+        )
+    }
+
+    pub(super) fn used(cancel: &CancelToken) -> Vec<Used> {
+        // SAFETY: Spotlight's keys, constants of its framework.
+        let (Some(path_key), Some(used_key)) =
+            (unsafe { kMDItemPath }, unsafe { kMDItemLastUsedDate })
+        else {
+            return Vec::new();
+        };
+        let values = CFArray::from_objects(&[path_key, used_key]);
+        let sorting = CFArray::from_objects(&[used_key]);
+        // SAFETY: a query of a string and two arrays of Spotlight's keys,
+        // alive for the call; Spotlight makes the query, owned here.
+        let Some(query) = (unsafe {
+            MDQuery::new(
+                None,
+                Some(&CFString::from_str(&query())),
+                Some(values.as_opaque()),
+                Some(sorting.as_opaque()),
+            )
+        }) else {
+            return Vec::new();
+        };
+        // Gathered as this thread's run loop runs, which it does here in
+        // slices, the token and the time looked at between them: a
+        // Spotlight that does not answer holds no worker for good.
+        // SAFETY: a query made here, started once (asynchronous, static).
+        if !unsafe { query.execute(0) } {
+            return Vec::new();
+        }
+        let deadline = Instant::now() + PATIENCE;
+        // SAFETY: the query this thread started, its gathering run here.
+        while !unsafe { query.is_gathering_complete() } {
+            if cancel.is_cancelled() || Instant::now() >= deadline {
+                // SAFETY: as above.
+                unsafe { query.stop() };
+                return Vec::new();
+            }
+            // SAFETY: the run loop's default mode, a constant of its
+            // framework.
+            CFRunLoop::run_in_mode(unsafe { kCFRunLoopDefaultMode }, SLICE, true);
+        }
+        // SAFETY: as above; its results stay as gathered.
+        unsafe { query.stop() };
+        // SAFETY: as above.
+        let count = unsafe { query.result_count() };
+        let mut used = Vec::with_capacity(usize::try_from(count).unwrap_or(0).min(KEPT));
+        for index in 0..count {
+            // SAFETY: an index below the count of a query that gathers no
+            // more; each value is the query's, alive while it is.
+            let (path, at) = unsafe {
+                (
+                    query.attribute_value_of_result_at_index(Some(path_key), index),
+                    query.attribute_value_of_result_at_index(Some(used_key), index),
+                )
+            };
+            let (Some(path), Some(at)) = (of::<CFString>(path), of::<CFDate>(at)) else {
+                continue;
+            };
+            let Some(at) = time(at.absolute_time()) else {
+                continue;
+            };
+            used.push(Used {
+                path: PathBuf::from(path.to_string()),
+                at,
+            });
+        }
+        used.sort_by_key(|file| std::cmp::Reverse(file.at));
+        used.truncate(KEPT);
+        used
+    }
+
+    /// `value`, a CoreFoundation object or null, as a `T` where it is one.
+    fn of<'a, T: ConcreteType>(value: *mut c_void) -> Option<&'a T> {
+        // SAFETY: null, or an object of CoreFoundation's, which every one
+        // of its types is.
+        let value = unsafe { value.cast::<CFType>().as_ref() }?;
+        value.downcast_ref::<T>()
+    }
+
+    /// CoreFoundation's time (seconds from 2001) as the system's.
+    fn time(absolute: f64) -> Option<SystemTime> {
+        // SAFETY: a constant of CoreFoundation's.
+        let unix = absolute + unsafe { kCFAbsoluteTimeIntervalSince1970 };
+        let since = Duration::try_from_secs_f64(unix).ok()?;
+        SystemTime::UNIX_EPOCH.checked_add(since)
+    }
+
+    // Spotlight itself, on a Mac (the full workflow's job): whether it
+    // indexes there or not, the query reads and the list comes back.
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        /// Spotlight reads the query: one it did not would list nothing,
+        /// silently.
+        #[test]
+        fn spotlight_reads_the_query() {
+            // SAFETY: as in `used`.
+            let made =
+                unsafe { MDQuery::new(None, Some(&CFString::from_str(&query())), None, None) };
+            assert!(made.is_some(), "Spotlight refused {}", query());
+        }
+
+        #[test]
+        fn a_time_is_counted_from_2001() {
+            let start: jiff::Timestamp = "2001-01-01T00:00:00Z".parse().unwrap();
+            assert_eq!(time(0.0), SystemTime::try_from(start).ok());
+            assert_eq!(time(-1e12), None);
+        }
+
+        /// The list comes back within Spotlight's patience, the newest
+        /// first, each file named whole.
+        #[test]
+        fn the_list_comes_back_the_newest_first() {
+            let asked = Instant::now();
+            let used = used(&CancelToken::new());
+            assert!(asked.elapsed() < PATIENCE + Duration::from_secs(1));
+            assert!(used.len() <= KEPT);
+            assert!(used.windows(2).all(|two| two[0].at >= two[1].at));
+            assert!(used.iter().all(|file| file.path.is_absolute()));
+        }
+    }
+}
+
+/// The shell's Recent folder, as Explorer's Recent files lists it.
+#[cfg(windows)]
+#[allow(unsafe_code)] // The shell's known folders and shortcuts (COM).
+pub(crate) mod shortcuts {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    use std::path::{Path, PathBuf};
+    use std::time::SystemTime;
+
+    use ::windows::Win32::Storage::FileSystem::WIN32_FIND_DATAW;
+    use ::windows::Win32::System::Com::{
+        CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, IPersistFile, STGM_READ,
+    };
+    use ::windows::Win32::UI::Shell::{
+        FOLDERID_Recent, IShellLinkW, KF_FLAG_DEFAULT, SHGetKnownFolderPath, ShellLink,
+    };
+    use ::windows::core::{Interface, PCWSTR};
+    use skwir_core::CancelToken;
+    use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_DIRECTORY;
+
+    use super::{KEPT, Used};
+
+    /// Where Explorer keeps whether it shows the files opened lately
+    /// (Settings › Personalization › Start: "Show recently opened items",
+    /// `Start_TrackDocs`), and where an administrator's word on it is
+    /// kept (`NoRecentDocsHistory`).
+    const ADVANCED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
+    const POLICIES: &str = r"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer";
+
+    /// The longest path a shortcut's file is read at.
+    const LONGEST: usize = 32_768;
+
+    pub(super) fn used(cancel: &CancelToken) -> Vec<Used> {
+        if !remembered() {
+            return Vec::new();
+        }
+        let Some(folder) = folder() else {
+            return Vec::new();
+        };
+        let found = written(&folder);
+        let cancel = cancel.clone();
+        crate::windows::shell::on_shell(move || targets(found, &cancel)).unwrap_or_default()
+    }
+
+    /// Whether the shell remembers the files opened: not where the user
+    /// turned it off, nor where the user's policy did.
+    fn remembered() -> bool {
+        crate::windows::style::dword(ADVANCED, "Start_TrackDocs") != Some(0)
+            && crate::windows::style::dword(POLICIES, "NoRecentDocsHistory") != Some(1)
+    }
+
+    /// The user's Recent folder (`FOLDERID_Recent`).
+    pub(crate) fn folder() -> Option<PathBuf> {
+        // SAFETY: a known folder's id; the path the shell makes is copied,
+        // then freed once.
+        let path = unsafe { SHGetKnownFolderPath(&FOLDERID_Recent, KF_FLAG_DEFAULT, None) }.ok()?;
+        // SAFETY: the NUL-terminated path the shell made, alive until freed.
+        let units = unsafe { path.as_wide() }.to_vec();
+        // SAFETY: the shell's allocation, freed once, after its copy.
+        unsafe { CoTaskMemFree(Some(path.0.cast_const().cast())) };
+        Some(PathBuf::from(OsString::from_wide(&units)))
+    }
+
+    /// The shortcuts in `folder`, each when it was last written, the
+    /// newest first, at most [`KEPT`].
+    fn written(folder: &Path) -> Vec<(PathBuf, SystemTime)> {
+        let Ok(names) = std::fs::read_dir(folder) else {
+            return Vec::new();
+        };
+        let mut found: Vec<(PathBuf, SystemTime)> = names
+            .filter_map(Result::ok)
+            .filter(|name| {
+                Path::new(&name.file_name())
+                    .extension()
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("lnk"))
+            })
+            .filter_map(|name| {
+                let metadata = name.metadata().ok().filter(std::fs::Metadata::is_file)?;
+                Some((name.path(), metadata.modified().ok()?))
+            })
+            .collect();
+        found.sort_by_key(|(_, at)| std::cmp::Reverse(*at));
+        found.truncate(KEPT);
+        found
+    }
+
+    /// The file each of `shortcuts` names, used when it was written: one
+    /// that names no file (a printer, a page of Settings), or a folder as
+    /// it was when its shortcut was written, left out. On the shell's
+    /// thread.
+    pub(crate) fn targets(
+        shortcuts: Vec<(PathBuf, SystemTime)>,
+        cancel: &CancelToken,
+    ) -> Vec<Used> {
+        let mut target = vec![0u16; LONGEST];
+        let mut used = Vec::with_capacity(shortcuts.len());
+        for (shortcut, at) in shortcuts {
+            if cancel.is_cancelled() {
+                return Vec::new();
+            }
+            target[0] = 0;
+            let mut found = WIN32_FIND_DATAW::default();
+            let name: Vec<u16> = shortcut.as_os_str().encode_wide().chain([0]).collect();
+            // SAFETY: the shell's own class of shortcuts, one a file, in
+            // this thread's apartment; a NUL-terminated path, a buffer and
+            // a structure that outlive the calls.
+            let read = unsafe {
+                CoCreateInstance::<_, IShellLinkW>(&ShellLink, None, CLSCTX_INPROC_SERVER).and_then(
+                    |link| {
+                        link.cast::<IPersistFile>()?
+                            .Load(PCWSTR(name.as_ptr()), STGM_READ)?;
+                        link.GetPath(&mut target, &raw mut found, 0)
+                    },
+                )
+            };
+            let length = target.iter().position(|unit| *unit == 0).unwrap_or(0);
+            if read.is_err()
+                || length == 0
+                || found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0
+            {
+                continue;
+            }
+            used.push(Used {
+                path: PathBuf::from(OsString::from_wide(&target[..length])),
+                at,
+            });
+        }
+        used
+    }
 }
 
 /// How the desktop remembers the files used, where it does
@@ -1492,4 +1863,147 @@ int main(int argc, char **argv) {
   return 0;
 }
 "#;
+
+    const LIST: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<xbel version="1.0" xmlns:bookmark="http://www.freedesktop.org/standards/desktop-bookmarks" xmlns:mime="http://www.freedesktop.org/standards/shared-mime-info">
+  <bookmark href="file:///tmp/a%20b/photo.jpg" added="2025-12-14T12:07:47.042000Z" modified="2026-02-24T13:21:03.338000Z" visited="2026-02-24T13:21:03.338000Z">
+    <info><metadata owner="http://freedesktop.org"><mime:mime-type type="image/jpeg"/></metadata></info>
+  </bookmark>
+  <bookmark href="file:///tmp/notes.txt" added="2026-03-01T08:00:00Z">
+    <info><metadata owner="http://freedesktop.org"><mime:mime-type type="text/plain"/></metadata></info>
+  </bookmark>
+  <bookmark href="https://example.com/x" added="2026-03-02T08:00:00Z"/>
+</xbel>"#;
+
+    /// The Recent place's files: each local file's, the newest first, at
+    /// its last visit, or else its modification or addition.
+    #[test]
+    fn the_list_names_its_files_the_newest_first() {
+        let used = listed(LIST);
+        assert_eq!(used.len(), 2, "what is no file is left out");
+        assert_eq!(used[0].path, PathBuf::from("/tmp/notes.txt"));
+        assert_eq!(used[1].path, PathBuf::from("/tmp/a b/photo.jpg"));
+        assert!(used[0].at > used[1].at);
+    }
+
+    #[test]
+    fn the_list_reads_local_hosts_and_raw_bytes() {
+        use std::os::unix::ffi::OsStrExt;
+        let used = listed(
+            r#"<xbel><bookmark href="file://localhost/x/y%20z" added="2026-03-01T08:00:00Z"/><bookmark href="file://elsewhere/x" added="2026-03-01T08:00:00Z"/><bookmark href="file:///x/caf%E9" added="2026-03-01T08:00:00Z"/></xbel>"#,
+        );
+        assert_eq!(used.len(), 2, "another host is not a local file");
+        assert_eq!(used[0].path, PathBuf::from("/x/y z"));
+        assert_eq!(used[1].path.as_os_str().as_bytes(), b"/x/caf\xe9");
+    }
+
+    /// No more than GTK keeps, the newest.
+    #[test]
+    fn the_list_gives_the_newest_it_keeps() {
+        let mut marks = String::new();
+        for n in 0..KEPT + 5 {
+            let at =
+                jiff::Timestamp::from_second(1_700_000_000 + i64::try_from(n).unwrap()).unwrap();
+            write!(marks, r#"<bookmark href="file:///f/{n}" visited="{at}"/>"#).unwrap();
+        }
+        let used = listed(&format!("<xbel>{marks}</xbel>"));
+        assert_eq!(used.len(), KEPT);
+        assert_eq!(used[0].path, PathBuf::from(format!("/f/{}", KEPT + 4)));
+    }
+
+    /// The list at `$XDG_DATA_HOME`, read whole; none where there is none
+    /// or it is no list.
+    #[test]
+    fn the_desktops_list_is_where_its_data_is() {
+        let base = dirs::home_dir().unwrap().join(".cache").join("skwir-tests");
+        std::fs::create_dir_all(&base).unwrap();
+        let data = tempfile::Builder::new()
+            .prefix("recent-")
+            .tempdir_in(base)
+            .unwrap();
+        // SAFETY: nextest runs each test in a process of its own, and no
+        // thread has started yet that reads the environment.
+        #[allow(unsafe_code)]
+        unsafe {
+            std::env::set_var("XDG_DATA_HOME", data.path());
+        }
+        assert!(used(&CancelToken::new()).is_empty());
+        std::fs::write(data.path().join("recently-used.xbel"), "<not xml").unwrap();
+        assert!(used(&CancelToken::new()).is_empty());
+        std::fs::write(data.path().join("recently-used.xbel"), LIST).unwrap();
+        assert_eq!(used(&CancelToken::new()).len(), 2);
+        let cancelled = CancelToken::new();
+        cancelled.cancel();
+        assert!(used(&cancelled).is_empty());
+    }
+}
+
+// Windows' Recent folder: shortcuts made as the shell makes them, read
+// back; the user's own Recent folder is never written.
+#[cfg(all(test, windows))]
+#[allow(unsafe_code)] // The shell's shortcuts (COM).
+mod windows_tests {
+    use ::windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IPersistFile};
+    use ::windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
+    use ::windows::core::{HSTRING, Interface};
+
+    use super::*;
+
+    /// A shortcut at `at` to `target`, as the shell writes one.
+    fn shortcut(target: &Path, at: &Path) {
+        let (target, at) = (
+            HSTRING::from(target.as_os_str()),
+            HSTRING::from(at.as_os_str()),
+        );
+        crate::windows::shell::on_shell(move || {
+            // SAFETY: the shell's own class of shortcuts, in its thread's
+            // apartment; strings that outlive the calls.
+            unsafe {
+                let link: IShellLinkW =
+                    CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).expect("a shortcut");
+                link.SetPath(&target).expect("its file");
+                link.cast::<IPersistFile>()
+                    .expect("saved")
+                    .Save(&at, true)
+                    .expect("saved");
+            }
+        })
+        .expect("the shell's thread");
+    }
+
+    /// Each shortcut names the file it opens, used when it was written; a
+    /// folder's, and what is no shortcut, are left out.
+    #[test]
+    fn a_shortcut_names_the_file_it_opens() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("café notes.txt");
+        std::fs::write(&file, "x").unwrap();
+        let folder = tmp.path().join("a folder");
+        std::fs::create_dir(&folder).unwrap();
+        let (to_file, to_folder, broken) = (
+            tmp.path().join("café notes.txt.lnk"),
+            tmp.path().join("a folder.lnk"),
+            tmp.path().join("no shortcut.lnk"),
+        );
+        shortcut(&file, &to_file);
+        shortcut(&folder, &to_folder);
+        std::fs::write(&broken, "not a shortcut").unwrap();
+        let at = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+        let found = crate::windows::shell::on_shell(move || {
+            shortcuts::targets(
+                vec![(to_file, at), (to_folder, at), (broken, at)],
+                &CancelToken::new(),
+            )
+        })
+        .expect("the shell's thread");
+        assert_eq!(found, vec![Used { path: file, at }]);
+    }
+
+    /// The user's Recent folder is where the shell says.
+    #[test]
+    fn the_recent_folder_is_the_shells() {
+        let folder = shortcuts::folder().expect("a Recent folder");
+        assert!(folder.is_absolute(), "{}", folder.display());
+        assert!(folder.ends_with("Recent"), "{}", folder.display());
+    }
 }
