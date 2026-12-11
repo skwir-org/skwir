@@ -32,16 +32,15 @@ Binding, from ADR-000 (AGENTS.md has the working rules):
 6. **Agent-ready:** commands are data, plans before apply, stable
    identity (ADR-049), metadata with provenance.
 
-## Current status (2026-12-10)
+## Current status (2026-12-11)
 
 - **Where:** named Skwir (skwir.org, application id `org.skwir.skwir`),
-  version 0.9.3 made ready 2026-12-10 after the night's review, its
-  search by meaning an unfinished preview, off by default (its draft on
-  GitHub for the user to publish; STATUS-LOG, 2026-12-10); 0.9.2
-  released 2026-12-07 on GitHub, the AUR and Homebrew's tap, its
-  repositories with the site's next push, after the night's review and
-  the day's two fixes the user asked for, every check of the release's
-  run; 0.9.1 2026-12-06; 0.9.0 2026-12-04; 0.8.0 2026-11-30, the first with the Linux packages split by
+  version 0.9.3, released 2026-12-11 on GitHub, the AUR and Homebrew's
+  tap, its repositories with the site's next push, after the night's
+  review and issue #41's new windows in the last order, every check of
+  the release's run, its search by meaning an unfinished preview, off
+  by default (STATUS-LOG, 2026-12-11: 0.9.3 released); 0.9.2
+  2026-12-07; 0.9.1 2026-12-06; 0.9.0 2026-12-04; 0.8.0 2026-11-30, the first with the Linux packages split by
   group (ADR-041 amended); 0.7.2 2026-11-27, carrying skwird 0.3.0;
   0.7.1 2026-11-26, its cask's job the first Mac to
   check the app's seal; 0.7.0

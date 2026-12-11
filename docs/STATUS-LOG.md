@@ -30346,3 +30346,29 @@ its commit was tagged.
   AppImage 26 min, Debian 26, Ubuntu 27, Fedora 27, Arch 47 (its update
   from 0.9.2: "the update of skwir-minimal from 0.9.2 said nothing, as
   from 0.9.2 on"), Windows 19, macOS 20; `release-verify` passed.
+
+## 2026-12-11: 0.9.3 released
+
+- **Published:** main pushed over HTTPS (c7ee2bf1..d03eacc0) with
+  v0.9.3 on 1bab3cb8; `release-upload` made the draft (83 assets),
+  which the user published at 10:50:11Z. The check branches of the two
+  rehearsals are deleted.
+- **The site's 0.9.3** (skwir-site-14, its branch `skwir-0.9.3`: the
+  notes, "Offer Skwir 0.9.3" with the bundle's manifest, importantSince
+  0.9.3 for #37's loss of data, the guide, the compare page) and its
+  repositories (774c9f5, by `just repositories v0.9.3`: the same
+  packages as 0.9.2's at pool/v0.9.3, skwird 0.3.0's beside; every
+  signature checked against `skwir.asc`) are committed for the user's
+  push.
+- **The tap's cask** (6f20c4f, its checksum the bundle's and GitHub's
+  digest), pushed to the tap's `cask/skwir` and `main`: its job on
+  `main` passed at once.
+- **The AUR's three bases** (skwir fb8bafd, skwir-bin 65da447,
+  skwir-git 0db6a95), prepared from main, which `aur.py` reads the tag
+  for: the source archive's checksum is GitHub's tarball's, and
+  skwir-bin's fifteen are the bundle's. The AUR's git serves 0.9.3; its
+  API still said 0.9.2 a while after.
+- **winget:** `just winget v0.9.3` wrote the three manifests beside the
+  bundle (`target/releases/v0.9.3-winget`), the installer's checksum the
+  bundle's. winget-pkgs has no Skwir yet: the first pull request there
+  is the user's.
