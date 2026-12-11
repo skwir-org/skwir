@@ -1099,9 +1099,13 @@ fn menu(args: &MenuArgs, cache: &Cached, app: &App) -> anyhow::Result<Outcome> {
         args["app"] = serde_json::json!(application.id);
         Invocation::with_args("open_with", &args)
     };
-    // What the system answers (a Mac's, Windows') is asked on a worker:
-    // this menu answers from what is known, and fills in once it is
-    // answered (`MenuSource::revision`). The files' own types (Windows':
+    // The default the files share opens them first; without one, Open
+    // stays, said again since this answer takes its place.
+    let ranked = rank(&catalog, &files);
+    // What the system answers (a Mac's, Windows') is asked on a worker,
+    // once this menu is ranked from what is known (a worker answering at
+    // once would otherwise make this answer the next one's): it fills in
+    // once answered (`MenuSource::revision`). The files' own types (Windows':
     // their extensions), then the types they are kinds of.
     let unknown_files: Vec<FileType> = files
         .iter()
@@ -1127,9 +1131,6 @@ fn menu(args: &MenuArgs, cache: &Cached, app: &App) -> anyhow::Result<Outcome> {
             app.wake();
         });
     }
-    // The default the files share opens them first; without one, Open
-    // stays, said again since this answer takes its place.
-    let ranked = rank(&catalog, &files);
     let default = ranked
         .iter()
         .find(|(_, _, is_default)| *is_default)

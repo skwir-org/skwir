@@ -1889,12 +1889,6 @@ kept file is not held to its own file.
   wait 60 s for rclone's next question and find "rclone refused
   config/update: couldn't find type field in config" (the disk nearly
   full, frames runs beside it; 3 of 3 alone and on GitHub).
-- Open With's menu asks the system on a worker before it ranks what it
-  knows (`open_with.menu`), so a worker that answers first can make its
-  first menu already the system's: `the_menu_fills_in_once_the_system_answered`
-  failed so on Windows in two of the three runs while 0.9.3 was
-  rehearsed, and once on Linux (STATUS-LOG, 2026-12-10). Rank, then
-  ask: after 0.9.3, as the user chose.
 - The index plugin's background threads (one as it registers, one
   each settings change, `follow_settings`) each read the roots the
   settings name, then publish them (`Harvest::read_back`), under no

@@ -30372,3 +30372,18 @@ its commit was tagged.
   bundle (`target/releases/v0.9.3-winget`), the installer's checksum the
   bundle's. winget-pkgs has no Skwir yet: the first pull request there
   is the user's.
+
+## 2026-12-11: Open With's menu ranks before it asks
+
+`open_with.menu` set the system's ask going on a worker before it ranked
+what the catalog knew, so a worker that answered at once made the first
+menu the system's already: `the_menu_fills_in_once_the_system_answered`
+failed so on GitHub's Windows runner in two of three runs while 0.9.3 was
+rehearsed, and once on Linux. The menu now ranks from what is known, then
+asks; nothing after the ask reads the catalog. Harmless in use (a menu
+named the application sooner), but the menu's first answer now depends on
+nothing a worker does. Checked: open-with's tests (38), the test alone 200
+times in a row, its clippy. The full workflow of 1bab3cb8 had run
+`windows_applications_open_its_types` on GitHub's Windows runner and
+`a_macs_applications_open_its_types` on its Mac: both passed, the first
+time either system's Open With listing ran.
