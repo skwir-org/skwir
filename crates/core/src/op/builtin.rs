@@ -3644,9 +3644,13 @@ fn failed_across(error: anyhow::Error, item: &Path, info: &Path) -> anyhow::Erro
 /// Put `item` of the trash back where it came from, its record gone. On
 /// Linux moved as any move is, across filesystems too (an item of a
 /// subvolume's file is in the home trash): the crate only renames, and
-/// left an empty file where its rename failed.
+/// left an empty file where its rename failed. A Mac's item likewise,
+/// its folder made again.
 // Handed to the crate whole where it restores it.
-#[cfg_attr(target_os = "linux", allow(clippy::needless_pass_by_value))]
+#[cfg_attr(
+    any(target_os = "linux", target_os = "macos"),
+    allow(clippy::needless_pass_by_value)
+)]
 fn restore_listed(ctx: &StepContext, item: trash::TrashItem) -> anyhow::Result<()> {
     #[cfg(target_os = "linux")]
     {
@@ -3659,7 +3663,19 @@ fn restore_listed(ctx: &StepContext, item: trash::TrashItem) -> anyhow::Result<(
         record_goes(ctx, &moved, &file, &info)?;
         Ok(())
     }
-    #[cfg(not(target_os = "linux"))]
+    // A Mac's: the item itself, its mark going with it (ADR-165).
+    #[cfg(target_os = "macos")]
+    {
+        let file = PathBuf::from(&item.id);
+        let to = item.original_path();
+        std::fs::create_dir_all(&item.original_parent)
+            .with_context(|| folder_path_not_made(&item.original_parent))?;
+        anyhow::ensure!(!exists(&to), there_again(&to));
+        move_entry(ctx, &file, &to, &[])?;
+        super::mac_trash::unmark(&to);
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         let _ = ctx;
         sys::trash_restore(vec![item])
@@ -3783,8 +3799,8 @@ pub(super) struct TrashListing {
 
 impl TrashListing {
     /// More items of the trash, read since: another volume's (Linux's own
-    /// listing, `trash_list`).
-    #[cfg(target_os = "linux")]
+    /// listing, `trash_list`; a Mac's, `mac_trash::Listed`).
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) fn add(&mut self, items: Vec<trash::TrashItem>) {
         for item in items {
             let n = self.items.len();

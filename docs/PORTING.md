@@ -111,7 +111,7 @@ How the cells were read:
 | Move to Trash | built | built | built | `op/sys.rs` `trash_item` | Mac: `trashItemAtURL` on the runner; Windows: the shell on the runner (Wine's trashes nothing) |
 | Undo a trashing | built | built | built | `op` `Restore`, `records.rs` | Windows: the runner found and checked the `$I` fix |
 | Trash place: list | built | compiled only | compiled only | `platform/trash.rs` `trashes`, `Reading`; `core/op/mac_trash.rs`; `plugins/trash` | Mac (ADR-165): `~/.Trash`, the volumes' `.Trashes/<uid>`, iCloud Drive's; where from by Skwir's mark or Finder's `.DS_Store` (read tested on Linux, on a file made like Finder's); refused, it asks for Full Disk Access; Windows: records parsed from fixtures only |
-| Restore from the Trash place | built | compiled only | compiled only | `plugins/trash`, `sys::trash_restore` | Mac: by the item (`Restore`), its folder made again; what nothing says the origin of is not restored, and says why |
+| Restore from the Trash place | built | compiled only | compiled only | `plugins/trash`, `sys::trash_restore`, `mac_trash::Listed` | Mac: by the item (`Restore`), its folder made again, or by its path alone from the plan's own listing; what nothing says the origin of is not restored, and says why |
 | Empty the Trash | built | compiled only | compiled only | `plugins/trash`, `mac_trash::unlock` | Mac: locked items said in the review and unlocked, another user's left for Finder; Windows: the emptying test runs on a freedesktop fixture |
 
 ### Notes and tags
@@ -598,10 +598,10 @@ Left:
   Finder's record in the trash's `.DS_Store`, read only; refused (no Full
   Disk Access), the place says so and opens that page of System Settings.
   Restore moves the item back; Empty Trash deletes the items itself,
-  locked ones unlocked once said, another user's left for Finder. All
-  compiled only; the readers tested on Linux. A `Restore` naming the path
-  alone (an agent's plan, no item) still asks the trash crate's listing,
-  **(n)** on a Mac (`trash_list`, `trash_restore`).
+  locked ones unlocked once said, another user's left for Finder. A
+  `Restore` naming its path alone (an agent's plan) finds the item in the
+  plan's own listing (`mac_trash::Listed`, as Linux's `trash_list`). All
+  compiled only; the readers and the listing tested on Linux.
 - Windows: the `trash` crate does not say which `$I` record it wrote, so
   undoing a trash restores the latest item from the path, not its own
   (Linux names its record, ADR-054). A replace undone (a name taken,

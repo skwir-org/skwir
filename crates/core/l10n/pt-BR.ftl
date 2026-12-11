@@ -3287,13 +3287,7 @@ sys_pipe_not_yet = Copiar um pipe ainda não está disponível em { $system }
 sys_swap_windows = O Windows não consegue trocar dois nomes em uma etapa
 
 # draft
-sys_trash_list_not_yet = Listar a Lixeira ainda não está disponível em { $system }
-
-# draft
 sys_trash_refused = lixeira { $path }: { $error }
-
-# draft
-sys_trash_restore_not_yet = Restaurar da Lixeira ainda não está disponível em { $system }
 
 # draft
 sys_unix_permissions_not_yet = Restaurar permissões de pasta do Unix ainda não está disponível em { $system }

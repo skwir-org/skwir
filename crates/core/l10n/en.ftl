@@ -3079,14 +3079,8 @@ sys_pipe_not_yet = Copying a pipe is not available on { $system } yet
 # Why two files' names are not exchanged, on Windows.
 sys_swap_windows = Windows cannot swap two names in one step
 
-# Why the trash shows nothing. system: the system's name (macOS).
-sys_trash_list_not_yet = Listing the trash is not available on { $system } yet
-
 # Why a file is not put in the trash on macOS, terse: its path, then what the system said.
 sys_trash_refused = trash { $path }: { $error }
-
-# Why a file is not put back from the trash. system: the system's name (macOS).
-sys_trash_restore_not_yet = Restoring from the trash is not available on { $system } yet
 
 # Why a folder removed on Linux or macOS is not made again on another system by its undo. system: the system's name.
 sys_unix_permissions_not_yet = Restoring Unix directory permissions is not available on { $system } yet

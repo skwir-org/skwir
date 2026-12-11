@@ -30599,3 +30599,25 @@ five offered languages drafted (`extract.py --release`). Nothing ran on
 a Mac: HELP-WANTED's macOS item 19 says what to try. Not done: a
 `Restore` naming its path alone (an agent's plan) still asks the trash
 crate's listing, not yet on a Mac.
+
+## 2026-12-12: a Mac's trash restored by path alone
+
+The gap left by the Mac's Trash place (ADR-165 amended): a `Restore`
+naming its path alone (an agent's plan, or what was trashed last from a
+path) asked the `trash` crate's listing, which says not yet on a Mac. A
+plan now lists a Mac's trashes itself, as it does Linux's
+(`mac_trash::Listed` beside `trash_list::Listed`, one `PlanTrash` in the
+step context): the home trash and iCloud Drive's at first, a volume's
+under `/Volumes` once a step names a path there, each item by where its
+mark or Finder's record says it came from; restored by a move, its
+folder made again and its mark removed (`restore_listed`). The item
+reading moved from the platform to core (`mac_trash::read_item`,
+`Records::of_folder`), so the place and a plan read alike; the Mac's
+not-yet messages for listing and restoring are gone.
+
+Checked on Linux: a fake home trash and a volume's under a fake
+`/Volumes`, each with Finder's records, listed by a plan (what nothing
+speaks of left out, a volume read once, and only when named); the core,
+platform and plugin trash tests (152 passed). Clippy for Linux,
+`aarch64-apple-darwin` and Windows, warnings as errors; words checked
+for release. Compiled only on a Mac.

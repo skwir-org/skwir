@@ -3246,13 +3246,7 @@ sys_pipe_not_yet = { $system } 上尚不支持复制管道
 sys_swap_windows = Windows 无法一步交换两个名称
 
 # draft
-sys_trash_list_not_yet = { $system } 上尚不支持列出回收站的内容
-
-# draft
 sys_trash_refused = 移到回收站 { $path }：{ $error }
-
-# draft
-sys_trash_restore_not_yet = { $system } 上尚不支持从回收站恢复
 
 # draft
 sys_unix_permissions_not_yet = { $system } 上尚不支持恢复 Unix 目录权限

@@ -16,7 +16,9 @@
 //!   that does not read as expected says nothing.
 //!
 //! Read from bytes and paths, so tried on every system; the folders are
-//! looked for on a Mac alone ([`folder`]).
+//! looked for on a Mac alone ([`folder`]). The Trash place reads items
+//! through [`read_item`] (`skwir_platform::trash`), and a plan restoring
+//! by path alone lists them through [`Listed`].
 
 use std::collections::HashMap;
 use std::ffi::OsStr;
@@ -247,11 +249,27 @@ pub struct PutBack {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Records(HashMap<String, PutBack>);
 
+/// The most of Finder's records of a trash read: about a hundred bytes an
+/// item, so a million items.
+const FINDERS_RECORDS_LIMIT: u64 = 128 << 20;
+
 impl Records {
     /// What Finder's `.DS_Store` of a trash says, read from its `bytes`;
     /// nothing from bytes that do not read as its format does.
     pub fn read(bytes: &[u8]) -> Self {
         Records(ds_store::put_back(bytes).unwrap_or_default())
+    }
+
+    /// Finder's records of the Mac's trash `trash`, where they are read
+    /// (`Folder::top`); none where there are none, or they are not as
+    /// expected. Reads the file: a worker's.
+    pub fn of_folder(trash: &Path, folder: &Folder) -> Self {
+        if folder.top.is_none() {
+            return Records::default();
+        }
+        crate::fs::file::read_regular(&trash.join(FINDER_RECORDS), FINDERS_RECORDS_LIMIT)
+            .map(|bytes| Records::read(&bytes))
+            .unwrap_or_default()
     }
 
     /// What they say of the item named `name`, whichever form its accents
@@ -321,6 +339,122 @@ pub fn said(
         .as_deref()
         .and_then(|top| records.of(name)?.original(top));
     (original, added)
+}
+
+/// What a Mac's trash says of its item `file`, in a trash read as
+/// `folder` whose Finder's records are `records` (read once for all its
+/// items): where it came from, if anything says, and when it came
+/// ([`said`]). `None` for Finder's records themselves, a volume's
+/// attribute file, or what is gone. Reads the item (its mark, its date
+/// added): a worker's.
+pub fn read_item(
+    file: &Path,
+    folder: &Folder,
+    records: &Records,
+) -> Option<(Option<PathBuf>, Option<SystemTime>)> {
+    let name = file.file_name()?;
+    if !is_item_name(name) {
+        return None;
+    }
+    std::fs::symlink_metadata(file).ok()?;
+    let mark = crate::fs::xattr::get(file, OsStr::new(MARK)).ok().flatten();
+    Some(said(name, mark.as_deref(), added(file), folder, records))
+}
+
+/// The items of a Mac's trash a plan reads (`StepContext::with_trash_near`,
+/// ADR-165): the home trash and iCloud Drive's at first, a volume's once a
+/// step names a path on it, so no volume is asked that the plan does not
+/// reach. Only what something says the origin of: a restore by path finds
+/// it by where it came from. An item's id is the item itself, which a
+/// Mac's trash keeps no record beside.
+// Tried on Unix, as its tests are.
+#[cfg(any(target_os = "macos", all(test, unix)))]
+pub(super) struct Listed {
+    uid: u32,
+    /// Where the volumes are mounted (`/Volumes`).
+    volumes: PathBuf,
+    /// The volumes' tops whose trashes are in the listing.
+    read: std::collections::HashSet<PathBuf>,
+}
+
+#[cfg(any(target_os = "macos", all(test, unix)))]
+impl Listed {
+    /// The items of the user's home trash and iCloud Drive's.
+    #[cfg(target_os = "macos")]
+    pub(super) fn here() -> (Listed, Vec<trash::TrashItem>) {
+        Listed::in_home(
+            dirs::home_dir().as_deref(),
+            rustix::process::getuid().as_raw(),
+            Path::new("/Volumes"),
+        )
+    }
+
+    /// The items of the trashes of the user `uid` whose home is `home`,
+    /// its volumes mounted in `volumes`.
+    fn in_home(home: Option<&Path>, uid: u32, volumes: &Path) -> (Listed, Vec<trash::TrashItem>) {
+        let mut items = Vec::new();
+        if let Some(home) = home {
+            let startup = Folder {
+                top: Some(PathBuf::from("/")),
+            };
+            items.extend(listed_items(&home.join(".Trash"), &startup));
+            let cloud = home.join("Library/Mobile Documents/com~apple~CloudDocs/.Trash");
+            items.extend(listed_items(&cloud, &Folder { top: None }));
+        }
+        let listed = Listed {
+            uid,
+            volumes: volumes.to_path_buf(),
+            read: std::collections::HashSet::new(),
+        };
+        (listed, items)
+    }
+
+    /// The items of the trash of the volume holding `path`, when not read
+    /// yet.
+    pub(super) fn near(&mut self, path: &Path) -> Vec<trash::TrashItem> {
+        let Some(name) = path
+            .strip_prefix(&self.volumes)
+            .ok()
+            .and_then(|below| below.components().next())
+        else {
+            return Vec::new();
+        };
+        let top = self.volumes.join(name);
+        if !self.read.insert(top.clone()) {
+            return Vec::new();
+        }
+        let trash = top.join(".Trashes").join(self.uid.to_string());
+        listed_items(&trash, &Folder { top: Some(top) })
+    }
+}
+
+/// What the Mac's trash `trash`, read as `folder`, holds that something
+/// says the origin of, as the `trash` crate's items: the id the item
+/// itself, the time it came in seconds (0 where nothing says). Nothing
+/// where it cannot be listed.
+#[cfg(any(target_os = "macos", all(test, unix)))]
+fn listed_items(trash: &Path, folder: &Folder) -> Vec<trash::TrashItem> {
+    let Ok(names) = std::fs::read_dir(trash) else {
+        return Vec::new();
+    };
+    let records = Records::of_folder(trash, folder);
+    names
+        .flatten()
+        .filter_map(|entry| {
+            let file = entry.path();
+            let (original, at) = read_item(&file, folder, &records)?;
+            let original = original?;
+            Some(trash::TrashItem {
+                id: file.into_os_string(),
+                name: original.file_name()?.to_os_string(),
+                original_parent: original.parent()?.to_path_buf(),
+                time_deleted: at
+                    .and_then(|at| at.duration_since(SystemTime::UNIX_EPOCH).ok())
+                    .and_then(|since| i64::try_from(since.as_secs()).ok())
+                    .unwrap_or(0),
+            })
+        })
+        .collect()
 }
 
 fn apart(a: SystemTime, b: SystemTime) -> Duration {
@@ -764,6 +898,46 @@ mod tests {
             said(name, None, Some(later), &Folder { top: None }, &records),
             (None, Some(later))
         );
+    }
+
+    /// A plan restoring by path alone finds an item of a Mac's trash by
+    /// where Finder's record says it came from; a volume's trash is read
+    /// once a step names a path there, and once only.
+    #[test]
+    fn a_plan_lists_a_macs_trash_by_where_its_items_came_from() {
+        let tests = dirs::home_dir().unwrap().join(".cache/skwir-tests");
+        std::fs::create_dir_all(&tests).unwrap();
+        let tmp = tempfile::tempdir_in(tests).unwrap();
+        let base = tmp.path();
+        let home = base.join("home");
+        let trash = home.join(".Trash");
+        std::fs::create_dir_all(&trash).unwrap();
+        for name in ["a b.txt", "lone", "unsaid", "._a b.txt"] {
+            std::fs::write(trash.join(name), b"x").unwrap();
+        }
+        std::fs::write(trash.join(FINDER_RECORDS), ds_store(&finders(), false)).unwrap();
+        let volumes = base.join("Volumes");
+        let stick = volumes.join("Stick").join(".Trashes").join("501");
+        std::fs::create_dir_all(&stick).unwrap();
+        std::fs::write(stick.join("a b.txt"), b"x").unwrap();
+        std::fs::write(stick.join(FINDER_RECORDS), ds_store(&finders(), true)).unwrap();
+
+        let (mut listed, items) = Listed::in_home(Some(&home), 501, &volumes);
+        // Only what a record says the origin of, by its file in the trash.
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].id, trash.join("a b.txt").into_os_string());
+        assert_eq!(
+            items[0].original_path(),
+            Path::new("/Users/me/Documents/a b.txt")
+        );
+        assert!(listed.near(Path::new("/Users/me/x")).is_empty());
+        let near = listed.near(&volumes.join("Stick/Users/me/Documents/a b.txt"));
+        assert_eq!(near.len(), 1);
+        assert_eq!(
+            near[0].original_path(),
+            volumes.join("Stick/Users/me/Documents/a b.txt")
+        );
+        assert!(listed.near(&volumes.join("Stick/other")).is_empty());
     }
 
     #[test]

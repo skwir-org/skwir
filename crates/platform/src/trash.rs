@@ -252,15 +252,22 @@ pub struct Reading {
 impl Reading {
     /// What its trash says of the item `file`, as [`item`] says.
     pub fn item(&mut self, file: &Path, calendar: &Calendar) -> Option<Trashed> {
+        use skwir_core::op::mac_trash;
         use skwir_core::op::records::{self, Deleted};
         if let Some(trash) = file.parent()
-            && let Some(folder) = skwir_core::op::mac_trash::folder(trash)
+            && let Some(folder) = mac_trash::folder(trash)
         {
             let records = self
                 .finders
                 .entry(trash.to_path_buf())
-                .or_insert_with(|| finders_records(trash, &folder));
-            return mac_item(file, &folder, records);
+                .or_insert_with(|| mac_trash::Records::of_folder(trash, &folder));
+            let (original, deleted) = mac_trash::read_item(file, &folder, records)?;
+            return Some(Trashed {
+                file: file.to_path_buf(),
+                info: None,
+                original,
+                deleted,
+            });
         }
         let info = records::record_of(file)?;
         let bytes = crate::file::read_regular(&info, crate::file::SIDE_FILE_LIMIT).ok()?;
@@ -277,58 +284,6 @@ impl Reading {
             },
         })
     }
-}
-
-/// The most of Finder's records of a trash read: about a hundred bytes an
-/// item, so a million items.
-const FINDERS_RECORDS_LIMIT: u64 = 128 << 20;
-
-/// Finder's records of the Mac's trash `trash` (its `.DS_Store`), where
-/// they are read (`Folder::top`); none where there are none, or they are
-/// not as expected.
-fn finders_records(
-    trash: &Path,
-    folder: &skwir_core::op::mac_trash::Folder,
-) -> skwir_core::op::mac_trash::Records {
-    use skwir_core::op::mac_trash::{FINDER_RECORDS, Records};
-    if folder.top.is_none() {
-        return Records::default();
-    }
-    crate::file::read_regular(&trash.join(FINDER_RECORDS), FINDERS_RECORDS_LIMIT)
-        .map(|bytes| Records::read(&bytes))
-        .unwrap_or_default()
-}
-
-/// An item of a Mac's trash: where it came from as Skwir's mark says
-/// while it holds, else as Finder's `records` say, and when it came.
-/// `None` for Finder's records themselves, or a volume's attribute file.
-fn mac_item(
-    file: &Path,
-    folder: &skwir_core::op::mac_trash::Folder,
-    records: &skwir_core::op::mac_trash::Records,
-) -> Option<Trashed> {
-    use skwir_core::op::mac_trash;
-    let name = file.file_name()?;
-    if !mac_trash::is_item_name(name) {
-        return None;
-    }
-    std::fs::symlink_metadata(file).ok()?;
-    let mark = skwir_core::fs::xattr::get(file, std::ffi::OsStr::new(mac_trash::MARK))
-        .ok()
-        .flatten();
-    let (original, deleted) = mac_trash::said(
-        name,
-        mark.as_deref(),
-        mac_trash::added(file),
-        folder,
-        records,
-    );
-    Some(Trashed {
-        file: file.to_path_buf(),
-        info: None,
-        original,
-        deleted,
-    })
 }
 
 /// What a Windows Recycle Bin folder (`$Recycle.Bin\\<SID>`) holds: each

@@ -1754,9 +1754,8 @@ Finder put them (gpui patches 0099 and 0100, ADR-062 amended: gpui's
 round trip under Wine, the Mac's compiled only); then a Mac's Trash place
 (ADR-165: Finder's trashes listed, where from by Skwir's mark or
 Finder's records, Full Disk Access asked where refused, restored by the
-item, emptied by Skwir with locked items said; compiled only, the
-readers tested on Linux; a `Restore` naming its path alone still says
-not yet there).
+item or by its path alone, emptied by Skwir with locked items said;
+compiled only, the readers tested on Linux).
 Left, each silent today, in the order the user approved:
 - a guard at compile time: what reads freedesktop's files alone (desktop
   entries, `recently-used.xbel`, `mimeapps.list`, `/etc/passwd`, `/proc`)

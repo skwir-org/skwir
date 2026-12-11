@@ -1,7 +1,8 @@
 # ADR-165: A Mac's trash is read from Skwir's mark and Finder's records
 
 Status: accepted 2026-12-11, the user's choices below (parity plan, step
-3). Built for macOS and compiled only (`just check-cross`, clippy for
+3); amended 2026-12-12 (a restore by path alone, decision 3). Built for
+macOS and compiled only (`just check-cross`, clippy for
 `aarch64-apple-darwin`); what reads bytes and paths (Finder's records,
 the mark, which folders are a Mac's trashes) tested on Linux. Nothing of
 it has run on a Mac: `docs/HELP-WANTED.md` lists what to try.
@@ -71,7 +72,13 @@ it has run on a Mac: `docs/HELP-WANTED.md` lists what to try.
    Linux's restore does, its mark removed. A file inside a trashed folder
    is restored alone (`RestorePart`), as on Linux; `InTrash::info` is
    `None` for a Mac's item. Moving an item out of the trash by hand takes
-   the name its mark says.
+   the name its mark says. A `Restore` naming its path alone (an agent's
+   plan, a restore of what was trashed last from a path) finds the item
+   by where it came from in the plan's own listing of a Mac's trashes
+   (`mac_trash::Listed`, as Linux's `trash_list`): the home trash and
+   iCloud Drive's, a volume's once a step names a path there; what
+   nothing says the origin of is not in it. The `trash` crate's listing,
+   which says not yet on a Mac, is no longer asked there.
 4. **Refused, the trash says so** (the user's choice: ask for access):
    the place's listing fails as Denied, saying "Skwir needs Full Disk
    Access to show the trash…", and offers "Open Privacy Settings"

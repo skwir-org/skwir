@@ -1095,44 +1095,18 @@ pub(super) fn mode_kept(set: io::Result<()>) -> io::Result<()> {
 }
 
 /// What the system's trash holds, as the `trash` crate lists it; Linux's
-/// is the plan's own (`trash_list`), which reads no server unasked.
-#[cfg(not(target_os = "linux"))]
+/// is the plan's own (`trash_list`), which reads no server unasked, and a
+/// Mac's (`mac_trash::Listed`), whose trash keeps no record.
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub(super) fn trash_list() -> anyhow::Result<Vec<trash::TrashItem>> {
-    #[cfg(not(target_os = "macos"))]
-    {
-        Ok(trash::os_limited::list()?)
-    }
-    #[cfg(target_os = "macos")]
-    {
-        Err(crate::system::not_yet_words(crate::words!(
-            sys_trash_list_not_yet = "Listing the trash is not available on { $system } yet",
-            system = crate::system::named(),
-            note = "Why the trash shows nothing. system: the system's name (macOS)."
-        ))
-        .into())
-    }
+    Ok(trash::os_limited::list()?)
 }
 
-/// Put `items` of the trash back where they came from. Linux's is the
-/// plan's own (`builtin::restore_listed`).
-#[cfg(not(target_os = "linux"))]
-#[cfg_attr(target_os = "macos", allow(clippy::needless_pass_by_value))]
+/// Put `items` of the trash back where they came from. Linux's and a
+/// Mac's are the plan's own (`builtin::restore_listed`).
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub(super) fn trash_restore(items: Vec<trash::TrashItem>) -> anyhow::Result<()> {
-    #[cfg(not(target_os = "macos"))]
-    {
-        Ok(trash::os_limited::restore_all(items)?)
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let _ = items;
-        Err(crate::system::not_yet_words(crate::words!(
-            sys_trash_restore_not_yet =
-                "Restoring from the trash is not available on { $system } yet",
-            system = crate::system::named(),
-            note = "Why a file is not put back from the trash. system: the system's name (macOS)."
-        ))
-        .into())
-    }
+    Ok(trash::os_limited::restore_all(items)?)
 }
 
 /// What a change of access (`access.rs`, ADR-058) asks of the system: what

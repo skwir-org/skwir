@@ -14,6 +14,13 @@ use crossbeam_channel::{Receiver, Sender};
 use parking_lot::Mutex;
 
 use super::speed;
+
+/// The trash a plan lists itself, reading a volume's once a step names a
+/// path there: Linux's (`trash_list`), a Mac's (`mac_trash`, ADR-165).
+#[cfg(target_os = "linux")]
+type PlanTrash = super::trash_list::Listed;
+#[cfg(target_os = "macos")]
+type PlanTrash = super::mac_trash::Listed;
 use super::staging::{Cut, Kept, KeptBatch};
 use crate::cancel::CancelToken;
 use crate::location::Waker;
@@ -774,9 +781,10 @@ pub struct StepContext {
     /// The trash listing, read once per plan: parsing every `.trashinfo`
     /// per restored item made undoing a large trash quadratic.
     trash: RefCell<Option<super::builtin::TrashListing>>,
-    /// Which volumes' trashes the listing holds (`trash_list`).
-    #[cfg(target_os = "linux")]
-    trash_listed: RefCell<Option<super::trash_list::Listed>>,
+    /// Which volumes' trashes the listing holds (`trash_list`, a Mac's
+    /// `mac_trash::Listed`).
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    trash_listed: RefCell<Option<PlanTrash>>,
     /// The files beside a file that go where it goes (ADR-028).
     companions: Arc<crate::companions::Companions>,
     /// What a dry run's earlier steps do to the names the steps after
@@ -1222,7 +1230,7 @@ impl StepContext {
             pause,
             meter,
             trash: RefCell::new(None),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
             trash_listed: RefCell::new(None),
             companions: Arc::default(),
             foreseen: RefCell::default(),
@@ -2416,19 +2424,23 @@ impl StepContext {
     /// plan, with the trashes of the volumes holding `near` (on Linux, a
     /// network mount's trash is read only where a step names a path
     /// there: `trash_list`).
-    // Linux's own listing never fails: what cannot be read lists nothing.
-    #[cfg_attr(target_os = "linux", allow(clippy::unnecessary_wraps))]
+    // Linux's and a Mac's own listings never fail: what cannot be read
+    // lists nothing.
+    #[cfg_attr(
+        any(target_os = "linux", target_os = "macos"),
+        allow(clippy::unnecessary_wraps)
+    )]
     pub(super) fn with_trash_near<T>(
         &self,
         near: &[&Path],
         f: impl FnOnce(&mut super::builtin::TrashListing) -> T,
     ) -> anyhow::Result<T> {
         let mut cached = self.trash.borrow_mut();
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         {
             let mut listed = self.trash_listed.borrow_mut();
             if cached.is_none() || listed.is_none() {
-                let (read, items) = super::trash_list::Listed::here();
+                let (read, items) = PlanTrash::here();
                 *listed = Some(read);
                 *cached = Some(super::builtin::TrashListing::new(items));
             }
@@ -2440,7 +2452,7 @@ impl StepContext {
                 listing.add(listed.near(path));
             }
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         {
             let _ = near;
             if cached.is_none() {
@@ -2460,7 +2472,7 @@ impl StepContext {
 
     pub(super) fn forget_trash(&self) {
         self.trash.borrow_mut().take();
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         self.trash_listed.borrow_mut().take();
     }
 

@@ -1127,13 +1127,7 @@ sys_now_another_file = agora é outro ficheiro
 sys_swap_windows = O Windows não consegue trocar dois nomes numa etapa
 
 # draft
-sys_trash_list_not_yet = Listar o Lixo ainda não está disponível em { $system }
-
-# draft
 sys_trash_refused = mover para o Lixo { $path }: { $error }
-
-# draft
-sys_trash_restore_not_yet = Restaurar do Lixo ainda não está disponível em { $system }
 
 # draft
 sys_write_through_not_yet = Gravar diretamente numa unidade ainda não está disponível em { $system }

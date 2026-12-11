@@ -3303,13 +3303,7 @@ sys_pipe_not_yet = La copie d’un tube nommé n’est pas encore disponible sou
 sys_swap_windows = Windows ne peut pas échanger deux noms en une seule étape
 
 # draft
-sys_trash_list_not_yet = L’affichage de la corbeille n’est pas encore disponible sous { $system }
-
-# draft
 sys_trash_refused = mettre { $path } à la corbeille : { $error }
-
-# draft
-sys_trash_restore_not_yet = La restauration depuis la corbeille n’est pas encore disponible sous { $system }
 
 # draft
 sys_unix_permissions_not_yet = La restauration des permissions Unix d’un dossier n’est pas encore disponible sous { $system }

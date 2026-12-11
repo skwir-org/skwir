@@ -3287,13 +3287,7 @@ sys_pipe_not_yet = Copiare una pipe non è ancora disponibile su { $system }
 sys_swap_windows = Windows non può scambiare due nomi in un solo passaggio
 
 # draft
-sys_trash_list_not_yet = Elencare il cestino non è ancora disponibile su { $system }
-
-# draft
 sys_trash_refused = cestino { $path }: { $error }
-
-# draft
-sys_trash_restore_not_yet = Ripristinare dal cestino non è ancora disponibile su { $system }
 
 # draft
 sys_unix_permissions_not_yet = Ripristinare i permessi delle cartelle Unix non è ancora disponibile su { $system }
