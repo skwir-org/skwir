@@ -22,11 +22,19 @@ use std::sync::OnceLock;
 
 /// The folder skwir's settings are kept in (`…/skwir`).
 pub fn config() -> Option<PathBuf> {
+    configuration().map(|dir| dir.join("skwir"))
+}
+
+/// The folder each system keeps its applications' settings in, the
+/// user's: `$XDG_CONFIG_HOME` (`~/.config`) on Linux, `~/Library/Application
+/// Support` on macOS, the roaming application data (`%APPDATA%`) on
+/// Windows.
+pub fn configuration() -> Option<PathBuf> {
     #[cfg(any(target_os = "macos", windows))]
-    let base = dirs::config_dir();
+    let dir = dirs::config_dir();
     #[cfg(not(any(target_os = "macos", windows)))]
-    let base = crate::xdg::config_home();
-    base.map(|dir| dir.join("skwir"))
+    let dir = crate::xdg::config_home();
+    dir
 }
 
 /// The folder skwir keeps its state in (`…/skwir`): the window as it was

@@ -191,8 +191,8 @@ How the cells were read:
 | Copy paths for a shell | built | built | missing (silent) | `shell.copy_paths` | Windows: quoted for a POSIX shell |
 | Custom actions | built | built | compiled only | `plugins/custom-actions`; ADR-152 | tests are Unix's |
 | Other file managers' actions read | built | n/a | n/a | `custom-actions/src/others.rs` | N8 |
-| Edit names in `$EDITOR` (edit-as-buffer) | built | compiled only | missing (silent) | `plugins/edit-as-buffer` | Windows runs `/bin/sh -c`; Mac's end-to-end test is ignored |
-| Vim keys: go to folders (`g c`, `g d`…) | built | built | missing (silent) | `plugins/vim` | Windows: `g c` is `~\.config` |
+| Edit names in `$EDITOR` (edit-as-buffer) | built | compiled only | not yet | `plugins/edit-as-buffer` | Windows says not yet (no POSIX shell reads `$EDITOR`, 2026-12-11); Mac's end-to-end test is ignored |
+| Vim keys: go to folders (`g c`, `g d`…) | built | compiled only | built | `plugins/vim`; `core/folders.rs` | `g c` is the system's folder of settings (`folders::configuration`: a Mac's Application Support, Windows' `%APPDATA%`, 2026-12-11; `system_folders` under Wine, for the Mac job) |
 | Converters isolated | built | compiled only | not yet | `platform/sandbox.rs`; ADR-039 | bubblewrap, `sandbox-exec`, an AppContainer to come |
 
 ### Search and indexes
@@ -320,16 +320,16 @@ Rows: 165.
 
 | State | Linux | macOS | Windows |
 | --- | --- | --- | --- |
-| built | 155 | 54 | 60 |
-| compiled only | 1 | 70 | 46 |
-| not yet | 0 | 9 | 19 |
-| missing (silent) | 1 | 22 | 22 |
+| built | 155 | 53 | 61 |
+| compiled only | 1 | 71 | 46 |
+| not yet | 0 | 9 | 20 |
+| missing (silent) | 1 | 22 | 20 |
 | n/a | 8 | 10 | 18 |
 
 What separates each system from parity:
 
-- **macOS:** 101 rows are not built. Of those, 70 are compiled only: they need a Mac, or a test on GitHub's Mac runner.
-- **Windows:** 87 rows are not built. Of those, 46 are compiled only, and most need a window that draws.
+- **macOS:** 102 rows are not built. Of those, 71 are compiled only: they need a Mac, or a test on GitHub's Mac runner.
+- **Windows:** 86 rows are not built. Of those, 46 are compiled only, and most need a window that draws.
 
 ### Missing (silent)
 
@@ -376,7 +376,7 @@ The window and the desktop:
 Plugins from outside:
 - Where plugins and model packs are kept
 
-**Windows (22):**
+**Windows (20):**
 
 Files and identity:
 - A folder moved while shown is followed
@@ -394,8 +394,6 @@ Places:
 Terminal and editors:
 - The terminal and the pane follow each other
 - Copy paths for a shell (POSIX quoting)
-- Edit names in `$EDITOR` (`/bin/sh -c`)
-- Vim keys' `g c`
 
 Search and indexes:
 - The system's index as a hint (Windows Search)
@@ -1002,7 +1000,9 @@ Left:
   the job.
 - `line_channel.rs` exit 127 **(c)**; `platform/media.rs` (Unix).
 - `plugins/shell`, `plugins/edit-as-buffer` **(c)**: `/bin/sh` wrappers,
-  `$SHELL`, `$EDITOR`, `$XDG_RUNTIME_DIR`.
+  `$SHELL`, `$EDITOR`, `$XDG_RUNTIME_DIR`. On Windows edit-as-buffer says
+  it is not available yet (`editor_argv`): a POSIX shell reads `$EDITOR`
+  as git does, and Windows has none (2026-12-11).
 
 ## 10–15. The rest
 

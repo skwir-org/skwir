@@ -50,6 +50,9 @@ edit_as_buffer_no_changes = 以文本形式编辑：没有更改
 edit_as_buffer_no_pane = 没有这个窗格
 
 # draft
+edit_as_buffer_not_yet = { $system } 上尚不支持在编辑器中编辑名称
+
+# draft
 edit_as_buffer_nothing_open = 窗格中没有打开的位置
 
 # draft

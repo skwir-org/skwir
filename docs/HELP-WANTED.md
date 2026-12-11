@@ -269,7 +269,9 @@ change under a service running as the system.
    Access as bookmarks; user folders named in your language; mapped
    drives and shares other programs connected; where a download came from
    (`Zone.Identifier`); paths copied for PowerShell (they are quoted for
-   a POSIX shell); Windows Search for hints; media keys (SMTC). PORTING's
+   a POSIX shell); names edited in your editor (edit-as-buffer says it is
+   not available yet: `$EDITOR` is read by a POSIX shell); Windows Search
+   for hints; media keys (SMTC). PORTING's
    Parity table lists each, with the rest that says nothing when missing
    ("Missing (silent)").
 11. **The package** (code). `tools/package/windows.sh` makes the zip and the

@@ -50,6 +50,9 @@ edit_as_buffer_no_changes = modifier comme texte : aucun changement
 edit_as_buffer_no_pane = panneau introuvable
 
 # draft
+edit_as_buffer_not_yet = La modification des noms dans un éditeur n’est pas encore disponible sous { $system }
+
+# draft
 edit_as_buffer_nothing_open = le panneau n’a aucun emplacement ouvert
 
 # draft

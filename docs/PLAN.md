@@ -1742,12 +1742,12 @@ desktop entries and said nothing, until issue #39. A sweep for the same
 pattern made PORTING's Parity table (165 features, each system's state),
 and the user chose parity as the aim. Built 2026-12-10: an open menu
 fills in once its source learns more (`MenuSource::revision`), and Open
-With on Windows (`apps/windows.rs`, compiled only, its test for the full
-workflow's Windows job). Left, each silent today, in the order the user
-approved:
-- small: vim's `g c` on
-  Windows (`~\.config`); edit-as-buffer saying not yet on Windows (it
-  runs `/bin/sh -c`).
+With on Windows (`apps/windows.rs`; its listing ran on GitHub's runner
+2026-12-11). Built 2026-12-11, the small fixes (STATUS-LOG): the Windows
+control pipe the user's alone, a Mac's owners from Directory Services,
+thumbnail sharing and KDE's servers Linux's alone, vim's `g c` the
+system's folder of settings, edit-as-buffer saying not yet on Windows.
+Left, each silent today, in the order the user approved:
 - one at a time: the Recent place from Finder's recents and Windows'
   Recent folder (only `recently-used.xbel` is read); files on the
   system's clipboard to and from Finder and Explorer (a paste says

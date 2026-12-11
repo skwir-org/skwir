@@ -49,6 +49,9 @@ edit_as_buffer_no_changes = edit as text: no changes
 # An error: the pane a listing was to be edited from is gone.
 edit_as_buffer_no_pane = no such pane
 
+# Why the folder's names do not open in the user's editor ($EDITOR). system: the system's name (Windows).
+edit_as_buffer_not_yet = Editing names in an editor is not available on { $system } yet
+
 # An error: the pane a listing was to be edited from shows nothing.
 edit_as_buffer_nothing_open = pane has no open location
 

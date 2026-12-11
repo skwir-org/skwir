@@ -17,6 +17,9 @@ edit_as_buffer_header = # Skwir: edite esta listagem, guarde e saia.
 edit_as_buffer_new_file = linha { $line }: ficheiros novos não são aceites (`{ $name }`); termine a linha com / para uma pasta
 
 # draft
+edit_as_buffer_not_yet = Editar nomes num editor ainda não está disponível em { $system }
+
+# draft
 edit_as_buffer_outside = um caminho tem de ficar dentro desta pasta
 
 # draft

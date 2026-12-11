@@ -608,14 +608,30 @@ fn editor() -> String {
 
 /// The argv that edits `file` with `editor`, read by the shell as git
 /// reads `$EDITOR`: `code --wait` or a quoted path with spaces both work.
-fn editor_argv(editor: &str, file: &Path) -> Vec<OsString> {
-    vec![
-        "/bin/sh".into(),
-        "-c".into(),
-        format!("{editor} \"$@\"").into(),
-        editor.into(),
-        file.as_os_str().to_owned(),
-    ]
+/// Not yet on Windows, which has no POSIX shell to read it.
+// An error on Windows alone: elsewhere always Ok.
+#[cfg_attr(not(windows), allow(clippy::unnecessary_wraps))]
+fn editor_argv(editor: &str, file: &Path) -> std::io::Result<Vec<OsString>> {
+    #[cfg(not(windows))]
+    {
+        Ok(vec![
+            "/bin/sh".into(),
+            "-c".into(),
+            format!("{editor} \"$@\"").into(),
+            editor.into(),
+            file.as_os_str().to_owned(),
+        ])
+    }
+    #[cfg(windows)]
+    {
+        let _ = (editor, file);
+        Err(skwir_core::system::not_yet_words(words!(
+            edit_as_buffer_not_yet =
+                "Editing names in an editor is not available on { $system } yet",
+            system = skwir_core::system::named(),
+            note = "Why the folder's names do not open in the user's editor ($EDITOR). system: the system's name (Windows)."
+        )))
+    }
 }
 
 /// A private file for the buffer: created exclusively, readable by the
@@ -678,7 +694,7 @@ fn start_session(
             .collect::<Vec<_>>(),
     );
     let file = buffer_file(&buffer)?;
-    let argv = editor_argv(&editor(), &file);
+    let argv = editor_argv(&editor(), &file)?;
     let start_dir = dir.clone();
     let weak = app.weak();
     let cwd = dir.clone();
@@ -851,6 +867,27 @@ mod tests {
     use std::sync::Arc;
     #[cfg(unix)]
     use std::time::Duration;
+
+    /// Windows has no POSIX shell to read `$EDITOR` as git does: editing
+    /// names says it is not available there yet, never a shell missing.
+    #[cfg(windows)]
+    #[test]
+    fn editing_names_is_not_yet_on_windows() {
+        let error = editor_argv("notepad", Path::new(r"C:\names.txt")).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::Unsupported);
+        assert!(error.to_string().contains("Windows"), "{error}");
+    }
+
+    /// Elsewhere the editor is read by the shell, `$EDITOR`'s words and
+    /// the file apart.
+    #[cfg(not(windows))]
+    #[test]
+    fn the_editor_is_read_by_the_shell() {
+        let argv = editor_argv("code --wait", Path::new("/tmp/a b.txt")).unwrap();
+        assert_eq!(argv[0], "/bin/sh");
+        assert_eq!(argv[2], "code --wait \"$@\"");
+        assert_eq!(argv[4], "/tmp/a b.txt");
+    }
 
     /// Environment writes are unsafe in edition 2024; nextest runs each test
     /// in its own process and this runs before any thread is spawned.

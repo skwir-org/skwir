@@ -242,7 +242,9 @@ fn bindings(downloads: Option<&Path>) -> Vec<KeyBinding> {
             binding(keys, command, &args, when)
         })
         .collect();
-    if let Some(config) = skwir_platform::xdg::config_home() {
+    // The system's own folder of settings, not Linux's `~/.config`
+    // wherever it runs.
+    if let Some(config) = skwir_core::folders::configuration() {
         out.push(go_to("g c", &config));
     }
     out.push(match downloads {

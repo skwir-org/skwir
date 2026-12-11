@@ -30459,3 +30459,21 @@ Linux's files elsewhere:
 Checked: `a_cache_of_skwirs_own_keeps_what_it_draws` (portable), the
 thumbnails' tests and the binary's settings and plugin tests on Linux,
 the settings test now saying what each system declares; clippy.
+
+## 2026-12-11: vim's `g c` and edit-as-buffer on every system
+
+Parity step 2's last two. Vim's `g c` went to `xdg::config_home()`,
+which is `~/.config` on every system: on Windows a folder nothing keeps
+there. It now goes to the system's folder of settings,
+`folders::configuration()` (new in core, which skwir's own `config()`
+is taken from): `$XDG_CONFIG_HOME` on Linux, `~/Library/Application
+Support` on a Mac (where `~/.config` was), `%APPDATA%` on Windows.
+Edit-as-buffer started the editor through `/bin/sh -c` on Windows too,
+which failed there with a missing shell: it now says "Editing names in
+an editor is not available on Windows yet" (`editor_argv`), before any
+editor is started. Checked: on Linux, vim's, edit-as-buffer's (the shell
+reading `$EDITOR`) and core's `system_folders` tests, clippy, `just
+check-cross`, `lint-text`; under Wine (`just test-windows`), vim's and
+edit-as-buffer's tests (13, the not-yet among them) and `system_folders`
+(`%APPDATA%`). A Mac's `g c` is compiled only: its test waits for the
+full workflow's Mac job.

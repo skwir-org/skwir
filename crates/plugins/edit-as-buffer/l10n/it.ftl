@@ -50,6 +50,9 @@ edit_as_buffer_no_changes = modifica come testo: nessuna modifica
 edit_as_buffer_no_pane = riquadro inesistente
 
 # draft
+edit_as_buffer_not_yet = La modifica dei nomi in un editor non è ancora disponibile su { $system }
+
+# draft
 edit_as_buffer_nothing_open = il riquadro non ha alcuna posizione aperta
 
 # draft
