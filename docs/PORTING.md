@@ -74,7 +74,7 @@ How the cells were read:
 | Hidden files (by name; by the system's mark) | built | compiled only | built | `fs/stat.rs`, `entry.rs` | Mac: no test sets `UF_HIDDEN`; Windows: `a_file_windows_hides_is_hidden` |
 | Created (birth) date | built | compiled only | compiled only | `fs/stat.rs` | no test reads it off Linux |
 | A file being written is marked | built | compiled only | compiled only | `watch.rs` `WRITTEN_WINDOW`; `core/tests/written.rs` | tests are Linux's; told by writes there, not the close |
-| Owners and groups | built | missing (silent) | not yet | `platform/users.rs` | Mac: `/etc/passwd` misses Directory Services, so numbers show; Windows: Properties omits the rows (SIDs) |
+| Owners and groups | built | compiled only | not yet | `platform/users.rs` | Mac: named by Directory Services' local node (`dscl`, 2026-12-11), its test for the Mac job; Windows: Properties omits the rows (SIDs) |
 | Permissions shown and changed | built | built | not yet | `core/op/access.rs`; ADR-058 | Windows: read-only attribute for agents only; Properties offers none |
 | Access lists, capabilities, SELinux in Properties | built | missing (silent) | missing (silent) | `platform/access.rs` | Linux's attributes only: a Mac's and Windows' ACLs are not read |
 | Disk usage (Usage) | built | built | not yet | `plugins/usage` | "Disk usage is not available on Windows yet" |
@@ -319,14 +319,14 @@ Rows: 165.
 | State | Linux | macOS | Windows |
 | --- | --- | --- | --- |
 | built | 155 | 54 | 60 |
-| compiled only | 1 | 69 | 46 |
+| compiled only | 1 | 70 | 46 |
 | not yet | 0 | 9 | 19 |
-| missing (silent) | 1 | 25 | 24 |
+| missing (silent) | 1 | 24 | 24 |
 | n/a | 8 | 8 | 16 |
 
 What separates each system from parity:
 
-- **macOS:** 103 rows are not built. Of those, 69 are compiled only: they need a Mac, or a test on GitHub's Mac runner.
+- **macOS:** 103 rows are not built. Of those, 70 are compiled only: they need a Mac, or a test on GitHub's Mac runner.
 - **Windows:** 89 rows are not built. Of those, 46 are compiled only, and most need a window that draws.
 
 ### Missing (silent)
@@ -336,11 +336,10 @@ What separates each system from parity:
 
 Two Linux cells are partial though rated built: dragging files out works on Wayland only (X11 hands none out, unsaid), and the window's placement is remembered on X11 only. Metered connections is the one Linux row compiled only.
 
-**macOS (25):**
+**macOS (24):**
 
 Files and identity:
 - A folder moved while shown is followed
-- Owners and groups (numbers shown for Directory Services users)
 - Access lists in Properties
 - Usage's reclaim marks
 
@@ -500,8 +499,9 @@ Left:
 - Usage (`usage/worker.rs` `meta`): Unix only; **(n)** "Disk usage"
   elsewhere (`Scanner::list_root`). Windows needs allocation sizes and link
   counts from a handle.
-- `platform/src/users.rs` **(c)**: `/etc/passwd`, `/etc/group`,
-  `users::mode`; shown in `ui/properties.rs`, loaded in `ui/shell.rs`. Windows
+- `platform/src/users.rs` **(c)**: `/etc/passwd`, `/etc/group`, on a Mac
+  Directory Services' local node (`dscl . -list /Users UniqueID`, the
+  files where it does not answer), `users::mode`; shown in `ui/properties.rs`, loaded in `ui/shell.rs`. Windows
   entries carry no mode or owner (`keys::MODE`, `UID`, `GID` unset), and
   Properties omits those rows (step E: owners by SID).
 - `platform/src/access.rs` **(c)**: POSIX ACLs, capabilities, SELinux.
@@ -888,7 +888,10 @@ Left:
   (patch 0085), and so is `WindowOptions::tag`, what every window is for
   (`main window`, `file chooser`; patch 0089).
 - Owners: Windows entries carry none (SIDs not read). macOS's are uids named
-  through `/etc/passwd` **(c)**, which misses Directory Services' users.
+  by Directory Services' local node (`dscl`, 2026-12-11, compiled only;
+  `a_macs_own_account_is_named` for the Mac job), which lists the user's
+  accounts that `/etc/passwd` misses; the terminal's login shell, where
+  `$SHELL` names none, is its `UserShell` too.
 
 ## 8. Thumbnails and isolation
 

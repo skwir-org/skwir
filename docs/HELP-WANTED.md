@@ -100,7 +100,8 @@ start a program that is gone.
    other's), move to Trash, and undo each; Finder's tags survive a copy.
    These use `renameatx_np`, `clonefile` and `trashItemAtURL`, which have
    never run (PORTING sections 3, 4, 5). Nothing may be lost: compare the
-   files before and after.
+   files before and after. Properties names you as your files' owner,
+   not a number (read from Directory Services).
 4. **Types and pictures** (try). Files show the right kind and icon (UTType,
    `NSWorkspace`); thumbnails come from Quick Look (PORTING sections 7, 8).
    Report which files look wrong. Open With… lists the applications
@@ -140,8 +141,7 @@ start a program that is gone.
    Trash place's listing, restoring and emptying (`~/.Trash` records no
    origin: the place shows it empty); Finder's recents as the Recent
    place, which shows nothing there; files on the clipboard to and from
-   Finder; owners named by Directory Services (accounts it alone knows
-   show as numbers); Usage's reclaim marks (`~/.Trash`,
+   Finder; Usage's reclaim marks (`~/.Trash`,
    `~/Library/Caches`); Finder's favorites as bookmarks; user folders
    named in your language; the menu bar; Option as the drag's copy key;
    the screen kept awake during a film; media keys (Now Playing).

@@ -30417,3 +30417,19 @@ did not listen.
 - **Not run:** another account kept out (Wine has one, GitHub's runner
   one too); the second listener finding the user's own pipe (Wine
   ignores `FILE_FLAG_FIRST_PIPE_INSTANCE`: for GitHub's Windows job).
+
+## 2026-12-11: a Mac's owners named by Directory Services
+
+Parity step 2. Owners and groups were named from `/etc/passwd` and
+`/etc/group` on every Unix, which on a Mac list the system's own
+accounts alone: the user's are in Directory Services, so Properties, the
+search's owner terms and its groups showed their files' owner as 501.
+On a Mac `users::load` now reads the directory's local node (`dscl .
+-list /Users UniqueID`, `/Groups PrimaryGroupID`, within ten seconds, on
+the worker that loaded the files), the files where it does not answer;
+its signed ids (`nobody` is -2) are read as a file holds them, in the
+files too. The terminal's login shell, where `$SHELL` names none, is the
+directory's `UserShell`. Checked: the listing's reading on Linux
+(`a_directory_listing_names_ids`), the platform's clippy, `just
+check-macos`. Not run: the directory itself
+(`a_macs_own_account_is_named`, for the full workflow's Mac job).
