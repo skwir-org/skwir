@@ -45,7 +45,7 @@ objc2.workspace = true
 # SKWIR: files promised to a drop (NSFilePromiseReceiver), called in on an
 # operation queue of their own (NSOperation), in a folder on the volume they
 # are dropped on (NSFileManager, NSPathUtilities).
-objc2-app-kit = { workspace = true, features = ["objc2-uniform-type-identifiers", "NSFilePromiseReceiver"] }
+objc2-app-kit = { workspace = true, features = ["objc2-uniform-type-identifiers", "NSFilePromiseReceiver", "NSPasteboardItem"] }
 objc2-core-graphics = { workspace = true, features = ["CGColor", "objc2"] }
 objc2-core-media = { workspace = true, optional = true }
 objc2-core-video = { workspace = true, features = ["CVHostTime"] }

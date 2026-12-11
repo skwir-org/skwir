@@ -32,9 +32,10 @@ same modules:
 - gpui_linux's clipboard tests, and Ark's drag entered as promised files
   (0094).
 
-`just gpui-check-windows` runs gpui_windows's tests of the mesh pass and
-of virtual files written where dropped (0096) under Wine, built for
-Windows from the same copy (`tools/gpui/check-windows.sh`).
+`just gpui-check-windows` runs gpui_windows's tests of the mesh pass, of
+virtual files written where dropped (0096) and of files on the clipboard
+(0099) under Wine, built for Windows from the same copy
+(`tools/gpui/check-windows.sh`).
 Wine's Direct3D 11 draws on OpenGL, through Mesa's llvmpipe on an Xvfb of
 its own.
 
@@ -133,6 +134,8 @@ carry: the script takes it from the Inter release Skwir's packages pin
 | `0096-promised-files-windows` | Windows: a drag offering virtual files (`FileGroupDescriptorW`, `FileContents`) and no `CF_HDROP` is promised files; at the drop the data object goes to a thread of its own (an agile reference; the source's asynchronous mode where it has one), which writes each item (a stream, a memory block or a compound file, in chunks), a name taken placed beside by the application's rule, a file failing midway removed, write times kept; a name that would leave the folder is refused and never asked for | — |
 | `0097-software-recovers-in-software` | A context that drew on the CPU, where no GPU could, recovers a lost device on the CPU too (`recover`), rather than rejecting software renderers as for a GPU that came back, which there fails again at every frame, each try sleeping 350 ms on the window's thread; the renderer keeps whether it drew on the CPU (`drew_on_the_cpu`), so a recovery that failed tries the CPU again | — |
 | `0098-drop-carries-the-keys-held` | A drag the platform brings into a window carries the keys the platform says are held, never none (issue #40): Wayland forgets them as the keyboard's focus leaves, but while a drag of its own lasts, X11 keeps them from the keyboard's state whatever has the focus, Windows takes those OLE says a drag carries | — |
+| `0099-clipboard-files-windows` | Windows: files on the clipboard as Explorer puts them (`CF_HDROP`, "Preferred DropEffect" a move for a cut, the text), read back off the main thread whatever their names, emptied only while the clipboard's sequence number is ours, said gone once it moves (a clipboard format listener) | — |
+| `0100-clipboard-files-macos` | macOS: files on the general pasteboard as Finder puts them (an item a file URL, the first with the text), read back as URLs (references followed, what is no file kept by its URL); a cut is the application's own while the change count is its; said gone once the count moved, looked at on coming to the front, a write and a read | — |
 
 The numbers are those of the gpui 0.2.2 series where a patch came from it.
 
@@ -328,7 +331,8 @@ A window releases what it holds when it closes.
 
 This is Skwir's ADR-062. It adds `ClipboardFiles` (the paths, whether they were
 cut, and what named no local file) and four `App` methods. Each is a `Platform`
-method, with a default for macOS and Windows: the text alone.
+method, with a default for a platform with none of its own: the text alone.
+Windows' are 0099, macOS's 0100.
 
 - **`write_files_to_clipboard(files, text)`** offers both families of Linux
   file managers, which do not read each other:
@@ -2352,3 +2356,65 @@ between two windows of one process, Shift held from before the drag, the
 file moved, where 0.9.3 asked; from a second process, Shift pressed in the
 first and let go in the second, the drop asked. X11, Windows and macOS are
 compiled only.
+
+### 0099: Files on the clipboard, Windows
+
+0024's `Platform` methods as Explorer reads and writes them (ADR-062):
+
+- **Written:** `CF_HDROP` (a `DROPFILES` header, the paths in UTF-16 each
+  ending with a NUL, then a NUL), "Preferred DropEffect" (`DROPEFFECT_MOVE`
+  for a cut, `DROPEFFECT_COPY` otherwise) and the text as
+  `CF_UNICODETEXT`. The clipboard's sequence number once they are there is
+  kept (`clipboard_files`).
+- **Read** on a thread of the pool, the clipboard opened for the read
+  alone: the application that put them there may be asked to write them
+  now (delayed rendering, OLE's clipboard). Each name is read as UTF-16
+  units (`OsString::from_wide`), so a name that is no Unicode (an unpaired
+  surrogate) is kept, where gpui's `CF_HDROP` read takes it for an error.
+  A cut is a drop effect with `DROPEFFECT_MOVE`.
+- **Emptied** only while the sequence number is the one kept: what another
+  application put there since stays.
+- **Gone:** the platform's window listens to the clipboard
+  (`AddClipboardFormatListener`); at `WM_CLIPBOARDUPDATE` a sequence number
+  other than the one kept says the files gone, and the callback runs (it
+  only schedules, as 0024 asks).
+
+Virtual files another application copies (a phone's through Explorer, a
+file inside a zip: `FileGroupDescriptorW` and no `CF_HDROP`) are not read;
+0096 reads them from a drag alone. The test,
+`clipboard::clipboard_files_tests`, puts three names (a space, accents and
+a symbol, an unpaired surrogate) on the clipboard copied then cut, reads
+them back with the drop effect and the text, and empties the clipboard
+only once the number is the one kept; it runs under Wine
+(`just gpui-check-windows`).
+
+### 0100: Files on the clipboard, macOS
+
+0024's `Platform` methods as Finder reads and writes them (ADR-062):
+
+- **Written:** an `NSPasteboardItem` a file, its `public.file-url`
+  (`NSURL::from_file_path`, the name's bytes as they are), the first with
+  the text as `public.utf8-plain-text`, for the applications that take
+  text. The general pasteboard's change count once they are there is kept,
+  with whether they were cut.
+- **Read** as `NSURL`s (`readObjectsForClasses:options:`): a file
+  reference (`file:///.file/id=…`, which Finder writes) is followed to its
+  path (`filePathURL`), one to a file gone names nothing, and a URL that
+  is no file (`sftp://…`) goes to `others`, by its text. A Mac's pasteboard
+  says no cut: Finder copies, and moves what it copied as it pastes
+  (Option held). So a read is a cut only where the change count is the one
+  kept and the files were cut: the application's own cut, pasted by
+  itself; Finder copies it. Read on the main thread, where gpui reads text:
+  AppKit does not say an `NSPasteboard` may be read elsewhere, and Finder
+  writes its URLs whole, never promised.
+- **Emptied** only while the change count is the one kept.
+- **Gone:** a Mac tells no change of its pasteboard. The count is looked at
+  as the application comes to the front (`applicationDidBecomeActive:`, a
+  method the delegate now has), as it writes the clipboard and as it reads
+  it; a count other than the one kept says the files gone.
+
+The tests, in `pasteboard.rs`, put three names on a pasteboard of their
+own and read them back, with the text and gpui's own reading of the
+paths, then empty it; and read a URL that is no file as one. Compiled only
+(clippy for `aarch64-apple-darwin`, tests included): no Mac runs gpui's
+tests.

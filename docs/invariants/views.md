@@ -283,9 +283,11 @@ around the views is in [shell.md](shell.md).
 ## What waits for a paste
 
 - The clipboard is the system's (ADR-062): Copy and Cut hand their files
-  to the window (`Outcome::Files`), which puts them there as Linux file
-  managers do (both families: GNOME's list, MATE's, the URI list and
-  KDE's cut flag, with the paths as text). Skwir's own clipboard keeps
+  to the window (`Outcome::Files`), which puts them there as the system's
+  file managers do (on Linux both families: GNOME's list, MATE's, the URI
+  list and KDE's cut flag; Explorer's `CF_HDROP` and drop effect; Finder's
+  file URLs, which say no cut: a cut is Skwir's own), with the paths as
+  text. Skwir's own clipboard keeps
   them by identity while they are there; once anything else is copied,
   here or in another application, the window forgets them
   (`on_clipboard_files_gone`, `clipboard_clear`), and once Skwir's own is

@@ -1,0 +1,294 @@
+0100 clipboard-files-macos: macOS: files an application puts on the clipboard are put on the general pasteboard as Finder puts them (an item for each file's URL, the first with the text, for the applications that take text), and read back as URLs, Finder's references followed to their paths and what names no file kept by its URL; a Mac's pasteboard says no cut (Finder moves as it pastes), so a cut is the application's own while the pasteboard holds what it put there (its change count); emptied only while it does, and said gone once it changed, looked at as the application comes to the front, writes or reads it, since a Mac tells no change of its pasteboard
+
+diff --git a/crates/gpui_macos/Cargo.toml b/crates/gpui_macos/Cargo.toml
+index 46a60b92..a61a76a2 100644
+--- a/crates/gpui_macos/Cargo.toml
++++ b/crates/gpui_macos/Cargo.toml
+@@ -45,7 +45,7 @@ objc2.workspace = true
+ # SKWIR: files promised to a drop (NSFilePromiseReceiver), called in on an
+ # operation queue of their own (NSOperation), in a folder on the volume they
+ # are dropped on (NSFileManager, NSPathUtilities).
+-objc2-app-kit = { workspace = true, features = ["objc2-uniform-type-identifiers", "NSFilePromiseReceiver"] }
++objc2-app-kit = { workspace = true, features = ["objc2-uniform-type-identifiers", "NSFilePromiseReceiver", "NSPasteboardItem"] }
+ objc2-core-graphics = { workspace = true, features = ["CGColor", "objc2"] }
+ objc2-core-media = { workspace = true, optional = true }
+ objc2-core-video = { workspace = true, features = ["CVHostTime"] }
+diff --git a/crates/gpui_macos/src/pasteboard.rs b/crates/gpui_macos/src/pasteboard.rs
+index 23ac6a0e..e0bff632 100644
+--- a/crates/gpui_macos/src/pasteboard.rs
++++ b/crates/gpui_macos/src/pasteboard.rs
+@@ -1,24 +1,25 @@
+ use std::ffi::CStr;
+ use std::path::PathBuf;
+ 
+-use objc2::{Message, rc::Retained};
++use objc2::{ClassType as _, Message, rc::Retained, runtime::ProtocolObject};
+ #[expect(
+     deprecated,
+     reason = "Preserve the existing file-copy pasteboard format"
+ )]
+ use objc2_app_kit::NSFilenamesPboardType;
+ use objc2_app_kit::{
+-    NSPasteboard, NSPasteboardNameFind, NSPasteboardTypePNG, NSPasteboardTypeString,
+-    NSPasteboardTypeTIFF,
++    NSPasteboard, NSPasteboardItem, NSPasteboardNameFind, NSPasteboardTypeFileURL,
++    NSPasteboardTypePNG, NSPasteboardTypeString, NSPasteboardTypeTIFF, NSPasteboardWriting,
+ };
+-use objc2_foundation::{NSArray, NSData, NSString};
++use objc2_foundation::{NSArray, NSData, NSString, NSURL};
+ use smallvec::SmallVec;
+ use strum::IntoEnumIterator as _;
+ #[cfg(test)]
+ use uuid::Uuid;
+ 
+ use gpui::{
+-    ClipboardEntry, ClipboardItem, ClipboardString, ExternalPaths, Image, ImageFormat, hash,
++    ClipboardEntry, ClipboardFiles, ClipboardItem, ClipboardString, ExternalPaths, Image,
++    ImageFormat, hash,
+ };
+ 
+ pub struct Pasteboard {
+@@ -108,6 +109,70 @@ impl Pasteboard {
+         None
+     }
+ 
++    /// The pasteboard's change count, which every change of what it holds
++    /// moves.
++    pub fn change_count(&self) -> isize {
++        self.inner.changeCount()
++    }
++
++    /// Empties the pasteboard.
++    pub fn clear(&self) {
++        self.inner.clearContents();
++    }
++
++    /// Puts `paths` on the pasteboard as Finder does, an item for each
++    /// file's URL, the first with `text` too, for the applications that take
++    /// text. Returns the pasteboard's change count once it holds them.
++    pub fn write_files(&self, paths: &[PathBuf], text: &str) -> isize {
++        let text = NSString::from_str(text);
++        let mut items: Vec<Retained<ProtocolObject<dyn NSPasteboardWriting>>> = Vec::new();
++        for url in paths
++            .iter()
++            .filter_map(|path| NSURL::from_file_path(path)?.absoluteString())
++        {
++            let item = NSPasteboardItem::new();
++            item.setString_forType(&url, unsafe { NSPasteboardTypeFileURL });
++            if items.is_empty() {
++                item.setString_forType(&text, unsafe { NSPasteboardTypeString });
++            }
++            items.push(ProtocolObject::from_retained(item));
++        }
++        if items.is_empty() {
++            let item = NSPasteboardItem::new();
++            item.setString_forType(&text, unsafe { NSPasteboardTypeString });
++            items.push(ProtocolObject::from_retained(item));
++        }
++        self.inner.clearContents();
++        self.inner
++            .writeObjects(&NSArray::from_retained_slice(&items));
++        self.inner.changeCount()
++    }
++
++    /// The files on the pasteboard, Finder's references followed to their
++    /// paths, and what it names that is no file (`others`, by its URL);
++    /// `None` where it names neither. A Mac's pasteboard says no cut: Finder
++    /// moves what it copied as it is pasted (Option held).
++    pub fn read_files(&self) -> Option<ClipboardFiles> {
++        let classes = NSArray::from_slice(&[NSURL::class()]);
++        let urls = unsafe { self.inner.readObjectsForClasses_options(&classes, None) }?;
++        let mut files = ClipboardFiles::default();
++        for url in urls
++            .iter()
++            .filter_map(|object| object.downcast::<NSURL>().ok())
++        {
++            if url.isFileURL() {
++                // A reference (`file:///.file/id=…`) to a file gone has no
++                // path: nothing is named.
++                if let Some(path) = url.filePathURL().and_then(|url| url.to_file_path()) {
++                    files.paths.push(path);
++                }
++            } else if let Some(url) = url.absoluteString() {
++                files.others.push(url.to_string());
++            }
++        }
++        (!files.paths.is_empty() || !files.others.is_empty()).then_some(files)
++    }
++
+     fn read_image(&self, format: ImageFormat) -> Option<ClipboardItem> {
+         let ut_type = UTType::from(format);
+ 
+@@ -344,6 +409,58 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn clipboard_files_come_back_as_they_were_put_there() {
++        let pasteboard = Pasteboard::unique();
++        assert_eq!(pasteboard.read_files(), None);
++        let paths = vec![
++            PathBuf::from("/data/a b.txt"),
++            PathBuf::from("/data/l’été ✓"),
++            PathBuf::from("/data/50% #1?"),
++        ];
++        let count = pasteboard.write_files(&paths, "the paths");
++        assert_eq!(pasteboard.change_count(), count);
++        assert_eq!(
++            pasteboard.read_files(),
++            Some(ClipboardFiles {
++                paths: paths.clone(),
++                cut: false,
++                others: Vec::new(),
++            })
++        );
++        // The applications that take text read the text, and gpui's own
++        // reading the paths.
++        let item = pasteboard.read().expect("the pasteboard holds them");
++        assert_eq!(item.text().as_deref(), Some("the paths"));
++        assert!(item.entries.iter().any(|entry| matches!(
++            entry,
++            ClipboardEntry::ExternalPaths(files) if files.paths() == paths.as_slice()
++        )));
++        pasteboard.clear();
++        assert_ne!(pasteboard.change_count(), count);
++        assert_eq!(pasteboard.read_files(), None);
++    }
++
++    #[test]
++    fn what_names_no_file_on_the_pasteboard_is_said_by_its_url() {
++        let pasteboard = Pasteboard::unique();
++        let url = NSURL::URLWithString(&NSString::from_str("sftp://host/a")).expect("a URL");
++        pasteboard.inner.clearContents();
++        pasteboard
++            .inner
++            .writeObjects(&NSArray::from_retained_slice(&[
++                ProtocolObject::from_retained(url),
++            ]));
++        assert_eq!(
++            pasteboard.read_files(),
++            Some(ClipboardFiles {
++                paths: Vec::new(),
++                cut: false,
++                others: vec!["sftp://host/a".into()],
++            })
++        );
++    }
++
+     #[test]
+     fn test_custom_types_survive_creation_autorelease_pool() {
+         let pasteboard = autoreleasepool(|_| Pasteboard::unique());
+diff --git a/crates/gpui_macos/src/platform.rs b/crates/gpui_macos/src/platform.rs
+index 1594a61b..afe22bd4 100644
+--- a/crates/gpui_macos/src/platform.rs
++++ b/crates/gpui_macos/src/platform.rs
+@@ -159,6 +159,10 @@ unsafe fn build_classes() {
+                 sel!(onSystemWake:),
+                 on_system_wake as extern "C-unwind" fn(_, Sel, *mut AnyObject),
+             );
++            decl.add_method(
++                sel!(applicationDidBecomeActive:),
++                did_become_active as extern "C-unwind" fn(_, Sel, *mut AnyObject),
++            );
+ 
+             decl.register()
+         }
+@@ -177,6 +181,11 @@ pub(crate) struct MacPlatformState {
+     application_created: bool,
+     general_pasteboard: Pasteboard,
+     find_pasteboard: Pasteboard,
++    /// The general pasteboard's change count once it held the files this
++    /// application put there, and whether they were cut, while it may still
++    /// hold them.
++    clipboard_files: Option<(isize, bool)>,
++    on_clipboard_files_gone: Option<Box<dyn FnMut()>>,
+     reopen: Option<Box<dyn FnMut()>>,
+     should_quit: Option<Box<dyn FnMut() -> bool>>,
+     on_keyboard_layout_change: Option<Box<dyn FnMut()>>,
+@@ -248,6 +257,8 @@ impl MacPlatform {
+             renderer_context: renderer::Context::default(),
+             general_pasteboard: Pasteboard::general(),
+             find_pasteboard: Pasteboard::find(),
++            clipboard_files: None,
++            on_clipboard_files_gone: None,
+             reopen: None,
+             should_quit: None,
+             quit: None,
+@@ -1226,6 +1237,41 @@ impl Platform for MacPlatform {
+     fn write_to_clipboard(&self, item: ClipboardItem) {
+         let state = self.0.lock();
+         state.general_pasteboard.write(item);
++        drop(state);
++        self.check_clipboard_files();
++    }
++
++    fn write_files_to_clipboard(&self, files: gpui::ClipboardFiles, text: String) {
++        let mut state = self.0.lock();
++        let count = state.general_pasteboard.write_files(&files.paths, &text);
++        state.clipboard_files = Some((count, files.cut));
++    }
++
++    fn read_files_from_clipboard(&self) -> Task<Option<gpui::ClipboardFiles>> {
++        let state = self.0.lock();
++        let mut files = state.general_pasteboard.read_files();
++        let count = state.general_pasteboard.change_count();
++        // A Mac's pasteboard says no cut: one is this application's own,
++        // while the pasteboard holds what it put there.
++        if let Some(files) = files.as_mut() {
++            files.cut = state.clipboard_files == Some((count, true));
++        }
++        drop(state);
++        self.check_clipboard_files();
++        Task::ready(files)
++    }
++
++    fn clear_clipboard_files(&self) {
++        let mut state = self.0.lock();
++        if let Some((count, _)) = state.clipboard_files.take()
++            && state.general_pasteboard.change_count() == count
++        {
++            state.general_pasteboard.clear();
++        }
++    }
++
++    fn on_clipboard_files_gone(&self, callback: Box<dyn FnMut()>) {
++        self.0.lock().on_clipboard_files_gone = Some(callback);
+     }
+ 
+     fn read_from_find_pasteboard(&self) -> Option<ClipboardItem> {
+@@ -1283,6 +1329,35 @@ unsafe fn path_from_objc(path: *mut AnyObject) -> PathBuf {
+     PathBuf::from(path)
+ }
+ 
++impl MacPlatform {
++    /// Says the files this application put on the pasteboard gone once it
++    /// changed since. A Mac tells no change of its pasteboard: it is looked
++    /// at as this application comes to the front, writes or reads it.
++    fn check_clipboard_files(&self) {
++        let mut lock = self.0.lock();
++        let Some((count, _)) = lock.clipboard_files else {
++            return;
++        };
++        if lock.general_pasteboard.change_count() == count {
++            return;
++        }
++        lock.clipboard_files = None;
++        if let Some(mut callback) = lock.on_clipboard_files_gone.take() {
++            drop(lock);
++            callback();
++            self.0
++                .lock()
++                .on_clipboard_files_gone
++                .get_or_insert(callback);
++        }
++    }
++}
++
++extern "C-unwind" fn did_become_active(this: &AnyObject, _: Sel, _: *mut AnyObject) {
++    let platform = unsafe { get_mac_platform(this) };
++    platform.check_clipboard_files();
++}
++
+ unsafe fn get_mac_platform(object: &AnyObject) -> &MacPlatform {
+     unsafe {
+         let platform_ptr = *mac_platform_ivar(object).load::<*mut c_void>(object);

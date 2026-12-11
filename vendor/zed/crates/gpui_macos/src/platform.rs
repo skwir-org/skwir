@@ -159,6 +159,10 @@ unsafe fn build_classes() {
                 sel!(onSystemWake:),
                 on_system_wake as extern "C-unwind" fn(_, Sel, *mut AnyObject),
             );
+            decl.add_method(
+                sel!(applicationDidBecomeActive:),
+                did_become_active as extern "C-unwind" fn(_, Sel, *mut AnyObject),
+            );
 
             decl.register()
         }
@@ -177,6 +181,11 @@ pub(crate) struct MacPlatformState {
     application_created: bool,
     general_pasteboard: Pasteboard,
     find_pasteboard: Pasteboard,
+    /// The general pasteboard's change count once it held the files this
+    /// application put there, and whether they were cut, while it may still
+    /// hold them.
+    clipboard_files: Option<(isize, bool)>,
+    on_clipboard_files_gone: Option<Box<dyn FnMut()>>,
     reopen: Option<Box<dyn FnMut()>>,
     should_quit: Option<Box<dyn FnMut() -> bool>>,
     on_keyboard_layout_change: Option<Box<dyn FnMut()>>,
@@ -248,6 +257,8 @@ impl MacPlatform {
             renderer_context: renderer::Context::default(),
             general_pasteboard: Pasteboard::general(),
             find_pasteboard: Pasteboard::find(),
+            clipboard_files: None,
+            on_clipboard_files_gone: None,
             reopen: None,
             should_quit: None,
             quit: None,
@@ -1226,6 +1237,41 @@ impl Platform for MacPlatform {
     fn write_to_clipboard(&self, item: ClipboardItem) {
         let state = self.0.lock();
         state.general_pasteboard.write(item);
+        drop(state);
+        self.check_clipboard_files();
+    }
+
+    fn write_files_to_clipboard(&self, files: gpui::ClipboardFiles, text: String) {
+        let mut state = self.0.lock();
+        let count = state.general_pasteboard.write_files(&files.paths, &text);
+        state.clipboard_files = Some((count, files.cut));
+    }
+
+    fn read_files_from_clipboard(&self) -> Task<Option<gpui::ClipboardFiles>> {
+        let state = self.0.lock();
+        let mut files = state.general_pasteboard.read_files();
+        let count = state.general_pasteboard.change_count();
+        // A Mac's pasteboard says no cut: one is this application's own,
+        // while the pasteboard holds what it put there.
+        if let Some(files) = files.as_mut() {
+            files.cut = state.clipboard_files == Some((count, true));
+        }
+        drop(state);
+        self.check_clipboard_files();
+        Task::ready(files)
+    }
+
+    fn clear_clipboard_files(&self) {
+        let mut state = self.0.lock();
+        if let Some((count, _)) = state.clipboard_files.take()
+            && state.general_pasteboard.change_count() == count
+        {
+            state.general_pasteboard.clear();
+        }
+    }
+
+    fn on_clipboard_files_gone(&self, callback: Box<dyn FnMut()>) {
+        self.0.lock().on_clipboard_files_gone = Some(callback);
     }
 
     fn read_from_find_pasteboard(&self) -> Option<ClipboardItem> {
@@ -1281,6 +1327,35 @@ unsafe fn path_from_objc(path: *mut AnyObject) -> PathBuf {
     let bytes = path.UTF8String().cast::<u8>();
     let path = str::from_utf8(unsafe { slice::from_raw_parts(bytes, len) }).unwrap();
     PathBuf::from(path)
+}
+
+impl MacPlatform {
+    /// Says the files this application put on the pasteboard gone once it
+    /// changed since. A Mac tells no change of its pasteboard: it is looked
+    /// at as this application comes to the front, writes or reads it.
+    fn check_clipboard_files(&self) {
+        let mut lock = self.0.lock();
+        let Some((count, _)) = lock.clipboard_files else {
+            return;
+        };
+        if lock.general_pasteboard.change_count() == count {
+            return;
+        }
+        lock.clipboard_files = None;
+        if let Some(mut callback) = lock.on_clipboard_files_gone.take() {
+            drop(lock);
+            callback();
+            self.0
+                .lock()
+                .on_clipboard_files_gone
+                .get_or_insert(callback);
+        }
+    }
+}
+
+extern "C-unwind" fn did_become_active(this: &AnyObject, _: Sel, _: *mut AnyObject) {
+    let platform = unsafe { get_mac_platform(this) };
+    platform.check_clipboard_files();
 }
 
 unsafe fn get_mac_platform(object: &AnyObject) -> &MacPlatform {

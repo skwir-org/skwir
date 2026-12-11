@@ -139,8 +139,7 @@ start a program that is gone.
    through for each to start; without it they are refused.
 10. **What is not written** (code): ejecting a volume (DiskArbitration); the
    Trash place's listing, restoring and emptying (`~/.Trash` records no
-   origin: the place shows it empty); files on the clipboard to and from
-   Finder; Usage's reclaim marks (`~/.Trash`,
+   origin: the place shows it empty); Usage's reclaim marks (`~/.Trash`,
    `~/Library/Caches`); Finder's favorites as bookmarks; user folders
    named in your language; the menu bar; Option as the drag's copy key;
    the screen kept awake during a film; media keys (Now Playing).
@@ -196,6 +195,15 @@ start a program that is gone.
    days, never a folder or an application; Jump ranks them by how lately
    you used each. It asks Spotlight (`kMDItemLastUsedDate`), so it lists
    nothing where Spotlight is off.
+18. **Files on the clipboard** (try). Copy two files in Skwir (Cmd+C), one
+   with an accent in its name, and paste them in Finder (Cmd+V): both are
+   copied. Copy files in Finder and paste them in Skwir: they are copied
+   there. Cut in Skwir and paste in Skwir: they move, and their rows stop
+   being dimmed. Cut in Skwir, then copy text in another application and
+   come back to Skwir: the rows are no longer dimmed. Paste Skwir's files
+   in TextEdit set to plain text: their paths, one a line (and in rich
+   text: say what comes). A Mac's pasteboard has no cut, so Finder copies
+   what Skwir cut (Cmd+Option+V moves it).
 
 ## Windows
 
@@ -268,8 +276,7 @@ change under a service running as the system.
    not run. The plan is an AppContainer (`platform/src/sandbox.rs`).
 10. **What is not written** (code): ejecting a drive; drives plugged in
    appearing in the sidebar at once (the panes follow `WM_DEVICECHANGE`);
-   owners by SID; files on the clipboard to and from Explorer; Quick
-   Access as bookmarks; user folders named in your language; mapped
+   owners by SID; Quick Access as bookmarks; user folders named in your language; mapped
    drives and shares other programs connected; where a download came from
    (`Zone.Identifier`); paths copied for PowerShell (they are quoted for
    a POSIX shell); names edited in your editor (edit-as-buffer says it is
@@ -324,6 +331,16 @@ change under a service running as the system.
    recently opened items" is off (Settings › Personalization › Start).
    It reads the shortcuts of your Recent folder, which the shell writes;
    under Wine only the reading was tried.
+17. **Files on the clipboard** (try). Copy two files in Skwir (Ctrl+C),
+   one with an accent in its name, and paste them in Explorer (Ctrl+V):
+   both are copied. Cut them in Skwir and paste them in Explorer: they
+   move (say whether Skwir's footer still counts them after). Copy or cut
+   files in Explorer and paste them in Skwir: copied, or moved. Copy text
+   in another application after a cut in Skwir: the rows are no longer
+   dimmed. Paste Skwir's files in Notepad: their paths, one a line. Files
+   copied from a phone or from inside a zip in Explorer are not read yet
+   (Skwir says there is nothing to paste). Under Wine only gpui's own
+   round trip was tried.
 
 ## When a system is ready
 

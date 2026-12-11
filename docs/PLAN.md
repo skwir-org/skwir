@@ -1749,11 +1749,11 @@ thumbnail sharing and KDE's servers Linux's alone, vim's `g c` the
 system's folder of settings, edit-as-buffer saying not yet on Windows;
 then the Recent place from each system's list (`recent::used`:
 Spotlight's last used dates on a Mac, compiled only; the shell's Recent
-folder on Windows).
+folder on Windows); then files on the system's clipboard as Explorer and
+Finder put them (gpui patches 0099 and 0100, ADR-062 amended: gpui's
+round trip under Wine, the Mac's compiled only).
 Left, each silent today, in the order the user approved:
-- one at a time: files on the system's clipboard to and from Finder and Explorer (a paste says
-  "Nothing to paste"); a Mac's Trash place listed, restored and emptied
-  (it shows empty).
+- a Mac's Trash place listed, restored and emptied (it shows empty).
 - a guard at compile time: what reads freedesktop's files alone (desktop
   entries, `recently-used.xbel`, `mimeapps.list`, `/etc/passwd`, `/proc`)
   compiled on Linux alone, so `check-cross` names every caller elsewhere;
@@ -4294,8 +4294,7 @@ typed WIT world (payloads are JSON); a module has no network; program
 plugins are isolated on Linux alone (compiled only on macOS, absent on
 Windows, where none runs).
 
-**Other systems,** beside `docs/PORTING.md`: files on the system's
-clipboard on macOS and Windows (ADR-062); Windows changes access by path,
+**Other systems,** beside `docs/PORTING.md`: Windows changes access by path,
 so a link swapped in between its check and its change is followed
 (2026-10-13); macOS's quarantine passed to what is extracted, compiled
 only; on Windows, undoing a trash restores the latest item from its path

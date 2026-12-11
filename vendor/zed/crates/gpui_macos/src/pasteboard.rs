@@ -1,24 +1,25 @@
 use std::ffi::CStr;
 use std::path::PathBuf;
 
-use objc2::{Message, rc::Retained};
+use objc2::{ClassType as _, Message, rc::Retained, runtime::ProtocolObject};
 #[expect(
     deprecated,
     reason = "Preserve the existing file-copy pasteboard format"
 )]
 use objc2_app_kit::NSFilenamesPboardType;
 use objc2_app_kit::{
-    NSPasteboard, NSPasteboardNameFind, NSPasteboardTypePNG, NSPasteboardTypeString,
-    NSPasteboardTypeTIFF,
+    NSPasteboard, NSPasteboardItem, NSPasteboardNameFind, NSPasteboardTypeFileURL,
+    NSPasteboardTypePNG, NSPasteboardTypeString, NSPasteboardTypeTIFF, NSPasteboardWriting,
 };
-use objc2_foundation::{NSArray, NSData, NSString};
+use objc2_foundation::{NSArray, NSData, NSString, NSURL};
 use smallvec::SmallVec;
 use strum::IntoEnumIterator as _;
 #[cfg(test)]
 use uuid::Uuid;
 
 use gpui::{
-    ClipboardEntry, ClipboardItem, ClipboardString, ExternalPaths, Image, ImageFormat, hash,
+    ClipboardEntry, ClipboardFiles, ClipboardItem, ClipboardString, ExternalPaths, Image,
+    ImageFormat, hash,
 };
 
 pub struct Pasteboard {
@@ -106,6 +107,70 @@ impl Pasteboard {
         }
 
         None
+    }
+
+    /// The pasteboard's change count, which every change of what it holds
+    /// moves.
+    pub fn change_count(&self) -> isize {
+        self.inner.changeCount()
+    }
+
+    /// Empties the pasteboard.
+    pub fn clear(&self) {
+        self.inner.clearContents();
+    }
+
+    /// Puts `paths` on the pasteboard as Finder does, an item for each
+    /// file's URL, the first with `text` too, for the applications that take
+    /// text. Returns the pasteboard's change count once it holds them.
+    pub fn write_files(&self, paths: &[PathBuf], text: &str) -> isize {
+        let text = NSString::from_str(text);
+        let mut items: Vec<Retained<ProtocolObject<dyn NSPasteboardWriting>>> = Vec::new();
+        for url in paths
+            .iter()
+            .filter_map(|path| NSURL::from_file_path(path)?.absoluteString())
+        {
+            let item = NSPasteboardItem::new();
+            item.setString_forType(&url, unsafe { NSPasteboardTypeFileURL });
+            if items.is_empty() {
+                item.setString_forType(&text, unsafe { NSPasteboardTypeString });
+            }
+            items.push(ProtocolObject::from_retained(item));
+        }
+        if items.is_empty() {
+            let item = NSPasteboardItem::new();
+            item.setString_forType(&text, unsafe { NSPasteboardTypeString });
+            items.push(ProtocolObject::from_retained(item));
+        }
+        self.inner.clearContents();
+        self.inner
+            .writeObjects(&NSArray::from_retained_slice(&items));
+        self.inner.changeCount()
+    }
+
+    /// The files on the pasteboard, Finder's references followed to their
+    /// paths, and what it names that is no file (`others`, by its URL);
+    /// `None` where it names neither. A Mac's pasteboard says no cut: Finder
+    /// moves what it copied as it is pasted (Option held).
+    pub fn read_files(&self) -> Option<ClipboardFiles> {
+        let classes = NSArray::from_slice(&[NSURL::class()]);
+        let urls = unsafe { self.inner.readObjectsForClasses_options(&classes, None) }?;
+        let mut files = ClipboardFiles::default();
+        for url in urls
+            .iter()
+            .filter_map(|object| object.downcast::<NSURL>().ok())
+        {
+            if url.isFileURL() {
+                // A reference (`file:///.file/id=…`) to a file gone has no
+                // path: nothing is named.
+                if let Some(path) = url.filePathURL().and_then(|url| url.to_file_path()) {
+                    files.paths.push(path);
+                }
+            } else if let Some(url) = url.absoluteString() {
+                files.others.push(url.to_string());
+            }
+        }
+        (!files.paths.is_empty() || !files.others.is_empty()).then_some(files)
     }
 
     fn read_image(&self, format: ImageFormat) -> Option<ClipboardItem> {
@@ -342,6 +407,58 @@ mod tests {
             pasteboard.write(item.clone());
             assert_eq!(pasteboard.read(), Some(item));
         }
+    }
+
+    #[test]
+    fn clipboard_files_come_back_as_they_were_put_there() {
+        let pasteboard = Pasteboard::unique();
+        assert_eq!(pasteboard.read_files(), None);
+        let paths = vec![
+            PathBuf::from("/data/a b.txt"),
+            PathBuf::from("/data/l’été ✓"),
+            PathBuf::from("/data/50% #1?"),
+        ];
+        let count = pasteboard.write_files(&paths, "the paths");
+        assert_eq!(pasteboard.change_count(), count);
+        assert_eq!(
+            pasteboard.read_files(),
+            Some(ClipboardFiles {
+                paths: paths.clone(),
+                cut: false,
+                others: Vec::new(),
+            })
+        );
+        // The applications that take text read the text, and gpui's own
+        // reading the paths.
+        let item = pasteboard.read().expect("the pasteboard holds them");
+        assert_eq!(item.text().as_deref(), Some("the paths"));
+        assert!(item.entries.iter().any(|entry| matches!(
+            entry,
+            ClipboardEntry::ExternalPaths(files) if files.paths() == paths.as_slice()
+        )));
+        pasteboard.clear();
+        assert_ne!(pasteboard.change_count(), count);
+        assert_eq!(pasteboard.read_files(), None);
+    }
+
+    #[test]
+    fn what_names_no_file_on_the_pasteboard_is_said_by_its_url() {
+        let pasteboard = Pasteboard::unique();
+        let url = NSURL::URLWithString(&NSString::from_str("sftp://host/a")).expect("a URL");
+        pasteboard.inner.clearContents();
+        pasteboard
+            .inner
+            .writeObjects(&NSArray::from_retained_slice(&[
+                ProtocolObject::from_retained(url),
+            ]));
+        assert_eq!(
+            pasteboard.read_files(),
+            Some(ClipboardFiles {
+                paths: Vec::new(),
+                cut: false,
+                others: vec!["sftp://host/a".into()],
+            })
+        );
     }
 
     #[test]

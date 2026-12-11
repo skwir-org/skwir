@@ -30516,3 +30516,42 @@ Checked: platform's recent tests and fuzzing, jump's tests, and the
 binary's `network_mounts_below` and `plugins_toggle` on Linux; clippy;
 `just check-cross`; under Wine, the shortcuts' and the folder's tests
 and jump's.
+
+## 2026-12-11: files on the clipboard on every system
+
+Parity step 3, its second. Copy and Cut put files on the system's
+clipboard on Linux alone (ADR-062, gpui patch 0024); on a Mac and Windows
+Skwir's own clipboard stayed apart, and a paste of what Finder or
+Explorer copied said there was nothing to paste. Each system now has its
+own way, in two gpui patches, and `ui/clipboard.rs` is the same on all
+three (ADR-062 amended, decision 7):
+
+- **Windows** (0099): Explorer's formats, `CF_HDROP` (each name as UTF-16
+  units, so a name with an unpaired surrogate is kept, where gpui's own
+  `CF_HDROP` read takes it for an error), "Preferred DropEffect" (a move
+  for a cut) and the paths as text. Read on a thread of the pool: the
+  application that put them there may be asked to write them then.
+  Emptied only while the clipboard's sequence number is the one kept, and
+  said gone once it moves (a clipboard format listener on the platform's
+  window). Virtual files Explorer copies (a phone's, a file inside a zip)
+  are not read.
+- **macOS** (0100): Finder's items, a `public.file-url` each, the first
+  with the paths as text; read as URLs, Finder's references
+  (`file:///.file/id=…`) followed to their paths, a URL that is no file
+  said as one. A Mac's pasteboard says no cut (Finder moves as it
+  pastes), so a cut is Skwir's own while the pasteboard's change count is
+  the one kept, and Finder copies it. A Mac tells no change of its
+  pasteboard: it is looked at as Skwir comes to the front
+  (`applicationDidBecomeActive:`), writes or reads it. Read on the main
+  thread, as gpui reads text: AppKit does not say a pasteboard may be read
+  elsewhere.
+
+Checked: under Wine (`just gpui-check-windows`), three names (a space,
+accents and a symbol, an unpaired surrogate) put on the clipboard copied
+then cut and read back with their drop effect and the text, the
+clipboard emptied only while its number is the one kept; Explorer itself
+untried. The Mac's patch and its tests (three names written and read
+back, with gpui's own reading of them; a URL that is no file) pass
+clippy for `aarch64-apple-darwin` with the SDK, compiled only: no Mac
+runs gpui's tests. Skwir's clipboard tests on Linux, clippy of skwir-ui
+on Linux and for Windows, the patches rebuilding `vendor/zed` exactly.

@@ -24,6 +24,7 @@ use windows::{
         Security::Credentials::*,
         System::{
             Com::*,
+            DataExchange::AddClipboardFormatListener,
             LibraryLoader::*,
             Ole::*,
             Power::*,
@@ -100,6 +101,9 @@ pub(crate) struct WindowsPlatformState {
     pub(crate) draw_coordinator: Rc<DrawCoordinator>,
     directx_devices: RefCell<Option<DirectXDevices>>,
     low_power_mode_enabled: Cell<bool>,
+    /// The clipboard's sequence number once it held the files this
+    /// application put there, while it may still hold them.
+    clipboard_files: Cell<Option<u32>>,
 }
 
 #[derive(Default)]
@@ -115,6 +119,7 @@ struct PlatformCallbacks {
     system_wake: Cell<Option<Box<dyn FnMut()>>>,
     low_power_mode_change: Cell<Option<Box<dyn FnMut()>>>,
     displays_changed: Cell<Option<Box<dyn FnMut()>>>,
+    clipboard_files_gone: Cell<Option<Box<dyn FnMut()>>>,
 }
 
 impl WindowsPlatformState {
@@ -132,6 +137,7 @@ impl WindowsPlatformState {
             directx_devices: RefCell::new(directx_devices),
             low_power_mode_enabled: Cell::new(false),
             menus: RefCell::new(Vec::new()),
+            clipboard_files: Cell::new(None),
         }
     }
 }
@@ -257,6 +263,9 @@ impl WindowsPlatform {
             .take()
             .context("CreateWindowExW did not run correctly")?;
         let handle = result?;
+        // Told of every change of the clipboard, to say when the files this
+        // application put there are gone.
+        unsafe { AddClipboardFormatListener(handle) }.log_err();
 
         let disable_direct_composition = std::env::var(DISABLE_DIRECT_COMPOSITION)
             .is_ok_and(|value| value == "true" || value == "1");
@@ -1056,6 +1065,32 @@ impl Platform for WindowsPlatform {
         read_from_clipboard()
     }
 
+    fn write_files_to_clipboard(&self, files: ClipboardFiles, text: String) {
+        let sequence = write_clipboard_files(&files, text);
+        self.inner.state.clipboard_files.set(sequence);
+    }
+
+    fn read_files_from_clipboard(&self) -> Task<Option<ClipboardFiles>> {
+        // Off the main thread: the application that put them there may be
+        // asked to write them now (delayed rendering), and may be slow to.
+        self.background_executor()
+            .spawn(async move { read_clipboard_files() })
+    }
+
+    fn clear_clipboard_files(&self) {
+        if let Some(sequence) = self.inner.state.clipboard_files.take() {
+            empty_clipboard_if_still(sequence);
+        }
+    }
+
+    fn on_clipboard_files_gone(&self, callback: Box<dyn FnMut()>) {
+        self.inner
+            .state
+            .callbacks
+            .clipboard_files_gone
+            .set(Some(callback));
+    }
+
     fn write_credentials(&self, url: &str, username: &str, password: &[u8]) -> Task<Result<()>> {
         // CredWriteW rejects larger blobs with the opaque RPC error
         // 0x800706F7 "The stub received bad data", so fail with a clear
@@ -1240,6 +1275,7 @@ impl WindowsPlatformInner {
             | WM_GPUI_GPU_DEVICE_LOST => self.handle_gpui_events(msg, wparam, lparam),
             WM_POWERBROADCAST => self.handle_power_broadcast(wparam, lparam),
             WM_DISPLAYCHANGE => self.handle_display_change(handle),
+            WM_CLIPBOARDUPDATE => self.handle_clipboard_update(),
             WM_QUERYENDSESSION => Some(1),
             WM_ENDSESSION if wparam.0 != 0 => self.handle_end_session(),
             _ => None,
@@ -1268,6 +1304,21 @@ impl WindowsPlatformInner {
             WM_GPUI_GPU_DEVICE_LOST => self.handle_device_lost(lparam),
             _ => unreachable!(),
         }
+    }
+
+    /// The clipboard changed: once it is no longer as it was when this
+    /// application put files there, they are gone.
+    fn handle_clipboard_update(&self) -> Option<isize> {
+        if let Some(sequence) = self.state.clipboard_files.get()
+            && clipboard_sequence() != sequence
+        {
+            self.state.clipboard_files.set(None);
+            self.with_callback(
+                |callbacks| &callbacks.clipboard_files_gone,
+                |callback| callback(),
+            );
+        }
+        Some(0)
     }
 
     fn handle_display_change(&self, handle: HWND) -> Option<isize> {

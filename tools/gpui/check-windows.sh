@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # gpui_windows's tests of Skwir's patches (the mesh pass, 0033; virtual
-# files dropped, 0093), built for Windows and run under Wine in check.py's
-# copy of vendor/zed. Wine's Direct3D 11 draws on OpenGL, through Mesa's
-# llvmpipe on an X display of its own: nothing reaches the session. Wine's
-# prefix is this script's alone (made on the first run), its server stopped
-# before the display.
+# files dropped, 0093; files on the clipboard, 0099), built for Windows
+# and run under Wine in check.py's copy of vendor/zed. Wine's Direct3D 11
+# draws on OpenGL, through Mesa's llvmpipe on an X display of its own:
+# nothing reaches the session. Wine's prefix is this script's alone (made
+# on the first run), its server stopped before the display.
 # Arguments go to the test binary (a filter, `--nocapture`).
 set -eu
 if ! command -v wine >/dev/null; then
@@ -31,4 +31,4 @@ export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine CARGO_INCREMENTAL=0
 cd "$HOME/.cache/skwir-tests/gpui-check/zed"
 cargo-zigbuild test -p gpui_windows --target x86_64-pc-windows-gnu --lib \
     --features test-support --target-dir "$root/target/gpui-check-windows" \
-    -- directx_meshes promised_files "$@"
+    -- directx_meshes promised_files clipboard_files "$@"

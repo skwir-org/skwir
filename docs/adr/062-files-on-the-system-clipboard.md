@@ -1,7 +1,7 @@
 # ADR-062: Files on the system clipboard
 
-Status: accepted, 2026-10-16. Built on Linux (X11 and Wayland); macOS and
-Windows keep Skwir's own clipboard until their part is written.
+Status: accepted, 2026-10-16. Built on Linux (X11 and Wayland). Amended
+2026-12-11: macOS and Windows have their part (decision 7).
 
 ## Context
 
@@ -67,9 +67,19 @@ Windows keep Skwir's own clipboard until their part is written.
 6. **Skwir's terminal types files pasted quoted**, as files dropped on
    it: their text, a path a line, would run line by line in a shell that
    takes no bracketed paste.
-7. **Where it is not built** (macOS, Windows: their formats are
-   `public.file-url` and `CF_HDROP`), Skwir's own clipboard stays as it
-   was, apart from the system's, and nothing is written for files.
+7. **Each system its own way** (amended 2026-12-11; until then macOS
+   and Windows kept Skwir's own clipboard apart from the system's).
+   Windows: Explorer's `CF_HDROP`, "Preferred DropEffect" a move for a
+   cut, and the paths as text, read on a worker, a cut where the drop
+   effect says a move (gpui patch 0099). macOS: Finder's items, a
+   `public.file-url` each, the first with the paths as text (0100). A Mac's
+   pasteboard says no cut (Finder moves what it copied as it pastes,
+   Option held): a cut in Skwir is pasted as a move by Skwir alone, while
+   the pasteboard holds what it put there, and Finder copies it. A Mac
+   tells no change of its pasteboard, so Skwir looks at it as it comes to
+   the front, writes or reads it. A Mac reads it on the window's thread,
+   where gpui reads text: AppKit does not say a pasteboard may be read
+   elsewhere, and Finder writes its URLs whole.
 
 ## Consequences
 

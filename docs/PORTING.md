@@ -258,7 +258,7 @@ How the cells were read:
 | Drag files out to other programs | built | compiled only | missing (silent) | gpui patches 0001, 0092 | Linux: Wayland only, X11 hands none out (silent) |
 | Drop files from other programs | built | compiled only | compiled only | `ui/src/dnd.rs` | |
 | Promised drops (Ark, file promises, virtual files) | built | compiled only | compiled only | gpui 0093–0096; ADR-161 | Windows: the writer ran under Wine |
-| Files on the system clipboard | built | missing (silent) | missing (silent) | `ui/src/clipboard.rs`; ADR-062 | a paste says "Nothing to paste" |
+| Files on the system clipboard | built | compiled only | built | `ui/src/clipboard.rs`; gpui 0024, 0099, 0100; ADR-062 | Windows: gpui's round trip under Wine, Explorer untried; Mac: Finder says no cut, a cut is Skwir's own |
 | Screen kept awake (slideshow, film) | built | missing (silent) | compiled only | gpui patch 0023 | |
 | Screen reader | built | compiled only | compiled only | AccessKit in gpui | |
 | Several windows | built | compiled only | compiled only | `ui/src/finishing.rs`; ADR-122 | Mac: `macos-reveal` opens them, unchecked |
@@ -320,16 +320,16 @@ Rows: 165.
 
 | State | Linux | macOS | Windows |
 | --- | --- | --- | --- |
-| built | 155 | 53 | 62 |
-| compiled only | 1 | 72 | 46 |
+| built | 155 | 53 | 63 |
+| compiled only | 1 | 73 | 46 |
 | not yet | 0 | 9 | 20 |
-| missing (silent) | 1 | 21 | 19 |
+| missing (silent) | 1 | 20 | 18 |
 | n/a | 8 | 10 | 18 |
 
 What separates each system from parity:
 
-- **macOS:** 102 rows are not built. Of those, 72 are compiled only: they need a Mac, or a test on GitHub's Mac runner.
-- **Windows:** 85 rows are not built. Of those, 46 are compiled only, and most need a window that draws.
+- **macOS:** 102 rows are not built. Of those, 73 are compiled only: they need a Mac, or a test on GitHub's Mac runner.
+- **Windows:** 84 rows are not built. Of those, 46 are compiled only, and most need a window that draws.
 
 ### Missing (silent)
 
@@ -338,7 +338,7 @@ What separates each system from parity:
 
 Two Linux cells are partial though rated built: dragging files out works on Wayland only (X11 hands none out, unsaid), and the window's placement is remembered on X11 only. Metered connections is the one Linux row compiled only.
 
-**macOS (21):**
+**macOS (20):**
 
 Files and identity:
 - A folder moved while shown is followed
@@ -366,7 +366,6 @@ Indexes:
 The window and the desktop:
 - Font lists
 - Option as the drag copy modifier
-- Files on the system clipboard
 - Screen kept awake
 - Menu bar
 - Metered connections
@@ -375,7 +374,7 @@ The window and the desktop:
 Plugins from outside:
 - Where plugins and model packs are kept
 
-**Windows (19):**
+**Windows (18):**
 
 Files and identity:
 - A folder moved while shown is followed
@@ -405,7 +404,6 @@ Remote:
 The window and the desktop:
 - Font lists
 - Drag files out to other programs
-- Files on the system clipboard
 - Metered connections
 - Proxies
 
@@ -1070,12 +1068,20 @@ Left:
   0023: Wayland's idle inhibitor and X11's screen saver, tried on Linux;
   Windows' display requirement, compiled only; nothing on a Mac yet (an
   `IOPMAssertion`).
-- **Files on the clipboard** (ADR-062) are gpui patch 0024, Wayland's and
-  X11's (`ui/clipboard.rs` behind `cfg(target_os = "linux")`). On macOS
-  (`public.file-url` items; no cut, Finder moves at paste time) and Windows
-  (`CF_HDROP` and "Preferred DropEffect"; gpui's `CF_HDROP` read joins the
-  names with no separator) Skwir's own clipboard stays apart from the
-  system's, and a paste with nothing in it says there is nothing to paste.
+- **Files on the clipboard** (ADR-062, amended) are gpui patch 0024,
+  Wayland's and X11's; 0099, Explorer's (`CF_HDROP`, "Preferred
+  DropEffect" a move for a cut, the text), read on a worker, each name as
+  UTF-16 units; 0100, Finder's (a `public.file-url` item a file, the first
+  with the text). `ui/clipboard.rs` is the same on every system. A Mac's
+  pasteboard says no cut (Finder moves at paste time, Option held): a cut
+  is Skwir's own while the pasteboard holds what it put there, and Finder
+  copies it. A Mac tells no change of its pasteboard: Skwir looks as it
+  comes to the front, writes or reads it, and reads it on the window's
+  thread, where gpui reads text. gpui's round trip runs under Wine (`just
+  gpui-check-windows`); Explorer pasting Skwir's files, and Skwir
+  Explorer's, are untried; the Mac's is compiled only. Virtual files
+  Explorer copies (a phone's, a file inside a zip) are not read: a paste
+  says there is nothing to paste.
 - **Drag and drop**: a drag leaves the window as gpui hands it to the
   platform, on Wayland and macOS; on Wayland under Skwir's icon (gpui
   patch 0001), on macOS under the icons of the files' types. X11 and

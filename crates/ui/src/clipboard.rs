@@ -1,14 +1,17 @@
 //! Files on the system's clipboard (ADR-062). What a copy or a cut hands the
-//! window (`Outcome::Files`) goes there as Linux file managers put it, with
-//! the paths as text; a command that wants the clipboard (`WantsClipboard`:
-//! a paste with nothing in Skwir's own) runs again with what another
-//! application put there; once Skwir's files are gone from it, Skwir's own
-//! clipboard forgets them, and once Skwir's own is empty (a cut pasted, or
-//! forgotten), so is the system's of Skwir's files.
+//! window (`Outcome::Files`) goes there as the system's file manager puts
+//! it, with the paths as text; a command that wants the clipboard
+//! (`WantsClipboard`: a paste with nothing in Skwir's own) runs again with
+//! what another application put there; once Skwir's files are gone from it,
+//! Skwir's own clipboard forgets them, and once Skwir's own is empty (a cut
+//! pasted, or forgotten), so is the system's of Skwir's files.
 //!
-//! Built on Linux; elsewhere Skwir's own clipboard stays apart from the
-//! system's (`skwir_core::system::not_yet`'s rule: the others' answer is
-//! beside it).
+//! Each system has its own way, in vendored gpui: Linux file managers'
+//! (`x-special/gnome-copied-files`, KDE's cut mark, `text/uri-list`; 0024),
+//! Explorer's (`CF_HDROP`, a cut's `Preferred DropEffect`; 0099) and
+//! Finder's (a file URL an item; 0100). A Mac's pasteboard says no cut:
+//! Finder moves what it copied as it pastes (Option held), so a cut put
+//! there is pasted as one by Skwir alone, and copied by Finder.
 
 use std::path::PathBuf;
 
@@ -16,7 +19,6 @@ use gpui::{Context, Window};
 use skwir_core::command::Invocation;
 use skwir_core::words;
 use skwir_core::words::Words;
-#[cfg(target_os = "linux")]
 use skwir_core::{CancelToken, Location, workspace::PaneId};
 
 use crate::shell::Shell;
@@ -33,7 +35,6 @@ pub(crate) enum Held {
 
 /// The paths as text, one a line, as Copy Path writes them; a path that is
 /// no text as its URI, which names it byte for byte (Thunar's choice).
-#[cfg(target_os = "linux")]
 fn text_of(paths: &[PathBuf]) -> String {
     paths
         .iter()
@@ -53,24 +54,16 @@ impl Shell {
         cut: bool,
         cx: &mut Context<Self>,
     ) {
-        #[cfg(target_os = "linux")]
-        {
-            let text = text_of(&paths);
-            cx.write_files_to_clipboard(
-                gpui::ClipboardFiles {
-                    paths,
-                    cut,
-                    others: Vec::new(),
-                },
-                text,
-            );
-            self.clipboard_holds = Held::Files;
-        }
-        // Not yet: Skwir's own clipboard holds them, apart (ADR-062).
-        #[cfg(not(target_os = "linux"))]
-        {
-            let _ = (paths, cut, cx);
-        }
+        let text = text_of(&paths);
+        cx.write_files_to_clipboard(
+            gpui::ClipboardFiles {
+                paths,
+                cut,
+                others: Vec::new(),
+            },
+            text,
+        );
+        self.clipboard_holds = Held::Files;
     }
 
     /// Run `invocation` again with the files another application put on the
@@ -86,39 +79,30 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        #[cfg(not(target_os = "linux"))]
-        {
-            let _ = (invocation, window);
-            self.set_status(nothing_to_paste(), false, cx);
+        let mut invocation = invocation;
+        if !invocation.args.is_object() {
+            invocation.args = serde_json::json!({});
         }
-        #[cfg(target_os = "linux")]
-        {
-            let mut invocation = invocation;
-            if !invocation.args.is_object() {
-                invocation.args = serde_json::json!({});
-            }
-            let pane = invocation
-                .args
-                .get("pane")
-                .and_then(|pane| serde_json::from_value(pane.clone()).ok())
-                .unwrap_or(self.pane);
-            invocation.args["pane"] = serde_json::json!(pane);
-            let asked = self.pane_lifetime(pane);
-            let read = cx.read_files_from_clipboard();
-            cx.spawn_in(window, async move |this, cx| {
-                let files = read.await;
-                this.update_in(cx, |shell, window, cx| {
-                    shell.paste_files(invocation, pane, asked, files, window, cx);
-                })
-                .ok();
+        let pane = invocation
+            .args
+            .get("pane")
+            .and_then(|pane| serde_json::from_value(pane.clone()).ok())
+            .unwrap_or(self.pane);
+        invocation.args["pane"] = serde_json::json!(pane);
+        let asked = self.pane_lifetime(pane);
+        let read = cx.read_files_from_clipboard();
+        cx.spawn_in(window, async move |this, cx| {
+            let files = read.await;
+            this.update_in(cx, |shell, window, cx| {
+                shell.paste_files(invocation, pane, asked, files, window, cx);
             })
-            .detach();
-        }
+            .ok();
+        })
+        .detach();
     }
 
     /// What was read of the system's clipboard, for `invocation` into
     /// `pane`, asked while it showed what `asked` says.
-    #[cfg(target_os = "linux")]
     fn paste_files(
         &mut self,
         invocation: Invocation,
@@ -236,7 +220,6 @@ fn nothing_to_paste() -> Words {
 
 /// What the clipboard named that Skwir cannot reach: another protocol's
 /// locations (ADR-021), by the first one's scheme.
-#[cfg(target_os = "linux")]
 fn unreachable(others: &[String]) -> Words {
     let scheme = others
         .first()
@@ -266,18 +249,27 @@ fn unreachable(others: &[String]) -> Words {
     }
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn the_text_is_the_paths_and_a_name_that_is_no_text_its_uri() {
-        let mut paths = vec![PathBuf::from("/data/a b.txt"), PathBuf::from("/data/it's")];
+    fn the_text_is_the_paths_one_a_line() {
+        let paths = vec![PathBuf::from("/data/a b.txt"), PathBuf::from("/data/it's")];
         assert_eq!(text_of(&paths), "/data/a b.txt\n/data/it's");
-        paths.push(PathBuf::from(skwir_core::os_path::from_bytes(
-            b"/data/lat\xe9.txt".to_vec(),
-        )));
-        assert!(text_of(&paths).ends_with("\nfile:///data/lat%E9.txt"));
+    }
+
+    /// A name that is no UTF-8, which a Unix file system keeps.
+    #[cfg(unix)]
+    #[test]
+    fn a_name_that_is_no_text_is_said_by_its_uri() {
+        let paths = vec![
+            PathBuf::from("/data/a b.txt"),
+            PathBuf::from(skwir_core::os_path::from_bytes(
+                b"/data/lat\xe9.txt".to_vec(),
+            )),
+        ];
+        assert_eq!(text_of(&paths), "/data/a b.txt\nfile:///data/lat%E9.txt");
     }
 
     #[test]
