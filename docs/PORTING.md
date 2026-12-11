@@ -49,7 +49,8 @@ How the cells were read:
   Work since then has not run on a Mac or on GitHub's Windows runner:
   similar pictures, `semantic`, model packs, a Mac's field keys (issue #38)
   and a Mac's Open With (issue #39). Windows' Wine run of 2026-12-09 covered
-  some of it.
+  some of it. The full workflow ran again whole on 1bab3cb8 (2026-12-11):
+  the Open With rows are read from it, the others not yet.
 - **Portable code.** Code that takes the same path on every system is
   **built** wherever its tests run.
 - **A test must check.** Code that only runs inside the app, unchecked (a
@@ -151,7 +152,7 @@ How the cells were read:
 | Packages shown and opened as one file | n/a | built | n/a | `uttype.rs`; ADR-158 | N6; Mac: types checked on the runner, opening by `/usr/bin/open` compiled only |
 | Icons from the system | built | compiled only | built | `platform/system_icons.rs` | Windows: runner and Wine (stock icons a stub there) |
 | Open with the default application | built | compiled only | compiled only | `platform/open.rs` | Mac `/usr/bin/open` is never asked by a test; Windows: the shell's default verb (`ShellExecuteExW`) on its thread; a file no application takes asks which in Windows' Open with dialog, as Explorer does; under Wine, a file not there refused and the dialog asked (stood in for, then refused as one is open), nothing opened by a test |
-| Open With: the applications listed | built | compiled only | compiled only | `platform/apps.rs`, `apps/mac.rs`, `apps/windows.rs` | Mac 2026-12-09, Windows 2026-12-10: each test waits for the next full workflow's job (Wine's shell lists none); a menu fills in once the system answered; Windows asks the file's own extension, as Explorer |
+| Open With: the applications listed | built | built | built | `platform/apps.rs`, `apps/mac.rs`, `apps/windows.rs` | each system's test ran on GitHub's runner (1bab3cb8, 2026-12-11; Wine's shell lists none); opening with one is compiled only; a menu fills in once the system answered; Windows asks the file's own extension, as Explorer |
 | Always use for (set the default) | built | compiled only | compiled only | `apps.rs`, `apps/windows.rs` | Windows: its own Open with dialog chooses it (no program may), no Undo; the Always box as Windows offers it; other files selected open only where the default changed |
 | Default file manager setting | built | not yet | n/a | `open-with/src/file_manager.rs`; ADR-140 | Mac: row hidden, `NSFileViewer` set by hand (guide); N7 |
 | Run a program | built | compiled only | compiled only | `platform/program.rs`; ADR-159 | Windows: a `.exe` is no program by its bytes, and any file may run |
@@ -317,16 +318,16 @@ Rows: 165.
 
 | State | Linux | macOS | Windows |
 | --- | --- | --- | --- |
-| built | 155 | 53 | 59 |
-| compiled only | 1 | 70 | 47 |
+| built | 155 | 54 | 60 |
+| compiled only | 1 | 69 | 46 |
 | not yet | 0 | 9 | 19 |
 | missing (silent) | 1 | 25 | 24 |
 | n/a | 8 | 8 | 16 |
 
 What separates each system from parity:
 
-- **macOS:** 104 rows are not built. Of those, 70 are compiled only: they need a Mac, or a test on GitHub's Mac runner.
-- **Windows:** 90 rows are not built. Of those, 47 are compiled only, and most need a window that draws.
+- **macOS:** 103 rows are not built. Of those, 69 are compiled only: they need a Mac, or a test on GitHub's Mac runner.
+- **Windows:** 89 rows are not built. Of those, 46 are compiled only, and most need a window that draws.
 
 ### Missing (silent)
 
@@ -427,7 +428,7 @@ Plugins from outside:
 ### Cells to confirm
 
 - **Built versus compiled only for portable code.** I rated portable code built where its tests run on the runners. Some of those tests pass by skipping when a tool is missing (rclone, pandoc, zoxide, `sandbox-exec`'s availability), so a few built cells may be weaker than they look.
-- **Work since the last whole run.** The last whole run on all systems was 0b042e45 (2026-12-06). Mac cells for code changed since then rest on tests that have not run there yet: the keymap of ADR-164 ran on 7cd73882; the field keys and Open With have not run.
+- **Work since the last whole run.** The last whole run on all systems was 0b042e45 (2026-12-06). Mac cells for code changed since then rest on tests that have not run there yet: the keymap of ADR-164 ran on 7cd73882; Open With's listing ran on 1bab3cb8 (2026-12-11), with the rest of that run not yet read into these cells.
 - **Mac hidden flag and birth time.** The stat reading them runs in every Mac test, but no test checks either, so I rated them compiled only.
 - **Helpers not carried off Linux** (HEIC, Poppler, MuPDF, Mermaid). Rated not yet: Settings says the helper is not found, which is not the not-yet words. A user may take that to mean "install it".
 - **Windows' Show in folder and default file manager.** Rated not yet (said) and n/a. ADR-140 calls the first "not attempted", and Explorer's own verbs cannot be replaced.
@@ -791,7 +792,8 @@ Left:
   `Exec` codes. On a Mac (issue #39, `apps/mac.rs`, compiled only): the
   bundles of its applications folders, named as Finder names them and
   drawn with their own icons; which open a type, and its default, as
-  Launch Services answers (`NSWorkspace`, macOS 12), asked on a worker
+  Launch Services answers (`NSWorkspace`, macOS 12; listing them ran on
+  GitHub's Mac runner, 1bab3cb8, 2026-12-11), asked on a worker
   once a type a catalog (`Catalog::from_system`, its logic tested on
   Linux; the menu, which answers from memory, asks ahead, and an open
   menu fills in once answered, `MenuSource::revision`); started by
@@ -801,7 +803,9 @@ Left:
   opener there, which keeps a file's own application (Get Info). The
   full checks' macOS job asks a runner's Launch Services
   (`a_macs_applications_open_its_types`).
-  On Windows (`apps/windows.rs`, 2026-12-10, compiled only): the shell's
+  On Windows (`apps/windows.rs`, 2026-12-10; listing ran on GitHub's
+  Windows runner, 1bab3cb8, 2026-12-11, opening and the dialog compiled
+  only): the shell's
   handlers (`SHAssocEnumHandlers`) of the file's own extension, as
   Explorer asks (`.jpeg`, not JPEG images' `.jpg`:
   `Catalog::from_system_by_names`), those it recommends first, then every
