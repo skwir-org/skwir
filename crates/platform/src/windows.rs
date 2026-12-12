@@ -503,6 +503,194 @@ impl Job {
     }
 }
 
+impl Job {
+    /// A job for the running process `pid`, which every program it starts
+    /// joins, and which ends nothing when let go of: what a shell runs,
+    /// counted ([`Job::running`]). `None` when Windows refuses (a process
+    /// already in a job that allows no other).
+    pub fn following(pid: u32) -> Option<Job> {
+        use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+        use windows_sys::Win32::System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW};
+        use windows_sys::Win32::System::Threading::{PROCESS_SET_QUOTA, PROCESS_TERMINATE};
+        let process = open_process(pid, PROCESS_SET_QUOTA | PROCESS_TERMINATE)?;
+        // SAFETY: no attributes, no name: a new job's handle, or null.
+        let handle = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+        if handle.is_null() {
+            return None;
+        }
+        // SAFETY: a handle just made, owned here alone.
+        let job = Job(unsafe { OwnedHandle::from_raw_handle(handle) });
+        // SAFETY: the job's and the process's handles, open.
+        let assigned =
+            unsafe { AssignProcessToJobObject(job.0.as_raw_handle(), process.as_raw_handle()) };
+        (assigned != 0).then_some(job)
+    }
+
+    /// How many processes in the job run now: one call, no list.
+    pub fn running(&self) -> u32 {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::System::JobObjects::{
+            JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JobObjectBasicAccountingInformation,
+            QueryInformationJobObject,
+        };
+        let mut record = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
+        let Ok(size) = u32::try_from(size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>()) else {
+            return 0;
+        };
+        // SAFETY: the job's handle, and the record of the size given.
+        let read = unsafe {
+            QueryInformationJobObject(
+                self.0.as_raw_handle(),
+                JobObjectBasicAccountingInformation,
+                (&raw mut record).cast(),
+                size,
+                std::ptr::null_mut(),
+            )
+        };
+        if read == 0 { 0 } else { record.ActiveProcesses }
+    }
+}
+
+/// The process `pid`, open for `access`; `None` where refused or gone.
+fn open_process(pid: u32, access: u32) -> Option<std::os::windows::io::OwnedHandle> {
+    use std::os::windows::io::{FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::System::Threading::OpenProcess;
+    // SAFETY: plain values; a handle or null.
+    let process = unsafe { OpenProcess(access, 0, pid) };
+    // SAFETY: a handle just opened, owned here alone.
+    (!process.is_null()).then(|| unsafe { OwnedHandle::from_raw_handle(process) })
+}
+
+/// Where the system keeps what it knows of `process` in the process's
+/// own memory (its PEB), for one as wide as skwir alone: a 32-bit
+/// program on a 64-bit Windows keeps what it changes in a PEB of its
+/// width, which this one is not.
+#[cfg(target_pointer_width = "64")]
+fn peb_of(process: &std::os::windows::io::OwnedHandle) -> Option<usize> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Wdk::System::Threading::{NtQueryInformationProcess, ProcessBasicInformation};
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, IsWow64Process};
+    /// `PROCESS_BASIC_INFORMATION`, as `winternl.h` lays it out.
+    #[repr(C)]
+    #[derive(Default)]
+    struct Basic {
+        exit_status: i32,
+        peb: usize,
+        affinity: usize,
+        base_priority: i32,
+        id: usize,
+        parent: usize,
+    }
+    let (mut theirs, mut ours) = (0, 0);
+    // SAFETY: open handles (our own a pseudo-handle), and out values.
+    let asked = unsafe {
+        IsWow64Process(process.as_raw_handle(), &raw mut theirs) != 0
+            && IsWow64Process(GetCurrentProcess(), &raw mut ours) != 0
+    };
+    if !asked || theirs != ours {
+        return None;
+    }
+    let mut basic = Basic::default();
+    let size = u32::try_from(size_of::<Basic>()).ok()?;
+    // SAFETY: an open handle, and the record of the size given.
+    let status = unsafe {
+        NtQueryInformationProcess(
+            process.as_raw_handle(),
+            ProcessBasicInformation,
+            (&raw mut basic).cast(),
+            size,
+            std::ptr::null_mut(),
+        )
+    };
+    (status >= 0 && basic.peb != 0).then_some(basic.peb)
+}
+
+/// The `count` values of `T` at `address` in `process`'s memory, read
+/// whole; `None` where the process refuses or holds fewer there.
+fn read_from<T: Copy + Default>(
+    process: &std::os::windows::io::OwnedHandle,
+    address: usize,
+    count: usize,
+) -> Option<Vec<T>> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
+    let mut values = vec![T::default(); count];
+    let size = count.checked_mul(size_of::<T>())?;
+    let mut read = 0usize;
+    // SAFETY: an open handle; a buffer of `size` bytes, which the call
+    // fills, for values any bytes make (plain integers).
+    let done = unsafe {
+        ReadProcessMemory(
+            process.as_raw_handle(),
+            address as *const core::ffi::c_void,
+            values.as_mut_ptr().cast(),
+            size,
+            &raw mut read,
+        )
+    };
+    (done != 0 && read == size).then_some(values)
+}
+
+/// The folder the process `pid` works in, as it keeps it in its own
+/// memory (its parameters' current directory, which `SetCurrentDirectory`
+/// changes: a shell's `cd`), as `WezTerm` and Process Explorer read it.
+/// `None` where it cannot be read: another user's process, a 32-bit
+/// program, a process gone.
+#[cfg(target_pointer_width = "64")]
+pub fn working_dir(pid: u32) -> Option<std::path::PathBuf> {
+    use std::os::windows::ffi::OsStringExt as _;
+    use windows_sys::Win32::System::Threading::{PROCESS_QUERY_INFORMATION, PROCESS_VM_READ};
+    /// Where a 64-bit PEB holds the address of its parameters
+    /// (`ProcessParameters`, `winternl.h`).
+    const PARAMETERS: usize = 0x20;
+    /// Where the parameters hold the current directory's path, a
+    /// `UNICODE_STRING`: its length in bytes (a `u16`), then at 8 its
+    /// text (`RTL_USER_PROCESS_PARAMETERS.CurrentDirectory.DosPath`).
+    const CURRENT_DIRECTORY: usize = 0x38;
+    let process = open_process(pid, PROCESS_QUERY_INFORMATION | PROCESS_VM_READ)?;
+    let peb = peb_of(&process)?;
+    let parameters = *read_from::<usize>(&process, peb + PARAMETERS, 1)?.first()?;
+    let path = read_from::<usize>(&process, parameters + CURRENT_DIRECTORY, 2)?;
+    let length = path[0] & 0xFFFF;
+    if length == 0 || path[1] == 0 {
+        return None;
+    }
+    let mut units = read_from::<u16>(&process, path[1], length / 2)?;
+    // Kept with a separator after (`C:\Users\me\`); a drive's root keeps
+    // its own (`C:\`).
+    if units.len() > 3 && units.last() == Some(&u16::from(b'\\')) {
+        units.pop();
+    }
+    Some(std::ffi::OsString::from_wide(&units).into())
+}
+
+#[cfg(not(target_pointer_width = "64"))]
+pub fn working_dir(_pid: u32) -> Option<std::path::PathBuf> {
+    None
+}
+
+/// Whether the process `pid` is a console's program (its image's
+/// subsystem, as its PEB says), which reads the console it was started
+/// in, rather than a window's (Notepad, an editor's window), which reads
+/// none. `None` where it cannot be read.
+#[cfg(target_pointer_width = "64")]
+pub fn console_program(pid: u32) -> Option<bool> {
+    use windows_sys::Win32::System::Threading::{PROCESS_QUERY_INFORMATION, PROCESS_VM_READ};
+    /// Where a 64-bit PEB holds its image's subsystem (`ImageSubsystem`).
+    const SUBSYSTEM: usize = 0x128;
+    /// `IMAGE_SUBSYSTEM_WINDOWS_GUI`.
+    const WINDOWS_GUI: u32 = 2;
+    let process = open_process(pid, PROCESS_QUERY_INFORMATION | PROCESS_VM_READ)?;
+    let peb = peb_of(&process)?;
+    let subsystem = *read_from::<u32>(&process, peb + SUBSYSTEM, 1)?.first()?;
+    Some(subsystem != WINDOWS_GUI)
+}
+
+#[cfg(not(target_pointer_width = "64"))]
+pub fn console_program(_pid: u32) -> Option<bool> {
+    None
+}
+
 /// Hold the processes `pids` where they are, each of their threads
 /// suspended, or let them go on (`held` false): Windows has no `SIGSTOP`.
 /// A thread started meanwhile is not held.
@@ -1483,6 +1671,60 @@ pub(crate) mod shell;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A process's folder is read from its memory, as a shell's `cd` left
+    /// it; what a shell starts is seen in its job, and a console's program
+    /// told from a window's.
+    #[test]
+    fn a_shells_folder_and_programs_are_read_from_the_system() {
+        let here = std::env::current_dir().unwrap();
+        assert_eq!(working_dir(std::process::id()), Some(here));
+        assert_eq!(
+            console_program(std::process::id()),
+            Some(true),
+            "a test is a console's"
+        );
+        let temporary = tempfile::tempdir().unwrap();
+        // As written: `cmd` takes no `\\?\` path for its folder.
+        let folder = temporary.path();
+        // A program of the test's own, which a shell would be: started
+        // directly, as the terminal's shell is.
+        #[allow(clippy::disallowed_methods)]
+        let mut shell = std::process::Command::new("cmd")
+            .args(["/d", "/c", "ping", "-n", "30", "127.0.0.1"])
+            .current_dir(folder)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let programs = crate::process::Programs::of(shell.id());
+        // What it starts ends with the test, the job let go of.
+        let _ending = Job::holding(&shell);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        let mut seen = (None, false);
+        while std::time::Instant::now() < deadline {
+            seen = (
+                working_dir(shell.id()),
+                programs
+                    .as_ref()
+                    .is_some_and(crate::process::Programs::console_runs),
+            );
+            if seen.1 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let _ = shell.kill();
+        let _ = shell.wait();
+        let read = seen.0.map(|dir| dir.canonicalize().unwrap_or(dir));
+        assert_eq!(read, folder.canonicalize().ok(), "the shell's folder");
+        if skwir_core::system::under_wine("a job's processes (Wine counts none)") && !seen.1 {
+            return;
+        }
+        assert!(programs.is_some(), "the shell put in a job");
+        assert!(seen.1, "ping, a console's program the shell started, runs");
+    }
 
     #[test]
     fn the_system_says_who_the_user_is_their_drives_and_their_week() {

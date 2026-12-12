@@ -2145,10 +2145,50 @@ fn uses(process: &Path, folder: &Path) -> bool {
     })
 }
 
+/// The programs a shell started that run (Windows, where no process group
+/// says who has the console): a job the shell is put in as it starts,
+/// which what it starts joins, and which ends nothing. Started before the
+/// shell was put there (a profile's, in its first moment), a program is
+/// not seen.
+#[cfg(windows)]
+pub struct Programs {
+    job: crate::windows::Job,
+    shell: u32,
+}
+
+#[cfg(windows)]
+impl Programs {
+    /// What the shell `pid` starts, from now on. `None` where Windows
+    /// refuses.
+    pub fn of(pid: u32) -> Option<Programs> {
+        Some(Programs {
+            job: crate::windows::Job::following(pid)?,
+            shell: pid,
+        })
+    }
+
+    /// Whether a console's program the shell started runs, which reads
+    /// the console (a command, a shell it starts, `ssh`); a window's
+    /// (Notepad, an editor) reads none. One cheap call while the shell runs
+    /// alone; each program asked otherwise, one not known taken for a
+    /// console's.
+    pub fn console_runs(&self) -> bool {
+        if self.job.running() <= 1 {
+            return false;
+        }
+        self.job
+            .processes()
+            .into_iter()
+            .filter(|&id| id != self.shell)
+            .any(|id| crate::windows::console_program(id) != Some(false))
+    }
+}
+
 /// The folder the process `pid` works in, as the system says: Linux's
 /// `/proc/<pid>/cwd`, macOS's `proc_pidinfo` (run by the terminal's
-/// session tests on GitHub's Mac runner); `None` on Windows, which keeps
-/// it in the process's own memory.
+/// session tests on GitHub's Mac runner), Windows' the process's own
+/// memory, where it keeps it (`windows::working_dir`: a process as wide as
+/// skwir, of the user's).
 pub fn working_dir(pid: u32) -> Option<PathBuf> {
     #[cfg(target_os = "linux")]
     {
@@ -2187,8 +2227,7 @@ pub fn working_dir(pid: u32) -> Option<PathBuf> {
     }
     #[cfg(windows)]
     {
-        let _ = pid;
-        None
+        crate::windows::working_dir(pid)
     }
 }
 

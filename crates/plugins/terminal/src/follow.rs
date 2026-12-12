@@ -12,8 +12,9 @@
 //! the terminal back.
 //!
 //! Terminal to pane: after the shell's output, the plugin reads the shell's
-//! working directory from the system (`/proc/<pid>/cwd`: no shell
-//! integration to install, any shell works). A change the plugin did not
+//! working directory from the system (`process::working_dir`: Linux's
+//! `/proc/<pid>/cwd`, a Mac's `proc_pidinfo`, the shell's own memory on
+//! Windows; no shell integration to install, any shell works). A change the plugin did not
 //! type is the user's, and `Screen::moved` advances for the pane to follow.
 
 use std::collections::VecDeque;
@@ -120,10 +121,10 @@ pub fn word(family: Family, path: &Path) -> Option<String> {
 /// `print -z`), in emacs keys; zsh's vi keys kill only back to where
 /// insert began, so a prompt zsh filled stays, and runs with the `cd`
 /// (ADR-019's limits). At an empty prompt they do nothing in either.
-/// PowerShell's line, typed on Unix alone, is the `Set-Location` alone:
-/// Escape is a prefix of its emacs keys there. Off Unix nothing is typed
-/// yet, as who has the terminal is not known there (ADR-035); `cmd`'s
-/// line keeps the Escape that clears it.
+/// PowerShell's line is the `Set-Location` alone: Escape is a prefix of
+/// its emacs keys on Unix. On Windows the shell has the console while it
+/// runs no console's program (`process::Programs`); `cmd`'s line keeps
+/// the Escape that clears it.
 pub fn cd_line(family: Family, dir: &Path) -> Option<Vec<u8>> {
     let dir = word(family, dir)?;
     let line = match family {

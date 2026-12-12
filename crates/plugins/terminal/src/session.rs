@@ -41,10 +41,13 @@ use crate::prompt::{self, Editor};
 use crate::{keys, links, screen};
 
 /// What the session keeps to ask who has the terminal: the controller's
-/// descriptor on Unix; nothing yet on Windows (ADR-035).
+/// descriptor on Unix; on Windows, the programs the shell started, which
+/// a job holds (`process::Programs`: no process group says it there).
 #[cfg(unix)]
 type Controller = std::os::fd::OwnedFd;
-#[cfg(not(unix))]
+#[cfg(windows)]
+type Controller = Option<skwir_platform::process::Programs>;
+#[cfg(not(any(unix, windows)))]
 type Controller = ();
 
 /// Who has the terminal: the shell's process group, or a program it runs
@@ -66,9 +69,19 @@ impl Front {
             .is_ok_and(|group| u32::try_from(group.as_raw_nonzero().get()).ok() == Some(self.pid))
     }
 
-    /// Not known off Unix yet (ADR-035): never, so no `cd` is typed over
-    /// a program the shell runs.
-    #[cfg(not(unix))]
+    /// Whether the shell runs no console's program, which would read
+    /// what is typed: a window's (Notepad) reads none. Not known (Windows
+    /// refused the job): never, so no `cd` is typed over a program.
+    #[cfg(windows)]
+    fn shell_has_terminal(&self) -> bool {
+        self.controller
+            .as_ref()
+            .is_some_and(|programs| !programs.console_runs())
+    }
+
+    /// Not known elsewhere: never, so no `cd` is typed over a program the
+    /// shell runs.
+    #[cfg(not(any(unix, windows)))]
     fn shell_has_terminal(&self) -> bool {
         let () = self.controller;
         false
@@ -500,12 +513,13 @@ pub(crate) fn open(
     #[cfg(unix)]
     let (controller, pid): (Controller, u32) = (pty.file().try_clone()?.into(), pty.child().id());
     #[cfg(windows)]
-    let (controller, pid): (Controller, u32) = (
-        (),
-        pty.child_watcher()
+    let (controller, pid): (Controller, u32) = {
+        let pid = pty
+            .child_watcher()
             .pid()
-            .map_or(0, std::num::NonZeroU32::get),
-    );
+            .map_or(0, std::num::NonZeroU32::get);
+        (skwir_platform::process::Programs::of(pid), pid)
+    };
     let family = program.as_deref().and_then(follow::family);
     let shell = program
         .as_deref()
@@ -804,7 +818,7 @@ impl Worker {
     }
 
     /// Where the shell is now, as the system says
-    /// (`process::working_dir`: not on Windows yet, ADR-035).
+    /// (`process::working_dir`).
     fn shell_dir(&self) -> Option<PathBuf> {
         skwir_platform::process::working_dir(self.pid)
     }
