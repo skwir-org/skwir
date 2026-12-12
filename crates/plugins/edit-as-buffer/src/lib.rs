@@ -598,33 +598,23 @@ pub struct EditAsBufferPlugin {
     lifetime: Mutex<CancelToken>,
 }
 
-fn editor() -> String {
-    ["VISUAL", "EDITOR"]
-        .iter()
-        .filter_map(|k| std::env::var(k).ok())
-        .find(|v| !v.trim().is_empty())
-        .unwrap_or_else(|| "vi".into())
-}
-
-/// The argv that edits `file` with `editor`, read by the shell as git
-/// reads `$EDITOR`: `code --wait` or a quoted path with spaces both work.
-/// Not yet on Windows, which has no POSIX shell to read it.
+/// The user's editor (`$VISUAL`, else `$EDITOR`, else `vi`), where one
+/// can be started here: asked before anything is read or written. Not
+/// yet on Windows, which has no POSIX shell to read it as git does
+/// (`editor_argv`).
 // An error on Windows alone: elsewhere always Ok.
 #[cfg_attr(not(windows), allow(clippy::unnecessary_wraps))]
-fn editor_argv(editor: &str, file: &Path) -> std::io::Result<Vec<OsString>> {
+fn editor() -> std::io::Result<String> {
     #[cfg(not(windows))]
     {
-        Ok(vec![
-            "/bin/sh".into(),
-            "-c".into(),
-            format!("{editor} \"$@\"").into(),
-            editor.into(),
-            file.as_os_str().to_owned(),
-        ])
+        Ok(["VISUAL", "EDITOR"]
+            .iter()
+            .filter_map(|k| std::env::var(k).ok())
+            .find(|v| !v.trim().is_empty())
+            .unwrap_or_else(|| "vi".into()))
     }
     #[cfg(windows)]
     {
-        let _ = (editor, file);
         Err(skwir_core::system::not_yet_words(words!(
             edit_as_buffer_not_yet =
                 "Editing names in an editor is not available on { $system } yet",
@@ -632,6 +622,19 @@ fn editor_argv(editor: &str, file: &Path) -> std::io::Result<Vec<OsString>> {
             note = "Why the folder's names do not open in the user's editor ($EDITOR). system: the system's name (Windows)."
         )))
     }
+}
+
+/// The argv that edits `file` with `editor` (one [`editor`] gave), read
+/// by the shell as git reads `$EDITOR`: `code --wait` or a quoted path
+/// with spaces both work.
+fn editor_argv(editor: &str, file: &Path) -> Vec<OsString> {
+    vec![
+        "/bin/sh".into(),
+        "-c".into(),
+        format!("{editor} \"$@\"").into(),
+        editor.into(),
+        file.as_os_str().to_owned(),
+    ]
 }
 
 /// A private file for the buffer: created exclusively, readable by the
@@ -655,6 +658,9 @@ fn start_session(
     app: &App,
     lifetime: CancelToken,
 ) -> anyhow::Result<Outcome> {
+    // Not yet where no editor can be started (Windows): said before the
+    // pane is read or the buffer written.
+    let editor = editor()?;
     let pane = app.pane_or_active(pane);
     let dir = app.pane_dir(pane)?;
     let original: Original = {
@@ -694,7 +700,7 @@ fn start_session(
             .collect::<Vec<_>>(),
     );
     let file = buffer_file(&buffer)?;
-    let argv = editor_argv(&editor(), &file)?;
+    let argv = editor_argv(&editor, &file);
     let start_dir = dir.clone();
     let weak = app.weak();
     let cwd = dir.clone();
@@ -869,13 +875,19 @@ mod tests {
     use std::time::Duration;
 
     /// Windows has no POSIX shell to read `$EDITOR` as git does: editing
-    /// names says it is not available there yet, never a shell missing.
+    /// names says it is not available there yet, never a shell missing,
+    /// and says so first: asked of a pane that shows nothing, it reads
+    /// nothing and writes no buffer before.
     #[cfg(windows)]
     #[test]
     fn editing_names_is_not_yet_on_windows() {
-        let error = editor_argv("notepad", Path::new(r"C:\names.txt")).unwrap_err();
+        let error = editor().unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::Unsupported);
         assert!(error.to_string().contains("Windows"), "{error}");
+        let tmp = tempfile::tempdir().unwrap();
+        let app = App::new(skwir_core::app::AppConfig::ephemeral(tmp.path())).unwrap();
+        let said = start_session(None, &app, app.lifetime().child()).unwrap_err();
+        assert!(said.to_string().contains("Windows"), "{said:#}");
     }
 
     /// Elsewhere the editor is read by the shell, `$EDITOR`'s words and
@@ -883,7 +895,7 @@ mod tests {
     #[cfg(not(windows))]
     #[test]
     fn the_editor_is_read_by_the_shell() {
-        let argv = editor_argv("code --wait", Path::new("/tmp/a b.txt")).unwrap();
+        let argv = editor_argv("code --wait", Path::new("/tmp/a b.txt"));
         assert_eq!(argv[0], "/bin/sh");
         assert_eq!(argv[2], "code --wait \"$@\"");
         assert_eq!(argv[4], "/tmp/a b.txt");
