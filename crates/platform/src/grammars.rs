@@ -1018,9 +1018,11 @@ impl Packaged {
 
 /// Skwir's grammars folder: grammars' repositories, built or not (an
 /// unbuilt one lends its queries to a library found elsewhere), and
-/// `languages.toml`.
+/// `languages.toml`. Built for this machine, it is with what is installed
+/// (`folders::grammars`): on Windows the local application data, never the
+/// roaming, which would carry them to machines they were not built for.
 pub fn folder() -> Option<PathBuf> {
-    skwir_core::folders::data().map(|dir| dir.join("grammars"))
+    skwir_core::folders::grammars()
 }
 
 /// The home folder, as the rest of Skwir reads it.

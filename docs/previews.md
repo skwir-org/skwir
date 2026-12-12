@@ -144,8 +144,10 @@ The player, in the panel or pinned at its foot:
   › Wrap lines (`Alt+Z`, Reading › Text) lets them go on sideways.
 - Code is highlighted with bat's grammars, grammars you added to bat or
   Sublime Text included, or with a tree-sitter grammar: one in Skwir's
-  grammars folder (`~/.local/share/skwir/grammars`, a grammar's
-  repository as `tree-sitter build` leaves it), or one an editor or the
+  grammars folder (`~/.local/share/skwir/grammars`; on a Mac
+  `~/Library/Application Support/skwir/grammars`, on Windows
+  `%LOCALAPPDATA%\skwir\grammars`; a grammar's repository as
+  `tree-sitter build` leaves it), or one an editor or the
   system installed (Zed's extensions, Helix, Neovim, Emacs, the
   tree-sitter CLI, `/usr/lib/tree_sitter`). A grammar is a library and
   the queries that color with it. A library found without queries takes

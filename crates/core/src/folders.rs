@@ -77,6 +77,18 @@ pub fn bookmarks() -> Option<PathBuf> {
 #[cfg(windows)]
 const BOOKMARKS: &str = "bookmarks";
 
+/// The folder of the grammars Skwir builds (`…/skwir/grammars`), with what
+/// is installed ([`installed`]): built for this machine, never in a folder
+/// a roaming profile carries to another. On Windows until 0.9.3 in the
+/// roaming application data, moved from as Skwir starts
+/// (`move_earlier`).
+pub fn grammars() -> Option<PathBuf> {
+    installed().map(|dir| dir.join(GRAMMARS))
+}
+
+/// The name of the grammars' folder ([`grammars`]).
+const GRAMMARS: &str = "grammars";
+
 /// The folder skwir keeps what is installed into it in (`…/skwir`): model
 /// packs, plugins from outside, the map's places, each a folder of its own
 /// there (`models`, `plugins`, `places`). Large, and this machine's:
@@ -111,7 +123,10 @@ struct Earlier {
 /// outside and the map's places, in Linux's folder (`~/.local/share/skwir`,
 /// `xdg::until_moved`), go into [`installed`], as the system keeps them;
 /// on Windows, the bookmarks, in Linux's folder for GTK's
-/// (`~\.config\gtk-3.0`), go with Skwir's settings ([`bookmarks`]).
+/// (`~\.config\gtk-3.0`), go with Skwir's settings ([`bookmarks`]), and
+/// the grammars Skwir built, in the roaming application data with them, go
+/// with what is installed ([`grammars`]). A Mac keeps its grammars where
+/// it did: its application data is one folder.
 #[cfg(not(target_os = "linux"))]
 fn earlier() -> Vec<Earlier> {
     let mut moves = Vec::new();
@@ -136,6 +151,15 @@ fn earlier() -> Vec<Earlier> {
             names: &[BOOKMARKS],
             new,
             alone: true,
+        });
+    }
+    #[cfg(windows)]
+    if let (Some(old), Some(new)) = (config(), installed()) {
+        moves.push(Earlier {
+            old,
+            names: &[GRAMMARS],
+            new,
+            alone: false,
         });
     }
     moves
@@ -702,8 +726,8 @@ mod moving {
 
     /// What moves at start, from where to where, and which old folder goes
     /// once emptied: Linux's data folder is Skwir's alone, so is GTK's
-    /// folder on Windows, where only Skwir kept bookmarks. Nothing is read
-    /// or moved.
+    /// folder on Windows, where only Skwir kept bookmarks; Windows' roaming
+    /// folder keeps Skwir's settings. Nothing is read or moved.
     #[cfg(not(target_os = "linux"))]
     #[test]
     fn what_moves_at_start_goes_to_the_systems_folders() {
@@ -724,11 +748,27 @@ mod moving {
             let config = super::config().unwrap();
             assert_ne!(config, super::installed().unwrap(), "roaming, local");
             assert_eq!(super::bookmarks(), Some(config.join("bookmarks")));
+            assert_eq!(
+                super::grammars(),
+                Some(super::installed().unwrap().join("grammars"))
+            );
             let gtk = crate::xdg::until_moved::config_home()
                 .unwrap()
                 .join("gtk-3.0");
-            expected.push((&["bookmarks"][..], gtk, config, true));
+            expected.push((&["bookmarks"][..], gtk, config.clone(), true));
+            expected.push((
+                &["grammars"][..],
+                config,
+                super::installed().unwrap(),
+                false,
+            ));
         }
+        #[cfg(target_os = "macos")]
+        assert_eq!(
+            super::grammars(),
+            super::data().map(|data| data.join("grammars")),
+            "a Mac's grammars stay where they were"
+        );
         assert_eq!(moves, expected);
     }
 
