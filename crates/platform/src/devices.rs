@@ -36,7 +36,9 @@
 //! locks or ejects (removable, fixed, a disc), never the system's own,
 //! whose lock (a check asked for at the next start) would let go of every
 //! folder on it, nor a network's. Elsewhere nothing is followed here:
-//! Linux's watches hold nothing, nor do macOS's.
+//! Linux's watches hold nothing, nor do macOS's. A Mac asks before it
+//! unmounts a volume (`DiskArbitration`'s approval, [`mac`]): Skwir lets
+//! go of the folders it holds there first.
 
 use std::path::PathBuf;
 
@@ -183,6 +185,186 @@ pub(crate) fn follow(
     told: std::sync::Arc<dyn Fn(crate::places::UnmountNotice) + Send + Sync>,
 ) -> bool {
     imp::follow(stop, told, imp::system_volume())
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn follow(
+    stop: &skwir_core::cancel::CancelToken,
+    told: std::sync::Arc<dyn Fn(crate::places::UnmountNotice) + Send + Sync>,
+) -> bool {
+    mac::follow(stop, told)
+}
+
+/// macOS: `DiskArbitration` asks the programs registered for it before a
+/// volume is unmounted, whoever asked (Finder's Eject, Disk Utility,
+/// `diskutil unmount`), and the unmount waits for their answers. Skwir
+/// tells `UnmountNotice::Announced` (what shows a file there lets go of
+/// it, the panes there read by path), waits for the folders it holds there
+/// to be let go of (`fs::wait_let_go`, [`mac::WAIT`] at most) and approves,
+/// on a thread of its own running its loop. What else then refuses the
+/// unmount is Finder's to say; `FSEvents`' watches hold nothing. Compiled
+/// only: no Mac here.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)] // DiskArbitration's C calls, on objects it hands.
+mod mac {
+    use std::ffi::c_void;
+    use std::ptr::NonNull;
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    use objc2_core_foundation::{
+        CFDictionary, CFRetained, CFRunLoop, CFRunLoopMode, CFURL, kCFRunLoopDefaultMode,
+    };
+    use skwir_core::cancel::CancelToken;
+
+    use crate::places::UnmountNotice;
+
+    type Told = Arc<dyn Fn(UnmountNotice) + Send + Sync>;
+
+    /// How long an unmount asked waits for what Skwir holds on the volume
+    /// to be let go of: a folder held is closed by a worker.
+    pub(super) const WAIT: Duration = Duration::from_secs(2);
+
+    /// An approval's callback: a disk, the context registered; a dissenter,
+    /// or null to approve.
+    type Approval = unsafe extern "C" fn(disk: *mut c_void, context: *mut c_void) -> *mut c_void;
+
+    #[link(name = "DiskArbitration", kind = "framework")]
+    unsafe extern "C" {
+        static kDADiskDescriptionVolumePathKey: *const c_void;
+        fn DASessionCreate(allocator: *const c_void) -> *mut c_void;
+        fn DASessionScheduleWithRunLoop(
+            session: *mut c_void,
+            run_loop: &CFRunLoop,
+            mode: &CFRunLoopMode,
+        );
+        fn DASessionUnscheduleFromRunLoop(
+            session: *mut c_void,
+            run_loop: &CFRunLoop,
+            mode: &CFRunLoopMode,
+        );
+        fn DARegisterDiskUnmountApprovalCallback(
+            session: *mut c_void,
+            matching: *const c_void,
+            callback: Approval,
+            context: *mut c_void,
+        );
+        fn DAUnregisterApprovalCallback(
+            session: *mut c_void,
+            callback: *mut c_void,
+            context: *mut c_void,
+        );
+        fn DADiskCopyDescription(disk: *mut c_void) -> *mut c_void;
+    }
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFRelease(object: *const c_void);
+    }
+
+    /// The loop of the thread that follows, stopped from where the
+    /// following ends.
+    struct Stopping(CFRetained<CFRunLoop>);
+
+    // SAFETY: `CFRunLoopStop` may be called from any thread (Apple's
+    // CFRunLoop reference: its functions are thread-safe).
+    unsafe impl Send for Stopping {}
+    // SAFETY: as above; nothing else is called through it.
+    unsafe impl Sync for Stopping {}
+
+    /// Follow on a thread of its own until `stop`: whether it started.
+    pub(super) fn follow(stop: &CancelToken, told: Told) -> bool {
+        let stop = stop.clone();
+        let started = std::thread::Builder::new()
+            .name("skwir-disks".into())
+            .spawn(move || run(&stop, told));
+        if let Err(error) = started {
+            tracing::debug!("a volume's unmount is not followed: {error}");
+            return false;
+        }
+        true
+    }
+
+    fn run(stop: &CancelToken, told: Told) {
+        // SAFETY: the default allocator; a session owned here, or null.
+        let session = unsafe { DASessionCreate(std::ptr::null()) };
+        if session.is_null() {
+            tracing::debug!("DiskArbitration made no session: unmounts not followed");
+            return;
+        }
+        // SAFETY: a constant the framework holds for the program's life.
+        let mode = unsafe { kCFRunLoopDefaultMode };
+        let (Some(run_loop), Some(mode)) = (CFRunLoop::current(), mode) else {
+            // SAFETY: the session made above, released once.
+            unsafe { CFRelease(session.cast_const()) };
+            return;
+        };
+        let context = Box::into_raw(Box::new(told));
+        // SAFETY: the session; every disk (no match); a context alive until
+        // unregistered below.
+        unsafe {
+            DARegisterDiskUnmountApprovalCallback(
+                session,
+                std::ptr::null(),
+                approve,
+                context.cast(),
+            );
+            DASessionScheduleWithRunLoop(session, &run_loop, mode);
+        }
+        let stopping = Arc::new(Stopping(run_loop.clone()));
+        let _stopped = stop.on_cancel(move || stopping.0.stop());
+        // Asleep until a volume is to be unmounted or the following ends.
+        while !stop.is_cancelled() {
+            CFRunLoop::run_in_mode(Some(mode), 1e10, false);
+        }
+        // SAFETY: what was registered and scheduled above, on this thread;
+        // the context let go of once nothing calls with it.
+        unsafe {
+            DASessionUnscheduleFromRunLoop(session, &run_loop, mode);
+            DAUnregisterApprovalCallback(session, approve as *mut c_void, context.cast());
+            CFRelease(session.cast_const());
+            drop(Box::from_raw(context));
+        }
+    }
+
+    /// `disk` is to be unmounted: what Skwir holds there let go of, then
+    /// approved, whatever happened (Skwir never refuses an unmount).
+    ///
+    /// # Safety
+    /// `disk` is the framework's for the call; `context` the `Told`
+    /// registered with the callback.
+    unsafe extern "C" fn approve(disk: *mut c_void, context: *mut c_void) -> *mut c_void {
+        // Nothing unwinds into the framework.
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            // SAFETY: as the caller says.
+            let (point, told) = unsafe { (volume_of(disk), &*context.cast::<Told>()) };
+            let Some(point) = point else {
+                return;
+            };
+            let began = Instant::now();
+            told(UnmountNotice::Announced(vec![point.clone()]));
+            let held = skwir_core::fs::wait_let_go(&point, WAIT);
+            tracing::debug!(?point, held, took = ?began.elapsed(), "let go of before its unmount");
+        }));
+        std::ptr::null_mut()
+    }
+
+    /// Where `disk`'s volume is mounted, as the framework describes it.
+    ///
+    /// # Safety
+    /// `disk` is the framework's, alive for the call.
+    unsafe fn volume_of(disk: *mut c_void) -> Option<std::path::PathBuf> {
+        // SAFETY: a description the call hands over, released by the
+        // `CFRetained` it is put in.
+        let description: CFRetained<CFDictionary> =
+            unsafe { CFRetained::from_raw(NonNull::new(DADiskCopyDescription(disk).cast())?) };
+        // SAFETY: a key the framework holds; the value, where there is
+        // one, a URL the description holds while it lives.
+        let url = unsafe { description.value(kDADiskDescriptionVolumePathKey) };
+        // SAFETY: as above.
+        let url = unsafe { url.cast::<CFURL>().as_ref()? };
+        url.to_file_path()
+    }
 }
 
 #[cfg(windows)]

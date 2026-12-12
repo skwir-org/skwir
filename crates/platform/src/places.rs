@@ -835,8 +835,10 @@ pub enum UnmountNotice {
 /// to a worker. On Windows, what Windows says of removing, locking or
 /// dismounting a drive a folder watch is on (`devices`, ADR-149 amended):
 /// asked, `Announced`, the window answering once Skwir's watches there
-/// are let go of; the removal refused or cancelled, `Refused`. macOS tells
-/// nothing (`DiskArbitration`'s approval is not asked). Whether it follows.
+/// are let go of; the removal refused or cancelled, `Refused`. On macOS,
+/// `DiskArbitration`'s approval of any unmount (`devices`): `Announced`,
+/// approved once Skwir's folders there are let go of; a refusal is
+/// Finder's to say. Whether it follows.
 pub fn follow_unmounts(
     stop: &CancelToken,
     told: impl Fn(UnmountNotice) + Send + Sync + 'static,
@@ -922,11 +924,11 @@ pub fn follow_unmounts(
         };
         session || system
     }
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         crate::devices::follow(stop, std::sync::Arc::new(told))
     }
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         let _ = (stop, told);
         false
