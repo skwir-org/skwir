@@ -493,8 +493,11 @@ pub fn added(item: &Path) -> Option<SystemTime> {
 /// Finder's `.DS_Store`: a buddy allocator's blocks ("Bud1"), its table
 /// naming the records' B-tree (`DSDB`), each record an item's name, a
 /// code and a typed value. As described by those who read it (Mark
-/// Mentovai, Wim Lewis); every offset and count checked, every block
-/// visited once.
+/// Mentovai, Wim Lewis); every offset and count checked, and every byte
+/// of a block read once: two block numbers naming the same bytes, or
+/// bytes that overlap, read as nothing (the allocator's blocks never do,
+/// and read again and again, a few megabytes made so on a stick would
+/// cost hours).
 mod ds_store {
     use super::{HashMap, PutBack};
 
@@ -518,13 +521,14 @@ mod ds_store {
     }
 
     impl File<'_> {
-        /// Block `n`: its offset in the address's high bits, its size a
-        /// power of two in its low five.
-        fn block(&self, n: u32) -> Option<&[u8]> {
+        /// Where block `n` is in `data`: its offset in the address's high
+        /// bits, its size a power of two in its low five.
+        fn span(&self, n: u32) -> Option<std::ops::Range<usize>> {
             let address = *self.addresses.get(at(n)?)?;
             let offset = at(address & !0x1f)?;
             let size = 1usize.checked_shl(address & 0x1f)?;
-            self.data.get(offset..offset.checked_add(size)?)
+            let span = offset..offset.checked_add(size)?;
+            (span.end <= self.data.len()).then_some(span)
         }
     }
 
@@ -557,15 +561,15 @@ mod ds_store {
             }
         }
         let file = File { data, addresses };
-        let master = file.block(tree?)?;
-        // Its root, then how many levels of nodes are above its leaves.
-        let (root, levels) = (be32(master, 0)?, be32(master, 4)?);
         let mut walk = Walk {
             file: &file,
-            seen: std::collections::HashSet::new(),
+            read: std::collections::BTreeMap::new(),
             found: HashMap::new(),
             records: 0,
         };
+        let master = walk.block(tree?)?;
+        // Its root, then how many levels of nodes are above its leaves.
+        let (root, levels) = (be32(master, 0)?, be32(master, 4)?);
         walk.node(root, levels.min(DEPTH))?;
         Some(
             walk.found
@@ -585,19 +589,34 @@ mod ds_store {
 
     struct Walk<'a> {
         file: &'a File<'a>,
-        seen: std::collections::HashSet<u32>,
+        /// The blocks read, where each ends by where it starts.
+        read: std::collections::BTreeMap<usize, usize>,
         /// By item name (in one form, NFC): `ptbL`, `ptbN`.
         found: HashMap<String, (Option<String>, Option<String>)>,
         records: usize,
     }
 
-    impl Walk<'_> {
-        /// The records of node `n`, `depth` levels at most below it.
-        fn node(&mut self, n: u32, depth: u32) -> Option<()> {
-            if !self.seen.insert(n) {
+    impl<'a> Walk<'a> {
+        /// Block `n`, `None` where any of its bytes was read already.
+        fn block(&mut self, n: u32) -> Option<&'a [u8]> {
+            let span = self.file.span(n)?;
+            // The blocks read are apart: the last to start before this
+            // one ends is the one that may reach into it.
+            if self
+                .read
+                .range(..span.end)
+                .next_back()
+                .is_some_and(|(_, &end)| end > span.start)
+            {
                 return None;
             }
-            let block = self.file.block(n)?;
+            self.read.insert(span.start, span.end);
+            self.file.data.get(span)
+        }
+
+        /// The records of node `n`, `depth` levels at most below it.
+        fn node(&mut self, n: u32, depth: u32) -> Option<()> {
+            let block = self.block(n)?;
             let (last, count) = (be32(block, 0)?, be32(block, 4)?);
             let mut cursor = 8;
             for _ in 0..count {
@@ -852,6 +871,37 @@ mod tests {
         let root = 0x100 + 0x1000 + 4;
         looping[root..root + 4].copy_from_slice(&2u32.to_be_bytes());
         assert!(Records::read(&looping).is_empty());
+        // Changed anywhere, within the tree as in its table, it never
+        // panics, nor finds more than it holds.
+        for at in 0..whole.len() {
+            for byte in [0, 0xff, whole[at] ^ 0x80] {
+                let mut changed = whole.clone();
+                changed[at] = byte;
+                assert!(Records::read(&changed).0.len() <= 3, "at {at:#x}");
+            }
+        }
+    }
+
+    /// Two block numbers naming the same bytes, or bytes overlapping, are
+    /// no tree: read again and again, a small file would cost hours.
+    #[test]
+    fn blocks_naming_the_same_bytes_read_as_nothing() {
+        let whole = ds_store(&finders(), true);
+        assert_eq!(Records::read(&whole).0.len(), 3);
+        // The allocator's addresses, in its own block (offsets count from
+        // the fourth byte): block 3 and 4 are the leaves.
+        let table =
+            4 + usize::try_from(u32::from_be_bytes(whole[8..12].try_into().unwrap())).unwrap() + 8;
+        let address = |n: usize| table + 4 * n;
+        let mut same = whole.clone();
+        let leaf = same[address(3)..address(3) + 4].to_vec();
+        same[address(4)..address(4) + 4].copy_from_slice(&leaf);
+        assert!(Records::read(&same).is_empty());
+        // A leaf in the root's bytes: the same, overlapping.
+        let mut within = whole.clone();
+        let root = u32::from_be_bytes(whole[address(2)..address(2) + 4].try_into().unwrap());
+        within[address(4)..address(4) + 4].copy_from_slice(&((root & !0x1f) | 0x8).to_be_bytes());
+        assert!(Records::read(&within).is_empty());
     }
 
     #[test]
