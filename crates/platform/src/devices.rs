@@ -25,8 +25,9 @@
 //!   and a message-only one does not), the watches there are told their
 //!   folders went (`watch::gone_on`), and its registration ends.
 //!
-//! The volumes' broadcast of a drive come or gone, any drive, tells the
-//! table (`reach::drives_changed`), which lists Windows' drives: the panes
+//! The volumes' broadcast of a drive come or gone, any drive (a network
+//! drive mapped or let go of too), tells the table
+//! (`reach::drives_changed`), which lists Windows' drives: the panes
 //! follow it as Linux's follow the mounts (`App::volumes_changed`), a
 //! folder there said gone with its drive (`Failure::Left`), and opened
 //! again once it is back.
@@ -716,11 +717,9 @@ mod imp {
                 let volume = lparam as *const DEV_BROADCAST_VOLUME;
                 // SAFETY: a volumes' broadcast, as long as its kind's.
                 let (mask, flags) = unsafe { ((*volume).dbcv_unitmask, (*volume).dbcv_flags) };
-                // A network drive's: no device of this machine's.
-                if flags & DBTF_NET != 0 {
-                    return;
-                }
-                if event == DBT_DEVICEREMOVECOMPLETE {
+                // A network drive's is no device of this machine's: only
+                // the table hears of it (it lists the mapped drives).
+                if event == DBT_DEVICEREMOVECOMPLETE && flags & DBTF_NET == 0 {
                     for root in letters(mask) {
                         carry_out(window, &root, Notice::Gone);
                     }

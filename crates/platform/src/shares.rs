@@ -100,11 +100,12 @@ pub fn disconnect_unc(unc: &Path) -> anyhow::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Foundation::NO_ERROR;
     use windows_sys::Win32::NetworkManagement::WNet::WNetCancelConnection2W;
-    let name: Vec<u16> = unc
-        .as_os_str()
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect();
+    // Named without a separator after: `\\server\share`, `Z:`.
+    let mut name: Vec<u16> = unc.as_os_str().encode_wide().collect();
+    while name.last() == Some(&u16::from(b'\\')) {
+        name.pop();
+    }
+    name.push(0);
     // SAFETY: a NUL-ended string living until the call returns.
     let status = unsafe { WNetCancelConnection2W(name.as_ptr(), 0, 0) };
     if status == NO_ERROR {

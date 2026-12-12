@@ -209,7 +209,13 @@ pub fn url_of(address: &Address) -> String {
 /// or WebDAV, by its source (macOS: `//me@server/share`, `server:/export`,
 /// `https://server/dav`).
 fn recognised(remote: &Remote) -> Option<Address> {
-    let point = remote.point.to_string_lossy();
+    // A drive letter mapped to a share is that share (its UNC path, as
+    // the system remembers it, `reach`).
+    let point = if remote.fstype == "network drive" {
+        remote.source.to_string_lossy()
+    } else {
+        remote.point.to_string_lossy()
+    };
     if let Some(rest) = point.strip_prefix(r"\\") {
         let mut parts = rest.split('\\');
         let server = parts.next()?;
@@ -318,6 +324,11 @@ mod tests {
         assert_eq!(
             known("/Volumes/dav", "webdav", "https://cloud/dav").as_deref(),
             Some("davs://cloud/dav")
+        );
+        // A drive letter Explorer mapped, known by its share.
+        assert_eq!(
+            known(r"Z:\", "network drive", r"\\nas\photos").as_deref(),
+            Some("smb://nas/photos")
         );
         assert_eq!(known("/mnt/x", "ext4", "/dev/sda1"), None);
     }

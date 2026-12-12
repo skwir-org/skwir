@@ -1890,8 +1890,10 @@ mod imp {
 
     /// Windows lists no table: a path is told by its own form
     /// ([`share_of`]), a program's mounts in a folder it said by their
-    /// being mount points there ([`super::mounts_in`]), and the points are
-    /// the machine's drives ([`drives`]).
+    /// being mount points there ([`super::mounts_in`]), the shares the
+    /// session is connected to by what the system says of them
+    /// ([`connections`]), and the points are the machine's drives
+    /// ([`drives`]).
     pub(super) fn read() -> (Vec<Remote>, super::MadeUp, Vec<super::Mount>) {
         use std::os::windows::fs::MetadataExt;
         /// `FILE_ATTRIBUTE_REPARSE_POINT`: what a folder a file system is
@@ -1917,7 +1919,140 @@ mod imp {
                 }
             }
         }
+        remotes.extend(connections());
         (remotes, super::MadeUp::default(), drives())
+    }
+
+    /// The text at `wide`, a string the system wrote; `None` for none.
+    ///
+    /// # Safety
+    /// `wide` is null or a NUL-ended string alive while it is read.
+    #[allow(unsafe_code)]
+    unsafe fn text_at(wide: *const u16) -> Option<std::ffi::OsString> {
+        use std::os::windows::ffi::OsStringExt as _;
+        if wide.is_null() {
+            return None;
+        }
+        let mut length = 0;
+        // SAFETY: NUL-ended, as the caller says.
+        while unsafe { *wide.add(length) } != 0 {
+            length += 1;
+        }
+        // SAFETY: the `length` units before its NUL.
+        let units = unsafe { std::slice::from_raw_parts(wide, length) };
+        (!units.is_empty()).then(|| std::ffi::OsString::from_wide(units))
+    }
+
+    /// The shares the session is connected to, as `net use` lists them,
+    /// whichever program connected them: a drive letter mapped to one, its
+    /// point the drive's root and its source the share's UNC path; a share
+    /// connected without a letter, its point that path. From the system's
+    /// memory: no server is asked.
+    fn connections() -> Vec<Remote> {
+        use windows_sys::Win32::Foundation::{ERROR_MORE_DATA, HANDLE, NO_ERROR};
+        use windows_sys::Win32::NetworkManagement::WNet::{
+            NETRESOURCEW, RESOURCE_CONNECTED, RESOURCETYPE_DISK, WNetCloseEnum, WNetEnumResourceW,
+            WNetOpenEnumW,
+        };
+        let mut handle: HANDLE = std::ptr::null_mut();
+        // SAFETY: the connected disks, every one; a handle written where
+        // asked, closed below.
+        #[allow(unsafe_code)]
+        let opened = unsafe {
+            WNetOpenEnumW(
+                RESOURCE_CONNECTED,
+                RESOURCETYPE_DISK,
+                0,
+                std::ptr::null(),
+                &raw mut handle,
+            )
+        };
+        if opened != NO_ERROR {
+            return Vec::new();
+        }
+        let mut remotes = Vec::new();
+        // Aligned for the resources it holds; 16 KiB, as the system's
+        // example, grown where one does not fit.
+        let mut buffer = vec![0u64; 2048];
+        loop {
+            let mut count = u32::MAX;
+            let mut size = u32::try_from(buffer.len() * 8).unwrap_or(u32::MAX);
+            // SAFETY: a buffer of `size` bytes; what it holds is `count`
+            // resources, their strings within it.
+            #[allow(unsafe_code)]
+            let status = unsafe {
+                WNetEnumResourceW(
+                    handle,
+                    &raw mut count,
+                    buffer.as_mut_ptr().cast(),
+                    &raw mut size,
+                )
+            };
+            if status == ERROR_MORE_DATA {
+                buffer.resize(size as usize / 8 + 1, 0);
+                continue;
+            }
+            if status != NO_ERROR {
+                break;
+            }
+            // SAFETY: the `count` resources the call wrote at its start.
+            #[allow(unsafe_code)]
+            let resources = unsafe {
+                std::slice::from_raw_parts(buffer.as_ptr().cast::<NETRESOURCEW>(), count as usize)
+            };
+            for resource in resources {
+                // SAFETY: strings the call wrote within the buffer.
+                #[allow(unsafe_code)]
+                let (local, share) = unsafe {
+                    (
+                        text_at(resource.lpLocalName),
+                        text_at(resource.lpRemoteName),
+                    )
+                };
+                let Some(share) = share else {
+                    continue;
+                };
+                // A drive letter mapped to the share, else the share's own
+                // path: its point, with a separator after.
+                let (mut point, fstype) = match local {
+                    Some(letter) => (letter, "network drive"),
+                    None => (share.clone(), "smb"),
+                };
+                point.push("\\");
+                remotes.push(Remote {
+                    point: point.into(),
+                    fstype: fstype.to_owned(),
+                    source: share,
+                    device: None,
+                });
+            }
+        }
+        // SAFETY: the handle opened above.
+        #[allow(unsafe_code)]
+        unsafe {
+            WNetCloseEnum(handle);
+        }
+        remotes
+    }
+
+    /// The share a mapped drive's `letter` is connected to (`\\server\share`),
+    /// as the system remembers it.
+    fn connection_of(letter: u8) -> Option<std::ffi::OsString> {
+        use std::os::windows::ffi::OsStringExt as _;
+        use windows_sys::Win32::Foundation::NO_ERROR;
+        use windows_sys::Win32::NetworkManagement::WNet::WNetGetConnectionW;
+        let local = [u16::from(letter), u16::from(b':'), 0];
+        let mut share = [0u16; 512];
+        let mut length = 512u32;
+        // SAFETY: a NUL-ended drive name, and a buffer of the length given.
+        #[allow(unsafe_code)]
+        let status =
+            unsafe { WNetGetConnectionW(local.as_ptr(), share.as_mut_ptr(), &raw mut length) };
+        if status != NO_ERROR {
+            return None;
+        }
+        let end = share.iter().position(|&c| c == 0).unwrap_or(share.len());
+        (end > 0).then(|| std::ffi::OsString::from_wide(&share[..end]))
     }
 
     /// The machine's drives that can hold a folder shown and go (a stick,
@@ -2006,9 +2141,9 @@ mod imp {
                 (kind == REMOTE).then(|| {
                     let point = format!("{}:\\", char::from(letter));
                     Remote {
-                        point: point.clone().into(),
+                        source: connection_of(letter).unwrap_or_else(|| point.clone().into()),
+                        point: point.into(),
                         fstype: "network drive".to_owned(),
-                        source: point.into(),
                         device: None,
                     }
                 })
