@@ -254,6 +254,10 @@ fn read_bin(bin: &Path) -> Vec<EntryRef> {
 
 /// The items `held`, whole: those of `before` still there kept as read,
 /// the others' records read and their files stat-ed. I/O: a worker's.
+/// One is kept while it is the same file (another put there under the
+/// name of one gone is another item, from elsewhere), and only once
+/// something said where it came from: Finder writes its record of an
+/// item in a Mac's trash after the item came.
 fn read_items(
     held: &[EntryRef],
     before: &HashMap<PathBuf, Arc<Item>>,
@@ -263,7 +267,10 @@ fn read_items(
     let mut reading = skwir_platform::trash::Reading::default();
     held.iter()
         .filter_map(|r| {
-            let item = if let Some(item) = before.get(&r.path) {
+            let kept = before
+                .get(&r.path)
+                .filter(|item| item.entry.file() == r.id && item.trashed.original.is_some());
+            let item = if let Some(item) = kept {
                 Arc::clone(item)
             } else {
                 let trashed = reading.item(&r.path, calendar)?;

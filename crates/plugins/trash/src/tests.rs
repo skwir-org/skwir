@@ -378,6 +378,46 @@ fn the_items_are_read_whole_only_while_a_listing_shows_them() {
     assert_eq!(state.lock().held.as_ref().map(Vec::len), Some(3));
 }
 
+/// An item kept as read while a listing shows the trash is read again
+/// once another file takes its name: what its record says now, never
+/// what was said of the file gone.
+#[test]
+fn another_file_in_the_place_of_an_item_is_read_again() {
+    let tmp = base();
+    let trash = volume_trash(&tmp.path().join("volume"));
+    let app = App::new(AppConfig::ephemeral(tmp.path().join("app"))).unwrap();
+    let plugin = Arc::new(TrashPlugin::with_trashes(vec![trash.clone()]));
+    app.plugins.add(plugin.clone(), &app);
+    let state = Arc::clone(&plugin.trashes.state);
+    let pane = app.workspace.read().active_id();
+    app.navigate(pane, &Location::parse("trash:")).unwrap();
+    assert!(app.pump_until_complete(pane, Duration::from_secs(5)));
+    let from = |ends: &str| {
+        state.lock().items.iter().any(|item| {
+            item.entry.name == "a.txt"
+                && item
+                    .trashed
+                    .original
+                    .as_deref()
+                    .is_some_and(|p| p.ends_with(ends))
+        })
+    };
+    assert!(from("docs/a.txt"));
+    // The item restored elsewhere, and another of its name trashed since.
+    let other = tmp.path().join("volume/other");
+    std::fs::write(&other, "another").unwrap();
+    std::fs::rename(&other, trash.join("files/a.txt")).unwrap();
+    std::fs::write(
+        trash.join("info/a.txt.trashinfo"),
+        "[Trash Info]\nPath=elsewhere/a.txt\nDeletionDate=2026-10-05T10:00:00\n",
+    )
+    .unwrap();
+    eventually("the other file is read as its record says", || {
+        app.pump();
+        from("elsewhere/a.txt")
+    });
+}
+
 /// A trashed package (ADR-158) is looked into in the trash, as a trashed
 /// folder, never started: it opens where a folder of the trash does, and
 /// the trail's chevrons list it among the folders.
@@ -574,4 +614,38 @@ fn emptying_a_macs_trash_says_its_locked_items_as_read() {
     assert!(r.error.is_none(), "{:?}", r.error);
     assert!(!trash.join("a.txt").exists());
     assert!(!trash.join("locked.txt").exists(), "unlocked and deleted");
+}
+
+/// An item of a Mac's trash that nothing said the origin of when it was
+/// read is read again at the trash's next change: Finder writes its
+/// record after the item came, and Skwir's mark may come after too.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_macs_item_said_nothing_of_is_read_again() {
+    let tmp = base();
+    let trash = mac_trash(&tmp.path().join("volume"));
+    std::fs::write(trash.join("a.txt"), "a").unwrap();
+    let app = App::new(AppConfig::ephemeral(tmp.path().join("app"))).unwrap();
+    let plugin = Arc::new(TrashPlugin::with_trashes(vec![trash.clone()]));
+    app.plugins.add(plugin.clone(), &app);
+    let state = Arc::clone(&plugin.trashes.state);
+    let pane = app.workspace.read().active_id();
+    app.navigate(pane, &Location::parse("trash:")).unwrap();
+    assert!(app.pump_until_complete(pane, Duration::from_secs(5)));
+    let original = || {
+        state
+            .lock()
+            .items
+            .iter()
+            .find(|item| item.trashed.file == trash.join("a.txt"))
+            .map(|item| item.trashed.original.clone())
+    };
+    assert_eq!(original(), Some(None), "nothing says yet");
+    let from = tmp.path().join("volume/docs/a.txt");
+    skwir_core::op::mac_trash::mark_item(&trash.join("a.txt"), &from);
+    std::fs::write(trash.join("b.txt"), "b").unwrap();
+    eventually("read again, as its mark says", || {
+        app.pump();
+        original() == Some(Some(from.clone()))
+    });
 }
