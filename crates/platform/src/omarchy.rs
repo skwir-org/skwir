@@ -79,6 +79,7 @@ pub(crate) fn scheme_of(text: &str) -> Option<Scheme> {
         warning: color(&["yellow", "color3"]),
         success: color(&["green", "color2"]),
         sidebar: None,
+        own_accent: false,
     })
 }
 

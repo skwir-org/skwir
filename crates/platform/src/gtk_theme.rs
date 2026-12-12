@@ -93,6 +93,10 @@ pub(crate) fn schemes(theme: &str, folders: &[PathBuf], user: Option<&UserSheet>
     schemes
 }
 
+/// The names a scheme's accent is read by, the first defined: libadwaita's
+/// accent where the sheets name it, else the selection's ground.
+const ACCENT: [&str; 2] = ["accent_bg_color", "theme_selected_bg_color"];
+
 /// The style sheet GTK lays over every theme for its user: `gtk.css` of
 /// GTK 3's configuration folder, else GTK 4's (libadwaita's) where GTK
 /// 3's defines no color, the GTK 3 themes read here being GTK 3's. Its
@@ -122,7 +126,10 @@ impl UserSheet {
         })
     }
 
-    /// What it defines now: GTK 3's sheet's, else GTK 4's.
+    /// What it defines now: GTK 3's sheet's, else GTK 4's. Only GTK 3's
+    /// is the user's own (`Sheet::users`): libadwaita draws with its CSS
+    /// variables, which a `@define-color` of GTK 4's sheet leaves as they
+    /// are, so its applications wear the system's accent over it.
     fn read(&self) -> Sheet {
         self.read_with_files().0
     }
@@ -130,10 +137,13 @@ impl UserSheet {
     /// `read`, with every file it opened.
     fn read_with_files(&self) -> (Sheet, Vec<PathBuf>) {
         let mut files = Vec::new();
-        for folder in &self.folders {
-            let sheet = Sheet::read(&folder.join("gtk.css"), &self.root);
+        for (at, folder) in self.folders.iter().enumerate() {
+            let mut sheet = Sheet::read(&folder.join("gtk.css"), &self.root);
             files.extend(sheet.files.iter().cloned());
             if !sheet.is_empty() {
+                if at == 0 {
+                    sheet.users = sheet.defined.keys().map(|name| (name.clone(), 0)).collect();
+                }
                 return (sheet, files);
             }
         }
@@ -182,6 +192,9 @@ fn find(name: &str, folders: &[PathBuf]) -> Option<(PathBuf, PathBuf)> {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Sheet {
     defined: HashMap<String, Vec<String>>,
+    /// Per name, the first of its definitions that is the user's own, in a
+    /// sheet of theirs over the theme (`UserSheet::read`).
+    users: HashMap<String, usize>,
     /// The files read, in order.
     files: Vec<PathBuf>,
 }
@@ -205,10 +218,11 @@ impl Sheet {
     /// `top`'s, and one that names itself there takes this one's.
     fn under(mut self, top: &Sheet) -> Sheet {
         for (name, definitions) in &top.defined {
-            self.defined
-                .entry(name.clone())
-                .or_default()
-                .extend(definitions.iter().cloned());
+            let own = self.defined.entry(name.clone()).or_default();
+            if let Some(first) = top.users.get(name) {
+                self.users.entry(name.clone()).or_insert(own.len() + first);
+            }
+            own.extend(definitions.iter().cloned());
         }
         self.files.extend(top.files.iter().cloned());
         self
@@ -257,11 +271,19 @@ impl Sheet {
 
     /// The color `name` names, as the theme defines it last.
     pub(crate) fn color(&self, name: &str) -> Option<Rgba> {
-        Eval {
+        self.traced(name).map(|(color, _)| color)
+    }
+
+    /// `color`, and whether a definition of the user's own gave it,
+    /// itself or named alone by another (`users`).
+    fn traced(&self, name: &str) -> Option<(Rgba, bool)> {
+        let mut eval = Eval {
             sheet: self,
             open: Vec::new(),
-        }
-        .named(name)
+            users: false,
+        };
+        let color = eval.named(name)?;
+        Some((color, eval.users))
     }
 
     /// The scheme of point 4's GTK3 column, when the sheet names what is
@@ -292,6 +314,9 @@ impl Sheet {
         } else {
             pair("accent_bg_color", "accent_fg_color")
         };
+        // The accent is the user's where a definition of theirs gives it
+        // (ADR-071, point 4, amended 2026-12-10).
+        let accent = ACCENT.iter().find_map(|name| self.traced(name));
         Some(Scheme {
             bg,
             surface,
@@ -301,12 +326,13 @@ impl Sheet {
             border: on_bg(&["borders"]),
             // libadwaita's accent where the sheets name it (adw-gtk3's
             // selection is the same color), else the selection's ground.
-            accent: on_bg(&["accent_bg_color", "theme_selected_bg_color"]),
+            accent: accent.map(|(color, _)| over(color, bg)),
             selection,
             error: on_bg(&["error_color"]),
             warning: on_bg(&["warning_color"]),
             success: on_bg(&["success_color"]),
             sidebar: on_bg(&["sidebar_bg_color"]),
+            own_accent: accent.is_some_and(|(_, users)| users),
         })
     }
 }
@@ -384,12 +410,22 @@ fn lexical(path: &Path) -> PathBuf {
     out
 }
 
+/// Whether `definition` names another color alone (`@name`).
+fn alias(definition: &str) -> bool {
+    let mut cursor = Cursor(definition);
+    cursor.skip_space();
+    cursor.eat('@') && cursor.ident().is_some() && cursor.done()
+}
+
 /// A color expression evaluated against a sheet's names.
 struct Eval<'a> {
     sheet: &'a Sheet,
     /// The names whose definitions are being read, each with the one
     /// read: a name met again takes the one before it.
     open: Vec<(&'a str, usize)>,
+    /// Whether the definition that gave the color read last is the
+    /// user's own (`Sheet::users`).
+    users: bool,
 }
 
 impl Eval<'_> {
@@ -403,9 +439,16 @@ impl Eval<'_> {
             return None;
         }
         self.open.push((name, index));
-        let mut cursor = Cursor(definitions[index].as_str());
+        let definition = definitions[index].as_str();
+        let mut cursor = Cursor(definition);
         let color = self.value(&mut cursor).filter(|_| cursor.done());
         self.open.pop();
+        // The color is the definition's that gives it: one naming another
+        // alone passes on that one's, any other is its own, whatever it
+        // reads within.
+        if color.is_some() && !alias(definition) {
+            self.users = (self.sheet.users.get(name)).is_some_and(|first| index >= *first);
+        }
         color
     }
 
@@ -971,6 +1014,7 @@ mod tests {
         assert!(near(light.bg, 0xfaf9f9) && near(light.surface, 0xeeeeed));
         assert!(near(light.text, 0x1a1c1c));
         assert!(near(light.accent.unwrap(), 0x416165));
+        assert!(light.own_accent, "the accent is the user's");
         let (ground, text) = light.selection.unwrap();
         assert!(near(ground, 0x416165) && near(text, 0xffffff));
         // Over the dark sheet too it is one look: the light one's, alone.
@@ -988,7 +1032,112 @@ mod tests {
         let both = schemes("Adw", &folders, Some(&accent));
         for scheme in [both.light.unwrap(), both.dark.unwrap()] {
             assert!(near(scheme.accent.unwrap(), 0xe01b24));
+            assert!(scheme.own_accent);
         }
+        // The theme's own accent is not the user's, nor is it where their
+        // sheet names a selection only: the accent is read by
+        // libadwaita's name first, which the theme defines.
+        assert!(!schemes("Adw", &folders, None).light.unwrap().own_accent);
+        let selection = user(
+            &dir.path().join("selection"),
+            &[(
+                "gtk-3.0/gtk.css",
+                "@define-color theme_selected_bg_color #e01b24;",
+            )],
+        );
+        let worn = schemes("Adw", &folders, Some(&selection)).light.unwrap();
+        assert!(near(worn.accent.unwrap(), 0x3584e4) && !worn.own_accent);
+        // One Skwir cannot read is not theirs, and the theme's selection,
+        // which names it, reads none: the system's accent is worn.
+        let unread = user(
+            &dir.path().join("unread"),
+            &[(
+                "gtk-3.0/gtk.css",
+                "@define-color accent_bg_color oklch(0.6 0.1 250);",
+            )],
+        );
+        let worn = schemes("Adw", &folders, Some(&unread)).light.unwrap();
+        assert!(worn.accent.is_none() && !worn.own_accent);
+        // GTK 4's sheet alone is read, its accent not the user's own:
+        // libadwaita's applications wear the system's over it.
+        let four = user(
+            &dir.path().join("four"),
+            &[("gtk-4.0/gtk.css", "@define-color accent_bg_color #e01b24;")],
+        );
+        let worn = schemes("Adw", &folders, Some(&four)).light.unwrap();
+        assert!(near(worn.accent.unwrap(), 0xe01b24) && !worn.own_accent);
+    }
+
+    /// The accent is the user's where a definition of theirs gives it, by
+    /// reference too: a theme whose accent names its selection, the user
+    /// naming the selection alone.
+    #[test]
+    fn an_accent_is_the_user_s_through_a_reference_to_theirs() {
+        let dir = tempfile::tempdir().unwrap();
+        let folders = [dir.path().join("themes")];
+        let referring = adwaita_like("#ffffff", "#fafafb", "#333334")
+            .replace(
+                "@define-color accent_bg_color #3584e4;",
+                "@define-color accent_bg_color @theme_selected_bg_color;",
+            )
+            .replace(
+                "@define-color theme_selected_bg_color @accent_bg_color;",
+                "@define-color theme_selected_bg_color #3584e4;",
+            );
+        theme(&folders[0], "Ref", &[("gtk-3.0/gtk.css", &referring)]);
+        assert!(!schemes("Ref", &folders, None).light.unwrap().own_accent);
+        let selection = user(
+            &dir.path().join("home"),
+            &[(
+                "gtk-3.0/gtk.css",
+                "@define-color theme_selected_bg_color #bf616a;",
+            )],
+        );
+        let worn = schemes("Ref", &folders, Some(&selection)).light.unwrap();
+        assert!(near(worn.accent.unwrap(), 0xbf616a) && worn.own_accent);
+        // Theirs naming the theme's alone gives the theme's: not theirs.
+        for (folder, sheet) in [
+            ("itself", "@define-color accent_bg_color @accent_bg_color;"),
+            (
+                "theme",
+                "@define-color accent_bg_color @theme_selected_bg_color;",
+            ),
+        ] {
+            let sheet = user(&dir.path().join(folder), &[("gtk-3.0/gtk.css", sheet)]);
+            let worn = schemes("Ref", &folders, Some(&sheet)).light.unwrap();
+            assert!(near(worn.accent.unwrap(), 0x3584e4), "{folder}");
+            assert!(!worn.own_accent, "{folder}");
+        }
+        // The theme's accent mixing a color of theirs is the theme's;
+        // theirs mixing the theme's is theirs.
+        let mixing = referring.replace(
+            "@define-color accent_bg_color @theme_selected_bg_color;",
+            "@define-color accent_bg_color mix(#3584e4, @window_bg_color, 0.1);",
+        );
+        theme(&folders[0], "Mix", &[("gtk-3.0/gtk.css", &mixing)]);
+        let window = user(
+            &dir.path().join("window"),
+            &[("gtk-3.0/gtk.css", "@define-color window_bg_color #2e3440;")],
+        );
+        assert!(
+            !schemes("Mix", &folders, Some(&window))
+                .light
+                .unwrap()
+                .own_accent
+        );
+        let shaded = user(
+            &dir.path().join("shaded"),
+            &[(
+                "gtk-3.0/gtk.css",
+                "@define-color accent_bg_color shade(@theme_selected_bg_color, 1.1);",
+            )],
+        );
+        assert!(
+            schemes("Ref", &folders, Some(&shaded))
+                .light
+                .unwrap()
+                .own_accent
+        );
     }
 
     #[test]

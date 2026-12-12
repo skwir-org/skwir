@@ -296,6 +296,12 @@ pub struct Scheme {
     /// 2026-11-08; ADR-123). The chrome stays `surface`.
     #[serde(default)]
     pub sidebar: Option<Rgb>,
+    /// Whether the user named its accent themselves, in a sheet of their
+    /// own over the theme (GTK 3's `gtk.css`, `gtk_theme::UserSheet`): kept
+    /// over the accent the system names, as GTK's applications keep it
+    /// (ADR-071, point 4, amended 2026-12-10).
+    #[serde(default)]
+    pub own_accent: bool,
 }
 
 impl Scheme {
@@ -405,6 +411,7 @@ fn system_scheme(colors: &SystemColors) -> Scheme {
         warning: Some(on(colors.orange)),
         success: Some(on(colors.green)),
         sidebar: None,
+        own_accent: false,
     }
 }
 
@@ -439,6 +446,7 @@ fn contrast_scheme(
         warning: None,
         success: None,
         sidebar: None,
+        own_accent: false,
     }
 }
 
@@ -2748,6 +2756,7 @@ mod tests {
                     warning: None,
                     success: None,
                     sidebar: None,
+                    own_accent: false,
                 });
                 schemes
             }
