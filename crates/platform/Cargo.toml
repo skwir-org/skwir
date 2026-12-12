@@ -122,7 +122,7 @@ windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Globali
 # (`desktop_style`, ADR-071).
 # The applications that open a type, opening files with one, and the
 # Open with dialog (`apps::windows`).
-windows = { version = "0.62", features = ["Data_Xml_Dom", "Foundation", "UI", "UI_Notifications", "UI_ViewManagement", "Win32_UI_Accessibility", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Networking", "Win32_Networking_NetworkListManager", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Power", "Win32_System_Shutdown", "Win32_System_Threading", "Win32_UI_Controls", "Win32_UI_Controls_Dialogs", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Data_Xml_Dom", "Foundation", "UI", "UI_Notifications", "UI_ViewManagement", "Win32_UI_Accessibility", "Win32_Foundation", "Win32_Graphics_DirectWrite", "Win32_Graphics_Gdi", "Win32_Networking", "Win32_Networking_NetworkListManager", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Power", "Win32_System_Shutdown", "Win32_System_Threading", "Win32_UI_Controls", "Win32_UI_Controls_Dialogs", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
 
 # macOS's own calls (ADR-035): the calendar's first weekday, the
 # Keychain, the types the system knows (ADR-037), the applications'
@@ -144,7 +144,9 @@ dispatch2 = "0.3"
 objc2-quick-look-thumbnailing = { version = "0.3", default-features = false, features = ["std", "bitflags", "block2", "objc2-core-foundation", "objc2-core-graphics", "QLThumbnailGenerationRequest", "QLThumbnailGenerator", "QLThumbnailRepresentation"] }
 # The session's last input (`idle`).
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGBitmapContext", "CGColorSpace", "CGContext", "CGEventSource", "CGEventTypes", "CGImage"] }
-objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFArray", "CFCGTypes", "CFDate", "CFRunLoop", "CFString", "CFURL"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFArray", "CFCGTypes", "CFCharacterSet", "CFDate", "CFDictionary", "CFNumber", "CFRunLoop", "CFString", "CFURL"] }
+# The system's fonts (`fonts.rs`).
+objc2-core-text = { version = "0.3", default-features = false, features = ["std", "bitflags", "CTFontCollection", "CTFontDescriptor", "CTFontTraits"] }
 # Spotlight's last used dates (`recent`, the Recent place): the version
 # notify's FSEvents link.
 objc2-core-services = { version = "0.3", default-features = false, features = ["std", "Metadata", "MDItem", "MDQuery"] }

@@ -2,9 +2,10 @@
 //! write a text skwir shows, which of those are monospaced, and the family
 //! one of fontconfig's aliases stands for. On Linux fontconfig answers
 //! through its programs (`fc-list`, `fc-match`), as the `MuPDF` worker
-//! asks it; macOS and Windows say nothing yet, so every family the text
-//! system has is offered there, for code too, and a name is taken as it
-//! is. Skwir's own fonts, Inter and JetBrains Mono, come with its packages
+//! asks it; on macOS Core Text (the font collection, each face's
+//! character set and traits), on Windows DirectWrite (the system's
+//! collection, each family's first face). fontconfig's aliases are
+//! Linux's: elsewhere a name is taken as it is. Skwir's own fonts, Inter and JetBrains Mono, come with its packages
 //! (`CARRIED`, `bundled`, ADR-118).
 
 use std::collections::HashSet;
@@ -131,9 +132,9 @@ pub struct Families {
     pub monospaced: HashSet<String>,
 }
 
-/// The families as the system says them, or `None` where it does not:
-/// `fc-list` is missing, or macOS and Windows, not read yet
-/// (`docs/PORTING.md`). It runs `fc-list`: on a worker.
+/// The families as the system says them, or `None` where it does not
+/// (`fc-list` missing, a collection that could not be read). It runs
+/// `fc-list`, or reads every face's facts: on a worker.
 pub fn families() -> Option<Families> {
     imp::families()
 }
@@ -205,9 +206,157 @@ mod imp {
     }
 }
 
-// macOS and Windows: their font registries are not asked yet (ADR-073);
-// every family is offered for code, and a name is the family it names.
-#[cfg(not(target_os = "linux"))]
+/// Core Text's faces: a family of a face with an `m`, by its name and the
+/// name it has in the user's language, monospaced where its traits say.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)] // Core Text's font collection.
+mod imp {
+    use objc2_core_foundation::{CFCharacterSet, CFDictionary, CFNumber, CFString, CFType};
+    use objc2_core_text::{
+        CTFontCollection, CTFontDescriptor, CTFontSymbolicTraits, kCTFontCharacterSetAttribute,
+        kCTFontFamilyNameAttribute, kCTFontSymbolicTrait, kCTFontTraitsAttribute,
+    };
+
+    pub(super) fn matched(_: &str) -> Option<String> {
+        None
+    }
+
+    pub(super) fn families() -> Option<super::Families> {
+        // SAFETY: every face installed, no options; descriptors read only
+        // through their documented attributes, each checked for its type.
+        unsafe {
+            let collection = CTFontCollection::from_available_fonts(None);
+            let descriptors = collection.matching_font_descriptors()?;
+            let descriptors = descriptors.cast_unchecked::<CTFontDescriptor>();
+            let mut families = super::Families::default();
+            for descriptor in descriptors.iter() {
+                let writes_latin = descriptor
+                    .attribute(kCTFontCharacterSetAttribute)
+                    .and_then(|set| set.downcast::<CFCharacterSet>().ok())
+                    .is_some_and(|set| set.is_long_character_member(u32::from('m')));
+                if !writes_latin {
+                    continue;
+                }
+                let mono = descriptor
+                    .attribute(kCTFontTraitsAttribute)
+                    .and_then(|traits| traits.downcast::<CFDictionary>().ok())
+                    .and_then(|traits| {
+                        traits
+                            .cast_unchecked::<CFString, CFType>()
+                            .get(kCTFontSymbolicTrait)
+                    })
+                    .and_then(|value| value.downcast::<CFNumber>().ok())
+                    .and_then(|number| number.as_i64())
+                    .is_some_and(|bits| {
+                        u32::try_from(bits & i64::from(u32::MAX)).unwrap_or(0)
+                            & CTFontSymbolicTraits::TraitMonoSpace.0
+                            != 0
+                    });
+                let names = [
+                    descriptor.attribute(kCTFontFamilyNameAttribute),
+                    descriptor
+                        .localized_attribute(kCTFontFamilyNameAttribute, std::ptr::null_mut()),
+                ];
+                for name in names
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|name| name.downcast::<CFString>().ok())
+                {
+                    let name = name.to_string();
+                    if mono {
+                        families.monospaced.insert(name.clone());
+                    }
+                    families.latin.insert(name);
+                }
+            }
+            Some(families)
+        }
+    }
+}
+
+/// DirectWrite's families: one whose first face has an `m`, by each of
+/// its names (one a language), monospaced where that face says.
+#[cfg(windows)]
+#[allow(unsafe_code)] // DirectWrite's font collection.
+mod imp {
+    use ::windows::Win32::Graphics::DirectWrite::{
+        DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
+        DWRITE_FONT_WEIGHT_NORMAL, DWriteCreateFactory, IDWriteFactory, IDWriteFont1,
+        IDWriteLocalizedStrings,
+    };
+    use ::windows::core::Interface as _;
+
+    pub(super) fn matched(_: &str) -> Option<String> {
+        None
+    }
+
+    /// Every name of `names`.
+    fn each(names: &IDWriteLocalizedStrings) -> Vec<String> {
+        // SAFETY: indices below the count, each name read into a buffer
+        // of the length the strings say it has, and its NUL.
+        unsafe {
+            (0..names.GetCount())
+                .filter_map(|index| {
+                    let length = names.GetStringLength(index).ok()?;
+                    let mut name = vec![0u16; usize::try_from(length).ok()? + 1];
+                    names.GetString(index, &mut name).ok()?;
+                    name.truncate(usize::try_from(length).ok()?);
+                    Some(String::from_utf16_lossy(&name))
+                })
+                .collect()
+        }
+    }
+
+    pub(super) fn families() -> Option<super::Families> {
+        // SAFETY: the shared factory and its system collection, each
+        // family and face asked through their interfaces within counts
+        // they give.
+        unsafe {
+            let factory: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)
+                .inspect_err(|error| tracing::debug!("the system's fonts: {error}"))
+                .ok()?;
+            let mut collection = None;
+            factory
+                .GetSystemFontCollection(&raw mut collection, false)
+                .ok()?;
+            let collection = collection?;
+            let mut families = super::Families::default();
+            for index in 0..collection.GetFontFamilyCount() {
+                let Ok(family) = collection.GetFontFamily(index) else {
+                    continue;
+                };
+                let Ok(face) = family.GetFirstMatchingFont(
+                    DWRITE_FONT_WEIGHT_NORMAL,
+                    DWRITE_FONT_STRETCH_NORMAL,
+                    DWRITE_FONT_STYLE_NORMAL,
+                ) else {
+                    continue;
+                };
+                if !face
+                    .HasCharacter(u32::from('m'))
+                    .is_ok_and(::windows::core::BOOL::as_bool)
+                {
+                    continue;
+                }
+                let mono = face
+                    .cast::<IDWriteFont1>()
+                    .is_ok_and(|face| face.IsMonospacedFont().as_bool());
+                let Ok(names) = family.GetFamilyNames() else {
+                    continue;
+                };
+                for name in each(&names) {
+                    if mono {
+                        families.monospaced.insert(name.clone());
+                    }
+                    families.latin.insert(name);
+                }
+            }
+            Some(families)
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 mod imp {
     pub(super) fn matched(_: &str) -> Option<String> {
         None
@@ -342,5 +491,20 @@ mod tests {
         );
         assert_eq!(families.latin.len(), 8, "every name listed writes Latin");
         assert!(families.latin.contains("Noto Serif Display"));
+    }
+
+    /// Windows' fonts, read from DirectWrite: its own, monospaced or not;
+    /// Wine's few, whatever they say of their spacing.
+    #[cfg(windows)]
+    #[test]
+    fn windows_fonts_are_read_from_directwrite() {
+        let families = super::families().expect("the system's collection");
+        assert!(!families.latin.is_empty());
+        assert!(families.monospaced.is_subset(&families.latin));
+        if !skwir_core::system::under_wine("Windows' own fonts") {
+            assert!(families.monospaced.contains("Consolas"), "{families:?}");
+            assert!(families.latin.contains("Segoe UI"));
+            assert!(!families.monospaced.contains("Segoe UI"));
+        }
     }
 }
