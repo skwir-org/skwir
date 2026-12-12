@@ -993,10 +993,24 @@ mod tests {
         );
     }
 
+    /// The places file is looked for first where Skwir keeps what is
+    /// installed (`folders::installed`: where `tools/maps/places.py` writes
+    /// it, and where 0.9.3's is moved to off Linux), then on Linux in each
+    /// of the system's data folders, and nowhere else.
     #[test]
-    fn installed_files_follow_xdg() {
+    fn installed_places_are_looked_for_where_skwir_keeps_what_is_installed() {
         let paths = installed();
-        assert!(paths.iter().all(|p| p.ends_with(INSTALLED)));
-        assert!(!paths.is_empty());
+        let own = skwir_core::folders::installed().unwrap().join(INSTALLED);
+        assert_eq!(paths.first(), Some(&own));
+        #[cfg(target_os = "linux")]
+        {
+            let system: Vec<PathBuf> = skwir_platform::xdg::data_dirs()
+                .into_iter()
+                .map(|dir| dir.join("skwir").join(INSTALLED))
+                .collect();
+            assert_eq!(&paths[1..], &system[..]);
+        }
+        #[cfg(not(target_os = "linux"))]
+        assert_eq!(paths.len(), 1, "no system's data folders off Linux");
     }
 }
