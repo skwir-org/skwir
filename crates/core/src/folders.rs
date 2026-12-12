@@ -63,6 +63,20 @@ pub fn data() -> Option<PathBuf> {
     dir
 }
 
+/// Skwir's bookmarks on Windows, its own, kept with its settings
+/// ([`config`]) in GTK's format: no program there shares GTK's file, and
+/// Explorer's Quick Access is another list (`docs/PORTING.md`). Kept until
+/// 0.9.3 in Linux's folder for GTK's (`~\.config\gtk-3.0`), moved from as
+/// Skwir starts (`move_earlier`).
+#[cfg(windows)]
+pub fn bookmarks() -> Option<PathBuf> {
+    config().map(|dir| dir.join(BOOKMARKS))
+}
+
+/// The name of Skwir's bookmarks file on Windows, GTK's ([`bookmarks`]).
+#[cfg(windows)]
+const BOOKMARKS: &str = "bookmarks";
+
 /// The folder skwir keeps what is installed into it in (`…/skwir`): model
 /// packs, plugins from outside, the map's places, each a folder of its own
 /// there (`models`, `plugins`, `places`). Large, and this machine's:
@@ -93,9 +107,11 @@ struct Earlier {
     alone: bool,
 }
 
-/// Each of [`Earlier`]: model packs, plugins from outside and the map's
-/// places, kept until 0.9.3 in Linux's folder (`~/.local/share/skwir`,
-/// `xdg::until_moved`), go into [`installed`], as the system keeps them.
+/// Each of [`Earlier`], all kept until 0.9.3: model packs, plugins from
+/// outside and the map's places, in Linux's folder (`~/.local/share/skwir`,
+/// `xdg::until_moved`), go into [`installed`], as the system keeps them;
+/// on Windows, the bookmarks, in Linux's folder for GTK's
+/// (`~\.config\gtk-3.0`), go with Skwir's settings ([`bookmarks`]).
 #[cfg(not(target_os = "linux"))]
 fn earlier() -> Vec<Earlier> {
     let mut moves = Vec::new();
@@ -106,6 +122,18 @@ fn earlier() -> Vec<Earlier> {
         moves.push(Earlier {
             old,
             names: &INSTALLED,
+            new,
+            alone: true,
+        });
+    }
+    #[cfg(windows)]
+    if let (Some(old), Some(new)) = (
+        crate::xdg::until_moved::config_home().map(|dir| dir.join("gtk-3.0")),
+        config(),
+    ) {
+        moves.push(Earlier {
+            old,
+            names: &[BOOKMARKS],
             new,
             alone: true,
         });
@@ -670,6 +698,38 @@ mod moving {
         );
         assert!(local.join("grammars").join("rust").is_dir());
         assert!(shared.is_dir(), "a folder it shares stays, emptied");
+    }
+
+    /// What moves at start, from where to where, and which old folder goes
+    /// once emptied: Linux's data folder is Skwir's alone, so is GTK's
+    /// folder on Windows, where only Skwir kept bookmarks. Nothing is read
+    /// or moved.
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn what_moves_at_start_goes_to_the_systems_folders() {
+        let moves: Vec<(&[&str], PathBuf, PathBuf, bool)> = super::earlier()
+            .into_iter()
+            .map(|earlier| (earlier.names, earlier.old, earlier.new, earlier.alone))
+            .collect();
+        let until_moved = crate::xdg::until_moved::data_home().unwrap();
+        #[allow(unused_mut, reason = "Windows' moves are added")]
+        let mut expected: Vec<(&[&str], PathBuf, PathBuf, bool)> = vec![(
+            &INSTALLED[..],
+            until_moved.join("skwir"),
+            super::installed().unwrap(),
+            true,
+        )];
+        #[cfg(windows)]
+        {
+            let config = super::config().unwrap();
+            assert_ne!(config, super::installed().unwrap(), "roaming, local");
+            assert_eq!(super::bookmarks(), Some(config.join("bookmarks")));
+            let gtk = crate::xdg::until_moved::config_home()
+                .unwrap()
+                .join("gtk-3.0");
+            expected.push((&["bookmarks"][..], gtk, config, true));
+        }
+        assert_eq!(moves, expected);
     }
 
     /// One folder named two ways (a link above Linux's folder leading to

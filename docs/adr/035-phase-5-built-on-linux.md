@@ -68,10 +68,11 @@ targets):
    may set there), the tools that follow the specification everywhere
    (`xdg::tools`: git, bat, Helix, Neovim, fish, rclone, skwird, GTK's
    bookmarks on a Mac), and Skwir's own files kept there off Linux
-   (`xdg::until_moved`: Windows' bookmarks, a gap of `docs/PORTING.md`;
-   the folder 0.9.3 kept model packs, plugins from outside and the map's
-   places in, moved from into the system's as Skwir starts, until the
-   next major release, `folders::move_earlier`). A variable as a program started from
+   (`xdg::until_moved`: where 0.9.3 kept model packs, plugins from
+   outside and the map's places, and Windows' bookmarks, moved from into
+   the system's folders as Skwir starts, until the next major release,
+   `folders::move_earlier`; Windows' bookmarks are Skwir's own, kept with
+   its settings, amended 2026-12-12). A variable as a program started from
    the terminal reads it (`xdg::in_the_shell`, the exclusions' rules)
    is every system's too. `/proc` and `/etc/passwd` were already read
    behind `cfg` (Linux's; a Mac's accounts from Directory Services,

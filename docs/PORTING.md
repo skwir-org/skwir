@@ -8,8 +8,8 @@ are omitted: search for the function named.
 What reads freedesktop's folders compiles on Linux alone (`skwir_core::xdg`,
 ADR-035, 6), so `check-cross` names any caller elsewhere; what stays every
 system's says why by its name (`type_database_dirs`, `tools`,
-`until_moved`: Windows' bookmarks, and the folder 0.9.3 kept what is
-installed in, moved from as Skwir starts).
+`until_moved`: where 0.9.3 kept what is installed and Windows'
+bookmarks, moved from as Skwir starts).
 
 Everything compiles for Windows and macOS (`just check-cross`, part of
 `just lint-all`), except the Poppler, MuPDF and DjVuLibre helpers, which
@@ -144,7 +144,7 @@ How the cells were read:
 | Mount a volume not mounted | built | compiled only | n/a | `places.rs` `mount`, `apfs` | Mac: locked APFS volumes only; N5 |
 | Unlock an encrypted volume | built | compiled only | compiled only | `places.rs` `unlock`; ADR-088 | Mac: `diskutil` (parser tested everywhere); Windows: BitLocker's own dialog (Wine has none) |
 | A folder comes back with its volume | built | compiled only | compiled only | `core/volumes.rs`; ADR-149 | |
-| Bookmarks shared with the desktop | built | missing (silent) | missing (silent) | `places.rs` `bookmarks`, `bookmarks_file` | GTK's file only (a Mac's GTK programs share it; Windows' is Skwir's alone, `xdg::until_moved`); Finder's favorites and Quick Access are not read |
+| Bookmarks shared with the desktop | built | missing (silent) | missing (silent) | `places.rs` `bookmarks`, `bookmarks_file` | GTK's file only (a Mac's GTK programs share it; Windows' is Skwir's alone, kept with its settings, `folders::bookmarks`, moved from `~\.config\gtk-3.0` as Skwir starts until the next major release, 2026-12-12); Finder's favorites and Quick Access are not read |
 | Recent files place | built | compiled only | built | `platform/recent.rs` (`used`); `jump` | Mac: Spotlight's last used dates (MDQuery), as Finder's Recents, its tests for the full workflow's Mac job; Windows: the Recent folder's shortcuts, as Explorer's Recent files, read under Wine (2026-12-11), each read again only once written anew, off where the user's or an administrator's policy says; a list not read keeps what the place listed and says why (2026-12-12) |
 | Jump to a folder (zoxide) | built | compiled only | compiled only | `jump/zoxide.rs` | portable; zoxide never asked by a test |
 | A folder that is a place drawn as its place | built | compiled only | compiled only | `icons::PlaceIcons`, `system_icons::for_name` | issue #20 |

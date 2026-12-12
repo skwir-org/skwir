@@ -421,11 +421,12 @@ working in an area, also read that area's rules (see
   (ADR-035, 6): a caller off Linux answers its system's way. What stays
   every system's says why by its name: `xdg::type_database_dirs` (the
   type database), `xdg::tools` (git, bat, Helix, fish, rclone: tools
-  that keep `~/.config` on a Mac too), `xdg::until_moved` (Skwir's own
-  files kept as on Linux off Linux: Windows' bookmarks, a gap in
-  `docs/PORTING.md`, and the folder 0.9.3 kept what is installed in).
+  that keep `~/.config` on a Mac too), `xdg::until_moved` (where 0.9.3
+  kept Skwir's own files as on Linux off Linux: what is installed, and
+  Windows' bookmarks; moved from as Skwir starts, `folders::move_earlier`).
   What is installed into Skwir (plugins, packs, the map's places) is in
-  `folders::installed`, the system's folder.
+  `folders::installed`, the system's folder. Windows' bookmarks are
+  Skwir's own, kept with its settings (`folders::bookmarks`).
 - What a running skwir keeps for the session (sockets, markers, mount
   points) is in `skwir_core::folders::runtime`, which alone names it
   (its fallback where the session has no runtime folder too), and every

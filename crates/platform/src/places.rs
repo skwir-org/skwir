@@ -1254,7 +1254,8 @@ pub fn parse_user_dirs(text: &str, home: &Path) -> Vec<UserDir> {
         .collect()
 }
 
-/// GTK bookmarks from `~/.config/gtk-3.0/bookmarks`.
+/// GTK bookmarks from their file ([`bookmarks_file`]: GTK's
+/// `~/.config/gtk-3.0/bookmarks`, on Windows Skwir's own).
 pub fn bookmarks() -> Vec<Bookmark> {
     let Some(file) = bookmarks_file() else {
         return Vec::new();
@@ -1680,18 +1681,36 @@ pub fn edit_text(text: &str, edit: &BookmarkEdit) -> Option<(String, BookmarkEdi
 /// The GTK bookmarks file every file manager and file dialog on the desktop
 /// shares, as it is named (it may be a link). On a Mac, GTK's own, which
 /// the GTK programs there share (`GLib`'s configuration folder is XDG's on a
-/// Mac); on Windows, Skwir's alone, where earlier versions kept it. Neither
-/// is the list Finder's favorites or Explorer's Quick Access are: a gap
-/// (`docs/PORTING.md`, "Bookmarks shared with the desktop").
+/// Mac); on Windows, Skwir's alone, kept with its settings
+/// (`folders::bookmarks`; until 0.9.3 in Linux's folder for GTK's, moved
+/// from as Skwir starts). Neither is the list Finder's favorites or
+/// Explorer's Quick Access are: a gap (`docs/PORTING.md`, "Bookmarks shared
+/// with the desktop"). A test's own where it named one
+/// ([`keep_bookmarks_in`]).
 pub fn bookmarks_file() -> Option<PathBuf> {
+    if let Some(own) = OWN_BOOKMARKS.get() {
+        return Some(own.clone());
+    }
     #[cfg(target_os = "linux")]
-    let config = crate::xdg::config_home();
+    let file = crate::xdg::config_home().map(|config| config.join("gtk-3.0").join("bookmarks"));
     #[cfg(target_os = "macos")]
-    let config = crate::xdg::tools::config_home();
+    let file =
+        crate::xdg::tools::config_home().map(|config| config.join("gtk-3.0").join("bookmarks"));
     #[cfg(windows)]
-    let config = crate::xdg::until_moved::config_home();
-    Some(config?.join("gtk-3.0").join("bookmarks"))
+    let file = skwir_core::folders::bookmarks();
+    file
 }
+
+/// Keep the bookmarks in `file`, in place of the system's: a test's own,
+/// named before anything reads them, the test in a process of its own
+/// (nextest's). No variable moves Skwir's settings folder, where Windows'
+/// are kept, as `XDG_CONFIG_HOME` moves GTK's elsewhere.
+pub fn keep_bookmarks_in(file: PathBuf) {
+    let _ = OWN_BOOKMARKS.set(file);
+}
+
+/// The bookmarks file a test named ([`keep_bookmarks_in`]).
+static OWN_BOOKMARKS: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
 /// The folders to watch to see the bookmarks change: the file's own, and
 /// the one it points into when it is a link (a dotfile manager's), since

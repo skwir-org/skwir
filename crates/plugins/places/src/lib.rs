@@ -4228,12 +4228,11 @@ mod tests {
     /// and agents use them: every edit says what it did and its Undo
     /// (then Redo) takes it back.
     #[test]
-    #[allow(unsafe_code)]
     fn bookmarks_are_edited_through_commands_and_undone() {
         let tmp = tempfile::tempdir().unwrap();
-        // SAFETY: one test per process under nextest, set before the app
-        // starts any thread; the bookmarks file is then this test's own.
-        unsafe { std::env::set_var("XDG_CONFIG_HOME", tmp.path().join("config")) };
+        // This test's own bookmarks file: no variable moves Windows', kept
+        // with Skwir's settings.
+        skwir_platform::places::keep_bookmarks_in(tmp.path().join("config/gtk-3.0/bookmarks"));
         let a = tmp.path().join("it's 100% a folder");
         let b = tmp.path().join("Ünïcode b");
         std::fs::create_dir(&a).unwrap();
@@ -4358,12 +4357,11 @@ mod tests {
     /// and taken out as theirs are, by its address, each edit undone: the
     /// sidebar shows the file's order, and the file keeps it.
     #[test]
-    #[allow(unsafe_code)]
     fn a_remote_bookmark_is_renamed_and_moved_among_folders() {
         let tmp = tempfile::tempdir().unwrap();
-        // SAFETY: one test per process under nextest, set before the app
-        // starts any thread; the bookmarks file is then this test's own.
-        unsafe { std::env::set_var("XDG_CONFIG_HOME", tmp.path().join("config")) };
+        // This test's own bookmarks file: no variable moves Windows', kept
+        // with Skwir's settings.
+        skwir_platform::places::keep_bookmarks_in(tmp.path().join("config/gtk-3.0/bookmarks"));
         let a = tmp.path().join("a");
         std::fs::create_dir(&a).unwrap();
         let address = "sftp://me@example.com/home/me/Two%20Words";
@@ -4454,13 +4452,12 @@ mod tests {
     /// has not seen done. From the window's thread, it is written on a
     /// worker, and a refusal is said.
     #[test]
-    #[allow(unsafe_code)]
     fn a_bookmark_is_kept_when_its_command_returns_off_the_window() {
         let tmp = tempfile::tempdir().unwrap();
         let config = tmp.path().join("config");
-        // SAFETY: one test per process under nextest, set before the app
-        // starts any thread; the bookmarks file is then this test's own.
-        unsafe { std::env::set_var("XDG_CONFIG_HOME", &config) };
+        // This test's own bookmarks file: no variable moves Windows', kept
+        // with Skwir's settings.
+        skwir_platform::places::keep_bookmarks_in(config.join("gtk-3.0/bookmarks"));
         let file = tmp.path().join("notes, not a folder.txt");
         std::fs::write(&file, "x").unwrap();
         let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();

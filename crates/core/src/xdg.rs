@@ -163,10 +163,10 @@ pub mod tools {
 }
 
 /// The specification's folders off Linux, where Skwir kept files of its
-/// own as it does on Linux rather than in the system's folders: Windows'
-/// bookmarks, still (a gap of `docs/PORTING.md`, "Bookmarks shared with
-/// the desktop"); model packs, plugins from outside and the map's places
-/// in `~/.local/share/skwir` until 0.9.3, moved from there as Skwir starts
+/// own until 0.9.3 as it does on Linux rather than in the system's
+/// folders: model packs, plugins from outside and the map's places in
+/// `~/.local/share/skwir`; on Windows the bookmarks, in GTK's
+/// `~\.config\gtk-3.0`. Moved from there as Skwir starts
 /// (`folders::move_earlier`, until the next major release).
 #[cfg(not(target_os = "linux"))]
 pub mod until_moved {
