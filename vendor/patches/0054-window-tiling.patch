@@ -1,10 +1,10 @@
 0054 window-tiling: `Window::tiling` says which edges of the window meet another window or the screen's edge whoever draws its decorations: as the compositor configured it on Wayland (server-side decorations too, where `window_decorations` says none), every edge while maximized or on the whole screen elsewhere
 
 diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
-index 9798b71..1fdab79 100644
+index 1432b38..4b96bf3 100644
 --- a/crates/gpui/src/platform.rs
 +++ b/crates/gpui/src/platform.rs
-@@ -1429,6 +1429,16 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
+@@ -1438,6 +1438,16 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
      fn window_decorations(&self) -> Decorations {
          Decorations::Server
      }

@@ -1,10 +1,10 @@
 0046 active-drag-of: App::has_active_drag_of tells a drag by what it carries
 
 diff --git a/crates/gpui/src/app.rs b/crates/gpui/src/app.rs
-index 85e3a75..1efadb6 100644
+index 09a1468..169fe41 100644
 --- a/crates/gpui/src/app.rs
 +++ b/crates/gpui/src/app.rs
-@@ -3073,6 +3073,15 @@ impl App {
+@@ -3083,6 +3083,15 @@ impl App {
          self.active_drag.is_some()
      }
  

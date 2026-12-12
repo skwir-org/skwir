@@ -134,10 +134,10 @@ index c1d8dce..54344d8 100644
 +    }
  }
 diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
-index 83886c2..0db1070 100644
+index f44c2c3..fb06fc7 100644
 --- a/crates/gpui/src/platform.rs
 +++ b/crates/gpui/src/platform.rs
-@@ -1945,6 +1945,14 @@ pub trait PlatformAtlas {
+@@ -1954,6 +1954,14 @@ pub trait PlatformAtlas {
      ) -> Result<Option<AtlasTile>>;
      fn remove(&self, key: &AtlasKey);
  
@@ -152,7 +152,7 @@ index 83886c2..0db1070 100644
      #[cfg(any(test, feature = "test-support", feature = "bench-support"))]
      fn contains(&self, _key: &AtlasKey) -> bool {
          false
-@@ -3854,6 +3862,7 @@ mod atlas_tests {
+@@ -3863,6 +3871,7 @@ mod atlas_tests {
          AtlasKey::Image(RenderImageParams {
              image_id: crate::ImageId(image_id),
              frame_index: 0,

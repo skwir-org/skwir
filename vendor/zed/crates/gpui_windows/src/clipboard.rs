@@ -1,21 +1,35 @@
-use std::{borrow::Cow, sync::LazyLock};
+use std::{borrow::Cow, cell::Cell, mem::ManuallyDrop, sync::LazyLock};
 
 use anyhow::Result;
 use collections::FxHashMap;
 use itertools::Itertools;
 use windows::Win32::{
-    Foundation::{HANDLE, HGLOBAL, HWND},
+    Foundation::{
+        DATA_S_SAMEFORMATETC, DV_E_DVASPECT, DV_E_FORMATETC, DV_E_TYMED, E_NOTIMPL, E_OUTOFMEMORY,
+        E_POINTER, HANDLE, HGLOBAL, HWND, LPARAM, OLE_E_ADVISENOTSUPPORTED, S_OK, WPARAM,
+    },
     System::{
+        Com::{
+            DATADIR_GET, DVASPECT_CONTENT, FORMATETC, IAdviseSink, IDataObject, IDataObject_Impl,
+            IEnumFORMATETC, IEnumSTATDATA, STGMEDIUM, STGMEDIUM_0, TYMED_HGLOBAL,
+        },
         DataExchange::{
             CloseClipboard, CountClipboardFormats, EmptyClipboard, EnumClipboardFormats,
-            GetClipboardData, GetClipboardFormatNameW, GetClipboardOwner, OpenClipboard,
-            RegisterClipboardFormatW, SetClipboardData,
+            GetClipboardData, GetClipboardFormatNameW, OpenClipboard, RegisterClipboardFormatW,
+            SetClipboardData,
         },
         Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock},
-        Ole::{CF_DIB, CF_HDROP, CF_UNICODETEXT},
+        Ole::{
+            CF_DIB, CF_HDROP, CF_UNICODETEXT, OleFlushClipboard, OleGetClipboard, OleInitialize,
+            OleSetClipboard, OleUninitialize, ReleaseStgMedium,
+        },
+    },
+    UI::{
+        Shell::SHCreateStdEnumFmtEtc,
+        WindowsAndMessaging::{PostMessageW, WM_APP},
     },
 };
-use windows::core::{Owned, PCWSTR};
+use windows::core::{BOOL, HRESULT, Interface, Owned, PCWSTR, Ref, implement};
 
 use gpui::{
     ClipboardEntry, ClipboardFiles, ClipboardItem, ClipboardString, ExternalPaths, Image,
@@ -39,8 +53,28 @@ static CLIPBOARD_JPG_FORMAT: LazyLock<u32> =
 /// says it: a move for a cut.
 static PREFERRED_DROP_EFFECT: LazyLock<u32> =
     LazyLock::new(|| register_clipboard_format(windows::core::w!("Preferred DropEffect")));
+const DROPEFFECT_NONE: u32 = 0;
 const DROPEFFECT_COPY: u32 = 1;
 const DROPEFFECT_MOVE: u32 = 2;
+
+/// How a paste went, as the application that pasted files tells the one
+/// that put them on the clipboard (Microsoft's "Handling Delete-on-Paste
+/// Operations"): the paste is over, with the effect it had ("Paste
+/// Succeeded"); what it did itself ("Performed DropEffect": none for a move
+/// it made, a move where it copied them for their source to delete); and
+/// what the user saw ("Logical Performed DropEffect").
+static PASTE_SUCCEEDED: LazyLock<u32> =
+    LazyLock::new(|| register_clipboard_format(windows::core::w!("Paste Succeeded")));
+static PERFORMED_DROP_EFFECT: LazyLock<u32> =
+    LazyLock::new(|| register_clipboard_format(windows::core::w!("Performed DropEffect")));
+static LOGICAL_PERFORMED_DROP_EFFECT: LazyLock<u32> =
+    LazyLock::new(|| register_clipboard_format(windows::core::w!("Logical Performed DropEffect")));
+
+/// Posted to the window [`write_clipboard_files`] names once the
+/// application that pasted the files it put there, cut, said it moved them:
+/// `wparam` the write's number, `lparam` 1 where it copied them for this
+/// one to delete ("Performed DropEffect" a move), else 0.
+pub(crate) const WM_CLIPBOARD_FILES_PASTED: u32 = WM_APP + 0x99;
 
 static IMAGE_FORMATS_MAP: LazyLock<FxHashMap<u32, ImageFormat>> = LazyLock::new(|| {
     let mut map = FxHashMap::default();
@@ -134,29 +168,304 @@ pub(crate) fn read_from_clipboard() -> Option<ClipboardItem> {
 
 /// Puts `files` on the clipboard as Explorer does: their paths (`CF_HDROP`),
 /// what a paste does to them ("Preferred DropEffect", a move for a cut),
-/// and `text` for the applications that take text. The clipboard is opened
-/// for `owner`, which owns it once emptied: it holds them while `owner` does
-/// ([`clipboard_owned_by`]). Returns whether they were put there.
-pub(crate) fn write_clipboard_files(files: &ClipboardFiles, text: String, owner: HWND) -> bool {
-    let Some(_clip) = ClipboardGuard::open_for(Some(owner)) else {
-        return false;
+/// and `text` for the applications that take text, as a data object of
+/// this application's (OLE's clipboard, `OleSetClipboard`), as Explorer's
+/// are: each format is given as a reader asks for it, by OLE's window on
+/// this thread, which must hand its messages on; and the application that
+/// pastes them can say how its paste went. A cut it moved is said to
+/// `told` ([`WM_CLIPBOARD_FILES_PASTED`], with `written`, this write's
+/// number). The clipboard holds them while it holds the object
+/// ([`clipboard_holds`]). `None` where they could not be put there
+/// (another program holding the clipboard). On a thread OLE started on.
+pub(crate) fn write_clipboard_files(
+    files: &ClipboardFiles,
+    text: &str,
+    told: HWND,
+    written: usize,
+) -> Option<IDataObject> {
+    let effect = if files.cut {
+        DROPEFFECT_MOVE
+    } else {
+        DROPEFFECT_COPY
     };
-    let result: Result<()> = (|| {
-        unsafe { EmptyClipboard()? };
-        set_clipboard_bytes(&drop_files(&files.paths), CF_HDROP.0 as u32)?;
-        let effect = if files.cut {
-            DROPEFFECT_MOVE
-        } else {
-            DROPEFFECT_COPY
-        };
-        set_clipboard_bytes(&effect.to_ne_bytes(), *PREFERRED_DROP_EFFECT)?;
-        write_string(&ClipboardString::new(text))
-    })();
-    if let Err(e) = result {
-        log::error!("Failed to write files to clipboard: {e}");
-        return false;
+    // CF_UNICODETEXT ends with a NUL: one within is a space, as gpui's text.
+    let text: Vec<u8> = text
+        .replace('\0', " ")
+        .encode_utf16()
+        .chain([0])
+        .flat_map(u16::to_ne_bytes)
+        .collect();
+    let object: IDataObject = FilesObject {
+        formats: vec![
+            (CF_HDROP.0 as u32, drop_files(&files.paths)),
+            (*PREFERRED_DROP_EFFECT, effect.to_ne_bytes().to_vec()),
+            (CF_UNICODETEXT.0 as u32, text),
+        ],
+        cut: files.cut,
+        told,
+        written,
+        copied: Cell::new(false),
     }
-    true
+    .into();
+    match unsafe { OleSetClipboard(&object) } {
+        Ok(()) => Some(object),
+        Err(e) => {
+            log::error!("Failed to write files to clipboard: {e}");
+            None
+        }
+    }
+}
+
+/// Files this application put on the clipboard ([`write_clipboard_files`]):
+/// each format's bytes, given as a reader asks; and what the application
+/// that pastes them says of its paste (`SetData`). Called on the thread
+/// that wrote the clipboard, another program's calls marshalled there.
+#[implement(IDataObject, Agile = false)]
+struct FilesObject {
+    /// Each format offered, by its number, with its bytes.
+    formats: Vec<(u32, Vec<u8>)>,
+    cut: bool,
+    /// The window told of a cut pasted, and the write's number.
+    told: HWND,
+    written: usize,
+    /// Whether the application that pasted them said it copied them, for
+    /// this one to delete ("Performed DropEffect" a move).
+    copied: Cell<bool>,
+}
+
+impl FilesObject {
+    /// The bytes of `format`, where it is one offered, as a block of memory.
+    fn offered(&self, format: &FORMATETC) -> std::result::Result<&[u8], HRESULT> {
+        let Some((_, bytes)) = self
+            .formats
+            .iter()
+            .find(|(number, _)| *number == u32::from(format.cfFormat))
+        else {
+            return Err(DV_E_FORMATETC);
+        };
+        if format.dwAspect != DVASPECT_CONTENT.0 {
+            return Err(DV_E_DVASPECT);
+        }
+        if format.tymed & TYMED_HGLOBAL.0 as u32 == 0 {
+            return Err(DV_E_TYMED);
+        }
+        Ok(bytes)
+    }
+}
+
+impl IDataObject_Impl for FilesObject_Impl {
+    fn GetData(&self, format: *const FORMATETC) -> windows::core::Result<STGMEDIUM> {
+        let format = unsafe { format.as_ref() }.ok_or(E_POINTER)?;
+        global_medium(self.offered(format)?)
+    }
+
+    fn GetDataHere(&self, _: *const FORMATETC, _: *mut STGMEDIUM) -> windows::core::Result<()> {
+        Err(E_NOTIMPL.into())
+    }
+
+    fn QueryGetData(&self, format: *const FORMATETC) -> HRESULT {
+        match unsafe { format.as_ref() } {
+            Some(format) => self
+                .offered(format)
+                .map_or_else(|refused| refused, |_| S_OK),
+            None => E_POINTER,
+        }
+    }
+
+    fn GetCanonicalFormatEtc(&self, asked: *const FORMATETC, canonical: *mut FORMATETC) -> HRESULT {
+        // No rendering is for a device: the canonical format is the one
+        // asked, for none.
+        match unsafe { (asked.as_ref(), canonical.as_mut()) } {
+            (Some(asked), Some(canonical)) => {
+                *canonical = FORMATETC {
+                    ptd: std::ptr::null_mut(),
+                    ..*asked
+                };
+                DATA_S_SAMEFORMATETC
+            }
+            _ => E_POINTER,
+        }
+    }
+
+    /// What the application that pasted them says of its paste. A format
+    /// another says (a drag's) is taken and left.
+    fn SetData(
+        &self,
+        format: *const FORMATETC,
+        medium: *const STGMEDIUM,
+        release: BOOL,
+    ) -> windows::core::Result<()> {
+        let (Some(format), Some(medium)) = (unsafe { format.as_ref() }, unsafe { medium.as_ref() })
+        else {
+            return Err(E_POINTER.into());
+        };
+        let effect = (medium.tymed == TYMED_HGLOBAL.0 as u32)
+            .then(|| {
+                let locked = LockedGlobal::lock(unsafe { medium.u.hGlobal })?;
+                Some(u32::from_ne_bytes(
+                    locked.as_bytes().get(..4)?.try_into().ok()?,
+                ))
+            })
+            .flatten();
+        if release.as_bool() {
+            // Given: this object frees it, once read.
+            unsafe { ReleaseStgMedium(std::ptr::from_ref(medium).cast_mut()) };
+        }
+        let format = u32::from(format.cfFormat);
+        match effect {
+            Some(effect) if format == *PERFORMED_DROP_EFFECT => {
+                self.copied.set(effect & DROPEFFECT_MOVE != 0);
+            }
+            Some(effect)
+                if format == *PASTE_SUCCEEDED && self.cut && effect & DROPEFFECT_MOVE != 0 =>
+            {
+                // Told on the window's own turn: the call may come in the
+                // middle of anything this thread does.
+                unsafe {
+                    PostMessageW(
+                        Some(self.told),
+                        WM_CLIPBOARD_FILES_PASTED,
+                        WPARAM(self.written),
+                        LPARAM(isize::from(self.copied.get())),
+                    )
+                }?;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn EnumFormatEtc(&self, direction: u32) -> windows::core::Result<IEnumFORMATETC> {
+        if direction != DATADIR_GET.0 as u32 {
+            return Err(E_NOTIMPL.into());
+        }
+        let formats: Vec<FORMATETC> = self
+            .formats
+            .iter()
+            .map(|(number, _)| FORMATETC {
+                cfFormat: *number as u16,
+                ptd: std::ptr::null_mut(),
+                dwAspect: DVASPECT_CONTENT.0,
+                lindex: -1,
+                tymed: TYMED_HGLOBAL.0 as u32,
+            })
+            .collect();
+        unsafe { SHCreateStdEnumFmtEtc(&formats) }
+    }
+
+    fn DAdvise(
+        &self,
+        _: *const FORMATETC,
+        _: u32,
+        _: Ref<IAdviseSink>,
+    ) -> windows::core::Result<u32> {
+        Err(OLE_E_ADVISENOTSUPPORTED.into())
+    }
+
+    fn DUnadvise(&self, _: u32) -> windows::core::Result<()> {
+        Err(OLE_E_ADVISENOTSUPPORTED.into())
+    }
+
+    fn EnumDAdvise(&self) -> windows::core::Result<IEnumSTATDATA> {
+        Err(OLE_E_ADVISENOTSUPPORTED.into())
+    }
+}
+
+/// `bytes` in a block of memory of its own, given whole to who asked.
+fn global_medium(bytes: &[u8]) -> windows::core::Result<STGMEDIUM> {
+    unsafe {
+        let global = Owned::new(GlobalAlloc(GMEM_MOVEABLE, bytes.len().max(1))?);
+        let at = GlobalLock(*global);
+        if at.is_null() {
+            return Err(E_OUTOFMEMORY.into());
+        }
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), at.cast::<u8>(), bytes.len());
+        let _ = GlobalUnlock(*global);
+        let given = *global;
+        // The medium's now: whoever takes it frees it.
+        std::mem::forget(global);
+        Ok(STGMEDIUM {
+            tymed: TYMED_HGLOBAL.0 as u32,
+            u: STGMEDIUM_0 { hGlobal: given },
+            pUnkForRelease: ManuallyDrop::new(None),
+        })
+    }
+}
+
+/// Tells the application that put `paths` on the clipboard, cut, that this
+/// one moved them, as Explorer tells it as it pastes a cut (Microsoft's
+/// delete-on-paste): it moved them itself ("Performed DropEffect" none:
+/// nothing is left to delete), the user saw a move ("Logical Performed
+/// DropEffect"), and the paste is over ("Paste Succeeded" a move), so that
+/// application forgets its cut. Only while the clipboard holds those
+/// files still, cut: what another put there since is told nothing. Whether
+/// it was told. OLE is started on this thread for the call alone: a thread
+/// of its own, which waits for that application's answers.
+pub(crate) fn tell_clipboard_files_moved(
+    paths: &[std::path::PathBuf],
+) -> windows::core::Result<bool> {
+    unsafe { OleInitialize(None)? };
+    // An error keeps what COM said of it (`IErrorInfo`), let go of here,
+    // before COM ends on this thread.
+    let told = told_moved(paths).map_err(|e| windows::core::Error::from_hresult(e.code()));
+    unsafe { OleUninitialize() };
+    told
+}
+
+fn told_moved(paths: &[std::path::PathBuf]) -> windows::core::Result<bool> {
+    let object = unsafe { OleGetClipboard()? };
+    let held = data_of(&object, CF_HDROP.0 as u32).map(|list| paths_in(&list));
+    let effect = data_of(&object, *PREFERRED_DROP_EFFECT)
+        .and_then(|effect| Some(u32::from_ne_bytes(effect.get(..4)?.try_into().ok()?)));
+    if held.as_deref() != Some(paths) || !effect.is_some_and(|effect| effect & DROPEFFECT_MOVE != 0)
+    {
+        return Ok(false);
+    }
+    // As the steps are ordered; one that takes neither of the first two is
+    // still told the paste is over.
+    let _ = say_effect(&object, *PERFORMED_DROP_EFFECT, DROPEFFECT_NONE);
+    let _ = say_effect(&object, *LOGICAL_PERFORMED_DROP_EFFECT, DROPEFFECT_MOVE);
+    say_effect(&object, *PASTE_SUCCEEDED, DROPEFFECT_MOVE)?;
+    Ok(true)
+}
+
+/// The bytes `object` gives for `format`, in a block of memory.
+fn data_of(object: &IDataObject, format: u32) -> Option<Vec<u8>> {
+    let asked = FORMATETC {
+        cfFormat: format as u16,
+        ptd: std::ptr::null_mut(),
+        dwAspect: DVASPECT_CONTENT.0,
+        lindex: -1,
+        tymed: TYMED_HGLOBAL.0 as u32,
+    };
+    let mut medium = unsafe { object.GetData(&asked) }.ok()?;
+    let bytes = (medium.tymed == TYMED_HGLOBAL.0 as u32)
+        .then(|| {
+            Some(
+                LockedGlobal::lock(unsafe { medium.u.hGlobal })?
+                    .as_bytes()
+                    .to_vec(),
+            )
+        })
+        .flatten();
+    unsafe { ReleaseStgMedium(&mut medium) };
+    bytes
+}
+
+/// Says `effect` as `format` to `object` (`SetData`), the medium kept
+/// here and freed once said.
+fn say_effect(object: &IDataObject, format: u32, effect: u32) -> windows::core::Result<()> {
+    let said = FORMATETC {
+        cfFormat: format as u16,
+        ptd: std::ptr::null_mut(),
+        dwAspect: DVASPECT_CONTENT.0,
+        lindex: -1,
+        tymed: TYMED_HGLOBAL.0 as u32,
+    };
+    let mut medium = global_medium(&effect.to_ne_bytes())?;
+    let result = unsafe { object.SetData(&said, &medium, false) };
+    unsafe { ReleaseStgMedium(&mut medium) };
+    result
 }
 
 /// `paths` as `CF_HDROP` holds them: a `DROPFILES` header, then each path
@@ -290,33 +599,47 @@ fn ansi_to_wide(name: &[u8]) -> Vec<u16> {
     wide
 }
 
-/// Whether `owner` owns the clipboard: what it put there is there still.
-/// Whoever empties the clipboard owns it from then on (`EmptyClipboard`),
-/// the window it was opened for or none, so another application's write,
-/// or this one's without a window (gpui's text), takes it from `owner`.
-/// The owner is set while the clipboard is held, where its sequence number
-/// is not: read once it is closed, the number could be another
-/// application's already, and whether it moves as each change is made or
-/// as the clipboard is closed (as Wine moves it) is not said.
-pub(crate) fn clipboard_owned_by(owner: HWND) -> bool {
-    unsafe { GetClipboardOwner() }.is_ok_and(|now| now == owner)
+/// Whether the clipboard holds `object` still (`OleIsCurrentClipboard`):
+/// whoever empties the clipboard (another application's write, or this
+/// one's text, which has no data object) takes it away, and OLE lets go of
+/// it.
+pub(crate) fn clipboard_holds(object: &IDataObject) -> bool {
+    // The windows crate's answer takes S_FALSE ("not on the clipboard") for
+    // a success: asked as it is.
+    windows_core::link!("ole32.dll" "system" fn OleIsCurrentClipboard(pdataobj: *mut core::ffi::c_void) -> HRESULT);
+    let answer = unsafe { OleIsCurrentClipboard(object.as_raw()) };
+    answer == S_OK
 }
 
-/// Empties the clipboard while `owner` owns it: what another application
-/// put there since stays. False where the clipboard could not be opened
-/// (another program, or this one's reading on another thread, holding it),
-/// to be tried again: said by the answer, not logged at each try.
-pub(crate) fn empty_clipboard_files_of(owner: HWND) -> bool {
-    if unsafe { OpenClipboard(Some(owner)) }.is_err() {
+/// Empties the clipboard while it holds `object`: what another application
+/// put there since stays. The clipboard is held meanwhile, opened for
+/// `opener`, so none writes between the look and the emptying. False where
+/// it could not be opened (another program, or this one's reading on
+/// another thread, holding it), to be tried again: said by the answer, not
+/// logged at each try.
+pub(crate) fn empty_clipboard_files_of(opener: HWND, object: &IDataObject) -> bool {
+    if unsafe { OpenClipboard(Some(opener)) }.is_err() {
         return false;
     }
     let _clip = ClipboardGuard;
-    if clipboard_owned_by(owner)
+    if clipboard_holds(object)
         && let Err(e) = unsafe { EmptyClipboard() }
     {
         log::error!("Failed to empty clipboard: {e}");
     }
     true
+}
+
+/// Leaves the files of `object` on the clipboard as data of their own
+/// (`OleFlushClipboard`), where it holds them still, as this application
+/// ends: they stay there after it, as Explorer's do, and no paste can say
+/// how it went any more.
+pub(crate) fn flush_clipboard_files(object: &IDataObject) {
+    if clipboard_holds(object)
+        && let Err(e) = unsafe { OleFlushClipboard() }
+    {
+        log::error!("Failed to leave files on the clipboard: {e}");
+    }
 }
 
 fn set_clipboard_bytes<T>(data: &[T], format: u32) -> Result<()> {
@@ -576,47 +899,51 @@ mod clipboard_files_tests {
     use std::os::windows::ffi::OsStringExt as _;
     use std::path::PathBuf;
     use std::rc::Rc;
-    use std::sync::{Mutex, MutexGuard, PoisonError};
     use std::time::{Duration, Instant};
 
     use gpui::Platform as _;
 
     use super::*;
 
-    /// The clipboard is the system's: the tests that use it take turns, or
-    /// they would take it from each other.
-    static CLIPBOARD: Mutex<()> = Mutex::new(());
-
-    fn clipboard() -> MutexGuard<'static, ()> {
-        CLIPBOARD.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// This thread's messages handed on (the platform window's among them)
-    /// until `done`, for five seconds at most; whether it was.
+    /// This thread's messages handed on (the platform window's and OLE's
+    /// among them) until `done`, for five seconds at most; whether it was.
     fn messages_until(done: impl Fn() -> bool) -> bool {
-        use windows::Win32::UI::WindowsAndMessaging::{
-            DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, TranslateMessage,
-        };
         let deadline = Instant::now() + Duration::from_secs(5);
         while !done() {
             if Instant::now() >= deadline {
                 return false;
             }
-            let mut message = MSG::default();
-            while unsafe { PeekMessageW(&mut message, None, 0, 0, PM_REMOVE) }.as_bool() {
-                unsafe {
-                    let _ = TranslateMessage(&message);
-                    DispatchMessageW(&message);
-                }
-            }
+            messages();
             std::thread::sleep(Duration::from_millis(10));
         }
         true
     }
 
-    /// A window of the test's own to own the clipboard, as the platform's
-    /// does: a message-only one.
-    fn owner() -> HWND {
+    /// This thread's messages handed on for `time`.
+    fn messages_for(time: Duration) {
+        let until = Instant::now() + time;
+        while Instant::now() < until {
+            messages();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn messages() {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, TranslateMessage,
+        };
+        let mut message = MSG::default();
+        while unsafe { PeekMessageW(&mut message, None, 0, 0, PM_REMOVE) }.as_bool() {
+            unsafe {
+                let _ = TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+        }
+    }
+
+    /// A window of the test's own, another application's as it writes the
+    /// clipboard: a message-only one.
+    fn another() -> HWND {
         use windows::Win32::UI::WindowsAndMessaging::{
             CreateWindowExW, HWND_MESSAGE, WINDOW_EX_STYLE, WINDOW_STYLE,
         };
@@ -639,10 +966,36 @@ mod clipboard_files_tests {
         .expect("a window")
     }
 
+    /// Whether this runs under Wine, whose `ntdll` says its version.
+    fn under_wine() -> bool {
+        use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+        let ntdll = unsafe { GetModuleHandleW(windows::core::w!("ntdll.dll")) };
+        ntdll.is_ok_and(|ntdll| {
+            unsafe { GetProcAddress(ntdll, windows::core::s!("wine_get_version")) }.is_some()
+        })
+    }
+
+    /// `paths` told moved ([`tell_clipboard_files_moved`]) from a thread of
+    /// its own, as the platform tells it, this thread's messages handed on
+    /// meanwhile: the clipboard's data object is this thread's.
+    fn told_moved_elsewhere(paths: &[PathBuf]) -> windows::core::Result<bool> {
+        let paths = paths.to_vec();
+        let telling = std::thread::spawn(move || tell_clipboard_files_moved(&paths));
+        assert!(messages_until(|| telling.is_finished()), "never told");
+        telling.join().expect("told")
+    }
+
+    /// One test, on one thread: the clipboard is the system's, and OLE's
+    /// window, which gives what the platform put there as it is asked, is
+    /// the thread's that first wrote it (Wine keeps one a process).
     #[test]
-    fn clipboard_files_come_back_as_they_were_put_there() {
-        let _clipboard = clipboard();
-        let owner = owner();
+    fn clipboard_files_come_back_and_go_as_the_platform_hears() {
+        let platform = crate::WindowsPlatform::new(true).expect("a platform");
+        let gone = Rc::new(Cell::new(false));
+        platform.on_clipboard_files_gone(Box::new({
+            let gone = gone.clone();
+            move || gone.set(true)
+        }));
         // A name Windows keeps that is no Unicode: an unpaired surrogate.
         let mut odd: Vec<u16> = r"C:\data\odd ".encode_utf16().collect();
         odd.push(0xD800);
@@ -651,36 +1004,126 @@ mod clipboard_files_tests {
             PathBuf::from("C:\\data\\l’été ✓"),
             PathBuf::from(OsString::from_wide(&odd)),
         ];
+
+        // Copied, then cut: read back as they were put there, with the text,
+        // and emptied as the platform's.
         for cut in [false, true] {
             let files = ClipboardFiles {
                 paths: paths.clone(),
                 cut,
                 ..ClipboardFiles::default()
             };
-            assert!(write_clipboard_files(&files, "the paths".into(), owner));
-            assert!(clipboard_owned_by(owner));
+            platform.write_files_to_clipboard(files.clone(), "the paths".into());
+            let object = platform.clipboard_object().expect("put there");
+            assert!(clipboard_holds(&object));
             assert_eq!(read_clipboard_files(), Some(files));
             let item = read_from_clipboard().expect("the clipboard holds them");
             assert_eq!(item.text().as_deref(), Some("the paths"));
-            // Read, it is still the owner's, and emptied as its.
-            assert!(clipboard_owned_by(owner));
-            empty_clipboard_files_of(owner);
+            assert!(clipboard_holds(&object));
+            platform.clear_clipboard_files();
+            assert!(!clipboard_holds(&object));
             assert_eq!(read_clipboard_files(), None);
         }
+        messages_for(Duration::from_millis(100));
+        assert!(!gone.get(), "emptied, not taken by another");
 
-        // Another application's write (here gpui's text, put there with no
-        // window) takes the clipboard from the owner: what it put there
-        // stays.
-        let files = ClipboardFiles {
-            paths,
+        let cut = ClipboardFiles {
+            paths: paths.clone(),
+            cut: true,
             ..ClipboardFiles::default()
         };
-        assert!(write_clipboard_files(&files, "the paths".into(), owner));
-        write_to_clipboard(ClipboardItem::new_string("another's".into()));
-        assert!(!clipboard_owned_by(owner));
-        empty_clipboard_files_of(owner);
+        // Another window writes the clipboard: said gone (the listener's
+        // message handled), and what it wrote stays. So does gpui's text,
+        // written with no window.
+        platform.write_files_to_clipboard(cut.clone(), "the paths".into());
+        {
+            let _clip = ClipboardGuard::open_for(Some(another())).expect("the clipboard");
+            unsafe { EmptyClipboard() }.expect("emptied");
+            write_string(&ClipboardString::new("another's".into())).expect("written");
+        }
+        assert!(messages_until(|| gone.get()), "never said gone");
         let item = read_from_clipboard().expect("another's text stays");
         assert_eq!(item.text().as_deref(), Some("another's"));
+        gone.set(false);
+        platform.write_files_to_clipboard(cut.clone(), "the paths".into());
+        write_to_clipboard(ClipboardItem::new_string("gpui's".into()));
+        assert!(messages_until(|| gone.get()), "never said gone");
+
+        // Cleared while another thread holds the clipboard open: tried
+        // again once it lets go.
+        gone.set(false);
+        platform.write_files_to_clipboard(cut.clone(), "the paths".into());
+        assert_eq!(read_clipboard_files(), Some(cut.clone()));
+        let (opened, open) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let holder = std::thread::spawn(move || {
+            unsafe { OpenClipboard(None) }.expect("held");
+            opened.send(()).unwrap();
+            let _ = released.recv();
+            unsafe { CloseClipboard() }.expect("let go");
+        });
+        open.recv().unwrap();
+        platform.clear_clipboard_files();
+        release.send(()).unwrap();
+        holder.join().unwrap();
+        assert!(
+            messages_until(|| read_clipboard_files().is_none()),
+            "never emptied"
+        );
+        assert!(!gone.get(), "emptied, not taken by another");
+
+        // Pasted as a move, as Explorer says it (another program's calls
+        // come to this thread, OLE's): the cut is over, the clipboard
+        // emptied of it. A paste said a copy is no news, nor one said of an
+        // earlier write, nor one of files copied.
+        platform.write_files_to_clipboard(cut.clone(), "the paths".into());
+        let earlier = platform.clipboard_object().expect("put there");
+        platform.write_files_to_clipboard(cut.clone(), "the paths".into());
+        let object = platform.clipboard_object().expect("put there");
+        say_effect(&object, *PASTE_SUCCEEDED, DROPEFFECT_COPY).expect("said");
+        say_effect(&earlier, *PASTE_SUCCEEDED, DROPEFFECT_MOVE).expect("said");
+        messages_for(Duration::from_millis(200));
+        assert!(!gone.get(), "no move said of these");
+        assert_eq!(read_clipboard_files(), Some(cut.clone()));
+        say_effect(&object, *PERFORMED_DROP_EFFECT, DROPEFFECT_NONE).expect("said");
+        say_effect(&object, *LOGICAL_PERFORMED_DROP_EFFECT, DROPEFFECT_MOVE).expect("said");
+        say_effect(&object, *PASTE_SUCCEEDED, DROPEFFECT_MOVE).expect("said");
+        assert!(messages_until(|| gone.get()), "the cut never ended");
+        assert_eq!(read_clipboard_files(), None);
+        gone.set(false);
+        let copied = ClipboardFiles {
+            cut: false,
+            ..cut.clone()
+        };
+        platform.write_files_to_clipboard(copied.clone(), "the paths".into());
+        let object = platform.clipboard_object().expect("put there");
+        say_effect(&object, *PASTE_SUCCEEDED, DROPEFFECT_MOVE).expect("said");
+        messages_for(Duration::from_millis(200));
+        assert!(!gone.get(), "a copy pasted ends nothing");
+        assert_eq!(read_clipboard_files(), Some(copied));
+
+        // This platform telling another application it moved the files it
+        // cut, through OLE's clipboard, from a thread of its own: other
+        // files are not told; those there are, where the clipboard's object
+        // takes what is said to it. Wine's (`OleGetClipboard`'s) takes
+        // nothing (`SetData` is not implemented there), so only Windows
+        // tells the files' application: under Wine the answer is that.
+        platform.write_files_to_clipboard(cut.clone(), "the paths".into());
+        assert_eq!(
+            told_moved_elsewhere(&[PathBuf::from(r"C:\data\another.txt")]),
+            Ok(false)
+        );
+        let told = told_moved_elsewhere(&cut.paths);
+        if under_wine() {
+            assert_eq!(told.map_err(|e| e.code()), Err(E_NOTIMPL));
+            messages_for(Duration::from_millis(200));
+            assert!(!gone.get());
+        } else {
+            assert_eq!(told, Ok(true));
+            assert!(messages_until(|| gone.get()), "the cut never ended");
+            assert_eq!(read_clipboard_files(), None);
+        }
+        gone.set(false);
 
         // A list that names no file is none.
         {
@@ -699,7 +1142,7 @@ mod clipboard_files_tests {
             paths: many,
             ..ClipboardFiles::default()
         };
-        assert!(write_clipboard_files(&files, String::new(), owner));
+        platform.write_files_to_clipboard(files.clone(), String::new());
         let asked = Instant::now();
         assert_eq!(read_clipboard_files(), Some(files.clone()));
         assert!(
@@ -721,8 +1164,17 @@ mod clipboard_files_tests {
             _ => None,
         });
         assert_eq!(read, Some(files.paths));
-        assert!(empty_clipboard_files_of(owner));
-        assert_eq!(read_clipboard_files(), None);
+
+        // Left on the clipboard as data of their own as the platform ends.
+        let files = ClipboardFiles {
+            paths,
+            ..ClipboardFiles::default()
+        };
+        platform.write_files_to_clipboard(files.clone(), "the paths".into());
+        drop(platform);
+        assert_eq!(read_clipboard_files(), Some(files));
+        let _clip = ClipboardGuard::open().expect("the clipboard");
+        unsafe { EmptyClipboard() }.expect("emptied");
     }
 
     /// A drag's files (`DragEnter`'s `CF_HDROP`) are read at once, whatever
@@ -751,61 +1203,6 @@ mod clipboard_files_tests {
             "read in {:?}",
             asked.elapsed()
         );
-    }
-
-    /// The platform's own: its files are said gone once another window
-    /// writes the clipboard (the listener's message handled); and emptied
-    /// once the clipboard, held open by another when asked, is let go.
-    #[test]
-    fn clipboard_files_are_said_gone_and_emptied_as_the_platform_hears() {
-        let _clipboard = clipboard();
-        let platform = crate::WindowsPlatform::new(true).expect("a platform");
-        let gone = Rc::new(Cell::new(false));
-        platform.on_clipboard_files_gone(Box::new({
-            let gone = gone.clone();
-            move || gone.set(true)
-        }));
-        let files = ClipboardFiles {
-            paths: vec![PathBuf::from(r"C:\data\l’été ☂.txt")],
-            cut: true,
-            ..ClipboardFiles::default()
-        };
-
-        // Another window writes the clipboard: said gone.
-        platform.write_files_to_clipboard(files.clone(), "the paths".into());
-        assert!(messages_until(|| read_clipboard_files().is_some()));
-        let other = owner();
-        {
-            let _clip = ClipboardGuard::open_for(Some(other)).expect("the clipboard");
-            unsafe { EmptyClipboard() }.expect("emptied");
-            write_string(&ClipboardString::new("another's".into())).expect("written");
-        }
-        assert!(messages_until(|| gone.get()), "never said gone");
-        let item = read_from_clipboard().expect("another's text stays");
-        assert_eq!(item.text().as_deref(), Some("another's"));
-
-        // Cleared while another thread holds the clipboard open: tried
-        // again once it lets go.
-        gone.set(false);
-        platform.write_files_to_clipboard(files.clone(), "the paths".into());
-        assert_eq!(read_clipboard_files(), Some(files));
-        let (opened, open) = std::sync::mpsc::channel();
-        let (release, released) = std::sync::mpsc::channel::<()>();
-        let holder = std::thread::spawn(move || {
-            unsafe { OpenClipboard(None) }.expect("held");
-            opened.send(()).unwrap();
-            let _ = released.recv();
-            unsafe { CloseClipboard() }.expect("let go");
-        });
-        open.recv().unwrap();
-        platform.clear_clipboard_files();
-        release.send(()).unwrap();
-        holder.join().unwrap();
-        assert!(
-            messages_until(|| read_clipboard_files().is_none()),
-            "never emptied"
-        );
-        assert!(!gone.get(), "emptied, not taken by another");
     }
 
     /// A `DROPFILES` block in UTF-16 or in the system's code page, each name

@@ -1,7 +1,7 @@
 0024 clipboard-files + 0021 x11-clipboard-sends-in-pieces: files on the Linux clipboard (Wayland, X11), INCR sending
 
 diff --git a/crates/gpui/src/app.rs b/crates/gpui/src/app.rs
-index be2c315..39f0516 100644
+index be2c315..a2e9874 100644
 --- a/crates/gpui/src/app.rs
 +++ b/crates/gpui/src/app.rs
 @@ -879,6 +879,7 @@ pub struct App {
@@ -48,7 +48,7 @@ index be2c315..39f0516 100644
          platform.on_thermal_state_change(Box::new({
              let app = Rc::downgrade(&app);
              move || {
-@@ -1842,6 +1865,41 @@ impl App {
+@@ -1842,6 +1865,51 @@ impl App {
          self.platform.write_to_clipboard(item)
      }
  
@@ -74,9 +74,19 @@ index be2c315..39f0516 100644
 +        self.platform.clear_clipboard_files()
 +    }
 +
++    /// Tells the application that put `files` on the platform clipboard,
++    /// cut, that this one moved them, where the platform has a way
++    /// (Windows: "Paste Succeeded", as Explorer tells it), so it forgets
++    /// its cut. Nothing where the clipboard holds other files now, or where
++    /// unsupported.
++    pub fn clipboard_files_moved(&self, files: crate::ClipboardFiles) {
++        self.platform.clipboard_files_moved(files)
++    }
++
 +    /// Invokes a handler once the files this application put on the
 +    /// clipboard are no longer there: another application copied
-+    /// something, or this one did. Never where unsupported.
++    /// something, or this one did, or (Windows) another pasted them, cut,
++    /// as a move, which ends the cut. Never where unsupported.
 +    pub fn on_clipboard_files_gone<F>(&self, mut callback: F) -> Subscription
 +    where
 +        F: 'static + FnMut(&mut App),
@@ -91,10 +101,10 @@ index be2c315..39f0516 100644
      /// Only available on Linux.
      #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
-index b539632..00b8027 100644
+index b539632..004d7b3 100644
 --- a/crates/gpui/src/platform.rs
 +++ b/crates/gpui/src/platform.rs
-@@ -598,6 +598,31 @@ pub trait Platform: 'static {
+@@ -598,6 +598,40 @@ pub trait Platform: 'static {
          Task::ready(Ok(self.read_from_clipboard()))
      }
  
@@ -115,10 +125,19 @@ index b539632..00b8027 100644
 +    /// Empty the clipboard if it still holds the files this application
 +    /// put there.
 +    fn clear_clipboard_files(&self) {}
++    /// Tell the application that put `files` on the clipboard, cut, that
++    /// this one moved them, where the platform has a way (Windows: "Paste
++    /// Succeeded", as Explorer tells it), so it forgets its cut. Nothing
++    /// where the clipboard holds other files now, or where unsupported.
++    fn clipboard_files_moved(&self, files: ClipboardFiles) {
++        let _ = files;
++    }
 +    /// Call `callback` when the files this application put on the clipboard
 +    /// are no longer there: another application copied something, or this
-+    /// one did. It may be called while the application is being updated:
-+    /// it must only schedule work. Where unsupported, never called.
++    /// one did, or (Windows) another pasted them, cut, as a move, which
++    /// ends the cut. It may be called while the application is being
++    /// updated: it must only schedule work. Where unsupported, never
++    /// called.
 +    fn on_clipboard_files_gone(&self, callback: Box<dyn FnMut()>) {
 +        let _ = callback;
 +    }
@@ -126,7 +145,7 @@ index b539632..00b8027 100644
      #[cfg(any(target_os = "linux", target_os = "freebsd"))]
      fn read_from_primary(&self) -> Option<ClipboardItem>;
      #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-@@ -3093,6 +3118,23 @@ pub enum CursorStyle {
+@@ -3093,6 +3127,23 @@ pub enum CursorStyle {
      ContextualMenu,
  }
  

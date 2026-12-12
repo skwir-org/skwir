@@ -622,10 +622,19 @@ pub trait Platform: 'static {
     /// Empty the clipboard if it still holds the files this application
     /// put there.
     fn clear_clipboard_files(&self) {}
+    /// Tell the application that put `files` on the clipboard, cut, that
+    /// this one moved them, where the platform has a way (Windows: "Paste
+    /// Succeeded", as Explorer tells it), so it forgets its cut. Nothing
+    /// where the clipboard holds other files now, or where unsupported.
+    fn clipboard_files_moved(&self, files: ClipboardFiles) {
+        let _ = files;
+    }
     /// Call `callback` when the files this application put on the clipboard
     /// are no longer there: another application copied something, or this
-    /// one did. It may be called while the application is being updated:
-    /// it must only schedule work. Where unsupported, never called.
+    /// one did, or (Windows) another pasted them, cut, as a move, which
+    /// ends the cut. It may be called while the application is being
+    /// updated: it must only schedule work. Where unsupported, never
+    /// called.
     fn on_clipboard_files_gone(&self, callback: Box<dyn FnMut()>) {
         let _ = callback;
     }

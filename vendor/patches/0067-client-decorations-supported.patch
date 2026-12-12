@@ -1,10 +1,10 @@
 0067 client-decorations-supported: A window says whether the application's decorations can be had before they are asked for (Window::client_decorations_supported): not where X11 runs no compositor or its window manager reads no _GTK_FRAME_EXTENTS
 
 diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
-index 8914af4..3c59da2 100644
+index cf6830c..f3fade8 100644
 --- a/crates/gpui/src/platform.rs
 +++ b/crates/gpui/src/platform.rs
-@@ -1418,6 +1418,13 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
+@@ -1427,6 +1427,13 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
      fn decorations_pending(&self) -> bool {
          false
      }

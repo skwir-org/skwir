@@ -1,7 +1,7 @@
 0044 should-quit: Application::on_should_quit asks whether the application may quit when the system asks it to (macOS's applicationShouldTerminate: Quit from the Dock or the menu, logging out, restarting); false keeps it running and cancels a log out
 
 diff --git a/crates/gpui/src/app.rs b/crates/gpui/src/app.rs
-index 9737fdf..85e3a75 100644
+index 156d0cd..09a1468 100644
 --- a/crates/gpui/src/app.rs
 +++ b/crates/gpui/src/app.rs
 @@ -331,6 +331,31 @@ impl Application {
@@ -37,7 +37,7 @@ index 9737fdf..85e3a75 100644
      /// On macOS, this can occur when the application icon is double-clicked or the app is launched via the dock.
      pub fn on_reopen<F>(&self, mut callback: F) -> &Self
 diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
-index e1e7298..9798b71 100644
+index ba21216..1432b38 100644
 --- a/crates/gpui/src/platform.rs
 +++ b/crates/gpui/src/platform.rs
 @@ -461,6 +461,13 @@ pub trait Platform: 'static {

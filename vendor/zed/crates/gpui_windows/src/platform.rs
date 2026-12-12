@@ -103,6 +103,11 @@ pub(crate) struct WindowsPlatformState {
     low_power_mode_enabled: Cell<bool>,
     /// What the clipboard holds of the files this application put there.
     clipboard_files: Cell<OwnFiles>,
+    /// The data object they are, while the clipboard may hold it.
+    clipboard_object: RefCell<Option<IDataObject>>,
+    /// The number of the last write of files: a paste said of an earlier
+    /// one is no news.
+    clipboard_writes: Cell<usize>,
     /// How many times the files to empty were tried again on the timer.
     emptying_tries: Cell<u32>,
 }
@@ -112,7 +117,7 @@ pub(crate) struct WindowsPlatformState {
 enum OwnFiles {
     /// None of them, or they are gone.
     None,
-    /// They are there while the platform's window owns the clipboard.
+    /// They are there while the clipboard holds their data object.
     Held,
     /// They are to be emptied, the clipboard held open by another when
     /// asked: tried again on a timer, and at the clipboard's next change.
@@ -158,6 +163,8 @@ impl WindowsPlatformState {
             low_power_mode_enabled: Cell::new(false),
             menus: RefCell::new(Vec::new()),
             clipboard_files: Cell::new(OwnFiles::None),
+            clipboard_object: RefCell::new(None),
+            clipboard_writes: Cell::new(0),
             emptying_tries: Cell::new(0),
         }
     }
@@ -328,6 +335,12 @@ impl WindowsPlatform {
             app_identity: RefCell::new(None),
             system_notifications: RefCell::new(SystemNotificationState::new()),
         })
+    }
+
+    /// The data object of the files put on the clipboard last.
+    #[cfg(test)]
+    pub(crate) fn clipboard_object(&self) -> Option<IDataObject> {
+        self.inner.state.clipboard_object.borrow().clone()
     }
 
     pub(crate) fn window_from_hwnd(&self, hwnd: HWND) -> Option<Rc<WindowsWindowInner>> {
@@ -1087,12 +1100,16 @@ impl Platform for WindowsPlatform {
     }
 
     fn write_files_to_clipboard(&self, files: ClipboardFiles, text: String) {
-        let written = write_clipboard_files(&files, text, self.handle);
-        self.inner.state.clipboard_files.set(if written {
+        let state = &self.inner.state;
+        let written = state.clipboard_writes.get().wrapping_add(1);
+        state.clipboard_writes.set(written);
+        let object = write_clipboard_files(&files, &text, self.handle, written);
+        state.clipboard_files.set(if object.is_some() {
             OwnFiles::Held
         } else {
             OwnFiles::None
         });
+        state.clipboard_object.replace(object);
     }
 
     fn read_files_from_clipboard(&self) -> Task<Option<ClipboardFiles>> {
@@ -1106,6 +1123,22 @@ impl Platform for WindowsPlatform {
         if self.inner.state.clipboard_files.get() != OwnFiles::None {
             self.inner.empty_own_files(self.handle);
         }
+    }
+
+    fn clipboard_files_moved(&self, files: ClipboardFiles) {
+        if !files.cut || files.paths.is_empty() {
+            return;
+        }
+        // A thread of its own: OLE is started there for the call alone, and
+        // the application told may be slow to answer.
+        std::thread::Builder::new()
+            .name("gpui-clipboard-moved".into())
+            .spawn(move || {
+                if let Err(e) = tell_clipboard_files_moved(&files.paths) {
+                    log::debug!("Could not tell the clipboard's files were moved: {e}");
+                }
+            })
+            .log_err();
     }
 
     fn on_clipboard_files_gone(&self, callback: Box<dyn FnMut()>) {
@@ -1301,6 +1334,9 @@ impl WindowsPlatformInner {
             WM_POWERBROADCAST => self.handle_power_broadcast(wparam, lparam),
             WM_DISPLAYCHANGE => self.handle_display_change(handle),
             WM_CLIPBOARDUPDATE => self.handle_clipboard_update(handle),
+            WM_CLIPBOARD_FILES_PASTED => {
+                self.handle_clipboard_files_pasted(handle, wparam.0, lparam.0 != 0)
+            }
             WM_TIMER if wparam.0 == EMPTY_OWN_FILES_TIMER => {
                 self.handle_empty_own_files_timer(handle)
             }
@@ -1334,39 +1370,92 @@ impl WindowsPlatformInner {
         }
     }
 
-    /// The clipboard changed: once the platform's window (`handle`) no
-    /// longer owns it, the files this application put there are gone; while
-    /// it does, those to empty are tried again.
+    /// The clipboard changed: once it no longer holds the data object of
+    /// the files this application put there, they are gone; while it does,
+    /// those to empty are tried again.
     fn handle_clipboard_update(&self, handle: HWND) -> Option<isize> {
         match self.state.clipboard_files.get() {
             OwnFiles::None => {}
-            _ if !clipboard_owned_by(handle) => self.own_files_gone(handle),
+            _ if !self.own_files_held() => self.own_files_gone(handle),
             OwnFiles::ToEmpty => self.empty_own_files(handle),
             OwnFiles::Held => {}
         }
         Some(0)
     }
 
-    /// The files this application put on the clipboard are no longer there.
-    fn own_files_gone(&self, handle: HWND) {
-        self.state.clipboard_files.set(OwnFiles::None);
-        self.stop_emptying(handle);
+    /// The application that pasted the files this one put there, cut, said
+    /// it moved them ("Paste Succeeded" a move): the cut is over. The
+    /// clipboard is emptied of them, as Explorer empties it of a cut pasted,
+    /// and they are said gone. Said of an earlier write (`written`), it is
+    /// no news. Where that application said it copied them for this one to
+    /// delete (`copied`: "Performed DropEffect" a move), they are left where
+    /// they are: nothing is deleted on another's word.
+    fn handle_clipboard_files_pasted(
+        &self,
+        handle: HWND,
+        written: usize,
+        copied: bool,
+    ) -> Option<isize> {
+        if written != self.state.clipboard_writes.get()
+            || self.state.clipboard_files.get() == OwnFiles::None
+        {
+            return Some(0);
+        }
+        if copied {
+            log::info!("The files cut were copied where they were pasted: left where they were");
+        }
+        self.empty_own_files(handle);
         self.with_callback(
             |callbacks| &callbacks.clipboard_files_gone,
             |callback| callback(),
         );
+        Some(0)
+    }
+
+    /// Whether the clipboard holds the data object of the files this
+    /// application put there still.
+    fn own_files_held(&self) -> bool {
+        let object = self.state.clipboard_object.borrow().clone();
+        object.is_some_and(|object| clipboard_holds(&object))
+    }
+
+    /// Empties the clipboard of the files this application put there while
+    /// it holds them, opened for `handle`; whether it could be opened.
+    fn try_emptying(&self, handle: HWND) -> bool {
+        let object = self.state.clipboard_object.borrow().clone();
+        object.is_none_or(|object| empty_clipboard_files_of(handle, &object))
+    }
+
+    /// Nothing of this application's is on the clipboard any more.
+    fn forget_own_files(&self, handle: HWND) {
+        self.state.clipboard_files.set(OwnFiles::None);
+        self.state.clipboard_object.replace(None);
+        self.stop_emptying(handle);
+    }
+
+    /// The files this application put on the clipboard are no longer there:
+    /// said, unless it had let go of them already (asked to empty the
+    /// clipboard of them, or told they were pasted as a move).
+    fn own_files_gone(&self, handle: HWND) {
+        let held = self.state.clipboard_files.get() == OwnFiles::Held;
+        self.forget_own_files(handle);
+        if held {
+            self.with_callback(
+                |callbacks| &callbacks.clipboard_files_gone,
+                |callback| callback(),
+            );
+        }
     }
 
     /// Empty the clipboard of the files this application put there, while
-    /// the platform's window (`handle`) owns it. Where another program (or
-    /// this one's read, on another thread) holds it open, tried again
-    /// every [`EMPTY_OWN_FILES_EVERY`] ms for a while, and at the
-    /// clipboard's next change: a cut pasted must not stay there as a move
-    /// for Explorer to paste again.
+    /// it holds them. Where another program (or this one's read, on
+    /// another thread) holds it open, tried again every
+    /// [`EMPTY_OWN_FILES_EVERY`] ms for a while, and at the clipboard's
+    /// next change: a cut pasted must not stay there as a move for Explorer
+    /// to paste again.
     fn empty_own_files(&self, handle: HWND) {
-        if empty_clipboard_files_of(handle) {
-            self.state.clipboard_files.set(OwnFiles::None);
-            self.stop_emptying(handle);
+        if self.try_emptying(handle) {
+            self.forget_own_files(handle);
         } else if self.state.clipboard_files.replace(OwnFiles::ToEmpty) != OwnFiles::ToEmpty {
             self.state.emptying_tries.set(0);
             unsafe {
@@ -1389,13 +1478,12 @@ impl WindowsPlatformInner {
     /// to the clipboard's next change after [`EMPTY_OWN_FILES_TRIES`].
     fn handle_empty_own_files_timer(&self, handle: HWND) -> Option<isize> {
         match self.state.clipboard_files.get() {
-            OwnFiles::ToEmpty if !clipboard_owned_by(handle) => self.own_files_gone(handle),
+            OwnFiles::ToEmpty if !self.own_files_held() => self.own_files_gone(handle),
             OwnFiles::ToEmpty => {
                 let tries = self.state.emptying_tries.get() + 1;
                 self.state.emptying_tries.set(tries);
-                if empty_clipboard_files_of(handle) {
-                    self.state.clipboard_files.set(OwnFiles::None);
-                    self.stop_emptying(handle);
+                if self.try_emptying(handle) {
+                    self.forget_own_files(handle);
                 } else if tries >= EMPTY_OWN_FILES_TRIES {
                     self.stop_emptying(handle);
                 }
@@ -1610,6 +1698,11 @@ unsafe fn power_saving_status(lparam: LPARAM) -> Option<bool> {
 
 impl Drop for WindowsPlatform {
     fn drop(&mut self) {
+        // SKWIR: the files this application put on the clipboard stay there
+        // after it, as data of their own (0099).
+        if let Some(object) = self.inner.state.clipboard_object.take() {
+            flush_clipboard_files(&object);
+        }
         if let Some(stop) = self.vsync_stop.borrow_mut().take() {
             stop.store(true, Ordering::Release);
         }

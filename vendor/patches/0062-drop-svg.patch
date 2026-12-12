@@ -1,10 +1,10 @@
 0062 drop-svg: An SVG given as bytes leaves the atlas when its caller drops it (Window::drop_svg, App::drop_svg)
 
 diff --git a/crates/gpui/src/app.rs b/crates/gpui/src/app.rs
-index 4935a7a..ca3fa32 100644
+index d5a51dc..61ff3d2 100644
 --- a/crates/gpui/src/app.rs
 +++ b/crates/gpui/src/app.rs
-@@ -3315,6 +3315,20 @@ impl App {
+@@ -3325,6 +3325,20 @@ impl App {
          }
      }
  

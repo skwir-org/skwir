@@ -1919,9 +1919,19 @@ impl App {
         self.platform.clear_clipboard_files()
     }
 
+    /// Tells the application that put `files` on the platform clipboard,
+    /// cut, that this one moved them, where the platform has a way
+    /// (Windows: "Paste Succeeded", as Explorer tells it), so it forgets
+    /// its cut. Nothing where the clipboard holds other files now, or where
+    /// unsupported.
+    pub fn clipboard_files_moved(&self, files: crate::ClipboardFiles) {
+        self.platform.clipboard_files_moved(files)
+    }
+
     /// Invokes a handler once the files this application put on the
     /// clipboard are no longer there: another application copied
-    /// something, or this one did. Never where unsupported.
+    /// something, or this one did, or (Windows) another pasted them, cut,
+    /// as a move, which ends the cut. Never where unsupported.
     pub fn on_clipboard_files_gone<F>(&self, mut callback: F) -> Subscription
     where
         F: 'static + FnMut(&mut App),
