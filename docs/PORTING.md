@@ -145,7 +145,7 @@ How the cells were read:
 | Unlock an encrypted volume | built | compiled only | compiled only | `places.rs` `unlock`; ADR-088 | Mac: `diskutil` (parser tested everywhere); Windows: BitLocker's own dialog (Wine has none) |
 | A folder comes back with its volume | built | compiled only | compiled only | `core/volumes.rs`; ADR-149 | |
 | Bookmarks shared with the desktop | built | missing (silent) | missing (silent) | `places.rs` `bookmarks`, `bookmarks_file` | GTK's file only (a Mac's GTK programs share it; Windows' is Skwir's alone, `xdg::until_moved`); Finder's favorites and Quick Access are not read |
-| Recent files place | built | compiled only | built | `platform/recent.rs` (`used`); `jump` | Mac: Spotlight's last used dates (MDQuery), as Finder's Recents, its tests for the full workflow's Mac job; Windows: the Recent folder's shortcuts, as Explorer's Recent files, read under Wine (2026-12-11) |
+| Recent files place | built | compiled only | built | `platform/recent.rs` (`used`); `jump` | Mac: Spotlight's last used dates (MDQuery), as Finder's Recents, its tests for the full workflow's Mac job; Windows: the Recent folder's shortcuts, as Explorer's Recent files, read under Wine (2026-12-11), each read again only once written anew, off where the user's or an administrator's policy says; a list not read keeps what the place listed and says why (2026-12-12) |
 | Jump to a folder (zoxide) | built | compiled only | compiled only | `jump/zoxide.rs` | portable; zoxide never asked by a test |
 | A folder that is a place drawn as its place | built | compiled only | compiled only | `icons::PlaceIcons`, `system_icons::for_name` | issue #20 |
 | A folder's own icon | built | not yet | not yet | `plugins/folder-icons`; ADR-156 | Change Icon… says so |
@@ -679,7 +679,10 @@ Left:
 - `vim/lib.rs` **(c)**. The Recent place reads each system's list
   (`platform/recent.rs`, `used`): `recently-used.xbel` on Linux,
   Spotlight's last used dates on a Mac (compiled only), the shell's
-  Recent folder on Windows (its shortcuts read under Wine).
+  Recent folder on Windows (its shortcuts read under Wine). Each says
+  where its list comes from when it is empty; a list it could not read
+  (Spotlight slow to answer, the shell not answering, the file unreadable)
+  leaves what the place listed, the error said beside it.
 - Remote folders (ADR-077): `fs::reach` reads `getfsstat`'s `MNT_LOCAL`
   on a Mac and a share's path or a mapped drive (`GetDriveTypeW`) on
   Windows, compiled only. The system's own shares are a connector

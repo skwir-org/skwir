@@ -24,12 +24,13 @@ use skwir_core::command::{Invocation, Outcome, Topic};
 use skwir_core::entry::{Entry, EntryId};
 use skwir_core::fs::{Newest, Read, Reading, Tickets, read_paths_newest};
 use skwir_core::location::{
-    EmptyState, EventSink, ListingEvent, Location, LocationProvider, OpenContext, OpenLocation,
+    EmptyState, EventSink, ListingError, ListingEvent, Location, LocationProvider, OpenContext,
+    OpenLocation,
 };
 use skwir_core::os_path::PathArg;
 use skwir_core::plugin::Plugin;
 use skwir_core::registry::{KeyBinding, Place};
-use skwir_core::scheduler::Priority;
+use skwir_core::scheduler::{Lane, Priority};
 use skwir_core::words;
 use skwir_core::words::Words;
 use skwir_core::workspace::PaneId;
@@ -292,7 +293,9 @@ fn first_need(
     if done {
         let mut ix = index.lock();
         ix.dirs = dirs;
-        ix.files = files;
+        if let Some(files) = files {
+            ix.files = files;
+        }
         ix.asked = Some(Instant::now());
     }
     *gathered.state.lock() = if done { Gathered::Done } else { Gathered::Not };
@@ -311,7 +314,8 @@ fn refresh(index: &Arc<Mutex<Index>>, lifetime: &CancelToken, app: &App) {
     }
     let index = Arc::clone(index);
     let cancel = lifetime.child();
-    app.scheduler.spawn(
+    app.scheduler.spawn_in(
+        recent_lane(),
         Priority::Background,
         "jump.index",
         cancel.clone(),
@@ -323,7 +327,9 @@ fn refresh(index: &Arc<Mutex<Index>>, lifetime: &CancelToken, app: &App) {
             }
             let mut ix = index.lock();
             ix.dirs = dirs;
-            ix.files = files;
+            if let Some(files) = files {
+                ix.files = files;
+            }
         },
     );
 }
@@ -349,9 +355,17 @@ struct ToArgs {
     pane: Option<PaneId>,
 }
 
-/// Recently used files that still exist. Worker-only.
-fn recent_files(cancel: &CancelToken) -> Vec<Used> {
-    existing(skwir_platform::recent::used(cancel))
+/// Recently used files that still exist; none where the system's list
+/// could not be read, which leaves the index's as they were. Worker-only.
+fn recent_files(cancel: &CancelToken) -> Option<Vec<Used>> {
+    skwir_platform::recent::used(cancel).ok().map(existing)
+}
+
+/// The lane the system's list of recent files is read in: a remote's,
+/// where it was moved to one (a home or a Recent folder on a server,
+/// ADR-077), so a server that stops answering holds that lane alone.
+fn recent_lane() -> Lane {
+    skwir_platform::recent::kept_at().map_or(Lane::SHARED, |at| skwir_core::fs::reach::lane(&at))
 }
 
 /// Entries whose file still exists. Stats each one on this machine:
@@ -659,12 +673,30 @@ impl LocationProvider for RecentProvider {
         Some("recent")
     }
 
+    /// Each system's own words for where its list comes from, and why it
+    /// may hold none.
     fn empty_state(&self, _location: &Location) -> Option<EmptyState> {
+        #[cfg(target_os = "macos")]
+        let detail = words!(
+            jump_recent_empty_detail_macos = "{ $days ->
+                [one] The documents, pictures and media you opened in the last day are listed here, as Spotlight records them on the disks it indexes.
+               *[other] The documents, pictures and media you opened in the last { $days } days are listed here, as Spotlight records them on the disks it indexes.
+            }",
+            days = skwir_platform::recent::DAYS,
+            note = "Under No recent files, in the Recent place on a Mac. days: for how many days back files are listed (30)."
+        );
+        #[cfg(windows)]
+        let detail = words!(
+            jump_recent_empty_detail_windows = "The files you open are listed here, as Windows records them for File Explorer. Windows records none where its Start settings say not to show recent files.",
+            note = "Under No recent files, in the Recent place on Windows. Start settings: Settings, Personalization, Start, whose switch shows recently opened items."
+        );
+        #[cfg(not(any(target_os = "macos", windows)))]
+        let detail = words!(
+            jump_recent_empty_detail = "The files you open in your applications are listed here, as the desktop records them."
+        );
         Some(EmptyState::new(
             words!(jump_recent_empty = "No recent files"),
-            words!(
-                jump_recent_empty_detail = "The files you open in your applications are listed here, as the desktop records them."
-            ),
+            detail,
         ))
     }
 
@@ -776,7 +808,8 @@ impl Recent {
             std::mem::replace(&mut *self.listing.lock(), cancel.clone()).cancel();
         }
         let scheduler = self.ctx.scheduler.clone();
-        self.ctx.scheduler.spawn(
+        self.ctx.scheduler.spawn_in(
+            recent_lane(),
             Priority::Visible,
             "recent.list",
             cancel.clone(),
@@ -787,7 +820,19 @@ impl Recent {
                 // later F5's, the list grown since) stays, whatever this
                 // one says of it.
                 let listed_at = recent.tickets.take();
-                let items = skwir_platform::recent::used(&cancel);
+                let items = match skwir_platform::recent::used(&cancel) {
+                    Ok(items) => items,
+                    // Not read (the system did not answer, its list
+                    // unreadable): what was listed stays, and the error is
+                    // said beside it, or in its place where none was.
+                    Err(said) => {
+                        let _known = recent.known.lock();
+                        if !cancel.is_cancelled() {
+                            recent.tx.send(ListingEvent::Error(ListingError::new(said)));
+                        }
+                        return;
+                    }
+                };
                 #[cfg(test)]
                 {
                     let hook = BEFORE_STATS.lock().take();
@@ -1475,6 +1520,66 @@ mod tests {
             (Some(20), true, true, true)
         );
         assert_eq!(open.path_of(n), Some(named_at));
+    }
+
+    /// F5 where the desktop's list cannot be read: what was listed stays,
+    /// the error said beside it, where an empty list would take it all
+    /// away; read again, the list stands and the error goes.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_list_not_read_keeps_what_was_listed() {
+        let base = std::env::home_dir().unwrap().join(".cache/skwir-tests");
+        std::fs::create_dir_all(&base).unwrap();
+        let tmp = tempfile::tempdir_in(base).unwrap();
+        let data = tmp.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let (one, two) = (
+            tmp.path().join("l'été ☂.txt"),
+            tmp.path().join("two, s'il vous plaît.txt"),
+        );
+        std::fs::write(&one, b"1").unwrap();
+        std::fs::write(&two, b"2").unwrap();
+        let list = |files: &[&Path]| {
+            let marks = files
+                .iter()
+                .map(|file| {
+                    format!(
+                        r#"<bookmark href="{}" visited="2026-01-01T00:00:00Z"/>"#,
+                        skwir_platform::uri::file_uri(file)
+                    )
+                })
+                .collect::<Vec<_>>()
+                .concat();
+            format!(r#"<?xml version="1.0"?><xbel version="1.0">{marks}</xbel>"#)
+        };
+        let xbel = data.join("recently-used.xbel");
+        std::fs::write(&xbel, list(&[&one, &two])).unwrap();
+        // SAFETY: nextest runs each test in a process of its own, and no
+        // thread has started yet that reads the environment.
+        #[allow(unsafe_code)]
+        unsafe {
+            std::env::set_var("XDG_DATA_HOME", &data);
+        }
+        let app = app(tmp.path());
+        app.plugins.add(Arc::new(JumpPlugin::default()), &app);
+        let open = app.open_location(&Location::parse("recent:")).unwrap();
+        let mut listing = skwir_core::Listing::default();
+        until(&*open, &mut listing, "listed", |l| {
+            l.is_complete() && l.len() == 2
+        });
+        std::fs::write(&xbel, "<not xml").unwrap();
+        open.refresh();
+        until(&*open, &mut listing, "said unread", |l| l.error().is_some());
+        assert_eq!(listing.len(), 2, "what was listed stays");
+        assert_eq!(
+            listing.error().map(Words::english),
+            Some("The desktop's list of recent files is not one Skwir can read".into())
+        );
+        std::fs::write(&xbel, list(&[&two])).unwrap();
+        open.refresh();
+        until(&*open, &mut listing, "listed again", |l| {
+            l.error().is_none() && l.len() == 1
+        });
     }
 
     /// Two F5s overlap, and a file is used in between: the older listing,

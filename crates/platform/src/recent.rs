@@ -34,6 +34,7 @@ use std::path::PathBuf;
 use std::time::SystemTime;
 
 use skwir_core::CancelToken;
+use skwir_core::words::Words;
 
 /// How Skwir names itself in a bookmark's applications, and how a file is
 /// opened with it (quoted as `GLib` quotes it, `g_shell_quote`).
@@ -99,20 +100,65 @@ pub struct Used {
 ///   an administrator turned the list off.
 ///
 /// Whether each is there is not asked: the caller stats them, each in its
-/// lane (ADR-077). Reads a file or asks the system: on a worker. None
-/// once `cancel` is.
-pub fn used(cancel: &CancelToken) -> Vec<Used> {
+/// lane (ADR-077). Reads a file or asks the system: on a worker, in the
+/// lane of where the list is kept ([`kept_at`]). None once `cancel` is,
+/// which the caller, cancelled, takes for nothing.
+///
+/// `Err` where the system's list could not be read, or the system did not
+/// answer, said in the reader's words: the caller keeps what it listed
+/// before, where a list of none would take it all away.
+pub fn used(cancel: &CancelToken) -> Result<Vec<Used>, Words> {
     #[cfg(target_os = "macos")]
     let used = spotlight::used(cancel);
     #[cfg(windows)]
     let used = shortcuts::used(cancel);
     #[cfg(not(any(target_os = "macos", windows)))]
-    let used = path()
-        .and_then(|list| crate::file::read_regular_text(&list, LIMIT).ok())
-        .filter(|_| !cancel.is_cancelled())
-        .map(|text| listed(&text))
-        .unwrap_or_default();
+    let used = path().map_or(Ok(Vec::new()), |list| read_list(&list, cancel));
     used
+}
+
+/// Where the system keeps the files used lately as Skwir reads them
+/// ([`used`]): the desktop's list on Linux, the Recent folder on Windows,
+/// wherever it was moved (a home or a Recent folder on a server: read in
+/// that remote's lane, ADR-077). None on a Mac, where Spotlight answers.
+/// Reads nothing.
+pub fn kept_at() -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    let at = None;
+    #[cfg(windows)]
+    let at = shortcuts::folder();
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let at = path();
+    at
+}
+
+/// The files the desktop's list at `list` names ([`listed`]): none where
+/// there is no list yet; `Err` where it cannot be read, or reads as no
+/// list.
+#[cfg(not(any(target_os = "macos", windows)))]
+fn read_list(list: &std::path::Path, cancel: &CancelToken) -> Result<Vec<Used>, Words> {
+    let text = match crate::file::read_regular_text(list, LIMIT) {
+        Ok(text) => text,
+        // No list yet: nothing was used, or nothing kept.
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => {
+            return Err(skwir_core::words!(
+                recent_list_unread =
+                    "The desktop's list of recent files could not be read: { $error }",
+                error = skwir_core::op::io_words(&error),
+                note = "Said in the Recent place where the desktop's list of the files used lately (recently-used.xbel) could not be read; what the place listed before stays. error: why, as the system says it."
+            ));
+        }
+    };
+    if cancel.is_cancelled() {
+        return Ok(Vec::new());
+    }
+    listed(&text).ok_or_else(|| {
+        skwir_core::words!(
+            recent_list_unreadable = "The desktop's list of recent files is not one Skwir can read",
+            note = "Said in the Recent place where the desktop's list of the files used lately (recently-used.xbel) is not XML; what the place listed before stays."
+        )
+    })
 }
 
 /// For how many days a Mac's recent files go back: the month GTK keeps
@@ -122,16 +168,13 @@ pub const DAYS: u32 = 30;
 
 /// The files `recently-used.xbel` names (`text`), each at its last visit
 /// (or modification, or addition), the newest first, at most [`KEPT`]: a
-/// bookmark of another host's file, or of no file, left out.
+/// bookmark of another host's file, or of no file, left out. None where
+/// `text` is no XML, or nested deeper than the parser's recursion goes.
 #[cfg(any(not(any(target_os = "macos", windows)), test))]
-pub(crate) fn listed(text: &str) -> Vec<Used> {
+pub(crate) fn listed(text: &str) -> Option<Vec<Used>> {
     // Nested no deeper than the parser's recursion can go.
-    if crate::inspection::xml_depth(text.as_bytes()).is_err() {
-        return Vec::new();
-    }
-    let Ok(doc) = roxmltree::Document::parse(text) else {
-        return Vec::new();
-    };
+    crate::inspection::xml_depth(text.as_bytes()).ok()?;
+    let doc = roxmltree::Document::parse(text).ok()?;
     let mut used: Vec<Used> = doc
         .descendants()
         .filter(|node| node.has_tag_name("bookmark"))
@@ -147,23 +190,101 @@ pub(crate) fn listed(text: &str) -> Vec<Used> {
         .collect();
     used.sort_by_key(|file| std::cmp::Reverse(file.at));
     used.truncate(KEPT);
-    used
+    Some(used)
+}
+
+/// What each of the Recent folder's shortcuts names ([`named_by`]), as one
+/// read said it, by the shortcut's path.
+#[cfg(any(windows, all(test, target_os = "linux")))]
+type KeptTargets = std::collections::HashMap<PathBuf, (SystemTime, Option<PathBuf>)>;
+
+/// What one of the Recent folder's shortcuts names, read.
+#[cfg(any(windows, all(test, target_os = "linux")))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Named {
+    /// The file it opens.
+    File(PathBuf),
+    /// No file: a folder, a printer, a page of Settings.
+    Nothing,
+    /// It could not be read (being written, or no shortcut): read again
+    /// next time, never kept.
+    Unread,
+}
+
+/// The files the shortcuts `found` (each when it was last written, the
+/// newest first) name, each used when its shortcut was written. What
+/// `kept` holds of a shortcut as it is now (written at the same time) is
+/// taken from there; the others are read by `read` (the shortcuts' paths,
+/// answered in their order) and kept, but for one it could not read; a
+/// shortcut no longer found is forgotten. None where `read` did not answer.
+#[cfg(any(windows, all(test, target_os = "linux")))]
+fn named_by(
+    kept: &std::sync::Mutex<KeptTargets>,
+    found: Vec<(PathBuf, SystemTime)>,
+    read: impl FnOnce(Vec<PathBuf>) -> Option<Vec<Named>>,
+) -> Option<Vec<Used>> {
+    let unread: Vec<PathBuf> = {
+        let kept = kept
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        found
+            .iter()
+            .filter(|(shortcut, at)| kept.get(shortcut).is_none_or(|(was, _)| was != at))
+            .map(|(shortcut, _)| shortcut.clone())
+            .collect()
+    };
+    let read: std::collections::HashMap<PathBuf, Named> = if unread.is_empty() {
+        std::collections::HashMap::new()
+    } else {
+        let named = read(unread.clone())?;
+        unread.into_iter().zip(named).collect()
+    };
+    let mut kept = kept
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    {
+        let found: std::collections::HashSet<&PathBuf> =
+            found.iter().map(|(shortcut, _)| shortcut).collect();
+        kept.retain(|shortcut, _| found.contains(shortcut));
+    }
+    let mut used = Vec::with_capacity(found.len());
+    for (shortcut, at) in found {
+        let target = match read.get(&shortcut) {
+            Some(Named::File(path)) => {
+                kept.insert(shortcut, (at, Some(path.clone())));
+                Some(path.clone())
+            }
+            Some(Named::Nothing) => {
+                kept.insert(shortcut, (at, None));
+                None
+            }
+            Some(Named::Unread) => None,
+            None => kept
+                .get(&shortcut)
+                .filter(|(was, _)| *was == at)
+                .and_then(|(_, target)| target.clone()),
+        };
+        if let Some(path) = target {
+            used.push(Used { path, at });
+        }
+    }
+    Some(used)
 }
 
 /// Spotlight's last used dates, as Finder's Recents lists them.
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)] // Spotlight's C API (MDQuery) on the objects it makes.
 mod spotlight {
-    use std::ffi::c_void;
     use std::path::PathBuf;
     use std::time::{Duration, Instant, SystemTime};
 
     use objc2_core_foundation::{
-        CFArray, CFDate, CFRunLoop, CFString, CFType, ConcreteType,
+        CFArray, CFDate, CFIndex, CFRunLoop, CFRunLoopRunResult, CFString, CFType, ConcreteType,
         kCFAbsoluteTimeIntervalSince1970, kCFRunLoopDefaultMode,
     };
-    use objc2_core_services::{MDQuery, kMDItemLastUsedDate, kMDItemPath};
+    use objc2_core_services::{MDQuery, MDQuerySortOptionFlags, kMDItemLastUsedDate, kMDItemPath};
     use skwir_core::CancelToken;
+    use skwir_core::words::Words;
 
     use super::{DAYS, KEPT, Used};
 
@@ -186,33 +307,55 @@ mod spotlight {
         )
     }
 
-    pub(super) fn used(cancel: &CancelToken) -> Vec<Used> {
+    /// Why Spotlight listed nothing: it refused the query.
+    fn refused() -> Words {
+        skwir_core::words!(
+            recent_spotlight_refused = "Spotlight refused to list the recent files",
+            note = "Said in the Recent place on a Mac where Spotlight refused the question of the files used lately; what the place listed before stays."
+        )
+    }
+
+    pub(super) fn used(cancel: &CancelToken) -> Result<Vec<Used>, Words> {
+        if cancel.is_cancelled() {
+            return Ok(Vec::new());
+        }
         // SAFETY: Spotlight's keys, constants of its framework.
         let (Some(path_key), Some(used_key)) =
             (unsafe { kMDItemPath }, unsafe { kMDItemLastUsedDate })
         else {
-            return Vec::new();
+            return Err(refused());
         };
-        let values = CFArray::from_objects(&[path_key, used_key]);
-        let sorting = CFArray::from_objects(&[used_key]);
-        // SAFETY: a query of a string and two arrays of Spotlight's keys,
+        // Sorted by Spotlight, by when each was last used, then by its
+        // path, both read by index; no value lists, which cost memory.
+        let sorting = CFArray::from_objects(&[used_key, path_key]);
+        // SAFETY: a query of a string and an array of Spotlight's keys,
         // alive for the call; Spotlight makes the query, owned here.
         let Some(query) = (unsafe {
             MDQuery::new(
                 None,
                 Some(&CFString::from_str(&query())),
-                Some(values.as_opaque()),
+                None,
                 Some(sorting.as_opaque()),
             )
         }) else {
-            return Vec::new();
+            return Err(refused());
+        };
+        // The newest first, so that the first [`KEPT`] are the newest: a
+        // month of a heavy user's files is many times that. Where Spotlight
+        // does not, every result is read, and sorted here.
+        // SAFETY: a key the query sorts by, before it starts.
+        let newest_first = unsafe {
+            query.set_sort_option_flags_for_attribute(
+                Some(used_key),
+                MDQuerySortOptionFlags::ReverseSortOrderFlag.0,
+            )
         };
         // Gathered as this thread's run loop runs, which it does here in
         // slices, the token and the time looked at between them: a
         // Spotlight that does not answer holds no worker for good.
         // SAFETY: a query made here, started once (asynchronous, static).
         if !unsafe { query.execute(0) } {
-            return Vec::new();
+            return Err(refused());
         }
         let deadline = Instant::now() + PATIENCE;
         // SAFETY: the query this thread started, its gathering run here.
@@ -220,27 +363,44 @@ mod spotlight {
             if cancel.is_cancelled() || Instant::now() >= deadline {
                 // SAFETY: as above.
                 unsafe { query.stop() };
-                return Vec::new();
+                if cancel.is_cancelled() {
+                    return Ok(Vec::new());
+                }
+                return Err(skwir_core::words!(
+                    recent_spotlight_slow =
+                        "Spotlight did not answer in time: the recent files could not be listed",
+                    note = "Said in the Recent place on a Mac where Spotlight, asked for the files used lately, did not answer within a few seconds; what the place listed before stays."
+                ));
             }
             // SAFETY: the run loop's default mode, a constant of its
             // framework.
-            CFRunLoop::run_in_mode(unsafe { kCFRunLoopDefaultMode }, SLICE, true);
+            let ran = CFRunLoop::run_in_mode(unsafe { kCFRunLoopDefaultMode }, SLICE, true);
+            // No source in the mode (the query added none): the run loop
+            // returns at once, and the slice is waited here, never spun.
+            if ran == CFRunLoopRunResult::Finished {
+                std::thread::sleep(Duration::from_secs_f64(SLICE));
+            }
         }
         // SAFETY: as above; its results stay as gathered.
         unsafe { query.stop() };
         // SAFETY: as above.
         let count = unsafe { query.result_count() };
-        let mut used = Vec::with_capacity(usize::try_from(count).unwrap_or(0).min(KEPT));
-        for index in 0..count {
+        let read = if newest_first {
+            count.min(CFIndex::try_from(KEPT).unwrap_or(CFIndex::MAX))
+        } else {
+            count
+        };
+        let mut used = Vec::with_capacity(usize::try_from(read).unwrap_or(0).min(KEPT));
+        for index in 0..read {
             // SAFETY: an index below the count of a query that gathers no
-            // more; each value is the query's, alive while it is.
+            // more.
             let (path, at) = unsafe {
                 (
-                    query.attribute_value_of_result_at_index(Some(path_key), index),
-                    query.attribute_value_of_result_at_index(Some(used_key), index),
+                    value::<CFString>(&query, path_key, index),
+                    value::<CFDate>(&query, used_key, index),
                 )
             };
-            let (Some(path), Some(at)) = (of::<CFString>(path), of::<CFDate>(at)) else {
+            let (Some(path), Some(at)) = (path, at) else {
                 continue;
             };
             let Some(at) = time(at.absolute_time()) else {
@@ -253,14 +413,29 @@ mod spotlight {
         }
         used.sort_by_key(|file| std::cmp::Reverse(file.at));
         used.truncate(KEPT);
-        used
+        Ok(used)
     }
 
-    /// `value`, a CoreFoundation object or null, as a `T` where it is one.
-    fn of<'a, T: ConcreteType>(value: *mut c_void) -> Option<&'a T> {
-        // SAFETY: null, or an object of CoreFoundation's, which every one
-        // of its types is.
-        let value = unsafe { value.cast::<CFType>().as_ref() }?;
+    /// The value of `key` of `query`'s result at `index`, as a `T` where it
+    /// is one: the query's, alive while the query is.
+    ///
+    /// # Safety
+    ///
+    /// `index` is below the count of results of a query that gathers no
+    /// more, and `key` one it sorts by.
+    unsafe fn value<'q, T: ConcreteType>(
+        query: &'q MDQuery,
+        key: &CFString,
+        index: CFIndex,
+    ) -> Option<&'q T> {
+        // SAFETY: as the caller says; null, or an object of
+        // CoreFoundation's, which every one of its types is, the query's.
+        let value = unsafe {
+            query
+                .attribute_value_of_result_at_index(Some(key), index)
+                .cast::<CFType>()
+                .as_ref()
+        }?;
         value.downcast_ref::<T>()
     }
 
@@ -296,15 +471,21 @@ mod spotlight {
         }
 
         /// The list comes back within Spotlight's patience, the newest
-        /// first, each file named whole.
+        /// first, each file named whole: or a runner's Spotlight that does
+        /// not answer in time says so, within it.
         #[test]
         fn the_list_comes_back_the_newest_first() {
             let asked = Instant::now();
             let used = used(&CancelToken::new());
             assert!(asked.elapsed() < PATIENCE + Duration::from_secs(1));
-            assert!(used.len() <= KEPT);
-            assert!(used.windows(2).all(|two| two[0].at >= two[1].at));
-            assert!(used.iter().all(|file| file.path.is_absolute()));
+            if let Ok(used) = used {
+                assert!(used.len() <= KEPT);
+                assert!(used.windows(2).all(|two| two[0].at >= two[1].at));
+                assert!(used.iter().all(|file| file.path.is_absolute()));
+            }
+            let cancelled = CancelToken::new();
+            cancelled.cancel();
+            assert_eq!(super::used(&cancelled), Ok(Vec::new()));
         }
     }
 }
@@ -322,14 +503,17 @@ pub(crate) mod shortcuts {
     use ::windows::Win32::System::Com::{
         CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, IPersistFile, STGM_READ,
     };
+    use std::sync::{LazyLock, Mutex};
+
     use ::windows::Win32::UI::Shell::{
-        FOLDERID_Recent, IShellLinkW, KF_FLAG_DEFAULT, SHGetKnownFolderPath, ShellLink,
+        FOLDERID_Recent, IShellLinkW, KF_FLAG_DONT_VERIFY, SHGetKnownFolderPath, ShellLink,
     };
     use ::windows::core::{Interface, PCWSTR};
     use skwir_core::CancelToken;
+    use skwir_core::words::Words;
     use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_DIRECTORY;
 
-    use super::{KEPT, Used};
+    use super::{KEPT, KeptTargets, Named, Used};
 
     /// Where Explorer keeps whether it shows the files opened lately
     /// (Settings › Personalization › Start: "Show recently opened items",
@@ -341,30 +525,94 @@ pub(crate) mod shortcuts {
     /// The longest path a shortcut's file is read at.
     const LONGEST: usize = 32_768;
 
-    pub(super) fn used(cancel: &CancelToken) -> Vec<Used> {
+    /// What the Recent folder's shortcuts name, as last read: each read
+    /// again only once written anew (Jump's index asks every few seconds
+    /// while it is used, and the shell's thread opens files meanwhile).
+    static TARGETS: LazyLock<Mutex<KeptTargets>> = LazyLock::new(Mutex::default);
+
+    pub(super) fn used(cancel: &CancelToken) -> Result<Vec<Used>, Words> {
+        // Turned off: Windows keeps no list, as the place's empty state
+        // says.
         if !remembered() {
-            return Vec::new();
+            return Ok(Vec::new());
         }
         let Some(folder) = folder() else {
-            return Vec::new();
+            return Err(skwir_core::words!(
+                recent_windows_no_folder = "Windows did not say where its Recent folder is",
+                note = "Said in the Recent place on Windows where the system did not give the folder of shortcuts it keeps to the files opened lately; what the place listed before stays."
+            ));
         };
-        let found = written(&folder);
-        let cancel = cancel.clone();
-        crate::windows::shell::on_shell(move || targets(found, &cancel)).unwrap_or_default()
+        let found = match written(&folder) {
+            Ok(found) => found,
+            // None yet: nothing was opened.
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => {
+                return Err(skwir_core::words!(
+                    recent_windows_unread = "Windows' Recent folder could not be read: { $error }",
+                    error = skwir_core::op::io_words(&error),
+                    note = "Said in the Recent place on Windows where the folder of shortcuts Windows keeps to the files opened lately could not be read; what the place listed before stays. error: why, as the system says it."
+                ));
+            }
+        };
+        let asked = cancel.clone();
+        let named = super::named_by(&TARGETS, found, move |shortcuts| {
+            crate::windows::shell::on_shell(move || targets(shortcuts, &asked)).flatten()
+        });
+        match named {
+            Some(used) => Ok(used),
+            None if cancel.is_cancelled() => Ok(Vec::new()),
+            None => Err(skwir_core::words!(
+                recent_windows_no_shell = "Windows' shell did not answer: the Recent folder's shortcuts could not be read",
+                note = "Said in the Recent place on Windows where the system's shell (COM) did not start to read the shortcuts to the files opened lately; what the place listed before stays."
+            )),
+        }
     }
 
     /// Whether the shell remembers the files opened: not where the user
-    /// turned it off, nor where the user's policy did.
-    fn remembered() -> bool {
+    /// turned it off, nor where a policy did, the user's or the machine's
+    /// (an administrator's, for every user).
+    pub(crate) fn remembered() -> bool {
         crate::windows::style::dword(ADVANCED, "Start_TrackDocs") != Some(0)
             && crate::windows::style::dword(POLICIES, "NoRecentDocsHistory") != Some(1)
+            && machine_dword(POLICIES, "NoRecentDocsHistory") != Some(1)
     }
 
-    /// The user's Recent folder (`FOLDERID_Recent`).
+    /// The number `name` of `key` under the machine's registry
+    /// (`HKEY_LOCAL_MACHINE`), where an administrator's policy for every
+    /// user is.
+    fn machine_dword(key: &str, name: &str) -> Option<u32> {
+        use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+        use windows_sys::Win32::System::Registry::{
+            HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RegGetValueW,
+        };
+        let wide = |text: &str| -> Vec<u16> { text.encode_utf16().chain([0]).collect() };
+        let (key, name) = (wide(key), wide(name));
+        let mut value: u32 = 0;
+        let mut size = u32::try_from(std::mem::size_of::<u32>()).ok()?;
+        // SAFETY: a NUL-terminated key and name and a number of the size
+        // said, all outliving the call.
+        let read = unsafe {
+            RegGetValueW(
+                HKEY_LOCAL_MACHINE,
+                key.as_ptr(),
+                name.as_ptr(),
+                RRF_RT_REG_DWORD,
+                std::ptr::null_mut(),
+                (&raw mut value).cast(),
+                &raw mut size,
+            )
+        };
+        (read == ERROR_SUCCESS).then_some(value)
+    }
+
+    /// The user's Recent folder (`FOLDERID_Recent`), as the registry says,
+    /// without looking whether it is there: moved to a share, it is read in
+    /// that remote's lane, never where it is asked.
     pub(crate) fn folder() -> Option<PathBuf> {
         // SAFETY: a known folder's id; the path the shell makes is copied,
         // then freed once.
-        let path = unsafe { SHGetKnownFolderPath(&FOLDERID_Recent, KF_FLAG_DEFAULT, None) }.ok()?;
+        let path =
+            unsafe { SHGetKnownFolderPath(&FOLDERID_Recent, KF_FLAG_DONT_VERIFY, None) }.ok()?;
         // SAFETY: the NUL-terminated path the shell made, alive until freed.
         let units = unsafe { path.as_wide() }.to_vec();
         // SAFETY: the shell's allocation, freed once, after its copy.
@@ -374,10 +622,8 @@ pub(crate) mod shortcuts {
 
     /// The shortcuts in `folder`, each when it was last written, the
     /// newest first, at most [`KEPT`].
-    fn written(folder: &Path) -> Vec<(PathBuf, SystemTime)> {
-        let Ok(names) = std::fs::read_dir(folder) else {
-            return Vec::new();
-        };
+    fn written(folder: &Path) -> std::io::Result<Vec<(PathBuf, SystemTime)>> {
+        let names = std::fs::read_dir(folder)?;
         let mut found: Vec<(PathBuf, SystemTime)> = names
             .filter_map(Result::ok)
             .filter(|name| {
@@ -392,51 +638,46 @@ pub(crate) mod shortcuts {
             .collect();
         found.sort_by_key(|(_, at)| std::cmp::Reverse(*at));
         found.truncate(KEPT);
-        found
+        Ok(found)
     }
 
-    /// The file each of `shortcuts` names, used when it was written: one
-    /// that names no file (a printer, a page of Settings), or a folder as
-    /// it was when its shortcut was written, left out. On the shell's
-    /// thread.
-    pub(crate) fn targets(
-        shortcuts: Vec<(PathBuf, SystemTime)>,
-        cancel: &CancelToken,
-    ) -> Vec<Used> {
+    /// What each of `shortcuts` names, in their order: the file it opens;
+    /// nothing for one that names no file (a printer, a page of Settings)
+    /// or a folder as it was when it was written; unread for one that
+    /// could not be read. None once `cancel` is, or where the shell makes
+    /// no shortcut. On the shell's thread.
+    pub(crate) fn targets(shortcuts: Vec<PathBuf>, cancel: &CancelToken) -> Option<Vec<Named>> {
         let mut target = vec![0u16; LONGEST];
-        let mut used = Vec::with_capacity(shortcuts.len());
-        for (shortcut, at) in shortcuts {
+        let mut named = Vec::with_capacity(shortcuts.len());
+        for shortcut in shortcuts {
             if cancel.is_cancelled() {
-                return Vec::new();
+                return None;
             }
+            // SAFETY: the shell's own class of shortcuts, in this thread's
+            // apartment. One for each, so that nothing of one read is
+            // left in the next.
+            let link: IShellLinkW =
+                unsafe { CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER) }.ok()?;
             target[0] = 0;
             let mut found = WIN32_FIND_DATAW::default();
             let name: Vec<u16> = shortcut.as_os_str().encode_wide().chain([0]).collect();
-            // SAFETY: the shell's own class of shortcuts, one a file, in
-            // this thread's apartment; a NUL-terminated path, a buffer and
-            // a structure that outlive the calls.
+            // SAFETY: a shortcut made here, one a file; a NUL-terminated
+            // path, a buffer and a structure that outlive the calls.
             let read = unsafe {
-                CoCreateInstance::<_, IShellLinkW>(&ShellLink, None, CLSCTX_INPROC_SERVER).and_then(
-                    |link| {
-                        link.cast::<IPersistFile>()?
-                            .Load(PCWSTR(name.as_ptr()), STGM_READ)?;
-                        link.GetPath(&mut target, &raw mut found, 0)
-                    },
-                )
+                link.cast::<IPersistFile>()
+                    .and_then(|file| file.Load(PCWSTR(name.as_ptr()), STGM_READ))
+                    .and_then(|()| link.GetPath(&mut target, &raw mut found, 0))
             };
             let length = target.iter().position(|unit| *unit == 0).unwrap_or(0);
-            if read.is_err()
-                || length == 0
-                || found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0
-            {
-                continue;
-            }
-            used.push(Used {
-                path: PathBuf::from(OsString::from_wide(&target[..length])),
-                at,
+            named.push(if read.is_err() {
+                Named::Unread
+            } else if length == 0 || found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0 {
+                Named::Nothing
+            } else {
+                Named::File(PathBuf::from(OsString::from_wide(&target[..length])))
             });
         }
-        used
+        Some(named)
     }
 }
 
@@ -1923,7 +2164,7 @@ int main(int argc, char **argv) {
     /// its last visit, or else its modification or addition.
     #[test]
     fn the_list_names_its_files_the_newest_first() {
-        let used = listed(LIST);
+        let used = listed(LIST).expect("a list");
         assert_eq!(used.len(), 2, "what is no file is left out");
         assert_eq!(used[0].path, PathBuf::from("/tmp/notes.txt"));
         assert_eq!(used[1].path, PathBuf::from("/tmp/a b/photo.jpg"));
@@ -1935,7 +2176,8 @@ int main(int argc, char **argv) {
         use std::os::unix::ffi::OsStrExt;
         let used = listed(
             r#"<xbel><bookmark href="file://localhost/x/y%20z" added="2026-03-01T08:00:00Z"/><bookmark href="file://elsewhere/x" added="2026-03-01T08:00:00Z"/><bookmark href="file:///x/caf%E9" added="2026-03-01T08:00:00Z"/></xbel>"#,
-        );
+        )
+        .expect("a list");
         assert_eq!(used.len(), 2, "another host is not a local file");
         assert_eq!(used[0].path, PathBuf::from("/x/y z"));
         assert_eq!(used[1].path.as_os_str().as_bytes(), b"/x/caf\xe9");
@@ -1950,13 +2192,14 @@ int main(int argc, char **argv) {
                 jiff::Timestamp::from_second(1_700_000_000 + i64::try_from(n).unwrap()).unwrap();
             write!(marks, r#"<bookmark href="file:///f/{n}" visited="{at}"/>"#).unwrap();
         }
-        let used = listed(&format!("<xbel>{marks}</xbel>"));
+        let used = listed(&format!("<xbel>{marks}</xbel>")).expect("a list");
         assert_eq!(used.len(), KEPT);
         assert_eq!(used[0].path, PathBuf::from(format!("/f/{}", KEPT + 4)));
     }
 
-    /// The list at `$XDG_DATA_HOME`, read whole; none where there is none
-    /// or it is no list.
+    /// The list at `$XDG_DATA_HOME`, read whole; none where there is none;
+    /// an error where it cannot be read or is no list, which F5 must not
+    /// take for a list of none.
     #[test]
     fn the_desktops_list_is_where_its_data_is() {
         let base = dirs::home_dir().unwrap().join(".cache").join("skwir-tests");
@@ -1971,14 +2214,86 @@ int main(int argc, char **argv) {
         unsafe {
             std::env::set_var("XDG_DATA_HOME", data.path());
         }
-        assert!(used(&CancelToken::new()).is_empty());
-        std::fs::write(data.path().join("recently-used.xbel"), "<not xml").unwrap();
-        assert!(used(&CancelToken::new()).is_empty());
-        std::fs::write(data.path().join("recently-used.xbel"), LIST).unwrap();
-        assert_eq!(used(&CancelToken::new()).len(), 2);
+        let list = data.path().join("recently-used.xbel");
+        assert_eq!(kept_at(), Some(list.clone()));
+        assert_eq!(used(&CancelToken::new()), Ok(Vec::new()));
+        std::fs::write(&list, "<not xml").unwrap();
+        assert_eq!(
+            used(&CancelToken::new()).map_err(|said| said.english()),
+            Err("The desktop's list of recent files is not one Skwir can read".into())
+        );
+        std::fs::write(&list, LIST).unwrap();
+        assert_eq!(used(&CancelToken::new()).map(|used| used.len()), Ok(2));
         let cancelled = CancelToken::new();
         cancelled.cancel();
-        assert!(used(&cancelled).is_empty());
+        assert_eq!(used(&cancelled), Ok(Vec::new()));
+        // A list that cannot be read: a folder where it is.
+        std::fs::remove_file(&list).unwrap();
+        std::fs::create_dir(&list).unwrap();
+        assert!(used(&CancelToken::new()).is_err());
+    }
+
+    /// The Recent folder's shortcuts are read once while each stays as it
+    /// was: again once written anew, never once gone; one not read is
+    /// read again, and what names no file is kept as none.
+    #[test]
+    fn a_shortcut_is_read_again_only_once_written_anew() {
+        let kept = std::sync::Mutex::default();
+        let at = |seconds| SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(seconds);
+        let (a, b, c) = (
+            PathBuf::from("/r/l'été.lnk"),
+            PathBuf::from("/r/printer.lnk"),
+            PathBuf::from("/r/being written.lnk"),
+        );
+        let file = PathBuf::from("/d/l'été ☂.txt");
+        let mut asked: Vec<Vec<PathBuf>> = Vec::new();
+        let mut read = |shortcuts: Vec<PathBuf>| {
+            asked.push(shortcuts.clone());
+            Some(
+                shortcuts
+                    .iter()
+                    .map(|shortcut| match shortcut.to_str() {
+                        Some("/r/l'été.lnk") => Named::File(file.clone()),
+                        Some("/r/printer.lnk") => Named::Nothing,
+                        _ => Named::Unread,
+                    })
+                    .collect(),
+            )
+        };
+        let found = vec![(a.clone(), at(3)), (b.clone(), at(2)), (c.clone(), at(1))];
+        let listed = vec![Used {
+            path: file.clone(),
+            at: at(3),
+        }];
+        assert_eq!(
+            named_by(&kept, found.clone(), &mut read),
+            Some(listed.clone())
+        );
+        assert_eq!(named_by(&kept, found, &mut read), Some(listed));
+        // Written anew: read again, used then.
+        let found = vec![(a.clone(), at(4)), (b.clone(), at(2)), (c.clone(), at(1))];
+        assert_eq!(
+            named_by(&kept, found, &mut read),
+            Some(vec![Used {
+                path: file.clone(),
+                at: at(4)
+            }])
+        );
+        // Gone: forgotten.
+        let found = vec![(b.clone(), at(2)), (c.clone(), at(1))];
+        assert_eq!(named_by(&kept, found.clone(), &mut read), Some(Vec::new()));
+        assert!(!kept.lock().unwrap().contains_key(&a));
+        assert_eq!(
+            asked,
+            [
+                vec![a.clone(), b.clone(), c.clone()],
+                vec![c.clone()],
+                vec![a.clone(), c.clone()],
+                vec![c.clone()],
+            ]
+        );
+        // The shell did not answer: nothing is said of the list.
+        assert_eq!(named_by(&kept, found, |_| None), None);
     }
 }
 
@@ -2033,21 +2348,76 @@ mod windows_tests {
         shortcut(&file, &to_file);
         shortcut(&folder, &to_folder);
         std::fs::write(&broken, "not a shortcut").unwrap();
-        let at = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
         let found = crate::windows::shell::on_shell(move || {
-            shortcuts::targets(
-                vec![(to_file, at), (to_folder, at), (broken, at)],
-                &CancelToken::new(),
-            )
+            shortcuts::targets(vec![to_file, to_folder, broken], &CancelToken::new())
         })
         .expect("the shell's thread");
-        assert_eq!(found, vec![Used { path: file, at }]);
+        assert_eq!(
+            found,
+            Some(vec![Named::File(file), Named::Nothing, Named::Unread])
+        );
+        let cancelled = CancelToken::new();
+        cancelled.cancel();
+        let none = crate::windows::shell::on_shell(move || {
+            shortcuts::targets(vec![PathBuf::from(r"C:\x.lnk")], &cancelled)
+        });
+        assert_eq!(none, Some(None));
+    }
+
+    /// An administrator's policy for every user (`HKEY_LOCAL_MACHINE`) keeps
+    /// no recent files, whatever the user's own registry says. In Wine's
+    /// scratch prefix alone, the value taken away after.
+    #[test]
+    fn an_administrators_policy_keeps_no_recent_files() {
+        use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+        use windows_sys::Win32::System::Registry::{
+            HKEY_LOCAL_MACHINE, REG_DWORD, RegDeleteKeyValueW, RegSetKeyValueW,
+        };
+        /// The policy taken away, however the test ends.
+        struct Policy<'a>(&'a [u16], &'a [u16]);
+        impl Drop for Policy<'_> {
+            fn drop(&mut self) {
+                // SAFETY: a NUL-terminated key and name outliving the call.
+                unsafe { RegDeleteKeyValueW(HKEY_LOCAL_MACHINE, self.0.as_ptr(), self.1.as_ptr()) };
+            }
+        }
+        // The machine's registry is written: in Wine's scratch prefix
+        // alone, never a Windows' own.
+        if std::env::var_os("SKWIR_TEST_UNDER_WINE").is_none() {
+            eprintln!("skipped: it writes the machine's registry, under Wine alone");
+            return;
+        }
+        let wide = |text: &str| -> Vec<u16> { text.encode_utf16().chain([0]).collect() };
+        let (key, name) = (
+            wide(r"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer"),
+            wide("NoRecentDocsHistory"),
+        );
+        assert!(shortcuts::remembered());
+        let one: u32 = 1;
+        // SAFETY: as above, and a number of the size said.
+        let set = unsafe {
+            RegSetKeyValueW(
+                HKEY_LOCAL_MACHINE,
+                key.as_ptr(),
+                name.as_ptr(),
+                REG_DWORD,
+                (&raw const one).cast(),
+                4,
+            )
+        };
+        assert_eq!(set, ERROR_SUCCESS);
+        let policy = Policy(&key, &name);
+        assert!(!shortcuts::remembered());
+        assert_eq!(used(&CancelToken::new()), Ok(Vec::new()));
+        drop(policy);
+        assert!(shortcuts::remembered());
     }
 
     /// The user's Recent folder is where the shell says.
     #[test]
     fn the_recent_folder_is_the_shells() {
         let folder = shortcuts::folder().expect("a Recent folder");
+        assert_eq!(kept_at(), Some(folder.clone()));
         assert!(folder.is_absolute(), "{}", folder.display());
         assert!(folder.ends_with("Recent"), "{}", folder.display());
     }

@@ -910,8 +910,29 @@ process_too_much_input = { $program }: input too large
 # program: the name of a program Skwir ran, stopped as it wrote more than Skwir reads.
 process_too_much_output = { $program }: excessive output
 
+# Said in the Recent place where the desktop's list of the files used lately (recently-used.xbel) could not be read; what the place listed before stays. error: why, as the system says it.
+recent_list_unread = The desktop's list of recent files could not be read: { $error }
+
+# Said in the Recent place where the desktop's list of the files used lately (recently-used.xbel) is not XML; what the place listed before stays.
+recent_list_unreadable = The desktop's list of recent files is not one Skwir can read
+
 # Why a file chosen through another program's dialog was not added to the desktop's recently used files: the list is a link to a file that cannot be written (a dotfile manager's).
 recent_read_only = The list of recently used files is read-only; change it where it is managed
+
+# Said in the Recent place on a Mac where Spotlight refused the question of the files used lately; what the place listed before stays.
+recent_spotlight_refused = Spotlight refused to list the recent files
+
+# Said in the Recent place on a Mac where Spotlight, asked for the files used lately, did not answer within a few seconds; what the place listed before stays.
+recent_spotlight_slow = Spotlight did not answer in time: the recent files could not be listed
+
+# Said in the Recent place on Windows where the system did not give the folder of shortcuts it keeps to the files opened lately; what the place listed before stays.
+recent_windows_no_folder = Windows did not say where its Recent folder is
+
+# Said in the Recent place on Windows where the system's shell (COM) did not start to read the shortcuts to the files opened lately; what the place listed before stays.
+recent_windows_no_shell = Windows' shell did not answer: the Recent folder's shortcuts could not be read
+
+# Said in the Recent place on Windows where the folder of shortcuts Windows keeps to the files opened lately could not be read; what the place listed before stays. error: why, as the system says it.
+recent_windows_unread = Windows' Recent folder could not be read: { $error }
 
 # Why a book's fixed-layout page is not shown: it declares a width or height of zero.
 rich_preview_page_no_size = page has no size

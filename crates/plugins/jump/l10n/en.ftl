@@ -25,6 +25,15 @@ jump_recent_empty = No recent files
 
 jump_recent_empty_detail = The files you open in your applications are listed here, as the desktop records them.
 
+# Under No recent files, in the Recent place on a Mac. days: for how many days back files are listed (30).
+jump_recent_empty_detail_macos = { $days ->
+        [one] The documents, pictures and media you opened in the last day are listed here, as Spotlight records them on the disks it indexes.
+       *[other] The documents, pictures and media you opened in the last { $days } days are listed here, as Spotlight records them on the disks it indexes.
+    }
+
+# Under No recent files, in the Recent place on Windows. Start settings: Settings, Personalization, Start, whose switch shows recently opened items.
+jump_recent_empty_detail_windows = The files you open are listed here, as Windows records them for File Explorer. Windows records none where its Start settings say not to show recent files.
+
 jump_scores = Jump scores in a folder
 
 jump_scores_description = How much the user goes to each name of a folder, from what zoxide and the recent files list said last: a folder counts the folders within it
