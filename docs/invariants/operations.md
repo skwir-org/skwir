@@ -1034,8 +1034,16 @@ The trash plugin reads ([locations.md](locations.md)); the core acts.
   a network keeps no trash (`op::keeps_no_trash`, from the mount table),
   so Move to Trash makes a deletion, asked; a kernel share keeps its own
   `.Trash-<uid>`; nothing is ever copied from a remote into this
-  machine's trash to be trashed. A `Trash` step there conflicts in its
-  check. What would put something in a trash there does without: a
+  machine's trash to be trashed. Move to Trash tells where each entry
+  is through the links on the way, whoever names it (a pane's
+  selection, a search's hit, an agent's path; ADR-083 amended): a
+  folder the pane holds open answers from memory (`Pane::held_open`,
+  `OpenLocation::holds`), any other is named by `fs::reach::Met`, this
+  machine's folders read and nothing on a remote beyond the mount
+  table, on the worker the window makes the plan on (never its thread,
+  `shell/planning.rs`), or where an agent or a script asked. The mount
+  point itself, and a link, stay `Trash` steps. A `Trash` step there
+  conflicts in its check. What would put something in a trash there does without: a
   copy's undo is an `Uncopy` (removed while it is as it was made, its
   state kept as `op::made_state`, with the companions the copy placed
   beside it, `op::MadeBeside`, each as it was placed: never one it did

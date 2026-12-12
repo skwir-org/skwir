@@ -6968,14 +6968,20 @@ mod builtin {
                 // A mount point itself stays a trash step, which refuses
                 // it in words (`Trash`'s check): never a deletion that would
                 // reach into the server.
-                // An entry of a folder the pane holds open (the one it
-                // shows, those kept beside it, those opened in place) is
-                // told where that folder is, as the system resolved it once
-                // opened (`OpenLocation::holds`, in memory): one reached
-                // through a link into a remote (`~/tablet`) is the
-                // remote's. Any other by its path (a search's hit, an
-                // agent's path elsewhere): its step's check says what it
-                // is.
+                // Each entry is told where its folder is, a link on the way
+                // followed (ADR-083 amended): one reached through a link
+                // into a remote (`~/tablet`) is the remote's, whoever names
+                // it (a pane's selection, a search's hit, an agent's path).
+                // A folder the pane holds open (the one it shows, those
+                // kept beside it, those opened in place) answers from
+                // memory, as the system resolved it once opened
+                // (`OpenLocation::holds`); any other is named through its
+                // links, each folder once (`fs::reach::Met`), reading this
+                // machine's folders on the way and nothing on a remote
+                // beyond the mount table. Never on the window's thread:
+                // the window makes this plan on a worker, in its pane's
+                // lane (`shell/planning.rs`); an agent or a script waits
+                // where it asked.
                 let pane = app.pane_or_active(a.pane);
                 let opened = (app.workspace.read().pane(pane))
                     .map(crate::workspace::Pane::held_open)
@@ -6984,34 +6990,42 @@ mod builtin {
                     .iter()
                     .filter_map(|open| Some((open.location().path()?, open.holds()?)))
                     .collect();
-                let real = |e: &EntryRef| match (e.path.parent(), e.path.file_name()) {
-                    (Some(folder), Some(name)) => held
-                        .get(folder)
-                        .map_or_else(|| e.path.clone(), |held| held.join(name)),
-                    _ => e.path.clone(),
-                };
-                let without = |e: &EntryRef| {
-                    let at = real(e);
-                    crate::fs::reach::of(&at)
-                        .is_some_and(|remote| !remote.by_kernel() && remote.point != at)
-                };
                 let refs = app.targets(a.pane, a.entries)?;
-                let deleted = refs.iter().filter(|e| without(e)).count();
+                let met = crate::fs::reach::Met::default();
+                // Where each is, and the remote whose program keeps no
+                // trash holding it there (never its own mount point).
+                let without: Vec<Option<PathBuf>> = refs
+                    .iter()
+                    .map(|e| {
+                        let at = match (e.path.parent(), e.path.file_name()) {
+                            (Some(folder), Some(name)) => held
+                                .get(folder)
+                                .map_or_else(|| met.listed(folder), Clone::clone)
+                                .join(name),
+                            _ => e.path.clone(),
+                        };
+                        crate::fs::reach::of(&at)
+                            .is_some_and(|remote| !remote.by_kernel() && remote.point != at)
+                            .then_some(at)
+                    })
+                    .collect();
+                let deleted = without.iter().flatten().count();
                 // A server that keeps what is deleted in a trash of its own
                 // (a cloud's, ADR-086) is said by the question itself.
-                let for_good = refs
+                let for_good = without
                     .iter()
-                    .filter(|e| without(e))
-                    .filter(|e| {
-                        app.remote(&real(e))
+                    .flatten()
+                    .filter(|at| {
+                        app.remote(at)
                             .and_then(|(_, known)| known?.trash)
                             .is_none()
                     })
                     .count();
                 let steps: Vec<Box<dyn op::Operation>> = refs
                     .into_iter()
-                    .map(|e| -> Box<dyn op::Operation> {
-                        if without(&e) {
+                    .zip(&without)
+                    .map(|(e, without)| -> Box<dyn op::Operation> {
+                        if without.is_some() {
                             Box::new(op::Delete { entry: e })
                         } else {
                             Box::new(op::Trash { entry: e })
@@ -7924,6 +7938,31 @@ mod tests {
             panic!("expected a plan");
         };
         assert_eq!(kept.steps[0].kind(), "delete", "kept beside: the remote's");
+        // Any other path (a search's hit, an agent's), in a folder the pane
+        // holds nowhere, is told where it is through its links too, its
+        // question saying why it goes for good.
+        std::fs::create_dir(point.join("deeper")).unwrap();
+        std::fs::write(point.join("deeper").join("it's b.txt"), "b").unwrap();
+        let up_too = root.join("up too");
+        std::os::unix::fs::symlink(&root, &up_too).unwrap();
+        let named = |path: &Path| {
+            let args = serde_json::json!({ "entries": [path.to_string_lossy()] });
+            match app.dispatch(&Invocation::with_args("trash", &args)) {
+                Ok(Outcome::Plan(plan)) => plan,
+                other => panic!("expected a plan, got {other:?}"),
+            }
+        };
+        let hit = named(&tablet.join("deeper").join("it's b.txt"));
+        assert_eq!(hit.steps[0].kind(), "delete", "held nowhere: the remote's");
+        let said = (hit.note.as_ref()).map_or_else(String::new, crate::words::Words::english);
+        assert!(
+            said.contains("network folder, which keeps no trash"),
+            "{said}"
+        );
+        let top = named(&up_too.join("mount"));
+        assert_eq!(top.steps[0].kind(), "trash", "the mount point itself");
+        let link = named(&up_too.join("tablet"));
+        assert_eq!(link.steps[0].kind(), "trash", "the link is this machine's");
     }
 
     /// A remote folder is kept by its address (ADR-077): what the sidebar

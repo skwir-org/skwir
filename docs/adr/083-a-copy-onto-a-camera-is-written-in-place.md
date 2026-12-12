@@ -9,7 +9,8 @@ followed; issue #37), and after that day's review (what a copy in place
 takes back is what it made; a staging folder's own entry under a name a
 placed file took goes with it; a note's record cut short left out).
 Amended 2026-12-12 (every question a plan asks of a path follows a link
-into a remote).
+into a remote), and that day, the user's choice after review (Move to
+Trash follows the links of any path it is given).
 
 ## Context
 
@@ -230,7 +231,29 @@ into a remote).
     copy goes through the mount). What a plan brings is read in the lane
     of its first step's subject, named on a worker, a link followed:
     sources on two servers are read in the first's. The trash command
-    tells an entry of a folder its pane holds open where that folder is
+    told an entry of a folder its pane holds open where that folder is
     (`OpenLocation::holds`); a search's hit or an agent's path elsewhere
-    goes by its text, a trash step its check refuses there (`docs/PLAN.md`,
-    What is left).
+    went by its text (built below).
+
+- 2026-12-12, the user's choice after review, **Move to Trash follows
+  the links of any path it is given.** A search's hit in `~/tablet`, or
+  an agent's path there, became a `Trash` step its check refused ("keeps
+  no trash: delete it instead"), where the same file listed in a folder
+  the pane holds open was deleted for good, asked.
+  - Decided: the command tells where each entry's folder is before it
+    chooses the trash or a deletion for good, whoever names it: a folder
+    the pane holds open from memory (`Pane::held_open`,
+    `OpenLocation::holds`), any other through the links on its way
+    (`fs::reach::Met`, each folder once, this machine's folders read,
+    nothing on a remote beyond the mount table). A path inside a link
+    into a folder a program mounts is deleted for good, its question
+    saying so, as a listed entry is; the mount point itself and a link
+    stay `Trash` steps. Never on the window's thread: the window makes
+    the plan on a worker, in its pane's lane (`shell/planning.rs`); an
+    agent or a script waits where it asked.
+  - Not chosen: leaving such a path to its step's refusal (safe, but
+    the same file answered two ways); naming only what the pane holds
+    open, which a search's hits are not.
+  - Consequences: a trash of many hits reads each folder on the way to
+    them once, on the worker; nothing more is read where the pane holds
+    the folder open.
