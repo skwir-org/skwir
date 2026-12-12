@@ -512,6 +512,18 @@ fn pretended() -> Vec<Arc<Remote>> {
         .collect()
 }
 
+/// The points of the remotes a test says are mounted: a volume's top to
+/// what reads the system's mounts itself (the trash, `op::put_trash`), as
+/// a mount is.
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) fn pretended_points() -> Vec<PathBuf> {
+    PRETENDED_REMOTES
+        .lock()
+        .iter()
+        .map(|(point, ..)| point.clone())
+        .collect()
+}
+
 /// Say, for this test's process (nextest runs each in one of its own),
 /// that an sshfs remote is mounted at `point`: [`of`] says so of every
 /// path below it.

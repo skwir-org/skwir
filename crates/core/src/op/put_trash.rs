@@ -147,6 +147,9 @@ impl Known {
             .map(|mount| mount.point)
             .filter(|point| !point.as_os_str().is_empty())
             .collect();
+        // A remote a test says is mounted is a volume's top, as a mount is.
+        #[cfg(test)]
+        mounts.extend(crate::fs::reach::pretended_points());
         mounts.sort_by_key(|point| std::cmp::Reverse(point.as_os_str().len()));
         let mut known = Known {
             mounts,

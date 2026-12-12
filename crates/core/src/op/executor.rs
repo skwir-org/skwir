@@ -8313,13 +8313,19 @@ mod tests {
     /// What the question said of a name taken is what its Replace does:
     /// the plan's dry runs and its run name each folder once, so a link
     /// re-pointed into a network folder while the dialog waits leaves
-    /// what is there going to the trash, as said (there refused), never
-    /// deleted for good unsaid.
+    /// what is there going to the trash, as said (there refused, in
+    /// words), never deleted for good unsaid. On a real filesystem, where a
+    /// trash can be made: the step fails for the server alone.
     #[cfg(target_os = "linux")]
     #[test]
     fn a_replace_does_what_its_question_said_whatever_a_link_does_meanwhile() {
         use super::super::clash::{Answer, FileChoice, FolderChoice, Policy};
-        let tmp = tempfile::tempdir().unwrap();
+        let base = dirs::home_dir().unwrap().join(".cache/skwir-tests");
+        std::fs::create_dir_all(&base).unwrap();
+        let tmp = tempfile::Builder::new()
+            .prefix("t-")
+            .tempdir_in(base)
+            .unwrap();
         let root = crate::os_path::canonical(tmp.path()).unwrap();
         let (here, there, served) = (root.join("here"), root.join("there"), root.join("served"));
         for (dir, says) in [(&here, "mine"), (&there, "kept"), (&served, "theirs")] {
@@ -8360,20 +8366,36 @@ mod tests {
         executor.execute_whole(plan, CancelToken::new());
         let seen = events_until(&executor, |e| matches!(e, ExecEvent::Finished { .. }));
         assert_eq!(*said.lock().unwrap(), [false], "asked: to the trash");
-        let changes: Vec<&Change> = seen
+        let steps: Vec<&Progress> = seen
             .iter()
             .filter_map(|e| match e {
-                ExecEvent::Step(progress) => Some(&progress.change),
+                ExecEvent::Step(progress) => Some(progress),
                 _ => None,
             })
             .collect();
         assert!(
-            !changes.iter().any(|c| matches!(c, Change::Delete { .. })),
-            "never deleted for good unsaid: {changes:?}"
+            !steps
+                .iter()
+                .any(|p| matches!(p.change, Change::Delete { .. })),
+            "never deleted for good unsaid: {steps:?}"
         );
+        let trashed = steps
+            .iter()
+            .find(|p| matches!(p.change, Change::Trash { .. }))
+            .unwrap_or_else(|| panic!("{steps:?}"));
+        let error = trashed
+            .error
+            .as_ref()
+            .map(Words::english)
+            .unwrap_or_default();
         assert!(
-            changes.iter().any(|c| matches!(c, Change::Trash { .. })),
-            "{changes:?}"
+            error.contains("a network folder a program mounts keeps no trash"),
+            "refused there, in words: {error:?}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(served.join("it's a.txt")).unwrap(),
+            "theirs",
+            "what is there stays"
         );
     }
 
