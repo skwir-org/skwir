@@ -1115,7 +1115,4 @@ recent_spotlight_slow = O Spotlight não respondeu a tempo: não foi possível l
 recent_windows_no_folder = O Windows não informou onde fica sua pasta de itens recentes
 
 # draft
-recent_windows_no_shell = O shell do Windows não respondeu: não foi possível ler os atalhos da pasta de itens recentes
-
-# draft
 recent_windows_unread = Não foi possível ler a pasta de itens recentes do Windows: { $error }

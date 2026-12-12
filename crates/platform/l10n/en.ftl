@@ -961,9 +961,6 @@ recent_spotlight_slow = Spotlight did not answer in time: the recent files could
 # Said in the Recent place on Windows where the system did not give the folder of shortcuts it keeps to the files opened lately; what the place listed before stays.
 recent_windows_no_folder = Windows did not say where its Recent folder is
 
-# Said in the Recent place on Windows where the system's shell (COM) did not start, or did not answer within ten seconds, to read the shortcuts to the files opened lately; what the place listed before stays.
-recent_windows_no_shell = Windows' shell did not answer: the Recent folder's shortcuts could not be read
-
 # Said in the Recent place on Windows where the folder of shortcuts Windows keeps to the files opened lately could not be read; what the place listed before stays. error: why, as the system says it.
 recent_windows_unread = Windows' Recent folder could not be read: { $error }
 

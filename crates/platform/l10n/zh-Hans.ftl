@@ -1093,7 +1093,4 @@ recent_spotlight_slow = Spotlight 未及时响应：无法列出最近的文件
 recent_windows_no_folder = Windows 未告知其“最近使用的项目”文件夹的位置
 
 # draft
-recent_windows_no_shell = Windows 外壳未响应：无法读取“最近使用的项目”文件夹中的快捷方式
-
-# draft
 recent_windows_unread = 无法读取 Windows 的“最近使用的项目”文件夹：{ $error }

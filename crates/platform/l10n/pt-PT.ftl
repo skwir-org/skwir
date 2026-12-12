@@ -464,6 +464,3 @@ recent_spotlight_slow = O Spotlight não respondeu a tempo: não foi possível l
 
 # draft
 recent_windows_no_folder = O Windows não indicou onde fica a sua pasta de itens recentes
-
-# draft
-recent_windows_no_shell = A shell do Windows não respondeu: não foi possível ler os atalhos da pasta de itens recentes

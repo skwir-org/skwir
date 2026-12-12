@@ -1116,7 +1116,4 @@ recent_spotlight_slow = Spotlight non ha risposto in tempo: non è stato possibi
 recent_windows_no_folder = Windows non ha indicato dove si trova la sua cartella degli elementi recenti
 
 # draft
-recent_windows_no_shell = La shell di Windows non ha risposto: non è stato possibile leggere i collegamenti della cartella degli elementi recenti
-
-# draft
 recent_windows_unread = Non è stato possibile leggere la cartella degli elementi recenti di Windows: { $error }

@@ -1116,7 +1116,4 @@ recent_spotlight_slow = Spotlight n’a pas répondu à temps : les fichiers r�
 recent_windows_no_folder = Windows n’a pas indiqué où se trouve son dossier des éléments récents
 
 # draft
-recent_windows_no_shell = Le shell de Windows n’a pas répondu : les raccourcis du dossier des éléments récents n’ont pas pu être lus
-
-# draft
 recent_windows_unread = Le dossier des éléments récents de Windows n’a pas pu être lu : { $error }
