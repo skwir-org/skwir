@@ -1080,8 +1080,9 @@ The trash plugin reads ([locations.md](locations.md)); the core acts.
   descriptor of the folder holding what is locked (`sys::Unlock`, in the
   reviewed walk's removal; `mac_trash::unlock` where no walk listed it,
   the entry resolved again first); Empty Trash says the locked in its
-  review and leaves another user's (`mac_trash::holding`), and once Skwir
-  deleted a trash's last items, Finder's records there go too.
+  review and leaves another user's (`mac_trash::holding`). Finder's
+  records there (`.DS_Store`) are Finder's: read, never written nor
+  removed.
 - Trash refuses files already in a trash at any depth (`op::in_trash`);
   moves within the trash apply only to a trashed folder's files.
 - Nothing is trashed or deleted whole where a drive or a remote is

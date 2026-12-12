@@ -148,11 +148,13 @@ sends by itself:
   `keys::TRASHED` (Deleted column, `SortKey::Deleted`, newest first).
 - A Mac's trash keeps no record: where an item came from is Skwir's mark
   on it while its arrival in the trash is the mark's, else Finder's
-  record, read from the trash's `.DS_Store` and never written
-  (`op::mac_trash`). One nothing speaks of keeps its name in the trash,
-  shows no folder, and is not restored, which says why. Refused (no Full
-  Disk Access), the listing fails as Denied with its way out
-  (`ListingError::way_out`, `trash.allow`), never shows the trash in
+  record, read from the trash's `.DS_Store`, never written, and taken
+  only where it can speak of the item (that file written since the item
+  came; `op::mac_trash`, ADR-165); an item a record spoke of is read
+  again once that file changes. One nothing speaks of keeps its name in
+  the trash, shows no folder, and is not restored, which says why.
+  Refused (no Full Disk Access), the listing fails as Denied with its way
+  out (`ListingError::way_out`, `trash.allow`), never shows the trash in
   part, and Empty Trash and `trash.list` say the same.
 - A trashed folder opens inside the trash (`Trash › old project › sub`),
   listed by the core's folder listing (`Trail::one_folder`).

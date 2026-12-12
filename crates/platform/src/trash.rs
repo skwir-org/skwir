@@ -30,6 +30,11 @@ pub struct Trashed {
     pub original: Option<PathBuf>,
     /// When it was put there; `None` when the trash does not say.
     pub deleted: Option<SystemTime>,
+    /// Where `original` is what Finder's records of a Mac's trash say,
+    /// their file as it was read: what they say of an item may change
+    /// while it is there, so it is read again once the file is otherwise
+    /// (`mac_trash::AsRead::now`). `None` elsewhere.
+    pub by_records: Option<skwir_core::op::mac_trash::AsRead>,
 }
 
 /// The home trash, whether it exists yet or not.
@@ -214,6 +219,7 @@ pub fn list(trash: &Path, calendar: &Calendar) -> Vec<Trashed> {
             info: Some(info),
             original: Some(original),
             deleted: deleted.and_then(|date| calendar.local_time(date)),
+            by_records: None,
         });
     }
     found
@@ -260,12 +266,13 @@ impl Reading {
                 .finders
                 .entry(trash.to_path_buf())
                 .or_insert_with(|| mac_trash::Records::of_folder(trash, &folder));
-            let (original, deleted) = mac_trash::read_item(file, &folder, records)?;
+            let said = mac_trash::read_item(file, &folder, records)?;
             return Some(Trashed {
                 file: file.to_path_buf(),
                 info: None,
-                original,
-                deleted,
+                original: said.original,
+                deleted: said.at,
+                by_records: said.by_records,
             });
         }
         let info = records::record_of(file)?;
@@ -281,6 +288,7 @@ impl Reading {
                 Some(Deleted::At(at)) => Some(at),
                 None => None,
             },
+            by_records: None,
         })
     }
 }
@@ -312,6 +320,7 @@ fn list_recycle_bin(bin: &Path) -> Vec<Trashed> {
             info: Some(info),
             original: Some(original),
             deleted,
+            by_records: None,
         });
     }
     found

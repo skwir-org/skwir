@@ -12,15 +12,17 @@
 //! - Finder's records of what it put there itself, in the trash's
 //!   `.DS_Store`: for each item's name, the folder it came from (`ptbL`)
 //!   and the name it had (`ptbN`), what Put Back reads. Its format is
-//!   Finder's own, never documented: read here, never written, and a file
-//!   that does not read as expected says nothing.
+//!   Finder's own, never documented: read here, never written nor
+//!   removed, and a file that does not read as expected says nothing.
+//!   Finder writes a record as it trashes: none speaks of an item that
+//!   came after the file was last written (`record_can_be`).
 //!
 //! Read from bytes and paths, so tried on every system; the folders are
 //! looked for on a Mac alone ([`folder`]). The Trash place reads items
 //! through [`read_item`] (`skwir_platform::trash`), and a plan restoring
 //! by path alone lists them through [`Listed`].
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -86,43 +88,77 @@ pub fn unmark(restored: &Path) {
 }
 
 /// The name `item`, of a Mac's trash, had where it came from, as its
-/// trash says ([`said_name`]); `None` where it says nothing but the
+/// trash says (`said_name`); `None` where it says nothing but the
 /// item's own name. Reads its mark, its date added, and Finder's records
-/// of its trash once for all its items ([`finders_renamed`]).
+/// of its trash once for all its items (`finders_names`).
 pub fn trashed_name(item: &Path) -> Option<OsString> {
     let mark = crate::fs::xattr::get(item, OsStr::new(MARK)).ok().flatten();
-    said_name(mark.as_deref(), || added(item), || finders_renamed(item))
+    said_name(
+        mark.as_deref(),
+        || added(item),
+        |recorded| finders_names(item, recorded),
+    )
+}
+
+/// What Finder's records of an item's trash say of its name, as
+/// [`said_name`] asks.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct FindersName {
+    /// When they were last written.
+    written: Option<SystemTime>,
+    /// The name they give it where it is not its own.
+    renamed: Option<OsString>,
+    /// Whether they say where it came from; asked only where it tells
+    /// whether a mark holds, `false` otherwise.
+    recorded: bool,
 }
 
 /// The name an item had where it came from, as [`said`] tells which
-/// speaks of it: its `mark`'s while it holds (it came when the mark says,
-/// `added`, or no date added is kept and Finder did not rename it), else
-/// the name Finder's records give it where it is not its own
-/// (`renamed`). Each asked only when needed.
+/// speaks of it: its `mark`'s while it holds ([`mark_holds`]), else the
+/// name Finder's records give it where it is not its own and they can
+/// speak of it ([`record_can_be`]). Each asked only when needed: `added`,
+/// and the `finders` records (told whether `recorded` is wanted).
 fn said_name(
     mark: Option<&[u8]>,
     added: impl FnOnce() -> Option<SystemTime>,
-    renamed: impl FnOnce() -> Option<OsString>,
+    finders: impl FnOnce(bool) -> Option<FindersName>,
 ) -> Option<OsString> {
     let Some((original, at)) = mark.and_then(read_mark) else {
-        return renamed();
+        let finders = finders(false)?;
+        let renamed = finders.renamed?;
+        return record_can_be(added(), finders.written).then_some(renamed);
     };
-    match added() {
-        Some(added) if apart(at, added) <= MARK_WITHIN => {
-            original.file_name().map(OsStr::to_os_string)
-        }
-        Some(_) => renamed(),
-        None => renamed().or_else(|| original.file_name().map(OsStr::to_os_string)),
+    let added = added();
+    if added.is_some_and(|added| apart(at, added) <= MARK_WITHIN) {
+        return original.file_name().map(OsStr::to_os_string);
     }
+    let finders = finders(added.is_none()).unwrap_or_default();
+    if mark_holds(at, added, finders.written, || finders.recorded) {
+        return original.file_name().map(OsStr::to_os_string);
+    }
+    finders
+        .renamed
+        .filter(|_| record_can_be(added, finders.written))
 }
 
-/// What Finder's records of a trash say, as [`finders_renamed`] read them:
-/// that trash, its records' file as it was read (its length and time),
-/// and the names they give its items otherwise than the trash.
+/// What Finder's records of a trash say of its items' names, as kept.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Names {
+    /// The names they give items otherwise than the trash, by the items'
+    /// names there.
+    renamed: HashMap<String, String>,
+    /// The names of the items they say an origin of, once asked (an item
+    /// of a volume keeping no date added, whose mark's holding it tells);
+    /// `None` before: a trash's items are many, and seldom asked.
+    recorded: Option<HashSet<String>>,
+}
+
+/// What Finder's records of a trash say, as [`finders_names`] read them:
+/// that trash, its records' file as it was read, and the names.
 struct Renamed {
     trash: PathBuf,
-    as_read: (u64, Option<SystemTime>),
-    names: std::sync::Arc<HashMap<String, String>>,
+    as_read: AsRead,
+    names: std::sync::Arc<Names>,
 }
 
 /// The trashes whose records' names are kept: a Mac has its home's,
@@ -137,17 +173,18 @@ const RENAMED_KEPT: usize = 8;
 struct Kept(Vec<Renamed>);
 
 impl Kept {
-    /// The names `trash`'s records give its items otherwise than the
-    /// trash, kept while its records' file is `as_read`; `None` where they
-    /// must be read.
+    /// The names `trash`'s records give its items, kept while its records'
+    /// file is `as_read` (and, asked `recorded`, the names they speak of
+    /// were read); `None` where they must be read.
     fn find(
         &mut self,
         trash: &Path,
-        as_read: (u64, Option<SystemTime>),
-    ) -> Option<std::sync::Arc<HashMap<String, String>>> {
+        as_read: AsRead,
+        recorded: bool,
+    ) -> Option<std::sync::Arc<Names>> {
         let at = self.0.iter().position(|kept| kept.trash == trash)?;
         let kept = self.0.remove(at);
-        if kept.as_read != as_read {
+        if kept.as_read != as_read || (recorded && kept.names.recorded.is_none()) {
             return None;
         }
         let names = std::sync::Arc::clone(&kept.names);
@@ -156,12 +193,7 @@ impl Kept {
     }
 
     /// Keep `names`, read of `trash`'s records as `as_read`.
-    fn keep(
-        &mut self,
-        trash: &Path,
-        as_read: (u64, Option<SystemTime>),
-        names: HashMap<String, String>,
-    ) -> std::sync::Arc<HashMap<String, String>> {
+    fn keep(&mut self, trash: &Path, as_read: AsRead, names: Names) -> std::sync::Arc<Names> {
         let names = std::sync::Arc::new(names);
         self.0.retain(|kept| kept.trash != trash);
         if self.0.len() >= RENAMED_KEPT {
@@ -178,27 +210,41 @@ impl Kept {
 
 static RENAMED: parking_lot::Mutex<Kept> = parking_lot::Mutex::new(Kept(Vec::new()));
 
-/// The name Finder's records of its trash give `item` where it is not
-/// the item's own (Finder renamed it as it came, its name taken there):
-/// what a file dragged out of the trash is named. A plan asks it of each
-/// of its items, several times: each trash's records are read once while
-/// their file is as read ([`Kept`]), and of them only the few names that
-/// differ are kept. Read outside the lock: another trash's answer waits
-/// for none.
-fn finders_renamed(item: &Path) -> Option<OsString> {
+/// What Finder's records of its trash say of `item`'s name ([`FindersName`],
+/// `recorded` asked or not): what a file dragged out of the trash is
+/// named. A plan asks it of each of its items, several times: each
+/// trash's records are read once while their file is as read ([`Kept`]),
+/// and of them only the few names that differ are kept, and those they
+/// speak of once asked. Read outside the lock: another trash's answer
+/// waits for none. `None` for no Mac's trash, or one without records.
+fn finders_names(item: &Path, recorded: bool) -> Option<FindersName> {
     let trash = item.parent()?;
     let folder = folder(trash)?;
-    let meta = std::fs::metadata(trash.join(FINDER_RECORDS)).ok()?;
-    let as_read = (meta.len(), meta.modified().ok());
-    let kept = RENAMED.lock().find(trash, as_read);
-    let names = if let Some(names) = kept {
-        names
+    let top = folder.top.as_deref()?;
+    let as_read = AsRead::now(trash);
+    let kept = RENAMED.lock().find(trash, as_read, recorded);
+    let (names, as_read) = if let Some(names) = kept {
+        (names, as_read)
     } else {
-        let read = Records::of_folder(trash, &folder).renamed();
-        RENAMED.lock().keep(trash, as_read, read)
+        let read = Records::of_folder(trash, &folder);
+        let names = Names {
+            renamed: read.renamed(),
+            recorded: recorded.then(|| read.recorded(top)),
+        };
+        (
+            RENAMED.lock().keep(trash, read.as_read, names),
+            read.as_read,
+        )
     };
     let name: String = item.file_name()?.to_str()?.nfc().collect();
-    names.get(&name).map(OsString::from)
+    Some(FindersName {
+        written: as_read.written,
+        renamed: names.renamed.get(&name).map(OsString::from),
+        recorded: names
+            .recorded
+            .as_ref()
+            .is_some_and(|all| all.contains(&name)),
+    })
 }
 
 /// Where Skwir's mark on `item`, of a Mac's trash, says it came from,
@@ -358,9 +404,39 @@ pub struct PutBack {
     pub name: String,
 }
 
-/// Finder's records of a trash, by each item's name there.
+/// Finder's records of a trash, by each item's name there, and their file
+/// as it was read.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Records(HashMap<String, PutBack>);
+pub struct Records {
+    put: HashMap<String, PutBack>,
+    as_read: AsRead,
+}
+
+/// Finder's records' file of a trash as it was read: its length and when
+/// it was last written, which tell whether it changed since; none of
+/// either where there is no file.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AsRead {
+    len: u64,
+    written: Option<SystemTime>,
+}
+
+impl AsRead {
+    fn of(meta: &std::fs::Metadata) -> Self {
+        AsRead {
+            len: meta.len(),
+            written: meta.modified().ok(),
+        }
+    }
+
+    /// Finder's records' file of the trash `trash` as it is now (one stat):
+    /// what [`Records::as_read`] is compared with.
+    pub fn now(trash: &Path) -> Self {
+        std::fs::metadata(trash.join(FINDER_RECORDS))
+            .map(|meta| AsRead::of(&meta))
+            .unwrap_or_default()
+    }
+}
 
 /// The most of Finder's records of a trash read: about a hundred bytes an
 /// item, so a million items.
@@ -370,41 +446,81 @@ impl Records {
     /// What Finder's `.DS_Store` of a trash says, read from its `bytes`;
     /// nothing from bytes that do not read as its format does.
     pub fn read(bytes: &[u8]) -> Self {
-        Records(ds_store::put_back(bytes).unwrap_or_default())
+        Records {
+            put: ds_store::put_back(bytes).unwrap_or_default(),
+            as_read: AsRead::default(),
+        }
     }
 
     /// Finder's records of the Mac's trash `trash`, where they are read
     /// (`Folder::top`); none where there are none, or they are not as
-    /// expected. Reads the file: a worker's.
+    /// expected. Their file is looked at as it is read (`as_read`). Reads
+    /// the file: a worker's.
     pub fn of_folder(trash: &Path, folder: &Folder) -> Self {
+        use std::io::Read;
         if folder.top.is_none() {
             return Records::default();
         }
-        crate::fs::file::read_regular(&trash.join(FINDER_RECORDS), FINDERS_RECORDS_LIMIT)
-            .map(|bytes| Records::read(&bytes))
-            .unwrap_or_default()
+        let Ok(file) = crate::fs::file::open_regular(&trash.join(FINDER_RECORDS)) else {
+            return Records::default();
+        };
+        let Ok(meta) = file.metadata() else {
+            return Records::default();
+        };
+        let mut bytes = Vec::new();
+        // What it says it holds is a hint: a file can grow while it is read.
+        let read = file
+            .take(FINDERS_RECORDS_LIMIT.saturating_add(1))
+            .read_to_end(&mut bytes);
+        let as_read = AsRead::of(&meta);
+        if read.is_err() || bytes.len() as u64 > FINDERS_RECORDS_LIMIT {
+            return Records {
+                put: HashMap::new(),
+                as_read,
+            };
+        }
+        Records {
+            as_read,
+            ..Records::read(&bytes)
+        }
     }
 
     /// What they say of the item named `name`, whichever form its accents
     /// are written in.
     pub fn of(&self, name: &OsStr) -> Option<&PutBack> {
         let name: String = name.to_str()?.nfc().collect();
-        self.0.get(&name)
+        self.put.get(&name)
     }
 
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.put.is_empty()
+    }
+
+    /// Their file as it was read: an item whose origin they said is read
+    /// again once it is otherwise ([`AsRead::now`]).
+    pub fn as_read(&self) -> AsRead {
+        self.as_read
     }
 
     /// The names they give items otherwise than the trash does, by the
     /// items' names there: one name each, never a path.
     fn renamed(&self) -> HashMap<String, String> {
-        self.0
+        self.put
             .iter()
             .filter(|(name, put)| {
                 one_name(&put.name) && put.name.nfc().collect::<String>() != **name
             })
             .map(|(name, put)| (name.clone(), put.name.clone()))
+            .collect()
+    }
+
+    /// The names of the items they say an origin of, on the volume whose
+    /// top is `top` ([`PutBack::original`]).
+    fn recorded(&self, top: &Path) -> HashSet<String> {
+        self.put
+            .iter()
+            .filter(|(_, put)| put.original(top).is_some())
+            .map(|(name, _)| name.clone())
             .collect()
     }
 }
@@ -448,37 +564,95 @@ impl PutBack {
     }
 }
 
+/// What a Mac's trash says of one of its items ([`said`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Said {
+    /// Where it came from; `None` where nothing says.
+    pub original: Option<PathBuf>,
+    /// When it came: as its mark says, else as the folder took it.
+    pub at: Option<SystemTime>,
+    /// Where `original` is what Finder's records say, their file as it was
+    /// read: what they say of an item may change while it is there.
+    pub by_records: Option<AsRead>,
+}
+
 /// What a Mac's trash says of its item named `name`: where it came from,
-/// Skwir's `mark` where it holds (the item came when it says, `added`),
-/// else Finder's `records` where `folder` reads them; and when it came,
-/// as its mark says, else as the folder took it (`added`).
+/// Skwir's `mark` where it holds (`mark_holds`), else Finder's `records`
+/// where `folder` reads them and they can speak of it
+/// (`record_can_be`); and when it came, as its mark says, else as the
+/// folder took it (`added`). Never worse than Finder's Put Back, which
+/// takes a record of the item's name whatever came since.
 pub fn said(
     name: &OsStr,
     mark: Option<&[u8]>,
     added: Option<SystemTime>,
     folder: &Folder,
     records: &Records,
-) -> (Option<PathBuf>, Option<SystemTime>) {
+) -> Said {
     let finders = || {
+        if !record_can_be(added, records.as_read.written) {
+            return None;
+        }
         folder
             .top
             .as_deref()
             .and_then(|top| records.of(name)?.original(top))
     };
-    if let Some((original, at)) = mark.and_then(read_mark) {
-        let holds = match added {
-            Some(added) => apart(at, added) <= MARK_WITHIN,
-            // No date added kept (a volume keeping attributes in `._`
-            // files): Finder writes its record as it trashes an item, so
-            // one there speaks of the item since it came by Finder, a mark
-            // of Skwir's then left from before.
-            None => finders().is_none(),
+    if let Some((original, at)) = mark.and_then(read_mark)
+        && mark_holds(at, added, records.as_read.written, || finders().is_some())
+    {
+        return Said {
+            original: Some(original),
+            at: Some(at),
+            by_records: None,
         };
-        if holds {
-            return (Some(original), Some(at));
-        }
     }
-    (finders(), added)
+    let original = finders();
+    Said {
+        by_records: original.is_some().then_some(records.as_read),
+        original,
+        at: added,
+    }
+}
+
+/// How long before an item came to a trash Finder's records there may have
+/// been written last and still speak of it: Finder writes its record as it
+/// trashes, and a volume may keep either time to the second.
+pub const RECORD_WITHIN: Duration = Duration::from_secs(2);
+
+/// Whether Skwir's mark of time `at` speaks of its item rather than
+/// Finder's records of its trash (ADR-165): where the folder keeps when it
+/// added the item, by that (`added`: the mark is written as it came);
+/// else by when the records were last written (`written`). A mark newer
+/// than them holds; records written since may speak of the item put
+/// there again by Finder, and do where they speak of its name
+/// (`recorded`, asked only then). Where nothing tells, the records, as
+/// Finder's Put Back takes them.
+fn mark_holds(
+    at: SystemTime,
+    added: Option<SystemTime>,
+    written: Option<SystemTime>,
+    recorded: impl FnOnce() -> bool,
+) -> bool {
+    match (added, written) {
+        (Some(added), _) => apart(at, added) <= MARK_WITHIN,
+        (None, Some(written)) if written < at => true,
+        (None, _) => !recorded(),
+    }
+}
+
+/// Whether Finder's records of a trash, last written at `written`, can
+/// speak of an item the folder added at `added`: Finder writes its record
+/// as it trashes, so none speaks of an item that came after
+/// ([`RECORD_WITHIN`] allowed). Where either is not known, they can, as
+/// Finder's Put Back takes them.
+fn record_can_be(added: Option<SystemTime>, written: Option<SystemTime>) -> bool {
+    match (added, written) {
+        (Some(added), Some(written)) => written
+            .checked_add(RECORD_WITHIN)
+            .is_none_or(|written| added <= written),
+        _ => true,
+    }
 }
 
 /// What a Mac's trash says of its item `file`, in a trash read as
@@ -487,11 +661,7 @@ pub fn said(
 /// ([`said`]). `None` for Finder's records themselves, a volume's
 /// attribute file, or what is gone. Reads the item (its mark, its date
 /// added): a worker's.
-pub fn read_item(
-    file: &Path,
-    folder: &Folder,
-    records: &Records,
-) -> Option<(Option<PathBuf>, Option<SystemTime>)> {
+pub fn read_item(file: &Path, folder: &Folder, records: &Records) -> Option<Said> {
     let name = file.file_name()?;
     if !is_item_name(name) {
         return None;
@@ -515,7 +685,7 @@ pub(super) struct Listed {
     /// Where the volumes are mounted (`/Volumes`).
     volumes: PathBuf,
     /// The trashes in the listing.
-    read: std::collections::HashSet<PathBuf>,
+    read: HashSet<PathBuf>,
 }
 
 #[cfg(any(target_os = "macos", all(test, unix)))]
@@ -537,7 +707,7 @@ impl Listed {
             uid,
             home: home.map(Path::to_path_buf),
             volumes: volumes.to_path_buf(),
-            read: std::collections::HashSet::new(),
+            read: HashSet::new(),
         };
         let mut items = Vec::new();
         if let Some(home) = home {
@@ -607,7 +777,7 @@ fn listed_items(trash: &Path, folder: &Folder) -> Vec<trash::TrashItem> {
         .flatten()
         .filter_map(|entry| {
             let file = entry.path();
-            let (original, at) = read_item(&file, folder, &records)?;
+            let Said { original, at, .. } = read_item(&file, folder, &records)?;
             let original = original?;
             Some(trash::TrashItem {
                 id: file.into_os_string(),
@@ -921,32 +1091,56 @@ mod tests {
     fn each_trashs_records_are_read_once() {
         let mut kept = Kept(Vec::new());
         let reads = std::cell::Cell::new(0);
-        let names = |kept: &mut Kept, trash: &str, as_read: (u64, Option<SystemTime>)| {
+        let names = |kept: &mut Kept, trash: &str, as_read: AsRead, recorded: bool| {
             let trash = Path::new(trash);
-            if let Some(names) = kept.find(trash, as_read) {
+            if let Some(names) = kept.find(trash, as_read, recorded) {
                 return names;
             }
             reads.set(reads.get() + 1);
-            let read = HashMap::from([("a 2.txt".to_owned(), trash.display().to_string())]);
+            let read = Names {
+                renamed: HashMap::from([("a 2.txt".to_owned(), trash.display().to_string())]),
+                recorded: recorded.then(|| HashSet::from(["a 2.txt".to_owned()])),
+            };
             kept.keep(trash, as_read, read)
         };
         let (home, stick) = ("/Users/me/.Trash", "/Volumes/stick/.Trashes/501");
-        let as_read = (64, Some(SystemTime::UNIX_EPOCH));
+        let as_read = AsRead {
+            len: 64,
+            written: Some(SystemTime::UNIX_EPOCH),
+        };
         for _ in 0..1000 {
-            assert_eq!(names(&mut kept, home, as_read)["a 2.txt"], home);
-            assert_eq!(names(&mut kept, stick, as_read)["a 2.txt"], stick);
+            assert_eq!(
+                names(&mut kept, home, as_read, false).renamed["a 2.txt"],
+                home
+            );
+            assert_eq!(
+                names(&mut kept, stick, as_read, false).renamed["a 2.txt"],
+                stick
+            );
         }
         assert_eq!(reads.get(), 2, "each read once");
-        // Its file changed: read again.
-        names(&mut kept, home, (65, Some(SystemTime::UNIX_EPOCH)));
+        // The names they speak of asked (a volume keeping no date added):
+        // read once more, then kept, and kept for what asks less.
+        for _ in 0..1000 {
+            assert!(names(&mut kept, stick, as_read, true).recorded.is_some());
+            assert!(names(&mut kept, stick, as_read, false).recorded.is_some());
+        }
         assert_eq!(reads.get(), 3);
+        // Its file changed: read again.
+        names(&mut kept, home, AsRead { len: 65, ..as_read }, false);
+        assert_eq!(reads.get(), 4);
         // Eight more trashes asked: the stick's, asked longest ago, goes.
         for n in 0..RENAMED_KEPT {
-            names(&mut kept, &format!("/Volumes/{n}/.Trashes/501"), as_read);
+            names(
+                &mut kept,
+                &format!("/Volumes/{n}/.Trashes/501"),
+                as_read,
+                false,
+            );
         }
         assert_eq!(kept.0.len(), RENAMED_KEPT);
         let before = reads.get();
-        names(&mut kept, stick, as_read);
+        names(&mut kept, stick, as_read, false);
         assert_eq!(reads.get(), before + 1);
     }
 
@@ -1109,7 +1303,7 @@ mod tests {
         // never as anything else, and never panics.
         for len in 0..whole.len() {
             let records = Records::read(&whole[..len]);
-            assert!(records.0.len() <= 3);
+            assert!(records.put.len() <= 3);
         }
         assert!(Records::read(b"").is_empty());
         assert!(Records::read(b"\0\0\0\x01Bud2").is_empty());
@@ -1124,7 +1318,7 @@ mod tests {
             for byte in [0, 0xff, whole[at] ^ 0x80] {
                 let mut changed = whole.clone();
                 changed[at] = byte;
-                assert!(Records::read(&changed).0.len() <= 3, "at {at:#x}");
+                assert!(Records::read(&changed).put.len() <= 3, "at {at:#x}");
             }
         }
     }
@@ -1134,7 +1328,7 @@ mod tests {
     #[test]
     fn blocks_naming_the_same_bytes_read_as_nothing() {
         let whole = ds_store(&finders(), true);
-        assert_eq!(Records::read(&whole).0.len(), 3);
+        assert_eq!(Records::read(&whole).put.len(), 3);
         // The allocator's addresses, in its own block (offsets count from
         // the fourth byte): block 3 and 4 are the leaves.
         let table =
@@ -1164,8 +1358,18 @@ mod tests {
         let home = Folder {
             top: Some(PathBuf::from("/")),
         };
+        // Records whose file's time is not known: they can speak of any.
         let records = Records::read(&ds_store(&finders(), false));
         let name = OsStr::new("a b.txt");
+        let finders_says = Some(PathBuf::from("/Users/me/Documents/a b.txt"));
+        let said = |name: &OsStr,
+                    mark: Option<&[u8]>,
+                    added: Option<SystemTime>,
+                    folder: &Folder,
+                    records: &Records| {
+            let said = said(name, mark, added, folder, records);
+            (said.original, said.at)
+        };
         // The mark holds where the item came when it says.
         assert_eq!(
             said(
@@ -1178,8 +1382,8 @@ mod tests {
             (Some(original.clone()), Some(at))
         );
         // No date added kept (a volume keeping attributes in `._`
-        // files): the mark holds unless Finder's record speaks of the item,
-        // which it wrote as it trashed it, after the mark.
+        // files), and no time of the records': the mark holds unless
+        // Finder's record speaks of the item, as Put Back takes it.
         assert_eq!(
             said(
                 OsStr::new("unsaid"),
@@ -1193,16 +1397,13 @@ mod tests {
         );
         assert_eq!(
             said(name, Some(&value[..]), None, &home, &records).0,
-            Some(PathBuf::from("/Users/me/Documents/a b.txt"))
+            finders_says
         );
         // Put there again since, by Finder: its record says it.
         let later = at + Duration::from_secs(3600);
         assert_eq!(
             said(name, Some(&value[..]), Some(later), &home, &records),
-            (
-                Some(PathBuf::from("/Users/me/Documents/a b.txt")),
-                Some(later)
-            )
+            (finders_says.clone(), Some(later))
         );
         // iCloud Drive's trash: Finder's records are not read there.
         assert_eq!(
@@ -1212,22 +1413,24 @@ mod tests {
 
         // The name it had: the mark's while it holds, else the one
         // Finder's records give it where it is not its own.
-        let renamed = || Some(OsString::from("finder's.txt"));
-        let none = || None;
+        let renamed = |_| {
+            Some(FindersName {
+                renamed: Some(OsString::from("finder's.txt")),
+                recorded: true,
+                ..FindersName::default()
+            })
+        };
+        let none = |_| None;
         let marked = Some(&value[..]);
         let came = |when: SystemTime| move || Some(when);
-        assert_eq!(
-            said_name(marked, came(at), renamed),
-            original.file_name().map(OsStr::to_os_string)
-        );
-        assert_eq!(said_name(marked, came(later), renamed), renamed());
+        let finders_name = Some(OsString::from("finder's.txt"));
+        let marks_name = original.file_name().map(OsStr::to_os_string);
+        assert_eq!(said_name(marked, came(at), renamed), marks_name);
+        assert_eq!(said_name(marked, came(later), renamed), finders_name);
         assert_eq!(said_name(marked, came(later), none), None);
-        assert_eq!(said_name(marked, || None, renamed), renamed());
-        assert_eq!(
-            said_name(marked, || None, none),
-            original.file_name().map(OsStr::to_os_string)
-        );
-        assert_eq!(said_name(None, || None, renamed), renamed());
+        assert_eq!(said_name(marked, || None, renamed), finders_name);
+        assert_eq!(said_name(marked, || None, none), marks_name);
+        assert_eq!(said_name(None, || None, renamed), finders_name);
         // Of Finder's records, only the names that differ, one name each.
         let renamed = records.renamed();
         assert_eq!(
@@ -1252,6 +1455,137 @@ mod tests {
             .contains_key("a"),
             "a path is no name"
         );
+    }
+
+    /// Finder writes its record of an item as it trashes it: its records
+    /// speak of no item that came to the trash after they were last
+    /// written (a moment allowed), whatever they say of its name. Where no
+    /// date added is kept, a mark newer than them holds, and records
+    /// written since speak of the item where they speak of its name (put
+    /// there again by Finder). Nothing worse than Finder's Put Back, which
+    /// takes the record whatever came since.
+    #[test]
+    fn finders_records_speak_only_of_what_came_before_they_were_written() {
+        let written = SystemTime::UNIX_EPOCH + Duration::from_hours(500_000);
+        let home = Folder {
+            top: Some(PathBuf::from("/")),
+        };
+        let mut records = Records::read(&ds_store(&finders(), false));
+        records.as_read = AsRead {
+            len: 1,
+            written: Some(written),
+        };
+        let name = OsStr::new("a b.txt");
+        let finders_says = Some(PathBuf::from("/Users/me/Documents/a b.txt"));
+        let original = PathBuf::from("/data/a b.txt");
+        let secs = Duration::from_secs;
+
+        // No mark: the record speaks of what came before it was written,
+        // or a moment after, and is read again once its file changes.
+        for came in [written - secs(3600), written, written + RECORD_WITHIN] {
+            let said = said(name, None, Some(came), &home, &records);
+            assert_eq!(said.original, finders_says);
+            assert_eq!(said.by_records, Some(records.as_read));
+        }
+        let after = written + RECORD_WITHIN + secs(1);
+        assert_eq!(
+            said(name, None, Some(after), &home, &records),
+            Said {
+                original: None,
+                at: Some(after),
+                by_records: None,
+            },
+            "came after Finder last wrote: another item of the name"
+        );
+        // A mark that no longer holds (put there again since): the record
+        // where it can speak of the item, else nothing.
+        let stale_mark = mark(&original, written - secs(7200));
+        let stale = Some(&stale_mark[..]);
+        assert_eq!(
+            said(name, stale, Some(written - secs(60)), &home, &records).original,
+            finders_says
+        );
+        assert_eq!(
+            said(name, stale, Some(after), &home, &records).original,
+            None
+        );
+
+        // No date added: Skwir's mark newer than the records holds, whatever
+        // they say of the name; records written since speak of it.
+        let newer = mark(&original, written + secs(1));
+        assert_eq!(
+            said(name, Some(&newer[..]), None, &home, &records),
+            Said {
+                original: Some(original.clone()),
+                at: Some(written + secs(1)),
+                by_records: None,
+            }
+        );
+        let older = mark(&original, written - secs(1));
+        assert_eq!(
+            said(name, Some(&older[..]), None, &home, &records).original,
+            finders_says
+        );
+        assert_eq!(
+            said(
+                OsStr::new("unsaid"),
+                Some(&older[..]),
+                None,
+                &home,
+                &records
+            )
+            .original,
+            Some(original.clone()),
+            "they speak not of its name"
+        );
+        // Nothing tells: neither the date added nor a mark.
+        assert_eq!(
+            said(name, None, None, &home, &records).original,
+            finders_says
+        );
+
+        // The name dragged out of the trash, alike.
+        let finders = |recorded: bool| {
+            move |asked: bool| {
+                Some(FindersName {
+                    written: Some(written),
+                    renamed: recorded.then(|| OsString::from("finder's.txt")),
+                    recorded: asked && recorded,
+                })
+            }
+        };
+        let finders_name = Some(OsString::from("finder's.txt"));
+        let marks_name = Some(OsString::from("a b.txt"));
+        let came = |when: SystemTime| move || Some(when);
+        assert_eq!(said_name(None, came(written), finders(true)), finders_name);
+        assert_eq!(said_name(None, came(after), finders(true)), None);
+        assert_eq!(said_name(None, || None, finders(true)), finders_name);
+        assert_eq!(
+            said_name(Some(&newer[..]), || None, finders(true)),
+            marks_name
+        );
+        assert_eq!(
+            said_name(Some(&older[..]), || None, finders(true)),
+            finders_name
+        );
+        assert_eq!(
+            said_name(Some(&older[..]), || None, finders(false)),
+            marks_name
+        );
+        assert_eq!(
+            said_name(stale, came(after), finders(true)),
+            None,
+            "its mark no longer holds, the record speaks not of it"
+        );
+        // Its own name in the records, newer than the mark: its own.
+        let own = |asked: bool| {
+            Some(FindersName {
+                written: Some(written),
+                renamed: None,
+                recorded: asked,
+            })
+        };
+        assert_eq!(said_name(Some(&older[..]), || None, own), None);
     }
 
     /// A plan restoring by path alone finds an item of a Mac's trash by

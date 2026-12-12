@@ -1,7 +1,9 @@
 # ADR-165: A Mac's trash is read from Skwir's mark and Finder's records
 
 Status: accepted 2026-12-11, the user's choices below (parity plan, step
-3); amended 2026-12-12 (a restore by path alone, decision 3). Built for
+3); amended 2026-12-12 (a restore by path alone, decision 3; Finder's
+records read only, and taken only where they can speak of the item, the
+user's choice, decisions 2 and 5). Built for
 macOS and compiled only (`just check-cross`, clippy for
 `aarch64-apple-darwin`); what reads bytes and paths (Finder's records,
 the mark, which folders are a Mac's trashes) tested on Linux. Nothing of
@@ -50,16 +52,32 @@ it has run on a Mac: `docs/HELP-WANTED.md` lists what to try.
      the trash (the date the folder added it,
      `NSURLAddedToDirectoryDateKey`) is within `MARK_WITHIN` (30 s) of
      the mark's time: an item taken out by hand and trashed again by
-     Finder keeps a mark that no longer speaks of it. A restore removes
-     it.
+     Finder keeps a mark that no longer speaks of it. Where the volume
+     keeps no date added, it holds while it is newer than Finder's
+     records' file (its last writing), or they say nothing of the item's
+     name: records written since may speak of the item trashed again by
+     Finder (`mac_trash::mark_holds`). A restore removes it.
    - Else Finder's record, read from the trash's `.DS_Store`, never
-     written (`mac_trash::Records`): every offset and count bounded,
-     every block visited once, a file that does not read as expected
-     saying nothing. The names are compared in one form of their accents
-     (NFC). The startup volume's records name the data volume's folders
-     (`System/Volumes/Data/…`), which the top shows. A record that would
-     lead out of its volume (`..`) is none. iCloud Drive's records are
-     not read: where its paths start is not known.
+     written nor removed (`mac_trash::Records`): every offset and count
+     bounded, every block visited once, a file that does not read as
+     expected saying nothing. The names are compared in one form of their
+     accents (NFC). The startup volume's records name the data volume's
+     folders (`System/Volumes/Data/…`), which the top shows. A record that
+     would lead out of its volume (`..`) is none. iCloud Drive's records
+     are not read: where its paths start is not known.
+   - A record is taken only where it can speak of the item (amended
+     2026-12-12, the user's choice: Skwir's answer is never worse than
+     Finder's Put Back, which takes the record of the item's name whatever
+     came since). Finder writes its record as it trashes, so none speaks
+     of an item the folder added after the file was last written
+     (`mac_trash::record_can_be`, `RECORD_WITHIN`, 2 s, allowed: a volume
+     may keep either time to the second); where the date added or the
+     file's time is not known, nothing tells, and the record is taken.
+     Finder's record of an item Skwir deleted for good thus speaks of no
+     later item of that name. An item whose origin a record said is read
+     again once the file's length or time changes
+     (`Trashed::by_records`, `mac_trash::AsRead`): Finder may have put it
+     there again since.
    - An item with neither is listed under its name in the trash, with no
      folder it came from, and not restored: Restore says why ("Where … came
      from is not known: drag it out of the trash to where you want it"),
@@ -102,9 +120,10 @@ it has run on a Mac: `docs/HELP-WANTED.md` lists what to try.
      Finder to remove them"): only Finder, given an administrator's
      password, removes them. A trash of only those is not emptied, and
      says so.
-   - Finder's records of a trash whose last items Skwir deleted go too
-     (`read_mac`, at the next reading): they would speak of the next
-     item of a name as of the one deleted.
+   - Finder's records are left as they are (amended 2026-12-12; they
+     were removed once Skwir deleted a trash's last items): the file is
+     Finder's, and a record of an item gone speaks of no item that comes
+     after it (decision 2).
 
 ## Consequences
 

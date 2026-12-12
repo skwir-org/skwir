@@ -214,7 +214,14 @@ start a program that is gone.
    and Restore says why. Lock a file in Finder (Get Info, Locked), trash
    it and Empty Trash in Skwir: the question says it is locked, and it
    goes. Say whether the Dock's trash shows empty after, and whether
-   Finder's Put Back still works for what Skwir left. Before giving
+   Finder's Put Back still works for what Skwir left. Then trash a file
+   from Finder, Empty Trash in Skwir, and move a file of that name into
+   the trash by hand in Terminal (`mv a.txt ~/.Trash/`): Skwir shows no
+   folder for it, where Finder's Put Back would take the first file's
+   (say whether it does, and whether the trash was open in Finder
+   meanwhile: Finder writing its records again makes them speak of it).
+   Drag an item Finder trashed out of the trash to another folder and
+   trash it again from Finder: Skwir shows that folder. Before giving
    access: move a file to the trash from Skwir, then ask an agent to
    restore it by the path it had (`skwir cmd`, a plan naming its path
    alone): it says Skwir needs Full Disk Access, not that the file is

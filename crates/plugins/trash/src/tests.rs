@@ -585,7 +585,7 @@ fn lock(path: &Path, locked: bool) {
 /// Emptying a Mac's trash says its locked items as the trash was read,
 /// on the worker that read it: the command asks nothing of the disk (on
 /// the window's thread, it would hold the window). They are deleted
-/// unlocked.
+/// unlocked, and Finder's records are left as they are.
 #[cfg(target_os = "macos")]
 #[test]
 fn emptying_a_macs_trash_says_its_locked_items_as_read() {
@@ -594,6 +594,11 @@ fn emptying_a_macs_trash_says_its_locked_items_as_read() {
     std::fs::write(trash.join("a.txt"), "a").unwrap();
     std::fs::write(trash.join("locked.txt"), "b").unwrap();
     lock(&trash.join("locked.txt"), true);
+    std::fs::write(
+        trash.join(skwir_core::op::mac_trash::FINDER_RECORDS),
+        "Finder's",
+    )
+    .unwrap();
     let app = App::new(AppConfig::ephemeral(tmp.path().join("app"))).unwrap();
     let plugin = Arc::new(TrashPlugin::with_trashes(vec![trash.clone()]));
     app.plugins.add(plugin.clone(), &app);
@@ -614,6 +619,14 @@ fn emptying_a_macs_trash_says_its_locked_items_as_read() {
     assert!(r.error.is_none(), "{:?}", r.error);
     assert!(!trash.join("a.txt").exists());
     assert!(!trash.join("locked.txt").exists(), "unlocked and deleted");
+    eventually("read again, empty", || {
+        state.lock().held.as_ref().is_some_and(Vec::is_empty)
+    });
+    assert_eq!(
+        std::fs::read(trash.join(skwir_core::op::mac_trash::FINDER_RECORDS)).unwrap(),
+        b"Finder's",
+        "Finder's records are Finder's, left as they were"
+    );
 }
 
 /// An item of a Mac's trash that nothing said the origin of when it was
@@ -678,4 +691,59 @@ fn a_refused_trash_is_not_said_empty() {
     eventually("refused", || state.lock().refused);
     std::fs::set_permissions(&trash, std::fs::Permissions::from_mode(0o700)).unwrap();
     assert_eq!(icon(), Some("user-trash-full".into()));
+}
+
+/// An item of a trash read before is kept as read while it is the same
+/// file and something said where it came from; where that was Finder's
+/// records of a Mac's trash, only while their file is as it was read:
+/// Finder may have put the item there again, and its record says so.
+#[test]
+fn an_item_finders_records_spoke_of_is_read_again_once_they_change() {
+    use skwir_core::op::mac_trash::{AsRead, FINDER_RECORDS};
+    let tmp = base();
+    let trash = tmp.path().join(".Trash");
+    std::fs::create_dir(&trash).unwrap();
+    let file = trash.join("a b's.txt");
+    std::fs::write(&file, "a").unwrap();
+    let records = trash.join(FINDER_RECORDS);
+    std::fs::write(&records, "as read").unwrap();
+    let as_read = AsRead::now(&trash);
+    let entry = skwir_core::fs::stat::stat_path(&file).unwrap();
+    let now = EntryRef::new(entry.file(), file.clone());
+    let item = |original: Option<&str>, by_records| super::Item {
+        entry: entry.clone(),
+        trashed: skwir_platform::trash::Trashed {
+            file: file.clone(),
+            info: None,
+            original: original.map(PathBuf::from),
+            deleted: None,
+            by_records,
+        },
+    };
+    let kept = |item: &super::Item| {
+        let records = std::collections::HashMap::from([(trash.clone(), AsRead::now(&trash))]);
+        super::kept_as_read(item, &now, &records)
+    };
+    let (finders, marked) = (
+        item(Some("/docs/a b's.txt"), Some(as_read)),
+        item(Some("/docs/a b's.txt"), None),
+    );
+    assert!(kept(&finders) && kept(&marked));
+    assert!(!kept(&item(None, None)), "nothing said yet");
+    std::fs::write(&records, "written again").unwrap();
+    assert!(!kept(&finders), "Finder's records changed");
+    assert!(kept(&marked), "Skwir's mark said it");
+    std::fs::remove_file(&records).unwrap();
+    assert!(!kept(&finders), "Finder's records gone");
+    let other = trash.join("other.txt");
+    std::fs::write(&other, "o").unwrap();
+    let another = skwir_core::fs::stat::stat_path(&other).unwrap().file();
+    assert!(
+        !super::kept_as_read(
+            &marked,
+            &EntryRef::new(another, file.clone()),
+            &std::collections::HashMap::new()
+        ),
+        "another file under its name"
+    );
 }

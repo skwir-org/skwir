@@ -131,19 +131,17 @@ fn mark(entry: &mut Entry, trashed: &Trashed) {
 /// hard links, trashed apart) are two items, and only the same record
 /// reached twice (one trash under two paths) is one.
 ///
-/// A Mac's trash is its items themselves (`read_mac`); `emptied`, those
-/// whose last items skwir deleted, lose Finder's records with them.
-/// `Refused` where the system would not list one.
-fn read_held(
-    trashes: &[PathBuf],
-    emptied: &HashSet<PathBuf>,
-) -> Result<(Vec<EntryRef>, Holdings), Refused> {
+/// A Mac's trash is its items themselves (`read_mac`), Finder's records
+/// there looked at (`Held::records`). `Refused` where the system would not
+/// list one.
+fn read_held(trashes: &[PathBuf]) -> Result<Held, Refused> {
     let mut seen = HashSet::new();
     let mut held = Vec::new();
     let mut holdings = Holdings::new();
+    let mut records = HashMap::new();
     for trash in trashes {
         if mac_trash::folder(trash).is_some() {
-            for item in read_mac(trash, emptied.contains(trash), &mut holdings)? {
+            for item in read_mac(trash, &mut holdings)? {
                 if seen.insert((
                     item.id,
                     item.path.file_name().map(std::ffi::OsStr::to_os_string),
@@ -151,6 +149,7 @@ fn read_held(
                     held.push(item);
                 }
             }
+            records.insert(trash.clone(), mac_trash::AsRead::now(trash));
             continue;
         }
         let files = trash.join("files");
@@ -174,7 +173,23 @@ fn read_held(
             }
         }
     }
-    Ok((held, holdings))
+    Ok(Held {
+        entries: held,
+        holdings,
+        records,
+    })
+}
+
+/// What [`read_held`] found.
+#[derive(Default)]
+struct Held {
+    /// Each item, by its file there and its identity.
+    entries: Vec<EntryRef>,
+    holdings: Holdings,
+    /// Finder's records' file of each Mac's trash as it is: what an item
+    /// whose origin they said was read with (`Trashed::by_records`) is
+    /// compared with.
+    records: HashMap<PathBuf, mac_trash::AsRead>,
 }
 
 /// What stands in the way of deleting items of a Mac's trash for good
@@ -192,14 +207,9 @@ struct Refused;
 /// A Mac's trash `trash`: its items, by their names in it (Finder's
 /// records and a volume's attribute files left out), and into `holdings`
 /// what stands in the way of deleting each for good (one stat an item).
-/// `emptied`, skwir deleted its last items since it was read: left with
-/// none, Finder's records go too, which would otherwise speak of the next
-/// item of a name as of the one deleted.
-fn read_mac(
-    trash: &Path,
-    emptied: bool,
-    holdings: &mut Holdings,
-) -> Result<Vec<EntryRef>, Refused> {
+/// Finder's records are Finder's: never written nor removed, an emptied
+/// trash's included (ADR-165).
+fn read_mac(trash: &Path, holdings: &mut Holdings) -> Result<Vec<EntryRef>, Refused> {
     let refused = |error: &std::io::Error| error.kind() == std::io::ErrorKind::PermissionDenied;
     let dir = match skwir_core::fs::Dir::open(trash) {
         Ok(dir) => dir,
@@ -224,9 +234,6 @@ fn read_mac(
             )
         })
         .collect();
-    if emptied && items.is_empty() {
-        let _ = std::fs::remove_file(trash.join(mac_trash::FINDER_RECORDS));
-    }
     for item in &items {
         let holding = mac_trash::holding(&item.path);
         if holding != mac_trash::Holding::Nothing {
@@ -252,15 +259,13 @@ fn read_bin(bin: &Path) -> Vec<EntryRef> {
         .unwrap_or_default()
 }
 
-/// The items `held`, whole: those of `before` still there kept as read,
-/// the others' records read and their files stat-ed. I/O: a worker's.
-/// One is kept while it is the same file (another put there under the
-/// name of one gone is another item, from elsewhere), and only once
-/// something said where it came from: Finder writes its record of an
-/// item in a Mac's trash after the item came.
+/// The items `held`, whole: those of `before` still there kept as read
+/// ([`kept_as_read`]), the others' records read and their files stat-ed.
+/// I/O: a worker's.
 fn read_items(
     held: &[EntryRef],
     before: &HashMap<PathBuf, Arc<Item>>,
+    records: &HashMap<PathBuf, mac_trash::AsRead>,
     calendar: &Calendar,
 ) -> Vec<Arc<Item>> {
     let mut seen = HashSet::new();
@@ -269,7 +274,7 @@ fn read_items(
         .filter_map(|r| {
             let kept = before
                 .get(&r.path)
-                .filter(|item| item.entry.file() == r.id && item.trashed.original.is_some());
+                .filter(|item| kept_as_read(item, r, records));
             let item = if let Some(item) = kept {
                 Arc::clone(item)
             } else {
@@ -288,6 +293,27 @@ fn read_items(
         .collect()
 }
 
+/// Whether `item`, read before, is kept as read now that its trash holds
+/// `now` under its name, Finder's records of a Mac's trash being as
+/// `records` are: while it is the same file (another put there under the
+/// name of one gone is another item, from elsewhere), once something said
+/// where it came from (Finder writes its record of an item after the item
+/// came), and while what said so, Finder's records, are as they were read
+/// (they may speak of it again, put there again by Finder).
+fn kept_as_read(
+    item: &Item,
+    now: &EntryRef,
+    records: &HashMap<PathBuf, mac_trash::AsRead>,
+) -> bool {
+    item.entry.file() == now.id
+        && item.trashed.original.is_some()
+        && item.trashed.by_records.is_none_or(|read| {
+            now.path
+                .parent()
+                .is_some_and(|trash| records.get(trash) == Some(&read))
+        })
+}
+
 #[derive(Default)]
 struct State {
     /// What the trashes hold, by file and identity (`read_held`): `None`
@@ -299,9 +325,6 @@ struct State {
     /// Whether the system refused to list a trash when last read
     /// (`Refused`): the listings say so in place of what they hold.
     refused: bool,
-    /// A Mac's trashes skwir deleted items of since they were last read
-    /// (`read_mac`).
-    emptied: HashSet<PathBuf>,
     /// The items, whole, while a listing of the trash or of one of its
     /// folders shows them (`holders`): what each was named, where it came
     /// from and when. Let go of when the last closes: a trash of ten
@@ -458,10 +481,9 @@ impl Trashes {
             lifetime.child(),
             move || {
                 let trashes = this.trashes();
-                let emptied = std::mem::take(&mut this.state.lock().emptied);
-                let (held, holdings, refused) = match read_held(&trashes, &emptied) {
-                    Ok((held, holdings)) => (held, holdings, false),
-                    Err(Refused) => (Vec::new(), Holdings::new(), true),
+                let (held, refused) = match read_held(&trashes) {
+                    Ok(held) => (held, false),
+                    Err(Refused) => (Held::default(), true),
                 };
                 let before: Option<HashMap<PathBuf, Arc<Item>>> = {
                     let s = this.state.lock();
@@ -472,11 +494,13 @@ impl Trashes {
                             .collect()
                     })
                 };
-                let items = before.map(|before| read_items(&held, &before, &Calendar::system()));
+                let items = before.map(|before| {
+                    read_items(&held.entries, &before, &held.records, &Calendar::system())
+                });
                 if let Some(app) = weak.upgrade() {
                     let read = Read {
-                        held,
-                        holdings,
+                        held: held.entries,
+                        holdings: held.holdings,
                         refused,
                     };
                     this.publish(&app, generation, read, items, &trashes);
@@ -1391,13 +1415,15 @@ fn register_commands(app: &App, trashes: &Trashes) {
                         !skwir_core::scheduler::on_window_thread(),
                         "The trash is still being read: try again in a moment"
                     );
-                    Some(read_held(&t.trashes(), &HashSet::new()))
+                    Some(read_held(&t.trashes()))
                 } else {
                     None
                 };
                 let s = t.state.lock();
                 let (held, holdings) = match &read_here {
-                    Some(Ok((held, holdings))) => (held, holdings),
+                    Some(Ok(Held {
+                        entries, holdings, ..
+                    })) => (entries, holdings),
                     Some(Err(Refused)) => return Err(anyhow::Error::new(refusal().message)),
                     None if s.refused => return Err(anyhow::Error::new(refusal().message)),
                     None => (
@@ -1488,9 +1514,14 @@ fn register_commands(app: &App, trashes: &Trashes) {
                         !skwir_core::scheduler::on_window_thread(),
                         "Open the trash to see what it holds"
                     );
-                    let (held, _) = read_held(&t.trashes(), &HashSet::new())
+                    let held = read_held(&t.trashes())
                         .map_err(|Refused| anyhow::Error::new(refusal().message))?;
-                    Ok(read_items(&held, &HashMap::new(), &Calendar::system()))
+                    Ok(read_items(
+                        &held.entries,
+                        &HashMap::new(),
+                        &held.records,
+                        &Calendar::system(),
+                    ))
                 },
                 Ok,
             )?;
@@ -1580,19 +1611,6 @@ impl Plugin for TrashPlugin {
         app.executor.observe(
             ID,
             Arc::new(move |changes| {
-                // A Mac's trashes whose items went for good (`read_mac`).
-                let emptied: Vec<PathBuf> = changes
-                    .iter()
-                    .filter_map(|c| match c {
-                        Change::Delete { path } => path.parent(),
-                        _ => None,
-                    })
-                    .filter(|trash| mac_trash::folder(trash).is_some())
-                    .map(Path::to_path_buf)
-                    .collect();
-                if !emptied.is_empty() {
-                    t.state.lock().emptied.extend(emptied);
-                }
                 let touched = changes.iter().any(|c| {
                     matches!(
                         c,
