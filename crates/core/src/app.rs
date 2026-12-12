@@ -5668,6 +5668,47 @@ mod builtin {
         )))
     }
 
+    /// Where each of `refs` is, and the remote holding its name, if one
+    /// does: what deleting it reaches. Its folder as the system resolved
+    /// it, a link on the way followed, its own name as itself (a link is
+    /// its folder's, whatever it leads to). A folder `pane` holds open
+    /// (the one it shows, those kept beside it, those opened in place)
+    /// answers from memory, as the system resolved it once opened
+    /// (`OpenLocation::holds`); any other is named through its links, each
+    /// folder once (`fs::reach::Met`), reading this machine's folders on
+    /// the way and nothing on a remote beyond the mount table; and the
+    /// device its stat named says a link inside a remote leading back here
+    /// (`fs::reach::holding_name`). Never on the window's thread: the
+    /// window makes its plans on a worker, in its pane's lane
+    /// (`shell/planning.rs`); an agent or a script waits where it asked.
+    fn where_each_is(
+        app: &App,
+        pane: PaneId,
+        refs: &[EntryRef],
+    ) -> Vec<(PathBuf, Option<Arc<crate::fs::reach::Remote>>)> {
+        let opened = (app.workspace.read().pane(pane))
+            .map(crate::workspace::Pane::held_open)
+            .unwrap_or_default();
+        let held: HashMap<PathBuf, PathBuf> = opened
+            .iter()
+            .filter_map(|open| Some((open.location().path()?, open.holds()?)))
+            .collect();
+        let met = crate::fs::reach::Met::default();
+        refs.iter()
+            .map(|e| {
+                let at = match (e.path.parent(), e.path.file_name()) {
+                    (Some(folder), Some(name)) => held
+                        .get(folder)
+                        .map_or_else(|| met.listed(folder), Clone::clone)
+                        .join(name),
+                    _ => e.path.clone(),
+                };
+                let remote = crate::fs::reach::holding_name(&at, e.id);
+                (at, remote)
+            })
+            .collect()
+    }
+
     /// A copy's, a move's or a link's plan, settling the names it finds
     /// taken as `policy` says (ADR-054).
     fn transfer_plan(outcome: Outcome, policy: Option<op::clash::Policy>) -> Outcome {
@@ -7028,42 +7069,18 @@ mod builtin {
                 // Each entry is told where its folder is, a link on the way
                 // followed (ADR-083 amended): one reached through a link
                 // into a remote (`~/tablet`) is the remote's, whoever names
-                // it (a pane's selection, a search's hit, an agent's path).
-                // A folder the pane holds open (the one it shows, those
-                // kept beside it, those opened in place) answers from
-                // memory, as the system resolved it once opened
-                // (`OpenLocation::holds`); any other is named through its
-                // links, each folder once (`fs::reach::Met`), reading this
-                // machine's folders on the way and nothing on a remote
-                // beyond the mount table. Never on the window's thread:
-                // the window makes this plan on a worker, in its pane's
-                // lane (`shell/planning.rs`); an agent or a script waits
-                // where it asked.
-                let pane = app.pane_or_active(a.pane);
-                let opened = (app.workspace.read().pane(pane))
-                    .map(crate::workspace::Pane::held_open)
-                    .unwrap_or_default();
-                let held: HashMap<PathBuf, PathBuf> = opened
-                    .iter()
-                    .filter_map(|open| Some((open.location().path()?, open.holds()?)))
-                    .collect();
+                // it (a pane's selection, a search's hit, an agent's path;
+                // `where_each_is`).
                 let refs = app.targets(a.pane, a.entries)?;
-                let met = crate::fs::reach::Met::default();
+                let listed = where_each_is(app, app.pane_or_active(a.pane), &refs);
                 // Where each is, and the remote whose program keeps no
                 // trash holding it there (never its own mount point).
-                let without: Vec<Option<PathBuf>> = refs
-                    .iter()
-                    .map(|e| {
-                        let at = match (e.path.parent(), e.path.file_name()) {
-                            (Some(folder), Some(name)) => held
-                                .get(folder)
-                                .map_or_else(|| met.listed(folder), Clone::clone)
-                                .join(name),
-                            _ => e.path.clone(),
-                        };
-                        crate::fs::reach::of(&at)
-                            .is_some_and(|remote| !remote.by_kernel() && remote.point != at)
-                            .then_some(at)
+                let without: Vec<Option<(PathBuf, Arc<crate::fs::reach::Remote>)>> = listed
+                    .into_iter()
+                    .map(|(at, remote)| {
+                        remote
+                            .filter(|remote| !remote.by_kernel() && remote.point != at)
+                            .map(|remote| (at, remote))
                     })
                     .collect();
                 let deleted = without.iter().flatten().count();
@@ -7072,12 +7089,9 @@ mod builtin {
                 let for_good = without
                     .iter()
                     .flatten()
-                    .filter(|at| {
-                        app.remote(at)
-                            .and_then(|(_, known)| known?.trash)
-                            .is_none()
-                    })
+                    .filter(|(_, remote)| app.trash_of(remote).is_none())
                     .count();
+                let kept_in = app.kept_in(without.iter().flatten().map(|(_, remote)| Some(&**remote)));
                 let steps: Vec<Box<dyn op::Operation>> = refs
                     .into_iter()
                     .zip(&without)
@@ -7090,7 +7104,7 @@ mod builtin {
                     })
                     .collect();
                 let all = steps.len();
-                let plan = Plan::with_steps(
+                let mut plan = Plan::with_steps(
                     if deleted == all && all > 0 {
                         delete_title()
                     } else {
@@ -7101,6 +7115,7 @@ mod builtin {
                     },
                     steps,
                 );
+                plan = plan.kept_in(kept_in);
                 // Said after the question, which counts what is deleted
                 // (`deleting.rs`): where they are, and what goes to the
                 // trash beside them.
@@ -7151,18 +7166,28 @@ mod builtin {
             |a, app| {
                 // What stays on the disk, said where the listing knows it:
                 // of the selection, whose rows it holds.
+                let pane = app.pane_or_active(a.pane);
                 let kept = a
                     .entries
                     .is_empty()
-                    .then(|| app.selection_kept(app.pane_or_active(a.pane)))
+                    .then(|| app.selection_kept(pane))
                     .flatten();
-                let plan = targets_plan(
-                    app,
-                    a.pane,
-                    a.entries,
-                    |_| delete_title(),
-                    |e| Box::new(op::Delete { entry: e }),
-                )?;
+                let refs = app.targets(a.pane, a.entries)?;
+                // A server's trash keeping them all (a cloud's, ADR-086),
+                // each told where it is, a link on the way followed: what
+                // its question and its toast say they go to. Worked out
+                // only where a server known keeps one.
+                let kept_in = if app.servers_keep_trash() {
+                    let listed = where_each_is(app, pane, &refs);
+                    app.kept_in(listed.iter().map(|(_, remote)| remote.as_deref()))
+                } else {
+                    None
+                };
+                let steps = refs
+                    .into_iter()
+                    .map(|e| -> Box<dyn op::Operation> { Box::new(op::Delete { entry: e }) })
+                    .collect();
+                let plan = Outcome::Plan(Plan::with_steps(delete_title(), steps).kept_in(kept_in));
                 // Asked for good: its question may be turned off
                 // (`core.delete_asks`), where `trash`'s deletions in a
                 // network folder always ask.
@@ -8020,6 +8045,85 @@ mod tests {
         assert_eq!(top.steps[0].kind(), "trash", "the mount point itself");
         let link = named(&up_too.join("tablet"));
         assert_eq!(link.steps[0].kind(), "trash", "the link is this machine's");
+    }
+
+    /// What a server keeps in its own trash (a cloud's, ADR-086) is said
+    /// kept as the plan's maker found each file, never by its path's
+    /// text: through a link into the server, it is kept; through a link
+    /// inside the server's folder leading back onto this machine, it is
+    /// this machine's, which Move to Trash puts in the trash and Delete
+    /// deletes for good, saying so.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn what_a_servers_trash_keeps_is_told_where_each_file_is() {
+        use crate::command::{Invocation, Outcome};
+        let tmp = tempfile::tempdir().unwrap();
+        let root = crate::os_path::canonical(tmp.path()).unwrap();
+        let drive = root.join("Drive");
+        let here = root.join("here");
+        std::fs::create_dir_all(&drive).unwrap();
+        std::fs::create_dir_all(&here).unwrap();
+        std::fs::write(drive.join("it's kept.txt"), "x").unwrap();
+        std::fs::write(here.join("notes.txt"), "x").unwrap();
+        let cloud = root.join("cloud");
+        std::os::unix::fs::symlink(&drive, &cloud).unwrap();
+        std::os::unix::fs::symlink(&here, drive.join("home notes")).unwrap();
+        // The server's files on a device of its own, as a FUSE mount's.
+        let on_drive = rustix::fs::makedev(0, 91);
+        crate::fs::reach::pretend_mount(&drive, "fuse.rclone", Some(on_drive));
+        let on_here = crate::fs::stat::id_of(&here).unwrap().dev;
+        let app = super::App::new(super::AppConfig::ephemeral(root.join("app"))).unwrap();
+        app.registry.remotes.add(
+            "test",
+            crate::fs::reach::Known {
+                point: drive.clone(),
+                address: None,
+                label: crate::words::Words::as_written("Drive"),
+                thumbnails: crate::fs::reach::Thumbnails::default(),
+                forget: None,
+                trash: Some(crate::words::Words::as_written("Google Drive's trash")),
+                looked_at: None,
+            },
+        );
+        let plan = |command: &str, entries: &[(&Path, u64)]| {
+            let entries: Vec<_> = entries
+                .iter()
+                .map(|(path, dev)| {
+                    serde_json::json!({ "id": { "dev": dev, "ino": 7 }, "path": path })
+                })
+                .collect();
+            let args = serde_json::json!({ "entries": entries });
+            match app.dispatch(&Invocation::with_args(command, &args)) {
+                Ok(Outcome::Plan(plan)) => plan,
+                other => panic!("expected a plan, got {other:?}"),
+            }
+        };
+        let kept_in =
+            |plan: &crate::op::Plan| plan.kept_in.as_deref().map(crate::words::Words::english);
+        let kept = Some("Google Drive's trash".to_owned());
+        let on_it = drive.join("it's kept.txt");
+        let through = cloud.join("it's kept.txt");
+        let back_home = drive.join("home notes").join("notes.txt");
+        assert_eq!(kept_in(&plan("delete", &[(&on_it, on_drive)])), kept);
+        assert_eq!(
+            kept_in(&plan("delete", &[(&through, on_drive)])),
+            kept,
+            "through a link"
+        );
+        let home = plan("delete", &[(&back_home, on_here)]);
+        assert_eq!(kept_in(&home), None, "a link out of it: gone for good");
+        let both = plan("delete", &[(&on_it, on_drive), (&back_home, on_here)]);
+        assert_eq!(kept_in(&both), None);
+        let trashed = plan("trash", &[(&through, on_drive)]);
+        assert_eq!(trashed.steps[0].kind(), "delete");
+        assert_eq!(kept_in(&trashed), kept);
+        let trashed = plan("trash", &[(&back_home, on_here)]);
+        assert_eq!(
+            trashed.steps[0].kind(),
+            "trash",
+            "this machine's: its trash"
+        );
+        assert_eq!(kept_in(&trashed), None);
     }
 
     /// A remote folder is kept by its address (ADR-077): what the sidebar

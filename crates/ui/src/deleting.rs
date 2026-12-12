@@ -171,7 +171,6 @@ impl Deleting {
     fn of(
         plan: &Plan,
         remotes: Vec<(PathBuf, skwir_core::Location)>,
-        kept_by: &[(PathBuf, Words)],
         cancel: CancelToken,
     ) -> (Self, Vec<(usize, PathBuf)>) {
         let home = skwir_core::os_path::home();
@@ -220,22 +219,10 @@ impl Deleting {
             });
             paths.push((at, path));
         }
-        // One trash of a server keeps them all, or they are said gone: the
-        // server's by where it is mounted.
-        let kept: Vec<Option<usize>> = paths
-            .iter()
-            .map(|(_, path)| {
-                kept_by
-                    .iter()
-                    .position(|(point, _)| path.starts_with(point))
-            })
-            .collect();
-        let kept_in = match kept.first() {
-            Some(Some(first)) if kept.iter().all(|k| *k == Some(*first)) => {
-                Some(kept_by[*first].1.clone())
-            }
-            _ => None,
-        };
+        // One trash of a server keeps them all, or they are said gone: as
+        // the plan's maker worked it out, each where it is, a link on the
+        // way followed (`Plan::kept_in`), never by the text of its path.
+        let kept_in = plan.kept_in.as_deref().cloned();
         let mut known = rows.iter().filter(|r| !r.trashed && !r.other);
         let first = known.next().and_then(|r| r.folder.clone());
         let same = known.all(|r| r.folder == first);
@@ -761,16 +748,10 @@ impl Shell {
     /// what it deletes.
     pub fn confirm_deleting(&mut self, plan: Plan, window: &mut Window, cx: &mut Context<Self>) {
         let cancel = self.app.lifetime().child();
-        let known = self.app.registry.remotes.all();
-        let trashes: Vec<(PathBuf, Words)> = known
-            .iter()
-            .filter_map(|known| Some((known.point.clone(), known.trash.clone()?)))
-            .collect();
-        let remotes = known
-            .into_iter()
+        let remotes = (self.app.registry.remotes.all().into_iter())
             .filter_map(|known| Some((known.point, known.address?)))
             .collect();
-        let (listed, paths) = Deleting::of(&plan, remotes, &trashes, cancel.clone());
+        let (listed, paths) = Deleting::of(&plan, remotes, cancel.clone());
         let question = listed.question(plan.note.as_ref());
         let id = plan.id;
         self.open_confirm(question, Confirmed::Apply(plan), window, cx);
@@ -1104,12 +1085,12 @@ mod tests {
         let dir = PathBuf::from("/data/a\u{202e}gpj.exe");
         let shown = "/data/a⟨RLO⟩gpj.exe";
         let two = plan(vec![dir.join("x"), dir.join("y")]);
-        let (listed, _) = Deleting::of(&two, Vec::new(), &[], CancelToken::new());
+        let (listed, _) = Deleting::of(&two, Vec::new(), CancelToken::new());
         let summary = listed.summary();
         assert_eq!(summary.english(), format!("In {shown} · Counting…"));
         assert!(!summary.say().contains('\u{202e}'), "{summary:?}");
         let apart = plan(vec![dir.join("x"), PathBuf::from("/elsewhere/y")]);
-        let (mut listed, _) = Deleting::of(&apart, Vec::new(), &[], CancelToken::new());
+        let (mut listed, _) = Deleting::of(&apart, Vec::new(), CancelToken::new());
         assert!(listed.folders);
         let folder = listed.rows[0].folder.as_ref().unwrap();
         assert_eq!(folder.controls_shown(), shown);
@@ -1159,7 +1140,7 @@ mod tests {
     fn the_question_names_what_it_deletes() {
         let dir = PathBuf::from("/data/it's a café");
         let one = plan(vec![dir.join("notes  draft.txt")]);
-        let (listed, paths) = Deleting::of(&one, Vec::new(), &[], CancelToken::new());
+        let (listed, paths) = Deleting::of(&one, Vec::new(), CancelToken::new());
         assert_eq!(
             listed.question(None).english(),
             "Delete “notes  draft.txt” permanently? This cannot be undone."
@@ -1172,7 +1153,7 @@ mod tests {
         assert!(!listed.folders);
 
         let several = plan(vec![dir.join("a"), dir.join("b")]);
-        let (listed, _) = Deleting::of(&several, Vec::new(), &[], CancelToken::new());
+        let (listed, _) = Deleting::of(&several, Vec::new(), CancelToken::new());
         assert_eq!(
             listed
                 .question(Some(&Words::as_written(
@@ -1185,13 +1166,13 @@ mod tests {
         assert!(!listed.folders, "one folder holds them");
 
         let apart = plan(vec![dir.join("a"), PathBuf::from("/elsewhere/b")]);
-        let (listed, _) = Deleting::of(&apart, Vec::new(), &[], CancelToken::new());
+        let (listed, _) = Deleting::of(&apart, Vec::new(), CancelToken::new());
         assert!(listed.folders && listed.one_folder.is_none());
 
         // Items of a trash: by count, their folders read from their records.
         let trash = PathBuf::from("/data/.Trash-1000/files");
         let trashed = plan(vec![trash.join("a.txt"), trash.join("b.txt")]);
-        let (listed, _) = Deleting::of(&trashed, Vec::new(), &[], CancelToken::new());
+        let (listed, _) = Deleting::of(&trashed, Vec::new(), CancelToken::new());
         assert_eq!(
             listed.question(None).english(),
             "Delete 2 items from the trash permanently? This cannot be undone."
@@ -1204,7 +1185,7 @@ mod tests {
         mixed.steps.push(Box::new(Trash {
             entry: EntryRef::new(FileId::new(1, 2), dir.join("here.txt")),
         }));
-        let (listed, _) = Deleting::of(&mixed, Vec::new(), &[], CancelToken::new());
+        let (listed, _) = Deleting::of(&mixed, Vec::new(), CancelToken::new());
         assert_eq!(
             listed
                 .question(Some(&Words::as_written(
@@ -1218,26 +1199,29 @@ mod tests {
     }
 
     /// Deleted on a server that keeps a trash of its own (a cloud's), the
-    /// question says where it goes, never that it is gone for good; one of
-    /// them on a server that keeps none, it says so as ever.
+    /// question says where it goes, as the plan's maker worked it out
+    /// (`Plan::kept_in`), never that it is gone for good; where the plan
+    /// says none keeps them, it says so as ever, whatever the paths' text.
     #[test]
     fn a_deletion_kept_in_a_servers_trash_says_where_it_goes() {
         let dir = PathBuf::from("/run/user/1/skwir/remote/rclone rclone:%2F%2Fphotos%2F");
-        let trashes = vec![(dir.clone(), Words::as_written("Google Drive's trash"))];
-        let one = plan(vec![dir.join("it's here.jpg")]);
-        let (listed, _) = Deleting::of(&one, Vec::new(), &trashes, CancelToken::new());
+        let kept = || Some(Words::as_written("Google Drive's trash"));
+        let one = plan(vec![dir.join("it's here.jpg")]).kept_in(kept());
+        let (listed, _) = Deleting::of(&one, Vec::new(), CancelToken::new());
         assert_eq!(
             listed.question(None).english(),
             "Delete “it's here.jpg”? It goes to Google Drive's trash; Skwir cannot put it back."
         );
-        let two = plan(vec![dir.join("a"), dir.join("b")]);
-        let (listed, _) = Deleting::of(&two, Vec::new(), &trashes, CancelToken::new());
+        let two = plan(vec![dir.join("a"), dir.join("b")]).kept_in(kept());
+        let (listed, _) = Deleting::of(&two, Vec::new(), CancelToken::new());
         assert_eq!(
             listed.question(None).english(),
             "Delete 2 items? They go to Google Drive's trash; Skwir cannot put them back."
         );
-        let mixed = plan(vec![dir.join("a"), PathBuf::from("/run/user/1/other/b")]);
-        let (listed, _) = Deleting::of(&mixed, Vec::new(), &trashes, CancelToken::new());
+        // Its text in the server's folder, a link there leading back onto
+        // this machine: the plan says none keeps it.
+        let here = plan(vec![dir.join("a link home/notes.txt")]);
+        let (listed, _) = Deleting::of(&here, Vec::new(), CancelToken::new());
         assert!(listed.question(None).english().contains("permanently"));
     }
 
@@ -1259,7 +1243,7 @@ mod tests {
         // Inside the folder listed first: counted there.
         let inner = tmp.path().join("old  project/src");
         let all = plan(vec![folder.clone(), photo.clone(), empty, gone, inner]);
-        let (mut listed, paths) = Deleting::of(&all, Vec::new(), &[], CancelToken::new());
+        let (mut listed, paths) = Deleting::of(&all, Vec::new(), CancelToken::new());
         // Not all in one folder: each row says its own.
         assert!(listed.folders);
         assert_eq!(listed.summary().english(), "Counting…");
@@ -1362,8 +1346,7 @@ mod tests {
             "[Trash Info]\nPath=docs/caf%C3%A9/it%27s%20a%20note.txt\nDeletionDate=2026-10-19T10:00:00\n",
         )
         .unwrap();
-        let (mut listed, paths) =
-            Deleting::of(&plan(vec![item]), Vec::new(), &[], CancelToken::new());
+        let (mut listed, paths) = Deleting::of(&plan(vec![item]), Vec::new(), CancelToken::new());
         assert_eq!(
             listed.question(None).english(),
             "Delete 1 item from the trash permanently? This cannot be undone."

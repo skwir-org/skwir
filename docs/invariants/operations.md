@@ -1053,7 +1053,16 @@ The trash plugin reads ([locations.md](locations.md)); the core acts.
   machine's folders read and nothing on a remote beyond the mount
   table, on the worker the window makes the plan on (never its thread,
   `shell/planning.rs`), or where an agent or a script asked. The mount
-  point itself, and a link, stay `Trash` steps. A `Trash` step there
+  point itself, and a link, stay `Trash` steps. Naming reads nothing on
+  a remote, so a link inside a remote's folder that leads back onto this
+  machine is told by the device its entry's stat named, where the table
+  names each mount's (`fs::reach::holding_name`, Linux): its file is
+  this machine's, put in the trash. What a server keeps in a trash of its
+  own (a cloud's, ADR-086) is worked out so by the plan's maker, Move to
+  Trash and Delete Permanently alike (`App::kept_in`, `Plan::kept_in`),
+  and said from the plan by its question and its toast, never from a
+  path's text; a plan given as data says none, so nothing but Skwir
+  says a file deleted is kept. A `Trash` step there
   conflicts in its check. What would put something in a trash there does without: a
   copy's undo is an `Uncopy` (removed while it is as it was made, its
   state kept as `op::made_state`, with the companions the copy placed

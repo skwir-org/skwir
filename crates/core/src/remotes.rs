@@ -10,6 +10,7 @@ use crate::app::App;
 use crate::fs::reach::{self, Known, Remote};
 use crate::location::{Location, OpenLocation};
 use crate::scheduler::Priority;
+use crate::words::Words;
 
 /// How often the window coming back reads remote folders again.
 pub const REFRESHED_WITHIN: std::time::Duration = std::time::Duration::from_secs(10);
@@ -63,6 +64,45 @@ impl App {
             self.known_of(&remote)
                 .map_or_else(reach::Thumbnails::default, |known| known.thumbnails)
         })
+    }
+
+    /// The trash `remote` keeps what is deleted there in (a cloud's,
+    /// ADR-086), as its server names it. `None` where what is deleted
+    /// there is gone for good, as on any network folder.
+    pub fn trash_of(&self, remote: &Remote) -> Option<Words> {
+        self.known_of(remote)?.trash
+    }
+
+    /// The trash of the one server keeping all that is deleted on
+    /// `holding`, each the remote holding a name deleted (`None`: this
+    /// machine's; `fs::reach::holding_name`, a link on the way followed):
+    /// what a plan deleting them for good says they go to
+    /// (`Plan::kept_in`). `None` where one is gone for good, two servers
+    /// keep them, or there are none.
+    pub fn kept_in<'a>(
+        &self,
+        holding: impl IntoIterator<Item = Option<&'a Remote>>,
+    ) -> Option<Words> {
+        let mut kept: Option<(&Path, Words)> = None;
+        for remote in holding {
+            let remote = remote?;
+            match &kept {
+                Some((first, _)) if *first != remote.point.as_path() => return None,
+                Some(_) => {}
+                None => kept = Some((&remote.point, self.trash_of(remote)?)),
+            }
+        }
+        kept.map(|(_, trash)| trash)
+    }
+
+    /// Whether a server a plugin knows keeps what is deleted in a trash of
+    /// its own (ADR-086): where none does, nothing deleted is kept, and
+    /// where each file is need not be worked out to say so.
+    pub fn servers_keep_trash(&self) -> bool {
+        self.registry
+            .remotes
+            .find(|known| known.trash.is_some())
+            .is_some()
     }
 
     /// What a plugin knows of `remote`.

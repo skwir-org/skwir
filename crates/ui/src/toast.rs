@@ -152,6 +152,10 @@ pub struct Running {
     /// For an undo, the title of the action it takes back, which the toast
     /// says (`ExecEvent::Started::undoes`).
     pub(crate) undoes: Option<Words>,
+    /// The trash of the server keeping what it deletes for good, as the
+    /// plan's maker worked it out (`ExecEvent::Started::kept_in`): what
+    /// the toast says they went to.
+    pub(crate) kept_in: Option<Words>,
     pub total: usize,
     /// First change that was applied, to name a single item in the result,
     /// and the name the user knows its file by where its path says another
@@ -199,6 +203,7 @@ impl Running {
             title,
             run,
             undoes: None,
+            kept_in: None,
             total,
             first: None,
             first_named: None,
@@ -2095,6 +2100,7 @@ mod tests {
             title: Words::as_written("copy to /example/it's here"),
             run: RunKind::Apply,
             undoes: None,
+            kept_in: None,
             total: 1,
             first: Some(Change::Trash {
                 path: PathBuf::from("/example/it's here/a.txt"),
@@ -2401,6 +2407,7 @@ mod tests {
             title: Words::as_written("save “it's.md” as booklet"),
             run: RunKind::Apply,
             undoes: None,
+            kept_in: None,
             total: 1,
             first: Some(Change::Create {
                 path: PathBuf::from("/example/it's (booklet).pdf"),
@@ -2775,6 +2782,7 @@ mod tests {
             title: Words::as_written("copy to /example/it's here"),
             run: RunKind::Apply,
             undoes: None,
+            kept_in: None,
             total: 1,
             first: Some(Change::Copy {
                 from: PathBuf::from("/example/it's big.iso"),

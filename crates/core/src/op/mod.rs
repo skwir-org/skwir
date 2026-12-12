@@ -1465,6 +1465,15 @@ pub struct Plan {
     /// trash (a network folder's) is not one: it asks whatever the
     /// setting, since its user asked for the trash.
     pub asked_for_good: bool,
+    /// The trash of the one server keeping all it deletes for good (a
+    /// cloud's, ADR-086), as the server names it ("Google Drive's
+    /// trash"): what its question and its toast say they go to. Worked out
+    /// by its maker, each file told by where it is, the links on the way
+    /// followed (`App::kept_in`); never read from a plan given as data, so
+    /// no one but Skwir says a file deleted is kept. `None`: gone for good,
+    /// or not known to be kept, as its question then says. Behind a
+    /// pointer, as `title_of`: few plans say it.
+    pub kept_in: Option<Box<Words>>,
     /// The confidence under which a marked step is unsure ([`StepMark`]):
     /// what the review's "Leave out the unsure" unchecks. `None` for
     /// [`UNSURE_BELOW`].
@@ -1796,6 +1805,7 @@ impl Plan {
             undoes: None,
             asks_review: false,
             asked_for_good: false,
+            kept_in: None,
             threshold: None,
             unsure_left_out: false,
             title_of: None,
@@ -1909,6 +1919,14 @@ impl Plan {
     #[must_use]
     pub fn proposed_by(mut self, who: impl Into<Words>) -> Self {
         self.by = Some(who.into());
+        self
+    }
+
+    /// The same plan, saying what keeps what it deletes for good
+    /// ([`Plan::kept_in`]).
+    #[must_use]
+    pub fn kept_in(mut self, trash: Option<Words>) -> Self {
+        self.kept_in = trash.map(Box::new);
         self
     }
 

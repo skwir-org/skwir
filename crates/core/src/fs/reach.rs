@@ -832,11 +832,44 @@ pub(crate) fn pretend_camera(point: &Path) {
 
 /// The remote whose files are on `device` (a stat's), if one is.
 pub fn of_device(device: u64) -> Option<Arc<Remote>> {
+    #[cfg(test)]
+    if let Some(remote) = pretended().into_iter().find(|r| r.device == Some(device)) {
+        return Some(remote);
+    }
     table()
         .remotes
         .iter()
         .find(|r| r.device == Some(device))
         .cloned()
+}
+
+/// The remote holding the name of the entry at `at`, stat-ed as `id`
+/// where it was (its own, a link not followed): what deleting it reaches.
+/// `at` is where it is, its folder as the mount table names it
+/// ([`Met::listed_entry`], `OpenLocation::holds`), so a link on the way
+/// into a remote is followed. Never reading a remote, that naming stops
+/// at its mount: a link inside a remote's folder that leads back onto
+/// this machine (`~/Drive/home notes`, rclone's `--links`, an sshfs link
+/// to an absolute path) is still named the remote's. Where the table
+/// names each mount's device (Linux), the stat's says so: the remote
+/// whose device it is, a bridge's aside (which of its folders' its text
+/// says), or none where the remote the text names has a device of its
+/// own and this is not it. Else by `at`'s text. From memory.
+pub fn holding_name(at: &Path, id: crate::entry::FileId) -> Option<Arc<Remote>> {
+    let by_text = of(at);
+    if cfg!(target_os = "linux")
+        && let Some(id) = stat_named(id)
+    {
+        let own_device = by_text
+            .as_ref()
+            .is_some_and(|remote| remote.device.is_some());
+        match of_device(id.dev) {
+            Some(remote) if !is_bridge(&remote) => return Some(remote),
+            None if own_device => return None,
+            _ => {}
+        }
+    }
+    by_text
 }
 
 /// The remote holding the file at `path`, stat-ed as `id` (its own, a link

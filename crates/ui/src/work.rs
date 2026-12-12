@@ -538,6 +538,7 @@ impl Work {
                 run,
                 items,
                 undoes,
+                kept_in,
                 counts,
                 // Where it goes, which `finishing::deliver` read.
                 asking: _,
@@ -548,6 +549,7 @@ impl Work {
                 }
                 let mut running = Running::started(plan, title, run, total, items, going_on);
                 running.undoes = undoes;
+                running.kept_in = kept_in;
                 self.running.push(running);
                 if run == RunKind::Apply {
                     Taken::Nothing
@@ -629,11 +631,10 @@ impl Work {
                 let run = running.run;
                 let title = running.title.clone();
                 let stopped_by_error = error.is_some() && !cancelled;
-                // Deleted where its server keeps a trash (ADR-086).
+                // Deleted where its server keeps a trash (ADR-086), as the
+                // plan's maker worked it out, a link on the way followed.
                 let kept_in = match running.first() {
-                    Some(Change::Delete { path }) => {
-                        app.remote(path).and_then(|(_, known)| known?.trash)
-                    }
+                    Some(Change::Delete { .. }) => running.kept_in.clone(),
                     _ => None,
                 };
                 let (text, tone) = toast::ended(
@@ -1055,6 +1056,7 @@ mod tests {
             run: RunKind::Apply,
             items: None,
             undoes: None,
+            kept_in: None,
             counts,
             asking: None,
         }

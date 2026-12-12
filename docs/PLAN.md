@@ -1812,7 +1812,11 @@ says what it reads and core picks its lane (`fs::reach::Reads`,
 `Scheduler::spawn_reading`, `split_reading`; ADR-077 amended, built
 2026-12-12, evening): the window's, the plugins', the thumbnails'
 queue; `reach::lane(path)` is gone, and the rules that keep a remote
-unread unasked ask the same. Left:
+unread unasked ask the same. What a server keeps in its own trash is
+said as the plan's maker found each file (`Plan::kept_in`), and a link
+inside a remote's folder that leads back onto this machine is told by
+its stat's device: Move to Trash trashes it, and Delete says it gone
+for good (built the same evening). Left:
 - A Mac's table names a remote's device from its file system's id
   (`getfsstat`'s `f_fsid`), as a file's stat does by XNU's code:
   compiled only, its test (`a_files_device_is_its_mounts`) to run on a
@@ -1822,10 +1826,9 @@ unread unasked ask the same. Left:
   no device (a share's would be asked of its server), so a file's
   remote is named by the links on the way, on a worker (`of_file`,
   `Reads::remote_in`); `of_entry` asks the text alone, which differs
-  only for kio-fuse, Linux's.
-- What a delete's question and its toast say of a server's own trash
-  (ADR-086) is told by the path's text: a file reached through a link
-  into a cloud is said deleted for good, which its server keeps.
+  only for kio-fuse, Linux's. A link inside a remote leading back onto
+  this machine is told by its stat's device on Linux alone
+  (`reach::holding_name`): on a Mac and Windows, by its text.
 
 **The review of 2026-12-12** (the night's, of 99483ea0^..7b30efee and
 the fixes, each looked at again and fixed; STATUS-LOG). The user's

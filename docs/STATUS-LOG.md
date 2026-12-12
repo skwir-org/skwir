@@ -31251,3 +31251,43 @@ reads, and one place in core picks the lane.
   by its remote; Windows names a file's remote by the links on the way,
   by design; a delete's question and toast tell a server's own trash by
   the path's text.
+
+## 2026-12-12 (late evening): what a server's trash keeps, told where each file is (ADR-086)
+
+A delete's question and its toast said what a server keeps in a trash
+of its own (a cloud's) by the path's text (`deleting.rs` matched mount
+points, the toast asked `App::remote`): through a link into the server
+a file was said gone for good, which the server keeps. Looking at it
+showed the other way round, worse: a link inside a remote's folder that
+leads back onto this machine (`~/Drive/home notes`, rclone's `--links`,
+an sshfs link to an absolute path) is named the remote's, as naming the
+folders reads nothing on a remote, so its file was said kept in the
+server's trash, and Move to Trash, from a search's hit, made it a
+deletion for good.
+
+- **Built:**
+  - `fs::reach::holding_name`: the remote holding an entry's name,
+    where it is (its folder as listed) and the device its stat named,
+    where the table names each mount's (Linux): a remote's own, a
+    bridge's aside (its folder's text says which), none where the text's
+    remote has a device of its own and this is not it.
+  - Move to Trash and Delete Permanently tell each file so
+    (`where_each_is`, which the trash command's inline naming became),
+    and say on the plan the one server's trash keeping all they delete
+    (`App::kept_in`, `Plan::kept_in`; worked out by Delete only where a
+    server known keeps one, `App::servers_keep_trash`). A plan given as
+    data says none.
+  - The question reads the plan's answer (`Deleting::of`), and the toast
+    the run's (`ExecEvent::Started::kept_in`, `Running::kept_in`): no
+    path's text, and no list of mount points matched per row.
+- **Checked:** a new test of the command path
+  (`what_a_servers_trash_keeps_is_told_where_each_file_is`): on the
+  server and through a link into it, kept; a link inside it leading back
+  here, gone for good with Delete and trashed by Move to Trash; both
+  together, said gone. The question's test reads the plan's answer.
+  Clippy of core and the window, all targets, and for Windows and macOS
+  (`check-windows`, `check-macos`); `cargo fmt --check` of the files
+  changed; core's, the window's and the trash plugin's 2,391 tests;
+  `just remote-check`, every part (245 tests against servers on this
+  machine, Move to Trash in an sftp folder among them, now told by its
+  file's device; NFS, AFP, AFC, Nearby, the three keyrings).

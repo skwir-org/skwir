@@ -278,6 +278,10 @@ pub enum ExecEvent {
         /// (`Plan::undoes`).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         undoes: Option<Words>,
+        /// The trash of the server keeping what it deletes for good
+        /// (`Plan::kept_in`): what its toast says they went to.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kept_in: Option<Words>,
         /// Whether it counts as an action of its own while things run one
         /// after another ([`counts_as_action`]): as it counted waiting
         /// ([`Waiting::counts`]); one refused before it began does not.
@@ -4537,6 +4541,7 @@ impl Executor {
                 run,
                 items: None,
                 undoes: plan.undoes.clone(),
+                kept_in: plan.kept_in.as_deref().cloned(),
                 counts: false,
                 asking: crate::app::asking_pane(),
             });
@@ -4987,6 +4992,7 @@ impl Executor {
                     run: direction.into(),
                     items: None,
                     undoes: (direction == Direction::Undo).then(|| entry.title.clone()),
+                    kept_in: None,
                     counts: false,
                     asking: crate::app::asking_pane(),
                 });
@@ -5155,6 +5161,7 @@ impl Executor {
             run,
             items: plan.items.as_deref().cloned(),
             undoes: plan.undoes.clone(),
+            kept_in: plan.kept_in.as_deref().cloned(),
             // Cancelled before it began, it ends at once: no card.
             counts: !cancel.is_cancelled() && counts_as_action(plan.steps.len(), heavy),
             asking: crate::app::asking_pane(),
