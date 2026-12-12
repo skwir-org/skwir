@@ -1371,10 +1371,14 @@ mod tests {
         cache.stored.load(Ordering::Relaxed)
     }
 
+    /// What the thumbnail asked comes to, waited for until a deadline (a
+    /// panicking provider's backtrace, under a full run's load, may take
+    /// over a second), never a count of tries.
     fn wait_ready(t: &Arc<Thumbnails>, r: &ThumbRequest) -> ThumbState {
-        for _ in 0..500 {
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while std::time::Instant::now() < deadline {
             match t.get(r.clone(), Priority::Visible) {
-                ThumbState::Pending => std::thread::sleep(std::time::Duration::from_millis(2)),
+                ThumbState::Pending => std::thread::sleep(Duration::from_millis(2)),
                 other => return other,
             }
         }
