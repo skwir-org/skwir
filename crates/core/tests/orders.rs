@@ -411,12 +411,13 @@ fn a_dialog_lists_files_its_own_way() {
     assert!(!ws.pane(own).unwrap().keeps_order());
 }
 
-/// A new window of the user's own starts in the order the last pane
-/// changed in one was left in: its sort, its groups and hidden files
+/// A window Skwir opens itself starts in the order the last pane changed
+/// in one of the user's was left in: its sort, its groups and hidden files
 /// (ADR-130, 11, amended; issue #41). Kept for the next start, where the
 /// window the workspace starts with takes it before anything is listed.
-/// Off (`orders::NEW_WINDOWS_KEEP`), a new window starts as a new pane
-/// does, folders first the user's either way.
+/// Off (`orders::NEW_WINDOWS_KEEP`), such a window starts as a new pane
+/// does, folders first the user's either way; a window opened from a pane
+/// takes that pane's whatever the switch says (amended 2026-12-12).
 #[test]
 fn a_new_window_starts_in_the_order_the_last_was_left_in() {
     let dir = home_tempdir();
@@ -458,12 +459,21 @@ fn a_new_window_starts_in_the_order_the_last_was_left_in() {
     drop(app);
 
     let next = App::new(config()).unwrap();
-    assert_eq!(sort_of(&next, active(&next)), left, "the first window too");
+    let first = active(&next);
+    assert_eq!(sort_of(&next, first), left, "the first window too");
     next.settings
         .set(NEW_WINDOWS_KEEP, toml::Value::Boolean(false));
     next.settings.save().unwrap();
     let (_, _, plain_window) = next.open_window(Location::from_path(&plain)).unwrap();
     assert_eq!(sort_of(&next, plain_window), SortSpec::default(), "off");
+    let (_, _, from_pane) = next
+        .new_window(Some(first), Some(Location::from_path(&plain)))
+        .unwrap();
+    assert_eq!(
+        sort_of(&next, from_pane),
+        left,
+        "a window opened from a pane takes its order, off too"
+    );
     drop(next);
 
     let off = App::new(config()).unwrap();

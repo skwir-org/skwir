@@ -2541,13 +2541,16 @@ pub(crate) fn register(app: &crate::App) {
     app.settings.declare(
         SettingSpec::toggle(
             crate::orders::NEW_WINDOWS_KEEP,
-            crate::words!(settings_new_windows_keep_order = "New windows keep the last order"),
+            crate::words!(
+                settings_new_windows_keep_order = "Windows Skwir opens keep the last order",
+                note = "A switch: the windows Skwir opens on its own (when it starts, for a folder another program opens), not those the user opens from a pane, start in the order the user last chose."
+            ),
             (
                 crate::words!(
-                    settings_new_windows_keep_order_description = "A new window lists files in the order the last was left in: its sort, its groups, and whether hidden files are shown."
+                    settings_new_windows_keep_order_description = "A window Skwir opens itself, when it starts or opens a folder for another program, lists files in the order you last chose in a window: its sort, its groups, and whether hidden files are shown."
                 ),
                 crate::words!(
-                    settings_new_windows_keep_order_description_more = "Off, a new window lists them by name, without groups, and hides hidden files. A folder that remembers its order shows its own, and the windows and tabs reopened at startup come back each as it was.",
+                    settings_new_windows_keep_order_description_more = "Off, such a window lists them by name, without groups, and hides hidden files. A window you open from a pane takes that pane's order either way, a folder that remembers its order shows its own, and the windows and tabs reopened at startup come back each as it was.",
                     note = "What a setting's description says after its first sentence, in its tooltip."
                 ),
             ),

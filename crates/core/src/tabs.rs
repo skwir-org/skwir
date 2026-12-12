@@ -861,9 +861,10 @@ impl App {
     }
 
     /// A new window showing `location` as it is, asked from outside (a
-    /// launch, ADR-122): no pane's lens, in the order a new window starts
-    /// with (`Workspace::window_order`, ADR-130, 11, amended); made from
-    /// the active window, whose shape it takes, and made active.
+    /// launch, ADR-122) or in place of the last window apart: no pane's
+    /// lens, in the order a window Skwir opens itself starts with
+    /// (`Workspace::window_order`, ADR-130, 11, amended); made from the
+    /// active window, whose shape it takes, and made active.
     pub fn open_window(&self, location: Location) -> anyhow::Result<(WindowId, TabId, PaneId)> {
         let keep = self
             .settings

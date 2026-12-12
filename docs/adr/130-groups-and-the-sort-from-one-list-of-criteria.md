@@ -11,7 +11,9 @@ ADR-121 (an order asked anew is made on a worker). Amended by ADR-131
 built; and on 2026-11-12 (below): groups told from their counts, costly
 keys asked on every core; what sorts, shows (a column and a caption for
 every criterion), Under names a submenu; and on 2026-11-18 (below): a
-name's heading in every script, as CLDR's index for the locale says it.
+name's heading in every script, as CLDR's index for the locale says it;
+and on 2026-12-10 and 2026-12-12 (11): a window Skwir opens itself
+starts in the order the user last chose.
 
 ## Context
 
@@ -157,7 +159,12 @@ name's heading in every script, as CLDR's index for the locale says it.
     › Folders and views › Sorting), which starts each as a new pane. A
     window opened from a pane takes that pane's, the windows and tabs
     reopened at startup each its own, and a folder that remembers its
-    order shows it.)
+    order shows it. Amended 2026-12-12, the user, on the review of that
+    day: the switch rules the windows Skwir opens itself, the first at
+    the start, one for a folder another program opens and the one taking
+    the place of the last dialog or viewer, and is named so: Windows
+    Skwir opens keep the last order. New Window and Open in New Window,
+    windows opened from a pane, take that pane's order on or off.)
 12. **A heading acts** (phase 4): a click selects its group; its menu
     offers Select these and Show only these, which sets the group's
     query term as the lens (ADR-107). Collapsing comes later.

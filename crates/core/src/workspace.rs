@@ -6815,10 +6815,11 @@ impl Workspace {
         self.dialog_order
     }
 
-    /// The order a new window of the user's own starts with (ADR-130, 11,
-    /// amended): where `keep` (the user's `orders::NEW_WINDOWS_KEEP`), the
-    /// one the pane last changed in one of them was left in, else a new
-    /// pane's; folders first the user's either way.
+    /// The order a window Skwir opens itself starts with (ADR-130, 11,
+    /// amended; a window opened from a pane takes that pane's): where `keep`
+    /// (the user's `orders::NEW_WINDOWS_KEEP`), the one the pane last
+    /// changed in one of the user's windows was left in, else a new pane's;
+    /// folders first the user's either way.
     pub fn window_order(&self, keep: bool) -> SortSpec {
         let left = self.window_order.filter(|_| keep).unwrap_or_default();
         SortSpec {
@@ -6827,7 +6828,7 @@ impl Workspace {
         }
     }
 
-    /// Take `sort` as the order the next window of the user's own starts
+    /// Take `sort` as the order the next window Skwir opens itself starts
     /// with: whether it was another.
     pub(crate) fn set_window_order(&mut self, sort: SortSpec) -> bool {
         if self.window_order == Some(sort) {

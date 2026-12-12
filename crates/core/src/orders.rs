@@ -32,14 +32,18 @@ pub const DIALOG_ORDERS: &str = "core.chooser_orders";
 /// (ADR-145): the sort, the groups, hidden files and folders first.
 pub const DIALOG_ORDER: &str = "core.chooser_order";
 
-/// The order a new window of the user's own starts with, the one the last
-/// was left in (ADR-130, 11, amended 2026-12-10): the sort, the groups and
-/// hidden files of the pane last changed in one.
+/// The order a window Skwir opens itself starts with (the first at the
+/// start, one for a folder another program opens, one taking the place of
+/// the last dialog or viewer, `App::close_window_apart`), the one the user
+/// last chose (ADR-130, 11, amended 2026-12-10): the sort, the groups and
+/// hidden files of the pane last changed in one of their windows. A window
+/// opened from a pane takes that pane's.
 pub const WINDOW_ORDER: &str = "core.window_order";
 
-/// The user's choice that a new window of theirs starts in the order the
-/// last was left in (`WINDOW_ORDER`): on by default; off, it starts as a
-/// new pane does, by name, without groups, hidden files hidden.
+/// The user's choice that a window Skwir opens itself starts in the order
+/// they last chose (`WINDOW_ORDER`): on by default; off, it starts as a new
+/// pane does, by name, without groups, hidden files hidden. It rules no
+/// window opened from a pane (`App::new_window`), which takes that pane's.
 pub const NEW_WINDOWS_KEEP: &str = "core.new_windows_keep_order";
 
 /// The data setting of the orders the user's windows remember, or the
@@ -450,15 +454,15 @@ pub(crate) fn register(app: &App) {
     app.settings.declare(SettingSpec::state(
         WINDOW_ORDER,
         crate::words!(
-            orders_window_order_state = "The order the user's new windows list files in, the last left (ADR-130): { $fields }",
+            orders_window_order_state = "The order the windows Skwir opens itself list files in, the last the user chose in one of theirs (ADR-130): { $fields }",
             fields = "{ key, ascending, show_hidden, folders_first, group, group_ascending }",
             note = "What the window keeps, for agents and scripts: the fields, as written."
         ),
         toml::Value::Table(toml::Table::new()),
     ));
     apply(app);
-    // The window the workspace starts with is a new window too: in the
-    // order the last was left in, before anything is listed there.
+    // The window the workspace starts with is one Skwir opens itself: in
+    // the order the user last chose, before anything is listed there.
     let keep = app.settings.get::<bool>(NEW_WINDOWS_KEEP).unwrap_or(true);
     {
         let mut ws = app.workspace.write();
