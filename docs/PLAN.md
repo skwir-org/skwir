@@ -5606,7 +5606,11 @@ its own, every color readable on what it is drawn on.
   hyprqt6engine installed. Plasma's platform theme (`kde`) named outside
   Plasma reads `kdeglobals` as Qt's (Mandara's KDE scheme, Noctalia's,
   Dux Shell's): **built 2026-11-23**, checked through the platform; not
-  in a real Mandara session.
+  in a real Mandara session. An accent the user's GTK 3 sheet names is
+  kept over the system's, its selection with it (PR #44, issue #42;
+  **merged 2026-12-12**, ADR-071 amended). Left: a sheet naming its
+  colors as CSS variables (`:root { --accent-bg-color: … }`, which
+  libadwaita reads since 1.6) is not read.
 - **Fonts by role (ADR-073).** Three choices, Automatic or a family:
   `ui.font` (Appearance), `reading.font` (Reading › Text), `ui.code_font`
   (Reading › Code); Automatic is the desktop's font while Desktop colors

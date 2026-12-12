@@ -301,7 +301,7 @@ pub struct Scheme {
     /// over the accent the system names, as GTK's applications keep it
     /// (ADR-071, point 4, amended 2026-12-10).
     #[serde(default)]
-    pub own_accent: bool,
+    pub accent_is_users: bool,
 }
 
 impl Scheme {
@@ -411,7 +411,7 @@ fn system_scheme(colors: &SystemColors) -> Scheme {
         warning: Some(on(colors.orange)),
         success: Some(on(colors.green)),
         sidebar: None,
-        own_accent: false,
+        accent_is_users: false,
     }
 }
 
@@ -446,7 +446,7 @@ fn contrast_scheme(
         warning: None,
         success: None,
         sidebar: None,
-        own_accent: false,
+        accent_is_users: false,
     }
 }
 
@@ -2756,7 +2756,7 @@ mod tests {
                     warning: None,
                     success: None,
                     sidebar: None,
-                    own_accent: false,
+                    accent_is_users: false,
                 });
                 schemes
             }

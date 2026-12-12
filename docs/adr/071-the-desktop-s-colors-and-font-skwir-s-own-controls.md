@@ -127,17 +127,18 @@ a guess the newest answer ends).
    An accent the system names (the first column of point 3) replaces the
    scheme's, and then the selection is derived from it; a Windows
    contrast theme keeps its own, and so does an accent the user named in
-   a GTK sheet of their own (amended 2026-12-10). Every other token is derived in
-   `theme.rs` from these (`hover`, `code_bg`, `band`, `drop_target`,
-   `chart`, a map's graticule and track…). Skwir's own palettes become
-   the same derivation over Skwir's base colors, so the desktop's colors
-   and Skwir's take one path; their derived tokens may move slightly,
-   and are compared in screenshots before and after. Kept as Skwir's in
-   every case (`Kept`): the tags' colors, the rating, a find's marks, a
-   map's land, water, borders and route, `stage`, `picture_backdrop`,
-   the Usage map's hues and what is drawn on them, the terminal's
-   sixteen colors (a terminal's palette is its emulator's, not the
-   desktop's) and the code themes (`reading.code_*`).
+   a GTK sheet of their own (amended 2026-12-10). Every other token is
+   derived in `theme.rs` from these (`hover`, `code_bg`, `band`,
+   `drop_target`, `chart`, a map's graticule and track…). Skwir's own
+   palettes become the same derivation over Skwir's base colors, so the
+   desktop's colors and Skwir's take one path; their derived tokens may
+   move slightly, and are compared in screenshots before and after. Kept
+   as Skwir's in every case (`Kept`): the tags' colors, the rating, a
+   find's marks, a map's land, water, borders and route, `stage`,
+   `picture_backdrop`, the Usage map's hues and what is drawn on them,
+   the terminal's sixteen colors (a terminal's palette is its
+   emulator's, not the desktop's) and the code themes
+   (`reading.code_*`).
 5. **Contrast is guarded.** Text on every surface it is drawn on (`bg`,
    `surface`, `code_bg`, `zebra`, `hover`; `accent_text` there and on
    `term`, amended 2026-10-27), `selection_text` on
@@ -905,8 +906,8 @@ a guess the newest answer ends).
   accent the system names included, so an accent a definition of the
   user's GTK 3 sheet gives is now kept over the system's, its
   selection with it, whether Automatic or GTK chose the scheme
-  (`Scheme::own_accent`, set by `Sheet::scheme`). GTK 4's sheet, read
-  where GTK 3's names no color, gives no accent of the user's own:
+  (`Scheme::accent_is_users`, set by `Sheet::scheme`). GTK 4's sheet,
+  read where GTK 3's names no color, gives no accent of the user's own:
   libadwaita draws with its CSS variables, which its `@define-color`
   leaves as they are, so its applications wear the system's accent. A
   theme's own accent is replaced as before, and so is every other
@@ -917,6 +918,11 @@ a guess the newest answer ends).
   theirs is whose sheet holds the mix. On GNOME, libadwaita's
   applications keep the accent of its settings over that sheet, as GTK
   3's keep the sheet's: Skwir wears the sheet's, as the user wrote it.
+  Built from PR #44, merged 2026-12-12. Not read: a sheet that names
+  its colors as CSS variables (`:root { --accent-bg-color: … }`), the
+  way libadwaita reads them since 1.6, whose applications wear such an
+  accent over the system's; Skwir's sheets are read for their
+  `@define-color`s alone.
   - **Checked:** `an_accent_the_user_named_is_kept_over_the_system_s`;
     `an_accent_is_the_user_s_through_a_reference_to_theirs`;
     `gtk_theme`'s tests of the user's sheet (their accent, the theme's,

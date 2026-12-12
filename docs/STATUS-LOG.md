@@ -31375,3 +31375,30 @@ runners or a machine of the system run it.
   timed by the full workflow's Mac job; folders another program names
   by a `desktop.ini` or a `.localized` folder of its own show their
   names on disk.
+
+## 2026-12-12 (night): a GTK sheet's accent kept, PR #44 (ADR-071 amended)
+
+PR #44 (issue #42), from a contributor: on niri with a Stylix `gtk.css`,
+the portal's stock blue replaced the accent the user's GTK 3 sheet
+names, which every GTK application there wears. GitHub squash-merged
+it (2e75bc16) onto 0.9.3's main; merged into this main rather than
+rebased under it, so the hashes this log names stay true.
+
+- **Built (the PR):** `Scheme::accent_is_users`, set by
+  `Sheet::scheme` where a definition of the user's GTK 3 sheet gives
+  the accent (itself, or named alone by another); `colors_of` keeps it
+  and its selection over the system's accent, under Automatic and GTK
+  alike. GTK 4's sheet gives none: libadwaita draws with CSS variables,
+  which a `@define-color` leaves as they are.
+- **Follow-up:** the field was `own_accent`, beside `colors_of`'s
+  `its_own` (the scheme's accent): renamed. ADR-071's lines wrapped
+  again; what is not read (a sheet's `--accent-bg-color`) said in the
+  ADR and PLAN.
+- **Checked:** `cargo fmt --all --check`; clippy of skwir-platform and
+  skwir-ui, all targets (Linux); their 1,749 tests, the PR's three
+  among them (`an_accent_the_user_named_is_kept_over_the_system_s`,
+  `an_accent_is_the_user_s_through_a_reference_to_theirs`, `gtk_theme`'s
+  tests of the user's sheet). GitHub ran its routine CI on the PR.
+- **Left:** clippy for Windows and macOS, left as the user asked to the
+  checks before the next release (the field is renamed everywhere, none
+  of its old name left); no real niri or GNOME session.

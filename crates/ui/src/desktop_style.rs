@@ -168,9 +168,10 @@ pub fn revision() -> u64 {
 /// system names (the portal's) replaces a scheme's, whose selection is
 /// then derived from it, unless it is the scheme's own said again
 /// (Plasma's portal), or one the user named in a sheet of their own over
-/// the theme (`Scheme::own_accent`, GTK 3's `gtk.css`), as GTK's applications
-/// keep it; a look without a scheme wears the system's accent, else the
-/// scheme's (ADR-071, point 4). A palette keeps its own accent.
+/// the theme (`Scheme::accent_is_users`, GTK 3's `gtk.css`), as GTK's
+/// applications keep it; a look without a scheme wears the system's
+/// accent, else the scheme's (ADR-071, point 4). A palette keeps its own
+/// accent.
 pub fn colors(settings: &Settings) -> Desktop {
     colors_of(ColorSource::chosen(settings), said().as_ref())
 }
@@ -217,7 +218,7 @@ pub fn colors_of(source: ColorSource, said: Option<&DesktopStyle>) -> Desktop {
         let mut base = base(scheme);
         let its_own = scheme.accent.map(eight_bit);
         // An accent the user named in a sheet of their own is kept.
-        let system = said.accent.filter(|_| !scheme.own_accent);
+        let system = said.accent.filter(|_| !scheme.accent_is_users);
         if let Some(accent) = system.filter(|a| Some(eight_bit(*a)) != its_own) {
             base.accent = hsla(accent);
             base.accent_ink = None;
@@ -229,11 +230,11 @@ pub fn colors_of(source: ColorSource, said: Option<&DesktopStyle>) -> Desktop {
         light: scheme(chosen.light.as_ref()),
         dark: scheme(chosen.dark.as_ref()),
     };
-    let schemes_accent = |own: bool| {
+    let schemes_accent = |users_only: bool| {
         [&chosen.light, &chosen.dark]
             .into_iter()
             .flatten()
-            .filter(|scheme| scheme.own_accent || !own)
+            .filter(|scheme| scheme.accent_is_users || !users_only)
             .find_map(|scheme| scheme.accent)
     };
     let accent = schemes_accent(true)
@@ -647,7 +648,7 @@ mod tests {
             warning: Some(channels(0xf67400)),
             success: Some(channels(0x27ae60)),
             sidebar: None,
-            own_accent: false,
+            accent_is_users: false,
         }
     }
 
@@ -922,7 +923,7 @@ mod tests {
         use skwir_platform::desktop_style::{Colors, Schemes};
         let sheet = Scheme {
             accent: Some(channels(0x739fc9)),
-            own_accent: true,
+            accent_is_users: true,
             ..breeze()
         };
         let system = [0.9, 0.3, 0.1];
