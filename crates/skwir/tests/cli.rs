@@ -22,10 +22,24 @@ fn home_tempdir() -> tempfile::TempDir {
         .unwrap()
 }
 
-/// `skwir cmd <args>`, its runtime folder `runtime`: what it printed, and
-/// how it ended.
+/// `skwir`, its data folder `data` (`XDG_DATA_HOME`), one of the test's
+/// own: every child here is made by it. A start that adds plugins first
+/// moves, off Linux, what an older skwir kept in `$XDG_DATA_HOME/skwir`
+/// into the system's folder (`skwir::at_start`), which no variable of the
+/// tests' moves: a child given the tests' shared data folder would move
+/// what another test left there into the machine's own.
+fn skwir(data: &Path) -> Command {
+    let mut skwir = Command::new(env!("CARGO_BIN_EXE_skwir"));
+    skwir.env("XDG_DATA_HOME", data);
+    skwir
+}
+
+/// `skwir cmd <args>`, its runtime folder `runtime` and a data folder of
+/// its own, under the home folder as the files it may put in the Trash
+/// are: what it printed, and how it ended.
 fn skwir_cmd(runtime: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_skwir"))
+    let data = home_tempdir();
+    skwir(data.path())
         .arg("cmd")
         .args(args)
         .env("XDG_RUNTIME_DIR", runtime)
@@ -138,19 +152,14 @@ fn a_script_saves_files_as_pdfs_without_a_window() {
 
 #[test]
 fn skwir_says_its_version_and_how_to_use_it_without_opening_a_window() {
-    let version = Command::new(env!("CARGO_BIN_EXE_skwir"))
-        .arg("--version")
-        .output()
-        .unwrap();
+    let data = home_tempdir();
+    let version = skwir(data.path()).arg("--version").output().unwrap();
     assert!(version.status.success());
     assert_eq!(
         String::from_utf8_lossy(&version.stdout).trim(),
         format!("skwir {}", env!("SKWIR_BUILD"))
     );
-    let help = Command::new(env!("CARGO_BIN_EXE_skwir"))
-        .arg("--help")
-        .output()
-        .unwrap();
+    let help = skwir(data.path()).arg("--help").output().unwrap();
     assert!(help.status.success());
     let help = String::from_utf8_lossy(&help.stdout);
     assert!(
@@ -170,12 +179,11 @@ fn settings_are_saved_before_a_headless_command_exits() {
     let config = tmp.path().join("config");
     let file = config.join("skwir/settings.toml");
     let save = |theme: &str| {
-        Command::new(env!("CARGO_BIN_EXE_skwir"))
+        skwir(&tmp.path().join("data"))
             .args(["cmd", "settings.apply"])
             .arg(json!({"changes": {"ui.theme": theme}}).to_string())
             .env("XDG_RUNTIME_DIR", runtime.path())
             .env("XDG_CONFIG_HOME", &config)
-            .env("XDG_DATA_HOME", tmp.path().join("data"))
             .env("XDG_CACHE_HOME", tmp.path().join("cache"))
             .env("XDG_STATE_HOME", tmp.path().join("state"))
             .output()
@@ -275,7 +283,7 @@ fn as_askpass_skwir_asks_the_socket_and_prints_the_answer() {
     })
     .unwrap();
     let ask = |prompt: &str, socket: &Path| {
-        Command::new(env!("CARGO_BIN_EXE_skwir"))
+        skwir(&tmp.path().join("data"))
             .arg(prompt)
             .env(SOCKET_VAR, socket)
             .env_remove("SSH_ASKPASS_PROMPT")
