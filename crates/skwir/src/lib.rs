@@ -11,7 +11,8 @@ pub mod view;
 
 /// Every plugin, in registration order. Each registers its commands,
 /// bindings, menus and places, and can be toggled at runtime through
-/// `plugins.<id>.enabled` in settings.
+/// `plugins.<id>.enabled` in settings. A start of the program takes them
+/// through [`at_start`], which moves what is installed first.
 pub fn plugins() -> Vec<Arc<dyn Plugin>> {
     let mut plugins = built_in();
     // Then those from outside skwir its folders of plugins hold, each
@@ -22,27 +23,59 @@ pub fn plugins() -> Vec<Arc<dyn Plugin>> {
     plugins
 }
 
+/// Where a start says what it could not move ([`at_start`]): among the
+/// window's notices, or on standard error for a start without a window
+/// (`skwir cmd`, `skwir index`), in English, as the command line says
+/// everything.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Told {
+    Notices,
+    StandardError,
+}
+
+/// The plugins a start of the program adds ([`plugins`]), once what Skwir
+/// 0.9.3 kept on a Mac and Windows in Linux's folder is moved into the
+/// system's (`folders::move_installed`). Every start takes its plugins
+/// here, the window's, `skwir cmd`'s and `skwir index`'s alike: one that
+/// took them from [`plugins`] alone would look for plugins and read packs
+/// where nothing is yet. [`plugins`] alone is the tests', whose folders
+/// are not the user's.
+pub fn at_start(app: &skwir_core::App, told: Told) -> Vec<Arc<dyn Plugin>> {
+    move_installed(app, told);
+    plugins()
+}
+
+/// [`viewer_plugins`] for a viewer's start, once moved as [`at_start`]
+/// moves: none looks for plugins from outside, but the map reads its
+/// places.
+pub fn viewer_at_start(app: &skwir_core::App) -> Vec<Arc<dyn Plugin>> {
+    move_installed(app, Told::Notices);
+    viewer_plugins()
+}
+
 /// Move what Skwir 0.9.3 kept on a Mac and Windows in Linux's folder
 /// (model packs, plugins from outside, the map's places) into the
 /// system's (`folders::move_installed`), saying what could not be moved:
-/// before [`plugins`] looks for plugins and anything reads a pack. Once
-/// moved, a start asks whether the old folder is there, no more. Nothing
-/// on Linux. To be let go of at the next major release.
-pub fn move_installed(app: &skwir_core::App) {
+/// before plugins are looked for and anything reads a pack. Once moved, a
+/// start asks whether the old folder is there, no more. Nothing on Linux.
+/// To be let go of at the next major release.
+fn move_installed(app: &skwir_core::App, told: Told) {
     #[cfg(not(target_os = "linux"))]
     for (from, to) in skwir_core::folders::move_installed() {
-        app.notify(
-            skwir_core::app::NotifyLevel::Warning,
-            skwir_core::folders::not_moved(&from, &to),
-        );
+        let said = skwir_core::folders::not_moved(&from, &to);
+        match told {
+            Told::Notices => app.notify(skwir_core::app::NotifyLevel::Warning, said),
+            Told::StandardError => eprintln!("skwir: {}", said.english()),
+        }
     }
     #[cfg(target_os = "linux")]
-    let _ = app;
+    let _ = (app, told);
 }
 
 /// What a viewer's program registers (`skwir view`, ADR-151): the plugins
 /// built in that say they serve it (`Plugin::for_viewer`), in registration
-/// order. None from outside: they are not looked for.
+/// order. None from outside: they are not looked for. A start takes them
+/// through [`viewer_at_start`].
 pub fn viewer_plugins() -> Vec<Arc<dyn Plugin>> {
     built_in()
         .into_iter()
