@@ -1789,6 +1789,9 @@ struct Shown<'a> {
     meter: Arc<Meter>,
     /// What its checks and its steps found comparing trees, read once.
     compared: Arc<Compared>,
+    /// The folders it meets, each named once for its dry runs, its
+    /// question and its run alike (`StepContext::with_met`).
+    met: Arc<crate::fs::reach::Met>,
     _listed: Running<'a>,
 }
 
@@ -5077,6 +5080,7 @@ impl Executor {
             pause,
             meter,
             compared: Arc::default(),
+            met: Arc::default(),
             _listed: Running(self, plan.id),
         }
     }
@@ -5130,10 +5134,12 @@ impl Executor {
             pause,
             meter,
             compared,
+            met,
             _listed: listed,
         } = shown;
         let ctx = StepContext::new(cancel.clone(), pause, Arc::clone(&meter))
             .with_compared(compared)
+            .with_met(met)
             .with_companions(Arc::clone(&self.companions.lock()))
             .with_transfers(Arc::clone(&self.transfers.lock()))
             .with_under_way(self.under_way.lock().clone())
@@ -5716,6 +5722,7 @@ fn dry_context(
     let ctx = StepContext::new(cancel.clone(), Arc::clone(&shown.pause), Arc::default())
         .with_companions(Arc::clone(companions))
         .with_compared(Arc::clone(&shown.compared))
+        .with_met(Arc::clone(&shown.met))
         .listing_remotes();
     super::transfer::resolve_ahead(steps, &ctx);
     ctx
@@ -8191,6 +8198,73 @@ mod tests {
                 ExecEvent::GoesOn { .. } | ExecEvent::WaitsForServer { .. }
             )),
             "never waited for its server"
+        );
+    }
+
+    /// What the question said of a name taken is what its Replace does:
+    /// the plan's dry runs and its run name each folder once, so a link
+    /// re-pointed into a network folder while the dialog waits leaves
+    /// what is there going to the trash, as said (there refused), never
+    /// deleted for good unsaid.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_replace_does_what_its_question_said_whatever_a_link_does_meanwhile() {
+        use super::super::clash::{Answer, FileChoice, FolderChoice, Policy};
+        let tmp = tempfile::tempdir().unwrap();
+        let root = crate::os_path::canonical(tmp.path()).unwrap();
+        let (here, there, served) = (root.join("here"), root.join("there"), root.join("served"));
+        for (dir, says) in [(&here, "mine"), (&there, "kept"), (&served, "theirs")] {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(dir.join("it's a.txt"), says).unwrap();
+        }
+        crate::fs::reach::pretend_remote(&served);
+        let link = root.join("tablet");
+        std::os::unix::fs::symlink(&there, &link).unwrap();
+        let executor = Executor::new(Scheduler::new(2));
+        let said = Arc::new(Mutex::new(Vec::new()));
+        executor.set_clash_asker(Some(Arc::new({
+            let (said, link, served) = (Arc::clone(&said), link.clone(), served.clone());
+            move |_: &Words, clashes: &[super::super::clash::Clash]| {
+                said.lock()
+                    .unwrap()
+                    .extend(clashes.iter().map(|c| c.for_good));
+                std::fs::remove_file(&link).unwrap();
+                std::os::unix::fs::symlink(&served, &link).unwrap();
+                let (tx, rx) = crossbeam_channel::bounded(1);
+                tx.send(Some(Answer::all(Policy {
+                    files: FileChoice::Replace,
+                    folders: FolderChoice::Merge,
+                })))
+                .unwrap();
+                Some(rx)
+            }
+        })));
+        let plan = Plan::with_steps(
+            Words::as_written("copy 1 item to tablet"),
+            vec![Box::new(super::super::Copy {
+                entry: super::super::EntryRef::from_path(here.join("it's a.txt")).unwrap(),
+                dest_dir: link.clone(),
+                new_name: None,
+                preserve_attributes: true,
+            }) as Box<dyn Operation>],
+        );
+        executor.execute_whole(plan, CancelToken::new());
+        let seen = events_until(&executor, |e| matches!(e, ExecEvent::Finished { .. }));
+        assert_eq!(*said.lock().unwrap(), [false], "asked: to the trash");
+        let changes: Vec<&Change> = seen
+            .iter()
+            .filter_map(|e| match e {
+                ExecEvent::Step(progress) => Some(&progress.change),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            !changes.iter().any(|c| matches!(c, Change::Delete { .. })),
+            "never deleted for good unsaid: {changes:?}"
+        );
+        assert!(
+            changes.iter().any(|c| matches!(c, Change::Trash { .. })),
+            "{changes:?}"
         );
     }
 

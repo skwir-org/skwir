@@ -799,8 +799,10 @@ pub struct StepContext {
     /// it, a link on its way followed, and the remote holding it
     /// (`fs::reach::Met`): what it decides of a path asks it
     /// ([`Self::remote_of`], [`Self::remote_holding`]), never the path's
-    /// text alone (ADR-083 amended).
-    met: crate::fs::reach::Met,
+    /// text alone (ADR-083 amended). One for the plan's whole run, its dry
+    /// runs and its question included ([`Self::with_met`]): what the
+    /// question said of a name taken is what its Replace does.
+    met: Arc<crate::fs::reach::Met>,
     /// The entries a copy written in place makes (`builtin::copy_in_place`,
     /// ADR-083), and whether it made each yet ([`Self::made_here`]): what
     /// its failure takes back, never what another put there meanwhile.
@@ -1238,7 +1240,7 @@ impl StepContext {
             foreseen: RefCell::default(),
             under_way: None,
             staged_in: RefCell::default(),
-            met: crate::fs::reach::Met::default(),
+            met: Arc::default(),
             in_place: RefCell::default(),
             paces: RefCell::default(),
             waiting: RefCell::default(),
@@ -2618,6 +2620,16 @@ impl StepContext {
     #[must_use]
     pub(super) fn with_compared(mut self, compared: Arc<Compared>) -> Self {
         self.compared = compared;
+        self
+    }
+
+    /// The folders `met` named already, its plan's: what its dry runs
+    /// found of a folder's remote (a clash's [`Clash::for_good`], said in
+    /// the question) holds for its run, whatever a link says meanwhile.
+    ///
+    /// [`Clash::for_good`]: super::clash::Clash::for_good
+    pub(super) fn with_met(mut self, met: Arc<crate::fs::reach::Met>) -> Self {
+        self.met = met;
         self
     }
 
