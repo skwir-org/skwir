@@ -258,6 +258,23 @@ class Formats(unittest.TestCase):
                         self.assertEqual(asked, [since], "post_upgrade speaks below the table's version alone")
         self.assertTrue(found, "skwir-minimal's install scripts")
 
+    def test_every_install_script_is_a_merged_package_s(self):
+        # try.sh asks the table since which version a package whose
+        # install script speaks was merged (`packages.py since`), and the
+        # test above holds each merged package's script to that version:
+        # a script of a package the table merges not would stop try.sh's
+        # update at the table's usage, and be held to nothing here.
+        aur = ROOT / "tools/package/aur"
+        places = {"": "{}.install", "skwir-git": "{}-git.install", "skwir-bin": "{}-bin.install"}
+        names = {(folder, place.format(name)) for name in packages.merged() for folder, place in places.items()}
+        scripts = sorted(aur.rglob("*.install"))
+        self.assertTrue(scripts, "skwir-minimal's install scripts")
+        for script in scripts:
+            folder = script.parent.relative_to(aur).as_posix()
+            with self.subTest(script=script.relative_to(aur).as_posix()):
+                self.assertIn((folder if folder != "." else "", script.name), names,
+                              "an install script of a package the table merges, where its PKGBUILD is")
+
     def test_the_packages_that_took_skwir_s_files_update_it(self):
         # Those holding a file skwir's own held before the split break that
         # skwir in Debian's and conflict with it in Fedora's, up to the same
