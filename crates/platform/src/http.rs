@@ -9,6 +9,9 @@
 //! caller's own tokio runtime. A utility, not a contract: the core has no
 //! network layer, and only a plugin declaring `network` uses it.
 //!
+//! Requests go through the proxy the user set (`proxy`): the variables
+//! curl reads, else the system's settings.
+//!
 //! The TLS configuration is a parameter: the application passes the
 //! system's, and only a test passes another, with the one certificate
 //! authority it trusts. Nothing at runtime can be told to trust more.
@@ -19,7 +22,7 @@ use anyhow::Context as _;
 use bytes::Bytes;
 use http_body_util::{BodyExt, Empty, Limited};
 use hyper::header::{HeaderName, HeaderValue, USER_AGENT};
-use hyper_util::client::legacy::{Client, connect::HttpConnector};
+use hyper_util::client::legacy::Client;
 use hyper_util::rt::TokioExecutor;
 use skwir_core::words;
 
@@ -56,8 +59,10 @@ pub struct Answer {
     pub version: hyper::Version,
 }
 
+mod proxy;
+
 pub struct Http {
-    client: Client<hyper_rustls::HttpsConnector<HttpConnector>, Empty<Bytes>>,
+    client: Client<hyper_rustls::HttpsConnector<proxy::Proxied>, Empty<Bytes>>,
     user_agent: HeaderValue,
     /// The longest a request takes, and the largest answer read.
     deadline: Duration,
@@ -85,24 +90,30 @@ fn tls_provider() -> Arc<rustls::crypto::CryptoProvider> {
 }
 
 impl Http {
-    /// A client that trusts what the system trusts.
+    /// A client that trusts what the system trusts, through the proxy the
+    /// user set.
     pub fn system(user_agent: &str) -> anyhow::Result<Http> {
         use rustls_platform_verifier::BuilderVerifierExt as _;
         let tls = rustls::ClientConfig::builder_with_provider(tls_provider())
             .with_safe_default_protocol_versions()?
             .with_platform_verifier()?
             .with_no_client_auth();
-        Http::new(tls, user_agent)
+        Http::with(tls, user_agent, proxy::Settings::read())
     }
 
-    /// A client over `tls`, which must be the system's outside tests.
-    pub fn new(tls: rustls::ClientConfig, user_agent: &str) -> anyhow::Result<Http> {
+    /// A client over `tls`, through the proxies `settings` name: the
+    /// system's outside tests.
+    fn with(
+        tls: rustls::ClientConfig,
+        user_agent: &str,
+        settings: proxy::Settings,
+    ) -> anyhow::Result<Http> {
         let connector = hyper_rustls::HttpsConnectorBuilder::new()
             .with_tls_config(tls)
             .https_or_http()
             .enable_http1()
             .enable_http2()
-            .build();
+            .wrap_connector(proxy::Proxied::new(settings));
         let client = Client::builder(TokioExecutor::new())
             .pool_idle_timeout(IDLE)
             .build(connector);
@@ -444,6 +455,13 @@ fn unreached(error: &hyper_util::client::legacy::Error) -> skwir_core::words::Wo
         if link.is::<rustls::Error>() {
             return not_secure();
         }
+        if link.is::<proxy::Unspoken>() {
+            return words!(
+                http_proxy_unspoken =
+                    "the proxy set is reached through TLS, which Skwir does not support",
+                note = "Why a request failed: the proxy the user set (an https:// address) is one Skwir cannot use."
+            );
+        }
         let io = link.downcast_ref::<std::io::Error>();
         match io.map(std::io::Error::kind) {
             Some(K::ConnectionRefused) => {
@@ -688,19 +706,113 @@ pub(crate) mod tests {
         }
     }
 
-    /// A client trusting the test's certificate authority, and only it.
-    pub(crate) fn client() -> Http {
+    /// What trusts the test's certificate authority, and only it.
+    fn test_tls() -> rustls::ClientConfig {
         use rustls::pki_types::{CertificateDer, pem::PemObject};
         let mut roots = rustls::RootCertStore::empty();
         for cert in CertificateDer::pem_slice_iter(include_bytes!("testdata/ca.pem")) {
             roots.add(cert.unwrap()).unwrap();
         }
-        let tls = rustls::ClientConfig::builder_with_provider(super::tls_provider())
+        rustls::ClientConfig::builder_with_provider(super::tls_provider())
             .with_safe_default_protocol_versions()
             .unwrap()
             .with_root_certificates(roots)
-            .with_no_client_auth();
-        Http::new(tls, "skwir/test").unwrap()
+            .with_no_client_auth()
+    }
+
+    /// A client trusting the test's certificate authority, and only it,
+    /// through no proxy.
+    pub(crate) fn client() -> Http {
+        Http::with(test_tls(), "skwir/test", proxy::Settings::none()).unwrap()
+    }
+
+    /// The same, through the proxy at `proxy` but for the hosts `except`
+    /// names, as the variables set them.
+    fn proxied(proxy: &str, except: &str) -> Http {
+        Http::with(
+            test_tls(),
+            "skwir/test",
+            proxy::Settings::named(proxy, except),
+        )
+        .unwrap()
+    }
+
+    /// A local HTTP proxy: each `CONNECT` it is asked, with its
+    /// `Proxy-Authorization`, tunnelled to where it names.
+    async fn connect_proxy() -> (String, Arc<std::sync::Mutex<Vec<String>>>) {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let noted = Arc::clone(&asked);
+        tokio::spawn(async move {
+            loop {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let noted = Arc::clone(&noted);
+                tokio::spawn(async move {
+                    let mut head = Vec::new();
+                    while !head.ends_with(b"\r\n\r\n") {
+                        let mut byte = [0];
+                        if stream.read(&mut byte).await.unwrap() == 0 {
+                            return;
+                        }
+                        head.push(byte[0]);
+                    }
+                    let head = String::from_utf8(head).unwrap();
+                    let target = head.split(' ').nth(1).unwrap().to_owned();
+                    // A header's name in any case, as HTTP reads it.
+                    let auth = head
+                        .lines()
+                        .find_map(|line| {
+                            let (name, value) = line.split_once(": ")?;
+                            name.eq_ignore_ascii_case("proxy-authorization")
+                                .then_some(value)
+                        })
+                        .unwrap_or("none")
+                        .to_owned();
+                    noted.lock().unwrap().push(format!("{target} {auth}"));
+                    let mut server =
+                        tokio::net::TcpStream::connect(target.replace("localhost", "127.0.0.1"))
+                            .await
+                            .unwrap();
+                    stream
+                        .write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
+                        .await
+                        .unwrap();
+                    let _ = tokio::io::copy_bidirectional(&mut stream, &mut server).await;
+                });
+            }
+        });
+        (address, asked)
+    }
+
+    /// A request goes through the proxy the variables set, in a tunnel
+    /// the proxy is asked for with the user's name and password; one the
+    /// list of exceptions names goes straight.
+    #[tokio::test]
+    async fn a_request_goes_through_the_proxy_set() {
+        let (address, _, _) = server(Duration::ZERO).await;
+        let (proxy, asked) = connect_proxy().await;
+        let http = proxied(&format!("http://someone:it%27s@{proxy}"), "");
+        let answer = http
+            .get(&format!("{address}/0/0/0.png"), &[])
+            .await
+            .unwrap();
+        assert_eq!(answer.status, 200);
+        assert_eq!(answer.body, b"skwir/test");
+        let port = address.rsplit(':').next().unwrap();
+        // `someone:it's`, as a proxy reads it.
+        assert_eq!(
+            *asked.lock().unwrap(),
+            [format!("localhost:{port} Basic c29tZW9uZTppdCdz")]
+        );
+        let straight = proxied(&format!("http://{proxy}"), "localhost");
+        let answer = straight
+            .get(&format!("{address}/0/0/0.png"), &[])
+            .await
+            .unwrap();
+        assert_eq!(answer.status, 200);
+        assert_eq!(asked.lock().unwrap().len(), 1, "not through the proxy");
     }
 
     #[tokio::test]

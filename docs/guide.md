@@ -1510,8 +1510,9 @@ downloads or installs anything: the version's page has its files. Settings
 is metered, the day's check waits for another; **Check for a new
 version**, in the command palette, asks at once all the same, and says
 what it found: the new version, that Skwir is up to date, or why it could
-not tell. Skwir asks skwir.org directly, never through a proxy: where a
-network lets nothing out but through one, it is never told. Where the
+not tell. Skwir asks skwir.org through the proxy you set, if any: the
+`https_proxy` variables where set, else your desktop's or your system's
+proxy settings. Where the
 settings file cannot be written (Home Manager's), nothing is asked: set
 `updates.tell` where your settings are declared.
 

@@ -175,6 +175,9 @@ http_cancelled = a transferência foi interrompida
 http_not_secure = não foi possível estabelecer uma ligação segura ao servidor
 
 # draft
+http_proxy_unspoken = o proxy definido é acedido por TLS, que o Skwir não suporta
+
+# draft
 http_refused = o servidor recusou a ligação
 
 # draft

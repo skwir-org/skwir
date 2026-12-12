@@ -418,6 +418,9 @@ http_not_address = 不是有效的地址
 http_not_secure = 无法与服务器建立安全连接
 
 # draft
+http_proxy_unspoken = 所设置的代理需通过 TLS 连接，Skwir 不支持
+
+# draft
 http_refused = 服务器拒绝了连接
 
 # draft

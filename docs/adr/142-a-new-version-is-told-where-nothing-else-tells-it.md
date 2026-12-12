@@ -12,7 +12,9 @@ signed, and dnf checks it; amended 2026-11-24, on the user's agreement
 to a Homebrew cask: a Mac app whose cask is installed never checks;
 amended 2026-11-26, on the user's choice that Skwir's packages bring
 skwird: the repositories list skwird's packages; 2026-11-27, Fedora's
-too, skwird 0.3.0's `.rpm` signed by their key. Amends ADR-020 (a second plugin makes requests, and HTTP
+too, skwird 0.3.0's `.rpm` signed by their key; 2026-12-12, requests
+go through the proxy the user set (the variables, else the system's).
+Amends ADR-020 (a second plugin makes requests, and HTTP
 moves to `skwir-platform`) and ADR-040 (signed repositories for the
 `.deb` and the `.rpm`).
 
@@ -376,13 +378,8 @@ moves to `skwir-platform`) and ADR-040 (signed repositories for the
   - It follows no redirect. The site serves `/updates/1.json` as a file,
     never a redirect (`docs/RELEASING.md`); any other answer than the
     file is a failure.
-  - It goes through no proxy: neither the `https_proxy` variables nor
-    the desktop's, Windows' or macOS's proxy settings are read. On a
-    network that lets requests out only through a proxy, the check fails
-    (quietly, as any) and map tiles do not load (`docs/PORTING.md`).
-    hyper-util's `client::proxy` (the system's settings matched, a
-    `CONNECT` tunnel) would carry it, with one crate more (`ipnet`) and,
-    for Windows' and macOS's settings, theirs.
+  - It went through no proxy, until 2026-12-12 (the amendment of that
+    day, "Requests go through the proxy set").
 
 ### 2026-11-20: each `.rpm` signed
 
@@ -678,3 +675,44 @@ packages: Debian and Ubuntu offered their own skwird alone and installed
 it through the redirect, Fedora under `gpgcheck=1`; the three refusals
 held. With the flake's rpm 4.20.1 and rpm 6.1.0, `repository.py` takes
 skwird 0.3.0's `.rpm` with `skwir.asc` and refuses 0.2.0's.
+
+### 2026-12-12: requests go through the proxy set
+
+Where a network lets requests out only through a proxy, the check failed
+quietly and map tiles did not load: the parity sweep found proxies read
+on no system (`docs/PORTING.md`). The platform's client
+(`skwir_platform::http`, its three users alike) now asks, for each
+connection it opens, the proxy the user set (`http/proxy.rs`):
+
+- **The variables** curl reads (`https_proxy`, `http_proxy`,
+  `all_proxy`, `no_proxy`, in either case) where any is set: what a
+  user who set them for the session means.
+- **Else the system's settings**, read again for each connection, as
+  they change with the network. On Linux, the desktop's portal
+  (`org.freedesktop.portal.ProxyResolver.Lookup`), which reads GNOME's
+  or KDE's settings and runs a configuration script (PAC); asked on its
+  own connection with a timeout of five seconds, never the shared bus
+  (AGENTS.md, "The session bus"). On macOS and Windows, hyper-util's
+  reading of the system's settings (`client-proxy-system`: macOS's
+  dynamic store, Windows' Internet settings), without their
+  configuration scripts.
+- **How:** an HTTP proxy carries the connection in a `CONNECT` tunnel,
+  with the user and password its address names (Basic); a SOCKS proxy
+  (4, 4a, 5, 5h) carries it too, names resolved here for `socks4` and
+  `socks5`, by the proxy for the others. TLS stays end to end, with the
+  server, whatever carries it. A proxy reached in TLS (`https://`) is
+  not one Skwir speaks to, and the failure says so
+  (`http_proxy_unspoken`).
+- **What it costs:** hyper-util's `client-proxy` and
+  `client-proxy-system` features (with `ipnet`, and on a Mac
+  `system-configuration` and an older `core-foundation` beside the
+  newer), and `tower-service` named directly (hyper-util's already).
+- **Privacy:** nothing more leaves the machine. The proxy learns the
+  host a connection is for (skwir.org, a tile server, Hugging Face), as
+  it does for every program that uses it; what is asked stays inside the
+  tunnel.
+- **Checked:** a request through a local proxy, the credentials as the
+  proxy reads them (`a_request_goes_through_the_proxy_set`), and one
+  `no_proxy` names going straight; the portal's answers read
+  (`the_first_proxy_skwir_speaks_to_is_taken`). Not tried: a real
+  portal, a Mac's or Windows' system settings.

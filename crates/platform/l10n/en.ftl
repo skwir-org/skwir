@@ -417,6 +417,9 @@ http_not_address = not an address
 # Why a request failed: the server's certificate, or its encryption, was not accepted.
 http_not_secure = no secure connection to the server could be made
 
+# Why a request failed: the proxy the user set (an https:// address) is one Skwir cannot use.
+http_proxy_unspoken = the proxy set is reached through TLS, which Skwir does not support
+
 # Why a request failed: nothing listens at the server's address.
 http_refused = the server refused the connection
 

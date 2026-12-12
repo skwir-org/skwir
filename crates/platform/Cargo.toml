@@ -88,7 +88,10 @@ mime.workspace = true
 # brings; rustls with ring, as the tree has it. Only with `http`.
 tokio = { version = "1", features = ["rt", "time", "sync", "net"], optional = true }
 hyper = { version = "1", features = ["client", "http1", "http2"], optional = true }
-hyper-util = { version = "0.1", features = ["client-legacy", "http1", "http2", "tokio"], optional = true }
+# The proxy the user set (`http/proxy.rs`): the variables, and macOS's
+# and Windows' settings (`client-proxy-system`); Linux's are its portal's.
+hyper-util = { version = "0.1", features = ["client-legacy", "client-proxy", "client-proxy-system", "http1", "http2", "tokio"], optional = true }
+tower-service = { version = "0.3", optional = true }
 hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "http2", "ring", "tls12"], optional = true }
 http-body-util = { version = "0.1", optional = true }
 bytes = { version = "1", optional = true }
@@ -181,7 +184,7 @@ zbus = { version = "5", features = ["p2p"] }
 dirs.workspace = true
 plist.workspace = true
 # A local HTTPS server speaking HTTP/2, for the client's tests (`http`).
-tokio = { version = "1", features = ["rt", "time", "sync", "net", "macros"] }
+tokio = { version = "1", features = ["rt", "time", "sync", "net", "macros", "io-util"] }
 hyper = { version = "1", features = ["server"] }
 hyper-util = { version = "0.1", features = ["server-auto"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
@@ -194,7 +197,7 @@ lopdf = { version = "0.47", default-features = false }
 [features]
 # The HTTP client (`http`), for the plugins that make requests: none
 # else builds it.
-http = ["dep:tokio", "dep:hyper", "dep:hyper-util", "dep:hyper-rustls", "dep:http-body-util", "dep:bytes", "dep:rustls", "dep:rustls-platform-verifier"]
+http = ["dep:tokio", "dep:hyper", "dep:hyper-util", "dep:hyper-rustls", "dep:http-body-util", "dep:bytes", "dep:rustls", "dep:rustls-platform-verifier", "dep:tower-service"]
 # The static embedding model of a search by meaning (`embed`, ADR-094): a
 # token table and its matrix, read in this process.
 embed = ["dep:tokenizers", "packs"]

@@ -418,6 +418,9 @@ http_not_address = não é um endereço
 http_not_secure = não foi possível fazer uma conexão segura com o servidor
 
 # draft
+http_proxy_unspoken = o proxy definido é acessado por TLS, que o Skwir não suporta
+
+# draft
 http_refused = o servidor recusou a conexão
 
 # draft
