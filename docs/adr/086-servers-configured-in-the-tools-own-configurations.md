@@ -145,9 +145,9 @@ section, and Bookmarks kept for what they bookmarked, local or remote.
   `file::rewrite`), as `remote.servers_kept_in` says: Automatic is KDE's
   on KDE's desktop, where KIO opens the kind, Skwir's elsewhere; on
   Linux the user may choose either. A kind KIO does not open (FTPS,
-  AFP) is always Skwir's. Both are read whatever is chosen, and each
-  server is edited and removed where it is kept, KDE's network folders
-  too, so Skwir may be the user's file manager on KDE.
+  AFP) is always Skwir's. On Linux both are read whatever is chosen,
+  and each server is edited and removed where it is kept, KDE's network
+  folders too, so Skwir may be the user's file manager on KDE.
 - **The Network section is servers; Bookmarks are the user's.** Add
   Server never writes a bookmark. A remote folder the user bookmarks
   (Ctrl+D) stays a bookmark. A remote bookmark (another file manager's,
