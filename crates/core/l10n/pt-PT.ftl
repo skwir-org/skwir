@@ -958,7 +958,7 @@ settings_language_self = Português (Portugal)
 settings_managed = { $key } é gerido pelos seus comandos donos
 
 # draft
-settings_new_windows_keep_order_description = Uma janela que o Skwir abre por si, ao iniciar ou para uma pasta que outro programa abre, lista os ficheiros na ordem que escolheu por último numa janela: a ordenação, os grupos e se os ficheiros ocultos são mostrados.
+settings_new_windows_keep_order_description = Uma janela que o Skwir abre por si, ao iniciar ou para outro programa, lista os ficheiros na ordem que escolheu por último: a ordenação, os grupos e se os ficheiros ocultos são mostrados.
 
 # draft
 settings_new_windows_keep_order_description_more = Desligado, essa janela lista-os por nome, sem grupos, e esconde os ficheiros ocultos. Uma janela que abre a partir de um painel adota a ordem desse painel de qualquer forma, uma pasta que se lembra da sua ordem mostra a sua, e as janelas e os separadores reabertos ao iniciar voltam cada um como estava.

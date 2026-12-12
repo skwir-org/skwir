@@ -2732,7 +2732,7 @@ settings_managed = { $key } est géré par les commandes dont il relève
 settings_new_windows_keep_order = Les fenêtres qu’ouvre Skwir gardent le dernier ordre
 
 # draft
-settings_new_windows_keep_order_description = Une fenêtre que Skwir ouvre lui-même, à son démarrage ou pour un dossier qu’un autre programme ouvre, liste les fichiers dans l’ordre que vous avez choisi en dernier dans une fenêtre : son tri, ses groupes, et si les fichiers cachés sont affichés.
+settings_new_windows_keep_order_description = Une fenêtre que Skwir ouvre lui-même, au démarrage ou pour un autre programme, liste les fichiers dans l’ordre que vous avez choisi en dernier : son tri, ses groupes, et si les fichiers cachés sont affichés.
 
 # draft
 settings_new_windows_keep_order_description_more = Désactivé, une telle fenêtre les liste par nom, sans groupes, et masque les fichiers cachés. Une fenêtre que vous ouvrez depuis un panneau prend l’ordre de ce panneau dans tous les cas, un dossier qui mémorise son ordre affiche le sien, et les fenêtres et les onglets rouverts au démarrage reviennent chacun tels qu’ils étaient.

@@ -2675,7 +2675,7 @@ settings_managed = { $key } 由其所属的命令管理
 settings_new_windows_keep_order = Skwir 自行打开的窗口沿用上次的顺序
 
 # draft
-settings_new_windows_keep_order_description = Skwir 自行打开的窗口（启动时，或为其他程序打开的文件夹）会按您上次在窗口中选择的顺序列出文件：排序方式、分组，以及是否显示隐藏文件。
+settings_new_windows_keep_order_description = Skwir 自行打开的窗口（启动时，或为其他程序打开）会按您上次选择的顺序列出文件：排序方式、分组，以及是否显示隐藏文件。
 
 # draft
 settings_new_windows_keep_order_description_more = 关闭时，这样的窗口按名称列出文件，不分组，并隐藏隐藏文件。您从窗格打开的窗口无论如何都沿用该窗格的顺序，记住自身顺序的文件夹显示它自己的顺序，启动时重新打开的窗口和标签页各自恢复原样。

@@ -2549,7 +2549,7 @@ settings_managed = { $key } is managed by its owning commands
 # A switch: the windows Skwir opens on its own (when it starts, for a folder another program opens), not those the user opens from a pane, start in the order the user last chose.
 settings_new_windows_keep_order = Windows Skwir opens keep the last order
 
-settings_new_windows_keep_order_description = A window Skwir opens itself, when it starts or opens a folder for another program, lists files in the order you last chose in a window: its sort, its groups, and whether hidden files are shown.
+settings_new_windows_keep_order_description = A window Skwir opens itself, at startup or for another program, lists files in the order you last chose: its sort, its groups, and whether hidden files are shown.
 
 # What a setting's description says after its first sentence, in its tooltip.
 settings_new_windows_keep_order_description_more = Off, such a window lists them by name, without groups, and hides hidden files. A window you open from a pane takes that pane's order either way, a folder that remembers its order shows its own, and the windows and tabs reopened at startup come back each as it was.
