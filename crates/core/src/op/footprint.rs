@@ -1030,13 +1030,15 @@ impl Volumes {
     /// links on its way followed, its own too (`fs::reach::Met`): `~/tablet`,
     /// a link into a tablet's mount, is the tablet's whatever its text
     /// says, and a remote's folders are on one volume where they are on
-    /// one remote. Where it cannot be told, not.
+    /// one remote whose program moves an entry between its folders (not
+    /// a camera's or a phone's: a move there is a copy). Where it cannot
+    /// be told, not.
     pub fn same(&self, a: &Path, b: &Path) -> bool {
         let Some(points) = &self.points else {
             return false;
         };
         match (self.met.remote_of(a), self.met.remote_of(b)) {
-            (Some(x), Some(y)) => return x.point == y.point,
+            (Some(x), Some(y)) => return x.point == y.point && x.moves_between_folders(),
             (None, None) => {}
             _ => return false,
         }
@@ -1367,6 +1369,13 @@ mod tests {
         let within = moved(&link.join("in").join("b.jpg"), &served);
         assert!(!within.is_heavy(), "within the tablet: a rename");
         assert!(!moved(&here.join("a.jpg"), &root).is_heavy());
+        // Between a camera's folders, its program moving nothing: a copy.
+        let camera = root.join("gphoto2:host=test");
+        std::fs::create_dir_all(camera.join("DCIM")).unwrap();
+        std::fs::write(camera.join("it's c.jpg"), "c").unwrap();
+        crate::fs::reach::pretend_camera(&camera);
+        let shot = moved(&camera.join("it's c.jpg"), &camera.join("DCIM"));
+        assert!(shot.is_heavy(), "within a camera: a copy");
     }
 
     /// Heavy actions on two remotes share no channel; on one, they do.
