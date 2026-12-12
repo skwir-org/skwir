@@ -2024,8 +2024,8 @@ fn companions_trashed_with_a_file_leave_the_trash_with_it() {
     };
 
     // An item moved out of the trash, its companion beside it.
-    let f = file(&root.join("it's a.txt"), "a");
-    std::fs::write(root.join("._it's a.txt"), "aside").unwrap();
+    let f = file(&root.join("it's a companion's file.txt"), "a");
+    std::fs::write(root.join("._it's a companion's file.txt"), "aside").unwrap();
     apply(
         &app,
         &Plan::with_steps(
@@ -2033,8 +2033,9 @@ fn companions_trashed_with_a_file_leave_the_trash_with_it() {
             vec![Box::new(Trash { entry: f })],
         ),
     );
-    let (info, item) = trashed(&root.join("it's a.txt")).expect("in the trash");
-    let (aside_info, _) = trashed(&root.join("._it's a.txt")).expect("its companion too");
+    let (info, item) = trashed(&root.join("it's a companion's file.txt")).expect("in the trash");
+    let (aside_info, _) =
+        trashed(&root.join("._it's a companion's file.txt")).expect("its companion too");
     let out = Move {
         entry: EntryRef::from_path(&item).unwrap(),
         dest_dir: root.join("desk"),
@@ -2045,11 +2046,11 @@ fn companions_trashed_with_a_file_leave_the_trash_with_it() {
         &Plan::with_steps(Words::as_written("move"), vec![Box::new(out)]),
     );
     assert_eq!(
-        std::fs::read_to_string(root.join("desk/it's a.txt")).unwrap(),
+        std::fs::read_to_string(root.join("desk/it's a companion's file.txt")).unwrap(),
         "a"
     );
     assert_eq!(
-        std::fs::read_to_string(root.join("desk/._it's a.txt")).unwrap(),
+        std::fs::read_to_string(root.join("desk/._it's a companion's file.txt")).unwrap(),
         "aside"
     );
     assert!(
@@ -2058,15 +2059,15 @@ fn companions_trashed_with_a_file_leave_the_trash_with_it() {
     );
     undo();
     assert!(item.exists() && info.exists() && aside_info.exists());
-    assert!(!root.join("desk/._it's a.txt").exists());
+    assert!(!root.join("desk/._it's a companion's file.txt").exists());
     redo();
-    assert!(root.join("desk/._it's a.txt").exists() && !aside_info.exists());
+    assert!(root.join("desk/._it's a companion's file.txt").exists() && !aside_info.exists());
 
     // A folder restored into one made there again.
-    std::fs::create_dir(root.join("old")).unwrap();
-    std::fs::write(root.join("old/b.txt"), "b").unwrap();
-    std::fs::write(root.join("._old"), "aside").unwrap();
-    let old = EntryRef::from_path(root.join("old")).unwrap();
+    std::fs::create_dir(root.join("it's an old companion's folder")).unwrap();
+    std::fs::write(root.join("it's an old companion's folder/b.txt"), "b").unwrap();
+    std::fs::write(root.join("._it's an old companion's folder"), "aside").unwrap();
+    let old = EntryRef::from_path(root.join("it's an old companion's folder")).unwrap();
     apply(
         &app,
         &Plan::with_steps(
@@ -2074,11 +2075,12 @@ fn companions_trashed_with_a_file_leave_the_trash_with_it() {
             vec![Box::new(Trash { entry: old })],
         ),
     );
-    let (info, item) = trashed(&root.join("old")).expect("in the trash");
-    let (aside_info, _) = trashed(&root.join("._old")).expect("its companion too");
-    std::fs::create_dir(root.join("old")).unwrap();
+    let (info, item) = trashed(&root.join("it's an old companion's folder")).expect("in the trash");
+    let (aside_info, _) =
+        trashed(&root.join("._it's an old companion's folder")).expect("its companion too");
+    std::fs::create_dir(root.join("it's an old companion's folder")).unwrap();
     let restore = Restore {
-        path: root.join("old"),
+        path: root.join("it's an old companion's folder"),
         item: Some(info.as_path().into()),
         landed: Vec::new(),
     };
@@ -2086,13 +2088,22 @@ fn companions_trashed_with_a_file_leave_the_trash_with_it() {
         &app,
         &Plan::with_steps(Words::as_written("restore"), vec![Box::new(restore)]),
     );
-    assert!(root.join("old/b.txt").exists() && root.join("._old").exists());
+    assert!(
+        root.join("it's an old companion's folder/b.txt").exists()
+            && root.join("._it's an old companion's folder").exists()
+    );
     assert!(!info.exists() && !aside_info.exists());
     undo();
     assert!(item.join("b.txt").exists() && info.exists() && aside_info.exists());
-    assert!(!root.join("._old").exists(), "back in the trash");
+    assert!(
+        !root.join("._it's an old companion's folder").exists(),
+        "back in the trash"
+    );
     redo();
-    assert!(root.join("old/b.txt").exists() && root.join("._old").exists());
+    assert!(
+        root.join("it's an old companion's folder/b.txt").exists()
+            && root.join("._it's an old companion's folder").exists()
+    );
     assert!(!aside_info.exists(), "found again by when it was trashed");
 }
 
