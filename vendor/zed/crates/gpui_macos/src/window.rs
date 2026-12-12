@@ -53,9 +53,9 @@ use objc2_app_kit::{
 };
 use objc2_core_graphics::CGColor;
 use objc2_foundation::{
-    NSActivityOptions, NSArray, NSDictionary, NSError, NSFileManager, NSInteger, NSNotFound, NSOperatingSystemVersion,
-    NSOperationQueue, NSPoint, NSProcessInfo, NSRect, NSSearchPathDirectory,
-    NSSearchPathDomainMask, NSSize, NSString, NSUInteger, NSURL,
+    NSActivityOptions, NSArray, NSDictionary, NSError, NSFileManager, NSInteger, NSNotFound,
+    NSOperatingSystemVersion, NSOperationQueue, NSPoint, NSProcessInfo, NSRect,
+    NSSearchPathDirectory, NSSearchPathDomainMask, NSSize, NSString, NSUInteger, NSURL,
 };
 use objc2_uniform_type_identifiers::{UTType, UTTypeData, UTTypeFolder};
 use parking_lot::Mutex;

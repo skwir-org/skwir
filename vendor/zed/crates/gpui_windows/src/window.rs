@@ -1155,7 +1155,11 @@ impl PlatformWindow for WindowsWindow {
 
     fn start_external_drag(&self, payload: &ExternalDragPayload) -> bool {
         let ExternalDragPayload::Files(files) = payload;
-        let paths: Vec<PathBuf> = files.entries().iter().map(|(path, _)| path.clone()).collect();
+        let paths: Vec<PathBuf> = files
+            .entries()
+            .iter()
+            .map(|(path, _)| path.clone())
+            .collect();
         if paths.is_empty() {
             return false;
         }

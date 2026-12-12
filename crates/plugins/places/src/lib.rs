@@ -2037,7 +2037,8 @@ fn describe(edit: &BookmarkEdit, shown: Option<&str>, done: bool) -> Option<Word
         // A Mac's bookmark is Skwir's alone, Finder's sidebar unchanged:
         // said, as its favorites are shown beside them.
         (BookmarkEdit::Add { title, .. }, true) if cfg!(target_os = "macos") => words!(
-            places_bookmarked_in_skwir = "Bookmarked { $name } in Skwir; Finder's sidebar is left as it is",
+            places_bookmarked_in_skwir =
+                "Bookmarked { $name } in Skwir; Finder's sidebar is left as it is",
             name = Name(one_line(title.as_deref()).unwrap_or_else(own)),
             note = "The bookmark's name, as the sidebar shows it. On a Mac, Skwir keeps its bookmarks itself, beside Finder's sidebar favorites, which it shows and never changes."
         ),

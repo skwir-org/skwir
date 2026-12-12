@@ -1,7 +1,7 @@
 0101 idle-inhibit-macos: macOS: a window that asks keeps the display on (0023), by an activity of the process that keeps the display and the system awake (NSActivityIdleDisplaySleepDisabled, beside what gpui's prevent_idle_sleep asks), begun once while the window asks and ended when it lets go or closes
 
 diff --git a/crates/gpui_macos/src/window.rs b/crates/gpui_macos/src/window.rs
-index 31e9509..0943ad9 100644
+index 31e9509..ee1f270 100644
 --- a/crates/gpui_macos/src/window.rs
 +++ b/crates/gpui_macos/src/window.rs
 @@ -1,5 +1,5 @@
@@ -11,15 +11,19 @@ index 31e9509..0943ad9 100644
      TISGetInputSourceProperty, WindowFrameSource,
      events::platform_input_from_native,
      kTISPropertyInputSourceIsASCIICapable, kTISPropertyInputSourceType, kTISTypeKeyboardInputMode,
-@@ -53,7 +53,7 @@ use objc2_app_kit::{
+@@ -53,9 +53,9 @@ use objc2_app_kit::{
  };
  use objc2_core_graphics::CGColor;
  use objc2_foundation::{
 -    NSArray, NSDictionary, NSError, NSFileManager, NSInteger, NSNotFound, NSOperatingSystemVersion,
-+    NSActivityOptions, NSArray, NSDictionary, NSError, NSFileManager, NSInteger, NSNotFound, NSOperatingSystemVersion,
-     NSOperationQueue, NSPoint, NSProcessInfo, NSRect, NSSearchPathDirectory,
-     NSSearchPathDomainMask, NSSize, NSString, NSUInteger, NSURL,
+-    NSOperationQueue, NSPoint, NSProcessInfo, NSRect, NSSearchPathDirectory,
+-    NSSearchPathDomainMask, NSSize, NSString, NSUInteger, NSURL,
++    NSActivityOptions, NSArray, NSDictionary, NSError, NSFileManager, NSInteger, NSNotFound,
++    NSOperatingSystemVersion, NSOperationQueue, NSPoint, NSProcessInfo, NSRect,
++    NSSearchPathDirectory, NSSearchPathDomainMask, NSSize, NSString, NSUInteger, NSURL,
  };
+ use objc2_uniform_type_identifiers::{UTType, UTTypeData, UTTypeFolder};
+ use parking_lot::Mutex;
 @@ -702,6 +702,9 @@ struct MacWindowState {
      accesskit_adapter: Option<accesskit_macos::SubclassingAdapter>,
      // The parent window if this window is a sheet (Dialog kind)

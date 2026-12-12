@@ -211,7 +211,7 @@ index cd08d09..3b4aea1 100644
 +    }
 +}
 diff --git a/crates/gpui_windows/src/window.rs b/crates/gpui_windows/src/window.rs
-index 8af12c0..201e4b2 100644
+index 8af12c0..675a5df 100644
 --- a/crates/gpui_windows/src/window.rs
 +++ b/crates/gpui_windows/src/window.rs
 @@ -50,6 +50,9 @@ pub struct WindowsWindowState {
@@ -232,7 +232,7 @@ index 8af12c0..201e4b2 100644
              border_offset,
              appearance: Cell::new(appearance),
              background_appearance: Cell::new(WindowBackgroundAppearance::Opaque),
-@@ -1140,6 +1144,39 @@ impl PlatformWindow for WindowsWindow {
+@@ -1140,6 +1144,43 @@ impl PlatformWindow for WindowsWindow {
          self.state.renderer.borrow_mut().prepare_mesh(mesh, smooth)
      }
  
@@ -247,7 +247,11 @@ index 8af12c0..201e4b2 100644
 +
 +    fn start_external_drag(&self, payload: &ExternalDragPayload) -> bool {
 +        let ExternalDragPayload::Files(files) = payload;
-+        let paths: Vec<PathBuf> = files.entries().iter().map(|(path, _)| path.clone()).collect();
++        let paths: Vec<PathBuf> = files
++            .entries()
++            .iter()
++            .map(|(path, _)| path.clone())
++            .collect();
 +        if paths.is_empty() {
 +            return false;
 +        }
