@@ -108,6 +108,7 @@ pub(crate) fn palette(active_colors: &str) -> Option<Scheme> {
         warning: None,
         success: None,
         sidebar: None,
+        own_accent: false,
     })
 }
 
@@ -138,6 +139,7 @@ pub(crate) fn lxqt(conf: &str) -> Option<Scheme> {
         warning: None,
         success: None,
         sidebar: None,
+        own_accent: false,
     })
 }
 
