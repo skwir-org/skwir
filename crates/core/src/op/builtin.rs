@@ -3889,14 +3889,21 @@ impl TrashListing {
     }
 
     /// The item listed last put there from `original`: the latest, or the
-    /// latest within `COMPANION_TRASHED_WITHIN` of `near`.
+    /// latest within `COMPANION_TRASHED_WITHIN` of `near`. A time of 0 is
+    /// none known (nothing said when it came: a volume keeping no date
+    /// added, Finder's trashing), near no other: a file trashed when no
+    /// one knows has no companions found by it.
     fn latest_from(&self, original: &Path, near: Option<i64>) -> Option<usize> {
         self.by_original
             .get(original)?
             .iter()
             .filter_map(|&n| Some((n, self.items[n].as_ref()?)))
             .filter(|(_, item)| {
-                near.is_none_or(|when| (item.time_deleted - when).abs() <= COMPANION_TRASHED_WITHIN)
+                near.is_none_or(|when| {
+                    when != 0
+                        && item.time_deleted != 0
+                        && (item.time_deleted - when).abs() <= COMPANION_TRASHED_WITHIN
+                })
             })
             .max_by_key(|(_, item)| item.time_deleted)
             .map(|(n, _)| n)
@@ -7178,6 +7185,33 @@ mod tests {
             restore.check(&ctx),
             StepStatus::Pending { reversible: true }
         );
+    }
+
+    /// A companion is found by when its file was trashed: where no one
+    /// knows (a time of 0, as a Mac's trash lists what neither its date
+    /// added nor a mark dates), nothing is, rather than any item put there
+    /// from its place whenever.
+    #[test]
+    fn a_trashing_of_no_known_time_finds_no_companion() {
+        let item = |id: &str, place: &str, time_deleted: i64| trash::TrashItem {
+            id: id.into(),
+            name: "it's a.txt.note".into(),
+            original_parent: PathBuf::from(place),
+            time_deleted,
+        };
+        let listing = TrashListing::new(vec![
+            item("/trash/it's a.txt.note", "/docs/.notes", 0),
+            item("/trash/it's a.txt 2.note", "/docs/.notes", 1_000),
+        ]);
+        let place = &Path::new("/docs/.notes").join("it's a.txt.note");
+        assert_eq!(listing.latest_from(place, Some(0)), None);
+        assert_eq!(listing.latest_from(place, Some(1_002)), Some(1));
+        assert_eq!(
+            listing.latest_from(place, Some(3)),
+            None,
+            "0 is near no time"
+        );
+        assert_eq!(listing.latest_from(place, None), Some(1));
     }
 
     /// What tells a restore's item from another file put in the trash
