@@ -1,6 +1,18 @@
 # Catálogo de português (Brasil) de platform, rascunhado por um modelo a partir de en.ftl (ADR-139, etapa G): toda mensagem é um rascunho até ser revisada.
 
 # draft
+access_ace_group = grupo { $group }: { $how ->
+        [deny] negado: { $rights }
+       *[allow] { $rights }
+    }
+
+# draft
+access_ace_user = usuário { $user }: { $how ->
+        [deny] negado: { $rights }
+       *[allow] { $rights }
+    }
+
+# draft
 access_acl = Lista de acesso
 
 # draft
@@ -26,6 +38,24 @@ access_acl_user = usuário { $user }: { $permissions }
 
 # draft
 access_capabilities = Capacidades
+
+# draft
+access_rights_full = controle total
+
+# draft
+access_rights_modify = modificar
+
+# draft
+access_rights_read = leitura
+
+# draft
+access_rights_read_run = ler e executar
+
+# draft
+access_rights_special = permissões especiais
+
+# draft
+access_rights_write = gravação
 
 # draft
 apps_default_refused = o sistema não tornou { $app } o aplicativo padrão

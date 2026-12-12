@@ -1,6 +1,18 @@
 # Simplified Chinese catalog of skwir-platform, drafted by a model from en.ftl (ADR-139): every message is a draft until reviewed.
 
 # draft
+access_ace_group = 组 { $group }：{ $how ->
+        [deny] 拒绝 { $rights }
+       *[allow] { $rights }
+    }
+
+# draft
+access_ace_user = 用户 { $user }：{ $how ->
+        [deny] 拒绝 { $rights }
+       *[allow] { $rights }
+    }
+
+# draft
 access_acl = 访问控制列表
 
 # draft
@@ -26,6 +38,24 @@ access_acl_user = 用户 { $user }：{ $permissions }
 
 # draft
 access_capabilities = 能力
+
+# draft
+access_rights_full = 完全控制
+
+# draft
+access_rights_modify = 修改
+
+# draft
+access_rights_read = 读取
+
+# draft
+access_rights_read_run = 读取和执行
+
+# draft
+access_rights_special = 特殊权限
+
+# draft
+access_rights_write = 写入
 
 # draft
 apps_default_refused = 系统未将 { $app } 设为默认应用程序

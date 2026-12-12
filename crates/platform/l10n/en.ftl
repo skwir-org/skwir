@@ -1,5 +1,17 @@
 # Made from the code by `just words` (tools/words/extract.py): never edit by hand.
 
+# An entry of a Mac's or Windows' access list in Properties. group: a group's name; how: allow or deny, what the entry does; rights: what it allows or denies.
+access_ace_group = group { $group }: { $how ->
+        [deny] denied { $rights }
+       *[allow] { $rights }
+    }
+
+# An entry of a Mac's or Windows' access list in Properties. user: a user's name; how: allow or deny, what the entry does; rights: what it allows or denies (on a Mac as the system writes them, read,write).
+access_ace_user = user { $user }: { $how ->
+        [deny] denied { $rights }
+       *[allow] { $rights }
+    }
+
 # A row of Properties: who else may read or change the file, beyond its mode (a POSIX access control list).
 access_acl = Access list
 
@@ -26,6 +38,24 @@ access_acl_user = user { $user }: { $permissions }
 
 # A row of a program's Properties: the privileges it is given when it runs (file capabilities, as setcap sets them).
 access_capabilities = Capabilities
+
+# What an entry of Windows' access list allows or denies, as Explorer's Security tab says it.
+access_rights_full = full control
+
+# What an entry of Windows' access list allows or denies: read, run, write and delete, as Explorer says it.
+access_rights_modify = modify
+
+# What an entry of Windows' access list allows or denies: read, as Explorer says it.
+access_rights_read = read
+
+# What an entry of Windows' access list allows or denies: read and run (Explorer's Read & execute).
+access_rights_read_run = read and run
+
+# What an entry of Windows' access list allows or denies, when it is none of Explorer's basic rights (Explorer's Special permissions).
+access_rights_special = special rights
+
+# What an entry of Windows' access list allows or denies: write, as Explorer says it.
+access_rights_write = write
 
 # Why a default application was not chosen on a Mac: the system (Launch Services) refused it, or knows no such type. app: the application's name.
 apps_default_refused = the system did not make { $app } the default

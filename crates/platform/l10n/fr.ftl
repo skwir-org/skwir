@@ -1,6 +1,18 @@
 # French catalog of skwir-platform, drafted by a model from en.ftl (ADR-139, step G): every message is a draft until reviewed.
 
 # draft
+access_ace_group = groupe { $group } : { $how ->
+        [deny] interdit : { $rights }
+       *[allow] { $rights }
+    }
+
+# draft
+access_ace_user = utilisateur { $user } : { $how ->
+        [deny] interdit : { $rights }
+       *[allow] { $rights }
+    }
+
+# draft
 access_acl = Liste d’accès
 
 # draft
@@ -26,6 +38,24 @@ access_acl_user = utilisateur { $user } : { $permissions }
 
 # draft
 access_capabilities = Capacités
+
+# draft
+access_rights_full = contrôle total
+
+# draft
+access_rights_modify = modification
+
+# draft
+access_rights_read = lecture
+
+# draft
+access_rights_read_run = lecture et exécution
+
+# draft
+access_rights_special = autorisations spéciales
+
+# draft
+access_rights_write = écriture
 
 # draft
 apps_default_refused = le système n’a pas fait de { $app } l’application par défaut

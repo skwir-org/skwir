@@ -1,10 +1,19 @@
 # Catálogo de português (Portugal) de platform, sobre o de português (Brasil): só o que Portugal diz de outro modo (tools/words/regions, ADR-139), rascunhado por um modelo; cada mensagem é um rascunho até ser revista.
 
 # draft
+access_ace_user = utilizador { $user }: { $how ->
+        [deny] negado: { $rights }
+       *[allow] { $rights }
+    }
+
+# draft
 access_acl_default = Predefinição para novos itens
 
 # draft
 access_acl_user = utilizador { $user }: { $permissions }
+
+# draft
+access_rights_full = controlo total
 
 # draft
 apps_default_refused = o sistema não tornou { $app } a aplicação predefinida

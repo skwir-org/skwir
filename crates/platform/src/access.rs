@@ -5,6 +5,10 @@
 //!
 //! All three are extended attributes in the `system.` and `security.`
 //! namespaces, read through what a link leads to, as its permissions are.
+//! A Mac's access list is its own (`acl_get_file`, the entries `ls -le`
+//! shows), and Windows' is the file's security descriptor (the entries
+//! Explorer's Security tab shows, by their basic rights; those only new
+//! items in a folder are given, apart).
 
 use std::path::Path;
 
@@ -79,6 +83,7 @@ fn read_facts(path: &Path) -> Vec<(Fact, String)> {
     if let Some(caps) = read(CAPABILITIES).as_deref().and_then(capabilities) {
         out.push((Fact::Capabilities, caps));
     }
+    out.extend(system_acl(path));
     if let Some(label) = read(SELINUX) {
         let label = String::from_utf8_lossy(&label)
             .trim_end_matches('\0')
@@ -188,6 +193,324 @@ fn acl(value: &[u8]) -> Option<String> {
     Some(named.join(", "))
 }
 
+/// Who an entry of an access list names, and whether it allows or denies.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Who {
+    User,
+    Group,
+}
+
+/// An entry of a Mac's or Windows' access list, said: who, whether it
+/// allows or denies, and the rights (said already, or as written).
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+fn entry(who: Who, name: &str, allows: bool, rights: &str) -> String {
+    let how = if allows { "allow" } else { "deny" };
+    match who {
+        Who::User => skwir_core::words!(
+            access_ace_user = "user { $user }: { $how ->
+                [deny] denied { $rights }
+               *[allow] { $rights }
+            }",
+            user = name.to_owned(),
+            how = how,
+            rights = rights.to_owned(),
+            note = "An entry of a Mac's or Windows' access list in Properties. user: a user's name; how: allow or deny, what the entry does; rights: what it allows or denies (on a Mac as the system writes them, read,write)."
+        )
+        .say(),
+        Who::Group => skwir_core::words!(
+            access_ace_group = "group { $group }: { $how ->
+                [deny] denied { $rights }
+               *[allow] { $rights }
+            }",
+            group = name.to_owned(),
+            how = how,
+            rights = rights.to_owned(),
+            note = "An entry of a Mac's or Windows' access list in Properties. group: a group's name; how: allow or deny, what the entry does; rights: what it allows or denies."
+        )
+        .say(),
+    }
+}
+
+/// A Mac's access list as `acl_to_text` writes it: after its first line,
+/// an entry a line, `user:UUID:name:id:allow:read,write` (a group's
+/// `group:`), its rights as written; `None` for a list without entries.
+#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+fn apple_acl(text: &str) -> Option<String> {
+    let entries: Vec<String> = text
+        .lines()
+        .filter(|line| !line.starts_with('!') && !line.trim().is_empty())
+        .filter_map(|line| {
+            let fields: Vec<&str> = line.trim().split(':').collect();
+            let who = match *fields.first()? {
+                "user" => Who::User,
+                "group" => Who::Group,
+                _ => return None,
+            };
+            let name = match (fields.get(2), fields.get(3), fields.get(1)) {
+                (Some(name), _, _) if !name.is_empty() => *name,
+                (_, Some(id), _) if !id.is_empty() => *id,
+                (_, _, Some(uuid)) => *uuid,
+                _ => return None,
+            };
+            let allows = match *fields.get(4)? {
+                "allow" => true,
+                "deny" => false,
+                _ => return None,
+            };
+            let rights = fields
+                .get(5)
+                .copied()
+                .unwrap_or_default()
+                .replace(',', ", ");
+            Some(entry(who, name, allows, &rights))
+        })
+        .collect();
+    // Transitional: a list argument (ADR-139).
+    (!entries.is_empty()).then(|| entries.join("; "))
+}
+
+/// The Mac's access list of `path`, through what a link leads to.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)] // The system's access lists (`acl(3)`).
+fn system_acl(path: &Path) -> Vec<(Fact, String)> {
+    use std::ffi::{CStr, CString, c_char, c_void};
+    use std::os::unix::ffi::OsStrExt as _;
+    /// `ACL_TYPE_EXTENDED`, the Mac's one kind of list.
+    const EXTENDED: u32 = 0x0000_0100;
+    unsafe extern "C" {
+        fn acl_get_file(path: *const c_char, kind: u32) -> *mut c_void;
+        fn acl_to_text(acl: *mut c_void, length: *mut isize) -> *mut c_char;
+        fn acl_free(object: *mut c_void) -> i32;
+    }
+    let Ok(path) = CString::new(path.as_os_str().as_bytes()) else {
+        return Vec::new();
+    };
+    // SAFETY: a NUL-terminated path; the list and its text, when made,
+    // read as C strings and freed by `acl_free`, as acl(3) asks.
+    let text = unsafe {
+        let acl = acl_get_file(path.as_ptr(), EXTENDED);
+        if acl.is_null() {
+            return Vec::new();
+        }
+        let text = acl_to_text(acl, std::ptr::null_mut());
+        let said = (!text.is_null()).then(|| CStr::from_ptr(text).to_string_lossy().into_owned());
+        if !text.is_null() {
+            acl_free(text.cast());
+        }
+        acl_free(acl);
+        said
+    };
+    text.as_deref()
+        .and_then(apple_acl)
+        .map(|acl| (Fact::Access, acl))
+        .into_iter()
+        .collect()
+}
+
+/// Windows' basic rights in `mask`, as Explorer's Security tab names
+/// them: full control, modify, else read and run (or read) and write;
+/// special rights where none of them is whole. Generic rights (an entry
+/// only new items are given) count as the rights they stand for.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+fn windows_rights(mask: u32) -> String {
+    const FULL: u32 = 0x001F_01FF;
+    const MODIFY: u32 = 0x0013_01BF;
+    const READ_RUN: u32 = 0x0012_00A9;
+    const READ: u32 = 0x0012_0089;
+    const WRITE: u32 = 0x0010_0116;
+    const GENERIC_ALL: u32 = 0x1000_0000;
+    const GENERIC_EXECUTE: u32 = 0x2000_0000;
+    const GENERIC_WRITE: u32 = 0x4000_0000;
+    const GENERIC_READ: u32 = 0x8000_0000;
+    let mut mask = mask;
+    for (generic, rights) in [
+        (GENERIC_ALL, FULL),
+        (GENERIC_EXECUTE, READ_RUN & !READ | 0x0010_0000),
+        (GENERIC_WRITE, WRITE),
+        (GENERIC_READ, READ),
+    ] {
+        if mask & generic != 0 {
+            mask = mask & !generic | rights;
+        }
+    }
+    let has = |rights: u32| mask & rights == rights;
+    if has(FULL) {
+        return skwir_core::words!(
+            access_rights_full = "full control",
+            note = "What an entry of Windows' access list allows or denies, as Explorer's Security tab says it."
+        )
+        .say();
+    }
+    if has(MODIFY) {
+        return skwir_core::words!(
+            access_rights_modify = "modify",
+            note = "What an entry of Windows' access list allows or denies: read, run, write and delete, as Explorer says it."
+        )
+        .say();
+    }
+    let mut rights = Vec::new();
+    if has(READ_RUN) {
+        rights.push(
+            skwir_core::words!(
+                access_rights_read_run = "read and run",
+                note = "What an entry of Windows' access list allows or denies: read and run (Explorer's Read & execute)."
+            )
+            .say(),
+        );
+    } else if has(READ) {
+        rights.push(
+            skwir_core::words!(
+                access_rights_read = "read",
+                note = "What an entry of Windows' access list allows or denies: read, as Explorer says it."
+            )
+            .say(),
+        );
+    }
+    if has(WRITE) {
+        rights.push(
+            skwir_core::words!(
+                access_rights_write = "write",
+                note = "What an entry of Windows' access list allows or denies: write, as Explorer says it."
+            )
+            .say(),
+        );
+    }
+    if rights.is_empty() {
+        return skwir_core::words!(
+            access_rights_special = "special rights",
+            note = "What an entry of Windows' access list allows or denies, when it is none of Explorer's basic rights (Explorer's Special permissions)."
+        )
+        .say();
+    }
+    // Transitional: a list argument (ADR-139).
+    rights.join(", ")
+}
+
+/// Windows' access list of `path` (its DACL), through what a link leads
+/// to: the entries the file has, then those only new items in a folder
+/// are given (`INHERIT_ONLY_ACE`), each by its user's or group's name.
+#[cfg(windows)]
+#[allow(unsafe_code)] // The security descriptor's entries.
+fn system_acl(path: &Path) -> Vec<(Fact, String)> {
+    use std::os::windows::ffi::OsStrExt as _;
+    use windows_sys::Win32::Foundation::{ERROR_SUCCESS, LocalFree};
+    use windows_sys::Win32::Security::Authorization::{GetNamedSecurityInfoW, SE_FILE_OBJECT};
+    use windows_sys::Win32::Security::{
+        ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, DACL_SECURITY_INFORMATION, GetAce, INHERIT_ONLY_ACE,
+        LookupAccountSidW, PSECURITY_DESCRIPTOR, SID_NAME_USE, SidTypeUser,
+    };
+    const ALLOWED: u8 = 0; // ACCESS_ALLOWED_ACE_TYPE
+    const DENIED: u8 = 1; // ACCESS_DENIED_ACE_TYPE
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    let mut dacl: *mut ACL = std::ptr::null_mut();
+    let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+    // SAFETY: a NUL-terminated path; the DACL points into the descriptor,
+    // which is freed with `LocalFree` once read.
+    let status = unsafe {
+        GetNamedSecurityInfoW(
+            wide.as_ptr(),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &raw mut dacl,
+            std::ptr::null_mut(),
+            &raw mut descriptor,
+        )
+    };
+    if status != ERROR_SUCCESS || dacl.is_null() {
+        if !descriptor.is_null() {
+            // SAFETY: the descriptor the call made.
+            unsafe { LocalFree(descriptor) };
+        }
+        return Vec::new();
+    }
+    let (mut own, mut given) = (Vec::new(), Vec::new());
+    // SAFETY: the DACL's entries, below its count, each read as the
+    // allowed or denied entry its header says it is (the two share their
+    // layout), its SID within it.
+    unsafe {
+        for index in 0..u32::from((*dacl).AceCount) {
+            let mut ace: *mut std::ffi::c_void = std::ptr::null_mut();
+            if GetAce(dacl, index, &raw mut ace) == 0 || ace.is_null() {
+                continue;
+            }
+            let header = &*ace.cast::<ACE_HEADER>();
+            let allows = match header.AceType {
+                ALLOWED => true,
+                DENIED => false,
+                _ => continue,
+            };
+            let ace = &*ace.cast::<ACCESS_ALLOWED_ACE>();
+            let sid = (&raw const ace.SidStart).cast_mut().cast();
+            let (mut account, mut domain) = ([0u16; 256], [0u16; 256]);
+            let (mut account_len, mut domain_len) = (256u32, 256u32);
+            let mut kind: SID_NAME_USE = 0;
+            let found = LookupAccountSidW(
+                std::ptr::null(),
+                sid,
+                account.as_mut_ptr(),
+                &raw mut account_len,
+                domain.as_mut_ptr(),
+                &raw mut domain_len,
+                &raw mut kind,
+            ) != 0;
+            let who = if found && kind == SidTypeUser {
+                Who::User
+            } else {
+                Who::Group
+            };
+            let named = if found {
+                let account = String::from_utf16_lossy(&account[..account_len as usize]);
+                let domain = String::from_utf16_lossy(&domain[..domain_len as usize]);
+                if domain.is_empty() {
+                    account
+                } else {
+                    format!("{domain}\\{account}")
+                }
+            } else {
+                // A SID no account answers to (a user since deleted).
+                let mut text: *mut u16 = std::ptr::null_mut();
+                if windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW(
+                    sid,
+                    &raw mut text,
+                ) == 0
+                {
+                    String::from("?")
+                } else {
+                    let mut length = 0;
+                    while *text.add(length) != 0 {
+                        length += 1;
+                    }
+                    let sid = String::from_utf16_lossy(std::slice::from_raw_parts(text, length));
+                    LocalFree(text.cast());
+                    sid
+                }
+            };
+            let line = entry(who, &named, allows, &windows_rights(ace.Mask));
+            if u32::from(header.AceFlags) & INHERIT_ONLY_ACE == 0 {
+                own.push(line);
+            } else {
+                given.push(line);
+            }
+        }
+        LocalFree(descriptor);
+    }
+    // Transitional: a list argument (ADR-139).
+    [(Fact::Access, own), (Fact::Default, given)]
+        .into_iter()
+        .filter(|(_, entries)| !entries.is_empty())
+        .map(|(fact, entries)| (fact, entries.join("; ")))
+        .collect()
+}
+
+/// Linux's are its attributes, read above.
+#[cfg(not(any(target_os = "macos", windows)))]
+fn system_acl(_: &Path) -> Vec<(Fact, String)> {
+    Vec::new()
+}
+
 /// The capabilities' names, by bit.
 const CAPS: [&str; 41] = [
     "chown",
@@ -291,6 +614,51 @@ mod tests {
     }
 
     const NONE: u32 = u32::MAX;
+
+    /// A Mac's list as `acl_to_text` writes it, and Windows' rights as
+    /// Explorer's Security tab names them.
+    #[test]
+    fn a_macs_and_windows_lists_are_said_as_their_systems_show_them() {
+        let text = "!#acl 1\nuser:FFFFEEEE-DDDD-CCCC-BBBB-AAAA000001F5:someone:501:allow:read,write\ngroup:ABCDEFAB-CDEF-ABCD-EFAB-CDEF0000000C:everyone:12:deny:delete\n";
+        assert_eq!(
+            apple_acl(text).as_deref(),
+            Some("user someone: read, write; group everyone: denied delete")
+        );
+        assert_eq!(apple_acl("!#acl 1\n"), None);
+        assert_eq!(windows_rights(0x001F_01FF), "full control");
+        assert_eq!(windows_rights(0x1000_0000), "full control", "generic");
+        assert_eq!(windows_rights(0x0013_01BF), "modify");
+        assert_eq!(windows_rights(0x0012_00A9), "read and run");
+        assert_eq!(windows_rights(0x0012_0089), "read");
+        assert_eq!(windows_rights(0x0012_0089 | 0x0010_0116), "read, write");
+        assert_eq!(windows_rights(0xA000_0000), "read and run", "generic");
+        assert_eq!(windows_rights(0x0001_0000), "special rights");
+        assert_eq!(
+            entry(Who::User, "PC\\someone", false, "write"),
+            "user PC\\someone: denied write"
+        );
+    }
+
+    /// A file Windows made has its access list, inherited from its
+    /// folder, as Explorer's Security tab shows it.
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_file_shows_its_access_list() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("l'été.txt");
+        std::fs::write(&file, b"x").unwrap();
+        let facts = read_facts(&file);
+        if skwir_core::system::under_wine("files' security descriptors") {
+            return;
+        }
+        assert!(
+            facts
+                .iter()
+                .any(|(fact, said)| matches!(fact, Fact::Access) && !said.is_empty()),
+            "{:?}",
+            facts.iter().map(|(_, said)| said).collect::<Vec<_>>()
+        );
+    }
 
     #[test]
     fn an_acl_names_its_users_and_groups_and_its_mask() {
