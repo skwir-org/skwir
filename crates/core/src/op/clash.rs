@@ -22,10 +22,10 @@ use super::{
 };
 
 /// What is replaced at `there` goes: to the trash, or for good where its
-/// volume keeps none (a network folder a program mounts), as the question
-/// said ([`replaces_for_good`]).
-fn put_aside(there: EntryRef) -> Box<dyn Operation> {
-    if builtin::keeps_no_trash(&there.path) {
+/// volume keeps none (a network folder a program mounts, reached through
+/// a link or not), as the question said ([`replaces_for_good`]).
+fn put_aside(there: EntryRef, ctx: &StepContext) -> Box<dyn Operation> {
+    if ctx.keeps_no_trash(&there.path) {
         Box::new(Delete { entry: there })
     } else {
         Box::new(Trash { entry: there })
@@ -33,9 +33,10 @@ fn put_aside(there: EntryRef) -> Box<dyn Operation> {
 }
 
 /// Whether what `clash` replaces would go for good: where it is keeps no
-/// trash. The question says so before anyone chooses Replace.
+/// trash. The question says so before anyone chooses Replace: told as the
+/// clash was met ([`Clash::for_good`]), nothing read while it is drawn.
 pub fn replaces_for_good(clash: &Clash) -> bool {
-    builtin::keeps_no_trash(&clash.there.path)
+    clash.for_good
 }
 
 /// What becomes of an item whose name a file takes, or of a file whose
@@ -203,6 +204,10 @@ pub struct Clash {
     /// What comes: for a link, what it leads to.
     pub source: Side,
     pub there: Side,
+    /// What is there would go for good if replaced: its volume keeps no
+    /// trash (`StepContext::keeps_no_trash`), as the plan found it where
+    /// the clash was met.
+    pub for_good: bool,
 }
 
 impl Clash {
@@ -520,7 +525,7 @@ impl Walk<'_> {
                 self.changed = true;
                 // Where it keeps no trash, the original goes for good, as a
                 // move's does once copied: Undo copies it back.
-                if builtin::keeps_no_trash(&src)
+                if self.ctx.keeps_no_trash(&src)
                     && let Some(copy) = EntryRef::from_path(&target)
                 {
                     let entry = transfer.entry();
@@ -552,6 +557,7 @@ impl Walk<'_> {
             act: transfer.act(),
             source: Side::of(&src),
             there: Side::of(&target),
+            for_good: self.ctx.keeps_no_trash(&target),
         };
         let choice = self.answer.choice(&clash);
         let index = self.clashes.len();
@@ -633,6 +639,7 @@ impl Walk<'_> {
                 size: made.size,
                 modified: newest(&made.inputs, self.ctx),
             },
+            for_good: self.ctx.keeps_no_trash(&there.path),
             there,
         };
         let choice = self.answer.choice(&clash);
@@ -648,7 +655,7 @@ impl Walk<'_> {
             Choice::Replace | Choice::ReplaceIfNewer => {
                 let holds_input = made.inputs.iter().any(|input| input.starts_with(target));
                 if !holds_input && let Some(there) = EntryRef::from_path(target) {
-                    self.push(put_aside(there));
+                    self.push(put_aside(there, self.ctx));
                 }
                 self.push(op.clone_box());
             }
@@ -734,6 +741,7 @@ impl Walk<'_> {
                     modified,
                 },
                 there: Side::of(&there),
+                for_good: self.ctx.keeps_no_trash(&there),
             };
             let choice = self.answer.choice(&clash);
             let newer = matches!((clash.source.modified, clash.there.modified),
@@ -747,7 +755,7 @@ impl Walk<'_> {
                 Choice::Replace | Choice::ReplaceIfNewer => {
                     let holds_input = made.inputs.iter().any(|input| input.starts_with(&there));
                     if !holds_input && let Some(entry) = EntryRef::from_path(&there) {
-                        aside.push(put_aside(entry));
+                        aside.push(put_aside(entry, self.ctx));
                     }
                     taken.insert(path.to_path_buf());
                     placing.push(Placing::same(path));
@@ -800,7 +808,7 @@ impl Walk<'_> {
         if !src.starts_with(target)
             && let Some(there) = EntryRef::from_path(target)
         {
-            self.push(put_aside(there));
+            self.push(put_aside(there, self.ctx));
         }
         self.keep(transfer, true);
     }
@@ -1081,6 +1089,43 @@ mod tests {
         let settled = settle(&[moved], &replace, &StepContext::detached());
         let kinds: Vec<&str> = settled.steps.iter().map(|s| s.kind()).collect();
         assert_eq!(kinds, ["uncopy"]);
+    }
+
+    /// A folder reached through a link into a network folder a program
+    /// mounts keeps no trash either: Replace deletes there, as the
+    /// question says, though no part of the path's text names the remote.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn through_a_link_into_a_remote_replace_deletes_and_says_so() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = crate::os_path::canonical(tmp.path()).unwrap();
+        let (src, served) = (root.join("here"), root.join("served"));
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(served.join("in")).unwrap();
+        std::fs::write(src.join("a.txt"), "mine").unwrap();
+        std::fs::write(served.join("in").join("a.txt"), "theirs").unwrap();
+        crate::fs::reach::pretend_remote(&served);
+        let link = root.join("tablet");
+        std::os::unix::fs::symlink(&served, &link).unwrap();
+        let copy: Box<dyn Operation> = Box::new(Copy {
+            entry: EntryRef::from_path(src.join("a.txt")).unwrap(),
+            dest_dir: link.join("in"),
+            new_name: None,
+            preserve_attributes: true,
+        });
+        let replace = Answer::all(Policy {
+            files: FileChoice::Replace,
+            folders: FolderChoice::Merge,
+        });
+        let ctx = StepContext::detached();
+        let settled = settle(&[copy], &replace, &ctx);
+        assert!(replaces_for_good(&settled.clashes[0]));
+        let kinds: Vec<&str> = settled.steps.iter().map(|s| s.kind()).collect();
+        assert_eq!(kinds, ["delete", "copy"]);
+        assert!(
+            !ctx.keeps_no_trash(&link),
+            "the link itself is this machine's"
+        );
     }
 
     /// What a Replace settled when a copy's turn comes puts in the trash

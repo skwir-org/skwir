@@ -936,6 +936,7 @@ mod tests {
             act: Act::Copy,
             source: side("/example/src/x", folder, if newer { 2 } else { 1 }),
             there: side(there, folder, if newer { 1 } else { 2 }),
+            for_good: false,
         }
     }
 
@@ -979,6 +980,7 @@ mod tests {
                 modified: None,
             },
             there: side(&format!("/example/dest/{name}"), folder, 1),
+            for_good: false,
         };
         let clashes = [
             comes(Act::Copy, &photo, "it's a photo.jpg", false),

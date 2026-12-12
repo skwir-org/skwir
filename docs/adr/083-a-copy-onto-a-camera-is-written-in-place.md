@@ -8,6 +8,8 @@ placed never removed through a staging folder; a link into a device
 followed; issue #37), and after that day's review (what a copy in place
 takes back is what it made; a staging folder's own entry under a name a
 placed file took goes with it; a note's record cut short left out).
+Amended 2026-12-12 (every question a plan asks of a path follows a link
+into a remote).
 
 ## Context
 
@@ -126,7 +128,8 @@ placed file took goes with it; a note's record cut short left out).
     name a placement took that something in the same folder not placed
     also has is left with it. The plan's other questions asked by a
     path's text (its lane, a batch, the trash, sending later) still
-    miss a link into a remote (`docs/PLAN.md`, What is left).
+    miss a link into a remote (`docs/PLAN.md`, What is left; built
+    2026-12-12, below).
 
 - 2026-12-09, after review, **what a copy in place takes back is what
   it made, each entry noted as it is made.** A name free when a copy
@@ -184,3 +187,42 @@ placed file took goes with it; a note's record cut short left out).
     and so is one whose placed file is gone or moved on by the time the
     folder goes: leaving a file costs less than removing the one placed
     on a volume that lists it there.
+
+- 2026-12-12, **every question a plan asks of a path follows a link
+  into a remote.** Only whether a folder is written in place, and where
+  its staging folders are noted, followed one: the rest asked the
+  path's text (`fs::reach::of`). Through `~/tablet`, a link into a
+  tablet's sshfs or GVfs folder, a Replace put what was there in a
+  trash the volume does not keep (its step failing after the question
+  said it would go to the trash), a copy's Undo was made a trash, a
+  stopped plan never waited for its server, a FAT size check asked the
+  server, the footprint read the remote to make a path canonical (one
+  thread works out every plan's: a server not answering held them all),
+  and a download through it went one file at a time.
+  - Decided: each folder a plan meets is named once as the mount table
+    names it (`fs::reach::Met`: a link on the way followed, a folder
+    below one named already costing one look, nothing on a remote read),
+    kept by the plan's context and by the footprint's `Volumes`. A
+    folder's question follows its own link too
+    (`StepContext::remote_of`); an entry's takes its own name as itself
+    (`remote_holding`: `~/tablet` itself is this machine's, what it
+    holds the tablet's). Asked so: whether a volume keeps a trash
+    (`StepContext::keeps_no_trash`, `op::keeps_no_trash` reading this
+    machine's folders on the way), whether a batch copies and which
+    way, whether "already there" is proven by bytes, whether change
+    times are the server's, the largest file a volume keeps (no remote
+    asked), whether a mount sends later (asked with the folder as
+    listed, what is written named so), the footprint (named as mounted,
+    its channels, whether a path is a folder) and the server a stopped
+    plan waits for. A clash says whether what it replaces goes for good
+    as it is met (`Clash::for_good`), the dialog reading nothing as it
+    draws. A walk below a folder asks the device it opened
+    (`reach::of_device`).
+  - Not chosen: one cache for every plan, a link re-pointed between two
+    plans then missed by the second; naming the plan's own paths as
+    listed, which its review, its history and its undo would show as
+    the mount's.
+  - Consequences: a plugin's transfer is still asked with the plan's
+    paths (none serves a folder reached through a link: Skwir's own
+    copy goes through the mount), and what a plan brings is read in the
+    lane its first step's path names (`docs/PLAN.md`, What is left).

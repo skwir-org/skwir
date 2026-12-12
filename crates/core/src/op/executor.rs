@@ -3661,7 +3661,7 @@ impl Executor {
                     let volumes = super::footprint::Volumes::now().with_companions(companions);
                     Ok(
                         Footprint::of_steps(steps.iter().map(|s| s.footprint(&volumes)))
-                            .canonical()
+                            .canonical(&volumes)
                             .with_channels(&volumes),
                     )
                 })
@@ -5464,7 +5464,7 @@ impl Executor {
                 server: if cancel.is_cancelled() {
                     None
                 } else {
-                    super::guarded(|| Ok(server_of(plan.steps[at].as_ref())))
+                    super::guarded(|| Ok(server_of(plan.steps[at].as_ref(), &ctx)))
                         .ok()
                         .flatten()
                 },
@@ -5652,12 +5652,20 @@ impl<'a> TakenAway<'a> {
 }
 
 /// The mount of the server `step` reaches, if it reaches one: the first
-/// path it touches on a remote, told from the mount table in memory.
-fn server_of(step: &dyn Operation) -> Option<PathBuf> {
+/// path it touches on a remote, told from the mount table in memory, a
+/// link on the way followed (`StepContext::remote_holding`): a plan
+/// stopped there waits for that server to answer again (ADR-080, 9).
+fn server_of(step: &dyn Operation, ctx: &StepContext) -> Option<PathBuf> {
     let footprint = step.footprint(&super::footprint::Volumes::now())?;
     footprint
-        .paths()
-        .find_map(|path| crate::fs::reach::of(path).map(|remote| remote.point.clone()))
+        .trees()
+        .find_map(|tree| ctx.remote_holding(tree))
+        .or_else(|| {
+            footprint
+                .named_in()
+                .find_map(|folder| ctx.remote_of(folder))
+        })
+        .map(|remote| remote.point.clone())
 }
 
 /// The reason the first conflicting step gives, after a dry run of every
@@ -8184,6 +8192,53 @@ mod tests {
             )),
             "never waited for its server"
         );
+    }
+
+    /// A plan stopped on a server it reached through a link (`~/tablet`)
+    /// waits for that server as one named by its own path does, and goes
+    /// on by itself once it answers (ADR-080, 9; ADR-083 amended).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_plan_stopped_through_a_link_waits_for_its_server() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = dirs::home_dir().unwrap().join(".cache/skwir-tests");
+        std::fs::create_dir_all(&base).unwrap();
+        let tmp = tempfile::Builder::new()
+            .prefix("t-")
+            .tempdir_in(base)
+            .unwrap();
+        let root = crate::os_path::canonical(tmp.path()).unwrap();
+        let served = root.join("served");
+        std::fs::create_dir(&served).unwrap();
+        crate::fs::reach::pretend_remote(&served);
+        let link = root.join("tablet");
+        std::os::unix::fs::symlink(&served, &link).unwrap();
+        let executor = Executor::new(Scheduler::new(2));
+        executor.set_server_look(Duration::from_millis(100));
+        let mode = |mode: u32| {
+            std::fs::set_permissions(&served, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        mode(0o000);
+        let plan = Plan::with_steps(
+            Words::as_written("make a folder"),
+            vec![Box::new(super::super::Mkdir {
+                path: link.join("a"),
+            }) as Box<dyn Operation>],
+        );
+        let r = executor.execute_blocking(&plan, &CancelToken::new());
+        assert!(r.error.is_some() && r.applied == 0, "{r:?}");
+        events_until(
+            &executor,
+            |e| matches!(e, ExecEvent::WaitsForServer { plan: p } if *p == plan.id),
+        );
+        mode(0o755);
+        let seen = events_until(&executor, |e| matches!(e, ExecEvent::Finished { .. }));
+        assert!(
+            seen.iter()
+                .any(|e| matches!(e, ExecEvent::GoesOn { plan: p, .. } if *p == plan.id)),
+            "it went on by itself"
+        );
+        assert!(served.join("a").is_dir());
     }
 
     /// An action undone while it waits for its server never goes on by

@@ -17,8 +17,9 @@
 //!
 //! Paths are compared by their components, each folder made canonical
 //! on this machine's volumes (a link to a folder is the folder: one look
-//! a folder), as named on a remote (where a look is a round trip, and may
-//! wait for good).
+//! a folder), as the mount table names it on a remote (where a look is a
+//! round trip, and may wait for good): a link into one followed, nothing
+//! read past its mount point (`fs::reach::Met`).
 //!
 //! A heavy action moves bytes or walks a tree (a copy, a move to another
 //! volume, a folder deleted for good, an archive): one at a time on each
@@ -285,11 +286,17 @@ impl Footprint {
     /// The trees it reads, writes or names in; none when it touches
     /// everything.
     pub fn paths(&self) -> impl Iterator<Item = &Path> {
-        self.reads
-            .iter()
-            .chain(&self.writes)
-            .chain(self.names.keys())
-            .map(PathBuf::as_path)
+        self.trees().chain(self.named_in())
+    }
+
+    /// The trees it reads or writes: entries, each in its folder.
+    pub fn trees(&self) -> impl Iterator<Item = &Path> {
+        self.reads.iter().chain(&self.writes).map(PathBuf::as_path)
+    }
+
+    /// The folders it makes, takes or changes names in.
+    pub fn named_in(&self) -> impl Iterator<Item = &Path> {
+        self.names.keys().map(PathBuf::as_path)
     }
 
     /// Whether it touches anything at or below `tree`: reads, changes or
@@ -423,18 +430,19 @@ impl Footprint {
     }
 
     /// The same, each path's folder made canonical on this machine's
-    /// volumes (module documentation). Reads: never on the window's
-    /// thread.
+    /// volumes, and named on a remote as the mount table names it, a link
+    /// there followed (module documentation; `fs::reach::Met`). Reads this
+    /// machine's folders, never a remote's: never on the window's thread.
     #[must_use]
-    pub fn canonical(self) -> Self {
+    pub fn canonical(self, volumes: &Volumes) -> Self {
         let mut folders: std::collections::HashMap<PathBuf, PathBuf> =
             std::collections::HashMap::new();
         let mut canonical = |path: PathBuf| -> PathBuf {
             let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
                 return path;
             };
-            if crate::fs::reach::of(folder).is_some() {
-                return path;
+            if volumes.met.remote_of(folder).is_some() {
+                return volumes.met.listed(folder).join(name);
             }
             let folder = folders
                 .entry(folder.to_path_buf())
@@ -940,6 +948,9 @@ pub struct Volumes {
     in_memory: Vec<PathBuf>,
     /// The companions' rules (ADR-028) the plan is applied with.
     companions: Option<std::sync::Arc<crate::companions::Companions>>,
+    /// Each folder met, named as the mount table names it, a link on the
+    /// way followed, and the remote holding it: asked once a folder.
+    met: crate::fs::reach::Met,
 }
 
 impl Volumes {
@@ -960,12 +971,14 @@ impl Volumes {
                 points: Some(points),
                 in_memory,
                 companions: None,
+                met: crate::fs::reach::Met::default(),
             };
         }
         Volumes {
             points: None,
             in_memory: Vec::new(),
             companions: None,
+            met: crate::fs::reach::Met::default(),
         }
     }
 
@@ -1012,10 +1025,11 @@ impl Volumes {
     }
 
     /// The channels the folder `folder` is on (module documentation): its
-    /// remote's, else its disks', else its volume's when it is kept in
-    /// memory; where none can be told, any of this machine's disks.
+    /// remote's, a link on the way followed, else its disks', else its
+    /// volume's when it is kept in memory; where none can be told, any of
+    /// this machine's disks.
     pub fn channels_of(&self, folder: &Path) -> Vec<Channel> {
-        if let Some(remote) = crate::fs::reach::of(folder) {
+        if let Some(remote) = self.met.remote_of(folder) {
             return vec![Channel::Remote(remote.point.clone())];
         }
         // What is made is on the volume of the nearest folder there.
@@ -1038,9 +1052,11 @@ impl Volumes {
     }
 
     /// Whether `path` is a folder: looked at on this machine's volumes
-    /// alone; on a remote, where a look may wait for good, taken to be.
+    /// alone; on a remote, where a look may wait for good, taken to be,
+    /// reached through a link or not (a link itself is looked at, on its
+    /// folder's volume).
     pub fn is_folder(&self, path: &Path) -> bool {
-        crate::fs::reach::of(path).is_some()
+        self.met.remote_holding(path).is_some()
             || std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir())
     }
 }
@@ -1184,11 +1200,47 @@ mod tests {
         let real = tmp.path().join("photos");
         std::fs::create_dir(&real).unwrap();
         std::os::unix::fs::symlink(&real, tmp.path().join("pictures")).unwrap();
-        let one = Footprint::default().made(&real.join("a.jpg")).canonical();
+        let volumes = Volumes::now();
+        let one = Footprint::default()
+            .made(&real.join("a.jpg"))
+            .canonical(&volumes);
         let other = Footprint::default()
             .made(&tmp.path().join("pictures/a.jpg"))
-            .canonical();
+            .canonical(&volumes);
         assert!(one.conflicts(&other));
+    }
+
+    /// A remote reached through a link (`~/tablet`) is named as it is
+    /// mounted: two plans naming it two ways meet, a heavy one is on its
+    /// server's channel, and what is below it is taken to be a folder,
+    /// none of it read there.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_remote_reached_through_a_link_is_named_as_mounted() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = crate::os_path::canonical(tmp.path()).unwrap();
+        let served = root.join("served");
+        std::fs::create_dir(&served).unwrap();
+        crate::fs::reach::pretend_remote(&served);
+        let link = root.join("tablet");
+        std::os::unix::fs::symlink(&served, &link).unwrap();
+        let volumes = Volumes::now();
+        let made = |path: &Path| {
+            Footprint::default()
+                .made(path)
+                .heavy_if(true)
+                .canonical(&volumes)
+                .with_channels(&volumes)
+        };
+        let through = made(&link.join("photos/a.jpg"));
+        assert!(through.conflicts(&made(&served.join("photos/a.jpg"))));
+        assert!(through.trees().all(|tree| tree.starts_with(&served)));
+        assert_eq!(
+            volumes.channels_of(&link.join("photos")),
+            [Channel::Remote(served.clone())]
+        );
+        assert!(volumes.is_folder(&link.join("not there yet")));
+        assert!(!volumes.is_folder(&link), "the link itself is looked at");
     }
 
     /// Heavy actions on two remotes share no channel; on one, they do.

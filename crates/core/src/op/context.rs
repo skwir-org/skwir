@@ -795,10 +795,12 @@ pub struct StepContext {
     /// plan stages in, each swept once and noted while the plan runs.
     under_way: Option<super::staging::UnderWay>,
     staged_in: RefCell<HashMap<PathBuf, Option<super::staging::Mark>>>,
-    /// The remote holding each folder this plan writes in, a link on its
-    /// way followed (`fs::reach::holding`), asked once a folder
-    /// ([`Self::remote_of`]).
-    holding: RefCell<HashMap<PathBuf, Option<Arc<crate::fs::reach::Remote>>>>,
+    /// Each folder this plan meets, named once as the mount table names
+    /// it, a link on its way followed, and the remote holding it
+    /// (`fs::reach::Met`): what it decides of a path asks it
+    /// ([`Self::remote_of`], [`Self::remote_holding`]), never the path's
+    /// text alone (ADR-083 amended).
+    met: crate::fs::reach::Met,
     /// The entries a copy written in place makes (`builtin::copy_in_place`,
     /// ADR-083), and whether it made each yet ([`Self::made_here`]): what
     /// its failure takes back, never what another put there meanwhile.
@@ -1236,7 +1238,7 @@ impl StepContext {
             foreseen: RefCell::default(),
             under_way: None,
             staged_in: RefCell::default(),
-            holding: RefCell::default(),
+            met: crate::fs::reach::Met::default(),
             in_place: RefCell::default(),
             paces: RefCell::default(),
             waiting: RefCell::default(),
@@ -1393,27 +1395,19 @@ impl StepContext {
     /// once a plan for each folder. A folder not there yet (one the plan
     /// makes) is on the volume of the nearest folder above it. A link on
     /// the way is followed (`~/stick` a link to a drive is on the drive),
-    /// and what it leads to on a remote is not asked, as a remote named
-    /// by its own path is not.
+    /// and a remote is never asked, reached through a link or by its own
+    /// path ([`Self::remote_of`]): its server may not answer, and a share
+    /// says its own system, not the disk's.
     pub(super) fn largest_in(&self, dir: &Path) -> Option<u64> {
         if let Some(known) = self.largest.borrow().get(dir) {
             return *known;
         }
-        // A remote is not asked (`sys::largest_file`), nor looked at here.
-        let largest = if crate::fs::reach::of(dir).is_some() {
+        let largest = if self.remote_of(dir).is_some() {
             None
         } else {
             dir.ancestors()
-                .find_map(|folder| {
-                    let meta = std::fs::metadata(folder)
-                        .ok()
-                        .filter(std::fs::Metadata::is_dir)?;
-                    let remote = crate::fs::stat::identity(folder, &meta)
-                        .is_some_and(|id| crate::fs::reach::of_device(id.dev).is_some());
-                    Some((folder, remote))
-                })
-                .filter(|(_, remote)| !remote)
-                .and_then(|(folder, _)| super::sys::largest_file(folder))
+                .find(|folder| std::fs::metadata(folder).is_ok_and(|meta| meta.is_dir()))
+                .and_then(super::sys::largest_file)
         };
         self.largest.borrow_mut().insert(dir.to_path_buf(), largest);
         largest
@@ -1831,15 +1825,16 @@ impl StepContext {
     /// only after it is closed, its mount then noted to be written out
     /// with the drives ([`Self::write_out`], ADR-102).
     pub(super) fn sends_later(&self, dest_dir: &Path) -> bool {
-        let Some(point) = crate::fs::reach::of(dest_dir).map(|remote| remote.point.clone()) else {
+        let Some(point) = self.remote_of(dest_dir).map(|remote| remote.point.clone()) else {
             return false;
         };
         if self.sends.borrow().iter().any(|s| s.point == point) {
             return true;
         }
+        let listed = self.as_listed(dest_dir);
         let Some(transfer) = self
             .transfers()
-            .and_then(|transfers| transfers.sending_later(dest_dir))
+            .and_then(|transfers| transfers.sending_later(&listed))
         else {
             return false;
         };
@@ -1856,13 +1851,15 @@ impl StepContext {
 
     /// `written` (a copy made in `dest_dir`, and what it placed beside
     /// it) is for the server of the mount there to take before the plan
-    /// ends ([`Self::sends_later`], [`Self::write_out`]).
+    /// ends ([`Self::sends_later`], [`Self::write_out`]): each named as
+    /// the mount table names it, below the mount's point, whatever link
+    /// the plan reached it through.
     pub(super) fn written_later(
         &self,
         dest_dir: &Path,
         written: impl IntoIterator<Item = PathBuf>,
     ) {
-        let Some(point) = crate::fs::reach::of(dest_dir).map(|remote| remote.point.clone()) else {
+        let Some(point) = self.remote_of(dest_dir).map(|remote| remote.point.clone()) else {
             return;
         };
         if let Some(sending) = self
@@ -1871,7 +1868,9 @@ impl StepContext {
             .iter_mut()
             .find(|s| s.point == point)
         {
-            sending.written.extend(written);
+            sending
+                .written
+                .extend(written.into_iter().map(|path| self.entry_as_listed(&path)));
         }
     }
 
@@ -1997,17 +1996,41 @@ impl StepContext {
             .insert(dest_dir.to_path_buf(), mark);
     }
 
-    /// The remote holding `dir`, a link on its way followed
-    /// (`fs::reach::holding`): asked once a folder in a plan.
-    pub(super) fn remote_of(&self, dir: &Path) -> Option<Arc<crate::fs::reach::Remote>> {
-        if let Some(known) = self.holding.borrow().get(dir) {
-            return known.clone();
+    /// The remote holding the folder `dir`, the links on its way followed,
+    /// its own too (`fs::reach::Met::remote_of`): asked once a folder in a
+    /// plan.
+    pub fn remote_of(&self, dir: &Path) -> Option<Arc<crate::fs::reach::Remote>> {
+        self.met.remote_of(dir)
+    }
+
+    /// The remote holding the entry at `path`: its folder's, a link on the
+    /// way followed, its own name taken as itself (a link is its folder's,
+    /// whatever it leads to; `fs::reach::Met::remote_holding`).
+    pub fn remote_holding(&self, path: &Path) -> Option<Arc<crate::fs::reach::Remote>> {
+        self.met.remote_holding(path)
+    }
+
+    /// The folder `dir` as the mount table names it, the links on its way
+    /// followed (`fs::reach::Met::listed`): what a plugin's transfer is
+    /// asked of, which tells a remote by a path's text.
+    pub(super) fn as_listed(&self, dir: &Path) -> PathBuf {
+        self.met.listed(dir)
+    }
+
+    /// The entry at `path` named as the mount table names its folder
+    /// ([`Self::as_listed`]), its own name as it is.
+    pub(super) fn entry_as_listed(&self, path: &Path) -> PathBuf {
+        match (path.parent(), path.file_name()) {
+            (Some(folder), Some(name)) => self.as_listed(folder).join(name),
+            _ => path.to_path_buf(),
         }
-        let remote = crate::fs::reach::holding(dir);
-        self.holding
-            .borrow_mut()
-            .insert(dir.to_path_buf(), remote.clone());
-        remote
+    }
+
+    /// Whether the volume of the entry at `path` keeps no trash Skwir may
+    /// put it in ([`super::keeps_no_trash`]), its folder asked once a plan.
+    pub fn keeps_no_trash(&self, path: &Path) -> bool {
+        self.remote_holding(path)
+            .is_some_and(|remote| !remote.by_kernel())
     }
 
     /// Whether what this plan makes in `dest_dir` is written in place
@@ -2557,7 +2580,7 @@ impl StepContext {
         }
         if self.lists_remotes
             && let (Some(folder), Some(name)) = (path.parent(), path.file_name())
-            && crate::fs::reach::of(folder).is_some()
+            && self.remote_of(folder).is_some()
         {
             let mut listed = self.listed.borrow_mut();
             let names = listed.entry(folder.to_path_buf()).or_insert_with(|| {

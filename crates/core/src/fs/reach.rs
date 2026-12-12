@@ -106,6 +106,110 @@ pub fn holding(path: &Path) -> Option<Arc<Remote>> {
     })
 }
 
+/// The remote holding the entry at `path`: its folder's, a link on the
+/// way followed ([`holding`]), the entry's own name taken as itself. A
+/// link is on its folder's volume, whatever it leads to: `~/phone` itself
+/// is this machine's, what it holds the phone's. Reads this machine's
+/// folders on the way, never a remote's: on a worker. Work that asks it
+/// of many paths asks a [`Met`].
+pub fn holding_entry(path: &Path) -> Option<Arc<Remote>> {
+    of(path).or_else(|| {
+        let (folder, name) = (path.parent()?, path.file_name()?);
+        of(&as_listed(folder).join(name))
+    })
+}
+
+/// The folders one piece of work meets (a plan's steps, what its
+/// footprint names), each named once as the mount table names it
+/// ([`as_listed`]) and told the remote holding it. A folder below one
+/// named already costs one look of its own: a hundred thousand files in a
+/// thousand folders, a thousand looks. What a plan decides of a path
+/// (whether its volume keeps a trash, whether a batch copies there, where
+/// a stopped plan waits for its server) asks this, never the path's text
+/// alone (ADR-083 amended): `~/tablet`, a link to a tablet's folder,
+/// holds the tablet's files. Reads this machine's folders, never a
+/// remote's: on a worker or a plan's thread.
+#[derive(Debug, Default)]
+pub struct Met(Mutex<std::collections::HashMap<PathBuf, Named>>);
+
+/// A folder as the mount table names it, and the remote holding it.
+#[derive(Clone, Debug)]
+struct Named {
+    listed: PathBuf,
+    remote: Option<Arc<Remote>>,
+}
+
+impl Met {
+    /// The folder `dir` as the mount table names it ([`as_listed`]).
+    pub fn listed(&self, dir: &Path) -> PathBuf {
+        self.named(dir).listed
+    }
+
+    /// The remote holding the folder `dir`, the links on its way
+    /// followed, its own too ([`holding`]).
+    pub fn remote_of(&self, dir: &Path) -> Option<Arc<Remote>> {
+        self.named(dir).remote
+    }
+
+    /// The remote holding the entry at `path`, its own name taken as
+    /// itself ([`holding_entry`]).
+    pub fn remote_holding(&self, path: &Path) -> Option<Arc<Remote>> {
+        if let Some(remote) = of(path) {
+            return Some(remote);
+        }
+        let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
+            return None;
+        };
+        let folder = self.named(folder);
+        folder.remote.or_else(|| of(&folder.listed.join(name)))
+    }
+
+    /// `dir` named, and each folder above it not named yet: from the
+    /// nearest named one (or the path's top, or a part `..` ends it at)
+    /// down, each from the one above it. No lock is held while reading.
+    fn named(&self, dir: &Path) -> Named {
+        let mut unnamed: Vec<&Path> = Vec::new();
+        let mut above = None;
+        {
+            let named = self.0.lock();
+            let mut at = dir;
+            loop {
+                if let Some(known) = named.get(at) {
+                    above = Some(known.clone());
+                    break;
+                }
+                unnamed.push(at);
+                match (at.parent(), at.file_name()) {
+                    (Some(parent), Some(_)) => at = parent,
+                    _ => break,
+                }
+            }
+        }
+        let mut found = Vec::with_capacity(unnamed.len());
+        for at in unnamed.into_iter().rev() {
+            let listed = match (&above, at.file_name()) {
+                // On a remote: named as its folder is, nothing read there.
+                (Some(above), Some(name)) if above.remote.is_some() => above.listed.join(name),
+                (Some(above), Some(name)) => {
+                    listed_from(above.listed.clone(), vec![Some(name.to_owned())])
+                }
+                _ => as_listed(at),
+            };
+            let named = Named {
+                remote: of(&listed),
+                listed,
+            };
+            found.push((at.to_path_buf(), named.clone()));
+            above = Some(named);
+        }
+        self.0.lock().extend(found);
+        above.unwrap_or_else(|| Named {
+            listed: dir.to_path_buf(),
+            remote: of(dir),
+        })
+    }
+}
+
 /// What a plugin knows of a remote that the mount table does not say
 /// (ADR-077): its address, its name, what is shown of it unasked. Kept by
 /// its mount point in `Registry::remotes`.
@@ -280,6 +384,14 @@ pub fn as_listed(path: &Path) -> PathBuf {
     let mut at = PathBuf::new();
     let mut ahead: Vec<Option<OsString>> = Vec::new();
     take_ahead(&mut at, &mut ahead, path);
+    listed_from(at, ahead)
+}
+
+/// The parts `ahead` (the first on top, `None` for `..`) named from `at`,
+/// a path named as the table names it already, as [`as_listed`] names
+/// them: what names a folder below one named before ([`Met`]) with a look
+/// of its own alone.
+fn listed_from(mut at: PathBuf, mut ahead: Vec<Option<OsString>>) -> PathBuf {
     let mut links = 0;
     let mut reading = true;
     while let Some(part) = ahead.pop() {
@@ -2628,5 +2740,62 @@ mod tests {
         let home = root.join("home");
         std::fs::create_dir(&home).unwrap();
         assert!(holding(&home).is_none() && !writes_in_place(&home));
+    }
+
+    /// What one piece of work meets is named as `as_listed` names it, each
+    /// folder from the one above it, once: a folder's own link followed,
+    /// an entry's never (`~/phone` itself is this machine's, what it holds
+    /// the phone's), and what was named kept for the work that named it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn what_a_plan_meets_is_named_as_listed_once() {
+        use super::{Met, as_listed, holding_entry, pretend_camera};
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let root = crate::os_path::canonical(dir.path()).unwrap();
+        let phone = root.join("gvfs").join("mtp:host=Phone");
+        let storage = phone.join("Internal storage");
+        std::fs::create_dir_all(storage.join("Download")).unwrap();
+        pretend_camera(&phone);
+        let home = root.join("home");
+        std::fs::create_dir_all(home.join("docs").join("old")).unwrap();
+        symlink(&storage, home.join("phone")).unwrap();
+        symlink("docs", home.join("papers")).unwrap();
+        let through = home.join("phone").join("Download");
+
+        let met = Met::default();
+        for path in [
+            through.clone(),
+            through.join("not yet").join("deeper"),
+            home.join("papers").join("old"),
+            home.join("papers").join("..").join("docs"),
+            home.join("gone").join("a"),
+            home.clone(),
+            std::path::PathBuf::from("/"),
+        ] {
+            assert_eq!(met.listed(&path), as_listed(&path), "{}", path.display());
+        }
+        assert_eq!(met.remote_of(&through).unwrap().point, phone);
+        let link = home.join("phone");
+        assert_eq!(
+            met.remote_of(&link).unwrap().point,
+            phone,
+            "a folder: its link followed"
+        );
+        assert!(met.remote_holding(&link).is_none() && holding_entry(&link).is_none());
+        let photo = through.join("a.jpg");
+        assert_eq!(met.remote_holding(&photo).unwrap().point, phone);
+        assert_eq!(holding_entry(&photo).unwrap().point, phone);
+        assert!(
+            met.remote_holding(&home.join("papers").join("a.txt"))
+                .is_none()
+        );
+
+        // Re-pointed, the link is not looked at again by the work that
+        // named it; other work names it anew.
+        std::fs::remove_file(&link).unwrap();
+        symlink(home.join("docs"), &link).unwrap();
+        assert_eq!(met.remote_of(&through).unwrap().point, phone);
+        assert!(Met::default().remote_of(&through).is_none());
     }
 }

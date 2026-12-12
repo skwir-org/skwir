@@ -408,7 +408,7 @@ impl op::Effect for Compress {
         let made = EntryRef::from_path(&target).with_context(|| crate::went_missing(&target))?;
         // Where its volume keeps no trash, Undo removes it while it is as
         // made, and Redo makes it again.
-        if op::keeps_no_trash(&target) {
+        if ctx.keeps_no_trash(&target) {
             return Ok(Some(Box::new(crate::unmake::Unmake::of(
                 made,
                 crate::unmake::Again::Compress(self.clone()),

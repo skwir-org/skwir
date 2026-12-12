@@ -491,7 +491,11 @@ fn walk(
 ) -> Result<(Below, Option<Tree>), Stopped> {
     let id = root.identity().ok();
     let lasts = id.is_some_and(FileId::lasts);
-    let changes = crate::fs::reach::of(path).is_none_or(|remote| !remote.makes_up_change_times());
+    // Its remote by its path, else by the device of the folder opened: one
+    // reached through a link into a remote is told so (`reach::of_device`).
+    let changes = crate::fs::reach::of(path)
+        .or_else(|| id.and_then(|id| crate::fs::reach::of_device(id.dev)))
+        .is_none_or(|remote| !remote.makes_up_change_times());
     let mut walk = Walk::new(keep, lasts, changes);
     walk.root(id);
     if let Some(id) = id {

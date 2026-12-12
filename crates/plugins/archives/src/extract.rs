@@ -524,7 +524,7 @@ impl op::Effect for Extract {
         let made = EntryRef::from_path(&target).with_context(|| crate::went_missing(&target))?;
         // Where its volume keeps no trash, Undo removes it while it is as
         // made, and Redo extracts it again under the same name.
-        if op::keeps_no_trash(&target) {
+        if ctx.keeps_no_trash(&target) {
             let again = Extract {
                 name: target.file_name().map(ToOwned::to_owned),
                 ..self.clone()

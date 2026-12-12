@@ -41,7 +41,9 @@ ADR-077 (which revises ADR-021).
   change, is taken as the one before.
 - A path reached through a link into a remote is told by its folder's
   device once opened (`reach::of_device`): the folder listing takes its
-  lane from it.
+  lane from it. A plan names each folder it meets as the table does,
+  once (`reach::Met`: links resolved, nothing on a remote read), and
+  asks that (operations.md, "A remote reached through a link").
 
 ## Lanes
 

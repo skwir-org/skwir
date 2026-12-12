@@ -1783,17 +1783,27 @@ Left, each silent today, in the order the user approved:
   files and write-through on a Mac; paths copied for PowerShell; the
   terminal and the pane following each other on Windows.
 
-**A link into a remote** (2026-12-09, issue #37, ADR-083 amended). A
-plan asks whether a folder it writes in is on a remote with a link on
-its way followed (`fs::reach::holding`, `StepContext::remote_of`) only
-to choose between staging and writing in place, and where its staging
-folders are noted. Its other questions still go by a path's text
-(`fs::reach::of`, some 45 in `crates/core/src/op/`): which lane its work
-runs in, whether a batch copies, whether the trash is kept there, an
-undo's kind, whether its mount sends later. A folder reached through a
-link into a remote (`~/tablet`) is taken for this machine's there. The
-fix is to name each folder a plan meets as the mount table does, once
-(`as_listed`, read on a worker), not to follow the link in each.
+**A link into a remote** (2026-12-09, issue #37; built 2026-12-12,
+ADR-083 amended). Every question a plan asks of a path by its remote
+follows a link on the way, each folder named once a plan as the mount
+table names it (`fs::reach::Met`; STATUS-LOG). Left:
+- A plugin's transfer (rsync, rclone, `gio`, KIO, sftp) is still asked
+  with the plan's paths, which it tells a remote by: none serves a
+  folder reached through a link, and Skwir's own copy goes through the
+  mount, its own batch included (whole, slower). The fix is to give a
+  transfer its folders as listed (`StepContext::as_listed`), its
+  `Aside` named alike (`temp`, `partial`, `GoesOn`'s keys), tried
+  against `just remote-check`. A mount that sends later is asked so
+  already.
+- What a plan brings is read in the lane of its first step's subject by
+  its text (`executor::lane_of`, asked on the window's thread): through
+  a link into a remote, a shared lane's job waits on that server. The
+  fix is two steps, the path named on a worker, then the read queued in
+  its lane. A move's other volume is told by text too
+  (`reach::volume_of`, ADR-135: what arrives, `TakenAway`): through a
+  link to another drive, a move shows as a rename until it lands.
+- `EntryRef`'s `made_up` asks by text; the numbers it compares (a
+  stat's, through the link) say a mount made them up anyway.
 
 **The review since 0.9.2** (2026-12-09, fixed that day; STATUS-LOG). The
 user's four choices, built that evening: a search by meaning asks its

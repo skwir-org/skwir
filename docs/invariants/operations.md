@@ -476,8 +476,21 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   that one: then it has its own. Until it ends, Undo takes it at that
   place (`Executor::undo_target_of`, `undo_in`), waiting for it. Cancel
   and a failed write-out are not retried.
+- **A remote reached through a link (ADR-083 amended 2026-12-12).**
+  What a plan decides of a path by its remote (a trash kept, a batch, a
+  stopped plan's server, change times, a volume's largest file, sending
+  later, its footprint) asks its context, a link on the way followed:
+  `StepContext::remote_of` for a folder (its own link followed too),
+  `remote_holding` for an entry (a link is its folder's, whatever it
+  leads to), each folder named once a plan as the mount table names it
+  (`fs::reach::Met`; the footprint's `Volumes` keeps one too). Never
+  `fs::reach::of` of the path's text, which takes `~/tablet`, a link to
+  a tablet's folder, for this machine's. Nothing on a remote is read for
+  it. What is asked of a mount that sends later is named as listed
+  (`StepContext::as_listed`).
 - **Going on by itself (ADR-080, 9).** A plan stopped by a step that
-  reaches a remote (its footprint's paths, `fs::reach`) notes the
+  reaches a remote (its footprint's paths, a link on the way followed:
+  `StepContext::remote_holding`) notes the
   server's mount; that mount is asked whether it answers
   (`fs::reach::answers`: still mounted, how full, its top read), in its
   lane, one question at a time, at once and then every 15 s

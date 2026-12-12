@@ -973,10 +973,10 @@ impl UnderWay {
     /// `wanted` takes, those there now, and forget them.
     fn sweep_here(&self, wanted: impl Fn(&Path) -> bool) {
         for (note, folder, _) in self.noted() {
-            // One on a remote is not looked at here, where its server may
-            // not answer (ADR-077): swept once reached
-            // ([`Self::sweep_noted`]).
-            if !wanted(&folder) || crate::fs::reach::of(&folder).is_some() {
+            // One on a remote, by its path or through a link, is not looked
+            // at here, where its server may not answer (ADR-077): swept
+            // once reached ([`Self::sweep_noted`]).
+            if !wanted(&folder) || crate::fs::reach::holding(&folder).is_some() {
                 continue;
             }
             if folder.is_absolute() && folder.is_dir() {

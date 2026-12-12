@@ -310,7 +310,8 @@ fn made(
 }
 
 /// Refuse `folder` where what a cleaner finds cannot go to the trash:
-/// asked of the mount table in memory, nothing read.
+/// asked of the mount table, a link on the way followed (this machine's
+/// folders read, never the remote's: on a worker).
 ///
 /// # Errors
 /// A folder that keeps no trash, or one inside a trash.

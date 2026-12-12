@@ -94,14 +94,11 @@ pub(super) const FAT_MOST: u64 = 0xFFFF_FFFF;
 /// than any file asks: a FAT volume's [`FAT_MOST`] (USB sticks, SD cards,
 /// cameras' cards), read from what the system says the volume is
 /// (`statfs`, `GetVolumeInformationW`). `None` for any other, or where it
-/// cannot be told; a remote is never asked (its server may not answer,
-/// and a share says its own system, not the disk's). One call of the
-/// system's: ask it only of a file larger than [`FAT_MOST`] (no volume
-/// keeps less), once per folder.
+/// cannot be told. One call of the system's, which waits on a remote that
+/// does not answer: asked through `StepContext::largest_in`, which asks no
+/// remote, only of a file larger than [`FAT_MOST`] (no volume keeps less),
+/// once per folder.
 pub(super) fn largest_file(dir: &Path) -> Option<u64> {
-    if crate::fs::reach::of(dir).is_some() {
-        return None;
-    }
     #[cfg(target_os = "linux")]
     {
         const MSDOS_SUPER_MAGIC: u64 = 0x4d44;

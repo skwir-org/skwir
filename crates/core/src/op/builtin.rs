@@ -921,7 +921,7 @@ impl super::Effect for Move {
         let original =
             EntryRef::new(self.entry.id, src.clone()).with_only_name(self.entry.only_name);
         let copy = back.entry.clone();
-        let copy_undo = if keeps_no_trash(&target) {
+        let copy_undo = if ctx.keeps_no_trash(&target) {
             CopyUndo::Uncopy(Uncopy {
                 entry: copy,
                 source: original.clone(),
@@ -1167,7 +1167,7 @@ pub(super) fn state_of(path: &Path) -> Option<blake3::Hash> {
         Some(())
     }
     let real_changes =
-        crate::fs::reach::of(path).is_none_or(|remote| !remote.makes_up_change_times());
+        crate::fs::reach::holding_entry(path).is_none_or(|remote| !remote.makes_up_change_times());
     let mut digest = blake3::Hasher::new();
     fold(path, real_changes, &mut digest)?;
     Some(digest.finalize())
@@ -1343,7 +1343,7 @@ impl super::Effect for Copy {
         // Where its volume keeps no trash, Undo removes the copy itself,
         // and what it placed beside it, only while all is as it was made;
         // its look is the one just made, kept by the kernel a moment.
-        if keeps_no_trash(&target) {
+        if ctx.keeps_no_trash(&target) {
             return Ok(Some(Box::new(Uncopy {
                 entry: r,
                 source: EntryRef::new(self.entry.id, src).with_only_name(self.entry.only_name),
@@ -1360,10 +1360,13 @@ impl super::Effect for Copy {
 
 /// Whether the volume `path` is on keeps no trash Skwir may put it in: a
 /// network folder a program mounts (sshfs, GVfs, rclone), as the mount
-/// table says, nothing read (ADR-077). A share the kernel mounts keeps a
-/// `.Trash-<uid>` of its own.
+/// table says (ADR-077), reached by its own path or through a link to it
+/// (`fs::reach::holding_entry`: this machine's folders on the way are
+/// read, never the remote's; on a worker). A share the kernel mounts keeps
+/// a `.Trash-<uid>` of its own. A step asks its plan's context
+/// (`StepContext::keeps_no_trash`), which asks once a folder.
 pub fn keeps_no_trash(path: &Path) -> bool {
-    crate::fs::reach::of(path).is_some_and(|remote| !remote.by_kernel())
+    crate::fs::reach::holding_entry(path).is_some_and(|remote| !remote.by_kernel())
 }
 
 /// What a step made at `path` is now (`state_of`, in hexadecimal), for
@@ -1737,7 +1740,7 @@ pub(super) fn same_tree(
     ctx: &StepContext,
 ) -> anyhow::Result<bool> {
     let along = along(ctx, src, copy);
-    let bytes = proves_bytes(src, copy, moving);
+    let bytes = proves_bytes(src, copy, moving, ctx);
     // Read before they are compared: a change meanwhile is a change since.
     let state = compared_state(ctx, src, copy, &along, bytes);
     let key = (src.to_path_buf(), copy.to_path_buf(), preserve_attributes);
@@ -1762,8 +1765,8 @@ pub(super) fn same_tree(
 /// Not for a copy from or to a remote (`fs::reach`): proving it would
 /// bring every byte of both sides across the network, for a verdict that
 /// only leaves a copy undone and removes nothing.
-fn proves_bytes(src: &Path, copy: &Path, moving: bool) -> bool {
-    moving || (crate::fs::reach::of(src).is_none() && crate::fs::reach::of(copy).is_none())
+fn proves_bytes(src: &Path, copy: &Path, moving: bool, ctx: &StepContext) -> bool {
+    moving || (ctx.remote_holding(src).is_none() && ctx.remote_holding(copy).is_none())
 }
 
 /// What `src` and `copy` are, and each companion that goes with `src` and
@@ -1844,8 +1847,9 @@ fn node_state(ctx: &StepContext, path: &Path, meta: &std::fs::Metadata) -> Optio
     {
         return Some(known);
     }
-    let real_changes =
-        crate::fs::reach::of(path).is_none_or(|remote| !remote.makes_up_change_times());
+    let real_changes = ctx
+        .remote_holding(path)
+        .is_none_or(|remote| !remote.makes_up_change_times());
     let mut digest = blake3::Hasher::new();
     let kind = u8::from(meta.is_dir()) | u8::from(meta.is_symlink()) << 1;
     digest.update(&[kind]);
@@ -2615,7 +2619,7 @@ fn copy_file(
     // Larger than its drive keeps (a FAT drive's 4 GiB): refused before
     // its first byte, never written up to where the drive refuses it.
     if m.len() > sys::FAT_MOST
-        && let Some(most) = dst.parent().and_then(sys::largest_file)
+        && let Some(most) = dst.parent().and_then(|dir| ctx.largest_in(dir))
         && m.len() > most
     {
         return Err(not_copied(src).because(std::io::Error::new(
@@ -3494,7 +3498,7 @@ impl super::Effect for Trash {
         if in_trash(&self.entry.path).is_some() {
             return conflict(in_trash_already(&self.entry.path));
         }
-        if keeps_no_trash(&self.entry.path) {
+        if ctx.keeps_no_trash(&self.entry.path) {
             return conflict(words!(
                 op_no_trash_there =
                     "{ $name } is in a network folder a program mounts, which keeps no trash",

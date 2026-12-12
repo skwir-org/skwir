@@ -536,13 +536,13 @@ pub(super) fn batch_ahead(
     if i < ctx.batched_until() {
         return Ok(());
     }
-    let Some(first) = steps.get(i).and_then(|s| batchable(s.as_ref())) else {
+    let Some(first) = steps.get(i).and_then(|s| batchable(s.as_ref(), ctx)) else {
         return Ok(());
     };
     let dest = first.dest_dir.to_path_buf();
     let run: Vec<Batchable<'_>> = steps[i..]
         .iter()
-        .map_while(|s| batchable(s.as_ref()).filter(|b| b.dest_dir == dest))
+        .map_while(|s| batchable(s.as_ref(), ctx).filter(|b| b.dest_dir == dest))
         .collect();
     ctx.batched_up_to(i + run.len());
     ctx.looking_ahead(i + run.len());
@@ -550,7 +550,7 @@ pub(super) fn batch_ahead(
     if super::sys::written_through(&dest) {
         return Ok(());
     }
-    let dest_remote = crate::fs::reach::of(&dest).is_some();
+    let dest_remote = ctx.remote_of(&dest).is_some();
     let mut groups: BTreeMap<PathBuf, Vec<Source>> = BTreeMap::new();
     for (k, step) in run.into_iter().enumerate() {
         // One that does not resolve says why in its own check.
@@ -561,7 +561,7 @@ pub(super) fn batch_ahead(
             // step alone, which finds it where the batch did (a later step
             // naming it finds it where that step put it); on this machine,
             // its step finds it itself.
-            if dest_remote || crate::fs::reach::of(parent).is_some() {
+            if dest_remote || ctx.remote_of(parent).is_some() {
                 ctx.resolved_as(step.entry, src.clone(), Some(i + k));
             }
             groups
@@ -576,7 +576,7 @@ pub(super) fn batch_ahead(
         }
     }
     for (from, sources) in groups {
-        if !dest_remote && crate::fs::reach::of(&from).is_none() {
+        if !dest_remote && ctx.remote_of(&from).is_none() {
             continue;
         }
         let taken = takes(&from, &dest, &sources, ctx);
@@ -585,8 +585,9 @@ pub(super) fn batch_ahead(
         // step would bring its bytes here and send them back; and one may
         // take a file alone faster than a mount does.
         let alone = is_alone(&taken);
-        let within = crate::fs::reach::of(&from)
-            .zip(crate::fs::reach::of(&dest))
+        let within = ctx
+            .remote_of(&from)
+            .zip(ctx.remote_of(&dest))
             .is_some_and(|(a, b)| a.point == b.point)
             && ctx
                 .transfers()
@@ -626,7 +627,7 @@ pub(super) fn resolve_ahead(steps: &[Box<dyn Operation>], ctx: &StepContext) {
                 .or_else(|| any.downcast_ref::<super::Unmove>().map(|u| &u.back.entry))
                 .or_else(|| removal(step.as_ref()))
         })
-        .filter(|entry| crate::fs::reach::of(&entry.path).is_some())
+        .filter(|entry| ctx.remote_holding(&entry.path).is_some())
         .collect();
     resolve_all(&entries, ctx);
 }
@@ -666,7 +667,7 @@ pub(super) fn removed_unclaimed(step: &dyn Operation, ctx: &StepContext) -> bool
     // (`remove_ahead`), already resolved: a step elsewhere is not
     // looked for again, which for one done would list its folder.
     taken_ahead(step)
-        .filter(|entry| crate::fs::reach::of(&entry.path).is_some())
+        .filter(|entry| ctx.remote_holding(&entry.path).is_some())
         .and_then(|entry| ctx.resolve(entry).ok())
         .is_some_and(|path| ctx.was_removed_ahead(&path))
 }
@@ -756,7 +757,7 @@ pub(super) fn remove_ahead(
     };
     let remote: Vec<&dyn Operation> = run
         .into_iter()
-        .filter(|step| taken_ahead(*step).is_some_and(|e| crate::fs::reach::of(&e.path).is_some()))
+        .filter(|step| taken_ahead(*step).is_some_and(|e| ctx.remote_holding(&e.path).is_some()))
         .collect();
     if remote.is_empty() {
         return Ok(());
@@ -890,7 +891,7 @@ struct Batchable<'a> {
     moving: bool,
 }
 
-fn batchable(step: &dyn Operation) -> Option<Batchable<'_>> {
+fn batchable<'a>(step: &'a dyn Operation, ctx: &StepContext) -> Option<Batchable<'a>> {
     let any = step.as_any()?;
     if let Some(copy) = any.downcast_ref::<Copy>() {
         return copy.preserve_attributes.then_some(Batchable {
@@ -905,8 +906,8 @@ fn batchable(step: &dyn Operation) -> Option<Batchable<'_>> {
         .downcast_ref::<Move>()
         .or_else(|| any.downcast_ref::<super::Unmove>().map(|u| &u.back))?;
     let across = match (
-        crate::fs::reach::of(&moving.entry.path),
-        crate::fs::reach::of(&moving.dest_dir),
+        ctx.remote_holding(&moving.entry.path),
+        ctx.remote_of(&moving.dest_dir),
     ) {
         (Some(from), Some(to)) => from.point != to.point,
         (from, to) => from.is_some() != to.is_some(),
@@ -1759,8 +1760,9 @@ pub(super) fn remove_deferred(ctx: &StepContext) -> anyhow::Result<()> {
 /// order tried (`alone`, a file alone: those that take one).
 fn serving_for(from: &Path, into: &Path, alone: bool, ctx: &StepContext) -> Vec<Arc<dyn Transfer>> {
     // A file alone within one remote goes as a batch does.
-    let within = crate::fs::reach::of(from)
-        .zip(crate::fs::reach::of(into))
+    let within = ctx
+        .remote_of(from)
+        .zip(ctx.remote_of(into))
         .is_some_and(|(a, b)| a.point == b.point);
     // Into a destination that moves nothing between its folders, only a
     // transfer that writes in place (ADR-083).
@@ -1837,7 +1839,7 @@ fn run(
             ran => {
                 // Placed where they go on a remote, beside its mount (here
                 // a watch sees them), failed or not.
-                if temp.is_some() && crate::fs::reach::of(into).is_some() {
+                if temp.is_some() && ctx.remote_of(into).is_some() {
                     ctx.changed_beside(into);
                 }
                 return read(ran).with_context(|| batch_copying(transfer.name(), names.len()));
@@ -1932,11 +1934,13 @@ pub(super) fn copy_at_once(
     let total = AtomicU64::new(0);
     let failed: Mutex<Option<anyhow::Error>> = Mutex::new(None);
     let stop = AtomicBool::new(false);
-    let at_once = if crate::fs::reach::of(from).is_some() && crate::fs::reach::of(into).is_none() {
-        DOWN_AT_ONCE
-    } else {
-        AT_ONCE
-    };
+    // Asked once a batch, a link on the way followed (`fs::reach::holding`).
+    let at_once =
+        if crate::fs::reach::holding(from).is_some() && crate::fs::reach::holding(into).is_none() {
+            DOWN_AT_ONCE
+        } else {
+            AT_ONCE
+        };
     let workers = at_once.min(files.len());
     let made_here = aside.made_here;
     // A folder of this call's in `temp`, which other calls share, and one
@@ -2900,6 +2904,32 @@ mod tests {
         let undone = executor.undo_blocking(&CancelToken::new()).unwrap();
         assert!(undone.error.is_none(), "{:?}", undone.error);
         assert!(names(&dest).is_empty(), "each step's undo takes its copy");
+    }
+
+    /// Copies from a remote reached through a link (`~/tablet`) go in one
+    /// batch, as copies from it named by its own path do.
+    #[test]
+    fn copies_from_a_remote_reached_through_a_link_go_in_one_batch() {
+        let tmp = home_tempdir();
+        let root = crate::os_path::canonical(tmp.path()).unwrap();
+        let entries = served(&root);
+        let link = root.join("tablet");
+        std::os::unix::fs::symlink(root.join("served"), &link).unwrap();
+        let through: Vec<PathBuf> = entries
+            .iter()
+            .map(|e| link.join(e.file_name().unwrap()))
+            .collect();
+        let dest = root.join("here");
+        std::fs::create_dir(&dest).unwrap();
+        crate::fs::reach::pretend_remote(&root.join("served"));
+        let executor = Executor::new(Scheduler::new(2));
+        let r = executor.execute_blocking(&copies(&through, &dest), &CancelToken::new());
+        assert!(r.error.is_none(), "{:?}", r.error);
+        assert_eq!(r.applied, entries.len());
+        assert_eq!(BATCHES.load(Ordering::Relaxed), 1);
+        for e in &entries {
+            same(e, &dest.join(e.file_name().unwrap()));
+        }
     }
 
     /// A transfer that copies as Skwir's own does, counting its calls, and

@@ -30696,3 +30696,59 @@ said, the old folder gone once emptied, nothing asked after); clippy for
 Linux, `aarch64-apple-darwin` and Windows, warnings as errors; the
 extend, geo, core and platform tests named in the commit; words checked
 for release. Compiled only on a Mac and Windows.
+
+## 2026-12-12: every question a plan asks follows a link into a remote (ADR-083 amended)
+
+PLAN's "A link into a remote", left by issue #37's fix: only whether a
+folder is written in place, and where its staging folders are noted,
+followed a link on the way; most of the 36 other calls of
+`fs::reach::of` in `crates/core/src/op/` asked a path's text alone, and
+took `~/tablet`, a link into a tablet's sshfs or GVfs folder, for this
+machine's (those given a path resolved already, put in the trash or a
+staging folder's own, were right).
+
+- **Built:** `fs::reach::Met`, each folder a plan meets named once as the
+  mount table names it (`as_listed`'s walk, split so a folder below one
+  named already costs one look of its own; nothing on a remote read),
+  held by `StepContext` (in place of its map of `holding`) and by the
+  footprint's `Volumes`; `reach::holding_entry` for a path asked once.
+  A folder's question follows its own link (`StepContext::remote_of`);
+  an entry's takes its name as itself (`remote_holding`: the link
+  `~/tablet` is this machine's). Asked so now: whether a volume keeps a
+  trash (`StepContext::keeps_no_trash`; `op::keeps_no_trash` reads this
+  machine's folders on the way; the archives plugin asks its step's
+  context), a batch's sources and destination and how many at once,
+  whether "already there" is proven by bytes, whether change times are
+  the server's (a state's, a node's; a walk below asks the device it
+  opened), the largest file a volume keeps (`largest_in` alone asks
+  `sys::largest_file`, which no longer looks at the table, and asks no
+  remote, a copy's size check included), whether a mount sends later
+  (asked with the folder as listed, what was written named so), the
+  footprint (named as mounted where `canonicalize` read the remote, its
+  channels, whether a path is a folder), the server a stopped plan waits
+  for (its trees by their folders, the folders it names in by
+  themselves), the staging sweep at a start. A clash says whether what
+  it replaces goes for good as it is met (`Clash::for_good`): the
+  dialog read the table as it drew.
+- **Checked:** new tests through a link into a stand-in remote: the
+  names `Met` gives are `as_listed`'s for links relative and absolute,
+  `..`, folders not there and below a remote, and a re-pointed link is
+  named again only by other work
+  (`what_a_plan_meets_is_named_as_listed_once`); Replace deletes there
+  and the question says so, the link itself keeping a trash
+  (`through_a_link_into_a_remote_replace_deletes_and_says_so`); the
+  footprint names it as mounted, on the server's channel, below it a
+  folder unread (`a_remote_reached_through_a_link_is_named_as_mounted`);
+  a plan stopped there waits for the server and goes on once it answers
+  (`a_plan_stopped_through_a_link_waits_for_its_server`); copies from
+  it go in one batch
+  (`copies_from_a_remote_reached_through_a_link_go_in_one_batch`). Each
+  asserts what the text alone got wrong; not run against the code
+  before. Core, archives, cleaners and remote tests, 1,596 passed; the
+  clash dialog's 7; `just lint`; `just check-cross`. Not tried against
+  a real mount (`just remote-check` not run).
+- **Left** (PLAN): plugins' transfers are still asked with the plan's
+  paths, so none serves a folder reached through a link (Skwir's own
+  copy goes through the mount); what a plan brings is read in the lane
+  of its first step's path by text; a move's other volume is told by
+  text (ADR-135).
