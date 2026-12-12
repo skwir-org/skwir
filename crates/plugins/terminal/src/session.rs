@@ -364,8 +364,9 @@ fn term_size(size: WindowSize) -> TermSize {
 /// crate's own start runs it (no setting, nothing Skwir set for itself),
 /// the crate asks the system's user database (NSS: a directory's users
 /// too) where `$SHELL` names none, which `users::login_shell`, reading
-/// `/etc/passwd` alone, may not know: there the shell named is a guess,
-/// for how it quotes a path.
+/// `/etc/passwd` (on a Mac, Directory Services' local node), may not know
+/// (a directory's users, LDAP's): there the shell named is a guess, for
+/// how it quotes a path.
 #[cfg(unix)]
 fn shell_of(set: Option<&str>, dir: &Path) -> std::io::Result<(String, PathBuf)> {
     let program = set

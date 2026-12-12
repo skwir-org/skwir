@@ -4,8 +4,10 @@
 //! with no unsafe `getpwuid` and no lookup service that could block. On a
 //! Mac those list the system's own accounts alone, the user's being in
 //! Directory Services: there its local node is read instead (`dscl`,
-//! within a time limit), the files where it does not answer. A user
-//! neither lists (LDAP, a container's stray id) keeps its number.
+//! within a time limit). Where it does not answer, the files' names stand
+//! meanwhile, and the directory is asked again on a thread of its own once
+//! a name is next wanted, a minute on at the soonest. A user neither lists
+//! (LDAP, a container's stray id) keeps its number.
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -32,22 +34,24 @@ pub(crate) fn parse(text: &str) -> HashMap<u64, String> {
     names
 }
 
-/// An id as a file's owner carries it: a Mac writes `nobody` as -2,
-/// which a file holds as 4294967294.
+/// An id as a file's owner carries it: 32 bits, a negative one as its
+/// two's complement (a Mac writes `nobody` as -2, which a file holds as
+/// 4294967294). One no file can hold (past 32 bits) is none, never
+/// another's.
 #[cfg(any(unix, test))]
 fn id_of(text: &str) -> Option<u64> {
     let id: i64 = text.parse().ok()?;
-    u32::try_from(id.rem_euclid(1 << 32)).ok().map(u64::from)
+    let id = if id < 0 {
+        i32::try_from(id).ok()?.cast_unsigned()
+    } else {
+        u32::try_from(id).ok()?
+    };
+    Some(u64::from(id))
 }
 
-/// The users' names by id: a Mac's from Directory Services, else
-/// `/etc/passwd`. None on Windows, whose owners are no numbers (SIDs,
-/// which Properties leaves out).
+/// The users' names by id in `/etc/passwd`. None on Windows, whose owners
+/// are no numbers (SIDs, which Properties leaves out).
 fn users() -> HashMap<u64, String> {
-    #[cfg(target_os = "macos")]
-    if let Some(names) = mac::listed("/Users", "UniqueID").map(|listed| ids(&listed)) {
-        return names;
-    }
     #[cfg(unix)]
     {
         table("/etc/passwd")
@@ -58,13 +62,8 @@ fn users() -> HashMap<u64, String> {
     }
 }
 
-/// The groups' names by id: a Mac's from Directory Services, else
-/// `/etc/group`. None on Windows (`users`).
+/// The groups' names by id in `/etc/group`. None on Windows (`users`).
 fn groups() -> HashMap<u64, String> {
-    #[cfg(target_os = "macos")]
-    if let Some(names) = mac::listed("/Groups", "PrimaryGroupID").map(|listed| ids(&listed)) {
-        return names;
-    }
     #[cfg(unix)]
     {
         table("/etc/group")
@@ -88,6 +87,22 @@ fn listing(text: &str) -> Vec<(&str, &str)> {
         .collect()
 }
 
+/// The value `dscl . -read <record> <key>` writes: after `key:` on its
+/// line, or alone on the next where it is long (`UserShell:` then
+/// ` /bin/zsh`).
+#[cfg(any(target_os = "macos", test))]
+fn read_value(text: &str, key: &str) -> Option<String> {
+    let mut lines = text.lines();
+    let first = lines.find_map(|line| line.strip_prefix(key)?.strip_prefix(':'))?;
+    let value = if first.trim().is_empty() {
+        lines.next()?
+    } else {
+        first
+    };
+    let value = value.trim();
+    (!value.is_empty()).then(|| value.to_owned())
+}
+
 /// Names by the id a listing gives them; the first name of an id wins.
 #[cfg(any(target_os = "macos", test))]
 fn ids(listing: &[(String, String)]) -> HashMap<u64, String> {
@@ -103,28 +118,92 @@ fn ids(listing: &[(String, String)]) -> HashMap<u64, String> {
 /// A Mac's Directory Services, its local node: where its accounts are.
 #[cfg(target_os = "macos")]
 mod mac {
-    use std::time::Duration;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Mutex, PoisonError};
+    use std::time::{Duration, Instant};
 
     use skwir_core::CancelToken;
 
-    /// How long the directory may take to list: it answers in a few
+    /// How long the directory may take to answer: it answers in a few
     /// milliseconds; one that hangs leaves the names to the files.
     const PATIENCE: Duration = Duration::from_secs(10);
-    /// The most a listing may write: a machine's accounts, many times over.
+    /// The most an answer may write: a machine's accounts, many times over.
     const MOST: u64 = 16 << 20;
+    /// How long a directory that did not answer is left before a `load`
+    /// asks it again.
+    const AGAIN: Duration = Duration::from_secs(60);
 
-    /// `dscl . -list <records> <key>`, read as [`super::listing`]: `None`
-    /// where it does not answer.
-    pub(super) fn listed(records: &str, key: &str) -> Option<Vec<(String, String)>> {
+    /// When the directory last did not answer; held while it is asked, so
+    /// a second `load` waits for the first's answer rather than asking
+    /// again.
+    static FAILED: Mutex<Option<Instant>> = Mutex::new(None);
+    /// Whether a thread asks the directory again ([`again_later`]).
+    static ASKING: AtomicBool = AtomicBool::new(false);
+
+    /// Where the directory did not answer, ask it again on a thread of
+    /// its own once [`AGAIN`] has passed: called where a name is wanted,
+    /// which must not wait. Its names replace the files' once it answers.
+    pub(super) fn again_later() {
+        let due = match FAILED.try_lock() {
+            Ok(failed) => failed.is_some_and(|at| at.elapsed() >= AGAIN),
+            // Asked at this moment.
+            Err(_) => false,
+        };
+        if !due || ASKING.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let asked = std::thread::Builder::new()
+            .name("user-names".into())
+            .spawn(|| {
+                load();
+                ASKING.store(false, Ordering::Release);
+            });
+        if asked.is_err() {
+            ASKING.store(false, Ordering::Release);
+        }
+    }
+
+    /// Ask the directory for every user's and group's name, unless it
+    /// answered already or did not a moment ago; the files' names stand
+    /// meanwhile ([`super::FALLBACK`]).
+    pub(super) fn load() {
+        let answered = || super::USERS.get().is_some();
+        if answered() {
+            return;
+        }
+        let mut failed = FAILED.lock().unwrap_or_else(PoisonError::into_inner);
+        if answered() || failed.is_some_and(|at| at.elapsed() < AGAIN) {
+            return;
+        }
+        let users = listed("/Users", "UniqueID").map(|listed| super::ids(&listed));
+        let groups = listed("/Groups", "PrimaryGroupID").map(|listed| super::ids(&listed));
+        if let (Some(users), Some(groups)) = (users, groups) {
+            let _ = super::USERS.set(users);
+            let _ = super::GROUPS.set(groups);
+        } else {
+            super::FALLBACK.get_or_init(|| (super::users(), super::groups()));
+            *failed = Some(Instant::now());
+        }
+    }
+
+    /// What `dscl .` writes when asked `args`: `None` where it does not
+    /// answer.
+    fn dscl(args: &[&str]) -> Option<String> {
         let mut command = crate::process::command("/usr/bin/dscl");
-        command.args([".", "-list", records, key]);
+        command.arg(".").args(args);
         let finished =
             crate::process::run_capped(&mut command, None, &CancelToken::new(), PATIENCE, MOST)
                 .ok()?;
-        if !finished.status.success() {
-            return None;
-        }
-        let text = String::from_utf8_lossy(&finished.stdout);
+        finished
+            .status
+            .success()
+            .then(|| String::from_utf8_lossy(&finished.stdout).into_owned())
+    }
+
+    /// `dscl . -list <records> <key>`, read as [`super::listing`]: `None`
+    /// where it does not answer.
+    fn listed(records: &str, key: &str) -> Option<Vec<(String, String)>> {
+        let text = dscl(&["-list", records, key])?;
         Some(
             super::listing(&text)
                 .into_iter()
@@ -133,41 +212,72 @@ mod mac {
         )
     }
 
-    /// The login shell Directory Services gives the user `id`.
-    pub(super) fn login_shell(id: u64) -> Option<String> {
-        let names = super::ids(&listed("/Users", "UniqueID")?);
-        let name = names.get(&id)?;
-        listed("/Users", "UserShell")?
-            .into_iter()
-            .find(|(user, _)| user == name)
-            .map(|(_, shell)| shell)
-            .filter(|shell| shell.starts_with('/'))
+    /// The login shell Directory Services gives the user `name`, read of
+    /// their record alone.
+    pub(super) fn login_shell(name: &str) -> Option<String> {
+        let text = dscl(&["-read", &format!("/Users/{name}"), "UserShell"])?;
+        super::read_value(&text, "UserShell").filter(|shell| shell.starts_with('/'))
     }
 }
 
 static USERS: OnceLock<HashMap<u64, String>> = OnceLock::new();
 static GROUPS: OnceLock<HashMap<u64, String>> = OnceLock::new();
+/// A Mac's users' and groups' names from the files, while its directory
+/// has not answered (`mac::load`).
+#[cfg(target_os = "macos")]
+static FALLBACK: OnceLock<(HashMap<u64, String>, HashMap<u64, String>)> = OnceLock::new();
 
 /// Read both lists. Call it from a worker: a file read can block, and a
 /// Mac's directory is asked.
 pub fn load() {
-    USERS.get_or_init(users);
-    GROUPS.get_or_init(groups);
+    #[cfg(target_os = "macos")]
+    mac::load();
+    #[cfg(not(target_os = "macos"))]
+    {
+        USERS.get_or_init(users);
+        GROUPS.get_or_init(groups);
+    }
 }
 
-/// Whether `load` has finished: names shown before it did are only numbers.
+/// Whether `load` has finished: names shown before it did are only
+/// numbers. On a Mac whose directory did not answer they are the files'
+/// meanwhile, the directory's once it answers (`mac::again_later`).
 pub fn loaded() -> bool {
+    #[cfg(target_os = "macos")]
+    if FALLBACK.get().is_some() {
+        return true;
+    }
     USERS.get().is_some() && GROUPS.get().is_some()
+}
+
+/// The users' names known: the lists `load` read, else a Mac's files'.
+fn users_known() -> Option<&'static HashMap<u64, String>> {
+    #[cfg(target_os = "macos")]
+    if USERS.get().is_none() {
+        mac::again_later();
+        return FALLBACK.get().map(|(users, _)| users);
+    }
+    USERS.get()
+}
+
+/// The groups' names known ([`users_known`]).
+fn groups_known() -> Option<&'static HashMap<u64, String>> {
+    #[cfg(target_os = "macos")]
+    if GROUPS.get().is_none() {
+        mac::again_later();
+        return FALLBACK.get().map(|(_, groups)| groups);
+    }
+    GROUPS.get()
 }
 
 /// The user's name, once `load` has run; never reads a file itself, so it is
 /// safe where blocking is not allowed.
 pub fn user(uid: u64) -> Option<String> {
-    USERS.get()?.get(&uid).cloned()
+    users_known()?.get(&uid).cloned()
 }
 
 pub fn group(gid: u64) -> Option<String> {
-    GROUPS.get()?.get(&gid).cloned()
+    groups_known()?.get(&gid).cloned()
 }
 
 /// `rwxr-xr-x (755)` for the permission bits of a mode, as `ls` writes
@@ -200,8 +310,11 @@ pub fn login_shell() -> Option<String> {
     {
         let me = me()?;
         #[cfg(target_os = "macos")]
-        if let Some(shell) = mac::login_shell(me) {
-            return Some(shell);
+        {
+            load();
+            if let Some(shell) = user(me).and_then(|name| mac::login_shell(&name)) {
+                return Some(shell);
+            }
         }
         shell_in(&std::fs::read_to_string("/etc/passwd").ok()?, me)
     }
@@ -294,6 +407,40 @@ mod tests {
                 .map(String::as_str),
             Some("nobody")
         );
+    }
+
+    /// An id is 32 bits, a negative one its two's complement: one past
+    /// them names no file's owner, never another's (4294967296 is not
+    /// root's 0).
+    #[test]
+    fn an_id_past_32_bits_is_none() {
+        assert_eq!(id_of("0"), Some(0));
+        assert_eq!(id_of("4294967295"), Some(4_294_967_295));
+        assert_eq!(id_of("-2"), Some(4_294_967_294));
+        assert_eq!(id_of("-2147483648"), Some(2_147_483_648));
+        assert_eq!(id_of("4294967296"), None);
+        assert_eq!(id_of("-2147483649"), None);
+        assert_eq!(id_of("x"), None);
+        let names = parse("evil:x:4294967296:0::/:/bin/sh\nroot:x:0:0:root:/root:/bin/sh\n");
+        assert_eq!(names.get(&0).map(String::as_str), Some("root"));
+        assert_eq!(names.len(), 1);
+    }
+
+    /// A record's value as `dscl . -read` writes it: on its key's line, or
+    /// on the next where it is long; none where the key is not there.
+    #[test]
+    fn a_directory_record_s_value_is_read_on_its_line_or_the_next() {
+        assert_eq!(
+            read_value("UserShell: /bin/zsh\n", "UserShell").as_deref(),
+            Some("/bin/zsh")
+        );
+        assert_eq!(
+            read_value("UserShell:\n /opt/shells/my shell\n", "UserShell").as_deref(),
+            Some("/opt/shells/my shell")
+        );
+        assert_eq!(read_value("RealName: Ada\n", "UserShell"), None);
+        assert_eq!(read_value("UserShellX: /bin/sh\n", "UserShell"), None);
+        assert_eq!(read_value("UserShell:\n", "UserShell"), None);
     }
 
     /// On a Mac the user's own account is named, though `/etc/passwd`
