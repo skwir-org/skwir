@@ -33,8 +33,9 @@ use skwir_core::words::Words;
 
 static EMBEDDED: &[u8] = include_bytes!("../data/places.bin");
 const MAGIC: &[u8] = b"BPL1";
-/// Where an installed `GeoNames` file is, under a data directory.
-const INSTALLED: &str = "skwir/places/geonames.bin";
+/// Where an installed `GeoNames` file is, in skwir's folder of what is
+/// installed.
+const INSTALLED: &str = "places/geonames.bin";
 /// Coordinates are kept in 1e-5 degrees (about a metre).
 const UNIT: f64 = 1e-5;
 const PER_DEGREE: i32 = 100_000;
@@ -182,14 +183,23 @@ fn index() -> Arc<Index> {
 }
 
 /// Where an installed `GeoNames` file may be, in the order they are tried:
-/// the user's data folder, and on Linux the system's. Off Linux the
-/// user's is still Linux's (`xdg::until_moved`).
+/// the user's data folder and the system's on Linux; elsewhere what Skwir
+/// keeps installed (`folders::installed`, the system's own folder).
 fn installed() -> Vec<PathBuf> {
     #[cfg(target_os = "linux")]
-    let data = skwir_platform::xdg::data_search();
+    {
+        skwir_platform::xdg::data_search()
+            .into_iter()
+            .map(|dir| dir.join("skwir").join(INSTALLED))
+            .collect()
+    }
     #[cfg(not(target_os = "linux"))]
-    let data = skwir_platform::xdg::until_moved::data_home();
-    data.into_iter().map(|dir| dir.join(INSTALLED)).collect()
+    {
+        skwir_core::folders::installed()
+            .map(|dir| dir.join(INSTALLED))
+            .into_iter()
+            .collect()
+    }
 }
 
 /// The first of `paths` that reads, else the embedded places.

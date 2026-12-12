@@ -158,12 +158,12 @@ pub mod tools {
     }
 }
 
-/// The specification's folders off Linux, where Skwir still keeps files
-/// of its own as it does on Linux rather than in the system's folders:
-/// model packs, plugins from outside and the map's places in
-/// `~/.local/share/skwir`, Windows' bookmarks. Each a gap of
-/// `docs/PORTING.md` ("Where plugins and model packs are kept",
-/// "Bookmarks shared with the desktop"), whose callers move with it.
+/// The specification's folders off Linux, where Skwir kept files of its
+/// own as it does on Linux rather than in the system's folders: Windows'
+/// bookmarks, still (a gap of `docs/PORTING.md`, "Bookmarks shared with
+/// the desktop"); model packs, plugins from outside and the map's places
+/// in `~/.local/share/skwir` until 0.9.3, moved from there as Skwir starts
+/// (`folders::move_installed`, until the next major release).
 #[cfg(not(target_os = "linux"))]
 pub mod until_moved {
     use std::path::PathBuf;

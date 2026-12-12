@@ -460,6 +460,9 @@ exec_undo_held_running = { $title } não pode ser desfeita sozinha: { $other }, 
 exec_undo_held_waiting = { $title } não pode ser desfeita sozinha: { $other }, pedida depois dela e à espera de ser executada, vai mudar o que ela fez; desfaça aquela primeiro
 
 # draft
+folders_not_moved = { $from } não foi movido para { $to }, onde o Skwir agora o guarda: mova o que contém para lá para o continuar a usar
+
+# draft
 folders_not_private = { $path } não é só do utilizador
 
 # draft

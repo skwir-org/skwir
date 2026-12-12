@@ -8,7 +8,8 @@ are omitted: search for the function named.
 What reads freedesktop's folders compiles on Linux alone (`skwir_core::xdg`,
 ADR-035, 6), so `check-cross` names any caller elsewhere; what stays every
 system's says why by its name (`type_database_dirs`, `tools`,
-`until_moved`, whose callers are the gaps below).
+`until_moved`: Windows' bookmarks, and the folder 0.9.3 kept what is
+installed in, moved from as Skwir starts).
 
 Everything compiles for Windows and macOS (`just check-cross`, part of
 `just lint-all`), except the Poppler, MuPDF and DjVuLibre helpers, which
@@ -287,7 +288,7 @@ How the cells were read:
 | Plugins from outside: discovery, Plugins page | built | built | built | `crates/extend` | |
 | WebAssembly modules | built | built | compiled only | `extend/tests/modules.rs`; ADR-046 | `cfg(not(windows))`: Wasmtime's tests do not run under Wine |
 | Plugins that run as programs | built | compiled only | not yet | `sandbox::plugin`; ADR-045 | Windows says so in the converter's words |
-| Where plugins and model packs are kept | built | missing (silent) | missing (silent) | `extend/src/lib.rs` `folders`, `platform/packs.rs`, `geo/places.rs` `installed` | `~/.local/share` there (`xdg::until_moved`), not the system's data folder; the map's places file too |
+| Where plugins and model packs are kept | built | compiled only | compiled only | `core/folders.rs` `installed`, `move_installed`; `extend/src/lib.rs` `folders`, `platform/packs.rs`, `geo/places.rs` `installed` | The system's folder (a Mac's Application Support, Windows' local application data), the map's places file too; 0.9.3's `~/.local/share/skwir` moved from as Skwir starts (2026-12-12), the move tested on Linux |
 
 ### Updates and packaging
 
@@ -326,15 +327,15 @@ Rows: 165.
 | State | Linux | macOS | Windows |
 | --- | --- | --- | --- |
 | built | 155 | 53 | 63 |
-| compiled only | 1 | 77 | 46 |
+| compiled only | 1 | 78 | 47 |
 | not yet | 0 | 9 | 20 |
-| missing (silent) | 1 | 16 | 18 |
+| missing (silent) | 1 | 15 | 17 |
 | n/a | 8 | 10 | 18 |
 
 What separates each system from parity:
 
-- **macOS:** 102 rows are not built. Of those, 77 are compiled only: they need a Mac, or a test on GitHub's Mac runner.
-- **Windows:** 84 rows are not built. Of those, 46 are compiled only, and most need a window that draws.
+- **macOS:** 102 rows are not built. Of those, 78 are compiled only: they need a Mac, or a test on GitHub's Mac runner.
+- **Windows:** 84 rows are not built. Of those, 47 are compiled only, and most need a window that draws.
 
 ### Missing (silent)
 
@@ -343,7 +344,7 @@ What separates each system from parity:
 
 Two Linux cells are partial though rated built: dragging files out works on Wayland only (X11 hands none out, unsaid), and the window's placement is remembered on X11 only. Metered connections is the one Linux row compiled only.
 
-**macOS (16):**
+**macOS (15):**
 
 Files and identity:
 - A folder moved while shown is followed
@@ -370,10 +371,7 @@ The window and the desktop:
 - Metered connections
 - Proxies
 
-Plugins from outside:
-- Where plugins and model packs are kept
-
-**Windows (18):**
+**Windows (17):**
 
 Files and identity:
 - A folder moved while shown is followed
@@ -405,9 +403,6 @@ The window and the desktop:
 - Drag files out to other programs
 - Metered connections
 - Proxies
-
-Plugins from outside:
-- Where plugins and model packs are kept
 
 ### Cells to confirm
 

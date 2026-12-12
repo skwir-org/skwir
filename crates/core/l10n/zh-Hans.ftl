@@ -1294,6 +1294,9 @@ exec_undo_held_waiting = 无法单独撤销{ $title }：在它之后请求、正
 exec_undone_already = { $title }已撤销
 
 # draft
+folders_not_moved = { $from } 未能移动到 { $to }（Skwir 现在保存它的位置）：请自行将其中的内容移到那里，以便继续使用
+
+# draft
 folders_not_private = { $path } 并非仅归该用户所有
 
 # draft

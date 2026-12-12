@@ -1206,6 +1206,9 @@ exec_undo_held_waiting = { $title } cannot be undone alone: { $other }, asked af
 # Why an undo asked of an action does nothing: it was undone before. title: the action's title.
 exec_undone_already = { $title } is undone already
 
+# A notice as Skwir starts on macOS or Windows: earlier versions kept model packs, plugins from outside and the map's places in a Linux-style folder (~/.local/share/skwir), and this one could not be moved, whole or in part, to the system's folder (another drive, a name already there). Both are folder paths.
+folders_not_moved = { $from } was not moved to { $to }, where Skwir now keeps it: move what it holds there yourself to keep using it
+
 # Why Skwir will not keep its session's files (its sockets, its mounts) in a folder: someone else owns it. The folder's path.
 folders_not_private = { $path } is not the user's alone
 

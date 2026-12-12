@@ -60,7 +60,8 @@ what is built.
   programs; notices made.
 - A model pack is a folder `skwir/models/<id>/` holding `model.toml`
   and the files it names, found by `skwir_platform::packs` (ADR-093 as
-  amended 2026-12-08) in the user's data folder, the system's, then
+  amended 2026-12-08) in the user's data folder (`folders::installed`:
+  off Linux the system's own), the system's on Linux, then
   what a package carries (`share/skwir/models`): the first whole one,
   its files there at their sizes; one whose manifest does not hold
   together, names another id or a path out of the pack is left out.

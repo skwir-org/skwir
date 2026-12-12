@@ -18,7 +18,7 @@ const CLONE_NOFOLLOW: u32 = 0x0001;
 /// (`AlreadyExists`); across volumes it fails with `CrossesDevices`. What
 /// it places out of a staging folder is noted, for the folder's removal
 /// to leave it where its volume lists it still (`staging::moving`).
-pub(super) fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
+pub(crate) fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
     super::staging::moving(from, to, || renamed_noreplace(from, to))
 }
 

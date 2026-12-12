@@ -17,10 +17,13 @@ Two sources, one format:
   Its licence requires attribution: skwir shows "GeoNames (CC BY 4.0)" beside
   the names it gives while the file is in use.
 
-  skwir looks for the packed file at $XDG_DATA_HOME/skwir/places/geonames.bin
+  skwir looks for the packed file, on Linux, at
+  $XDG_DATA_HOME/skwir/places/geonames.bin
   (~/.local/share/skwir/places/geonames.bin by default), then at
   <dir>/skwir/places/geonames.bin for each directory of $XDG_DATA_DIRS
-  (/usr/local/share:/usr/share by default). When it finds one it can read,
+  (/usr/local/share:/usr/share by default); on macOS at
+  ~/Library/Application Support/skwir/places/geonames.bin; on Windows at
+  %LOCALAPPDATA%\\skwir\\places\\geonames.bin. When it finds one it can read,
   it uses it instead of the embedded Natural Earth places, of which it is a
   finer superset; a damaged file is ignored and the embedded places used.
 
@@ -199,8 +202,14 @@ def geonames(path, download):
 
 
 def default_out():
-    home = os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share")
-    return os.path.join(home, "skwir", "places", "geonames.bin")
+    """Where skwir keeps what is installed into it (`folders::installed`)."""
+    if sys.platform == "darwin":
+        base = os.path.join(os.path.expanduser("~"), "Library", "Application Support")
+    elif sys.platform == "win32":
+        base = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local")
+    else:
+        base = os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share")
+    return os.path.join(base, "skwir", "places", "geonames.bin")
 
 
 def main():

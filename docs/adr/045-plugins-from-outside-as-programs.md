@@ -3,7 +3,8 @@
 Status: accepted, 2026-10-07 (Phase 6, "Level 2, external processes").
 Built on Linux; macOS compiled only; Windows runs none. Amended
 2026-11-18: protocol 2, the reader's language (ADR-139, 14). Amended
-2026-11-28 (ADR-153): listed apart from the groups.
+2026-11-28 (ADR-153): listed apart from the groups. Amended 2026-12-12:
+the user's folder of plugins is the system's off Linux (decision 1).
 
 ## Context
 
@@ -21,7 +22,12 @@ plugin from outside is.
    per MIME type (Details fields, thumbnails, previews, commands), and a
    `module` (ADR-046) or `program` inside the folder. Skwir looks in
    `skwir/plugins` under the user's and system's data folders, then
-   `SKWIR_PLUGIN_PATH`. An inconsistent manifest or a taken id is left
+   `SKWIR_PLUGIN_PATH`. Off Linux the user's is in the system's folder
+   for what Skwir keeps installed (`folders::installed`: a Mac's
+   Application Support, Windows' local application data), and there are
+   no system's data folders (amended 2026-12-12); 0.9.3 kept them in
+   `~/.local/share/skwir` there, moved from it as Skwir starts until the
+   next major release (`folders::move_installed`). An inconsistent manifest or a taken id is left
    out, with the reason logged.
 2. **It is a plugin like the others** (`skwir_extend::External`): on the
    Plugins page with its capabilities and folder, off until turned on,

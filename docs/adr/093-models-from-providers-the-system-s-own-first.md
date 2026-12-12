@@ -3,7 +3,9 @@
 Status: accepted, 2026-10-26, the user's choice
 (`docs/indexing-and-ai.md`). Packs built 2026-12-08 (found, verified,
 removed, fetched: `skwir_platform::packs`), the AI page that lists them
-2026-12-09; the providers, the helper and the gate not built.
+2026-12-09; the providers, the helper and the gate not built. Amended
+2026-12-12: the user's packs off Linux are in the system's folder
+(decision 4).
 Applies ADR-044 (model providers are code from outside: same rules) and
 amends ADR-020's rule that only `map-tiles` makes requests, for one act
 of the user's: fetching a model pack. Brought up to date 2026-12-01, the
@@ -71,7 +73,9 @@ then, 2026-12-09, the AI page listing every pack, with Remove (below,
    (ADR-153's rule 8, ADR-041's amendment of 2026-11-28), and listed in
    the packages' file lists; notices made.
 4. **Model packs:** a folder `skwir/models/<id>/` under the user's or
-   the system's data folders, with `model.toml` (id, title, task,
+   the system's data folders (off Linux the user's alone, in the
+   system's folder for what Skwir keeps installed, `folders::installed`,
+   amended 2026-12-12), with `model.toml` (id, title, task,
    format, dimension, languages, licence, source, sha256 and size per
    file, layout version) and the files; the repository's catalogue
    (`tools/models/catalogue.toml`) is what packages are built from and

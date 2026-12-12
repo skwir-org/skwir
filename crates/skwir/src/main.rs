@@ -193,6 +193,7 @@ fn main() -> anyhow::Result<()> {
     // decided once, here alone: stock is taken before they are added, what
     // was found kept after.
     app.plugins.take_stock(&app, env!("CARGO_PKG_VERSION"));
+    skwir::move_installed(&app);
     for plugin in skwir::plugins() {
         app.plugins.add(plugin, &app);
     }
@@ -284,6 +285,7 @@ fn view(
     // What a later version added is on or off as in the window (ADR-153).
     app.plugins
         .take_stock_apart(&app, env!("CARGO_PKG_VERSION"));
+    skwir::move_installed(&app);
     for plugin in skwir::viewer_plugins() {
         app.plugins.add(plugin, &app);
     }

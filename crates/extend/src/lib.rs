@@ -50,21 +50,26 @@ pub const MODULE_WORKER: skwir_platform::process::Worker = skwir_platform::proce
 pub const PATH_VARIABLE: &str = "SKWIR_PLUGIN_PATH";
 
 /// Where installed plugins are looked for, each a folder of plugin
-/// folders: `skwir/plugins` in the user's data folder and, on Linux, in
-/// the system's, then those [`PATH_VARIABLE`] names. Off Linux the user's
-/// is still Linux's (`xdg::until_moved`).
+/// folders: `plugins` in what Skwir keeps installed (`folders::installed`:
+/// `~/.local/share/skwir` on Linux, the system's own folder elsewhere),
+/// on Linux `skwir/plugins` in the system's data folders too, then those
+/// [`PATH_VARIABLE`] names.
 pub fn folders() -> Vec<PathBuf> {
     #[cfg(target_os = "linux")]
-    let data = skwir_core::xdg::data_search();
-    #[cfg(not(target_os = "linux"))]
-    let data = skwir_core::xdg::until_moved::data_home();
-    let data = data
+    let data: Vec<PathBuf> = skwir_core::xdg::data_search()
         .into_iter()
-        .map(|dir| dir.join("skwir").join("plugins"));
+        .map(|dir| dir.join("skwir").join("plugins"))
+        .collect();
+    #[cfg(not(target_os = "linux"))]
+    let data: Vec<PathBuf> = skwir_core::folders::installed()
+        .map(|dir| dir.join("plugins"))
+        .into_iter()
+        .collect();
     let named = std::env::var_os(PATH_VARIABLE)
         .map(|paths| std::env::split_paths(&paths).collect::<Vec<_>>())
         .unwrap_or_default();
-    data.chain(named.into_iter().filter(|path| path.is_absolute()))
+    data.into_iter()
+        .chain(named.into_iter().filter(|path| path.is_absolute()))
         .collect()
 }
 

@@ -1300,6 +1300,9 @@ exec_undo_held_waiting = { $title } non può essere annullato da solo: { $other 
 exec_undone_already = { $title } è già annullato
 
 # draft
+folders_not_moved = { $from } non è stato spostato in { $to }, dove Skwir ora lo tiene: sposta tu lì ciò che contiene per continuare a usarlo
+
+# draft
 folders_not_private = { $path } non è riservata al solo utente
 
 # draft

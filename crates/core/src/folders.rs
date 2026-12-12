@@ -63,6 +63,103 @@ pub fn data() -> Option<PathBuf> {
     dir
 }
 
+/// The folder skwir keeps what is installed into it in (`…/skwir`): model
+/// packs, plugins from outside, the map's places, each a folder of its own
+/// there (`models`, `plugins`, `places`). Large, and this machine's:
+/// `$XDG_DATA_HOME/skwir` on Linux, as [`data`]; on macOS its data folder
+/// (`~/Library/Application Support/skwir`); on Windows the local
+/// application data (`%LOCALAPPDATA%\skwir`), which no roaming profile
+/// carries to another machine.
+pub fn installed() -> Option<PathBuf> {
+    #[cfg(windows)]
+    let dir = dirs::data_local_dir().map(|dir| dir.join("skwir"));
+    #[cfg(not(windows))]
+    let dir = data();
+    dir
+}
+
+/// What [`installed`] holds, each a folder of its own.
+#[cfg(any(not(target_os = "linux"), test))]
+const INSTALLED: [&str; 3] = ["models", "plugins", "places"];
+
+/// Move what Skwir 0.9.3 and before kept off Linux in Linux's folder
+/// (`~/.local/share/skwir`, `xdg::until_moved`) into [`installed`], as
+/// the system keeps it. Called as Skwir starts, before the plugins from
+/// outside are looked for and anything reads a pack or the places: once
+/// moved, the old folder is gone, and each start asks no more than
+/// whether it is there. What could not be moved is left where it was,
+/// each folder with where it should go, for a notice ([`not_moved`]);
+/// nothing is replaced. To be let go of at the next major release.
+#[cfg(not(target_os = "linux"))]
+pub fn move_installed() -> Vec<(PathBuf, PathBuf)> {
+    let (Some(old), Some(new)) = (
+        crate::xdg::until_moved::data_home().map(|dir| dir.join("skwir")),
+        installed(),
+    ) else {
+        return Vec::new();
+    };
+    move_installed_from(&old, &new)
+}
+
+/// [`move_installed`] from the folder `old` into `new`.
+#[cfg(any(not(target_os = "linux"), test))]
+fn move_installed_from(old: &Path, new: &Path) -> Vec<(PathBuf, PathBuf)> {
+    // The one question asked at each start once moved.
+    if std::fs::symlink_metadata(old).is_err() || old == new {
+        return Vec::new();
+    }
+    let mut left = Vec::new();
+    for name in INSTALLED {
+        let from = old.join(name);
+        if std::fs::symlink_metadata(&from).is_err() {
+            continue;
+        }
+        let to = new.join(name);
+        if std::fs::create_dir_all(new).is_err() || !moved(&from, &to) {
+            left.push((from, to));
+        }
+    }
+    // Gone once it holds nothing more: anything else in it stays.
+    let _ = std::fs::remove_dir(old);
+    left
+}
+
+/// Move the folder `from` to `to`: whole where `to` is not there; else
+/// what it holds, name by name, a name `to` has already kept where it is.
+/// Whether nothing is left behind.
+#[cfg(any(not(target_os = "linux"), test))]
+fn moved(from: &Path, to: &Path) -> bool {
+    match crate::op::sys::rename_noreplace(from, to) {
+        Ok(()) => return true,
+        // Another skwir starting at once moved it first.
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return true,
+        // Another volume, or refused: left for the user to move.
+        Err(_) if std::fs::symlink_metadata(to).is_err() => return false,
+        Err(_) => {}
+    }
+    let Ok(read) = std::fs::read_dir(from) else {
+        return false;
+    };
+    for entry in read.flatten() {
+        // Where `to` has the name already, the one there stays and this
+        // one is left.
+        let _ = crate::op::sys::rename_noreplace(&entry.path(), &to.join(entry.file_name()));
+    }
+    std::fs::remove_dir(from).is_ok()
+}
+
+/// Why a folder of Skwir's own was left in Linux's folder off Linux:
+/// `from` could not be moved to `to` ([`move_installed`]).
+#[cfg(not(target_os = "linux"))]
+pub fn not_moved(from: &Path, to: &Path) -> crate::words::Words {
+    crate::words!(
+        folders_not_moved = "{ $from } was not moved to { $to }, where Skwir now keeps it: move what it holds there yourself to keep using it",
+        from = from,
+        to = to,
+        note = "A notice as Skwir starts on macOS or Windows: earlier versions kept model packs, plugins from outside and the map's places in a Linux-style folder (~/.local/share/skwir), and this one could not be moved, whole or in part, to the system's folder (another drive, a name already there). Both are folder paths."
+    )
+}
+
 /// The folder of skwir's throwaway cache: `…/skwir` on Linux and macOS,
 /// `%LOCALAPPDATA%\skwir\cache` on Windows, whose local application data
 /// is every application's folder of its own.
@@ -210,7 +307,50 @@ pub fn private(folder: &Path) -> std::io::Result<()> {
 mod tests {
     use std::os::unix::fs::PermissionsExt as _;
 
-    use super::{private, program_of, runtime_of};
+    use super::{move_installed_from, private, program_of, runtime_of};
+
+    /// What earlier versions kept in Linux's folder off Linux moves into
+    /// the system's, whole where nothing is there, name by name where
+    /// something is; nothing there is replaced, and what stays is said.
+    /// The old folder goes once empty; a start after asks nothing more.
+    #[test]
+    fn what_was_kept_as_on_linux_moves_into_the_systems_folder() {
+        let tests = dirs::home_dir().unwrap().join(".cache/skwir-tests");
+        std::fs::create_dir_all(&tests).unwrap();
+        let root = tempfile::tempdir_in(tests).unwrap();
+        let old = root.path().join("local/share/skwir");
+        let new = root.path().join("Application Support/skwir");
+        std::fs::create_dir_all(old.join("models/pack a")).unwrap();
+        std::fs::write(old.join("models/pack a/model.toml"), "a").unwrap();
+        std::fs::create_dir_all(old.join("places")).unwrap();
+        std::fs::write(old.join("places/geonames.bin"), "p").unwrap();
+        // The plugins' folder is there already, one name in both.
+        std::fs::create_dir_all(old.join("plugins/hex")).unwrap();
+        std::fs::create_dir_all(old.join("plugins/netpbm")).unwrap();
+        std::fs::write(old.join("plugins/hex/plugin.toml"), "old").unwrap();
+        std::fs::create_dir_all(new.join("plugins/hex")).unwrap();
+        std::fs::write(new.join("plugins/hex/plugin.toml"), "new").unwrap();
+
+        let left = move_installed_from(&old, &new);
+        assert_eq!(
+            left,
+            [(old.join("plugins"), new.join("plugins"))],
+            "the name in both is left, and said"
+        );
+        let read = |path: &std::path::Path| std::fs::read_to_string(path).unwrap();
+        assert_eq!(read(&new.join("models/pack a/model.toml")), "a");
+        assert_eq!(read(&new.join("places/geonames.bin")), "p");
+        assert!(new.join("plugins/netpbm").is_dir());
+        assert_eq!(read(&new.join("plugins/hex/plugin.toml")), "new");
+        assert_eq!(read(&old.join("plugins/hex/plugin.toml")), "old");
+        assert!(!old.join("models").exists() && !old.join("places").exists());
+
+        // Once what was left is moved by hand, the old folder goes.
+        std::fs::remove_dir_all(old.join("plugins")).unwrap();
+        assert!(move_installed_from(&old, &new).is_empty());
+        assert!(!old.exists());
+        assert!(move_installed_from(&old, &new).is_empty(), "nothing to ask");
+    }
 
     /// A program started through a link is in the folder of the file the
     /// link names, not the link's: a Mac's app linked into Homebrew's

@@ -295,8 +295,11 @@ started as a program):
 
 Put the plugin's folder in one of these, searched in order:
 
-1. `~/.local/share/skwir/plugins/` (the user's data folder);
-2. `skwir/plugins/` in each of the system's data folders
+1. `plugins/` in the user's folder of what Skwir keeps installed:
+   `~/.local/share/skwir/plugins/` on Linux,
+   `~/Library/Application Support/skwir/plugins/` on a Mac,
+   `%LOCALAPPDATA%\skwir\plugins\` on Windows;
+2. on Linux, `skwir/plugins/` in each of the system's data folders
    (`$XDG_DATA_DIRS`);
 3. the absolute folders in `SKWIR_PLUGIN_PATH` (separated as in `PATH`;
    relative ones are ignored).

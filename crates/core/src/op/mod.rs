@@ -32,7 +32,7 @@ pub mod seen;
 mod speed;
 pub mod staging;
 mod steps;
-mod sys;
+pub(crate) mod sys;
 pub mod transfer;
 #[cfg(target_os = "linux")]
 mod trash_list;

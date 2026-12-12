@@ -22,6 +22,24 @@ pub fn plugins() -> Vec<Arc<dyn Plugin>> {
     plugins
 }
 
+/// Move what Skwir 0.9.3 kept on a Mac and Windows in Linux's folder
+/// (model packs, plugins from outside, the map's places) into the
+/// system's (`folders::move_installed`), saying what could not be moved:
+/// before [`plugins`] looks for plugins and anything reads a pack. Once
+/// moved, a start asks whether the old folder is there, no more. Nothing
+/// on Linux. To be let go of at the next major release.
+pub fn move_installed(app: &skwir_core::App) {
+    #[cfg(not(target_os = "linux"))]
+    for (from, to) in skwir_core::folders::move_installed() {
+        app.notify(
+            skwir_core::app::NotifyLevel::Warning,
+            skwir_core::folders::not_moved(&from, &to),
+        );
+    }
+    #[cfg(target_os = "linux")]
+    let _ = app;
+}
+
 /// What a viewer's program registers (`skwir view`, ADR-151): the plugins
 /// built in that say they serve it (`Plugin::for_viewer`), in registration
 /// order. None from outside: they are not looked for.

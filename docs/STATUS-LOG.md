@@ -30665,3 +30665,34 @@ Checked: `cargo-zigbuild clippy` for `aarch64-apple-darwin` and
 `x86_64-pc-windows-gnu`, every crate `check-cross` lints, warnings as
 errors, and the media helper's for both; Linux clippy for the workspace;
 the touched crates' tests on Linux (see the commit).
+
+## 2026-12-12: what is installed into Skwir kept in the system's folder
+
+PORTING's silent row "Where plugins and model packs are kept", both
+systems. Plugins from outside, model packs and the map's places file are
+kept in `folders::installed`: `~/.local/share/skwir` on Linux as before,
+`~/Library/Application Support/skwir` on a Mac (Skwir's data folder),
+`%LOCALAPPDATA%\skwir` on Windows (large, and the machine's: no roaming
+profile carries it). Off Linux no system's data folder is searched any
+more; packages carry theirs beside the program.
+
+Skwir 0.9.3 kept them in `~/.local/share/skwir` there. The user chose to
+move them over: as Skwir starts (the window's and a viewer's), before
+the plugins from outside are looked for and anything reads a pack,
+`folders::move_installed` renames each of `models`, `plugins` and
+`places` into the new folder, whole where nothing is there, name by name
+where something is, never replacing (`rename_noreplace`); a source
+gone meanwhile counts as moved. What cannot be moved (another volume, a
+name in both) stays, and a notice names it and where it should go
+(`folders_not_moved`, drafts in the five offered languages). The old
+folder is removed once empty, after which each start asks only whether
+it is there: one stat, on the main thread before any window, where the
+plugins' folders are read already. To be let go of at the next major
+release (PLAN.md, What is left). `tools/maps/places.py` writes the
+places file in each system's folder.
+
+Checked: the move on Linux (whole, merged with a name in both kept and
+said, the old folder gone once emptied, nothing asked after); clippy for
+Linux, `aarch64-apple-darwin` and Windows, warnings as errors; the
+extend, geo, core and platform tests named in the commit; words checked
+for release. Compiled only on a Mac and Windows.

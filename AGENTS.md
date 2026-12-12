@@ -422,8 +422,10 @@ working in an area, also read that area's rules (see
   every system's says why by its name: `xdg::type_database_dirs` (the
   type database), `xdg::tools` (git, bat, Helix, fish, rclone: tools
   that keep `~/.config` on a Mac too), `xdg::until_moved` (Skwir's own
-  files not yet in the system's folder, each a gap in
-  `docs/PORTING.md`).
+  files kept as on Linux off Linux: Windows' bookmarks, a gap in
+  `docs/PORTING.md`, and the folder 0.9.3 kept what is installed in).
+  What is installed into Skwir (plugins, packs, the map's places) is in
+  `folders::installed`, the system's folder.
 - What a running skwir keeps for the session (sockets, markers, mount
   points) is in `skwir_core::folders::runtime`, which alone names it
   (its fallback where the session has no runtime folder too), and every

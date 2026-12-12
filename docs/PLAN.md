@@ -1761,13 +1761,18 @@ on Linux alone, so `check-cross` named every caller elsewhere and each
 answers its system's way; what stays every system's says why by its
 name (the type database's, the tools' that keep `~/.config` on a Mac,
 Skwir's own files `until_moved`); Usage's reclaim marks on a Mac named
-its caches and trash on the way.
+its caches and trash on the way. Then plugins, model packs and the
+map's places in the system's folder off Linux (`folders::installed`:
+Application Support, the local application data), 0.9.3's
+`~/.local/share/skwir` moved from as Skwir starts.
 Left, each silent today, in the order the user approved:
+- at the next major release, let go of that move
+  (`folders::move_installed`, `skwir::move_installed`, the user's word
+  of 2026-12-12): a start until then asks whether the old folder is there;
 - the table's other silent rows, for the next major release, tried
   on GitHub's runners where no machine here runs the system: the
   index's While idle pace and the harvest's
-  lowest priority off Linux; plugins, model packs and the map's places
-  kept in the system's data folder (`xdg::until_moved`'s callers); user folders named as the system names them;
+  lowest priority off Linux; user folders named as the system names them;
   Finder's favorites and Quick Access as bookmarks; a drive plugged in
   shown in Windows' sidebar at once; a folder moved while shown followed
   off Linux; access lists in Properties; where a download came from on
