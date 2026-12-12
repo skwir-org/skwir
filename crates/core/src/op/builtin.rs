@@ -3601,11 +3601,7 @@ impl super::Effect for Trash {
                 });
             }
         }
-        let restore = Restore {
-            path: src.clone(),
-            item: put.at.map(PathArg),
-            landed,
-        };
+        let restore = Restore::of_landed(src.clone(), put.at, landed);
         let Some(copied_as) = put.waits else {
             return Ok(Some(Box::new(restore)));
         };
@@ -4092,6 +4088,13 @@ pub struct Restore {
     /// On macOS, the companions trashed with it and where they went.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub landed: Vec<Landed>,
+    /// On macOS, the item's file where it landed in the trash
+    /// (`stat::id_of`): restored only while the item is that file, never
+    /// another put in the trash under its name since (the trash emptied in
+    /// between). `None` in a plan written before it was kept, where
+    /// Skwir's mark on the item tells (`Restore::another_in_trash`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<crate::entry::FileId>,
 }
 
 /// A file put in a trash that keeps no record of it (macOS's): where it
@@ -4108,6 +4111,34 @@ impl Restore {
     fn landed_item(&self) -> Option<&Path> {
         let item = self.item.as_deref()?;
         (cfg!(target_os = "macos") && super::records::item_of(item).is_none()).then_some(item)
+    }
+
+    /// Whether the item of a Mac's trash at `item` is another file than
+    /// the one this restore names: by the file it was (`id`), where the
+    /// plan kept it and its volume's numbers last; else by Skwir's mark,
+    /// naming another place (`mac_trash::marked_origin`). Not where
+    /// nothing tells. One stat, or the item's attribute and date added.
+    fn another_in_trash(&self, item: &Path) -> bool {
+        match self.id.filter(|id| id.lasts()) {
+            Some(id) => crate::fs::stat::id_of(item).is_some_and(|now| now != id),
+            None => super::mac_trash::marked_origin(item).is_some_and(|from| from != self.path),
+        }
+    }
+
+    /// The restore of the item of a Mac's trash at `item`, just put there
+    /// from `path`, by the file it is now; elsewhere, `item` names a
+    /// record and no file is kept.
+    fn of_landed(path: PathBuf, item: Option<PathBuf>, landed: Vec<Landed>) -> Self {
+        let id = item
+            .as_deref()
+            .filter(|item| cfg!(target_os = "macos") && super::records::item_of(item).is_none())
+            .and_then(crate::fs::stat::id_of);
+        Restore {
+            path,
+            item: item.map(PathArg),
+            landed,
+            id,
+        }
     }
 }
 
@@ -4227,6 +4258,17 @@ impl super::Effect for Restore {
             .or_else(|| super::records::item_of(self.item.as_deref()?))
     }
     fn check(&self, ctx: &StepContext) -> StepStatus {
+        // Its name taken in the trash since by another file (the trash
+        // emptied in between), restored nowhere, merged nowhere.
+        if let Some(item) = self.landed_item()
+            && self.another_in_trash(item)
+        {
+            return conflict(words!(
+                op_trash_holds_another = "the trash holds another { $name } now",
+                name = name_of(&self.path),
+                note = "On a Mac, why a file is not restored: the item of the trash its restore names is another file now, put in the trash under its name since. name: the file's name."
+            ));
+        }
         // A folder there again merges, as below.
         if let Some(item) = self.landed_item()
             && self.merging().is_none()
@@ -4234,19 +4276,8 @@ impl super::Effect for Restore {
             return match (exists(&self.path), exists(item)) {
                 (true, false) => StepStatus::AlreadyDone,
                 (true, true) => conflict(there_again(&self.path)),
-                // Its name taken there since by another file (the trash
-                // emptied in between), which its mark says came from
-                // elsewhere.
-                (false, true) => match super::mac_trash::marked_origin(item) {
-                    Some(from) if from != self.path => conflict(words!(
-                        op_trash_holds_another =
-                            "the trash holds another { $name } now, from elsewhere",
-                        name = name_of(&self.path),
-                        note = "On a Mac, why a file is not restored: the item of the trash its restore names is another file now, put there from another folder since. name: the file's name."
-                    )),
-                    _ => pending(true),
-                },
-                (false, false) => conflict(not_in_trash(&self.path)),
+                (false, true) => pending(true),
+                (false, false) => conflict(not_found_in_trash(&self.path)),
             };
         }
         if exists(&self.path) {
@@ -4620,11 +4651,11 @@ impl super::Effect for Unmerge {
         for companion in &self.companions {
             companion.put_back(ctx)?;
         }
-        Ok(Some(Box::new(Restore {
-            path: self.path.clone(),
-            item: Some(self.info.clone()),
-            landed: Vec::new(),
-        })))
+        Ok(Some(Box::new(Restore::of_landed(
+            self.path.clone(),
+            Some(self.info.to_path_buf()),
+            Vec::new(),
+        ))))
     }
 }
 
@@ -6266,6 +6297,7 @@ mod tests {
                 path: original.clone(),
                 item: Some(PathArg(info.clone())),
                 landed: Vec::new(),
+                id: None,
             },
             original: EntryRef::from_path(&original).unwrap(),
             copied_as: made_state(&original),
@@ -6854,6 +6886,7 @@ mod tests {
             path: folder.clone(),
             item: Some(PathArg::from(info.as_path())),
             landed: Vec::new(),
+            id: None,
         };
         assert_eq!(whole.check(&ctx), StepStatus::Pending { reversible: true });
         let unmerge = whole.apply(&ctx).unwrap().unwrap();
@@ -7001,6 +7034,7 @@ mod tests {
             path: docs.join("it's a.txt"),
             item: Some(PathArg(trash.join("it's a.txt"))),
             landed: Vec::new(),
+            id: None,
         };
         assert_eq!(
             restore.check(&ctx),
@@ -7078,6 +7112,7 @@ mod tests {
             path: docs.join("it's a.txt"),
             item: Some(PathArg(trash.join("it's a.txt"))),
             landed: Vec::new(),
+            id: None,
         };
         assert!(matches!(restore.check(&ctx), StepStatus::Conflict { .. }));
         mark_item(&trash.join("it's a.txt"), &docs.join("it's a.txt"));
@@ -7085,6 +7120,70 @@ mod tests {
             restore.check(&ctx),
             StepStatus::Pending { reversible: true }
         );
+    }
+
+    /// What tells a restore's item from another file put in the trash
+    /// under its name: the file it was, where the restore keeps it.
+    #[test]
+    fn a_restore_tells_its_item_by_the_file_it_was() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (mine, another) = (tmp.path().join("it's a.txt"), tmp.path().join("another"));
+        std::fs::write(&mine, "mine").unwrap();
+        std::fs::write(&another, "another").unwrap();
+        let restore = Restore {
+            path: tmp.path().join("docs/it's a.txt"),
+            item: Some(PathArg(mine.clone())),
+            landed: Vec::new(),
+            id: crate::fs::stat::id_of(&mine),
+        };
+        assert!(!restore.another_in_trash(&mine));
+        assert!(restore.another_in_trash(&another));
+        assert!(!restore.another_in_trash(&tmp.path().join("gone")));
+    }
+
+    /// A Mac's restore keeping the file its item was is refused once the
+    /// item is another file of its name, though nothing marks it (Finder
+    /// trashed it), and though it is a folder where a folder is again,
+    /// which would otherwise merge.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_macs_restore_knows_its_item_by_the_file_it_was() {
+        let (tmp, ctx) = beside_rules();
+        let trash = mac_trash_of(&tmp.path().join("volume"));
+        let docs = tmp.path().join("volume/docs");
+        // `path` emptied from the trash, and another file put there under
+        // its name by Finder, unmarked: made before the first goes, so
+        // that it is another file.
+        let replace = |path: &Path, folder: bool| {
+            let next = trash.join("next");
+            if folder {
+                std::fs::create_dir_all(next.join("sub")).unwrap();
+                std::fs::remove_dir_all(path).unwrap();
+            } else {
+                std::fs::write(&next, "another").unwrap();
+                std::fs::remove_file(path).unwrap();
+            }
+            std::fs::rename(&next, path).unwrap();
+        };
+        let item = trash.join("it's a.txt");
+        std::fs::write(&item, "mine").unwrap();
+        let restore = Restore::of_landed(docs.join("it's a.txt"), Some(item.clone()), Vec::new());
+        assert!(restore.id.is_some());
+        assert_eq!(
+            restore.check(&ctx),
+            StepStatus::Pending { reversible: true }
+        );
+        replace(&item, false);
+        assert!(matches!(restore.check(&ctx), StepStatus::Conflict { .. }));
+
+        let folder = docs.join("old project");
+        let trashed = trash.join("old project");
+        std::fs::create_dir_all(&trashed).unwrap();
+        std::fs::create_dir_all(&folder).unwrap();
+        let whole = Restore::of_landed(folder.clone(), Some(trashed.clone()), Vec::new());
+        assert_eq!(whole.check(&ctx), StepStatus::Pending { reversible: true });
+        replace(&trashed, true);
+        assert!(matches!(whole.check(&ctx), StepStatus::Conflict { .. }));
     }
 
     /// A Mac's trashed folder restored where a folder is again (one of its
@@ -7119,6 +7218,7 @@ mod tests {
             path: folder.clone(),
             item: Some(PathArg(item.clone())),
             landed: Vec::new(),
+            id: None,
         };
         assert_eq!(whole.check(&ctx), StepStatus::Pending { reversible: true });
         let unmerge = whole.apply(&ctx).unwrap().unwrap();

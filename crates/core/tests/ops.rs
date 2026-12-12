@@ -2083,6 +2083,7 @@ fn companions_trashed_with_a_file_leave_the_trash_with_it() {
         path: root.join("it's an old companion's folder"),
         item: Some(info.as_path().into()),
         landed: Vec::new(),
+        id: None,
     };
     apply(
         &app,

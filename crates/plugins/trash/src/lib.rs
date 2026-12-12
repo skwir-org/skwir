@@ -1161,6 +1161,9 @@ fn restore_step(
     Some(Ok(if inside.inner.as_os_str().is_empty() {
         Box::new(Restore {
             path: original,
+            // A Mac's item, which keeps no record, by the file the trash
+            // listed: restored only while it is that file.
+            id: trashed.info.is_none().then_some(entry.id),
             // Its record; a Mac's item itself, which it moves back.
             item: Some(PathArg(trashed.info.unwrap_or(trashed.file))),
             landed: Vec::new(),
