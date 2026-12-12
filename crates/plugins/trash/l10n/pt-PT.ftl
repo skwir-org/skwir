@@ -71,22 +71,7 @@ trash_empty_locked = { $count ->
     }
 
 # draft
-trash_empty_others = { $count ->
-        [one] Um item pertence a outro utilizador e fica: esvazie o Lixo no Finder para o remover.
-       *[other] { $count } itens pertencem a outro utilizador e ficam: esvazie o Lixo no Finder para os remover.
-    }
-
-# draft
-trash_empty_locked_others = Os itens bloqueados também são eliminados. { $count ->
-        [one] Um item pertence a outro utilizador e fica: esvazie o Lixo no Finder para o remover.
-       *[other] { $count } itens pertencem a outro utilizador e ficam: esvazie o Lixo no Finder para os remover.
-    }
-
-# draft
 trash_needs_access = O Skwir precisa de Acesso total ao disco para mostrar o Lixo. Ative-o para o Skwir nas Definições do Sistema e abra o Skwir novamente.
-
-# draft
-trash_only_others = O Lixo contém apenas ficheiros de outro utilizador: esvazie-o no Finder para os remover.
 
 # draft
 trash_open_privacy = Abrir definições de privacidade
@@ -99,3 +84,18 @@ trash_origin_unknown = { $count ->
 
 # draft
 trash_allow_failed = Não foi possível abrir as Definições do Sistema: { $error }
+
+# draft
+trash_empty_left = { $count ->
+        [one] Um item fica, pois só um administrador o pode remover: esvazie o Lixo no Finder para o remover.
+       *[other] { $count } itens ficam, pois só um administrador os pode remover: esvazie o Lixo no Finder para os remover.
+    }
+
+# draft
+trash_empty_locked_left = Os itens bloqueados também são eliminados. { $count ->
+        [one] Um item fica, pois só um administrador o pode remover: esvazie o Lixo no Finder para o remover.
+       *[other] { $count } itens ficam, pois só um administrador os pode remover: esvazie o Lixo no Finder para os remover.
+    }
+
+# draft
+trash_only_left = Só um administrador pode remover o que o Lixo contém: esvazie-o no Finder para o remover.

@@ -1300,9 +1300,6 @@ exec_undo_held_waiting = { $title } não pode ser desfeita sozinha: { $other }, 
 exec_undone_already = { $title } já está desfeita
 
 # draft
-folders_not_moved = { $from } não foi movido para { $to }, onde o Skwir agora o guarda: mova você mesmo o que ele contém para lá para continuar a usá-lo
-
-# draft
 folders_not_private = { $path } não é só do usuário
 
 # draft
@@ -2159,7 +2156,7 @@ orders_kept_dialogs = As ordens que os locais lembram nas janelas que respondem 
 orders_not_saved = A ordem não foi lembrada: { $error }
 
 # draft
-orders_window_order_state = A ordem em que as novas janelas do usuário listam arquivos, a última deixada (ADR-130): { $fields }
+orders_window_order_state = A ordem em que as janelas que o Skwir abre por conta própria listam os arquivos, a última que o usuário escolheu em uma das suas (ADR-130): { $fields }
 
 # draft
 os_path_not_absolute = { $path } não é um caminho absoluto
@@ -2716,13 +2713,13 @@ settings_last_location = A pasta mostrada quando a janela foi fechada pela últi
 settings_managed = { $key } é gerenciado por seus comandos donos
 
 # draft
-settings_new_windows_keep_order = Novas janelas mantêm a última ordem
+settings_new_windows_keep_order = As janelas que o Skwir abre mantêm a última ordem
 
 # draft
-settings_new_windows_keep_order_description = Uma nova janela lista os arquivos na ordem em que a última foi deixada: sua ordenação, seus grupos e se os arquivos ocultos são mostrados.
+settings_new_windows_keep_order_description = Uma janela que o Skwir abre por conta própria, ao iniciar ou para uma pasta que outro programa abre, lista os arquivos na ordem que você escolheu por último em uma janela: a ordenação, os grupos e se os arquivos ocultos são mostrados.
 
 # draft
-settings_new_windows_keep_order_description_more = Desligado, uma nova janela os lista por nome, sem grupos, e esconde os arquivos ocultos. Uma pasta que lembra sua ordem mostra a sua, e as janelas e abas reabertas ao iniciar voltam cada uma como estava.
+settings_new_windows_keep_order_description_more = Desligado, essa janela os lista por nome, sem grupos, e esconde os arquivos ocultos. Uma janela que você abre a partir de um painel adota a ordem desse painel de qualquer forma, uma pasta que se lembra da sua ordem mostra a sua, e as janelas e abas reabertas ao iniciar voltam cada uma como estava.
 
 # draft
 settings_no_group = nenhum grupo de plugins { $id } aqui: outra versão do Skwir pode tê-lo
@@ -3555,3 +3552,21 @@ op_trash_holds_another = a Lixeira agora tem outro { $name }
 
 # draft
 op_trash_needs_access = O Skwir precisa do Acesso Total ao Disco para ler a Lixeira: ative-o para o Skwir nos Ajustes do Sistema e abra o Skwir de novo
+
+# draft
+folders_left_more = mais { $count }
+
+# draft
+folders_left_show = Mostrar
+
+# draft
+folders_left_taken = { $count ->
+        [1] { $names } ficou onde um Skwir anterior o guardava: onde o Skwir o guarda agora já há um com esse nome. Mova-o ou remova-o você mesmo.
+       *[other] { $names } ficaram onde um Skwir anterior os guardava: onde o Skwir os guarda agora já há um com cada nome. Mova-os ou remova-os você mesmo.
+    }
+
+# draft
+folders_left_unmoved = { $count ->
+        [1] { $names } ficou onde um Skwir anterior o guardava: não foi possível movê-lo para { $to }, onde o Skwir o guarda agora. Mova-o para lá você mesmo para continuar a usá-lo.
+       *[other] { $names } ficaram onde um Skwir anterior os guardava: não foi possível movê-los para { $to }, onde o Skwir os guarda agora. Mova-os para lá você mesmo para continuar a usá-los.
+    }

@@ -73,22 +73,7 @@ trash_empty_locked = { $count ->
     }
 
 # draft
-trash_empty_others = { $count ->
-        [one] Un élément appartient à un autre utilisateur et reste : videz la corbeille dans le Finder pour le supprimer.
-       *[other] { $count } éléments appartiennent à un autre utilisateur et restent : videz la corbeille dans le Finder pour les supprimer.
-    }
-
-# draft
-trash_empty_locked_others = Les éléments verrouillés sont supprimés aussi. { $count ->
-        [one] Un élément appartient à un autre utilisateur et reste : videz la corbeille dans le Finder pour le supprimer.
-       *[other] { $count } éléments appartiennent à un autre utilisateur et restent : videz la corbeille dans le Finder pour les supprimer.
-    }
-
-# draft
 trash_needs_access = Skwir a besoin de l’accès complet au disque pour afficher la corbeille. Activez-le pour Skwir dans les Réglages Système, puis rouvrez Skwir.
-
-# draft
-trash_only_others = La corbeille ne contient que des fichiers d’un autre utilisateur : videz-la dans le Finder pour les supprimer.
 
 # draft
 trash_open_privacy = Ouvrir les réglages de confidentialité
@@ -101,3 +86,18 @@ trash_origin_unknown = { $count ->
 
 # draft
 trash_allow_failed = Impossible d’ouvrir Réglages Système : { $error }
+
+# draft
+trash_empty_left = { $count ->
+        [one] Un élément reste, car seul un administrateur peut le supprimer : videz la corbeille dans le Finder pour le supprimer.
+       *[other] { $count } éléments restent, car seul un administrateur peut les supprimer : videz la corbeille dans le Finder pour les supprimer.
+    }
+
+# draft
+trash_empty_locked_left = Les éléments verrouillés sont supprimés aussi. { $count ->
+        [one] Un élément reste, car seul un administrateur peut le supprimer : videz la corbeille dans le Finder pour le supprimer.
+       *[other] { $count } éléments restent, car seul un administrateur peut les supprimer : videz la corbeille dans le Finder pour les supprimer.
+    }
+
+# draft
+trash_only_left = Seul un administrateur peut supprimer ce que contient la corbeille : videz-la dans le Finder pour le supprimer.

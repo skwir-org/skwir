@@ -1300,9 +1300,6 @@ exec_undo_held_waiting = { $title } non può essere annullato da solo: { $other 
 exec_undone_already = { $title } è già annullato
 
 # draft
-folders_not_moved = { $from } non è stato spostato in { $to }, dove Skwir ora lo tiene: sposta tu lì ciò che contiene per continuare a usarlo
-
-# draft
 folders_not_private = { $path } non è riservata al solo utente
 
 # draft
@@ -2158,7 +2155,7 @@ orders_kept_dialogs = Gli ordinamenti che le posizioni ricordano nelle finestre 
 orders_not_saved = L’ordinamento non è stato ricordato: { $error }
 
 # draft
-orders_window_order_state = L’ordinamento con cui le nuove finestre dell’utente elencano i file, l’ultimo lasciato (ADR-130): { $fields }
+orders_window_order_state = L’ordine in cui le finestre aperte da Skwir elencano i file, l’ultimo scelto dall’utente in una delle sue (ADR-130): { $fields }
 
 # draft
 os_path_not_absolute = { $path } non è un percorso assoluto
@@ -2716,13 +2713,13 @@ settings_last_location = La cartella mostrata quando la finestra è stata chiusa
 settings_managed = { $key } è gestita dai comandi a cui appartiene
 
 # draft
-settings_new_windows_keep_order = Le nuove finestre mantengono l’ultimo ordinamento
+settings_new_windows_keep_order = Le finestre aperte da Skwir mantengono l’ultimo ordine
 
 # draft
-settings_new_windows_keep_order_description = Una nuova finestra elenca i file con l’ordinamento in cui è stata lasciata l’ultima: il criterio, i gruppi e se i file nascosti sono mostrati.
+settings_new_windows_keep_order_description = Una finestra che Skwir apre da sé, all’avvio o per una cartella che un altro programma apre, elenca i file nell’ordine che hai scelto per ultimo in una finestra: l’ordinamento, i gruppi e se i file nascosti sono mostrati.
 
 # draft
-settings_new_windows_keep_order_description_more = Se disattivato, una nuova finestra li elenca per nome, senza gruppi, e nasconde i file nascosti. Una cartella che ricorda il proprio ordinamento mostra il suo, e le finestre e le schede riaperte all’avvio tornano ciascuna com’era.
+settings_new_windows_keep_order_description_more = Disattivato, una tale finestra li elenca per nome, senza gruppi, e nasconde i file nascosti. Una finestra che apri da un riquadro prende comunque l’ordine di quel riquadro, una cartella che ricorda il suo ordine mostra il proprio, e le finestre e le schede riaperte all’avvio tornano ciascuna com’era.
 
 # draft
 settings_no_group = nessun gruppo di plugin { $id } qui: un’altra versione di Skwir potrebbe averlo
@@ -3555,3 +3552,24 @@ op_trash_holds_another = il cestino ora contiene un altro { $name }
 
 # draft
 op_trash_needs_access = Skwir ha bisogno dell’Accesso completo al disco per leggere il cestino: attivalo per Skwir in Impostazioni di Sistema, poi riapri Skwir
+
+# draft
+folders_left_more = { $count ->
+        [1] un altro
+       *[other] altri { $count }
+    }
+
+# draft
+folders_left_show = Mostra
+
+# draft
+folders_left_taken = { $count ->
+        [1] { $names } è rimasto dove lo teneva una versione precedente di Skwir: dove Skwir lo tiene ora ce n’è già uno con quel nome. Spostalo o rimuovilo tu.
+       *[other] { $names } sono rimasti dove li teneva una versione precedente di Skwir: dove Skwir li tiene ora ce n’è già uno per ciascun nome. Spostali o rimuovili tu.
+    }
+
+# draft
+folders_left_unmoved = { $count ->
+        [1] { $names } è rimasto dove lo teneva una versione precedente di Skwir: non è stato possibile spostarlo in { $to }, dove Skwir lo tiene ora. Spostalo tu per continuare a usarlo.
+       *[other] { $names } sono rimasti dove li teneva una versione precedente di Skwir: non è stato possibile spostarli in { $to }, dove Skwir li tiene ora. Spostali tu per continuare a usarli.
+    }

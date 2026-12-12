@@ -69,20 +69,7 @@ trash_empty_locked = { $count ->
     }
 
 # draft
-trash_empty_others = { $count ->
-       *[other] { $count } 个项目属于其他用户，将会保留：请在访达中清空回收站以移除它们。
-    }
-
-# draft
-trash_empty_locked_others = 已锁定的项目也会被删除。{ $count ->
-       *[other] { $count } 个项目属于其他用户，将会保留：请在访达中清空回收站以移除它们。
-    }
-
-# draft
 trash_needs_access = Skwir 需要“完全磁盘访问权限”才能显示回收站。请在“系统设置”中为 Skwir 打开它，然后重新打开 Skwir。
-
-# draft
-trash_only_others = 回收站中只有其他用户的文件：请在访达中清空回收站以移除它们。
 
 # draft
 trash_open_privacy = 打开隐私设置
@@ -95,3 +82,12 @@ trash_origin_unknown = { $count ->
 
 # draft
 trash_allow_failed = 无法打开“系统设置”：{ $error }
+
+# draft
+trash_empty_left = { $count } 个项目将会保留，因为只有管理员可以移除它们：请在访达中清空回收站以移除它们。
+
+# draft
+trash_empty_locked_left = 已锁定的项目也会被删除。{ $count } 个项目将会保留，因为只有管理员可以移除它们：请在访达中清空回收站以移除它们。
+
+# draft
+trash_only_left = 只有管理员可以移除回收站中的内容：请在访达中清空回收站以移除它们。

@@ -1294,9 +1294,6 @@ exec_undo_held_waiting = 无法单独撤销{ $title }：在它之后请求、正
 exec_undone_already = { $title }已撤销
 
 # draft
-folders_not_moved = { $from } 未能移动到 { $to }（Skwir 现在保存它的位置）：请自行将其中的内容移到那里，以便继续使用
-
-# draft
 folders_not_private = { $path } 并非仅归该用户所有
 
 # draft
@@ -2122,7 +2119,7 @@ orders_kept_dialogs = 各位置在应答其他程序对话框的窗口中记住�
 orders_not_saved = 未能记住该顺序：{ $error }
 
 # draft
-orders_window_order_state = 用户的新窗口列出文件的顺序，即最后一个窗口留下的顺序（ADR-130）：{ $fields }
+orders_window_order_state = Skwir 自行打开的窗口列出文件的顺序，即用户上次在其某个窗口中选择的顺序（ADR-130）：{ $fields }
 
 # draft
 os_path_not_absolute = { $path } 不是绝对路径
@@ -2675,13 +2672,13 @@ settings_last_location = 窗口上次关闭时显示的文件夹
 settings_managed = { $key } 由其所属的命令管理
 
 # draft
-settings_new_windows_keep_order = 新窗口沿用上次的顺序
+settings_new_windows_keep_order = Skwir 自行打开的窗口沿用上次的顺序
 
 # draft
-settings_new_windows_keep_order_description = 新窗口按最后一个窗口留下的顺序列出文件：其排序、分组以及是否显示隐藏文件。
+settings_new_windows_keep_order_description = Skwir 自行打开的窗口（启动时，或为其他程序打开的文件夹）会按您上次在窗口中选择的顺序列出文件：排序方式、分组，以及是否显示隐藏文件。
 
 # draft
-settings_new_windows_keep_order_description_more = 关闭后，新窗口按名称列出文件，不分组，并隐藏隐藏文件。记住了自身顺序的文件夹显示它自己的顺序，启动时重新打开的窗口和标签页则各自恢复原样。
+settings_new_windows_keep_order_description_more = 关闭时，这样的窗口按名称列出文件，不分组，并隐藏隐藏文件。您从窗格打开的窗口无论如何都沿用该窗格的顺序，记住自身顺序的文件夹显示它自己的顺序，启动时重新打开的窗口和标签页各自恢复原样。
 
 # draft
 settings_no_group = 此处没有插件组 { $id }：其他版本的 Skwir 可能有
@@ -3514,3 +3511,21 @@ op_trash_holds_another = 回收站中现在是另一个{ $name }
 
 # draft
 op_trash_needs_access = Skwir 需要“完全磁盘访问权限”才能读取回收站：请在“系统设置”中为 Skwir 打开它，然后重新打开 Skwir
+
+# draft
+folders_left_more = 另外 { $count } 个
+
+# draft
+folders_left_show = 显示
+
+# draft
+folders_left_taken = { $count ->
+        [1] { $names } 仍留在早期版本的 Skwir 存放它的位置：Skwir 现在存放它的位置已有同名项。请自行移动或删除它。
+       *[other] { $names } 仍留在早期版本的 Skwir 存放它们的位置：Skwir 现在存放它们的位置已有各自的同名项。请自行移动或删除它们。
+    }
+
+# draft
+folders_left_unmoved = { $count ->
+        [1] { $names } 仍留在早期版本的 Skwir 存放它的位置：无法将它移到 Skwir 现在存放它的 { $to }。请自行将它移过去，以便继续使用。
+       *[other] { $names } 仍留在早期版本的 Skwir 存放它们的位置：无法将它们移到 Skwir 现在存放它们的 { $to }。请自行将它们移过去，以便继续使用。
+    }

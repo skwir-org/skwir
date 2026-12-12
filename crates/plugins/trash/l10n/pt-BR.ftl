@@ -75,22 +75,7 @@ trash_empty_locked = { $count ->
     }
 
 # draft
-trash_empty_others = { $count ->
-        [one] Um item pertence a outro usuário e fica: esvazie a Lixeira no Finder para removê-lo.
-       *[other] { $count } itens pertencem a outro usuário e ficam: esvazie a Lixeira no Finder para removê-los.
-    }
-
-# draft
-trash_empty_locked_others = Os itens bloqueados também são excluídos. { $count ->
-        [one] Um item pertence a outro usuário e fica: esvazie a Lixeira no Finder para removê-lo.
-       *[other] { $count } itens pertencem a outro usuário e ficam: esvazie a Lixeira no Finder para removê-los.
-    }
-
-# draft
 trash_needs_access = O Skwir precisa de Acesso Total ao Disco para mostrar a Lixeira. Ative-o para o Skwir nos Ajustes do Sistema e abra o Skwir de novo.
-
-# draft
-trash_only_others = A Lixeira contém apenas arquivos de outro usuário: esvazie-a no Finder para removê-los.
 
 # draft
 trash_open_privacy = Abrir Ajustes de Privacidade
@@ -103,3 +88,18 @@ trash_origin_unknown = { $count ->
 
 # draft
 trash_allow_failed = Não foi possível abrir os Ajustes do Sistema: { $error }
+
+# draft
+trash_empty_left = { $count ->
+        [one] Um item fica, pois só um administrador pode removê-lo: esvazie a Lixeira no Finder para removê-lo.
+       *[other] { $count } itens ficam, pois só um administrador pode removê-los: esvazie a Lixeira no Finder para removê-los.
+    }
+
+# draft
+trash_empty_locked_left = Os itens bloqueados também são excluídos. { $count ->
+        [one] Um item fica, pois só um administrador pode removê-lo: esvazie a Lixeira no Finder para removê-lo.
+       *[other] { $count } itens ficam, pois só um administrador pode removê-los: esvazie a Lixeira no Finder para removê-los.
+    }
+
+# draft
+trash_only_left = Só um administrador pode remover o que a Lixeira contém: esvazie-a no Finder para removê-lo.

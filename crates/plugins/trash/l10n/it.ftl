@@ -75,22 +75,7 @@ trash_empty_locked = { $count ->
     }
 
 # draft
-trash_empty_others = { $count ->
-        [one] Un elemento appartiene a un altro utente e resta: svuota il cestino nel Finder per eliminarlo.
-       *[other] { $count } elementi appartengono a un altro utente e restano: svuota il cestino nel Finder per eliminarli.
-    }
-
-# draft
-trash_empty_locked_others = Gli elementi bloccati vengono eliminati anch’essi. { $count ->
-        [one] Un elemento appartiene a un altro utente e resta: svuota il cestino nel Finder per eliminarlo.
-       *[other] { $count } elementi appartengono a un altro utente e restano: svuota il cestino nel Finder per eliminarli.
-    }
-
-# draft
 trash_needs_access = Skwir ha bisogno dell’accesso completo al disco per mostrare il cestino. Attivalo per Skwir in Impostazioni di Sistema, poi riapri Skwir.
-
-# draft
-trash_only_others = Il cestino contiene solo file di un altro utente: svuotalo nel Finder per eliminarli.
 
 # draft
 trash_open_privacy = Apri le impostazioni della privacy
@@ -103,3 +88,18 @@ trash_origin_unknown = { $count ->
 
 # draft
 trash_allow_failed = Impossibile aprire Impostazioni di Sistema: { $error }
+
+# draft
+trash_empty_left = { $count ->
+        [one] Un elemento resta, perché solo un amministratore può eliminarlo: svuota il cestino nel Finder per eliminarlo.
+       *[other] { $count } elementi restano, perché solo un amministratore può eliminarli: svuota il cestino nel Finder per eliminarli.
+    }
+
+# draft
+trash_empty_locked_left = Gli elementi bloccati vengono eliminati anch’essi. { $count ->
+        [one] Un elemento resta, perché solo un amministratore può eliminarlo: svuota il cestino nel Finder per eliminarlo.
+       *[other] { $count } elementi restano, perché solo un amministratore può eliminarli: svuota il cestino nel Finder per eliminarli.
+    }
+
+# draft
+trash_only_left = Solo un amministratore può eliminare ciò che contiene il cestino: svuotalo nel Finder per eliminarlo.
