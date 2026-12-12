@@ -21,6 +21,8 @@ pub mod provider;
 pub mod reference;
 pub mod saved;
 pub mod similar;
+#[cfg(any(windows, target_os = "macos"))]
+pub mod system_index;
 pub mod within;
 
 use std::sync::Arc;
@@ -942,6 +944,9 @@ impl Plugin for QueryPlugin {
         let searches = provider::Searches::default();
         // plocate's database, a names index of `/` (ADR-150, 4).
         app.names.register(ID, Arc::new(plocate::Index::default()));
+        // The system's own index, a hint for names where none answers.
+        #[cfg(any(windows, target_os = "macos"))]
+        app.hints.register(ID, Arc::new(system_index::Hint));
         app.register_provider(
             ID,
             Arc::new(QueryProvider::new(

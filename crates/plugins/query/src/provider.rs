@@ -2566,6 +2566,17 @@ impl Shared {
             self.rests_on(cancel, Some(rests_on));
             self.walked_without(cancel, None);
         } else {
+            // What the system's index names (`hints::NAME`: Windows
+            // Search, Spotlight), where nothing above answered, considered
+            // first; it proves nothing, and the walk goes on as it would
+            // have, skipping it.
+            if !answered && let Some(part) = q.hinted_name() {
+                let asked = (skwir_core::hints::NAME, part.as_str());
+                let (named, _) = self.hinted_by(asked, q, &below, cancel, &batcher, &deferred);
+                deferred.finish();
+                batcher.flush();
+                considered.extend(named);
+            }
             // Walked whole, as Enter's search answers it too: shown as
             // typed, Enter leaves it as it is (ADR-098).
             {
@@ -2928,19 +2939,34 @@ impl Shared {
         batcher: &Batcher<'_>,
         deferred: &Deferred<'_>,
     ) -> (HashSet<PathBuf>, bool) {
-        let mut hinted = HashSet::new();
         let (key, value) = if let Some(tag) = q.required_tag() {
             (skwir_core::entry::keys::TAGS, tag.to_owned())
         } else if let Some(content) = q.required_content() {
             (skwir_core::hints::CONTENT, content.as_regex())
         } else {
-            return (hinted, false);
+            return (HashSet::new(), false);
         };
+        self.hinted_by((key, &value), q, below, cancel, batcher, deferred)
+    }
+
+    /// The files the indexes name for `asked`, a key and its value below
+    /// the query's root, considered as the walk would have (`Reach`), and
+    /// returned for the walk to skip, with whether an index named any.
+    fn hinted_by(
+        &self,
+        (key, value): (&str, &str),
+        q: &Query,
+        below: &Below,
+        cancel: &CancelToken,
+        batcher: &Batcher<'_>,
+        deferred: &Deferred<'_>,
+    ) -> (HashSet<PathBuf>, bool) {
+        let mut hinted = HashSet::new();
         // Indexes know real paths; the walk goes through the root as typed.
         let Ok(real_root) = skwir_core::os_path::canonical(&q.root) else {
             return (hinted, false);
         };
-        let Some(paths) = self.ctx.hints.candidates(key, &value, &real_root, cancel) else {
+        let Some(paths) = self.ctx.hints.candidates(key, value, &real_root, cancel) else {
             return (hinted, false);
         };
         let started = Instant::now();
@@ -6302,6 +6328,85 @@ mod tests {
             .filter(|(name, _)| found.contains_key(name))
             .collect();
         assert_eq!(ranking, found, "the second run's ranking kept");
+    }
+
+    /// A stand-in for the system's index of names (`hints::NAME`): what it
+    /// names (real paths), noting each key and value it is asked.
+    struct SystemNamed {
+        named: Vec<PathBuf>,
+        asked: Arc<Mutex<Vec<(String, String)>>>,
+    }
+
+    impl skwir_core::hints::HintProvider for SystemNamed {
+        fn id(&self) -> &'static str {
+            "named"
+        }
+        fn candidates(
+            &self,
+            key: &str,
+            value: &str,
+            _: &Path,
+            _: &CancelToken,
+        ) -> Option<Vec<PathBuf>> {
+            self.asked.lock().push((key.to_owned(), value.to_owned()));
+            (key == skwir_core::hints::NAME).then(|| self.named.clone())
+        }
+    }
+
+    /// A search by name that no names index answers asks the system's
+    /// index for the longest part every match's name holds: what it names
+    /// is matched as any other file, one that does not match left out, and
+    /// the walk finds what it missed, each file once.
+    #[test]
+    fn a_search_by_name_considers_what_the_systems_index_names_then_walks() {
+        let tmp = home_tempdir();
+        let root = tmp.path().join(on_disk("it's \"bills\" é"));
+        std::fs::create_dir_all(root.join("below")).unwrap();
+        for name in [
+            "l'été invoice.pdf",
+            "below/an invoice é.pdf",
+            "invoice.txt",
+            "other.pdf",
+        ] {
+            std::fs::write(root.join(name), "x").unwrap();
+        }
+        let real = skwir_core::os_path::canonical(&root).unwrap();
+        let asked = Arc::default();
+        let hints = Arc::new(skwir_core::hints::Hints::default());
+        hints.register(
+            "test",
+            Arc::new(SystemNamed {
+                // Not the one below: the walk finds it.
+                named: ["l'été invoice.pdf", "invoice.txt", "other.pdf"]
+                    .iter()
+                    .map(|name| real.join(name))
+                    .collect(),
+                asked: Arc::clone(&asked),
+            }),
+        );
+        let (open, _) = open_hinted(&root, "name:*invoice*.pdf", Arc::default(), hints);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut found = Vec::new();
+        loop {
+            match open
+                .rx
+                .recv_deadline(deadline)
+                .expect("the search completes")
+            {
+                ListingEvent::Added(batch) => {
+                    found.extend(batch.iter().map(|e| e.name.to_string_lossy().into_owned()));
+                }
+                ListingEvent::Complete => break,
+                ListingEvent::Error(e) => panic!("{e}"),
+                _ => {}
+            }
+        }
+        found.sort();
+        assert_eq!(found, ["an invoice é.pdf", "l'été invoice.pdf"]);
+        assert_eq!(
+            *asked.lock(),
+            [(skwir_core::hints::NAME.to_owned(), "invoice".to_owned())]
+        );
     }
 
     /// A stand-in index of meaning ranking `ranked` (real paths) for any

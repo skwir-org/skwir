@@ -122,6 +122,8 @@ pub mod shell_environment;
 mod shell_link;
 pub mod shrink_job;
 pub mod system_icons;
+#[cfg(any(windows, target_os = "macos", test))]
+pub mod system_index;
 pub mod system_thumbs;
 pub mod thumb_providers;
 pub mod thumbnails;

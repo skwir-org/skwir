@@ -1918,6 +1918,31 @@ impl Query {
         }
     }
 
+    /// A part every match's name holds, for the system's index to hint
+    /// (`hints::NAME`): the longest run every match holds of the query's
+    /// name terms (`name_match::required_run`) when it is one, or of an
+    /// AND of terms, at least two characters; `None` where it has none.
+    /// What the index names is matched as any other file is.
+    pub fn hinted_name(&self) -> Option<String> {
+        fn name(e: &Expr) -> Option<&str> {
+            match e {
+                Expr::Term(Term::Name(p)) => Some(skwir_core::name_match::required_run(
+                    &p.text,
+                    p.matcher().is_glob(),
+                )),
+                _ => None,
+            }
+        }
+        let longest = match self.expr.as_ref()? {
+            Expr::And(items) => items
+                .iter()
+                .filter_map(name)
+                .max_by_key(|n| n.chars().count()),
+            e => name(e),
+        }?;
+        (longest.chars().count() >= 2).then(|| longest.to_owned())
+    }
+
     /// Every tag each match has: the query's `tag:` terms when it is one,
     /// or an AND of terms. A tag within one of them matches too, so a
     /// match has these, or a tag within them.

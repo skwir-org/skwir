@@ -20,6 +20,15 @@ use crate::cancel::CancelToken;
 /// whose text may match it (ADR-090).
 pub const CONTENT: &str = "content";
 
+/// The key of what a file is named: a hint's value is a part of the name
+/// every match holds, as typed (a name term's longest literal run), and an
+/// index names the files whose name holds it, case ignored. The system's
+/// own index answers it where it says nothing of how far it covers a
+/// folder (Windows Search, Spotlight): asked only where no names index
+/// answered (`names`), what it names is considered before the walk, which
+/// goes on as it would have.
+pub const NAME: &str = "name";
+
 /// The key of what files mean (`about:`, ADR-094): a hint's value is the
 /// text asked, and an index by meaning ranks the files it holds by how near
 /// their meaning is ([`HintProvider::scored`]), never naming every file

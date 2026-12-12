@@ -466,6 +466,31 @@ fn fold_class(class: &str) -> Cow<'_, str> {
     }
 }
 
+/// The longest run of a name term that every name it finds holds as
+/// written, its case aside: the term itself, or, for a glob
+/// ([`NameMatch::is_glob`]), its longest literal part outside the
+/// alternatives (`{a,b}` holds one of them, neither always), empty where it
+/// has none. What the system's index is asked for (`hints::NAME`): what it
+/// names is matched as any other file is.
+pub fn required_run(term: &str, glob: bool) -> &str {
+    if !glob {
+        return term;
+    }
+    let mut within = 0usize;
+    let mut longest = "";
+    for (literal, part) in glob_parts(term) {
+        match part {
+            "{" => within += 1,
+            "}" => within = within.saturating_sub(1),
+            _ if literal && within == 0 && part.chars().count() > longest.chars().count() => {
+                longest = part;
+            }
+            _ => {}
+        }
+    }
+    longest
+}
+
 /// `glob` in its parts, as globset reads it: runs of literal characters
 /// (`true`), and what is no literal (`false`): a wildcard, a class with
 /// its brackets, an escape with what it escapes, the braces and commas of
@@ -906,5 +931,21 @@ mod tests {
         ] {
             assert_eq!(fold_class(class), folded, "{class:?}");
         }
+    }
+
+    /// What every name a term finds holds: the term, or a glob's longest
+    /// literal part, never one of its alternatives, a class or an escape.
+    #[test]
+    fn a_term_holds_its_longest_run_outside_alternatives() {
+        fn run(term: &str) -> &str {
+            required_run(term, NameMatch::term(term, false).is_glob())
+        }
+        assert_eq!(run("l'été report"), "l'été report");
+        assert_eq!(run("*report*.pdf"), "report");
+        assert_eq!(run("a[bc]defg?h"), "defg");
+        assert_eq!(run("{invoices,receipts}*.pdf"), ".pdf");
+        assert_eq!(run("*{a,b}*"), "");
+        // Not a glob where it does not compile: as written.
+        assert_eq!(run("a[b"), "a[b");
     }
 }
