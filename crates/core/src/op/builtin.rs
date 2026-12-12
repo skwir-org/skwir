@@ -5095,7 +5095,13 @@ impl super::Effect for Delete {
         }
         let companions = ctx.companions().existing(&src);
         let mut removed = remove_recursive(&src);
-        if unlocked_in_mac_trash(&src, removed.as_ref().err().is_some_and(refused_by_lock)) {
+        // What a lock kept, of an item of a Mac's trash: unlocked only
+        // where the entry the step names is still there, and tried again.
+        if in_mac_trash(&src)
+            && removed.as_ref().err().is_some_and(refused_by_lock)
+            && ctx.resolve(&self.entry).is_ok_and(|again| again == src)
+            && unlocked(ctx, &src)
+        {
             removed = remove_recursive(&src);
         }
         removed.couldnt(|| not_all_deleted(&src))?;
@@ -5191,24 +5197,13 @@ impl Delete {
         } else {
             ctx.listed_before()
         };
-        let listed = only
-            .clone()
-            .unwrap_or_else(|| std::sync::Arc::new(tree.keys()));
-        ctx.begins_removing(std::sync::Arc::clone(&listed));
-        let mut failed = tree.remove(&holding, name, only.as_deref());
-        // What a lock kept, unlocked: of what the walk listed alone, walked
-        // again (the locks' change moves no look of it).
-        if unlocked_in_mac_trash(
-            &src,
-            failed
-                .as_ref()
-                .is_some_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied),
-        ) && let Ok(Walked::Listed(_, tree)) = Tree::walk(&holding, &src, name, &stop)
-            && tree.crossing().is_none()
-        {
-            failed = tree.remove(&holding, name, Some(&listed));
-        }
-        match failed {
+        ctx.begins_removing(
+            only.clone()
+                .unwrap_or_else(|| std::sync::Arc::new(tree.keys())),
+        );
+        // What a lock keeps of an item of a Mac's trash is unlocked as it
+        // is met, of what the walk listed alone.
+        match tree.remove(&holding, name, only.as_deref(), in_mac_trash(&src)) {
             None => {}
             // A folder it emptied, not found to be removed.
             Some(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -5240,18 +5235,25 @@ fn trashed(path: &Path) -> Option<StepStatus> {
         .then(|| conflict(in_the_trash_first(path)))
 }
 
-/// What a Mac's trash holds, deleted for good and `refused` for a lock
-/// (Finder's Locked), is unlocked, as Finder does once asked
-/// (`mac_trash::unlock`, ADR-165; Empty Trash asks of the items locked):
-/// only then, so that what holds no lock is walked once. Whether it was,
-/// for its removal to be tried again. Nothing elsewhere.
-fn unlocked_in_mac_trash(path: &Path, refused: bool) -> bool {
-    let unlocked =
-        refused && cfg!(target_os = "macos") && in_trash(path).is_some_and(|t| t.info.is_none());
-    if unlocked {
-        super::mac_trash::unlock(path);
-    }
-    unlocked
+/// Whether `path` is in a Mac's trash, an item or what one holds: what a
+/// lock (Finder's Locked) keeps there, deleted for good, is unlocked as
+/// Finder does once asked (ADR-165; Empty Trash asks of the items
+/// locked), only once a lock refuses it. Never elsewhere.
+fn in_mac_trash(path: &Path) -> bool {
+    cfg!(target_os = "macos") && in_trash(path).is_some_and(|t| t.info.is_none())
+}
+
+/// Unlock `path` and what it holds, of a Mac's trash, by descriptors from
+/// the folder holding it (`mac_trash::unlock`), until the step is
+/// cancelled. Whether it went through.
+fn unlocked(ctx: &StepContext, path: &Path) -> bool {
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+        return false;
+    };
+    let Ok(holding) = crate::fs::Dir::open(parent) else {
+        return false;
+    };
+    super::mac_trash::unlock(&holding, name, &|| ctx.check_cancelled().is_err())
 }
 
 /// Whether a removal stopped where its owner may not remove (a lock, a
@@ -7106,27 +7108,46 @@ mod tests {
     }
 
     /// An item of a Mac's trash deleted for good is unlocked where a lock
-    /// (Finder's Locked) refuses its removal, what it holds too.
+    /// (Finder's Locked) refuses its removal, what it holds too, a folder
+    /// locked included: as a step applies alone, and as a reviewed plan
+    /// (Empty Trash) removes what its walk listed.
     #[cfg(target_os = "macos")]
     #[test]
     fn a_macs_locked_item_is_unlocked_as_it_is_deleted_for_good() {
         let (tmp, ctx) = beside_rules();
         let trash = mac_trash_of(&tmp.path().join("volume"));
-        let item = trash.join("old project");
-        std::fs::create_dir_all(item.join("sub")).unwrap();
-        std::fs::write(item.join("sub/it's locked.txt"), "a").unwrap();
-        // Locked as Finder's Get Info locks it.
-        #[allow(clippy::disallowed_methods)] // a test, standing in for Finder
-        let status = std::process::Command::new("chflags")
-            .arg("uchg")
-            .arg(item.join("sub/it's locked.txt"))
-            .status()
-            .unwrap();
-        assert!(status.success());
+        // An item holding a locked file in a locked folder, locked as
+        // Finder's Get Info locks them.
+        let locked = |name: &str| {
+            let item = trash.join(name);
+            std::fs::create_dir_all(item.join("sub")).unwrap();
+            std::fs::write(item.join("sub/it's locked.txt"), "a").unwrap();
+            std::fs::write(item.join("b.txt"), "b").unwrap();
+            #[allow(clippy::disallowed_methods)] // a test, standing in for Finder
+            let status = std::process::Command::new("chflags")
+                .arg("uchg")
+                .arg(item.join("sub/it's locked.txt"))
+                .arg(item.join("sub"))
+                .status()
+                .unwrap();
+            assert!(status.success());
+            item
+        };
+        let item = locked("old project");
         let delete = Delete {
             entry: EntryRef::from_path(&item).unwrap(),
         };
         delete.apply(&ctx).unwrap();
+        assert!(!item.exists());
+
+        let item = locked("older project");
+        let holding = crate::fs::Dir::open(&trash).unwrap();
+        let name = item.file_name().unwrap();
+        let below = super::super::below::Below::of(&holding, &item, name, &|| false).unwrap();
+        let delete = Delete {
+            entry: EntryRef::from_path(&item).unwrap(),
+        };
+        delete.apply_as_seen(&ctx, &below).unwrap();
         assert!(!item.exists());
     }
 

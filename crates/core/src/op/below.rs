@@ -656,12 +656,17 @@ impl Tree {
     /// begun: nothing removed comes back. The first error met, if any:
     /// an entry gone already is none, a folder below too, the folder
     /// itself emptied and then not found to be removed (renamed or moved
-    /// meanwhile) is (`NotFound`).
+    /// meanwhile) is (`NotFound`). Where `unlock` says (an item of a Mac's
+    /// trash deleted for good), a listed entry a lock keeps is unlocked
+    /// through the descriptor of the folder holding it, and that folder
+    /// too where it is listed, then removed (`sys::Unlock`): no walk of
+    /// its own, and nothing unlisted touched.
     pub(crate) fn remove(
         self,
         parent: &Dir,
         name: &OsStr,
         only: Option<&std::collections::HashSet<u64>>,
+        unlock: bool,
     ) -> Option<io::Error> {
         struct Open {
             dir: Dir,
@@ -696,6 +701,13 @@ impl Tree {
         let mut fail = |error: io::Error| {
             failed.get_or_insert(error);
         };
+        // A lock refusing a removal, where `unlock` lets it: the entry
+        // unlocked, and the folder holding it where that is listed too.
+        let (both, entry_alone) = if unlock {
+            (super::sys::Unlock::Both, super::sys::Unlock::Entry)
+        } else {
+            (super::sys::Unlock::No, super::sys::Unlock::No)
+        };
         let root_folder = folders.first().copied();
         let mut stack = vec![Open {
             dir: root,
@@ -723,13 +735,14 @@ impl Tree {
                     // A folder below another program removed meanwhile is
                     // gone, as asked; the folder itself not found is not.
                     (Some(holding), Some(item)) => {
-                        super::sys::remove_listed(&holding.dir, &name_of(item), true, listed)
+                        super::sys::remove_listed(&holding.dir, &name_of(item), true, listed, both)
                             .or_else(|error| match error.kind() {
                                 io::ErrorKind::NotFound => Ok(false),
                                 _ => Err(error),
                             })
                     }
-                    _ => super::sys::remove_listed(parent, name, true, listed),
+                    // The folder holding it is none of what it removes.
+                    _ => super::sys::remove_listed(parent, name, true, listed, entry_alone),
                 };
                 if let Err(error) = removed {
                     fail(error);
@@ -752,7 +765,9 @@ impl Tree {
                         && !kept_by(&item)
                         && keyed(path, &entry, as_listed(lasts, now)) == item.look
                 };
-                if let Err(error) = super::sys::remove_listed(&open.dir, &entry, false, listed) {
+                if let Err(error) =
+                    super::sys::remove_listed(&open.dir, &entry, false, listed, both)
+                {
                     fail(error);
                 }
                 continue;
@@ -898,7 +913,7 @@ mod tests {
         let seen = below(&root);
         let (parent, tree) = listed(&root, seen);
         assert!(
-            tree.remove(&parent, root.file_name().unwrap(), None)
+            tree.remove(&parent, root.file_name().unwrap(), None, false)
                 .is_none()
         );
         assert!(!root.exists());
@@ -921,7 +936,7 @@ mod tests {
         std::fs::write(&beside, b"edited").unwrap();
         std::fs::rename(&beside, &files[5]).unwrap();
         let error = tree
-            .remove(&parent, root.file_name().unwrap(), None)
+            .remove(&parent, root.file_name().unwrap(), None, false)
             .expect("not all removed");
         assert_eq!(
             error.kind(),
@@ -988,7 +1003,7 @@ mod tests {
         }
         let (parent, tree) = listed(&root, below(&root));
         assert!(
-            tree.remove(&parent, root.file_name().unwrap(), None)
+            tree.remove(&parent, root.file_name().unwrap(), None, false)
                 .is_none()
         );
         assert!(!root.exists());
@@ -1189,7 +1204,7 @@ mod tests {
         let elsewhere = tmp.path().join("now here");
         std::fs::rename(&root, &elsewhere).unwrap();
         let error = tree
-            .remove(&parent, root.file_name().unwrap(), None)
+            .remove(&parent, root.file_name().unwrap(), None, false)
             .expect("not said removed");
         assert_eq!(error.kind(), std::io::ErrorKind::NotFound, "{error}");
         assert!(elsewhere.exists());

@@ -235,40 +235,59 @@ pub fn holding(item: &Path) -> Holding {
     }
 }
 
-/// Unlock `item` and what it holds, an item of a Mac's trash whose
-/// deletion for good a lock refused: the flags that keep their owner from
-/// removing them cleared ([`Holding::Locked`], `sys::unlock_entry`),
-/// links never followed. What cannot be read is left as it is: its
-/// removal says why. Nothing off a Mac.
-pub fn unlock(item: &Path) {
+/// Unlock the entry `name` of `parent` and what it holds, of a Mac's trash
+/// deleted for good once a lock refused it: the flags that keep their
+/// owner from removing them cleared ([`Holding::Locked`]), each through a
+/// descriptor of the folder holding it, opened from the one above, never
+/// through a link (`sys::unlock_at`); the folders held open are one a
+/// depth. What cannot be read is left as it is: its removal says why.
+/// Stops once `stop` says so. Whether it went through; never off a Mac.
+pub fn unlock(parent: &crate::fs::Dir, name: &OsStr, stop: &dyn Fn() -> bool) -> bool {
     #[cfg(target_os = "macos")]
     {
         use crate::entry::EntryKind;
-        // A folder, opened from the one holding it, never through a link.
-        let open = |path: &Path| {
-            let (up, name) = (path.parent()?, path.file_name()?);
-            crate::fs::Dir::open(up)
-                .and_then(|up| up.open_folder(name))
-                .ok()
+        use std::rc::Rc;
+        super::sys::unlock_at(parent, name);
+        let Ok(top) = parent.open_folder(name) else {
+            // A file, or a link: unlocked already.
+            return true;
         };
-        super::sys::unlock_entry(item);
-        let mut stack = vec![item.to_path_buf()];
-        while let Some(path) = stack.pop() {
-            let Some(names) = open(&path).and_then(|dir| dir.read().ok()) else {
-                continue;
+        // Each folder still to list, by the one holding it, open, and its
+        // name there.
+        let mut stack: Vec<(Rc<crate::fs::Dir>, OsString)> = Vec::new();
+        let list = |dir: Rc<crate::fs::Dir>, stack: &mut Vec<_>| -> bool {
+            let Ok(names) = dir.read() else {
+                return true;
             };
             for listed in names.flatten() {
-                let below = path.join(&listed.name);
-                super::sys::unlock_entry(&below);
+                if stop() {
+                    return false;
+                }
+                super::sys::unlock_at(&dir, &listed.name);
                 if listed.kind == EntryKind::Directory {
-                    stack.push(below);
+                    stack.push((Rc::clone(&dir), listed.name));
                 }
             }
+            true
+        };
+        if !list(Rc::new(top), &mut stack) {
+            return false;
         }
+        while let Some((holding, name)) = stack.pop() {
+            let Ok(dir) = holding.open_folder(&name) else {
+                continue;
+            };
+            drop(holding);
+            if !list(Rc::new(dir), &mut stack) {
+                return false;
+            }
+        }
+        true
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = item;
+        let _ = (parent, name, stop);
+        false
     }
 }
 

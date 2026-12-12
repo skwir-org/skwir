@@ -1065,11 +1065,15 @@ The trash plugin reads ([locations.md](locations.md)); the core acts.
   from.
 - A Mac's trash (ADR-165): what Skwir trashes is marked with where it
   came from (`mac_trash::MARK`, as `trashItemAtURL` returns, and again by
-  `ReturnPart`); a restore makes its folder again and removes the mark;
-  `InTrash::info` is `None`. Deleted for good, an item is unlocked first
-  (`mac_trash::unlock`); Empty Trash says the locked in its review and
-  leaves another user's (`mac_trash::holding`), and once Skwir deleted a
-  trash's last items, Finder's records there go too.
+  `ReturnPart` and `Untrashed` with where it came from, read before it
+  left); a restore keeps the file its item was (`Restore::id`), makes its
+  folder again and removes the mark; `InTrash::info` is `None`. Deleted
+  for good, an item is unlocked once a lock refuses it, through the
+  descriptor of the folder holding what is locked (`sys::Unlock`, in the
+  reviewed walk's removal; `mac_trash::unlock` where no walk listed it,
+  the entry resolved again first); Empty Trash says the locked in its
+  review and leaves another user's (`mac_trash::holding`), and once Skwir
+  deleted a trash's last items, Finder's records there go too.
 - Trash refuses files already in a trash at any depth (`op::in_trash`);
   moves within the trash apply only to a trashed folder's files.
 - Nothing is trashed or deleted whole where a drive or a remote is

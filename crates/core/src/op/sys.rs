@@ -707,12 +707,15 @@ pub(super) fn remove_at(
 /// of its own, opened never through a link, that deletes it
 /// (`fs::win::delete_held`: POSIX semantics, a read-only mark no
 /// refusal); where the volume refuses that (FAT, Wine), looked at so and
-/// then removed by its path, as [`remove_at`] removes it.
+/// then removed by its path, as [`remove_at`] removes it. Refused for a
+/// lock where `unlock` lets it ([`Unlock`], a Mac's), unlocked through
+/// the folder's descriptor and tried once again.
 pub(super) fn remove_listed(
     dir: &crate::fs::Dir,
     name: &std::ffi::OsStr,
     folder: bool,
     holds: impl FnOnce(&crate::fs::stat::Own) -> bool,
+    unlock: Unlock,
 ) -> io::Result<bool> {
     let gone = |error: io::Error| {
         if !folder && error.kind() == io::ErrorKind::NotFound {
@@ -726,11 +729,24 @@ pub(super) fn remove_listed(
         if !folder && !crate::fs::stat::own(dir, name).is_some_and(|now| holds(&now)) {
             return Ok(false);
         }
-        remove_at(dir, name, folder).map_or_else(gone, |()| Ok(true))
+        let unlocked = || {
+            // Both asked, never one skipped for the other.
+            let entry = unlock != Unlock::No && unlock_at(dir, name);
+            let holding = unlock == Unlock::Both && unlock_held(dir);
+            entry || holding
+        };
+        match remove_at(dir, name, folder) {
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied && unlocked() => {
+                remove_at(dir, name, folder)
+            }
+            removed => removed,
+        }
+        .map_or_else(gone, |()| Ok(true))
     }
     #[cfg(windows)]
     {
         use crate::fs::win::{Held, delete_held};
+        let _ = unlock;
         let path = dir
             .path_to(name)
             .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
@@ -1133,24 +1149,89 @@ pub(super) fn held(path: &Path) -> Option<(bool, bool)> {
     }
 }
 
-/// The entry `path`, never followed, unlocked on a Mac: the locks [`held`]
-/// says cleared (`mac_trash::unlock`, a Mac's alone).
-#[cfg(target_os = "macos")]
-pub(super) fn unlock_entry(path: &Path) {
-    use std::os::macos::fs::MetadataExt as _;
-    let Ok(meta) = std::fs::symlink_metadata(path) else {
-        return;
-    };
-    let flags = meta.st_flags();
-    if flags & LOCKS != 0
-        && let Ok(c) = std::ffi::CString::new(path.as_os_str().as_encoded_bytes())
+/// What a removal a lock refused may unlock to try it again: an item of a
+/// Mac's trash deleted for good, as Finder does once asked (ADR-165).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Unlock {
+    /// Nothing: a lock refuses.
+    No,
+    /// The entry removed alone (the folder holding it is not removed).
+    Entry,
+    /// The entry and the folder holding it, removed too.
+    Both,
+}
+
+/// Unlock the entry `name` of the folder `dir` holds open, never
+/// followed, on a Mac: the locks [`held`] says cleared through a
+/// descriptor of its own, checked to be the entry stat-ed. A pipe, a
+/// socket or a device is never opened: it stays locked, and its removal
+/// says why. Whether a lock was cleared; never off a Mac.
+#[cfg(unix)] // Windows' removal unmarks what is read-only alone (`remove_at`).
+pub(super) fn unlock_at(dir: &crate::fs::Dir, name: &std::ffi::OsStr) -> bool {
+    #[cfg(target_os = "macos")]
     {
-        // SAFETY: a NUL-terminated path; the call reads it alone.
-        #[allow(unsafe_code)]
-        unsafe {
-            libc::lchflags(c.as_ptr(), flags & !LOCKS);
+        use rustix::fs::{AtFlags, FileType, Mode, OFlags};
+        use std::os::fd::AsFd as _;
+        let Ok(st) = rustix::fs::statat(dir.fd(), name, AtFlags::SYMLINK_NOFOLLOW) else {
+            return false;
+        };
+        if st.st_flags & LOCKS == 0 {
+            return false;
         }
+        let how = match FileType::from_raw_mode(st.st_mode) {
+            FileType::Directory => OFlags::DIRECTORY | OFlags::NOFOLLOW,
+            FileType::RegularFile => OFlags::NOFOLLOW | OFlags::NONBLOCK,
+            // The link itself.
+            FileType::Symlink => OFlags::SYMLINK,
+            _ => return false,
+        };
+        let Ok(fd) = rustix::fs::openat(
+            dir.fd(),
+            name,
+            OFlags::RDONLY | OFlags::CLOEXEC | how,
+            Mode::empty(),
+        ) else {
+            return false;
+        };
+        unlock_fd(fd.as_fd(), Some((st.st_dev, st.st_ino)))
     }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (dir, name);
+        false
+    }
+}
+
+/// Unlock the folder `dir` holds open itself, on a Mac ([`unlock_at`]).
+/// Whether a lock was cleared; never off a Mac.
+#[cfg(unix)] // Windows' removal unmarks what is read-only alone (`remove_at`).
+pub(super) fn unlock_held(dir: &crate::fs::Dir) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        unlock_fd(dir.fd(), None)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = dir;
+        false
+    }
+}
+
+/// The locks of what `fd` holds cleared, where it is the file `was`
+/// names (device and number) when one is given.
+#[cfg(target_os = "macos")]
+fn unlock_fd(fd: std::os::fd::BorrowedFd<'_>, was: Option<(i32, u64)>) -> bool {
+    use std::os::fd::AsRawFd as _;
+    let Ok(st) = rustix::fs::fstat(fd) else {
+        return false;
+    };
+    if was.is_some_and(|was| was != (st.st_dev, st.st_ino)) || st.st_flags & LOCKS == 0 {
+        return false;
+    }
+    // SAFETY: a descriptor held open for the call; it reads nothing else.
+    #[allow(unsafe_code)]
+    let cleared = unsafe { libc::fchflags(fd.as_raw_fd(), st.st_flags & !LOCKS) };
+    cleared == 0
 }
 
 /// What a change of access (`access.rs`, ADR-058) asks of the system: what
