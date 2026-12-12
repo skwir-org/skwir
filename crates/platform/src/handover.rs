@@ -2412,11 +2412,10 @@ mod pipe {
     }
 
     /// The process serving `connected`, where it is this user's in this
-    /// session. Who runs it is asked, not whose the pipe is (its owner):
-    /// Wine makes that the user's primary group, Windows the
-    /// Administrators group for a user running elevated, while the
-    /// process's own user is the user in both; another user's process
-    /// cannot be opened to ask.
+    /// session and the pipe is the user's own (its owner, which
+    /// `windows::pipe::Private` names: a process's number alone another
+    /// account's pipe can outlive, `windows::pipe::served_by_this_user`);
+    /// another user's process cannot be opened to ask.
     pub(super) fn our_server(connected: &File) -> Option<u32> {
         let (mut ours, mut theirs, mut server) = (0u32, 0u32, 0u32);
         // SAFETY: this process's id, the pipe just opened, and out values.
@@ -2426,7 +2425,11 @@ mod pipe {
                 && GetNamedPipeServerProcessId(connected.as_raw_handle(), &raw mut server) != 0
         };
         let user = crate::windows::user_sid();
-        (known && theirs == ours && user.is_some() && crate::windows::process_user(server) == user)
+        (known
+            && theirs == ours
+            && user.is_some()
+            && crate::windows::pipe::owned_by_this_user(connected)
+            && crate::windows::process_user(server) == user)
             .then_some(server)
     }
 

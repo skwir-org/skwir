@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, LocalFree};
 use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
-use windows_sys::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser};
+use windows_sys::Win32::Security::{GetTokenInformation, PSID, TOKEN_QUERY, TOKEN_USER, TokenUser};
 use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -97,10 +97,16 @@ pub(crate) fn token_sid(token: HANDLE) -> Option<String> {
     // SAFETY: the system wrote a TOKEN_USER at the buffer's start, whose
     // SID points into the same buffer, alive for this function.
     let user = unsafe { &*buffer.as_ptr().cast::<TOKEN_USER>() };
+    sid_text(user.User.Sid)
+}
+
+/// `sid` as Windows writes it (`S-1-5-21-…`). `sid` must point at a SID
+/// alive for the call.
+fn sid_text(sid: PSID) -> Option<String> {
     let mut text: *mut u16 = std::ptr::null_mut();
-    // SAFETY: a SID from the token, and an out pointer the system fills
+    // SAFETY: a SID the caller holds, and an out pointer the system fills
     // with a string it allocated.
-    if unsafe { ConvertSidToStringSidW(user.User.Sid, &raw mut text) } == 0 {
+    if unsafe { ConvertSidToStringSidW(sid, &raw mut text) } == 0 {
         return None;
     }
     let mut len = 0;
@@ -552,9 +558,10 @@ pub fn hold(pids: &[u32], held: bool) {
 }
 
 /// Named pipes only the user opens (`crate::askpass`, the handover, the
-/// control channel's): each instance made with a DACL naming the user
-/// alone, local clients alone; and a client that says nothing on a pipe
-/// before it knows the user's own process serves it.
+/// control channel's): each instance made owned by the user, with a DACL
+/// naming the user alone, local clients alone; and a client that says
+/// nothing on a pipe before it knows the pipe is the user's and the
+/// user's own process serves it.
 pub mod pipe {
     use std::ffi::OsStr;
     use std::io;
@@ -562,12 +569,15 @@ pub mod pipe {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 
     use windows_sys::Win32::Foundation::{
-        ERROR_PIPE_CONNECTED, GetLastError, INVALID_HANDLE_VALUE, LocalFree,
+        ERROR_PIPE_CONNECTED, ERROR_SUCCESS, GetLastError, INVALID_HANDLE_VALUE, LocalFree,
     };
     use windows_sys::Win32::Security::Authorization::{
-        ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+        ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo, SDDL_REVISION_1,
+        SE_KERNEL_OBJECT,
     };
-    use windows_sys::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
+    use windows_sys::Win32::Security::{
+        OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES,
+    };
     use windows_sys::Win32::Storage::FileSystem::{
         FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX,
     };
@@ -579,11 +589,16 @@ pub mod pipe {
     /// The size of each way's buffer: a frame of a question or an answer.
     const BUFFER: u32 = 64 * 1024;
 
-    /// What makes a pipe the user's alone: a protected DACL whose one
-    /// entry gives the user all access, as the `SECURITY_ATTRIBUTES` a
-    /// pipe is made with ([`instance`], or tokio's
-    /// `ServerOptions::create_with_security_attributes_raw`). Freed when
-    /// dropped.
+    /// What makes a pipe the user's alone: the user as its owner, and a
+    /// protected DACL whose one entry gives the user all access, as the
+    /// `SECURITY_ATTRIBUTES` a pipe is made with ([`instance`], or
+    /// tokio's `ServerOptions::create_with_security_attributes_raw`).
+    /// Freed when dropped.
+    ///
+    /// The owner is named rather than left to the system, whose default
+    /// is the Administrators group for a user running elevated (Wine's,
+    /// the user's primary group): named, a client finds the user's pipes
+    /// owned by the user wherever they run ([`owned_by_this_user`]).
     pub struct Private {
         descriptor: PSECURITY_DESCRIPTOR,
         attributes: SECURITY_ATTRIBUTES,
@@ -602,12 +617,19 @@ pub mod pipe {
                     note = "Why a private channel for scripts and agents cannot be made: Windows did not name the user it is for."
                 ))
             })?;
-            // Protected, its one entry the user's: all access, for them
-            // alone.
-            let sddl: Vec<u16> = format!("D:P(A;;GA;;;{sid})")
-                .encode_utf16()
-                .chain([0])
-                .collect();
+            // Owned by the user, and protected, its one entry the user's:
+            // all access, for them alone. Anyone may name themselves owner
+            // of what they make.
+            Self::of(&format!("O:{sid}D:P(A;;GA;;;{sid})"))
+        }
+
+        /// The descriptor `sddl` writes: [`Private::new`]'s, or one a
+        /// test makes a pipe with as another account's would be.
+        ///
+        /// # Errors
+        /// When `sddl` describes no descriptor.
+        pub fn of(sddl: &str) -> io::Result<Self> {
+            let sddl: Vec<u16> = sddl.encode_utf16().chain([0]).collect();
             let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
             // SAFETY: a NUL-terminated SDDL string, and an out pointer the
             // system fills with a descriptor it allocated; no size asked.
@@ -647,19 +669,62 @@ pub mod pipe {
         }
     }
 
-    /// Whether the process serving `pipe`, a client's end just opened,
-    /// runs as this user. Anyone may make a pipe of a name not taken, so
-    /// a client says nothing on one before it knows. Who runs the server
-    /// is asked, not whose the pipe is (its owner): Wine makes that the
-    /// user's primary group, Windows the Administrators group for a user
-    /// running elevated; another user's process cannot be opened to ask.
+    /// Whether `pipe`, a client's end just opened, is the user's: owned
+    /// by this user, and served by a process that runs as this user.
+    /// Anyone may make a pipe of a name not taken, so a client says
+    /// nothing on one before it knows.
+    ///
+    /// Both are asked. The process alone is not proof: its number is the
+    /// one the pipe's maker had, and another account's pipe outlives its
+    /// maker in a process it handed the pipe to, its number free for one
+    /// of the user's to take. The owner is: whoever makes an object owns
+    /// it, as their account or a group their token lets own, and naming
+    /// another account owner takes a privilege an administrator alone
+    /// holds (`SeRestorePrivilege`).
     pub fn served_by_this_user(pipe: &impl AsRawHandle) -> bool {
         let mut server = 0u32;
         // SAFETY: an open pipe's handle, and an out value.
         let known =
             unsafe { GetNamedPipeServerProcessId(pipe.as_raw_handle(), &raw mut server) } != 0;
         let user = super::user_sid();
-        known && user.is_some() && super::process_user(server) == user
+        known && user.is_some() && owned_by_this_user(pipe) && super::process_user(server) == user
+    }
+
+    /// Whether this user owns `pipe`, a client's end just opened (read
+    /// access lets it ask): the owner [`Private`] names. A pipe the
+    /// system gave its default owner (one an older Skwir made elevated,
+    /// owned by the Administrators group) is not taken for the user's.
+    pub fn owned_by_this_user(pipe: &impl AsRawHandle) -> bool {
+        let mut owner: PSID = std::ptr::null_mut();
+        let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+        // SAFETY: an open pipe's handle, out pointers for the owner and
+        // the descriptor it points into, which the system allocates; the
+        // others not asked.
+        let read = unsafe {
+            GetSecurityInfo(
+                pipe.as_raw_handle(),
+                SE_KERNEL_OBJECT,
+                OWNER_SECURITY_INFORMATION,
+                &raw mut owner,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                &raw mut descriptor,
+            )
+        };
+        if read != ERROR_SUCCESS {
+            return false;
+        }
+        let named = if owner.is_null() {
+            None
+        } else {
+            super::sid_text(owner)
+        };
+        // SAFETY: the descriptor the system allocated, which `owner`
+        // pointed into, freed once, after its last use.
+        unsafe { LocalFree(descriptor) };
+        let user = super::user_sid();
+        user.is_some() && named == user
     }
 
     /// A new instance of the pipe `name` (`\\.\pipe\…`), waiting for a
@@ -669,7 +734,15 @@ pub mod pipe {
     /// # Errors
     /// When Windows will not say who the user is, or makes no pipe.
     pub fn instance(name: &OsStr, first: bool) -> io::Result<OwnedHandle> {
-        let mut private = Private::new()?;
+        instance_as(name, first, Private::new()?)
+    }
+
+    /// [`instance`], made with the descriptor `private` holds.
+    pub(super) fn instance_as(
+        name: &OsStr,
+        first: bool,
+        mut private: Private,
+    ) -> io::Result<OwnedHandle> {
         let wide: Vec<u16> = name.encode_wide().chain([0]).collect();
         let alone = if first {
             FILE_FLAG_FIRST_PIPE_INSTANCE
@@ -1358,6 +1431,108 @@ mod tests {
         assert_eq!(process_runs(std::process::id()), Some(true));
         // Read, so not locked (Wine has no BitLocker: it says so of none).
         assert!(!drive_locked(Path::new("C:\\")));
+    }
+
+    /// What Windows keeps of `pipe`'s security, as SDDL: its owner and
+    /// its DACL.
+    fn security_of(pipe: &impl std::os::windows::io::AsRawHandle) -> String {
+        use windows_sys::Win32::Security::Authorization::{
+            ConvertSecurityDescriptorToStringSecurityDescriptorW, GetSecurityInfo, SE_KERNEL_OBJECT,
+        };
+        use windows_sys::Win32::Security::{
+            DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
+        };
+        let asked = OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;
+        let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+        // SAFETY: an open handle, and an out pointer for a descriptor the
+        // system allocates; nothing else asked.
+        let read = unsafe {
+            GetSecurityInfo(
+                pipe.as_raw_handle(),
+                SE_KERNEL_OBJECT,
+                asked,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                &raw mut descriptor,
+            )
+        };
+        assert_eq!(read, 0, "the pipe's security read");
+        let mut text: *mut u16 = std::ptr::null_mut();
+        // SAFETY: the descriptor just read, and an out pointer for a
+        // string the system allocates.
+        let written = unsafe {
+            ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                descriptor,
+                1,
+                asked,
+                &raw mut text,
+                std::ptr::null_mut(),
+            )
+        };
+        assert_ne!(written, 0, "written as SDDL");
+        let mut len = 0;
+        // SAFETY: a NUL-terminated string: read up to the NUL.
+        while unsafe { *text.add(len) } != 0 {
+            len += 1;
+        }
+        // SAFETY: `len` units before the NUL.
+        let sddl = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(text, len) });
+        // SAFETY: what the system allocated, each freed once.
+        unsafe {
+            LocalFree(text.cast());
+            LocalFree(descriptor);
+        }
+        sddl
+    }
+
+    /// A pipe of the name, opened as a client.
+    fn client_of(name: &std::ffi::OsStr) -> std::fs::File {
+        std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(name)
+            .expect("the pipe opened")
+    }
+
+    /// The user's pipes are owned by the user, their one entry the user's,
+    /// and found the user's by a client; a pipe owned by another is not,
+    /// though this user's process serves it (as another account's would
+    /// seem, its maker gone and its number taken by one of the user's).
+    #[test]
+    fn a_pipe_is_the_user_s_by_its_owner_as_well_as_its_server() {
+        let sid = user_sid().expect("the user's SID");
+        let name =
+            std::ffi::OsString::from(format!(r"\\.\pipe\skwir-owned-test-{}", std::process::id()));
+        let _first = pipe::instance(&name, true).expect("the user's pipe");
+        let client = client_of(&name);
+        let sddl = security_of(&client);
+        assert!(sddl.starts_with(&format!("O:{sid}D:P(")), "{sddl}");
+        assert_eq!(sddl.matches('(').count(), 1, "one entry: {sddl}");
+        assert!(sddl.ends_with(&format!(";;;{sid})")), "{sddl}");
+        assert!(pipe::owned_by_this_user(&client));
+        assert!(pipe::served_by_this_user(&client));
+
+        // Owned by the Users group, made by this process: Windows refuses
+        // to make it (only an administrator names another owner), Wine
+        // makes it.
+        let other = std::ffi::OsString::from(format!(
+            r"\\.\pipe\skwir-owned-test-other-{}",
+            std::process::id()
+        ));
+        let descriptor = pipe::Private::of(&format!("O:BUD:P(A;;GA;;;{sid})")).unwrap();
+        let Ok(_theirs) = pipe::instance_as(&other, true, descriptor) else {
+            eprintln!("Windows makes no pipe owned by another: the owner is proof");
+            return;
+        };
+        let client = client_of(&other);
+        assert!(
+            !pipe::owned_by_this_user(&client),
+            "{}",
+            security_of(&client)
+        );
+        assert!(!pipe::served_by_this_user(&client));
     }
 
     /// BitLocker's two answers for a drive locked; any other failure (an
