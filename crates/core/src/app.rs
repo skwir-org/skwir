@@ -6968,20 +6968,26 @@ mod builtin {
                 // A mount point itself stays a trash step, which refuses
                 // it in words (`Trash`'s check): never a deletion that would
                 // reach into the server.
-                // An entry of the folder the pane lists is told where that
-                // folder is, as the system resolved it once opened
-                // (`OpenLocation::holds`, in memory): one reached through a
-                // link into a remote (`~/tablet`) is the remote's. Any
-                // other by its path: its step's check says what it is.
-                let listed = app
-                    .with_open(app.pane_or_active(a.pane), |p| {
-                        p.location().and_then(Location::path)
-                    })
-                    .and_then(|(open, shown)| Some((shown?, open.holds()?)));
-                let real = |e: &EntryRef| match (&listed, e.path.parent(), e.path.file_name()) {
-                    (Some((shown, held)), Some(folder), Some(name)) if folder == shown => {
-                        held.join(name)
-                    }
+                // An entry of a folder the pane holds open (the one it
+                // shows, those kept beside it, those opened in place) is
+                // told where that folder is, as the system resolved it once
+                // opened (`OpenLocation::holds`, in memory): one reached
+                // through a link into a remote (`~/tablet`) is the
+                // remote's. Any other by its path (a search's hit, an
+                // agent's path elsewhere): its step's check says what it
+                // is.
+                let pane = app.pane_or_active(a.pane);
+                let opened = (app.workspace.read().pane(pane))
+                    .map(crate::workspace::Pane::held_open)
+                    .unwrap_or_default();
+                let held: HashMap<PathBuf, PathBuf> = opened
+                    .iter()
+                    .filter_map(|open| Some((open.location().path()?, open.holds()?)))
+                    .collect();
+                let real = |e: &EntryRef| match (e.path.parent(), e.path.file_name()) {
+                    (Some(folder), Some(name)) => held
+                        .get(folder)
+                        .map_or_else(|| e.path.clone(), |held| held.join(name)),
                     _ => e.path.clone(),
                 };
                 let without = |e: &EntryRef| {
@@ -7898,6 +7904,26 @@ mod tests {
         assert_eq!(top.steps[0].kind(), "trash", "the mount point itself");
         let link = trash(&root, &tablet);
         assert_eq!(link.steps[0].kind(), "trash", "the link is this machine's");
+        // An entry of a folder the pane keeps open beside the one it shows
+        // (a column, a folder opened in place) is told where that one is.
+        app.keep_locations(pane, &[Location::from_path(&tablet)]);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let held = || {
+            let opened = (app.workspace.read().pane(pane))
+                .map(crate::workspace::Pane::held_open)
+                .unwrap_or_default();
+            opened.iter().any(|o| o.holds().as_ref() == Some(&point))
+        };
+        while !held() && std::time::Instant::now() < deadline {
+            app.pump();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let args =
+            serde_json::json!({ "entries": [tablet.join("l'été far.txt").to_string_lossy()] });
+        let Ok(Outcome::Plan(kept)) = app.dispatch(&Invocation::with_args("trash", &args)) else {
+            panic!("expected a plan");
+        };
+        assert_eq!(kept.steps[0].kind(), "delete", "kept beside: the remote's");
     }
 
     /// A remote folder is kept by its address (ADR-077): what the sidebar
