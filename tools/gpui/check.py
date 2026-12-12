@@ -7,7 +7,9 @@ its own), so gpui's dev dependencies stay out of Skwir's.
 
 The text, list, scrolling and key tests need no GPU; gpui_wgpu's atlas and
 renderer tests ask wgpu for any adapter (lavapipe will do). On a Mac (the
-full workflow's Mac job) gpui_macos's pasteboard tests run too. gpui's library
+full workflow's Mac job) gpui_macos's pasteboard tests run too; on Windows
+(its Windows job) gpui_windows's clipboard and promised files tests, which
+`check-windows.sh` runs under Wine. gpui's library
 tests embed two of Zed's fonts, which the vendored crates leave out: they are
 fetched once from Zed's repository at the vendored commit, into
 ~/.cache/skwir-tests. A variable font's weights (0045) are tried with Inter's,
@@ -125,6 +127,12 @@ if sys.platform == "darwin":
     # (`--nocapture`): whether they are served lazily waits for that number
     # (ADR-062).
     RUNS.append(("gpui_macos", [], ["pasteboard", "--nocapture"]))
+if sys.platform == "win32":
+    # The clipboard (0099) and files dropped that another program writes
+    # (0096) on a real Windows: under Wine, OLE's clipboard tells no other
+    # application that a cut was pasted (ADR-062).
+    RUNS.append(("gpui_windows", ["--features", "test-support"],
+                 ["clipboard_files", "promised_files"]))
 
 
 def fonts(commit):
@@ -192,8 +200,8 @@ def main():
         ]
         print("+", " ".join(command), flush=True)
         # A C object of a test dependency (alloca, by criterion) is built with
-        # LTO, which mold cannot link.
-        env = {**os.environ, "CFLAGS": "-fno-lto"}
+        # LTO, which mold cannot link. MSVC's compiler takes no such flag.
+        env = {**os.environ, **({} if sys.platform == "win32" else {"CFLAGS": "-fno-lto"})}
         if subprocess.run(command, env=env).returncode != 0:
             failed.append(crate)
     sys.exit(f"failed: {', '.join(failed)}" if failed else 0)

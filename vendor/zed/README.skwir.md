@@ -35,7 +35,10 @@ same modules:
 `just gpui-check-windows` runs gpui_windows's tests of the mesh pass, of
 virtual files written where dropped (0096) and of files on the clipboard
 (0099) under Wine, built for Windows from the same copy
-(`tools/gpui/check-windows.sh`).
+(`tools/gpui/check-windows.sh`). The full workflow's Windows job runs those
+of promised files and of the clipboard on a real Windows (`check.py
+gpui_windows`), its Mac job gpui_macos's pasteboard tests (`check.py
+gpui_macos`).
 Wine's Direct3D 11 draws on OpenGL, through Mesa's llvmpipe on an Xvfb of
 its own.
 
@@ -2462,10 +2465,12 @@ no file reads as none; 50,000 names read back within seconds, by
 files the platform put there stay once it is dropped. Another reads a
 drag's 50,000 names, an unpaired surrogate among them, within seconds. The
 last reads blocks of both forms, cut short and padded. They run under Wine
-(`just gpui-check-windows`); gpui's tests are not run on a real Windows
-(the full workflow's Windows job runs the workspace's), so what Wine cannot
-answer (another application told "Paste Succeeded" through OLE, Explorer
-pasting Skwir's cut) is checked by reading Microsoft's documentation.
+(`just gpui-check-windows`), and on a real Windows in the full workflow's
+Windows job (`check.py gpui_windows`, added 2026-12-12, not yet run
+there), which alone tells another application "Paste Succeeded" through
+OLE (this test's thread and the platform's, apartments apart). Explorer
+pasting Skwir's cut, and Skwir Explorer's, are not tried: read from
+Microsoft's documentation.
 
 ### 0100: Files on the clipboard, macOS
 

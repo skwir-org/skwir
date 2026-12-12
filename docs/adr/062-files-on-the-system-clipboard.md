@@ -114,8 +114,10 @@ Status: accepted, 2026-10-16. Built on Linux (X11 and Wayland). Amended
    - As Skwir ends, the files it put there stay, as data of their own
      (`OleFlushClipboard`), as Explorer's do.
    Wine answers all but telling another application (its clipboard
-   object takes nothing said to it); gpui's tests run under Wine alone,
-   so Explorer's side is read from Microsoft's documentation, not tried.
+   object takes nothing said to it); the full workflow's Windows job
+   runs gpui's clipboard tests on a real Windows, where a thread of the
+   test tells the platform's. Explorer's side is read from Microsoft's
+   documentation, not tried.
 
 ## Consequences
 

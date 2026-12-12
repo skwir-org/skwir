@@ -264,7 +264,7 @@ How the cells were read:
 | Drag files out to other programs | built | compiled only | missing (silent) | gpui patches 0001, 0092 | Linux: Wayland only, X11 hands none out (silent) |
 | Drop files from other programs | built | compiled only | compiled only | `ui/src/dnd.rs` | |
 | Promised drops (Ark, file promises, virtual files) | built | compiled only | compiled only | gpui 0093–0096; ADR-161 | Windows: the writer ran under Wine |
-| Files on the system clipboard | built | compiled only | built | `ui/src/clipboard.rs`; gpui 0024, 0099, 0100; ADR-062 | Windows: a cut pasted ends both ways ("Paste Succeeded", 2026-12-12); gpui's round trip under Wine, which tells no other application, Explorer untried; Mac: Finder says no cut, a cut is Skwir's own |
+| Files on the system clipboard | built | compiled only | built | `ui/src/clipboard.rs`; gpui 0024, 0099, 0100; ADR-062 | Windows: a cut pasted ends both ways ("Paste Succeeded", 2026-12-12); gpui's round trip under Wine, which tells no other application, and on the Windows runner (added 2026-12-12, not yet run), Explorer untried; Mac: Finder says no cut, a cut is Skwir's own |
 | Screen kept awake (slideshow, film) | built | missing (silent) | compiled only | gpui patch 0023 | |
 | Screen reader | built | compiled only | compiled only | AccessKit in gpui | |
 | Several windows | built | compiled only | compiled only | `ui/src/finishing.rs`; ADR-122 | Mac: `macos-reveal` opens them, unchecked |
@@ -1090,9 +1090,11 @@ Left:
   their files on a worker, one to a file deleted said gone. gpui's round trip runs under Wine (`just
   gpui-check-windows`), "Paste Succeeded" said on Skwir's object
   included; telling another application cannot be tried there (Wine's
-  clipboard object takes nothing said to it), and gpui's tests run on no
-  real Windows: Explorer pasting Skwir's files, and Skwir Explorer's, are
-  untried, read from Microsoft's documentation. The Mac's is compiled
+  clipboard object takes nothing said to it): the full workflow's Windows
+  job runs gpui's clipboard tests on a real Windows (`check.py
+  gpui_windows`, added 2026-12-12, not yet run there). Explorer pasting
+  Skwir's files, and Skwir Explorer's, are untried, read from Microsoft's
+  documentation. The Mac's is compiled
   only here; the full workflow's Mac job runs gpui's pasteboard tests
   (`check.py gpui_macos`, added 2026-12-12, not yet run there) and says
   how long 100,000 files take to be written: whether a Mac's items are
