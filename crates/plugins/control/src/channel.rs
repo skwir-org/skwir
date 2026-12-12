@@ -86,6 +86,33 @@ impl std::fmt::Display for NotTheUsers {
 #[cfg(windows)]
 impl std::error::Error for NotTheUsers {}
 
+/// Why the channel is not reached, or not listened on: a pipe of its name
+/// is there and stays busy (Windows), a window of the user's that hangs
+/// or another account keeping its one instance; which, no one can tell.
+/// Never taken for no window: `skwir cmd` does not run the command
+/// without it.
+#[cfg(windows)]
+#[derive(Debug)]
+pub struct NotAnswering;
+
+#[cfg(windows)]
+impl std::fmt::Display for NotAnswering {
+    /// Its words: English, but in the reader's language while an error's
+    /// chain is said (`Words::of_error`).
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(
+            &skwir_core::words!(
+                control_not_answering = "the channel for agents and scripts does not answer",
+                note = "An error read by scripts and agents, and in a notice after 'Agents and scripts cannot listen:': on Windows, the channel's named pipe is there but stays busy, a window that hangs or another user account keeping it. In lower case."
+            ),
+            f,
+        )
+    }
+}
+
+#[cfg(windows)]
+impl std::error::Error for NotAnswering {}
+
 #[cfg(unix)]
 mod imp {
     use std::os::unix::fs::PermissionsExt as _;
@@ -166,7 +193,7 @@ mod imp {
         ClientOptions, NamedPipeClient, NamedPipeServer, ServerOptions,
     };
 
-    use super::{Address, NotListening, NotTheUsers};
+    use super::{Address, NotAnswering, NotListening, NotTheUsers};
 
     pub type Stream = NamedPipeServer;
 
@@ -202,8 +229,10 @@ mod imp {
     }
 
     /// Listen at `address`. `None` when another skwir of the user's has
-    /// the pipe; refused when another account made it first. A pipe gone
-    /// between the two questions (the other skwir quit) is made again.
+    /// the pipe; refused when another account made it first, or when the
+    /// pipe stays busy (`NotAnswering`: a window of the user's that
+    /// hangs is not said to be another account's). A pipe gone between
+    /// the two questions (the other skwir quit) is made again.
     pub fn listen(address: &Address) -> anyhow::Result<Option<Listener>> {
         let name = address.0.clone().into_os_string();
         let mut again = true;
@@ -214,6 +243,7 @@ mod imp {
                     match holder(&name) {
                         Holder::User => return Ok(None),
                         Holder::Gone if again => again = false,
+                        Holder::Busy => return Err(NotAnswering.into()),
                         Holder::Gone | Holder::Other => return Err(NotTheUsers.into()),
                     }
                 }
@@ -226,8 +256,11 @@ mod imp {
     enum Holder {
         /// A process of the user's serves it: another skwir's window.
         User,
-        /// Another account: it served, refused or kept busy.
+        /// Another account: it served or refused.
         Other,
+        /// Nobody: busy past [`PROBE_PATIENCE`], a window of the user's
+        /// that hangs or another account keeping its one instance.
+        Busy,
         /// Nobody any more.
         Gone,
     }
@@ -236,21 +269,21 @@ mod imp {
     /// window serving it takes for a client gone at once. Busy, it is
     /// asked again: a window that listens has its next instance ready
     /// but for a moment after each client, so one busy for
-    /// [`PROBE_PATIENCE`] is no window's. Refused, it is another
+    /// [`PROBE_PATIENCE`] does not answer. Refused, it is another
     /// account's: the user's own lets the user in.
     fn holder(name: &OsStr) -> Holder {
         let deadline = std::time::Instant::now() + PROBE_PATIENCE;
         loop {
             match ClientOptions::new().open(name) {
                 Ok(pipe) if served_by_this_user(&pipe) => return Holder::User,
-                Err(error)
-                    if error.raw_os_error() == Some(PIPE_BUSY)
-                        && std::time::Instant::now() < deadline =>
-                {
+                Err(error) if error.raw_os_error() == Some(PIPE_BUSY) => {
+                    if std::time::Instant::now() >= deadline {
+                        return Holder::Busy;
+                    }
                     std::thread::sleep(std::time::Duration::from_millis(20));
                 }
                 Err(error) if error.raw_os_error() == Some(NOT_FOUND) => return Holder::Gone,
-                // Served by another account, refused, or kept busy.
+                // Served by another account, or refused.
                 _ => return Holder::Other,
             }
         }
@@ -272,13 +305,24 @@ mod imp {
 
     /// A busy pipe is a window that listens, between two clients: asked
     /// again shortly, as tokio's documentation has it, never taken for
-    /// one that does not listen. Opened so that its server may know who
-    /// the client is, never act as it (tokio's default), and nothing said
-    /// on it unless it is the user's and the user's own process serves
-    /// it. One whose DACL keeps the user out is another account's: the
-    /// user's own lets the user in.
+    /// one that does not listen; busy past [`BUSY_PATIENCE`], it does not
+    /// answer (`NotAnswering`). No window listens (`NotListening`) where
+    /// no pipe has the name, and only there: what says so lets `skwir
+    /// cmd` run the command without the window. Opened so that its
+    /// server may know who the client is, never act as it (tokio's
+    /// default), and nothing said on it unless it is the user's and the
+    /// user's own process serves it. One whose DACL keeps the user out
+    /// is another account's: the user's own lets the user in.
     pub async fn connect(address: &Address) -> anyhow::Result<NamedPipeClient> {
-        let deadline = tokio::time::Instant::now() + BUSY_PATIENCE;
+        connect_within(address, BUSY_PATIENCE).await
+    }
+
+    /// [`connect`], a busy pipe waited for as long as `patience`.
+    pub(super) async fn connect_within(
+        address: &Address,
+        patience: std::time::Duration,
+    ) -> anyhow::Result<NamedPipeClient> {
+        let deadline = tokio::time::Instant::now() + patience;
         loop {
             match ClientOptions::new().open(address.0.as_os_str()) {
                 Ok(client) if served_by_this_user(&client) => return Ok(client),
@@ -286,13 +330,16 @@ mod imp {
                 Err(error) if error.raw_os_error() == Some(ACCESS_DENIED) => {
                     return Err(NotTheUsers.into());
                 }
-                Err(error)
-                    if error.raw_os_error() == Some(PIPE_BUSY)
-                        && tokio::time::Instant::now() < deadline =>
-                {
+                Err(error) if error.raw_os_error() == Some(PIPE_BUSY) => {
+                    if tokio::time::Instant::now() >= deadline {
+                        return Err(NotAnswering.into());
+                    }
                     tokio::time::sleep(std::time::Duration::from_millis(20)).await;
                 }
-                Err(_) => return Err(NotListening.into()),
+                Err(error) if error.raw_os_error() == Some(NOT_FOUND) => {
+                    return Err(NotListening.into());
+                }
+                Err(error) => return Err(error.into()),
             }
         }
     }
@@ -365,27 +412,58 @@ mod tests {
     /// cmd` would take to run the command without the window.
     #[test]
     fn a_pipe_that_keeps_the_user_out_is_another_account_s() {
+        if skwir_core::system::under_wine("a pipe's DACL keeping its maker's user out") {
+            return;
+        }
         runtime().block_on(async {
             let address = test_address("denied");
             let sid = skwir_platform::windows::user_sid().unwrap();
             let _theirs = made_as(&address, &format!("O:{sid}D:P"));
-            if std::fs::OpenOptions::new()
+            let opened = std::fs::OpenOptions::new()
                 .read(true)
                 .write(true)
-                .open(&address.0)
-                .is_ok()
-            {
-                eprintln!("skipped: this system lets a pipe's DACL keep no one out");
-                return;
-            }
+                .open(&address.0);
+            assert!(opened.is_err(), "a DACL with no entry lets no one in");
             let refused = connect(&address).await.unwrap_err();
             assert!(refused.is::<NotTheUsers>(), "{refused:#}");
         });
     }
 
-    /// A pipe kept busy is no window's, which has its next instance ready
-    /// but for a moment: a skwir starting is refused there, never takes it
-    /// for one of the user's that listens.
+    /// A pipe kept busy does not answer, a window of the user's that
+    /// hangs or another account's: a client is told so, never that no
+    /// window listens, which `skwir cmd` would take to run the command
+    /// without the window.
+    #[test]
+    fn a_client_of_a_pipe_kept_busy_is_told_it_does_not_answer() {
+        runtime().block_on(async {
+            let address = test_address("busy-client");
+            let sid = skwir_platform::windows::user_sid().unwrap();
+            let _theirs = made_as(&address, &format!("O:{sid}D:P(A;;GA;;;{sid})"));
+            // Its one instance taken: busy.
+            let _held = tokio::net::windows::named_pipe::ClientOptions::new()
+                .open(&address.0)
+                .unwrap();
+            let refused = imp::connect_within(&address, std::time::Duration::from_millis(200))
+                .await
+                .unwrap_err();
+            assert!(refused.is::<NotAnswering>(), "{refused:#}");
+            assert!(!crate::client::not_listening(&refused));
+        });
+    }
+
+    /// No pipe of the name, and only that, is no window that listens.
+    #[test]
+    fn no_pipe_is_no_window() {
+        runtime().block_on(async {
+            let refused = connect(&test_address("none")).await.unwrap_err();
+            assert!(crate::client::not_listening(&refused), "{refused:#}");
+        });
+    }
+
+    /// A pipe kept busy is no window's that listens, which has its next
+    /// instance ready but for a moment: a skwir starting is told it does
+    /// not answer, never takes it for one of the user's that listens nor
+    /// for another account's.
     #[test]
     fn a_pipe_kept_busy_is_not_taken_for_a_window() {
         if skwir_core::system::under_wine("FILE_FLAG_FIRST_PIPE_INSTANCE") {
@@ -400,7 +478,7 @@ mod tests {
                 .open(&address.0)
                 .unwrap();
             match listen(&address) {
-                Err(refused) => assert!(refused.is::<NotTheUsers>(), "{refused:#}"),
+                Err(refused) => assert!(refused.is::<NotAnswering>(), "{refused:#}"),
                 Ok(listening) => panic!("taken: {}", listening.is_some()),
             }
         });

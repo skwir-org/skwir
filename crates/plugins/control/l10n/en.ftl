@@ -46,6 +46,9 @@ control_no_script_endpoint = the window has no script endpoint: restart Skwir be
 # Read by agents: the user refused to let their command run.
 control_not_allowed = the user did not allow this command to run
 
+# An error read by scripts and agents, and in a notice after 'Agents and scripts cannot listen:': on Windows, the channel's named pipe is there but stays busy, a window that hangs or another user account keeping it. In lower case.
+control_not_answering = the channel for agents and scripts does not answer
+
 # Read by scripts and agents: no window answers. Agents and scripts is a plugin's name; Settings, Plugins is where it is turned on.
 control_not_listening = Skwir is not open, or Agents and scripts is off: open Skwir and turn it on in Settings, Plugins
 
