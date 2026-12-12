@@ -6,7 +6,8 @@ its own), so gpui's dev dependencies stay out of Skwir's.
     check.py [crate] [-- cargo test arguments]
 
 The text, list, scrolling and key tests need no GPU; gpui_wgpu's atlas and
-renderer tests ask wgpu for any adapter (lavapipe will do). gpui's library
+renderer tests ask wgpu for any adapter (lavapipe will do). On a Mac (the
+full workflow's Mac job) gpui_macos's pasteboard tests run too. gpui's library
 tests embed two of Zed's fonts, which the vendored crates leave out: they are
 fetched once from Zed's repository at the vendored commit, into
 ~/.cache/skwir-tests. A variable font's weights (0045) are tried with Inter's,
@@ -118,6 +119,12 @@ RUNS = [
     ("gpui_linux", [], ["clipboard", "the_space_bar_with_shift", "a_shortcut_is_named",
                         "a_us_position_is", "ark_s_drag_enters"]),
 ]
+if sys.platform == "darwin":
+    # Files on a Mac's pasteboard (0100), and how long 100,000 take to be
+    # written and read on the window's thread, said in the output
+    # (`--nocapture`): whether they are served lazily waits for that number
+    # (ADR-062).
+    RUNS.append(("gpui_macos", [], ["pasteboard", "--nocapture"]))
 
 
 def fonts(commit):

@@ -1092,8 +1092,11 @@ Left:
   included; telling another application cannot be tried there (Wine's
   clipboard object takes nothing said to it), and gpui's tests run on no
   real Windows: Explorer pasting Skwir's files, and Skwir Explorer's, are
-  untried, read from Microsoft's documentation; the Mac's is compiled
-  only. Virtual files
+  untried, read from Microsoft's documentation. The Mac's is compiled
+  only here; the full workflow's Mac job runs gpui's pasteboard tests
+  (`check.py gpui_macos`, added 2026-12-12, not yet run there) and says
+  how long 100,000 files take to be written: whether a Mac's items are
+  served lazily (ADR-062) waits for that number. Virtual files
   Explorer copies (a phone's, a file inside a zip) are not read: a paste
   says there is nothing to paste.
 - **Drag and drop**: a drag leaves the window as gpui hands it to the

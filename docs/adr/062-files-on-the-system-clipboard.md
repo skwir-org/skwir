@@ -143,3 +143,11 @@ Status: accepted, 2026-10-16. Built on Linux (X11 and Wayland). Amended
 - Dimming another application's cut, as Nautilus does, needs the
   clipboard read on each change, which X11 tells only through XFixes: not
   done.
+- A Mac's copy makes an item a file on the window's thread: AppKit has no
+  other way to put many files on the pasteboard (`NSFilenamesPboardType`,
+  one list, is deprecated since macOS 10.14 for an item each). A data
+  provider could give each item's URL as a reader asks for it, the items
+  still made at copy time. Measured first (2026-12-12): the full
+  workflow's Mac job says how long 100,000 files take to be written and
+  read there (gpui's pasteboard test, in its summary), and whether they
+  are served lazily waits for that number.

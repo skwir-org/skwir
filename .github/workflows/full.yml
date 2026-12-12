@@ -206,6 +206,23 @@ jobs:
         # and the one macOS test of a Mac's own `._` files came after the
         # first failure of 2026-12-01's run.
         run: cargo nextest run --no-tests=pass --no-fail-fast
+      # gpui's pasteboard tests on a Mac (0100), in check.py's copy of
+      # vendor/zed, and how long 100,000 files take to be written and read
+      # on the window's thread, said in the step's summary: whether a Mac's
+      # items are served lazily waits for that number (ADR-062). After a
+      # failure above too.
+      - uses: actions/setup-python@v6
+        if: runner.os == 'macOS' && !cancelled()
+        with:
+          python-version: "3.13"
+      - name: gpui's pasteboard (macOS)
+        if: runner.os == 'macOS' && !cancelled()
+        shell: bash
+        run: |
+          status=0
+          python3 tools/gpui/check.py gpui_macos 2>&1 | tee "$RUNNER_TEMP/pasteboard.out" || status=$?
+          grep '^pasteboard:' "$RUNNER_TEMP/pasteboard.out" >> "$GITHUB_STEP_SUMMARY" || true
+          exit "$status"
 
   # What other programs' reveals do in Skwir on a Mac (ADR-140, 7), in
   # the app built from this tree: the one macOS check that runs Skwir's

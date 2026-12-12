@@ -2497,10 +2497,20 @@ pasting Skwir's cut) is checked by reading Microsoft's documentation.
   method the delegate now has), as it writes the clipboard and as it reads
   it; a count other than the one kept says the files gone.
 
+Each file is an item, made on the main thread as it is copied: AppKit
+has no way to say many files without an item each (`NSFilenamesPboardType`,
+one list, is deprecated since macOS 10.14 for "multiple pasteboard items").
+A data provider (`setDataProvider:forTypes:`) could give each item's URL
+as a reader asks, but the items themselves are still made at copy time.
+Whether that is worth doing waits for the time 100,000 files take
+(Skwir's ADR-062).
+
 The tests, in `pasteboard.rs`, put three names on a pasteboard of their
 own and read them back, with the text and gpui's own reading of the
-paths, then empty it; read a URL that is no file as one; and follow two
-references on another thread, one to a file since deleted, counted gone.
-Compiled only
-(clippy for `aarch64-apple-darwin`, tests included): no Mac runs gpui's
-tests.
+paths, then empty it; read a URL that is no file as one; follow two
+references on another thread, one to a file since deleted, counted gone;
+and time 100,000 files written, their URLs read and a text paste's read,
+saying the times (not checked: a shared runner holds no budget). The full
+workflow's Mac job runs them (`check.py gpui_macos`, on a Mac alone) and
+puts the times in its summary; here they are compiled only (clippy for
+`aarch64-apple-darwin`, tests included).

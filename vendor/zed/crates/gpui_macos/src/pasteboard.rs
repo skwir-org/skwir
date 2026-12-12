@@ -460,6 +460,51 @@ mod tests {
         assert_eq!(pasteboard.read_files(), None);
     }
 
+    /// How long 100,000 files take to be written, an item each, as the
+    /// window's thread writes them, and to be read back there, by a paste
+    /// of files and by a paste of text: said, not checked (a shared runner
+    /// holds no budget). Whether a Mac's items are served as a reader asks
+    /// for them (a data provider) waits for these numbers (Skwir's
+    /// ADR-062); the full workflow's Mac job runs it (`check.py
+    /// gpui_macos`). A pasteboard of its own: the user's is not touched.
+    #[test]
+    fn many_files_are_timed_on_the_pasteboard() {
+        const FILES: usize = 100_000;
+        let pasteboard = Pasteboard::unique();
+        let paths: Vec<PathBuf> = (0..FILES)
+            .map(|n| PathBuf::from(format!("/data/many/file {n}.txt")))
+            .collect();
+        // The text Skwir writes beside them: the paths, one a line.
+        let text = paths
+            .iter()
+            .map(|path| path.to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let (written, count) = autoreleasepool(|_| {
+            let asked = std::time::Instant::now();
+            let count = pasteboard.write_files(&paths, &text);
+            (asked.elapsed(), count)
+        });
+        assert_eq!(pasteboard.change_count(), count);
+        let (read, urls) = autoreleasepool(|_| {
+            let asked = std::time::Instant::now();
+            let urls = pasteboard.read_urls().len();
+            (asked.elapsed(), urls)
+        });
+        assert_eq!(urls, FILES);
+        let (pasted, text_read) = autoreleasepool(|_| {
+            let asked = std::time::Instant::now();
+            let item = pasteboard.read();
+            (asked.elapsed(), item.and_then(|item| item.text()))
+        });
+        assert_eq!(text_read.as_deref(), Some(text.as_str()));
+        println!(
+            "pasteboard: {FILES} files written in {written:?}, their URLs read in {read:?}, \
+             read by a text paste in {pasted:?}"
+        );
+        pasteboard.clear();
+    }
+
     #[test]
     fn what_names_no_file_on_the_pasteboard_is_said_by_its_url() {
         let pasteboard = Pasteboard::unique();
