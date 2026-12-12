@@ -158,6 +158,16 @@ fn finders_renamed(item: &Path) -> Option<OsString> {
     names.get(&name).map(OsString::from)
 }
 
+/// Where Skwir's mark on `item`, of a Mac's trash, says it came from,
+/// while it holds by the date the folder added it; `None` without one,
+/// or where no date added is kept (whether it holds is not known). Reads
+/// the item's attribute and date added.
+pub fn marked_origin(item: &Path) -> Option<PathBuf> {
+    let value = crate::fs::xattr::get(item, OsStr::new(MARK)).ok()??;
+    let (original, at) = read_mark(&value)?;
+    (apart(at, added(item)?) <= MARK_WITHIN).then_some(original)
+}
+
 /// What stands in the way of deleting an item of a Mac's trash for good,
 /// as Finder asks of it when emptying.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -4234,7 +4234,18 @@ impl super::Effect for Restore {
             return match (exists(&self.path), exists(item)) {
                 (true, false) => StepStatus::AlreadyDone,
                 (true, true) => conflict(there_again(&self.path)),
-                (false, true) => pending(true),
+                // Its name taken there since by another file (the trash
+                // emptied in between), which its mark says came from
+                // elsewhere.
+                (false, true) => match super::mac_trash::marked_origin(item) {
+                    Some(from) if from != self.path => conflict(words!(
+                        op_trash_holds_another =
+                            "the trash holds another { $name } now, from elsewhere",
+                        name = name_of(&self.path),
+                        note = "On a Mac, why a file is not restored: the item of the trash its restore names is another file now, put there from another folder since. name: the file's name."
+                    )),
+                    _ => pending(true),
+                },
                 (false, false) => conflict(not_in_trash(&self.path)),
             };
         }
@@ -6990,6 +7001,34 @@ mod tests {
         assert!(
             mac_mark(&trash.join("b.txt.note")).is_some(),
             "marked again"
+        );
+    }
+
+    /// A restore naming an item of a Mac's trash restores it only while
+    /// its mark says it came from where the restore puts it: another file
+    /// of its name, put there from elsewhere since, stays.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_macs_restore_leaves_another_file_of_its_name() {
+        use super::super::mac_trash::mark_item;
+        let (tmp, ctx) = beside_rules();
+        let trash = mac_trash_of(&tmp.path().join("volume"));
+        let docs = tmp.path().join("volume/docs");
+        std::fs::write(trash.join("it's a.txt"), "another").unwrap();
+        mark_item(
+            &trash.join("it's a.txt"),
+            &tmp.path().join("volume/elsewhere/it's a.txt"),
+        );
+        let restore = Restore {
+            path: docs.join("it's a.txt"),
+            item: Some(PathArg(trash.join("it's a.txt"))),
+            landed: Vec::new(),
+        };
+        assert!(matches!(restore.check(&ctx), StepStatus::Conflict { .. }));
+        mark_item(&trash.join("it's a.txt"), &docs.join("it's a.txt"));
+        assert_eq!(
+            restore.check(&ctx),
+            StepStatus::Pending { reversible: true }
         );
     }
 

@@ -1982,6 +1982,9 @@ op_trash_copy_not_removed = the copy of { $name } in the trash could not all be 
 # Why a file restored from a trashed folder is not put back in it: that folder left the trash.
 op_trash_folder_gone = the folder of the trash { $name } was in is gone
 
+# On a Mac, why a file is not restored: the item of the trash its restore names is another file now, put there from another folder since. name: the file's name.
+op_trash_holds_another = the trash holds another { $name } now, from elsewhere
+
 # On a Mac, why a file is not restored: the system lets a program read the trash only once the user allows it Full Disk Access (Privacy & Security, in System Settings).
 op_trash_needs_access = Skwir needs Full Disk Access to read the trash: turn it on for Skwir in System Settings, then open Skwir again
 
