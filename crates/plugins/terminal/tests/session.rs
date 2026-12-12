@@ -446,6 +446,9 @@ fn paths_typed_at_the_prompt_are_read_back_as_they_are() {
     let paths = [root.join("it's a dir"), root.join(r"an\other one")];
 
     let words = shell.session.quote(&paths).expect("quoted for sh");
+    // Typed before the prompt, the first line printed would follow it
+    // (`$ [...]`), as on a busy runner (`type_line`).
+    shell.until("the shell's prompt", |s| last_line(s).ends_with('$'));
     shell
         .session
         .send(Input::Text("printf '[%s]\\n' ".to_owned()));
