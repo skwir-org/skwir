@@ -1773,19 +1773,32 @@ Left, each silent today, in the order the user approved:
   (`folders::move_earlier`, which every start asks through
   `skwir::at_start` and `viewer_at_start`, the user's word of
   2026-12-12): a start until then asks whether the old folder is there;
-- the table's other silent rows, for the next major release, tried
-  on GitHub's runners where no machine here runs the system: the
-  index's While idle pace and the harvest's
-  lowest priority off Linux; user folders named as the system names them;
-  Finder's favorites and Quick Access as bookmarks; a drive plugged in
-  shown in Windows' sidebar at once; a folder moved while shown followed
-  off Linux; access lists in Properties; where a download came from on
-  Windows; the font lists; dragging files out on Windows; the screen kept
-  awake and the menu bar on a Mac; Option as a Mac's copy key; metered
-  connections and proxies; mounts other programs made, and rclone's
-  copies on the server, on Windows; Windows Search as a hint; sparse
-  files and write-through on a Mac; paths copied for PowerShell; the
-  terminal and the pane following each other on Windows.
+- the table's rows built 2026-12-12 (STATUS-LOG), most compiled only,
+  to be tried on GitHub's runners once pushed (the user's call): the
+  index's While idle pace and the harvest's lowest priority off Linux;
+  access lists in Properties; where a download came from on Windows; the
+  font lists; Option and Command as a Mac's drag keys; metered
+  connections, and proxies (ADR-142 amended); mounts other programs
+  made, and rclone's copies on the server, on Windows; a drive another
+  program ejects let go of on a Mac; sparse files and write-through on a
+  Mac; paths copied for PowerShell and cmd; the terminal and the pane
+  following each other on Windows; Recent's shortcuts read from their
+  bytes, the shell's thread no longer held; a drive plugged in shown in
+  Windows' sidebar at once was so already (traced), network drives
+  told now too;
+- the silent rows left, each a track of its own: user folders named as
+  the system names them (ADR-139's later track); Finder's favorites and
+  Quick Access as bookmarks; a folder moved while shown followed off
+  Linux (notify tells no move of a watched folder there: a watch of each
+  shown folder's parent); dragging files out on Windows (gpui's OLE drag
+  source); the screen kept awake on a Mac (gpui patch 0023's Mac side)
+  and its menu bar (the user's choice of menus); Windows Search as a
+  hint (its OLE DB provider);
+- Finder's references pasted are resolved by gpui (patch 0100) on the
+  window's thread, uncancellable and in no remote's lane: handed
+  unresolved, Skwir would follow them (`fsgetpath`) on a worker; a
+  Mac's copy of 100,000 files to the clipboard is measured first (the
+  user's choice).
 
 **A link into a remote** (2026-12-09, issue #37; built 2026-12-12,
 ADR-083 amended). Every question a plan asks of a path by its remote

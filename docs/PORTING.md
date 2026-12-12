@@ -82,7 +82,7 @@ How the cells were read:
 | A file being written is marked | built | compiled only | compiled only | `watch.rs` `WRITTEN_WINDOW`; `core/tests/written.rs` | tests are Linux's; told by writes there, not the close |
 | Owners and groups | built | compiled only | not yet | `platform/users.rs` | Mac: named by Directory Services' local node (`dscl`, 2026-12-11), its test for the Mac job; Windows: Properties omits the rows (SIDs) |
 | Permissions shown and changed | built | built | not yet | `core/op/access.rs`; ADR-058 | Windows: read-only attribute for agents only; Properties offers none |
-| Access lists, capabilities, SELinux in Properties | built | missing (silent) | missing (silent) | `platform/access.rs` | Linux's attributes only: a Mac's and Windows' ACLs are not read |
+| Access lists, capabilities, SELinux in Properties | built | compiled only | built | `platform/access.rs` | Mac: its ACL as `ls -le` says it (`acl_to_text`); Windows: each entry as Explorer's Security tab says it (Full control, Modify, Read & execute…), inherited ones apart |
 | Disk usage (Usage) | built | built | not yet | `plugins/usage` | "Disk usage is not available on Windows yet" |
 | Usage's reclaim marks (trash, caches) | built | compiled only | not yet | `usage/marks.rs` `Places::read`, `a_volumes_trash` | Mac: `~/Library/Caches`, the tools' `~/.cache`, `~/.Trash` and the user's folder in a volume's `.Trashes` (2026-12-12), reached only where the user can list `.Trashes`: where not, it shows unreadable and the user's trash there is not counted (not yet); Windows: the temporary folder where `%TMP%` or `%TEMP%` names it, never the home folder, a drive's top or the Windows folder (`temporary_folder`), and each drive's `$RECYCLE.BIN` named, tried under Wine, shown once Usage runs there (its row says it does not yet); a volume's trash (freedesktop's on Linux) known by its name at the volume's top alone, as the mount table in memory says |
 | File names checked by the system's rules | built | built | built | `op::valid_file_name` | |
@@ -101,8 +101,8 @@ How the cells were read:
 | A copy keeps attributes and the system's extras | built | built | built | `op/sys.rs` `copy_whole` | Mac: `clonefile` failed on the runner once, then fixed; Windows: alternate streams on the runner only |
 | A download's mark kept by a copy | built | built | built | `xattr::kept`, `copy_whole` | Mac: extraction keeping quarantine is compiled only |
 | A named pipe copied as a pipe | built | compiled only | n/a | `op/sys.rs` `make_fifo` | N2; the test is Linux's |
-| A sparse file stays sparse | built | missing (silent) | n/a | `op/sys.rs` `is_sparse` | Mac: holes filled unless cloned; N3 |
-| Write-through to a removable drive | built | missing (silent) | compiled only | `op/sys.rs` `written_through`, `flushed_as_closed`; `fs/volume.rs` | Mac: no drive known removable; Windows: Wine ran only the reopening fallback |
+| A sparse file stays sparse | built | compiled only | n/a | `op/sys.rs` `is_sparse`, `next_data` | Mac: APFS's holes asked as Linux's (`SEEK_DATA`), the hole test to run on the Mac runner; N3 |
+| Write-through to a removable drive | built | compiled only | compiled only | `op/sys.rs` `written_through`, `flushed_as_closed`; `fs/volume.rs` | Mac: an external or removable local volume (Foundation's keys), each file synced as its next range is written, the drive's own cache at the end (`F_FULLFSYNC`); Windows: Wine ran only the reopening fallback |
 | A file too large for FAT refused before the first byte | built | compiled only | compiled only | `op/sys.rs` `largest_file` | |
 | Links copied and made | built | built | compiled only | `op/sys.rs` `symlink_like` | Windows: needs a privilege; untested |
 | Pause a plan (its tool held) | built | built | built | `platform/process.rs`, `windows.rs` `hold` | Windows: runner and Wine |
@@ -129,7 +129,7 @@ How the cells were read:
 | Finder tags and comments | built | compiled only | compiled only | `tags/finder.rs` | Mac: runner tests write Linux's attribute names, never the Mac's own; Finder never asked |
 | XMP sidecars, TagSpaces, tags in names | built | built | built | `plugins/xmp`, `tagspaces`, `name-tags` | portable |
 | Tag counts and the tags index | built | built | built | `tags/count.rs`, `tags/index` | Mac: change times not trusted, so folders are read whole |
-| Where a download came from (Properties) | built | compiled only | missing (silent) | `tags/finder.rs`; ADR-023 | Windows: `Zone.Identifier` not read |
+| Where a download came from (Properties) | built | compiled only | compiled only | `tags/finder.rs`, `tags/zone.rs`; ADR-023 | Windows: `Zone.Identifier`'s `HostUrl` and `ReferrerUrl`, read on demand (Wine keeps no alternate stream; the reading tested on Linux) |
 
 ### Places, volumes, bookmarks
 
@@ -138,14 +138,14 @@ How the cells were read:
 | Home and the user's folders | built | compiled only | built | `platform/places.rs` `user_dirs` | Windows: `windows_lists_its_drives_and_the_users_folders` |
 | User folders named as the system shows them | built | missing (silent) | missing (silent) | ADR-139, 16 | Mac's localized names and `desktop.ini`'s are not read |
 | Devices: drives with label and free space | built | compiled only | built | `places.rs` `mounts` | Mac: `/Volumes` by `getmntinfo`, no test |
-| A drive plugged in appears at once | built | compiled only | missing (silent) | places plugin `follow_mounts`; `reach.rs` (kqueue) | Windows: the panes follow `WM_DEVICECHANGE` (`devices.rs`), the sidebar waits for the next rescan |
+| A drive plugged in appears at once | built | compiled only | compiled only | places plugin `follow_mounts`; `reach.rs` (kqueue) | Windows: the volumes' broadcast (`WM_DEVICECHANGE`, `devices.rs`) tells the table, whose followers the sidebar is among, a network drive mapped too (traced 2026-12-12, never a real drive) |
 | Eject a drive | built | not yet | not yet | `places.rs` `unmount` | Eject is offered for udisks mounts only (recorded) |
-| Let go of a drive another program ejects | built | missing (silent) | built | `platform/devices.rs`; `follow_unmounts` | Mac: DiskArbitration's approval not asked; Windows: runner and Wine, never a real drive |
+| Let go of a drive another program ejects | built | compiled only | built | `platform/devices.rs`; `follow_unmounts` | Mac: DiskArbitration's approval asked, what Skwir holds let go of before it approves; Windows: runner and Wine, never a real drive |
 | Mount a volume not mounted | built | compiled only | n/a | `places.rs` `mount`, `apfs` | Mac: locked APFS volumes only; N5 |
 | Unlock an encrypted volume | built | compiled only | compiled only | `places.rs` `unlock`; ADR-088 | Mac: `diskutil` (parser tested everywhere); Windows: BitLocker's own dialog (Wine has none) |
 | A folder comes back with its volume | built | compiled only | compiled only | `core/volumes.rs`; ADR-149 | |
 | Bookmarks shared with the desktop | built | missing (silent) | missing (silent) | `places.rs` `bookmarks`, `bookmarks_file` | GTK's file only (a Mac's GTK programs share it; Windows' is Skwir's alone, kept with its settings, `folders::bookmarks`, moved from `~\.config\gtk-3.0` as Skwir starts until the next major release, 2026-12-12); Finder's favorites and Quick Access are not read |
-| Recent files place | built | compiled only | built | `platform/recent.rs` (`used`); `jump` | Mac: Spotlight's last used dates (MDQuery), as Finder's Recents, its tests for the full workflow's Mac job; Windows: the Recent folder's shortcuts, as Explorer's Recent files, read under Wine (2026-12-11), each read again only once written anew, off where the user's or an administrator's policy says; a list not read keeps what the place listed and says why (2026-12-12) |
+| Recent files place | built | compiled only | built | `platform/recent.rs` (`used`); `jump` | Mac: Spotlight's last used dates (MDQuery), as Finder's Recents, its tests for the full workflow's Mac job; Windows: the Recent folder's shortcuts, as Explorer's Recent files, read from their bytes in their folder's lane (2026-12-12; under Wine, which marks no folder's shortcut), each read again only once written anew, off where the user's or an administrator's policy says; a list not read keeps what the place listed and says why (2026-12-12) |
 | Jump to a folder (zoxide) | built | compiled only | compiled only | `jump/zoxide.rs` | portable; zoxide never asked by a test |
 | A folder that is a place drawn as its place | built | compiled only | compiled only | `icons::PlaceIcons`, `system_icons::for_name` | issue #20 |
 | A folder's own icon | built | not yet | not yet | `plugins/folder-icons`; ADR-156 | Change Icon… says so |
@@ -191,10 +191,10 @@ How the cells were read:
 | Feature | Linux | macOS | Windows | Where | Note |
 | --- | --- | --- | --- | --- | --- |
 | Terminal panel | built | built | compiled only | `plugins/terminal` | Mac: PTY tests on the runner; Windows: ConPTY never run |
-| The terminal and the pane follow each other | built | built | missing (silent) | `terminal/tests/session.rs`; `process::working_dir` | Mac: `proc_pidinfo` runs in the session tests on the runner; Windows: where the shell is is unknown |
+| The terminal and the pane follow each other | built | built | built | `terminal/tests/session.rs`; `process::working_dir`, `process::Programs` | Mac: `proc_pidinfo` runs in the session tests on the runner; Windows: the shell's folder read from its memory, a `cd` typed while it runs no console's program (a job holds it), the shell's folder read under Wine, whose job counts what it runs only on Windows |
 | Open a terminal here | built | compiled only | compiled only | `platform/open.rs` `terminal` | Mac: `open -a`; Windows: Windows Terminal or a console |
 | Run Command… on the selection | built | compiled only | not yet | `plugins/shell` | Windows says so and hides the item (runner test) |
-| Copy paths for a shell | built | built | missing (silent) | `shell.copy_paths` | Windows: quoted for a POSIX shell |
+| Copy paths for a shell | built | built | built | `shell.copy_paths` | Windows: quoted for PowerShell and cmd alike (double quotes, single where a name holds `$` or a backtick) |
 | Custom actions | built | built | compiled only | `plugins/custom-actions`; ADR-152 | tests are Unix's |
 | Other file managers' actions read | built | n/a | n/a | `custom-actions/src/others.rs` | N8 |
 | Edit names in `$EDITOR` (edit-as-buffer) | built | compiled only | not yet | `plugins/edit-as-buffer` | Windows says not yet (no POSIX shell reads `$EDITOR`, 2026-12-11); Mac's end-to-end test is ignored |
@@ -212,8 +212,8 @@ How the cells were read:
 | The system's index as a hint (plocate, Spotlight, Windows Search) | built | compiled only | missing (silent) | `query/plocate.rs`, `tags/hints.rs` | Mac: Spotlight for tag searches only; off Linux the Plugins page calls plocate missing |
 | Baloo tag hints | built | n/a | n/a | `tags/hints.rs` | N9 |
 | Index of contents and the harvest | built | built | built | `plugins/index`, `plugins/fulltext`; ADR-090, 091 | tests pass on both runners |
-| The index's "While idle" pace | built | missing (silent) | missing (silent) | `index/src/run.rs` | `busy`, `on_battery` and `memory_pressed` are false off Linux |
-| The harvest at the lowest priority | built | missing (silent) | missing (silent) | `core/harvest.rs` `lower_this_thread` | gap in ADR-092's status |
+| The index's "While idle" pace | built | compiled only | built | `index/src/run.rs`; `platform/machine.rs` | Mac: the load, `IOKit`'s power source, the kernel's memory pressure; Windows: the processors' busy time, the power line, the low memory signal |
+| The harvest at the lowest priority | built | compiled only | compiled only | `core/harvest.rs` `lower_this_thread` | Mac: background quality of service; Windows: the thread's background mode |
 | Index while Skwir is closed | built | compiled only | compiled only | `index/src/closed.rs`, `service_entry.rs`, `idle.rs` | launchd and the Task Scheduler never ran an entry |
 | Search by meaning | built | compiled only | built | `plugins/semantic`; ADR-094 | since 2026-12-08: Wine on 12-09, no Mac run |
 | Model packs fetched and checked | built | compiled only | built | `platform/packs.rs`; ADR-093 | Windows: Wine |
@@ -237,8 +237,8 @@ How the cells were read:
 | A server that stops answering holds only its lane | built | compiled only | compiled only | `core/fs/reach.rs` | Windows: `GetDriveTypeW` tested, `share_of` not |
 | Disconnect (Eject) a remote | built | compiled only | compiled only | `remote/mounter.rs` | Windows: rclone's mounts only; shares never offered |
 | Connect at login | built | compiled only | compiled only | `remote/login.rs`, `service_entry.rs`; ADR-087 | entry files tested everywhere; `launchctl` and `schtasks` never run |
-| Network mounts other programs made, listed | built | compiled only | missing (silent) | `reach.rs`, `Remotes::mounted_with` | Windows: mapped drives and UNC connections never appear |
-| Copies within one rclone mount done on the server | built | compiled only | missing (silent) | `remote/rclone_copy.rs` | Windows: copied through the mount, unsaid |
+| Network mounts other programs made, listed | built | compiled only | compiled only | `reach.rs` (`connections`), `remote/system_shares.rs` | Windows: the session's connected shares (`WNetOpenEnumW`), a mapped drive known by its share |
+| Copies within one rclone mount done on the server | built | compiled only | compiled only | `remote/rclone_copy.rs` | Windows: rclone's remote control on its loopback port (`uploads::control_of`) |
 | Set Up Key Login | built | compiled only | compiled only | `remote/keys.rs` | |
 | Servers read again when another program changes them | built | built | built | `remote/sources.rs` | |
 | Phones and cameras (MTP, gPhoto2, AFC) | built | not yet | not yet | `remote/gvfs_devices`; ADR-096 | hidden, gap recorded |
@@ -252,14 +252,14 @@ How the cells were read:
 | Title bar drawn by Skwir | built | compiled only | compiled only | `ui/src/title_bar.rs`; ADR-138 | the default there is the system's bar |
 | Colors from the desktop, followed | built | compiled only | built | `platform/desktop_style.rs`; ADR-071 | Windows: read on the runner and Wine, followed under Wine |
 | Interface font and text size from the desktop | built | compiled only | built | `desktop_style.rs`; ADR-117 | |
-| Font lists: Latin and monospace families | built | missing (silent) | missing (silent) | `platform/fonts.rs` | every family offered there |
+| Font lists: Latin and monospace families | built | compiled only | built | `platform/fonts.rs` | Mac: Core Text's families, by their character sets and monospace trait; Windows: DirectWrite's |
 | Languages and formats from the system | built | compiled only | built | `platform/locale.rs`; ADR-139 | |
 | 12- or 24-hour clock | built | compiled only | built | `desktop_style.rs`, `windows.rs` | Windows: following a change compiled only |
 | First weekday from the locale | built | compiled only | built | `platform/calendar.rs` | |
 | Right-to-left text | built | compiled only | compiled only | gpui patches 0069, 0070, 0084 | |
 | Standard shortcuts (Cmd on a Mac) | built | built | built | `ui/src/keymap.rs` | tables only, never pressed |
 | A text field's keys as the system's | built | compiled only | built | `ui/src/input.rs`; issue #38 | Mac table since 2026-12-09 |
-| Option as a Mac's drag copy modifier | n/a | missing (silent) | n/a | `ui/src/dnd.rs` | N13 |
+| Option as a Mac's drag copy modifier | n/a | compiled only | n/a | `ui/src/dnd.rs` | N13 |
 | Shortcuts on layouts without Latin letters | built | compiled only | compiled only | gpui patch 0076 | gpui's own naming off Linux |
 | Drag files out to other programs | built | compiled only | missing (silent) | gpui patches 0001, 0092 | Linux: Wayland only, X11 hands none out (silent) |
 | Drop files from other programs | built | compiled only | compiled only | `ui/src/dnd.rs` | |
@@ -276,8 +276,8 @@ How the cells were read:
 | Work finishing after the window closes | built | compiled only | built | `desktop/mod.rs`; ADR-115 | Windows: tray icon, session end and sleep held (runner) |
 | Media keys | built | not yet | not yet | `plugins/mpris` | registered on the free desktops only |
 | Menu bar | n/a | missing (silent) | n/a | `cx.set_menus` called nowhere | N15 |
-| Metered connections respected | compiled only | missing (silent) | missing (silent) | `platform/network.rs` | Linux: no recorded call to a real portal |
-| Proxies | missing (silent) | missing (silent) | missing (silent) | `platform/http.rs` | none read anywhere: map tiles and the update check fail quietly |
+| Metered connections respected | compiled only | compiled only | compiled only | `platform/network.rs` | Linux: no recorded call to a real portal; Mac: `nw_path_monitor`'s expensive or constrained path; Windows: the network list's cost |
+| Proxies | built | compiled only | built | `platform/http/proxy.rs`; ADR-142 | the variables tested through a local proxy; Linux: the desktop's portal (never a real one); Mac and Windows: the system's settings, without a configuration script |
 
 ### Agents, scripts and plugins from outside
 
@@ -326,83 +326,38 @@ Rows: 165.
 
 | State | Linux | macOS | Windows |
 | --- | --- | --- | --- |
-| built | 155 | 54 | 63 |
-| compiled only | 1 | 77 | 47 |
+| built | 156 | 54 | 69 |
+| compiled only | 1 | 87 | 53 |
 | not yet | 0 | 9 | 20 |
-| missing (silent) | 1 | 15 | 17 |
+| missing (silent) | 0 | 5 | 5 |
 | n/a | 8 | 10 | 18 |
 
 What separates each system from parity:
 
-- **macOS:** 101 rows are not built. Of those, 77 are compiled only: they need a Mac, or a test on GitHub's Mac runner.
-- **Windows:** 84 rows are not built. Of those, 47 are compiled only, and most need a window that draws.
+- **macOS:** 101 rows are not built. Of those, 87 are compiled only: they need a Mac, or a test on GitHub's Mac runner.
+- **Windows:** 78 rows are not built. Of those, 53 are compiled only, and most need a window that draws.
+
+The rows built 2026-12-12 (STATUS-LOG) closed most silent cells; built off Linux, most are compiled only until GitHub's runners run them.
 
 ### Missing (silent)
 
-**Linux (1):**
-- Proxies.
+**Linux (0).** Two Linux cells are partial though rated built: dragging files out works on Wayland only (X11 hands none out, unsaid), and the window's placement is remembered on X11 only. Metered connections is the one Linux row compiled only.
 
-Two Linux cells are partial though rated built: dragging files out works on Wayland only (X11 hands none out, unsaid), and the window's placement is remembered on X11 only. Metered connections is the one Linux row compiled only.
+**macOS (5):**
 
-**macOS (15):**
+- A folder moved while shown is followed (notify tells no move of a watched folder: a watch of each shown folder's parent)
+- User folders named as the system shows them (ADR-139, 16: a later track)
+- Bookmarks shared with the desktop (Finder's favorites)
+- Screen kept awake (gpui patch 0023's Mac side)
+- Menu bar (the user's choice of menus)
 
-Files and identity:
-- A folder moved while shown is followed
-- Access lists in Properties
+**Windows (5):**
 
-Operations:
-- A sparse file stays sparse
-- Write-through to a removable drive
-
-Places:
-- User folders named as the system shows them
-- Let go of a drive another program ejects
-- Bookmarks shared with the desktop
-
-Indexes:
-- The "While idle" pace
-- The harvest at the lowest priority
-
-The window and the desktop:
-- Font lists
-- Option as the drag copy modifier
-- Screen kept awake
-- Menu bar
-- Metered connections
-- Proxies
-
-**Windows (17):**
-
-Files and identity:
-- A folder moved while shown is followed
-- Access lists in Properties
-
-Notes:
-- Where a download came from
-
-Places:
-- User folders named as the system shows them
-- A drive plugged in appears at once (the sidebar)
+- A folder moved while shown is followed (Windows tells no move of a watched folder)
+- User folders named as the system shows them (`desktop.ini`'s names)
 - Bookmarks shared with the desktop (Quick Access)
-
-Terminal and editors:
-- The terminal and the pane follow each other
-- Copy paths for a shell (POSIX quoting)
-
-Search and indexes:
-- The system's index as a hint (Windows Search)
-- The "While idle" pace
-- The harvest at the lowest priority
-
-Remote:
-- Network mounts other programs made, listed
-- Copies within one rclone mount done on the server
-
-The window and the desktop:
-- Font lists
-- Drag files out to other programs
-- Metered connections
-- Proxies
+- The system's index as a hint (Windows Search, its OLE DB provider)
+- Drag files out to other programs (gpui's OLE drag source)
 
 ### Cells to confirm
 
@@ -419,7 +374,7 @@ The window and the desktop:
 - **3D models on Windows.** Rated compiled only, though the Direct3D pass ran under Wine outside the window.
 - **Metered connections on Linux.** Rated compiled only: no recorded call against a real portal, though released copies make it.
 - **Write-through on Windows.** Rated compiled only rather than missing: Windows' own quick-removal policy writes such drives through, and Skwir flushes each copy, untested.
-- **A drive plugged in on Windows.** Rated missing (silent) for the sidebar. When the next rescan comes was not traced fully (Refresh places, a bookmark change).
+- **A drive plugged in on Windows.** Rated compiled only: traced 2026-12-12, the volumes' broadcast tells the mount table, whose followers the sidebar is among, a network drive too; never with a real drive.
 
 ## Where each system's code goes
 
@@ -975,24 +930,26 @@ Done:
   `proc_pidinfo`), run by the terminal's session tests on GitHub's Mac
   runner.
 - The `cd` line is written for PowerShell and `cmd` too (tested on Linux).
-
-Left:
-
-- Windows' terminal (ConPTY through alacritty): compiled, never run. Who
-  has the terminal and where the shell is are **(u)** there, so the pane and
-  the shell do not follow each other (a shell's own report, OSC 9;9 or 7,
-  would say where it is). Its shell also keeps the folder it stands in
-  from being removed or moved there (ADR-136). Planned, with the user
-  (2026-11-14), for when it can be tried on Windows: where the shell is,
-  read from its process (`NtQueryInformationProcess`, its parameters'
-  current directory, as Process Explorer and psutil read it); whether it
-  waits at its prompt, by its having no child process (a command the
-  shell runs itself counts as waiting, and what is typed then waits for
-  it). With both, the pane and the shell follow each other, and the
+- Windows' terminal (ConPTY through alacritty): compiled, never run in a
+  window. Who has the terminal and where the shell is were **(u)** there,
+  so the pane and the shell did not follow each other (a shell's own
+  report, OSC 9;9 or 7, would say where it is). Its shell also keeps the
+  folder it stands in from being removed or moved there (ADR-136). Built
+  2026-12-12, as planned with the user (2026-11-14): where the shell is,
+  read from its process (`NtQueryInformationProcess`, its parameters' current
+  directory, as Process Explorer and psutil read it; read under Wine);
+  whether it waits at its prompt, by a job it is put in that ends
+  nothing (`process::Programs`) running nothing but it, or no console's
+  program (a window's program it starts counts as waiting; a command the
+  shell runs itself too, and what is typed then waits for it). With
+  both, the pane and the shell follow each other, and the
   terminal keeps its folder through `fs::kept_open`: a plan taking it,
   or a folder above, has a waiting shell `cd` to the nearest folder the
   plan leaves; with a program running there, nothing is typed and the
   plan fails as it would for any program holding the folder.
+
+Left:
+
 - Programs off `PATH` (ADR-041), compiled only: on macOS Homebrew's and
   MacPorts' folders are searched after `PATH` (`os_path::find_program`; an
   application started from the Finder has only the system's folders);
@@ -1031,10 +988,10 @@ Left:
   Mac; Segoe UI and Cascadia Mono or Consolas on Windows. The font
   settings (ADR-073) offer every family the text system lists there:
   `platform/fonts.rs` asks fontconfig which write Latin and which are
-  monospaced, and resolves its aliases **(c)**; a Mac (CoreText's traits)
-  and Windows (DirectWrite's `IsMonospacedFont`) say nothing yet, so a
-  family that writes no Latin is offered and drawn as Automatic, and code
-  is offered every family. Automatic there is the system's interface
+  monospaced, and resolves its aliases **(c)**; a Mac Core Text (each
+  face's character set and monospace trait, compiled only) and Windows
+  DirectWrite (each family's first face, `IsMonospacedFont`, read under
+  Wine), 2026-12-12; fontconfig's aliases stay Linux's. Automatic there is the system's interface
   font (ADR-117, 2026-11-05; `platform/desktop_style.rs`; GTK's and Qt's
   colors and fonts are read apart on Linux alone, `TOOLKITS`, and a
   settings file brought from Linux choosing `gtk` or `qt` reads as
@@ -1163,16 +1120,17 @@ Left:
   them (ADR-139, 16) and `core.folder_names` are not written **(u)**.
   Windows' installer stays English.
 - **Metered connections** (ADR-142): `skwir_platform::network::metered`
-  asks Linux's portal (`NetworkMonitor.GetMetered`). Windows' connection
-  cost (`NetworkInformation`) and macOS's `NWPath.isExpensive` are not
-  read yet, so a downloaded copy's daily check for a new version runs
-  there on any connection.
-- **Proxies** (ADR-020, ADR-142): `skwir_platform::http` connects
-  directly on every system, Linux included. No proxy setting is read
-  (the `https_proxy` variables, GNOME's or KDE's, Windows' WinHTTP and
-  Internet settings, macOS's): behind a network that lets requests out
-  only through a proxy, map tiles do not load and the check for a new
-  version fails, quietly.
+  asks Linux's portal (`NetworkMonitor.GetMetered`), a Mac's path
+  monitor (`nw_path_monitor`: an expensive or constrained path) and
+  Windows' network list's cost (`INetworkCostManager`), the last two
+  since 2026-12-12, compiled only.
+- **Proxies** (ADR-020, ADR-142 amended 2026-12-12): `skwir_platform::http`
+  asks, for each connection, the `https_proxy` variables where set, else
+  the system's settings: the desktop's portal on Linux
+  (`ProxyResolver.Lookup`), hyper-util's reading of a Mac's dynamic store
+  and Windows' Internet settings (neither's configuration script). The
+  variables' path ran on Linux and under Wine; no system's settings were
+  asked.
 
 ## Tests that run on Linux alone
 

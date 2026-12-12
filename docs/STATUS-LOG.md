@@ -31023,3 +31023,97 @@ committed here, 3cb3a53d..9f0f93b0.
   - On a Mac and Windows, servers kept in KDE's network folders are no
     longer listed (KDE's lists are Linux's): add them to Skwir's list
     again.
+
+## 2026-12-12 (evening): the silent parity rows, built off Linux (ADR-092, ADR-142)
+
+PORTING's silent rows, those a round could close without gpui's patches
+or a choice of the user's, each built its system's way
+(73206532..7516d242, after the night's review).
+
+- **Recent on Windows (73206532).** The Recent folder's shortcuts are
+  read from their bytes (`shell_link.rs`, MS-SHLLINK's link
+  information), in their folder's lane: a handler holding the shell's
+  thread no longer holds the place, and the shell's thread waits within
+  no limit for anyone. Wine writes a folder's shortcut without the marks
+  Windows puts there (its attributes, its last item's type): the test
+  says so there.
+- **The harvest's pace and priority (d04b558c, ADR-092).**
+  `skwir_platform::machine` reads each system's signals (a Mac's load,
+  power source and memory pressure; Windows' processors' busy time over
+  a minute, power line and low memory signal), and the harvest's thread
+  lowers itself (background quality of service; background mode).
+- **A Mac's drag keys (aba59298).** Option copies, Command moves, both
+  link, as in Finder; the drop's menu says them.
+- **Where a download came from on Windows (4fcaa65a).** The tags
+  plugin reads `Zone.Identifier` as fields on demand (ADR-023);
+  Properties put them in Source.
+- **Paths copied for Windows' shells (dcff311e).** Double quotes, as
+  Explorer's Copy as path; PowerShell's single quotes where a `$` or a
+  backtick would be read.
+- **Proxies (ff1a83d5, ADR-142 amended).** The variables curl reads,
+  else the system's settings, for each connection: the desktop's portal
+  on Linux, hyper-util's reading of a Mac's and Windows' settings.
+  Through a `CONNECT` tunnel or SOCKS; a proxy reached in TLS refused,
+  said.
+- **Metered connections (4895b54a).** A Mac's path monitor (expensive or
+  constrained), Windows' network list's cost.
+- **Font lists (98edf47f).** Core Text's and DirectWrite's families.
+- **Access lists (8b653ba5).** A Mac's as `ls -le` says it; Windows' by
+  Explorer's basic rights, denied and inherited-only entries apart.
+- **Holes and write-through on a Mac (f1456072).** `SEEK_DATA` as on
+  Linux; an external or removable local volume written through, each
+  file synced as the copy waits, the drive's cache at the end
+  (`F_FULLFSYNC`).
+- **A drive another program ejects, on a Mac (393e6327).**
+  DiskArbitration's approval: the panes let go of the volume, Skwir's
+  folders there closed within two seconds, then approved.
+- **Network shares on Windows (4245c4b8).** The session's connected
+  shares listed in the mount table (`WNetOpenEnumW`), a mapped drive
+  known by its share; a network drive mapped or let go of tells the
+  table at once. Windows' sidebar already followed a drive plugged in
+  (the volumes' broadcast tells the table, whose followers it is among):
+  the row was missing for want of tracing.
+- **rclone's server copies on Windows (7965b792).** Asked on rclone's
+  loopback port, as the uploads' wait asks it (`rc::At`).
+- **The terminal follows on Windows (07bd7614).** The shell's folder
+  read from its own memory (its parameters' current directory), and
+  whether it runs a console's program from a job it is put in, so a
+  `cd` is typed only at its prompt.
+- **Left**, in PLAN: user folders named as the system names them;
+  Finder's favorites and Quick Access; a folder moved while shown off
+  Linux; dragging files out on Windows; the screen kept awake and the
+  menu bar on a Mac; Windows Search as a hint; Finder's references
+  pasted, in a lane; a Mac's copy of 100,000 files, measured first.
+- **Checked:**
+  - Linux: clippy on every crate changed (platform, core, ui and the
+    terminal, remote, places, index, tags, shell, updates and map-tiles
+    plugins) and their tests, core's narrowed to `--lib` and `ops` for
+    the disk: all passed.
+  - Windows and macOS: clippy on the same crates (`cargo-zigbuild`),
+    after two fixes skwir-51's `check-windows` and `check-macos` found (a
+    `match` clippy refuses; Core Text's language pointer).
+  - Under Wine: platform's 46 (shortcuts, access lists, fonts, the
+    machine's signals, proxies, devices), of which Recent's own test
+    failed on Wine's folder shortcut, fixed as above; then platform's
+    Recent and process tests 14, the shell plugin's quoting 2, the tags
+    plugin's zone 1, the terminal plugin's 32 and core's 119 (reach,
+    volume, harvest): all passed. The terminal test's `ping` now ends
+    with a job.
+  - `just deny`; `just notices` (7516d242: ipnet, system-configuration).
+  - Not run: `lint-all`, `test-all`, `release-check`. No Mac, no real
+    Windows, nothing in a window: every Mac row and most Windows ones
+    are compiled only until GitHub's runners run them.
+- **For the next release's changes:**
+  - Requests (the update check, map tiles, the meaning model's pack) go
+    through the proxy you set: the `https_proxy` variables, else your
+    desktop's or your system's settings.
+  - On a Mac: Option copies and Command moves a drop, as in Finder; a
+    drive Finder ejects while Skwir shows it is let go of instead of
+    being "in use"; a copy onto a USB drive is written through, and
+    holes stay holes; access lists, the system's fonts and a metered
+    connection are read.
+  - On Windows: Properties say where a download came from, and the
+    file's access list; Copy paths writes them as PowerShell and cmd
+    read them; the shares Explorer connected appear among the servers;
+    copies within one rclone mount are done on the server; the terminal
+    follows the pane; Recent no longer waits for Explorer's shell.
