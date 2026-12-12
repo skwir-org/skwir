@@ -83,6 +83,21 @@ fn not_in_trash(path: &Path) -> Words {
     )
 }
 
+/// Why a restore finds nothing in the trash put there from `path`: on a
+/// Mac whose trash the system will not list to Skwir (no Full Disk
+/// Access, ADR-165), that, which would otherwise read as its file not
+/// being there. Asks the system only then.
+fn not_found_in_trash(path: &Path) -> Words {
+    if super::mac_trash::refused_near(path) {
+        words!(
+            op_trash_needs_access = "Skwir needs Full Disk Access to read the trash: turn it on for Skwir in System Settings, then open Skwir again",
+            note = "On a Mac, why a file is not restored: the system lets a program read the trash only once the user allows it Full Disk Access (Privacy & Security, in System Settings)."
+        )
+    } else {
+        not_in_trash(path)
+    }
+}
+
 /// What a copy of `src` could not do, its why after it (`Couldnt`).
 fn not_copied(src: &Path) -> Couldnt {
     Couldnt::new(
@@ -4247,7 +4262,7 @@ impl super::Effect for Restore {
         }
         match ctx.with_trash_near(&self.near(), |listing| self.find(listing)) {
             Ok(Some(_)) => pending(true),
-            Ok(None) => conflict(not_in_trash(&self.path)),
+            Ok(None) => conflict(not_found_in_trash(&self.path)),
             Err(e) => conflict(trash_unread(e)),
         }
     }
@@ -4311,7 +4326,7 @@ impl super::Effect for Restore {
                 self.find(listing).and_then(|n| listing.take(n))
             })
             .with_context(trash_unread_here)?
-            .ok_or_else(|| anyhow::Error::new(not_in_trash(&self.path)))?;
+            .ok_or_else(|| anyhow::Error::new(not_found_in_trash(&self.path)))?;
         let when = item.time_deleted;
         restore_listed(ctx, item).couldnt(|| not_restored(&self.path))?;
         restore_trashed_with(ctx, &self.path, when);

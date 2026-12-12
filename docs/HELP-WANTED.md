@@ -214,7 +214,16 @@ start a program that is gone.
    and Restore says why. Lock a file in Finder (Get Info, Locked), trash
    it and Empty Trash in Skwir: the question says it is locked, and it
    goes. Say whether the Dock's trash shows empty after, and whether
-   Finder's Put Back still works for what Skwir left.
+   Finder's Put Back still works for what Skwir left. Before giving
+   access: move a file to the trash from Skwir, then ask an agent to
+   restore it by the path it had (`skwir cmd`, a plan naming its path
+   alone): it says Skwir needs Full Disk Access, not that the file is
+   not in the trash; once access is given, say whether the Trash shows
+   the folder that file came from (Skwir marks what it trashes, which
+   the system may have refused without access). Say whether starting
+   Skwir, given access or not, ever asks about iCloud Drive's folder:
+   Skwir looks for iCloud Drive's trash at each start, and a question
+   each time would be wrong.
 
 ## Windows
 

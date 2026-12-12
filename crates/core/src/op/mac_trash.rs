@@ -482,6 +482,51 @@ fn listed_items(trash: &Path, folder: &Folder) -> Vec<trash::TrashItem> {
         .collect()
 }
 
+/// Whether the system refuses Skwir a listing of the trash that would
+/// hold what was put there from `path` (a Mac's, without Full Disk
+/// Access, ADR-165): the trash of its volume in `/Volumes`, else the
+/// home's. Reads that folder: asked only once a restore found nothing.
+pub fn refused_near(path: &Path) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        dirs::home_dir().is_some_and(|home| {
+            let uid = rustix::process::getuid().as_raw();
+            refused(&trash_near(path, &home, uid, Path::new("/Volumes")))
+        })
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        false
+    }
+}
+
+/// The trash of the user `uid`, whose home is `home`, that what was put
+/// there from `path` is in: its volume's, mounted in `volumes`, else the
+/// home's.
+#[cfg(any(target_os = "macos", all(test, unix)))]
+fn trash_near(path: &Path, home: &Path, uid: u32, volumes: &Path) -> PathBuf {
+    match path
+        .strip_prefix(volumes)
+        .ok()
+        .and_then(|below| below.components().next())
+    {
+        Some(name) => volumes.join(name).join(".Trashes").join(uid.to_string()),
+        None => home.join(".Trash"),
+    }
+}
+
+/// Whether the system refuses to list `trash` (one not there is no
+/// refusal).
+#[cfg(any(target_os = "macos", all(test, unix)))]
+fn refused(trash: &Path) -> bool {
+    let denied = |error: &std::io::Error| error.kind() == std::io::ErrorKind::PermissionDenied;
+    match crate::fs::Dir::open(trash) {
+        Ok(dir) => dir.read().is_err_and(|error| denied(&error)),
+        Err(error) => denied(&error),
+    }
+}
+
 fn apart(a: SystemTime, b: SystemTime) -> Duration {
     a.duration_since(b)
         .or_else(|_| b.duration_since(a))
@@ -1027,6 +1072,36 @@ mod tests {
             base.join("mounted/Users/me/Documents/a b.txt")
         );
         assert!(listed.near(&elsewhere.join("other")).is_empty());
+    }
+
+    /// A restore that finds nothing says the system refused the trash
+    /// where it would be (a Mac's without Full Disk Access), never that
+    /// the file is not there: its volume's trash, else the home's.
+    #[test]
+    fn a_trash_refused_is_told_apart_from_one_without_the_file() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let (home, volumes) = (Path::new("/Users/me"), Path::new("/Volumes"));
+        assert_eq!(
+            trash_near(Path::new("/Volumes/Stick/docs/a.txt"), home, 501, volumes),
+            Path::new("/Volumes/Stick/.Trashes/501")
+        );
+        assert_eq!(
+            trash_near(Path::new("/Users/me/docs/a.txt"), home, 501, volumes),
+            Path::new("/Users/me/.Trash")
+        );
+        let tests = dirs::home_dir().unwrap().join(".cache/skwir-tests");
+        std::fs::create_dir_all(&tests).unwrap();
+        let tmp = tempfile::tempdir_in(tests).unwrap();
+        let trash = tmp.path().join(".Trash");
+        assert!(!refused(&trash), "none there: no refusal");
+        std::fs::create_dir(&trash).unwrap();
+        assert!(!refused(&trash));
+        std::fs::set_permissions(&trash, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // As the system refuses it to a program it did not allow (root
+        // reads it whatever its mode).
+        let denied = std::fs::read_dir(&trash).is_err();
+        assert_eq!(refused(&trash), denied);
+        std::fs::set_permissions(&trash, std::fs::Permissions::from_mode(0o700)).unwrap();
     }
 
     #[test]
