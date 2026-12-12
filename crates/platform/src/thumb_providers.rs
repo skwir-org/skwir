@@ -1257,29 +1257,58 @@ mod tests {
 
     /// The failures Skwir's own cache remembers are kept within their
     /// share of its budget, as its pictures are: a folder of files
-    /// nothing draws leaves no marker for each.
+    /// nothing draws leaves no marker for each. The share is sized from
+    /// what a marker takes on the volume the test writes to (a block on
+    /// most, less on one that counts no block before it syncs), on a real
+    /// one (`~/.cache/skwir-tests`).
     #[test]
     fn a_cache_of_skwirs_own_keeps_its_failures_within_its_budget() {
-        let tmp = tempfile::tempdir().unwrap();
-        let slot = skwir_core::cache::Cache::new(tmp.path().join("cache")).namespace("thumbnails");
-        // A block for the failures.
-        let own = FreedesktopCache::own_within(&slot, 16 * skwir_core::fs::stat::BLOCK);
-        for n in 0..20 {
+        let base = dirs::home_dir().unwrap().join(".cache").join("skwir-tests");
+        std::fs::create_dir_all(&base).unwrap();
+        let tmp = tempfile::Builder::new()
+            .prefix("own-failures-")
+            .tempdir_in(base)
+            .unwrap();
+        let cache = skwir_core::cache::Cache::new(tmp.path().join("cache"));
+        let failure = |n: u64| {
             let file = tmp.path().join(format!("file {n}"));
             std::fs::write(&file, "nothing draws it").unwrap();
-            own.store_failure(&ThumbRequest {
+            ThumbRequest {
                 entry: EntryRef::new(skwir_core::entry::FileId::new(1, n), file),
                 mime: None,
                 mtime: Some(std::time::SystemTime::now()),
                 size: CoreSize::Normal,
-            });
+            }
+        };
+        // How many markers a slot remembers, and what they take.
+        let remembered = |slot: &CacheSlot| {
+            let markers: Vec<_> = slot
+                .folder(OWN)
+                .join("fail/skwir")
+                .read_dir()
+                .unwrap()
+                .map(|marker| marker.unwrap().metadata().unwrap())
+                .collect();
+            let taken = markers
+                .iter()
+                .map(skwir_core::fs::stat::allocated)
+                .sum::<u64>();
+            (markers.len(), taken)
+        };
+        let measured = cache.namespace("measured");
+        FreedesktopCache::own(&measured).store_failure(&failure(0));
+        let (_, one) = remembered(&measured);
+        // Two markers' worth for the failures, a sixteenth of the budget.
+        let share = 2 * one;
+        let slot = cache.namespace("thumbnails");
+        let own = FreedesktopCache::own_within(&slot, 16 * share);
+        for n in 1..=20 {
+            own.store_failure(&failure(n));
         }
-        let markers = slot
-            .folder(OWN)
-            .join("fail/skwir")
-            .read_dir()
-            .unwrap()
-            .count();
-        assert!((1..=2).contains(&markers), "{markers} remembered");
+        let (markers, taken) = remembered(&slot);
+        assert!(
+            markers >= 1 && taken <= share,
+            "{markers} remembered, taking {taken} bytes of {share}"
+        );
     }
 }
