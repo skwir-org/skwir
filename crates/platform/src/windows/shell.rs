@@ -31,7 +31,18 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 /// thread could not start, or the call panicked. Waits: call from a
 /// worker.
 pub(crate) fn on_shell<T: Send + 'static>(call: impl FnOnce() -> T + Send + 'static) -> Option<T> {
-    on(&SHELL, "skwir-shell", call)
+    on(&SHELL, "skwir-shell", None, call)
+}
+
+/// `call` on the shell's thread, as [`on_shell`], its answer waited for
+/// `limit` at most: `None` past it, the call made there still, in its
+/// turn, its answer dropped. For what is asked again later (the Recent
+/// folder's shortcuts), behind a file being opened that holds the thread.
+pub(crate) fn on_shell_within<T: Send + 'static>(
+    limit: std::time::Duration,
+    call: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    on(&SHELL, "skwir-shell", Some(limit), call)
 }
 
 /// `call` on the dialogs' thread, as [`on_shell`]: a dialog of the
@@ -40,7 +51,7 @@ pub(crate) fn on_shell<T: Send + 'static>(call: impl FnOnce() -> T + Send + 'sta
 pub(crate) fn on_dialogs<T: Send + 'static>(
     call: impl FnOnce() -> T + Send + 'static,
 ) -> Option<T> {
-    on(&DIALOGS, "skwir-dialogs", call)
+    on(&DIALOGS, "skwir-dialogs", None, call)
 }
 
 /// What the shell refused, made plain on its thread: its code and its
@@ -114,10 +125,12 @@ static SHELL: OnceLock<Option<Apartment>> = OnceLock::new();
 static DIALOGS: OnceLock<Option<Apartment>> = OnceLock::new();
 
 /// `call` on `apartment`'s thread, `name`d as it starts, after those
-/// asked before it, and its answer; in place when asked there.
+/// asked before it, and its answer, waited for `limit` at most where one
+/// is given; in place when asked there.
 fn on<T: Send + 'static>(
     apartment: &OnceLock<Option<Apartment>>,
     name: &'static str,
+    limit: Option<std::time::Duration>,
     call: impl FnOnce() -> T + Send + 'static,
 ) -> Option<T> {
     let apartment = apartment.get_or_init(|| start(name)).as_ref()?;
@@ -128,7 +141,10 @@ fn on<T: Send + 'static>(
     apartment.queue.push(Box::new(move || {
         let _ = answer.send(call());
     }));
-    answered.recv().ok()
+    match limit {
+        Some(limit) => answered.recv_timeout(limit).ok(),
+        None => answered.recv().ok(),
+    }
 }
 
 /// Start an apartment's thread, and wait until COM started there.

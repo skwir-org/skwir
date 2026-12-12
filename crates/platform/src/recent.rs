@@ -132,6 +132,16 @@ pub fn kept_at() -> Option<PathBuf> {
     at
 }
 
+/// Whether `error`, reading where the files used are kept (`at`: Linux's
+/// list, Windows' Recent folder), says that none are kept yet: nothing
+/// there, on this machine. On a server, not found may be the server not
+/// answering (a share whose name is not found, an automounter that could
+/// not mount a home): said, never taken for a list of none.
+#[cfg(not(target_os = "macos"))]
+fn none_kept(at: &std::path::Path, error: &std::io::Error) -> bool {
+    error.kind() == std::io::ErrorKind::NotFound && skwir_core::fs::reach::of(at).is_none()
+}
+
 /// The files the desktop's list at `list` names ([`listed`]): none where
 /// there is no list yet; `Err` where it cannot be read, or reads as no
 /// list.
@@ -140,7 +150,7 @@ fn read_list(list: &std::path::Path, cancel: &CancelToken) -> Result<Vec<Used>, 
     let text = match crate::file::read_regular_text(list, LIMIT) {
         Ok(text) => text,
         // No list yet: nothing was used, or nothing kept.
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) if none_kept(list, &error) => return Ok(Vec::new()),
         Err(error) => {
             return Err(skwir_core::words!(
                 recent_list_unread =
@@ -495,20 +505,21 @@ mod spotlight {
 #[allow(unsafe_code)] // The shell's known folders and shortcuts (COM).
 pub(crate) mod shortcuts {
     use std::ffi::OsString;
-    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    use std::os::windows::ffi::OsStringExt;
     use std::path::{Path, PathBuf};
-    use std::time::SystemTime;
+    use std::time::{Duration, SystemTime};
 
     use ::windows::Win32::Storage::FileSystem::WIN32_FIND_DATAW;
     use ::windows::Win32::System::Com::{
-        CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, IPersistFile, STGM_READ,
+        CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, IPersistStream,
     };
     use std::sync::{LazyLock, Mutex};
 
     use ::windows::Win32::UI::Shell::{
-        FOLDERID_Recent, IShellLinkW, KF_FLAG_DONT_VERIFY, SHGetKnownFolderPath, ShellLink,
+        FOLDERID_Recent, IShellLinkW, KF_FLAG_DONT_VERIFY, SHCreateMemStream, SHGetKnownFolderPath,
+        ShellLink,
     };
-    use ::windows::core::{Interface, PCWSTR};
+    use ::windows::core::Interface;
     use skwir_core::CancelToken;
     use skwir_core::words::Words;
     use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_DIRECTORY;
@@ -524,6 +535,15 @@ pub(crate) mod shortcuts {
 
     /// The longest path a shortcut's file is read at.
     const LONGEST: usize = 32_768;
+
+    /// The largest shortcut read: one is a few kilobytes, what it keeps
+    /// beside its file (an icon's place, a console's settings) included.
+    const LARGEST: u64 = 1 << 20;
+
+    /// How long the shell's thread may take to read the shortcuts: it also
+    /// opens files, and a handler answering by DDE may hold it a while.
+    /// Past it the list is said not read, and read again next time.
+    const SHELL_PATIENCE: Duration = Duration::from_secs(10);
 
     /// What the Recent folder's shortcuts name, as last read: each read
     /// again only once written anew (Jump's index asks every few seconds
@@ -545,7 +565,7 @@ pub(crate) mod shortcuts {
         let found = match written(&folder) {
             Ok(found) => found,
             // None yet: nothing was opened.
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) if super::none_kept(&folder, &error) => return Ok(Vec::new()),
             Err(error) => {
                 return Err(skwir_core::words!(
                     recent_windows_unread = "Windows' Recent folder could not be read: { $error }",
@@ -554,16 +574,33 @@ pub(crate) mod shortcuts {
                 ));
             }
         };
-        let asked = cancel.clone();
-        let named = super::named_by(&TARGETS, found, move |shortcuts| {
-            crate::windows::shell::on_shell(move || targets(shortcuts, &asked)).flatten()
+        let named = super::named_by(&TARGETS, found, |shortcuts| {
+            // Read here, in the folder's lane: a share that stops answering
+            // holds it alone, never the shell's thread, which opens files
+            // and reads each shortcut from memory.
+            let mut read = Vec::with_capacity(shortcuts.len());
+            for shortcut in &shortcuts {
+                if cancel.is_cancelled() {
+                    return None;
+                }
+                read.push(crate::file::read_regular(shortcut, LARGEST).ok());
+            }
+            let asked = cancel.child();
+            let answer = crate::windows::shell::on_shell_within(SHELL_PATIENCE, {
+                let asked = asked.clone();
+                move || targets(read, &asked)
+            })
+            .flatten();
+            // Not answered in time: still asked there, it ends at once.
+            asked.cancel();
+            answer
         });
         match named {
             Some(used) => Ok(used),
             None if cancel.is_cancelled() => Ok(Vec::new()),
             None => Err(skwir_core::words!(
                 recent_windows_no_shell = "Windows' shell did not answer: the Recent folder's shortcuts could not be read",
-                note = "Said in the Recent place on Windows where the system's shell (COM) did not start to read the shortcuts to the files opened lately; what the place listed before stays."
+                note = "Said in the Recent place on Windows where the system's shell (COM) did not start, or did not answer within ten seconds, to read the shortcuts to the files opened lately; what the place listed before stays."
             )),
         }
     }
@@ -641,18 +678,27 @@ pub(crate) mod shortcuts {
         Ok(found)
     }
 
-    /// What each of `shortcuts` names, in their order: the file it opens;
-    /// nothing for one that names no file (a printer, a page of Settings)
-    /// or a folder as it was when it was written; unread for one that
-    /// could not be read. None once `cancel` is, or where the shell makes
-    /// no shortcut. On the shell's thread.
-    pub(crate) fn targets(shortcuts: Vec<PathBuf>, cancel: &CancelToken) -> Option<Vec<Named>> {
+    /// What each of `shortcuts` (each one's bytes, read in the folder's
+    /// lane; none for one that could not be read) names, in their order:
+    /// the file it opens; nothing for one that names no file (a printer, a
+    /// page of Settings) or a folder as it was when it was written; unread
+    /// for one that could not be read. None once `cancel` is, or where the
+    /// shell makes no shortcut. On the shell's thread, which reads no file:
+    /// each is read from memory.
+    pub(crate) fn targets(
+        shortcuts: Vec<Option<Vec<u8>>>,
+        cancel: &CancelToken,
+    ) -> Option<Vec<Named>> {
         let mut target = vec![0u16; LONGEST];
         let mut named = Vec::with_capacity(shortcuts.len());
         for shortcut in shortcuts {
             if cancel.is_cancelled() {
                 return None;
             }
+            let Some(bytes) = shortcut else {
+                named.push(Named::Unread);
+                continue;
+            };
             // SAFETY: the shell's own class of shortcuts, in this thread's
             // apartment. One for each, so that nothing of one read is
             // left in the next.
@@ -660,16 +706,17 @@ pub(crate) mod shortcuts {
                 unsafe { CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER) }.ok()?;
             target[0] = 0;
             let mut found = WIN32_FIND_DATAW::default();
-            let name: Vec<u16> = shortcut.as_os_str().encode_wide().chain([0]).collect();
-            // SAFETY: a shortcut made here, one a file; a NUL-terminated
-            // path, a buffer and a structure that outlive the calls.
-            let read = unsafe {
-                link.cast::<IPersistFile>()
-                    .and_then(|file| file.Load(PCWSTR(name.as_ptr()), STGM_READ))
+            // SAFETY: a stream on a copy of the bytes, the shell's; a
+            // shortcut made here; a buffer and a structure that outlive the
+            // calls.
+            let read = unsafe { SHCreateMemStream(Some(&bytes)) }.is_some_and(|stream| unsafe {
+                link.cast::<IPersistStream>()
+                    .and_then(|persist| persist.Load(&stream))
                     .and_then(|()| link.GetPath(&mut target, &raw mut found, 0))
-            };
+                    .is_ok()
+            });
             let length = target.iter().position(|unit| *unit == 0).unwrap_or(0);
-            named.push(if read.is_err() {
+            named.push(if !read {
                 Named::Unread
             } else if length == 0 || found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0 {
                 Named::Nothing
@@ -2233,6 +2280,18 @@ int main(int argc, char **argv) {
         assert!(used(&CancelToken::new()).is_err());
     }
 
+    /// No list on this machine is none yet; one that cannot be read is
+    /// said. (Not found on a server, said too: Windows' test, which needs
+    /// no mount to name a share.)
+    #[test]
+    fn a_list_not_found_here_is_none_yet() {
+        let list = std::env::temp_dir().join("recently-used.xbel");
+        let not_found = std::io::Error::from(std::io::ErrorKind::NotFound);
+        assert!(none_kept(&list, &not_found));
+        let refused = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        assert!(!none_kept(&list, &refused));
+    }
+
     /// The Recent folder's shortcuts are read once while each stays as it
     /// was: again once written anew, never once gone; one not read is
     /// read again, and what names no file is kept as none.
@@ -2348,20 +2407,64 @@ mod windows_tests {
         shortcut(&file, &to_file);
         shortcut(&folder, &to_folder);
         std::fs::write(&broken, "not a shortcut").unwrap();
-        let found = crate::windows::shell::on_shell(move || {
-            shortcuts::targets(vec![to_file, to_folder, broken], &CancelToken::new())
-        })
-        .expect("the shell's thread");
+        // Read as `used` reads them: here, then by the shell from memory.
+        let read: Vec<Option<Vec<u8>>> = [to_file, to_folder, broken]
+            .iter()
+            .map(|shortcut| Some(std::fs::read(shortcut).unwrap()))
+            .chain([None])
+            .collect();
+        let found =
+            crate::windows::shell::on_shell(move || shortcuts::targets(read, &CancelToken::new()))
+                .expect("the shell's thread");
         assert_eq!(
             found,
-            Some(vec![Named::File(file), Named::Nothing, Named::Unread])
+            Some(vec![
+                Named::File(file),
+                Named::Nothing,
+                Named::Unread,
+                Named::Unread
+            ])
         );
         let cancelled = CancelToken::new();
         cancelled.cancel();
         let none = crate::windows::shell::on_shell(move || {
-            shortcuts::targets(vec![PathBuf::from(r"C:\x.lnk")], &cancelled)
+            shortcuts::targets(vec![Some(Vec::new())], &cancelled)
         });
         assert_eq!(none, Some(None));
+    }
+
+    /// A Recent folder not found on a share may be its server not
+    /// answering (Windows says a share's name not found as a folder not
+    /// found): said, never taken for none; on this machine, none yet.
+    #[test]
+    fn a_recent_folder_not_found_on_a_share_is_said() {
+        let not_found = std::io::Error::from(std::io::ErrorKind::NotFound);
+        assert!(!none_kept(
+            Path::new(r"\\server\share\AppData\Roaming\Microsoft\Windows\Recent"),
+            &not_found
+        ));
+        let here = std::env::temp_dir().join("Recent");
+        assert!(none_kept(&here, &not_found));
+        let refused = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        assert!(!none_kept(&here, &refused));
+    }
+
+    /// The shell's thread busy past the time given: no answer, said so,
+    /// and the thread serves on.
+    #[test]
+    fn the_shell_is_waited_for_a_while() {
+        let (release, waiting) = std::sync::mpsc::channel::<()>();
+        let asked = std::time::Instant::now();
+        let busy = crate::windows::shell::on_shell_within(
+            std::time::Duration::from_millis(200),
+            move || {
+                let _ = waiting.recv();
+            },
+        );
+        assert_eq!(busy, None);
+        assert!(asked.elapsed() < std::time::Duration::from_secs(5));
+        release.send(()).unwrap();
+        assert_eq!(crate::windows::shell::on_shell(|| 1), Some(1));
     }
 
     /// An administrator's policy for every user (`HKEY_LOCAL_MACHINE`) keeps

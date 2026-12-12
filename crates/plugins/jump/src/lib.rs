@@ -259,10 +259,12 @@ pub struct JumpPlugin {
 /// first query waits for it (on a worker, as the window asks) rather than
 /// ranking nothing, and those asked meanwhile wait for the same gathering,
 /// as long as zoxide may take ([`zoxide::TIMEOUT`]), then rank what there
-/// is. On the window's thread it is left to a worker, and what there is
-/// ranked.
+/// is. It is gathered in the lane of where the recent files are kept
+/// ([`recent_lane`]): a server there that stops answering holds that lane,
+/// never the asker past the time. On the window's thread it is left to a
+/// worker, and what there is ranked.
 fn first_need(
-    gathered: &FirstGathering,
+    gathered: &Arc<FirstGathering>,
     index: &Arc<Mutex<Index>>,
     lifetime: &CancelToken,
     app: &App,
@@ -273,33 +275,58 @@ fn first_need(
         }
         return;
     }
-    {
+    let deadline = Instant::now() + zoxide::TIMEOUT;
+    let start = {
         let mut state = gathered.state.lock();
-        let deadline = Instant::now() + zoxide::TIMEOUT;
-        while *state == Gathered::Running {
-            if gathered.ended.wait_until(&mut state, deadline).timed_out() {
-                return;
-            }
+        let start = *state == Gathered::Not;
+        if start {
+            *state = Gathered::Running;
         }
-        if *state == Gathered::Done {
+        start
+    };
+    if start {
+        gather_first(gathered, index, lifetime, app);
+    }
+    let mut state = gathered.state.lock();
+    while *state == Gathered::Running {
+        if gathered.ended.wait_until(&mut state, deadline).timed_out() {
             return;
         }
-        *state = Gathered::Running;
     }
+}
+
+/// The index's first gathering, a job in [`recent_lane`], which says on
+/// `gathered` that it ended: done, or not where it was cancelled (Jump
+/// turned off, which says it too, should the job never start).
+fn gather_first(
+    gathered: &Arc<FirstGathering>,
+    index: &Arc<Mutex<Index>>,
+    lifetime: &CancelToken,
+    app: &App,
+) {
+    let (gathered, index) = (Arc::clone(gathered), Arc::clone(index));
     let cancel = lifetime.child();
-    let dirs = zoxide::query(&cancel);
-    let files = recent_files(&cancel);
-    let done = !cancel.is_cancelled();
-    if done {
-        let mut ix = index.lock();
-        ix.dirs = dirs;
-        if let Some(files) = files {
-            ix.files = files;
-        }
-        ix.asked = Some(Instant::now());
-    }
-    *gathered.state.lock() = if done { Gathered::Done } else { Gathered::Not };
-    gathered.ended.notify_all();
+    app.scheduler.spawn_in(
+        recent_lane(),
+        Priority::Visible,
+        "jump.index.first",
+        cancel.clone(),
+        move || {
+            let dirs = zoxide::query(&cancel);
+            let files = recent_files(&cancel);
+            let done = !cancel.is_cancelled();
+            if done {
+                let mut ix = index.lock();
+                ix.dirs = dirs;
+                if let Some(files) = files {
+                    ix.files = files;
+                }
+                ix.asked = Some(Instant::now());
+            }
+            *gathered.state.lock() = if done { Gathered::Done } else { Gathered::Not };
+            gathered.ended.notify_all();
+        },
+    );
 }
 
 /// Start gathering the index again unless a refresh started less than
