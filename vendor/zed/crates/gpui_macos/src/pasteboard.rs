@@ -171,25 +171,31 @@ impl Pasteboard {
 
     /// The files `urls` name, each file URL's path, and what they name that
     /// is no file (`others`, by its URL); `None` where they name nothing. A
-    /// reference, as Finder writes them (`file:///.file/id=…`), is followed
-    /// to its path, which asks the file system (on a network volume, its
-    /// server): never on the main thread. One to a file since deleted leads
-    /// nowhere, and is counted `gone`. A Mac's pasteboard says no cut: Finder
-    /// moves what it copied as it is pasted (Option held).
+    /// reference, as Finder writes them (`file:///.file/id=…`), is handed as
+    /// it is (`references`, SKWIR): following it to its path asks the file
+    /// system (on a network volume, its server), which may not answer, and
+    /// nothing here can stop or set aside; the application follows it in
+    /// its own time. Nothing is asked of the file system. A Mac's pasteboard
+    /// says no cut: Finder moves what it copied as it is pasted (Option
+    /// held).
     pub fn files_of(urls: Vec<Retained<NSURL>>) -> Option<ClipboardFiles> {
         objc2::rc::autoreleasepool(|_| {
             let mut files = ClipboardFiles::default();
             for url in urls {
-                if url.isFileURL() {
-                    match url.filePathURL().and_then(|url| url.to_file_path()) {
-                        Some(path) => files.paths.push(path),
-                        None => files.gone += 1,
+                if url.isFileReferenceURL() {
+                    if let Some(text) = url.absoluteString() {
+                        files.references.push(text.to_string());
+                    }
+                } else if url.isFileURL() {
+                    if let Some(path) = url.to_file_path() {
+                        files.paths.push(path);
                     }
                 } else if let Some(url) = url.absoluteString() {
                     files.others.push(url.to_string());
                 }
             }
-            (!files.paths.is_empty() || !files.others.is_empty() || files.gone > 0).then_some(files)
+            (!files.paths.is_empty() || !files.others.is_empty() || !files.references.is_empty())
+                .then_some(files)
         })
     }
 
@@ -524,10 +530,11 @@ mod tests {
         );
     }
 
-    /// Finder's references, followed to their files off the main thread: one
-    /// to a file since deleted names nothing, and is counted gone.
+    /// Finder's references are handed as they are, for the application to
+    /// follow: one to a file since deleted too, nothing asked of the file
+    /// system.
     #[test]
-    fn a_reference_to_a_file_gone_is_counted_gone() {
+    fn finders_references_are_handed_as_they_are() {
         let folder = std::env::temp_dir().join(format!("gpui-pasteboard-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&folder).unwrap();
         let (kept, gone) = (folder.join("kept file.txt"), folder.join("gone.txt"));
@@ -547,28 +554,18 @@ mod tests {
         pasteboard
             .inner
             .writeObjects(&NSArray::from_retained_slice(&references));
-        let urls = pasteboard.read_urls();
-        assert_eq!(urls.len(), 2);
-        let files = std::thread::spawn(move || Pasteboard::files_of(urls))
-            .join()
-            .unwrap();
-        assert_eq!(
-            files,
-            Some(ClipboardFiles {
-                paths: vec![std::fs::canonicalize(&kept).unwrap()],
-                gone: 1,
-                ..ClipboardFiles::default()
-            })
+        let files = pasteboard.read_files().expect("files named");
+        assert!(files.paths.is_empty() && files.others.is_empty());
+        assert_eq!(files.references.len(), 2);
+        assert!(
+            files
+                .references
+                .iter()
+                .all(|url| url.starts_with("file:///.file/id=")),
+            "{:?}",
+            files.references
         );
-        // Every reference to a file gone: files named, none there.
         std::fs::remove_file(&kept).unwrap();
-        assert_eq!(
-            pasteboard.read_files(),
-            Some(ClipboardFiles {
-                gone: 2,
-                ..ClipboardFiles::default()
-            })
-        );
         std::fs::remove_dir(&folder).unwrap();
     }
 

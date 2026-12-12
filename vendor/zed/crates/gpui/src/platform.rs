@@ -3315,10 +3315,13 @@ pub struct ClipboardFiles {
     /// What the clipboard named that is no local file (`sftp://…`), left
     /// out of `paths`.
     pub others: Vec<String>,
-    /// How many files the clipboard named that no path leads to any more,
-    /// left out of `paths`: a reference to a file since deleted (a Mac's
-    /// `file:///.file/id=…`), which names the file and not where it was.
-    pub gone: usize,
+    /// SKWIR: files the clipboard names by reference rather than by path (a
+    /// Mac's `file:///.file/id=<volume>.<file>`, which Finder writes), as
+    /// their URLs, left out of `paths`. Following one to where its file is
+    /// asks the file system, on a network volume its server, which may not
+    /// answer: the application follows them in its own time, off the main
+    /// thread, and says those that lead nowhere (a file since deleted).
+    pub references: Vec<String>,
 }
 
 /// A clipboard item that should be copied to the clipboard

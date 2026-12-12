@@ -141,6 +141,7 @@ carry: the script takes it from the Inter release Skwir's packages pin
 | `0100-clipboard-files-macos` | macOS: files on the general pasteboard as Finder puts them (an item a file URL, the first with the text), read back as URLs (references followed off the main thread, one to a file gone counted, what is no file kept by its URL); a cut is the application's own while the change count is its; said gone once the count moved, looked at on coming to the front, a write and a read | — |
 | `0101-idle-inhibit-macos` | macOS: a window that asks keeps the display on (0023), by an activity of the process (`NSActivityIdleDisplaySleepDisabled`), begun once while it asks, ended when it lets go or closes | — |
 | `0102-drag-out-windows` | Windows: files dragged out of a window go to other programs as Explorer drags them (OLE's `DoDragDrop`, their list and their paths as text, a copy offered), the drag run on the window's next turn, its own drop target telling the drag come back, said ended once dropped or given up | — |
+| `0103-clipboard-references-macos` | macOS: Finder's references to files on the pasteboard handed to the application as they are (`ClipboardFiles::references`), for it to follow in its own time; `gone` goes | — |
 
 The numbers are those of the gpui 0.2.2 series where a patch came from it.
 
@@ -336,8 +337,8 @@ A window releases what it holds when it closes.
 ### 0024: Files on the clipboard
 
 This is Skwir's ADR-062. It adds `ClipboardFiles` (the paths, whether they were
-cut, what named no local file, and how many files it named that no path
-leads to any more: a Mac's reference to a file since deleted) and five
+cut, what named no local file, and, since 0103, a Mac's references to files,
+for the application to follow) and five
 `App` methods. Each is a `Platform`
 method, with a default for a platform with none of its own: the text alone.
 Windows' are 0099, macOS's 0100.
@@ -2488,15 +2489,14 @@ Microsoft's documentation.
   thread, where gpui reads text: AppKit does not say an `NSPasteboard` may
   be read elsewhere, and Finder writes its URLs whole, never promised.
   What they name is found off it, on the background executor
-  (`Pasteboard::files_of`): a file reference (`file:///.file/id=…`, which
-  Finder writes) is followed to its path (`filePathURL`), which asks the
-  file system (on a network volume, its server), and one to a file gone
-  is counted (`gone`). Following one can be neither cancelled nor put in
-  a remote's lane (its volume is known only once it is followed): a server
-  that stops answering holds a thread of the system's pool, and the paste,
-  never the window, until it answers (ADR-062). A URL that is no file
-  (`sftp://…`) goes to `others`, by its text. A Mac's pasteboard says no cut: Finder copies,
-  and moves what it copied as it pastes (Option held). So a read is a cut
+  (`Pasteboard::files_of`): a file URL's path, and a URL that is no file
+  (`sftp://…`) in `others`, by its text. A file reference
+  (`file:///.file/id=…`, which Finder writes) is handed as it is since
+  0103 (`references`): following it asks the file system, on a network
+  volume its server, which gpui could neither stop nor put in a remote's
+  lane; the application follows it in its own time. A Mac's pasteboard
+  says no cut: Finder copies, and moves what it copied as it pastes
+  (Option held). So a read is a cut
   only where the change count is the one kept and the files were cut: the
   application's own cut, pasted by itself; Finder copies it.
 - **Emptied** only while the change count is the one kept.
@@ -2515,8 +2515,8 @@ Whether that is worth doing waits for the time 100,000 files take
 
 The tests, in `pasteboard.rs`, put three names on a pasteboard of their
 own and read them back, with the text and gpui's own reading of the
-paths, then empty it; read a URL that is no file as one; follow two
-references on another thread, one to a file since deleted, counted gone;
+paths, then empty it; read a URL that is no file as one; hand two
+references as they are, one to a file since deleted (0103);
 and time 100,000 files written, their URLs read and a text paste's read,
 saying the times (not checked: a shared runner holds no budget). The full
 workflow's Mac job runs them (`check.py gpui_macos`, on a Mac alone) and
@@ -2567,3 +2567,26 @@ the data object's list and text back, whatever the names, and ask the source
 what a release, a key held and Escape do. The drag itself, OLE's loop with a
 pointer held, is compiled only: Wine on a display of its own has no pointer
 to hold.
+
+### 0103: Finder's references handed as they are, macOS
+
+0100 followed the references Finder writes (`file:///.file/id=<volume>.<file>`)
+to their paths on gpui's background executor (`filePathURL`). Following one
+asks the file system, on a network volume its server: one that stops
+answering held a thread of the system's pool, and the paste, until it
+answered, and gpui could neither cancel it nor put it in the lane of the
+remote it waits on, which it does not know.
+
+Now `Pasteboard::files_of` asks the file system nothing: a reference is
+handed as it is (`ClipboardFiles::references`, its URL's text), a file URL
+made its path, what is no file kept in `others`. `ClipboardFiles::gone`,
+which counted references that led nowhere, goes: no platform follows one.
+Skwir follows them on a worker of its own, in the lane of the volume the
+reference names (a remote's, by its device), cancelled with the paste, and
+says those that lead nowhere.
+
+The pasteboard's test of references now hands two, one to a file since
+deleted, as they are, nothing followed. Compiled only (clippy for
+`aarch64-apple-darwin`, tests included); the full workflow's Mac job runs it
+(`check.py gpui_macos`).
+

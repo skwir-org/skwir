@@ -173,25 +173,51 @@ impl Shell {
             self.set_status(said, true, cx);
             return;
         }
-        // Named, and no longer there: a Mac's reference to a file deleted.
-        let gone_before = files.gone;
         let others = files.others;
         let cut = files.cut;
         let paths = files.paths;
+        // A Mac's references (Finder's, `file:///.file/id=…`), followed here
+        // to where their files are, which asks the volume, a network one's
+        // server: where no path is named, in the lane of the volume the
+        // first names (a remote's by its device, else the shared one).
+        let references = files.references;
+        let reads = match references
+            .first()
+            .and_then(|url| skwir_platform::file_reference::volume(url))
+        {
+            Some(volume) if paths.is_empty() => skwir_core::fs::reach::Reads::Lane(
+                skwir_core::fs::reach::of_device(volume)
+                    .map_or(skwir_core::scheduler::Lane::SHARED, |remote| remote.lane()),
+            ),
+            _ => skwir_core::fs::reach::Reads::first(&paths),
+        };
+        let stop = cancel.clone();
         self.off_thread_until(
-            skwir_core::fs::reach::Reads::first(&paths),
+            reads,
             "clipboard-entries",
             cancel,
             // Another application may name a file that is not there (Dolphin
-            // writes a name that is no UTF-8 as another): said, not pasted.
-            // The paths come back as the clipboard named them, for a cut's
+            // writes a name that is no UTF-8 as another; a reference to a
+            // file since deleted leads nowhere): said, not pasted. The paths
+            // come back as the clipboard named them, for a cut's
             // application to be told of its files.
             move || {
+                let mut paths = paths;
+                let mut gone = 0;
+                for url in &references {
+                    if stop.is_cancelled() {
+                        break;
+                    }
+                    match skwir_platform::file_reference::follow(url) {
+                        Some(path) => paths.push(path),
+                        None => gone += 1,
+                    }
+                }
                 let entries: Vec<_> = paths
                     .iter()
                     .filter_map(skwir_core::op::EntryRef::from_path)
                     .collect();
-                let gone = paths.len() - entries.len() + gone_before;
+                let gone = paths.len() - entries.len() + gone;
                 (entries, gone, paths)
             },
             move |shell, (entries, gone, paths): Read, window, cx| {
@@ -298,9 +324,9 @@ type Read = (Vec<skwir_core::op::EntryRef>, usize, Vec<PathBuf>);
 /// What a paste says where the files the clipboard names give it nothing to
 /// paste: none of them is there any more, or what it names is on another
 /// protocol, which Skwir does not speak (ADR-021). `None` where it names
-/// a path, read then.
+/// a path or a reference to a file, read then.
 fn nothing_pasted(files: &gpui::ClipboardFiles) -> Option<Words> {
-    if !files.paths.is_empty() {
+    if !files.paths.is_empty() || !files.references.is_empty() {
         return None;
     }
     Some(if files.others.is_empty() {
@@ -377,22 +403,17 @@ mod tests {
         assert_eq!(text_of(&paths), "/data/a b.txt\nfile:///data/lat%E9.txt");
     }
 
-    /// What names no path is said: files named and gone (a Mac's references
-    /// to files deleted), another protocol's items; one that names a path
-    /// is pasted.
+    /// What names no path is said: no files, another protocol's items; one
+    /// that names a path, or a Mac's reference to a file (followed then), is
+    /// pasted.
     #[test]
     fn a_clipboard_naming_no_path_says_why_nothing_is_pasted() {
-        let gone = gpui::ClipboardFiles {
-            gone: 2,
-            ..gpui::ClipboardFiles::default()
-        };
         assert_eq!(
-            nothing_pasted(&gone).map(|said| said.english()),
+            nothing_pasted(&gpui::ClipboardFiles::default()).map(|said| said.english()),
             Some("The copied items no longer exist".into())
         );
         let elsewhere = gpui::ClipboardFiles {
             others: vec!["sftp://host/a".into()],
-            gone: 1,
             ..gpui::ClipboardFiles::default()
         };
         assert_eq!(
@@ -401,10 +422,15 @@ mod tests {
         );
         let named = gpui::ClipboardFiles {
             paths: vec![PathBuf::from("/data/a")],
-            gone: 1,
+            others: vec!["sftp://host/a".into()],
             ..gpui::ClipboardFiles::default()
         };
         assert!(nothing_pasted(&named).is_none());
+        let referenced = gpui::ClipboardFiles {
+            references: vec!["file:///.file/id=6571367.2773272".into()],
+            ..gpui::ClipboardFiles::default()
+        };
+        assert!(nothing_pasted(&referenced).is_none());
     }
 
     /// A cut pasted is told once its plan applied whole, with the files as

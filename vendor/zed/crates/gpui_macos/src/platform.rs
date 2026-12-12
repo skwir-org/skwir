@@ -1256,8 +1256,8 @@ impl Platform for MacPlatform {
         let cut = state.clipboard_files == Some((count, true));
         drop(state);
         self.check_clipboard_files();
-        // Off the main thread: a reference Finder wrote is followed to its
-        // file by the file system, a network volume's server among them.
+        // Off the main thread: 100,000 URLs take a while to be made paths. A
+        // reference Finder wrote is handed as it is (SKWIR, 0103).
         self.background_executor().spawn(async move {
             let mut files = Pasteboard::files_of(urls)?;
             files.cut = cut;

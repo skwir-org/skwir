@@ -84,14 +84,13 @@ Status: accepted, 2026-10-16. Built on Linux (X11 and Wayland). Amended
    the front, writes or reads it. A Mac reads it on the window's thread,
    where gpui reads text: AppKit does not say a pasteboard may be read
    elsewhere, and Finder writes its URLs whole. What they name is found
-   on a worker: Finder's references are followed to their files there,
-   which asks the file system, and one to a file since deleted is said
-   gone (amended 2026-12-12). Following one can be neither cancelled nor
-   put in a remote's lane, its volume known only once followed: a server
-   that stops answering holds a thread of the system's pool, and the
-   paste, until it answers, never the window. Accepted: the system's pool
-   adds threads where its own wait, and each paste asked meanwhile holds
-   one more.
+   on a worker. Finder's references (`file:///.file/id=<volume>.<file>`)
+   are handed to Skwir as they are (gpui patch 0103) and followed to
+   their files by Skwir, on a worker of its own in the lane of the volume
+   the first names (a remote's, by its device; else the shared one),
+   cancelled with the paste; one that leads nowhere (a file since
+   deleted) is said gone (amended 2026-12-12, twice: gpui followed them
+   on the system's pool, neither cancelled nor in a remote's lane).
 8. **On Windows a cut pasted ends both ways** (amended 2026-12-12), as
    Microsoft's delete-on-paste has it ("Handling Delete-on-Paste
    Operations", the Shell's clipboard formats), and Explorer does:

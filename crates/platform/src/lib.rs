@@ -62,6 +62,7 @@ pub mod exif;
 pub mod facts;
 pub mod file;
 pub mod file_manager;
+pub mod file_reference;
 pub mod filesystem;
 #[cfg(any(target_os = "macos", test))]
 mod finder_favorites;
