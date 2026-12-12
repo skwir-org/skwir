@@ -126,7 +126,8 @@ a guess the newest answer ends).
 
    An accent the system names (the first column of point 3) replaces the
    scheme's, and then the selection is derived from it; a Windows
-   contrast theme keeps its own. Every other token is derived in
+   contrast theme keeps its own, and so does an accent the user named in
+   a GTK sheet of their own (amended 2026-12-10). Every other token is derived in
    `theme.rs` from these (`hover`, `code_bg`, `band`, `drop_target`,
    `chart`, a map's graticule and track…). Skwir's own palettes become
    the same derivation over Skwir's base colors, so the desktop's colors
@@ -893,3 +894,30 @@ a guess the newest answer ends).
     forth for a frame or more. It is the platform's alone now
     (`desktop_style::appearance` takes the application and reads it), and
     clippy refuses `gpui::Window::appearance` (`clippy.toml`).
+- 2026-12-10, **an accent the user named is kept.** On niri with a
+  Stylix (Nord) `gtk.css`, no desktop of its own, Skwir read the user's
+  sheet over the theme (Automatic: GTK's) and then replaced its accent
+  with the portal's. Nothing sets an accent there, and GNOME's portal
+  answers its stock blue all the same, so the window wore a blue no GTK
+  application on that desktop wore, its selection derived from it.
+  GNOME's own setting cannot carry the sheet's color either: it takes
+  nine named accents. GTK lays the user's sheet over everything, the
+  accent the system names included, so an accent a definition of the
+  user's GTK 3 sheet gives is now kept over the system's, its
+  selection with it, whether Automatic or GTK chose the scheme
+  (`Scheme::own_accent`, set by `Sheet::scheme`). GTK 4's sheet, read
+  where GTK 3's names no color, gives no accent of the user's own:
+  libadwaita draws with its CSS variables, which its `@define-color`
+  leaves as they are, so its applications wear the system's accent. A
+  theme's own accent is replaced as before, and so is every other
+  scheme's. The definition that gives a color is the one read, or,
+  where it names another alone (`@name`), that one's: a theme's accent
+  naming a selection the user's sheet defines is theirs, their accent
+  naming the theme's (or itself) is not, and one mixing a color of
+  theirs is whose sheet holds the mix. On GNOME, libadwaita's
+  applications keep the accent of its settings over that sheet, as GTK
+  3's keep the sheet's: Skwir wears the sheet's, as the user wrote it.
+  - **Checked:** `an_accent_the_user_named_is_kept_over_the_system_s`;
+    `an_accent_is_the_user_s_through_a_reference_to_theirs`;
+    `gtk_theme`'s tests of the user's sheet (their accent, the theme's,
+    a sheet naming a selection only, one Skwir cannot read, GTK 4's).
