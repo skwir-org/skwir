@@ -69,7 +69,8 @@ pub enum Channel {
     Disk(String),
     /// A remote, by its mount.
     Remote(PathBuf),
-    /// A volume of this machine kept in memory (tmpfs), by its mount.
+    /// A volume of this machine kept in memory (tmpfs), or one mounted on
+    /// demand, its disks not asked (a look would mount it), by its mount.
     Volume(PathBuf),
     /// A volume of this machine whose disks cannot be told (all of them on
     /// macOS and Windows for now, a ZFS pool): it may be on any disk, so
@@ -1054,15 +1055,24 @@ impl Volumes {
     }
 
     /// The channels the folder `folder` is on (module documentation): its
-    /// remote's, a link on the way followed, else its disks', else its
-    /// volume's when it is kept in memory; where none can be told, any of
-    /// this machine's disks.
+    /// remote's, a link on the way followed, else its volume's when it is
+    /// mounted on demand (from the table: nothing looked at), else its
+    /// disks', else its volume's when it is kept in memory; where none can
+    /// be told, any of this machine's disks.
     pub fn channels_of(&self, folder: &Path) -> Vec<Channel> {
         if let Some(remote) = self.met.remote_of(folder) {
             return vec![Channel::Remote(remote.point.clone())];
         }
+        let listed = self.met.listed(folder);
+        // Mounted on demand: its point's own, told from the table in
+        // memory; a look there would mount it, and wait on a server that
+        // may not answer (an NFS share let go of).
+        if crate::fs::reach::on_demand(&listed) {
+            let point = crate::fs::reach::volume_of(&listed);
+            return vec![point.map_or(Channel::Here, Channel::Volume)];
+        }
         // What is made is on the volume of the nearest folder there.
-        let Some(existing) = folder.ancestors().find(|a| a.exists()) else {
+        let Some(existing) = listed.ancestors().find(|a| a.exists()) else {
             return vec![Channel::Here];
         };
         let disks = crate::fs::volume::disks_of(existing);
@@ -1081,11 +1091,21 @@ impl Volumes {
     }
 
     /// Whether `path` is a folder: looked at on this machine's volumes
-    /// alone; on a remote, where a look may wait for good, taken to be,
-    /// reached through a link or not (a link itself is looked at, on its
-    /// folder's volume).
+    /// alone; on a remote, where a look may wait for good, or below a point
+    /// mounted on demand, which a look would mount, taken to be, reached
+    /// through a link or not (a link itself is looked at, on its folder's
+    /// volume).
     pub fn is_folder(&self, path: &Path) -> bool {
-        self.met.remote_holding(path).is_some()
+        if self.met.remote_holding(path).is_some() {
+            return true;
+        }
+        // Mounted on demand: taken to be one too, never looked at there
+        // (a look would mount it).
+        let named = match (path.parent(), path.file_name()) {
+            (Some(folder), Some(name)) => self.met.listed(folder).join(name),
+            _ => path.to_path_buf(),
+        };
+        crate::fs::reach::on_demand(&named)
             || std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir())
     }
 }
@@ -1336,6 +1356,37 @@ mod tests {
         assert!(!one.shares_channel(&two));
         assert!(one.shares_channel(&heavy("/servers/one/c")));
         assert!(!one.conflicts(&two), "nothing touched in common either");
+    }
+
+    /// Nothing at or below a point mounted on demand is looked at for a
+    /// footprint (a look would mount it, and wait on a server that may
+    /// not answer): what is there is taken to be a folder, on that point's
+    /// own channel, reached through a link or not. On a disk, whose
+    /// channels a look would tell.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn nothing_mounted_on_demand_is_looked_at_for_a_footprint() {
+        let base = dirs::home_dir().unwrap().join(".cache/skwir-tests");
+        std::fs::create_dir_all(&base).unwrap();
+        let tmp = tempfile::Builder::new()
+            .prefix("t-")
+            .tempdir_in(base)
+            .unwrap();
+        let root = crate::os_path::canonical(tmp.path()).unwrap();
+        let nas = root.join("nas");
+        std::fs::create_dir(&nas).unwrap();
+        std::fs::write(nas.join("it's a.txt"), "a").unwrap();
+        std::fs::write(root.join("b.txt"), "b").unwrap();
+        crate::fs::reach::pretend_on_demand(&nas);
+        let link = root.join("to nas");
+        std::os::unix::fs::symlink(&nas, &link).unwrap();
+        let volumes = Volumes::now();
+        let point = crate::fs::reach::volume_of(&nas).unwrap();
+        for file in [nas.join("it's a.txt"), link.join("it's a.txt")] {
+            assert!(volumes.is_folder(&file), "taken to be: {file:?}");
+            assert_eq!(volumes.channels_of(&file), [Channel::Volume(point.clone())]);
+        }
+        assert!(!volumes.is_folder(&root.join("b.txt")), "looked at here");
     }
 
     /// A volume whose disks cannot be told may be on any of them: it meets
