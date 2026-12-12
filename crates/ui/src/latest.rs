@@ -7,15 +7,17 @@
 //! "Background work"). The worker leaves its answer and wakes the window,
 //! which takes it as the core wakes it (`take`).
 //!
-//! Each ask names its lane, as `Shell::off_thread` does: the lane of the
-//! path the work reads (`fs::reach::lane`, ADR-077), the shared one for
-//! work that reads none a remote holds.
+//! Each ask says what its work reads, as `Shell::off_thread` does
+//! (`fs::reach::Reads`, ADR-077): the scheduler runs it in that remote's
+//! lane, a link on the way followed, the shared one for work that reads
+//! nothing a remote holds.
 
 use std::sync::Arc;
 
 use skwir_core::app::App;
 use skwir_core::cancel::CancelToken;
-use skwir_core::scheduler::{Lane, Priority};
+use skwir_core::fs::reach::Reads;
+use skwir_core::scheduler::Priority;
 
 pub struct Latest<T> {
     /// Advanced by each ask and each forget: an answer carries the one it
@@ -47,21 +49,22 @@ impl<T> Drop for Latest<T> {
 }
 
 impl<T: Send + 'static> Latest<T> {
-    /// Ask `work` of a worker in `lane`, in place of what was asked before.
+    /// Ask `work` of a worker in the lane of what it `reads`, in place of
+    /// what was asked before.
     /// It runs with a token of `lifetime`'s that the next ask, `forget` or
     /// the drop cancels; its answer is kept unless cancelled, and the
     /// window woken.
     pub fn ask(
         &mut self,
         app: &Arc<App>,
-        lane: Lane,
+        reads: impl Into<Reads>,
         lifetime: &CancelToken,
         priority: Priority,
         name: &'static str,
         work: impl FnOnce(&CancelToken) -> T + Send + 'static,
     ) {
         let wake = app.waker_handle();
-        self.ask_waking(app, lane, lifetime, priority, name, wake, work);
+        self.ask_waking(app, reads, lifetime, priority, name, wake, work);
     }
 
     /// [`ask`](Self::ask), its answer waking with `wake`: the window
@@ -70,7 +73,7 @@ impl<T: Send + 'static> Latest<T> {
     pub fn ask_waking(
         &mut self,
         app: &Arc<App>,
-        lane: Lane,
+        reads: impl Into<Reads>,
         lifetime: &CancelToken,
         priority: Priority,
         name: &'static str,
@@ -83,7 +86,7 @@ impl<T: Send + 'static> Latest<T> {
         let asked = self.asked;
         let tx = self.tx.clone();
         app.scheduler
-            .spawn_in(lane, priority, name, cancel.clone(), move || {
+            .spawn_reading(reads.into(), priority, name, cancel.clone(), move || {
                 let answer = work(&cancel);
                 if !cancel.is_cancelled() {
                     let _ = tx.send((asked, answer));

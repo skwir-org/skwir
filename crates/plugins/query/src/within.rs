@@ -20,7 +20,6 @@ use parking_lot::Mutex;
 use skwir_core::app::App;
 use skwir_core::cancel::CancelToken;
 use skwir_core::entry::{Entry, EntryId};
-use skwir_core::fs::reach;
 use skwir_core::location::{EventSink, ListingEvent, Location, OpenContext, OpenLocation};
 use skwir_core::scheduler::Priority;
 
@@ -251,27 +250,38 @@ impl Shared {
             };
             ready.push((entry, path, check));
         }
-        for (lane, batch) in reach::by_lane(ready, |(_, path, _)| path.as_path()) {
-            let mut batch = batch.into_iter().peekable();
-            while batch.peek().is_some() {
-                let slice: Vec<_> = batch.by_ref().take(skwir_core::fs::HYDRATE_JOB).collect();
-                this.pending.fetch_add(1, Ordering::AcqRel);
-                let s = Arc::clone(this);
-                let cancel = this.lifetime.child();
-                let job_cancel = cancel.clone();
-                this.ctx.scheduler.spawn_in(
-                    lane,
-                    Priority::Normal,
-                    "query.within.check",
-                    cancel,
-                    move || {
-                        s.check(slice, &job_cancel);
-                        s.pending.fetch_sub(1, Ordering::AcqRel);
-                        s.complete_if_done();
-                    },
-                );
-            }
-        }
+        // Each remote's in its lane, a link on the way followed: counted
+        // pending until every lane's share is handed (`Handing`), named on
+        // a worker where memory cannot tell.
+        this.pending.fetch_add(1, Ordering::AcqRel);
+        let handing = Handing(Arc::clone(this));
+        this.ctx.scheduler.split_reading(
+            ready,
+            |(entry, path, _)| (path.as_path(), Some(entry.file())),
+            this.lifetime.child(),
+            move |lane, batch| {
+                let this = &handing.0;
+                let mut batch = batch.into_iter().peekable();
+                while batch.peek().is_some() {
+                    let slice: Vec<_> = batch.by_ref().take(skwir_core::fs::HYDRATE_JOB).collect();
+                    this.pending.fetch_add(1, Ordering::AcqRel);
+                    let s = Arc::clone(this);
+                    let cancel = this.lifetime.child();
+                    let job_cancel = cancel.clone();
+                    this.ctx.scheduler.spawn_in(
+                        lane,
+                        Priority::Normal,
+                        "query.within.check",
+                        cancel,
+                        move || {
+                            s.check(slice, &job_cancel);
+                            s.pending.fetch_sub(1, Ordering::AcqRel);
+                            s.complete_if_done();
+                        },
+                    );
+                }
+            },
+        );
     }
 
     /// Read what the place listed without its metadata, then decide each
@@ -393,6 +403,18 @@ impl Shared {
         {
             self.tx.send(ListingEvent::Complete);
         }
+    }
+}
+
+/// Counted pending in its place while the shares of what it tests are
+/// still to be handed (`Scheduler::split_reading`): the place completes
+/// only once none is.
+struct Handing(Arc<Shared>);
+
+impl Drop for Handing {
+    fn drop(&mut self) {
+        self.0.pending.fetch_sub(1, Ordering::AcqRel);
+        self.0.complete_if_done();
     }
 }
 

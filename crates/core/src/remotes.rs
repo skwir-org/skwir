@@ -25,21 +25,51 @@ impl App {
         Some((remote, known))
     }
 
-    /// Whether a thumbnail of the file at `path`, of `size` bytes if
+    /// Whether a thumbnail of the file `reads` reads, of `size` bytes if
     /// known, may be made unasked: anywhere on this machine; on a remote,
-    /// as its rule says (none where no plugin knows it); never on a volume
-    /// about to be let go of (`letting_go`).
-    pub fn shows_thumbnail(&self, path: &Path, size: Option<u64>) -> bool {
+    /// a link on the way followed, as its rule says (none where no plugin
+    /// knows it); never on a volume about to be let go of (`letting_go`).
+    /// The remote is told from memory where it can be
+    /// (`Reads::remote_known`: by an entry's identity, a link's too);
+    /// else off the window's thread by the folders on the way, and on it by
+    /// the path's text alone (a Mac's, Windows', a path with no identity).
+    pub fn shows_thumbnail(&self, reads: &reach::Reads, size: Option<u64>) -> bool {
+        self.thumbnails_rule(reads).shows(size)
+    }
+
+    /// The rule [`App::shows_thumbnail`] follows for what `reads` reads,
+    /// named once: `Always` on this machine, `Never` on a volume about to be
+    /// let go of, a remote's as it is set.
+    pub fn thumbnails_rule(&self, reads: &reach::Reads) -> reach::Thumbnails {
+        let Some(path) = reads.read_path() else {
+            return reach::Thumbnails::Always;
+        };
         // Nothing read unasked on a volume about to be let go of (ADR-149).
         if self.letting_go(path) {
-            return false;
+            return reach::Thumbnails::Never;
         }
-        match self.remote(path) {
-            None => true,
-            Some((_, known)) => known
+        // A bridge's device says a remote, not which of the bridge's: its
+        // rule (none set: Never) on the window's thread, named elsewhere.
+        let window = crate::scheduler::on_window_thread();
+        let remote = match reads.remote_known() {
+            Some(Some(remote)) if reach::is_bridge(&remote) && !window => {
+                reads.remote_in(&reach::Met::default())
+            }
+            Some(remote) => remote,
+            None if window => reach::of(path),
+            None => reads.remote_in(&reach::Met::default()),
+        };
+        remote.map_or(reach::Thumbnails::Always, |remote| {
+            self.known_of(&remote)
                 .map_or_else(reach::Thumbnails::default, |known| known.thumbnails)
-                .shows(size),
-        }
+        })
+    }
+
+    /// What a plugin knows of `remote`.
+    fn known_of(&self, remote: &Remote) -> Option<Known> {
+        self.registry
+            .remotes
+            .find(|known| known.point == remote.point)
     }
 
     /// `location` as the address it is reached by, when it is a folder of
@@ -76,10 +106,15 @@ impl App {
     /// whose program answers from what it read before (`Known::forget`):
     /// told so first, in the remote's lane, then listed.
     pub fn read_again(&self, open: &Arc<dyn OpenLocation>) {
-        let forget = open.location().path().and_then(|path| {
-            let (remote, known) = self.remote(&path)?;
-            Some((remote, known?.forget?))
-        });
+        // The folder it holds, as the system resolved it: a link on the
+        // way to a remote followed (`OpenLocation::holds`).
+        let forget = open
+            .holds()
+            .or_else(|| open.location().path())
+            .and_then(|path| {
+                let (remote, known) = self.remote(&path)?;
+                Some((remote, known?.forget?))
+            });
         let Some((remote, forget)) = forget else {
             open.refresh();
             return;
@@ -253,5 +288,35 @@ mod tests {
             "smb://nas/photos/2024/a%25b",
             "what would end it escaped"
         );
+    }
+
+    /// A remote's rule holds for a file reached through a link into it
+    /// (`~/tablet/a.jpg`), named off the window's thread by the folders on
+    /// the way: no plugin knows the remote, so no picture is made unasked;
+    /// this machine's files show theirs.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_file_through_a_link_into_a_remote_follows_its_rule() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = crate::os_path::canonical(tmp.path()).unwrap();
+        let point = root.join("served");
+        std::fs::create_dir(&point).unwrap();
+        std::fs::write(point.join("a.jpg"), b"").unwrap();
+        std::fs::write(root.join("here's.jpg"), b"").unwrap();
+        reach::pretend_remote(&point);
+        let link = root.join("tablet");
+        std::os::unix::fs::symlink(&point, &link).unwrap();
+        let app = App::new(crate::app::AppConfig::ephemeral(root.join("app"))).unwrap();
+        let shows = |reads: reach::Reads| app.shows_thumbnail(&reads, Some(0));
+        assert!(
+            !shows(reach::Reads::path(link.join("a.jpg"))),
+            "through the link"
+        );
+        assert!(
+            !shows(reach::Reads::path(point.join("a.jpg"))),
+            "at its point"
+        );
+        assert!(shows(reach::Reads::path(root.join("here's.jpg"))), "here");
+        assert!(shows(reach::Reads::Nothing));
     }
 }

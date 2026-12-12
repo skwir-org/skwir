@@ -216,13 +216,15 @@ impl Shell {
                 .metadata
                 .value(keys::SIZE)
                 .and_then(skwir_core::Value::as_u64);
-            if !self.app.shows_thumbnail(&path, bytes) {
-                return ThumbView::Unavailable;
-            }
             // A link's picture is its target's; a pipe or a device has none.
             let Some(content) = e.content(&path) else {
                 return ThumbView::Unavailable;
             };
+            // Told by what is read, its identity saying a remote a link
+            // leads to.
+            if !self.app.shows_thumbnail(&(&content).into(), bytes) {
+                return ThumbView::Unavailable;
+            }
             let req = ThumbRequest {
                 entry: content,
                 mime: typed.map(|m| Arc::from(m.as_str())),
@@ -268,7 +270,7 @@ impl Shell {
         if let Some(img) = self.thumbs.get(&key) {
             return ThumbView::Ready(img);
         }
-        if !self.app.shows_thumbnail(&req.entry.path, None) {
+        if !self.app.shows_thumbnail(&(&req.entry).into(), None) {
             return ThumbView::Unavailable;
         }
         self.thumb_asked(key, req)

@@ -32,7 +32,7 @@ use skwir_core::plugin::Plugin;
 use skwir_core::registry::{
     KeyBinding, MenuItem, MenuSource, Property, PropertyAction, property_groups,
 };
-use skwir_core::scheduler::{Lane, Priority, on_window_thread};
+use skwir_core::scheduler::{Priority, on_window_thread};
 use skwir_core::words;
 use skwir_core::words::{Arg, Kind, Name, Words};
 use skwir_core::workspace::PaneId;
@@ -217,7 +217,7 @@ fn open_in(
     };
     let paths: Vec<PathBuf> = paths.into_iter().filter(|path| *path != with).collect();
     anyhow::ensure!(!paths.is_empty(), nothing_to_open());
-    let lane = reach::lane(&paths[0]);
+    let reads = reach::Reads::path(&paths[0]);
     // The system's opener may fail once started (an application that
     // cannot start): said as it ends.
     let ended = {
@@ -235,8 +235,8 @@ fn open_in(
         return Ok(Outcome::Done);
     }
     let weak = app.weak();
-    app.scheduler.spawn_in(
-        lane,
+    app.scheduler.spawn_reading(
+        reads,
         Priority::Normal,
         "open-with.in-application",
         app.lifetime().child(),
@@ -321,13 +321,13 @@ fn open_targets(
                 ..
             },
         ] => {
-            let lane = targets[0].lane();
+            let reads = targets[0].reads();
             let path = path.clone();
             let weak = app.weak();
             let cancel = lifetime.clone();
             let cache = Arc::clone(cache);
-            app.scheduler.spawn_in(
-                lane,
+            app.scheduler.spawn_reading(
+                reads,
                 Priority::Normal,
                 "open-with.resolve",
                 lifetime,
@@ -368,13 +368,21 @@ fn open_targets(
     // to their lanes.
     let alone = targets.len() == 1;
     let cache = Arc::clone(cache);
-    for (lane, targets) in by_lane(targets, Target::lane) {
-        let cache = Arc::clone(&cache);
-        let cancel = lifetime.clone();
-        spawn_in(app, lane, "open-with.open", cancel.clone(), move |app| {
-            launch_defaults(app, &cache, targets, alone, &cancel);
-        });
-    }
+    let weak = app.weak();
+    let lifetime = lifetime.clone();
+    app.scheduler.split_reading(
+        targets,
+        Target::at,
+        lifetime.child(),
+        move |lane, targets| {
+            let Some(app) = weak.upgrade() else { return };
+            let cache = Arc::clone(&cache);
+            let cancel = lifetime.clone();
+            spawn_reading(&app, lane, "open-with.open", cancel.clone(), move |app| {
+                launch_defaults(app, &cache, targets, alone, &cancel);
+            });
+        },
+    );
     Ok(Outcome::Done)
 }
 
@@ -730,10 +738,9 @@ fn open_terminal(pane: Option<PaneId>, app: &App) -> anyhow::Result<Outcome> {
     // once the child is in it), a server's for a remote folder: from the
     // window, on a worker in the folder's lane, a failure said.
     if skwir_core::scheduler::on_window_thread() {
-        let lane = skwir_core::fs::reach::lane(&dir);
-        spawn_in(
+        spawn_reading(
             app,
-            lane,
+            reach::Reads::path(&dir),
             "open-with.terminal",
             app.lifetime().child(),
             move |app| {
@@ -764,9 +771,9 @@ fn run(args: RunArgs, terminal: bool, app: &App) -> anyhow::Result<Outcome> {
         // Given from outside the window: whole, never read against a
         // working folder that is not the window's.
         let path = skwir_core::os_path::absolute(&path)?.to_path_buf();
-        let lane = reach::lane(&path);
+        let reads = reach::Reads::path(&path);
         let ran_by = app.weak();
-        return start_off_window(app, lane, move || {
+        return start_off_window(app, reads, move || {
             // As the menu's Run asks it (`runs`): one the user may run whose
             // names say it may be a program (ADR-159, amended 2026-12-04).
             let runs = skwir_core::fs::stat_path(&path)
@@ -796,9 +803,9 @@ fn run(args: RunArgs, terminal: bool, app: &App) -> anyhow::Result<Outcome> {
     if !may_run || !mime::named_as_a_program(&typed, link_name.as_deref()) {
         anyhow::bail!(no_program_to_run(&path));
     }
-    let lane = reach::lane(path.parent().unwrap_or(&path));
+    let reads = reach::Reads::path(path.parent().unwrap_or(&path));
     let ran_by = app.weak();
-    start_off_window(app, lane, move || start_program(ran_by, path, terminal))
+    start_off_window(app, reads, move || start_program(ran_by, path, terminal))
 }
 
 /// Why Run did nothing with the file named: the user may not run it (its
@@ -817,13 +824,13 @@ fn no_program_to_run(path: &std::path::Path) -> Words {
 #[cfg(unix)]
 fn start_off_window(
     app: &App,
-    lane: Lane,
+    reads: reach::Reads,
     start: impl FnOnce() -> anyhow::Result<()> + Send + 'static,
 ) -> anyhow::Result<Outcome> {
     if on_window_thread() {
-        spawn_in(
+        spawn_reading(
             app,
-            lane,
+            reads,
             "open-with.run",
             app.lifetime().child(),
             move |app| {
@@ -1388,21 +1395,6 @@ fn named_targets(entries: Vec<skwir_core::op::EntryArg>) -> anyhow::Result<Vec<T
         .collect()
 }
 
-fn by_lane<T>(
-    items: impl IntoIterator<Item = T>,
-    lane: impl Fn(&T) -> Lane,
-) -> Vec<(Lane, Vec<T>)> {
-    let mut groups: Vec<(Lane, Vec<T>)> = Vec::new();
-    for item in items {
-        let lane = lane(&item);
-        match groups.iter_mut().find(|(known, _)| *known == lane) {
-            Some((_, items)) => items.push(item),
-            None => groups.push((lane, vec![item])),
-        }
-    }
-    groups
-}
-
 /// Explicit targets are still only names on the window thread. Resolve
 /// each mount's names in its own lane, without blocking another lane to
 /// wait for them. Finish only once all succeeded, in the caller's order.
@@ -1432,7 +1424,7 @@ fn resolve_named(
 fn prepare_targets<T: Send + 'static>(
     app: &App,
     entries: Vec<T>,
-    path_of: impl Fn(&T) -> &std::path::Path,
+    path_of: impl Fn(&T) -> &std::path::Path + Send + 'static,
     prepare: impl Fn(T) -> anyhow::Result<Target> + Send + Sync + 'static,
     cancel: &CancelToken,
     done: impl FnOnce(&App, Vec<Target>) -> anyhow::Result<()> + Send + 'static,
@@ -1447,68 +1439,83 @@ fn prepare_targets<T: Send + 'static>(
     for entry in &entries {
         skwir_core::os_path::absolute(path_of(entry))?;
     }
-    let groups = by_lane(entries.into_iter().enumerate(), |(_, entry)| {
-        reach::lane(path_of(entry))
-    });
+    // Counted by entries: each lane's share, named on a worker where
+    // memory cannot tell (a link on the way), takes its own off.
     let pending = Arc::new(Mutex::new(Pending {
-        left: groups.len(),
+        left: entries.len(),
         targets: Vec::new(),
         error: None,
         done: Some(done),
     }));
     let prepare = Arc::new(prepare);
-    for (lane, entries) in groups {
-        let pending = Arc::clone(&pending);
-        let prepare = Arc::clone(&prepare);
-        let cancel = cancel.clone();
-        spawn_in(app, lane, "open-with.targets", cancel.clone(), move |app| {
-            let (positions, entries): (Vec<_>, Vec<_>) = entries.into_iter().unzip();
-            let resolved: anyhow::Result<Vec<_>> = entries
-                .into_iter()
-                .map(|entry| {
-                    anyhow::ensure!(
-                        !cancel.is_cancelled(),
-                        words!(open_with_cancelled = "opening cancelled")
-                    );
-                    prepare(entry)
-                })
-                .collect();
-            if cancel.is_cancelled() {
-                return;
-            }
-            let completed = {
-                let mut pending = pending.lock();
-                match resolved {
-                    Ok(targets) => pending.targets.extend(positions.into_iter().zip(targets)),
-                    Err(error) => {
-                        pending.error.get_or_insert(error);
+    let (weak, lanes) = (app.weak(), cancel.clone());
+    app.scheduler.split_reading(
+        entries.into_iter().enumerate(),
+        move |(_, entry)| (path_of(entry), None),
+        lanes.child(),
+        move |lane, entries| {
+            let Some(app) = weak.upgrade() else { return };
+            let pending = Arc::clone(&pending);
+            let prepare = Arc::clone(&prepare);
+            let cancel = lanes.clone();
+            spawn_reading(
+                &app,
+                lane,
+                "open-with.targets",
+                cancel.clone(),
+                move |app| {
+                    let (positions, entries): (Vec<_>, Vec<_>) = entries.into_iter().unzip();
+                    let taken = positions.len();
+                    let resolved: anyhow::Result<Vec<_>> = entries
+                        .into_iter()
+                        .map(|entry| {
+                            anyhow::ensure!(
+                                !cancel.is_cancelled(),
+                                words!(open_with_cancelled = "opening cancelled")
+                            );
+                            prepare(entry)
+                        })
+                        .collect();
+                    if cancel.is_cancelled() {
+                        return;
                     }
-                }
-                pending.left -= 1;
-                if pending.left == 0 {
-                    Some((
-                        pending.done.take().unwrap(),
-                        pending.error.take(),
-                        std::mem::take(&mut pending.targets),
-                    ))
-                } else {
-                    None
-                }
-            };
-            if let Some((done, error, mut targets)) = completed {
-                let result = if let Some(error) = error {
-                    Err(error)
-                } else {
-                    targets.sort_by_key(|(position, _)| *position);
-                    done(app, targets.into_iter().map(|(_, target)| target).collect())
-                };
-                if let Err(error) = result {
-                    app.notify(NotifyLevel::Error, Words::of_error(error));
-                }
-                app.wake();
-            }
-        });
-    }
+                    let completed = {
+                        let mut pending = pending.lock();
+                        match resolved {
+                            Ok(targets) => {
+                                pending.targets.extend(positions.into_iter().zip(targets));
+                            }
+                            Err(error) => {
+                                pending.error.get_or_insert(error);
+                            }
+                        }
+                        pending.left -= taken;
+                        if pending.left == 0 {
+                            Some((
+                                pending.done.take().unwrap(),
+                                pending.error.take(),
+                                std::mem::take(&mut pending.targets),
+                            ))
+                        } else {
+                            None
+                        }
+                    };
+                    if let Some((done, error, mut targets)) = completed {
+                        let result = if let Some(error) = error {
+                            Err(error)
+                        } else {
+                            targets.sort_by_key(|(position, _)| *position);
+                            done(app, targets.into_iter().map(|(_, target)| target).collect())
+                        };
+                        if let Err(error) = result {
+                            app.notify(NotifyLevel::Error, Words::of_error(error));
+                        }
+                        app.wake();
+                    }
+                },
+            );
+        },
+    );
     Ok(())
 }
 
@@ -1528,8 +1535,22 @@ impl Target {
             .unwrap_or(&self.path)
     }
 
-    fn lane(&self) -> Lane {
-        reach::lane(self.read_path())
+    /// What is read of it, and its identity where a stat gave it: what
+    /// tells the lane it is read in (`fs::reach::Reads`).
+    fn at(&self) -> (&std::path::Path, Option<skwir_core::FileId>) {
+        let id = self.entry.as_ref().map(|entry| match &entry.target {
+            Some(target) if target.path.is_some() => target.id,
+            _ => entry.file(),
+        });
+        (self.read_path(), id)
+    }
+
+    /// What reading it reads ([`Target::at`]).
+    fn reads(&self) -> reach::Reads {
+        match self.at() {
+            (path, Some(id)) => reach::Reads::file(path, id),
+            (path, None) => reach::Reads::path(path),
+        }
     }
 
     fn read_type(mut self, read: bool) -> Self {
@@ -2030,19 +2051,25 @@ fn open_with(args: OpenWithArgs, cache: &Cached, app: &App) -> anyhow::Result<Ou
 
 /// Run `work` on a worker for as long as the app lives.
 fn spawn(app: &App, label: &'static str, work: impl FnOnce(&App) + Send + 'static) {
-    spawn_in(app, Lane::SHARED, label, app.lifetime().child(), work);
+    spawn_reading(
+        app,
+        reach::Reads::Nothing,
+        label,
+        app.lifetime().child(),
+        work,
+    );
 }
 
-fn spawn_in(
+fn spawn_reading(
     app: &App,
-    lane: Lane,
+    reads: impl Into<reach::Reads>,
     label: &'static str,
     cancel: CancelToken,
     work: impl FnOnce(&App) + Send + 'static,
 ) {
     let weak = app.weak();
     app.scheduler
-        .spawn_in(lane, Priority::Visible, label, cancel, move || {
+        .spawn_reading(reads.into(), Priority::Visible, label, cancel, move || {
             if let Some(app) = weak.upgrade() {
                 work(&app);
             }

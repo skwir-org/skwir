@@ -622,8 +622,8 @@ fn run(app: &App, command: &str, pane: Option<PaneId>, on: On) -> anyhow::Result
     // said.
     if skwir_core::scheduler::on_window_thread() {
         let weak = app.weak();
-        app.scheduler.spawn_in(
-            skwir_core::fs::reach::lane(&dir),
+        app.scheduler.spawn_reading(
+            skwir_core::fs::reach::Reads::path(&dir),
             skwir_core::scheduler::Priority::Visible,
             "shell.run",
             app.lifetime().child(),

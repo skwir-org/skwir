@@ -235,6 +235,15 @@ struct Named {
 }
 
 impl Named {
+    /// What reading it reads (`fs::reach::Reads`): its file, a link on
+    /// the way followed.
+    fn reads(&self) -> skwir_core::fs::reach::Reads {
+        match self.id {
+            Some(id) => skwir_core::fs::reach::Reads::file(&self.path, id),
+            None => skwir_core::fs::reach::Reads::path(&self.path),
+        }
+    }
+
     /// The one file `entries` name.
     fn of(mut entries: Vec<EntryArg>) -> anyhow::Result<Named> {
         anyhow::ensure!(
@@ -535,9 +544,7 @@ impl ChecksumsPlugin {
         let next = {
             let mut state = self.state.lock();
             match state.asked.last() {
-                Some(ask) if state.lane == Some(lane) => {
-                    Some(skwir_core::fs::reach::lane(&ask.file.path))
-                }
+                Some(ask) if state.lane == Some(lane) => Some(ask.file.reads()),
                 _ => {
                     if state.lane == Some(lane) {
                         state.lane = None;
@@ -546,12 +553,12 @@ impl ChecksumsPlugin {
                 }
             }
         };
-        let Some(in_lane) = next else { return };
+        let Some(reads) = next else { return };
         let this = Arc::clone(self);
         let weak = app.weak();
         let job = lifetime.child();
         app.scheduler
-            .spawn_in(in_lane, Priority::Normal, "checksums", job, move || {
+            .spawn_reading(reads, Priority::Normal, "checksums", job, move || {
                 let Some(app) = weak.upgrade() else {
                     let mut state = this.state.lock();
                     if state.lane == Some(lane) {
@@ -560,12 +567,10 @@ impl ChecksumsPlugin {
                     return;
                 };
                 // Asked meanwhile, a file of another lane is read in its own.
-                let here = this
-                    .state
-                    .lock()
-                    .asked
-                    .last()
-                    .is_some_and(|ask| skwir_core::fs::reach::lane(&ask.file.path) == in_lane);
+                let in_lane = skwir_core::scheduler::running_lane();
+                let next = this.state.lock().asked.last().map(|ask| ask.file.reads());
+                let met = skwir_core::fs::reach::Met::default();
+                let here = next.is_some_and(|next| Some(next.lane_in(&met)) == in_lane);
                 if !here || this.read_next(&app, lane, &lifetime) {
                     this.run(&app, lane, lifetime);
                 } else {

@@ -1845,7 +1845,7 @@ impl Drop for Ended<'_> {
 
 /// Run `job` in the lane of what `plan`'s first step reads, where what its
 /// items are made from is read (ADR-077), a link on the way followed
-/// (`~/tablet`, `Scheduler::spawn_holding`), handing it that lane. What
+/// (`~/tablet`, `Scheduler::spawn_reading`), handing it that lane. What
 /// the job reads of other remotes it reads in theirs ([`by_lane`]).
 fn spawn_reading(
     scheduler: &Scheduler,
@@ -1858,7 +1858,16 @@ fn spawn_reading(
             .map(Path::to_path_buf)
             .or_else(|| step.describe().subject().map(Path::to_path_buf))
     });
-    scheduler.spawn_holding(subject, Priority::Visible, "op.arriving", reads, job);
+    let subject = crate::fs::reach::Reads::first(subject);
+    scheduler.spawn_reading(
+        subject,
+        Priority::Visible,
+        "op.arriving",
+        reads,
+        move || {
+            job(crate::scheduler::running_lane().unwrap_or(WorkLane::SHARED));
+        },
+    );
 }
 
 /// `sources` split by the lane each is read in: its remote's, a link on
@@ -2684,7 +2693,9 @@ impl Executor {
                     let (tx, rx) = bounded(1);
                     let asked = point.clone();
                     this.scheduler.spawn_in(
-                        crate::fs::reach::lane(&point),
+                        crate::fs::reach::Reads::path(&point)
+                            .known()
+                            .unwrap_or_default(),
                         Priority::Background,
                         "op.answers",
                         CancelToken::new(),
@@ -6615,7 +6626,7 @@ mod tests {
         // The server's lane held, as by a read it waits on.
         let held = gate();
         scheduler.spawn_in(
-            crate::fs::reach::lane(&served),
+            crate::fs::reach::of(&served).unwrap().lane(),
             Priority::Visible,
             "test.held",
             CancelToken::new(),

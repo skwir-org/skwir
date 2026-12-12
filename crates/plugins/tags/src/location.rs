@@ -706,8 +706,8 @@ impl Places {
         }
         let (this, root) = (Arc::clone(self), root.to_path_buf());
         // Its folder may be a remote's: its count reads there, in its lane.
-        app.scheduler.spawn_in(
-            reach::lane(&root),
+        app.scheduler.spawn_reading(
+            reach::Reads::path(&root),
             Priority::Normal,
             "tags.count",
             self.lifetime.child(),
@@ -963,8 +963,8 @@ impl Open {
         let Some(me) = self.me.upgrade() else { return };
         // It stats what it lists, in its folder's lane: the index answers
         // nothing of a network mount below it (`TagIndex::files_under`).
-        self.ctx.scheduler.spawn_in(
-            reach::lane(&self.root),
+        self.ctx.scheduler.spawn_reading(
+            reach::Reads::path(&self.root),
             Priority::Visible,
             "tags.location",
             self.ctx.cancel.child(),
@@ -1307,21 +1307,28 @@ impl OpenLocation for Open {
         }
         let Some(me) = self.me.upgrade() else { return };
         // A job for each slice, side by side on the workers, each remote's
-        // in its lane (a tag's files are from anywhere under its folder).
-        for (lane, items) in reach::by_lane(items, |(_, path)| path) {
-            for items in items.chunks(skwir_core::fs::HYDRATE_JOB) {
-                let items = items.to_vec();
-                let me = Arc::clone(&me);
-                let cancel = self.ctx.cancel.child();
-                self.ctx.scheduler.spawn_in(
-                    lane,
-                    priority,
-                    "tags.location.stat",
-                    cancel.clone(),
-                    move || me.hydrate_job(&items, &cancel),
-                );
-            }
-        }
+        // in its lane, a link on the way followed (a tag's files are from
+        // anywhere under its folder).
+        let (scheduler, lifetime) = (self.ctx.scheduler.clone(), self.ctx.cancel.clone());
+        self.ctx.scheduler.split_reading(
+            items,
+            |(id, path)| (path.as_path(), Some(id.file)),
+            lifetime.child(),
+            move |lane, items| {
+                for items in items.chunks(skwir_core::fs::HYDRATE_JOB) {
+                    let items = items.to_vec();
+                    let me = Arc::clone(&me);
+                    let cancel = lifetime.child();
+                    scheduler.spawn_in(
+                        lane,
+                        priority,
+                        "tags.location.stat",
+                        cancel.clone(),
+                        move || me.hydrate_job(&items, &cancel),
+                    );
+                }
+            },
+        );
     }
 
     fn path_of(&self, id: EntryId) -> Option<PathBuf> {

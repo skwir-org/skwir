@@ -134,7 +134,8 @@ impl MetadataProvider for Provider {
         let Some(app) = self.app.upgrade() else {
             return;
         };
-        if !app.shows_thumbnail(&dir.join(directory::FILE), Some(directory::LIMIT)) {
+        let file = skwir_core::fs::reach::Reads::path(dir.join(directory::FILE));
+        if !app.shows_thumbnail(&file, Some(directory::LIMIT)) {
             return;
         }
         // What is read is the folder each entry opens (a link's, where it
@@ -143,14 +144,15 @@ impl MetadataProvider for Provider {
         // folder's lane (ADR-077), so its icon is read where its own
         // folder is listed. A link whose path could not be resolved is
         // not read through.
-        let here = skwir_core::fs::reach::lane(dir);
+        let met = skwir_core::fs::reach::Met::default();
+        let here = skwir_core::fs::reach::lane_named(dir, None, &met);
         for e in entries.iter_mut().filter(|e| e.is_dir()) {
             let unresolved =
                 e.is_link() && e.target.as_ref().and_then(|t| t.path.as_ref()).is_none();
             let Some(opens) = e.content(&dir.join(&e.name)).filter(|_| !unresolved) else {
                 continue;
             };
-            if skwir_core::fs::reach::lane(&opens.path) != here {
+            if skwir_core::fs::reach::lane_named(&opens.path, Some(opens.id), &met) != here {
                 continue;
             }
             if let Some(icon) = directory::read(&opens.path) {
@@ -301,8 +303,10 @@ fn choose(a: ChooseArgs, app: &App) -> anyhow::Result<Outcome> {
                 answer(&app, refs, None, &cancel);
                 return;
             };
+            // Named as the mount table names it: its path tells its remote.
             let folder = skwir_core::fs::reach::as_listed(&one.path);
-            let lane = skwir_core::fs::reach::lane(&folder);
+            let lane = skwir_core::fs::reach::of(&folder)
+                .map_or(skwir_core::scheduler::Lane::SHARED, |remote| remote.lane());
             if lane == skwir_core::scheduler::Lane::SHARED {
                 let now = directory::read(&folder);
                 answer(&app, refs, now.as_deref(), &cancel);
@@ -369,8 +373,8 @@ fn answer_form(app: &App, refs: Vec<EntryRef>, mut form: Form, cancel: &skwir_co
             continue;
         }
         let (weak, again) = (app.weak(), cancel.clone());
-        app.scheduler.spawn_in(
-            skwir_core::fs::reach::lane(&path),
+        app.scheduler.spawn_reading(
+            skwir_core::fs::reach::Reads::path(&path),
             skwir_core::scheduler::Priority::Visible,
             "folder_icons.picture",
             cancel.clone(),
@@ -760,8 +764,10 @@ impl skwir_core::op::Effect for SetFolderIcon {
                 .as_deref()
                 .map(Path::new)
                 .filter(|to| {
+                    let met = skwir_core::fs::reach::Met::default();
                     to.is_absolute()
-                        && skwir_core::fs::reach::lane(to) == skwir_core::fs::reach::lane(&folder)
+                        && skwir_core::fs::reach::lane_named(to, None, &met)
+                            == skwir_core::fs::reach::lane_named(&folder, None, &met)
                 })
                 .and_then(picture_refusal)
             {

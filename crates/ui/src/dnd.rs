@@ -490,7 +490,7 @@ impl Shell {
         // The drop belongs to the pane it landed on, whatever is active later.
         let pane = self.pane;
         self.off_thread(
-            crate::shell::lane_of(&paths),
+            skwir_core::fs::reach::Reads::first(&paths),
             "drop-entries",
             move || Dropped::of_paths(&paths),
             move |shell, dropped, window, cx| {
@@ -600,7 +600,7 @@ impl Shell {
         let dest = dest.to_path_buf();
         let dest_dir = dest.clone();
         self.off_thread(
-            fs::reach::lane(&dest),
+            fs::reach::Reads::path(&dest),
             "drop-device",
             move || fs::stat::id_of(&dest).map(|id| id.dev),
             move |shell, dev, window, cx| {
@@ -872,7 +872,7 @@ impl Shell {
                 let (service, object, folder) =
                     (service.to_string(), path.to_string(), dest.clone());
                 self.off_thread(
-                    crate::shell::lane_of([&dest]),
+                    skwir_core::fs::reach::Reads::path(&dest),
                     "ark-extract",
                     move || skwir_platform::ark::extract_into(&service, &object, &folder),
                     |shell, asked, _, cx| {
@@ -1146,7 +1146,7 @@ impl Shell {
         let paths = paths.to_vec();
         let application = application.to_path_buf();
         self.off_thread(
-            crate::shell::lane_of(&paths),
+            skwir_core::fs::reach::Reads::first(&paths),
             "drop-on-application",
             move || {
                 let entries: Vec<EntryRef> = paths.iter().filter_map(EntryRef::from_path).collect();
@@ -1275,7 +1275,7 @@ impl Shell {
         // drop into a folder reads them.
         let paths = paths.to_vec();
         self.off_thread(
-            crate::shell::lane_of(&paths),
+            skwir_core::fs::reach::Reads::first(&paths),
             "drop-on-place",
             move || {
                 let entries: Vec<EntryRef> = paths.iter().filter_map(EntryRef::from_path).collect();

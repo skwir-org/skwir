@@ -262,13 +262,9 @@ impl Shell {
         let app = self.app.clone();
         let reading = of.clone();
         let along = current.clone();
-        let lane = of
-            .path()
-            .map_or(skwir_core::scheduler::Lane::SHARED, |path| {
-                skwir_core::fs::reach::lane(&path)
-            });
+        let reads = skwir_core::fs::reach::Reads::first(of.path());
         self.off_thread(
-            lane,
+            reads,
             "inside",
             move || app.places_in(&reading, along.as_ref(), hidden),
             move |shell, read, window, cx| {

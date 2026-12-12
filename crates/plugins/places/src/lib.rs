@@ -100,8 +100,10 @@ impl PlaceFolders {
 
 /// The local folders a scan gives an icon of their own (`scan`'s `own`):
 /// the home folder, the user's folders and the folders bookmarked. Reads
-/// the bookmarks' file: on a worker.
+/// the bookmarks' file, and the folders on the way to each, which tells
+/// one a link leads to a remote (ADR-077): on a worker.
 fn own_icon_folders() -> Vec<PathBuf> {
+    let met = skwir_core::fs::reach::Met::default();
     skwir_platform::places::home()
         .into_iter()
         .chain(
@@ -117,7 +119,7 @@ fn own_icon_folders() -> Vec<PathBuf> {
                     Bookmarked::Address(_) => None,
                 }),
         )
-        .filter(|path| skwir_core::fs::reach::lane(path) == skwir_core::scheduler::Lane::SHARED)
+        .filter(|path| skwir_core::fs::reach::remote_named(path, None, &met).is_none())
         .collect()
 }
 
@@ -776,11 +778,13 @@ fn give_own_icons(app: &App, places: &mut [Place], own: &[bool], cancel: &Cancel
     if !app.fields.knows(skwir_core::entry::keys::ICON) {
         return;
     }
+    // A link on the way to one followed: the folders on the way named once.
+    let met = skwir_core::fs::reach::Met::default();
     for (place, _) in places.iter_mut().zip(own).filter(|(_, own)| **own) {
         let Some(path) = place.location.path() else {
             continue;
         };
-        if skwir_core::fs::reach::lane(&path) != skwir_core::scheduler::Lane::SHARED {
+        if skwir_core::fs::reach::remote_named(&path, None, &met).is_some() {
             continue;
         }
         let given = app

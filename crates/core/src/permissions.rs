@@ -1318,7 +1318,7 @@ mod tests {
 
         // The server holds every job its lane runs at once.
         let workers = Scheduler::new(4);
-        let lane = crate::fs::reach::lane(&point);
+        let lane = crate::fs::reach::of(&point).unwrap().lane();
         let (began, released) = (
             Arc::new(AtomicUsize::new(0)),
             Arc::new(AtomicBool::new(false)),
@@ -1392,7 +1392,7 @@ mod tests {
         std::fs::write(point.join("note"), "public").unwrap();
         crate::fs::reach::pretend_remote(&point);
         let workers = Scheduler::new(4);
-        let lane = crate::fs::reach::lane(&point);
+        let lane = crate::fs::reach::of(&point).unwrap().lane();
         let released = Arc::new(AtomicBool::new(false));
         // The lane's other turns are taken.
         for _ in 1..crate::scheduler::LANE_RUNS {

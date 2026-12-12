@@ -317,6 +317,11 @@ struct Queued {
     /// Where its file is read: a remote's lane, or the shared one
     /// (ADR-077). A worker takes requests of its own lane only.
     lane: Lane,
+    /// Whether its lane is told: one memory could not tell (a file a link
+    /// leads to where a stat's device does not say its remote) waits in
+    /// the shared lane, whose worker names it before reading it, and moves
+    /// it to its remote's lane where one holds it (`fs::reach::Reads`).
+    named: bool,
     /// Where it goes on from once set aside ([`Busy`]): the provider that
     /// was busy, and whether one that makes thumbnails tried before it.
     /// What ran before is not asked again.
@@ -790,12 +795,16 @@ impl Thumbnails {
         );
         s.seq += 1;
         let seq = s.seq;
-        let lane = crate::fs::reach::lane(&req.entry.path);
+        // Told from memory where it can be; else named by a worker
+        // (`Queued::named`), never on the window's thread.
+        let known = crate::fs::reach::lane_known(&req.entry.path, Some(req.entry.id));
+        let lane = known.unwrap_or(Lane::SHARED);
         s.queue.push(Queued {
             key,
             req,
             seq,
             lane,
+            named: known.is_some(),
             resume: None,
         });
         drop(s);
@@ -888,8 +897,9 @@ impl Thumbnails {
                 // its lane would otherwise never get another.
                 let leaving = Leaving { this: &this, lane };
                 // Every request of its lane queued meanwhile, one after the
-                // other.
-                while this.work_one(lane) {}
+                // other, the folders of those to name named once a run.
+                let met = crate::fs::reach::Met::default();
+                while this.work_one(lane, &met) {}
                 std::mem::forget(leaving);
             });
     }
@@ -937,7 +947,7 @@ impl Thumbnails {
     /// Take the best live request (visible first, most recent first) and run
     /// the providers on it. False once nothing is queued: the worker stops
     /// taking requests.
-    fn work_one(self: &Arc<Self>, lane: Lane) -> bool {
+    fn work_one(self: &Arc<Self>, lane: Lane, met: &crate::fs::reach::Met) -> bool {
         let (key, req, cancel, generation, seq, resume) = {
             let mut s = self.state.lock();
             // The requests no frame asked for lately, or cancelled, go in
@@ -979,6 +989,31 @@ impl Thumbnails {
             let Some(cancel) = s.in_flight.get(&q.key).map(|f| f.cancel.clone()) else {
                 return true;
             };
+            if !q.named {
+                // Named off the lock, then queued again in its lane.
+                drop(s);
+                let named =
+                    crate::fs::reach::lane_named(&q.req.entry.path, Some(q.req.entry.id), met);
+                if named.is_shared() {
+                    let mut s = self.state.lock();
+                    s.queue.push(Queued { named: true, ..q });
+                    return true;
+                }
+                let priority = {
+                    let mut s = self.state.lock();
+                    let priority = s.in_flight.get(&q.key).map(|f| f.priority);
+                    s.queue.push(Queued {
+                        lane: named,
+                        named: true,
+                        ..q
+                    });
+                    priority
+                };
+                if let Some(priority) = priority {
+                    self.spawn_worker(priority, named);
+                }
+                return true;
+            }
             let resume = q.resume.filter(|r| r.providers == s.providers);
             (q.key, q.req, cancel, s.providers, q.seq, resume)
         };
@@ -1022,6 +1057,7 @@ impl Thumbnails {
                 req,
                 seq,
                 lane,
+                named: true,
                 resume: Some(Resume {
                     provider,
                     providers: generation,
@@ -1153,7 +1189,7 @@ impl Thumbnails {
             .iter()
             .map(|(_, _, p)| Arc::clone(p))
             .collect();
-        if !crate::fs::reach::lane(&req.entry.path).is_shared() {
+        if crate::scheduler::running_lane().is_some_and(|lane| !lane.is_shared()) {
             // Each begun says its server answers (`Scheduler::stalled`).
             crate::scheduler::progress();
         }

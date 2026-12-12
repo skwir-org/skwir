@@ -146,13 +146,15 @@ fn run(
     // What it asks reads the files it is handed (their types, privacy):
     // in their remote's lane, where a server that stops answering holds
     // only its own (ADR-077).
-    let lane = refs
+    // The first a remote holds, a link on the way followed (one memory
+    // cannot tell is named where it is queued); else this machine's.
+    let reads = refs
         .iter()
-        .map(|r| skwir_core::fs::reach::lane(&r.path))
-        .find(|lane| !lane.is_shared())
-        .unwrap_or(skwir_core::scheduler::Lane::SHARED);
-    app.scheduler.spawn_in(
-        lane,
+        .map(skwir_core::fs::reach::Reads::from)
+        .find(|reads| reads.on_remote() != Some(false))
+        .unwrap_or(skwir_core::fs::reach::Reads::Nothing);
+    app.scheduler.spawn_reading(
+        reads,
         Priority::Normal,
         "plugin-command",
         cancel.clone(),

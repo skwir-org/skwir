@@ -844,11 +844,11 @@ impl Shell {
         if !form.read.ask(&folder) {
             return;
         }
-        let lane = skwir_core::fs::reach::lane(&folder);
+        let reads = skwir_core::fs::reach::Reads::path(&folder);
         let app = Arc::clone(&self.app);
         form.reading.ask(
             &self.app,
-            lane,
+            reads,
             self.app.lifetime(),
             Priority::Visible,
             "form-complete",

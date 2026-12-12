@@ -219,7 +219,7 @@ impl Shell {
     ) {
         let pane = asked.pane;
         let shown = self.shown_now();
-        let lane = self.pane_lane(pane);
+        let reads = self.pane_reads(pane);
         let cancel = self.app.lifetime().child();
         let title = self.app.commands.get(&inv.name).map_or_else(
             || Words::as_written(inv.name.to_string()),
@@ -270,7 +270,7 @@ impl Shell {
         let app = std::sync::Arc::clone(&self.app);
         let asked_of = inv.clone();
         self.off_thread_until(
-            lane,
+            reads,
             "plan",
             cancel,
             move || as_asked(asked, || app.dispatch(&asked_of)),

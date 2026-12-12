@@ -1086,11 +1086,12 @@ fn first_shown(
 /// ahead is (docs/invariants/remote.md). Its size is a stat: on the
 /// preview's worker, in the folder's lane.
 fn reads_unasked(app: &skwir_core::App, file: &Path) -> bool {
-    if app.remote(file).is_none() {
-        return true;
+    use skwir_core::fs::reach::{Reads, Thumbnails};
+    match app.thumbnails_rule(&Reads::path(file)) {
+        Thumbnails::Always => true,
+        Thumbnails::Never => false,
+        rule @ Thumbnails::Small => rule.shows(std::fs::metadata(file).ok().map(|meta| meta.len())),
     }
-    let size = std::fs::metadata(file).ok().map(|meta| meta.len());
-    app.shows_thumbnail(file, size)
 }
 
 /// Follow the file `member` that stands for its folder while it is shown:
@@ -2267,6 +2268,22 @@ impl PreviewState {
     /// a document are relative to it.
     pub fn path(&self) -> Option<&Path> {
         self.key.as_ref().map(|key| key.path.as_path())
+    }
+
+    /// What work reading the file shown reads (`fs::reach::Reads`,
+    /// ADR-077): what is read to show it (`Entry::content`, a link's
+    /// target), told from memory by its device; the entry itself where
+    /// nothing is; nothing where nothing is shown. A member written out of
+    /// a container is read in the container's lane.
+    pub fn reads(&self) -> skwir_core::fs::reach::Reads {
+        self.key
+            .as_ref()
+            .map_or(skwir_core::fs::reach::Reads::Nothing, |key| {
+                match &key.content {
+                    Some(content) => skwir_core::fs::reach::Reads::from(content),
+                    None => skwir_core::fs::reach::Reads::file(&key.path, key.id.file),
+                }
+            })
     }
 
     /// The file that plays when the panel plays: the track of a playlist it
@@ -4676,7 +4693,7 @@ impl Shell {
             let asked = path.clone();
             let app = std::sync::Arc::clone(&self.app);
             self.off_thread(
-                skwir_core::fs::reach::lane(&path),
+                skwir_core::fs::reach::Reads::path(&path),
                 "preview-here",
                 move || {
                     (
@@ -5320,8 +5337,8 @@ impl Shell {
                 self.preview.ways_asked,
                 self.waker(),
             );
-            self.app.scheduler.spawn_in(
-                skwir_core::fs::reach::lane(&asked.entry.path),
+            self.app.scheduler.spawn_reading(
+                skwir_core::fs::reach::Reads::from(&asked.entry),
                 Priority::Visible,
                 "preview-ways",
                 cancel.clone(),
@@ -5430,9 +5447,9 @@ impl Shell {
         // timestamp. Only use it before this file has any preview content.
         let show_thumbnail = !is_dir && self.preview.content.is_none();
         // A remote's file is read in its lane (ADR-077).
-        let lane = skwir_core::fs::reach::lane(&request.entry.path);
-        self.app.scheduler.spawn_in(
-            lane,
+        let reads = skwir_core::fs::reach::Reads::from(&request.entry);
+        self.app.scheduler.spawn_reading(
+            reads,
             Priority::Visible,
             "preview",
             cancel.clone(),
@@ -6145,12 +6162,10 @@ impl Shell {
         // Read ahead on a remote only where its files show thumbnails
         // unasked, whatever their size (ADR-077): elsewhere a picture is
         // read across the network when it is stepped to.
-        if self.app.remote(&content.path).is_some()
-            && !self.app.shows_thumbnail(&content.path, Some(u64::MAX))
-        {
+        if !self.app.shows_thumbnail(&(&content).into(), Some(u64::MAX)) {
             return;
         }
-        let lane = skwir_core::fs::reach::lane(&content.path);
+        let reads = skwir_core::fs::reach::Reads::from(&content);
         let mime = mime.to_string();
         // As a request's would, kept to be the preview's (`take_ahead`).
         let held = HeldSlot::default();
@@ -6170,8 +6185,8 @@ impl Shell {
         let job = Arc::clone(&slot);
         let token = cancel.clone();
         let (area, generation) = (Arc::clone(&self.preview.area), self.preview.generation);
-        self.app.scheduler.spawn_in(
-            lane,
+        self.app.scheduler.spawn_reading(
+            reads,
             Priority::Background,
             "preview-ahead",
             cancel.clone(),
@@ -6830,7 +6845,7 @@ impl Shell {
         }
         self.preview.selection_drives.ask(
             &self.app,
-            crate::shell::lane_of(drives.values()),
+            skwir_core::fs::reach::Reads::first(drives.values()),
             self.app.lifetime(),
             Priority::Visible,
             "properties-drives",
@@ -6904,8 +6919,8 @@ impl Shell {
         let device = entry.file().dev;
         let volumes = Arc::clone(&self.preview.volume_cache);
         let app = Arc::clone(&self.app);
-        self.app.scheduler.spawn_in(
-            skwir_core::fs::reach::lane(&path),
+        self.app.scheduler.spawn_reading(
+            skwir_core::fs::reach::Reads::entry(entry, &path),
             skwir_core::scheduler::Priority::Visible,
             "detail-fields",
             cancel.clone(),
@@ -7055,8 +7070,8 @@ impl Shell {
         let wake = self.waker();
         let weak = self.app.weak();
         let target = skwir_core::op::EntryRef::new(entry.file(), path);
-        self.app.scheduler.spawn_in(
-            skwir_core::fs::reach::lane(&target.path),
+        self.app.scheduler.spawn_reading(
+            skwir_core::fs::reach::Reads::from(&target),
             skwir_core::scheduler::Priority::Visible,
             "properties-sources",
             cancel,
@@ -7339,8 +7354,8 @@ impl Shell {
             return;
         };
         let app = self.app.clone();
-        self.app.scheduler.spawn_in(
-            skwir_core::fs::reach::lane(&entry.path),
+        self.app.scheduler.spawn_reading(
+            skwir_core::fs::reach::Reads::from(&entry),
             Priority::Visible,
             "preview-open",
             self.app.lifetime().child(),
@@ -7735,13 +7750,9 @@ impl Shell {
         });
         let tx = self.preview.count_tx.clone();
         let wake = self.waker();
-        let lane = paths
-            .first()
-            .map_or(skwir_core::scheduler::Lane::SHARED, |p| {
-                skwir_core::fs::reach::lane(p)
-            });
-        self.app.scheduler.spawn_in(
-            lane,
+        let reads = skwir_core::fs::reach::Reads::first(&paths);
+        self.app.scheduler.spawn_reading(
+            reads,
             skwir_core::scheduler::Priority::Normal,
             "properties-count",
             cancel.clone(),
@@ -8365,11 +8376,11 @@ impl Shell {
         };
         self.preview.detail_wanted = Some((region, side));
         tracing::debug!(?region, side, "draw a region sharper");
-        let lane = skwir_core::fs::reach::lane(&request.entry.path);
+        let reads = skwir_core::fs::reach::Reads::from(&request.entry);
         let wake = self.waker();
         self.preview.detail_asked.ask_waking(
             &self.app,
-            lane,
+            reads,
             self.app.lifetime(),
             Priority::Visible,
             "picture-region",
@@ -8452,7 +8463,7 @@ impl Shell {
         let previews = Arc::clone(&self.app.previews);
         self.preview.media.sharper.ask(
             &self.app,
-            skwir_core::fs::reach::lane(&request.entry.path),
+            skwir_core::fs::reach::Reads::from(&request.entry),
             self.app.lifetime(),
             skwir_core::scheduler::Priority::Visible,
             "poster",

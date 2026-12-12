@@ -73,8 +73,8 @@ impl Searches {
             let changes = changes.to_vec();
             let cancel = shared.walk.lock().clone();
             let s = Arc::clone(&shared);
-            shared.ctx.scheduler.spawn_in(
-                shared.lane(),
+            shared.ctx.scheduler.spawn_reading(
+                shared.reads(),
                 Priority::Normal,
                 "query.recheck",
                 cancel.clone(),
@@ -402,7 +402,7 @@ fn leads(words: &str, dir: &Path, ctx: &OpenContext, rule: Rule) -> Option<bool>
         tx,
         root: dir.to_path_buf(),
         rule,
-        lane: Mutex::new(reach::lane(dir)),
+        lane: Mutex::new(reach::lane_known(dir, None)),
         real_root: Mutex::new(None),
         results: Mutex::default(),
         tickets: Tickets::default(),
@@ -442,9 +442,11 @@ pub struct Shared {
     root: PathBuf,
     /// What its walks leave out below the root (ADR-125).
     rule: Rule,
-    /// A remote reached through an alias is known by the opened folder's
-    /// device. Keep its lane for every later read, including hydration.
-    lane: Mutex<Lane>,
+    /// Its root's lane, once known: from memory where it can be told so,
+    /// else as the walk named it opening the root, a link on the way
+    /// followed (`Scheduler::spawn_reading`), refined by the opened
+    /// folder's device. Kept for every later read, including hydration.
+    lane: Mutex<Option<Lane>>,
     /// The root's real path, as the last walk read it on its worker:
     /// `None` until then, or when it could not be read.
     real_root: Mutex<Option<PathBuf>>,
@@ -1664,7 +1666,7 @@ impl QueryLocation {
             tx,
             root: query.root.clone(),
             rule,
-            lane: Mutex::new(reach::lane(&query.root)),
+            lane: Mutex::new(reach::lane_known(&query.root, None)),
             real_root: Mutex::new(None),
             results: Mutex::default(),
             tickets: Tickets::default(),
@@ -1691,14 +1693,19 @@ impl QueryLocation {
 const ROLLOVER_CHECK: Duration = Duration::from_secs(600);
 
 impl Shared {
-    /// Mount lookup is memory-only: callers may be on the window thread.
+    /// Its root's lane as known ([`Shared::lane`]'s field), the shared one
+    /// until it is: what a walk decides once begun. Memory-only: callers
+    /// may be on the window thread.
     fn lane(&self) -> Lane {
-        let lane = reach::lane(&self.root);
-        if lane.is_shared() {
-            *self.lane.lock()
-        } else {
-            lane
-        }
+        self.lane.lock().unwrap_or(Lane::SHARED)
+    }
+
+    /// What its work reads: its root's lane once known, else its root,
+    /// named where the work is queued.
+    fn reads(&self) -> reach::Reads {
+        self.lane
+            .lock()
+            .map_or_else(|| reach::Reads::path(&self.root), reach::Reads::Lane)
     }
 
     /// Whether a change says a path at or below the root, or a folder
@@ -1725,13 +1732,15 @@ impl Shared {
             Shared::roll_over_at(this, location, when, cancel.clone());
         }
         let s = Arc::clone(this);
-        let lane = this.lane();
-        this.ctx.scheduler.spawn_in(
-            lane,
+        this.ctx.scheduler.spawn_reading(
+            this.reads(),
             Priority::Normal,
             "query.walk",
             cancel.clone(),
-            move || Shared::begin(&s, query, cancel, lane),
+            move || {
+                let lane = skwir_core::scheduler::running_lane().unwrap_or(Lane::SHARED);
+                Shared::begin(&s, query, cancel, lane);
+            },
         );
     }
 
@@ -1766,7 +1775,7 @@ impl Shared {
         } else {
             lane
         };
-        *this.lane.lock() = reached;
+        *this.lane.lock() = Some(reached);
         if reached == lane {
             this.run(&query, &cancel);
         } else {
@@ -2406,8 +2415,8 @@ impl Shared {
             let s = Arc::clone(this);
             let ids = ids.to_vec();
             let cancel = s.walk.lock().child();
-            this.ctx.scheduler.spawn_in(
-                this.lane(),
+            this.ctx.scheduler.spawn_reading(
+                this.reads(),
                 priority,
                 "query.stat",
                 cancel.clone(),
@@ -3853,7 +3862,7 @@ mod tests {
         let scheduler = &open.shared.ctx.scheduler;
         assert!(scheduler.wait_idle(Duration::from_secs(10)));
         let lane = Lane::keyed(1);
-        *open.shared.lane.lock() = lane;
+        *open.shared.lane.lock() = Some(lane);
         let (started, running) = crossbeam_channel::bounded(1);
         let (release, waiting) = crossbeam_channel::bounded(1);
         scheduler.spawn_in(
@@ -3973,7 +3982,7 @@ mod tests {
                 .scheduler
                 .wait_idle(Duration::from_secs(10))
         );
-        *remote.shared.lane.lock() = Lane::keyed(1);
+        *remote.shared.lane.lock() = Some(Lane::keyed(1));
         remote.refresh();
         assert_eq!(until_complete(&remote), (4, 4));
         let mut found: Vec<PathBuf> = remote

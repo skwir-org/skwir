@@ -999,9 +999,12 @@ impl Shell {
         });
         let app = std::sync::Arc::clone(&self.app);
         // The files' notes are read where they are (ADR-077).
-        let lane = crate::shell::lane_of(entries.iter().map(|entry| &entry.path));
+        let reads = entries.first().map_or(
+            skwir_core::fs::reach::Reads::Nothing,
+            skwir_core::fs::reach::Reads::from,
+        );
         self.off_thread(
-            lane,
+            reads,
             "tags-selected",
             move || {
                 app.dispatch(&skwir_core::command::Invocation::with_args(

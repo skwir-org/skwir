@@ -81,9 +81,9 @@ pub fn run(
         });
     }
     let weak = app.weak();
-    let lane = skwir_core::fs::reach::lane(&asked.dir);
-    app.scheduler.spawn_in(
-        lane,
+    let reads = skwir_core::fs::reach::Reads::path(&asked.dir);
+    app.scheduler.spawn_reading(
+        reads,
         skwir_core::scheduler::Priority::Visible,
         crate::RUN,
         lifetime,
@@ -471,8 +471,8 @@ fn reached(app: &App, dir: &Path, cancel: &CancelToken) -> anyhow::Result<()> {
         let _ = stopped.send(false);
     });
     let asked = dir.to_path_buf();
-    app.scheduler.spawn_in(
-        skwir_core::fs::reach::lane(dir),
+    app.scheduler.spawn_reading(
+        skwir_core::fs::reach::Reads::path(dir),
         skwir_core::scheduler::Priority::Visible,
         "custom-actions.reached",
         cancel.clone(),
@@ -677,9 +677,10 @@ impl Start {
             !queue.runs.is_empty()
         };
         if more {
-            let (lane, cancel) = (skwir_core::fs::reach::lane(&self.dir), self.cancel.clone());
-            app.scheduler.spawn_in(
-                lane,
+            let reads = skwir_core::fs::reach::Reads::path(&self.dir);
+            let cancel = self.cancel.clone();
+            app.scheduler.spawn_reading(
+                reads,
                 skwir_core::scheduler::Priority::Visible,
                 "custom-actions.start",
                 cancel,

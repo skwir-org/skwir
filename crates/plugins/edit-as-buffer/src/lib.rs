@@ -711,8 +711,8 @@ fn start_session(
             let Some(app) = weak.upgrade() else { return };
             let weak = app.weak();
             // The diff stats names in the folder: in its lane.
-            app.scheduler.spawn_in(
-                skwir_core::fs::reach::lane(&dir),
+            app.scheduler.spawn_reading(
+                skwir_core::fs::reach::Reads::path(&dir),
                 Priority::Normal,
                 "edit-as-buffer.diff",
                 lifetime.clone(),
@@ -765,8 +765,8 @@ fn start_session(
     // folder's lane, a failure said.
     if skwir_core::scheduler::on_window_thread() {
         let weak = app.weak();
-        app.scheduler.spawn_in(
-            skwir_core::fs::reach::lane(&start_dir),
+        app.scheduler.spawn_reading(
+            skwir_core::fs::reach::Reads::path(&start_dir),
             Priority::Visible,
             "edit-as-buffer.start",
             started,

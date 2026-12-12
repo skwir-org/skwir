@@ -314,24 +314,16 @@ fn planned(
     if !skwir_core::scheduler::on_window_thread() {
         return make(app, refs, known, a.convention).map(Outcome::Plan);
     }
-    let lane = match refs.split_first() {
-        Some((first, rest)) => {
-            let lane = skwir_core::fs::reach::lane(&first.path);
-            if rest
-                .iter()
-                .all(|r| skwir_core::fs::reach::lane(&r.path) == lane)
-            {
-                lane
-            } else {
-                skwir_core::scheduler::Lane::SHARED
-            }
-        }
-        None => skwir_core::scheduler::Lane::SHARED,
-    };
+    // A selection's files lie together: read in the first one's lane
+    // (ADR-077), a link on the way followed.
+    let reads = refs.first().map_or(
+        skwir_core::fs::reach::Reads::Nothing,
+        skwir_core::fs::reach::Reads::from,
+    );
     let weak = app.weak();
     let convention = a.convention;
-    app.scheduler.spawn_in(
-        lane,
+    app.scheduler.spawn_reading(
+        reads,
         skwir_core::scheduler::Priority::Visible,
         "names.plan",
         app.lifetime().child(),

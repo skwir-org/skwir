@@ -41,7 +41,7 @@ const SENT_EVERY: usize = 256;
 /// Stat `items` and run the metadata providers over them, one folder at a
 /// time so each folder is opened once and providers get a batch. Its
 /// caller runs it in the lane of the items' paths, which share one
-/// (`reach::by_lane`, ADR-077): one remote that stopped answering would
+/// (`Scheduler::split_reading`, ADR-077): one remote that stopped answering would
 /// hold the files of every other folder behind it. Sends
 /// `Updated` for what was found as it goes (under the ids given, which the
 /// location listed them by), one `Removed` for what is gone and one

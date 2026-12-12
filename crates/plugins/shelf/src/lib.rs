@@ -555,19 +555,28 @@ fn follow(state: &Arc<Shelf>, changes: &[Change], app: &App) {
     if moved.is_empty() {
         return;
     }
-    // Each remote's in its lane (ADR-077): a server that stops answering
-    // holds its own items' job, never the others'.
-    for (lane, moved) in skwir_core::fs::reach::by_lane(moved, |(_, path)| path) {
-        let state = Arc::clone(state);
-        let metadata = Arc::clone(&app.metadata);
-        app.scheduler.spawn_in(
-            lane,
-            Priority::Normal,
-            "shelf.follow",
-            app.lifetime().child(),
-            move || state.restat(moved, &metadata),
-        );
-    }
+    // Each remote's in its lane (ADR-077), a link on the way followed: a
+    // server that stops answering holds its own items' job, never the
+    // others'.
+    let (state, metadata) = (Arc::clone(state), Arc::clone(&app.metadata));
+    let (scheduler, lifetime) = (app.scheduler.clone(), app.lifetime().child());
+    app.scheduler.split_reading(
+        moved,
+        |(_, path)| (path.as_path(), None),
+        lifetime.child(),
+        move |lane, moved| {
+            let (state, metadata) = (Arc::clone(&state), Arc::clone(&metadata));
+            scheduler.spawn_in(
+                lane,
+                Priority::Normal,
+                "shelf.follow",
+                lifetime.child(),
+                move || {
+                    state.restat(moved, &metadata);
+                },
+            );
+        },
+    );
 }
 
 fn selection_items(
@@ -723,19 +732,20 @@ impl OpenLocation for ShelfLocation {
             return;
         }
         // A job for each slice, side by side on the workers, each remote's
-        // in its lane.
-        for (lane, items) in skwir_core::fs::reach::by_lane(items, |(_, path)| path) {
-            for items in items.chunks(skwir_core::fs::HYDRATE_JOB) {
-                let items = items.to_vec();
-                let metadata = Arc::clone(&self.ctx.metadata);
-                let state = Arc::clone(&self.state);
-                let cancel = self.ctx.cancel.child();
-                self.ctx.scheduler.spawn_in(
-                    lane,
-                    priority,
-                    "shelf.stat",
-                    cancel.clone(),
-                    move || {
+        // in its lane, a link on the way followed.
+        let (scheduler, metadata) = (self.ctx.scheduler.clone(), Arc::clone(&self.ctx.metadata));
+        let (state, lifetime) = (Arc::clone(&self.state), self.ctx.cancel.clone());
+        self.ctx.scheduler.split_reading(
+            items,
+            |(id, path)| (path.as_path(), Some(id.file)),
+            lifetime.child(),
+            move |lane, items| {
+                for items in items.chunks(skwir_core::fs::HYDRATE_JOB) {
+                    let items = items.to_vec();
+                    let metadata = Arc::clone(&metadata);
+                    let state = Arc::clone(&state);
+                    let cancel = lifetime.child();
+                    scheduler.spawn_in(lane, priority, "shelf.stat", cancel.clone(), move || {
                         let mut items = items;
                         // What was left out behind a read that told its
                         // row less, read again: each time with tickets
@@ -743,10 +753,10 @@ impl OpenLocation for ShelfLocation {
                         while !items.is_empty() && !cancel.is_cancelled() {
                             items = state.hydrate_now(&items, &metadata, &cancel);
                         }
-                    },
-                );
-            }
-        }
+                    });
+                }
+            },
+        );
     }
 
     fn path_of(&self, id: EntryId) -> Option<PathBuf> {

@@ -932,7 +932,7 @@ impl TimelinePlugin {
         what: Counted,
         (date, bucket, window): (Date, Option<Bucket>, Window),
         visit: &CancelToken,
-        lane: skwir_core::scheduler::Lane,
+        reads: reach::Reads,
         work: impl FnOnce(&CancelToken) -> Option<(Days, u64)> + Send + 'static,
     ) -> anyhow::Result<SubtreeStatus> {
         let mut state = self.state.lock();
@@ -983,8 +983,8 @@ impl TimelinePlugin {
             let shared = Arc::clone(&self.state);
             let wake = app.waker_handle();
             let task_cancel = cancel.clone();
-            app.scheduler.spawn_in(
-                lane,
+            app.scheduler.spawn_reading(
+                reads,
                 Priority::Background,
                 "timeline.walk",
                 cancel,
@@ -1028,10 +1028,13 @@ impl TimelinePlugin {
             rule: left_out.fingerprint(),
         };
         let fields = Arc::clone(&app.fields);
-        let lane = reach::lane(&dir);
-        self.in_background(app, pane, what, asked, &visit, lane, move |cancel| {
-            // A marker or a sibling is never looked up on a remote.
-            let below = left_out.below(&dir, reach::of(&dir).is_none());
+        let reads = reach::Reads::path(&dir);
+        self.in_background(app, pane, what, asked, &visit, reads, move |cancel| {
+            // A marker or a sibling is never looked up on a remote: one
+            // whose lane it runs in, a link on the way followed.
+            let here = skwir_core::scheduler::running_lane()
+                .is_none_or(skwir_core::scheduler::Lane::is_shared);
+            let below = left_out.below(&dir, here);
             walk_days(&below, hidden, date, &fields, cancel)
         })
     }
@@ -1075,12 +1078,9 @@ impl TimelinePlugin {
             files: Listed::signature(&files),
         };
         // A remote's files are read in its lane, one after the other.
-        let lane = files
-            .iter()
-            .find_map(|f| f.path.as_deref())
-            .map_or_else(|| reach::lane(Path::new("/")), reach::lane);
+        let reads = reach::Reads::first(files.iter().filter_map(|f| f.path.as_deref()));
         let fields = Arc::clone(&app.fields);
-        self.in_background(app, pane, what, asked, &visit, lane, move |cancel| {
+        self.in_background(app, pane, what, asked, &visit, reads, move |cancel| {
             let (mut days, mut unknown) = (Days::default(), 0);
             for f in &files {
                 if cancel.is_cancelled() {

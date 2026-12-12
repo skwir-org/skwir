@@ -547,6 +547,15 @@ pub trait OpenLocation: Send + Sync {
         None
     }
 
+    /// The lane its work runs in, as it found it opening its folder
+    /// (ADR-077): its remote's, a link on the way followed (`~/tablet`), the
+    /// shared one on this machine. `None` until it knows, and for a
+    /// location of files from anywhere (a search, the shelf), each of
+    /// which says its own (`fs::reach::Reads`). Answers from memory.
+    fn lane(&self) -> Option<crate::scheduler::Lane> {
+        None
+    }
+
     /// The folder it lists, and so holds open (its directory, its
     /// watches), when it lists one: a folder's own listing, and one a
     /// location lists through it (a trashed folder's). As the system

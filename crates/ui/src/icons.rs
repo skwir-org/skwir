@@ -599,18 +599,8 @@ fn held(name: &Path) -> Option<Arc<Picture>> {
 const PICTURES_LANE: skwir_core::scheduler::Lane =
     skwir_core::scheduler::Lane::keyed(u64::from_be_bytes(*b"pictures"));
 
-/// Where the picture `name` names is read (`read_picture`).
-fn picture_lane(name: &Path) -> skwir_core::scheduler::Lane {
-    let lane = skwir_core::fs::reach::lane(name);
-    if lane.is_shared() {
-        PICTURES_LANE
-    } else {
-        lane
-    }
-}
-
 /// Read the picture an icon names by its path `name`, held drawn
-/// (`Picture`): in its lane (`picture_lane`), as a server that stopped
+/// (`Picture`): in its lane (`PICTURES_LANE` on this machine), as a server that stopped
 /// answering waits for good (ADR-077). On a remote, only where its
 /// thumbnails are made unasked (`App::shows_thumbnail`), asked before
 /// anything is read there. Only a regular file, never a pipe or a device
@@ -621,7 +611,7 @@ fn picture_lane(name: &Path) -> skwir_core::scheduler::Lane {
 /// (`icons::lookup`), read as any picture is.
 fn read_picture(app: &App, name: &Path) -> Result<Arc<Picture>, Missed> {
     use skwir_platform::inspection;
-    if !app.shows_thumbnail(name, Some(0)) {
+    if !app.shows_thumbnail(&skwir_core::fs::reach::Reads::path(name), Some(0)) {
         return Err(Missed::Unread);
     }
     let path = if name.extension().is_none() && !name.is_file() {
@@ -644,7 +634,9 @@ fn read_picture(app: &App, name: &Path) -> Result<Arc<Picture>, Missed> {
         return Err(Missed::NoFile);
     }
     let limit = inspection::limits::BINARY_INPUT as u64;
-    if meta.len() > limit || !app.shows_thumbnail(&path, Some(meta.len())) {
+    if meta.len() > limit
+        || !app.shows_thumbnail(&skwir_core::fs::reach::Reads::path(&path), Some(meta.len()))
+    {
         return Err(Missed::Unread);
     }
     let stamp = Stamp {
@@ -1569,7 +1561,7 @@ impl IconCache {
 
     /// Read the pictures this frame missed, each in a job of its own, once
     /// whatever sizes it is drawn at (`read_picture`), in its lane
-    /// (`picture_lane`): a server that stopped answering holds its own
+    /// (`PICTURES_LANE` here): a server that stopped answering holds its own
     /// pictures alone, never the theme's icons, nor a sleeping disk or a
     /// large picture more than a few workers. Dropped once no frame draws
     /// what it names (`begin_frame`).
@@ -1587,8 +1579,9 @@ impl IconCache {
                 },
             );
             let (read, weak) = (Arc::clone(&self.pictures_read), app.weak());
-            app.scheduler.spawn_in(
-                picture_lane(&name),
+            app.scheduler.spawn_reading_or(
+                skwir_core::fs::reach::Reads::path(&name),
+                PICTURES_LANE,
                 skwir_core::scheduler::Priority::Visible,
                 "icon-picture",
                 cancel,

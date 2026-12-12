@@ -270,8 +270,9 @@ changeable, for every PDF saved.
   restores (`Verbs::restore`, `keys::TRASHED`). A place listed says its
   kind (`keys::PLACE_KIND`) and how many files it holds (`keys::FILES`).
 - **What the pane has not read is read in each file's lane**
-  (`fs::reach::by_lane`), a job of that lane per remote: a tag's or
-  Recent's files may be on several servers. The listing is no longer
+  (`fs::reach::split`, a link on the way followed), a job of that lane
+  per remote: a tag's or Recent's files may be on several servers. The
+  listing is no longer
   made in one folder's lane: its rows are copied under the workspace's
   lock and the PDF made of the table reads no file.
 - **Save as PDF's step names a location** (`Of::Listing { pane,

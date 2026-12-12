@@ -604,17 +604,24 @@ impl Scanner {
         let Some(app) = self.app.upgrade() else {
             return;
         };
-        // Each remote's files are read in its lane (remote.md): a server
-        // that stops answering holds its own, never local work's or
-        // another's. Up to WORKERS jobs a lane, each a share of its files.
+        // Each remote's files are read in its lane (remote.md), a link on
+        // the way followed, named here on a worker: a server that stops
+        // answering holds its own, never local work's or another's. Up to
+        // WORKERS jobs a lane, each a share of its files.
+        let met = skwir_core::fs::reach::Met::default();
         let jobs: Vec<(
             skwir_core::scheduler::Lane,
             Arc<Vec<(Candidate, Kind)>>,
             usize,
             usize,
-        )> = skwir_core::fs::reach::by_lane(candidates, |(candidate, _)| {
-            candidate.path.as_deref().unwrap_or(Path::new(""))
-        })
+        )> = skwir_core::fs::reach::split(
+            candidates,
+            |(candidate, _)| {
+                let path = candidate.path.as_deref().unwrap_or(Path::new(""));
+                (path, Some(candidate.id.file))
+            },
+            &met,
+        )
         .into_iter()
         .flat_map(|(lane, group)| {
             let shares = WORKERS.min(group.len());

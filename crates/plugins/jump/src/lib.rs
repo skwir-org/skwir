@@ -30,7 +30,7 @@ use skwir_core::location::{
 use skwir_core::os_path::PathArg;
 use skwir_core::plugin::Plugin;
 use skwir_core::registry::{KeyBinding, Place};
-use skwir_core::scheduler::{Lane, Priority};
+use skwir_core::scheduler::Priority;
 use skwir_core::words;
 use skwir_core::words::Words;
 use skwir_core::workspace::PaneId;
@@ -260,7 +260,7 @@ pub struct JumpPlugin {
 /// ranking nothing, and those asked meanwhile wait for the same gathering,
 /// as long as zoxide may take ([`zoxide::TIMEOUT`]), then rank what there
 /// is. It is gathered in the lane of where the recent files are kept
-/// ([`recent_lane`]): a server there that stops answering holds that lane,
+/// ([`recent_reads`]): a server there that stops answering holds that lane,
 /// never the asker past the time. On the window's thread it is left to a
 /// worker, and what there is ranked.
 fn first_need(
@@ -295,7 +295,7 @@ fn first_need(
     }
 }
 
-/// The index's first gathering, a job in [`recent_lane`], which says on
+/// The index's first gathering, a job in the lane of [`recent_reads`], which says on
 /// `gathered` that it ended: done, or not where it was cancelled (Jump
 /// turned off, which says it too, should the job never start).
 fn gather_first(
@@ -306,8 +306,8 @@ fn gather_first(
 ) {
     let (gathered, index) = (Arc::clone(gathered), Arc::clone(index));
     let cancel = lifetime.child();
-    app.scheduler.spawn_in(
-        recent_lane(),
+    app.scheduler.spawn_reading(
+        recent_reads(),
         Priority::Visible,
         "jump.index.first",
         cancel.clone(),
@@ -341,8 +341,8 @@ fn refresh(index: &Arc<Mutex<Index>>, lifetime: &CancelToken, app: &App) {
     }
     let index = Arc::clone(index);
     let cancel = lifetime.child();
-    app.scheduler.spawn_in(
-        recent_lane(),
+    app.scheduler.spawn_reading(
+        recent_reads(),
         Priority::Background,
         "jump.index",
         cancel.clone(),
@@ -388,20 +388,25 @@ fn recent_files(cancel: &CancelToken) -> Option<Vec<Used>> {
     skwir_platform::recent::used(cancel).ok().map(existing)
 }
 
-/// The lane the system's list of recent files is read in: a remote's,
-/// where it was moved to one (a home or a Recent folder on a server,
-/// ADR-077), so a server that stops answering holds that lane alone.
-fn recent_lane() -> Lane {
-    skwir_platform::recent::kept_at().map_or(Lane::SHARED, |at| skwir_core::fs::reach::lane(&at))
+/// What reading the system's list of recent files reads: a remote's
+/// file, where it was moved to one (a home or a Recent folder on a server,
+/// ADR-077), a link on the way followed, so a server that stops answering
+/// holds that lane alone.
+fn recent_reads() -> skwir_core::fs::reach::Reads {
+    skwir_core::fs::reach::Reads::first(skwir_platform::recent::kept_at())
 }
 
 /// Entries whose file still exists. Stats each one on this machine:
 /// worker-only. One on a remote is kept unread (ADR-077): its server may
-/// not answer, and the mount table in memory tells it apart.
+/// not answer, and the mount table in memory tells it apart, a link on
+/// the way followed (each folder named once).
 fn existing(items: Vec<Used>) -> Vec<Used> {
+    let met = skwir_core::fs::reach::Met::default();
     items
         .into_iter()
-        .filter(|r| skwir_core::fs::reach::of(&r.path).is_some() || r.path.exists())
+        .filter(|r| {
+            skwir_core::fs::reach::remote_named(&r.path, None, &met).is_some() || r.path.exists()
+        })
         .collect()
 }
 
@@ -428,8 +433,8 @@ fn jump_to(path: PathBuf, pane: Option<PaneId>, app: &App) -> anyhow::Result<Out
         .ok_or_else(|| anyhow::anyhow!(words!(jump_no_pane = "no such pane")))?;
     let cancel = app.lifetime().linked(&visit);
     let weak = app.weak();
-    app.scheduler.spawn_in(
-        skwir_core::fs::reach::lane(&path),
+    app.scheduler.spawn_reading(
+        skwir_core::fs::reach::Reads::path(&path),
         Priority::Normal,
         "jump.to",
         cancel.clone(),
@@ -835,8 +840,8 @@ impl Recent {
             std::mem::replace(&mut *self.listing.lock(), cancel.clone()).cancel();
         }
         let scheduler = self.ctx.scheduler.clone();
-        self.ctx.scheduler.spawn_in(
-            recent_lane(),
+        self.ctx.scheduler.spawn_reading(
+            recent_reads(),
             Priority::Visible,
             "recent.list",
             cancel.clone(),
@@ -875,7 +880,10 @@ impl Recent {
                     cancel: cancel.clone(),
                 };
                 let mut here = Vec::new();
-                for (lane, items) in skwir_core::fs::reach::by_lane(items, |r| &r.path) {
+                // On a worker: each named, a link on the way followed.
+                let met = skwir_core::fs::reach::Met::default();
+                let lanes = skwir_core::fs::reach::split(items, |r| (r.path.as_path(), None), &met);
+                for (lane, items) in lanes {
                     let items: Vec<PathBuf> = items.into_iter().map(|r| r.path).collect();
                     if lane.is_shared() {
                         here = items;
@@ -936,21 +944,24 @@ impl Recent {
             return;
         }
         // A job for each slice, side by side on the workers, each remote's
-        // in its lane.
-        for (lane, wanted) in skwir_core::fs::reach::by_lane(wanted, |(_, path)| path) {
-            for wanted in wanted.chunks(skwir_core::fs::HYDRATE_JOB) {
-                let wanted = wanted.to_vec();
-                let recent = Arc::clone(self);
-                let cancel = self.ctx.cancel.child();
-                self.ctx.scheduler.spawn_in(
-                    lane,
-                    priority,
-                    "recent.stat",
-                    cancel.clone(),
-                    move || recent.hydrate_now(&wanted, priority, &cancel),
-                );
-            }
-        }
+        // in its lane, a link on the way followed.
+        let (recent, scheduler) = (Arc::clone(self), self.ctx.scheduler.clone());
+        let lifetime = self.ctx.cancel.clone();
+        self.ctx.scheduler.split_reading(
+            wanted,
+            |(id, path)| (path.as_path(), Some(id.file)),
+            lifetime.child(),
+            move |lane, wanted| {
+                for wanted in wanted.chunks(skwir_core::fs::HYDRATE_JOB) {
+                    let wanted = wanted.to_vec();
+                    let recent = Arc::clone(&recent);
+                    let cancel = lifetime.child();
+                    scheduler.spawn_in(lane, priority, "recent.stat", cancel.clone(), move || {
+                        recent.hydrate_now(&wanted, priority, &cancel);
+                    });
+                }
+            },
+        );
     }
 
     /// Stat `items` and fill them, one folder at a time, each answer told

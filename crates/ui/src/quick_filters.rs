@@ -560,7 +560,7 @@ impl Shell {
         };
         let app = Arc::clone(&self.app);
         let worker = Arc::clone(&self.app);
-        let lane = self.pane_lane(pane);
+        let reads = self.pane_reads(pane);
         let quick = &mut self.ui_mut().quick_filters;
         // Another listing: what was offered for the one before is not its
         // own, even while its count runs.
@@ -574,7 +574,7 @@ impl Shell {
         quick.recount = None;
         quick.asked.ask(
             &app,
-            lane,
+            reads,
             &lifetime,
             skwir_core::scheduler::Priority::Visible,
             "quick-filters-count",

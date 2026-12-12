@@ -236,8 +236,9 @@ Trash follows the links of any path it is given).
     followed: sources on two servers are read in the first's (built the
     same afternoon: each source in its own server's lane, a move's
     other volume told through the link, a proposal's reading and its
-    review's dry run queued as `Scheduler::spawn_holding` names the
-    lane). The trash command
+    review's dry run queued in the lane the link leads to; the same
+    evening, every caller says what its work reads and core picks the
+    lane, `Scheduler::spawn_reading`, ADR-077 amended). The trash command
     told an entry of a folder its pane holds open where that folder is
     (`OpenLocation::holds`); a search's hit or an agent's path elsewhere
     went by its text (built below).

@@ -14,8 +14,8 @@ use gpui::{
 };
 use skwir_core::app::NotifyLevel;
 use skwir_core::command::{InDialogs, Invocation, Outcome};
+use skwir_core::fs::reach::Reads;
 use skwir_core::os_path::PathArg;
-use skwir_core::scheduler::Lane;
 use skwir_core::words;
 use skwir_core::words::{Name, Words};
 use skwir_core::workspace::PaneId;
@@ -1978,18 +1978,22 @@ impl Shell {
         self.panes.iter().map(|p| p.id).find(|id| *id != self.pane)
     }
 
-    /// Run `work` on a scheduler worker in `lane` (it may block: a stat, a
-    /// plugin reading files) and hand its result to `then` on the UI
-    /// thread. The one way the shell waits for something without blocking
-    /// a frame; `then` decides whether the answer is still wanted.
+    /// Run `work` on a scheduler worker (it may block: a stat, a plugin
+    /// reading files) and hand its result to `then` on the UI thread. The
+    /// one way the shell waits for something without blocking a frame;
+    /// `then` decides whether the answer is still wanted.
     ///
-    /// Work that reads a path runs in that path's lane (`lane_of`,
-    /// `Shell::pane_lane`; ADR-077), so a server that stopped answering
-    /// holds only its own; `Lane::SHARED` is for work that reads nothing a
-    /// remote holds. Every caller names one, so none forgets.
+    /// The work says what it reads (`fs::reach::Reads`, ADR-077): the
+    /// scheduler runs it in that remote's lane, a link on the way followed
+    /// (`~/tablet/a.jpg`), so a server that stopped answering holds only
+    /// its own. What a pane shows reads [`Shell::pane_reads`]; an entry,
+    /// `Reads::entry` or its reference; a path alone (a drop's, the
+    /// clipboard's, a name typed), `Reads::path`; `Reads::Nothing` is for
+    /// work that reads nothing a remote holds. Every caller says, so none
+    /// forgets.
     pub fn off_thread<T: Send + 'static>(
         &self,
-        lane: Lane,
+        reads: impl Into<Reads>,
         label: &'static str,
         work: impl FnOnce() -> T + Send + 'static,
         then: impl FnOnce(&mut Shell, T, &mut Window, &mut Context<Shell>) + 'static,
@@ -1997,7 +2001,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let cancel = self.app.lifetime().child();
-        self.off_thread_until(lane, label, cancel, work, then, window, cx);
+        self.off_thread_until(reads, label, cancel, work, then, window, cx);
     }
 
     /// [`Shell::off_thread`], the job stopped by `cancel`: not begun once
@@ -2009,7 +2013,7 @@ impl Shell {
     #[allow(clippy::too_many_arguments)] // reason: the token beside off_thread's own
     pub fn off_thread_until<T: Send + 'static>(
         &self,
-        lane: Lane,
+        reads: impl Into<Reads>,
         label: &'static str,
         cancel: skwir_core::CancelToken,
         work: impl FnOnce() -> T + Send + 'static,
@@ -2019,45 +2023,12 @@ impl Shell {
     ) {
         let (tx, rx) = flume::bounded(1);
         let stopped = cancel.clone();
-        self.app.scheduler.spawn_in(
-            lane,
+        self.app.scheduler.spawn_reading(
+            reads.into(),
             skwir_core::scheduler::Priority::Visible,
             label,
             cancel,
             move || {
-                let answer = work();
-                if !stopped.is_cancelled() {
-                    let _ = tx.send(answer);
-                }
-            },
-        );
-        Self::then_answered(rx, then, window, cx);
-    }
-
-    /// [`Shell::off_thread`] in the lane of the remote holding the entry at
-    /// `path`, a link on its way followed (`~/tablet/a.jpg`,
-    /// `Scheduler::spawn_holding`, which names it on a worker): for work
-    /// that reads what a path names, which a link may lead to a server,
-    /// where `lane_of`, by the path's text alone, would read it in the
-    /// shared lane.
-    pub fn off_thread_holding<T: Send + 'static>(
-        &self,
-        path: Option<std::path::PathBuf>,
-        label: &'static str,
-        work: impl FnOnce() -> T + Send + 'static,
-        then: impl FnOnce(&mut Shell, T, &mut Window, &mut Context<Shell>) + 'static,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let cancel = self.app.lifetime().child();
-        let (tx, rx) = flume::bounded(1);
-        let stopped = cancel.clone();
-        self.app.scheduler.spawn_holding(
-            path,
-            skwir_core::scheduler::Priority::Visible,
-            label,
-            cancel,
-            move |_| {
                 let answer = work();
                 if !stopped.is_cancelled() {
                     let _ = tx.send(answer);
@@ -2096,12 +2067,12 @@ impl Shell {
         }
     }
 
-    /// The lane of work that reads what `pane` shows: its folder's, else
-    /// that of the folder holding its selection (a search, the shelf).
-    pub fn pane_lane(&self, pane: PaneId) -> Lane {
-        self.app
-            .work_dir(pane)
-            .map_or(Lane::SHARED, |dir| skwir_core::fs::reach::lane(&dir))
+    /// What work reading what `pane` shows reads (`App::pane_reads`): its
+    /// folder's lane as its listing found it, a link on the way followed;
+    /// else its folder, or the one holding its selection (a search, the
+    /// shelf), named where the work is queued.
+    pub fn pane_reads(&self, pane: PaneId) -> Reads {
+        self.app.pane_reads(pane)
     }
 
     /// Show `path` in `pane`: navigate to the folder that holds it and select
@@ -2139,7 +2110,7 @@ impl Shell {
         // Asked for the pane as it is: shown elsewhere since, it is left.
         let (cancel, shown) = self.pane_lifetime(pane);
         self.off_thread_until(
-            skwir_core::fs::reach::lane(&target),
+            Reads::path(&target),
             "reveal-stat",
             cancel,
             move || {
@@ -6254,15 +6225,6 @@ pub(crate) const SPLIT_SHARE: f32 = 0.5;
 /// Marker type for dragging the edge between split panes.
 #[derive(Clone)]
 pub struct SplitResize;
-
-/// The lane of work that reads `paths` (`fs::reach::lane`, ADR-077): the
-/// first's, since what one action reads lies together (a folder's files,
-/// what was dropped or pasted), and the shared one when there is none.
-pub fn lane_of<P: AsRef<std::path::Path>>(paths: impl IntoIterator<Item = P>) -> Lane {
-    paths.into_iter().next().map_or(Lane::SHARED, |path| {
-        skwir_core::fs::reach::lane(path.as_ref())
-    })
-}
 
 /// Whether the user's `plan` asks before it applies: one Undo cannot take
 /// back does, unless it was asked for good (Delete Permanently, Delete in

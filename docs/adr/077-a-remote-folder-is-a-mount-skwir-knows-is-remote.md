@@ -224,3 +224,16 @@ Revises ADR-021: its direction kept, its steps decided.
   comes or goes; what reads proved of a mount, and a refusal of its
   attributes, are known by its point and device as the table lists
   them, and let go of once it lists them no more.
+- 2026-12-12 (ADR-083 amended the same day): work says what it reads,
+  and core picks its lane (`fs::reach::Reads`,
+  `Scheduler::spawn_reading`, `split_reading` for files from many
+  places). A path's text names no remote a link on its way leads into
+  (`~/tablet/a.jpg`): the lane is told from memory where it can be (the
+  text, no remote mounted, the device a stat named), else named on a
+  worker, the folders on the way read once, never a remote's.
+  `reach::lane(path)` is gone, so no caller can ask the text alone; the
+  rules that keep a remote unread unasked (thumbnails, walks below a
+  root, fields) ask the same, the thumbnails' by what is read
+  (`App::shows_thumbnail` of a `Reads`). Left: on the window's thread,
+  a Mac's and Windows' stats name no device the table does, so a
+  thumbnail through a link there is ruled by the text.

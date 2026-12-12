@@ -611,11 +611,14 @@ working in an area, also read that area's rules (see
   lock. A rescan, which says nothing of it (the kernel's queue
   overflowed), tells those names again unmarked.
 - **Remote paths (ADR-077).** A path may be on a server that stops
-  answering, where `stat` waits for good. Work that reads one runs in its
-  remote's lane (`fs::reach::lane`, `Scheduler::spawn_in`,
-  `Shell::off_thread`, whose lane comes first), never holding a lock other folders share
-  across the call; whether a path is remote is asked of the mount table
-  in memory (`fs::reach`), never by reading it. What is read unasked
+  answering, where `stat` waits for good. Work that reads one says what
+  it reads (`fs::reach::Reads`: a path, an entry's file, a known lane)
+  and runs in its remote's lane, which core picks
+  (`Scheduler::spawn_reading`, `split_reading`; `Shell::off_thread`,
+  whose `Reads` comes first), a link on the way followed; never holding
+  a lock other folders share across the call. Whether a path is remote is
+  asked of the mount table in memory (`fs::reach`), the folders on the
+  way read on a worker where memory cannot tell, never a remote's. What is read unasked
   there (thumbnails, read-ahead, walks below a root, Usage) follows
   `docs/invariants/remote.md`.
 - **Cancellation.** The scheduler skips cancelled jobs before they start;

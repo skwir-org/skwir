@@ -560,7 +560,7 @@ impl Fields {
 
     /// The value of `key` for the file at `path`: remembered, kept in the
     /// cache, or read now. On a worker, in `path`'s lane
-    /// (`fs::reach::lane`, ADR-077): it may stat and read the file, which
+    /// (`fs::reach::Reads`, ADR-077): it may stat and read the file, which
     /// waits for good on a server that stopped answering.
     /// `None` when no provider answers it, the file says nothing, or it
     /// cannot be read.

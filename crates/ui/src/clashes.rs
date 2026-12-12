@@ -483,15 +483,18 @@ pub(crate) fn read_pictures(app: &Arc<App>, clashes: &mut Clashes, cx: &mut Cont
     let cancel = app.lifetime().child();
     clashes.reading = Stops(cancel.clone());
     let id = clashes.question.id;
-    let lane = crate::shell::lane_of(wanted.iter().filter_map(|wanted| match wanted {
-        Wanted::At { path, .. } => Some(path),
-        Wanted::Made { .. } => None,
-    }));
+    // What comes lies together (a selection's): read in the first one's
+    // lane.
+    let reads =
+        skwir_core::fs::reach::Reads::first(wanted.iter().filter_map(|wanted| match wanted {
+            Wanted::At { path, .. } => Some(path),
+            Wanted::Made { .. } => None,
+        }));
     let (tx, rx) = flume::unbounded();
     let token = cancel.clone();
     let weak = app.weak();
-    app.scheduler.spawn_in(
-        lane,
+    app.scheduler.spawn_reading(
+        reads,
         skwir_core::scheduler::Priority::Visible,
         "clash pictures",
         cancel,

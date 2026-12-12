@@ -207,8 +207,8 @@ pub fn start(
     };
     let cancel = lifetime.linked(&visit);
     let weak = app.weak();
-    app.scheduler.spawn_in(
-        skwir_core::fs::reach::lane(&selected.path),
+    app.scheduler.spawn_reading(
+        skwir_core::fs::reach::Reads::path(&selected.path),
         Priority::Normal,
         "query.similar",
         cancel.clone(),

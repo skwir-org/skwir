@@ -505,9 +505,9 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   text. What reads a plan's sources before its steps do (what it
   brings, ADR-135) reads each in its own server's lane (`by_lane`, the
   link named on a worker), and tells a move's other volume by its
-  folders as listed. Work queued for a path a link may lead to a
-  server goes by `Scheduler::spawn_holding` (the window's,
-  `Shell::off_thread_holding`), never `fs::reach::lane` of its text.
+  folders as listed. Work queued for a path says what it reads
+  (`fs::reach::Reads`, `Scheduler::spawn_reading`; remote.md, Lanes),
+  never a lane of its text.
 - **Going on by itself (ADR-080, 9).** A plan stopped by a step that
   reaches a remote (its footprint's paths, a link on the way followed:
   `StepContext::remote_holding`) notes the

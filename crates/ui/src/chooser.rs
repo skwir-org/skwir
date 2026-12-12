@@ -1036,8 +1036,8 @@ impl Shell {
                 // A skwir the bus started for this dialog ends with its
                 // window: its end waits for this (`finishing::Writing`).
                 let writing = crate::finishing::Writing::new();
-                self.app.scheduler.spawn_in(
-                    crate::shell::lane_of(&paths),
+                self.app.scheduler.spawn_reading(
+                    skwir_core::fs::reach::Reads::first(&paths),
                     skwir_core::scheduler::Priority::Normal,
                     "ui-chooser-recent",
                     self.app.lifetime().child(),
@@ -1146,7 +1146,7 @@ impl Shell {
         };
         let paths = paths.to_vec();
         self.off_thread(
-            crate::shell::lane_of(std::slice::from_ref(&first)),
+            skwir_core::fs::reach::Reads::path(&first),
             "ui-chooser-drop",
             move || std::fs::metadata(&first).is_ok_and(|meta| meta.is_dir()),
             move |shell, first_is_folder, window, cx| {
@@ -1386,7 +1386,7 @@ impl Shell {
     fn chooser_save_at(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let asking = self.chooser_asks();
         self.off_thread(
-            skwir_core::fs::reach::lane(&path),
+            skwir_core::fs::reach::Reads::path(&path),
             "ui-chooser-name",
             {
                 let path = path.clone();
@@ -1464,7 +1464,7 @@ impl Shell {
         let paths: Vec<PathBuf> = files.iter().map(|name| folder.join(name)).collect();
         let asking = self.chooser_asks();
         self.off_thread(
-            skwir_core::fs::reach::lane(&folder),
+            skwir_core::fs::reach::Reads::path(&folder),
             "ui-chooser-names",
             {
                 let paths = paths.clone();
@@ -1561,7 +1561,7 @@ impl Shell {
         }
         let asking = self.chooser_asks();
         self.off_thread(
-            crate::shell::lane_of(&named),
+            skwir_core::fs::reach::Reads::first(&named),
             "ui-chooser-open",
             move || {
                 named

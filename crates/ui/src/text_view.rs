@@ -477,6 +477,10 @@ pub(crate) struct Copied {
 
 pub struct TextView {
     pub(crate) file: TextFile,
+    /// What its reads read (`fs::reach::Reads`, ADR-077): the file shown,
+    /// told from memory by the entry it is of (`Preview::reads`); its path
+    /// alone, named where it is queued, until told.
+    pub(crate) reads: skwir_core::fs::reach::Reads,
     index: Arc<RwLock<Index>>,
     counting: CancelToken,
     /// One count at a time on the index: the view's, and a find's, a
@@ -614,6 +618,7 @@ impl TextView {
             .flatten()
             .map(|paths| Arc::new(Mutex::new(paths)));
         let mut view = TextView {
+            reads: skwir_core::fs::reach::Reads::path(&file.path),
             file,
             index,
             counting,
@@ -761,8 +766,8 @@ impl TextView {
             .as_ref()
             .map(|paced| (Arc::clone(&paced.going), Arc::clone(&paced.failed)));
         let wake = app.waker_handle();
-        app.scheduler.spawn_in(
-            skwir_core::fs::reach::lane(&self.file.path),
+        app.scheduler.spawn_reading(
+            self.reads.clone(),
             Priority::Normal,
             "text-rows-count",
             self.counting.clone(),
@@ -1010,7 +1015,7 @@ impl TextView {
         self.asking = Some(chunk);
         self.asked.ask(
             app,
-            skwir_core::fs::reach::lane(&self.file.path),
+            self.reads.clone(),
             &self.counting,
             Priority::Visible,
             "text-rows-read",
@@ -1066,7 +1071,7 @@ impl TextView {
         self.looking = Some((chunk, read));
         self.looked.ask(
             app,
-            skwir_core::fs::reach::lane(&self.file.path),
+            self.reads.clone(),
             &self.counting,
             Priority::Visible,
             "text-rows-paths",
@@ -1140,7 +1145,7 @@ impl TextView {
         let to_the_end = self.to_the_end();
         self.found.ask(
             app,
-            skwir_core::fs::reach::lane(&file.path),
+            self.reads.clone(),
             &self.counting,
             Priority::Visible,
             "text-rows-find",
@@ -1192,7 +1197,7 @@ impl TextView {
         let (file, index) = (self.file.clone(), Arc::clone(&self.index));
         self.found.ask(
             app,
-            skwir_core::fs::reach::lane(&file.path),
+            self.reads.clone(),
             &self.counting,
             Priority::Visible,
             "text-rows-line",
@@ -1218,7 +1223,7 @@ impl TextView {
         let to_the_end = self.to_the_end();
         self.copied.ask(
             app,
-            skwir_core::fs::reach::lane(&file.path),
+            self.reads.clone(),
             &self.counting,
             Priority::Visible,
             "text-rows-copy",
@@ -1370,6 +1375,7 @@ impl Shell {
             .last()
             .is_none_or(|member| !member.extracted());
         let mut view = TextView::new(&self.app, file, *start, kept, paths);
+        view.reads = self.preview.reads();
         view.request(&self.app);
         self.preview.inspection.text = Some(view);
     }

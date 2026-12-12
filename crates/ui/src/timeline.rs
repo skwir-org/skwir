@@ -912,7 +912,7 @@ impl Shell {
             let ask = Invocation::with_args("timeline.histogram", &args);
             let app = std::sync::Arc::clone(&self.app);
             let worker = std::sync::Arc::clone(&self.app);
-            let lane = self.pane_lane(self.pane);
+            let reads = self.pane_reads(self.pane);
             let asked = Asked {
                 background: subtree || date == TAKEN,
                 anchor,
@@ -920,7 +920,7 @@ impl Shell {
             let t = self.timeline_mut();
             t.asked.ask(
                 &app,
-                lane,
+                reads,
                 &lifetime,
                 skwir_core::scheduler::Priority::Visible,
                 "timeline-count",

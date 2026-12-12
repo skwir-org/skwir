@@ -177,7 +177,7 @@ impl Shell {
         let target = target.to_owned();
         self.preview.inspection.notes.asked.ask(
             &self.app,
-            skwir_core::fs::reach::lane(&request.entry.path),
+            skwir_core::fs::reach::Reads::from(&request.entry),
             self.app.lifetime(),
             Priority::Visible,
             "preview-note",

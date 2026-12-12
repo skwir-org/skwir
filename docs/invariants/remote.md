@@ -47,28 +47,48 @@ ADR-077 (which revises ADR-021).
 
 ## Lanes
 
-- Work that reads a path that may be remote runs in its lane:
-  `Scheduler::spawn_in(reach::lane(path), …)`; in the UI,
-  `Shell::off_thread(lane, …)`, `off_thread_until` and
-  `latest::Latest::ask` take the lane first, with no default, so every
-  caller names one: `reach::lane(path)`, `shell::lane_of(paths)` (the
-  first's), `Shell::pane_lane(pane)` (what the pane shows), or
-  `Lane::SHARED` for work that reads nothing a remote holds. A path's
-  text names no remote a link on its way leads into (`~/tablet/a.jpg`):
-  work on an entry asked by path alone, not a folder shown, goes by
-  `Scheduler::spawn_holding(path, …)` (the window's,
-  `Shell::off_thread_holding`), which names the link on a worker of the
-  shared lane and moves the job to the remote's (a plan's proposal,
-  its review's dry run, what it brings). A lane runs at most `LANE_RUNS` jobs at once, and always one
+- Work that reads a path that may be remote says what it reads, and
+  core picks its lane: `Scheduler::spawn_reading(reads, …)`, its
+  `fs::reach::Reads` being `Nothing` (nothing a remote holds),
+  `Lane` (known already: a remote's own work, a folder's as its listing
+  found it opening it, `OpenLocation::lane`, which `App::pane_reads`
+  gives for what a pane shows), `File` (a path as a stat named it, an
+  entry's: `Reads::entry`, `Reads::from(&EntryRef)`, a link's target
+  with its own identity) or `Path` (a path alone: a name typed, the
+  clipboard's, a drop's; `Reads::first` for files that lie together, a
+  selection's). In the window, `Shell::off_thread`, `off_thread_until`
+  and `latest::Latest::ask` take it first, with no default, so every
+  caller says one; a lane of the caller's own for this machine's files
+  (the icons') is `spawn_reading_or`. No caller names a lane from a
+  path's text: a link on its way may lead into a remote
+  (`~/tablet/a.jpg`), which the text does not say.
+- The lane is told from memory where it can be (`Reads::known`,
+  `reach::lane_known`: the path's text, no remote mounted, the device a
+  stat named, Linux's table naming each remote's; a bridge's device
+  names none of its folders), and queued at once. Where it cannot be,
+  it is named on a worker, each folder on the way read once
+  (`reach::Met`, never a remote's): off the window's thread where the
+  work is asked, on it by a job of the shared lane that runs the work
+  there or moves it to the remote's lane. The work asks
+  `scheduler::running_lane` for the lane it runs in.
+- Work on files from many places (the shelf, the recent files, what a
+  plan touched, which the tags index learns, a drop of URLs) is split by
+  lane (`Scheduler::split_reading`; on a worker, `reach::split`), a job
+  each: a server that stops answering holds its own files' job, never
+  the others'. What it ranks without reading (Jump's recent files) is
+  not read there at all.
+- A rule that keeps a remote unread unasked (its thumbnails, a walk
+  below a root, a field) asks the same: from memory `reach::lane_known`
+  or `Reads::remote_known`, on a worker `reach::remote_named` or
+  `Reads::remote_in`, in a job `running_lane`. The text alone
+  (`reach::of`) is asked only of a path no link leads through: a pane's
+  folder as its listing holds it (`OpenLocation::holds`, links
+  resolved), a mount's point.
+- A lane runs at most `LANE_RUNS` jobs at once, and always one
   fewer than the pool's workers; the rest wait their turn without
   holding a worker (cancelled ones are let go of as more park, and with
   the pool). A remote that stops answering holds its own jobs, never the
   window, local work, or another remote's.
-- Work on files from many places (the shelf, the recent files, what a
-  plan touched, which the tags index learns) is split by lane
-  (`reach::by_lane`), a job each: a server that stops answering holds its own files' job, never
-  the others'. What it ranks without reading (Jump's recent files) is
-  not read there at all.
 - A worker busy past `STUCK` while work waits is replaced, up to the
   pool's size again, whether or not more work is asked after (a look is
   planned `STUCK` later): a call that never returns costs a thread, not
@@ -119,8 +139,11 @@ ADR-077 (which revises ADR-021).
   on the server, lack one use's, or say their bytes in units hold that
   none of them is taken.
 
-- **Thumbnails** follow the remote's rule (`Registry::remotes`,
-  `App::shows_thumbnail`): Never, Small files (`Thumbnails::SMALL`),
+- **Thumbnails** follow the rule of the remote holding what is read, a
+  link on the way followed (`Registry::remotes`, `App::shows_thumbnail`
+  of a `Reads`, `App::thumbnails_rule`; on the window's thread, a file
+  whose stat names no device the table does, a Mac's or Windows', is
+  told by its path's text): Never, Small files (`Thumbnails::SMALL`),
   Always, or Automatic (Always on the local network, Never otherwise or
   when unsure; Small files on the local network where its program reads
   a file whole before any part of it, kio-fuse over WebDAV, FTP and NFS:

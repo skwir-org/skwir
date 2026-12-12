@@ -243,13 +243,19 @@ fn a_folder_shown_through_a_link_is_let_go_of_with_its_volume() {
         "held through the link"
     );
     let picture = music.join("a picture.png");
-    assert!(app.shows_thumbnail(&picture, None), "made unasked here");
+    assert!(
+        app.shows_thumbnail(&skwir_core::fs::reach::Reads::path(&picture), None),
+        "made unasked here"
+    );
     app.release(&volume, &Location::from_path(&home)).unwrap();
     assert_eq!(app.pane_dir(pane).unwrap(), link, "it stays where it is");
     assert!(skwir_core::fs::wait_let_go(&volume, Duration::from_secs(5)));
     // Nothing read there unasked while it is let go of; elsewhere still.
-    assert!(!app.shows_thumbnail(&picture, None));
-    assert!(app.shows_thumbnail(&home.join("a picture.png"), None));
+    assert!(!app.shows_thumbnail(&skwir_core::fs::reach::Reads::path(&picture), None));
+    assert!(app.shows_thumbnail(
+        &skwir_core::fs::reach::Reads::path(home.join("a picture.png")),
+        None
+    ));
 }
 
 #[test]

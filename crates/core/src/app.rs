@@ -39,6 +39,9 @@ struct LookingBelow {
     next: AtomicUsize,
     /// A wake is on its way: what is found meanwhile goes with it.
     telling: AtomicBool,
+    /// The folders named on the way to those asked: a remote's that memory
+    /// could not tell is not walked unasked (ADR-077), it stands.
+    met: crate::fs::reach::Met,
 }
 
 impl LookingBelow {
@@ -58,7 +61,8 @@ impl LookingBelow {
             if cancel.is_cancelled() {
                 return;
             }
-            let found = (self.leads)(&self.asked.words, path, &self.context).unwrap_or(true);
+            let found = crate::fs::reach::remote_named(path, Some(id.file), &self.met).is_some()
+                || (self.leads)(&self.asked.words, path, &self.context).unwrap_or(true);
             if cancel.is_cancelled() {
                 return;
             }
@@ -2478,13 +2482,21 @@ impl App {
         }
         for asked in std::mem::take(&mut report.found) {
             let wake = self.pane_waker(asked.pane);
-            let (lane, cancel) = (crate::fs::reach::lane(&asked.root), asked.cancel.clone());
-            self.scheduler
-                .spawn_in(lane, Priority::Normal, "search.tree", cancel, move || {
+            let (reads, cancel) = (
+                crate::fs::reach::Reads::path(&asked.root),
+                asked.cancel.clone(),
+            );
+            self.scheduler.spawn_reading(
+                reads,
+                Priority::Normal,
+                "search.tree",
+                cancel,
+                move || {
                     if asked.run() {
                         wake();
                     }
-                });
+                },
+            );
         }
         // A search that follows the pane's switch, which moved.
         for (pane, location) in &report.hidden_moved {
@@ -2960,10 +2972,10 @@ impl App {
             let wake = self.pane_waker(pane);
             let vcs = Arc::clone(&self.vcs);
             let answers = Arc::clone(&self.state_answers);
-            let lane = crate::fs::reach::lane(&folder);
+            let reads = crate::fs::reach::Reads::path(&folder);
             let cancel_read = cancel.clone();
-            self.scheduler.spawn_in(
-                lane,
+            self.scheduler.spawn_reading(
+                reads,
                 Priority::Background,
                 "vcs.states",
                 cancel,
@@ -3022,64 +3034,75 @@ impl App {
                 !lacks.is_empty()
             });
             let wake = self.pane_waker(pane);
+            let (scheduler, fields) = (self.scheduler.clone(), Arc::clone(&self.fields));
+            let answers = Arc::clone(&self.field_answers);
             // Each remote's in its lane, so a server that stopped answering
-            // holds its own files alone; a job a batch, so the pool reads
-            // this machine's at once, and a remote's lane two at a time.
-            for (lane, entries) in crate::fs::reach::by_lane(entries, |(_, path, _, _)| path) {
-                let mut entries = entries.into_iter();
-                loop {
-                    let batch: Vec<_> = entries.by_ref().take(BATCH).collect();
-                    if batch.is_empty() {
-                        break;
-                    }
-                    let fields = Arc::clone(&self.fields);
-                    let answers = Arc::clone(&self.field_answers);
-                    let wake = Arc::clone(&wake);
-                    let cancel_read = cancel.clone();
-                    self.scheduler.spawn_in(
-                        lane,
-                        Priority::Normal,
-                        "fields.read",
-                        cancel.clone(),
-                        move || {
-                            let cancel = cancel_read;
-                            let mut values = Vec::new();
-                            for (id, path, known, keys) in &batch {
-                                if cancel.is_cancelled() {
+            // holds its own files alone, a link on the way followed; a job a
+            // batch, so the pool reads this machine's at once, and a remote's
+            // lane two at a time.
+            self.scheduler.split_reading(
+                entries,
+                |(id, path, _, _)| (path.as_path(), Some(id.file)),
+                cancel.clone(),
+                move |lane, entries| {
+                    let mut entries = entries.into_iter();
+                    loop {
+                        let batch: Vec<_> = entries.by_ref().take(BATCH).collect();
+                        if batch.is_empty() {
+                            break;
+                        }
+                        let fields = Arc::clone(&fields);
+                        let answers = Arc::clone(&answers);
+                        let wake = Arc::clone(&wake);
+                        let cancel_read = cancel.clone();
+                        scheduler.spawn_in(
+                            lane,
+                            Priority::Normal,
+                            "fields.read",
+                            cancel.clone(),
+                            move || {
+                                let cancel = cancel_read;
+                                let mut values = Vec::new();
+                                for (id, path, known, keys) in &batch {
+                                    if cancel.is_cancelled() {
+                                        return;
+                                    }
+                                    // An answer is the entry's, a value or
+                                    // none the file says (`Bool(false)`);
+                                    // none given (no provider, a read that
+                                    // failed) leaves it unknown, asked again
+                                    // once the providers change.
+                                    let read = fields.answer_all(keys, path, *known, &cancel);
+                                    values.extend(keys.iter().zip(read).filter_map(
+                                        |(key, said)| {
+                                            let said = said?;
+                                            Some((
+                                                *id,
+                                                *key,
+                                                *known,
+                                                said.unwrap_or(crate::entry::Value::Bool(false)),
+                                            ))
+                                        },
+                                    ));
+                                }
+                                // Cancelled while it read: what it read may
+                                // be a half answer. What was read whole is
+                                // kept by `fields`, for the ask that replaced
+                                // this one.
+                                if cancel.is_cancelled() || values.is_empty() {
                                     return;
                                 }
-                                // An answer is the entry's, a value or none
-                                // the file says (`Bool(false)`); none given
-                                // (no provider, a read that failed) leaves
-                                // it unknown, asked again once the
-                                // providers change.
-                                let read = fields.answer_all(keys, path, *known, &cancel);
-                                values.extend(keys.iter().zip(read).filter_map(|(key, said)| {
-                                    let said = said?;
-                                    Some((
-                                        *id,
-                                        *key,
-                                        *known,
-                                        said.unwrap_or(crate::entry::Value::Bool(false)),
-                                    ))
-                                }));
-                            }
-                            // Cancelled while it read: what it read may be a
-                            // half answer. What was read whole is kept by
-                            // `fields`, for the ask that replaced this one.
-                            if cancel.is_cancelled() || values.is_empty() {
-                                return;
-                            }
-                            answers.lock().push(FieldAnswers {
-                                pane,
-                                listing,
-                                values,
-                            });
-                            wake();
-                        },
-                    );
-                }
-            }
+                                answers.lock().push(FieldAnswers {
+                                    pane,
+                                    listing,
+                                    values,
+                                });
+                                wake();
+                            },
+                        );
+                    }
+                },
+            );
         }
     }
 
@@ -3144,6 +3167,7 @@ impl App {
         let looking = Arc::new(LookingBelow {
             telling: AtomicBool::new(asked.keeps_view),
             next: AtomicUsize::new(0),
+            met: crate::fs::reach::Met::default(),
             wake: self.pane_waker(asked.pane),
             asked,
             leads,
@@ -3549,22 +3573,16 @@ impl App {
         // In the lane of what its first step names, a link on the way
         // followed (`~/tablet`): a proposal's steps lie together, as its
         // review's dry run reads them.
-        let first = plan.steps.first().and_then(|step| {
-            step.describe()
-                .paths()
-                .next()
-                .map(std::path::Path::to_path_buf)
-        });
+        let first = crate::fs::reach::Reads::first(
+            plan.steps
+                .first()
+                .and_then(|step| step.describe().paths().next().map(Path::to_path_buf)),
+        );
         // Here where that may read its files: a thread of its own, or a
         // worker of that lane (named here, on a worker).
         let here = !crate::scheduler::on_window_thread()
-            && crate::scheduler::running_lane().is_none_or(|running| {
-                let lane = first
-                    .as_deref()
-                    .and_then(crate::fs::reach::holding_entry)
-                    .map_or(crate::scheduler::Lane::SHARED, |remote| remote.lane());
-                running == lane
-            });
+            && crate::scheduler::running_lane()
+                .is_none_or(|running| running == first.lane_in(&crate::fs::reach::Met::default()));
         if here {
             let plan = op::seen::see(plan, &self.lifetime);
             self.offer(plan);
@@ -3573,12 +3591,12 @@ impl App {
         let weak = self.weak();
         let cancel = self.lifetime.child();
         let seeing = cancel.clone();
-        self.scheduler.spawn_holding(
+        self.scheduler.spawn_reading(
             first,
             Priority::Normal,
             "proposal-seen",
             cancel,
-            move |_| {
+            move || {
                 let Some(app) = weak.upgrade() else { return };
                 let plan = op::seen::see(plan, &seeing);
                 app.offer(plan);
@@ -4432,12 +4450,21 @@ impl App {
         else {
             return;
         };
-        for (lane, items) in crate::fs::reach::by_lane(items, |(_, path)| path.as_path()) {
-            let app = self.weak();
-            let metadata = Arc::clone(&self.metadata);
-            let token = cancel.clone();
-            self.scheduler
-                .spawn_in(lane, priority, "read-lent", cancel.clone(), move || {
+        let (weak, metadata, scheduler) = (
+            self.weak(),
+            Arc::clone(&self.metadata),
+            self.scheduler.clone(),
+        );
+        let lanes = cancel.clone();
+        self.scheduler.split_reading(
+            items,
+            |(id, path)| (path.as_path(), Some(id.file)),
+            lanes,
+            move |lane, items| {
+                let app = weak.clone();
+                let metadata = Arc::clone(&metadata);
+                let token = cancel.clone();
+                scheduler.spawn_in(lane, priority, "read-lent", cancel.clone(), move || {
                     let mut answered = crate::hashing::Set::default();
                     let mut found_all = Vec::new();
                     let mut gone_all = Vec::new();
@@ -4464,7 +4491,8 @@ impl App {
                         app.wake();
                     }
                 });
-        }
+            },
+        );
     }
 
     /// Open the listings of the folders `pane` opened in place that are not
@@ -4803,6 +4831,24 @@ impl App {
                 )
                 .into()
             })
+    }
+
+    /// What work reading what `pane` shows reads (ADR-077): its folder's
+    /// lane as its listing found it opening it (`OpenLocation::lane`, a
+    /// link on the way followed); before that, its folder, or the one
+    /// holding its selection (`work_dir`), named where the work is queued;
+    /// nothing where it shows neither.
+    pub fn pane_reads(&self, pane: PaneId) -> crate::fs::reach::Reads {
+        if let Some(lane) = self
+            .with_open(pane, |_| ())
+            .and_then(|(open, ())| open.lane())
+        {
+            return crate::fs::reach::Reads::Lane(lane);
+        }
+        self.work_dir(pane).map_or(
+            crate::fs::reach::Reads::Nothing,
+            crate::fs::reach::Reads::Path,
+        )
     }
 
     /// A pane's open location and a snapshot taken with it, for what is

@@ -1696,7 +1696,7 @@ impl Shell {
             let asked = folder.clone();
             let stop = cancel.clone();
             self.off_thread_until(
-                skwir_core::fs::reach::lane(&folder),
+                skwir_core::fs::reach::Reads::path(&folder),
                 "address-complete",
                 cancel,
                 move || complete::folders(&app, &asked, show_hidden, &stop),
@@ -2537,7 +2537,7 @@ impl Shell {
         let asked = path.clone();
         let (cancel, shown) = self.pane_lifetime(pane);
         self.off_thread_until(
-            skwir_core::fs::reach::lane(&path),
+            skwir_core::fs::reach::Reads::path(&path),
             "address-open",
             cancel,
             move || std::fs::metadata(&asked).map(|m| m.is_dir()),

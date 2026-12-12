@@ -179,7 +179,7 @@ impl Shell {
         let cut = files.cut;
         let paths = files.paths;
         self.off_thread_until(
-            crate::shell::lane_of(&paths),
+            skwir_core::fs::reach::Reads::first(&paths),
             "clipboard-entries",
             cancel,
             // Another application may name a file that is not there (Dolphin

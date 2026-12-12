@@ -795,14 +795,15 @@ impl PathLocation {
         let opening = Arc::clone(&self.opening);
         let held = Arc::clone(&self.held);
         // A remote that stopped answering holds its own lane (ADR-077):
-        // told by the path here, by the folder's device once opened.
-        let lane = super::reach::lane(&dir);
-        self.ctx.scheduler.spawn_in(
-            lane,
+        // told by the path, a link on the way followed (`~/tablet`), and by
+        // the folder's device once opened.
+        self.ctx.scheduler.spawn_reading(
+            super::reach::Reads::path(&dir),
             Priority::Visible,
             "fs.open",
             ctx.cancel.clone(),
             move || {
+                let lane = crate::scheduler::running_lane().unwrap_or(Lane::SHARED);
                 let mut again = again;
                 loop {
                     // Opened again (a volume mounted at or above it): only
@@ -2063,6 +2064,10 @@ impl OpenLocation for PathLocation {
 
     fn holds(&self) -> Option<PathBuf> {
         Some(self.held.read().clone().unwrap_or_else(|| self.dir.clone()))
+    }
+
+    fn lane(&self) -> Option<Lane> {
+        self.shared.lock().as_ref().map(|shared| shared.lane)
     }
 
     fn events(&self) -> &Receiver<ListingEvent> {

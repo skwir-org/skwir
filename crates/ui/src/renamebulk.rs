@@ -439,7 +439,7 @@ impl Shell {
         let app = std::sync::Arc::clone(&self.app);
         let kept_for = b.kept_for.clone();
         self.off_thread_until(
-            self.pane_lane(pane),
+            self.pane_reads(pane),
             "rename-bulk-preview",
             cancel,
             move || {

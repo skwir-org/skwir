@@ -970,7 +970,7 @@ pub trait Operation: Send + Sync + fmt::Debug {
     }
     /// The path it is asked of, from its arguments alone, reading nothing:
     /// where the work of looking at it goes (its remote's lane,
-    /// `fs::reach::lane`), on the window's thread too, where `describe`
+    /// `fs::reach::Reads`), on the window's thread too, where `describe`
     /// may read (a move out of a trash reads the name its item had there).
     /// `None` where it does not say; its `describe` then reads nothing.
     fn asked_of(&self) -> Option<&Path> {

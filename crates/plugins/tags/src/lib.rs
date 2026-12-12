@@ -772,15 +772,6 @@ fn menu_item(title: Words, command: Invocation, order: i32, icon: &str) -> MenuI
     MenuItem::new("context", title, icon, order, command).when("selection !place")
 }
 
-/// The lane of `refs`' files where they share one (ADR-077), else the
-/// shared one: what reads them all in one job runs there.
-fn one_lane(refs: &[EntryRef]) -> skwir_core::scheduler::Lane {
-    match reach::by_lane(refs, |r| &r.path).as_slice() {
-        [(lane, _)] => *lane,
-        _ => skwir_core::scheduler::Lane::SHARED,
-    }
-}
-
 /// Record a tag's color (`None`: the one its name gives it) in the
 /// settings: on a worker from the window's thread, else before answering
 /// (a script's, an agent's or a `skwir cmd` without a window, which ends
@@ -1108,45 +1099,57 @@ impl Plugin for TagsPlugin {
                     let Some(app) = weak.upgrade().filter(|_| !paths.is_empty()) else {
                         return;
                     };
-                    // Each remote's files are read in its lane: a plan's
-                    // files may be on several (ADR-077).
-                    for (lane, paths) in reach::by_lane(paths, |p| p) {
-                        let (index, weak, places) =
-                            (Arc::clone(&index), weak.clone(), Arc::clone(&places));
-                        let job = lifetime.child();
-                        app.scheduler.spawn_in(
-                            lane,
-                            Priority::Background,
-                            "tags.learn",
-                            job.clone(),
-                            move || {
-                                let Some(app) = weak.upgrade() else { return };
-                                let learned = paths
-                                    .iter()
-                                    .map(|p| {
-                                        let tags = notes_of(&app, p).tag_names();
-                                        (p.clone(), tags)
-                                    })
-                                    .collect();
-                                index.learn(learned);
-                                // A folder restored, copied or moved in brings
-                                // its files: the trash made the index forget
-                                // them, and their change times did not move,
-                                // so no check would read them again. They are
-                                // counted.
-                                for folder in paths.iter().filter(|p| {
-                                    std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir())
-                                }) {
-                                    if let Err(error) =
-                                        crate::count::run(&app, &index, folder, None, &job)
-                                    {
-                                        tracing::debug!("tags: a folder brought back: {error:#}");
+                    // Each remote's files are read in its lane, a link on
+                    // the way followed: a plan's files may be on several
+                    // (ADR-077).
+                    let (scheduler, jobs) = (app.scheduler.clone(), lifetime.clone());
+                    let (index, weak, places) =
+                        (Arc::clone(&index), weak.clone(), Arc::clone(&places));
+                    let lanes = lifetime.child();
+                    app.scheduler.split_reading(
+                        paths,
+                        |p| (p.as_path(), None),
+                        lanes,
+                        move |lane, paths| {
+                            let (index, weak, places) =
+                                (Arc::clone(&index), weak.clone(), Arc::clone(&places));
+                            let job = jobs.child();
+                            scheduler.spawn_in(
+                                lane,
+                                Priority::Background,
+                                "tags.learn",
+                                job.clone(),
+                                move || {
+                                    let Some(app) = weak.upgrade() else { return };
+                                    let learned = paths
+                                        .iter()
+                                        .map(|p| {
+                                            let tags = notes_of(&app, p).tag_names();
+                                            (p.clone(), tags)
+                                        })
+                                        .collect();
+                                    index.learn(learned);
+                                    // A folder restored, copied or moved in brings
+                                    // its files: the trash made the index forget
+                                    // them, and their change times did not move,
+                                    // so no check would read them again. They are
+                                    // counted.
+                                    for folder in paths.iter().filter(|p| {
+                                        std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir())
+                                    }) {
+                                        if let Err(error) =
+                                            crate::count::run(&app, &index, folder, None, &job)
+                                        {
+                                            tracing::debug!(
+                                                "tags: a folder brought back: {error:#}"
+                                            );
+                                        }
                                     }
-                                }
-                                places.touch();
-                            },
-                        );
-                    }
+                                    places.touch();
+                                },
+                            );
+                        },
+                    );
                 }),
             );
         }
@@ -1428,7 +1431,9 @@ impl Plugin for TagsPlugin {
                     );
                 }
                 let refs = app.targets(a.pane, a.entries)?;
-                let lane = one_lane(&refs);
+                // What reads them all in one job runs in the first one's
+                // lane: a selection's files lie together (ADR-077).
+                let reads = refs.first().map_or(reach::Reads::Nothing, reach::Reads::from);
                 // What the pane knows of each first: a key's toggle reads
                 // a file only where its listing has not.
                 let pane = app.pane_or_active(a.pane);
@@ -1470,8 +1475,8 @@ impl Plugin for TagsPlugin {
                 // their lane, the plan then applied as the window applies
                 // a user's own.
                 let weak = app.weak();
-                app.scheduler.spawn_in(
-                    lane,
+                app.scheduler.spawn_reading(
+                    reads,
                     Priority::Visible,
                     "tags.toggle",
                     // Cancelled with the plugin: disabled meanwhile, it

@@ -273,8 +273,8 @@ impl Shell {
         let app = Arc::clone(&self.app);
         // A stat for each file not known: in the folder's lane, so a
         // server that stopped answering holds its own.
-        self.app.scheduler.spawn_in(
-            skwir_core::fs::reach::lane(&dir),
+        self.app.scheduler.spawn_reading(
+            self.pane_reads(pane),
             skwir_core::scheduler::Priority::Background,
             "folder-weight",
             cancel,

@@ -3071,8 +3071,13 @@ impl Pane {
         let Some(path) = self.path_of(id) else {
             return;
         };
+        // A remote's folder, as memory tells it; one it cannot tell (a
+        // link on its way where a stat's device does not say) is named by
+        // what looks into it, which lets a remote's stand
+        // (`App::find_where_folders_lead`).
+        let stands = crate::fs::reach::lane_known(&path, Some(entry.file()))
+            .is_some_and(|lane| !lane.is_shared());
         self.leading.asked_by(id, pass.ask);
-        let stands = !crate::fs::reach::lane(&path).is_shared();
         if !stands {
             if first && !pass.opened.contains(&id) {
                 self.leading.unproved.insert(id);

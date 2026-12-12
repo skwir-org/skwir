@@ -245,6 +245,272 @@ impl Met {
     }
 }
 
+/// What a piece of work reads, which says the lane it runs in (ADR-077,
+/// amended 2026-12-12): the lane of the remote holding it, the shared one
+/// on this machine. Work says what it reads, never a lane worked out from
+/// a path's text, which names no remote a link on its way leads into
+/// (`~/tablet/a.jpg`): `Scheduler::spawn_reading` (the window's
+/// `Shell::off_thread`, `Latest::ask`) takes this and puts the job in its
+/// lane, named from memory where that can be ([`Reads::known`]), else on
+/// a worker first ([`Reads::lane_in`]), which reads this machine's
+/// folders alone. What only asks whether what it reads is on a remote (a
+/// thumbnail not read there unasked) asks [`Reads::remote_in`] alike.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reads {
+    /// Nothing a remote holds: the shared lane.
+    Nothing,
+    /// A lane known already: a remote's own (its mount point's work,
+    /// [`Remote::lane`]), a folder's as its listing found it opening it
+    /// (`OpenLocation::lane`).
+    Lane(Lane),
+    /// The file at a path, as a stat of it named it (an entry's
+    /// `FileId`; what is read of a link, its target's, `Entry::content`):
+    /// its remote by the path's text, else by the device the stat named
+    /// (Linux's table names each remote's), nothing read.
+    File(PathBuf, crate::entry::FileId),
+    /// A path alone (a name typed, the clipboard's, a drop's, a folder to
+    /// open): its remote by its text, else named on a worker, each link on
+    /// its way followed, its own too ([`holding`]).
+    Path(PathBuf),
+}
+
+impl Reads {
+    /// The path `path` alone ([`Reads::Path`]).
+    pub fn path(path: impl Into<PathBuf>) -> Reads {
+        Reads::Path(path.into())
+    }
+
+    /// The first of `paths` alone, nothing where there is none: what reads
+    /// files that lie together (a selection, a proposal's steps) is read in
+    /// the first one's lane. What reads files from anywhere splits them
+    /// (`Scheduler::split_reading`).
+    pub fn first<P: AsRef<Path>>(paths: impl IntoIterator<Item = P>) -> Reads {
+        paths
+            .into_iter()
+            .next()
+            .map_or(Reads::Nothing, |path| Reads::path(path.as_ref()))
+    }
+
+    /// The file at `path`, stat-ed as `id` ([`Reads::File`]); a path alone
+    /// where the identity is none a stat gives (an entry not stat-ed yet,
+    /// a place).
+    pub fn file(path: impl Into<PathBuf>, id: crate::entry::FileId) -> Reads {
+        let path = path.into();
+        match stat_named(id) {
+            Some(id) => Reads::File(path, id),
+            None => Reads::Path(path),
+        }
+    }
+
+    /// What reading `entry` at `path` reads: what it opens
+    /// (`Entry::content`: a link's target, with its own identity), else its
+    /// own file (a pipe, a link that leads nowhere: read no further).
+    pub fn entry(entry: &crate::entry::Entry, path: impl AsRef<Path>) -> Reads {
+        let path = path.as_ref();
+        entry.content(path).map_or_else(
+            || Reads::file(path, entry.file()),
+            |opens| Reads::from(&opens),
+        )
+    }
+
+    /// The lane, from memory alone where it can be told so
+    /// ([`lane_known`]). `None`: named on a worker ([`Reads::lane_in`]).
+    /// Never reads: asked on the window's thread.
+    pub fn known(&self) -> Option<Lane> {
+        match self {
+            Reads::Nothing => Some(Lane::SHARED),
+            Reads::Lane(lane) => Some(*lane),
+            Reads::File(path, id) => lane_known(path, Some(*id)),
+            Reads::Path(path) => lane_known(path, None),
+        }
+    }
+
+    /// The path it reads, where it names one.
+    pub fn read_path(&self) -> Option<&Path> {
+        match self {
+            Reads::Nothing | Reads::Lane(_) => None,
+            Reads::File(path, _) | Reads::Path(path) => Some(path),
+        }
+    }
+
+    /// The remote holding what it reads, from memory alone where it can be
+    /// told so: `Some(None)` where none does (the path's text names none
+    /// and no remote is mounted, or the device a stat named is no
+    /// remote's, on Linux), `Some(Some(_))` where one does (a bridge's
+    /// device: the bridge itself, its rules); `None` where memory cannot
+    /// tell ([`Reads::remote_in`]). For what decides whether to read it
+    /// (a thumbnail made unasked), not where: a bridge's lane is its
+    /// folder's ([`Reads::known`]).
+    pub fn remote_known(&self) -> Option<Option<Arc<Remote>>> {
+        let (path, id) = match self {
+            Reads::Nothing | Reads::Lane(_) => return Some(None),
+            Reads::File(path, id) => (path, Some(*id)),
+            Reads::Path(path) => (path, None),
+        };
+        if let Some(remote) = of(path) {
+            return Some(Some(remote));
+        }
+        if none_mounted() {
+            return Some(None);
+        }
+        let id = id.and_then(stat_named)?;
+        match of_device(id.dev) {
+            Some(remote) => Some(Some(remote)),
+            None if cfg!(target_os = "linux") => Some(None),
+            None => None,
+        }
+    }
+
+    /// Whether what it reads is on a remote, from memory alone where it
+    /// can be told so ([`Reads::known`]): what decides on the window's
+    /// thread whether to read it unasked (a thumbnail, a folder walked).
+    /// `None`: not known without reading this machine's folders
+    /// ([`Reads::remote_in`]).
+    pub fn on_remote(&self) -> Option<bool> {
+        self.known().map(|lane| !lane.is_shared())
+    }
+
+    /// The remote holding what it reads ([`remote_named`]). On a worker,
+    /// or a thread of its own.
+    pub fn remote_in(&self, met: &Met) -> Option<Arc<Remote>> {
+        match self {
+            Reads::Nothing | Reads::Lane(_) => None,
+            Reads::File(path, id) => remote_named(path, Some(*id), met),
+            Reads::Path(path) => remote_named(path, None, met),
+        }
+    }
+
+    /// The lane, from memory where it can be told so, else named as
+    /// [`Reads::remote_in`] names its remote. On a worker, or a thread of
+    /// its own.
+    pub fn lane_in(&self, met: &Met) -> Lane {
+        if let Some(lane) = self.known() {
+            return lane;
+        }
+        self.remote_in(met)
+            .map_or(Lane::SHARED, |remote| remote.lane())
+    }
+}
+
+/// `id` where a stat gave it: not an entry's not stat-ed yet, nor a
+/// place's.
+fn stat_named(id: crate::entry::FileId) -> Option<crate::entry::FileId> {
+    let unknown =
+        id == crate::entry::EntryId::UNKNOWN.file || id.dev == crate::entry::EntryId::PLACE_DEV;
+    (!unknown).then_some(id)
+}
+
+/// The lane of work reading the file at `path`, stat-ed as `id` where it
+/// was, from memory alone where it can be told so: by the path's text,
+/// by no remote being mounted, or by the device a stat named (a remote's
+/// own; not a bridge's, whose folders are each a remote's, GVfs's,
+/// kio-fuse's, which its path tells). `None`: named on a worker
+/// ([`lane_named`]). Never reads: asked on the window's thread.
+pub fn lane_known(path: &Path, id: Option<crate::entry::FileId>) -> Option<Lane> {
+    if let Some(remote) = of(path) {
+        return Some(remote.lane());
+    }
+    if none_mounted() {
+        return Some(Lane::SHARED);
+    }
+    id.and_then(stat_named).and_then(by_device)
+}
+
+/// The remote holding the file at `path`, stat-ed as `id` where it was, a
+/// link on the way followed, its own too, each folder named in `met`:
+/// from memory where [`lane_known`] tells, else reading this machine's
+/// folders, never a remote's. On a worker, or a thread of its own.
+pub fn remote_named(
+    path: &Path,
+    id: Option<crate::entry::FileId>,
+    met: &Met,
+) -> Option<Arc<Remote>> {
+    if let Some(remote) = of(path) {
+        return Some(remote);
+    }
+    if none_mounted() {
+        return None;
+    }
+    match id.and_then(stat_named).map(|id| of_device(id.dev)) {
+        Some(Some(remote)) if !is_bridge(&remote) => Some(remote),
+        Some(None) if cfg!(target_os = "linux") => None,
+        _ => met.remote_of(path),
+    }
+}
+
+/// The lane of work reading the file at `path` ([`lane_known`], else
+/// [`remote_named`]). On a worker, or a thread of its own.
+pub fn lane_named(path: &Path, id: Option<crate::entry::FileId>, met: &Met) -> Lane {
+    lane_known(path, id)
+        .unwrap_or_else(|| remote_named(path, id, met).map_or(Lane::SHARED, |remote| remote.lane()))
+}
+
+/// `items` grouped by the lane of the file each reads (`at`: its path, and
+/// its identity where a stat gave it), a link on the way followed, in the
+/// order each lane was first met ([`lane_named`], each folder named once in
+/// `met`): what reads files from anywhere runs a job a lane, so a server
+/// that stopped answering holds its own alone. Reads this machine's
+/// folders where memory cannot tell: on a worker, or a thread of its own;
+/// the window's thread asks `Scheduler::split_reading`. Linear in `items`.
+pub fn split<T>(
+    items: impl IntoIterator<Item = T>,
+    at: impl Fn(&T) -> (&Path, Option<crate::entry::FileId>),
+    met: &Met,
+) -> Vec<(Lane, Vec<T>)> {
+    let mut lanes: Vec<(Lane, Vec<T>)> = Vec::new();
+    let mut index: std::collections::HashMap<Lane, usize> = std::collections::HashMap::new();
+    for item in items {
+        let (path, id) = at(&item);
+        let lane = lane_named(path, id, met);
+        let n = *index.entry(lane).or_insert_with(|| {
+            lanes.push((lane, Vec::new()));
+            lanes.len() - 1
+        });
+        lanes[n].1.push(item);
+    }
+    lanes
+}
+
+impl From<Lane> for Reads {
+    fn from(lane: Lane) -> Reads {
+        Reads::Lane(lane)
+    }
+}
+
+impl From<&crate::op::EntryRef> for Reads {
+    /// The file the reference names, at its path.
+    fn from(entry: &crate::op::EntryRef) -> Reads {
+        Reads::file(entry.path.clone(), entry.id)
+    }
+}
+
+/// The lane of the file a stat named as `id`, by its device, from memory:
+/// a remote's own; `None` for a bridge's (which of its folders' remotes
+/// its path says, [`is_bridge`]). Where no remote's device is it, this
+/// machine's on Linux, whose table names every mount's device; `None`
+/// elsewhere (a Mac's, until a Mac has said its stats name the devices its
+/// table does; Windows', whose table names none).
+fn by_device(id: crate::entry::FileId) -> Option<Lane> {
+    match of_device(id.dev) {
+        Some(remote) if is_bridge(&remote) => None,
+        Some(remote) => Some(remote.lane()),
+        None if cfg!(target_os = "linux") => Some(Lane::SHARED),
+        None => None,
+    }
+}
+
+/// Whether no remote is mounted, as far as memory tells: on Linux and a
+/// Mac, where a link leads into a remote only through a mount the table
+/// lists; never on Windows, where a link may lead to a share by its name
+/// alone.
+fn none_mounted() -> bool {
+    #[cfg(test)]
+    if !pretended().is_empty() {
+        return false;
+    }
+    cfg!(unix) && table().remotes.is_empty()
+}
+
 /// What a plugin knows of a remote that the mount table does not say
 /// (ADR-077): its address, its name, what is shown of it unasked. Kept by
 /// its mount point in `Registry::remotes`.
@@ -811,30 +1077,6 @@ fn forget_unmounted(table: &Table) {
     if let Some(proved) = PROVED.lock().as_mut() {
         proved.retain(|known, _| mounted(known));
     }
-}
-
-/// The lane of work on `path`: its remote's, the shared one elsewhere.
-pub fn lane(path: &Path) -> Lane {
-    of(path).map_or(Lane::SHARED, |remote| remote.lane())
-}
-
-/// `items` grouped by the lane of their path (`lane`), in the order first
-/// met: what a location of files from anywhere (the shelf, a tag, Recent)
-/// stats, a job for each lane, so a server that stopped answering holds
-/// its own alone. From memory: nothing is read.
-pub fn by_lane<T>(
-    items: impl IntoIterator<Item = T>,
-    path: impl Fn(&T) -> &Path,
-) -> Vec<(Lane, Vec<T>)> {
-    let mut lanes: Vec<(Lane, Vec<T>)> = Vec::new();
-    for item in items {
-        let lane = lane(path(&item));
-        match lanes.iter_mut().find(|(l, _)| *l == lane) {
-            Some((_, items)) => items.push(item),
-            None => lanes.push((lane, vec![item])),
-        }
-    }
-    lanes
 }
 
 /// The number of the mount holding `device`'s files where its program
@@ -2663,23 +2905,87 @@ mod tests {
         );
     }
 
-    /// Files from anywhere are stat-ed a lane each: a remote's alone.
+    /// Files from anywhere are stat-ed a lane each: a remote's alone,
+    /// those a link leads into it too, named where memory cannot tell.
     #[cfg(target_os = "linux")]
     #[test]
-    fn paths_are_grouped_by_their_lane_in_the_order_met() {
-        let point = Path::new("/example/by lane/nas");
-        pretend_remote(point);
+    fn paths_are_split_by_their_lane_a_link_followed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = crate::os_path::canonical(tmp.path()).unwrap();
+        let point = root.join("by lane nas");
+        std::fs::create_dir(&point).unwrap();
+        pretend_remote(&point);
+        let link = root.join("tablet");
+        std::os::unix::fs::symlink(&point, &link).unwrap();
+        let here = root.join("here");
+        std::fs::create_dir(&here).unwrap();
         let paths = [
-            PathBuf::from("/example/here/a.txt"),
+            here.join("a.txt"),
             point.join("l'été.jpg"),
-            PathBuf::from("/example/here/b.txt"),
+            link.join("through.txt"),
+            here.join("b.txt"),
             point.join("c.txt"),
         ];
-        let lanes = by_lane(paths.iter(), |path| path.as_path());
-        assert_eq!(lanes.len(), 2);
-        assert_eq!((lanes[0].0, lanes[0].1.len()), (Lane::SHARED, 2));
-        assert_eq!(lanes[1].0, lane(point));
-        assert_eq!(lanes[1].1, [&paths[1], &paths[3]]);
+        let remote = of(&point).unwrap().lane();
+        let (tx, rx) = std::sync::mpsc::channel();
+        crate::scheduler::Scheduler::new(1).split_reading(
+            paths.clone(),
+            |path| (path.as_path(), None),
+            crate::cancel::CancelToken::new(),
+            move |lane, items| tx.send((lane, items)).unwrap(),
+        );
+        let mut shares: std::collections::HashMap<Lane, Vec<PathBuf>> =
+            std::collections::HashMap::new();
+        for (lane, items) in rx.try_iter() {
+            shares.entry(lane).or_default().extend(items);
+        }
+        assert_eq!(shares.len(), 2);
+        assert_eq!(shares[&Lane::SHARED], [paths[0].clone(), paths[3].clone()]);
+        let mut theirs = shares[&remote].clone();
+        theirs.sort();
+        let mut expected = vec![paths[1].clone(), paths[2].clone(), paths[4].clone()];
+        expected.sort();
+        assert_eq!(theirs, expected, "a link into the remote is its");
+    }
+
+    /// What a job reads says its lane: a file reached through a link into
+    /// a remote is read in the remote's lane, named on a worker where it is
+    /// asked on the window's thread; a file of this machine in the shared
+    /// one.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_job_reading_through_a_link_runs_in_the_remote_s_lane() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = crate::os_path::canonical(tmp.path()).unwrap();
+        let point = root.join("served");
+        std::fs::create_dir(&point).unwrap();
+        pretend_remote(&point);
+        let link = root.join("tablet");
+        std::os::unix::fs::symlink(&point, &link).unwrap();
+        let workers = crate::scheduler::Scheduler::new(2);
+        crate::scheduler::mark_window_thread(&workers);
+        let ran_in = |reads: Reads| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            workers.spawn_reading(
+                reads,
+                crate::scheduler::Priority::Visible,
+                "test.reads",
+                crate::cancel::CancelToken::new(),
+                move || tx.send(crate::scheduler::running_lane()).unwrap(),
+            );
+            rx.recv_timeout(Duration::from_secs(10)).unwrap()
+        };
+        let remote = of(&point).unwrap().lane();
+        assert_eq!(ran_in(Reads::path(link.join("a.jpg"))), Some(remote));
+        assert_eq!(ran_in(Reads::path(&link)), Some(remote));
+        assert_eq!(ran_in(Reads::path(point.join("b.jpg"))), Some(remote));
+        assert_eq!(ran_in(Reads::path(root.join("c.jpg"))), Some(Lane::SHARED));
+        assert_eq!(ran_in(Reads::Nothing), Some(Lane::SHARED));
+        // A file stat-ed on this machine is told by its device, from
+        // memory; a path alone through a link is not.
+        let id = crate::fs::stat::id_of(&root).unwrap();
+        assert_eq!(Reads::file(&root, id).known(), Some(Lane::SHARED));
+        assert_eq!(Reads::path(link.join("a.jpg")).known(), None);
     }
 
     /// Reads the user made from a server onto this machine prove it fast

@@ -40,7 +40,7 @@ use skwir_core::os_path::PathArg;
 use skwir_core::plugin::{AppRef, Plugin};
 use skwir_core::print::{PageSet, Pages};
 use skwir_core::registry::{KeyBinding, MenuItem};
-use skwir_core::scheduler::{Lane, Priority};
+use skwir_core::scheduler::Priority;
 use skwir_core::shrink::Quality;
 use skwir_core::words;
 use skwir_core::words::{Name, Words};
@@ -709,7 +709,7 @@ fn offers(
         app,
         &asked,
         cancel,
-        skwir_core::fs::reach::lane,
+        |path| skwir_core::fs::reach::Reads::path(path),
         holds_a_folder,
     )
     .into_iter();
@@ -917,22 +917,22 @@ fn holds_a_folder(path: &Path) -> bool {
 
 /// What `work` tells of each of `paths`, all asked at once and waited for
 /// together, `COUNTING` at most in all: those on one server wait for each
-/// other in its lane (`lane_of`, `fs::reach::lane`), never the dialog for
+/// other in its lane (`reads_of`, `fs::reach::Reads`), never the dialog for
 /// each in turn. `None` where it was not told in time. In the order of
 /// `paths`.
 fn asked_together(
     app: &App,
     paths: &[PathBuf],
     cancel: &CancelToken,
-    lane_of: impl Fn(&Path) -> Lane,
+    reads_of: impl Fn(&Path) -> skwir_core::fs::reach::Reads,
     work: impl Fn(&Path) -> bool + Clone + Send + 'static,
 ) -> Vec<Option<bool>> {
     let (said, heard) = std::sync::mpsc::channel();
     let working = cancel.child();
     for (at, path) in paths.iter().enumerate() {
         let (said, asked, work) = (said.clone(), path.clone(), work.clone());
-        app.scheduler.spawn_in(
-            lane_of(path),
+        app.scheduler.spawn_reading(
+            reads_of(path),
             Priority::Normal,
             "print-folder",
             working.clone(),
@@ -967,8 +967,8 @@ fn soon<T: Send + 'static>(
     let (said, heard) = std::sync::mpsc::sync_channel(1);
     let working = cancel.child();
     let token = working.clone();
-    app.scheduler.spawn_in(
-        skwir_core::fs::reach::lane(path),
+    app.scheduler.spawn_reading(
+        skwir_core::fs::reach::Reads::path(path),
         Priority::Normal,
         label,
         working.clone(),
@@ -1058,24 +1058,29 @@ fn other_folder(app: &App, pane: PaneId) -> Option<PathBuf> {
         .find_map(|&other| ws.pane(other)?.location()?.path())
 }
 
-/// `work` run in `lane` (a remote's, or the shared one: `fs::reach::lane`
-/// of what it reads) and waited for here: what reads files runs there, so
+/// `work` run in the lane of what it `reads` (a remote's, or the shared
+/// one: `fs::reach::Reads`) and waited for here: what reads files runs there, so
 /// a server that stopped answering holds its own lane, and what waits for
 /// the user (a dialog) holds none (AGENTS.md, remote paths). An error
-/// when `cancel` fires first. Never called from a job of `lane` itself,
+/// when `cancel` fires first. Never called from a job of that lane itself,
 /// which would wait for its own turn.
 fn in_lane<T: Send + 'static>(
     app: &App,
-    lane: Lane,
+    reads: impl Into<skwir_core::fs::reach::Reads>,
     label: &'static str,
     cancel: &CancelToken,
     work: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
 ) -> anyhow::Result<T> {
     let (said, heard) = std::sync::mpsc::sync_channel(1);
-    app.scheduler
-        .spawn_in(lane, Priority::Normal, label, cancel.clone(), move || {
+    app.scheduler.spawn_reading(
+        reads.into(),
+        Priority::Normal,
+        label,
+        cancel.clone(),
+        move || {
             let _ = said.send(work());
-        });
+        },
+    );
     loop {
         match heard.recv_timeout(std::time::Duration::from_millis(100)) {
             Ok(done) => return done,
@@ -1187,7 +1192,7 @@ fn print(app: &Arc<App>, request: Request, cancel: &CancelToken) -> anyhow::Resu
     // their names when asked, a listing as it stands when asked.
     // The job's title is said here: the system's dialog and the PDF's
     // header take text.
-    let (what, title, lane, made) = match what {
+    let (what, title, read_in, made) = match what {
         What::Files { entries, shown } => {
             let (what, title) = match entries.as_slice() {
                 [] => anyhow::bail!(nothing_to_print()),
@@ -1206,16 +1211,16 @@ fn print(app: &Arc<App>, request: Request, cancel: &CancelToken) -> anyhow::Resu
                     .say_plain(),
                 ),
             };
-            let lane = skwir_core::fs::reach::lane(&entries[0].path);
-            (what, title, lane, Make::Files(entries, shown))
+            let read_in = skwir_core::fs::reach::Reads::from(&entries[0]);
+            (what, title, read_in, Make::Files(entries, shown))
         }
         What::Sheet(entries) => {
-            let lane =
-                skwir_core::fs::reach::lane(&entries.first().with_context(nothing_to_print)?.path);
+            let read_in =
+                skwir_core::fs::reach::Reads::from(entries.first().with_context(nothing_to_print)?);
             (
                 Printed::Sheet,
                 contact_sheet_title().say_plain(),
-                lane,
+                read_in,
                 Make::Sheet(entries),
             )
         }
@@ -1226,7 +1231,7 @@ fn print(app: &Arc<App>, request: Request, cancel: &CancelToken) -> anyhow::Resu
             (
                 Printed::Listing(listed.title.clone()),
                 listed.title.clone(),
-                Lane::SHARED,
+                skwir_core::fs::reach::Reads::Nothing,
                 Make::Listing(listed),
             )
         }
@@ -1268,7 +1273,7 @@ fn print(app: &Arc<App>, request: Request, cancel: &CancelToken) -> anyhow::Resu
         chosen.clone(),
         Arc::clone(&task),
     );
-    let printed = in_lane(app, lane, "print", &working, move || {
+    let printed = in_lane(app, read_in, "print", &working, move || {
         let app = weak.upgrade().with_context(closing)?;
         let work = tempfile::Builder::new()
             .prefix("skwir-print-")
@@ -2057,8 +2062,11 @@ impl op::Effect for MakePdf {
         let (weak, token, at) = (app.weak(), cancel.clone(), work.path().to_owned());
         let smaller = self.smaller;
         let (gauge, inputs) = (ctx.gauge(), self.of.entries().to_vec());
-        let lane = skwir_core::fs::reach::lane(&self.of.from());
-        let ready = in_lane(&app, lane, "print-save", cancel, move || {
+        let read_in = self.of.entries().first().map_or_else(
+            || skwir_core::fs::reach::Reads::path(self.of.from()),
+            Into::into,
+        );
+        let ready = in_lane(&app, read_in, "print-save", cancel, move || {
             let app = weak.upgrade().with_context(closing)?;
             // What it is made of announced, read here in its lane, so the
             // window shows it being made, with Cancel: one PDF is one step,
@@ -2513,14 +2521,14 @@ mod tests {
         let released = release.clone();
         let started = std::time::Instant::now();
         let hung_at = |path: &Path| path.to_string_lossy().contains("hung");
-        let lane_of = move |path: &Path| {
-            if hung_at(path) {
-                Lane::keyed(1)
+        let reads_of = move |path: &Path| {
+            skwir_core::fs::reach::Reads::Lane(if hung_at(path) {
+                skwir_core::scheduler::Lane::keyed(1)
             } else {
-                Lane::SHARED
-            }
+                skwir_core::scheduler::Lane::SHARED
+            })
         };
-        let answers = asked_together(&app, &asked, &CancelToken::new(), lane_of, move |path| {
+        let answers = asked_together(&app, &asked, &CancelToken::new(), reads_of, move |path| {
             while hung_at(path) && !released.is_cancelled() {
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }

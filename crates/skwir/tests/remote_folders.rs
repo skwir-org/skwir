@@ -151,7 +151,10 @@ fn an_address_opens_its_mounted_folder_and_the_window_keeps_it_by_its_address() 
         app.remote(&folder)
             .is_some_and(|(_, known)| known.is_some())
     });
-    assert!(app.shows_thumbnail(&folder.join("hello.txt"), Some(5)));
+    assert!(app.shows_thumbnail(
+        &skwir_core::fs::reach::Reads::path(folder.join("hello.txt")),
+        Some(5)
+    ));
     let kept = app.address_of(&shown).expect("kept by its address");
     assert_eq!(kept.to_string(), address);
     let saved = app.saved_windows();

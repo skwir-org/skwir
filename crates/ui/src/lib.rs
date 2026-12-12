@@ -308,28 +308,39 @@ fn run_as(
                 .into_iter()
                 .filter_map(|url| skwir_platform::uri::local_path_of(&url).map(|path| (url, path)));
             // A slow mounted server holds only its own lane, not every
-            // request to open a local folder.
-            for (lane, paths) in skwir_core::fs::reach::by_lane(local, |(_, path)| path) {
-                let urls = paths.into_iter().map(|(url, _)| url).collect::<Vec<_>>();
-                let (openings, wake) = (Arc::clone(&openings), Arc::clone(&wake));
-                scheduler.spawn_in(
-                    lane,
-                    skwir_core::scheduler::Priority::Normal,
-                    "open-urls",
-                    lifetime.child(),
-                    move || {
-                        let opened = skwir_platform::file_manager::openings(
-                            skwir_platform::file_manager::Shown::Opened,
-                            &urls,
-                            None,
-                        );
-                        if !opened.is_empty() {
-                            openings.lock().extend(opened);
-                            wake();
-                        }
-                    },
-                );
-            }
+            // request to open a local folder, a link on the way followed.
+            let (openings, wake, workers, lifetime) = (
+                Arc::clone(&openings),
+                Arc::clone(&wake),
+                scheduler.clone(),
+                lifetime.clone(),
+            );
+            scheduler.split_reading(
+                local,
+                |(_, path)| (path.as_path(), None),
+                lifetime.child(),
+                move |lane, paths| {
+                    let urls = paths.into_iter().map(|(url, _)| url).collect::<Vec<_>>();
+                    let (openings, wake) = (Arc::clone(&openings), Arc::clone(&wake));
+                    workers.spawn_in(
+                        lane,
+                        skwir_core::scheduler::Priority::Normal,
+                        "open-urls",
+                        lifetime.child(),
+                        move || {
+                            let opened = skwir_platform::file_manager::openings(
+                                skwir_platform::file_manager::Shown::Opened,
+                                &urls,
+                                None,
+                            );
+                            if !opened.is_empty() {
+                                openings.lock().extend(opened);
+                                wake();
+                            }
+                        },
+                    );
+                },
+            );
         });
     }
     // macOS: Quit from the Dock, a log out, a restart, asked first while

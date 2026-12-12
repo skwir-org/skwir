@@ -543,9 +543,11 @@ impl Scheduler {
         self.spawn_in(Lane::SHARED, priority, label, cancel, job);
     }
 
-    /// Submit a job to `lane`: work that reads a path runs in the lane of
-    /// its remote (`fs::reach::lane`), the shared one elsewhere. Skipped
-    /// (never run) if `cancel` fires before it starts.
+    /// Submit a job to `lane`: a lane known already (a remote's own work,
+    /// its mount point's; a folder's as its listing found it). Work that
+    /// reads a file asks [`Scheduler::spawn_reading`], which tells its
+    /// lane, a link on the way followed. Skipped (never run) if `cancel`
+    /// fires before it starts.
     pub fn spawn_in(
         &self,
         lane: Lane,
@@ -557,44 +559,105 @@ impl Scheduler {
         push(&self.inner, lane, priority, label, cancel, job);
     }
 
-    /// Run `job` in the lane of the remote holding the entry at `path`
-    /// (`fs::reach::holding_entry`: a link on its way followed,
-    /// `~/tablet/a.jpg`), the shared one where none does or no path is
-    /// named, handing it that lane. Told from memory where the path's text
-    /// names a remote; else named first by a job of the shared lane, which
-    /// reads this machine's folders alone, and moved to the lane of the
-    /// remote a link leads into. Nothing is read on the caller's thread,
-    /// which may be the window's: what reads an entry a link may lead to
-    /// a server is queued so, never in the lane its path's text names.
-    pub fn spawn_holding(
+    /// Run `job` in the lane of what it reads (`fs::reach::Reads`,
+    /// ADR-077): a server that stopped answering holds its own work alone,
+    /// whether its files are named by their path or reached through a link
+    /// (`~/tablet/a.jpg`). Put there at once where memory tells the lane
+    /// (`Reads::known`); else named where it is asked, off the window's
+    /// thread, which reads this machine's folders alone; on the window's,
+    /// named first by a job of the shared lane, run there where no remote
+    /// holds what it reads and moved to the remote's lane where one does.
+    /// The job asks [`running_lane`] for its lane where it needs it.
+    pub fn spawn_reading(
         &self,
-        path: Option<std::path::PathBuf>,
+        reads: crate::fs::reach::Reads,
         priority: Priority,
         label: &'static str,
         cancel: CancelToken,
-        job: impl FnOnce(Lane) + Send + 'static,
+        job: impl FnOnce() + Send + 'static,
     ) {
-        let Some(path) = path else {
-            self.spawn_in(Lane::SHARED, priority, label, cancel, move || {
-                job(Lane::SHARED);
-            });
+        self.spawn_reading_or(reads, Lane::SHARED, priority, label, cancel, job);
+    }
+
+    /// [`Scheduler::spawn_reading`], in `here` where no remote holds what
+    /// it reads: a lane of this machine's own, keyed by its caller, that
+    /// runs few at once (pictures an icon names, large and many).
+    pub fn spawn_reading_or(
+        &self,
+        reads: crate::fs::reach::Reads,
+        here: Lane,
+        priority: Priority,
+        label: &'static str,
+        cancel: CancelToken,
+        job: impl FnOnce() + Send + 'static,
+    ) {
+        let or_here = move |lane: Lane| if lane.is_shared() { here } else { lane };
+        if let Some(lane) = reads.known() {
+            self.spawn_in(or_here(lane), priority, label, cancel, job);
             return;
-        };
-        if let Some(remote) = crate::fs::reach::of(&path) {
-            let lane = remote.lane();
-            self.spawn_in(lane, priority, label, cancel, move || job(lane));
+        }
+        if !on_window_thread() {
+            let lane = reads.lane_in(&crate::fs::reach::Met::default());
+            self.spawn_in(or_here(lane), priority, label, cancel, job);
             return;
         }
         let (again, token) = (self.clone(), cancel.clone());
-        self.spawn_in(Lane::SHARED, priority, label, cancel, move || {
-            match crate::fs::reach::holding_entry(&path) {
-                Some(remote) => {
-                    let lane = remote.lane();
-                    again.spawn_in(lane, priority, label, token, move || job(lane));
-                }
-                None => job(Lane::SHARED),
+        self.spawn_in(
+            Lane::SHARED,
+            priority,
+            label,
+            cancel,
+            move || match or_here(reads.lane_in(&crate::fs::reach::Met::default())) {
+                lane if lane.is_shared() => job(),
+                lane => again.spawn_in(lane, priority, label, token, job),
+            },
+        );
+    }
+
+    /// Hand `then` each lane's share of `items`, by the file each reads
+    /// (`at`: its path, and its identity where a stat gave it), as
+    /// [`Scheduler::spawn_reading`] tells a lane: what reads files from
+    /// anywhere (the shelf's, a tag's, a plan's) runs a job a lane, so a
+    /// server that stopped answering holds its own alone. The shares memory
+    /// tells (`fs::reach::lane_known`) are handed at once, in the order
+    /// first met; off the window's thread, the rest too, named where it is
+    /// asked; on the window's, they are named by a job of the shared lane
+    /// (`cancel` skips it), which hands them to `then` there. A lane's items
+    /// may come in two shares. Linear in `items`: a folder is named once
+    /// however many files it holds (`fs::reach::Met`).
+    pub fn split_reading<T: Send + 'static>(
+        &self,
+        items: impl IntoIterator<Item = T>,
+        at: impl Fn(&T) -> (&std::path::Path, Option<crate::entry::FileId>) + Send + 'static,
+        cancel: CancelToken,
+        then: impl Fn(Lane, Vec<T>) + Send + 'static,
+    ) {
+        let mut known = Shares::default();
+        let mut unknown = Vec::new();
+        for item in items {
+            let (path, id) = at(&item);
+            match crate::fs::reach::lane_known(path, id) {
+                Some(lane) => known.add(lane, item),
+                None => unknown.push(item),
             }
-        });
+        }
+        for (lane, items) in known.0 {
+            then(lane, items);
+        }
+        if unknown.is_empty() {
+            return;
+        }
+        let name = move || {
+            let met = crate::fs::reach::Met::default();
+            for (lane, items) in crate::fs::reach::split(unknown, &at, &met) {
+                then(lane, items);
+            }
+        };
+        if on_window_thread() {
+            self.spawn(Priority::Visible, "lanes.name", cancel, name);
+        } else {
+            name();
+        }
     }
 
     /// Number of tasks waiting to run, their lane's turn included.
@@ -670,6 +733,26 @@ thread_local! {
     /// lane, for [`progress`] and [`running_lane`].
     static RUNNING: std::cell::RefCell<Option<(std::sync::Weak<Inner>, u64, Lane)>> =
         const { std::cell::RefCell::new(None) };
+}
+
+/// Items grouped by lane, in the order each lane was first met, a map
+/// telling each lane's place (`Scheduler::split_reading`).
+struct Shares<T>(Vec<(Lane, Vec<T>)>, std::collections::HashMap<Lane, usize>);
+
+impl<T> Default for Shares<T> {
+    fn default() -> Self {
+        Shares(Vec::new(), std::collections::HashMap::new())
+    }
+}
+
+impl<T> Shares<T> {
+    fn add(&mut self, lane: Lane, item: T) {
+        let at = *self.1.entry(lane).or_insert_with(|| {
+            self.0.push((lane, Vec::new()));
+            self.0.len() - 1
+        });
+        self.0[at].1.push(item);
+    }
 }
 
 /// The lane of the job the calling thread runs, `None` outside a job: work

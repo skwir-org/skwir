@@ -15,7 +15,7 @@
 //! it, so a folder of 100,000 entries holds the lock only to copy them;
 //! those whose metadata the pane has not read yet (entries arrive before
 //! it) are read once, a folder at a time, in their remote's lane
-//! (`fs::reach::by_lane`): a tag's or Recent's files may be on several
+//! (`fs::reach::split`): a tag's or Recent's files may be on several
 //! servers, one that stopped answering holding its own alone.
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -64,7 +64,15 @@ pub(crate) fn listing(app: &App, pane: PaneId, cancel: &CancelToken) -> anyhow::
         .collect();
     if !unread.is_empty() {
         let mut read: HashMap<EntryId, Entry> = HashMap::new();
-        for (lane, items) in skwir_core::fs::reach::by_lane(unread, |(_, path)| path.as_path()) {
+        // Each remote's in its lane, a link on the way followed, named
+        // here off the window's thread.
+        let met = skwir_core::fs::reach::Met::default();
+        let lanes = skwir_core::fs::reach::split(
+            unread,
+            |(id, path)| (path.as_path(), Some(id.file)),
+            &met,
+        );
+        for (lane, items) in lanes {
             let (weak, token) = (app.weak(), cancel.clone());
             let found = crate::in_lane(app, lane, "print-listing", cancel, move || {
                 let app = weak.upgrade().with_context(crate::closing)?;

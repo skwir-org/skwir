@@ -236,11 +236,14 @@ pub fn message(shell: &Shell, pane: PaneId) -> Option<Banner> {
     let back = pane_state.history_pos > 0;
     // A folder filled elsewhere says how far it is (ADR-120).
     let read = pane_state.listing.filling_count().filter(|&n| n > 0);
+    // The folder its listing holds, as the system resolved it: a link on
+    // the way to a remote followed (`OpenLocation::holds`).
+    let held = pane_state.open.as_ref().and_then(|open| open.holds());
     drop(ws);
     // A remote's folder whose server stopped answering says so (ADR-077):
     // its lane has run a job that long. The pane may leave it, or let go
     // of the server where its place can (its Eject).
-    if let Some(path) = location.path()
+    if let Some(path) = held.or_else(|| location.path())
         && let Some((remote, known)) = shell.app.remote(&path)
         && shell
             .app

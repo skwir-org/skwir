@@ -517,7 +517,7 @@ pub struct Opened {
 /// What the preview registry plays `path` with, at `max_side`: the file it
 /// leads to, a link's target, typed as a preview types it, by its name and,
 /// where the name is not enough (an `.ogg`, music or a film), its bytes.
-/// Reads the file: on a worker, in its remote's lane (`fs::reach::lane`).
+/// Reads the file: on a worker, in its remote's lane (`fs::reach::Reads`).
 fn request_for(path: &std::path::Path, max_side: u32) -> anyhow::Result<PreviewRequest> {
     let (entry, content) = skwir_core::fs::content_path(path)
         .and_then(|content| Some((EntryRef::from_path(&*content)?, content)))
@@ -1624,9 +1624,9 @@ impl Shell {
             let members = crate::preview::members_dir(self.app.cache.root());
             let cancel = self.app.lifetime().child();
             let job = cancel.clone();
-            let lane = skwir_core::fs::reach::lane(&request.entry.path);
-            self.app.scheduler.spawn_in(
-                lane,
+            let reads = skwir_core::fs::reach::Reads::from(&request.entry);
+            self.app.scheduler.spawn_reading(
+                reads,
                 Priority::Normal,
                 "player-queue",
                 cancel,
@@ -1779,9 +1779,9 @@ impl Shell {
             before.cancel();
         }
         // A remote's track is opened in its lane (ADR-077).
-        let lane = skwir_core::fs::reach::lane(&path);
-        self.app.scheduler.spawn_in(
-            lane,
+        let reads = skwir_core::fs::reach::Reads::path(&path);
+        self.app.scheduler.spawn_reading(
+            reads,
             Priority::Visible,
             "player-open",
             job.clone(),
@@ -1833,14 +1833,14 @@ impl Shell {
         // Read in the lane of the remote it is on (ADR-077): what Play is
         // given is a pane's, one folder's, or a search's, whose first file
         // names the lane; one that spans remotes is read in that one's.
-        let lane = wanted
-            .get(index)
-            .or_else(|| wanted.first())
-            .map_or(skwir_core::scheduler::Lane::SHARED, |(path, _)| {
-                skwir_core::fs::reach::lane(path)
-            });
-        self.app.scheduler.spawn_in(
-            lane,
+        let reads = skwir_core::fs::reach::Reads::first(
+            wanted
+                .get(index)
+                .or_else(|| wanted.first())
+                .map(|(path, _)| path),
+        );
+        self.app.scheduler.spawn_reading(
+            reads,
             Priority::Visible,
             "player-start",
             job.clone(),
@@ -2097,8 +2097,8 @@ impl Shell {
             before.cancel();
         }
         // A remote's track is read in its lane (ADR-077).
-        self.app.scheduler.spawn_in(
-            skwir_core::fs::reach::lane(&track),
+        self.app.scheduler.spawn_reading(
+            skwir_core::fs::reach::Reads::path(&track),
             Priority::Background,
             "player-cover",
             job.clone(),

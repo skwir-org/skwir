@@ -172,9 +172,9 @@ impl Shell {
             let app = std::sync::Arc::clone(&self.app);
             // What the source reads is the entries it names (Open With
             // types them by their heads): in their lane.
-            let lane = crate::shell::lane_of(source_entries(&source.args));
+            let reads = skwir_core::fs::reach::Reads::first(source_entries(&source.args));
             self.off_thread(
-                lane,
+                reads,
                 "choose-source",
                 move || app.dispatch(&source),
                 move |this, result, window, cx| {

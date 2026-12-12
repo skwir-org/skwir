@@ -774,8 +774,9 @@ fn not_under(file: &Path, bytes: u64) -> Words {
     )
 }
 
-/// `work` run in the lane of `path` (its remote's, the shared one
-/// elsewhere: `fs::reach::lane`) and waited for here: what reads files
+/// `work` run in the lane of `path` (its remote's, a link on the way
+/// followed, the shared one elsewhere: `fs::reach::Reads`) and waited for
+/// here: what reads files
 /// runs there, so a server that stopped answering holds its own lane
 /// (AGENTS.md, remote paths). An error when `cancel` fires first.
 fn in_lane<T: Send + 'static>(
@@ -786,8 +787,8 @@ fn in_lane<T: Send + 'static>(
     work: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
 ) -> anyhow::Result<T> {
     let (said, heard) = std::sync::mpsc::sync_channel(1);
-    app.scheduler.spawn_in(
-        skwir_core::fs::reach::lane(path),
+    app.scheduler.spawn_reading(
+        skwir_core::fs::reach::Reads::path(path),
         Priority::Normal,
         label,
         cancel.clone(),
