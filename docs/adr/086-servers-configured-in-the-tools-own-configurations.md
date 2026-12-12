@@ -2,7 +2,9 @@
 
 Status: accepted, 2026-10-24. Builds on ADR-077 (a remote folder is a
 mount an installed tool makes) and ADR-082 (a server's password in the
-keyring).
+keyring). Amended 2026-12-11: KDE's network folders are Linux's; on a
+Mac and Windows a server is kept in Skwir's list alone, the choice not
+offered and KDE's folder never read (`servers::KDE_FOLDERS`).
 
 ## Context
 
@@ -141,11 +143,11 @@ section, and Bookmarks kept for what they bookmarked, local or remote.
   (a desktop entry of `$XDG_DATA_HOME/remoteview`, Dolphin's `remote:/`,
   written as KDE's Add Network Folder writes one, through the platform's
   `file::rewrite`), as `remote.servers_kept_in` says: Automatic is KDE's
-  on KDE's desktop, where KIO opens the kind, Skwir's elsewhere; the
-  user may choose either. A kind KIO does not open (FTPS, AFP) is always
-  Skwir's. Both are read whatever is chosen, and each server is edited
-  and removed where it is kept, KDE's network folders too, so Skwir may
-  be the user's file manager on KDE.
+  on KDE's desktop, where KIO opens the kind, Skwir's elsewhere; on
+  Linux the user may choose either. A kind KIO does not open (FTPS,
+  AFP) is always Skwir's. Both are read whatever is chosen, and each
+  server is edited and removed where it is kept, KDE's network folders
+  too, so Skwir may be the user's file manager on KDE.
 - **The Network section is servers; Bookmarks are the user's.** Add
   Server never writes a bookmark. A remote folder the user bookmarks
   (Ctrl+D) stays a bookmark. A remote bookmark (another file manager's,
