@@ -117,6 +117,8 @@ pub mod rendering;
 pub mod sandbox;
 pub mod service_entry;
 pub mod shell_environment;
+#[cfg(any(windows, test))]
+mod shell_link;
 pub mod shrink_job;
 pub mod system_icons;
 pub mod system_thumbs;

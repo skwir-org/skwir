@@ -502,29 +502,22 @@ mod spotlight {
 
 /// The shell's Recent folder, as Explorer's Recent files lists it.
 #[cfg(windows)]
-#[allow(unsafe_code)] // The shell's known folders and shortcuts (COM).
+#[allow(unsafe_code)] // The shell's known folders.
 pub(crate) mod shortcuts {
     use std::ffi::OsString;
     use std::os::windows::ffi::OsStringExt;
     use std::path::{Path, PathBuf};
-    use std::time::{Duration, SystemTime};
+    use std::time::SystemTime;
 
-    use ::windows::Win32::Storage::FileSystem::WIN32_FIND_DATAW;
-    use ::windows::Win32::System::Com::{
-        CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, IPersistStream,
-    };
+    use ::windows::Win32::System::Com::CoTaskMemFree;
     use std::sync::{LazyLock, Mutex};
 
-    use ::windows::Win32::UI::Shell::{
-        FOLDERID_Recent, IShellLinkW, KF_FLAG_DONT_VERIFY, SHCreateMemStream, SHGetKnownFolderPath,
-        ShellLink,
-    };
-    use ::windows::core::Interface;
+    use ::windows::Win32::UI::Shell::{FOLDERID_Recent, KF_FLAG_DONT_VERIFY, SHGetKnownFolderPath};
     use skwir_core::CancelToken;
     use skwir_core::words::Words;
-    use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_DIRECTORY;
 
     use super::{KEPT, KeptTargets, Named, Used};
+    use crate::shell_link::{Target, system_code_page, target};
 
     /// Where Explorer keeps whether it shows the files opened lately
     /// (Settings › Personalization › Start: "Show recently opened items",
@@ -533,21 +526,13 @@ pub(crate) mod shortcuts {
     const ADVANCED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
     const POLICIES: &str = r"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer";
 
-    /// The longest path a shortcut's file is read at.
-    const LONGEST: usize = 32_768;
-
     /// The largest shortcut read: one is a few kilobytes, what it keeps
     /// beside its file (an icon's place, a console's settings) included.
     const LARGEST: u64 = 1 << 20;
 
-    /// How long the shell's thread may take to read the shortcuts: it also
-    /// opens files, and a handler answering by DDE may hold it a while.
-    /// Past it the list is said not read, and read again next time.
-    const SHELL_PATIENCE: Duration = Duration::from_secs(10);
-
     /// What the Recent folder's shortcuts name, as last read: each read
     /// again only once written anew (Jump's index asks every few seconds
-    /// while it is used, and the shell's thread opens files meanwhile).
+    /// while it is used).
     static TARGETS: LazyLock<Mutex<KeptTargets>> = LazyLock::new(Mutex::default);
 
     pub(super) fn used(cancel: &CancelToken) -> Result<Vec<Used>, Words> {
@@ -574,35 +559,24 @@ pub(crate) mod shortcuts {
                 ));
             }
         };
+        // Read here, in the folder's lane, from their bytes
+        // (`shell_link`): a share that stops answering holds the lane
+        // alone, and the shell's thread, which opens files, is never asked.
         let named = super::named_by(&TARGETS, found, |shortcuts| {
-            // Read here, in the folder's lane: a share that stops answering
-            // holds it alone, never the shell's thread, which opens files
-            // and reads each shortcut from memory.
-            let mut read = Vec::with_capacity(shortcuts.len());
+            let mut named = Vec::with_capacity(shortcuts.len());
             for shortcut in &shortcuts {
                 if cancel.is_cancelled() {
                     return None;
                 }
-                read.push(crate::file::read_regular(shortcut, LARGEST).ok());
+                named.push(match crate::file::read_regular(shortcut, LARGEST) {
+                    Ok(bytes) => named_in(&bytes),
+                    Err(_) => Named::Unread,
+                });
             }
-            let asked = cancel.child();
-            let answer = crate::windows::shell::on_shell_within(SHELL_PATIENCE, {
-                let asked = asked.clone();
-                move || targets(read, &asked)
-            })
-            .flatten();
-            // Not answered in time: still asked there, it ends at once.
-            asked.cancel();
-            answer
+            Some(named)
         });
-        match named {
-            Some(used) => Ok(used),
-            None if cancel.is_cancelled() => Ok(Vec::new()),
-            None => Err(skwir_core::words!(
-                recent_windows_no_shell = "Windows' shell did not answer: the Recent folder's shortcuts could not be read",
-                note = "Said in the Recent place on Windows where the system's shell (COM) did not start, or did not answer within ten seconds, to read the shortcuts to the files opened lately; what the place listed before stays."
-            )),
-        }
+        // None once cancelled: no answer is wanted.
+        Ok(named.unwrap_or_default())
     }
 
     /// Whether the shell remembers the files opened: not where the user
@@ -678,53 +652,15 @@ pub(crate) mod shortcuts {
         Ok(found)
     }
 
-    /// What each of `shortcuts` (each one's bytes, read in the folder's
-    /// lane; none for one that could not be read) names, in their order:
-    /// the file it opens; nothing for one that names no file (a printer, a
-    /// page of Settings) or a folder as it was when it was written; unread
-    /// for one that could not be read. None once `cancel` is, or where the
-    /// shell makes no shortcut. On the shell's thread, which reads no file:
-    /// each is read from memory.
-    pub(crate) fn targets(
-        shortcuts: Vec<Option<Vec<u8>>>,
-        cancel: &CancelToken,
-    ) -> Option<Vec<Named>> {
-        let mut target = vec![0u16; LONGEST];
-        let mut named = Vec::with_capacity(shortcuts.len());
-        for shortcut in shortcuts {
-            if cancel.is_cancelled() {
-                return None;
-            }
-            let Some(bytes) = shortcut else {
-                named.push(Named::Unread);
-                continue;
-            };
-            // SAFETY: the shell's own class of shortcuts, in this thread's
-            // apartment. One for each, so that nothing of one read is
-            // left in the next.
-            let link: IShellLinkW =
-                unsafe { CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER) }.ok()?;
-            target[0] = 0;
-            let mut found = WIN32_FIND_DATAW::default();
-            // SAFETY: a stream on a copy of the bytes, the shell's; a
-            // shortcut made here; a buffer and a structure that outlive the
-            // calls.
-            let read = unsafe { SHCreateMemStream(Some(&bytes)) }.is_some_and(|stream| unsafe {
-                link.cast::<IPersistStream>()
-                    .and_then(|persist| persist.Load(&stream))
-                    .and_then(|()| link.GetPath(&mut target, &raw mut found, 0))
-                    .is_ok()
-            });
-            let length = target.iter().position(|unit| *unit == 0).unwrap_or(0);
-            named.push(if !read {
-                Named::Unread
-            } else if length == 0 || found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0 {
-                Named::Nothing
-            } else {
-                Named::File(PathBuf::from(OsString::from_wide(&target[..length])))
-            });
+    /// What the shortcut `bytes` names: the file it opens; nothing for one
+    /// that names no file (a printer, a page of Settings) or a folder;
+    /// unread for what is no whole shortcut (one being written).
+    pub(crate) fn named_in(bytes: &[u8]) -> Named {
+        match target(bytes, system_code_page) {
+            Some(Target::File(path)) => Named::File(path),
+            Some(Target::Folder(_) | Target::Nothing) => Named::Nothing,
+            None => Named::Unread,
         }
-        Some(named)
     }
 }
 
@@ -2351,7 +2287,7 @@ int main(int argc, char **argv) {
                 vec![c.clone()],
             ]
         );
-        // The shell did not answer: nothing is said of the list.
+        // Cancelled: nothing is said of the list.
         assert_eq!(named_by(&kept, found, |_| None), None);
     }
 }
@@ -2407,30 +2343,35 @@ mod windows_tests {
         shortcut(&file, &to_file);
         shortcut(&folder, &to_folder);
         std::fs::write(&broken, "not a shortcut").unwrap();
-        // Read as `used` reads them: here, then by the shell from memory.
-        let read: Vec<Option<Vec<u8>>> = [to_file, to_folder, broken]
+        // A name the code page cannot say: Windows writes it in Unicode
+        // beside, which Wine does not (its shortcuts say it in the code
+        // page alone, a `?` in its place).
+        let unicode = tmp.path().join("l'été ☂ מסמך.txt");
+        std::fs::write(&unicode, "x").unwrap();
+        let to_unicode = tmp.path().join("unicode.lnk");
+        shortcut(&unicode, &to_unicode);
+        let named = shortcuts::named_in(&std::fs::read(&to_unicode).unwrap());
+        if skwir_core::system::under_wine("Unicode in its shortcuts' link information") {
+            assert!(matches!(named, Named::File(_)), "{named:?}");
+        } else {
+            assert_eq!(named, Named::File(unicode));
+        }
+        // Read as `used` reads them, from their bytes, no shell asked.
+        let found: Vec<Named> = [to_file, to_folder, broken]
             .iter()
-            .map(|shortcut| Some(std::fs::read(shortcut).unwrap()))
-            .chain([None])
+            .map(|shortcut| shortcuts::named_in(&std::fs::read(shortcut).unwrap()))
             .collect();
-        let found =
-            crate::windows::shell::on_shell(move || shortcuts::targets(read, &CancelToken::new()))
-                .expect("the shell's thread");
-        assert_eq!(
-            found,
-            Some(vec![
-                Named::File(file),
-                Named::Nothing,
-                Named::Unread,
-                Named::Unread
-            ])
-        );
-        let cancelled = CancelToken::new();
-        cancelled.cancel();
-        let none = crate::windows::shell::on_shell(move || {
-            shortcuts::targets(vec![Some(Vec::new())], &cancelled)
-        });
-        assert_eq!(none, Some(None));
+        // A folder's: Windows writes its attributes in the shortcut, which
+        // Wine does not, nor its last item's type (a folder's taken for a
+        // file there).
+        let folder_named = if skwir_core::system::under_wine("a folder's marks in its shortcuts") {
+            vec![Named::Nothing, Named::File(folder)]
+        } else {
+            vec![Named::Nothing]
+        };
+        assert_eq!(found[0], Named::File(file));
+        assert!(folder_named.contains(&found[1]), "{:?}", found[1]);
+        assert_eq!(found[2], Named::Unread);
     }
 
     /// A Recent folder not found on a share may be its server not
@@ -2447,24 +2388,6 @@ mod windows_tests {
         assert!(none_kept(&here, &not_found));
         let refused = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
         assert!(!none_kept(&here, &refused));
-    }
-
-    /// The shell's thread busy past the time given: no answer, said so,
-    /// and the thread serves on.
-    #[test]
-    fn the_shell_is_waited_for_a_while() {
-        let (release, waiting) = std::sync::mpsc::channel::<()>();
-        let asked = std::time::Instant::now();
-        let busy = crate::windows::shell::on_shell_within(
-            std::time::Duration::from_millis(200),
-            move || {
-                let _ = waiting.recv();
-            },
-        );
-        assert_eq!(busy, None);
-        assert!(asked.elapsed() < std::time::Duration::from_secs(5));
-        release.send(()).unwrap();
-        assert_eq!(crate::windows::shell::on_shell(|| 1), Some(1));
     }
 
     /// An administrator's policy for every user (`HKEY_LOCAL_MACHINE`) keeps
