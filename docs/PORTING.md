@@ -264,7 +264,7 @@ How the cells were read:
 | Drag files out to other programs | built | compiled only | missing (silent) | gpui patches 0001, 0092 | Linux: Wayland only, X11 hands none out (silent) |
 | Drop files from other programs | built | compiled only | compiled only | `ui/src/dnd.rs` | |
 | Promised drops (Ark, file promises, virtual files) | built | compiled only | compiled only | gpui 0093–0096; ADR-161 | Windows: the writer ran under Wine |
-| Files on the system clipboard | built | compiled only | built | `ui/src/clipboard.rs`; gpui 0024, 0099, 0100; ADR-062 | Windows: gpui's round trip under Wine, Explorer untried; Mac: Finder says no cut, a cut is Skwir's own |
+| Files on the system clipboard | built | compiled only | built | `ui/src/clipboard.rs`; gpui 0024, 0099, 0100; ADR-062 | Windows: a cut pasted ends both ways ("Paste Succeeded", 2026-12-12); gpui's round trip under Wine, which tells no other application, Explorer untried; Mac: Finder says no cut, a cut is Skwir's own |
 | Screen kept awake (slideshow, film) | built | missing (silent) | compiled only | gpui patch 0023 | |
 | Screen reader | built | compiled only | compiled only | AccessKit in gpui | |
 | Several windows | built | compiled only | compiled only | `ui/src/finishing.rs`; ADR-122 | Mac: `macos-reveal` opens them, unchecked |
@@ -1074,9 +1074,13 @@ Left:
   `IOPMAssertion`).
 - **Files on the clipboard** (ADR-062, amended) are gpui patch 0024,
   Wayland's and X11's; 0099, Explorer's (`CF_HDROP`, "Preferred
-  DropEffect" a move for a cut, the text), read on a worker, each name
-  once as UTF-16 units, the files Skwir's while its window owns the
-  clipboard; 0100, Finder's (a `public.file-url` item a file, the first
+  DropEffect" a move for a cut, the text), a data object of Skwir's,
+  read on a worker, each name once as UTF-16 units, the files Skwir's
+  while the clipboard holds that object; a cut pasted ends both ways, as
+  Explorer's delete-on-paste has it: the application that pastes Skwir's
+  cut says "Paste Succeeded" a move on it, and Skwir says so on the
+  clipboard's object once its plan moved another's cut (2026-12-12);
+  0100, Finder's (a `public.file-url` item a file, the first
   with the text). `ui/clipboard.rs` is the same on every system. A Mac's
   pasteboard says no cut (Finder moves at paste time, Option held): a cut
   is Skwir's own while the pasteboard holds what it put there, and Finder
@@ -1084,8 +1088,12 @@ Left:
   comes to the front, writes or reads it, and reads it on the window's
   thread, where gpui reads text; Finder's references are followed to
   their files on a worker, one to a file deleted said gone. gpui's round trip runs under Wine (`just
-  gpui-check-windows`); Explorer pasting Skwir's files, and Skwir
-  Explorer's, are untried; the Mac's is compiled only. Virtual files
+  gpui-check-windows`), "Paste Succeeded" said on Skwir's object
+  included; telling another application cannot be tried there (Wine's
+  clipboard object takes nothing said to it), and gpui's tests run on no
+  real Windows: Explorer pasting Skwir's files, and Skwir Explorer's, are
+  untried, read from Microsoft's documentation; the Mac's is compiled
+  only. Virtual files
   Explorer copies (a phone's, a file inside a zip) are not read: a paste
   says there is nothing to paste.
 - **Drag and drop**: a drag leaves the window as gpui hands it to the

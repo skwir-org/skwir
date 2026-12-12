@@ -353,6 +353,7 @@ impl Shell {
                     placed: Vec::new(),
                     renamed: Vec::new(),
                 });
+                self.cut_planned(&inv.args, plan.id, cx);
                 crate::finishing::ran(cx, plan.id, self.window_id);
                 self.apply_user_plan(plan, window, cx);
             }

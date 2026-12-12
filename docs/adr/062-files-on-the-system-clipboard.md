@@ -1,7 +1,8 @@
 # ADR-062: Files on the system clipboard
 
 Status: accepted, 2026-10-16. Built on Linux (X11 and Wayland). Amended
-2026-12-11: macOS and Windows have their part (decision 7).
+2026-12-11: macOS and Windows have their part (decision 7). Amended
+2026-12-12: on Windows a cut pasted ends both ways (decision 8).
 
 ## Context
 
@@ -63,7 +64,8 @@ Status: accepted, 2026-10-16. Built on Linux (X11 and Wayland). Amended
 5. **Pasting Skwir's own cut empties the system clipboard** once every cut
    entry has moved, so no other application moves them again. Another
    application's cut, once pasted, is left where it is: its files have
-   gone from where it names them, and pasting it again says so.
+   gone from where it names them, and pasting it again says so. On
+   Windows that application is told, and forgets it (decision 8).
 6. **Skwir's terminal types files pasted quoted**, as files dropped on
    it: their text, a path a line, would run line by line in a shell that
    takes no bracketed paste.
@@ -90,12 +92,38 @@ Status: accepted, 2026-10-16. Built on Linux (X11 and Wayland). Amended
    paste, until it answers, never the window. Accepted: the system's pool
    adds threads where its own wait, and each paste asked meanwhile holds
    one more.
+8. **On Windows a cut pasted ends both ways** (amended 2026-12-12), as
+   Microsoft's delete-on-paste has it ("Handling Delete-on-Paste
+   Operations", the Shell's clipboard formats), and Explorer does:
+   - Skwir's files are a data object of its own on the clipboard
+     (`OleSetClipboard`), each format given as it is asked, and Skwir's
+     while the clipboard holds that object (`OleIsCurrentClipboard`).
+   - The application that pastes Skwir's cut says "Paste Succeeded" with a
+     move on that object: the cut is over, the clipboard is emptied of it
+     and its entries are no longer dimmed. Where it also says it copied
+     the files for Skwir to delete ("Performed DropEffect" a move: an
+     unoptimized move, where the source deletes), Skwir deletes nothing
+     on another's word: the files stay, and the cut is over.
+   - Skwir pasting another application's cut tells it, once the plan that
+     moves the files applied whole, on the clipboard's object
+     (`OleGetClipboard`), while it holds those files still, cut:
+     "Performed DropEffect" none (Skwir moved them: nothing is left to
+     delete), "Logical Performed DropEffect" a move, then "Paste
+     Succeeded" a move. A plan cancelled or stopped by an error tells
+     nothing; one that skipped names taken tells it all the same.
+   - As Skwir ends, the files it put there stay, as data of their own
+     (`OleFlushClipboard`), as Explorer's do.
+   Wine answers all but telling another application (its clipboard
+   object takes nothing said to it); gpui's tests run under Wine alone,
+   so Explorer's side is read from Microsoft's documentation, not tried.
 
 ## Consequences
 
 - gpui (patch 0024) offers files with a cut flag beside a text, reads
   another application's files off the main thread, empties the clipboard
-  of the files it put there, and says when they are no longer there. On
+  of the files it put there, says when they are no longer there, and
+  tells the application whose cut was moved, where the system has a way
+  (Windows'). On
   Wayland a set selection takes the latest input's serial (a Copy from the
   menu used the last key press's, which a compositor may refuse once
   another client set the selection since).

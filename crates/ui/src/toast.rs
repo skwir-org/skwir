@@ -1153,6 +1153,7 @@ impl Shell {
                     answer,
                 } => {
                     self.made(plan, done, items.as_ref());
+                    self.cut_paste_ended(plan, done, cx);
                     if let Some(answer) = answer {
                         self.forget_earlier_rows();
                         self.show_toast(answer, cx);

@@ -4004,6 +4004,7 @@ impl Shell {
             Ok(Outcome::Files { paths, cut }) => self.put_files_on_clipboard(paths, cut, cx),
             Ok(Outcome::Plan(plan)) => {
                 self.making = self.making(plan.id, &inv.args);
+                self.cut_planned(&inv.args, plan.id, cx);
                 crate::finishing::ran(cx, plan.id, self.window_id);
                 self.apply_user_plan(plan, window, cx);
             }
