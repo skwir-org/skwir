@@ -43,6 +43,8 @@ windows = { workspace = true, features = [
     "UI_Notifications",
     "UI_ViewManagement",
     "Wdk_System_SystemServices",
+    # SKWIR: an old program's list of files, in the system's code page (0099).
+    "Win32_Globalization",
     "Win32_Graphics_Direct3D11",
     "Win32_Graphics_Direct3D_Fxc",
     "Win32_Graphics_DirectComposition",

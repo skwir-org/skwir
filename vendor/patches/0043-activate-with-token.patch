@@ -1,10 +1,10 @@
 0043 activate-with-token: Window::activate_window_with_token brings the window forward with a token the desktop gave (Wayland's xdg-activation, as a notification's click hands it), else as activate_window
 
 diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
-index 0d56a83..539fc1c 100644
+index 788ebc7..5948029 100644
 --- a/crates/gpui/src/platform.rs
 +++ b/crates/gpui/src/platform.rs
-@@ -1312,6 +1312,13 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
+@@ -1314,6 +1314,13 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
          answers: &[PromptButton],
      ) -> Option<oneshot::Receiver<usize>>;
      fn activate(&self);

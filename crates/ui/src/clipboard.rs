@@ -59,7 +59,7 @@ impl Shell {
             gpui::ClipboardFiles {
                 paths,
                 cut,
-                others: Vec::new(),
+                ..gpui::ClipboardFiles::default()
             },
             text,
         );
@@ -121,11 +121,12 @@ impl Shell {
             self.set_status(nothing_to_paste(), false, cx);
             return;
         };
-        if files.paths.is_empty() {
-            // Skwir speaks no file-system protocol (ADR-021).
-            self.set_status(unreachable(&files.others), true, cx);
+        if let Some(said) = nothing_pasted(&files) {
+            self.set_status(said, true, cx);
             return;
         }
+        // Named, and no longer there: a Mac's reference to a file deleted.
+        let gone_before = files.gone;
         let others = files.others;
         let cut = files.cut;
         let paths = files.paths;
@@ -140,7 +141,7 @@ impl Shell {
                     .iter()
                     .filter_map(skwir_core::op::EntryRef::from_path)
                     .collect();
-                let gone = paths.len() - entries.len();
+                let gone = paths.len() - entries.len() + gone_before;
                 (entries, gone)
             },
             move |shell, (entries, gone): (Vec<skwir_core::op::EntryRef>, usize), window, cx| {
@@ -148,11 +149,7 @@ impl Shell {
                     return;
                 }
                 if entries.is_empty() {
-                    shell.set_status(
-                        words!(clipboard_all_gone = "The copied items no longer exist"),
-                        true,
-                        cx,
-                    );
+                    shell.set_status(all_gone(), true, cx);
                     return;
                 }
                 if gone > 0 {
@@ -208,6 +205,26 @@ impl Shell {
             cx.clear_clipboard_files();
         }
     }
+}
+
+/// What a paste says where the files the clipboard names give it nothing to
+/// paste: none of them is there any more, or what it names is on another
+/// protocol, which Skwir does not speak (ADR-021). `None` where it names
+/// a path, read then.
+fn nothing_pasted(files: &gpui::ClipboardFiles) -> Option<Words> {
+    if !files.paths.is_empty() {
+        return None;
+    }
+    Some(if files.others.is_empty() {
+        all_gone()
+    } else {
+        unreachable(&files.others)
+    })
+}
+
+/// What a paste says where none of the files the clipboard names is there.
+fn all_gone() -> Words {
+    words!(clipboard_all_gone = "The copied items no longer exist")
 }
 
 /// What a paste says where the clipboard holds no files.
@@ -270,6 +287,36 @@ mod tests {
             )),
         ];
         assert_eq!(text_of(&paths), "/data/a b.txt\nfile:///data/lat%E9.txt");
+    }
+
+    /// What names no path is said: files named and gone (a Mac's references
+    /// to files deleted), another protocol's items; one that names a path
+    /// is pasted.
+    #[test]
+    fn a_clipboard_naming_no_path_says_why_nothing_is_pasted() {
+        let gone = gpui::ClipboardFiles {
+            gone: 2,
+            ..gpui::ClipboardFiles::default()
+        };
+        assert_eq!(
+            nothing_pasted(&gone).map(|said| said.english()),
+            Some("The copied items no longer exist".into())
+        );
+        let elsewhere = gpui::ClipboardFiles {
+            others: vec!["sftp://host/a".into()],
+            gone: 1,
+            ..gpui::ClipboardFiles::default()
+        };
+        assert_eq!(
+            nothing_pasted(&elsewhere).map(|said| said.english()),
+            Some("The clipboard holds 1 sftp: item Skwir cannot reach".into())
+        );
+        let named = gpui::ClipboardFiles {
+            paths: vec![PathBuf::from("/data/a")],
+            gone: 1,
+            ..gpui::ClipboardFiles::default()
+        };
+        assert!(nothing_pasted(&named).is_none());
     }
 
     #[test]

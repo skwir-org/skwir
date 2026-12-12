@@ -101,9 +101,9 @@ pub(crate) struct WindowsPlatformState {
     pub(crate) draw_coordinator: Rc<DrawCoordinator>,
     directx_devices: RefCell<Option<DirectXDevices>>,
     low_power_mode_enabled: Cell<bool>,
-    /// The clipboard's sequence number once it held the files this
-    /// application put there, while it may still hold them.
-    clipboard_files: Cell<Option<u32>>,
+    /// Whether the clipboard may still hold the files this application put
+    /// there: while the platform's window owns it.
+    clipboard_files: Cell<bool>,
 }
 
 #[derive(Default)]
@@ -137,7 +137,7 @@ impl WindowsPlatformState {
             directx_devices: RefCell::new(directx_devices),
             low_power_mode_enabled: Cell::new(false),
             menus: RefCell::new(Vec::new()),
-            clipboard_files: Cell::new(None),
+            clipboard_files: Cell::new(false),
         }
     }
 }
@@ -1066,8 +1066,8 @@ impl Platform for WindowsPlatform {
     }
 
     fn write_files_to_clipboard(&self, files: ClipboardFiles, text: String) {
-        let sequence = write_clipboard_files(&files, text);
-        self.inner.state.clipboard_files.set(sequence);
+        let written = write_clipboard_files(&files, text, self.handle);
+        self.inner.state.clipboard_files.set(written);
     }
 
     fn read_files_from_clipboard(&self) -> Task<Option<ClipboardFiles>> {
@@ -1078,8 +1078,8 @@ impl Platform for WindowsPlatform {
     }
 
     fn clear_clipboard_files(&self) {
-        if let Some(sequence) = self.inner.state.clipboard_files.take() {
-            empty_clipboard_if_still(sequence);
+        if self.inner.state.clipboard_files.take() {
+            empty_clipboard_files_of(self.handle);
         }
     }
 
@@ -1275,7 +1275,7 @@ impl WindowsPlatformInner {
             | WM_GPUI_GPU_DEVICE_LOST => self.handle_gpui_events(msg, wparam, lparam),
             WM_POWERBROADCAST => self.handle_power_broadcast(wparam, lparam),
             WM_DISPLAYCHANGE => self.handle_display_change(handle),
-            WM_CLIPBOARDUPDATE => self.handle_clipboard_update(),
+            WM_CLIPBOARDUPDATE => self.handle_clipboard_update(handle),
             WM_QUERYENDSESSION => Some(1),
             WM_ENDSESSION if wparam.0 != 0 => self.handle_end_session(),
             _ => None,
@@ -1306,13 +1306,11 @@ impl WindowsPlatformInner {
         }
     }
 
-    /// The clipboard changed: once it is no longer as it was when this
-    /// application put files there, they are gone.
-    fn handle_clipboard_update(&self) -> Option<isize> {
-        if let Some(sequence) = self.state.clipboard_files.get()
-            && clipboard_sequence() != sequence
-        {
-            self.state.clipboard_files.set(None);
+    /// The clipboard changed: once the platform's window (`handle`) no
+    /// longer owns it, the files this application put there are gone.
+    fn handle_clipboard_update(&self, handle: HWND) -> Option<isize> {
+        if self.state.clipboard_files.get() && !clipboard_owned_by(handle) {
+            self.state.clipboard_files.set(false);
             self.with_callback(
                 |callbacks| &callbacks.clipboard_files_gone,
                 |callback| callback(),

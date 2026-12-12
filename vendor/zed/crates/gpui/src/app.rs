@@ -1904,8 +1904,10 @@ impl App {
         self.platform.write_files_to_clipboard(files, text)
     }
 
-    /// The files on the platform clipboard, read off the main thread: `None`
-    /// when it holds none, or where unsupported.
+    /// The files on the platform clipboard: `None` when it names none, or
+    /// where unsupported. What may wait is done off the main thread: another
+    /// application asked to write them now, a reference followed to its
+    /// file.
     pub fn read_files_from_clipboard(&self) -> Task<Option<crate::ClipboardFiles>> {
         self.platform.read_files_from_clipboard()
     }

@@ -1070,14 +1070,16 @@ Left:
   `IOPMAssertion`).
 - **Files on the clipboard** (ADR-062, amended) are gpui patch 0024,
   Wayland's and X11's; 0099, Explorer's (`CF_HDROP`, "Preferred
-  DropEffect" a move for a cut, the text), read on a worker, each name as
-  UTF-16 units; 0100, Finder's (a `public.file-url` item a file, the first
+  DropEffect" a move for a cut, the text), read on a worker, each name
+  once as UTF-16 units, the files Skwir's while its window owns the
+  clipboard; 0100, Finder's (a `public.file-url` item a file, the first
   with the text). `ui/clipboard.rs` is the same on every system. A Mac's
   pasteboard says no cut (Finder moves at paste time, Option held): a cut
   is Skwir's own while the pasteboard holds what it put there, and Finder
   copies it. A Mac tells no change of its pasteboard: Skwir looks as it
   comes to the front, writes or reads it, and reads it on the window's
-  thread, where gpui reads text. gpui's round trip runs under Wine (`just
+  thread, where gpui reads text; Finder's references are followed to
+  their files on a worker, one to a file deleted said gone. gpui's round trip runs under Wine (`just
   gpui-check-windows`); Explorer pasting Skwir's files, and Skwir
   Explorer's, are untried; the Mac's is compiled only. Virtual files
   Explorer copies (a phone's, a file inside a zip) are not read: a paste

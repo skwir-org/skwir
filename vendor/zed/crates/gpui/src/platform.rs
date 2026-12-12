@@ -611,8 +611,10 @@ pub trait Platform: 'static {
         let _ = files;
         self.write_to_clipboard(ClipboardItem::new_string(text));
     }
-    /// The files on the clipboard, read off the main thread: `None` when it
-    /// holds none, or where unsupported.
+    /// The files on the clipboard: `None` when it names none, or where
+    /// unsupported. What may wait is done off the main thread: another
+    /// application asked to write them now, a reference followed to its
+    /// file.
     fn read_files_from_clipboard(&self) -> Task<Option<ClipboardFiles>> {
         Task::ready(None)
     }
@@ -3303,6 +3305,10 @@ pub struct ClipboardFiles {
     /// What the clipboard named that is no local file (`sftp://…`), left
     /// out of `paths`.
     pub others: Vec<String>,
+    /// How many files the clipboard named that no path leads to any more,
+    /// left out of `paths`: a reference to a file since deleted (a Mac's
+    /// `file:///.file/id=…`), which names the file and not where it was.
+    pub gone: usize,
 }
 
 /// A clipboard item that should be copied to the clipboard

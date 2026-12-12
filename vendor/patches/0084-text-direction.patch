@@ -175,7 +175,7 @@ index 6177608..e0f48bc 100644
              assert!(
                  size.width >= px(48.) && size.width <= px(49.),
 diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
-index da2313f..723c92a 100644
+index 835d149..00523f0 100644
 --- a/crates/gpui/src/platform.rs
 +++ b/crates/gpui/src/platform.rs
 @@ -40,10 +40,10 @@ use crate::{
@@ -193,7 +193,7 @@ index da2313f..723c92a 100644
  };
  #[cfg(any(target_os = "linux", target_os = "freebsd"))]
  use anyhow::bail;
-@@ -1650,6 +1650,27 @@ pub trait PlatformTextSystem: Send + Sync {
+@@ -1652,6 +1652,27 @@ pub trait PlatformTextSystem: Send + Sync {
      ) -> Result<(Size<DevicePixels>, Vec<u8>)>;
      /// Layout a line of text with the given font runs.
      fn layout_line(&self, text: &str, font_size: Pixels, runs: &[FontRun]) -> LineLayout;
@@ -221,7 +221,7 @@ index da2313f..723c92a 100644
      /// Returns the recommended text rendering mode for the given font and size.
      fn recommended_rendering_mode(&self, _font_id: FontId, _font_size: Pixels)
      -> TextRenderingMode;
-@@ -1733,7 +1754,44 @@ impl PlatformTextSystem for NoopTextSystem {
+@@ -1735,7 +1756,44 @@ impl PlatformTextSystem for NoopTextSystem {
          Ok((raster_bounds.size, Vec::new()))
      }
  
@@ -267,7 +267,7 @@ index da2313f..723c92a 100644
          let mut position = px(0.);
          let metrics = self.font_metrics(FontId(0));
          let em_width = font_size
-@@ -1782,19 +1840,11 @@ impl PlatformTextSystem for NoopTextSystem {
+@@ -1784,19 +1842,11 @@ impl PlatformTextSystem for NoopTextSystem {
          };
          // Right-to-left text laid out as it reads, as a platform lays it
          // out, so tests of it see what a window shows.

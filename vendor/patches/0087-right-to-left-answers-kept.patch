@@ -1,10 +1,10 @@
 0087 right-to-left-answers-kept: A line holding right-to-left text works out where its carets stand, what is drawn where and what a selection covers at the first question asked of it, and keeps them with it (LineLayout::bidi_row, a wrapped line's rows), each answer after that a search; the edges its carets take are sorted once, so a long right-to-left line costs a sort, never a move of every edge taken for each
 
 diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
-index 69f28bb..4ba8cb8 100644
+index cb3a36c..36080af 100644
 --- a/crates/gpui/src/platform.rs
 +++ b/crates/gpui/src/platform.rs
-@@ -1837,6 +1837,7 @@ impl NoopTextSystem {
+@@ -1839,6 +1839,7 @@ impl NoopTextSystem {
              runs,
              len: text.len(),
              bidi_levels: None,

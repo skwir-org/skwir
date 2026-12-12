@@ -161,7 +161,7 @@ mod tests {
                 .map(|p| PathBuf::from(std::ffi::OsStr::from_bytes(p)))
                 .collect(),
             cut,
-            others: Vec::new(),
+            ..ClipboardFiles::default()
         }
     }
 

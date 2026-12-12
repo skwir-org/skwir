@@ -1,7 +1,7 @@
 0024 clipboard-files + 0021 x11-clipboard-sends-in-pieces: files on the Linux clipboard (Wayland, X11), INCR sending
 
 diff --git a/crates/gpui/src/app.rs b/crates/gpui/src/app.rs
-index be2c315..a8ddbb9 100644
+index be2c315..ec653b3 100644
 --- a/crates/gpui/src/app.rs
 +++ b/crates/gpui/src/app.rs
 @@ -879,6 +879,7 @@ pub struct App {
@@ -48,7 +48,7 @@ index be2c315..a8ddbb9 100644
          platform.on_thermal_state_change(Box::new({
              let app = Rc::downgrade(&app);
              move || {
-@@ -1842,6 +1865,38 @@ impl App {
+@@ -1842,6 +1865,40 @@ impl App {
          self.platform.write_to_clipboard(item)
      }
  
@@ -59,8 +59,10 @@ index be2c315..a8ddbb9 100644
 +        self.platform.write_files_to_clipboard(files, text)
 +    }
 +
-+    /// The files on the platform clipboard, read off the main thread: `None`
-+    /// when it holds none, or where unsupported.
++    /// The files on the platform clipboard: `None` when it names none, or
++    /// where unsupported. What may wait is done off the main thread: another
++    /// application asked to write them now, a reference followed to its
++    /// file.
 +    pub fn read_files_from_clipboard(&self) -> Task<Option<crate::ClipboardFiles>> {
 +        self.platform.read_files_from_clipboard()
 +    }
@@ -88,10 +90,10 @@ index be2c315..a8ddbb9 100644
      /// Only available on Linux.
      #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
-index b539632..1aca8c8 100644
+index b539632..448ac3e 100644
 --- a/crates/gpui/src/platform.rs
 +++ b/crates/gpui/src/platform.rs
-@@ -598,6 +598,28 @@ pub trait Platform: 'static {
+@@ -598,6 +598,30 @@ pub trait Platform: 'static {
          Task::ready(Ok(self.read_from_clipboard()))
      }
  
@@ -101,8 +103,10 @@ index b539632..1aca8c8 100644
 +        let _ = files;
 +        self.write_to_clipboard(ClipboardItem::new_string(text));
 +    }
-+    /// The files on the clipboard, read off the main thread: `None` when it
-+    /// holds none, or where unsupported.
++    /// The files on the clipboard: `None` when it names none, or where
++    /// unsupported. What may wait is done off the main thread: another
++    /// application asked to write them now, a reference followed to its
++    /// file.
 +    fn read_files_from_clipboard(&self) -> Task<Option<ClipboardFiles>> {
 +        Task::ready(None)
 +    }
@@ -120,7 +124,7 @@ index b539632..1aca8c8 100644
      #[cfg(any(target_os = "linux", target_os = "freebsd"))]
      fn read_from_primary(&self) -> Option<ClipboardItem>;
      #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-@@ -3093,6 +3115,19 @@ pub enum CursorStyle {
+@@ -3093,6 +3117,23 @@ pub enum CursorStyle {
      ContextualMenu,
  }
  
@@ -135,6 +139,10 @@ index b539632..1aca8c8 100644
 +    /// What the clipboard named that is no local file (`sftp://…`), left
 +    /// out of `paths`.
 +    pub others: Vec<String>,
++    /// How many files the clipboard named that no path leads to any more,
++    /// left out of `paths`: a reference to a file since deleted (a Mac's
++    /// `file:///.file/id=…`), which names the file and not where it was.
++    pub gone: usize,
 +}
 +
  /// A clipboard item that should be copied to the clipboard
@@ -156,7 +164,7 @@ index c5afc4a..0f9f63b 100644
  pub(crate) use headless::*;
 diff --git a/crates/gpui_linux/src/linux/clipboard_files.rs b/crates/gpui_linux/src/linux/clipboard_files.rs
 new file mode 100644
-index 0000000..89b7de9
+index 0000000..d5b845d
 --- /dev/null
 +++ b/crates/gpui_linux/src/linux/clipboard_files.rs
 @@ -0,0 +1,257 @@
@@ -323,7 +331,7 @@ index 0000000..89b7de9
 +                .map(|p| PathBuf::from(std::ffi::OsStr::from_bytes(p)))
 +                .collect(),
 +            cut,
-+            others: Vec::new(),
++            ..ClipboardFiles::default()
 +        }
 +    }
 +

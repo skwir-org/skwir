@@ -1249,16 +1249,20 @@ impl Platform for MacPlatform {
 
     fn read_files_from_clipboard(&self) -> Task<Option<gpui::ClipboardFiles>> {
         let state = self.0.lock();
-        let mut files = state.general_pasteboard.read_files();
+        let urls = state.general_pasteboard.read_urls();
         let count = state.general_pasteboard.change_count();
         // A Mac's pasteboard says no cut: one is this application's own,
         // while the pasteboard holds what it put there.
-        if let Some(files) = files.as_mut() {
-            files.cut = state.clipboard_files == Some((count, true));
-        }
+        let cut = state.clipboard_files == Some((count, true));
         drop(state);
         self.check_clipboard_files();
-        Task::ready(files)
+        // Off the main thread: a reference Finder wrote is followed to its
+        // file by the file system, a network volume's server among them.
+        self.background_executor().spawn(async move {
+            let mut files = Pasteboard::files_of(urls)?;
+            files.cut = cut;
+            Some(files)
+        })
     }
 
     fn clear_clipboard_files(&self) {

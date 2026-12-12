@@ -148,29 +148,49 @@ impl Pasteboard {
         self.inner.changeCount()
     }
 
-    /// The files on the pasteboard, Finder's references followed to their
-    /// paths, and what it names that is no file (`others`, by its URL);
-    /// `None` where it names neither. A Mac's pasteboard says no cut: Finder
-    /// moves what it copied as it is pasted (Option held).
-    pub fn read_files(&self) -> Option<ClipboardFiles> {
+    /// The URLs on the pasteboard, as they are there: read where gpui reads
+    /// the pasteboard, on the main thread. What they name is found by
+    /// [`Pasteboard::files_of`], off it.
+    pub fn read_urls(&self) -> Vec<Retained<NSURL>> {
         let classes = NSArray::from_slice(&[NSURL::class()]);
-        let urls = unsafe { self.inner.readObjectsForClasses_options(&classes, None) }?;
-        let mut files = ClipboardFiles::default();
-        for url in urls
-            .iter()
+        let Some(urls) = (unsafe { self.inner.readObjectsForClasses_options(&classes, None) })
+        else {
+            return Vec::new();
+        };
+        urls.iter()
             .filter_map(|object| object.downcast::<NSURL>().ok())
-        {
-            if url.isFileURL() {
-                // A reference (`file:///.file/id=…`) to a file gone has no
-                // path: nothing is named.
-                if let Some(path) = url.filePathURL().and_then(|url| url.to_file_path()) {
-                    files.paths.push(path);
+            .collect()
+    }
+
+    /// The files on the pasteboard, as [`Pasteboard::files_of`] finds them,
+    /// on this thread.
+    #[cfg(test)]
+    pub fn read_files(&self) -> Option<ClipboardFiles> {
+        Self::files_of(self.read_urls())
+    }
+
+    /// The files `urls` name, each file URL's path, and what they name that
+    /// is no file (`others`, by its URL); `None` where they name nothing. A
+    /// reference, as Finder writes them (`file:///.file/id=…`), is followed
+    /// to its path, which asks the file system (on a network volume, its
+    /// server): never on the main thread. One to a file since deleted leads
+    /// nowhere, and is counted `gone`. A Mac's pasteboard says no cut: Finder
+    /// moves what it copied as it is pasted (Option held).
+    pub fn files_of(urls: Vec<Retained<NSURL>>) -> Option<ClipboardFiles> {
+        objc2::rc::autoreleasepool(|_| {
+            let mut files = ClipboardFiles::default();
+            for url in urls {
+                if url.isFileURL() {
+                    match url.filePathURL().and_then(|url| url.to_file_path()) {
+                        Some(path) => files.paths.push(path),
+                        None => files.gone += 1,
+                    }
+                } else if let Some(url) = url.absoluteString() {
+                    files.others.push(url.to_string());
                 }
-            } else if let Some(url) = url.absoluteString() {
-                files.others.push(url.to_string());
             }
-        }
-        (!files.paths.is_empty() || !files.others.is_empty()).then_some(files)
+            (!files.paths.is_empty() || !files.others.is_empty() || files.gone > 0).then_some(files)
+        })
     }
 
     fn read_image(&self, format: ImageFormat) -> Option<ClipboardItem> {
@@ -424,8 +444,7 @@ mod tests {
             pasteboard.read_files(),
             Some(ClipboardFiles {
                 paths: paths.clone(),
-                cut: false,
-                others: Vec::new(),
+                ..ClipboardFiles::default()
             })
         );
         // The applications that take text read the text, and gpui's own
@@ -454,11 +473,58 @@ mod tests {
         assert_eq!(
             pasteboard.read_files(),
             Some(ClipboardFiles {
-                paths: Vec::new(),
-                cut: false,
                 others: vec!["sftp://host/a".into()],
+                ..ClipboardFiles::default()
             })
         );
+    }
+
+    /// Finder's references, followed to their files off the main thread: one
+    /// to a file since deleted names nothing, and is counted gone.
+    #[test]
+    fn a_reference_to_a_file_gone_is_counted_gone() {
+        let folder = std::env::temp_dir().join(format!("gpui-pasteboard-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let (kept, gone) = (folder.join("kept file.txt"), folder.join("gone.txt"));
+        std::fs::write(&kept, "kept").unwrap();
+        std::fs::write(&gone, "gone").unwrap();
+        let reference =
+            |path: &std::path::Path| -> Retained<ProtocolObject<dyn NSPasteboardWriting>> {
+                let url = NSURL::from_file_path(path).expect("a file URL");
+                let reference = url.fileReferenceURL().expect("a reference");
+                assert!(reference.isFileReferenceURL());
+                ProtocolObject::from_retained(reference)
+            };
+        let references = [reference(&kept), reference(&gone)];
+        std::fs::remove_file(&gone).unwrap();
+        let pasteboard = Pasteboard::unique();
+        pasteboard.inner.clearContents();
+        pasteboard
+            .inner
+            .writeObjects(&NSArray::from_retained_slice(&references));
+        let urls = pasteboard.read_urls();
+        assert_eq!(urls.len(), 2);
+        let files = std::thread::spawn(move || Pasteboard::files_of(urls))
+            .join()
+            .unwrap();
+        assert_eq!(
+            files,
+            Some(ClipboardFiles {
+                paths: vec![std::fs::canonicalize(&kept).unwrap()],
+                gone: 1,
+                ..ClipboardFiles::default()
+            })
+        );
+        // Every reference to a file gone: files named, none there.
+        std::fs::remove_file(&kept).unwrap();
+        assert_eq!(
+            pasteboard.read_files(),
+            Some(ClipboardFiles {
+                gone: 2,
+                ..ClipboardFiles::default()
+            })
+        );
+        std::fs::remove_dir(&folder).unwrap();
     }
 
     #[test]

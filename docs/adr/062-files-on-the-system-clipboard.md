@@ -70,8 +70,10 @@ Status: accepted, 2026-10-16. Built on Linux (X11 and Wayland). Amended
 7. **Each system its own way** (amended 2026-12-11; until then macOS
    and Windows kept Skwir's own clipboard apart from the system's).
    Windows: Explorer's `CF_HDROP`, "Preferred DropEffect" a move for a
-   cut, and the paths as text, read on a worker, a cut where the drop
-   effect says a move (gpui patch 0099). macOS: Finder's items, a
+   cut, and the paths as text, read on a worker, each name once, a cut
+   where the drop effect says a move (gpui patch 0099); the files are
+   Skwir's while the window it put them there for owns the clipboard.
+   macOS: Finder's items, a
    `public.file-url` each, the first with the paths as text (0100). A Mac's
    pasteboard says no cut (Finder moves what it copied as it pastes,
    Option held): a cut in Skwir is pasted as a move by Skwir alone, while
@@ -79,7 +81,10 @@ Status: accepted, 2026-10-16. Built on Linux (X11 and Wayland). Amended
    tells no change of its pasteboard, so Skwir looks at it as it comes to
    the front, writes or reads it. A Mac reads it on the window's thread,
    where gpui reads text: AppKit does not say a pasteboard may be read
-   elsewhere, and Finder writes its URLs whole.
+   elsewhere, and Finder writes its URLs whole. What they name is found
+   on a worker: Finder's references are followed to their files there,
+   which asks the file system, and one to a file since deleted is said
+   gone (amended 2026-12-12).
 
 ## Consequences
 
