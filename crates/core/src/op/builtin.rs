@@ -1369,6 +1369,15 @@ pub fn keeps_no_trash(path: &Path) -> bool {
     crate::fs::reach::holding_entry(path).is_some_and(|remote| !remote.by_kernel())
 }
 
+/// Whether what the folder `folder` holds is on a volume that keeps no
+/// trash ([`keeps_no_trash`]): the folder's own link followed too
+/// (`fs::reach::holding`), as what is below `~/tablet`, a link into a
+/// tablet's mount, is the tablet's. Reads this machine's folders on the
+/// way, never the remote's: on a worker.
+pub fn keeps_no_trash_in(folder: &Path) -> bool {
+    crate::fs::reach::holding(folder).is_some_and(|remote| !remote.by_kernel())
+}
+
 /// What a step made at `path` is now (`state_of`, in hexadecimal), for
 /// its undo to tell later whether it changed: where its volume keeps no
 /// trash ([`keeps_no_trash`]), that undo removes it for good, only while

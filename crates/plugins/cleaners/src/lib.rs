@@ -310,14 +310,15 @@ fn made(
 }
 
 /// Refuse `folder` where what a cleaner finds cannot go to the trash:
-/// asked of the mount table, a link on the way followed (this machine's
-/// folders read, never the remote's: on a worker).
+/// asked of the mount table, the links on the way followed, the folder's
+/// own too (`~/tablet`, a link into a tablet's mount, holds the tablet's
+/// files; this machine's folders read, never the remote's: on a worker).
 ///
 /// # Errors
 /// A folder that keeps no trash, or one inside a trash.
 fn trashable(folder: &Path) -> anyhow::Result<()> {
     anyhow::ensure!(
-        !skwir_core::op::keeps_no_trash(folder),
+        !skwir_core::op::keeps_no_trash_in(folder),
         words!(
             cleaners_no_trash_there = "{ $folder } is in a network folder a program mounts, which keeps no trash: what a cleaner finds goes to the trash",
             folder = folder,

@@ -1126,6 +1126,10 @@ mod tests {
             !ctx.keeps_no_trash(&link),
             "the link itself is this machine's"
         );
+        // What the folder holds is the remote's: a cleaner asked of it
+        // is refused before it reads anything there.
+        assert!(super::super::keeps_no_trash_in(&link));
+        assert!(!super::super::keeps_no_trash_in(&src));
     }
 
     /// What a Replace settled when a copy's turn comes puts in the trash

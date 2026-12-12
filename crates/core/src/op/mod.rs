@@ -51,8 +51,8 @@ use crate::words::Words;
 pub use builtin::{
     Copy, CopyUndo, Delete, InTrash, Landed, Link, MadeBeside, Mkdir, Move, NewFile,
     RemoveEmptyFile, Rename, Restore, RestorePart, ReturnPart, Rmdir, Swap, Trash, Uncopy, Unlink,
-    Unmerge, Unmove, Untrash, Untrashed, in_trash, keeps_no_trash, made_state, made_stays,
-    parse_trash_info, register_builtin, remove_made, trash_info_of,
+    Unmerge, Unmove, Untrash, Untrashed, in_trash, keeps_no_trash, keeps_no_trash_in, made_state,
+    made_stays, parse_trash_info, register_builtin, remove_made, trash_info_of,
 };
 pub use context::{Cancelled, Gauge, Partly, StepContext, Unanswered, Unneeded};
 pub use entry_ref::{EntryArg, EntryRef, ResolveError};
