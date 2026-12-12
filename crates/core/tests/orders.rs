@@ -474,6 +474,71 @@ fn a_new_window_starts_in_the_order_the_last_was_left_in() {
     );
 }
 
+/// The next window takes what changed a pane's own order alone (ADR-130,
+/// 11, amended): a change a folder that remembers its order takes
+/// (ADR-132), the pane's own set aside meanwhile, leaves it as the last
+/// change of a pane's own made it, and so does one of the Folders pane
+/// (ADR-154), which lists no window's files; hidden files, the pane's
+/// own wherever it is, are noted.
+#[test]
+fn only_a_pane_s_own_order_changed_is_the_next_window_s() {
+    let dir = home_tempdir();
+    tree(dir.path());
+    let (sorted, plain) = (
+        dir.path().join("it's sorted"),
+        dir.path().join("plain folder"),
+    );
+    let app = app(dir.path());
+    let first = active(&app);
+    navigate(&app, &sorted);
+    run(&app, "remember_order", serde_json::json!({}));
+    let kept = || app.workspace.read().window_order_kept();
+    // The last change of a pane's own: largest first, in another window.
+    let (window, _, other) = app.open_window(Location::from_path(&plain)).unwrap();
+    run(
+        &app,
+        "sort",
+        serde_json::json!({ "pane": other, "key": "size", "ascending": false }),
+    );
+    let left = sort_of(&app, other);
+    assert_eq!((left.key, left.ascending), by_size());
+    assert_eq!(kept(), Some(left));
+
+    // The folder's, its pane's own (by name) set aside: not noted.
+    run(
+        &app,
+        "sort",
+        serde_json::json!({ "pane": first, "key": "modified" }),
+    );
+    run(
+        &app,
+        "group",
+        serde_json::json!({ "pane": first, "by": "kind" }),
+    );
+    assert_eq!(
+        remembered(&app, &sorted).map(|order| order.key),
+        Some(SortKey::Modified)
+    );
+    assert_eq!(kept(), Some(left), "the folder's order, not the pane's own");
+
+    // The tree's order is no window's.
+    let tree = app.show_folders(window, false).unwrap();
+    run(
+        &app,
+        "sort",
+        serde_json::json!({ "pane": tree, "key": "modified" }),
+    );
+    run(&app, "toggle_hidden", serde_json::json!({ "pane": tree }));
+    assert_eq!(kept(), Some(left), "the Folders pane's");
+
+    // Hidden files are the pane's own, in a folder that remembers too.
+    run(&app, "toggle_hidden", serde_json::json!({ "pane": first }));
+    let own = app.workspace.read().pane(first).unwrap().own_sort();
+    assert!(own.show_hidden);
+    assert_eq!(own.key, SortKey::Name, "the pane's own, set aside");
+    assert_eq!(kept(), Some(own));
+}
+
 /// A folder a dialog remembers, moved by another program while a pane
 /// shows it, takes along what the dialogs remember of it (ADR-145, 2),
 /// though no place remembers an order in the user's windows; a new folder

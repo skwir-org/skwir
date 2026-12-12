@@ -4958,14 +4958,36 @@ fn remembered_anew(ws: &mut crate::workspace::Workspace, pane: PaneId) -> bool {
     ws.remember_order(pane, &at, Some(order))
 }
 
+/// `pane`'s own order, as `start_order_anew` compares it: read before a
+/// command changes the pane's order.
+fn own_order(ws: &crate::workspace::Workspace, pane: PaneId) -> Option<crate::location::SortSpec> {
+    ws.pane(pane).map(crate::workspace::Pane::own_sort)
+}
+
 /// `pane`'s own order as it is now taken as the one the next window of
-/// its kind starts with: the next dialog where it is a dialog's (ADR-145),
+/// its kind starts with, where the command changed it (`before`, read
+/// with `own_order`): the next dialog where it is a dialog's (ADR-145),
 /// the user's next window where it is one of theirs (ADR-130, 11,
-/// amended). Whether that changed one. Under the caller's lock.
-fn start_order_anew(ws: &mut crate::workspace::Workspace, pane: PaneId) -> bool {
-    let Some(sort) = ws.pane(pane).map(crate::workspace::Pane::own_sort) else {
+/// amended). A change a place that remembers its order, or that asks its
+/// own (a search by meaning), took leaves the pane's own as it was, set
+/// aside: nothing is noted then. Nor is the Folders pane's (ADR-154),
+/// which lists no window's files. Whether that changed one. Under the
+/// caller's lock.
+fn start_order_anew(
+    ws: &mut crate::workspace::Workspace,
+    pane: PaneId,
+    before: Option<crate::location::SortSpec>,
+) -> bool {
+    let Some(sort) = ws
+        .pane(pane)
+        .filter(|p| !p.is_folders())
+        .map(crate::workspace::Pane::own_sort)
+    else {
         return false;
     };
+    if before == Some(sort) {
+        return false;
+    }
     if ws.is_dialogs(pane) {
         ws.set_dialog_order(sort)
     } else if ws.in_own_window(pane) {
@@ -6033,6 +6055,7 @@ mod builtin {
             |a, app| {
                 let pane = app.pane_or_active(a.pane);
                 let mut ws = app.workspace.write();
+                let own = own_order(&ws, pane);
                 let p = ws.pane_mut(pane).ok_or_else(no_pane)?;
                 let before = p.sort;
                 if let Some(k) = a.key {
@@ -6066,7 +6089,7 @@ mod builtin {
                     }
                 }
                 let remembered = remembered_anew(&mut ws, pane);
-                let started = start_order_anew(&mut ws, pane);
+                let started = start_order_anew(&mut ws, pane, own);
                 drop(ws);
                 if remembered {
                     crate::orders::save(app);
@@ -6107,6 +6130,7 @@ mod builtin {
             |a, app| {
                 let pane = app.pane_or_active(a.pane);
                 let mut ws = app.workspace.write();
+                let own = own_order(&ws, pane);
                 let p = ws
                     .pane_mut(pane)
                     .ok_or_else(no_pane)?;
@@ -6126,7 +6150,7 @@ mod builtin {
                 }
                 let regrouped = p.sort.group_key() != before.group_key();
                 let remembered = remembered_anew(&mut ws, pane);
-                let started = start_order_anew(&mut ws, pane);
+                let started = start_order_anew(&mut ws, pane, own);
                 drop(ws);
                 if remembered {
                     crate::orders::save(app);
@@ -6297,10 +6321,11 @@ mod builtin {
             |a, app| {
                 let pane = app.pane_or_active(a.pane);
                 let mut ws = app.workspace.write();
+                let own = own_order(&ws, pane);
                 if let Some(p) = ws.pane_mut(pane) {
                     p.set_show_hidden(!p.sort.show_hidden);
                 }
-                let started = start_order_anew(&mut ws, pane);
+                let started = start_order_anew(&mut ws, pane, own);
                 drop(ws);
                 if started {
                     crate::orders::save_start_orders(app);
@@ -6327,6 +6352,7 @@ mod builtin {
             |a, app| {
                 let pane = app.pane_or_active(a.pane);
                 let mut ws = app.workspace.write();
+                let own = own_order(&ws, pane);
                 if let Some(p) = ws.pane_mut(pane)
                     && !p.sort.show_hidden
                 {
@@ -6335,7 +6361,7 @@ mod builtin {
                 // In a dialog, its hidden files the next dialog's, as
                 // `toggle_hidden` keeps them (ADR-145); the companions'
                 // setting stays the user's one, in every window.
-                let started = start_order_anew(&mut ws, pane);
+                let started = start_order_anew(&mut ws, pane, own);
                 drop(ws);
                 if started {
                     crate::orders::save_start_orders(app);
