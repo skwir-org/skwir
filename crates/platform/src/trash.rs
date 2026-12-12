@@ -234,24 +234,22 @@ fn top_of(trash: &Path) -> Option<&Path> {
     }
 }
 
-/// What its trash says of the item `file` (in a trash's `files`, or a
-/// Recycle Bin's `$R` item): its record alone read, the trash's others
-/// left unread. `None` for a file that is no item of a trash, or whose
-/// record says nothing of it. Reads the record: call it from a worker.
-/// Reading several, a [`Reading`] reads each trash's records once.
-pub fn item(file: &Path, calendar: &Calendar) -> Option<Trashed> {
-    Reading::default().item(file, calendar)
-}
-
 /// Items of the trashes read one after another: Finder's records of a
-/// Mac's trash, one file for all its items, read once a trash.
+/// Mac's trash, one file for all its items, read once a trash. The one
+/// way to read an item: a caller reading several keeps one for them all,
+/// or each item would read its trash's records again (a review of ten
+/// thousand items read them ten thousand times).
 #[derive(Default)]
 pub struct Reading {
     finders: std::collections::HashMap<PathBuf, skwir_core::op::mac_trash::Records>,
 }
 
 impl Reading {
-    /// What its trash says of the item `file`, as [`item`] says.
+    /// What its trash says of the item `file` (in a trash's `files`, a
+    /// Recycle Bin's `$R` item, a Mac's trash): its record alone read, the
+    /// trash's others left unread (but Finder's, read once a trash).
+    /// `None` for a file that is no item of a trash, or whose record says
+    /// nothing of it. Reads the record: call it from a worker.
     pub fn item(&mut self, file: &Path, calendar: &Calendar) -> Option<Trashed> {
         use skwir_core::op::mac_trash;
         use skwir_core::op::records::{self, Deleted};

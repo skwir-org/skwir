@@ -1135,8 +1135,9 @@ fn chosen(app: &App, pane: Option<PaneId>, ids: Vec<EntryId>) -> Vec<EntryRef> {
 /// alone, where that folder was.
 /// `trashed` is what the trash says of the item `entry` is in: what the
 /// plugin read (`State::item_at`), or for an entry named by path, what
-/// its trash says now (`read_item`). `None` for what is not in the trash;
-/// `Unknown` for an item of a Mac's that nothing says the origin of.
+/// its trash says now (`trash::Reading`). `None` for what is not in the
+/// trash; `Unknown` for an item of a Mac's that nothing says the origin
+/// of.
 fn restore_step(
     entry: EntryRef,
     trashed: impl FnOnce(&Path) -> Option<Trashed>,
@@ -1211,11 +1212,6 @@ fn mac_note(locked: usize, others: usize) -> Option<Words> {
     }
 }
 
-/// What its trash says of the item `file`, read from its record.
-fn read_item(file: &Path) -> Option<Trashed> {
-    skwir_platform::trash::item(file, &Calendar::system())
-}
-
 fn register_commands(app: &App, trashes: &Trashes) {
     // A Mac's alone: elsewhere no system asks a program for access to it.
     #[cfg(target_os = "macos")]
@@ -1275,10 +1271,15 @@ fn register_commands(app: &App, trashes: &Trashes) {
             let found: Vec<Result<Box<dyn Operation>, Unknown>> = if named {
                 // Named by whoever asked, on their thread: the trash is
                 // read, which the plugin may not have done yet (`skwir
-                // cmd` runs a skwir just started).
+                // cmd` runs a skwir just started), each trash's records
+                // once for all its items.
+                let (mut reading, calendar) =
+                    (skwir_platform::trash::Reading::default(), Calendar::system());
                 skwir_core::op::EntryArg::refs(a.entries)?
                     .into_iter()
-                    .filter_map(|entry| restore_step(entry, read_item))
+                    .filter_map(|entry| {
+                        restore_step(entry, |item| reading.item(item, &calendar))
+                    })
                     .collect()
             } else {
                 let refs = chosen(app, a.pane, a.ids);

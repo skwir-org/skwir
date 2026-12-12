@@ -627,8 +627,10 @@ fn read(
     send: impl Fn(Found),
 ) {
     let calendar = Calendar::system();
-    // An emptied trash's items are all in one folder, opened once.
+    // An emptied trash's items are all in one folder, opened once, and
+    // its records (a Mac's, Finder's one file for all) read once.
     let mut statter = skwir_core::fs::Statter::default();
+    let mut reading = skwir_platform::trash::Reading::default();
     let mut facts = Vec::new();
     let mut last = Instant::now();
     // What is counted: each path, then its companions; for each root the
@@ -684,7 +686,7 @@ fn read(
             Facts {
                 kind,
                 picture,
-                from: skwir_platform::trash::item(path, &calendar).and_then(|t| t.original),
+                from: reading.item(path, &calendar).and_then(|t| t.original),
                 companions: found,
             },
         ));
