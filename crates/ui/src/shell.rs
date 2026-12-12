@@ -2031,6 +2031,50 @@ impl Shell {
                 }
             },
         );
+        Self::then_answered(rx, then, window, cx);
+    }
+
+    /// [`Shell::off_thread`] in the lane of the remote holding the entry at
+    /// `path`, a link on its way followed (`~/tablet/a.jpg`,
+    /// `Scheduler::spawn_holding`, which names it on a worker): for work
+    /// that reads what a path names, which a link may lead to a server,
+    /// where `lane_of`, by the path's text alone, would read it in the
+    /// shared lane.
+    pub fn off_thread_holding<T: Send + 'static>(
+        &self,
+        path: Option<std::path::PathBuf>,
+        label: &'static str,
+        work: impl FnOnce() -> T + Send + 'static,
+        then: impl FnOnce(&mut Shell, T, &mut Window, &mut Context<Shell>) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let cancel = self.app.lifetime().child();
+        let (tx, rx) = flume::bounded(1);
+        let stopped = cancel.clone();
+        self.app.scheduler.spawn_holding(
+            path,
+            skwir_core::scheduler::Priority::Visible,
+            label,
+            cancel,
+            move |_| {
+                let answer = work();
+                if !stopped.is_cancelled() {
+                    let _ = tx.send(answer);
+                }
+            },
+        );
+        Self::then_answered(rx, then, window, cx);
+    }
+
+    /// Hand what a job off the window's thread answers on `rx` to `then`,
+    /// on the window's thread; nothing where it ends unanswered.
+    fn then_answered<T: Send + 'static>(
+        rx: flume::Receiver<T>,
+        then: impl FnOnce(&mut Shell, T, &mut Window, &mut Context<Shell>) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(result) = rx.recv_async().await {
                 this.update_in(cx, |shell, window, cx| then(shell, result, window, cx))

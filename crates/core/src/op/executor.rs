@@ -37,7 +37,7 @@ use super::footprint::{Footprint, Kept};
 use super::{Cancelled, Change, Operation, Plan, PlanId, StepContext, StepStatus};
 use crate::cancel::CancelToken;
 use crate::registry::Contributions;
-use crate::scheduler::{Priority, Scheduler};
+use crate::scheduler::{Lane as WorkLane, Priority, Scheduler};
 use crate::words::Words;
 use crate::workspace::PaneId;
 
@@ -1845,39 +1845,76 @@ impl Drop for Ended<'_> {
 
 /// Run `job` in the lane of what `plan`'s first step reads, where what its
 /// items are made from is read (ADR-077), a link on the way followed
-/// (`~/tablet`): told from memory where the path's text names a remote;
-/// else named first by a job of the shared lane, which reads this
-/// machine's folders alone (`fs::reach::holding_entry`), and moved to the
-/// lane of the remote a link leads into. Nothing is read on the caller's
-/// thread, which may be the window's.
+/// (`~/tablet`, `Scheduler::spawn_holding`), handing it that lane. What
+/// the job reads of other remotes it reads in theirs ([`by_lane`]).
 fn spawn_reading(
     scheduler: &Scheduler,
     plan: &Plan,
     reads: CancelToken,
-    job: impl FnOnce() + Send + 'static,
+    job: impl FnOnce(WorkLane) + Send + 'static,
 ) {
     let subject = plan.steps.first().and_then(|step| {
         step.asked_of()
             .map(Path::to_path_buf)
             .or_else(|| step.describe().subject().map(Path::to_path_buf))
     });
-    if let Some(remote) = subject.as_deref().and_then(crate::fs::reach::of) {
-        scheduler.spawn_in(remote.lane(), Priority::Visible, "op.arriving", reads, job);
-        return;
+    scheduler.spawn_holding(subject, Priority::Visible, "op.arriving", reads, job);
+}
+
+/// `sources` split by the lane each is read in: its remote's, a link on
+/// its way followed (each folder named once in `met`), else this
+/// machine's. Those of `here` (the lane the caller runs in) and this
+/// machine's are read where the caller is; the others, each remote's in
+/// its own lane ([`read_elsewhere`]): sources on two servers are never
+/// read in one's lane, where the other stopping would hold it.
+fn by_lane(
+    sources: Vec<PathBuf>,
+    here: WorkLane,
+    met: &crate::fs::reach::Met,
+) -> (Vec<PathBuf>, Vec<(WorkLane, Vec<PathBuf>)>) {
+    let mut mine = Vec::new();
+    let mut elsewhere: Vec<(WorkLane, Vec<PathBuf>)> = Vec::new();
+    let mut at: HashMap<WorkLane, usize> = HashMap::new();
+    for source in sources {
+        let lane = met
+            .remote_holding(&source)
+            .map_or(WorkLane::SHARED, |remote| remote.lane());
+        if lane == here || lane == WorkLane::SHARED {
+            mine.push(source);
+            continue;
+        }
+        let n = *at.entry(lane).or_insert_with(|| {
+            elsewhere.push((lane, Vec::new()));
+            elsewhere.len() - 1
+        });
+        elsewhere[n].1.push(source);
     }
-    let (again, token) = (scheduler.clone(), reads.clone());
-    scheduler.spawn_in(
-        crate::scheduler::Lane::SHARED,
-        Priority::Visible,
-        "op.arriving",
-        reads,
-        move || match subject.as_deref().and_then(crate::fs::reach::holding_entry) {
-            Some(remote) => {
-                again.spawn_in(remote.lane(), Priority::Visible, "op.arriving", token, job);
-            }
-            None => job(),
-        },
-    );
+    (mine, elsewhere)
+}
+
+/// Read `elsewhere`'s sources each in its lane ([`by_lane`]), until
+/// `reads` is cancelled, each lane's handed to `got` as it is read.
+fn read_elsewhere(
+    scheduler: &Scheduler,
+    elsewhere: Vec<(WorkLane, Vec<PathBuf>)>,
+    read: &Reader,
+    reads: &CancelToken,
+    got: impl Fn(&HashMap<PathBuf, crate::entry::Entry>) + Clone + Send + 'static,
+) {
+    for (lane, sources) in elsewhere {
+        let (read, reads_here, got) = (Arc::clone(read), reads.clone(), got.clone());
+        scheduler.spawn_in(
+            lane,
+            Priority::Visible,
+            "op.arriving",
+            reads.clone(),
+            move || {
+                if let Some(read) = read_sources(&sources, &read, &reads_here) {
+                    got(&read);
+                }
+            },
+        );
+    }
 }
 
 /// `sources`, each read by `read` (ADR-135), until `reads` is cancelled
@@ -3552,8 +3589,10 @@ impl Executor {
             return;
         };
         let reading = Arc::clone(&plan);
-        spawn_reading(&self.scheduler, &reading, reads.clone(), move || {
-            let arrivals = super::arriving::arrivals_of(&plan, false, asked, &HashMap::new());
+        spawn_reading(&self.scheduler, &reading, reads.clone(), move |lane| {
+            // The folders it meets, each named once here, on a worker.
+            let met = crate::fs::reach::Met::default();
+            let arrivals = super::arriving::arrivals_of(&plan, false, asked, &HashMap::new(), &met);
             if arrivals.is_empty() {
                 return;
             }
@@ -3563,7 +3602,8 @@ impl Executor {
             else {
                 return;
             };
-            let Some(got) = read_sources(&sources, &read, &reads) else {
+            let (here, elsewhere) = by_lane(sources, lane, &met);
+            let Some(got) = read_sources(&here, &read, &reads) else {
                 return;
             };
             let at = super::arriving::asked_at(asked);
@@ -3572,6 +3612,14 @@ impl Executor {
             if this.arriving.fill(plan.id, arrivals, false) || this.arriving.read(plan.id, &got) {
                 this.wake();
             }
+            // What other remotes hold, read in their lanes once its items
+            // are kept, each told to them as it comes.
+            let (id, told) = (plan.id, Arc::clone(&this));
+            read_elsewhere(&this.scheduler, elsewhere, &read, &reads, move |got| {
+                if told.arriving.read(id, got) {
+                    told.wake();
+                }
+            });
         });
     }
 
@@ -3579,11 +3627,11 @@ impl Executor {
     /// settled (ADR-135): each item by its own steps, what was read as it
     /// was asked kept, shared; what was not, its name alone until read on
     /// a worker, never here: the plan's thread goes on to its steps.
-    fn arrivals_run(&self, plan: &Plan) {
+    fn arrivals_run(&self, plan: &Plan, met: &Arc<crate::fs::reach::Met>) {
         let Some((asked, known)) = self.arriving.known(plan.id) else {
             return;
         };
-        let arrivals = super::arriving::arrivals_of(plan, true, asked, &known);
+        let arrivals = super::arriving::arrivals_of(plan, true, asked, &known, met);
         let unread = super::arriving::unread(&arrivals);
         let at = super::arriving::asked_at(asked);
         let arrivals = super::arriving::with_read(arrivals, &HashMap::new(), at);
@@ -3599,9 +3647,17 @@ impl Executor {
         let Some(this) = self.me.upgrade() else {
             return;
         };
-        let (read, id) = (self.reader(), plan.id);
-        spawn_reading(&self.scheduler, plan, reads.clone(), move || {
-            if let Some(got) = read_sources(&sources, &read, &reads)
+        let (read, id, met) = (self.reader(), plan.id, Arc::clone(met));
+        spawn_reading(&self.scheduler, plan, reads.clone(), move |lane| {
+            // Other remotes' first, in their lanes: its items are kept.
+            let (here, elsewhere) = by_lane(sources, lane, &met);
+            let told = Arc::clone(&this);
+            read_elsewhere(&this.scheduler, elsewhere, &read, &reads, move |got| {
+                if told.arriving.read(id, got) {
+                    told.wake();
+                }
+            });
+            if let Some(got) = read_sources(&here, &read, &reads)
                 && this.arriving.read(id, &got)
             {
                 this.wake();
@@ -4540,8 +4596,9 @@ impl Executor {
         waits: &Waits,
         shown: Shown<'_>,
     ) -> ExecResult {
-        // What it brings, as it will be done.
-        self.arrivals_run(plan);
+        // What it brings, as it will be done, its folders named once for
+        // it and its steps alike.
+        self.arrivals_run(plan, &shown.met);
         let Run {
             seq,
             first,
@@ -4963,9 +5020,9 @@ impl Executor {
         // What it brings back into folders (an undo of a move, of a move to
         // the Trash), as its run's (ADR-135), let go of as it ends.
         self.arriving.asked(id, cancel);
-        self.arrivals_run(&run);
-        let _brought = Brought(self, id);
         let shown = self.show(seq, &run, cancel, direction.into(), touched.is_heavy());
+        self.arrivals_run(&run, &shown.met);
+        let _brought = Brought(self, id);
         let ran = Ran {
             origin: id,
             partial: None,
@@ -5422,8 +5479,9 @@ impl Executor {
             // it during the plan may have kept what it held then.
             let transfers = ctx.transfers().map(super::transfer::Transfers::all);
             for folder in &beside {
+                let handed = ctx.as_listed(folder);
                 for transfer in transfers.iter().flatten() {
-                    if transfer.show(folder) {
+                    if transfer.show(&handed) {
                         break;
                     }
                 }
@@ -8403,6 +8461,44 @@ mod tests {
     /// A plan stopped on a server it reached through a link (`~/tablet`)
     /// waits for that server as one named by its own path does, and goes
     /// on by itself once it answers (ADR-080, 9; ADR-083 amended).
+    /// What a plan brings from two servers, one reached through a link,
+    /// is read each in its own lane: never one's in the other's, where
+    /// the other stopping would hold it; this machine's where the reading
+    /// runs.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn what_a_plan_brings_from_two_servers_is_read_in_each_ones_lane() {
+        let base = dirs::home_dir().unwrap().join(".cache/skwir-tests");
+        std::fs::create_dir_all(&base).unwrap();
+        let tmp = tempfile::Builder::new()
+            .prefix("t-")
+            .tempdir_in(base)
+            .unwrap();
+        let root = crate::os_path::canonical(tmp.path()).unwrap();
+        let (first, second, here) = (root.join("first"), root.join("second"), root.join("here"));
+        for folder in [&first, &second, &here] {
+            std::fs::create_dir(folder).unwrap();
+        }
+        let tablet = root.join("tablet");
+        std::os::unix::fs::symlink(&second, &tablet).unwrap();
+        crate::fs::reach::pretend_remote(&first);
+        crate::fs::reach::pretend_remote(&second);
+        let lane_of = |point: &Path| crate::fs::reach::of(point).unwrap().lane();
+        let sources = vec![
+            first.join("a.jpg"),
+            tablet.join("b.jpg"),
+            here.join("c.jpg"),
+            first.join("d.jpg"),
+        ];
+        let met = crate::fs::reach::Met::default();
+        let (mine, elsewhere) = super::by_lane(sources, lane_of(&first), &met);
+        assert_eq!(
+            mine,
+            [first.join("a.jpg"), here.join("c.jpg"), first.join("d.jpg")]
+        );
+        assert_eq!(elsewhere, [(lane_of(&second), vec![tablet.join("b.jpg")])]);
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn a_plan_stopped_through_a_link_waits_for_its_server() {

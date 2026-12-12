@@ -2022,10 +2022,7 @@ impl StepContext {
     /// The entry at `path` named as the mount table names its folder
     /// ([`Self::as_listed`]), its own name as it is.
     pub(super) fn entry_as_listed(&self, path: &Path) -> PathBuf {
-        match (path.parent(), path.file_name()) {
-            (Some(folder), Some(name)) => self.as_listed(folder).join(name),
-            _ => path.to_path_buf(),
-        }
+        self.met.listed_entry(path)
     }
 
     /// Whether the volume of the entry at `path` keeps no trash Skwir may

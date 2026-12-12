@@ -362,20 +362,31 @@ pub(super) fn asked_at(asked: Instant) -> SystemTime {
 }
 
 /// The arrivals of `plan`, asked at `asked`: their steps among its own when
-/// `runs` (the plan as it runs), else none yet. Nothing is read: what each
+/// `runs` (the plan as it runs), else none yet. No file is read: what each
 /// is made from is taken from `known` (what its plan was asked as, read),
 /// sharing its entry where it lands as asked, else it is its name alone
 /// until read ([`Index::read`]). A copy, and a move to another volume (as
 /// the mount table in memory says the volumes of what it is made from and
-/// of its folder), are made anew.
+/// of its folder, each folder named as the table names it in `met`, a
+/// link on the way followed: a move into `~/stick`, a link to a drive,
+/// goes to another), are made anew. Naming them reads this machine's
+/// folders, never a remote's: on a worker or the plan's thread, whose
+/// steps name them in the same `met`.
 pub(super) fn arrivals_of(
     plan: &Plan,
     runs: bool,
     asked: Instant,
     known: &HashMap<PathBuf, Arc<Arrival>>,
+    met: &crate::fs::reach::Met,
 ) -> Vec<Arrival> {
     let at = asked_at(asked);
     let mut volumes: HashMap<PathBuf, Option<PathBuf>> = HashMap::new();
+    let mut volume_of = |folder: &Path| {
+        volumes
+            .entry(folder.to_path_buf())
+            .or_insert_with(|| crate::fs::reach::volume_of(&met.listed(folder)))
+            .clone()
+    };
     items_of(plan)
         .into_iter()
         .filter_map(|item| {
@@ -383,11 +394,9 @@ pub(super) fn arrivals_of(
             let name = item.placed.file_name()?.to_os_string();
             let anew = item.copied
                 || item.from.as_deref().is_some_and(|from| {
-                    let into = volumes
-                        .entry(folder.clone())
-                        .or_insert_with(|| crate::fs::reach::volume_of(&folder))
-                        .clone();
-                    crate::fs::reach::volume_of(from) != into
+                    // A link moved is its folder's, whatever it leads to.
+                    let from = from.parent().map(&mut volume_of);
+                    from.is_some_and(|from| from != volume_of(&folder))
                 });
             let was = item
                 .from
@@ -793,7 +802,8 @@ mod tests {
     #[test]
     fn what_a_restore_brings_is_read_from_its_item_in_the_trash() {
         let plan = Plan::with_steps(Words::as_written("restore"), vec![Box::new(PutBack)]);
-        let arrivals = arrivals_of(&plan, false, Instant::now(), &HashMap::new());
+        let met = crate::fs::reach::Met::default();
+        let arrivals = arrivals_of(&plan, false, Instant::now(), &HashMap::new(), &met);
         assert_eq!(arrivals.len(), 1);
         assert_eq!(arrivals[0].name, "it's back");
         assert_eq!(
@@ -805,6 +815,45 @@ mod tests {
             unread(&arrivals),
             [PathBuf::from("/home/me/.Trash/files/it's back")]
         );
+    }
+
+    /// A move into `~/stick`, a link to another volume (a remote here),
+    /// goes there: what it brings is made anew, as a copy's, the folder's
+    /// volume named as the mount table names it; a move between this
+    /// machine's folders is a rename.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_move_through_a_link_to_another_volume_is_made_anew() {
+        let base = dirs::home_dir().unwrap().join(".cache/skwir-tests");
+        std::fs::create_dir_all(&base).unwrap();
+        let tmp = tempfile::Builder::new()
+            .prefix("t-")
+            .tempdir_in(base)
+            .unwrap();
+        let root = crate::os_path::canonical(tmp.path()).unwrap();
+        let (here, there, mounted) = (root.join("here"), root.join("there"), root.join("mounted"));
+        for folder in [&here, &there, &mounted] {
+            std::fs::create_dir(folder).unwrap();
+        }
+        let stick = root.join("stick");
+        std::os::unix::fs::symlink(&mounted, &stick).unwrap();
+        crate::fs::reach::pretend_remote(&mounted);
+        let file = here.join("it's here.txt");
+        std::fs::write(&file, "here").unwrap();
+        let moved = |into: &Path| {
+            let step = super::super::Move::new(
+                super::super::EntryRef::from_path(&file).unwrap(),
+                into.to_path_buf(),
+            );
+            let plan = Plan::with_steps(Words::as_written("move"), vec![Box::new(step)]);
+            let met = crate::fs::reach::Met::default();
+            let arrivals = arrivals_of(&plan, false, Instant::now(), &HashMap::new(), &met);
+            assert_eq!(arrivals.len(), 1);
+            assert_eq!(arrivals[0].folder, into);
+            arrivals[0].anew
+        };
+        assert!(moved(&stick), "through the link, to another volume");
+        assert!(!moved(&there), "within this machine's");
     }
 
     /// Taken by a batch, an item copies with it: by its own bytes where

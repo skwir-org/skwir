@@ -517,7 +517,8 @@ pub struct ReviewFocus {
 
 impl Shell {
     /// Queue proposals and dry-run each on a worker, in the lane of what
-    /// its first step names (a proposal's steps lie together).
+    /// its first step names (a proposal's steps lie together), a link on
+    /// the way followed (`Shell::off_thread_holding`).
     pub fn add_reviews(&mut self, plans: Vec<Plan>, window: &mut Window, cx: &mut Context<Self>) {
         for plan in plans {
             let id = plan.id;
@@ -526,16 +527,17 @@ impl Shell {
             // Its first step's path, read nowhere: a move out of the
             // trash says where it goes only once its item's records are
             // read, which is no work for the window's thread.
-            let lane = match plan.steps.first() {
-                Some(step) => match step.asked_of() {
-                    Some(path) => crate::shell::lane_of([path]),
-                    None => crate::shell::lane_of(step.describe().paths()),
-                },
-                None => crate::shell::lane_of(std::iter::empty::<&std::path::Path>()),
-            };
+            let first = plan.steps.first().and_then(|step| match step.asked_of() {
+                Some(path) => Some(path.to_path_buf()),
+                None => step
+                    .describe()
+                    .paths()
+                    .next()
+                    .map(std::path::Path::to_path_buf),
+            });
             self.reviews.push_back(Review::Plan { plan, diff: None });
-            self.off_thread(
-                lane,
+            self.off_thread_holding(
+                first,
                 "review-diff",
                 move || {
                     let marks = Marks::of(&dry);

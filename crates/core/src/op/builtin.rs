@@ -1029,9 +1029,10 @@ fn move_entry(
             let dest_dir = dest_dir.to_path_buf();
             if let Some(copied_as) = batched
                 && !through
-                && src
-                    .parent()
-                    .is_some_and(|folder| ctx.transfers().is_some_and(|t| t.remove_in(folder)))
+                && src.parent().is_some_and(|folder| {
+                    ctx.transfers()
+                        .is_some_and(|t| t.remove_in(&ctx.as_listed(folder)))
+                })
             {
                 // Copied by a batch from a remote whose mount removes its
                 // originals one at a time, where a transfer removes them

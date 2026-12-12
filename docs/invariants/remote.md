@@ -53,7 +53,13 @@ ADR-077 (which revises ADR-021).
   `latest::Latest::ask` take the lane first, with no default, so every
   caller names one: `reach::lane(path)`, `shell::lane_of(paths)` (the
   first's), `Shell::pane_lane(pane)` (what the pane shows), or
-  `Lane::SHARED` for work that reads nothing a remote holds. A lane runs at most `LANE_RUNS` jobs at once, and always one
+  `Lane::SHARED` for work that reads nothing a remote holds. A path's
+  text names no remote a link on its way leads into (`~/tablet/a.jpg`):
+  work on an entry asked by path alone, not a folder shown, goes by
+  `Scheduler::spawn_holding(path, …)` (the window's,
+  `Shell::off_thread_holding`), which names the link on a worker of the
+  shared lane and moves the job to the remote's (a plan's proposal,
+  its review's dry run, what it brings). A lane runs at most `LANE_RUNS` jobs at once, and always one
   fewer than the pool's workers; the rest wait their turn without
   holding a worker (cancelled ones are let go of as more park, and with
   the pool). A remote that stops answering holds its own jobs, never the

@@ -992,6 +992,44 @@ fn copies_and_moves_to_and_from_an_sftp_server_go_through_rsync_in_batches() {
         same_tree(e, &down.join(e.file_name().unwrap()));
     }
 
+    // Through `tablet`, a link to the mounted folder: rsync still, down
+    // and up, handed each folder as the mount table names it, which it
+    // tells the server by (ADR-083 amended), where Skwir's own copy went.
+    let tablet = base.join("tablet");
+    std::os::unix::fs::symlink(&into, &tablet).unwrap();
+    let through = base.join("through");
+    std::fs::create_dir(&through).unwrap();
+    let there: Vec<PathBuf> = entries
+        .iter()
+        .map(|e| tablet.join(e.file_name().unwrap()))
+        .collect();
+    let made = sshfs.rsync().made();
+    let back = app
+        .executor
+        .execute_blocking(&copies(&there, &through), app.lifetime());
+    assert!(back.error.is_none(), "{:?}", back.error);
+    assert_eq!(back.applied, entries.len());
+    assert_eq!(sshfs.rsync().made(), made + 2, "down through the link");
+    for e in &entries {
+        same_tree(e, &through.join(e.file_name().unwrap()));
+    }
+    let up_through = tablet.join("up through");
+    std::fs::create_dir(&up_through).unwrap();
+    let up = app
+        .executor
+        .execute_blocking(&copies(&entries, &up_through), app.lifetime());
+    assert!(up.error.is_none(), "{:?}", up.error);
+    assert_eq!(up.applied, entries.len());
+    assert_eq!(sshfs.rsync().made(), made + 4, "up through the link");
+    for e in &entries {
+        same_tree(
+            e,
+            &served
+                .join("it's a folder/up through")
+                .join(e.file_name().unwrap()),
+        );
+    }
+
     // Moved up: copied as copies are, the originals removed after; and
     // back down by Undo, the same way.
     let moved_into = mounted.join("moved here");
@@ -1011,7 +1049,7 @@ fn copies_and_moves_to_and_from_an_sftp_server_go_through_rsync_in_batches() {
         .executor
         .execute_blocking(&moves(&here, &moved_into), app.lifetime());
     assert!(moved.error.is_none(), "{:?}", moved.error);
-    assert_eq!(sshfs.rsync().made(), 6, "moved as copied, by rsync");
+    assert_eq!(sshfs.rsync().made(), 10, "moved as copied, by rsync");
     assert_eq!(
         std::fs::read_dir(&down).unwrap().count(),
         0,
@@ -1034,7 +1072,7 @@ fn copies_and_moves_to_and_from_an_sftp_server_go_through_rsync_in_batches() {
     // the folder's tree renamed aside first.
     let undone = app.executor.undo_blocking(app.lifetime()).unwrap();
     assert!(undone.error.is_none(), "{:?}", undone.error);
-    assert_eq!(sshfs.rsync().made(), 8, "moved back by rsync too");
+    assert_eq!(sshfs.rsync().made(), 12, "moved back by rsync too");
     assert_eq!(sshfs.rsync().removed(), 1, "the originals removed by rsync");
     assert_eq!(
         std::fs::read_dir(served.join("moved here"))

@@ -557,6 +557,46 @@ impl Scheduler {
         push(&self.inner, lane, priority, label, cancel, job);
     }
 
+    /// Run `job` in the lane of the remote holding the entry at `path`
+    /// (`fs::reach::holding_entry`: a link on its way followed,
+    /// `~/tablet/a.jpg`), the shared one where none does or no path is
+    /// named, handing it that lane. Told from memory where the path's text
+    /// names a remote; else named first by a job of the shared lane, which
+    /// reads this machine's folders alone, and moved to the lane of the
+    /// remote a link leads into. Nothing is read on the caller's thread,
+    /// which may be the window's: what reads an entry a link may lead to
+    /// a server is queued so, never in the lane its path's text names.
+    pub fn spawn_holding(
+        &self,
+        path: Option<std::path::PathBuf>,
+        priority: Priority,
+        label: &'static str,
+        cancel: CancelToken,
+        job: impl FnOnce(Lane) + Send + 'static,
+    ) {
+        let Some(path) = path else {
+            self.spawn_in(Lane::SHARED, priority, label, cancel, move || {
+                job(Lane::SHARED);
+            });
+            return;
+        };
+        if let Some(remote) = crate::fs::reach::of(&path) {
+            let lane = remote.lane();
+            self.spawn_in(lane, priority, label, cancel, move || job(lane));
+            return;
+        }
+        let (again, token) = (self.clone(), cancel.clone());
+        self.spawn_in(Lane::SHARED, priority, label, cancel, move || {
+            match crate::fs::reach::holding_entry(&path) {
+                Some(remote) => {
+                    let lane = remote.lane();
+                    again.spawn_in(lane, priority, label, token, move || job(lane));
+                }
+                None => job(Lane::SHARED),
+            }
+        });
+    }
+
     /// Number of tasks waiting to run, their lane's turn included.
     pub fn pending(&self) -> usize {
         self.inner.queue.lock().waiting_jobs()

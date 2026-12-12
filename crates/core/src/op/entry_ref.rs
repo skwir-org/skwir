@@ -91,16 +91,22 @@ fn name_of(path: &Path) -> crate::words::Name {
     ))
 }
 
-/// Whether `path` is on a remote whose program makes its inode numbers up
-/// (a FUSE one: sshfs, rclone, GVfs), asked of the mount table in memory.
-fn made_up(path: &Path) -> bool {
-    crate::fs::reach::of(path).is_some_and(|remote| !remote.by_kernel())
+/// Whether the file at `path`, stat-ed as `id`, is on a remote whose
+/// program makes its inode numbers up (a FUSE one: sshfs, rclone, GVfs),
+/// asked of the mount table in memory: by the path's text, else by the
+/// device its stat names, which tells one reached through a link
+/// (`fs::reach::of_device`; Linux's and a Mac's table name it).
+fn made_up(path: &Path, id: FileId) -> bool {
+    crate::fs::reach::of(path)
+        .or_else(|| crate::fs::reach::of_device(id.dev))
+        .is_some_and(|remote| !remote.by_kernel())
 }
 
 /// Whether the numbers `known` and `found` were made up by a mount's
-/// program (`FileId::lasts`), or `path` is on a remote whose are.
+/// program (`FileId::lasts`), or the file at `path`, found as `found`, is
+/// on a remote whose are.
 fn numbers_made_up(known: FileId, found: FileId, path: &Path) -> bool {
-    !known.lasts() || !found.lasts() || made_up(path)
+    !known.lasts() || !found.lasts() || made_up(path, found)
 }
 
 impl EntryRef {
@@ -195,7 +201,7 @@ impl EntryRef {
     /// looked up, again once the kernel let go of one and from the start
     /// when mounted again, so the number may be another file's (ADR-077).
     fn may_follow(&self) -> bool {
-        self.only_name && self.id.lasts() && !made_up(&self.path)
+        self.only_name && self.id.lasts() && !made_up(&self.path, self.id)
     }
 
     /// The file's new name in the hint's folder, when that can be told

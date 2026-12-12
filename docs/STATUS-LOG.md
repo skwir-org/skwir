@@ -31117,3 +31117,70 @@ or a choice of the user's, each built its system's way
     read them; the shares Explorer connected appear among the servers;
     copies within one rclone mount are done on the server; the terminal
     follows the pane; Recent no longer waits for Explorer's shell.
+
+## 2026-12-12 (afternoon): what was left of a link into a remote (ADR-083 amended)
+
+The morning's fix (7b30efee) and the review's left a plugin's transfer
+asked with the plan's paths, so rsync, rclone, `gio`, KIO and sftp
+served no folder reached through a link (`~/tablet`, a link into a
+tablet's folder) and Skwir's own copy went through the mount; what a
+plan brings read in the lane of its first source's server, others' too;
+a move's other volume, a proposal's reading and its review's dry run
+told by a path's text; a Mac's remotes known by no device.
+
+- **Built:**
+  - A transfer is handed every path as the mount table names it
+    (`transfer::handed`, through the plan's `Met`): the folders it is
+    asked whether it serves, copies between, tells each name of, writes
+    in place in; what is set aside for it (`temp`, `partial`, the files
+    it goes on from, named below its folder as listed); the folders it
+    removes originals from and shows anew. What it lays out is told back
+    named as the plan names it (`LaidOut`), so a batch cut short goes on
+    where it was. A trait's documentation says so.
+  - What a plan brings is read source by source in its own server's
+    lane (`by_lane`, `read_elsewhere`: this machine's and the first
+    lane's where the reading runs, each other server's in a job of its
+    lane). A move's other volume is told by its folders as listed
+    (`arrivals_of` takes the plan's `Met`: a run's is its steps', an
+    undo's or redo's run shown first as a run asked is). A copy's
+    removal of originals takes the changed ones from a sorted list, not
+    `contains` in its loop (Scale).
+  - `Scheduler::spawn_holding`: a job in the lane of the remote holding
+    an entry, named on a worker of the shared lane where the path's text
+    names none. What a plan brings, a proposal's reading (`App::propose`,
+    here only where its lane is the one running) and the review's dry
+    run (`Shell::off_thread_holding`) are queued so.
+  - A Mac's table names each remote's device, its file system's id
+    (`getfsstat`'s `f_fsid`), which XNU gives a file's stat
+    (`imp::device_of`). `EntryRef` tells a number made up by the stat's
+    device too, not the path's text alone.
+- **Checked:** new tests: a transfer that tells a remote by the path's
+  text, as the plugins' do, serves a move down and a copy up through a
+  link, and is handed no path through it
+  (`a_transfer_is_handed_a_remote_reached_through_a_link_as_mounted`);
+  sources on two servers, one through a link, are split by lane
+  (`what_a_plan_brings_from_two_servers_is_read_in_each_ones_lane`); a
+  move into a link to another volume is made anew, between this
+  machine's folders not (`a_move_through_a_link_to_another_volume_is_made_anew`);
+  the rsync test copies down and up through a link to an sshfs mount,
+  by rsync (`copies_and_moves_to_and_from_an_sftp_server_go_through_rsync_in_batches`).
+  Reasoned to fail before, not run against the code before. Clippy of
+  core, the window and the binary, all targets; core's 1,368 tests; the
+  window's review and clash tests, 74; `just lint-text`; core's clippy
+  for macOS (with `device_of`'s test) and Windows. The full
+  `check-cross` stopped on the parity session's code in progress
+  (fixed since by it). `just remote-check` passed every part (245
+  tests against servers on this machine, the rsync test's pass through
+  a link to an sshfs mount among them: rsync, down and up).
+- **Left** (PLAN): the window's other work queued by a path's text
+  (`shell::lane_of`); a Mac's device to be checked on a Mac
+  (`a_files_device_is_its_mounts`), `of_file` reading the links there
+  until then; Windows names no device.
+- **For the next release's changes:**
+  - Copies to and from a network folder reached through a link (a
+    tablet's or a server's folder linked in your home) go by the tools
+    they go by in the folder itself (rsync, rclone, GVfs, KIO), as fast.
+  - What a copy or a move brings into a folder is read from each server
+    on its own: one that stopped answering no longer holds what comes
+    from another; a move through a link to another drive shows as
+    arriving, not as renamed.

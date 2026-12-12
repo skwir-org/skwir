@@ -40,8 +40,9 @@ pub struct Remote {
     pub fstype: String,
     /// What was mounted: `nas:/export`, `//nas/photos`, `me@host:/`.
     pub source: OsString,
-    /// The device its files are on (Linux), which a folder opened through
-    /// a link to it tells.
+    /// The device its files are on (Linux; macOS, its file system's id),
+    /// which a folder opened through a link to it tells. Windows says
+    /// none: a share's would be asked of its server.
     pub device: Option<u64>,
 }
 
@@ -145,6 +146,16 @@ impl Met {
     /// The folder `dir` as the mount table names it ([`as_listed`]).
     pub fn listed(&self, dir: &Path) -> PathBuf {
         self.named(dir).listed
+    }
+
+    /// The entry at `path` as the mount table names its folder
+    /// ([`Self::listed`]), its own name as itself: a link is its folder's,
+    /// whatever it leads to.
+    pub fn listed_entry(&self, path: &Path) -> PathBuf {
+        match (path.parent(), path.file_name()) {
+            (Some(folder), Some(name)) => self.listed(folder).join(name),
+            _ => path.to_path_buf(),
+        }
     }
 
     /// The remote holding the folder `dir`, the links on its way
@@ -566,8 +577,10 @@ pub fn of_device(device: u64) -> Option<Arc<Remote>> {
 /// not followed): by the path's text, else by the device its stat names
 /// ([`of_device`]), which tells one reached through a link
 /// (`~/tablet/a.jpg`) with nothing more read. Where the table names no
-/// remote's device (a Mac's, Windows'), by the links on the way, read
-/// ([`holding_entry`]): on a worker.
+/// remote's device (Windows'), by the links on the way, read
+/// ([`holding_entry`]): on a worker. A Mac's too, until a Mac has said
+/// its stats name the devices its table does (`imp::device_of`'s test,
+/// compiled only here).
 pub fn of_file(path: &Path, id: crate::entry::FileId) -> Option<Arc<Remote>> {
     let found = of(path).or_else(|| of_device(id.dev));
     #[cfg(not(target_os = "linux"))]
@@ -578,7 +591,7 @@ pub fn of_file(path: &Path, id: crate::entry::FileId) -> Option<Arc<Remote>> {
 /// The remote holding the entry at `path`, its own metadata `meta` read
 /// already, as far as the stat says it: by the path's text, else by the
 /// device `meta` names ([`of_device`]), nothing more read. Where the
-/// table names no remote's device (a Mac's, Windows'), by the text alone:
+/// table names no remote's device (Windows'), by the text alone:
 /// what asks it must need no more there (what only Linux's mounts do,
 /// kio-fuse's change times).
 pub fn of_entry(path: &Path, meta: &std::fs::Metadata) -> Option<Arc<Remote>> {
@@ -1824,7 +1837,7 @@ mod imp {
                 point: std::ffi::OsStr::from_bytes(&name(&fs.f_mntonname)).into(),
                 fstype: String::from_utf8_lossy(&name(&fs.f_fstypename)).into_owned(),
                 source: std::ffi::OsStr::from_bytes(&name(&fs.f_mntfromname)).into(),
-                device: None,
+                device: Some(device_of(fs)),
             })
             .collect();
         let points = table
@@ -1839,6 +1852,40 @@ mod imp {
             })
             .collect();
         (remotes, points)
+    }
+
+    /// The device a stat of a file on the mount `fs` names (`st_dev`), as
+    /// a [`crate::entry::FileId`] carries it: the first word of its file
+    /// system's id, which XNU gives a file's stat where its file system
+    /// says no other (`vnode_getattr`'s `va_fsid`; NFS, SMB and macFUSE
+    /// give that one too). What tells a remote reached through a link by
+    /// a stat of its file, nothing more read ([`super::of_device`]).
+    pub(super) fn device_of(fs: &libc::statfs) -> u64 {
+        // SAFETY: `fsid_t` is `repr(C)`, two `i32`s (`sys/_types/_fsid.t`),
+        // its field private to the libc crate; `transmute` checks the size.
+        #[allow(unsafe_code)]
+        let [first, _] = unsafe { std::mem::transmute::<libc::fsid_t, [i32; 2]>(fs.f_fsid) };
+        crate::fs::stat::device_number(first)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        /// A file's stat names the device the table says its mount is on,
+        /// so a remote is told by a stat of its file through a link (Apple's
+        /// own volume here: the same `va_fsid` its file systems give).
+        #[test]
+        fn a_files_device_is_its_mounts() {
+            let path = std::ffi::CString::new("/").unwrap();
+            let mut fs = std::mem::MaybeUninit::<libc::statfs>::uninit();
+            // SAFETY: a path ending with a nul, a record to fill.
+            #[allow(unsafe_code)]
+            let fs = unsafe {
+                assert_eq!(libc::statfs(path.as_ptr(), fs.as_mut_ptr()), 0);
+                fs.assume_init()
+            };
+            let id = crate::fs::stat::id_of(std::path::Path::new("/")).unwrap();
+            assert_eq!(super::device_of(&fs), id.dev);
+        }
     }
 }
 

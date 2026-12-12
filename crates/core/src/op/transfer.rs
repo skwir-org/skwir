@@ -62,7 +62,10 @@ use crate::companions::Companions;
 /// A way to copy many files at once between a folder here and one on a
 /// remote that a plugin knows: an installed tool's (rsync, through the
 /// ssh connection a mount holds). Skwir speaks no protocol (ADR-077): the
-/// tool does, with what the user set up for it.
+/// tool does, with what the user set up for it. Every path it is handed
+/// (its folders, what is set aside, what it removes from or shows) is as
+/// the mount table names it, a link on the way followed: it may tell a
+/// remote, and the path on its server, by the path's text.
 pub trait Transfer: Send + Sync {
     /// What it is called in the log: `rsync`.
     fn name(&self) -> &'static str;
@@ -585,17 +588,18 @@ pub(super) fn batch_ahead(
         // step would bring its bytes here and send them back; and one may
         // take a file alone faster than a mount does.
         let alone = is_alone(&taken);
+        let (from_handed, dest_handed) = handed(&from, &dest, ctx);
         let within = ctx
             .remote_of(&from)
             .zip(ctx.remote_of(&dest))
             .is_some_and(|(a, b)| a.point == b.point)
             && ctx
                 .transfers()
-                .is_some_and(|t| !t.serving(&from, &dest, false).is_empty());
+                .is_some_and(|t| !t.serving(&from_handed, &dest_handed, false).is_empty());
         let faster = alone
             && ctx
                 .transfers()
-                .is_some_and(|t| !t.serving(&from, &dest, true).is_empty());
+                .is_some_and(|t| !t.serving(&from_handed, &dest_handed, true).is_empty());
         let worth = !alone || within || faster;
         if taken.is_empty() || !worth {
             continue;
@@ -772,7 +776,7 @@ pub(super) fn remove_ahead(
         };
         if let Ok(path) = ctx.resolve(entry)
             && let Some(folder) = path.parent()
-            && transfers.remove_in(folder)
+            && transfers.remove_in(&ctx.as_listed(folder))
         {
             folders
                 .entry(folder.to_path_buf())
@@ -846,12 +850,13 @@ pub(super) fn remove_ahead(
             continue;
         }
         let mut removed = false;
+        let handed = ctx.as_listed(&folder);
         for transfer in transfers.all() {
-            if !transfer.removes(&folder) {
+            if !transfer.removes(&handed) {
                 continue;
             }
             ctx.changed_beside(&folder);
-            match transfer.remove(&folder, &names, &control) {
+            match transfer.remove(&handed, &names, &control) {
                 Err(error) if error.is::<NotServed>() => {}
                 Ok(()) => {
                     removed = true;
@@ -1143,7 +1148,10 @@ fn batch(from: &Path, dest: &Path, taken: &[Taken], ctx: &StepContext) -> Result
         .next();
     ctx.batch_tells(
         taken.iter().map(|t| t.step),
-        first.is_some_and(|t| t.tells_each(from, dest)),
+        first.is_some_and(|t| {
+            let (from, dest) = handed(from, dest, ctx);
+            t.tells_each(&from, &dest)
+        }),
     );
     // However it ends, what it took and did not make is no longer said
     // copying (ADR-135): its step copies its own.
@@ -1682,16 +1690,19 @@ pub(super) fn remove_deferred(ctx: &StepContext) -> anyhow::Result<()> {
             });
         }
     });
-    let changed = changed.into_inner();
+    let mut changed = changed.into_inner();
+    changed.sort_unstable();
     let mut failed = changed.first().map(|&n| {
         let (src, _, dest_dir) = &removing[n];
         super::builtin::changed_since(src, dest_dir)
     });
     let mut by_folder: BTreeMap<PathBuf, Vec<(OsString, PathBuf)>> = BTreeMap::new();
     for (n, (src, _, dest_dir)) in removing.iter().enumerate() {
-        if let (Some(folder), Some(name), false) =
-            (src.parent(), src.file_name(), changed.contains(&n))
-        {
+        if let (Some(folder), Some(name), false) = (
+            src.parent(),
+            src.file_name(),
+            changed.binary_search(&n).is_ok(),
+        ) {
             by_folder
                 .entry(folder.to_path_buf())
                 .or_default()
@@ -1703,11 +1714,12 @@ pub(super) fn remove_deferred(ctx: &StepContext) -> anyhow::Result<()> {
     for (folder, entries) in by_folder {
         let names: Vec<OsString> = entries.iter().map(|(name, _)| name.clone()).collect();
         let mut removed = false;
+        let handed = ctx.as_listed(&folder);
         for transfer in &transfers {
-            if !transfer.removes(&folder) {
+            if !transfer.removes(&handed) {
                 continue;
             }
-            match transfer.remove(&folder, &names, &control) {
+            match transfer.remove(&handed, &names, &control) {
                 Err(error) if error.is::<NotServed>() => {}
                 Ok(()) => {
                     ctx.changed_beside(&folder);
@@ -1767,12 +1779,34 @@ fn serving_for(from: &Path, into: &Path, alone: bool, ctx: &StepContext) -> Vec<
     // Into a destination that moves nothing between its folders, only a
     // transfer that writes in place (ADR-083).
     let in_place = ctx.writes_in_place(into);
+    let (from, into) = handed(from, into, ctx);
     ctx.transfers()
-        .map(|t| t.serving(from, into, alone && !within))
+        .map(|t| t.serving(&from, &into, alone && !within))
         .unwrap_or_default()
         .into_iter()
-        .filter(|t| !in_place || t.writes_in_place(into))
+        .filter(|t| !in_place || t.writes_in_place(&into))
         .collect()
+}
+
+/// The folders `from` and `into` as a transfer is handed them: as the
+/// mount table names them (`StepContext::as_listed`, each named once a
+/// plan), a link on the way followed (`~/tablet`, a link into a tablet's
+/// folder). A transfer tells a remote, and the path on its server, by
+/// the path's text (its mount point, stripped): a plan's path through a
+/// link names none, and the batch would go by Skwir's own copy through
+/// the mount, whole but slower (ADR-083 amended). Every path a transfer
+/// is handed is so named: its folders, those set aside ([`Aside`]) and
+/// those it removes from or shows anew.
+fn handed(from: &Path, into: &Path, ctx: &StepContext) -> (PathBuf, PathBuf) {
+    (ctx.as_listed(from), ctx.as_listed(into))
+}
+
+/// `path`, below `from`, named below `to` instead: what a transfer handed
+/// `into` named otherwise ([`handed`]) takes of a path below it, and what
+/// it tells back.
+fn rebased(path: &Path, from: &Path, to: &Path) -> PathBuf {
+    path.strip_prefix(from)
+        .map_or_else(|_| path.to_path_buf(), |below| to.join(below))
 }
 
 /// Copy `taken` of `from` into `into` (with `temp`, beside what it
@@ -1824,6 +1858,27 @@ fn run(
     let none = GoesOn::default();
     let mut gone = false;
     let mut aside = *aside;
+    // What a transfer is handed, each path as the mount table names it
+    // ([`handed`]); what it lays out told back as the plan names it.
+    let (from_handed, into_handed) = handed(from, into, ctx);
+    let temp_handed = temp.map(|temp| ctx.as_listed(temp));
+    let partial_handed = ctx.as_listed(aside.partial);
+    let goes_on_handed = GoesOn(
+        aside
+            .goes_on
+            .0
+            .iter()
+            .map(|(dst, held)| (rebased(dst, into, &into_handed), *held))
+            .collect(),
+    );
+    let laid_out_handed = aside.laid_out.map(|_| LaidOut::default());
+    let mut handed_aside = Aside {
+        temp: temp_handed.as_deref(),
+        partial: &partial_handed,
+        goes_on: &goes_on_handed,
+        laid_out: laid_out_handed.as_ref(),
+        made_here: aside.made_here,
+    };
     for transfer in serving {
         tracing::debug!(
             copies = names.len(),
@@ -1831,19 +1886,35 @@ fn run(
             by = transfer.name(),
             "a batch of copies"
         );
-        if !aside.goes_on.is_empty() && !transfer.goes_on() && !gone {
-            aside.goes_on.remove();
+        if !handed_aside.goes_on.is_empty() && !transfer.goes_on() && !gone {
+            handed_aside.goes_on.remove();
             gone = true;
+            handed_aside.goes_on = &none;
             aside.goes_on = &none;
         }
         ctx.batch_tells(
             taken.iter().map(|t| t.step),
-            transfer.tells_each(from, into),
+            transfer.tells_each(&from_handed, &into_handed),
         );
-        match transfer.copy(from, &names, into, &aside, told, &control) {
+        match transfer.copy(
+            &from_handed,
+            &names,
+            &into_handed,
+            &handed_aside,
+            told,
+            &control,
+        ) {
             // It made nothing: the next.
             Err(error) if error.is::<NotServed>() => {}
             ran => {
+                if let (Some(laid_out), Some(handed)) = (aside.laid_out, &laid_out_handed) {
+                    let handed = std::mem::take(&mut *handed.0.lock());
+                    laid_out.0.lock().extend(
+                        handed
+                            .into_iter()
+                            .map(|(dst, was)| (rebased(&dst, &into_handed, into), was)),
+                    );
+                }
                 // Placed where they go on a remote, beside its mount (here
                 // a watch sees them), failed or not.
                 if temp.is_some() && ctx.remote_of(into).is_some() {
@@ -3025,6 +3096,105 @@ mod tests {
         for e in &entries {
             same(e, &dest.join(e.file_name().unwrap()));
         }
+    }
+
+    /// A transfer that tells a remote by the path's text, as the
+    /// plugins' do (their mount point, stripped), noting each path it is
+    /// handed and copying as Skwir's own does.
+    #[derive(Default)]
+    struct ByText {
+        handed: Mutex<Vec<PathBuf>>,
+        copies: AtomicUsize,
+    }
+
+    impl Transfer for ByText {
+        fn name(&self) -> &'static str {
+            "by text"
+        }
+        fn serves(&self, from: &Path, into: &Path) -> bool {
+            self.handed
+                .lock()
+                .extend([from.to_path_buf(), into.to_path_buf()]);
+            crate::fs::reach::of(from).is_some() || crate::fs::reach::of(into).is_some()
+        }
+        fn removes(&self, folder: &Path) -> bool {
+            self.handed.lock().push(folder.to_path_buf());
+            crate::fs::reach::of(folder).is_some()
+        }
+        fn remove(&self, folder: &Path, names: &[OsString], _: &Control) -> anyhow::Result<()> {
+            for name in names {
+                super::super::builtin::remove_original(&folder.join(name))?;
+            }
+            Ok(())
+        }
+        fn copy(
+            &self,
+            from: &Path,
+            names: &[OsString],
+            into: &Path,
+            aside: &Aside<'_>,
+            told: &Told<'_>,
+            control: &Control,
+        ) -> anyhow::Result<()> {
+            {
+                let mut handed = self.handed.lock();
+                handed.extend([from, into, aside.partial].map(Path::to_path_buf));
+                handed.extend(aside.temp.map(Path::to_path_buf));
+            }
+            self.copies.fetch_add(1, Ordering::Relaxed);
+            copy_at_once(from, names, into, aside, told, control)
+        }
+    }
+
+    /// Through `~/tablet`, a link into a tablet's folder, a transfer is
+    /// handed every path as the mount table names it, which it tells the
+    /// remote by: it serves the batch down (and removes what was moved)
+    /// and up again, where Skwir's own copy went before (ADR-083
+    /// amended).
+    #[test]
+    fn a_transfer_is_handed_a_remote_reached_through_a_link_as_mounted() {
+        let tmp = home_tempdir();
+        let root = crate::os_path::canonical(tmp.path()).unwrap();
+        let entries = served(&root);
+        let mounted = root.join("served");
+        let link = root.join("tablet");
+        std::os::unix::fs::symlink(&mounted, &link).unwrap();
+        let here = root.join("here");
+        std::fs::create_dir(&here).unwrap();
+        crate::fs::reach::pretend_remote(&mounted);
+        let by_text = Arc::new(ByText::default());
+        let transfers = Arc::new(Transfers::default());
+        transfers.register("test", Arc::clone(&by_text) as Arc<dyn Transfer>);
+        let executor = Executor::new(Scheduler::new(2));
+        executor.set_transfers(transfers);
+        let names: Vec<&OsStr> = entries.iter().map(|e| e.file_name().unwrap()).collect();
+        // Down, moved: copied by the transfer, the originals removed by it.
+        let through: Vec<PathBuf> = names.iter().map(|n| link.join(n)).collect();
+        let r = executor.execute_blocking(&moves(&through, &here), &CancelToken::new());
+        assert!(r.error.is_none(), "{:?}", r.error);
+        assert_eq!(r.applied, entries.len());
+        // Its folders staged, its files placed: a run each.
+        let down = by_text.copies.load(Ordering::Relaxed);
+        assert!(down > 0);
+        for (e, n) in entries.iter().zip(&names) {
+            assert!(std::fs::symlink_metadata(e).is_err(), "{}", e.display());
+            assert!(std::fs::symlink_metadata(here.join(n)).is_ok());
+        }
+        // Up again, copied into the link.
+        let back: Vec<PathBuf> = names.iter().map(|n| here.join(n)).collect();
+        let r = executor.execute_blocking(&copies(&back, &link), &CancelToken::new());
+        assert!(r.error.is_none(), "{:?}", r.error);
+        assert_eq!(r.applied, entries.len());
+        assert!(by_text.copies.load(Ordering::Relaxed) > down);
+        for (e, n) in entries.iter().zip(&names) {
+            same(&here.join(n), e);
+        }
+        let handed = by_text.handed.lock();
+        assert!(handed.iter().all(|p| !p.starts_with(&link)), "{handed:#?}");
+        assert!(
+            handed.iter().any(|p| p.starts_with(&mounted)),
+            "{handed:#?}"
+        );
     }
 
     /// A transfer that copies as Skwir's own does, counting its calls, and

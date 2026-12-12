@@ -3546,19 +3546,25 @@ impl App {
             self.offer(plan);
             return;
         }
-        // In the lane of what its first step names: a proposal's steps lie
-        // together, as its review's dry run reads them.
-        let lane = plan
-            .steps
-            .first()
-            .map_or(crate::scheduler::Lane::SHARED, |step| {
-                step.describe()
-                    .paths()
-                    .next()
-                    .map_or(crate::scheduler::Lane::SHARED, crate::fs::reach::lane)
-            });
+        // In the lane of what its first step names, a link on the way
+        // followed (`~/tablet`): a proposal's steps lie together, as its
+        // review's dry run reads them.
+        let first = plan.steps.first().and_then(|step| {
+            step.describe()
+                .paths()
+                .next()
+                .map(std::path::Path::to_path_buf)
+        });
+        // Here where that may read its files: a thread of its own, or a
+        // worker of that lane (named here, on a worker).
         let here = !crate::scheduler::on_window_thread()
-            && crate::scheduler::running_lane().is_none_or(|running| running == lane);
+            && crate::scheduler::running_lane().is_none_or(|running| {
+                let lane = first
+                    .as_deref()
+                    .and_then(crate::fs::reach::holding_entry)
+                    .map_or(crate::scheduler::Lane::SHARED, |remote| remote.lane());
+                running == lane
+            });
         if here {
             let plan = op::seen::see(plan, &self.lifetime);
             self.offer(plan);
@@ -3567,12 +3573,17 @@ impl App {
         let weak = self.weak();
         let cancel = self.lifetime.child();
         let seeing = cancel.clone();
-        self.scheduler
-            .spawn_in(lane, Priority::Normal, "proposal-seen", cancel, move || {
+        self.scheduler.spawn_holding(
+            first,
+            Priority::Normal,
+            "proposal-seen",
+            cancel,
+            move |_| {
                 let Some(app) = weak.upgrade() else { return };
                 let plan = op::seen::see(plan, &seeing);
                 app.offer(plan);
-            });
+            },
+        );
     }
 
     /// Offer a plan seen already for review, and wake the UI.

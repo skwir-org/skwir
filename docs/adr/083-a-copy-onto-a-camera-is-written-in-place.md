@@ -228,9 +228,16 @@ Trash follows the links of any path it is given).
     the mount's.
   - Consequences: a plugin's transfer is still asked with the plan's
     paths (none serves a folder reached through a link: Skwir's own
-    copy goes through the mount). What a plan brings is read in the lane
-    of its first step's subject, named on a worker, a link followed:
-    sources on two servers are read in the first's. The trash command
+    copy goes through the mount; built the same afternoon: a transfer
+    is handed every path as the mount table names it, its folders,
+    what is set aside, what it removes from and shows, and what it lays
+    out is told back as the plan names it). What a plan brings is read
+    in the lane of its first step's subject, named on a worker, a link
+    followed: sources on two servers are read in the first's (built the
+    same afternoon: each source in its own server's lane, a move's
+    other volume told through the link, a proposal's reading and its
+    review's dry run queued as `Scheduler::spawn_holding` names the
+    lane). The trash command
     told an entry of a folder its pane holds open where that folder is
     (`OpenLocation::holds`); a search's hit or an agent's path elsewhere
     went by its text (built below).

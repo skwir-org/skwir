@@ -1803,28 +1803,22 @@ Left, each silent today, in the order the user approved:
 **A link into a remote** (2026-12-09, issue #37; built 2026-12-12,
 ADR-083 amended). Every question a plan asks of a path by its remote
 follows a link on the way, each folder named once a plan as the mount
-table names it (`fs::reach::Met`; STATUS-LOG). Left:
-- A plugin's transfer (rsync, rclone, `gio`, KIO, sftp) is still asked
-  with the plan's paths, which it tells a remote by: none serves a
-  folder reached through a link, and Skwir's own copy goes through the
-  mount, its own batch included (whole, slower). The fix is to give a
-  transfer its folders as listed (`StepContext::as_listed`), its
-  `Aside` named alike (`temp`, `partial`, `GoesOn`'s keys), tried
-  against `just remote-check`. A mount that sends later is asked so
-  already.
-- What a plan brings is read in the lane of its first step's subject,
-  named on a worker (built 2026-12-12): sources on two servers are all
-  read in the first one's lane. A plan's review dry run is queued in
-  the lane of its first path, by its text (`App`'s review). A move's
-  other volume is told by text too (`reach::volume_of`, ADR-135: what
-  arrives, `TakenAway`): through a link to another drive, a move shows
-  as a rename until it lands.
-- On a Mac and Windows the mount table holds no device, so a state and
-  an original that stayed are read through a link as before
-  (`reach::of_device`). A Mac's `getfsstat` may give `st_dev` as
-  `f_fsid.val[0]`: to be checked on a Mac, then filled.
-- `EntryRef`'s `made_up` asks by text; the numbers it compares (a
-  stat's, through the link) say a mount made them up anyway.
+table names it (`fs::reach::Met`; STATUS-LOG); a plugin's transfer is
+handed every path so named; what a plan brings has each source read in
+its own server's lane, a move's other volume told through the link;
+and a proposal's reading and its review's dry run are queued in the
+lane the link leads to (built 2026-12-12, afternoon). Left:
+- The window's other work queued by a path's text (`shell::lane_of`:
+  the chooser's, a drop's, the clipboard's, a preview's, the tags', a
+  reader's, a delete's question, a clash's pictures) reads what a link
+  leads to on a server in the shared lane; `Shell::off_thread_holding`
+  names it on a worker, as the review's dry run now does.
+- A Mac's table names a remote's device from its file system's id
+  (`getfsstat`'s `f_fsid`), as a file's stat does by XNU's code:
+  compiled only, its test (`a_files_device_is_its_mounts`) to run on a
+  Mac, after which `reach::of_file` stops reading the links on the way
+  there. Windows names none (a share's would be asked of its server):
+  `of_file` reads the links, `of_entry` asks the text.
 
 **The review of 2026-12-12** (the night's, of 99483ea0^..7b30efee and
 the fixes, each looked at again and fixed; STATUS-LOG). The user's
