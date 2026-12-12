@@ -17,7 +17,9 @@
 //! not restored, which says why. The system lets a program list it only
 //! with Full Disk Access: refused, the trash says so, its way out opening
 //! that page of System Settings (`trash.allow`). Emptying it, the items
-//! locked are asked of, and another user's stay, for Finder to remove.
+//! locked are asked of, and what only an administrator may remove
+//! (another user's folders, locks the user may not clear) stays, for
+//! Finder to remove.
 //!
 //! A trashed folder stays in the trash when opened (`trash:` and its
 //! path, a trail of `Trash › old project › sub`): its files are restored
@@ -193,10 +195,10 @@ struct Held {
 }
 
 /// What stands in the way of deleting items of a Mac's trash for good
-/// (`mac_trash::holding`: locked, another user's), by their files there:
-/// read with what the trashes hold, on the worker that reads them, so
-/// Empty Trash asks nothing of the disk on the window's thread. Only the
-/// items held so: none elsewhere.
+/// (`mac_trash::holding`: locked, an administrator's to remove), by their
+/// files there: read with what the trashes hold, on the worker that reads
+/// them, so Empty Trash asks nothing of the disk on the window's thread.
+/// Only the items held so: none elsewhere.
 type Holdings = HashMap<PathBuf, mac_trash::Holding>;
 
 /// The system refused to list a trash: on a Mac, Skwir was given no Full
@@ -1219,9 +1221,10 @@ fn not_restored(unknown: usize, name: &str) -> Words {
 }
 
 /// What the review of emptying a Mac's trash says of its `locked` items,
-/// deleted too, and of the `others` (another user's), which stay.
-fn mac_note(locked: usize, others: usize) -> Option<Words> {
-    match (locked, others) {
+/// deleted too, and of those `left`, which stay: only an administrator
+/// may remove them (`mac_trash::Holding::ForFinder`).
+fn mac_note(locked: usize, left: usize) -> Option<Words> {
+    match (locked, left) {
         (0, 0) => None,
         (locked, 0) => Some(words!(
             trash_empty_locked = "{ $count ->
@@ -1231,21 +1234,21 @@ fn mac_note(locked: usize, others: usize) -> Option<Words> {
             count = locked,
             note = "Under the question before emptying a Mac's trash: items locked in Finder (Get Info, Locked) are unlocked and deleted with the rest."
         )),
-        (0, others) => Some(words!(
-            trash_empty_others = "{ $count ->
-                [one] One item belongs to another user and stays: empty the trash in Finder to remove it.
-               *[other] { $count } items belong to another user and stay: empty the trash in Finder to remove them.
+        (0, left) => Some(words!(
+            trash_empty_left = "{ $count ->
+                [one] One item stays, as only an administrator may remove it: empty the trash in Finder to remove it.
+               *[other] { $count } items stay, as only an administrator may remove them: empty the trash in Finder to remove them.
             }",
-            count = others,
-            note = "Under the question before emptying a Mac's trash: what belongs to another user (an administrator's files) is left, for Finder to remove once given an administrator's password."
+            count = left,
+            note = "Under the question before emptying a Mac's trash: another user's folders, and items locked so that only an administrator may unlock them (by another user, or by the system), are left, for Finder to remove once given an administrator's password. Another user's files go with the rest."
         )),
-        (_, others) => Some(words!(
-            trash_empty_locked_others = "Locked items are deleted too. { $count ->
-                [one] One item belongs to another user and stays: empty the trash in Finder to remove it.
-               *[other] { $count } items belong to another user and stay: empty the trash in Finder to remove them.
+        (_, left) => Some(words!(
+            trash_empty_locked_left = "Locked items are deleted too. { $count ->
+                [one] One item stays, as only an administrator may remove it: empty the trash in Finder to remove it.
+               *[other] { $count } items stay, as only an administrator may remove them: empty the trash in Finder to remove them.
             }",
-            count = others,
-            note = "Under the question before emptying a Mac's trash: items locked in Finder are unlocked and deleted with the rest; what belongs to another user is left, for Finder to remove once given an administrator's password."
+            count = left,
+            note = "Under the question before emptying a Mac's trash: items locked in Finder are unlocked and deleted with the rest; another user's folders, and items locked so that only an administrator may unlock them, are left, for Finder to remove once given an administrator's password."
         )),
     }
 }
@@ -1436,7 +1439,7 @@ fn register_commands(app: &App, trashes: &Trashes) {
                 anyhow::ensure!(!held.is_empty(), "The trash is empty");
                 // A Mac's: what Finder would ask of, as the trash was read
                 // (nothing asked of the disk here, on the window's thread).
-                let (mut locked, mut others) = (0usize, 0usize);
+                let (mut locked, mut left) = (0usize, 0usize);
                 let steps: Vec<Box<dyn Operation>> = held
                     .iter()
                     .filter(|entry| match holdings.get(&entry.path) {
@@ -1445,8 +1448,8 @@ fn register_commands(app: &App, trashes: &Trashes) {
                             locked += 1;
                             true
                         }
-                        Some(mac_trash::Holding::Others) => {
-                            others += 1;
+                        Some(mac_trash::Holding::ForFinder) => {
+                            left += 1;
                             false
                         }
                     })
@@ -1458,8 +1461,8 @@ fn register_commands(app: &App, trashes: &Trashes) {
                     .collect();
                 if steps.is_empty() {
                     return Err(anyhow::Error::new(words!(
-                        trash_only_others = "The trash holds only another user's files: empty it in Finder to remove them.",
-                        note = "Why Empty Trash does nothing on a Mac: what the trash holds belongs to another user (an administrator's files), which Finder removes once given an administrator's password."
+                        trash_only_left = "Only an administrator may remove what the trash holds: empty it in Finder to remove it.",
+                        note = "Why Empty Trash does nothing on a Mac: the trash holds only another user's folders, or items locked so that only an administrator may unlock them (by another user, or by the system), which Finder removes once given an administrator's password."
                     )));
                 }
                 let plan = Plan::with_steps(
@@ -1482,7 +1485,7 @@ fn register_commands(app: &App, trashes: &Trashes) {
                     .flatten()
                     .and_then(|kept| kept.words());
                 // What Finder asks, said first.
-                let kept = mac_note(locked, others).or(kept);
+                let kept = mac_note(locked, left).or(kept);
                 Ok(Outcome::Plan(match kept {
                     Some(note) => plan.with_note(note),
                     None => plan,

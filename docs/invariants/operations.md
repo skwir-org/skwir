@@ -1080,9 +1080,11 @@ The trash plugin reads ([locations.md](locations.md)); the core acts.
   descriptor of the folder holding what is locked (`sys::Unlock`, in the
   reviewed walk's removal; `mac_trash::unlock` where no walk listed it,
   the entry resolved again first); Empty Trash says the locked in its
-  review and leaves another user's (`mac_trash::holding`). Finder's
-  records there (`.DS_Store`) are Finder's: read, never written nor
-  removed.
+  review and leaves what only an administrator may remove, said there
+  too: another user's folders, locks the user may not clear
+  (`mac_trash::holding`); another user's file goes, from the user's own
+  trash. Finder's records there (`.DS_Store`) are Finder's: read, never
+  written nor removed.
 - Trash refuses files already in a trash at any depth (`op::in_trash`);
   moves within the trash apply only to a trashed folder's files.
 - Nothing is trashed or deleted whole where a drive or a remote is

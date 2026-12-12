@@ -3,7 +3,8 @@
 Status: accepted 2026-12-11, the user's choices below (parity plan, step
 3); amended 2026-12-12 (a restore by path alone, decision 3; Finder's
 records read only, and taken only where they can speak of the item, the
-user's choice, decisions 2 and 5). Built for
+user's choice, decisions 2 and 5; what Empty Trash leaves for Finder,
+decision 5). Built for
 macOS and compiled only (`just check-cross`, clippy for
 `aarch64-apple-darwin`); what reads bytes and paths (Finder's records,
 the mark, which folders are a Mac's trashes) tested on Linux. Nothing of
@@ -111,15 +112,25 @@ it has run on a Mac: `docs/HELP-WANTED.md` lists what to try.
    the better practice): its own `Delete` of each item, which works
    without Automation access and without Finder, reviewed as on every
    system.
-   - Locked items are said in the review ("2 items are locked: they are
-     deleted too"), then unlocked as they are deleted
+   - The user's locked items are said in the review ("2 items are
+     locked: they are deleted too"), then unlocked as they are deleted
      (`mac_trash::unlock`: `uchg` and `uappnd` cleared, links not
      followed, what they hold too). A Delete of an item of the trash
      alone unlocks it too.
-   - Another user's items stay, said in the review ("… empty the trash in
-     Finder to remove them"): only Finder, given an administrator's
-     password, removes them. A trash of only those is not emptied, and
-     says so.
+   - What only an administrator may remove stays (amended 2026-12-12,
+     the user's choice; another user's items all stayed): another user's
+     folders, whose contents the user may not remove, and items locked by
+     flags the user may not clear (another user's lock, the system's
+     `schg` and `sappnd`; `mac_trash::Holding::ForFinder`, from
+     `sys::held`). Another user's file, root's included, goes with the
+     rest: the trash is the user's folder, which they may remove anything
+     from. The review says what stays ("… items stay, as only an
+     administrator may remove them: empty the trash in Finder to remove
+     them"): Finder, given an administrator's password, removes them. A
+     trash of only those is not emptied, and says so. Each item is looked
+     at itself (one stat): what a folder of the user's holds of another
+     user's is not looked for, and the system refuses its removal as it
+     is reached.
    - Finder's records are left as they are (amended 2026-12-12; they
      were removed once Skwir deleted a trash's last items): the file is
      Finder's, and a record of an item gone speaks of no item that comes
@@ -129,12 +140,12 @@ it has run on a Mac: `docs/HELP-WANTED.md` lists what to try.
 
 - The Trash place, Restore, Empty Trash and `trash.list` exist on a Mac
   as on Linux and Windows, with what only a Mac asks (access, locks,
-  another user's items).
+  what only an administrator may remove).
 - Skwir reads an undocumented format of Apple's. Read only, bounded and
   forgiving: a change Apple makes loses Put Back's origins for items
   Finder trashed, never more. Skwir's own items keep theirs by the mark.
 - What has not run anywhere: the access refused and given, Finder's
   records as Finder writes them (the volumes', iCloud Drive's trash), the
   date added, the mark through `trashItemAtURL`, the Dock's trash icon
-  after Skwir empties it, locked and another user's items
+  after Skwir empties it, locked items, another user's and the system's
   (`docs/HELP-WANTED.md`).

@@ -747,3 +747,29 @@ fn an_item_finders_records_spoke_of_is_read_again_once_they_change() {
         "another file under its name"
     );
 }
+
+/// The review of emptying a Mac's trash says the locked items deleted
+/// too, and what stays by who alone may remove it: an administrator
+/// (another user's folders, locks the user may not clear), never another
+/// user's files as such, which go.
+#[test]
+fn emptying_a_macs_trash_says_what_stays_by_who_may_remove_it() {
+    let said = |locked, left| super::mac_note(locked, left).map(|words| words.english());
+    assert_eq!(said(0, 0), None);
+    assert_eq!(
+        said(2, 0).as_deref(),
+        Some("2 items are locked: they are deleted too.")
+    );
+    assert_eq!(
+        said(0, 1).as_deref(),
+        Some(
+            "One item stays, as only an administrator may remove it: empty the trash in Finder to remove it."
+        )
+    );
+    assert_eq!(
+        said(1, 3).as_deref(),
+        Some(
+            "Locked items are deleted too. 3 items stay, as only an administrator may remove them: empty the trash in Finder to remove them."
+        )
+    );
+}

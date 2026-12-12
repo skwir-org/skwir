@@ -213,13 +213,19 @@ start a program that is gone.
    which do not). A file put there by another program shows no folder,
    and Restore says why. Lock a file in Finder (Get Info, Locked), trash
    it and Empty Trash in Skwir: the question says it is locked, and it
-   goes. Say whether the Dock's trash shows empty after, and whether
-   Finder's Put Back still works for what Skwir left. Then trash a file
-   from Finder, Empty Trash in Skwir, and move a file of that name into
-   the trash by hand in Terminal (`mv a.txt ~/.Trash/`): Skwir shows no
-   folder for it, where Finder's Put Back would take the first file's
-   (say whether it does, and whether the trash was open in Finder
-   meanwhile: Finder writing its records again makes them speak of it).
+   goes. With an administrator's password, put a file and a folder of
+   root's in the trash (`sudo touch ~/.Trash/root.txt`, `sudo mkdir
+   ~/.Trash/root`), and lock a file of yours there as the system does
+   (`sudo chflags schg ~/.Trash/mine.txt`): Empty Trash deletes root's
+   file, and its question says 2 items stay, the folder and the locked
+   file (say whether Finder then removes them). Say whether the Dock's
+   trash shows empty after, and whether Finder's Put Back still works
+   for what Skwir left. Then trash a file from Finder, Empty Trash in
+   Skwir, and move a file of that name into the trash by hand in
+   Terminal (`mv a.txt ~/.Trash/`): Skwir shows no folder for it, where
+   Finder's Put Back would take the first file's (say whether it does,
+   and whether the trash was open in Finder meanwhile: Finder writing
+   its records again makes them speak of it).
    Drag an item Finder trashed out of the trash to another folder and
    trash it again from Finder: Skwir shows that folder. Before giving
    access: move a file to the trash from Skwir, then ask an agent to

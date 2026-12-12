@@ -1127,20 +1127,59 @@ pub(super) fn trash_restore(items: Vec<trash::TrashItem>) -> anyhow::Result<()> 
 #[cfg(target_os = "macos")]
 const LOCKS: u32 = libc::UF_IMMUTABLE | libc::UF_APPEND;
 
-/// What stands in the way of the user removing the entry `path`, never
-/// followed, on a Mac (`mac_trash::holding`): whether it is another
-/// user's, and whether it is locked (`LOCKS`). `None` where it cannot be
+/// The flags that keep a file from being removed by anyone but an
+/// administrator on a Mac, which its owner may not clear: the system's
+/// immutable (`schg`) and append-only (`sappnd`).
+#[cfg(target_os = "macos")]
+const SYSTEM_LOCKS: u32 = libc::SF_IMMUTABLE | libc::SF_APPEND;
+
+/// What may stand in the way of the user removing an entry on a Mac, as
+/// [`held`] reads it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Held {
+    /// It is another user's (root's included).
+    pub others: bool,
+    /// It is a folder (a link is none).
+    pub folder: bool,
+    /// How it is locked, if it is.
+    pub lock: Option<Lock>,
+}
+
+/// How an entry is locked on a Mac ([`held`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// Read on a Mac alone: elsewhere only asked (`mac_trash::Holding`) and
+// tested.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(super) enum Lock {
+    /// By flags its owner may clear alone (`LOCKS`: Finder's Locked,
+    /// append-only).
+    Owners,
+    /// By flags only an administrator may clear (`SYSTEM_LOCKS`), its
+    /// owner's too or not.
+    Systems,
+}
+
+/// What may stand in the way of the user removing the entry `path`, never
+/// followed, on a Mac (`mac_trash::holding`). `None` where it cannot be
 /// read, and off a Mac. One stat.
-pub(super) fn held(path: &Path) -> Option<(bool, bool)> {
+pub(super) fn held(path: &Path) -> Option<Held> {
     #[cfg(target_os = "macos")]
     {
         use std::os::macos::fs::MetadataExt as _;
         use std::os::unix::fs::MetadataExt as _;
         let meta = std::fs::symlink_metadata(path).ok()?;
-        Some((
-            meta.uid() != rustix::process::getuid().as_raw(),
-            meta.st_flags() & LOCKS != 0,
-        ))
+        let flags = meta.st_flags();
+        Some(Held {
+            others: meta.uid() != rustix::process::getuid().as_raw(),
+            folder: meta.is_dir(),
+            lock: if flags & SYSTEM_LOCKS != 0 {
+                Some(Lock::Systems)
+            } else if flags & LOCKS != 0 {
+                Some(Lock::Owners)
+            } else {
+                None
+            },
+        })
     }
     #[cfg(not(target_os = "macos"))]
     {

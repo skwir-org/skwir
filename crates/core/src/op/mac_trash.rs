@@ -261,24 +261,38 @@ pub fn marked_origin(item: &Path) -> Option<PathBuf> {
 /// as Finder asks of it when emptying.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Holding {
-    /// Nothing: it goes.
+    /// Nothing: it goes, another user's file included (the trash is the
+    /// user's folder, which they may remove anything from).
     Nothing,
-    /// It is locked (`uchg`, Finder's Locked): the flag is cleared as it
-    /// is deleted ([`unlock`]), once asked.
+    /// It is the user's, locked (`uchg`, Finder's Locked; `uappnd`): the
+    /// flags are cleared as it is deleted ([`unlock`]), once asked.
     Locked,
-    /// It is another user's: only Finder, asking for an administrator's
-    /// password, removes it.
-    Others,
+    /// Only an administrator may remove it: another user's folder, whose
+    /// contents the user may not remove, or an item locked by flags the
+    /// user may not clear (another user's lock, the system's `schg` or
+    /// `sappnd`). Finder removes it, asking for an administrator's
+    /// password.
+    ForFinder,
+}
+
+impl Holding {
+    /// What stands in the way of deleting an entry `held` so.
+    fn of(held: super::sys::Held) -> Holding {
+        use super::sys::Lock;
+        match held.lock {
+            Some(Lock::Systems) => Holding::ForFinder,
+            Some(Lock::Owners) if held.others => Holding::ForFinder,
+            Some(Lock::Owners) => Holding::Locked,
+            None if held.others && held.folder => Holding::ForFinder,
+            None => Holding::Nothing,
+        }
+    }
 }
 
 /// What stands in the way of deleting `item` for good (one stat); nothing
 /// off a Mac.
 pub fn holding(item: &Path) -> Holding {
-    match super::sys::held(item) {
-        Some((true, _)) => Holding::Others,
-        Some((false, true)) => Holding::Locked,
-        _ => Holding::Nothing,
-    }
+    super::sys::held(item).map_or(Holding::Nothing, Holding::of)
 }
 
 /// Unlock the entry `name` of `parent` and what it holds, of a Mac's trash
@@ -1586,6 +1600,31 @@ mod tests {
             })
         };
         assert_eq!(said_name(Some(&older[..]), || None, own), None);
+    }
+
+    /// Emptying a Mac's trash leaves for Finder only what an administrator
+    /// alone may remove: another user's folder, and what is locked by flags
+    /// the user may not clear. Another user's file goes (the trash is the
+    /// user's folder); the user's own locked item is unlocked as it goes.
+    #[test]
+    fn only_what_an_administrator_may_remove_is_left_for_finder() {
+        use super::super::sys::{Held, Lock};
+        let held = |others, folder, lock| {
+            Holding::of(Held {
+                others,
+                folder,
+                lock,
+            })
+        };
+        for folder in [false, true] {
+            assert_eq!(held(false, folder, None), Holding::Nothing);
+            assert_eq!(held(false, folder, Some(Lock::Owners)), Holding::Locked);
+            assert_eq!(held(false, folder, Some(Lock::Systems)), Holding::ForFinder);
+            assert_eq!(held(true, folder, Some(Lock::Owners)), Holding::ForFinder);
+            assert_eq!(held(true, folder, Some(Lock::Systems)), Holding::ForFinder);
+        }
+        assert_eq!(held(true, false, None), Holding::Nothing, "root's file");
+        assert_eq!(held(true, true, None), Holding::ForFinder, "root's folder");
     }
 
     /// A plan restoring by path alone finds an item of a Mac's trash by

@@ -17,26 +17,26 @@ trash_empty_all_description = Delete every file in the trash for good (plan, irr
 
 trash_empty_detail = Files moved to the trash wait here until it is emptied: restore them from their menu.
 
+# Under the question before emptying a Mac's trash: another user's folders, and items locked so that only an administrator may unlock them (by another user, or by the system), are left, for Finder to remove once given an administrator's password. Another user's files go with the rest.
+trash_empty_left = { $count ->
+        [one] One item stays, as only an administrator may remove it: empty the trash in Finder to remove it.
+       *[other] { $count } items stay, as only an administrator may remove them: empty the trash in Finder to remove them.
+    }
+
 # Under the question before emptying a Mac's trash: items locked in Finder (Get Info, Locked) are unlocked and deleted with the rest.
 trash_empty_locked = { $count ->
         [one] One item is locked: it is deleted too.
        *[other] { $count } items are locked: they are deleted too.
     }
 
-# Under the question before emptying a Mac's trash: items locked in Finder are unlocked and deleted with the rest; what belongs to another user is left, for Finder to remove once given an administrator's password.
-trash_empty_locked_others = Locked items are deleted too. { $count ->
-        [one] One item belongs to another user and stays: empty the trash in Finder to remove it.
-       *[other] { $count } items belong to another user and stay: empty the trash in Finder to remove them.
+# Under the question before emptying a Mac's trash: items locked in Finder are unlocked and deleted with the rest; another user's folders, and items locked so that only an administrator may unlock them, are left, for Finder to remove once given an administrator's password.
+trash_empty_locked_left = Locked items are deleted too. { $count ->
+        [one] One item stays, as only an administrator may remove it: empty the trash in Finder to remove it.
+       *[other] { $count } items stay, as only an administrator may remove them: empty the trash in Finder to remove them.
     }
 
 # A button and a menu item: it asks before it empties.
 trash_empty_menu = Empty Trash…
-
-# Under the question before emptying a Mac's trash: what belongs to another user (an administrator's files) is left, for Finder to remove once given an administrator's password.
-trash_empty_others = { $count ->
-        [one] One item belongs to another user and stays: empty the trash in Finder to remove it.
-       *[other] { $count } items belong to another user and stay: empty the trash in Finder to remove them.
-    }
 
 # An action's title: deleting for good what the trash holds. Begins in lower case: said inside other words too.
 trash_empty_title = empty the trash
@@ -55,8 +55,8 @@ trash_move_title = move to trash
 # Under "You don't have permission to open this folder" in place of the trash's files, on a Mac: the system lets a program read the trash only once the user allows it Full Disk Access (Privacy & Security, in System Settings).
 trash_needs_access = Skwir needs Full Disk Access to show the trash. Turn it on for Skwir in System Settings, then open Skwir again.
 
-# Why Empty Trash does nothing on a Mac: what the trash holds belongs to another user (an administrator's files), which Finder removes once given an administrator's password.
-trash_only_others = The trash holds only another user's files: empty it in Finder to remove them.
+# Why Empty Trash does nothing on a Mac: the trash holds only another user's folders, or items locked so that only an administrator may unlock them (by another user, or by the system), which Finder removes once given an administrator's password.
+trash_only_left = Only an administrator may remove what the trash holds: empty it in Finder to remove it.
 
 # A button under the words saying Skwir needs Full Disk Access to show the trash: it opens that page of the Mac's System Settings.
 trash_open_privacy = Open Privacy Settings

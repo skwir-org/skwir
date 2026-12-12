@@ -118,7 +118,7 @@ How the cells were read:
 | Undo a trashing | built | built | built | `op` `Restore`, `records.rs` | Windows: the runner found and checked the `$I` fix |
 | Trash place: list | built | compiled only | compiled only | `platform/trash.rs` `trashes`, `Reading`; `core/op/mac_trash.rs`; `plugins/trash` | Mac (ADR-165): `~/.Trash`, the volumes' `.Trashes/<uid>`, iCloud Drive's; where from by Skwir's mark or Finder's `.DS_Store` (read tested on Linux, on a file made like Finder's), a record taken only where that file was written since the item came, never written nor removed (2026-12-12); refused, it asks for Full Disk Access; Windows: records parsed from fixtures only |
 | Restore from the Trash place | built | compiled only | compiled only | `plugins/trash`, `builtin::restore_listed`; Windows: `sys::trash_restore`; Mac: `mac_trash::Listed` | Mac: by the item (`Restore`), its folder made again, or by its path alone from the plan's own listing; what nothing says the origin of is not restored, and says why, nor an item Skwir's mark says came from elsewhere |
-| Empty the Trash | built | compiled only | compiled only | `plugins/trash`, `mac_trash::unlock` | Mac: locked items said in the review, and unlocked once a lock refuses their deletion; another user's left for Finder; Windows: the emptying test runs on a freedesktop fixture |
+| Empty the Trash | built | compiled only | compiled only | `plugins/trash`, `mac_trash::unlock` | Mac: locked items said in the review, and unlocked once a lock refuses their deletion; what only an administrator may remove (another user's folders, locks the user may not clear) left for Finder, another user's files deleted (2026-12-12); Windows: the emptying test runs on a freedesktop fixture |
 
 ### Notes and tags
 
@@ -597,8 +597,8 @@ Left:
   Finder's record in the trash's `.DS_Store`, read only; refused (no Full
   Disk Access), the place says so and opens that page of System Settings.
   Restore moves the item back; Empty Trash deletes the items itself,
-  locked ones unlocked once said and refused, another user's left for
-  Finder. A
+  locked ones unlocked once said and refused, what only an administrator
+  may remove left for Finder. A
   `Restore` naming its path alone (an agent's plan) finds the item in the
   plan's own listing (`mac_trash::Listed`, as Linux's `trash_list`). All
   compiled only; the readers and the listing tested on Linux.
