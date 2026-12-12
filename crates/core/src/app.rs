@@ -6942,9 +6942,26 @@ mod builtin {
                 // A mount point itself stays a trash step, which refuses
                 // it in words (`Trash`'s check): never a deletion that would
                 // reach into the server.
+                // An entry of the folder the pane lists is told where that
+                // folder is, as the system resolved it once opened
+                // (`OpenLocation::holds`, in memory): one reached through a
+                // link into a remote (`~/tablet`) is the remote's. Any
+                // other by its path: its step's check says what it is.
+                let listed = app
+                    .with_open(app.pane_or_active(a.pane), |p| {
+                        p.location().and_then(Location::path)
+                    })
+                    .and_then(|(open, shown)| Some((shown?, open.holds()?)));
+                let real = |e: &EntryRef| match (&listed, e.path.parent(), e.path.file_name()) {
+                    (Some((shown, held)), Some(folder), Some(name)) if folder == shown => {
+                        held.join(name)
+                    }
+                    _ => e.path.clone(),
+                };
                 let without = |e: &EntryRef| {
-                    crate::fs::reach::of(&e.path)
-                        .is_some_and(|remote| !remote.by_kernel() && remote.point != e.path)
+                    let at = real(e);
+                    crate::fs::reach::of(&at)
+                        .is_some_and(|remote| !remote.by_kernel() && remote.point != at)
                 };
                 let refs = app.targets(a.pane, a.entries)?;
                 let deleted = refs.iter().filter(|e| without(e)).count();
@@ -6954,7 +6971,7 @@ mod builtin {
                     .iter()
                     .filter(|e| without(e))
                     .filter(|e| {
-                        app.remote(&e.path)
+                        app.remote(&real(e))
                             .and_then(|(_, known)| known?.trash)
                             .is_none()
                     })
@@ -7816,6 +7833,45 @@ mod tests {
         let deleted = plan("delete");
         assert!(!deleted.undoable());
         assert!(deleted.asked_for_good);
+    }
+
+    /// Move to Trash in a folder reached through a link into a network
+    /// folder (`~/tablet`) deletes for good, asking, as it does named by
+    /// the mount's path: the folder listed is told where the system
+    /// opened it. The mount point itself, reached through a link too,
+    /// stays a trash step, which refuses it; so does the link.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn move_to_trash_through_a_link_into_a_remote_deletes_for_good() {
+        use crate::Location;
+        use crate::command::{Invocation, Outcome};
+        let tmp = tempfile::tempdir().unwrap();
+        let root = crate::os_path::canonical(tmp.path()).unwrap();
+        let point = root.join("mount");
+        std::fs::create_dir_all(&point).unwrap();
+        std::fs::write(point.join("l'été far.txt"), "x").unwrap();
+        crate::fs::reach::pretend_remote(&point);
+        let (tablet, up) = (root.join("tablet"), root.join("up"));
+        std::os::unix::fs::symlink(&point, &tablet).unwrap();
+        std::os::unix::fs::symlink(&root, &up).unwrap();
+        let app = super::App::new(super::AppConfig::ephemeral(&root)).unwrap();
+        let pane = app.workspace.read().active_id();
+        let trash = |shown: &Path, entry: &Path| {
+            app.navigate(pane, &Location::from_path(shown)).unwrap();
+            assert!(app.pump_until_complete(pane, std::time::Duration::from_secs(10)));
+            let args = serde_json::json!({ "entries": [entry.to_string_lossy()] });
+            match app.dispatch(&Invocation::with_args("trash", &args)) {
+                Ok(Outcome::Plan(plan)) => plan,
+                other => panic!("expected a plan, got {other:?}"),
+            }
+        };
+        let far = trash(&tablet, &tablet.join("l'été far.txt"));
+        assert!(!far.undoable(), "deleted for good: no trash there");
+        assert_eq!(far.steps[0].kind(), "delete");
+        let top = trash(&up, &up.join("mount"));
+        assert_eq!(top.steps[0].kind(), "trash", "the mount point itself");
+        let link = trash(&root, &tablet);
+        assert_eq!(link.steps[0].kind(), "trash", "the link is this machine's");
     }
 
     /// A remote folder is kept by its address (ADR-077): what the sidebar
