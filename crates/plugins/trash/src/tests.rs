@@ -649,3 +649,33 @@ fn a_macs_item_said_nothing_of_is_read_again() {
         original() == Some(Some(from.clone()))
     });
 }
+
+/// A Mac's trash the system refuses to list (no Full Disk Access) is
+/// not said to be empty: its place stays as it was.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_refused_trash_is_not_said_empty() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let tmp = base();
+    let trash = mac_trash(&tmp.path().join("volume"));
+    std::fs::write(trash.join("a.txt"), "a").unwrap();
+    let app = App::new(AppConfig::ephemeral(tmp.path().join("app"))).unwrap();
+    let plugin = Arc::new(TrashPlugin::with_trashes(vec![trash.clone()]));
+    app.plugins.add(plugin.clone(), &app);
+    let state = Arc::clone(&plugin.trashes.state);
+    let icon = || {
+        app.registry
+            .places
+            .find(|p| p.title.english() == "Trash")
+            .and_then(|p| p.icon)
+    };
+    eventually("read, and said full", || {
+        icon() == Some("user-trash-full".into())
+    });
+    // As the system refuses it (its owner may not list it).
+    std::fs::set_permissions(&trash, std::fs::Permissions::from_mode(0o000)).unwrap();
+    plugin.trashes.refresh(&app);
+    eventually("refused", || state.lock().refused);
+    std::fs::set_permissions(&trash, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(icon(), Some("user-trash-full".into()));
+}

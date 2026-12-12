@@ -508,7 +508,9 @@ impl Trashes {
         if s.generation != generation || s.lifetime.as_ref().is_none_or(CancelToken::is_cancelled) {
             return;
         }
-        let full = !held.is_empty();
+        // Refused, what it holds is not known: the place stays as it was
+        // rather than say it is empty.
+        let full = (!refused).then_some(!held.is_empty());
         s.held = Some(held);
         s.holdings = holdings;
         let refusal_changed = s.refused != refused;
@@ -568,10 +570,12 @@ impl Trashes {
                 }
             }
         }
-        let changed = s.full != Some(full);
-        s.full = Some(full);
+        let changed = full.filter(|&full| s.full != Some(full));
+        if full.is_some() {
+            s.full = full;
+        }
         drop(guard);
-        if changed {
+        if let Some(full) = changed {
             app.registry.places.replace_owner(ID, [place(full)]);
         }
         if again {
