@@ -1,10 +1,10 @@
 0074 chinese-characters-in-the-language: Linux: the fallback for Chinese characters takes their forms in the language (Japanese, Korean, Traditional or Simplified Chinese) by the locale's script and region, at start and as TextSystem::set_language asks
 
 diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
-index 0e25822..835d149 100644
+index b3c058d..5319b09 100644
 --- a/crates/gpui/src/platform.rs
 +++ b/crates/gpui/src/platform.rs
-@@ -1618,6 +1618,14 @@ pub trait PlatformDispatcher: Send + Sync {
+@@ -1619,6 +1619,14 @@ pub trait PlatformDispatcher: Send + Sync {
  #[expect(missing_docs)]
  pub trait PlatformTextSystem: Send + Sync {
      fn add_fonts(&self, fonts: Vec<Cow<'static, [u8]>>) -> Result<()>;

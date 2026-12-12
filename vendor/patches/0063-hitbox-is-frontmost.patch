@@ -1,7 +1,7 @@
 0063 hitbox-is-frontmost: A hitbox says whether it is the frontmost one under the mouse (Hitbox::is_frontmost)
 
 diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
-index 39b796c..ec0203b 100644
+index 39b796c..83536f7 100644
 --- a/crates/gpui/src/window.rs
 +++ b/crates/gpui/src/window.rs
 @@ -885,6 +885,19 @@ impl Hitbox {

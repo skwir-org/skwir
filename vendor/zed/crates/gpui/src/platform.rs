@@ -612,9 +612,10 @@ pub trait Platform: 'static {
         self.write_to_clipboard(ClipboardItem::new_string(text));
     }
     /// The files on the clipboard: `None` when it names none, or where
-    /// unsupported. What may wait is done off the main thread: another
-    /// application asked to write them now, a reference followed to its
-    /// file.
+    /// unsupported. On Linux and Windows the clipboard is read off the main
+    /// thread, where another application may be asked to write them now.
+    /// On a Mac the pasteboard is read on it, as text is, and only following
+    /// Finder's references to their files is done off it.
     fn read_files_from_clipboard(&self) -> Task<Option<ClipboardFiles>> {
         Task::ready(None)
     }

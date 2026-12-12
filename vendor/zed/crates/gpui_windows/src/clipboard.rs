@@ -14,7 +14,6 @@ use windows::Win32::{
         Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock},
         Ole::{CF_DIB, CF_HDROP, CF_UNICODETEXT},
     },
-    UI::Shell::{DragQueryFileW, HDROP},
 };
 use windows::core::{Owned, PCWSTR};
 
@@ -22,8 +21,6 @@ use gpui::{
     ClipboardEntry, ClipboardFiles, ClipboardItem, ClipboardString, ExternalPaths, Image,
     ImageFormat, hash,
 };
-
-const DRAGDROP_GET_FILES_COUNT: u32 = 0xFFFFFFFF;
 
 static CLIPBOARD_HASH_FORMAT: LazyLock<u32> =
     LazyLock::new(|| register_clipboard_format(windows::core::w!("GPUI internal text hash")));
@@ -187,7 +184,6 @@ fn drop_files(paths: &[std::path::PathBuf]) -> Vec<u8> {
 /// and closed before the names are read from what was copied out of it,
 /// so a list of many keeps no other program waiting for it.
 pub(crate) fn read_clipboard_files() -> Option<ClipboardFiles> {
-    use std::os::windows::ffi::OsStringExt as _;
     let (list, effect) = {
         let _clip = ClipboardGuard::open()?;
         let list = get_clipboard_data(CF_HDROP.0 as u32)?.as_bytes().to_vec();
@@ -198,10 +194,7 @@ pub(crate) fn read_clipboard_files() -> Option<ClipboardFiles> {
         });
         (list, effect)
     };
-    let paths: Vec<_> = drop_file_names(&list, ansi_to_wide)
-        .into_iter()
-        .map(|name| std::path::PathBuf::from(std::ffi::OsString::from_wide(&name)))
-        .collect();
+    let paths = paths_in(&list);
     if paths.is_empty() {
         return None;
     }
@@ -210,6 +203,22 @@ pub(crate) fn read_clipboard_files() -> Option<ClipboardFiles> {
         cut: effect.is_some_and(|effect| effect & DROPEFFECT_MOVE != 0),
         ..ClipboardFiles::default()
     })
+}
+
+/// The files a `CF_HDROP` global names (a drop's: `DragEnter`'s), each
+/// whatever its name, read once ([`drop_file_names`]).
+pub(crate) fn drop_paths(global: HGLOBAL) -> Vec<std::path::PathBuf> {
+    LockedGlobal::lock(global).map_or_else(Vec::new, |locked| paths_in(locked.as_bytes()))
+}
+
+/// The files a `CF_HDROP` block names (`bytes`), each whatever its name: an
+/// unpaired surrogate is kept, never the name left out.
+fn paths_in(bytes: &[u8]) -> Vec<std::path::PathBuf> {
+    use std::os::windows::ffi::OsStringExt as _;
+    drop_file_names(bytes, ansi_to_wide)
+        .into_iter()
+        .map(|name| std::path::PathBuf::from(std::ffi::OsString::from_wide(&name)))
+        .collect()
 }
 
 /// The names a `CF_HDROP` block holds (`bytes`: a `DROPFILES` header, then
@@ -294,36 +303,20 @@ pub(crate) fn clipboard_owned_by(owner: HWND) -> bool {
 }
 
 /// Empties the clipboard while `owner` owns it: what another application
-/// put there since stays.
-pub(crate) fn empty_clipboard_files_of(owner: HWND) {
-    let Some(_clip) = ClipboardGuard::open_for(Some(owner)) else {
-        return;
-    };
+/// put there since stays. False where the clipboard could not be opened
+/// (another program, or this one's reading on another thread, holding it),
+/// to be tried again: said by the answer, not logged at each try.
+pub(crate) fn empty_clipboard_files_of(owner: HWND) -> bool {
+    if unsafe { OpenClipboard(Some(owner)) }.is_err() {
+        return false;
+    }
+    let _clip = ClipboardGuard;
     if clipboard_owned_by(owner)
         && let Err(e) = unsafe { EmptyClipboard() }
     {
         log::error!("Failed to empty clipboard: {e}");
     }
-}
-
-pub(crate) fn with_file_names<F>(hdrop: HDROP, mut f: F)
-where
-    F: FnMut(String),
-{
-    let file_count = unsafe { DragQueryFileW(hdrop, DRAGDROP_GET_FILES_COUNT, None) };
-    for file_index in 0..file_count {
-        let filename_length = unsafe { DragQueryFileW(hdrop, file_index, None) } as usize;
-        let mut buffer = vec![0u16; filename_length + 1];
-        let ret = unsafe { DragQueryFileW(hdrop, file_index, Some(buffer.as_mut_slice())) };
-        if ret == 0 {
-            log::error!("unable to read file name of dragged file");
-            continue;
-        }
-        match String::from_utf16(&buffer[0..filename_length]) {
-            Ok(file_name) => f(file_name),
-            Err(e) => log::error!("dragged file name is not UTF-16: {}", e),
-        }
-    }
+    true
 }
 
 fn set_clipboard_bytes<T>(data: &[T], format: u32) -> Result<()> {
@@ -443,13 +436,12 @@ fn read_image(format: u32) -> Option<ClipboardEntry> {
     }))
 }
 
+/// The files on the clipboard, beside its text and its pictures: read once
+/// ([`paths_in`]), as every text paste reads every format.
 fn read_files() -> Option<ClipboardEntry> {
     let locked = get_clipboard_data(CF_HDROP.0 as u32)?;
-    let hdrop = HDROP(locked.ptr as *mut _);
-    let mut filenames = Vec::new();
-    with_file_names(hdrop, |name| filenames.push(std::path::PathBuf::from(name)));
     Some(ClipboardEntry::ExternalPaths(ExternalPaths(
-        filenames.into(),
+        paths_in(locked.as_bytes()).into(),
     )))
 }
 
@@ -579,11 +571,48 @@ impl Drop for LockedGlobal {
 
 #[cfg(test)]
 mod clipboard_files_tests {
+    use std::cell::Cell;
     use std::ffi::OsString;
     use std::os::windows::ffi::OsStringExt as _;
     use std::path::PathBuf;
+    use std::rc::Rc;
+    use std::sync::{Mutex, MutexGuard, PoisonError};
+    use std::time::{Duration, Instant};
+
+    use gpui::Platform as _;
 
     use super::*;
+
+    /// The clipboard is the system's: the tests that use it take turns, or
+    /// they would take it from each other.
+    static CLIPBOARD: Mutex<()> = Mutex::new(());
+
+    fn clipboard() -> MutexGuard<'static, ()> {
+        CLIPBOARD.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// This thread's messages handed on (the platform window's among them)
+    /// until `done`, for five seconds at most; whether it was.
+    fn messages_until(done: impl Fn() -> bool) -> bool {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, TranslateMessage,
+        };
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !done() {
+            if Instant::now() >= deadline {
+                return false;
+            }
+            let mut message = MSG::default();
+            while unsafe { PeekMessageW(&mut message, None, 0, 0, PM_REMOVE) }.as_bool() {
+                unsafe {
+                    let _ = TranslateMessage(&message);
+                    DispatchMessageW(&message);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        true
+    }
 
     /// A window of the test's own to own the clipboard, as the platform's
     /// does: a message-only one.
@@ -610,10 +639,9 @@ mod clipboard_files_tests {
         .expect("a window")
     }
 
-    /// One test, as the clipboard is the system's: two at once would take
-    /// it from each other.
     #[test]
     fn clipboard_files_come_back_as_they_were_put_there() {
+        let _clipboard = clipboard();
         let owner = owner();
         // A name Windows keeps that is no Unicode: an unpaired surrogate.
         let mut odd: Vec<u16> = r"C:\data\odd ".encode_utf16().collect();
@@ -644,7 +672,7 @@ mod clipboard_files_tests {
         // window) takes the clipboard from the owner: what it put there
         // stays.
         let files = ClipboardFiles {
-            paths: paths.clone(),
+            paths,
             ..ClipboardFiles::default()
         };
         assert!(write_clipboard_files(&files, "the paths".into(), owner));
@@ -672,15 +700,112 @@ mod clipboard_files_tests {
             ..ClipboardFiles::default()
         };
         assert!(write_clipboard_files(&files, String::new(), owner));
-        let asked = std::time::Instant::now();
-        assert_eq!(read_clipboard_files(), Some(files));
+        let asked = Instant::now();
+        assert_eq!(read_clipboard_files(), Some(files.clone()));
         assert!(
-            asked.elapsed() < std::time::Duration::from_secs(10),
+            asked.elapsed() < Duration::from_secs(10),
             "read in {:?}",
             asked.elapsed()
         );
-        empty_clipboard_files_of(owner);
+        // And by a text paste, which reads every format the clipboard
+        // holds, on the window's thread.
+        let asked = Instant::now();
+        let item = read_from_clipboard().expect("the clipboard holds them");
+        assert!(
+            asked.elapsed() < Duration::from_secs(10),
+            "read in {:?}",
+            asked.elapsed()
+        );
+        let read = item.entries().iter().find_map(|entry| match entry {
+            ClipboardEntry::ExternalPaths(paths) => Some(paths.paths().to_vec()),
+            _ => None,
+        });
+        assert_eq!(read, Some(files.paths));
+        assert!(empty_clipboard_files_of(owner));
         assert_eq!(read_clipboard_files(), None);
+    }
+
+    /// A drag's files (`DragEnter`'s `CF_HDROP`) are read at once, whatever
+    /// their names: `DragQueryFileW` for each of 50,000 took minutes, and a
+    /// name no Unicode was left out.
+    #[test]
+    fn a_drop_of_many_files_is_read_at_once() {
+        let mut odd: Vec<u16> = r"C:\data\odd ".encode_utf16().collect();
+        odd.push(0xD800);
+        let paths: Vec<PathBuf> = std::iter::once(PathBuf::from(OsString::from_wide(&odd)))
+            .chain((0..50_000).map(|n| PathBuf::from(format!(r"C:\data\many\file {n}.txt"))))
+            .collect();
+        let bytes = drop_files(&paths);
+        let global =
+            unsafe { Owned::new(GlobalAlloc(GMEM_MOVEABLE, bytes.len()).expect("memory")) };
+        unsafe {
+            let at = GlobalLock(*global);
+            assert!(!at.is_null());
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), at.cast::<u8>(), bytes.len());
+            let _ = GlobalUnlock(*global);
+        }
+        let asked = Instant::now();
+        assert_eq!(drop_paths(*global), paths);
+        assert!(
+            asked.elapsed() < Duration::from_secs(10),
+            "read in {:?}",
+            asked.elapsed()
+        );
+    }
+
+    /// The platform's own: its files are said gone once another window
+    /// writes the clipboard (the listener's message handled); and emptied
+    /// once the clipboard, held open by another when asked, is let go.
+    #[test]
+    fn clipboard_files_are_said_gone_and_emptied_as_the_platform_hears() {
+        let _clipboard = clipboard();
+        let platform = crate::WindowsPlatform::new(true).expect("a platform");
+        let gone = Rc::new(Cell::new(false));
+        platform.on_clipboard_files_gone(Box::new({
+            let gone = gone.clone();
+            move || gone.set(true)
+        }));
+        let files = ClipboardFiles {
+            paths: vec![PathBuf::from(r"C:\data\l’été ☂.txt")],
+            cut: true,
+            ..ClipboardFiles::default()
+        };
+
+        // Another window writes the clipboard: said gone.
+        platform.write_files_to_clipboard(files.clone(), "the paths".into());
+        assert!(messages_until(|| read_clipboard_files().is_some()));
+        let other = owner();
+        {
+            let _clip = ClipboardGuard::open_for(Some(other)).expect("the clipboard");
+            unsafe { EmptyClipboard() }.expect("emptied");
+            write_string(&ClipboardString::new("another's".into())).expect("written");
+        }
+        assert!(messages_until(|| gone.get()), "never said gone");
+        let item = read_from_clipboard().expect("another's text stays");
+        assert_eq!(item.text().as_deref(), Some("another's"));
+
+        // Cleared while another thread holds the clipboard open: tried
+        // again once it lets go.
+        gone.set(false);
+        platform.write_files_to_clipboard(files.clone(), "the paths".into());
+        assert_eq!(read_clipboard_files(), Some(files));
+        let (opened, open) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let holder = std::thread::spawn(move || {
+            unsafe { OpenClipboard(None) }.expect("held");
+            opened.send(()).unwrap();
+            let _ = released.recv();
+            unsafe { CloseClipboard() }.expect("let go");
+        });
+        open.recv().unwrap();
+        platform.clear_clipboard_files();
+        release.send(()).unwrap();
+        holder.join().unwrap();
+        assert!(
+            messages_until(|| read_clipboard_files().is_none()),
+            "never emptied"
+        );
+        assert!(!gone.get(), "emptied, not taken by another");
     }
 
     /// A `DROPFILES` block in UTF-16 or in the system's code page, each name
@@ -719,7 +844,7 @@ mod clipboard_files_tests {
         // A header cut short, a list said to start past the block, a list
         // with no name: none.
         assert!(drop_file_names(&block[..12], latin).is_empty());
-        let mut far = block.clone();
+        let mut far = block;
         far[..4].copy_from_slice(&1000u32.to_ne_bytes());
         assert!(drop_file_names(&far, latin).is_empty());
         assert!(drop_file_names(&drop_files(&[]), latin).is_empty());

@@ -1,10 +1,10 @@
 0091 window-being-resized: Window::is_being_resized: whether the user is resizing the window by dragging (Wayland's xdg_toplevel resizing state), so a size given meanwhile is told apart from one the compositor lays the window out at, whatever its tiled states say; false where the platform does not say
 
 diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
-index d3b8602..6b93a7e 100644
+index 0db1070..c1cb98b 100644
 --- a/crates/gpui/src/platform.rs
 +++ b/crates/gpui/src/platform.rs
-@@ -1450,6 +1450,12 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
+@@ -1451,6 +1451,12 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
              Decorations::Server => Tiling::default(),
          }
      }

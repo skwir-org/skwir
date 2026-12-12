@@ -1,10 +1,10 @@
 0047 platform-draws-its-drag: a drag the platform carries is not drawn again in its source window
 
 diff --git a/crates/gpui/src/app.rs b/crates/gpui/src/app.rs
-index cdbb1c6..fd20b7f 100644
+index 1efadb6..4935a7a 100644
 --- a/crates/gpui/src/app.rs
 +++ b/crates/gpui/src/app.rs
-@@ -3114,6 +3114,16 @@ impl App {
+@@ -3115,6 +3115,16 @@ impl App {
          true
      }
  

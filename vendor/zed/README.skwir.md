@@ -134,7 +134,7 @@ carry: the script takes it from the Inter release Skwir's packages pin
 | `0096-promised-files-windows` | Windows: a drag offering virtual files (`FileGroupDescriptorW`, `FileContents`) and no `CF_HDROP` is promised files; at the drop the data object goes to a thread of its own (an agile reference; the source's asynchronous mode where it has one), which writes each item (a stream, a memory block or a compound file, in chunks), a name taken placed beside by the application's rule, a file failing midway removed, write times kept; a name that would leave the folder is refused and never asked for | — |
 | `0097-software-recovers-in-software` | A context that drew on the CPU, where no GPU could, recovers a lost device on the CPU too (`recover`), rather than rejecting software renderers as for a GPU that came back, which there fails again at every frame, each try sleeping 350 ms on the window's thread; the renderer keeps whether it drew on the CPU (`drew_on_the_cpu`), so a recovery that failed tries the CPU again | — |
 | `0098-drop-carries-the-keys-held` | A drag the platform brings into a window carries the keys the platform says are held, never none (issue #40): Wayland forgets them as the keyboard's focus leaves, but while a drag of its own lasts, X11 keeps them from the keyboard's state whatever has the focus, Windows takes those OLE says a drag carries | — |
-| `0099-clipboard-files-windows` | Windows: files on the clipboard as Explorer puts them (`CF_HDROP`, "Preferred DropEffect" a move for a cut, the text), read back off the main thread whatever their names, each once, the clipboard closed meanwhile, emptied only while the platform's window owns the clipboard, said gone once it does not (a clipboard format listener) | — |
+| `0099-clipboard-files-windows` | Windows: files on the clipboard as Explorer puts them (`CF_HDROP`, "Preferred DropEffect" a move for a cut, the text), read back off the main thread whatever their names, each once, the clipboard closed meanwhile (a text paste's and a drag's lists read once each name too), emptied only while the platform's window owns the clipboard, tried again where another held it open, said gone once it does not (a clipboard format listener) | — |
 | `0100-clipboard-files-macos` | macOS: files on the general pasteboard as Finder puts them (an item a file URL, the first with the text), read back as URLs (references followed off the main thread, one to a file gone counted, what is no file kept by its URL); a cut is the application's own while the change count is its; said gone once the count moved, looked at on coming to the front, a write and a read | — |
 
 The numbers are those of the gpui 0.2.2 series where a patch came from it.
@@ -342,9 +342,11 @@ Windows' are 0099, macOS's 0100.
     `x-special/mate-copied-files`;
   - KDE's `text/uri-list`, with `application/x-kde-cutselection`;
   - the text.
-- **`read_files_from_clipboard()`** reads another client's list, off the main
-  thread. On every platform, what may wait is done off it: another
-  application asked to write them, a reference followed to its file.
+- **`read_files_from_clipboard()`** reads another client's list. On Linux
+  and Windows the clipboard is read off the main thread, where another
+  application may be asked to write them; on a Mac the pasteboard is read
+  on it, as text is, and only following Finder's references to their files
+  is done off it (0100).
 - **`clear_clipboard_files()`** empties the clipboard if it still holds this
   application's files.
 - **`on_clipboard_files_gone(callback)`** says when the files are no longer
@@ -2386,8 +2388,20 @@ compiled only.
   read takes it for an error; an old program's list (`fWide` false) is in
   the system's code page (`MultiByteToWideChar`, `CP_ACP`). A list that
   names no file is none. A cut is a drop effect with `DROPEFFECT_MOVE`.
+  gpui's two other readers of a `CF_HDROP` list read it so too, once each
+  name, whatever it is (`paths_in`): a text paste, which reads every format
+  the clipboard holds on the window's thread (`read_files`), and a drag
+  entering a window (`DragEnter`, `drop_paths`); upstream's
+  `with_file_names`, a `DragQueryFileW` for each name, is gone, and with it
+  a dragged name that is no Unicode left out.
 - **Emptied** only while the platform's window owns the clipboard
   (`GetClipboardOwner`): what another application put there since stays.
+  Where the clipboard cannot be opened (a clipboard manager, or this
+  application's own read on another thread, holding it a moment), the
+  files are kept to empty (`OwnFiles::ToEmpty`) and tried again on the
+  platform window's timer, every 100 ms for three seconds, and at the
+  clipboard's next change: a cut pasted must not stay there as a move for
+  Explorer to paste again.
 - **Gone:** the platform's window listens to the clipboard
   (`AddClipboardFormatListener`); at `WM_CLIPBOARDUPDATE` an owner other
   than it says the files gone (another application's write, or gpui's text,
@@ -2402,9 +2416,15 @@ and a symbol, an unpaired surrogate) on the clipboard copied then cut for
 a window of its own, reads them back with the drop effect and the text,
 and empties the clipboard as the window's; another write takes the
 clipboard from the window, and what it wrote stays; then a list naming no
-file reads as none, and 50,000 names read back within seconds. The other reads
-blocks of both forms, cut short and padded. They run under Wine (`just
-gpui-check-windows`).
+file reads as none, and 50,000 names read back within seconds, by
+`read_clipboard_files` and by a text paste's `read_from_clipboard`.
+Another reads a drag's 50,000 names, an unpaired surrogate among them,
+within seconds. Another makes a platform (headless): its files are said
+gone once a window of the test's writes the clipboard, the listener's
+message handled; and, cleared while another thread holds the clipboard
+open, they are emptied once it lets go. Those that use the clipboard take
+turns. The last reads blocks of both forms, cut short and padded. They run
+under Wine (`just gpui-check-windows`).
 
 ### 0100: Files on the clipboard, macOS
 
@@ -2422,8 +2442,11 @@ gpui-check-windows`).
   (`Pasteboard::files_of`): a file reference (`file:///.file/id=…`, which
   Finder writes) is followed to its path (`filePathURL`), which asks the
   file system (on a network volume, its server), and one to a file gone
-  is counted (`gone`); a URL that is no file (`sftp://…`) goes to
-  `others`, by its text. A Mac's pasteboard says no cut: Finder copies,
+  is counted (`gone`). Following one can be neither cancelled nor put in
+  a remote's lane (its volume is known only once it is followed): a server
+  that stops answering holds a thread of the system's pool, and the paste,
+  never the window, until it answers (ADR-062). A URL that is no file
+  (`sftp://…`) goes to `others`, by its text. A Mac's pasteboard says no cut: Finder copies,
   and moves what it copied as it pastes (Option held). So a read is a cut
   only where the change count is the one kept and the files were cut: the
   application's own cut, pasted by itself; Finder copies it.

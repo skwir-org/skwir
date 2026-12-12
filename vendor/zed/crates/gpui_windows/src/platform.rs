@@ -101,10 +101,30 @@ pub(crate) struct WindowsPlatformState {
     pub(crate) draw_coordinator: Rc<DrawCoordinator>,
     directx_devices: RefCell<Option<DirectXDevices>>,
     low_power_mode_enabled: Cell<bool>,
-    /// Whether the clipboard may still hold the files this application put
-    /// there: while the platform's window owns it.
-    clipboard_files: Cell<bool>,
+    /// What the clipboard holds of the files this application put there.
+    clipboard_files: Cell<OwnFiles>,
+    /// How many times the files to empty were tried again on the timer.
+    emptying_tries: Cell<u32>,
 }
+
+/// What the clipboard holds of the files this application put there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OwnFiles {
+    /// None of them, or they are gone.
+    None,
+    /// They are there while the platform's window owns the clipboard.
+    Held,
+    /// They are to be emptied, the clipboard held open by another when
+    /// asked: tried again on a timer, and at the clipboard's next change.
+    ToEmpty,
+}
+
+/// The platform window's timer that tries the files to empty again.
+const EMPTY_OWN_FILES_TIMER: usize = 0x5357_0099;
+/// How often, in ms, and how many times before the clipboard's next
+/// change is waited for: a program reading it holds it a moment.
+const EMPTY_OWN_FILES_EVERY: u32 = 100;
+const EMPTY_OWN_FILES_TRIES: u32 = 30;
 
 #[derive(Default)]
 struct PlatformCallbacks {
@@ -137,7 +157,8 @@ impl WindowsPlatformState {
             directx_devices: RefCell::new(directx_devices),
             low_power_mode_enabled: Cell::new(false),
             menus: RefCell::new(Vec::new()),
-            clipboard_files: Cell::new(false),
+            clipboard_files: Cell::new(OwnFiles::None),
+            emptying_tries: Cell::new(0),
         }
     }
 }
@@ -1067,7 +1088,11 @@ impl Platform for WindowsPlatform {
 
     fn write_files_to_clipboard(&self, files: ClipboardFiles, text: String) {
         let written = write_clipboard_files(&files, text, self.handle);
-        self.inner.state.clipboard_files.set(written);
+        self.inner.state.clipboard_files.set(if written {
+            OwnFiles::Held
+        } else {
+            OwnFiles::None
+        });
     }
 
     fn read_files_from_clipboard(&self) -> Task<Option<ClipboardFiles>> {
@@ -1078,8 +1103,8 @@ impl Platform for WindowsPlatform {
     }
 
     fn clear_clipboard_files(&self) {
-        if self.inner.state.clipboard_files.take() {
-            empty_clipboard_files_of(self.handle);
+        if self.inner.state.clipboard_files.get() != OwnFiles::None {
+            self.inner.empty_own_files(self.handle);
         }
     }
 
@@ -1276,6 +1301,9 @@ impl WindowsPlatformInner {
             WM_POWERBROADCAST => self.handle_power_broadcast(wparam, lparam),
             WM_DISPLAYCHANGE => self.handle_display_change(handle),
             WM_CLIPBOARDUPDATE => self.handle_clipboard_update(handle),
+            WM_TIMER if wparam.0 == EMPTY_OWN_FILES_TIMER => {
+                self.handle_empty_own_files_timer(handle)
+            }
             WM_QUERYENDSESSION => Some(1),
             WM_ENDSESSION if wparam.0 != 0 => self.handle_end_session(),
             _ => None,
@@ -1307,14 +1335,72 @@ impl WindowsPlatformInner {
     }
 
     /// The clipboard changed: once the platform's window (`handle`) no
-    /// longer owns it, the files this application put there are gone.
+    /// longer owns it, the files this application put there are gone; while
+    /// it does, those to empty are tried again.
     fn handle_clipboard_update(&self, handle: HWND) -> Option<isize> {
-        if self.state.clipboard_files.get() && !clipboard_owned_by(handle) {
-            self.state.clipboard_files.set(false);
-            self.with_callback(
-                |callbacks| &callbacks.clipboard_files_gone,
-                |callback| callback(),
-            );
+        match self.state.clipboard_files.get() {
+            OwnFiles::None => {}
+            _ if !clipboard_owned_by(handle) => self.own_files_gone(handle),
+            OwnFiles::ToEmpty => self.empty_own_files(handle),
+            OwnFiles::Held => {}
+        }
+        Some(0)
+    }
+
+    /// The files this application put on the clipboard are no longer there.
+    fn own_files_gone(&self, handle: HWND) {
+        self.state.clipboard_files.set(OwnFiles::None);
+        self.stop_emptying(handle);
+        self.with_callback(
+            |callbacks| &callbacks.clipboard_files_gone,
+            |callback| callback(),
+        );
+    }
+
+    /// Empty the clipboard of the files this application put there, while
+    /// the platform's window (`handle`) owns it. Where another program (or
+    /// this one's read, on another thread) holds it open, tried again
+    /// every [`EMPTY_OWN_FILES_EVERY`] ms for a while, and at the
+    /// clipboard's next change: a cut pasted must not stay there as a move
+    /// for Explorer to paste again.
+    fn empty_own_files(&self, handle: HWND) {
+        if empty_clipboard_files_of(handle) {
+            self.state.clipboard_files.set(OwnFiles::None);
+            self.stop_emptying(handle);
+        } else if self.state.clipboard_files.replace(OwnFiles::ToEmpty) != OwnFiles::ToEmpty {
+            self.state.emptying_tries.set(0);
+            unsafe {
+                SetTimer(
+                    Some(handle),
+                    EMPTY_OWN_FILES_TIMER,
+                    EMPTY_OWN_FILES_EVERY,
+                    None,
+                )
+            };
+        }
+    }
+
+    fn stop_emptying(&self, handle: HWND) {
+        // None started is no error worth telling.
+        let _ = unsafe { KillTimer(Some(handle), EMPTY_OWN_FILES_TIMER) };
+    }
+
+    /// The files to empty tried again, the clipboard busy before; given up
+    /// to the clipboard's next change after [`EMPTY_OWN_FILES_TRIES`].
+    fn handle_empty_own_files_timer(&self, handle: HWND) -> Option<isize> {
+        match self.state.clipboard_files.get() {
+            OwnFiles::ToEmpty if !clipboard_owned_by(handle) => self.own_files_gone(handle),
+            OwnFiles::ToEmpty => {
+                let tries = self.state.emptying_tries.get() + 1;
+                self.state.emptying_tries.set(tries);
+                if empty_clipboard_files_of(handle) {
+                    self.state.clipboard_files.set(OwnFiles::None);
+                    self.stop_emptying(handle);
+                } else if tries >= EMPTY_OWN_FILES_TRIES {
+                    self.stop_emptying(handle);
+                }
+            }
+            _ => self.stop_emptying(handle),
         }
         Some(0)
     }

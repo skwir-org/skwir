@@ -1,7 +1,7 @@
 0026 hide-cursor-until-mouse-moves: App::hide_cursor_until_mouse_moves public
 
 diff --git a/crates/gpui/src/app.rs b/crates/gpui/src/app.rs
-index a8ddbb9..000ea7a 100644
+index 39f0516..9737fdf 100644
 --- a/crates/gpui/src/app.rs
 +++ b/crates/gpui/src/app.rs
 @@ -1380,6 +1380,13 @@ impl App {

@@ -1,7 +1,7 @@
 0088 scroll-handle-direction: ScrollHandle::direction, the direction the element it tracks was last laid out in (its own or inherited), which way its offset runs sideways and how clamp_scroll_position holds it
 
 diff --git a/crates/gpui/src/elements/div.rs b/crates/gpui/src/elements/div.rs
-index 41087a30..a9f448fd 100644
+index 41087a3..a9f448f 100644
 --- a/crates/gpui/src/elements/div.rs
 +++ b/crates/gpui/src/elements/div.rs
 @@ -4500,6 +4500,13 @@ impl ScrollHandle {

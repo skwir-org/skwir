@@ -1,7 +1,7 @@
 0098 drop-carries-the-keys-held: a drag the platform brings into a window carries the keys the platform says are held, never none, so Shift, Ctrl or both held since before a drag left another of the application's windows decide its drop there (issue #40); a platform says only what it was told: Wayland forgets them as the keyboard's focus leaves, but while a drag of its own lasts (the compositor sends them again after the next enter), X11 keeps them from the keyboard's state notices whatever has the focus, Windows takes those OLE says a drag carries (grfKeyState) while it is over the window
 
 diff --git a/crates/gpui/src/platform/test/window.rs b/crates/gpui/src/platform/test/window.rs
-index 4a8ccc67..396bc4a0 100644
+index 4a8ccc6..396bc4a 100644
 --- a/crates/gpui/src/platform/test/window.rs
 +++ b/crates/gpui/src/platform/test/window.rs
 @@ -59,6 +59,7 @@ pub(crate) struct TestWindowState {
@@ -43,7 +43,7 @@ index 4a8ccc67..396bc4a0 100644
  
      fn capslock(&self) -> crate::Capslock {
 diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
-index 15c6a8b9..adc1d8c1 100644
+index 15c6a8b..adc1d8c 100644
 --- a/crates/gpui/src/window.rs
 +++ b/crates/gpui/src/window.rs
 @@ -6276,9 +6276,16 @@ impl Window {
@@ -172,7 +172,7 @@ index 15c6a8b9..adc1d8c1 100644
      /// on the element that takes them, never on one that takes paths, and
      /// asked for there, while the drop is dispatched.
 diff --git a/crates/gpui_linux/src/linux/wayland/client.rs b/crates/gpui_linux/src/linux/wayland/client.rs
-index 0b414902..8747b8d7 100644
+index 0b41490..8747b8d 100644
 --- a/crates/gpui_linux/src/linux/wayland/client.rs
 +++ b/crates/gpui_linux/src/linux/wayland/client.rs
 @@ -763,6 +763,15 @@ impl WaylandClientState {
@@ -226,7 +226,7 @@ index 0b414902..8747b8d7 100644
                  let input = PlatformInput::FileDrop(FileDropEvent::Ended);
                  drop(state);
 diff --git a/crates/gpui_linux/src/linux/x11/client.rs b/crates/gpui_linux/src/linux/x11/client.rs
-index c8c8ee07..78619f37 100644
+index c8c8ee0..78619f3 100644
 --- a/crates/gpui_linux/src/linux/x11/client.rs
 +++ b/crates/gpui_linux/src/linux/x11/client.rs
 @@ -1547,16 +1547,21 @@ impl X11Client {
@@ -255,7 +255,7 @@ index c8c8ee07..78619f37 100644
  
                      let focused_window = self.get_window(focused_window_id)?;
 diff --git a/crates/gpui_windows/src/window.rs b/crates/gpui_windows/src/window.rs
-index 7c8c2470..7752307a 100644
+index 7c8c247..7752307 100644
 --- a/crates/gpui_windows/src/window.rs
 +++ b/crates/gpui_windows/src/window.rs
 @@ -64,6 +64,10 @@ pub struct WindowsWindowState {

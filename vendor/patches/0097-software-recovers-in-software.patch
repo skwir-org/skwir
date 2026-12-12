@@ -1,7 +1,7 @@
 0097 software-recovers-in-software: a context that drew on the CPU, where no GPU could (Skwir drawing in software, issue #34), recovers a lost device on the CPU too, rather than rejecting software renderers and failing again at every frame, each try sleeping 350 ms on the window's thread; which the renderer keeps (`drew_on_the_cpu`), so a recovery that failed tries the CPU again
 
 diff --git a/crates/gpui_wgpu/src/wgpu_renderer.rs b/crates/gpui_wgpu/src/wgpu_renderer.rs
-index 3911f50e..c46cddd7 100644
+index 3911f50..c46cddd 100644
 --- a/crates/gpui_wgpu/src/wgpu_renderer.rs
 +++ b/crates/gpui_wgpu/src/wgpu_renderer.rs
 @@ -268,6 +268,10 @@ pub struct WgpuRenderer {

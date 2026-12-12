@@ -14,10 +14,10 @@ index e0e1d7e..7e36884 100644
      "Win32_Graphics_Direct3D_Fxc",
      "Win32_Graphics_DirectComposition",
 diff --git a/crates/gpui_windows/src/clipboard.rs b/crates/gpui_windows/src/clipboard.rs
-index 11eb2a8..d06311a 100644
+index 11eb2a8..64c7419 100644
 --- a/crates/gpui_windows/src/clipboard.rs
 +++ b/crates/gpui_windows/src/clipboard.rs
-@@ -4,12 +4,12 @@ use anyhow::Result;
+@@ -4,26 +4,24 @@ use anyhow::Result;
  use collections::FxHashMap;
  use itertools::Itertools;
  use windows::Win32::{
@@ -33,7 +33,9 @@ index 11eb2a8..d06311a 100644
          },
          Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock},
          Ole::{CF_DIB, CF_HDROP, CF_UNICODETEXT},
-@@ -19,7 +19,8 @@ use windows::Win32::{
+     },
+-    UI::Shell::{DragQueryFileW, HDROP},
+ };
  use windows::core::{Owned, PCWSTR};
  
  use gpui::{
@@ -42,8 +44,12 @@ index 11eb2a8..d06311a 100644
 +    ImageFormat, hash,
  };
  
- const DRAGDROP_GET_FILES_COUNT: u32 = 0xFFFFFFFF;
-@@ -37,6 +38,13 @@ static CLIPBOARD_PNG_FORMAT: LazyLock<u32> =
+-const DRAGDROP_GET_FILES_COUNT: u32 = 0xFFFFFFFF;
+-
+ static CLIPBOARD_HASH_FORMAT: LazyLock<u32> =
+     LazyLock::new(|| register_clipboard_format(windows::core::w!("GPUI internal text hash")));
+ static CLIPBOARD_METADATA_FORMAT: LazyLock<u32> =
+@@ -37,6 +35,13 @@ static CLIPBOARD_PNG_FORMAT: LazyLock<u32> =
  static CLIPBOARD_JPG_FORMAT: LazyLock<u32> =
      LazyLock::new(|| register_clipboard_format(windows::core::w!("JFIF")));
  
@@ -57,10 +63,22 @@ index 11eb2a8..d06311a 100644
  static IMAGE_FORMATS_MAP: LazyLock<FxHashMap<u32, ImageFormat>> = LazyLock::new(|| {
      let mut map = FxHashMap::default();
      map.insert(*CLIPBOARD_PNG_FORMAT, ImageFormat::Png);
-@@ -127,6 +135,177 @@ pub(crate) fn read_from_clipboard() -> Option<ClipboardItem> {
+@@ -127,24 +132,191 @@ pub(crate) fn read_from_clipboard() -> Option<ClipboardItem> {
      Some(ClipboardItem { entries })
  }
  
+-pub(crate) fn with_file_names<F>(hdrop: HDROP, mut f: F)
+-where
+-    F: FnMut(String),
+-{
+-    let file_count = unsafe { DragQueryFileW(hdrop, DRAGDROP_GET_FILES_COUNT, None) };
+-    for file_index in 0..file_count {
+-        let filename_length = unsafe { DragQueryFileW(hdrop, file_index, None) } as usize;
+-        let mut buffer = vec![0u16; filename_length + 1];
+-        let ret = unsafe { DragQueryFileW(hdrop, file_index, Some(buffer.as_mut_slice())) };
+-        if ret == 0 {
+-            log::error!("unable to read file name of dragged file");
+-            continue;
 +/// Puts `files` on the clipboard as Explorer does: their paths (`CF_HDROP`),
 +/// what a paste does to them ("Preferred DropEffect", a move for a cut),
 +/// and `text` for the applications that take text. The clipboard is opened
@@ -101,7 +119,10 @@ index 11eb2a8..d06311a 100644
 +    for path in paths {
 +        for unit in path.as_os_str().encode_wide().chain([0]) {
 +            bytes.extend_from_slice(&unit.to_ne_bytes());
-+        }
+         }
+-        match String::from_utf16(&buffer[0..filename_length]) {
+-            Ok(file_name) => f(file_name),
+-            Err(e) => log::error!("dragged file name is not UTF-16: {}", e),
 +    }
 +    bytes.extend_from_slice(&0u16.to_ne_bytes());
 +    bytes
@@ -113,7 +134,6 @@ index 11eb2a8..d06311a 100644
 +/// and closed before the names are read from what was copied out of it,
 +/// so a list of many keeps no other program waiting for it.
 +pub(crate) fn read_clipboard_files() -> Option<ClipboardFiles> {
-+    use std::os::windows::ffi::OsStringExt as _;
 +    let (list, effect) = {
 +        let _clip = ClipboardGuard::open()?;
 +        let list = get_clipboard_data(CF_HDROP.0 as u32)?.as_bytes().to_vec();
@@ -124,10 +144,7 @@ index 11eb2a8..d06311a 100644
 +        });
 +        (list, effect)
 +    };
-+    let paths: Vec<_> = drop_file_names(&list, ansi_to_wide)
-+        .into_iter()
-+        .map(|name| std::path::PathBuf::from(std::ffi::OsString::from_wide(&name)))
-+        .collect();
++    let paths = paths_in(&list);
 +    if paths.is_empty() {
 +        return None;
 +    }
@@ -136,6 +153,22 @@ index 11eb2a8..d06311a 100644
 +        cut: effect.is_some_and(|effect| effect & DROPEFFECT_MOVE != 0),
 +        ..ClipboardFiles::default()
 +    })
++}
++
++/// The files a `CF_HDROP` global names (a drop's: `DragEnter`'s), each
++/// whatever its name, read once ([`drop_file_names`]).
++pub(crate) fn drop_paths(global: HGLOBAL) -> Vec<std::path::PathBuf> {
++    LockedGlobal::lock(global).map_or_else(Vec::new, |locked| paths_in(locked.as_bytes()))
++}
++
++/// The files a `CF_HDROP` block names (`bytes`), each whatever its name: an
++/// unpaired surrogate is kept, never the name left out.
++fn paths_in(bytes: &[u8]) -> Vec<std::path::PathBuf> {
++    use std::os::windows::ffi::OsStringExt as _;
++    drop_file_names(bytes, ansi_to_wide)
++        .into_iter()
++        .map(|name| std::path::PathBuf::from(std::ffi::OsString::from_wide(&name)))
++        .collect()
 +}
 +
 +/// The names a `CF_HDROP` block holds (`bytes`: a `DROPFILES` header, then
@@ -184,7 +217,7 @@ index 11eb2a8..d06311a 100644
 +    while let Some(end) = rest.iter().position(|unit| *unit == T::default()) {
 +        if end == 0 {
 +            break;
-+        }
+         }
 +        names.push(rest[..end].to_vec());
 +        rest = &rest[end + 1..];
 +    }
@@ -201,7 +234,7 @@ index 11eb2a8..d06311a 100644
 +    let mut wide = vec![0u16; usize::try_from(length).unwrap_or(0)];
 +    if wide.is_empty() {
 +        return wide;
-+    }
+     }
 +    let written = unsafe { MultiByteToWideChar(CP_ACP, flags, name, Some(&mut wide)) };
 +    wide.truncate(usize::try_from(written).unwrap_or(0));
 +    wide
@@ -220,22 +253,41 @@ index 11eb2a8..d06311a 100644
 +}
 +
 +/// Empties the clipboard while `owner` owns it: what another application
-+/// put there since stays.
-+pub(crate) fn empty_clipboard_files_of(owner: HWND) {
-+    let Some(_clip) = ClipboardGuard::open_for(Some(owner)) else {
-+        return;
-+    };
++/// put there since stays. False where the clipboard could not be opened
++/// (another program, or this one's reading on another thread, holding it),
++/// to be tried again: said by the answer, not logged at each try.
++pub(crate) fn empty_clipboard_files_of(owner: HWND) -> bool {
++    if unsafe { OpenClipboard(Some(owner)) }.is_err() {
++        return false;
++    }
++    let _clip = ClipboardGuard;
 +    if clipboard_owned_by(owner)
 +        && let Err(e) = unsafe { EmptyClipboard() }
 +    {
 +        log::error!("Failed to empty clipboard: {e}");
 +    }
-+}
-+
- pub(crate) fn with_file_names<F>(hdrop: HDROP, mut f: F)
- where
-     F: FnMut(String),
-@@ -344,7 +523,12 @@ struct ClipboardGuard;
++    true
+ }
+ 
+ fn set_clipboard_bytes<T>(data: &[T], format: u32) -> Result<()> {
+@@ -264,13 +436,12 @@ fn read_image(format: u32) -> Option<ClipboardEntry> {
+     }))
+ }
+ 
++/// The files on the clipboard, beside its text and its pictures: read once
++/// ([`paths_in`]), as every text paste reads every format.
+ fn read_files() -> Option<ClipboardEntry> {
+     let locked = get_clipboard_data(CF_HDROP.0 as u32)?;
+-    let hdrop = HDROP(locked.ptr as *mut _);
+-    let mut filenames = Vec::new();
+-    with_file_names(hdrop, |name| filenames.push(std::path::PathBuf::from(name)));
+     Some(ClipboardEntry::ExternalPaths(ExternalPaths(
+-        filenames.into(),
++        paths_in(locked.as_bytes()).into(),
+     )))
+ }
+ 
+@@ -344,7 +515,12 @@ struct ClipboardGuard;
  
  impl ClipboardGuard {
      fn open() -> Option<Self> {
@@ -249,18 +301,55 @@ index 11eb2a8..d06311a 100644
              Ok(()) => Some(Self),
              Err(e) => {
                  log::error!("Failed to open clipboard: {e}");
-@@ -392,3 +576,152 @@ impl Drop for LockedGlobal {
+@@ -392,3 +568,285 @@ impl Drop for LockedGlobal {
          unsafe { GlobalUnlock(self.global).ok() };
      }
  }
 +
 +#[cfg(test)]
 +mod clipboard_files_tests {
++    use std::cell::Cell;
 +    use std::ffi::OsString;
 +    use std::os::windows::ffi::OsStringExt as _;
 +    use std::path::PathBuf;
++    use std::rc::Rc;
++    use std::sync::{Mutex, MutexGuard, PoisonError};
++    use std::time::{Duration, Instant};
++
++    use gpui::Platform as _;
 +
 +    use super::*;
++
++    /// The clipboard is the system's: the tests that use it take turns, or
++    /// they would take it from each other.
++    static CLIPBOARD: Mutex<()> = Mutex::new(());
++
++    fn clipboard() -> MutexGuard<'static, ()> {
++        CLIPBOARD.lock().unwrap_or_else(PoisonError::into_inner)
++    }
++
++    /// This thread's messages handed on (the platform window's among them)
++    /// until `done`, for five seconds at most; whether it was.
++    fn messages_until(done: impl Fn() -> bool) -> bool {
++        use windows::Win32::UI::WindowsAndMessaging::{
++            DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, TranslateMessage,
++        };
++        let deadline = Instant::now() + Duration::from_secs(5);
++        while !done() {
++            if Instant::now() >= deadline {
++                return false;
++            }
++            let mut message = MSG::default();
++            while unsafe { PeekMessageW(&mut message, None, 0, 0, PM_REMOVE) }.as_bool() {
++                unsafe {
++                    let _ = TranslateMessage(&message);
++                    DispatchMessageW(&message);
++                }
++            }
++            std::thread::sleep(Duration::from_millis(10));
++        }
++        true
++    }
 +
 +    /// A window of the test's own to own the clipboard, as the platform's
 +    /// does: a message-only one.
@@ -287,10 +376,9 @@ index 11eb2a8..d06311a 100644
 +        .expect("a window")
 +    }
 +
-+    /// One test, as the clipboard is the system's: two at once would take
-+    /// it from each other.
 +    #[test]
 +    fn clipboard_files_come_back_as_they_were_put_there() {
++        let _clipboard = clipboard();
 +        let owner = owner();
 +        // A name Windows keeps that is no Unicode: an unpaired surrogate.
 +        let mut odd: Vec<u16> = r"C:\data\odd ".encode_utf16().collect();
@@ -321,7 +409,7 @@ index 11eb2a8..d06311a 100644
 +        // window) takes the clipboard from the owner: what it put there
 +        // stays.
 +        let files = ClipboardFiles {
-+            paths: paths.clone(),
++            paths,
 +            ..ClipboardFiles::default()
 +        };
 +        assert!(write_clipboard_files(&files, "the paths".into(), owner));
@@ -349,15 +437,112 @@ index 11eb2a8..d06311a 100644
 +            ..ClipboardFiles::default()
 +        };
 +        assert!(write_clipboard_files(&files, String::new(), owner));
-+        let asked = std::time::Instant::now();
-+        assert_eq!(read_clipboard_files(), Some(files));
++        let asked = Instant::now();
++        assert_eq!(read_clipboard_files(), Some(files.clone()));
 +        assert!(
-+            asked.elapsed() < std::time::Duration::from_secs(10),
++            asked.elapsed() < Duration::from_secs(10),
 +            "read in {:?}",
 +            asked.elapsed()
 +        );
-+        empty_clipboard_files_of(owner);
++        // And by a text paste, which reads every format the clipboard
++        // holds, on the window's thread.
++        let asked = Instant::now();
++        let item = read_from_clipboard().expect("the clipboard holds them");
++        assert!(
++            asked.elapsed() < Duration::from_secs(10),
++            "read in {:?}",
++            asked.elapsed()
++        );
++        let read = item.entries().iter().find_map(|entry| match entry {
++            ClipboardEntry::ExternalPaths(paths) => Some(paths.paths().to_vec()),
++            _ => None,
++        });
++        assert_eq!(read, Some(files.paths));
++        assert!(empty_clipboard_files_of(owner));
 +        assert_eq!(read_clipboard_files(), None);
++    }
++
++    /// A drag's files (`DragEnter`'s `CF_HDROP`) are read at once, whatever
++    /// their names: `DragQueryFileW` for each of 50,000 took minutes, and a
++    /// name no Unicode was left out.
++    #[test]
++    fn a_drop_of_many_files_is_read_at_once() {
++        let mut odd: Vec<u16> = r"C:\data\odd ".encode_utf16().collect();
++        odd.push(0xD800);
++        let paths: Vec<PathBuf> = std::iter::once(PathBuf::from(OsString::from_wide(&odd)))
++            .chain((0..50_000).map(|n| PathBuf::from(format!(r"C:\data\many\file {n}.txt"))))
++            .collect();
++        let bytes = drop_files(&paths);
++        let global =
++            unsafe { Owned::new(GlobalAlloc(GMEM_MOVEABLE, bytes.len()).expect("memory")) };
++        unsafe {
++            let at = GlobalLock(*global);
++            assert!(!at.is_null());
++            std::ptr::copy_nonoverlapping(bytes.as_ptr(), at.cast::<u8>(), bytes.len());
++            let _ = GlobalUnlock(*global);
++        }
++        let asked = Instant::now();
++        assert_eq!(drop_paths(*global), paths);
++        assert!(
++            asked.elapsed() < Duration::from_secs(10),
++            "read in {:?}",
++            asked.elapsed()
++        );
++    }
++
++    /// The platform's own: its files are said gone once another window
++    /// writes the clipboard (the listener's message handled); and emptied
++    /// once the clipboard, held open by another when asked, is let go.
++    #[test]
++    fn clipboard_files_are_said_gone_and_emptied_as_the_platform_hears() {
++        let _clipboard = clipboard();
++        let platform = crate::WindowsPlatform::new(true).expect("a platform");
++        let gone = Rc::new(Cell::new(false));
++        platform.on_clipboard_files_gone(Box::new({
++            let gone = gone.clone();
++            move || gone.set(true)
++        }));
++        let files = ClipboardFiles {
++            paths: vec![PathBuf::from(r"C:\data\l’été ☂.txt")],
++            cut: true,
++            ..ClipboardFiles::default()
++        };
++
++        // Another window writes the clipboard: said gone.
++        platform.write_files_to_clipboard(files.clone(), "the paths".into());
++        assert!(messages_until(|| read_clipboard_files().is_some()));
++        let other = owner();
++        {
++            let _clip = ClipboardGuard::open_for(Some(other)).expect("the clipboard");
++            unsafe { EmptyClipboard() }.expect("emptied");
++            write_string(&ClipboardString::new("another's".into())).expect("written");
++        }
++        assert!(messages_until(|| gone.get()), "never said gone");
++        let item = read_from_clipboard().expect("another's text stays");
++        assert_eq!(item.text().as_deref(), Some("another's"));
++
++        // Cleared while another thread holds the clipboard open: tried
++        // again once it lets go.
++        gone.set(false);
++        platform.write_files_to_clipboard(files.clone(), "the paths".into());
++        assert_eq!(read_clipboard_files(), Some(files));
++        let (opened, open) = std::sync::mpsc::channel();
++        let (release, released) = std::sync::mpsc::channel::<()>();
++        let holder = std::thread::spawn(move || {
++            unsafe { OpenClipboard(None) }.expect("held");
++            opened.send(()).unwrap();
++            let _ = released.recv();
++            unsafe { CloseClipboard() }.expect("let go");
++        });
++        open.recv().unwrap();
++        platform.clear_clipboard_files();
++        release.send(()).unwrap();
++        holder.join().unwrap();
++        assert!(
++            messages_until(|| read_clipboard_files().is_none()),
++            "never emptied"
++        );
++        assert!(!gone.get(), "emptied, not taken by another");
 +    }
 +
 +    /// A `DROPFILES` block in UTF-16 or in the system's code page, each name
@@ -396,14 +581,14 @@ index 11eb2a8..d06311a 100644
 +        // A header cut short, a list said to start past the block, a list
 +        // with no name: none.
 +        assert!(drop_file_names(&block[..12], latin).is_empty());
-+        let mut far = block.clone();
++        let mut far = block;
 +        far[..4].copy_from_slice(&1000u32.to_ne_bytes());
 +        assert!(drop_file_names(&far, latin).is_empty());
 +        assert!(drop_file_names(&drop_files(&[]), latin).is_empty());
 +    }
 +}
 diff --git a/crates/gpui_windows/src/platform.rs b/crates/gpui_windows/src/platform.rs
-index 72731ec..312ad51 100644
+index 72731ec..a95cd49 100644
 --- a/crates/gpui_windows/src/platform.rs
 +++ b/crates/gpui_windows/src/platform.rs
 @@ -24,6 +24,7 @@ use windows::{
@@ -414,17 +599,39 @@ index 72731ec..312ad51 100644
              LibraryLoader::*,
              Ole::*,
              Power::*,
-@@ -100,6 +101,9 @@ pub(crate) struct WindowsPlatformState {
+@@ -100,8 +101,31 @@ pub(crate) struct WindowsPlatformState {
      pub(crate) draw_coordinator: Rc<DrawCoordinator>,
      directx_devices: RefCell<Option<DirectXDevices>>,
      low_power_mode_enabled: Cell<bool>,
-+    /// Whether the clipboard may still hold the files this application put
-+    /// there: while the platform's window owns it.
-+    clipboard_files: Cell<bool>,
++    /// What the clipboard holds of the files this application put there.
++    clipboard_files: Cell<OwnFiles>,
++    /// How many times the files to empty were tried again on the timer.
++    emptying_tries: Cell<u32>,
  }
  
++/// What the clipboard holds of the files this application put there.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++enum OwnFiles {
++    /// None of them, or they are gone.
++    None,
++    /// They are there while the platform's window owns the clipboard.
++    Held,
++    /// They are to be emptied, the clipboard held open by another when
++    /// asked: tried again on a timer, and at the clipboard's next change.
++    ToEmpty,
++}
++
++/// The platform window's timer that tries the files to empty again.
++const EMPTY_OWN_FILES_TIMER: usize = 0x5357_0099;
++/// How often, in ms, and how many times before the clipboard's next
++/// change is waited for: a program reading it holds it a moment.
++const EMPTY_OWN_FILES_EVERY: u32 = 100;
++const EMPTY_OWN_FILES_TRIES: u32 = 30;
++
  #[derive(Default)]
-@@ -115,6 +119,7 @@ struct PlatformCallbacks {
+ struct PlatformCallbacks {
+     open_urls: Cell<Option<Box<dyn FnMut(Vec<String>)>>>,
+@@ -115,6 +139,7 @@ struct PlatformCallbacks {
      system_wake: Cell<Option<Box<dyn FnMut()>>>,
      low_power_mode_change: Cell<Option<Box<dyn FnMut()>>>,
      displays_changed: Cell<Option<Box<dyn FnMut()>>>,
@@ -432,15 +639,16 @@ index 72731ec..312ad51 100644
  }
  
  impl WindowsPlatformState {
-@@ -132,6 +137,7 @@ impl WindowsPlatformState {
+@@ -132,6 +157,8 @@ impl WindowsPlatformState {
              directx_devices: RefCell::new(directx_devices),
              low_power_mode_enabled: Cell::new(false),
              menus: RefCell::new(Vec::new()),
-+            clipboard_files: Cell::new(false),
++            clipboard_files: Cell::new(OwnFiles::None),
++            emptying_tries: Cell::new(0),
          }
      }
  }
-@@ -257,6 +263,9 @@ impl WindowsPlatform {
+@@ -257,6 +284,9 @@ impl WindowsPlatform {
              .take()
              .context("CreateWindowExW did not run correctly")?;
          let handle = result?;
@@ -450,13 +658,17 @@ index 72731ec..312ad51 100644
  
          let disable_direct_composition = std::env::var(DISABLE_DIRECT_COMPOSITION)
              .is_ok_and(|value| value == "true" || value == "1");
-@@ -1056,6 +1065,32 @@ impl Platform for WindowsPlatform {
+@@ -1056,6 +1086,36 @@ impl Platform for WindowsPlatform {
          read_from_clipboard()
      }
  
 +    fn write_files_to_clipboard(&self, files: ClipboardFiles, text: String) {
 +        let written = write_clipboard_files(&files, text, self.handle);
-+        self.inner.state.clipboard_files.set(written);
++        self.inner.state.clipboard_files.set(if written {
++            OwnFiles::Held
++        } else {
++            OwnFiles::None
++        });
 +    }
 +
 +    fn read_files_from_clipboard(&self) -> Task<Option<ClipboardFiles>> {
@@ -467,8 +679,8 @@ index 72731ec..312ad51 100644
 +    }
 +
 +    fn clear_clipboard_files(&self) {
-+        if self.inner.state.clipboard_files.take() {
-+            empty_clipboard_files_of(self.handle);
++        if self.inner.state.clipboard_files.get() != OwnFiles::None {
++            self.inner.empty_own_files(self.handle);
 +        }
 +    }
 +
@@ -483,27 +695,88 @@ index 72731ec..312ad51 100644
      fn write_credentials(&self, url: &str, username: &str, password: &[u8]) -> Task<Result<()>> {
          // CredWriteW rejects larger blobs with the opaque RPC error
          // 0x800706F7 "The stub received bad data", so fail with a clear
-@@ -1240,6 +1275,7 @@ impl WindowsPlatformInner {
+@@ -1240,6 +1300,10 @@ impl WindowsPlatformInner {
              | WM_GPUI_GPU_DEVICE_LOST => self.handle_gpui_events(msg, wparam, lparam),
              WM_POWERBROADCAST => self.handle_power_broadcast(wparam, lparam),
              WM_DISPLAYCHANGE => self.handle_display_change(handle),
 +            WM_CLIPBOARDUPDATE => self.handle_clipboard_update(handle),
++            WM_TIMER if wparam.0 == EMPTY_OWN_FILES_TIMER => {
++                self.handle_empty_own_files_timer(handle)
++            }
              WM_QUERYENDSESSION => Some(1),
              WM_ENDSESSION if wparam.0 != 0 => self.handle_end_session(),
              _ => None,
-@@ -1270,6 +1306,19 @@ impl WindowsPlatformInner {
+@@ -1270,6 +1334,77 @@ impl WindowsPlatformInner {
          }
      }
  
 +    /// The clipboard changed: once the platform's window (`handle`) no
-+    /// longer owns it, the files this application put there are gone.
++    /// longer owns it, the files this application put there are gone; while
++    /// it does, those to empty are tried again.
 +    fn handle_clipboard_update(&self, handle: HWND) -> Option<isize> {
-+        if self.state.clipboard_files.get() && !clipboard_owned_by(handle) {
-+            self.state.clipboard_files.set(false);
-+            self.with_callback(
-+                |callbacks| &callbacks.clipboard_files_gone,
-+                |callback| callback(),
-+            );
++        match self.state.clipboard_files.get() {
++            OwnFiles::None => {}
++            _ if !clipboard_owned_by(handle) => self.own_files_gone(handle),
++            OwnFiles::ToEmpty => self.empty_own_files(handle),
++            OwnFiles::Held => {}
++        }
++        Some(0)
++    }
++
++    /// The files this application put on the clipboard are no longer there.
++    fn own_files_gone(&self, handle: HWND) {
++        self.state.clipboard_files.set(OwnFiles::None);
++        self.stop_emptying(handle);
++        self.with_callback(
++            |callbacks| &callbacks.clipboard_files_gone,
++            |callback| callback(),
++        );
++    }
++
++    /// Empty the clipboard of the files this application put there, while
++    /// the platform's window (`handle`) owns it. Where another program (or
++    /// this one's read, on another thread) holds it open, tried again
++    /// every [`EMPTY_OWN_FILES_EVERY`] ms for a while, and at the
++    /// clipboard's next change: a cut pasted must not stay there as a move
++    /// for Explorer to paste again.
++    fn empty_own_files(&self, handle: HWND) {
++        if empty_clipboard_files_of(handle) {
++            self.state.clipboard_files.set(OwnFiles::None);
++            self.stop_emptying(handle);
++        } else if self.state.clipboard_files.replace(OwnFiles::ToEmpty) != OwnFiles::ToEmpty {
++            self.state.emptying_tries.set(0);
++            unsafe {
++                SetTimer(
++                    Some(handle),
++                    EMPTY_OWN_FILES_TIMER,
++                    EMPTY_OWN_FILES_EVERY,
++                    None,
++                )
++            };
++        }
++    }
++
++    fn stop_emptying(&self, handle: HWND) {
++        // None started is no error worth telling.
++        let _ = unsafe { KillTimer(Some(handle), EMPTY_OWN_FILES_TIMER) };
++    }
++
++    /// The files to empty tried again, the clipboard busy before; given up
++    /// to the clipboard's next change after [`EMPTY_OWN_FILES_TRIES`].
++    fn handle_empty_own_files_timer(&self, handle: HWND) -> Option<isize> {
++        match self.state.clipboard_files.get() {
++            OwnFiles::ToEmpty if !clipboard_owned_by(handle) => self.own_files_gone(handle),
++            OwnFiles::ToEmpty => {
++                let tries = self.state.emptying_tries.get() + 1;
++                self.state.emptying_tries.set(tries);
++                if empty_clipboard_files_of(handle) {
++                    self.state.clipboard_files.set(OwnFiles::None);
++                    self.stop_emptying(handle);
++                } else if tries >= EMPTY_OWN_FILES_TRIES {
++                    self.stop_emptying(handle);
++                }
++            }
++            _ => self.stop_emptying(handle),
 +        }
 +        Some(0)
 +    }
@@ -511,3 +784,31 @@ index 72731ec..312ad51 100644
      fn handle_display_change(&self, handle: HWND) -> Option<isize> {
          // Broadcasts can be delivered while the app is mid-update, e.g. inside a
          // COM call, so report the change from the message loop instead.
+diff --git a/crates/gpui_windows/src/window.rs b/crates/gpui_windows/src/window.rs
+index 7752307..8af12c0 100644
+--- a/crates/gpui_windows/src/window.rs
++++ b/crates/gpui_windows/src/window.rs
+@@ -5,7 +5,6 @@ use std::{
+     num::NonZeroIsize,
+     path::PathBuf,
+     rc::{Rc, Weak},
+-    str::FromStr,
+     sync::{Arc, Once, atomic::AtomicBool},
+     time::{Duration, Instant},
+ };
+@@ -1303,13 +1302,8 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
+                 if idata.u.hGlobal.is_invalid() {
+                     return Ok(());
+                 }
+-                let hdrop = HDROP(idata.u.hGlobal.0);
+-                let mut paths = SmallVec::<[PathBuf; 2]>::new();
+-                with_file_names(hdrop, |file_name| {
+-                    if let Some(path) = PathBuf::from_str(&file_name).log_err() {
+-                        paths.push(path);
+-                    }
+-                });
++                // SKWIR: each name read once, whatever it is (0099).
++                let paths = SmallVec::<[PathBuf; 2]>::from_vec(drop_paths(idata.u.hGlobal));
+                 ReleaseStgMedium(&mut idata);
+                 let mut cursor_position = cursor_position;
+                 ScreenToClient(self.0.hwnd, &mut cursor_position)

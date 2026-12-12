@@ -1,7 +1,7 @@
 0051 x11-window-place: an X11 window opens where it is asked, maximized or on the whole screen as asked, and says where it is on the root window
 
 diff --git a/crates/gpui_linux/src/linux/x11/client.rs b/crates/gpui_linux/src/linux/x11/client.rs
-index a8861569..85e224bd 100644
+index a886156..85e224b 100644
 --- a/crates/gpui_linux/src/linux/x11/client.rs
 +++ b/crates/gpui_linux/src/linux/x11/client.rs
 @@ -1079,19 +1079,28 @@ impl X11Client {
@@ -38,7 +38,7 @@ index a8861569..85e224bd 100644
                      .log_err();
              }
 diff --git a/crates/gpui_linux/src/linux/x11/window.rs b/crates/gpui_linux/src/linux/x11/window.rs
-index 7e52aaaa..a0a5228d 100644
+index 7e52aaa..a0a5228 100644
 --- a/crates/gpui_linux/src/linux/x11/window.rs
 +++ b/crates/gpui_linux/src/linux/x11/window.rs
 @@ -289,6 +289,11 @@ pub struct X11WindowState {

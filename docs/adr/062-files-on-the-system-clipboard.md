@@ -84,7 +84,12 @@ Status: accepted, 2026-10-16. Built on Linux (X11 and Wayland). Amended
    elsewhere, and Finder writes its URLs whole. What they name is found
    on a worker: Finder's references are followed to their files there,
    which asks the file system, and one to a file since deleted is said
-   gone (amended 2026-12-12).
+   gone (amended 2026-12-12). Following one can be neither cancelled nor
+   put in a remote's lane, its volume known only once followed: a server
+   that stops answering holds a thread of the system's pool, and the
+   paste, until it answers, never the window. Accepted: the system's pool
+   adds threads where its own wait, and each paste asked meanwhile holds
+   one more.
 
 ## Consequences
 

@@ -1,7 +1,7 @@
 0092 another-programs-drag-ends-ours: Wayland: a drag handed to the compositor carries the application's own type (the clipboard's), so one entering a window without it is another program's and the one handed over has ended, though its source was never told (Hyprland, after a drop on an XWayland window or when the target dies at the drop): its source and image are let go of and its window told (FileDropEvent::Ended) before the other is taken, never taken for it coming back; a source let go of before neither answers nor ends the drag under way, and the type that marks it holds nothing
 
 diff --git a/crates/gpui_linux/src/linux/wayland/client.rs b/crates/gpui_linux/src/linux/wayland/client.rs
-index 48c84629..77cc3871 100644
+index 48c8462..77cc387 100644
 --- a/crates/gpui_linux/src/linux/wayland/client.rs
 +++ b/crates/gpui_linux/src/linux/wayland/client.rs
 @@ -535,6 +535,17 @@ pub(crate) struct ExternalDrag {
@@ -133,7 +133,7 @@ index 48c84629..77cc3871 100644
              _ => {}
          }
 diff --git a/crates/gpui_linux/src/linux/wayland/clipboard.rs b/crates/gpui_linux/src/linux/wayland/clipboard.rs
-index a62fb753..fe07d3b3 100644
+index a62fb75..fe07d3b 100644
 --- a/crates/gpui_linux/src/linux/wayland/clipboard.rs
 +++ b/crates/gpui_linux/src/linux/wayland/clipboard.rs
 @@ -78,7 +78,7 @@ impl<T: ReceiveData> DataOffer<T> {

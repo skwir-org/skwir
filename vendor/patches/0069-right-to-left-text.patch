@@ -45,10 +45,10 @@ index e8ac3f9..0cfeed0 100644
                  accumulator.push('\n');
                  seen = index;
 diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
-index 48f2ddf..0e25822 100644
+index 3c59da2..b3c058d 100644
 --- a/crates/gpui/src/platform.rs
 +++ b/crates/gpui/src/platform.rs
-@@ -1765,13 +1765,20 @@ impl PlatformTextSystem for NoopTextSystem {
+@@ -1766,13 +1766,20 @@ impl PlatformTextSystem for NoopTextSystem {
              position = px(0.);
          }
  

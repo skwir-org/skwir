@@ -1,7 +1,7 @@
 0050 drop-is-the-pointers: a drag the platform brings into a window counts as the pointer's, so a window last used by keyboard takes its drop
 
 diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
-index 6bab2511..5c5b2dce 100644
+index 6bab251..5c5b2dc 100644
 --- a/crates/gpui/src/window.rs
 +++ b/crates/gpui/src/window.rs
 @@ -5751,6 +5751,14 @@ impl Window {

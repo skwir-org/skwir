@@ -1,10 +1,10 @@
 0065 decorations-as-answered: A Wayland window keeps its decorations until the compositor answers a request (Window::decorations_pending): one that keeps its own shows none of the asked for a frame
 
 diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
-index b342961..ad4e31a 100644
+index 1fdab79..8914af4 100644
 --- a/crates/gpui/src/platform.rs
 +++ b/crates/gpui/src/platform.rs
-@@ -1412,6 +1412,11 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
+@@ -1413,6 +1413,11 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
          self.window_bounds()
      }
      fn request_decorations(&self, _decorations: WindowDecorations) {}

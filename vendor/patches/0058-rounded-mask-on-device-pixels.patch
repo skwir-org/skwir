@@ -1,7 +1,7 @@
 0058 rounded-mask-on-device-pixels: A rounded content mask lies on whole device pixels, as what it holds is drawn
 
 diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
-index f4c120d..49da084 100644
+index f4c120d..c2b1ffe 100644
 --- a/crates/gpui/src/window.rs
 +++ b/crates/gpui/src/window.rs
 @@ -3437,7 +3437,8 @@ impl Window {

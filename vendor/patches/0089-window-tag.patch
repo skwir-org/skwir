@@ -1,10 +1,10 @@
 0089 window-tag: WindowOptions::tag, what a window is for, named for the user's window rules: Wayland's xdg-toplevel-tag-v1 tag and description, set before the first commit where the compositor offers it, X11's WM_WINDOW_ROLE (an ASCII tag alone, the role taken back for another); said again by Window::set_tag, the platform told only what changed; the other systems leave it unread
 
 diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
-index 36080af..10fb43f 100644
+index 68d1519..83886c2 100644
 --- a/crates/gpui/src/platform.rs
 +++ b/crates/gpui/src/platform.rs
-@@ -1451,6 +1451,9 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
+@@ -1452,6 +1452,9 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
          }
      }
      fn set_app_id(&mut self, _app_id: &str) {}
@@ -14,7 +14,7 @@ index 36080af..10fb43f 100644
      /// Keep the screen on and the session from going idle (no screen saver,
      /// no blanking, no lock) while `inhibited`. Ignored where unsupported.
      fn set_idle_inhibited(&self, _inhibited: bool) {}
-@@ -2747,6 +2750,23 @@ pub enum ForeignParent {
+@@ -2748,6 +2751,23 @@ pub enum ForeignParent {
      Wayland(String),
  }
  
@@ -38,7 +38,7 @@ index 36080af..10fb43f 100644
  /// The variables that can be configured when creating a new window
  #[derive(Debug)]
  pub struct WindowOptions {
-@@ -2811,6 +2831,11 @@ pub struct WindowOptions {
+@@ -2812,6 +2832,11 @@ pub struct WindowOptions {
      /// server can (X11, Wayland), so that it floats over it.
      pub foreign_parent: Option<ForeignParent>,
  
@@ -50,7 +50,7 @@ index 36080af..10fb43f 100644
      /// Window minimum size
      pub window_min_size: Option<Size<Pixels>>,
  
-@@ -2891,6 +2916,10 @@ pub struct WindowParams {
+@@ -2892,6 +2917,10 @@ pub struct WindowParams {
      #[cfg_attr(not(any(target_os = "linux", target_os = "freebsd")), allow(dead_code))]
      pub foreign_parent: Option<ForeignParent>,
  
@@ -61,7 +61,7 @@ index 36080af..10fb43f 100644
      pub window_min_size: Option<Size<Pixels>>,
  
      /// The background the window opens with and the decorations it asks
-@@ -2965,6 +2994,7 @@ impl Default for WindowOptions {
+@@ -2966,6 +2995,7 @@ impl Default for WindowOptions {
              icon: None,
              app_id: None,
              foreign_parent: None,

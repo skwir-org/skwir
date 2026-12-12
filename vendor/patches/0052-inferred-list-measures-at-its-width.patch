@@ -1,7 +1,7 @@
 0052 inferred-list-measures-at-its-width: an inferred list whose width is set measures its items at the width they are drawn at, so items that wrap make it as tall as they are (a width it says from its first frame, its parent's once drawn at it, the first frame asking for another)
 
 diff --git a/crates/gpui/src/elements/list.rs b/crates/gpui/src/elements/list.rs
-index 7119049d..50433336 100644
+index 7119049..5043333 100644
 --- a/crates/gpui/src/elements/list.rs
 +++ b/crates/gpui/src/elements/list.rs
 @@ -8,10 +8,10 @@

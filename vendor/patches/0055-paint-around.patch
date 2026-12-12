@@ -1,7 +1,7 @@
 0055 paint-around: `Window::paint_around` paints a color outside a rounded rectangle, the exact complement of a quad drawn there, told the opacity of what is in the hole (`Shadow::under`, the inset shadow's former padding): where the two antialiased edges meet, each pixel is as covered as the two make it, so a see-through ground and a see-through part meet without a seam; `Window::snap_to_device_pixels` lays a shape on whole device pixels as quads are
 
 diff --git a/crates/gpui/src/scene.rs b/crates/gpui/src/scene.rs
-index 9be4e929..1917a0f7 100644
+index 9be4e92..1917a0f 100644
 --- a/crates/gpui/src/scene.rs
 +++ b/crates/gpui/src/scene.rs
 @@ -618,7 +618,10 @@ pub struct Shadow {
@@ -17,7 +17,7 @@ index 9be4e929..1917a0f7 100644
  
  impl From<Shadow> for Primitive {
 diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
-index bc81f777..a786f1d9 100644
+index bc81f77..a786f1d 100644
 --- a/crates/gpui/src/window.rs
 +++ b/crates/gpui/src/window.rs
 @@ -4703,7 +4703,7 @@ impl Window {
@@ -97,7 +97,7 @@ index bc81f777..a786f1d9 100644
          let radii = &quad.corner_radii;
          let widths = &quad.border_widths;
 diff --git a/crates/gpui_apple/src/shaders.metal b/crates/gpui_apple/src/shaders.metal
-index 9f104ae4..f240207a 100644
+index 9f104ae..f240207 100644
 --- a/crates/gpui_apple/src/shaders.metal
 +++ b/crates/gpui_apple/src/shaders.metal
 @@ -553,7 +553,10 @@ fragment float4 shadow_fragment(ShadowFragmentInput input [[stage_in]],
@@ -113,7 +113,7 @@ index 9f104ae4..f240207a 100644
                                        shadow.element_corner_radii);
      alpha *= saturate(0.5 - element_distance);
 diff --git a/crates/gpui_wgpu/src/shaders.wgsl b/crates/gpui_wgpu/src/shaders.wgsl
-index b1a989e1..4d8d6d45 100644
+index b1a989e..4d8d6d4 100644
 --- a/crates/gpui_wgpu/src/shaders.wgsl
 +++ b/crates/gpui_wgpu/src/shaders.wgsl
 @@ -996,7 +996,8 @@ struct Shadow {
@@ -139,7 +139,7 @@ index b1a989e1..4d8d6d45 100644
                                          shadow.element_corner_radii);
          alpha *= saturate(0.5 - element_distance);
 diff --git a/crates/gpui_wgpu/src/shaders_webgl.wgsl b/crates/gpui_wgpu/src/shaders_webgl.wgsl
-index 9d603d36..22befd11 100644
+index 9d603d3..22befd1 100644
 --- a/crates/gpui_wgpu/src/shaders_webgl.wgsl
 +++ b/crates/gpui_wgpu/src/shaders_webgl.wgsl
 @@ -214,7 +214,7 @@ fn load_shadow(instance_id: u32) -> Shadow {
@@ -152,7 +152,7 @@ index 9d603d36..22befd11 100644
  }
  
 diff --git a/crates/gpui_wgpu/src/wgpu_renderer.rs b/crates/gpui_wgpu/src/wgpu_renderer.rs
-index eda0f128..3911f50e 100644
+index eda0f12..3911f50 100644
 --- a/crates/gpui_wgpu/src/wgpu_renderer.rs
 +++ b/crates/gpui_wgpu/src/wgpu_renderer.rs
 @@ -2774,6 +2774,49 @@ mod tests {
@@ -206,7 +206,7 @@ index eda0f128..3911f50e 100644
      /// the mask whole; a mask whose radii are all zero changes nothing.
      #[cfg(target_os = "linux")]
 diff --git a/crates/gpui_windows/src/shaders.hlsl b/crates/gpui_windows/src/shaders.hlsl
-index 49bdeb44..f878de43 100644
+index 49bdeb4..f878de4 100644
 --- a/crates/gpui_windows/src/shaders.hlsl
 +++ b/crates/gpui_windows/src/shaders.hlsl
 @@ -904,7 +904,8 @@ struct Shadow {

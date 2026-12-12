@@ -1,7 +1,7 @@
 0057 deferred-paint-text-style: a deferred draw paints under the text style of where it stands in the tree, as it prepaints: what reads the style while painting (a line's height, an alignment) no longer gets the window's default
 
 diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
-index 2d18e02c..f4c120da 100644
+index 2d18e02..f4c120d 100644
 --- a/crates/gpui/src/window.rs
 +++ b/crates/gpui/src/window.rs
 @@ -4077,6 +4077,8 @@ impl Window {

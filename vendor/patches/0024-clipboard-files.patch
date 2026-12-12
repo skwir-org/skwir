@@ -1,7 +1,7 @@
 0024 clipboard-files + 0021 x11-clipboard-sends-in-pieces: files on the Linux clipboard (Wayland, X11), INCR sending
 
 diff --git a/crates/gpui/src/app.rs b/crates/gpui/src/app.rs
-index be2c315..ec653b3 100644
+index be2c315..39f0516 100644
 --- a/crates/gpui/src/app.rs
 +++ b/crates/gpui/src/app.rs
 @@ -879,6 +879,7 @@ pub struct App {
@@ -48,7 +48,7 @@ index be2c315..ec653b3 100644
          platform.on_thermal_state_change(Box::new({
              let app = Rc::downgrade(&app);
              move || {
-@@ -1842,6 +1865,40 @@ impl App {
+@@ -1842,6 +1865,41 @@ impl App {
          self.platform.write_to_clipboard(item)
      }
  
@@ -60,9 +60,10 @@ index be2c315..ec653b3 100644
 +    }
 +
 +    /// The files on the platform clipboard: `None` when it names none, or
-+    /// where unsupported. What may wait is done off the main thread: another
-+    /// application asked to write them now, a reference followed to its
-+    /// file.
++    /// where unsupported. On Linux and Windows the clipboard is read off the
++    /// main thread, where another application may be asked to write them
++    /// now. On a Mac the pasteboard is read on it, as text is, and only
++    /// following Finder's references to their files is done off it.
 +    pub fn read_files_from_clipboard(&self) -> Task<Option<crate::ClipboardFiles>> {
 +        self.platform.read_files_from_clipboard()
 +    }
@@ -90,10 +91,10 @@ index be2c315..ec653b3 100644
      /// Only available on Linux.
      #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
-index b539632..448ac3e 100644
+index b539632..00b8027 100644
 --- a/crates/gpui/src/platform.rs
 +++ b/crates/gpui/src/platform.rs
-@@ -598,6 +598,30 @@ pub trait Platform: 'static {
+@@ -598,6 +598,31 @@ pub trait Platform: 'static {
          Task::ready(Ok(self.read_from_clipboard()))
      }
  
@@ -104,9 +105,10 @@ index b539632..448ac3e 100644
 +        self.write_to_clipboard(ClipboardItem::new_string(text));
 +    }
 +    /// The files on the clipboard: `None` when it names none, or where
-+    /// unsupported. What may wait is done off the main thread: another
-+    /// application asked to write them now, a reference followed to its
-+    /// file.
++    /// unsupported. On Linux and Windows the clipboard is read off the main
++    /// thread, where another application may be asked to write them now.
++    /// On a Mac the pasteboard is read on it, as text is, and only following
++    /// Finder's references to their files is done off it.
 +    fn read_files_from_clipboard(&self) -> Task<Option<ClipboardFiles>> {
 +        Task::ready(None)
 +    }
@@ -124,7 +126,7 @@ index b539632..448ac3e 100644
      #[cfg(any(target_os = "linux", target_os = "freebsd"))]
      fn read_from_primary(&self) -> Option<ClipboardItem>;
      #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-@@ -3093,6 +3117,23 @@ pub enum CursorStyle {
+@@ -3093,6 +3118,23 @@ pub enum CursorStyle {
      ContextualMenu,
  }
  
