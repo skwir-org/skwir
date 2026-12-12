@@ -216,6 +216,36 @@ pub(crate) fn write_clipboard_files(
     }
 }
 
+/// SKWIR: files dragged out of a window (`start_external_drag`), offered as
+/// Explorer offers them: their list (CF_HDROP), and their paths as text, one
+/// a line, for the applications that take text. Each given as it is asked,
+/// on the window's thread; what a target says of its drop is left.
+pub(crate) fn drag_files_object(paths: &[std::path::PathBuf], told: HWND) -> IDataObject {
+    use std::os::windows::ffi::OsStrExt;
+    let mut text: Vec<u16> = Vec::new();
+    for (index, path) in paths.iter().enumerate() {
+        if index > 0 {
+            text.extend("\r\n".encode_utf16());
+        }
+        text.extend(path.as_os_str().encode_wide());
+    }
+    text.push(0);
+    FilesObject {
+        formats: vec![
+            (CF_HDROP.0 as u32, drop_files(paths)),
+            (
+                CF_UNICODETEXT.0 as u32,
+                text.into_iter().flat_map(u16::to_ne_bytes).collect(),
+            ),
+        ],
+        cut: false,
+        told,
+        written: 0,
+        copied: Cell::new(false),
+    }
+    .into()
+}
+
 /// Files this application put on the clipboard ([`write_clipboard_files`]):
 /// each format's bytes, given as a reader asks; and what the application
 /// that pastes them says of its paste (`SetData`). Called on the thread
@@ -1203,6 +1233,32 @@ mod clipboard_files_tests {
             "read in {:?}",
             asked.elapsed()
         );
+    }
+
+    /// SKWIR: files dragged out of a window (0102) are offered as Explorer
+    /// offers them: their list, whatever their names, and their paths as
+    /// text, one a line.
+    #[test]
+    fn clipboard_files_dragged_out_are_offered_as_a_list_and_as_text() {
+        let mut odd: Vec<u16> = r"C:\data\odd ".encode_utf16().collect();
+        odd.push(0xD800);
+        let paths = vec![
+            PathBuf::from("C:\\l’été"),
+            PathBuf::from(OsString::from_wide(&odd)),
+        ];
+        let object = drag_files_object(&paths, HWND::default());
+        let list = data_of(&object, CF_HDROP.0 as u32).expect("a list of files");
+        assert_eq!(paths_in(&list), paths);
+        let text = data_of(&object, CF_UNICODETEXT.0 as u32).expect("text");
+        let units: Vec<u16> = text
+            .chunks_exact(2)
+            .map(|pair| u16::from_ne_bytes([pair[0], pair[1]]))
+            .collect();
+        let mut said: Vec<u16> = "C:\\l’été\r\n".encode_utf16().collect();
+        said.extend(&odd);
+        said.push(0);
+        assert_eq!(units, said);
+        assert!(data_of(&object, *PREFERRED_DROP_EFFECT).is_none());
     }
 
     /// A `DROPFILES` block in UTF-16 or in the system's code page, each name

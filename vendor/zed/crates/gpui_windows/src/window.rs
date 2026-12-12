@@ -50,6 +50,9 @@ pub struct WindowsWindowState {
     pub fullscreen_restore_bounds: Cell<Bounds<Pixels>>,
     /// While the window keeps the display on (`hold_display`).
     idle_inhibited: Cell<bool>,
+    /// SKWIR: the files to drag out of the window, until the window's next
+    /// turn drags them (`start_external_drag`).
+    pub(crate) drag_out: Cell<Option<IDataObject>>,
     pub border_offset: WindowBorderOffset,
     pub appearance: Cell<WindowAppearance>,
     pub background_appearance: Cell<WindowBackgroundAppearance>,
@@ -171,6 +174,7 @@ impl WindowsWindowState {
             logical_size: Cell::new(logical_size),
             fullscreen_restore_bounds: Cell::new(fullscreen_restore_bounds),
             idle_inhibited: Cell::new(false),
+            drag_out: Cell::new(None),
             border_offset,
             appearance: Cell::new(appearance),
             background_appearance: Cell::new(WindowBackgroundAppearance::Opaque),
@@ -1138,6 +1142,39 @@ impl PlatformWindow for WindowsWindow {
 
     fn prepare_mesh(&self, mesh: &Arc<gpui::Mesh>, smooth: bool) -> gpui::MeshPreparation {
         self.state.renderer.borrow_mut().prepare_mesh(mesh, smooth)
+    }
+
+    // SKWIR: files dragged out of the window, as Explorer drags them
+    // (`DoDragDrop`), on the window's next turn rather than inside the mouse
+    // event this is called from: the drag dispatches the window's messages
+    // while it lasts, its own drop target's among them, which gpui takes as
+    // the drag come back to the window it began in (`handle_drag_out`).
+    fn can_start_external_drag(&self) -> bool {
+        true
+    }
+
+    fn start_external_drag(&self, payload: &ExternalDragPayload) -> bool {
+        let ExternalDragPayload::Files(files) = payload;
+        let paths: Vec<PathBuf> = files.entries().iter().map(|(path, _)| path.clone()).collect();
+        if paths.is_empty() {
+            return false;
+        }
+        self.state
+            .drag_out
+            .set(Some(crate::clipboard::drag_files_object(&paths, self.hwnd)));
+        let posted = unsafe {
+            PostMessageW(
+                Some(self.hwnd),
+                WM_GPUI_DRAG_OUT,
+                WPARAM(self.validation_number),
+                LPARAM(0),
+            )
+        };
+        if posted.log_err().is_none() {
+            self.state.drag_out.take();
+            return false;
+        }
+        true
     }
 
     fn set_idle_inhibited(&self, inhibited: bool) {

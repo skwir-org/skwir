@@ -139,6 +139,8 @@ carry: the script takes it from the Inter release Skwir's packages pin
 | `0098-drop-carries-the-keys-held` | A drag the platform brings into a window carries the keys the platform says are held, never none (issue #40): Wayland forgets them as the keyboard's focus leaves, but while a drag of its own lasts, X11 keeps them from the keyboard's state whatever has the focus, Windows takes those OLE says a drag carries | — |
 | `0099-clipboard-files-windows` | Windows: files on the clipboard as Explorer puts them (`CF_HDROP`, "Preferred DropEffect" a move for a cut, the text), a data object of the application's (OLE's clipboard), read back off the main thread whatever their names, each once, the clipboard closed meanwhile (a text paste's and a drag's lists read once each name too), emptied only while the clipboard holds that object, tried again where another held it open, said gone once it does not (a clipboard format listener) or once another application says it pasted them as a move ("Paste Succeeded"), which this one says in turn of another's cut it moved; left on the clipboard as the application ends | — |
 | `0100-clipboard-files-macos` | macOS: files on the general pasteboard as Finder puts them (an item a file URL, the first with the text), read back as URLs (references followed off the main thread, one to a file gone counted, what is no file kept by its URL); a cut is the application's own while the change count is its; said gone once the count moved, looked at on coming to the front, a write and a read | — |
+| `0101-idle-inhibit-macos` | macOS: a window that asks keeps the display on (0023), by an activity of the process (`NSActivityIdleDisplaySleepDisabled`), begun once while it asks, ended when it lets go or closes | — |
+| `0102-drag-out-windows` | Windows: files dragged out of a window go to other programs as Explorer drags them (OLE's `DoDragDrop`, their list and their paths as text, a copy offered), the drag run on the window's next turn, its own drop target telling the drag come back, said ended once dropped or given up | — |
 
 The numbers are those of the gpui 0.2.2 series where a patch came from it.
 
@@ -191,7 +193,8 @@ On Wayland:
 - The surface is destroyed when the drag ends or is replaced.
 
 macOS shows the icons of the files' types. Neither upstream nor 0.2.2 hands a
-drag out of the window on X11 or Windows.
+drag out of the window on X11 or Windows; Windows' is 0102, with the system's
+cursors and no icon.
 
 Skwir draws the same icon under the pointer inside the window
 (`dnd::DragPreview`), so crossing the edge changes nothing. Checked on a
@@ -326,7 +329,7 @@ method, ignored by default.
   that asks, and the server ends them when the client goes.
 - **Windows:** `SetThreadExecutionState` asks for the display while any window
   holds it. Compiled only.
-- **macOS:** not yet.
+- **macOS:** an activity of the process (0101). Compiled only.
 
 A window releases what it holds when it closes.
 
@@ -2519,3 +2522,48 @@ saying the times (not checked: a shared runner holds no budget). The full
 workflow's Mac job runs them (`check.py gpui_macos`, on a Mac alone) and
 puts the times in its summary; here they are compiled only (clippy for
 `aarch64-apple-darwin`, tests included).
+
+### 0101: Keeping the display on, macOS
+
+0023's `set_idle_inhibited` on a Mac: while a window asks, the process holds
+an activity (`NSProcessInfo`'s `beginActivityWithOptions:reason:`) that keeps
+the display on and the system awake
+(`NSActivityIdleDisplaySleepDisabled` with `UserInitiated`), as
+gpui's `prevent_idle_sleep` holds one for the system alone
+(`AppleActivity`). The system counts it with every other program's. Asked
+twice, the window holds one; it ends when the window lets go, and when it
+closes (`MacWindow`'s `Drop`).
+
+Compiled only (clippy for `aarch64-apple-darwin`): no Mac here to watch
+the display stay on.
+
+### 0102: Files dragged out, Windows
+
+Upstream hands a drag to the platform as the pointer leaves the window with
+the button held (0001); gpui_windows took none. Now
+`start_external_drag` makes the files' data object (0099's, cut never
+said): their list (`CF_HDROP`, each name whatever it is) and their paths as
+text, one a line, for the applications that take text. It posts the window
+a message of its own (`WM_GPUI_DRAG_OUT`), and the drag runs there
+(`DoDragDrop`), on the window's next turn: called inside the mouse event
+that asks, its loop would dispatch the window's messages while gpui's
+input callback is taken and the application borrowed.
+
+While it lasts, OLE's loop dispatches the window's messages, gpui's tasks
+among them. Over the window it began in, the window's own drop target
+tells it as any drag's (`FileDropEvent::Entered`), which gpui takes as the
+drag come back (`restore_platform_drag`); dropped there, the drop is the
+application's own. Then the window is told the drag ended
+(`FileDropEvent::Ended`), dropped or given up.
+
+The source (`DragOutSource`) drops once the left button is let go and gives
+up on Escape; the cursors are the system's, with no image of the files.
+Other programs are offered a copy, as a Mac's drag
+offers (`NSDragOperation::Copy` outside the application), and the window's
+drop target takes a copy, so a drag that comes back is not refused.
+
+The tests, run under Wine with the others (`just gpui-check-windows`), read
+the data object's list and text back, whatever the names, and ask the source
+what a release, a key held and Escape do. The drag itself, OLE's loop with a
+pointer held, is compiled only: Wine on a display of its own has no pointer
+to hold.

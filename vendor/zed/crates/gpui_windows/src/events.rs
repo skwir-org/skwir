@@ -6,7 +6,13 @@ use windows::{
     Win32::{
         Foundation::*,
         Graphics::Gdi::*,
-        System::SystemServices::*,
+        System::{
+            Ole::{
+                DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_NONE, DoDragDrop, IDropSource,
+                IDropSource_Impl,
+            },
+            SystemServices::*,
+        },
         UI::{
             Controls::*,
             HiDpi::*,
@@ -14,7 +20,7 @@ use windows::{
             WindowsAndMessaging::*,
         },
     },
-    core::PCWSTR,
+    core::{BOOL, HRESULT, PCWSTR},
 };
 
 use crate::*;
@@ -28,6 +34,8 @@ pub(crate) const WM_GPUI_FORCE_UPDATE_WINDOW: u32 = WM_USER + 5;
 pub(crate) const WM_GPUI_KEYBOARD_LAYOUT_CHANGED: u32 = WM_USER + 6;
 pub(crate) const WM_GPUI_GPU_DEVICE_LOST: u32 = WM_USER + 7;
 pub(crate) const WM_GPUI_DISPLAYS_CHANGED: u32 = WM_USER + 10;
+// SKWIR: files dragged out of the window (`start_external_drag`).
+pub(crate) const WM_GPUI_DRAG_OUT: u32 = WM_USER + 11;
 
 const SIZE_MOVE_LOOP_TIMER_ID: usize = 1;
 
@@ -160,7 +168,8 @@ impl WindowsWindowInner {
             WM_GETOBJECT => self.handle_wm_getobject(wparam, lparam),
             WM_GPUI_CURSOR_STYLE_CHANGED
             | WM_GPUI_FORCE_UPDATE_WINDOW
-            | WM_GPUI_GPU_DEVICE_LOST => self.handle_gpui_events(handle, msg, wparam, lparam),
+            | WM_GPUI_GPU_DEVICE_LOST
+            | WM_GPUI_DRAG_OUT => self.handle_gpui_events(handle, msg, wparam, lparam),
             _ => None,
         };
         if let Some(n) = handled {
@@ -1330,8 +1339,28 @@ impl WindowsWindowInner {
             WM_GPUI_CURSOR_STYLE_CHANGED => self.handle_cursor_changed(lparam),
             WM_GPUI_FORCE_UPDATE_WINDOW => self.draw_window(handle, true),
             WM_GPUI_GPU_DEVICE_LOST => self.handle_device_lost(lparam),
+            WM_GPUI_DRAG_OUT => self.handle_drag_out(),
             _ => unreachable!(),
         }
+    }
+
+    /// SKWIR: the files `start_external_drag` offered, dragged by OLE until
+    /// they are dropped or the drag is given up, then the drag said ended.
+    /// Its loop dispatches the window's messages while it lasts: gpui's
+    /// tasks run, and the window's drop target tells the drag come back to
+    /// the window it began in, as any other drag's. Other programs are
+    /// offered a copy, as a Mac's drag offers them.
+    fn handle_drag_out(&self) -> Option<isize> {
+        let object = self.state.drag_out.take()?;
+        let source: IDropSource = DragOutSource.into();
+        let mut effect = DROPEFFECT_NONE;
+        let ended = unsafe { DoDragDrop(&object, &source, DROPEFFECT_COPY, &mut effect) };
+        log::debug!("drag out ended: {ended:?}, effect {}", effect.0);
+        if let Some(mut func) = self.state.callbacks.input.take() {
+            func(PlatformInput::FileDrop(FileDropEvent::Ended));
+            self.state.callbacks.input.set(Some(func));
+        }
+        Some(0)
     }
 
     fn handle_device_lost(&self, lparam: LPARAM) -> Option<isize> {
@@ -1844,5 +1873,59 @@ pub(crate) fn notify_frame_changed(handle: HWND) {
                 | SWP_NOZORDER,
         )
         .log_err();
+    }
+}
+
+/// SKWIR: what goes on while files are dragged out of a window: dropped once
+/// the left button is let go, given up on Escape; the system's cursors.
+#[windows::core::implement(IDropSource)]
+struct DragOutSource;
+
+#[allow(non_snake_case)]
+impl IDropSource_Impl for DragOutSource_Impl {
+    fn QueryContinueDrag(&self, escape: BOOL, keys: MODIFIERKEYS_FLAGS) -> HRESULT {
+        if escape.as_bool() {
+            DRAGDROP_S_CANCEL
+        } else if !keys.contains(MK_LBUTTON) {
+            DRAGDROP_S_DROP
+        } else {
+            S_OK
+        }
+    }
+
+    fn GiveFeedback(&self, _: DROPEFFECT) -> HRESULT {
+        DRAGDROP_S_USEDEFAULTCURSORS
+    }
+}
+
+#[cfg(test)]
+mod drag_out_tests {
+    // Named, not `super::*`: gpui's `test` attribute would come with it.
+    use super::DragOutSource;
+    use windows::Win32::Foundation::{
+        DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, S_OK,
+    };
+    use windows::Win32::System::Ole::{DROPEFFECT_COPY, IDropSource};
+    use windows::Win32::System::SystemServices::{
+        MK_CONTROL, MK_LBUTTON, MK_SHIFT, MODIFIERKEYS_FLAGS,
+    };
+
+    /// SKWIR: files dragged out of a window (0102) are dropped once the left
+    /// button is let go, and the drag given up on Escape, whatever is held.
+    #[test]
+    fn drag_out_drops_on_release_and_gives_up_on_escape() {
+        let source: IDropSource = DragOutSource.into();
+        let ask = |escape: bool, keys: MODIFIERKEYS_FLAGS| unsafe {
+            source.QueryContinueDrag(escape, keys)
+        };
+        assert_eq!(ask(false, MK_LBUTTON), S_OK);
+        assert_eq!(ask(false, MK_LBUTTON | MK_SHIFT), S_OK);
+        assert_eq!(ask(false, MODIFIERKEYS_FLAGS(0)), DRAGDROP_S_DROP);
+        assert_eq!(ask(false, MK_CONTROL), DRAGDROP_S_DROP);
+        assert_eq!(ask(true, MK_LBUTTON), DRAGDROP_S_CANCEL);
+        assert_eq!(
+            unsafe { source.GiveFeedback(DROPEFFECT_COPY) },
+            DRAGDROP_S_USEDEFAULTCURSORS
+        );
     }
 }

@@ -1,0 +1,274 @@
+0102 drag-out-windows: Windows: files dragged out of a window go to other programs as Explorer drags them (OLE's DoDragDrop, their list as CF_HDROP and their paths as text, a copy offered as a Mac's drag offers), the drag run on the window's next turn rather than inside the mouse event that asked, its loop dispatching the window's messages (gpui's tasks, the window's own drop target, which tells a drag come back to the window it began in), and said ended once dropped or given up (Escape)
+
+diff --git a/crates/gpui_windows/src/clipboard.rs b/crates/gpui_windows/src/clipboard.rs
+index fb155ea..45c66b6 100644
+--- a/crates/gpui_windows/src/clipboard.rs
++++ b/crates/gpui_windows/src/clipboard.rs
+@@ -216,6 +216,36 @@ pub(crate) fn write_clipboard_files(
+     }
+ }
+ 
++/// SKWIR: files dragged out of a window (`start_external_drag`), offered as
++/// Explorer offers them: their list (CF_HDROP), and their paths as text, one
++/// a line, for the applications that take text. Each given as it is asked,
++/// on the window's thread; what a target says of its drop is left.
++pub(crate) fn drag_files_object(paths: &[std::path::PathBuf], told: HWND) -> IDataObject {
++    use std::os::windows::ffi::OsStrExt;
++    let mut text: Vec<u16> = Vec::new();
++    for (index, path) in paths.iter().enumerate() {
++        if index > 0 {
++            text.extend("\r\n".encode_utf16());
++        }
++        text.extend(path.as_os_str().encode_wide());
++    }
++    text.push(0);
++    FilesObject {
++        formats: vec![
++            (CF_HDROP.0 as u32, drop_files(paths)),
++            (
++                CF_UNICODETEXT.0 as u32,
++                text.into_iter().flat_map(u16::to_ne_bytes).collect(),
++            ),
++        ],
++        cut: false,
++        told,
++        written: 0,
++        copied: Cell::new(false),
++    }
++    .into()
++}
++
+ /// Files this application put on the clipboard ([`write_clipboard_files`]):
+ /// each format's bytes, given as a reader asks; and what the application
+ /// that pastes them says of its paste (`SetData`). Called on the thread
+@@ -1205,6 +1235,32 @@ mod clipboard_files_tests {
+         );
+     }
+ 
++    /// SKWIR: files dragged out of a window (0102) are offered as Explorer
++    /// offers them: their list, whatever their names, and their paths as
++    /// text, one a line.
++    #[test]
++    fn clipboard_files_dragged_out_are_offered_as_a_list_and_as_text() {
++        let mut odd: Vec<u16> = r"C:\data\odd ".encode_utf16().collect();
++        odd.push(0xD800);
++        let paths = vec![
++            PathBuf::from("C:\\l’été"),
++            PathBuf::from(OsString::from_wide(&odd)),
++        ];
++        let object = drag_files_object(&paths, HWND::default());
++        let list = data_of(&object, CF_HDROP.0 as u32).expect("a list of files");
++        assert_eq!(paths_in(&list), paths);
++        let text = data_of(&object, CF_UNICODETEXT.0 as u32).expect("text");
++        let units: Vec<u16> = text
++            .chunks_exact(2)
++            .map(|pair| u16::from_ne_bytes([pair[0], pair[1]]))
++            .collect();
++        let mut said: Vec<u16> = "C:\\l’été\r\n".encode_utf16().collect();
++        said.extend(&odd);
++        said.push(0);
++        assert_eq!(units, said);
++        assert!(data_of(&object, *PREFERRED_DROP_EFFECT).is_none());
++    }
++
+     /// A `DROPFILES` block in UTF-16 or in the system's code page, each name
+     /// whole, nothing read past where the block ends.
+     #[test]
+diff --git a/crates/gpui_windows/src/events.rs b/crates/gpui_windows/src/events.rs
+index cd08d09..3b4aea1 100644
+--- a/crates/gpui_windows/src/events.rs
++++ b/crates/gpui_windows/src/events.rs
+@@ -6,7 +6,13 @@ use windows::{
+     Win32::{
+         Foundation::*,
+         Graphics::Gdi::*,
+-        System::SystemServices::*,
++        System::{
++            Ole::{
++                DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_NONE, DoDragDrop, IDropSource,
++                IDropSource_Impl,
++            },
++            SystemServices::*,
++        },
+         UI::{
+             Controls::*,
+             HiDpi::*,
+@@ -14,7 +20,7 @@ use windows::{
+             WindowsAndMessaging::*,
+         },
+     },
+-    core::PCWSTR,
++    core::{BOOL, HRESULT, PCWSTR},
+ };
+ 
+ use crate::*;
+@@ -28,6 +34,8 @@ pub(crate) const WM_GPUI_FORCE_UPDATE_WINDOW: u32 = WM_USER + 5;
+ pub(crate) const WM_GPUI_KEYBOARD_LAYOUT_CHANGED: u32 = WM_USER + 6;
+ pub(crate) const WM_GPUI_GPU_DEVICE_LOST: u32 = WM_USER + 7;
+ pub(crate) const WM_GPUI_DISPLAYS_CHANGED: u32 = WM_USER + 10;
++// SKWIR: files dragged out of the window (`start_external_drag`).
++pub(crate) const WM_GPUI_DRAG_OUT: u32 = WM_USER + 11;
+ 
+ const SIZE_MOVE_LOOP_TIMER_ID: usize = 1;
+ 
+@@ -160,7 +168,8 @@ impl WindowsWindowInner {
+             WM_GETOBJECT => self.handle_wm_getobject(wparam, lparam),
+             WM_GPUI_CURSOR_STYLE_CHANGED
+             | WM_GPUI_FORCE_UPDATE_WINDOW
+-            | WM_GPUI_GPU_DEVICE_LOST => self.handle_gpui_events(handle, msg, wparam, lparam),
++            | WM_GPUI_GPU_DEVICE_LOST
++            | WM_GPUI_DRAG_OUT => self.handle_gpui_events(handle, msg, wparam, lparam),
+             _ => None,
+         };
+         if let Some(n) = handled {
+@@ -1330,10 +1339,30 @@ impl WindowsWindowInner {
+             WM_GPUI_CURSOR_STYLE_CHANGED => self.handle_cursor_changed(lparam),
+             WM_GPUI_FORCE_UPDATE_WINDOW => self.draw_window(handle, true),
+             WM_GPUI_GPU_DEVICE_LOST => self.handle_device_lost(lparam),
++            WM_GPUI_DRAG_OUT => self.handle_drag_out(),
+             _ => unreachable!(),
+         }
+     }
+ 
++    /// SKWIR: the files `start_external_drag` offered, dragged by OLE until
++    /// they are dropped or the drag is given up, then the drag said ended.
++    /// Its loop dispatches the window's messages while it lasts: gpui's
++    /// tasks run, and the window's drop target tells the drag come back to
++    /// the window it began in, as any other drag's. Other programs are
++    /// offered a copy, as a Mac's drag offers them.
++    fn handle_drag_out(&self) -> Option<isize> {
++        let object = self.state.drag_out.take()?;
++        let source: IDropSource = DragOutSource.into();
++        let mut effect = DROPEFFECT_NONE;
++        let ended = unsafe { DoDragDrop(&object, &source, DROPEFFECT_COPY, &mut effect) };
++        log::debug!("drag out ended: {ended:?}, effect {}", effect.0);
++        if let Some(mut func) = self.state.callbacks.input.take() {
++            func(PlatformInput::FileDrop(FileDropEvent::Ended));
++            self.state.callbacks.input.set(Some(func));
++        }
++        Some(0)
++    }
++
+     fn handle_device_lost(&self, lparam: LPARAM) -> Option<isize> {
+         if lparam.0 == 0 {
+             return None;
+@@ -1846,3 +1875,57 @@ pub(crate) fn notify_frame_changed(handle: HWND) {
+         .log_err();
+     }
+ }
++
++/// SKWIR: what goes on while files are dragged out of a window: dropped once
++/// the left button is let go, given up on Escape; the system's cursors.
++#[windows::core::implement(IDropSource)]
++struct DragOutSource;
++
++#[allow(non_snake_case)]
++impl IDropSource_Impl for DragOutSource_Impl {
++    fn QueryContinueDrag(&self, escape: BOOL, keys: MODIFIERKEYS_FLAGS) -> HRESULT {
++        if escape.as_bool() {
++            DRAGDROP_S_CANCEL
++        } else if !keys.contains(MK_LBUTTON) {
++            DRAGDROP_S_DROP
++        } else {
++            S_OK
++        }
++    }
++
++    fn GiveFeedback(&self, _: DROPEFFECT) -> HRESULT {
++        DRAGDROP_S_USEDEFAULTCURSORS
++    }
++}
++
++#[cfg(test)]
++mod drag_out_tests {
++    // Named, not `super::*`: gpui's `test` attribute would come with it.
++    use super::DragOutSource;
++    use windows::Win32::Foundation::{
++        DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, S_OK,
++    };
++    use windows::Win32::System::Ole::{DROPEFFECT_COPY, IDropSource};
++    use windows::Win32::System::SystemServices::{
++        MK_CONTROL, MK_LBUTTON, MK_SHIFT, MODIFIERKEYS_FLAGS,
++    };
++
++    /// SKWIR: files dragged out of a window (0102) are dropped once the left
++    /// button is let go, and the drag given up on Escape, whatever is held.
++    #[test]
++    fn drag_out_drops_on_release_and_gives_up_on_escape() {
++        let source: IDropSource = DragOutSource.into();
++        let ask = |escape: bool, keys: MODIFIERKEYS_FLAGS| unsafe {
++            source.QueryContinueDrag(escape, keys)
++        };
++        assert_eq!(ask(false, MK_LBUTTON), S_OK);
++        assert_eq!(ask(false, MK_LBUTTON | MK_SHIFT), S_OK);
++        assert_eq!(ask(false, MODIFIERKEYS_FLAGS(0)), DRAGDROP_S_DROP);
++        assert_eq!(ask(false, MK_CONTROL), DRAGDROP_S_DROP);
++        assert_eq!(ask(true, MK_LBUTTON), DRAGDROP_S_CANCEL);
++        assert_eq!(
++            unsafe { source.GiveFeedback(DROPEFFECT_COPY) },
++            DRAGDROP_S_USEDEFAULTCURSORS
++        );
++    }
++}
+diff --git a/crates/gpui_windows/src/window.rs b/crates/gpui_windows/src/window.rs
+index 8af12c0..201e4b2 100644
+--- a/crates/gpui_windows/src/window.rs
++++ b/crates/gpui_windows/src/window.rs
+@@ -50,6 +50,9 @@ pub struct WindowsWindowState {
+     pub fullscreen_restore_bounds: Cell<Bounds<Pixels>>,
+     /// While the window keeps the display on (`hold_display`).
+     idle_inhibited: Cell<bool>,
++    /// SKWIR: the files to drag out of the window, until the window's next
++    /// turn drags them (`start_external_drag`).
++    pub(crate) drag_out: Cell<Option<IDataObject>>,
+     pub border_offset: WindowBorderOffset,
+     pub appearance: Cell<WindowAppearance>,
+     pub background_appearance: Cell<WindowBackgroundAppearance>,
+@@ -171,6 +174,7 @@ impl WindowsWindowState {
+             logical_size: Cell::new(logical_size),
+             fullscreen_restore_bounds: Cell::new(fullscreen_restore_bounds),
+             idle_inhibited: Cell::new(false),
++            drag_out: Cell::new(None),
+             border_offset,
+             appearance: Cell::new(appearance),
+             background_appearance: Cell::new(WindowBackgroundAppearance::Opaque),
+@@ -1140,6 +1144,39 @@ impl PlatformWindow for WindowsWindow {
+         self.state.renderer.borrow_mut().prepare_mesh(mesh, smooth)
+     }
+ 
++    // SKWIR: files dragged out of the window, as Explorer drags them
++    // (`DoDragDrop`), on the window's next turn rather than inside the mouse
++    // event this is called from: the drag dispatches the window's messages
++    // while it lasts, its own drop target's among them, which gpui takes as
++    // the drag come back to the window it began in (`handle_drag_out`).
++    fn can_start_external_drag(&self) -> bool {
++        true
++    }
++
++    fn start_external_drag(&self, payload: &ExternalDragPayload) -> bool {
++        let ExternalDragPayload::Files(files) = payload;
++        let paths: Vec<PathBuf> = files.entries().iter().map(|(path, _)| path.clone()).collect();
++        if paths.is_empty() {
++            return false;
++        }
++        self.state
++            .drag_out
++            .set(Some(crate::clipboard::drag_files_object(&paths, self.hwnd)));
++        let posted = unsafe {
++            PostMessageW(
++                Some(self.hwnd),
++                WM_GPUI_DRAG_OUT,
++                WPARAM(self.validation_number),
++                LPARAM(0),
++            )
++        };
++        if posted.log_err().is_none() {
++            self.state.drag_out.take();
++            return false;
++        }
++        true
++    }
++
+     fn set_idle_inhibited(&self, inhibited: bool) {
+         if self.state.idle_inhibited.replace(inhibited) != inhibited {
+             hold_display(inhibited);

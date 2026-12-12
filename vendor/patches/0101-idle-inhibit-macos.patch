@@ -1,0 +1,73 @@
+0101 idle-inhibit-macos: macOS: a window that asks keeps the display on (0023), by an activity of the process that keeps the display and the system awake (NSActivityIdleDisplaySleepDisabled, beside what gpui's prevent_idle_sleep asks), begun once while the window asks and ended when it lets go or closes
+
+diff --git a/crates/gpui_macos/src/window.rs b/crates/gpui_macos/src/window.rs
+index 31e9509..0943ad9 100644
+--- a/crates/gpui_macos/src/window.rs
++++ b/crates/gpui_macos/src/window.rs
+@@ -1,5 +1,5 @@
+ use crate::{
+-    BoolExt, MacDisplay, NSRange, NSStringExt, TISCopyCurrentKeyboardInputSource,
++    AppleActivity, BoolExt, MacDisplay, NSRange, NSStringExt, TISCopyCurrentKeyboardInputSource,
+     TISGetInputSourceProperty, WindowFrameSource,
+     events::platform_input_from_native,
+     kTISPropertyInputSourceIsASCIICapable, kTISPropertyInputSourceType, kTISTypeKeyboardInputMode,
+@@ -53,7 +53,7 @@ use objc2_app_kit::{
+ };
+ use objc2_core_graphics::CGColor;
+ use objc2_foundation::{
+-    NSArray, NSDictionary, NSError, NSFileManager, NSInteger, NSNotFound, NSOperatingSystemVersion,
++    NSActivityOptions, NSArray, NSDictionary, NSError, NSFileManager, NSInteger, NSNotFound, NSOperatingSystemVersion,
+     NSOperationQueue, NSPoint, NSProcessInfo, NSRect, NSSearchPathDirectory,
+     NSSearchPathDomainMask, NSSize, NSString, NSUInteger, NSURL,
+ };
+@@ -702,6 +702,9 @@ struct MacWindowState {
+     accesskit_adapter: Option<accesskit_macos::SubclassingAdapter>,
+     // The parent window if this window is a sheet (Dialog kind)
+     sheet_parent: Option<*mut AnyObject>,
++    // SKWIR: the activity that keeps the display awake while the window asks
++    // (`set_idle_inhibited`).
++    idle_activity: Option<gpui::ActivityGuard>,
+ }
+ 
+ impl MacWindowState {
+@@ -1129,6 +1132,7 @@ impl MacWindow {
+                 closed: Arc::new(AtomicBool::new(false)),
+                 accesskit_adapter: None,
+                 sheet_parent: None,
++                idle_activity: None,
+             }));
+             let mut window = Self(state, marker);
+ 
+@@ -1373,6 +1377,8 @@ impl Drop for MacWindow {
+         // the adapter here so the native view, its `CAMetalLayer` and the
+         // renderer's command queue are actually released with the window.
+         drop(this.accesskit_adapter.take());
++        // SKWIR: a window that closes lets the display sleep again.
++        this.idle_activity.take();
+         this.renderer.destroy();
+         let window = this.native_window;
+         let sheet_parent = this.sheet_parent.take();
+@@ -2190,6 +2196,23 @@ impl PlatformWindow for MacWindow {
+         self.0.lock().renderer.prepare_mesh(mesh, smooth)
+     }
+ 
++    // SKWIR: the display stays on while any window asks, as while a film plays:
++    // an activity of the process (`NSActivityIdleDisplaySleepDisabled`, with
++    // the system kept awake), which the system counts with every other
++    // program's and ends when the window lets go or closes.
++    fn set_idle_inhibited(&self, inhibited: bool) {
++        let mut this = self.0.lock();
++        if inhibited == this.idle_activity.is_some() {
++            return;
++        }
++        this.idle_activity = inhibited.then(|| {
++            AppleActivity::begin(
++                "Showing a film or a slideshow",
++                NSActivityOptions::IdleDisplaySleepDisabled | NSActivityOptions::UserInitiated,
++            )
++        });
++    }
++
+     fn update_ime_position(&self, _bounds: Bounds<Pixels>) {
+         let executor = self.0.lock().foreground_executor.clone();
+         executor
