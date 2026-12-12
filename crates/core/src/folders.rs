@@ -175,9 +175,10 @@ fn moved(from: &Path, to: &Path, rename: &Rename) -> bool {
     remove_emptied(from)
 }
 
-/// What Finder (`.DS_Store`) and Explorer (`desktop.ini`) write into a
-/// folder they showed: nothing of Skwir's, so never a name left in both
-/// nor what keeps a folder moved from.
+/// What Finder writes into a folder it showed (`.DS_Store`), and Explorer
+/// into one whose look was customised, its icon or picture
+/// (`desktop.ini`): nothing of Skwir's, so never a name left in both nor
+/// what keeps a folder moved from.
 #[cfg(any(not(target_os = "linux"), test))]
 const LITTER: [&str; 2] = [".DS_Store", "desktop.ini"];
 
