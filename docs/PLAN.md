@@ -1807,18 +1807,25 @@ table names it (`fs::reach::Met`; STATUS-LOG); a plugin's transfer is
 handed every path so named; what a plan brings has each source read in
 its own server's lane, a move's other volume told through the link;
 and a proposal's reading and its review's dry run are queued in the
-lane the link leads to (built 2026-12-12, afternoon). Left:
-- The window's other work queued by a path's text (`shell::lane_of`:
-  the chooser's, a drop's, the clipboard's, a preview's, the tags', a
-  reader's, a delete's question, a clash's pictures) reads what a link
-  leads to on a server in the shared lane; `Shell::off_thread_holding`
-  names it on a worker, as the review's dry run now does.
+lane the link leads to (built 2026-12-12, afternoon). Every other work
+says what it reads and core picks its lane (`fs::reach::Reads`,
+`Scheduler::spawn_reading`, `split_reading`; ADR-077 amended, built
+2026-12-12, evening): the window's, the plugins', the thumbnails'
+queue; `reach::lane(path)` is gone, and the rules that keep a remote
+unread unasked ask the same. Left:
 - A Mac's table names a remote's device from its file system's id
   (`getfsstat`'s `f_fsid`), as a file's stat does by XNU's code:
   compiled only, its test (`a_files_device_is_its_mounts`) to run on a
   Mac, after which `reach::of_file` stops reading the links on the way
-  there. Windows names none (a share's would be asked of its server):
-  `of_file` reads the links, `of_entry` asks the text.
+  there, and a thumbnail asked on the window's thread through a link is
+  ruled by its remote, not its text. Windows by design: its table names
+  no device (a share's would be asked of its server), so a file's
+  remote is named by the links on the way, on a worker (`of_file`,
+  `Reads::remote_in`); `of_entry` asks the text alone, which differs
+  only for kio-fuse, Linux's.
+- What a delete's question and its toast say of a server's own trash
+  (ADR-086) is told by the path's text: a file reached through a link
+  into a cloud is said deleted for good, which its server keeps.
 
 **The review of 2026-12-12** (the night's, of 99483ea0^..7b30efee and
 the fixes, each looked at again and fixed; STATUS-LOG). The user's

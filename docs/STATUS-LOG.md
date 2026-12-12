@@ -31184,3 +31184,70 @@ told by a path's text; a Mac's remotes known by no device.
     on its own: one that stopped answering no longer holds what comes
     from another; a move through a link to another drive shows as
     arriving, not as renamed.
+
+## 2026-12-12 (evening): work says what it reads, core picks its lane (ADR-077 amended)
+
+The afternoon left the window's other work queued by a path's text
+(`shell::lane_of`, about a hundred callers across the window and the
+plugins): what a link on the way leads to on a server (`~/tablet/a.jpg`)
+was read in the lane every folder shares, so a server that stopped
+answering could hold this machine's work. Fixing each caller would have
+left the next one to choose again; the callers now say what their work
+reads, and one place in core picks the lane.
+
+- **Built:**
+  - `fs::reach::Reads`: `Nothing`, `Lane` (known already), `File` (a
+    path as a stat named it: `Reads::entry`, `From<&EntryRef>`, a link's
+    target with its own identity) or `Path` (a path alone;
+    `Reads::first` for files that lie together). Its lane is told from
+    memory where it can be (`Reads::known`, `reach::lane_known`: the
+    text, no remote mounted, the device a stat named, a bridge's naming
+    none), else named on a worker, the folders on the way read once
+    (`reach::Met`, never a remote's).
+  - `Scheduler::spawn_reading` (`spawn_reading_or`, a local lane of the
+    caller's own: the icons'): queued at once where memory tells; off the
+    window's thread named where asked; on it, a job of the shared lane
+    names it and runs the work there or moves it to the remote's. The
+    work asks `running_lane`. `Scheduler::split_reading` hands each
+    lane's share of files from anywhere (the shelf, a tag's, Recent, a
+    drop of URLs, the fields a view asks), those memory tells at once;
+    `reach::split` on a worker. `spawn_holding`, `reach::lane`,
+    `reach::by_lane` and the window's `lane_of`, `pane_lane` and
+    `off_thread_holding` are gone, so no caller can name a lane by the
+    text alone.
+  - `OpenLocation::lane`: a folder's as its listing found it opening it,
+    which `App::pane_reads` gives for what a pane shows. The search's
+    root keeps its lane once known (`Option`), its first walk named.
+  - The thumbnails' queue names a request memory cannot place in its
+    shared worker and moves it to the remote's lane (`Queued::named`).
+  - Rules that keep a remote unread unasked ask the same:
+    `App::shows_thumbnail` takes a `Reads` (`App::thumbnails_rule`; a
+    bridge's device names its folder off the window's thread), what
+    looks below a folder's row (`App::find_where_folders_lead`) asks
+    `remote_named` and `lane_known`, the stalled-server banner the
+    folder the listing holds.
+  - The window: `Shell::off_thread`, `off_thread_until` and
+    `latest::Latest::ask` take a `Reads` first; the chooser, a drop, the
+    clipboard, the preview (`Preview::reads`, what its key reads, a
+    link's target), the text view, the reader, the player, the tags, a
+    delete's question, a clash's pictures, the review and the rest say
+    theirs. The plugins likewise (open-with splits its targets by lane,
+    counting what is left by item; the query plugin's within place keeps
+    its count while lanes are named, `Handing`).
+- **Checked:** new tests: a job through a link runs in the remote's
+  lane from the window's thread, a local one in the shared, a stat's
+  identity told from memory
+  (`a_job_reading_through_a_link_runs_in_the_remote_s_lane`); paths
+  split by lane through a link (`paths_are_split_by_their_lane_a_link_followed`);
+  a remote's thumbnail rule holds through a link off the window's
+  thread (`a_file_through_a_link_into_a_remote_follows_its_rule`).
+  Clippy of the workspace, all targets, and for Windows and macOS
+  (`just check-cross`); `cargo fmt --check`; `just lint-text`; the
+  default members' 5,376 tests; `just remote-check`, every part (245
+  tests against servers on this machine; NFS, AFP, AFC, Nearby, the
+  three keyrings).
+- **Left** (PLAN): a Mac's devices to be checked on a Mac, after which
+  a thumbnail asked on the window's thread through a link there is ruled
+  by its remote; Windows names a file's remote by the links on the way,
+  by design; a delete's question and toast tell a server's own trash by
+  the path's text.
