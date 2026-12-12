@@ -6661,11 +6661,16 @@ mod tests {
     #[test]
     fn a_file_of_a_trash_is_known_by_its_path() {
         let info = |p: &str| trash_info_of(Path::new(p));
-        let home = super::super::records::home_trash().unwrap();
-        assert_eq!(
-            trash_info_of(&home.join("files/a b.txt")),
-            Some(home.join("info/a b.txt.trashinfo"))
-        );
+        // The home trash is freedesktop's on Linux alone (`home_trash`).
+        #[cfg(target_os = "linux")]
+        {
+            let home = super::super::records::home_trash().unwrap();
+            assert_eq!(
+                trash_info_of(&home.join("files/a b.txt")),
+                Some(home.join("info/a b.txt.trashinfo"))
+            );
+            assert_eq!(trash_info_of(&home.join("files/dir/a")), None);
+        }
         assert_eq!(info("/home/u/projects/Trash/files/a b.txt"), None);
         assert_eq!(
             info("/media/stick/.Trash-1000/files/a"),
@@ -6676,7 +6681,7 @@ mod tests {
             Some(PathBuf::from("/media/stick/.Trash/1000/info/a.trashinfo"))
         );
         // Inside a folder of the trash, or a folder merely named so.
-        assert_eq!(trash_info_of(&home.join("files/dir/a")), None);
+        assert_eq!(info("/media/stick/.Trash-1000/files/dir/a"), None);
         assert_eq!(info("/home/u/projects/files/a"), None);
         assert_eq!(info("/media/stick/.Trash-me/files/a"), None);
         assert_eq!(info("/media/stick/1000/files/a"), None);
