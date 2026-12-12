@@ -6,6 +6,9 @@ trash_allow = Allow Skwir to show the trash
 # Read by agents and in F1's list of actions.
 trash_allow_description = Open the Full Disk Access page of System Settings, where a Mac lets Skwir read the trash
 
+# On a Mac, why the page of System Settings where Skwir is given Full Disk Access did not open. error: why.
+trash_allow_failed = Could not open System Settings: { $error }
+
 trash_empty = The trash is empty
 
 trash_empty_all = Empty the trash

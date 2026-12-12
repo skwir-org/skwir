@@ -1234,8 +1234,34 @@ fn register_commands(app: &App, trashes: &Trashes) {
             trash_allow_description = "Open the Full Disk Access page of System Settings, where a Mac lets Skwir read the trash",
             note = "Read by agents and in F1's list of actions."
         ),
-        |_, _| {
-            skwir_platform::trash::ask_for_access()?;
+        |_, app| {
+            // It starts a program: never on the window's thread, which the
+            // button under the words saying why the trash is not shown
+            // dispatches it on.
+            if !skwir_core::scheduler::on_window_thread() {
+                skwir_platform::trash::ask_for_access()?;
+                return Ok(Outcome::Done);
+            }
+            let weak = app.weak();
+            app.scheduler.spawn(
+                Priority::Visible,
+                "trash.allow",
+                app.lifetime().child(),
+                move || {
+                    if let Err(error) = skwir_platform::trash::ask_for_access()
+                        && let Some(app) = weak.upgrade()
+                    {
+                        app.notify(
+                            skwir_core::app::NotifyLevel::Error,
+                            words!(
+                                trash_allow_failed = "Could not open System Settings: { $error }",
+                                error = error,
+                                note = "On a Mac, why the page of System Settings where Skwir is given Full Disk Access did not open. error: why."
+                            ),
+                        );
+                    }
+                },
+            );
             Ok(Outcome::Done)
         },
     );
