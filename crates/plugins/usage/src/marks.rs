@@ -146,8 +146,8 @@ impl From<BTreeMap<String, u64>> for Kinds {
 
 /// The folders whose room can be had back by what they are, not by
 /// what they hold: the user's cache folder and trash, canonical as the
-/// walk sees them, and a volume's trash, known by its name. A folder
-/// holding a `CACHEDIR.TAG` says so itself.
+/// walk sees them, and the user's trash on a volume, known by its name at
+/// the volume's top. A folder holding a `CACHEDIR.TAG` says so itself.
 #[derive(Clone, Default)]
 pub(crate) struct Places {
     caches: Vec<PathBuf>,
@@ -160,7 +160,8 @@ impl Places {
     /// freedesktop's home trash; on a Mac the user's `Library/Caches`, the
     /// XDG cache the tools there keep too (`~/.cache`), and the home
     /// `.Trash`; on Windows the temporary folder the system names
-    /// (`%TEMP%`). A volume's trash is known by its name ([`Places::of`]).
+    /// (`%TEMP%`). A volume's trash is known by its name and place
+    /// ([`Places::of`]).
     /// Canonical as the walk's paths are (`os_path::canonical`: on
     /// Windows without the `\\?\` the system puts before it).
     pub(crate) fn read() -> Self {
@@ -211,14 +212,10 @@ impl Places {
     }
 
     /// What the folder at `path` is, of what can be had back: a trash
-    /// named in [`Places::read`], or one of a volume known by its name
-    /// (freedesktop's, `trash::named_as_trash`; [`names_a_volumes_trash`]);
-    /// else a cache named there.
+    /// named in [`Places::read`], or the user's on a volume
+    /// ([`a_volumes_trash`]); else a cache named there.
     pub(crate) fn of(&self, path: &Path) -> Option<Reclaim> {
-        if self.trashes.iter().any(|t| t == path)
-            || skwir_platform::trash::named_as_trash(path)
-            || path.file_name().is_some_and(names_a_volumes_trash)
-        {
+        if self.trashes.iter().any(|t| t == path) || a_volumes_trash(path) {
             Some(Reclaim::Trash)
         } else if self.caches.iter().any(|c| c == path) {
             Some(Reclaim::Cache)
@@ -228,26 +225,64 @@ impl Places {
     }
 }
 
-/// Whether a folder named `name` is a volume's trash as the system names
-/// it, where freedesktop's are not (`trash::named_as_trash`): on Windows
-/// the Recycle Bin at each volume's top (`$RECYCLE.BIN`, `$Recycle.Bin`
-/// on the system's drive, `RECYCLER` before Vista), whose other users'
-/// folders the walk cannot read; on a Mac a volume's `.Trashes`, each
-/// user's trash there a folder of it.
-fn names_a_volumes_trash(name: &OsStr) -> bool {
-    #[cfg(windows)]
+/// Whether the folder at `path` is the user's trash on a volume: named as
+/// the system names it ([`top_named`]), at the top of its volume as the
+/// mount table in memory says (`reach::volume_of`; on Windows, its
+/// drive). A copy of a volume elsewhere (`robocopy D:\ E:\Backup\D`, a
+/// stick copied whole) holds a folder of that name the system never
+/// empties. Reads nothing; the table is asked only of a name that matched.
+fn a_volumes_trash(path: &Path) -> bool {
+    top_named(path)
+        .is_some_and(|top| skwir_core::fs::reach::volume_of(path).as_deref() == Some(top))
+}
+
+/// Where `path` is named as the user's trash on a volume, the folder that
+/// is the volume's top if it is one. Freedesktop's (Linux and the BSDs):
+/// `<top>/.Trash-<uid>`, or `<uid>` in the top's shared `.Trash`
+/// (`trash::named_as_trash`). A Mac's: `<uid>` in the top's `.Trashes`
+/// ([`in_trashes`]), never `.Trashes` itself, which holds every user's.
+/// Windows': the Recycle Bin (`$RECYCLE.BIN`, `$Recycle.Bin` on the
+/// system's drive, `RECYCLER` before Vista), each user's folder in it
+/// named by their security id, which the walk cannot read for another.
+fn top_named(path: &Path) -> Option<&Path> {
+    #[cfg(all(unix, not(target_os = "macos")))]
     {
-        is_recycle_bin(name)
+        if !skwir_platform::trash::named_as_trash(path) {
+            return None;
+        }
+        let own = path
+            .file_name()
+            .is_some_and(|name| name.as_encoded_bytes().starts_with(b".Trash-"));
+        if own {
+            path.parent()
+        } else {
+            path.parent()?.parent()
+        }
     }
     #[cfg(target_os = "macos")]
     {
-        name == ".Trashes"
+        in_trashes(path, skwir_platform::users::me()?)
     }
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(windows)]
     {
-        let _ = name;
-        false
+        if path.file_name().is_some_and(is_recycle_bin) {
+            path.parent()
+        } else {
+            None
+        }
     }
+}
+
+/// Where `path` is user `uid`'s folder in a `.Trashes` (a Mac's volume
+/// trash), the folder holding that `.Trashes`. Where the user cannot list
+/// `.Trashes` (on a volume that keeps permissions, as Finder makes it),
+/// the walk never reaches the folder: PORTING says so.
+#[cfg(any(target_os = "macos", test))]
+fn in_trashes(path: &Path, uid: u64) -> Option<&Path> {
+    let trashes = path.parent()?;
+    (path.file_name()? == OsStr::new(&uid.to_string())
+        && trashes.file_name()? == OsStr::new(".Trashes"))
+    .then_some(trashes.parent()?)
 }
 
 /// Whether `name` is a Windows Recycle Bin's, in whatever case the volume
@@ -312,18 +347,61 @@ mod tests {
             Some(Reclaim::Trash)
         );
         assert_eq!(places.of(Path::new(r"C:\Users")), None);
+        assert_eq!(
+            places.of(Path::new(r"E:\Backup\D\$RECYCLE.BIN")),
+            None,
+            "a drive copied elsewhere"
+        );
     }
 
-    /// On a Mac a volume's `.Trashes` is a trash, by its name.
-    #[cfg(target_os = "macos")]
+    /// Freedesktop's trash of the user's on a volume is one at the
+    /// volume's top alone (`/` is one wherever the tests run): a copy of
+    /// the volume elsewhere holds a folder of that name no one empties.
+    #[cfg(all(unix, not(target_os = "macos")))]
     #[test]
-    fn a_mac_volumes_trashes_is_marked() {
+    fn a_volumes_trash_is_known_at_the_volumes_top_alone() {
         let places = Places::default();
+        let uid = skwir_platform::users::me().unwrap().to_string();
+        let own = format!(".Trash-{uid}");
+        let top = Path::new("/");
+        assert_eq!(places.of(&top.join(&own)), Some(Reclaim::Trash));
         assert_eq!(
-            places.of(Path::new("/Volumes/Disk/.Trashes")),
+            places.of(&top.join(".Trash").join(&uid)),
             Some(Reclaim::Trash)
         );
-        assert_eq!(places.of(Path::new("/Volumes/Disk/Trashes")), None);
+        let copied = Path::new("/backup/of a stick");
+        assert_eq!(places.of(&copied.join(&own)), None);
+        assert_eq!(places.of(&copied.join(".Trash").join(&uid)), None);
+    }
+
+    /// A Mac's trash of the user's on a volume is their folder in the
+    /// volume's `.Trashes`, which holds every user's.
+    #[test]
+    fn a_macs_volume_trash_is_the_users_folder_in_trashes() {
+        let top = Path::new("/Volumes/A Disk");
+        let trashes = top.join(".Trashes");
+        assert_eq!(in_trashes(&trashes.join("501"), 501), Some(top));
+        assert_eq!(in_trashes(&trashes, 501), None, "every user's");
+        assert_eq!(in_trashes(&trashes.join("502"), 501), None, "another's");
+        assert_eq!(in_trashes(&top.join(".Trash/501"), 501), None);
+    }
+
+    /// On a Mac the user's folder in a `.Trashes` is a trash at a
+    /// volume's top alone (`/` is one wherever the tests run).
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_mac_volumes_trash_is_marked_at_its_top_alone() {
+        let places = Places::default();
+        let uid = skwir_platform::users::me().unwrap();
+        let trashes = Path::new("/.Trashes");
+        assert_eq!(
+            places.of(&trashes.join(uid.to_string())),
+            Some(Reclaim::Trash)
+        );
+        assert_eq!(places.of(trashes), None, "every user's");
+        assert_eq!(places.of(&trashes.join((uid + 1).to_string())), None);
+        let copied = Path::new("/backup/of a disk/.Trashes");
+        assert_eq!(places.of(&copied.join(uid.to_string())), None);
     }
 
     // Elsewhere the system's registry types a name first (ADR-037).
