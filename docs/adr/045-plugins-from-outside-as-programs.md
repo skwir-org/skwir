@@ -27,7 +27,7 @@ plugin from outside is.
    Application Support, Windows' local application data), and there are
    no system's data folders (amended 2026-12-12); 0.9.3 kept them in
    `~/.local/share/skwir` there, moved from it as Skwir starts until the
-   next major release (`folders::move_installed`). An inconsistent manifest or a taken id is left
+   next major release (`folders::move_earlier`). An inconsistent manifest or a taken id is left
    out, with the reason logged.
 2. **It is a plugin like the others** (`skwir_extend::External`): on the
    Plugins page with its capabilities and folder, off until turned on,

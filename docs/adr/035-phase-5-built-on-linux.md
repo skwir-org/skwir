@@ -71,7 +71,7 @@ targets):
    (`xdg::until_moved`: Windows' bookmarks, a gap of `docs/PORTING.md`;
    the folder 0.9.3 kept model packs, plugins from outside and the map's
    places in, moved from into the system's as Skwir starts, until the
-   next major release, `folders::move_installed`). A variable as a program started from
+   next major release, `folders::move_earlier`). A variable as a program started from
    the terminal reads it (`xdg::in_the_shell`, the exclusions' rules)
    is every system's too. `/proc` and `/etc/passwd` were already read
    behind `cfg` (Linux's; a Mac's accounts from Directory Services,

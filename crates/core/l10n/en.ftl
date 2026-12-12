@@ -1206,8 +1206,23 @@ exec_undo_held_waiting = { $title } cannot be undone alone: { $other }, asked af
 # Why an undo asked of an action does nothing: it was undone before. title: the action's title.
 exec_undone_already = { $title } is undone already
 
-# A notice as Skwir starts on macOS or Windows: earlier versions kept model packs, plugins from outside and the map's places in a Linux-style folder (~/.local/share/skwir), and this one could not be moved, whole or in part, to the system's folder (another drive, a name already there). Both are folder paths.
-folders_not_moved = { $from } was not moved to { $to }, where Skwir now keeps it: move what it holds there yourself to keep using it
+# The last of the files and folders a notice names, those not named: how many.
+folders_left_more = { $count } more
+
+# The button of the notice of files an earlier version kept elsewhere and Skwir could not move: opens, in Skwir, the folder they stayed in.
+folders_left_show = Show
+
+# A notice as Skwir starts on macOS or Windows, with a Show button that opens the folder they stayed in: an earlier version kept model packs, plugins from outside, the map's places, built grammars or Windows' bookmarks elsewhere, and these could not be moved to where Skwir keeps them now, a file or folder of the same name being there already. names: the files and folders left, each as named in the folder they stayed in (plugins/hex), the last maybe how many more.
+folders_left_taken = { $count ->
+        [1] { $names } stayed where an earlier Skwir kept it: where Skwir keeps it now already holds one of that name. Move or remove it yourself.
+       *[other] { $names } stayed where an earlier Skwir kept them: where Skwir keeps them now already holds one of each name. Move or remove them yourself.
+    }
+
+# A notice as Skwir starts on macOS or Windows, with a Show button that opens the folder they stayed in: an earlier version kept model packs, plugins from outside, the map's places, built grammars or Windows' bookmarks elsewhere, and these could not be moved at all (another drive, or the system refused). names: the files and folders left, each as named in the folder they stayed in (plugins), the last maybe how many more. to: the path of the folder they go to.
+folders_left_unmoved = { $count ->
+        [1] { $names } stayed where an earlier Skwir kept it: it could not be moved to { $to }, where Skwir keeps it now. Move it there yourself to keep using it.
+       *[other] { $names } stayed where an earlier Skwir kept them: they could not be moved to { $to }, where Skwir keeps them now. Move them there yourself to keep using them.
+    }
 
 # Why Skwir will not keep its session's files (its sockets, its mounts) in a folder: someone else owns it. The folder's path.
 folders_not_private = { $path } is not the user's alone

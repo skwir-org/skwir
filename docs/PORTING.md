@@ -288,7 +288,7 @@ How the cells were read:
 | Plugins from outside: discovery, Plugins page | built | built | built | `crates/extend` | |
 | WebAssembly modules | built | built | compiled only | `extend/tests/modules.rs`; ADR-046 | `cfg(not(windows))`: Wasmtime's tests do not run under Wine |
 | Plugins that run as programs | built | compiled only | not yet | `sandbox::plugin`; ADR-045 | Windows says so in the converter's words |
-| Where plugins and model packs are kept | built | compiled only | compiled only | `core/folders.rs` `installed`, `move_installed`; `extend/src/lib.rs` `folders`, `platform/packs.rs`, `geo/places.rs` `installed` | The system's folder (a Mac's Application Support, Windows' local application data), the map's places file too; 0.9.3's `~/.local/share/skwir` moved from at each start, before plugins are looked for (`skwir::at_start`, 2026-12-12); the move tested on Linux and under Wine, its tests on the Mac runner too |
+| Where plugins and model packs are kept | built | compiled only | compiled only | `core/folders.rs` `installed`, `move_earlier`; `extend/src/lib.rs` `folders`, `platform/packs.rs`, `geo/places.rs` `installed` | The system's folder (a Mac's Application Support, Windows' local application data), the map's places file too; 0.9.3's `~/.local/share/skwir` moved from at each start, before plugins are looked for (`skwir::at_start`, 2026-12-12), what stays named in a notice whose Show opens its folder (on standard error without a window); the move tested on Linux and under Wine, its tests on the Mac runner too |
 
 ### Updates and packaging
 

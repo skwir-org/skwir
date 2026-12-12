@@ -82,60 +82,199 @@ pub fn installed() -> Option<PathBuf> {
 #[cfg(any(not(target_os = "linux"), test))]
 const INSTALLED: [&str; 3] = ["models", "plugins", "places"];
 
-/// Move what Skwir 0.9.3 and before kept off Linux in Linux's folder
-/// (`~/.local/share/skwir`, `xdg::until_moved`) into [`installed`], as
-/// the system keeps it. Called as Skwir starts (`skwir::at_start`: every
-/// start that adds plugins, with a window or without), before the plugins
-/// from outside are looked for and anything reads a pack or the places: once
-/// moved, the old folder is gone, and each start asks no more than
-/// whether it is there. What could not be moved is left where it was,
-/// each folder with where it should go, for a notice ([`not_moved`]);
-/// nothing is replaced. To be let go of at the next major release.
+/// What an earlier Skwir kept off Linux where this one keeps it no more:
+/// the folder it was in, its names there, the folder they go to, and
+/// whether the old folder was Skwir's alone, to go once emptied.
 #[cfg(not(target_os = "linux"))]
-pub fn move_installed() -> Vec<(PathBuf, PathBuf)> {
-    let (Some(old), Some(new)) = (
-        crate::xdg::until_moved::data_home().map(|dir| dir.join("skwir")),
-        installed(),
-    ) else {
-        return Vec::new();
-    };
-    move_installed_from(&old, &new)
+struct Earlier {
+    old: PathBuf,
+    names: &'static [&'static str],
+    new: PathBuf,
+    alone: bool,
 }
 
-/// How [`move_installed_from`] renames, never replacing: the system's
+/// Each of [`Earlier`]: model packs, plugins from outside and the map's
+/// places, kept until 0.9.3 in Linux's folder (`~/.local/share/skwir`,
+/// `xdg::until_moved`), go into [`installed`], as the system keeps them.
+#[cfg(not(target_os = "linux"))]
+fn earlier() -> Vec<Earlier> {
+    let mut moves = Vec::new();
+    if let (Some(old), Some(new)) = (
+        crate::xdg::until_moved::data_home().map(|dir| dir.join("skwir")),
+        installed(),
+    ) {
+        moves.push(Earlier {
+            old,
+            names: &INSTALLED,
+            new,
+            alone: true,
+        });
+    }
+    moves
+}
+
+/// Move what an earlier Skwir kept off Linux where this one keeps it no
+/// more ([`earlier`]). Called as Skwir starts (`skwir::at_start`: every
+/// start that adds plugins, with a window or without), before the plugins
+/// from outside are looked for and anything reads what was moved: once
+/// moved, the old folders are gone, and each start asks no more than
+/// whether each is there. Nothing is replaced: what could not be moved is
+/// left where it was, and said ([`Left`]). To be let go of at the next
+/// major release.
+#[cfg(not(target_os = "linux"))]
+pub fn move_earlier() -> Vec<Left> {
+    earlier()
+        .iter()
+        .filter_map(|earlier| {
+            move_names(
+                &earlier.old,
+                earlier.names,
+                &earlier.new,
+                earlier.alone,
+                &|from, to| crate::op::sys::rename_noreplace(from, to),
+            )
+        })
+        .collect()
+}
+
+/// What a move as Skwir starts left where an earlier Skwir kept it
+/// ([`move_earlier`]): the folder it stayed in, which its notice offers to
+/// show ([`Left::show`]), and what of it stayed, as named in that folder
+/// (`plugins/hex`).
+#[cfg(any(not(target_os = "linux"), test))]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Left {
+    /// Where an earlier Skwir kept it.
+    pub folder: PathBuf,
+    /// Where Skwir keeps it now.
+    pub to: PathBuf,
+    /// What stayed because where Skwir keeps it now holds its name
+    /// already.
+    pub taken: Vec<PathBuf>,
+    /// What could not be moved at all: another volume, or refused.
+    pub unmoved: Vec<PathBuf>,
+}
+
+#[cfg(any(not(target_os = "linux"), test))]
+impl Left {
+    /// What its notice says, a sentence for each reason: the names taken,
+    /// then what could not be moved. Names, never the two folders' paths:
+    /// Show opens the one, and the other is said only where the user must
+    /// move something there.
+    pub fn said(&self) -> Vec<crate::words::Words> {
+        let mut said = Vec::new();
+        if !self.taken.is_empty() {
+            said.push(crate::words!(
+                folders_left_taken = "{ $count ->
+                    [1] { $names } stayed where an earlier Skwir kept it: where Skwir keeps it now already holds one of that name. Move or remove it yourself.
+                   *[other] { $names } stayed where an earlier Skwir kept them: where Skwir keeps them now already holds one of each name. Move or remove them yourself.
+                }",
+                names = listed(&self.taken),
+                count = self.taken.len(),
+                note = "A notice as Skwir starts on macOS or Windows, with a Show button that opens the folder they stayed in: an earlier version kept model packs, plugins from outside, the map's places, built grammars or Windows' bookmarks elsewhere, and these could not be moved to where Skwir keeps them now, a file or folder of the same name being there already. names: the files and folders left, each as named in the folder they stayed in (plugins/hex), the last maybe how many more."
+            ));
+        }
+        if !self.unmoved.is_empty() {
+            said.push(crate::words!(
+                folders_left_unmoved = "{ $count ->
+                    [1] { $names } stayed where an earlier Skwir kept it: it could not be moved to { $to }, where Skwir keeps it now. Move it there yourself to keep using it.
+                   *[other] { $names } stayed where an earlier Skwir kept them: they could not be moved to { $to }, where Skwir keeps them now. Move them there yourself to keep using them.
+                }",
+                names = listed(&self.unmoved),
+                count = self.unmoved.len(),
+                to = &self.to,
+                note = "A notice as Skwir starts on macOS or Windows, with a Show button that opens the folder they stayed in: an earlier version kept model packs, plugins from outside, the map's places, built grammars or Windows' bookmarks elsewhere, and these could not be moved at all (another drive, or the system refused). names: the files and folders left, each as named in the folder they stayed in (plugins), the last maybe how many more. to: the path of the folder they go to."
+            ));
+        }
+        said
+    }
+
+    /// The button of its notice, which opens the folder it stayed in.
+    pub fn show_label() -> crate::words::Words {
+        crate::words!(
+            folders_left_show = "Show",
+            note = "The button of the notice of files an earlier version kept elsewhere and Skwir could not move: opens, in Skwir, the folder they stayed in."
+        )
+    }
+
+    /// Open the folder it stayed in, in Skwir: what its notice's button
+    /// runs.
+    pub fn show(&self) -> crate::command::Invocation {
+        crate::command::Invocation::with_args(
+            "navigate",
+            &serde_json::json!({ "location": crate::os_path::PathArg::from(self.folder.as_path()) }),
+        )
+    }
+}
+
+/// `names` as a notice gives them, joined in the reader's language: at
+/// most [`NAMED`], the first ones then how many more past that.
+#[cfg(any(not(target_os = "linux"), test))]
+fn listed(names: &[PathBuf]) -> crate::words::List {
+    use crate::words::Arg;
+    if names.len() <= NAMED {
+        return crate::words::List::and(names.iter().map(PathBuf::as_path));
+    }
+    let shown = NAMED - 1;
+    let mut items: Vec<Arg> = names[..shown].iter().map(Arg::from).collect();
+    items.push(
+        crate::words!(
+            folders_left_more = "{ $count } more",
+            count = names.len() - shown,
+            note = "The last of the files and folders a notice names, those not named: how many."
+        )
+        .into(),
+    );
+    crate::words::List::and(items)
+}
+
+/// The most names a notice gives ([`listed`]).
+#[cfg(any(not(target_os = "linux"), test))]
+const NAMED: usize = 5;
+
+/// How [`move_names`] renames, never replacing: the system's
 /// (`op::sys::rename_noreplace`), or a test's.
 #[cfg(any(not(target_os = "linux"), test))]
 type Rename = dyn Fn(&Path, &Path) -> std::io::Result<()>;
 
-/// [`move_installed`] from the folder `old` into `new`.
+/// Move `names` from the folder `old` into `new`, each by `rename`; `old`
+/// removed once emptied where it was Skwir's `alone`. What stayed, if
+/// anything did.
 #[cfg(any(not(target_os = "linux"), test))]
-fn move_installed_from(old: &Path, new: &Path) -> Vec<(PathBuf, PathBuf)> {
-    move_installed_by(old, new, &|from, to| {
-        crate::op::sys::rename_noreplace(from, to)
-    })
-}
-
-/// [`move_installed_from`], each rename made by `rename`.
-#[cfg(any(not(target_os = "linux"), test))]
-fn move_installed_by(old: &Path, new: &Path, rename: &Rename) -> Vec<(PathBuf, PathBuf)> {
+fn move_names(
+    old: &Path,
+    names: &[&str],
+    new: &Path,
+    alone: bool,
+    rename: &Rename,
+) -> Option<Left> {
     // The one question asked at each start once moved.
     if std::fs::symlink_metadata(old).is_err() || same_folder(old, new) {
-        return Vec::new();
+        return None;
     }
-    let mut left = Vec::new();
-    for name in INSTALLED {
+    let mut left = Left {
+        folder: old.to_path_buf(),
+        to: new.to_path_buf(),
+        ..Left::default()
+    };
+    for name in names {
         let from = old.join(name);
         if std::fs::symlink_metadata(&from).is_err() {
             continue;
         }
-        let to = new.join(name);
-        if std::fs::create_dir_all(new).is_err() || !moved(&from, &to, rename) {
-            left.push((from, to));
+        if std::fs::create_dir_all(new).is_err() {
+            left.unmoved.push(PathBuf::from(name));
+            continue;
         }
+        moved(&from, &new.join(name), Path::new(name), rename, &mut left);
     }
     // Gone once it holds nothing more: anything else in it stays.
-    remove_emptied(old);
-    left
+    if alone {
+        remove_emptied(old);
+    }
+    left.taken.sort();
+    left.unmoved.sort();
+    (!left.taken.is_empty() || !left.unmoved.is_empty()).then_some(left)
 }
 
 /// Whether `a` and `b` name one folder: alike, or one file however each
@@ -151,28 +290,45 @@ fn same_folder(a: &Path, b: &Path) -> bool {
     a == b || id(a).is_some_and(|a| id(b) == Some(a))
 }
 
-/// Move the folder `from` to `to`: whole where `to` is not there; else
-/// what it holds, name by name, a name `to` has already kept where it is.
-/// Whether nothing is left behind.
+/// Move `from`, named `named` in the old folder, to `to`: whole where `to`
+/// is not there; else, a folder, what it holds, name by name, a name `to`
+/// has already kept where it is. What stays is noted in `left`.
 #[cfg(any(not(target_os = "linux"), test))]
-fn moved(from: &Path, to: &Path, rename: &Rename) -> bool {
+fn moved(from: &Path, to: &Path, named: &Path, rename: &Rename, left: &mut Left) {
     match rename(from, to) {
-        Ok(()) => return true,
-        // Another skwir starting at once moved it first.
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return true,
+        // Moved, or another skwir starting at once moved it first.
+        Ok(()) => return,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
         // Another volume, or refused: left for the user to move.
-        Err(_) if std::fs::symlink_metadata(to).is_err() => return false,
+        Err(_) if std::fs::symlink_metadata(to).is_err() => {
+            left.unmoved.push(named.to_path_buf());
+            return;
+        }
         Err(_) => {}
     }
+    if !std::fs::symlink_metadata(from).is_ok_and(|meta| meta.is_dir()) {
+        left.taken.push(named.to_path_buf());
+        return;
+    }
     let Ok(read) = std::fs::read_dir(from) else {
-        return false;
+        left.unmoved.push(named.to_path_buf());
+        return;
     };
     for entry in read.flatten() {
-        // Where `to` has the name already, the one there stays and this
-        // one is left.
-        let _ = rename(&entry.path(), &to.join(entry.file_name()));
+        let into = to.join(entry.file_name());
+        match rename(&entry.path(), &into) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            // What Finder or Explorer left goes with the folder.
+            Err(_) if is_litter(&entry) => {}
+            // Where `to` has the name already, the one there stays.
+            Err(_) if std::fs::symlink_metadata(&into).is_ok() => {
+                left.taken.push(named.join(entry.file_name()));
+            }
+            Err(_) => left.unmoved.push(named.join(entry.file_name())),
+        }
     }
-    remove_emptied(from)
+    remove_emptied(from);
 }
 
 /// What Finder writes into a folder it showed (`.DS_Store`), and Explorer
@@ -182,22 +338,25 @@ fn moved(from: &Path, to: &Path, rename: &Rename) -> bool {
 #[cfg(any(not(target_os = "linux"), test))]
 const LITTER: [&str; 2] = [".DS_Store", "desktop.ini"];
 
-/// Remove the folder `folder` where it holds nothing but [`LITTER`], that
-/// with it: whether it is gone.
+/// Whether `entry` is a file of [`LITTER`].
 #[cfg(any(not(target_os = "linux"), test))]
-fn remove_emptied(folder: &Path) -> bool {
-    let is_litter = |entry: &std::fs::DirEntry| {
-        let name = entry.file_name();
-        LITTER.iter().any(|litter| {
-            name.as_encoded_bytes()
-                .eq_ignore_ascii_case(litter.as_bytes())
-        }) && entry.file_type().is_ok_and(|kind| kind.is_file())
-    };
+fn is_litter(entry: &std::fs::DirEntry) -> bool {
+    let name = entry.file_name();
+    LITTER.iter().any(|litter| {
+        name.as_encoded_bytes()
+            .eq_ignore_ascii_case(litter.as_bytes())
+    }) && entry.file_type().is_ok_and(|kind| kind.is_file())
+}
+
+/// Remove the folder `folder` where it holds nothing but [`LITTER`], that
+/// with it.
+#[cfg(any(not(target_os = "linux"), test))]
+fn remove_emptied(folder: &Path) {
     let mut litter = Vec::new();
     if let Ok(read) = std::fs::read_dir(folder) {
         for entry in read.flatten() {
             if !is_litter(&entry) {
-                return false;
+                return;
             }
             litter.push(entry.path());
         }
@@ -205,19 +364,7 @@ fn remove_emptied(folder: &Path) -> bool {
     for file in litter {
         let _ = std::fs::remove_file(file);
     }
-    std::fs::remove_dir(folder).is_ok()
-}
-
-/// Why a folder of Skwir's own was left in Linux's folder off Linux:
-/// `from` could not be moved to `to` ([`move_installed`]).
-#[cfg(not(target_os = "linux"))]
-pub fn not_moved(from: &Path, to: &Path) -> crate::words::Words {
-    crate::words!(
-        folders_not_moved = "{ $from } was not moved to { $to }, where Skwir now keeps it: move what it holds there yourself to keep using it",
-        from = from,
-        to = to,
-        note = "A notice as Skwir starts on macOS or Windows: earlier versions kept model packs, plugins from outside and the map's places in a Linux-style folder (~/.local/share/skwir), and this one could not be moved, whole or in part, to the system's folder (another drive, a name already there). Both are folder paths."
-    )
+    let _ = std::fs::remove_dir(folder);
 }
 
 /// The folder of skwir's throwaway cache: `…/skwir` on Linux and macOS,
@@ -367,9 +514,9 @@ pub fn private(folder: &Path) -> std::io::Result<()> {
 // (`just test-windows`), a Mac's on GitHub's runner.
 #[cfg(test)]
 mod moving {
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
-    use super::{move_installed_by, move_installed_from};
+    use super::{INSTALLED, Left, move_names};
 
     /// A folder of its own under the tests' (`~/.cache/skwir-tests`).
     fn root() -> tempfile::TempDir {
@@ -387,9 +534,26 @@ mod moving {
         std::fs::read_to_string(path).unwrap()
     }
 
+    /// [`move_names`] of what is installed, by the system's renames.
+    fn installed(old: &Path, new: &Path) -> Option<Left> {
+        move_names(old, &INSTALLED, new, true, &|from, to| {
+            crate::op::sys::rename_noreplace(from, to)
+        })
+    }
+
+    /// What stayed of `old`, on its way to `new`.
+    fn left(old: &Path, new: &Path, taken: &[PathBuf], unmoved: &[PathBuf]) -> Left {
+        Left {
+            folder: old.to_path_buf(),
+            to: new.to_path_buf(),
+            taken: taken.to_vec(),
+            unmoved: unmoved.to_vec(),
+        }
+    }
+
     /// What earlier versions kept in Linux's folder off Linux moves into
     /// the system's, whole where nothing is there, name by name where
-    /// something is; nothing there is replaced, and what stays is said.
+    /// something is; nothing there is replaced, and what stays is named.
     /// What Finder and Explorer leave in a folder they showed is no name
     /// in both, and keeps no folder. The old folder goes once empty; a
     /// start after asks nothing more.
@@ -410,11 +574,10 @@ mod moving {
         // Finder showed the old folder.
         write(&old.join(".DS_Store"), "");
 
-        let left = move_installed_from(&old, &new);
         assert_eq!(
-            left,
-            [(old.join("plugins"), new.join("plugins"))],
-            "the name in both is left, and said; Explorer's file is no name"
+            installed(&old, &new),
+            Some(left(&old, &new, &[Path::new("plugins").join("hex")], &[])),
+            "the name in both is left, and named; Explorer's file is no name"
         );
         assert_eq!(
             read(&new.join("models").join("pack a").join("model.toml")),
@@ -436,13 +599,13 @@ mod moving {
         // Once what was left is moved by hand, the old folder goes, with
         // what Finder left in it.
         std::fs::remove_dir_all(old.join("plugins")).unwrap();
-        assert!(move_installed_from(&old, &new).is_empty());
+        assert_eq!(installed(&old, &new), None);
         assert!(!old.exists());
-        assert!(move_installed_from(&old, &new).is_empty(), "nothing to ask");
+        assert_eq!(installed(&old, &new), None, "nothing to ask");
     }
 
     /// What cannot be renamed into the system's folder (it is on another
-    /// volume) is left whole where it was, and said; nothing is copied.
+    /// volume) is left whole where it was, and named; nothing is copied.
     #[test]
     fn what_another_volume_holds_is_left_and_said() {
         let root = root();
@@ -455,13 +618,14 @@ mod moving {
             Err(std::io::ErrorKind::CrossesDevices.into())
         };
 
-        let left = move_installed_by(&old, &new, &elsewhere);
         assert_eq!(
-            left,
-            [
-                (old.join("models"), new.join("models")),
-                (old.join("plugins"), new.join("plugins"))
-            ]
+            move_names(&old, &INSTALLED, &new, true, &elsewhere),
+            Some(left(
+                &old,
+                &new,
+                &[],
+                &[PathBuf::from("models"), Path::new("plugins").join("hex")]
+            ))
         );
         assert_eq!(
             read(&old.join("models").join("pack").join("model.toml")),
@@ -472,6 +636,40 @@ mod moving {
             "a"
         );
         assert!(!new.join("models").exists(), "nothing copied");
+    }
+
+    /// A file moves as a folder does: whole where its name is free, left
+    /// and named where it is taken. A folder Skwir's alone goes once
+    /// emptied; one it shares with what stays (its settings') stays.
+    #[test]
+    fn a_file_moves_and_stays_as_a_folder_does() {
+        let root = root();
+        let rename = |from: &Path, to: &Path| crate::op::sys::rename_noreplace(from, to);
+        let (old, new) = (root.path().join("gtk"), root.path().join("skwir"));
+        write(&old.join("bookmarks"), "file:///a");
+        assert_eq!(move_names(&old, &["bookmarks"], &new, true, &rename), None);
+        assert_eq!(read(&new.join("bookmarks")), "file:///a");
+        assert!(!old.exists(), "Skwir's alone, gone once emptied");
+
+        write(&old.join("bookmarks"), "file:///b");
+        assert_eq!(
+            move_names(&old, &["bookmarks"], &new, true, &rename),
+            Some(left(&old, &new, &[PathBuf::from("bookmarks")], &[]))
+        );
+        assert_eq!(read(&new.join("bookmarks")), "file:///a", "never replaced");
+        assert_eq!(read(&old.join("bookmarks")), "file:///b");
+
+        let (shared, local) = (root.path().join("roaming"), root.path().join("local"));
+        write(
+            &shared.join("grammars").join("rust").join("grammar.js"),
+            "g",
+        );
+        assert_eq!(
+            move_names(&shared, &["grammars"], &local, false, &rename),
+            None
+        );
+        assert!(local.join("grammars").join("rust").is_dir());
+        assert!(shared.is_dir(), "a folder it shares stays, emptied");
     }
 
     /// One folder named two ways (a link above Linux's folder leading to
@@ -487,10 +685,61 @@ mod moving {
         std::os::unix::fs::symlink(&system, root.path().join("local").join("share")).unwrap();
         let old = root.path().join("local").join("share").join("skwir");
 
-        assert!(move_installed_from(&old, &new).is_empty(), "nothing left");
+        assert_eq!(installed(&old, &new), None, "nothing left");
         assert_eq!(
             read(&new.join("models").join("pack").join("model.toml")),
             "a"
+        );
+    }
+
+    /// The notice names what stayed, never the two folders' paths, at
+    /// most five names, the last how many more; what could not be moved
+    /// says where it goes. Its button shows the folder it stayed in.
+    #[test]
+    fn the_notice_names_what_stayed_and_shows_its_folder() {
+        let names = |names: &[&str]| -> Vec<PathBuf> { names.iter().map(PathBuf::from).collect() };
+        let old = PathBuf::from("old folder");
+        let new = PathBuf::from("new folder");
+        let one = Left {
+            folder: old.clone(),
+            to: new.clone(),
+            taken: names(&["hex"]),
+            unmoved: Vec::new(),
+        };
+        let said: Vec<String> = one
+            .said()
+            .iter()
+            .map(crate::words::Words::english)
+            .collect();
+        assert_eq!(
+            said,
+            [
+                "hex stayed where an earlier Skwir kept it: where Skwir keeps it now already holds one of that name. Move or remove it yourself."
+            ]
+        );
+        let many = Left {
+            taken: names(&["a", "b", "c", "d", "e", "f", "g"]),
+            unmoved: names(&["models", "places"]),
+            ..one.clone()
+        };
+        let said: Vec<String> = many
+            .said()
+            .iter()
+            .map(crate::words::Words::english)
+            .collect();
+        assert_eq!(
+            said,
+            [
+                "a, b, c, d, and 3 more stayed where an earlier Skwir kept them: where Skwir keeps them now already holds one of each name. Move or remove them yourself.",
+                "models and places stayed where an earlier Skwir kept them: they could not be moved to new folder, where Skwir keeps them now. Move them there yourself to keep using them.",
+            ]
+        );
+        assert_eq!(
+            one.show(),
+            crate::command::Invocation::with_args(
+                "navigate",
+                &serde_json::json!({ "location": "old folder" })
+            )
         );
     }
 }

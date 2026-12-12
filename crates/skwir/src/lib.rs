@@ -33,15 +33,15 @@ pub enum Told {
     StandardError,
 }
 
-/// The plugins a start of the program adds ([`plugins`]), once what Skwir
-/// 0.9.3 kept on a Mac and Windows in Linux's folder is moved into the
-/// system's (`folders::move_installed`). Every start takes its plugins
+/// The plugins a start of the program adds ([`plugins`]), once what an
+/// earlier Skwir kept on a Mac and Windows where this one keeps it no more
+/// is moved (`folders::move_earlier`). Every start takes its plugins
 /// here, the window's, `skwir cmd`'s and `skwir index`'s alike: one that
 /// took them from [`plugins`] alone would look for plugins and read packs
 /// where nothing is yet. [`plugins`] alone is the tests', whose folders
 /// are not the user's.
 pub fn at_start(app: &skwir_core::App, told: Told) -> Vec<Arc<dyn Plugin>> {
-    move_installed(app, told);
+    move_earlier(app, told);
     plugins()
 }
 
@@ -49,23 +49,32 @@ pub fn at_start(app: &skwir_core::App, told: Told) -> Vec<Arc<dyn Plugin>> {
 /// moves: none looks for plugins from outside, but the map reads its
 /// places.
 pub fn viewer_at_start(app: &skwir_core::App) -> Vec<Arc<dyn Plugin>> {
-    move_installed(app, Told::Notices);
+    move_earlier(app, Told::Notices);
     viewer_plugins()
 }
 
-/// Move what Skwir 0.9.3 kept on a Mac and Windows in Linux's folder
-/// (model packs, plugins from outside, the map's places) into the
-/// system's (`folders::move_installed`), saying what could not be moved:
-/// before plugins are looked for and anything reads a pack. Once moved, a
-/// start asks whether the old folder is there, no more. Nothing on Linux.
-/// To be let go of at the next major release.
-fn move_installed(app: &skwir_core::App, told: Told) {
+/// Move what an earlier Skwir kept on a Mac and Windows where this one
+/// keeps it no more (`folders::move_earlier`: model packs, plugins from
+/// outside, the map's places), before plugins are looked for and anything
+/// reads what moved, naming what stayed: in a notice whose Show opens the
+/// folder it stayed in, or on standard error, that folder's path on the
+/// line after. Once moved, a start asks whether each old folder is there,
+/// no more. Nothing on Linux. To be let go of at the next major release.
+fn move_earlier(app: &skwir_core::App, told: Told) {
     #[cfg(not(target_os = "linux"))]
-    for (from, to) in skwir_core::folders::move_installed() {
-        let said = skwir_core::folders::not_moved(&from, &to);
-        match told {
-            Told::Notices => app.notify(skwir_core::app::NotifyLevel::Warning, said),
-            Told::StandardError => eprintln!("skwir: {}", said.english()),
+    for left in skwir_core::folders::move_earlier() {
+        for said in left.said() {
+            match told {
+                Told::Notices => app.notify_with_action(
+                    skwir_core::app::NotifyLevel::Warning,
+                    said,
+                    skwir_core::folders::Left::show_label(),
+                    left.show(),
+                ),
+                Told::StandardError => {
+                    eprintln!("skwir: {}\n  {}", said.english(), left.folder.display());
+                }
+            }
         }
     }
     #[cfg(target_os = "linux")]
