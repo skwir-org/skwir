@@ -1007,14 +1007,24 @@ impl Volumes {
             .collect()
     }
 
-    /// Whether `a` and `b` are on one volume: a move between them is a
-    /// rename. Where it cannot be told, not.
+    /// Whether the folders `a` and `b` are on one volume: a move between
+    /// them is a rename. Each is named as the mount table names it, the
+    /// links on its way followed, its own too (`fs::reach::Met`): `~/tablet`,
+    /// a link into a tablet's mount, is the tablet's whatever its text
+    /// says, and a remote's folders are on one volume where they are on
+    /// one remote. Where it cannot be told, not.
     pub fn same(&self, a: &Path, b: &Path) -> bool {
         let Some(points) = &self.points else {
             return false;
         };
+        match (self.met.remote_of(a), self.met.remote_of(b)) {
+            (Some(x), Some(y)) => return x.point == y.point,
+            (None, None) => {}
+            _ => return false,
+        }
+        let (a, b) = (self.met.listed(a), self.met.listed(b));
         let of = |path: &Path| points.iter().find(|point| path.starts_with(point));
-        matches!((of(a), of(b)), (Some(x), Some(y)) if x == y)
+        matches!((of(&a), of(&b)), (Some(x), Some(y)) if x == y)
     }
 
     /// Whether a volume is mounted at `path`.
@@ -1241,6 +1251,47 @@ mod tests {
         );
         assert!(volumes.is_folder(&link.join("not there yet")));
         assert!(!volumes.is_folder(&link), "the link itself is looked at");
+    }
+
+    /// A move into a folder reached through a link into a remote is a
+    /// copy to another volume, whatever its text says: heavy, on that
+    /// server's channel. Within the remote, by the link or by its mount's
+    /// path, it is a rename; so is one on this machine's volume.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_move_through_a_link_into_a_remote_is_across_volumes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = crate::os_path::canonical(tmp.path()).unwrap();
+        let (here, served) = (root.join("here"), root.join("served"));
+        std::fs::create_dir_all(&here).unwrap();
+        std::fs::create_dir_all(served.join("in")).unwrap();
+        std::fs::write(here.join("a.jpg"), "a").unwrap();
+        std::fs::write(served.join("in").join("b.jpg"), "b").unwrap();
+        crate::fs::reach::pretend_remote(&served);
+        let link = root.join("tablet");
+        std::os::unix::fs::symlink(&served, &link).unwrap();
+        let volumes = Volumes::now();
+        let moved = |from: &Path, into: &Path| {
+            let step: Box<dyn super::super::Operation> = Box::new(super::super::Move {
+                entry: super::super::EntryRef::from_path(from).unwrap(),
+                dest_dir: into.to_path_buf(),
+                new_name: None,
+            });
+            step.footprint(&volumes)
+                .unwrap()
+                .canonical(&volumes)
+                .with_channels(&volumes)
+        };
+        let up = moved(&here.join("a.jpg"), &link);
+        assert!(up.is_heavy(), "onto the tablet: a copy");
+        assert!(
+            up.channels.contains(&Channel::Remote(served.clone())),
+            "on the server's channel: {:?}",
+            up.channels
+        );
+        let within = moved(&link.join("in").join("b.jpg"), &served);
+        assert!(!within.is_heavy(), "within the tablet: a rename");
+        assert!(!moved(&here.join("a.jpg"), &root).is_heavy());
     }
 
     /// Heavy actions on two remotes share no channel; on one, they do.
