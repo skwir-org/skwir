@@ -478,16 +478,24 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   and a failed write-out are not retried.
 - **A remote reached through a link (ADR-083 amended 2026-12-12).**
   What a plan decides of a path by its remote (a trash kept, a batch, a
-  stopped plan's server, change times, a volume's largest file, sending
-  later, its footprint) asks its context, a link on the way followed:
-  `StepContext::remote_of` for a folder (its own link followed too),
-  `remote_holding` for an entry (a link is its folder's, whatever it
-  leads to), each folder named once a plan as the mount table names it
-  (`fs::reach::Met`; the footprint's `Volumes` keeps one too). Never
-  `fs::reach::of` of the path's text, which takes `~/tablet`, a link to
-  a tablet's folder, for this machine's. Nothing on a remote is read for
-  it. What is asked of a mount that sends later is named as listed
-  (`StepContext::as_listed`).
+  stopped plan's server, a volume's largest file, sending later, how
+  fast a server read, its footprint, the volumes a move crosses) asks
+  its context, a link on the way followed: `StepContext::remote_of` for
+  a folder (its own link followed too), `remote_holding` for an entry (a
+  link is its folder's, whatever it leads to), each folder named once a
+  plan as the mount table names it (`fs::reach::Met`, one for the
+  plan's dry runs, its question and its run alike, so its Replace does
+  what its question said; the footprint's `Volumes` keeps one too).
+  Nothing on a remote is read for it, nor below a point mounted on
+  demand (`fs::reach::on_demand`), where a look would mount it. Never
+  `fs::reach::of` of a path the plan named, by its text, which takes
+  `~/tablet`, a link to a tablet's folder, for this machine's: `of`
+  asks a path named as listed (`StepContext::as_listed`, what a mount
+  that sends later is asked of). What stat-ed a file anyway (a state, an
+  original that stayed) asks `fs::reach::of_file` of its device, nothing
+  more read where the table names one. What reads a plan's sources
+  before its steps do (what it brings, ADR-135) reads in their remote's
+  lane, the link named on a worker.
 - **Going on by itself (ADR-080, 9).** A plan stopped by a step that
   reaches a remote (its footprint's paths, a link on the way followed:
   `StepContext::remote_holding`) notes the

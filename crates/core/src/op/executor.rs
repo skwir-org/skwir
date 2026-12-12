@@ -1843,13 +1843,40 @@ impl Drop for Ended<'_> {
     }
 }
 
-/// The lane of what `plan`'s first step reads: where what its items are
-/// made from is read (ADR-077).
-fn lane_of(plan: &Plan) -> crate::scheduler::Lane {
-    plan.steps
+/// Run `job` in the lane of what `plan`'s first step reads, where what its
+/// items are made from is read (ADR-077), a link on the way followed
+/// (`~/tablet`): told from memory where the path's text names a remote;
+/// else named first by a job of the shared lane, which reads this
+/// machine's folders alone (`fs::reach::holding_entry`), and moved to the
+/// lane of the remote a link leads into. Nothing is read on the caller's
+/// thread, which may be the window's.
+fn spawn_reading(
+    scheduler: &Scheduler,
+    plan: &Plan,
+    reads: CancelToken,
+    job: impl FnOnce() + Send + 'static,
+) {
+    let subject = plan
+        .steps
         .first()
-        .and_then(|step| step.describe().subject().map(crate::fs::reach::lane))
-        .unwrap_or(crate::scheduler::Lane::SHARED)
+        .and_then(|step| step.describe().subject().map(Path::to_path_buf));
+    if let Some(remote) = subject.as_deref().and_then(crate::fs::reach::of) {
+        scheduler.spawn_in(remote.lane(), Priority::Visible, "op.arriving", reads, job);
+        return;
+    }
+    let (again, token) = (scheduler.clone(), reads.clone());
+    scheduler.spawn_in(
+        crate::scheduler::Lane::SHARED,
+        Priority::Visible,
+        "op.arriving",
+        reads,
+        move || match subject.as_deref().and_then(crate::fs::reach::holding_entry) {
+            Some(remote) => {
+                again.spawn_in(remote.lane(), Priority::Visible, "op.arriving", token, job);
+            }
+            None => job(),
+        },
+    );
 }
 
 /// `sources`, each read by `read` (ADR-135), until `reads` is cancelled
@@ -3520,38 +3547,31 @@ impl Executor {
             return;
         };
         let read = self.reader();
-        let lane = lane_of(&plan);
         let Some((_, reads)) = self.arriving.claim(plan.id, Vec::new()) else {
             return;
         };
-        self.scheduler.spawn_in(
-            lane,
-            Priority::Visible,
-            "op.arriving",
-            reads.clone(),
-            move || {
-                let arrivals = super::arriving::arrivals_of(&plan, false, asked, &HashMap::new());
-                if arrivals.is_empty() {
-                    return;
-                }
-                let Some((sources, _)) = this
-                    .arriving
-                    .claim(plan.id, super::arriving::unread(&arrivals))
-                else {
-                    return;
-                };
-                let Some(got) = read_sources(&sources, &read, &reads) else {
-                    return;
-                };
-                let at = super::arriving::asked_at(asked);
-                let arrivals = super::arriving::with_read(arrivals, &got, at);
-                // Its run began meanwhile: what was read is its items'.
-                if this.arriving.fill(plan.id, arrivals, false) || this.arriving.read(plan.id, &got)
-                {
-                    this.wake();
-                }
-            },
-        );
+        let reading = Arc::clone(&plan);
+        spawn_reading(&self.scheduler, &reading, reads.clone(), move || {
+            let arrivals = super::arriving::arrivals_of(&plan, false, asked, &HashMap::new());
+            if arrivals.is_empty() {
+                return;
+            }
+            let Some((sources, _)) = this
+                .arriving
+                .claim(plan.id, super::arriving::unread(&arrivals))
+            else {
+                return;
+            };
+            let Some(got) = read_sources(&sources, &read, &reads) else {
+                return;
+            };
+            let at = super::arriving::asked_at(asked);
+            let arrivals = super::arriving::with_read(arrivals, &got, at);
+            // Its run began meanwhile: what was read is its items'.
+            if this.arriving.fill(plan.id, arrivals, false) || this.arriving.read(plan.id, &got) {
+                this.wake();
+            }
+        });
     }
 
     /// What `plan` brings as it runs, its steps unfolded and its names
@@ -3579,19 +3599,13 @@ impl Executor {
             return;
         };
         let (read, id) = (self.reader(), plan.id);
-        self.scheduler.spawn_in(
-            lane_of(plan),
-            Priority::Visible,
-            "op.arriving",
-            reads.clone(),
-            move || {
-                if let Some(got) = read_sources(&sources, &read, &reads)
-                    && this.arriving.read(id, &got)
-                {
-                    this.wake();
-                }
-            },
-        );
+        spawn_reading(&self.scheduler, plan, reads.clone(), move || {
+            if let Some(got) = read_sources(&sources, &read, &reads)
+                && this.arriving.read(id, &got)
+            {
+                this.wake();
+            }
+        });
     }
 
     /// The folders `plan`, waiting or running, brings something into
@@ -6515,6 +6529,101 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         assert!(executor.arriving_in(dest).is_empty(), "its run ended");
+    }
+
+    /// What a plan reaching a remote through a link (`~/tablet`) brings is
+    /// read in that server's lane (ADR-077, ADR-135), the link named on a
+    /// worker: a server that stopped answering holds its own lane, never
+    /// the workers every folder shares.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn what_a_plan_brings_through_a_link_is_read_in_its_server_s_lane() {
+        use crate::entry::{Entry, EntryId, EntryKind, FileId};
+        let tmp = tempfile::tempdir().unwrap();
+        let root = crate::os_path::canonical(tmp.path()).unwrap();
+        let served = root.join("served");
+        std::fs::create_dir(&served).unwrap();
+        crate::fs::reach::pretend_remote(&served);
+        let link = root.join("tablet");
+        std::os::unix::fs::symlink(&served, &link).unwrap();
+        let scheduler = Scheduler::new(2);
+        let executor = Executor::new(scheduler.clone());
+        let gate = || Arc::new((parking_lot::Mutex::new(false), parking_lot::Condvar::new()));
+        let open = |gate: &Arc<(parking_lot::Mutex<bool>, parking_lot::Condvar)>| {
+            *gate.0.lock() = true;
+            gate.1.notify_all();
+        };
+        // The server's lane held, as by a read it waits on.
+        let held = gate();
+        scheduler.spawn_in(
+            crate::fs::reach::lane(&served),
+            Priority::Visible,
+            "test.held",
+            CancelToken::new(),
+            {
+                let held = Arc::clone(&held);
+                move || {
+                    let mut open = held.0.lock();
+                    while !*open {
+                        held.1.wait(&mut open);
+                    }
+                }
+            },
+        );
+        let reads = Arc::new(AtomicUsize::new(0));
+        let reader: Reader = {
+            let reads = Arc::clone(&reads);
+            Arc::new(move |path: &Path| {
+                reads.fetch_add(1, Ordering::SeqCst);
+                Some(Entry::new(
+                    EntryId::at_path(FileId::new(1, 7), path),
+                    path.file_name()?,
+                    EntryKind::File,
+                ))
+            })
+        };
+        executor.set_reader(Some(reader));
+        let running = gate();
+        let dest = root.join("here");
+        let copy = Copying {
+            from: link.join("it's a.txt"),
+            to: dest.join("it's a.txt"),
+            open: Arc::clone(&running),
+            log: Arc::new(parking_lot::Mutex::new(Vec::new())),
+        };
+        executor.execute(
+            Plan::with_steps(Words::as_written("copy"), vec![Box::new(copy)]),
+            CancelToken::new(),
+        );
+        // What the shared workers were asked before this, done.
+        let (done, after) = crossbeam_channel::bounded(1);
+        scheduler.spawn_in(
+            crate::scheduler::Lane::SHARED,
+            Priority::Background,
+            "test.after",
+            CancelToken::new(),
+            move || {
+                done.send(()).ok();
+            },
+        );
+        after.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(
+            reads.load(Ordering::SeqCst),
+            0,
+            "waits in its server's lane"
+        );
+        open(&held);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while reads.load(Ordering::SeqCst) == 0 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(reads.load(Ordering::SeqCst), 1, "then read, once");
+        open(&running);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !executor.arriving_in(&dest).is_empty() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(executor.arriving_in(&dest).is_empty(), "its run ended");
     }
 
     /// What an undo brings back into a folder arrives as a plan's does
