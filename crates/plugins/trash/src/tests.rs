@@ -518,3 +518,60 @@ fn a_trashed_folder_is_browsed_in_the_trash_and_restored_a_file_at_a_time() {
     assert!(!trash.join("files/folder").exists());
     assert!(!trash.join("info/folder.trashinfo").exists());
 }
+
+/// A Mac's volume trash as a test makes one (ADR-165): `.Trashes/<uid>`
+/// at the top of a folder of its own, which skwir takes for a volume's.
+#[cfg(target_os = "macos")]
+fn mac_trash(top: &Path) -> PathBuf {
+    use std::os::unix::fs::MetadataExt as _;
+    std::fs::create_dir_all(top).unwrap();
+    let uid = std::fs::metadata(top).unwrap().uid();
+    let trash = top.join(".Trashes").join(uid.to_string());
+    std::fs::create_dir_all(&trash).unwrap();
+    trash
+}
+
+/// `path` locked as Finder's Get Info locks it (`uchg`), or unlocked.
+#[cfg(target_os = "macos")]
+fn lock(path: &Path, locked: bool) {
+    let status = skwir_platform::process::command("chflags")
+        .arg(if locked { "uchg" } else { "nouchg" })
+        .arg(path)
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
+/// Emptying a Mac's trash says its locked items as the trash was read,
+/// on the worker that read it: the command asks nothing of the disk (on
+/// the window's thread, it would hold the window). They are deleted
+/// unlocked.
+#[cfg(target_os = "macos")]
+#[test]
+fn emptying_a_macs_trash_says_its_locked_items_as_read() {
+    let tmp = base();
+    let trash = mac_trash(&tmp.path().join("volume"));
+    std::fs::write(trash.join("a.txt"), "a").unwrap();
+    std::fs::write(trash.join("locked.txt"), "b").unwrap();
+    lock(&trash.join("locked.txt"), true);
+    let app = App::new(AppConfig::ephemeral(tmp.path().join("app"))).unwrap();
+    let plugin = Arc::new(TrashPlugin::with_trashes(vec![trash.clone()]));
+    app.plugins.add(plugin.clone(), &app);
+    let state = Arc::clone(&plugin.trashes.state);
+    eventually("the trash is read, its locked item with it", || {
+        let s = state.lock();
+        s.held.as_ref().is_some_and(|held| held.len() == 2)
+            && s.holdings.get(&trash.join("locked.txt"))
+                == Some(&skwir_core::op::mac_trash::Holding::Locked)
+    });
+    let empty = plan(&app, "trash.empty", &serde_json::json!({}));
+    assert_eq!(empty.len(), 2);
+    assert_eq!(
+        empty.note.as_ref().map(Words::english).as_deref(),
+        Some("One item is locked: it is deleted too.")
+    );
+    let r = app.executor.execute_blocking(&empty, app.lifetime());
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(!trash.join("a.txt").exists());
+    assert!(!trash.join("locked.txt").exists(), "unlocked and deleted");
+}

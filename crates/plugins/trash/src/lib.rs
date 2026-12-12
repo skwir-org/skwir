@@ -134,12 +134,16 @@ fn mark(entry: &mut Entry, trashed: &Trashed) {
 /// A Mac's trash is its items themselves (`read_mac`); `emptied`, those
 /// whose last items skwir deleted, lose Finder's records with them.
 /// `Refused` where the system would not list one.
-fn read_held(trashes: &[PathBuf], emptied: &HashSet<PathBuf>) -> Result<Vec<EntryRef>, Refused> {
+fn read_held(
+    trashes: &[PathBuf],
+    emptied: &HashSet<PathBuf>,
+) -> Result<(Vec<EntryRef>, Holdings), Refused> {
     let mut seen = HashSet::new();
     let mut held = Vec::new();
+    let mut holdings = Holdings::new();
     for trash in trashes {
         if mac_trash::folder(trash).is_some() {
-            for item in read_mac(trash, emptied.contains(trash))? {
+            for item in read_mac(trash, emptied.contains(trash), &mut holdings)? {
                 if seen.insert((
                     item.id,
                     item.path.file_name().map(std::ffi::OsStr::to_os_string),
@@ -170,8 +174,15 @@ fn read_held(trashes: &[PathBuf], emptied: &HashSet<PathBuf>) -> Result<Vec<Entr
             }
         }
     }
-    Ok(held)
+    Ok((held, holdings))
 }
+
+/// What stands in the way of deleting items of a Mac's trash for good
+/// (`mac_trash::holding`: locked, another user's), by their files there:
+/// read with what the trashes hold, on the worker that reads them, so
+/// Empty Trash asks nothing of the disk on the window's thread. Only the
+/// items held so: none elsewhere.
+type Holdings = HashMap<PathBuf, mac_trash::Holding>;
 
 /// The system refused to list a trash: on a Mac, Skwir was given no Full
 /// Disk Access (ADR-165).
@@ -179,11 +190,16 @@ fn read_held(trashes: &[PathBuf], emptied: &HashSet<PathBuf>) -> Result<Vec<Entr
 struct Refused;
 
 /// A Mac's trash `trash`: its items, by their names in it (Finder's
-/// records and a volume's attribute files left out). `emptied`, skwir
-/// deleted its last items since it was read: left with none, Finder's
-/// records go too, which would otherwise speak of the next item of a name
-/// as of the one deleted.
-fn read_mac(trash: &Path, emptied: bool) -> Result<Vec<EntryRef>, Refused> {
+/// records and a volume's attribute files left out), and into `holdings`
+/// what stands in the way of deleting each for good (one stat an item).
+/// `emptied`, skwir deleted its last items since it was read: left with
+/// none, Finder's records go too, which would otherwise speak of the next
+/// item of a name as of the one deleted.
+fn read_mac(
+    trash: &Path,
+    emptied: bool,
+    holdings: &mut Holdings,
+) -> Result<Vec<EntryRef>, Refused> {
     let refused = |error: &std::io::Error| error.kind() == std::io::ErrorKind::PermissionDenied;
     let dir = match skwir_core::fs::Dir::open(trash) {
         Ok(dir) => dir,
@@ -210,6 +226,12 @@ fn read_mac(trash: &Path, emptied: bool) -> Result<Vec<EntryRef>, Refused> {
         .collect();
     if emptied && items.is_empty() {
         let _ = std::fs::remove_file(trash.join(mac_trash::FINDER_RECORDS));
+    }
+    for item in &items {
+        let holding = mac_trash::holding(&item.path);
+        if holding != mac_trash::Holding::Nothing {
+            holdings.insert(item.path.clone(), holding);
+        }
     }
     Ok(items)
 }
@@ -264,6 +286,9 @@ struct State {
     /// What the trashes hold, by file and identity (`read_held`): `None`
     /// until first read.
     held: Option<Vec<EntryRef>>,
+    /// What stands in the way of deleting some of them for good, read
+    /// with them.
+    holdings: Holdings,
     /// Whether the system refused to list a trash when last read
     /// (`Refused`): the listings say so in place of what they hold.
     refused: bool,
@@ -362,10 +387,11 @@ impl State {
     }
 }
 
-/// What a reading of the trashes found: what they hold, and whether the
-/// system refused to list one.
+/// What a reading of the trashes found: what they hold, what stands in the
+/// way of deleting some, and whether the system refused to list one.
 struct Read {
     held: Vec<EntryRef>,
+    holdings: Holdings,
     refused: bool,
 }
 
@@ -426,9 +452,9 @@ impl Trashes {
             move || {
                 let trashes = this.trashes();
                 let emptied = std::mem::take(&mut this.state.lock().emptied);
-                let (held, refused) = match read_held(&trashes, &emptied) {
-                    Ok(held) => (held, false),
-                    Err(Refused) => (Vec::new(), true),
+                let (held, holdings, refused) = match read_held(&trashes, &emptied) {
+                    Ok((held, holdings)) => (held, holdings, false),
+                    Err(Refused) => (Vec::new(), Holdings::new(), true),
                 };
                 let before: Option<HashMap<PathBuf, Arc<Item>>> = {
                     let s = this.state.lock();
@@ -441,7 +467,12 @@ impl Trashes {
                 };
                 let items = before.map(|before| read_items(&held, &before, &Calendar::system()));
                 if let Some(app) = weak.upgrade() {
-                    this.publish(&app, generation, Read { held, refused }, items, &trashes);
+                    let read = Read {
+                        held,
+                        holdings,
+                        refused,
+                    };
+                    this.publish(&app, generation, read, items, &trashes);
                 }
             },
         );
@@ -460,7 +491,11 @@ impl Trashes {
         items: Option<Vec<Arc<Item>>>,
         trashes: &[PathBuf],
     ) {
-        let Read { held, refused } = read;
+        let Read {
+            held,
+            holdings,
+            refused,
+        } = read;
         let mut guard = self.state.lock();
         let s = &mut *guard;
         if s.generation != generation || s.lifetime.as_ref().is_none_or(CancelToken::is_cancelled) {
@@ -468,6 +503,7 @@ impl Trashes {
         }
         let full = !held.is_empty();
         s.held = Some(held);
+        s.holdings = holdings;
         let refusal_changed = s.refused != refused;
         s.refused = refused;
         // A listing opened as this read: read again, whole.
@@ -1319,26 +1355,30 @@ fn register_commands(app: &App, trashes: &Trashes) {
                     None
                 };
                 let s = t.state.lock();
-                let held = match &read_here {
-                    Some(Ok(held)) => held,
+                let (held, holdings) = match &read_here {
+                    Some(Ok((held, holdings))) => (held, holdings),
                     Some(Err(Refused)) => return Err(anyhow::Error::new(refusal().message)),
                     None if s.refused => return Err(anyhow::Error::new(refusal().message)),
-                    None => s.held.as_ref().ok_or_else(|| {
-                        anyhow::anyhow!("The trash is still being read: try again in a moment")
-                    })?,
+                    None => (
+                        s.held.as_ref().ok_or_else(|| {
+                            anyhow::anyhow!("The trash is still being read: try again in a moment")
+                        })?,
+                        &s.holdings,
+                    ),
                 };
                 anyhow::ensure!(!held.is_empty(), "The trash is empty");
-                // A Mac's: what Finder would ask of (one stat an item).
+                // A Mac's: what Finder would ask of, as the trash was read
+                // (nothing asked of the disk here, on the window's thread).
                 let (mut locked, mut others) = (0usize, 0usize);
                 let steps: Vec<Box<dyn Operation>> = held
                     .iter()
-                    .filter(|entry| match mac_trash::holding(&entry.path) {
-                        mac_trash::Holding::Nothing => true,
-                        mac_trash::Holding::Locked => {
+                    .filter(|entry| match holdings.get(&entry.path) {
+                        None | Some(mac_trash::Holding::Nothing) => true,
+                        Some(mac_trash::Holding::Locked) => {
                             locked += 1;
                             true
                         }
-                        mac_trash::Holding::Others => {
+                        Some(mac_trash::Holding::Others) => {
                             others += 1;
                             false
                         }
@@ -1407,7 +1447,7 @@ fn register_commands(app: &App, trashes: &Trashes) {
                         !skwir_core::scheduler::on_window_thread(),
                         "Open the trash to see what it holds"
                     );
-                    let held = read_held(&t.trashes(), &HashSet::new())
+                    let (held, _) = read_held(&t.trashes(), &HashSet::new())
                         .map_err(|Refused| anyhow::Error::new(refusal().message))?;
                     Ok(read_items(&held, &HashMap::new(), &Calendar::system()))
                 },
