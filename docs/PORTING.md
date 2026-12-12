@@ -84,7 +84,7 @@ How the cells were read:
 | Permissions shown and changed | built | built | not yet | `core/op/access.rs`; ADR-058 | Windows: read-only attribute for agents only; Properties offers none |
 | Access lists, capabilities, SELinux in Properties | built | missing (silent) | missing (silent) | `platform/access.rs` | Linux's attributes only: a Mac's and Windows' ACLs are not read |
 | Disk usage (Usage) | built | built | not yet | `plugins/usage` | "Disk usage is not available on Windows yet" |
-| Usage's reclaim marks (trash, caches) | built | compiled only | not yet | `usage/marks.rs` `Places::read` | Mac: `~/Library/Caches`, the tools' `~/.cache` and `~/.Trash` (2026-12-12); Windows: its temporary folder and Recycle Bin not named; a volume's trash known by its name everywhere |
+| Usage's reclaim marks (trash, caches) | built | compiled only | not yet | `usage/marks.rs` `Places::read`, `names_a_volumes_trash` | Mac: `~/Library/Caches`, the tools' `~/.cache`, `~/.Trash` and a volume's `.Trashes` (2026-12-12); Windows: the temporary folder and each volume's `$RECYCLE.BIN` named, tried under Wine, shown once Usage runs there (its row says it does not yet); freedesktop's volume trashes known by their names on Linux |
 | File names checked by the system's rules | built | built | built | `op::valid_file_name` | |
 | Windows paths: a drive as one segment, `file:///C:/`, UNC URIs | n/a | n/a | built | `ui/address.rs`, `platform/uri.rs` | N1 |
 | Settings and cache in the system's own folders | built | built | built | `core/folders.rs` | Mac: `macos-reveal` reads its settings there; Windows: Wine |

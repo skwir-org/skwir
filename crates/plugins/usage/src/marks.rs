@@ -19,7 +19,9 @@ use skwir_platform::mime::{self, Kind};
 #[serde(rename_all = "lowercase")]
 pub enum Reclaim {
     /// A folder holding a `CACHEDIR.TAG` (bford.net/cachedir), or the
-    /// user's cache folder (`$XDG_CACHE_HOME`).
+    /// user's cache folder: `$XDG_CACHE_HOME` on Linux, `~/Library/Caches`
+    /// (and the tools' `~/.cache`) on a Mac, the temporary folder on
+    /// Windows.
     Cache,
     /// A trash (`skwir_platform::trash`): freed when it is emptied.
     Trash,
@@ -157,11 +159,12 @@ impl Places {
     /// each one's device). Each system's own: on Linux the XDG cache and
     /// freedesktop's home trash; on a Mac the user's `Library/Caches`, the
     /// XDG cache the tools there keep too (`~/.cache`), and the home
-    /// `.Trash`. Windows' are not yet named (its temporary folder, the
-    /// Recycle Bin); a volume's trash is known by its name everywhere
-    /// (`trash::named_as_trash`).
+    /// `.Trash`; on Windows the temporary folder the system names
+    /// (`%TEMP%`). A volume's trash is known by its name ([`Places::of`]).
+    /// Canonical as the walk's paths are (`os_path::canonical`: on
+    /// Windows without the `\\?\` the system puts before it).
     pub(crate) fn read() -> Self {
-        let canonical = |path: PathBuf| std::fs::canonicalize(&path).ok();
+        let canonical = |path: PathBuf| skwir_core::os_path::canonical(&path).ok();
         #[cfg(target_os = "linux")]
         let (caches, trashes) = (
             vec![skwir_core::xdg::cache_home()],
@@ -177,7 +180,7 @@ impl Places {
         );
         #[cfg(windows)]
         let (caches, trashes): (Vec<Option<PathBuf>>, Vec<Option<PathBuf>>) =
-            (Vec::new(), Vec::new());
+            (vec![Some(std::env::temp_dir())], Vec::new());
         let mut seen = std::collections::HashSet::new();
         let mut read = |places: Vec<Option<PathBuf>>| -> Vec<PathBuf> {
             places
@@ -207,8 +210,15 @@ impl Places {
             .chain(self.trashes.iter().map(|p| (p.as_path(), Reclaim::Trash)))
     }
 
+    /// What the folder at `path` is, of what can be had back: a trash
+    /// named in [`Places::read`], or one of a volume known by its name
+    /// (freedesktop's, `trash::named_as_trash`; [`names_a_volumes_trash`]);
+    /// else a cache named there.
     pub(crate) fn of(&self, path: &Path) -> Option<Reclaim> {
-        if self.trashes.iter().any(|t| t == path) || skwir_platform::trash::named_as_trash(path) {
+        if self.trashes.iter().any(|t| t == path)
+            || skwir_platform::trash::named_as_trash(path)
+            || path.file_name().is_some_and(names_a_volumes_trash)
+        {
             Some(Reclaim::Trash)
         } else if self.caches.iter().any(|c| c == path) {
             Some(Reclaim::Cache)
@@ -216,6 +226,36 @@ impl Places {
             None
         }
     }
+}
+
+/// Whether a folder named `name` is a volume's trash as the system names
+/// it, where freedesktop's are not (`trash::named_as_trash`): on Windows
+/// the Recycle Bin at each volume's top (`$RECYCLE.BIN`, `$Recycle.Bin`
+/// on the system's drive, `RECYCLER` before Vista), whose other users'
+/// folders the walk cannot read; on a Mac a volume's `.Trashes`, each
+/// user's trash there a folder of it.
+fn names_a_volumes_trash(name: &OsStr) -> bool {
+    #[cfg(windows)]
+    {
+        is_recycle_bin(name)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        name == ".Trashes"
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = name;
+        false
+    }
+}
+
+/// Whether `name` is a Windows Recycle Bin's, in whatever case the volume
+/// keeps it.
+#[cfg(any(windows, test))]
+fn is_recycle_bin(name: &OsStr) -> bool {
+    let name = name.as_encoded_bytes();
+    name.eq_ignore_ascii_case(b"$RECYCLE.BIN") || name.eq_ignore_ascii_case(b"RECYCLER")
 }
 
 /// The file that says its folder is a cache, and the test of its
@@ -242,6 +282,48 @@ mod tests {
         assert_eq!(sent, serde_json::json!({"image": 400, "other": 20}));
         let read: Kinds = serde_json::from_value(sent).unwrap();
         assert_eq!(read, kinds);
+    }
+
+    /// Windows' Recycle Bin is known by its name, in the case each volume
+    /// keeps it.
+    #[test]
+    fn a_recycle_bin_is_known_by_its_name() {
+        assert!(is_recycle_bin(OsStr::new("$RECYCLE.BIN")));
+        assert!(is_recycle_bin(OsStr::new("$Recycle.Bin")));
+        assert!(is_recycle_bin(OsStr::new("RECYCLER")));
+        assert!(!is_recycle_bin(OsStr::new("Recycle Bin")));
+        assert!(!is_recycle_bin(OsStr::new("$RECYCLE.BIN.old")));
+    }
+
+    /// On Windows the temporary folder is a cache, and each volume's
+    /// Recycle Bin a trash, as the walk names them.
+    #[cfg(windows)]
+    #[test]
+    fn windows_temporary_folder_and_recycle_bins_are_marked() {
+        let places = Places::read();
+        let temp = skwir_core::os_path::canonical(std::env::temp_dir()).unwrap();
+        assert_eq!(places.of(&temp), Some(Reclaim::Cache));
+        assert_eq!(
+            places.of(Path::new(r"D:\$RECYCLE.BIN")),
+            Some(Reclaim::Trash)
+        );
+        assert_eq!(
+            places.of(Path::new(r"C:\$Recycle.Bin")),
+            Some(Reclaim::Trash)
+        );
+        assert_eq!(places.of(Path::new(r"C:\Users")), None);
+    }
+
+    /// On a Mac a volume's `.Trashes` is a trash, by its name.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_mac_volumes_trashes_is_marked() {
+        let places = Places::default();
+        assert_eq!(
+            places.of(Path::new("/Volumes/Disk/.Trashes")),
+            Some(Reclaim::Trash)
+        );
+        assert_eq!(places.of(Path::new("/Volumes/Disk/Trashes")), None);
     }
 
     // Elsewhere the system's registry types a name first (ADR-037).
