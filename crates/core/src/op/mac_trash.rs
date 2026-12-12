@@ -185,60 +185,41 @@ pub enum Holding {
 /// What stands in the way of deleting `item` for good (one stat); nothing
 /// off a Mac.
 pub fn holding(item: &Path) -> Holding {
-    #[cfg(target_os = "macos")]
-    {
-        use std::os::macos::fs::MetadataExt as _;
-        use std::os::unix::fs::MetadataExt as _;
-        let Ok(meta) = std::fs::symlink_metadata(item) else {
-            return Holding::Nothing;
-        };
-        if meta.uid() != rustix::process::getuid().as_raw() {
-            Holding::Others
-        } else if meta.st_flags() & LOCKS != 0 {
-            Holding::Locked
-        } else {
-            Holding::Nothing
-        }
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = item;
-        Holding::Nothing
+    match super::sys::held(item) {
+        Some((true, _)) => Holding::Others,
+        Some((false, true)) => Holding::Locked,
+        _ => Holding::Nothing,
     }
 }
 
-/// The flags that keep a file from being removed by its owner: Finder's
-/// Locked (`uchg`) and append-only (`uappnd`).
-#[cfg(target_os = "macos")]
-const LOCKS: u32 = libc::UF_IMMUTABLE | libc::UF_APPEND;
-
-/// Unlock `item` and what it holds, an item of a Mac's trash about to be
-/// deleted for good: the flags that keep their owner from removing them
-/// cleared ([`Holding::Locked`]), links never followed. What cannot be
-/// read is left as it is: its removal says why. Nothing off a Mac.
+/// Unlock `item` and what it holds, an item of a Mac's trash whose
+/// deletion for good a lock refused: the flags that keep their owner from
+/// removing them cleared ([`Holding::Locked`], `sys::unlock_entry`),
+/// links never followed. What cannot be read is left as it is: its
+/// removal says why. Nothing off a Mac.
 pub fn unlock(item: &Path) {
     #[cfg(target_os = "macos")]
     {
-        use std::os::macos::fs::MetadataExt as _;
+        use crate::entry::EntryKind;
+        // A folder, opened from the one holding it, never through a link.
+        let open = |path: &Path| {
+            let (up, name) = (path.parent()?, path.file_name()?);
+            crate::fs::Dir::open(up)
+                .and_then(|up| up.open_folder(name))
+                .ok()
+        };
+        super::sys::unlock_entry(item);
         let mut stack = vec![item.to_path_buf()];
         while let Some(path) = stack.pop() {
-            let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            let Some(names) = open(&path).and_then(|dir| dir.read().ok()) else {
                 continue;
             };
-            let flags = meta.st_flags();
-            if flags & LOCKS != 0
-                && let Ok(c) = std::ffi::CString::new(path.as_os_str().as_encoded_bytes())
-            {
-                // SAFETY: a NUL-terminated path; the call reads it alone.
-                #[allow(unsafe_code)]
-                unsafe {
-                    libc::lchflags(c.as_ptr(), flags & !LOCKS);
+            for listed in names.flatten() {
+                let below = path.join(&listed.name);
+                super::sys::unlock_entry(&below);
+                if listed.kind == EntryKind::Directory {
+                    stack.push(below);
                 }
-            }
-            if meta.is_dir()
-                && let Ok(names) = std::fs::read_dir(&path)
-            {
-                stack.extend(names.flatten().map(|e| e.path()));
             }
         }
     }

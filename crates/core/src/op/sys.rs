@@ -1106,6 +1106,53 @@ pub(super) fn trash_restore(items: Vec<trash::TrashItem>) -> anyhow::Result<()> 
     Ok(trash::os_limited::restore_all(items)?)
 }
 
+/// The flags that keep a file from being removed by its owner on a Mac:
+/// Finder's Locked (`uchg`) and append-only (`uappnd`).
+#[cfg(target_os = "macos")]
+const LOCKS: u32 = libc::UF_IMMUTABLE | libc::UF_APPEND;
+
+/// What stands in the way of the user removing the entry `path`, never
+/// followed, on a Mac (`mac_trash::holding`): whether it is another
+/// user's, and whether it is locked (`LOCKS`). `None` where it cannot be
+/// read, and off a Mac. One stat.
+pub(super) fn held(path: &Path) -> Option<(bool, bool)> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::macos::fs::MetadataExt as _;
+        use std::os::unix::fs::MetadataExt as _;
+        let meta = std::fs::symlink_metadata(path).ok()?;
+        Some((
+            meta.uid() != rustix::process::getuid().as_raw(),
+            meta.st_flags() & LOCKS != 0,
+        ))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        None
+    }
+}
+
+/// The entry `path`, never followed, unlocked on a Mac: the locks [`held`]
+/// says cleared (`mac_trash::unlock`, a Mac's alone).
+#[cfg(target_os = "macos")]
+pub(super) fn unlock_entry(path: &Path) {
+    use std::os::macos::fs::MetadataExt as _;
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return;
+    };
+    let flags = meta.st_flags();
+    if flags & LOCKS != 0
+        && let Ok(c) = std::ffi::CString::new(path.as_os_str().as_encoded_bytes())
+    {
+        // SAFETY: a NUL-terminated path; the call reads it alone.
+        #[allow(unsafe_code)]
+        unsafe {
+            libc::lchflags(c.as_ptr(), flags & !LOCKS);
+        }
+    }
+}
+
 /// What a change of access (`access.rs`, ADR-058) asks of the system: what
 /// an item is, without following a link inside a folder; a hold on an
 /// item through which its mode and group change, never through a link

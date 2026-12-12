@@ -5032,8 +5032,11 @@ impl super::Effect for Delete {
             return Ok(None);
         }
         let companions = ctx.companions().existing(&src);
-        unlock_in_mac_trash(&src);
-        remove_recursive(&src).couldnt(|| not_all_deleted(&src))?;
+        let mut removed = remove_recursive(&src);
+        if unlocked_in_mac_trash(&src, removed.as_ref().err().is_some_and(refused_by_lock)) {
+            removed = remove_recursive(&src);
+        }
+        removed.couldnt(|| not_all_deleted(&src))?;
         forget_trashed(&src);
         for companion in companions {
             if remove_recursive(&companion.path).is_ok() {
@@ -5126,12 +5129,24 @@ impl Delete {
         } else {
             ctx.listed_before()
         };
-        ctx.begins_removing(
-            only.clone()
-                .unwrap_or_else(|| std::sync::Arc::new(tree.keys())),
-        );
-        unlock_in_mac_trash(&src);
-        match tree.remove(&holding, name, only.as_deref()) {
+        let listed = only
+            .clone()
+            .unwrap_or_else(|| std::sync::Arc::new(tree.keys()));
+        ctx.begins_removing(std::sync::Arc::clone(&listed));
+        let mut failed = tree.remove(&holding, name, only.as_deref());
+        // What a lock kept, unlocked: of what the walk listed alone, walked
+        // again (the locks' change moves no look of it).
+        if unlocked_in_mac_trash(
+            &src,
+            failed
+                .as_ref()
+                .is_some_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied),
+        ) && let Ok(Walked::Listed(_, tree)) = Tree::walk(&holding, &src, name, &stop)
+            && tree.crossing().is_none()
+        {
+            failed = tree.remove(&holding, name, Some(&listed));
+        }
+        match failed {
             None => {}
             // A folder it emptied, not found to be removed.
             Some(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -5163,13 +5178,28 @@ fn trashed(path: &Path) -> Option<StepStatus> {
         .then(|| conflict(in_the_trash_first(path)))
 }
 
-/// What a Mac's trash holds, deleted for good, is unlocked first, as
-/// Finder does once asked (`mac_trash::unlock`, ADR-165): Empty Trash asks
-/// of the items locked. Nothing elsewhere.
-fn unlock_in_mac_trash(path: &Path) {
-    if cfg!(target_os = "macos") && in_trash(path).is_some_and(|t| t.info.is_none()) {
+/// What a Mac's trash holds, deleted for good and `refused` for a lock
+/// (Finder's Locked), is unlocked, as Finder does once asked
+/// (`mac_trash::unlock`, ADR-165; Empty Trash asks of the items locked):
+/// only then, so that what holds no lock is walked once. Whether it was,
+/// for its removal to be tried again. Nothing elsewhere.
+fn unlocked_in_mac_trash(path: &Path, refused: bool) -> bool {
+    let unlocked =
+        refused && cfg!(target_os = "macos") && in_trash(path).is_some_and(|t| t.info.is_none());
+    if unlocked {
         super::mac_trash::unlock(path);
     }
+    unlocked
+}
+
+/// Whether a removal stopped where its owner may not remove (a lock, a
+/// folder's mode): `EPERM`, `EACCES`.
+fn refused_by_lock(error: &anyhow::Error) -> bool {
+    error.chain().any(|cause| {
+        cause
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied)
+    })
 }
 
 /// A file deleted from the trash takes what the trash said of it along:
@@ -7002,6 +7032,31 @@ mod tests {
             mac_mark(&trash.join("b.txt.note")).is_some(),
             "marked again"
         );
+    }
+
+    /// An item of a Mac's trash deleted for good is unlocked where a lock
+    /// (Finder's Locked) refuses its removal, what it holds too.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_macs_locked_item_is_unlocked_as_it_is_deleted_for_good() {
+        let (tmp, ctx) = beside_rules();
+        let trash = mac_trash_of(&tmp.path().join("volume"));
+        let item = trash.join("old project");
+        std::fs::create_dir_all(item.join("sub")).unwrap();
+        std::fs::write(item.join("sub/it's locked.txt"), "a").unwrap();
+        // Locked as Finder's Get Info locks it.
+        #[allow(clippy::disallowed_methods)] // a test, standing in for Finder
+        let status = std::process::Command::new("chflags")
+            .arg("uchg")
+            .arg(item.join("sub/it's locked.txt"))
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let delete = Delete {
+            entry: EntryRef::from_path(&item).unwrap(),
+        };
+        delete.apply(&ctx).unwrap();
+        assert!(!item.exists());
     }
 
     /// A restore naming an item of a Mac's trash restores it only while
