@@ -1856,10 +1856,11 @@ fn spawn_reading(
     reads: CancelToken,
     job: impl FnOnce() + Send + 'static,
 ) {
-    let subject = plan
-        .steps
-        .first()
-        .and_then(|step| step.describe().subject().map(Path::to_path_buf));
+    let subject = plan.steps.first().and_then(|step| {
+        step.asked_of()
+            .map(Path::to_path_buf)
+            .or_else(|| step.describe().subject().map(Path::to_path_buf))
+    });
     if let Some(remote) = subject.as_deref().and_then(crate::fs::reach::of) {
         scheduler.spawn_in(remote.lane(), Priority::Visible, "op.arriving", reads, job);
         return;
