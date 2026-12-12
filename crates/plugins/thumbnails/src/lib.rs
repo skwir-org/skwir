@@ -24,7 +24,7 @@ use skwir_core::thumbs::{Image, Stage, ThumbRequest, ThumbnailProvider};
 use skwir_core::words;
 use skwir_platform::magick::Magick;
 use skwir_platform::thumb_providers::{self, FreedesktopCache, ImageDecoder, Thumbnailers};
-use skwir_platform::thumbnails::{ThumbCache, ThumbSize};
+use skwir_platform::thumbnails::ThumbSize;
 
 const ID: &str = "thumbnails";
 const WRITE_CACHE: &str = "thumbnails.write_cache";
@@ -120,8 +120,9 @@ struct Pictures {
     thumbnailers: Arc<Discovered>,
     /// Whether `ImageMagick` may draw what no thumbnailer does.
     magick: bool,
-    cache: Option<ThumbCache>,
-    write_back: bool,
+    /// The thumbnails' cache: the desktop's on Linux, Skwir's own
+    /// elsewhere (`FreedesktopCache::desktop`).
+    cache: FreedesktopCache,
 }
 
 /// What the preview asks a thumbnailer to draw.
@@ -162,7 +163,7 @@ impl PreviewProvider for Pictures {
         let held = req.held()?;
         let path = held.path();
         let mime = req.mime.as_deref().unwrap_or_default();
-        let cached = self.cache.as_ref().and_then(|c| c.load(path, PICTURE_SIZE));
+        let cached = self.cache.load(path, PICTURE_SIZE);
         let image = if let Some(image) = cached {
             image
         } else {
@@ -255,11 +256,8 @@ impl Pictures {
                 note = "An error in place of a picture's preview: no installed program (a thumbnailer, ImageMagick) draws its type."
             )),
         };
-        if let Some(cache) = self.cache.as_ref().filter(|_| self.write_back)
-            && let Some(modified) = modified
-            && let Err(error) = cache.store(path, PICTURE_SIZE, &image, modified)
-        {
-            tracing::debug!("picture cache write failed: {error:#}");
+        if let Some(modified) = modified {
+            self.cache.keep(path, PICTURE_SIZE, &image, modified);
         }
         Ok(image)
     }
@@ -291,7 +289,8 @@ fn budget(app: &App) {
 }
 
 /// Offer "Share generated thumbnails", where the desktop shares its
-/// cache (`thumb_providers::SHARED_CACHE`).
+/// cache (`FreedesktopCache::desktop`): Linux.
+#[cfg(target_os = "linux")]
 fn declare_sharing(app: &App) {
     app.settings.declare(
         SettingSpec::toggle(
@@ -315,15 +314,17 @@ impl ThumbnailsPlugin {
     /// the system's thumbnails (macOS, Windows) or the desktop's
     /// thumbnailers (Linux), and `ImageMagick` last of all (its stage).
     fn providers(&self, app: &App) {
-        let write_back = app.settings.get::<bool>(WRITE_CACHE).unwrap_or(true);
         let magick = app.settings.get::<bool>(IMAGEMAGICK).unwrap_or(true);
         app.thumbnails.unregister_owner(ID);
-        let cache = if thumb_providers::SHARED_CACHE {
-            FreedesktopCache::desktop(write_back)
-        } else {
-            FreedesktopCache::own(&app.cache.namespace(ID))
-        };
-        app.thumbnails.register(ID, Arc::new(cache));
+        // The desktop's cache, which other programs share, on Linux;
+        // Skwir's own elsewhere, where the system's thumbnails are cached
+        // by the system (`FreedesktopCache::desktop`).
+        #[cfg(target_os = "linux")]
+        let cache =
+            FreedesktopCache::desktop(app.settings.get::<bool>(WRITE_CACHE).unwrap_or(true));
+        #[cfg(not(target_os = "linux"))]
+        let cache = FreedesktopCache::own(&app.cache.namespace(ID));
+        app.thumbnails.register(ID, Arc::new(cache.clone()));
         app.thumbnails.register(ID, Arc::new(ImageDecoder));
         // The system's own (Quick Look, the Windows shell; ADR-041), where
         // a Linux desktop's thumbnailers are.
@@ -347,8 +348,7 @@ impl ThumbnailsPlugin {
             Arc::new(Pictures {
                 thumbnailers: Arc::clone(&self.thumbnailers),
                 magick,
-                cache: ThumbCache::desktop(),
-                write_back,
+                cache,
             }),
         );
     }
@@ -416,9 +416,8 @@ impl Plugin for ThumbnailsPlugin {
     fn register(&self, app: &App) {
         // Offered where the desktop shares its cache: elsewhere nothing
         // else would read what is shared, and Skwir keeps its own.
-        if thumb_providers::SHARED_CACHE {
-            declare_sharing(app);
-        }
+        #[cfg(target_os = "linux")]
+        declare_sharing(app);
         app.settings.declare(
             SettingSpec::integer(
                 BUDGET_MB,
@@ -482,7 +481,13 @@ impl Plugin for ThumbnailsPlugin {
                     if skwir_platform::heif::probe() {
                         service.providers_changed();
                     }
+                    // The desktop's `.thumbnailer` files, Linux's: a
+                    // Mac's and Windows' thumbnails are the system's
+                    // (`system_thumbs`).
+                    #[cfg(target_os = "linux")]
                     let found = Thumbnailers::from_system();
+                    #[cfg(not(target_os = "linux"))]
+                    let found = Thumbnailers::new(Vec::new());
                     let any = !found.is_empty();
                     let _ = discovered.found.set(found);
                     if any {
@@ -716,12 +721,11 @@ mod tests {
                     .map(str::to_owned)
                     .to_vec(),
             }]));
-        let cache = ThumbCache::at(dir.path().join("cache"));
+        let cache = skwir_platform::thumbnails::ThumbCache::at(dir.path().join("cache"));
         let pictures = Pictures {
             thumbnailers: discovered,
             magick: false,
-            cache: Some(cache.clone()),
-            write_back: true,
+            cache: FreedesktopCache::at(cache.clone(), true),
         };
         let request = |mime: &str| PreviewRequest {
             entry: EntryRef::from_path(&photo).unwrap(),
@@ -803,8 +807,7 @@ mod tests {
         let pictures = Pictures {
             thumbnailers: discovered,
             magick: false,
-            cache: None,
-            write_back: false,
+            cache: FreedesktopCache::none(),
         };
         let request = |path: &std::path::Path| PreviewRequest {
             entry: EntryRef::from_path(path).unwrap(),
@@ -850,8 +853,7 @@ mod tests {
         let pictures = Pictures {
             thumbnailers: discovered,
             magick: false,
-            cache: None,
-            write_back: false,
+            cache: FreedesktopCache::none(),
         };
         // A TIFF of one directory pointing at an Exif one: 300 × 200.
         let entry = |data: &mut Vec<u8>, tag: u16, kind: u16, value: u32| {
@@ -949,8 +951,7 @@ mod tests {
         let pictures = |magick| Pictures {
             thumbnailers: Arc::clone(&discovered),
             magick,
-            cache: None,
-            write_back: false,
+            cache: FreedesktopCache::none(),
         };
         let preview = PreviewRequest {
             entry: EntryRef::from_path(&photo).unwrap(),

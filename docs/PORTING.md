@@ -5,6 +5,11 @@ What is still Linux-only, by subsystem: a survey of the tree on 2026-10-05
 and removes them when done, so what remains is what is left. Line numbers
 are omitted: search for the function named.
 
+What reads freedesktop's folders compiles on Linux alone (`skwir_core::xdg`,
+ADR-035, 6), so `check-cross` names any caller elsewhere; what stays every
+system's says why by its name (`type_database_dirs`, `tools`,
+`until_moved`, whose callers are the gaps below).
+
 Everything compiles for Windows and macOS (`just check-cross`, part of
 `just lint-all`), except the Poppler, MuPDF and DjVuLibre helpers, which
 no package off Linux carries, and `skwir-ui` and `skwir` on macOS: gpui's
@@ -78,7 +83,7 @@ How the cells were read:
 | Permissions shown and changed | built | built | not yet | `core/op/access.rs`; ADR-058 | Windows: read-only attribute for agents only; Properties offers none |
 | Access lists, capabilities, SELinux in Properties | built | missing (silent) | missing (silent) | `platform/access.rs` | Linux's attributes only: a Mac's and Windows' ACLs are not read |
 | Disk usage (Usage) | built | built | not yet | `plugins/usage` | "Disk usage is not available on Windows yet" |
-| Usage's reclaim marks (trash, caches) | built | missing (silent) | not yet | `usage/marks.rs` | Mac: asks XDG paths, so `~/.Trash` and `~/Library/Caches` are missed |
+| Usage's reclaim marks (trash, caches) | built | compiled only | not yet | `usage/marks.rs` `Places::read` | Mac: `~/Library/Caches`, the tools' `~/.cache` and `~/.Trash` (2026-12-12); Windows: its temporary folder and Recycle Bin not named; a volume's trash known by its name everywhere |
 | File names checked by the system's rules | built | built | built | `op::valid_file_name` | |
 | Windows paths: a drive as one segment, `file:///C:/`, UNC URIs | n/a | n/a | built | `ui/address.rs`, `platform/uri.rs` | N1 |
 | Settings and cache in the system's own folders | built | built | built | `core/folders.rs` | Mac: `macos-reveal` reads its settings there; Windows: Wine |
@@ -138,7 +143,7 @@ How the cells were read:
 | Mount a volume not mounted | built | compiled only | n/a | `places.rs` `mount`, `apfs` | Mac: locked APFS volumes only; N5 |
 | Unlock an encrypted volume | built | compiled only | compiled only | `places.rs` `unlock`; ADR-088 | Mac: `diskutil` (parser tested everywhere); Windows: BitLocker's own dialog (Wine has none) |
 | A folder comes back with its volume | built | compiled only | compiled only | `core/volumes.rs`; ADR-149 | |
-| Bookmarks shared with the desktop | built | missing (silent) | missing (silent) | `places.rs` `bookmarks` | GTK's file only; Finder's favorites and Quick Access are not read |
+| Bookmarks shared with the desktop | built | missing (silent) | missing (silent) | `places.rs` `bookmarks`, `bookmarks_file` | GTK's file only (a Mac's GTK programs share it; Windows' is Skwir's alone, `xdg::until_moved`); Finder's favorites and Quick Access are not read |
 | Recent files place | built | compiled only | built | `platform/recent.rs` (`used`); `jump` | Mac: Spotlight's last used dates (MDQuery), as Finder's Recents, its tests for the full workflow's Mac job; Windows: the Recent folder's shortcuts, as Explorer's Recent files, read under Wine (2026-12-11) |
 | Jump to a folder (zoxide) | built | compiled only | compiled only | `jump/zoxide.rs` | portable; zoxide never asked by a test |
 | A folder that is a place drawn as its place | built | compiled only | compiled only | `icons::PlaceIcons`, `system_icons::for_name` | issue #20 |
@@ -282,7 +287,7 @@ How the cells were read:
 | Plugins from outside: discovery, Plugins page | built | built | built | `crates/extend` | |
 | WebAssembly modules | built | built | compiled only | `extend/tests/modules.rs`; ADR-046 | `cfg(not(windows))`: Wasmtime's tests do not run under Wine |
 | Plugins that run as programs | built | compiled only | not yet | `sandbox::plugin`; ADR-045 | Windows says so in the converter's words |
-| Where plugins and model packs are kept | built | missing (silent) | missing (silent) | `extend/src/lib.rs` `folders`, `platform/packs.rs` | `~/.local/share` there, not the system's data folder |
+| Where plugins and model packs are kept | built | missing (silent) | missing (silent) | `extend/src/lib.rs` `folders`, `platform/packs.rs`, `geo/places.rs` `installed` | `~/.local/share` there (`xdg::until_moved`), not the system's data folder; the map's places file too |
 
 ### Updates and packaging
 
@@ -321,14 +326,14 @@ Rows: 165.
 | State | Linux | macOS | Windows |
 | --- | --- | --- | --- |
 | built | 155 | 53 | 63 |
-| compiled only | 1 | 76 | 46 |
+| compiled only | 1 | 77 | 46 |
 | not yet | 0 | 9 | 20 |
-| missing (silent) | 1 | 17 | 18 |
+| missing (silent) | 1 | 16 | 18 |
 | n/a | 8 | 10 | 18 |
 
 What separates each system from parity:
 
-- **macOS:** 102 rows are not built. Of those, 76 are compiled only: they need a Mac, or a test on GitHub's Mac runner.
+- **macOS:** 102 rows are not built. Of those, 77 are compiled only: they need a Mac, or a test on GitHub's Mac runner.
 - **Windows:** 84 rows are not built. Of those, 46 are compiled only, and most need a window that draws.
 
 ### Missing (silent)
@@ -338,12 +343,11 @@ What separates each system from parity:
 
 Two Linux cells are partial though rated built: dragging files out works on Wayland only (X11 hands none out, unsaid), and the window's placement is remembered on X11 only. Metered connections is the one Linux row compiled only.
 
-**macOS (17):**
+**macOS (16):**
 
 Files and identity:
 - A folder moved while shown is followed
 - Access lists in Properties
-- Usage's reclaim marks
 
 Operations:
 - A sparse file stays sparse

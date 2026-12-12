@@ -454,7 +454,8 @@ pub struct User {
 impl User {
     pub fn read() -> User {
         let home = skwir_core::os_path::home();
-        let xdg = crate::xdg::config_home().map(|config| config.join("git"));
+        // git's own on every system, Windows' included.
+        let xdg = crate::xdg::tools::config_home().map(|config| config.join("git"));
         let mut found = std::collections::BTreeMap::new();
         for config in [
             xdg.as_ref().map(|git| git.join("config")),

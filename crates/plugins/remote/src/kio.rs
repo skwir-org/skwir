@@ -46,7 +46,9 @@ use skwir_core::words;
 use skwir_core::words::Words;
 
 use crate::address::{Address, Scheme};
-use crate::connector::{Ask, Connected, Connector, Device, Recognised, Server};
+#[cfg(target_os = "linux")]
+use crate::connector::Server;
+use crate::connector::{Ask, Connected, Connector, Device, Recognised};
 
 /// kio-fuse's type in the mount table.
 pub const BRIDGE: &str = "fuse.kio-fuse";
@@ -490,17 +492,26 @@ impl Connector for Kio {
     }
 
     fn servers(&self, _cancel: &CancelToken) -> crate::connector::Named {
-        let Some(data) = skwir_core::xdg::data_home() else {
-            return crate::connector::Named::default();
-        };
-        // KDE's places (Dolphin's sidebar), the remote ones. KDE's network
-        // folders are servers kept (`servers`), read whatever opens them.
-        let file = data.join("user-places.xbel");
-        crate::connector::Named {
-            servers: std::fs::read_to_string(&file)
-                .map(|xml| kde_places(&xml))
-                .unwrap_or_default(),
-            from: vec![crate::connector::Source::File(file)],
+        // KDE's, Linux's alone (N10 of `docs/PORTING.md`).
+        #[cfg(not(target_os = "linux"))]
+        {
+            crate::connector::Named::default()
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let Some(data) = skwir_core::xdg::data_home() else {
+                return crate::connector::Named::default();
+            };
+            // KDE's places (Dolphin's sidebar), the remote ones. KDE's
+            // network folders are servers kept (`servers`), read whatever
+            // opens them.
+            let file = data.join("user-places.xbel");
+            crate::connector::Named {
+                servers: std::fs::read_to_string(&file)
+                    .map(|xml| kde_places(&xml))
+                    .unwrap_or_default(),
+                from: vec![crate::connector::Source::File(file)],
+            }
         }
     }
 
@@ -513,6 +524,7 @@ impl Connector for Kio {
 
 /// The remote places of KDE's `user-places.xbel` (Dolphin's sidebar):
 /// those of a protocol Skwir opens, not hidden, named by their title.
+#[cfg(target_os = "linux")]
 fn kde_places(xml: &str) -> Vec<Server> {
     // Nested no deeper than the parser's recursion can go.
     if skwir_platform::inspection::xml_depth(xml.as_bytes()).is_err() {
@@ -552,6 +564,7 @@ fn kde_places(xml: &str) -> Vec<Server> {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn kde_s_remote_places_are_servers() {
         let xml = r#"<?xml version="1.0" encoding="UTF-8"?>

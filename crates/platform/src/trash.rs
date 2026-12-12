@@ -33,6 +33,7 @@ pub struct Trashed {
 }
 
 /// The home trash, whether it exists yet or not.
+#[cfg(target_os = "linux")]
 pub fn home_trash() -> Option<PathBuf> {
     crate::xdg::data_home().map(|data| data.join("Trash"))
 }

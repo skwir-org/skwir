@@ -76,9 +76,18 @@ pub fn read(record: &Path, bytes: &[u8], top: Option<&Path>) -> Option<Said> {
 
 /// The home trash, `$XDG_DATA_HOME/Trash` as `xdg::data_home` says it (a
 /// relative value ignored), whether it exists yet or not: where a plan
-/// puts in it is where the trash is read from and known by.
+/// puts in it is where the trash is read from and known by. freedesktop's,
+/// so Linux's alone: a Mac's trashes (`mac_trash`) and Windows' Recycle
+/// Bin are their own, and no program there uses this one.
 pub(crate) fn home_trash() -> Option<PathBuf> {
-    crate::xdg::data_home().map(|data| data.join("Trash"))
+    #[cfg(target_os = "linux")]
+    {
+        crate::xdg::data_home().map(|data| data.join("Trash"))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
 }
 
 /// The home trash as named, and as its links resolve (`/home` a link to

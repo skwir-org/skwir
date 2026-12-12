@@ -1380,7 +1380,12 @@ fn zsh_autosuggestions_suggestion_is_left_to_the_user() {
     let Some(zsh) = installed("zsh", "true", &[]) else {
         return;
     };
-    let script = skwir_core::xdg::data_dirs()
+    // A distribution's data folders, Linux's; Homebrew's on a Mac.
+    #[cfg(target_os = "linux")]
+    let data = skwir_core::xdg::data_dirs();
+    #[cfg(not(target_os = "linux"))]
+    let data: Vec<PathBuf> = Vec::new();
+    let script = data
         .into_iter()
         .chain(["/usr/share", "/usr/local/share", "/opt/homebrew/share"].map(PathBuf::from))
         .flat_map(|dir| {

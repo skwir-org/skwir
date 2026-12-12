@@ -365,9 +365,15 @@ impl Pack {
     }
 }
 
-/// The user's folder of packs: where a pack is fetched to.
+/// The user's folder of packs: where a pack is fetched to. Off Linux the
+/// same folder as there, not yet the system's data folder
+/// (`xdg::until_moved`).
 pub fn own_folder() -> Option<PathBuf> {
-    skwir_core::xdg::data_home().map(|dir| dir.join("skwir").join("models"))
+    #[cfg(target_os = "linux")]
+    let data = skwir_core::xdg::data_home();
+    #[cfg(not(target_os = "linux"))]
+    let data = skwir_core::xdg::until_moved::data_home();
+    data.map(|dir| dir.join("skwir").join("models"))
 }
 
 /// Where packs are looked for, in order: the user's data folder, the
@@ -376,13 +382,18 @@ pub fn folders() -> Vec<PathBuf> {
     placed().into_iter().map(|(folder, _)| folder).collect()
 }
 
-/// [`folders`], each with whose it is.
+/// [`folders`], each with whose it is: the user's, the system's data
+/// folders on Linux (a distribution's package), what a package carries.
 pub fn placed() -> Vec<(PathBuf, Place)> {
     let own = own_folder();
     let carried = skwir_core::folders::program()
         .and_then(|bin| crate::carried::beside(bin, "models", Path::is_dir));
-    skwir_core::xdg::data_search()
-        .into_iter()
+    #[cfg(target_os = "linux")]
+    let data = skwir_core::xdg::data_search();
+    // A Mac's and Windows' packages carry theirs beside the program.
+    #[cfg(not(target_os = "linux"))]
+    let data = skwir_core::xdg::until_moved::data_home();
+    data.into_iter()
         .map(|dir| {
             let folder = dir.join("skwir").join("models");
             let place = if own.as_ref() == Some(&folder) {

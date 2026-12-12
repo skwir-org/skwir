@@ -30621,3 +30621,47 @@ speaks of left out, a volume read once, and only when named); the core,
 platform and plugin trash tests (152 passed). Clippy for Linux,
 `aarch64-apple-darwin` and Windows, warnings as errors; words checked
 for release. Compiled only on a Mac.
+
+## 2026-12-12: the desktop's folders compile on Linux alone (parity step 4)
+
+The parity plan's step 4 (ADR-035 amended, 6). `skwir_core::xdg`'s
+folders (`data_home`, `data_dirs`, `data_search`, `config_home`,
+`config_dirs`, `cache_home`, `state_home`, and `Elsewhere`, another
+program's) are compiled on Linux alone, and `check-cross` named every
+caller elsewhere, round by round (core, then the platform, then the
+plugins and the window). What each was, and its answer:
+
+- The desktop's own, now Linux's alone, the others' answer beside:
+  desktop entries and `mimeapps.list` (`apps.rs`: `Sources`,
+  `named_default`, `user_lists`, `make_default`; open-with keeps no lists
+  of the user's off Linux, where defaults are the system's), the recent
+  list's reader and writer (`recent.rs`; the chooser adds to it on Linux
+  alone, ADR-141, 11), the thumbnailers and the shared thumbnail cache
+  (`SHARED_CACHE`, a `cfg!` both arms of which compiled everywhere,
+  became `#[cfg]`s), the home trash (core's `records` and `walks`, the
+  platform's `trash`), other file managers' actions (N8), Baloo (N9),
+  GVfs's catalogs and KIO's places (N10), KDE's network folders (N18).
+- Tools that follow the specification on every system: `xdg::tools`
+  (git, bat, Helix and the tree-sitter CLI, Neovim, fish, rclone,
+  skwird's state, the bench's tests' folder, GTK's bookmarks on a Mac).
+- Skwir's own files still kept there off Linux: `xdg::until_moved`
+  (model packs, plugins from outside, the map's places, Windows'
+  bookmarks), each a gap PORTING lists; dropping the system's data
+  folders off Linux, where no package installs there.
+- The type database: `xdg::type_database_dirs`, every system's.
+- `/proc` was already Linux's; `/etc/passwd` and `/etc/group` are now
+  read on Unix alone (Windows' owners are SIDs, left out).
+
+Two findings on the way. The pictures preview of the thumbnails plugin
+wrote into freedesktop's cache, `~/.cache/thumbnails`, on a Mac and
+Windows too, though the plugin keeps its own there: it now shares the
+plugin's cache (`FreedesktopCache::load`, `keep`, which trims Skwir's
+own to its budget). Usage's reclaim marks on a Mac asked XDG paths and
+missed `~/Library/Caches` and `~/.Trash` (PORTING, silent): it now names
+them, and the tools' `~/.cache` beside (compiled only). Linux's
+behaviour is unchanged elsewhere.
+
+Checked: `cargo-zigbuild clippy` for `aarch64-apple-darwin` and
+`x86_64-pc-windows-gnu`, every crate `check-cross` lints, warnings as
+errors, and the media helper's for both; Linux clippy for the workspace;
+the touched crates' tests on Linux (see the commit).

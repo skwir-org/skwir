@@ -1871,8 +1871,11 @@ pub(crate) const WRITTEN_WITHIN: Duration = Duration::from_secs(5);
 /// running, as it ends with the dialog's window. The program's end waits
 /// for every one held (`wait_written`), `WRITTEN_WITHIN` at most; nothing
 /// keeps the program for it before.
+// Its one writer, the recent list a dialog adds to, is Linux's.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) struct Writing(());
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 impl Writing {
     pub(crate) fn new() -> Self {
         *WRITING.0.lock() += 1;

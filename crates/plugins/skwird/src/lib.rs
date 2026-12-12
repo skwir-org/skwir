@@ -298,9 +298,9 @@ pub(crate) fn find(engines: &Engines, start: bool) -> Option<Find> {
     let mut find = Find::new(CLIENT);
     find.silence = Some(SILENCE);
     // Where the client looks, and where an engine it starts serves and
-    // logs: the XDG folders as Skwir reads them.
+    // logs: the XDG folders as Skwir reads them, skwird's on every system.
     find.runtime = skwir_core::xdg::runtime_dir();
-    find.state = skwir_core::xdg::state_home();
+    find.state = skwir_core::xdg::tools::state_home();
     // An engine it starts gets the environment Skwir was started with, as
     // every program Skwir starts (ADR-002's driver filter is Skwir's own).
     find.leave_out = skwir_platform::process::own_variables()

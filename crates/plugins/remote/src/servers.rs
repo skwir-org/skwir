@@ -344,12 +344,17 @@ fn server(label: &str, address: Address, kept: Kept) -> Server {
     }
 }
 
-/// KDE's network folders: `$XDG_DATA_HOME/remoteview`.
+/// KDE's network folders: `$XDG_DATA_HOME/remoteview`, Linux's alone
+/// ([`KDE_FOLDERS`]).
 fn kde_folder() -> Option<PathBuf> {
-    if !KDE_FOLDERS {
-        return None;
+    #[cfg(target_os = "linux")]
+    {
+        skwir_core::xdg::data_home().map(|data| data.join("remoteview"))
     }
-    skwir_core::xdg::data_home().map(|data| data.join("remoteview"))
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
 }
 
 /// Where the servers kept by their address are read, followed

@@ -21,27 +21,39 @@
 //! programs to mend, and what Skwir would write is read again as `GLib`
 //! reads it before it is (`glib_reads`): never one `GLib` refuses.
 
+// The desktop's list, read and written on Linux alone.
+#[cfg(target_os = "linux")]
 use std::collections::{HashMap, HashSet};
+#[cfg(target_os = "linux")]
 use std::fmt::Write as _;
+#[cfg(target_os = "linux")]
 use std::ops::Range;
-use std::path::{Path, PathBuf};
+#[cfg(target_os = "linux")]
+use std::path::Path;
+use std::path::PathBuf;
 use std::time::SystemTime;
 
 use skwir_core::CancelToken;
 
 /// How Skwir names itself in a bookmark's applications, and how a file is
 /// opened with it (quoted as `GLib` quotes it, `g_shell_quote`).
+#[cfg(target_os = "linux")]
 const APPLICATION: &str = "skwir";
+#[cfg(target_os = "linux")]
 const EXEC: &str = "'skwir %u'";
 
 /// The namespaces of a bookmark's applications and of its type, and the
 /// owner of the metadata `GLib` reads.
+#[cfg(target_os = "linux")]
 const BOOKMARK_NS: &str = "http://www.freedesktop.org/standards/desktop-bookmarks";
+#[cfg(target_os = "linux")]
 const MIME_NS: &str = "http://www.freedesktop.org/standards/shared-mime-info";
+#[cfg(target_os = "linux")]
 const OWNER: &str = "http://freedesktop.org";
 
 /// The type of a file no type is known for, as GTK's recent manager
 /// writes it.
+#[cfg(target_os = "linux")]
 const UNKNOWN_TYPE: &str = "application/octet-stream";
 
 /// The most bookmarks the list keeps, as GTK's recent manager keeps it
@@ -54,11 +66,13 @@ const KEPT: usize = 1000;
 pub const LIMIT: u64 = 16 << 20;
 
 /// A list with no bookmark yet, as `GLib` writes one.
+#[cfg(target_os = "linux")]
 const EMPTY: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<xbel version=\"1.0\"\n      \
      xmlns:bookmark=\"http://www.freedesktop.org/standards/desktop-bookmarks\"\n      \
      xmlns:mime=\"http://www.freedesktop.org/standards/shared-mime-info\"\n></xbel>";
 
 /// Where the list is: `$XDG_DATA_HOME/recently-used.xbel`.
+#[cfg(target_os = "linux")]
 pub fn path() -> Option<PathBuf> {
     crate::xdg::data_home().map(|data| data.join("recently-used.xbel"))
 }
@@ -493,6 +507,7 @@ pub fn remembered() -> Option<Remembered> {
 /// file that is there (one on a remote counted, unread: its server may
 /// not answer, ADR-077). Runs `gsettings`, reads the list and stats: on a
 /// thread of its own or a worker.
+#[cfg(target_os = "linux")]
 pub fn offered() -> bool {
     remembered().is_some()
         && path()
@@ -502,6 +517,7 @@ pub fn offered() -> bool {
 
 /// Whether the list `text` names a file that is there, read as the jump
 /// plugin's Recent reads it.
+#[cfg(target_os = "linux")]
 fn names_one(text: &str) -> bool {
     if crate::inspection::xml_depth(text.as_bytes()).is_err() {
         return false;
@@ -665,6 +681,7 @@ fn kde_said(cascade: &[String]) -> Said {
 ///
 /// # Errors
 /// When the list cannot be read or written.
+#[cfg(target_os = "linux")]
 pub fn add(paths: &[PathBuf]) -> anyhow::Result<()> {
     static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
     if paths.is_empty() {
@@ -717,6 +734,7 @@ pub fn add(paths: &[PathBuf]) -> anyhow::Result<()> {
 /// bytes; where nothing is there yet (a file about to be saved), the name
 /// it is saved under. `application/octet-stream` where none says. Reads
 /// the disk: on a worker.
+#[cfg(target_os = "linux")]
 fn type_of(path: &Path) -> String {
     let typed = match skwir_core::fs::stat::stat_path(path) {
         None => path.file_name().and_then(crate::mime::by_name),
@@ -734,6 +752,7 @@ fn type_of(path: &Path) -> String {
 
 /// `at` as `GLib` writes a date (`g_date_time_format_iso8601`): in UTC, its
 /// microseconds only where there are any.
+#[cfg(target_os = "linux")]
 fn date(at: jiff::Timestamp) -> String {
     let seconds = at.strftime("%Y-%m-%dT%H:%M:%S");
     match at.subsec_microsecond() {
@@ -751,6 +770,7 @@ fn date(at: jiff::Timestamp) -> String {
 /// clamp drops them. `None` where the text does not read
 /// as `GLib` reads a list, or where what would be written would not. Pure:
 /// what `add` writes.
+#[cfg(target_os = "linux")]
 fn added(
     text: Option<&str>,
     entries: &[(PathBuf, String)],
@@ -837,6 +857,7 @@ fn added(
 /// `text` as a document `GLib`'s `GBookmarkFile` reads (`glib_reads`), its
 /// nesting no deeper than the parser's recursion can go. `GLib`'s parser
 /// (`GMarkup`) declares no entities: a list that does is not read.
+#[cfg(target_os = "linux")]
 fn read(text: &str) -> Option<roxmltree::Document<'_>> {
     if text.contains("<!ENTITY") {
         return None;
@@ -847,6 +868,7 @@ fn read(text: &str) -> Option<roxmltree::Document<'_>> {
 }
 
 /// The elements among `node`'s children.
+#[cfg(target_os = "linux")]
 fn elements<'a, 'input>(
     node: roxmltree::Node<'a, 'input>,
 ) -> impl Iterator<Item = roxmltree::Node<'a, 'input>> {
@@ -855,6 +877,7 @@ fn elements<'a, 'input>(
 
 /// An element's name as written, its prefix included: XBEL's own
 /// elements are known to `GLib` by that alone.
+#[cfg(target_os = "linux")]
 fn qualified<'t>(node: roxmltree::Node, text: &'t str) -> &'t str {
     let rest = text.get(node.range().start + 1..).unwrap_or_default();
     let end = rest
@@ -865,6 +888,7 @@ fn qualified<'t>(node: roxmltree::Node, text: &'t str) -> &'t str {
 
 /// Whether `node` is XBEL's element `name` as `GLib` tells it: by its name
 /// as written, without a prefix, whatever namespace is the default.
+#[cfg(target_os = "linux")]
 fn is_xbel(node: roxmltree::Node, text: &str, name: &str) -> bool {
     node.is_element() && qualified(node, text) == name
 }
@@ -872,6 +896,7 @@ fn is_xbel(node: roxmltree::Node, text: &str, name: &str) -> bool {
 /// Whether `node` is the element `name` of namespace `ns` as `GLib` tells
 /// it: of that namespace (its prefix's, or the default one), or, with no
 /// prefix and no default namespace, by its name alone.
+#[cfg(target_os = "linux")]
 fn is_of(node: roxmltree::Node, ns: &str, name: &str) -> bool {
     node.is_element()
         && node.tag_name().name() == name
@@ -880,6 +905,7 @@ fn is_of(node: roxmltree::Node, ns: &str, name: &str) -> bool {
 
 /// Whether `node` declares namespaces of its own: `GLib` reads a
 /// declaration as an attribute like any other.
+#[cfg(target_os = "linux")]
 fn declares(node: roxmltree::Node) -> bool {
     let theirs = node.parent_element().map(|parent| parent.namespaces());
     let mine = node.namespaces();
@@ -903,6 +929,7 @@ fn declares(node: roxmltree::Node) -> bool {
 /// (`owner`) holding its applications (each of a `name` and an `exec`), its
 /// groups, its icon, its type and whether it is private, in their
 /// namespaces; another owner's holding only metadata.
+#[cfg(target_os = "linux")]
 fn glib_reads(doc: &roxmltree::Document, text: &str) -> bool {
     let root = doc.root_element();
     if !is_xbel(root, text, "xbel") {
@@ -923,6 +950,7 @@ fn glib_reads(doc: &roxmltree::Document, text: &str) -> bool {
     })
 }
 
+#[cfg(target_os = "linux")]
 fn bookmark_reads<'a>(
     node: roxmltree::Node<'a, '_>,
     text: &str,
@@ -955,6 +983,7 @@ fn bookmark_reads<'a>(
 
 /// A bookmark's `info`, or another owner's metadata, which `GLib` reads
 /// alike: only metadata in it.
+#[cfg(target_os = "linux")]
 fn info_reads(node: roxmltree::Node, text: &str) -> bool {
     elements(node).all(|metadata| {
         is_xbel(metadata, text, "metadata")
@@ -966,6 +995,7 @@ fn info_reads(node: roxmltree::Node, text: &str) -> bool {
     })
 }
 
+#[cfg(target_os = "linux")]
 fn metadata_reads(node: roxmltree::Node) -> bool {
     let empty = |node: roxmltree::Node| elements(node).next().is_none();
     elements(node).all(|child| {
@@ -991,6 +1021,7 @@ fn metadata_reads(node: roxmltree::Node) -> bool {
 
 /// Whether `GLib` reads `text` as a date (`g_date_time_new_from_iso8601`,
 /// its zone said): an instant with its offset.
+#[cfg(target_os = "linux")]
 fn glib_date(text: &str) -> bool {
     text.parse::<jiff::Timestamp>().is_ok()
 }
@@ -1000,11 +1031,13 @@ fn glib_date(text: &str) -> bool {
 /// list's root declares, else the usual one, its declaration added to the
 /// root (where it declares none, or the namespace as its default alone);
 /// none where the usual one is another namespace's.
+#[cfg(target_os = "linux")]
 struct Prefixes {
     bookmark: String,
     mime: String,
 }
 
+#[cfg(target_os = "linux")]
 impl Prefixes {
     fn of(root: roxmltree::Node, text: &str, edits: &mut Edits) -> Option<Prefixes> {
         let mut declared = String::new();
@@ -1043,9 +1076,11 @@ impl Prefixes {
 
 /// The changes made to a list's text: each a range of it and what takes
 /// its place, none within another.
+#[cfg(target_os = "linux")]
 #[derive(Default)]
 struct Edits(Vec<(Range<usize>, String)>);
 
+#[cfg(target_os = "linux")]
 impl Edits {
     fn put(&mut self, range: Range<usize>, with: String) {
         self.0.push((range, with));
@@ -1077,6 +1112,7 @@ impl Edits {
 /// none is said) and its time, or Skwir added to its applications, which
 /// are added to its metadata, which is added to its `info`, which is added
 /// to it, where it has none.
+#[cfg(target_os = "linux")]
 fn visit(
     node: roxmltree::Node,
     text: &str,
@@ -1129,6 +1165,7 @@ fn visit(
 
 /// `element`'s attribute `name` set to `value`: its value replaced, or the
 /// attribute added after its last.
+#[cfg(target_os = "linux")]
 fn set(element: roxmltree::Node, name: &str, value: &str, edits: &mut Edits) -> Option<()> {
     let found = element
         .attributes()
@@ -1145,6 +1182,7 @@ fn set(element: roxmltree::Node, name: &str, value: &str, edits: &mut Edits) -> 
 /// `inner` (whole lines) added at the end of `element`'s content: on the
 /// line of its closing tag, before it; written open where it was closed
 /// on itself (`<xbel/>`).
+#[cfg(target_os = "linux")]
 fn inside(element: roxmltree::Node, text: &str, inner: &str, edits: &mut Edits) -> Option<()> {
     let range = element.range();
     let whole = text.get(range.clone())?;
@@ -1167,6 +1205,7 @@ fn inside(element: roxmltree::Node, text: &str, inner: &str, edits: &mut Edits) 
 
 /// The text of `node` with the line it stands on, where it stands alone
 /// on it: what goes when it is dropped.
+#[cfg(target_os = "linux")]
 fn whole_lines(node: roxmltree::Node, text: &str) -> Range<usize> {
     let Range { mut start, mut end } = node.range();
     let line = text[..start].rfind('\n').map_or(0, |at| at + 1);
@@ -1183,6 +1222,7 @@ fn whole_lines(node: roxmltree::Node, text: &str) -> Range<usize> {
 
 /// A count as `GLib` reads it (`atoi`): the digits it starts with, 0 for
 /// none.
+#[cfg(target_os = "linux")]
 fn atoi(text: &str) -> u32 {
     let digits: String = text
         .trim_start()
@@ -1198,6 +1238,7 @@ fn atoi(text: &str) -> u32 {
 
 /// A bookmark of the file at `href`, of type `mime`, added `now` by
 /// Skwir, as `GLib` writes one.
+#[cfg(target_os = "linux")]
 fn bookmark(href: &str, mime: &str, now: &str, prefixes: &Prefixes) -> String {
     let app = application(&prefixes.bookmark, now);
     format!(
@@ -1210,6 +1251,7 @@ fn bookmark(href: &str, mime: &str, now: &str, prefixes: &Prefixes) -> String {
 
 /// Freedesktop's metadata of a bookmark: its type (`mime`, with its
 /// namespace's prefix), and its applications, `app`.
+#[cfg(target_os = "linux")]
 fn metadata_text(b: &str, mime: Option<(&str, &str)>, app: &str) -> String {
     let typed = mime.map_or_else(String::new, |(m, mime)| {
         format!("        <{m}mime-type type=\"{}\"/>\n", escaped(mime))
@@ -1221,6 +1263,7 @@ fn metadata_text(b: &str, mime: Option<(&str, &str)>, app: &str) -> String {
 }
 
 /// Skwir as a bookmark's application, used once `now`.
+#[cfg(target_os = "linux")]
 fn application(prefix: &str, now: &str) -> String {
     format!(
         "          <{prefix}application name=\"{}\" exec=\"{}\" modified=\"{now}\" count=\"1\"/>\n",
@@ -1230,6 +1273,7 @@ fn application(prefix: &str, now: &str) -> String {
 }
 
 /// `text` as an attribute's value says it, as `GLib` escapes it.
+#[cfg(target_os = "linux")]
 fn escaped(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
@@ -1946,6 +1990,7 @@ mod windows_tests {
     use ::windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IPersistFile};
     use ::windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
     use ::windows::core::{HSTRING, Interface};
+    use std::path::Path;
 
     use super::*;
 

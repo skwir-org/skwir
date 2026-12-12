@@ -1041,7 +1041,7 @@ fn editor_config() -> Option<PathBuf> {
     #[cfg(windows)]
     return dirs::config_dir();
     #[cfg(not(windows))]
-    return skwir_core::xdg::config_home();
+    return skwir_core::xdg::tools::config_home();
 }
 
 /// The folder the tree-sitter CLI keeps the libraries it builds under:
@@ -1050,7 +1050,7 @@ fn editor_cache() -> Option<PathBuf> {
     #[cfg(windows)]
     return dirs::cache_dir();
     #[cfg(not(windows))]
-    return skwir_core::xdg::cache_home();
+    return skwir_core::xdg::tools::cache_home();
 }
 
 /// The system's own configuration folder where it is not XDG's: macOS's
@@ -1069,7 +1069,7 @@ fn neovim_data() -> Option<PathBuf> {
     #[cfg(windows)]
     return dirs::data_local_dir().map(|dir| dir.join("nvim-data"));
     #[cfg(not(windows))]
-    return skwir_core::xdg::data_home().map(|dir| dir.join("nvim"));
+    return skwir_core::xdg::tools::data_home().map(|dir| dir.join("nvim"));
 }
 
 /// Zed's installed extensions: in its data folder, its Flatpak's on Linux.

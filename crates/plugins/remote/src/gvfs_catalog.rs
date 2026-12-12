@@ -15,8 +15,10 @@
 //! time, never kept, whatever else it asks with it.
 
 use std::cmp::Ordering;
+#[cfg(target_os = "linux")]
 use std::collections::HashSet;
 use std::ffi::OsString;
+#[cfg(target_os = "linux")]
 use std::path::{Path, PathBuf};
 
 /// What a question of GVfs's asks for.
@@ -64,9 +66,11 @@ const OTHERS: [&str; 3] = [
 ];
 
 /// GVfs's gettext domain: its catalogs' name.
+#[cfg(target_os = "linux")]
 const DOMAIN: &str = "gvfs";
 
 /// A catalog larger than this is not GVfs's (its French one: 45 KB).
+#[cfg(target_os = "linux")]
 const LARGEST: u64 = 4 << 20;
 
 /// GVfs's questions in English and in the languages of the catalogs read.
@@ -78,7 +82,7 @@ pub(crate) struct Questions {
 
 impl Questions {
     /// As GVfs's source words them, in English alone.
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     pub fn english() -> Questions {
         Questions::in_catalogs(&[])
     }
@@ -107,19 +111,29 @@ impl Questions {
     /// words them: in English, and in its language (module documentation).
     /// On a worker: asks the bus, reads `/proc` and a few catalogs.
     pub fn of_daemon(env: &[(OsString, OsString)]) -> Questions {
-        let (environ, share) = match daemon(env) {
-            Some((environ, share)) => (environ, share),
-            // Not found, or not read: Skwir's environment, as a test's GVfs
-            // is given it, stands for the daemon's.
-            None => (
-                std::env::vars_os().chain(env.iter().cloned()).collect(),
-                None,
-            ),
-        };
-        let environ = skwir_core::xdg::Elsewhere::new(environ);
-        let folders: Vec<PathBuf> = share.into_iter().chain(environ.data_search()).collect();
-        let var = |name: &str| environ.var(name).and_then(|value| value.into_string().ok());
-        Questions::in_catalogs(&catalogs(&folders, &var))
+        // GVfs is Linux's (N10 of `docs/PORTING.md`): elsewhere its words
+        // as its source has them.
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = env;
+            Questions::in_catalogs(&[])
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let (environ, share) = match daemon(env) {
+                Some((environ, share)) => (environ, share),
+                // Not found, or not read: Skwir's environment, as a test's GVfs
+                // is given it, stands for the daemon's.
+                None => (
+                    std::env::vars_os().chain(env.iter().cloned()).collect(),
+                    None,
+                ),
+            };
+            let environ = skwir_core::xdg::Elsewhere::new(environ);
+            let folders: Vec<PathBuf> = share.into_iter().chain(environ.data_search()).collect();
+            let var = |name: &str| environ.var(name).and_then(|value| value.into_string().ok());
+            Questions::in_catalogs(&catalogs(&folders, &var))
+        }
     }
 
     /// What `message`, a question of GVfs's as `gio mount` said it, asks
@@ -228,11 +242,13 @@ pub(crate) struct Catalog {
 }
 
 /// A `.mo` file's first word, in the byte order it was written in.
+#[cfg(target_os = "linux")]
 const MAGIC: u32 = 0x9504_12de;
 
 impl Catalog {
     /// The catalog `bytes` hold: `None` where they are no `.mo` file, or
     /// one of a revision gettext does not read.
+    #[cfg(target_os = "linux")]
     pub fn parse(bytes: Vec<u8>) -> Option<Catalog> {
         let head: [u8; 4] = bytes.get(..4)?.try_into().ok()?;
         let big_endian = if u32::from_le_bytes(head) == MAGIC {
@@ -267,6 +283,7 @@ impl Catalog {
     }
 
     /// The catalog at `path`, if it is one.
+    #[cfg(target_os = "linux")]
     pub fn read(path: &Path) -> Option<Catalog> {
         Catalog::parse(skwir_core::fs::file::read_regular(path, LARGEST).ok()?)
     }
@@ -314,6 +331,7 @@ impl Catalog {
 
 /// Whether `locale` is C (`C`, `C.UTF-8`, `POSIX`): English, whatever
 /// `LANGUAGE` says.
+#[cfg(target_os = "linux")]
 fn is_c(locale: &str) -> bool {
     let name = locale.split(['.', '@']).next().unwrap_or_default();
     name == "C" || name == "POSIX"
@@ -324,6 +342,7 @@ fn is_c(locale: &str) -> bool {
 /// `LC_ALL`'s, else `LC_MESSAGES`'s, else `LANG`'s (a variable set to
 /// nothing is not set); C, it is English, `LANGUAGE` ignored; else
 /// `LANGUAGE`'s list where it is set, up to a C there, else the locale.
+#[cfg(target_os = "linux")]
 pub(crate) fn locales(var: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
     let set = |name: &str| var(name).filter(|value| !value.is_empty());
     let Some(locale) = set("LC_ALL")
@@ -349,6 +368,7 @@ pub(crate) fn locales(var: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
 /// A codeset as gettext normalises it to name a folder: its letters in
 /// lower case and its digits, `iso` before it where it is digits alone
 /// (`UTF-8` is `utf8`, `8859-1` is `iso88591`).
+#[cfg(target_os = "linux")]
 fn normalised(codeset: &str) -> String {
     let kept: String = codeset
         .chars()
@@ -363,6 +383,7 @@ fn normalised(codeset: &str) -> String {
 }
 
 /// A part of a locale's name where it has one, then none.
+#[cfg(target_os = "linux")]
 fn or_none(part: Option<&str>) -> Vec<Option<&str>> {
     part.map(Some).into_iter().chain([None]).collect()
 }
@@ -371,6 +392,7 @@ fn or_none(part: Option<&str>) -> Vec<Option<&str>> {
 /// (`language[_territory][.codeset][@modifier]`), most specific first: its
 /// modifier, territory and codeset left out in turn, the codeset also as
 /// gettext normalises it, as its `_nl_make_l10nflist` orders them.
+#[cfg(target_os = "linux")]
 fn variants(locale: &str) -> Vec<String> {
     let (rest, modifier) = match locale.split_once('@') {
         Some((rest, modifier)) => (rest, Some(modifier)),
@@ -420,6 +442,7 @@ fn variants(locale: &str) -> Vec<String> {
 /// GVfs's catalogs for the locales `var` chooses ([`locales`]), most
 /// wanted first, found under the data folders `folders`
 /// (`<folder>/locale/<name>/LC_MESSAGES/gvfs.mo`), each read once.
+#[cfg(target_os = "linux")]
 pub(crate) fn catalogs(folders: &[PathBuf], var: &dyn Fn(&str) -> Option<String>) -> Vec<Catalog> {
     let locales = locales(var);
     if locales.is_empty() {
@@ -489,13 +512,8 @@ fn daemon(env: &[(OsString, OsString)]) -> Option<(Vec<(OsString, OsString)>, Op
     Some((environ, share))
 }
 
-/// GVfs runs on Linux alone.
-#[cfg(not(target_os = "linux"))]
-fn daemon(_env: &[(OsString, OsString)]) -> Option<(Vec<(OsString, OsString)>, Option<PathBuf>)> {
-    None
-}
-
-#[cfg(test)]
+// GVfs's catalogs, read on Linux alone, where it runs.
+#[cfg(all(test, target_os = "linux"))]
 pub(crate) mod tests {
     #[cfg(target_os = "linux")]
     use std::fmt::Write as _;

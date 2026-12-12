@@ -1,6 +1,19 @@
 //! The XDG Base Directory specification's directories, read one way for
 //! every caller: a variable unset or empty takes its default, and a
 //! relative path in it is ignored, as the specification requires.
+//!
+//! The folders themselves are Linux's alone, compiled there only: what
+//! they hold (desktop entries, `mimeapps.list`, `recently-used.xbel`,
+//! thumbnailers, the desktop's settings, the home trash) is freedesktop's,
+//! which no other system keeps, so a caller on macOS or Windows is named
+//! by the compiler and answers its own way (ADR-035, 6). What stays
+//! every system's says why by its name: the type database, which a
+//! package or a test may put in `$XDG_DATA_DIRS` there too
+//! ([`type_database_dirs`]); the folders of the tools that follow the
+//! specification wherever they run, as Skwir reads them ([`tools`]: git,
+//! bat, Helix, Neovim, fish) or a program started from the terminal does
+//! ([`in_the_shell`], for the exclusions' rules); and, off Linux, Skwir's
+//! own files not yet moved to the system's folders (`until_moved`).
 use std::ffi::OsString;
 use std::path::PathBuf;
 
@@ -62,32 +75,46 @@ pub fn names_a_folder(name: &str) -> bool {
 
 /// `$XDG_STATE_HOME`, what a program keeps between runs that is neither
 /// configuration nor data worth carrying elsewhere (`~/.local/state`).
+#[cfg(target_os = "linux")]
 pub fn state_home() -> Option<PathBuf> {
     home("XDG_STATE_HOME", ".local/state")
 }
 
 /// `$XDG_DATA_HOME`, the user's data (`~/.local/share`).
+#[cfg(target_os = "linux")]
 pub fn data_home() -> Option<PathBuf> {
     home("XDG_DATA_HOME", ".local/share")
 }
 
 /// `$XDG_DATA_DIRS`, the system's data (`/usr/local/share:/usr/share`).
+#[cfg(target_os = "linux")]
 pub fn data_dirs() -> Vec<PathBuf> {
+    list("XDG_DATA_DIRS", "/usr/local/share:/usr/share")
+}
+
+/// `$XDG_DATA_DIRS` as [`data_dirs`], on every system, for the type
+/// database alone (`skwir_platform::mime`, ADR-037): off Linux a package
+/// manager (Homebrew) or the tests' harness may put it there, which is no
+/// desktop's.
+pub fn type_database_dirs() -> Vec<PathBuf> {
     list("XDG_DATA_DIRS", "/usr/local/share:/usr/share")
 }
 
 /// Where data is looked for, the user's first: `data_home`, then
 /// `data_dirs`.
+#[cfg(target_os = "linux")]
 pub fn data_search() -> Vec<PathBuf> {
     data_home().into_iter().chain(data_dirs()).collect()
 }
 
 /// `$XDG_CONFIG_HOME`, the user's configuration (`~/.config`).
+#[cfg(target_os = "linux")]
 pub fn config_home() -> Option<PathBuf> {
     home("XDG_CONFIG_HOME", ".config")
 }
 
 /// `$XDG_CACHE_HOME`, what can be made again (`~/.cache`).
+#[cfg(target_os = "linux")]
 pub fn cache_home() -> Option<PathBuf> {
     home("XDG_CACHE_HOME", ".cache")
 }
@@ -100,7 +127,60 @@ pub fn runtime_dir() -> Option<PathBuf> {
         .filter(|p| p.is_absolute())
 }
 
+/// The specification's folders where the tools that follow it on every
+/// system keep their own files: git (`git/config`, on Windows too), bat,
+/// Helix and the tree-sitter CLI, Neovim, fish, which take `~/.config`
+/// and `~/.local/share` on a Mac as on Linux. The same folders as the
+/// module's own on Linux; never for the desktop's files (desktop entries,
+/// thumbnailers, bookmarks), which a Mac and Windows do not keep, nor
+/// for Skwir's own (`folders`).
+pub mod tools {
+    use std::path::PathBuf;
+
+    /// `$XDG_CONFIG_HOME` (`~/.config`), as the tools read it.
+    pub fn config_home() -> Option<PathBuf> {
+        super::home("XDG_CONFIG_HOME", ".config")
+    }
+
+    /// `$XDG_CACHE_HOME` (`~/.cache`), as the tools read it.
+    pub fn cache_home() -> Option<PathBuf> {
+        super::home("XDG_CACHE_HOME", ".cache")
+    }
+
+    /// `$XDG_DATA_HOME` (`~/.local/share`), as the tools read it.
+    pub fn data_home() -> Option<PathBuf> {
+        super::home("XDG_DATA_HOME", ".local/share")
+    }
+
+    /// `$XDG_STATE_HOME` (`~/.local/state`), as the tools read it.
+    pub fn state_home() -> Option<PathBuf> {
+        super::home("XDG_STATE_HOME", ".local/state")
+    }
+}
+
+/// The specification's folders off Linux, where Skwir still keeps files
+/// of its own as it does on Linux rather than in the system's folders:
+/// model packs, plugins from outside and the map's places in
+/// `~/.local/share/skwir`, Windows' bookmarks. Each a gap of
+/// `docs/PORTING.md` ("Where plugins and model packs are kept",
+/// "Bookmarks shared with the desktop"), whose callers move with it.
+#[cfg(not(target_os = "linux"))]
+pub mod until_moved {
+    use std::path::PathBuf;
+
+    /// `$XDG_DATA_HOME` (`~/.local/share`).
+    pub fn data_home() -> Option<PathBuf> {
+        super::home("XDG_DATA_HOME", ".local/share")
+    }
+
+    /// `$XDG_CONFIG_HOME` (`~/.config`).
+    pub fn config_home() -> Option<PathBuf> {
+        super::home("XDG_CONFIG_HOME", ".config")
+    }
+}
+
 /// `$XDG_CONFIG_DIRS`, the system's configuration (`/etc/xdg`).
+#[cfg(target_os = "linux")]
 pub fn config_dirs() -> Vec<PathBuf> {
     list("XDG_CONFIG_DIRS", "/etc/xdg")
 }
@@ -109,11 +189,13 @@ pub fn config_dirs() -> Vec<PathBuf> {
 /// environment (the desktop portal's, read in `/proc`): by the rules
 /// above, its `HOME` for the defaults. For what decides as that program
 /// does (which configuration it reads), never for skwir's own folders.
+#[cfg(target_os = "linux")]
 #[derive(Clone, Debug, Default)]
 pub struct Elsewhere {
     vars: std::collections::HashMap<OsString, OsString>,
 }
 
+#[cfg(target_os = "linux")]
 impl Elsewhere {
     /// A program's environment, as its variables' names and values.
     pub fn new(vars: impl IntoIterator<Item = (OsString, OsString)>) -> Elsewhere {
@@ -160,6 +242,7 @@ mod tests {
 
     /// Another program's folders are read by the same rules, its own home
     /// giving the defaults.
+    #[cfg(target_os = "linux")]
     #[test]
     fn another_programs_folders_are_its_own() {
         let elsewhere = Elsewhere::new([

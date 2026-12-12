@@ -13,7 +13,7 @@ pub fn themes_dir() -> Option<PathBuf> {
     #[cfg(windows)]
     let base = dirs::config_dir();
     #[cfg(not(windows))]
-    let base = skwir_core::xdg::config_home();
+    let base = skwir_core::xdg::tools::config_home();
     config_dir(std::env::var_os("BAT_CONFIG_DIR"), base).map(|dir| dir.join("themes"))
 }
 
@@ -23,7 +23,7 @@ pub fn syntaxes_dir() -> Option<PathBuf> {
     #[cfg(windows)]
     let base = dirs::config_dir();
     #[cfg(not(windows))]
-    let base = skwir_core::xdg::config_home();
+    let base = skwir_core::xdg::tools::config_home();
     config_dir(std::env::var_os("BAT_CONFIG_DIR"), base).map(|dir| dir.join("syntaxes"))
 }
 

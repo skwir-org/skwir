@@ -76,6 +76,7 @@ pub struct ThumbCache {
 
 impl ThumbCache {
     /// `$XDG_CACHE_HOME/thumbnails`.
+    #[cfg(target_os = "linux")]
     pub fn desktop() -> Option<Self> {
         crate::xdg::cache_home().map(|cache| Self::at(cache.join("thumbnails")))
     }

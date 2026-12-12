@@ -163,7 +163,8 @@ fn recalled_key(key: &ListedKey) -> Vec<u8> {
     format!(
         "{key:?}\0{:?}\0{:?}",
         std::env::var_os("RCLONE_CONFIG"),
-        skwir_platform::xdg::config_home()
+        // rclone's own on every system.
+        skwir_platform::xdg::tools::config_home()
     )
     .into_bytes()
 }

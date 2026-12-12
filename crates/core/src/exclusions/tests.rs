@@ -675,7 +675,8 @@ fn key_files_are_private_wherever_they_are_and_certificates_are_not() {
         assert!(!agents.names(&packages.join("Microsoft.WindowsCalculator_8wekyb3d8bbwe")));
         assert!(agents.names_file(&home.join(r"AppData\Roaming\GitHub CLI\hosts.yml")));
     }
-    if cfg!(target_os = "linux") {
+    #[cfg(target_os = "linux")]
+    {
         let store = home.join(".dotnet/corefx/cryptography/x509stores");
         assert!(agents.names(&store));
         // Browsers' and mail clients' profiles: cookies, passwords, mail.
@@ -849,8 +850,10 @@ fn skwirs_bases_follow_their_variables_and_every_entry_names_one() {
     let catalog = Catalog::shipped();
     assert!(catalog.variables().contains("XDG_CONFIG_HOME"));
     // The tests' XDG folders are moved (`isolate-xdg.sh`): the entries
-    // under them follow.
-    let config = crate::xdg::config_home().unwrap();
+    // under them follow, as tools read the variable on every system.
+    let config = crate::xdg::in_the_shell("XDG_CONFIG_HOME")
+        .or_else(|| crate::os_path::home().map(|home| home.join(".config")))
+        .unwrap();
     let gh = catalog
         .entries
         .iter()

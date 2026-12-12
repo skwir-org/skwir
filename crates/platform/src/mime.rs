@@ -918,7 +918,7 @@ fn found_database() -> Option<std::path::PathBuf> {
                     managed
                         .iter()
                         .map(PathBuf::from)
-                        .chain(crate::xdg::data_dirs())
+                        .chain(crate::xdg::type_database_dirs())
                         .find(|dir| holds_database(dir))
                 })
         })

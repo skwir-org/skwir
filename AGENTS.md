@@ -417,7 +417,13 @@ working in an area, also read that area's rules (see
   `skwir_platform::xdg`: an empty variable takes its default, relative
   paths are ignored). Never read the variables elsewhere, nor add a
   distribution's folders beside them (NixOS names its own in
-  `XDG_DATA_DIRS`).
+  `XDG_DATA_DIRS`). They are the desktop's, compiled on Linux alone
+  (ADR-035, 6): a caller off Linux answers its system's way. What stays
+  every system's says why by its name: `xdg::type_database_dirs` (the
+  type database), `xdg::tools` (git, bat, Helix, fish, rclone: tools
+  that keep `~/.config` on a Mac too), `xdg::until_moved` (Skwir's own
+  files not yet in the system's folder, each a gap in
+  `docs/PORTING.md`).
 - What a running skwir keeps for the session (sockets, markers, mount
   points) is in `skwir_core::folders::runtime`, which alone names it
   (its fallback where the session has no runtime folder too), and every

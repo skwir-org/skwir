@@ -170,7 +170,16 @@ impl LeftOut {
     }
 }
 
+/// The trash folders of the user's data folders, Skwir's own first:
+/// freedesktop's home trash, Linux's alone. A Mac's trashes and Windows'
+/// Recycle Bins are left out by their names ([`is_trash`]).
+#[cfg(not(target_os = "linux"))]
+fn trash_folders() -> Vec<PathBuf> {
+    Vec::new()
+}
+
 /// The trash folders of the user's data folders, Skwir's own first.
+#[cfg(target_os = "linux")]
 fn trash_folders() -> Vec<PathBuf> {
     let own = crate::xdg::data_home();
     let shell = crate::xdg::in_the_shell("XDG_DATA_HOME");
@@ -435,6 +444,7 @@ mod tests {
         for name in [".Trash", ".Trash-1000", ".Trashes", "$RECYCLE.BIN"] {
             assert!(left.names(&Path::new("/media/disk").join(name)), "{name}");
         }
+        #[cfg(target_os = "linux")]
         if let Some(data) = crate::xdg::data_home() {
             assert!(left.names(&data.join("Trash")));
         }

@@ -181,12 +181,15 @@ fn index() -> Arc<Index> {
         .clone()
 }
 
-/// Where an installed `GeoNames` file may be, in the order they are tried.
+/// Where an installed `GeoNames` file may be, in the order they are tried:
+/// the user's data folder, and on Linux the system's. Off Linux the
+/// user's is still Linux's (`xdg::until_moved`).
 fn installed() -> Vec<PathBuf> {
-    skwir_platform::xdg::data_search()
-        .into_iter()
-        .map(|dir| dir.join(INSTALLED))
-        .collect()
+    #[cfg(target_os = "linux")]
+    let data = skwir_platform::xdg::data_search();
+    #[cfg(not(target_os = "linux"))]
+    let data = skwir_platform::xdg::until_moved::data_home();
+    data.into_iter().map(|dir| dir.join(INSTALLED)).collect()
 }
 
 /// The first of `paths` that reads, else the embedded places.

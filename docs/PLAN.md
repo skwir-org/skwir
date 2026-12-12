@@ -1755,17 +1755,19 @@ round trip under Wine, the Mac's compiled only); then a Mac's Trash place
 (ADR-165: Finder's trashes listed, where from by Skwir's mark or
 Finder's records, Full Disk Access asked where refused, restored by the
 item or by its path alone, emptied by Skwir with locked items said;
-compiled only, the readers tested on Linux).
+compiled only, the readers tested on Linux). Step 4, the guard at
+compile time (ADR-035 amended, 6): `skwir_core::xdg`'s folders compile
+on Linux alone, so `check-cross` named every caller elsewhere and each
+answers its system's way; what stays every system's says why by its
+name (the type database's, the tools' that keep `~/.config` on a Mac,
+Skwir's own files `until_moved`); Usage's reclaim marks on a Mac named
+its caches and trash on the way.
 Left, each silent today, in the order the user approved:
-- a guard at compile time: what reads freedesktop's files alone (desktop
-  entries, `recently-used.xbel`, `mimeapps.list`, `/etc/passwd`, `/proc`)
-  compiled on Linux alone, so `check-cross` names every caller elsewhere;
-  the type database's XDG folders stay on every system.
-- then the table's other silent rows, for the next major release, tried
-  on GitHub's runners where no machine here runs the system: Usage's
-  reclaim marks on a Mac; the index's While idle pace and the harvest's
-  lowest priority off Linux; plugins and model packs kept in the
-  system's data folder; user folders named as the system names them;
+- the table's other silent rows, for the next major release, tried
+  on GitHub's runners where no machine here runs the system: the
+  index's While idle pace and the harvest's
+  lowest priority off Linux; plugins, model packs and the map's places
+  kept in the system's data folder (`xdg::until_moved`'s callers); user folders named as the system names them;
   Finder's favorites and Quick Access as bookmarks; a drive plugged in
   shown in Windows' sidebar at once; a folder moved while shown followed
   off Linux; access lists in Properties; where a download came from on

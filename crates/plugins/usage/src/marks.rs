@@ -154,18 +154,42 @@ pub(crate) struct Places {
 
 impl Places {
     /// The user's: a few stats, never the volumes (`trash::trashes` reads
-    /// each one's device).
+    /// each one's device). Each system's own: on Linux the XDG cache and
+    /// freedesktop's home trash; on a Mac the user's `Library/Caches`, the
+    /// XDG cache the tools there keep too (`~/.cache`), and the home
+    /// `.Trash`. Windows' are not yet named (its temporary folder, the
+    /// Recycle Bin); a volume's trash is known by its name everywhere
+    /// (`trash::named_as_trash`).
     pub(crate) fn read() -> Self {
         let canonical = |path: PathBuf| std::fs::canonicalize(&path).ok();
+        #[cfg(target_os = "linux")]
+        let (caches, trashes) = (
+            vec![skwir_core::xdg::cache_home()],
+            vec![skwir_platform::trash::home_trash()],
+        );
+        #[cfg(target_os = "macos")]
+        let (caches, trashes) = (
+            vec![
+                skwir_core::os_path::home().map(|home| home.join("Library/Caches")),
+                skwir_core::xdg::tools::cache_home(),
+            ],
+            vec![skwir_core::os_path::home().map(|home| home.join(".Trash"))],
+        );
+        #[cfg(windows)]
+        let (caches, trashes): (Vec<Option<PathBuf>>, Vec<Option<PathBuf>>) =
+            (Vec::new(), Vec::new());
+        let mut seen = std::collections::HashSet::new();
+        let mut read = |places: Vec<Option<PathBuf>>| -> Vec<PathBuf> {
+            places
+                .into_iter()
+                .flatten()
+                .filter_map(canonical)
+                .filter(|place| seen.insert(place.clone()))
+                .collect()
+        };
         Places {
-            caches: skwir_core::xdg::cache_home()
-                .and_then(canonical)
-                .into_iter()
-                .collect(),
-            trashes: skwir_platform::trash::home_trash()
-                .and_then(canonical)
-                .into_iter()
-                .collect(),
+            caches: read(caches),
+            trashes: read(trashes),
         }
     }
 

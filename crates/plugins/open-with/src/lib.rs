@@ -97,7 +97,12 @@ impl CatalogCache {
     fn user_lists(&self) -> Vec<PathBuf> {
         match &self.sources {
             Some((_, lists)) => lists.clone(),
+            #[cfg(target_os = "linux")]
             None => skwir_platform::apps::user_lists(),
+            // A Mac's and Windows' defaults are the system's, kept in no
+            // list of the user's (`system_default`, `windows_default`).
+            #[cfg(not(target_os = "linux"))]
+            None => Vec::new(),
         }
     }
 }

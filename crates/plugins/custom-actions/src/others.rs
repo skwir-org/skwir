@@ -100,11 +100,20 @@ pub struct Dirs {
 }
 
 impl Dirs {
+    /// The user's: Linux's alone, whose file managers these are (N8 of
+    /// `docs/PORTING.md`).
+    #[cfg(target_os = "linux")]
     pub fn user() -> Option<Dirs> {
         Some(Dirs {
             data: skwir_core::xdg::data_home()?,
             config: skwir_core::xdg::config_home()?,
         })
+    }
+
+    /// See the Linux one: elsewhere, none.
+    #[cfg(not(target_os = "linux"))]
+    pub fn user() -> Option<Dirs> {
+        None
     }
 }
 

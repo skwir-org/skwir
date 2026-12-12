@@ -1021,16 +1021,17 @@ impl Shell {
         if let Answer::Chosen { paths, .. } = &answer {
             self.chooser_remember(chooser.asked(), paths);
             // Files chosen are the desktop's recently used, as its own
-            // dialog adds them (ADR-144, 7); folders are not.
-            let choosing_folders = matches!(
+            // dialog adds them (ADR-144, 7); folders are not. Linux's: no
+            // dialog of another program is Skwir's elsewhere (ADR-141, 11).
+            // In the files' lane: each is typed by what it is, read there.
+            #[cfg(target_os = "linux")]
+            if !matches!(
                 chooser.asked().kind,
                 Kind::Open {
                     directory: true,
                     ..
                 }
-            );
-            // In the files' lane: each is typed by what it is, read there.
-            if !choosing_folders {
+            ) {
                 let paths = paths.clone();
                 // A skwir the bus started for this dialog ends with its
                 // window: its end waits for this (`finishing::Writing`).

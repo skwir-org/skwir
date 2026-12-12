@@ -400,6 +400,7 @@ impl Stamp {
     }
 }
 
+#[cfg(target_os = "linux")]
 /// Where the catalog is read from, most important first.
 struct Sources {
     app_dirs: Vec<PathBuf>,
@@ -409,6 +410,7 @@ struct Sources {
     user_lists: Vec<PathBuf>,
 }
 
+#[cfg(target_os = "linux")]
 impl Sources {
     fn from_env() -> Self {
         let data_home = crate::xdg::data_home();
@@ -449,6 +451,7 @@ impl Sources {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn dedup(paths: &mut Vec<PathBuf>) {
     let mut seen = HashSet::new();
     paths.retain(|p| seen.insert(p.clone()));
@@ -1161,6 +1164,7 @@ pub fn type_of(entry: &skwir_core::Entry, path: &Path) -> Mime {
 /// says it opens the type. Reads the lists and only the entries they
 /// name, not every application as [`Catalog::load`] does: call from a
 /// worker.
+#[cfg(target_os = "linux")]
 #[must_use]
 pub fn named_default(mime: &str) -> Option<Application> {
     let sources = Sources::from_env();
@@ -1175,6 +1179,7 @@ pub fn named_default(mime: &str) -> Option<Application> {
 
 /// [`named_default`] among explicit directories and lists, most important
 /// first.
+#[cfg(target_os = "linux")]
 fn named_default_in(
     app_dirs: &[PathBuf],
     lists: &[PathBuf],
@@ -1200,6 +1205,7 @@ fn named_default_in(
 /// The entry of desktop file ID `id`, as the catalog would take it: from
 /// the first directory that has one under that ID (a subdirectory's `-`
 /// a `/`), which a hidden entry there hides.
+#[cfg(target_os = "linux")]
 fn installed(
     app_dirs: &[PathBuf],
     id: &str,
@@ -1222,6 +1228,7 @@ fn installed(
 /// applications directory: as written, then with any of its `-` a folder's
 /// `/` (`kde4-okular.desktop` may be `kde4/okular.desktop`). An ID with
 /// more than a few is looked for as written alone.
+#[cfg(target_os = "linux")]
 fn id_paths(id: &str) -> Vec<PathBuf> {
     const DASHES: usize = 4;
     let dashes: Vec<usize> = id.match_indices('-').map(|(at, _)| at).collect();
@@ -1292,6 +1299,7 @@ pub fn choose_system_default(
 
 /// The lists in `$XDG_CONFIG_HOME`, the only ones a default is written to:
 /// the desktop's own first, then `mimeapps.list`.
+#[cfg(target_os = "linux")]
 pub fn user_lists() -> Vec<PathBuf> {
     Sources::from_env().user_lists
 }
@@ -1311,6 +1319,7 @@ impl AssociationEdit {
     ///
     /// # Errors
     /// When there is no configuration directory, or a list cannot be read.
+    #[cfg(target_os = "linux")]
     pub fn make_default(mime: &str, app: &str) -> anyhow::Result<Self> {
         Self::make_default_in(&user_lists(), mime, app)
     }
@@ -1857,6 +1866,7 @@ mod tests {
     /// first installed of the most important list, a hidden entry hiding
     /// one further on, an entry in a subfolder found by its ID; an
     /// application that merely declares the type is no default.
+    #[cfg(target_os = "linux")]
     #[test]
     fn the_default_named_is_the_first_installed_the_lists_name() {
         let tmp = tempfile::tempdir().unwrap();

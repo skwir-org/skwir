@@ -2659,7 +2659,9 @@ pub(crate) fn opens_as_pages(shell: &Shell) -> bool {
 }
 
 /// An image's own size, from its header, turned as it is shown; a
-/// drawing's, from its document.
+/// drawing's, from its document. For a thumbnail of the desktop's shared
+/// cache, Linux's.
+#[cfg(target_os = "linux")]
 fn image_size(held: &Arc<Held>, mime: &str, cancel: &CancelToken) -> Option<(u32, u32)> {
     use skwir_platform::inspection;
     if skwir_platform::thumb_providers::is_drawing(mime) {
@@ -5412,6 +5414,9 @@ impl Shell {
         // The pinned track is known by the path the pane shows (a link's);
         // everything else reads what the request names.
         let shown = key.path.clone();
+        // The version read: what a thumbnail of the desktop's cache is
+        // checked against, Linux's.
+        #[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
         let (mut path, modified, code) = (
             request.entry.path.clone(),
             version.modified,
@@ -5679,7 +5684,9 @@ impl Shell {
                         }
                     }
                 }
-                // Reuse only an already cached desktop thumbnail as initial feedback.
+                // Reuse only an already cached desktop thumbnail as initial
+                // feedback: Linux's, where the desktop shares its cache.
+                #[cfg(target_os = "linux")]
                 if show_thumbnail {
                     use skwir_core::thumbs::{ThumbRequest, ThumbSize, ThumbnailProvider};
                     let cached = skwir_platform::thumb_providers::FreedesktopCache::desktop(false);

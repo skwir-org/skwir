@@ -9,13 +9,15 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
+#[cfg(unix)]
 fn table(path: &str) -> HashMap<u64, String> {
     std::fs::read_to_string(path)
         .map(|text| parse(&text))
         .unwrap_or_default()
 }
 
-/// `name:password:id:...` lines; the first name of an id wins.
+/// `name:password:id:...` lines; the first name of an id wins. Unix's.
+#[cfg(any(unix, test))]
 pub(crate) fn parse(text: &str) -> HashMap<u64, String> {
     let mut names = HashMap::new();
     for line in text.lines() {
@@ -32,29 +34,45 @@ pub(crate) fn parse(text: &str) -> HashMap<u64, String> {
 
 /// An id as a file's owner carries it: a Mac writes `nobody` as -2,
 /// which a file holds as 4294967294.
+#[cfg(any(unix, test))]
 fn id_of(text: &str) -> Option<u64> {
     let id: i64 = text.parse().ok()?;
     u32::try_from(id.rem_euclid(1 << 32)).ok().map(u64::from)
 }
 
 /// The users' names by id: a Mac's from Directory Services, else
-/// `/etc/passwd`.
+/// `/etc/passwd`. None on Windows, whose owners are no numbers (SIDs,
+/// which Properties leaves out).
 fn users() -> HashMap<u64, String> {
     #[cfg(target_os = "macos")]
     if let Some(names) = mac::listed("/Users", "UniqueID").map(|listed| ids(&listed)) {
         return names;
     }
-    table("/etc/passwd")
+    #[cfg(unix)]
+    {
+        table("/etc/passwd")
+    }
+    #[cfg(windows)]
+    {
+        HashMap::new()
+    }
 }
 
 /// The groups' names by id: a Mac's from Directory Services, else
-/// `/etc/group`.
+/// `/etc/group`. None on Windows (`users`).
 fn groups() -> HashMap<u64, String> {
     #[cfg(target_os = "macos")]
     if let Some(names) = mac::listed("/Groups", "PrimaryGroupID").map(|listed| ids(&listed)) {
         return names;
     }
-    table("/etc/group")
+    #[cfg(unix)]
+    {
+        table("/etc/group")
+    }
+    #[cfg(windows)]
+    {
+        HashMap::new()
+    }
 }
 
 /// What `dscl . -list <records> <key>` writes: a record's name, then its
@@ -178,16 +196,24 @@ pub fn me() -> Option<u64> {
 /// shell, and on Windows. Reads a file or asks the directory: call it
 /// from a worker.
 pub fn login_shell() -> Option<String> {
-    let me = me()?;
-    #[cfg(target_os = "macos")]
-    if let Some(shell) = mac::login_shell(me) {
-        return Some(shell);
+    #[cfg(unix)]
+    {
+        let me = me()?;
+        #[cfg(target_os = "macos")]
+        if let Some(shell) = mac::login_shell(me) {
+            return Some(shell);
+        }
+        shell_in(&std::fs::read_to_string("/etc/passwd").ok()?, me)
     }
-    shell_in(&std::fs::read_to_string("/etc/passwd").ok()?, me)
+    #[cfg(windows)]
+    {
+        None
+    }
 }
 
 /// The shell `passwd`, the text of `/etc/passwd`, gives the user `id`: the
-/// last field of its first line, `None` where it is empty.
+/// last field of its first line, `None` where it is empty. Unix's.
+#[cfg(any(unix, test))]
 pub(crate) fn shell_in(passwd: &str, id: u64) -> Option<String> {
     passwd
         .lines()

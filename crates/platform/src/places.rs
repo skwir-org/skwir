@@ -1678,9 +1678,19 @@ pub fn edit_text(text: &str, edit: &BookmarkEdit) -> Option<(String, BookmarkEdi
 }
 
 /// The GTK bookmarks file every file manager and file dialog on the desktop
-/// shares, as it is named (it may be a link).
+/// shares, as it is named (it may be a link). On a Mac, GTK's own, which
+/// the GTK programs there share (`GLib`'s configuration folder is XDG's on a
+/// Mac); on Windows, Skwir's alone, where earlier versions kept it. Neither
+/// is the list Finder's favorites or Explorer's Quick Access are: a gap
+/// (`docs/PORTING.md`, "Bookmarks shared with the desktop").
 pub fn bookmarks_file() -> Option<PathBuf> {
-    Some(crate::xdg::config_home()?.join("gtk-3.0").join("bookmarks"))
+    #[cfg(target_os = "linux")]
+    let config = crate::xdg::config_home();
+    #[cfg(target_os = "macos")]
+    let config = crate::xdg::tools::config_home();
+    #[cfg(windows)]
+    let config = crate::xdg::until_moved::config_home();
+    Some(config?.join("gtk-3.0").join("bookmarks"))
 }
 
 /// The folders to watch to see the bookmarks change: the file's own, and

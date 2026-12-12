@@ -350,7 +350,8 @@ fn parse(output: &[u8], marker: &str, names: &BTreeSet<String>) -> HashMap<Strin
 fn stamps(shell: &Path, zdotdir: Option<&Path>) -> Vec<Stamp> {
     const ZSH: [&str; 4] = [".zshenv", ".zprofile", ".zshrc", ".zlogin"];
     let home = skwir_core::os_path::home().unwrap_or_default();
-    let config = skwir_core::xdg::config_home().unwrap_or_else(|| home.join(".config"));
+    // fish's, `~/.config` on a Mac too.
+    let config = skwir_core::xdg::tools::config_home().unwrap_or_else(|| home.join(".config"));
     let mut files: Vec<PathBuf> = [
         ".profile",
         ".bash_profile",

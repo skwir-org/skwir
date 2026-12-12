@@ -63,7 +63,11 @@ impl Baloo {
     fn search_program(&self) -> Option<PathBuf> {
         let config = match &self.private {
             Some(private) => private.config.clone(),
+            // KDE's, Linux's alone (N9 of `docs/PORTING.md`).
+            #[cfg(target_os = "linux")]
             None => skwir_platform::xdg::config_home()?.join("baloofilerc"),
+            #[cfg(not(target_os = "linux"))]
+            None => return None,
         };
         let text = std::fs::read_to_string(config).ok()?;
         if !indexing_enabled(&text) {

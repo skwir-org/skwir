@@ -15,6 +15,7 @@ use skwir_core::{
     scheduler::Priority,
     thumbs::{Image, ThumbRequest, ThumbSize, ThumbState},
 };
+#[cfg(target_os = "linux")]
 use std::io::Write;
 use std::path::Path;
 use std::sync::Arc;
@@ -239,6 +240,8 @@ fn a_recording_shows_its_cover() {
     }
 }
 
+// The desktop's shared cache, Linux's.
+#[cfg(target_os = "linux")]
 #[test]
 #[ignore = "requires installed Poppler tools; run explicitly for preview changes"]
 fn a_new_pdf_gets_a_thumbnail_that_other_applications_reuse() {
@@ -276,6 +279,7 @@ fn a_new_pdf_gets_a_thumbnail_that_other_applications_reuse() {
 }
 
 /// A valid one-page PDF, 300 by 200 points, filled red.
+#[cfg(target_os = "linux")]
 fn red_page_pdf(path: &Path) {
     let stream = "1 0 0 rg 0 0 300 200 re f\n";
     let objects = [

@@ -1345,7 +1345,8 @@ const DELETE_TAIL_FILES: usize = 20_000;
 /// and removed after.
 fn delete_tail(runs: usize) -> Stat {
     use skwir_core::op::{Delete, EntryRef, Operation, Plan};
-    let base = skwir_core::xdg::cache_home()
+    // The tests' folder, `~/.cache/skwir-tests` on every system.
+    let base = skwir_core::xdg::tools::cache_home()
         .expect("a cache folder")
         .join("skwir-tests");
     std::fs::create_dir_all(&base).expect("tests' folder");

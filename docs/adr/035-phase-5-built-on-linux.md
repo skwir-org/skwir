@@ -1,6 +1,7 @@
 # ADR-035: Phase 5 is built on Linux, run on its systems later
 
-Status: accepted, 2026-10-05. Splits Phase 5's gate (`docs/PLAN.md`).
+Status: accepted, 2026-10-05; amended 2026-12-12 (decision 6). Splits
+Phase 5's gate (`docs/PLAN.md`).
 
 ## Context
 
@@ -52,6 +53,28 @@ targets):
    refactor for the port is checked here like any change.
 5. **No macOS or Windows SDK in the repository or the dev shell.** The
    Wine shell (`nix develop .#windows`, 1.5 GB) is separate.
+6. **The desktop's folders compile on Linux alone** (amended
+   2026-12-12, the parity plan's step 4). What freedesktop's folders hold
+   (desktop entries, `mimeapps.list`, `recently-used.xbel`, thumbnailers
+   and their shared cache, GTK's and KDE's files, the home trash) no
+   other system keeps, yet code reading them compiled everywhere and
+   answered nothing, or Linux's answer, off Linux, unseen. `skwir_core::xdg`'s
+   folders (`data_home`, `data_dirs`, `config_home`, `config_dirs`,
+   `cache_home`, `state_home`) are compiled on Linux alone, so the
+   compiler names every caller elsewhere, and each answers its system's
+   way where it is (`#[cfg]` with the others' answer beside). Three uses
+   stay every system's, each by a name that says why: the type database
+   (`xdg::type_database_dirs`, which a package or the tests' harness
+   may set there), the tools that follow the specification everywhere
+   (`xdg::tools`: git, bat, Helix, Neovim, fish, rclone, skwird, GTK's
+   bookmarks on a Mac), and Skwir's own files still kept there off Linux
+   (`xdg::until_moved`: model packs, plugins from outside, the map's
+   places, Windows' bookmarks), each a gap of `docs/PORTING.md` that
+   moves to the system's folder. A variable as a program started from
+   the terminal reads it (`xdg::in_the_shell`, the exclusions' rules)
+   is every system's too. `/proc` and `/etc/passwd` were already read
+   behind `cfg` (Linux's; a Mac's accounts from Directory Services,
+   `/etc/passwd` its fallback).
 
 ## Consequences
 

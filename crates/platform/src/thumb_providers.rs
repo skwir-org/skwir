@@ -71,13 +71,6 @@ pub(crate) fn fit(img: DynamicImage, px: u32) -> Image {
 
 // ------------------------------------------------------------- freedesktop cache
 
-/// Whether the desktop keeps a thumbnail cache other applications share
-/// (freedesktop's, `$XDG_CACHE_HOME/thumbnails`): Linux's. A Mac's and
-/// Windows' own thumbnails are the system's (Quick Look, the shell), each
-/// cached by it; what Skwir draws itself there is kept in Skwir's own
-/// cache ([`FreedesktopCache::own`]), which nothing else reads.
-pub const SHARED_CACHE: bool = cfg!(not(any(target_os = "macos", windows)));
-
 /// What the thumbnails Skwir keeps in its own cache may take
 /// ([`FreedesktopCache::own`]): some ten thousand large ones.
 pub const OWN_BUDGET: u64 = 512 << 20;
@@ -88,8 +81,8 @@ const OWN: &str = "pictures";
 /// The freedesktop thumbnail cache. Its stage puts it first: it answers
 /// instantly for anything the desktop has already thumbnailed and stores what
 /// the other providers produce so every other application benefits too.
-/// Where no desktop shares one ([`SHARED_CACHE`]), the same cache in
-/// Skwir's own, for Skwir alone.
+/// Where no desktop shares one (a Mac, Windows), the same cache in
+/// Skwir's own, for Skwir alone ([`FreedesktopCache::own`]).
 #[derive(Debug, Clone)]
 pub struct FreedesktopCache {
     /// `None` when there is no cache directory at all.
@@ -101,8 +94,12 @@ pub struct FreedesktopCache {
 }
 
 impl FreedesktopCache {
-    /// The desktop's cache (`$XDG_CACHE_HOME/thumbnails`); `write_back`
-    /// stores what later providers make.
+    /// The desktop's cache (`$XDG_CACHE_HOME/thumbnails`), which other
+    /// applications share: Linux's alone. A Mac's and Windows' own
+    /// thumbnails are the system's (Quick Look, the shell), each cached by
+    /// it; what Skwir draws there is kept in its own ([`Self::own`]).
+    /// `write_back` stores what later providers make.
+    #[cfg(target_os = "linux")]
     pub fn desktop(write_back: bool) -> Self {
         Self {
             cache: ThumbCache::desktop(),
@@ -112,7 +109,7 @@ impl FreedesktopCache {
     }
 
     /// The cache in `slot` of Skwir's own cache, where no desktop shares
-    /// one ([`SHARED_CACHE`]): always written, as nothing else would
+    /// one ([`Self::desktop`]): always written, as nothing else would
     /// read it to share, kept within [`OWN_BUDGET`] (its oldest
     /// thumbnails let go first), and cleared with Skwir's cache.
     pub fn own(slot: &CacheSlot) -> Self {
@@ -128,6 +125,15 @@ impl FreedesktopCache {
         Self {
             cache: Some(cache),
             write_back,
+            own: None,
+        }
+    }
+
+    /// No cache: nothing found, nothing kept (a test's).
+    pub fn none() -> Self {
+        Self {
+            cache: None,
+            write_back: false,
             own: None,
         }
     }
@@ -182,9 +188,9 @@ impl ThumbnailProvider for FreedesktopCache {
     }
 
     fn store(&self, req: &ThumbRequest, image: &Image) {
-        let Some(cache) = self.cache.as_ref().filter(|_| self.write_back) else {
+        if self.cache.is_none() || !self.write_back {
             return;
-        };
+        }
         let mtime = req.mtime.or_else(|| {
             std::fs::symlink_metadata(&req.entry.path)
                 .ok()?
@@ -192,12 +198,28 @@ impl ThumbnailProvider for FreedesktopCache {
                 .ok()
         });
         let Some(mtime) = mtime else { return };
-        match cache.store(
+        self.keep(
             &req.entry.path,
             ThumbSize::from_core(req.size),
             image,
             mtime,
-        ) {
+        );
+    }
+}
+
+impl FreedesktopCache {
+    /// The picture kept of `path` at `size`, if one is and is current.
+    pub fn load(&self, path: &Path, size: ThumbSize) -> Option<Image> {
+        self.cache.as_ref()?.load(path, size)
+    }
+
+    /// Keep `image` of `path` as it was at `mtime`, at `size`, where this
+    /// cache is written: Skwir's own within [`OWN_BUDGET`].
+    pub fn keep(&self, path: &Path, size: ThumbSize, image: &Image, mtime: std::time::SystemTime) {
+        let Some(cache) = self.cache.as_ref().filter(|_| self.write_back) else {
+            return;
+        };
+        match cache.store(path, size, image, mtime) {
             Ok(written) => {
                 if let Some(slot) = &self.own {
                     let bytes = std::fs::metadata(written).map_or(0, |meta| meta.len());
@@ -205,7 +227,7 @@ impl ThumbnailProvider for FreedesktopCache {
                 }
             }
             Err(e) => {
-                tracing::debug!(path = %req.entry.path.display(), "thumbnail cache write failed: {e:#}");
+                tracing::debug!(path = %path.display(), "thumbnail cache write failed: {e:#}");
             }
         }
     }
@@ -220,6 +242,7 @@ pub fn tools_stamp() -> &'static str {
     static STAMP: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     STAMP.get_or_init(|| {
         let mut parts = vec![env!("CARGO_PKG_VERSION").to_owned()];
+        #[cfg(target_os = "linux")]
         for dir in crate::xdg::data_search() {
             let Ok(read) = std::fs::read_dir(dir.join("thumbnailers")) else {
                 continue;
@@ -484,6 +507,7 @@ pub fn parse_thumbnailer(name: &str, text: &str) -> Option<ThumbnailerEntry> {
 /// where `XDG_DATA_DIRS` says the system's data is, as for every other
 /// file the desktop shares (a distribution that keeps them elsewhere, as
 /// NixOS does, names its folders there).
+#[cfg(target_os = "linux")]
 pub fn default_thumbnailer_dirs() -> Vec<PathBuf> {
     let mut dirs: Vec<_> = crate::xdg::data_search()
         .into_iter()
@@ -612,6 +636,7 @@ pub struct Thumbnailers {
 
 impl Thumbnailers {
     /// Discover from the desktop's standard directories.
+    #[cfg(target_os = "linux")]
     pub fn from_system() -> Self {
         Self::new(discover(&default_thumbnailer_dirs()))
     }
