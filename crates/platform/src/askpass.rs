@@ -92,7 +92,11 @@ fn connect(socket: &Path) -> Option<std::os::unix::net::UnixStream> {
 
 /// The pipe opened as a client that lets the server know who it is, never
 /// act as it: while its next instance is made, every one is busy, a
-/// moment waited out.
+/// moment waited out. Nothing is said on it (the question names a server
+/// and its user) unless it is the user's and the user's own process serves
+/// it (`windows::pipe::served_by_this_user`), as every client of the
+/// user's pipes asks: Skwir makes it first, under a name no one guesses,
+/// the user's alone, and the answer is the user's password.
 #[cfg(windows)]
 fn connect(pipe: &Path) -> Option<std::fs::File> {
     use std::os::windows::fs::OpenOptionsExt;
@@ -108,13 +112,14 @@ fn connect(pipe: &Path) -> Option<std::fs::File> {
             .security_qos_flags(IDENTIFICATION)
             .open(pipe)
         {
-            Ok(file) => return Some(file),
+            Ok(file) if crate::windows::pipe::served_by_this_user(&file) => return Some(file),
             Err(error)
                 if error.raw_os_error() == Some(BUSY) && std::time::Instant::now() < deadline =>
             {
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
-            Err(_) => return None,
+            // Not the user's, or no one there.
+            _ => return None,
         }
     }
 }

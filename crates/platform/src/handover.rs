@@ -2413,7 +2413,8 @@ mod pipe {
 
     /// The process serving `connected`, where it is this user's in this
     /// session and the pipe is the user's own (its owner, which
-    /// `windows::pipe::Private` names: a process's number alone another
+    /// `windows::pipe::Private` names, and its integrity label,
+    /// `windows::pipe::is_the_users`: a process's number alone another
     /// account's pipe can outlive, `windows::pipe::served_by_this_user`);
     /// another user's process cannot be opened to ask.
     pub(super) fn our_server(connected: &File) -> Option<u32> {
@@ -2428,7 +2429,7 @@ mod pipe {
         (known
             && theirs == ours
             && user.is_some()
-            && crate::windows::pipe::owned_by_this_user(connected)
+            && crate::windows::pipe::is_the_users(connected)
             && crate::windows::process_user(server) == user)
             .then_some(server)
     }

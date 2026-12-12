@@ -560,8 +560,9 @@ pub fn hold(pids: &[u32], held: bool) {
 /// Named pipes only the user opens (`crate::askpass`, the handover, the
 /// control channel's): each instance made owned by the user, with a DACL
 /// naming the user alone, local clients alone; and a client that says
-/// nothing on a pipe before it knows the pipe is the user's and the
-/// user's own process serves it.
+/// nothing on a pipe before it knows the pipe is the user's (owned by
+/// them, at medium integrity or above) and the user's own process serves
+/// it ([`pipe::served_by_this_user`]).
 pub mod pipe {
     use std::ffi::OsStr;
     use std::io;
@@ -576,7 +577,9 @@ pub mod pipe {
         SE_KERNEL_OBJECT,
     };
     use windows_sys::Win32::Security::{
-        OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES,
+        ACE_HEADER, ACL, GetAce, GetSidSubAuthority, GetSidSubAuthorityCount, INHERIT_ONLY_ACE,
+        LABEL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
+        SECURITY_ATTRIBUTES, SYSTEM_MANDATORY_LABEL_ACE,
     };
     use windows_sys::Win32::Storage::FileSystem::{
         FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX,
@@ -598,7 +601,7 @@ pub mod pipe {
     /// The owner is named rather than left to the system, whose default
     /// is the Administrators group for a user running elevated (Wine's,
     /// the user's primary group): named, a client finds the user's pipes
-    /// owned by the user wherever they run ([`owned_by_this_user`]).
+    /// owned by the user wherever they run ([`is_the_users`]).
     pub struct Private {
         descriptor: PSECURITY_DESCRIPTOR,
         attributes: SECURITY_ATTRIBUTES,
@@ -670,9 +673,10 @@ pub mod pipe {
     }
 
     /// Whether `pipe`, a client's end just opened, is the user's: owned
-    /// by this user, and served by a process that runs as this user.
-    /// Anyone may make a pipe of a name not taken, so a client says
-    /// nothing on one before it knows.
+    /// by this user at medium integrity or above ([`is_the_users`]), and
+    /// served by a process that runs as this user. Anyone may make a pipe
+    /// of a name not taken, so a client says nothing on one before it
+    /// knows.
     ///
     /// Both are asked. The process alone is not proof: its number is the
     /// one the pipe's maker had, and another account's pipe outlives its
@@ -687,28 +691,34 @@ pub mod pipe {
         let known =
             unsafe { GetNamedPipeServerProcessId(pipe.as_raw_handle(), &raw mut server) } != 0;
         let user = super::user_sid();
-        known && user.is_some() && owned_by_this_user(pipe) && super::process_user(server) == user
+        known && user.is_some() && is_the_users(pipe) && super::process_user(server) == user
     }
 
-    /// Whether this user owns `pipe`, a client's end just opened (read
-    /// access lets it ask): the owner [`Private`] names. A pipe the
+    /// Whether `pipe`, a client's end just opened (read access lets it
+    /// ask both), is the user's own: owned by this user, the owner
+    /// [`Private`] names, and at medium integrity or above. A pipe the
     /// system gave its default owner (one an older Skwir made elevated,
-    /// owned by the Administrators group) is not taken for the user's.
-    pub fn owned_by_this_user(pipe: &impl AsRawHandle) -> bool {
+    /// owned by the Administrators group) is not taken for the user's;
+    /// nor one a process of the user's running at low integrity made (a
+    /// sandboxed program's): it owns what it makes as the user, but
+    /// Windows labels it low, which that process cannot raise
+    /// ([`below_medium`]).
+    pub fn is_the_users(pipe: &impl AsRawHandle) -> bool {
         let mut owner: PSID = std::ptr::null_mut();
+        let mut label: *mut ACL = std::ptr::null_mut();
         let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
-        // SAFETY: an open pipe's handle, out pointers for the owner and
-        // the descriptor it points into, which the system allocates; the
-        // others not asked.
+        // SAFETY: an open pipe's handle, out pointers for the owner, the
+        // label's list and the descriptor they point into, which the
+        // system allocates; the others not asked.
         let read = unsafe {
             GetSecurityInfo(
                 pipe.as_raw_handle(),
                 SE_KERNEL_OBJECT,
-                OWNER_SECURITY_INFORMATION,
+                OWNER_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION,
                 &raw mut owner,
                 std::ptr::null_mut(),
                 std::ptr::null_mut(),
-                std::ptr::null_mut(),
+                &raw mut label,
                 &raw mut descriptor,
             )
         };
@@ -720,11 +730,68 @@ pub mod pipe {
         } else {
             super::sid_text(owner)
         };
-        // SAFETY: the descriptor the system allocated, which `owner`
-        // pointed into, freed once, after its last use.
+        // SAFETY: the list in the descriptor just read, alive until it is
+        // freed below.
+        let low = unsafe { below_medium(label) };
+        // SAFETY: the descriptor the system allocated, which `owner` and
+        // `label` pointed into, freed once, after their last use.
         unsafe { LocalFree(descriptor) };
         let user = super::user_sid();
-        user.is_some() && named == user
+        user.is_some() && named == user && !low
+    }
+
+    /// `SYSTEM_MANDATORY_LABEL_ACE_TYPE`: an entry of an object's SACL
+    /// that is its integrity label.
+    const LABEL_ENTRY: u8 = 0x11;
+    /// `SECURITY_MANDATORY_MEDIUM_RID`: medium integrity, the last part
+    /// of the label's SID (`S-1-16-8192`); low is 0x1000.
+    const MEDIUM: u32 = 0x2000;
+
+    /// Whether the integrity label in `sacl` (an object's, as
+    /// `GetSecurityInfo` reads it with `LABEL_SECURITY_INFORMATION`) puts
+    /// the object below medium integrity. Microsoft's Mandatory Integrity
+    /// Control: an object without a label is medium; what a low process
+    /// makes is labelled low, and no process labels an object above its
+    /// own level without a privilege no account has by default
+    /// (`SeRelabelPrivilege`). An entry that applies to children alone
+    /// (`INHERIT_ONLY_ACE`) is not the object's. One unreadable counts as
+    /// below.
+    ///
+    /// # Safety
+    /// `sacl` is null or points at an ACL alive for the call.
+    unsafe fn below_medium(sacl: *const ACL) -> bool {
+        if sacl.is_null() {
+            return false;
+        }
+        // SAFETY: an ACL alive for the call, as the caller promises.
+        let count = unsafe { (*sacl).AceCount };
+        for index in 0..u32::from(count) {
+            let mut entry: *mut core::ffi::c_void = std::ptr::null_mut();
+            // SAFETY: the ACL, an index below its count, an out pointer
+            // the system points into the ACL.
+            if unsafe { GetAce(sacl, index, &raw mut entry) } == 0 || entry.is_null() {
+                return true;
+            }
+            // SAFETY: every entry begins with its header.
+            let header = unsafe { *entry.cast::<ACE_HEADER>() };
+            if header.AceType != LABEL_ENTRY || u32::from(header.AceFlags) & INHERIT_ONLY_ACE != 0 {
+                continue;
+            }
+            // SAFETY: a label entry: its SID begins at `SidStart`, inside
+            // the entry; its count and parts are read where the system
+            // says they are.
+            let level = unsafe {
+                let label = entry.cast::<SYSTEM_MANDATORY_LABEL_ACE>();
+                let sid: PSID = (&raw mut (*label).SidStart).cast();
+                let parts = *GetSidSubAuthorityCount(sid);
+                if parts == 0 {
+                    return true;
+                }
+                *GetSidSubAuthority(sid, u32::from(parts) - 1)
+            };
+            return level < MEDIUM;
+        }
+        false
     }
 
     /// A new instance of the pipe `name` (`\\.\pipe\…`), waiting for a
@@ -1436,13 +1503,17 @@ mod tests {
     /// What Windows keeps of `pipe`'s security, as SDDL: its owner and
     /// its DACL.
     fn security_of(pipe: &impl std::os::windows::io::AsRawHandle) -> String {
+        use windows_sys::Win32::Security::{DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION};
+        security_as(pipe, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION)
+    }
+
+    /// What Windows keeps of `pipe`'s security, as SDDL: the parts
+    /// `asked` names.
+    fn security_as(pipe: &impl std::os::windows::io::AsRawHandle, asked: u32) -> String {
         use windows_sys::Win32::Security::Authorization::{
             ConvertSecurityDescriptorToStringSecurityDescriptorW, GetSecurityInfo, SE_KERNEL_OBJECT,
         };
-        use windows_sys::Win32::Security::{
-            DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
-        };
-        let asked = OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;
+        use windows_sys::Win32::Security::PSECURITY_DESCRIPTOR;
         let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
         // SAFETY: an open handle, and an out pointer for a descriptor the
         // system allocates; nothing else asked.
@@ -1511,28 +1582,60 @@ mod tests {
         assert!(sddl.starts_with(&format!("O:{sid}D:P(")), "{sddl}");
         assert_eq!(sddl.matches('(').count(), 1, "one entry: {sddl}");
         assert!(sddl.ends_with(&format!(";;;{sid})")), "{sddl}");
-        assert!(pipe::owned_by_this_user(&client));
+        assert!(pipe::is_the_users(&client));
         assert!(pipe::served_by_this_user(&client));
 
         // Owned by the Users group, made by this process: Windows refuses
-        // to make it (only an administrator names another owner), Wine
-        // makes it.
+        // to make it, only a privilege an administrator holds naming
+        // another owner; Wine makes it, which shows that such a pipe is not
+        // taken for the user's though this user's process serves it.
         let other = std::ffi::OsString::from(format!(
             r"\\.\pipe\skwir-owned-test-other-{}",
             std::process::id()
         ));
         let descriptor = pipe::Private::of(&format!("O:BUD:P(A;;GA;;;{sid})")).unwrap();
-        let Ok(_theirs) = pipe::instance_as(&other, true, descriptor) else {
-            eprintln!("Windows makes no pipe owned by another: the owner is proof");
+        match pipe::instance_as(&other, true, descriptor) {
+            Ok(_theirs) => {
+                let client = client_of(&other);
+                assert!(!pipe::is_the_users(&client), "{}", security_of(&client));
+                assert!(!pipe::served_by_this_user(&client));
+            }
+            // `ERROR_INVALID_OWNER`.
+            Err(refused) => assert_eq!(refused.raw_os_error(), Some(1307), "{refused}"),
+        }
+    }
+
+    /// A pipe the user's process made at low integrity (a sandboxed
+    /// program's, which owns what it makes as the user) is not the
+    /// user's: labelled low, as Windows labels what such a process makes,
+    /// it is refused though its owner and its server are the user's. One
+    /// labelled medium, as a label left out says, is the user's.
+    #[test]
+    fn a_pipe_labelled_low_is_not_the_user_s() {
+        use windows_sys::Win32::Security::LABEL_SECURITY_INFORMATION;
+        if skwir_core::system::under_wine("a pipe's integrity label (it keeps none)") {
             return;
+        }
+        let sid = user_sid().expect("the user's SID");
+        let made = |name: &str, label: &str| {
+            let name = std::ffi::OsString::from(format!(
+                r"\\.\pipe\skwir-label-test-{name}-{}",
+                std::process::id()
+            ));
+            let descriptor =
+                pipe::Private::of(&format!("O:{sid}D:P(A;;GA;;;{sid})S:(ML;;NW;;;{label})"))
+                    .unwrap();
+            let server = pipe::instance_as(&name, true, descriptor).expect("a labelled pipe");
+            (server, client_of(&name))
         };
-        let client = client_of(&other);
-        assert!(
-            !pipe::owned_by_this_user(&client),
-            "{}",
-            security_of(&client)
-        );
+        let (_low, client) = made("low", "LW");
+        let label = security_as(&client, LABEL_SECURITY_INFORMATION);
+        assert!(label.contains("ML;;NW;;;LW"), "{label}");
+        assert!(!pipe::is_the_users(&client));
         assert!(!pipe::served_by_this_user(&client));
+        let (_medium, client) = made("medium", "ME");
+        assert!(pipe::is_the_users(&client));
+        assert!(pipe::served_by_this_user(&client));
     }
 
     /// BitLocker's two answers for a drive locked; any other failure (an
