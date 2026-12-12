@@ -159,8 +159,8 @@ impl Places {
     /// each one's device). Each system's own: on Linux the XDG cache and
     /// freedesktop's home trash; on a Mac the user's `Library/Caches`, the
     /// XDG cache the tools there keep too (`~/.cache`), and the home
-    /// `.Trash`; on Windows the temporary folder the system names
-    /// (`%TEMP%`). A volume's trash is known by its name and place
+    /// `.Trash`; on Windows the temporary folder `%TMP%` or `%TEMP%`
+    /// names ([`temporary_folder`]). A volume's trash is known by its name and place
     /// ([`Places::of`]).
     /// Canonical as the walk's paths are (`os_path::canonical`: on
     /// Windows without the `\\?\` the system puts before it).
@@ -181,7 +181,7 @@ impl Places {
         );
         #[cfg(windows)]
         let (caches, trashes): (Vec<Option<PathBuf>>, Vec<Option<PathBuf>>) =
-            (vec![Some(std::env::temp_dir())], Vec::new());
+            (vec![temporary_folder()], Vec::new());
         let mut seen = std::collections::HashSet::new();
         let mut read = |places: Vec<Option<PathBuf>>| -> Vec<PathBuf> {
             places
@@ -223,6 +223,42 @@ impl Places {
             None
         }
     }
+}
+
+/// The temporary folder the system names, where it is a folder of its
+/// own. Std's `temp_dir` (`GetTempPath2W`) takes `%TMP%`, else `%TEMP%`,
+/// else the user's folder, else the Windows folder, and checks none of
+/// them: started with neither variable (an environment cleared by what
+/// started Skwir), the whole home folder would be marked a cache. Taken
+/// only where `%TMP%` or `%TEMP%` names it, and never the home folder, a
+/// drive's top or the Windows folder (`%SystemRoot%`), whatever names it
+/// ([`of_its_own`]). Canonical, as the walk's paths are.
+#[cfg(windows)]
+fn temporary_folder() -> Option<PathBuf> {
+    let named = ["TMP", "TEMP"]
+        .into_iter()
+        .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()));
+    if !named {
+        return None;
+    }
+    let canonical = |path: PathBuf| skwir_core::os_path::canonical(&path).ok();
+    let temp = canonical(std::env::temp_dir())?;
+    let never: Vec<PathBuf> = [
+        skwir_core::os_path::home(),
+        std::env::var_os("SystemRoot").map(PathBuf::from),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(canonical)
+    .collect();
+    of_its_own(&temp, &never).then_some(temp)
+}
+
+/// Whether `folder` is a folder of its own: neither a volume's top, which
+/// holds every folder there, nor one of `never`.
+#[cfg(any(windows, test))]
+fn of_its_own(folder: &Path, never: &[PathBuf]) -> bool {
+    folder.parent().is_some() && !never.iter().any(|other| other == folder)
 }
 
 /// Whether the folder at `path` is the user's trash on a volume: named as
@@ -328,6 +364,20 @@ mod tests {
         assert!(is_recycle_bin(OsStr::new("RECYCLER")));
         assert!(!is_recycle_bin(OsStr::new("Recycle Bin")));
         assert!(!is_recycle_bin(OsStr::new("$RECYCLE.BIN.old")));
+    }
+
+    /// A temporary folder is a cache only where it is one of its own:
+    /// never a drive's top, the home folder or the Windows folder, the
+    /// last two what Windows names where neither `%TMP%` nor `%TEMP%` is
+    /// set.
+    #[test]
+    fn a_temporary_folder_is_a_cache_only_of_its_own() {
+        let home = Path::new("/users/a user");
+        let never = [home.to_path_buf(), PathBuf::from("/windows")];
+        assert!(of_its_own(&home.join("temp"), &never));
+        assert!(!of_its_own(home, &never));
+        assert!(!of_its_own(Path::new("/windows"), &never));
+        assert!(!of_its_own(Path::new("/"), &never));
     }
 
     /// On Windows the temporary folder is a cache, and each volume's
