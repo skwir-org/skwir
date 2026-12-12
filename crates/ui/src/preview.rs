@@ -1308,6 +1308,9 @@ pub(crate) enum PreviewPhase {
 struct FieldRows {
     /// Fields read on demand (a picture's place).
     fields: Vec<crate::properties::Row>,
+    /// Fields read on demand that join a group of Properties' own (where
+    /// a download came from, on Windows).
+    joined: Vec<crate::properties::SourceRow>,
     /// What the system adds to the mode, and the flags it keeps.
     access: Vec<crate::properties::Row>,
     /// What it takes on its drive, beside its size.
@@ -1636,6 +1639,9 @@ pub struct PreviewState {
     /// `skwir_core::fields`), for the entry of `properties_at`: read on a
     /// worker, arriving with the generation they were asked at.
     pub fields: Vec<crate::properties::Row>,
+    /// Fields read with `fields` that join a group of Properties' own:
+    /// where a download came from, as Windows' mark says (Source).
+    pub fields_joined: Vec<crate::properties::SourceRow>,
     fields_generation: u64,
     /// What the system adds to the file's mode (ACLs, capabilities) and
     /// the flags it keeps, read with `fields`, shown under Permissions.
@@ -2011,6 +2017,7 @@ impl Default for PreviewState {
             stand_in_tx,
             stand_in_rx,
             fields: Vec::new(),
+            fields_joined: Vec::new(),
             fields_generation: 0,
             access: Vec::new(),
             general: Vec::new(),
@@ -4496,6 +4503,7 @@ impl Shell {
         while let Ok((generation, read)) = self.preview.fields_rx.try_recv() {
             if generation == self.preview.fields_generation {
                 self.preview.fields = read.fields;
+                self.preview.fields_joined = read.joined;
                 self.preview.access = read.access;
                 self.preview.general = read.general;
                 self.preview.volume = read.volume;
@@ -6853,6 +6861,7 @@ impl Shell {
         self.preview.fields_generation += 1;
         if another {
             self.preview.fields.clear();
+            self.preview.fields_joined.clear();
             self.preview.access.clear();
             // What every reading answers keeps its place, labelled and empty,
             // until it does: the room a file takes, after its size, and the
@@ -6926,19 +6935,37 @@ impl Shell {
                 let volume = (!here)
                     .then(|| VolumeFacts::kept(&volumes, device, &path).group(&app))
                     .flatten();
-                let rows: Vec<crate::properties::Row> = shown
-                    .into_iter()
-                    .filter_map(|(key, label)| {
-                        let value = fields.get(key, &path, &cancel)?;
-                        let said = fields.said(key, &name, &value)?;
-                        Some(crate::properties::Row {
-                            source: fields.credit(key, &name).map(Into::into),
-                            ..crate::properties::Row::new(label.say(), said.say())
-                        })
-                    })
-                    .collect();
+                let mut rows = Vec::new();
+                let mut joined = Vec::new();
+                for (key, label) in shown {
+                    let Some(value) = fields.get(key, &path, &cancel) else {
+                        continue;
+                    };
+                    // Where a download came from: drawn as when the file's
+                    // attributes say it, with the way back there.
+                    if let Some(row) = value
+                        .as_str()
+                        .and_then(|url| crate::properties::download_row(key, url.to_owned()))
+                    {
+                        joined.push(crate::properties::SourceRow {
+                            group: crate::properties::group_keys::SOURCE.into(),
+                            heading: None,
+                            folded: false,
+                            row,
+                        });
+                        continue;
+                    }
+                    let Some(said) = fields.said(key, &name, &value) else {
+                        continue;
+                    };
+                    rows.push(crate::properties::Row {
+                        source: fields.credit(key, &name).map(Into::into),
+                        ..crate::properties::Row::new(label.say(), said.say())
+                    });
+                }
                 let read = FieldRows {
                     fields: rows,
+                    joined,
                     access,
                     general,
                     volume,

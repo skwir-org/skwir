@@ -281,3 +281,6 @@ tags_untag_description = Tirar a etiqueta que um local de etiqueta mostra (a do 
 
 # draft
 tags_xdg_limits = uma vírgula numa etiqueta, ou a cor de uma etiqueta
+
+# draft
+tags_zone_origin = Transferido de

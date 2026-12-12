@@ -30,6 +30,8 @@ pub mod location;
 mod sidebar;
 mod vocabulary;
 pub mod xdg;
+#[cfg(any(windows, test))]
+mod zone;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -920,6 +922,10 @@ impl Plugin for TagsPlugin {
             previous.cancel();
         }
         let vocabulary = Vocabulary::new(Some(app.cache.namespace(ID)), app, lifetime.clone());
+        // Where a download came from, on Windows: read when Properties
+        // asks (`zone`).
+        #[cfg(windows)]
+        app.fields.register(ID, Arc::new(zone::Downloaded));
         app.settings.declare(
             SettingSpec::integer(
                 index::LIMIT_SETTING,

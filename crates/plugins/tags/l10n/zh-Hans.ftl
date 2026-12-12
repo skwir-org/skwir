@@ -734,3 +734,9 @@ tags_with_sub_tags = 包括子标签
 
 # draft
 tags_xdg_limits = 标签中的逗号，或标签的颜色
+
+# draft
+tags_zone_origin = 下载来源
+
+# draft
+tags_zone_referrer = 来源网页

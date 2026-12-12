@@ -695,72 +695,10 @@ fn notes_groups(entry: &Entry, path: &std::path::Path, noting: Noting<'_>) -> [O
         },
         Invocation::with_args("ui.ask", &ask),
     );
-    // A URL is opened only when asked, in the browser: skwir fetches
-    // nothing a file names (ADR-020).
-    let link = |(label, lead, what): (Words, Lead, Words), url: String| {
-        let row = Row::new(label.say(), url.clone())
-            .gist(host_of(&url).to_owned())
-            .led(lead);
-        let row = if url.starts_with("https://") || url.starts_with("http://") {
-            row.action(
-                &words!(
-                    properties_open_link = "Open",
-                    note = "A link after a web address in Properties: open it in the browser."
-                ),
-                Invocation::with_args("ui.open_url", &serde_json::json!({ "url": url })),
-            )
-        } else {
-            row
-        };
-        // What it copied as words' data, said where the toast is drawn.
-        row.action(
-            &words!(
-                properties_copy_link = "Copy",
-                note = "A link after a web address in Properties: copy it."
-            ),
-            Invocation::with_args(
-                "ui.copy_text",
-                &serde_json::json!({ "text": url, "what": what.to_data() }),
-            ),
-        )
-    };
-    let source = [
-        text(keys::ORIGIN).map(|url| {
-            link(
-                (
-                    words!(
-                        properties_downloaded_from = "Downloaded from",
-                        note = "A row's label in Properties: the web address a file was downloaded from."
-                    ),
-                    Lead::DownloadedFrom,
-                    words!(
-                        properties_downloaded_from_what = "downloaded from",
-                        note = "What was copied, inside a sentence (Copied downloaded from): the web address a file was downloaded from."
-                    ),
-                ),
-                url,
-            )
-        }),
-        text(keys::REFERRER).map(|url| {
-            link(
-                (
-                    words!(
-                        properties_found_on = "Found on",
-                        note = "A row's label in Properties: the web page that led to a file's download."
-                    ),
-                    Lead::FoundOn,
-                    words!(
-                        properties_found_on_what = "found on",
-                        note = "What was copied, inside a sentence (Copied found on): the web page that led to a file's download."
-                    ),
-                ),
-                url,
-            )
-        }),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
+    let source = [keys::ORIGIN, keys::REFERRER]
+        .into_iter()
+        .filter_map(|key| download_row(key, text(key)?))
+        .collect::<Vec<_>>();
     // The stores the field names by id, said by their titles.
     let titles = |key| match meta.value(key) {
         Some(Value::List(items)) => {
@@ -806,6 +744,104 @@ fn notes_groups(entry: &Entry, path: &std::path::Path, noting: Noting<'_>) -> [O
         group(group_keys::NOTES, rows),
         group(group_keys::SOURCE, source),
     ]
+}
+
+/// What plugins say, joined to Properties' groups: in the group each
+/// names (by its key, `Group::key`), or one of its own before the
+/// drive's, folded as the source ships it. A field read on demand joins
+/// its group the same way, unless the file's notes said the same already
+/// (a download's address, which a `._` file may carry on Windows too).
+fn joined(mut groups: Vec<Group>, preview: &crate::preview::PreviewState) -> Vec<Group> {
+    let fields: Vec<&SourceRow> = preview
+        .fields_joined
+        .iter()
+        .filter(|field| {
+            groups.iter().all(|group| {
+                group.key != field.group || group.rows.iter().all(|row| row.lead != field.row.lead)
+            })
+        })
+        .collect();
+    for source in preview.plugin_rows.iter().chain(fields) {
+        if let Some(group) = groups.iter_mut().find(|g| g.key == source.group) {
+            group.rows.push(source.row.clone());
+        } else {
+            let at = groups
+                .iter()
+                .position(|g| g.key.as_ref() == group_keys::VOLUME)
+                .unwrap_or(groups.len());
+            groups.insert(
+                at,
+                Group {
+                    folded: source.folded,
+                    ..Group::headed(
+                        source.group.clone(),
+                        source.heading.as_ref(),
+                        vec![source.row.clone()],
+                    )
+                },
+            );
+        }
+    }
+    groups
+}
+
+/// The row of where a download came from (`keys::ORIGIN`, the file's
+/// address) or the page that led to it (`keys::REFERRER`), with the way
+/// back there: kept in the file's attributes (`notes_groups`), or in the
+/// mark Windows reads when asked (a field). `None` for another key.
+pub fn download_row(key: &str, url: String) -> Option<Row> {
+    let (label, lead, what) = match key {
+        keys::ORIGIN => (
+            words!(
+                properties_downloaded_from = "Downloaded from",
+                note = "A row's label in Properties: the web address a file was downloaded from."
+            ),
+            Lead::DownloadedFrom,
+            words!(
+                properties_downloaded_from_what = "downloaded from",
+                note = "What was copied, inside a sentence (Copied downloaded from): the web address a file was downloaded from."
+            ),
+        ),
+        keys::REFERRER => (
+            words!(
+                properties_found_on = "Found on",
+                note = "A row's label in Properties: the web page that led to a file's download."
+            ),
+            Lead::FoundOn,
+            words!(
+                properties_found_on_what = "found on",
+                note = "What was copied, inside a sentence (Copied found on): the web page that led to a file's download."
+            ),
+        ),
+        _ => return None,
+    };
+    let row = Row::new(label.say(), url.clone())
+        .gist(host_of(&url).to_owned())
+        .led(lead);
+    // A URL is opened only when asked, in the browser: skwir fetches
+    // nothing a file names (ADR-020).
+    let row = if url.starts_with("https://") || url.starts_with("http://") {
+        row.action(
+            &words!(
+                properties_open_link = "Open",
+                note = "A link after a web address in Properties: open it in the browser."
+            ),
+            Invocation::with_args("ui.open_url", &serde_json::json!({ "url": url })),
+        )
+    } else {
+        row
+    };
+    // What it copied as words' data, said where the toast is drawn.
+    Some(row.action(
+        &words!(
+            properties_copy_link = "Copy",
+            note = "A link after a web address in Properties: copy it."
+        ),
+        Invocation::with_args(
+            "ui.copy_text",
+            &serde_json::json!({ "text": url, "what": what.to_data() }),
+        ),
+    ))
 }
 
 /// What Properties says of a file's notes, while a store keeps some: the
@@ -2821,30 +2857,7 @@ pub fn render(
         })
         .filter(|group| !group.rows.is_empty())
         .collect::<Vec<_>>();
-    // What plugins say: in the group each names (by its key, `Group::key`),
-    // or one of its own before the drive's, folded as the source ships it.
-    let mut groups = groups;
-    for source in &preview.plugin_rows {
-        if let Some(group) = groups.iter_mut().find(|g| g.key == source.group) {
-            group.rows.push(source.row.clone());
-        } else {
-            let at = groups
-                .iter()
-                .position(|g| g.key.as_ref() == group_keys::VOLUME)
-                .unwrap_or(groups.len());
-            groups.insert(
-                at,
-                Group {
-                    folded: source.folded,
-                    ..Group::headed(
-                        source.group.clone(),
-                        source.heading.as_ref(),
-                        vec![source.row.clone()],
-                    )
-                },
-            );
-        }
-    }
+    let mut groups = joined(groups, preview);
     // What else the file says of itself, last: how many rows it has is
     // known only once read, and below it nothing moves.
     groups.extend(content_group(shell));
@@ -3833,6 +3846,43 @@ mod tests {
         );
         let back: Folds = serde_json::from_value(serde_json::json!({ "Volume": false })).unwrap();
         assert!(!back.folded("Volume", true) && back.folded("A source's", true));
+    }
+
+    /// Where a download came from, read when asked (Windows' mark): in
+    /// Source, as the file's attributes put it, with the way back there;
+    /// said once where the notes said it already.
+    #[test]
+    fn a_downloads_address_read_on_demand_joins_source() {
+        let mut preview = crate::preview::PreviewState::default();
+        let url = "https://example.org/l'été.zip";
+        preview.fields_joined = vec![SourceRow {
+            group: group_keys::SOURCE.into(),
+            heading: None,
+            folded: false,
+            row: download_row(keys::ORIGIN, url.to_owned()).unwrap(),
+        }];
+        assert!(download_row(keys::COMMENT, url.to_owned()).is_none());
+        let general = || Group::new(group_keys::GENERAL, vec![Row::new("Size", "1 B")]);
+        let groups = joined(vec![general()], &preview);
+        let source = groups
+            .iter()
+            .find(|group| group.key.as_ref() == group_keys::SOURCE)
+            .expect("a group of its own");
+        assert_eq!(source.title.as_ref(), "Source");
+        assert_eq!(source.rows.len(), 1);
+        assert_eq!(source.rows[0].value.as_ref(), url);
+        assert_eq!(source.rows[0].lead, Some(Lead::DownloadedFrom));
+        assert_eq!(source.rows[0].actions.len(), 2, "Open and Copy");
+        let noted = Group::new(
+            group_keys::SOURCE,
+            vec![download_row(keys::ORIGIN, url.to_owned()).unwrap()],
+        );
+        let groups = joined(vec![general(), noted], &preview);
+        let source = groups
+            .iter()
+            .find(|group| group.key.as_ref() == group_keys::SOURCE)
+            .unwrap();
+        assert_eq!(source.rows.len(), 1, "said once");
     }
 
     #[test]

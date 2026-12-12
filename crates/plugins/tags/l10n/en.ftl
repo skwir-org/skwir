@@ -701,3 +701,9 @@ tags_with_sub_tags = With sub-tags
 
 # What the desktop's attributes cannot hold that other places notes are kept can, placed after "What it cannot hold:" in its settings (app_notes_read_limits).
 tags_xdg_limits = a comma in a tag, or a tag's color
+
+# A field's label on Windows: the web address a file was downloaded from, as the browser marked it.
+tags_zone_origin = Downloaded from
+
+# A field's label on Windows: the web page that led to a file's download, as the browser marked it.
+tags_zone_referrer = Found on

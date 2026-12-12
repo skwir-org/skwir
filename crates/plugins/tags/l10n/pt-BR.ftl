@@ -806,3 +806,9 @@ tags_with_sub_tags = Com subetiquetas
 
 # draft
 tags_xdg_limits = uma vírgula em uma etiqueta, ou a cor de uma etiqueta
+
+# draft
+tags_zone_origin = Baixado de
+
+# draft
+tags_zone_referrer = Encontrado em
