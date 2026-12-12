@@ -4727,6 +4727,7 @@ impl super::Effect for RestorePart {
             path: self.path.clone(),
             to: src,
             made: folders.into_iter().map(|(dir, _)| PathArg(dir)).collect(),
+            item,
             info_text,
             companions: returned,
         })))
@@ -4748,6 +4749,13 @@ pub struct ReturnPart {
     pub to: PathBuf,
     /// The folders the restore made, outermost first.
     pub made: Vec<PathArg>,
+    /// It was an item of the trash, not inside a trashed folder: what is
+    /// beside it is no companion to take along (its own were items of
+    /// their own, `companions`). A Mac's item has no record to say so
+    /// (`info_text`); a plan written before this was known says it by its
+    /// record alone (`is_item`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub item: bool,
     /// What the trash said of it, when it was an item of the trash (not
     /// inside a trashed folder): its record, written again.
     #[serde(
@@ -4787,8 +4795,12 @@ impl ReturnPart {
             .collect()
     }
 
+    fn is_item(&self) -> bool {
+        self.item || self.info_text.is_some()
+    }
+
     fn put_back(&self, ctx: &StepContext) -> anyhow::Result<()> {
-        let companions = if self.info_text.is_some() {
+        let companions = if self.is_item() {
             Vec::new()
         } else {
             along(ctx, &self.path, &self.to)
@@ -4839,7 +4851,7 @@ impl super::Effect for ReturnPart {
                 note = "Why a file restored from a trashed folder is not put back in it: that folder left the trash."
             ));
         }
-        if self.info_text.is_some() {
+        if self.is_item() {
             return pending(true);
         }
         along_conflict(ctx, &along(ctx, &self.path, &self.to)).unwrap_or(pending(true))
@@ -6685,6 +6697,90 @@ mod tests {
         std::fs::write(folder.join("b.txt"), "mine").unwrap();
         assert!(matches!(redo.check(&ctx), StepStatus::Conflict { .. }));
         assert!(matches!(whole.check(&ctx), StepStatus::Conflict { .. }));
+    }
+
+    /// What `along` takes and the tests' companions say, in a folder of
+    /// its own under the tests' (`Rules`: `._name`, `.notes/name.note`).
+    #[cfg(unix)]
+    fn beside_rules() -> (tempfile::TempDir, StepContext) {
+        let base = dirs::home_dir().unwrap().join(".cache/skwir-tests");
+        std::fs::create_dir_all(&base).unwrap();
+        let tmp = tempfile::tempdir_in(base).unwrap();
+        let companions = crate::companions::Companions::default();
+        companions.register("test", std::sync::Arc::new(crate::companions::tests::Rules));
+        let ctx = StepContext::detached().with_companions(std::sync::Arc::new(companions));
+        (tmp, ctx)
+    }
+
+    /// An item of the trash put back there takes nothing beside it: its
+    /// own companions are items of their own (`companions`), and what is
+    /// beside it now is another file's. Said by `item`: a Mac's item has
+    /// no record that would say it.
+    #[cfg(unix)]
+    #[test]
+    fn an_item_put_back_in_the_trash_takes_nothing_beside_it() {
+        let (tmp, ctx) = beside_rules();
+        let (trash, docs) = (tmp.path().join("trash"), tmp.path().join("docs"));
+        std::fs::create_dir_all(docs.join(".notes")).unwrap();
+        std::fs::create_dir(&trash).unwrap();
+        std::fs::write(docs.join("it's a.txt"), "a").unwrap();
+        std::fs::write(docs.join("._it's a.txt"), "beside").unwrap();
+        std::fs::write(docs.join(".notes/it's a.txt.note"), "mine").unwrap();
+        let back = ReturnPart {
+            path: docs.join("it's a.txt"),
+            to: trash.join("it's a.txt"),
+            made: Vec::new(),
+            item: true,
+            info_text: None,
+            companions: Vec::new(),
+        };
+        assert_eq!(back.check(&ctx), StepStatus::Pending { reversible: true });
+        back.apply(&ctx).unwrap();
+        assert!(trash.join("it's a.txt").exists());
+        assert_eq!(std::fs::read(docs.join("._it's a.txt")).unwrap(), b"beside");
+        assert_eq!(
+            std::fs::read(docs.join(".notes/it's a.txt.note")).unwrap(),
+            b"mine"
+        );
+        assert!(!trash.join(".notes").exists());
+        // A plan written before it was said: no item, as its record says.
+        let old: ReturnPart = serde_json::from_value(serde_json::json!({
+            "path": "/d/a", "to": "/t/a", "made": []
+        }))
+        .unwrap();
+        assert!(!old.is_item());
+    }
+
+    /// An item of a Mac's trash restored, then put back undone, leaves
+    /// there what was written beside it since.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_macs_item_put_back_undone_leaves_what_is_beside_it() {
+        use std::os::unix::fs::MetadataExt as _;
+        let (tmp, ctx) = beside_rules();
+        let volume = tmp.path().join("volume");
+        std::fs::create_dir_all(volume.join("docs/.notes")).unwrap();
+        let uid = std::fs::metadata(&volume).unwrap().uid();
+        let trash = volume.join(".Trashes").join(uid.to_string());
+        std::fs::create_dir_all(&trash).unwrap();
+        std::fs::write(trash.join("it's a.txt"), "a").unwrap();
+        let docs = volume.join("docs");
+        let part = RestorePart {
+            entry: EntryRef::from_path(trash.join("it's a.txt")).unwrap(),
+            path: docs.join("it's a.txt"),
+        };
+        assert_eq!(part.check(&ctx), StepStatus::Pending { reversible: true });
+        let undo = part.apply(&ctx).unwrap().unwrap();
+        assert!(docs.join("it's a.txt").exists());
+        std::fs::write(docs.join(".notes/it's a.txt.note"), "mine").unwrap();
+        assert_eq!(undo.check(&ctx), StepStatus::Pending { reversible: true });
+        undo.apply(&ctx).unwrap();
+        assert!(trash.join("it's a.txt").exists());
+        assert_eq!(
+            std::fs::read(docs.join(".notes/it's a.txt.note")).unwrap(),
+            b"mine"
+        );
+        assert!(!trash.join(".notes").exists());
     }
 
     /// An item of the trash moved elsewhere leaves the trash with what it
