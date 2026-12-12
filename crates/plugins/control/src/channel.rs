@@ -202,35 +202,70 @@ mod imp {
     }
 
     /// Listen at `address`. `None` when another skwir of the user's has
-    /// the pipe; refused when another account made it first.
+    /// the pipe; refused when another account made it first. A pipe gone
+    /// between the two questions (the other skwir quit) is made again.
     pub fn listen(address: &Address) -> anyhow::Result<Option<Listener>> {
         let name = address.0.clone().into_os_string();
-        match instance(&name, true) {
-            Ok(next) => Ok(Some(Listener { name, next })),
-            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
-                if held_by_this_user(&name) {
-                    Ok(None)
-                } else {
-                    Err(NotTheUsers.into())
+        let mut again = true;
+        loop {
+            match instance(&name, true) {
+                Ok(next) => return Ok(Some(Listener { name, next })),
+                Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                    match holder(&name) {
+                        Holder::User => return Ok(None),
+                        Holder::Gone if again => again = false,
+                        Holder::Gone | Holder::Other => return Err(NotTheUsers.into()),
+                    }
                 }
+                Err(error) => return Err(error.into()),
             }
-            Err(error) => Err(error.into()),
         }
     }
 
-    /// Whether the pipe `name`, which is there, is served by the user's
-    /// own process: opened as a client to ask, which the window serving
-    /// it takes for a client gone at once. One busy is serving clients,
-    /// taken for a skwir's (its clients ask whose it is all the same).
-    fn held_by_this_user(name: &OsStr) -> bool {
-        match ClientOptions::new().open(name) {
-            Ok(pipe) => served_by_this_user(&pipe),
-            Err(error) => error.raw_os_error() == Some(PIPE_BUSY),
+    /// Who holds a pipe that was there a moment ago.
+    enum Holder {
+        /// A process of the user's serves it: another skwir's window.
+        User,
+        /// Another account: it served, refused or kept busy.
+        Other,
+        /// Nobody any more.
+        Gone,
+    }
+
+    /// Who holds the pipe `name`: opened as a client to ask, which the
+    /// window serving it takes for a client gone at once. Busy, it is
+    /// asked again: a window that listens has its next instance ready
+    /// but for a moment after each client, so one busy for
+    /// [`PROBE_PATIENCE`] is no window's. Refused, it is another
+    /// account's: the user's own lets the user in.
+    fn holder(name: &OsStr) -> Holder {
+        let deadline = std::time::Instant::now() + PROBE_PATIENCE;
+        loop {
+            match ClientOptions::new().open(name) {
+                Ok(pipe) if served_by_this_user(&pipe) => return Holder::User,
+                Err(error)
+                    if error.raw_os_error() == Some(PIPE_BUSY)
+                        && std::time::Instant::now() < deadline =>
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                Err(error) if error.raw_os_error() == Some(NOT_FOUND) => return Holder::Gone,
+                // Served by another account, refused, or kept busy.
+                _ => return Holder::Other,
+            }
         }
     }
 
+    /// Windows' `ERROR_FILE_NOT_FOUND`: no pipe of the name.
+    const NOT_FOUND: i32 = 2;
+    /// Windows' `ERROR_ACCESS_DENIED`: the pipe's DACL keeps the user out.
+    const ACCESS_DENIED: i32 = 5;
     /// Windows' `ERROR_PIPE_BUSY`: every instance of the pipe is taken.
     const PIPE_BUSY: i32 = 231;
+    /// How long a skwir starting asks again whose a busy pipe is: a
+    /// window's is free again within a moment. Short: turning Agents and
+    /// scripts off waits for the thread that asks.
+    const PROBE_PATIENCE: std::time::Duration = std::time::Duration::from_millis(500);
     /// How long a client waits for an instance of a busy pipe: the window
     /// makes the next one as soon as it took a client (`accept`).
     const BUSY_PATIENCE: std::time::Duration = std::time::Duration::from_secs(5);
@@ -239,13 +274,18 @@ mod imp {
     /// again shortly, as tokio's documentation has it, never taken for
     /// one that does not listen. Opened so that its server may know who
     /// the client is, never act as it (tokio's default), and nothing said
-    /// on it unless the user's own process serves it.
+    /// on it unless it is the user's and the user's own process serves
+    /// it. One whose DACL keeps the user out is another account's: the
+    /// user's own lets the user in.
     pub async fn connect(address: &Address) -> anyhow::Result<NamedPipeClient> {
         let deadline = tokio::time::Instant::now() + BUSY_PATIENCE;
         loop {
             match ClientOptions::new().open(address.0.as_os_str()) {
                 Ok(client) if served_by_this_user(&client) => return Ok(client),
                 Ok(_) => return Err(NotTheUsers.into()),
+                Err(error) if error.raw_os_error() == Some(ACCESS_DENIED) => {
+                    return Err(NotTheUsers.into());
+                }
                 Err(error)
                     if error.raw_os_error() == Some(PIPE_BUSY)
                         && tokio::time::Instant::now() < deadline =>
@@ -292,6 +332,77 @@ mod tests {
                 return;
             }
             assert!(listen(&address).unwrap().is_none(), "taken by the user's");
+        });
+    }
+
+    fn runtime() -> tokio::runtime::Runtime {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+    }
+
+    /// A pipe of `address` made with the descriptor `sddl` writes, as
+    /// another account's would be: the pipe's first, its other options
+    /// the window's.
+    // tokio takes the security attributes as a raw pointer.
+    #[allow(unsafe_code)]
+    fn made_as(address: &Address, sddl: &str) -> tokio::net::windows::named_pipe::NamedPipeServer {
+        let mut descriptor = skwir_platform::windows::pipe::Private::of(sddl).unwrap();
+        // SAFETY: the attributes `descriptor` holds, alive and in place
+        // for the call.
+        unsafe {
+            tokio::net::windows::named_pipe::ServerOptions::new()
+                .first_pipe_instance(true)
+                .reject_remote_clients(true)
+                .create_with_security_attributes_raw(&address.0, descriptor.attributes())
+        }
+        .unwrap()
+    }
+
+    /// A pipe whose DACL keeps the user out is another account's: a
+    /// client is refused, never told no window listens, which `skwir
+    /// cmd` would take to run the command without the window.
+    #[test]
+    fn a_pipe_that_keeps_the_user_out_is_another_account_s() {
+        runtime().block_on(async {
+            let address = test_address("denied");
+            let sid = skwir_platform::windows::user_sid().unwrap();
+            let _theirs = made_as(&address, &format!("O:{sid}D:P"));
+            if std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&address.0)
+                .is_ok()
+            {
+                eprintln!("skipped: this system lets a pipe's DACL keep no one out");
+                return;
+            }
+            let refused = connect(&address).await.unwrap_err();
+            assert!(refused.is::<NotTheUsers>(), "{refused:#}");
+        });
+    }
+
+    /// A pipe kept busy is no window's, which has its next instance ready
+    /// but for a moment: a skwir starting is refused there, never takes it
+    /// for one of the user's that listens.
+    #[test]
+    fn a_pipe_kept_busy_is_not_taken_for_a_window() {
+        if skwir_core::system::under_wine("FILE_FLAG_FIRST_PIPE_INSTANCE") {
+            return;
+        }
+        runtime().block_on(async {
+            let address = test_address("busy");
+            let sid = skwir_platform::windows::user_sid().unwrap();
+            let _theirs = made_as(&address, &format!("O:{sid}D:P(A;;GA;;;{sid})"));
+            // Its one instance taken: busy.
+            let _held = tokio::net::windows::named_pipe::ClientOptions::new()
+                .open(&address.0)
+                .unwrap();
+            match listen(&address) {
+                Err(refused) => assert!(refused.is::<NotTheUsers>(), "{refused:#}"),
+                Ok(listening) => panic!("taken: {}", listening.is_some()),
+            }
         });
     }
 }
