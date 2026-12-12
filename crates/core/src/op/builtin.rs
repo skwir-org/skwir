@@ -4002,13 +4002,22 @@ pub struct Untrashed {
     #[serde(with = "crate::os_path::bytes")]
     #[schemars(with = "String")]
     pub info_text: Vec<u8>,
+    /// On a Mac, where its trash said it came from (Skwir's mark or
+    /// Finder's record), which its mark says again once it is back: not
+    /// where it went. `None` in a plan written before it was kept, put
+    /// back then without a mark (nothing says it rather than another
+    /// place).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<PathArg>,
 }
 
 impl Untrashed {
-    /// Take the item of the trash whose `.trashinfo` is `info` out to `to`
-    /// (into a companions' folder made where needed, `.ts`), what the
-    /// trash said of it with it.
-    fn take(ctx: &StepContext, info: &Path, to: &Path) -> anyhow::Result<Self> {
+    /// Take the item of the trash `found` (its `.trashinfo`, a Mac's item
+    /// itself) out to `to` (into a companions' folder made where needed,
+    /// `.ts`), what the trash said of it with it.
+    fn take(ctx: &StepContext, found: &trash::TrashItem, to: &Path) -> anyhow::Result<Self> {
+        let info = record_of_listed(found);
+        let info = info.as_path();
         let item = item_of_record(info).ok_or_else(|| anyhow::Error::new(no_record(info)))?;
         let info_text = if item == info {
             Vec::new()
@@ -4028,6 +4037,7 @@ impl Untrashed {
             path: to.to_path_buf(),
             info: PathArg::from(info),
             info_text,
+            origin: (item == info).then(|| PathArg(found.original_path())),
         })
     }
 
@@ -4054,8 +4064,10 @@ impl Untrashed {
                 return Ok(());
             }
             move_entry(ctx, &self.path, &item, &[])?;
-            if item == *self.info {
-                super::mac_trash::mark_item(&item, &self.path);
+            if item == *self.info
+                && let Some(origin) = &self.origin
+            {
+                super::mac_trash::mark_item(&item, origin);
             }
         }
         if !self.info.exists() {
@@ -4356,7 +4368,7 @@ impl super::Effect for Restore {
             ctx.trash_taken(info);
             let mut unmerge = merge_restore(ctx, &item, info, &self.path)?;
             for (n, found) in with {
-                if let Ok(back) = Untrashed::take(ctx, &record_of_listed(&found), &places[n]) {
+                if let Ok(back) = Untrashed::take(ctx, &found, &places[n]) {
                     unmerge.companions.push(back);
                 }
             }
@@ -4815,6 +4827,13 @@ impl super::Effect for RestorePart {
         } else {
             None
         };
+        // A Mac's item: where its trash says it came from, before it leaves,
+        // for its mark to say again if it is put back.
+        let origin = if item && inside.info.is_none() {
+            trashed_from(ctx, &inside.item).map(|(original, _)| PathArg(original))
+        } else {
+            None
+        };
         let folders = self.folders(&src, inside.inner.components().count());
         let undo_folders = |made: &[(PathBuf, Option<PathBuf>)]| {
             for (dir, _) in made.iter().rev() {
@@ -4851,7 +4870,7 @@ impl super::Effect for RestorePart {
         }
         let mut returned = Vec::new();
         for (n, found) in with {
-            if let Ok(back) = Untrashed::take(ctx, &record_of_listed(&found), &places[n]) {
+            if let Ok(back) = Untrashed::take(ctx, &found, &places[n]) {
                 returned.push(back);
             }
         }
@@ -4867,6 +4886,7 @@ impl super::Effect for RestorePart {
             item,
             info_text,
             companions: returned,
+            origin,
         })))
     }
 }
@@ -4905,6 +4925,12 @@ pub struct ReturnPart {
     /// The companions trashed with it that went beside it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub companions: Vec<Untrashed>,
+    /// A Mac's item: where its trash said it came from (Skwir's mark or
+    /// Finder's record), which its mark says again once it is back, not
+    /// where it went. `None` where nothing said, and in a plan written
+    /// before it was kept: put back then without a mark.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<PathArg>,
 }
 
 impl super::Kind for ReturnPart {
@@ -4950,8 +4976,10 @@ impl ReturnPart {
             std::fs::write(&info, text).with_context(|| record_unwritten(&info))?;
         }
         // Back in a Mac's trash, it says again where it came from.
-        if super::mac_trash::is_item(&self.to) {
-            super::mac_trash::mark_item(&self.to, &self.path);
+        if let Some(origin) = &self.origin
+            && super::mac_trash::is_item(&self.to)
+        {
+            super::mac_trash::mark_item(&self.to, origin);
         }
         for companion in &self.companions {
             companion.put_back(ctx)?;
@@ -6027,6 +6055,7 @@ mod tests {
                 path: tmp.path().join("docs/._old  folder"),
                 info: PathArg(trash.join("info/._old  folder.trashinfo")),
                 info_text: said,
+                origin: None,
             }],
         };
         let ctx = StepContext::detached();
@@ -6944,6 +6973,7 @@ mod tests {
             item: true,
             info_text: None,
             companions: Vec::new(),
+            origin: None,
         };
         assert_eq!(back.check(&ctx), StepStatus::Pending { reversible: true });
         back.apply(&ctx).unwrap();
@@ -7062,10 +7092,14 @@ mod tests {
         undo.apply(&ctx).unwrap();
         assert!(trash.join("b.txt").exists() && trash.join("b.txt.note").exists());
         assert!(!note.exists());
-        assert!(
-            mac_mark(&trash.join("b.txt.note")).is_some(),
-            "marked again"
-        );
+        // Marked again with where they came from, not where they went.
+        let from = |name: &str| {
+            mac_mark(&trash.join(name))
+                .and_then(|mark| super::super::mac_trash::read_mark(&mark))
+                .map(|(from, _)| from)
+        };
+        assert_eq!(from("b.txt"), Some(docs.join("b.txt")));
+        assert_eq!(from("b.txt.note"), Some(docs.join(".notes/b.txt.note")));
     }
 
     /// An item of a Mac's trash deleted for good is unlocked where a lock
