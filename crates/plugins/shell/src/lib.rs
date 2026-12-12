@@ -54,18 +54,92 @@ pub fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
-/// Space-separated quoted paths. One that is not UTF-8 is written with
-/// its bytes as they are (`$'caf\xe9'`, which bash, zsh and ksh read):
-/// written lossily, it named another file.
+/// Space-separated quoted paths, for the system's shell. One that is not
+/// UTF-8 is written with its bytes as they are (`$'caf\xe9'`, which bash,
+/// zsh and ksh read): written lossily, it named another file. On Windows,
+/// for its own shells ([`quote_windows`]).
 pub fn quote_paths(paths: &[PathBuf]) -> String {
     paths
         .iter()
-        .map(|p| match p.to_str() {
-            Some(text) => quote(text),
-            None => quote_bytes(p.as_os_str().as_encoded_bytes()),
+        .map(|p| {
+            if cfg!(windows) {
+                return quote_windows(p.as_os_str());
+            }
+            match p.to_str() {
+                Some(text) => quote(text),
+                None => quote_bytes(p.as_os_str().as_encoded_bytes()),
+            }
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// `path` as Windows' shells read it back, PowerShell and cmd alike where
+/// one form serves both: bare when safe; in double quotes, as Explorer's
+/// Copy as path writes it, which both read as written unless PowerShell
+/// would read a `$` or a backtick there (and it takes the typographic
+/// double quotes for double quotes too); else in PowerShell's single
+/// quotes, where nothing is read but a quote, doubled (its typographic
+/// single quotes too). A name that is no Unicode (a lone surrogate) is
+/// written with PowerShell's `` `u{…} `` escapes (PowerShell 6 and later),
+/// never lossily.
+fn quote_windows(path: &std::ffi::OsStr) -> String {
+    const SINGLE: [char; 5] = ['\'', '\u{2018}', '\u{2019}', '\u{201A}', '\u{201B}'];
+    const DOUBLE: [char; 3] = ['"', '\u{201C}', '\u{201D}'];
+    let Some(text) = path.to_str() else {
+        let units = os_path_wide(path);
+        let mut out = String::from("\"");
+        for unit in char::decode_utf16(units.iter().copied()) {
+            match unit {
+                Ok(c) if matches!(c, '$' | '`') || DOUBLE.contains(&c) => {
+                    out.push('`');
+                    out.push(c);
+                }
+                Ok(c) => out.push(c),
+                Err(lone) => {
+                    let _ = write!(out, "`u{{{:X}}}", lone.unpaired_surrogate());
+                }
+            }
+        }
+        out.push('"');
+        return out;
+    };
+    if !text.is_empty()
+        && text.chars().all(|c| {
+            // Not `,` (PowerShell's list) nor `@` (its splatting).
+            c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '\\' | '/' | ':' | '-')
+        })
+    {
+        return text.to_owned();
+    }
+    if !text
+        .chars()
+        .any(|c| matches!(c, '$' | '`') || DOUBLE.contains(&c))
+    {
+        return format!("\"{text}\"");
+    }
+    let mut out = String::from("'");
+    for c in text.chars() {
+        if SINGLE.contains(&c) {
+            out.push(c);
+        }
+        out.push(c);
+    }
+    out.push('\'');
+    out
+}
+
+/// A path's UTF-16 units, as Windows holds it (WTF-8 decoded elsewhere).
+fn os_path_wide(path: &std::ffi::OsStr) -> Vec<u16> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt as _;
+        path.encode_wide().collect()
+    }
+    #[cfg(not(windows))]
+    {
+        path.to_string_lossy().encode_utf16().collect()
+    }
 }
 
 /// `bytes` in ANSI-C quotes: printable ASCII as it is, the rest `\xNN`.
@@ -771,6 +845,38 @@ mod tests {
     #[cfg(all(unix, not(target_os = "macos")))]
     use std::time::Duration;
 
+    /// Windows' shells: as Explorer's Copy as path where PowerShell and
+    /// cmd read it alike, PowerShell's single quotes where its double
+    /// quotes would read the name otherwise.
+    #[test]
+    fn quoting_for_windows() {
+        let q = |s: &str| quote_windows(std::ffi::OsStr::new(s));
+        assert_eq!(q(r"C:\Users\a\plain-1.txt"), r"C:\Users\a\plain-1.txt");
+        assert_eq!(q(r"C:\a b\it's été.txt"), r#""C:\a b\it's été.txt""#);
+        assert_eq!(
+            q(r"C:\a\x,y.txt"),
+            r#""C:\a\x,y.txt""#,
+            "a list in PowerShell"
+        );
+        assert_eq!(q(r"C:\a\@b"), r#""C:\a\@b""#, "splatting in PowerShell");
+        assert_eq!(
+            q(r"\\server\share\100% & more"),
+            r#""\\server\share\100% & more""#
+        );
+        assert_eq!(q(r"C:\$Recycle.Bin"), r"'C:\$Recycle.Bin'");
+        assert_eq!(q(r"C:\it's `a`.txt"), r"'C:\it''s `a`.txt'");
+        assert_eq!(
+            q("C:\\\u{201C}a\u{201D} \u{2019}b"),
+            "'C:\\\u{201C}a\u{201D} \u{2019}\u{2019}b'"
+        );
+        #[cfg(windows)]
+        {
+            use std::os::windows::ffi::OsStringExt as _;
+            let lone = std::ffi::OsString::from_wide(&[u16::from(b'a'), 0xD800, u16::from(b'$')]);
+            assert_eq!(quote_windows(&lone), r#""a`u{D800}`$""#);
+        }
+    }
+
     #[test]
     fn quoting() {
         assert_eq!(quote("plain-1.txt"), "plain-1.txt");
@@ -784,7 +890,11 @@ mod tests {
         assert_eq!(quote("it's\r"), "$'it\\'s\\x0d'");
         assert_eq!(
             quote_paths(&["/x/a".into(), "/x/b c".into()]),
-            "/x/a '/x/b c'"
+            if cfg!(windows) {
+                r#"/x/a "/x/b c""#
+            } else {
+                "/x/a '/x/b c'"
+            }
         );
         // fish's own: `\'` and `\\` in its single quotes, bytes outside.
         assert_eq!(quote_fish(b"plain-1.txt"), "plain-1.txt");
