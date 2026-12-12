@@ -11,9 +11,11 @@
 //! package or a test may put in `$XDG_DATA_DIRS` there too
 //! ([`type_database_dirs`]); the folders of the tools that follow the
 //! specification wherever they run, as Skwir reads them ([`tools`]: git,
-//! bat, Helix, Neovim, fish) or a program started from the terminal does
-//! ([`in_the_shell`], for the exclusions' rules); and, off Linux, Skwir's
-//! own files not yet moved to the system's folders (`until_moved`).
+//! bat, Helix, Neovim, fish, rclone, skwird, GTK's bookmarks on a Mac) or
+//! a program started from the terminal does ([`in_the_shell`], for the
+//! exclusions' rules); and, off Linux, Skwir's own files kept as on Linux
+//! (`until_moved`: Windows' bookmarks, and the folder 0.9.3 kept what is
+//! installed in).
 use std::ffi::OsString;
 use std::path::PathBuf;
 
@@ -127,13 +129,15 @@ pub fn runtime_dir() -> Option<PathBuf> {
         .filter(|p| p.is_absolute())
 }
 
-/// The specification's folders where the tools that follow it on every
+/// The specification's folders where the programs that follow it on every
 /// system keep their own files: git (`git/config`, on Windows too), bat,
-/// Helix and the tree-sitter CLI, Neovim, fish, which take `~/.config`
-/// and `~/.local/share` on a Mac as on Linux. The same folders as the
-/// module's own on Linux; never for the desktop's files (desktop entries,
-/// thumbnailers, bookmarks), which a Mac and Windows do not keep, nor
-/// for Skwir's own (`folders`).
+/// Helix and the tree-sitter CLI, Neovim, fish, rclone, skwird, and GTK
+/// on a Mac, whose `GLib` keeps its bookmarks there as on Linux
+/// (`gtk-3.0/bookmarks`, which the GTK programs there share; ADR-035, 6):
+/// they take `~/.config` and `~/.local/share` on a Mac as on Linux. The
+/// same folders as the module's own on Linux; never for the desktop's
+/// files a Mac and Windows do not keep (desktop entries, `mimeapps.list`,
+/// thumbnailers), nor for Skwir's own (`folders`).
 pub mod tools {
     use std::path::PathBuf;
 

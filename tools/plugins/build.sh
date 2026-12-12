@@ -5,7 +5,9 @@
 # plugin.toml beside the module it names, and its catalogs (l10n/, protocol
 # 2, ADR-139) beside them. Try them with
 #   SKWIR_PLUGIN_PATH=$PWD/target/plugins just run
-# or copy a folder into ~/.local/share/skwir/plugins.
+# or copy a folder into the user's folder of plugins: ~/.local/share/skwir/plugins
+# on Linux, ~/Library/Application Support/skwir/plugins on a Mac,
+# %LOCALAPPDATA%\skwir\plugins on Windows (docs/plugins/README.md).
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 out="$root/target/plugins"
