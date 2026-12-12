@@ -8,6 +8,7 @@ and needs, the tiers, and the packages merged into another or renamed
     tools/package/packages.py merged <format>     # the packages merged into another that the format had
                                                   # (`bin`: those the AUR's skwir-bin had a twin of)
     tools/package/packages.py since <package>     # the first version a merged package's files left it
+                                                  # (status 3, said, where the table merges no such package)
     tools/package/packages.py closure <package>   # the packages installing it installs, itself first
     tools/package/packages.py holds <package>     # the programs a package, or a tier, installs
     tools/package/packages.py pin                 # write the workspace's version into the relations of
@@ -36,6 +37,8 @@ HAD = (*FORMATS, "bin")
 # The formats that make a merged package again, empty: Fedora's obsoletes
 # it instead, which dnf's `upgrade` applies.
 REMADE = ("deb", "arch")
+# The status `since` ends with for a package the table merges not.
+NOT_MERGED = 3
 
 
 def parse(text, where=TABLE):
@@ -166,6 +169,11 @@ def main():
             print("\n".join(merged(format)))
         case ["since", package] if package in merged():
             print(merged()[package][1])
+        case ["since", package]:
+            # Apart from a failure of its own (status 1, a table it cannot
+            # read): try.sh tells the two apart.
+            print(f"{TABLE}: no package {package} merged into another", file=sys.stderr)
+            sys.exit(NOT_MERGED)
         case ["closure", package] if package in names() or package in merged():
             print("\n".join(closure(package)))
         case ["holds", package] if package in names() or package in merged():

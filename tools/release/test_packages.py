@@ -275,6 +275,21 @@ class Formats(unittest.TestCase):
                 self.assertIn((folder if folder != "." else "", script.name), names,
                               "an install script of a package the table merges, where its PKGBUILD is")
 
+    def test_since_says_a_package_merged_not_apart_from_its_own_failures(self):
+        # try.sh tells a package the table merges not (status 3) from
+        # packages.py failing on its own (1: a table it cannot read), and
+        # shows what it said either way.
+        def since(name):
+            return subprocess.run([sys.executable, str(ROOT / "tools/package/packages.py"), "since", name],
+                                  capture_output=True, text=True, check=False)
+        merged = since("skwir-minimal")
+        self.assertEqual((merged.returncode, merged.stdout.strip()), (0, packages.merged()["skwir-minimal"][1]))
+        core = since(packages.CORE)
+        self.assertEqual(core.returncode, packages.NOT_MERGED)
+        self.assertNotEqual(packages.NOT_MERGED, 1, "apart from sys.exit with words, and a traceback")
+        self.assertIn(f"no package {packages.CORE} merged", core.stderr)
+        self.assertEqual(core.stdout, "")
+
     def test_the_packages_that_took_skwir_s_files_update_it(self):
         # Those holding a file skwir's own held before the split break that
         # skwir in Debian's and conflict with it in Fedora's, up to the same

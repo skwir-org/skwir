@@ -397,10 +397,21 @@ update_from() {
                 echo "arch: $package's install script says no command" >&2
                 exit 1
             fi
-            if ! since="$(python3 "$tree/tools/package/packages.py" since "$package" 2>/dev/null)"; then
+            # What packages.py says of a failure is kept: status 3 is a
+            # package the table merges not, any other its own (a table it
+            # cannot read, no Python).
+            since="$(python3 "$tree/tools/package/packages.py" since "$package")" && status=0 || status=$?
+            case $status in
+            0) ;;
+            3)
                 echo "arch: $package's install script speaks, but the packages table merges no $package" >&2
                 exit 1
-            fi
+                ;;
+            *)
+                echo "arch: packages.py could not say since when $package is merged (status $status)" >&2
+                exit 1
+                ;;
+            esac
             if [ "$(printf '%s\n' "$version" "$since" | sort -V | sed -n 1p)" = "$since" ]; then
                 if grep -qF "$said" "$update/package/update.log"; then
                     echo "arch: the update of $package from $version said again: $said" >&2
