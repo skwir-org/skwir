@@ -1143,11 +1143,19 @@ pub(super) fn state_of(path: &Path) -> Option<blake3::Hash> {
     }
     fn fold(path: &Path, real_changes: bool, digest: &mut blake3::Hasher) -> Option<()> {
         let meta = std::fs::symlink_metadata(path).ok()?;
+        fold_as(path, &meta, real_changes, digest)
+    }
+    fn fold_as(
+        path: &Path,
+        meta: &std::fs::Metadata,
+        real_changes: bool,
+        digest: &mut blake3::Hasher,
+    ) -> Option<()> {
         let kind = u8::from(meta.is_dir()) | u8::from(meta.is_symlink()) << 1;
         digest.update(&[kind]);
         digest.update(&meta.len().to_le_bytes());
         let changed = real_changes
-            .then(|| crate::fs::stat::changed(path, &meta))
+            .then(|| crate::fs::stat::changed(path, meta))
             .flatten();
         digest.update(&time(changed));
         digest.update(&time(meta.modified().ok()));
@@ -1166,10 +1174,15 @@ pub(super) fn state_of(path: &Path) -> Option<blake3::Hash> {
         }
         Some(())
     }
-    let real_changes =
-        crate::fs::reach::holding_entry(path).is_none_or(|remote| !remote.makes_up_change_times());
+    // Its remote by its path, else by the device its stat names: one
+    // reached through a link into a remote is told so, nothing more read
+    // (`fs::reach::of_entry`; the one mount that makes change times up,
+    // kio-fuse, is Linux's, whose table names its device).
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    let real_changes = crate::fs::reach::of_entry(path, &meta)
+        .is_none_or(|remote| !remote.makes_up_change_times());
     let mut digest = blake3::Hasher::new();
-    fold(path, real_changes, &mut digest)?;
+    fold_as(path, &meta, real_changes, &mut digest)?;
     Some(digest.finalize())
 }
 
@@ -1690,7 +1703,16 @@ fn stayed(original: &EntryRef) -> bool {
     let at = &original.path;
     match crate::fs::stat::id_of(at) {
         None => false,
-        Some(id) if id.lasts() && original.id.lasts() && !keeps_no_trash(at) => id == original.id,
+        // Its remote by its path, else by the device its stat names (a
+        // link on the way followed): nothing more read on Linux
+        // (`fs::reach::of_file`).
+        Some(id)
+            if id.lasts()
+                && original.id.lasts()
+                && crate::fs::reach::of_file(at, id).is_none_or(|remote| remote.by_kernel()) =>
+        {
+            id == original.id
+        }
         Some(_) => true,
     }
 }
@@ -2705,8 +2727,14 @@ fn copy_file(
         let end = copy_contents(&sf, &df, (&m, devices), from, pace, ctx)
             .map_err(|error| own_limit(error, || df.metadata().ok().map(|meta| meta.len())))
             .couldnt(|| not_copied(src))?;
-        // From a server, how fast it reads (its thumbnails' Automatic).
-        crate::fs::reach::note_read(src, dst, end.saturating_sub(from), began.elapsed());
+        // From a server, how fast it reads (its thumbnails' Automatic),
+        // a link on the way to either followed.
+        crate::fs::reach::note_read(
+            &ctx.entry_as_listed(src),
+            &ctx.entry_as_listed(dst),
+            end.saturating_sub(from),
+            began.elapsed(),
+        );
         // A mount may answer the end of a file its server stopped serving,
         // and then say the file is that short: short of the source as it
         // was, the copy was cut (or the source changed), not done. Retry
@@ -6096,6 +6124,43 @@ mod tests {
             "a copy here"
         );
         assert_eq!(read() - before, 2);
+    }
+
+    /// A copy into a folder reached through a link into a network folder
+    /// (`~/tablet`) is undone as one made there by its own path: that
+    /// volume keeps no trash, so its undo removes it while it is as made;
+    /// into a link to this machine's folder, its undo is the trash.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_copy_through_a_link_into_a_remote_is_undone_as_one_there() {
+        let base = dirs::home_dir().unwrap().join(".cache/skwir-tests");
+        std::fs::create_dir_all(&base).unwrap();
+        let tmp = tempfile::tempdir_in(base).unwrap();
+        let root = crate::os_path::canonical(tmp.path()).unwrap();
+        let (here, served, there) = (root.join("here"), root.join("served"), root.join("there"));
+        for dir in [&here, &served, &there] {
+            std::fs::create_dir(dir).unwrap();
+        }
+        std::fs::write(here.join("it's a.txt"), "a").unwrap();
+        crate::fs::reach::pretend_remote(&served);
+        let (tablet, local) = (root.join("tablet"), root.join("local"));
+        std::os::unix::fs::symlink(&served, &tablet).unwrap();
+        std::os::unix::fs::symlink(&there, &local).unwrap();
+        let undone_by = |dest_dir: &Path| {
+            let copy = Copy {
+                entry: EntryRef::from_path(here.join("it's a.txt")).unwrap(),
+                dest_dir: dest_dir.to_path_buf(),
+                new_name: None,
+                preserve_attributes: true,
+            };
+            let ctx = StepContext::detached();
+            assert_eq!(copy.check(&ctx), StepStatus::Pending { reversible: true });
+            copy.apply(&ctx).unwrap().expect("an undo").kind()
+        };
+        assert_eq!(undone_by(&tablet), "uncopy");
+        assert_eq!(std::fs::read(served.join("it's a.txt")).unwrap(), b"a");
+        assert_eq!(undone_by(&local), "trash");
+        assert_eq!(std::fs::read(there.join("it's a.txt")).unwrap(), b"a");
     }
 
     /// An item of a trash on another filesystem, a copy of `name` in

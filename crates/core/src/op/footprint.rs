@@ -15,11 +15,14 @@
 //! there ([`Footprint::settles_name`]): a new folder beside a long copy,
 //! running or waiting its turn, starts at once.
 //!
-//! Paths are compared by their components, each folder made canonical
-//! on this machine's volumes (a link to a folder is the folder: one look
-//! a folder), as the mount table names it on a remote (where a look is a
-//! round trip, and may wait for good): a link into one followed, nothing
-//! read past its mount point (`fs::reach::Met`).
+//! Paths are compared by their components, each folder named whole, the
+//! links on its way followed, its own too (a link to a folder is the
+//! folder), by one walk a plan (`fs::reach::Met`, one look a folder): as
+//! the mount table names it on a remote (where a look is a round trip,
+//! and may wait for good), a link into one followed, nothing read past
+//! its mount point, nor below a point mounted on demand. On a Mac and on
+//! Windows, a folder of this machine's is then named by the system, its
+//! case as the volume keeps it ([`Footprint::canonical`]).
 //!
 //! A heavy action moves bytes or walks a tree (a copy, a move to another
 //! volume, a folder deleted for good, an archive): one at a time on each
@@ -429,35 +432,34 @@ impl Footprint {
         self.every
     }
 
-    /// The same, each path's folder made canonical on this machine's
-    /// volumes, and named on a remote as the mount table names it, a link
-    /// there followed (module documentation; `fs::reach::Met`). Reads this
-    /// machine's folders, never a remote's: never on the window's thread.
+    /// The same, each folder named whole (module documentation): a tree
+    /// by its folder, its own name as it is (a link is itself); a folder
+    /// names are made in by itself, its own link followed, so its names
+    /// and the trees in it are named alike. Reads this machine's folders,
+    /// never a remote's: never on the window's thread.
     #[must_use]
     pub fn canonical(self, volumes: &Volumes) -> Self {
         let mut folders: std::collections::HashMap<PathBuf, PathBuf> =
             std::collections::HashMap::new();
-        let mut canonical = |path: PathBuf| -> PathBuf {
-            let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
-                return path;
-            };
-            if volumes.met.remote_of(folder).is_some() {
-                return volumes.met.listed(folder).join(name);
-            }
-            let folder = folders
+        let mut folder_named = |folder: &Path| -> PathBuf {
+            folders
                 .entry(folder.to_path_buf())
-                .or_insert_with(|| {
-                    std::fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf())
-                })
-                .clone();
-            folder.join(name)
+                .or_insert_with(|| volumes.folder_named(folder))
+                .clone()
         };
-        let mut all = |set: BTreeSet<PathBuf>| set.into_iter().map(&mut canonical).collect();
+        let mut all = |set: BTreeSet<PathBuf>| -> BTreeSet<PathBuf> {
+            set.into_iter()
+                .map(|path| match (path.parent(), path.file_name()) {
+                    (Some(folder), Some(name)) => folder_named(folder).join(name),
+                    _ => path,
+                })
+                .collect()
+        };
         let reads = all(self.reads);
         let writes = all(self.writes);
         let mut names: BTreeMap<PathBuf, Names> = BTreeMap::new();
         for (folder, these) in self.names {
-            names.entry(canonical(folder)).or_default().merge(these);
+            names.entry(folder_named(&folder)).or_default().merge(these);
         }
         Footprint {
             reads,
@@ -1027,6 +1029,23 @@ impl Volumes {
         matches!((of(&a), of(&b)), (Some(x), Some(y)) if x == y)
     }
 
+    /// The folder `folder` named whole, the links on its way followed, its
+    /// own too, by the walk the plan's other questions share
+    /// (`fs::reach::Met`): nothing read past a remote's mount point, nor
+    /// below a point mounted on demand, where a look would mount it. A
+    /// folder not there yet is named as far as there is one. On a Mac and
+    /// on Windows, whose volumes ignore case, a folder of this machine's is
+    /// then named by the system, which says each name's case (Linux's
+    /// would say nothing the walk did not). Reads this machine's folders.
+    fn folder_named(&self, folder: &Path) -> PathBuf {
+        let listed = self.met.listed(folder);
+        #[cfg(not(target_os = "linux"))]
+        if self.met.remote_of(folder).is_none() && !crate::fs::reach::on_demand(&listed) {
+            return crate::os_path::canonical(&listed).unwrap_or(listed);
+        }
+        listed
+    }
+
     /// Whether a volume is mounted at `path`.
     pub fn is_point(&self, path: &Path) -> bool {
         self.points
@@ -1202,35 +1221,41 @@ mod tests {
     }
 
     /// A folder reached through a link is the folder: two plans naming
-    /// it two ways meet.
+    /// it two ways meet, by the trees they write and by the names they
+    /// make there (one in another case, as a volume that tells no case
+    /// apart takes it), its own link followed.
     #[cfg(unix)]
     #[test]
     fn a_folder_named_through_a_link_is_the_folder() {
         let tmp = tempfile::tempdir().unwrap();
         let real = tmp.path().join("photos");
         std::fs::create_dir(&real).unwrap();
-        std::os::unix::fs::symlink(&real, tmp.path().join("pictures")).unwrap();
+        let link = tmp.path().join("pictures");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
         let volumes = Volumes::now();
-        let one = Footprint::default()
-            .made(&real.join("a.jpg"))
-            .canonical(&volumes);
-        let other = Footprint::default()
-            .made(&tmp.path().join("pictures/a.jpg"))
-            .canonical(&volumes);
+        let made = |path: &Path| Footprint::default().made(path).canonical(&volumes);
+        let one = made(&real.join("a.jpg"));
+        let other = made(&link.join("a.jpg"));
         assert!(one.conflicts(&other));
+        let named: Vec<&Path> = other.named_in().collect();
+        assert_eq!(named, one.named_in().collect::<Vec<_>>(), "{named:?}");
+        let shouted = made(&link.join("A.JPG"));
+        assert!(one.conflicts(&shouted) && shouted.conflicts(&one));
     }
 
     /// A remote reached through a link (`~/tablet`) is named as it is
     /// mounted: two plans naming it two ways meet, a heavy one is on its
     /// server's channel, and what is below it is taken to be a folder,
-    /// none of it read there.
+    /// none of it read there (a link there, read, would lead elsewhere).
     #[cfg(target_os = "linux")]
     #[test]
     fn a_remote_reached_through_a_link_is_named_as_mounted() {
         let tmp = tempfile::tempdir().unwrap();
         let root = crate::os_path::canonical(tmp.path()).unwrap();
-        let served = root.join("served");
+        let (served, elsewhere) = (root.join("served"), root.join("elsewhere"));
         std::fs::create_dir(&served).unwrap();
+        std::fs::create_dir(&elsewhere).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, served.join("photos")).unwrap();
         crate::fs::reach::pretend_remote(&served);
         let link = root.join("tablet");
         std::os::unix::fs::symlink(&served, &link).unwrap();

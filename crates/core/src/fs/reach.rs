@@ -375,11 +375,12 @@ const MAX_LINKS: usize = 40;
 /// Each part is read as itself (`symlink_metadata`, a link's own text),
 /// never through it, and nothing on a remote is read: a part this table
 /// in memory says is on one, or is where one is mounted, ends the
-/// reading, as does a part not there (a folder not made yet); the rest is
-/// named as written. A server that stopped answering never holds it, nor
-/// does a mount there: a stat a part, of this machine's folders, on the
-/// caller's thread (a worker's, or a folder known to be in memory, the
-/// session's runtime folder).
+/// reading, as does a part mounted on demand ([`on_demand`]: an
+/// automount point, `/net/host`, which a look would mount) and a part not
+/// there (a folder not made yet); the rest is named as written. A server
+/// that stopped answering never holds it, nor does a mount there: a stat
+/// a part, of this machine's folders, on the caller's thread (a worker's,
+/// or a folder known to be in memory, the session's runtime folder).
 pub fn as_listed(path: &Path) -> PathBuf {
     let mut at = PathBuf::new();
     let mut ahead: Vec<Option<OsString>> = Vec::new();
@@ -400,7 +401,9 @@ fn listed_from(mut at: PathBuf, mut ahead: Vec<Option<OsString>>) -> PathBuf {
             continue;
         };
         let next = at.join(&name);
-        reading = reading && of(&next).is_none();
+        // Nothing read on a remote, nor at or below a point mounted on
+        // demand: a look there mounts it, and may wait on its server.
+        reading = reading && of(&next).is_none() && !on_demand(&next);
         if reading {
             match std::fs::symlink_metadata(&next) {
                 Ok(meta) if meta.file_type().is_symlink() && links < MAX_LINKS => {
@@ -512,6 +515,38 @@ pub fn of_device(device: u64) -> Option<Arc<Remote>> {
         .cloned()
 }
 
+/// The remote holding the file at `path`, stat-ed as `id` (its own, a link
+/// not followed): by the path's text, else by the device its stat names
+/// ([`of_device`]), which tells one reached through a link
+/// (`~/tablet/a.jpg`) with nothing more read. Where the table names no
+/// remote's device (a Mac's, Windows'), by the links on the way, read
+/// ([`holding_entry`]): on a worker.
+pub fn of_file(path: &Path, id: crate::entry::FileId) -> Option<Arc<Remote>> {
+    let found = of(path).or_else(|| of_device(id.dev));
+    #[cfg(not(target_os = "linux"))]
+    let found = found.or_else(|| holding_entry(path));
+    found
+}
+
+/// The remote holding the entry at `path`, its own metadata `meta` read
+/// already, as far as the stat says it: by the path's text, else by the
+/// device `meta` names ([`of_device`]), nothing more read. Where the
+/// table names no remote's device (a Mac's, Windows'), by the text alone:
+/// what asks it must need no more there (what only Linux's mounts do,
+/// kio-fuse's change times).
+pub fn of_entry(path: &Path, meta: &std::fs::Metadata) -> Option<Arc<Remote>> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        of(path).or_else(|| of_device(meta.dev()))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = meta;
+        of(path)
+    }
+}
+
 /// Whether the mount at `point` answers: still mounted there (the table in
 /// memory), how full it is asked of it and its top read, which a FUSE
 /// program asks its server for (sshfs, GVfs) and the kernel's shares
@@ -572,7 +607,9 @@ static PROVED_CHANGED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU
 /// machine, it says how fast that server is (a copy within a server, or
 /// onto another, says nothing of its reads), once enough was read
 /// ([`PROVED_FROM`], [`FAST`], [`SLOW`]). What the user read anyway, never
-/// a read made to find out.
+/// a read made to find out. Both are named as the table names them
+/// ([`as_listed`], a plan's [`Met`]): a remote reached through a link is
+/// told by its text so named.
 pub fn note_read(src: &Path, into: &Path, bytes: u64, took: Duration) {
     if bytes < PROVED_FROM || took.is_zero() || of(into).is_some() {
         return;
@@ -2713,6 +2750,38 @@ mod tests {
             as_listed(&root.join("to-served").join("inner")),
             served.join("inner"),
             "a link above it, on this machine, resolved"
+        );
+    }
+
+    /// Nothing is read at or below a point mounted on demand, as a look
+    /// would mount it (a share whose server may not answer): a link there
+    /// is named as written, a link above it on this machine resolved, and
+    /// a plan's folders through it alike.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn nothing_mounted_on_demand_is_read() {
+        use super::{Met, as_listed, pretend_on_demand};
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let root = crate::os_path::canonical(dir.path()).unwrap();
+        let elsewhere = root.join("elsewhere");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        // On disk links: read, they would lead elsewhere.
+        let nas = root.join("nas");
+        symlink(&elsewhere, &nas).unwrap();
+        symlink(&elsewhere, elsewhere.join("inner")).unwrap();
+        symlink(&nas, root.join("to-nas")).unwrap();
+        pretend_on_demand(&nas);
+        assert_eq!(as_listed(&nas.join("inner")), nas.join("inner"));
+        assert_eq!(
+            as_listed(&root.join("to-nas").join("inner").join("x")),
+            nas.join("inner").join("x"),
+            "a link above it, on this machine, resolved; none there"
+        );
+        let met = Met::default();
+        assert_eq!(
+            met.listed(&root.join("to-nas").join("inner")),
+            nas.join("inner")
         );
     }
 

@@ -506,7 +506,7 @@ impl op::Effect for Extract {
             // Failed partway, what it placed and could not take back is
             // its undo's to take back.
             if !placed.is_empty()
-                && let Ok(Some(inverse)) = self.merged_undo(&target, &placed)
+                && let Ok(Some(inverse)) = self.merged_undo(&target, &placed, ctx)
             {
                 return Err(op::Partly { inverse, error }.into());
             }
@@ -519,7 +519,7 @@ impl op::Effect for Extract {
         }
         ctx.advance(size.saturating_sub(done));
         if self.merge.is_some() {
-            return self.merged_undo(&target, &placed);
+            return self.merged_undo(&target, &placed, ctx);
         }
         let made = EntryRef::from_path(&target).with_context(|| crate::went_missing(&target))?;
         // Where its volume keeps no trash, Undo removes it while it is as
@@ -548,6 +548,7 @@ impl Extract {
         &self,
         target: &Path,
         placed: &[Placing],
+        ctx: &StepContext,
     ) -> anyhow::Result<Option<Box<dyn Operation>>> {
         let made: Vec<EntryRef> = placed
             .iter()
@@ -561,7 +562,9 @@ impl Extract {
             ))
             .into());
         }
-        if op::keeps_no_trash(target) {
+        // Its plan's context names the folder once (a link on the way
+        // followed), as every other question of the plan's does.
+        if ctx.keeps_no_trash(target) {
             let again = Extract {
                 merge: Some(placed.to_vec()),
                 ..self.clone()

@@ -1805,9 +1805,16 @@ fn run(
         writing: told.writing,
         untold: told.untold,
     };
+    // How fast a server read, a link on the way followed (a folder each,
+    // named once a plan).
     let read = |ran: anyhow::Result<()>| {
         if ran.is_ok() {
-            crate::fs::reach::note_read(from, into, moved.load(Ordering::Relaxed), began.elapsed());
+            crate::fs::reach::note_read(
+                &ctx.as_listed(from),
+                &ctx.as_listed(into),
+                moved.load(Ordering::Relaxed),
+                began.elapsed(),
+            );
         }
         ran
     };
@@ -1854,8 +1861,11 @@ fn run(
     );
     // Skwir's own tells nothing of each.
     ctx.batch_tells(taken.iter().map(|t| t.step), false);
-    read(copy_at_once(from, &names, into, &aside, told, &control))
-        .with_context(|| batch_copying("skwir", names.len()))
+    // Down from a remote, as the plan names its folders (a link on the
+    // way followed, once a plan).
+    let down = ctx.remote_of(from).is_some() && ctx.remote_of(into).is_none();
+    let copied = copy_at_once(from, &names, into, &aside, told, &control, down);
+    read(copied).with_context(|| batch_copying("skwir", names.len()))
 }
 
 /// What a batch of `count` copies by `transfer` (its name: rsync, skwir)
@@ -1874,8 +1884,9 @@ fn batch_copying(transfer: &str, count: usize) -> crate::words::Words {
 
 /// Skwir's own batch copy (the [`Transfer::copy`] it does where no
 /// plugin's serves): the trees' folders made first, in order, their files
-/// [`AT_ONCE`] at a time ([`DOWN_AT_ONCE`] from a remote onto this
-/// machine), each given its mode where it was made otherwise
+/// [`AT_ONCE`] at a time ([`DOWN_AT_ONCE`] where `down`: from a remote
+/// onto this machine, as the plan names its folders, a link on the way
+/// followed), each given its mode where it was made otherwise
 /// and its time, then the folders theirs, deepest first. While the plan
 /// is paused, each waits before its next chunk of a file; cancelled, each
 /// stops there (`copy_one`). Beside what is there, each
@@ -1895,6 +1906,7 @@ pub(super) fn copy_at_once(
     aside: &Aside<'_>,
     told: &Told<'_>,
     control: &Control,
+    down: bool,
 ) -> anyhow::Result<()> {
     let (copied, placed, made_whole) = (told.copied, told.placed, told.made);
     let cancel = control.cancel();
@@ -1934,13 +1946,7 @@ pub(super) fn copy_at_once(
     let total = AtomicU64::new(0);
     let failed: Mutex<Option<anyhow::Error>> = Mutex::new(None);
     let stop = AtomicBool::new(false);
-    // Asked once a batch, a link on the way followed (`fs::reach::holding`).
-    let at_once =
-        if crate::fs::reach::holding(from).is_some() && crate::fs::reach::holding(into).is_none() {
-            DOWN_AT_ONCE
-        } else {
-            AT_ONCE
-        };
+    let at_once = if down { DOWN_AT_ONCE } else { AT_ONCE };
     let workers = at_once.min(files.len());
     let made_here = aside.made_here;
     // A folder of this call's in `temp`, which other calls share, and one
@@ -2384,6 +2390,21 @@ mod tests {
     use crate::op::{EntryRef, ExecEvent, Executor, Plan};
     use crate::scheduler::Scheduler;
 
+    /// Skwir's own batch, down from a remote as the mount table says it,
+    /// a link on the way followed, as a plan's context asks it (`run`).
+    fn copy_at_once(
+        from: &Path,
+        names: &[OsString],
+        into: &Path,
+        aside: &Aside<'_>,
+        told: &Told<'_>,
+        control: &Control,
+    ) -> anyhow::Result<()> {
+        let down =
+            crate::fs::reach::holding(from).is_some() && crate::fs::reach::holding(into).is_none();
+        super::copy_at_once(from, names, into, aside, told, control, down)
+    }
+
     /// What a test's batch tells no one.
     const NOTHING_TOLD: Told<'static> = Told {
         copied: &|_| {},
@@ -2669,6 +2690,80 @@ mod tests {
         let undone = executor.undo_blocking(&CancelToken::new()).unwrap();
         assert!(undone.error.is_none(), "{:?}", undone.error);
         assert!(names(&dest).is_empty(), "each step's undo takes its copy");
+    }
+
+    /// A mount that sends what is written there after it is closed
+    /// (rclone's caches, ADR-102), reached through a link (`~/drive`):
+    /// before the plan ends it is told to send what was copied there,
+    /// each named below its mount's point as the table names it, never by
+    /// the link the plan named it through.
+    #[test]
+    fn what_a_link_into_a_mount_that_sends_later_wrote_is_sent_as_mounted() {
+        struct Later {
+            point: PathBuf,
+            sent: Mutex<Vec<(PathBuf, Vec<PathBuf>)>>,
+        }
+        impl Transfer for Later {
+            fn name(&self) -> &'static str {
+                "later"
+            }
+            fn serves(&self, _: &Path, _: &Path) -> bool {
+                false
+            }
+            fn copy(
+                &self,
+                _: &Path,
+                _: &[OsString],
+                _: &Path,
+                _: &Aside<'_>,
+                _: &Told<'_>,
+                _: &Control,
+            ) -> anyhow::Result<()> {
+                anyhow::bail!("serves none")
+            }
+            fn sends_later(&self, folder: &Path) -> bool {
+                folder.starts_with(&self.point)
+            }
+            fn send(
+                &self,
+                folder: &Path,
+                written: &[PathBuf],
+                _: &Control,
+                _: &mut dyn FnMut(Left),
+            ) -> anyhow::Result<()> {
+                self.sent
+                    .lock()
+                    .push((folder.to_path_buf(), written.to_vec()));
+                Ok(())
+            }
+        }
+        let tmp = home_tempdir();
+        let root = crate::os_path::canonical(tmp.path()).unwrap();
+        let entries = served(&root);
+        let drive = root.join("drive");
+        std::fs::create_dir_all(drive.join("inbox")).unwrap();
+        crate::fs::reach::pretend_remote(&drive);
+        let link = root.join("to drive");
+        std::os::unix::fs::symlink(&drive, &link).unwrap();
+        let later = Arc::new(Later {
+            point: drive.clone(),
+            sent: Mutex::new(Vec::new()),
+        });
+        let transfers = Arc::new(Transfers::default());
+        transfers.register("test", Arc::clone(&later) as Arc<dyn Transfer>);
+        let executor = Executor::new(Scheduler::new(2));
+        executor.set_transfers(transfers);
+        let r = executor.execute_blocking(
+            &copies(&entries[..1], &link.join("inbox")),
+            &CancelToken::new(),
+        );
+        assert!(r.error.is_none(), "{:?}", r.error);
+        let sent = later.sent.lock().clone();
+        assert_eq!(
+            sent,
+            [(drive.clone(), vec![drive.join("inbox").join("it's a.txt")])],
+            "named below its point"
+        );
     }
 
     /// A transfer writing in place as Skwir's own copy does, before which
