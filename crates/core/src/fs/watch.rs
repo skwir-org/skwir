@@ -769,6 +769,16 @@ mod imp {
         watcher
             .watch(dir, RecursiveMode::NonRecursive)
             .map_err(std::io::Error::other)?;
+        // Windows tells a folder watched nothing of its own rename: its
+        // folder, watched too, does (`absorb`). Its handle lets the folder
+        // be renamed (notify shares delete), and goes with the folder's,
+        // by its volume (`Kept`). A drive's root has none, and a folder
+        // that cannot be watched is followed as before: its move is seen
+        // at the next listing.
+        #[cfg(windows)]
+        if let Some(parent) = dir.parent() {
+            let _ = watcher.watch(parent, RecursiveMode::NonRecursive);
+        }
         // As opened, and as the system resolves it: macOS's FSEvents says
         // the resolved path of what it reports (`/private/tmp/x` for
         // `/tmp/x`, a folder reached through a link), Windows the one
@@ -1026,10 +1036,22 @@ mod imp {
                     changes.names.insert(name.to_os_string());
                 }
             } else if watched(Some(&p)) {
-                if matches!(ev.kind, EventKind::Modify(ModifyKind::Metadata(_))) {
-                    gathered.changes(now).itself = true;
-                } else {
-                    gathered.changes(now).rescan = true;
+                match ev.kind {
+                    EventKind::Modify(ModifyKind::Metadata(_)) => {
+                        gathered.changes(now).itself = true;
+                    }
+                    // The folder itself renamed, moved or removed: a Mac's
+                    // watch of its root says so (a folder above it renamed
+                    // too), Windows' of its folder. Where it is now is
+                    // asked of what holds it, which finds it gone too.
+                    EventKind::Modify(ModifyKind::Name(_)) | EventKind::Remove(_) => {
+                        gathered.changes(now).moved = true;
+                    }
+                    // Windows' folder says the folder changed as what it
+                    // holds does (its times), which its own watch tells.
+                    #[cfg(windows)]
+                    EventKind::Modify(_) | EventKind::Create(_) => {}
+                    _ => gathered.changes(now).rescan = true,
                 }
             }
         }
@@ -1085,6 +1107,55 @@ mod imp {
             let mut g = gathered(Duration::ZERO);
             absorb(&mut g, renamed("away"), &dirs, t);
             assert!(g.take(t + WINDOW).is_some(), "at its window's end");
+        }
+
+        /// The folder watched, renamed or removed (a Mac's root changed,
+        /// Windows' folder telling its name went), is told moved, for its
+        /// holder to find where; its attributes are itself; and what
+        /// Windows' folder says of its times is no change of it.
+        #[test]
+        fn the_folder_watched_renamed_or_removed_is_told_moved() {
+            const WINDOW: Duration = Duration::from_millis(50);
+            let dir = std::env::temp_dir().join("it's watched, été");
+            let dirs = [dir.clone()];
+            let told = |kind: EventKind| {
+                let mut g = Gathered {
+                    window: WINDOW,
+                    renames: Duration::ZERO,
+                    pending: None,
+                    written: None,
+                    open: std::collections::HashMap::new(),
+                };
+                let t = Instant::now();
+                absorb(
+                    &mut g,
+                    Ok(notify::Event::new(kind).add_path(dir.clone())),
+                    &dirs,
+                    t,
+                );
+                g.take(t + WINDOW)
+            };
+            for kind in [
+                EventKind::Modify(ModifyKind::Name(RenameMode::From)),
+                EventKind::Modify(ModifyKind::Name(RenameMode::Any)),
+                EventKind::Remove(notify::event::RemoveKind::Folder),
+                EventKind::Remove(notify::event::RemoveKind::Any),
+            ] {
+                let changes = told(kind).expect("told");
+                assert!(changes.moved && !changes.rescan, "{kind:?}");
+                assert!(changes.names.is_empty(), "{kind:?}");
+            }
+            let changes = told(EventKind::Modify(ModifyKind::Metadata(
+                notify::event::MetadataKind::Any,
+            )))
+            .expect("told");
+            assert!(changes.itself && !changes.moved);
+            let times = told(EventKind::Modify(ModifyKind::Any));
+            if cfg!(windows) {
+                assert!(times.is_none(), "its times told as a change");
+            } else {
+                assert!(times.is_some_and(|c| c.rescan && !c.moved));
+            }
         }
     }
 }

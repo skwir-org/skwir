@@ -1134,8 +1134,8 @@ fn a_refresh_keeps_metadata_and_restats() {
     }
 }
 
-// A folder's own move is reported by inotify alone so far (ADR-035).
-#[cfg(target_os = "linux")]
+// A folder's own move is told by inotify on Linux, a Mac's watch of its
+// root, and Windows' watch of the folder holding it.
 #[test]
 fn a_listing_follows_its_folder_when_it_moves_and_says_when_it_is_gone() {
     let tmp = tempfile::tempdir().unwrap();
@@ -1154,6 +1154,10 @@ fn a_listing_follows_its_folder_when_it_moves_and_says_when_it_is_gone() {
 
     let moved = tmp.path().join("after");
     std::fs::rename(&dir, &moved).unwrap();
+    // Wine tells the rename, and keeps the folder held at its old path.
+    if skwir_core::system::under_wine("a held folder's path once it is renamed") {
+        return;
+    }
     let deadline = Instant::now() + Duration::from_secs(5);
     while path_of() != Some(moved.join("f")) {
         assert!(
@@ -1188,7 +1192,6 @@ fn wait_pane(
 /// A folder shown that moves is shown where it went: its address, the
 /// folder commands work in (a paste, a new folder) and its step of the
 /// history, while a new folder at its old name is another.
-#[cfg(target_os = "linux")]
 #[test]
 fn a_folder_shown_that_moves_is_shown_where_it_went() {
     let tmp = home_tempdir();
@@ -1202,6 +1205,9 @@ fn a_folder_shown_that_moves_is_shown_where_it_went() {
 
     let moved = tmp.path().join("it’s moved, été");
     std::fs::rename(&dir, &moved).unwrap();
+    if skwir_core::system::under_wine("a held folder's path once it is renamed") {
+        return;
+    }
     std::fs::create_dir(&dir).unwrap();
     wait_pane(&app, pane, |p| {
         p.location() == Some(&Location::from_path(&moved))
