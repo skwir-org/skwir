@@ -1762,12 +1762,30 @@ pub(crate) fn settings_elsewhere(cx: &App, id: WindowId) -> Option<WindowHandle<
 
 /// A window came to the front: what follows the default for folders asks
 /// it again on a worker, for the system's lists, which no watch tells
-/// (ADR-140). A reading under way is that one.
+/// (ADR-140). A reading under way is that one. So are the users' names
+/// where a Mac's directory did not answer (`users::asks_again`): the
+/// window woken once they are there, which what shows them keys on
+/// (`users::generation`).
 pub(crate) fn looked_at(cx: &mut App) {
     if !cx.has_global::<Finishing>() {
         return;
     }
     let state = cx.global::<Finishing>();
+    if skwir_platform::users::asks_again() {
+        let wake = state.app.waker_handle();
+        state.app.scheduler.spawn(
+            skwir_core::scheduler::Priority::Background,
+            "user-names.again",
+            state.app.lifetime().child(),
+            move || {
+                let before = skwir_platform::users::generation();
+                skwir_platform::users::load();
+                if skwir_platform::users::generation() != before {
+                    wake();
+                }
+            },
+        );
+    }
     let again = state
         .takers
         .following

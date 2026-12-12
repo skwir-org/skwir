@@ -865,12 +865,15 @@ fn by_tags() -> Keyer {
 /// names are read once (`users::load`, on a worker): asked before they
 /// are, an owner's number stands for its name, kept by no group, and the
 /// keys say they changed once the names are there, so that an order made
-/// meanwhile is made again with them.
+/// meanwhile is made again with them; so they do each time the names
+/// change after (a Mac's directory answering after its files stood in,
+/// `users::tell_when_named`), each group made of the names of the time.
 fn by_owner(app: &Weak<App>, keys: &Keys) -> Keyer {
     if !skwir_platform::users::loaded() {
         read_names(app, keys);
     }
-    let made = Made::<u64>::new();
+    skwir_platform::users::tell_when_named(&keys.changed);
+    let made = Made::<(u64, u64)>::new();
     let none = Arc::new(Group::ranked(
         0,
         &words!(
@@ -886,7 +889,7 @@ fn by_owner(app: &Weak<App>, keys: &Keys) -> Keyer {
         if !skwir_platform::users::loaded() {
             return Arc::new(Group::new(1, &uid.to_string()));
         }
-        made.get(uid, || {
+        made.get((skwir_platform::users::generation(), uid), || {
             let name = skwir_platform::users::user(uid).unwrap_or_else(|| uid.to_string());
             Group::new(1, &name)
         })

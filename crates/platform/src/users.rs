@@ -5,11 +5,14 @@
 //! Mac those list the system's own accounts alone, the user's being in
 //! Directory Services: there its local node is read instead (`dscl`,
 //! within a time limit). Where it does not answer, the files' names stand
-//! meanwhile, and the directory is asked again on a thread of its own once
-//! a name is next wanted, a minute on at the soonest. A user neither lists
-//! (LDAP, a container's stray id) keeps its number.
+//! meanwhile, and the directory is asked again when a window comes to the
+//! front (`asks_again`), a minute on at the soonest. A user neither lists
+//! (LDAP, a container's stray id) keeps its number. What keys a version
+//! on the names keys it on `generation`, which moves each time they
+//! change, and what keys an order on them is told (`tell_when_named`).
 use std::collections::HashMap;
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 #[cfg(unix)]
 fn table(path: &str) -> HashMap<u64, String> {
@@ -118,7 +121,6 @@ fn ids(listing: &[(String, String)]) -> HashMap<u64, String> {
 /// A Mac's Directory Services, its local node: where its accounts are.
 #[cfg(target_os = "macos")]
 mod mac {
-    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Mutex, PoisonError};
     use std::time::{Duration, Instant};
 
@@ -137,29 +139,13 @@ mod mac {
     /// a second `load` waits for the first's answer rather than asking
     /// again.
     static FAILED: Mutex<Option<Instant>> = Mutex::new(None);
-    /// Whether a thread asks the directory again ([`again_later`]).
-    static ASKING: AtomicBool = AtomicBool::new(false);
-
-    /// Where the directory did not answer, ask it again on a thread of
-    /// its own once [`AGAIN`] has passed: called where a name is wanted,
-    /// which must not wait. Its names replace the files' once it answers.
-    pub(super) fn again_later() {
-        let due = match FAILED.try_lock() {
+    /// Whether the directory did not answer a minute ago or more, and
+    /// is not being asked: a `load` would ask it again.
+    pub(super) fn due() -> bool {
+        match FAILED.try_lock() {
             Ok(failed) => failed.is_some_and(|at| at.elapsed() >= AGAIN),
             // Asked at this moment.
             Err(_) => false,
-        };
-        if !due || ASKING.swap(true, Ordering::AcqRel) {
-            return;
-        }
-        let asked = std::thread::Builder::new()
-            .name("user-names".into())
-            .spawn(|| {
-                load();
-                ASKING.store(false, Ordering::Release);
-            });
-        if asked.is_err() {
-            ASKING.store(false, Ordering::Release);
         }
     }
 
@@ -180,9 +166,17 @@ mod mac {
         if let (Some(users), Some(groups)) = (users, groups) {
             let _ = super::USERS.set(users);
             let _ = super::GROUPS.set(groups);
+            super::named();
         } else {
-            super::FALLBACK.get_or_init(|| (super::users(), super::groups()));
+            let mut standing_in = false;
+            super::FALLBACK.get_or_init(|| {
+                standing_in = true;
+                (super::users(), super::groups())
+            });
             *failed = Some(Instant::now());
+            if standing_in {
+                super::named();
+            }
         }
     }
 
@@ -227,21 +221,99 @@ static GROUPS: OnceLock<HashMap<u64, String>> = OnceLock::new();
 #[cfg(target_os = "macos")]
 static FALLBACK: OnceLock<(HashMap<u64, String>, HashMap<u64, String>)> = OnceLock::new();
 
+/// Moves each time the names known change ([`generation`]).
+static GENERATION: AtomicU64 = AtomicU64::new(0);
+/// What is moved as the names change until they are final
+/// ([`tell_when_named`]).
+static TOLD: Mutex<Vec<Weak<AtomicU64>>> = Mutex::new(Vec::new());
+
 /// Read both lists. Call it from a worker: a file read can block, and a
-/// Mac's directory is asked.
+/// Mac's directory is asked; where it did not answer a minute ago or
+/// more, it is asked again ([`asks_again`]).
 pub fn load() {
     #[cfg(target_os = "macos")]
     mac::load();
     #[cfg(not(target_os = "macos"))]
     {
-        USERS.get_or_init(users);
-        GROUPS.get_or_init(groups);
+        let mut read = false;
+        USERS.get_or_init(|| {
+            read = true;
+            users()
+        });
+        GROUPS.get_or_init(|| {
+            read = true;
+            groups()
+        });
+        if read {
+            named();
+        }
+    }
+}
+
+/// Whether the names known are final: read, and on a Mac its
+/// directory's, not the files' standing in for it.
+fn settled() -> bool {
+    USERS.get().is_some() && GROUPS.get().is_some()
+}
+
+/// The names known changed: [`generation`] moves, and so does what asked
+/// to be told while they were not final.
+fn named() {
+    let mut told = TOLD.lock().unwrap_or_else(PoisonError::into_inner);
+    GENERATION.fetch_add(1, Ordering::AcqRel);
+    told.retain(|changed| {
+        changed
+            .upgrade()
+            .inspect(|changed| {
+                changed.fetch_add(1, Ordering::AcqRel);
+            })
+            .is_some()
+    });
+    if settled() {
+        told.clear();
+    }
+}
+
+/// How many times the names known changed: none before `load` read
+/// them, one more each time they change after (a Mac's directory
+/// answering after its files stood in). What keys a version on the names
+/// (what Properties says) keys it on this, never on [`loaded`], which
+/// does not move again.
+pub fn generation() -> u64 {
+    GENERATION.load(Ordering::Acquire)
+}
+
+/// Have `changed` moved each time the names known change, as long as it
+/// lives and until they are final: what keys an order on the names (a
+/// grouping by owner's `Keys::changed`) made while they were not. Nothing
+/// is kept once they are.
+pub fn tell_when_named(changed: &Arc<AtomicU64>) {
+    let mut told = TOLD.lock().unwrap_or_else(PoisonError::into_inner);
+    if settled() {
+        return;
+    }
+    told.retain(|changed| changed.strong_count() > 0);
+    told.push(Arc::downgrade(changed));
+}
+
+/// Whether a [`load`] now would ask for names anew: on a Mac whose
+/// directory did not answer, a minute after it last did not, unless it
+/// is being asked. Asked when a window comes to the front, which loads on
+/// a worker and wakes the window where it is: never elsewhere.
+pub fn asks_again() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        !settled() && mac::due()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
     }
 }
 
 /// Whether `load` has finished: names shown before it did are only
 /// numbers. On a Mac whose directory did not answer they are the files'
-/// meanwhile, the directory's once it answers (`mac::again_later`).
+/// meanwhile, the directory's once it answers ([`generation`] moves).
 pub fn loaded() -> bool {
     #[cfg(target_os = "macos")]
     if FALLBACK.get().is_some() {
@@ -254,7 +326,6 @@ pub fn loaded() -> bool {
 fn users_known() -> Option<&'static HashMap<u64, String>> {
     #[cfg(target_os = "macos")]
     if USERS.get().is_none() {
-        mac::again_later();
         return FALLBACK.get().map(|(users, _)| users);
     }
     USERS.get()
@@ -264,7 +335,6 @@ fn users_known() -> Option<&'static HashMap<u64, String>> {
 fn groups_known() -> Option<&'static HashMap<u64, String>> {
     #[cfg(target_os = "macos")]
     if GROUPS.get().is_none() {
-        mac::again_later();
         return FALLBACK.get().map(|(_, groups)| groups);
     }
     GROUPS.get()
@@ -363,6 +433,30 @@ pub fn my_groups() -> Vec<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The names read move what keys on them: their generation, and what
+    /// asked to be told while they were not read; read, they are final
+    /// here (a Mac's directory may answer later), and nothing more is
+    /// kept to tell. A process of its own, as nextest runs each test.
+    #[test]
+    fn what_keys_on_the_names_is_told_once_they_are_read() {
+        assert!(!loaded(), "the names read before the test, in its process");
+        let changed = Arc::new(AtomicU64::new(0));
+        let gone = Arc::new(AtomicU64::new(0));
+        tell_when_named(&changed);
+        tell_when_named(&gone);
+        drop(gone);
+        let before = generation();
+        load();
+        assert_eq!(generation(), before + 1);
+        assert_eq!(changed.load(Ordering::Acquire), 1);
+        load();
+        assert_eq!(generation(), before + 1, "read once");
+        let after = Arc::new(AtomicU64::new(0));
+        tell_when_named(&after);
+        assert!(TOLD.lock().unwrap().is_empty(), "nothing kept to tell");
+        assert!(!asks_again());
+    }
 
     #[test]
     fn names_and_modes_read_as_words() {

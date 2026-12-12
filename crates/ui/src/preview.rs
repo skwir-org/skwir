@@ -4040,8 +4040,8 @@ impl Shell {
                     .wrapping_add(order)
                     .wrapping_mul(31)
                     .wrapping_add(pane.selection.revision())
-                    .wrapping_mul(2)
-                    .wrapping_add(u64::from(skwir_platform::users::loaded()))
+                    .wrapping_mul(31)
+                    .wrapping_add(skwir_platform::users::generation())
                     // What Properties says is said: collected again as
                     // the words move.
                     .wrapping_mul(31)
@@ -4701,8 +4701,8 @@ impl Shell {
             .wrapping_add(here.answers)
             .wrapping_mul(31)
             .wrapping_add(u64::from(here.volume.is_some()))
-            .wrapping_mul(2)
-            .wrapping_add(u64::from(skwir_platform::users::loaded()));
+            .wrapping_mul(31)
+            .wrapping_add(skwir_platform::users::generation());
         Target::Shown(
             seen,
             PreviewKey {
