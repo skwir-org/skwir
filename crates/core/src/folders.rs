@@ -84,8 +84,9 @@ const INSTALLED: [&str; 3] = ["models", "plugins", "places"];
 
 /// Move what Skwir 0.9.3 and before kept off Linux in Linux's folder
 /// (`~/.local/share/skwir`, `xdg::until_moved`) into [`installed`], as
-/// the system keeps it. Called as Skwir starts, before the plugins from
-/// outside are looked for and anything reads a pack or the places: once
+/// the system keeps it. Called as Skwir starts (`skwir::at_start`: every
+/// start that adds plugins, with a window or without), before the plugins
+/// from outside are looked for and anything reads a pack or the places: once
 /// moved, the old folder is gone, and each start asks no more than
 /// whether it is there. What could not be moved is left where it was,
 /// each folder with where it should go, for a notice ([`not_moved`]);
@@ -101,11 +102,24 @@ pub fn move_installed() -> Vec<(PathBuf, PathBuf)> {
     move_installed_from(&old, &new)
 }
 
+/// How [`move_installed_from`] renames, never replacing: the system's
+/// (`op::sys::rename_noreplace`), or a test's.
+#[cfg(any(not(target_os = "linux"), test))]
+type Rename = dyn Fn(&Path, &Path) -> std::io::Result<()>;
+
 /// [`move_installed`] from the folder `old` into `new`.
 #[cfg(any(not(target_os = "linux"), test))]
 fn move_installed_from(old: &Path, new: &Path) -> Vec<(PathBuf, PathBuf)> {
+    move_installed_by(old, new, &|from, to| {
+        crate::op::sys::rename_noreplace(from, to)
+    })
+}
+
+/// [`move_installed_from`], each rename made by `rename`.
+#[cfg(any(not(target_os = "linux"), test))]
+fn move_installed_by(old: &Path, new: &Path, rename: &Rename) -> Vec<(PathBuf, PathBuf)> {
     // The one question asked at each start once moved.
-    if std::fs::symlink_metadata(old).is_err() || old == new {
+    if std::fs::symlink_metadata(old).is_err() || same_folder(old, new) {
         return Vec::new();
     }
     let mut left = Vec::new();
@@ -115,21 +129,34 @@ fn move_installed_from(old: &Path, new: &Path) -> Vec<(PathBuf, PathBuf)> {
             continue;
         }
         let to = new.join(name);
-        if std::fs::create_dir_all(new).is_err() || !moved(&from, &to) {
+        if std::fs::create_dir_all(new).is_err() || !moved(&from, &to, rename) {
             left.push((from, to));
         }
     }
     // Gone once it holds nothing more: anything else in it stays.
-    let _ = std::fs::remove_dir(old);
+    remove_emptied(old);
     left
+}
+
+/// Whether `a` and `b` name one folder: alike, or one file however each
+/// names it (a link above one of them; a name in another case, where the
+/// volume ignores case). Not where `b` is not there yet.
+#[cfg(any(not(target_os = "linux"), test))]
+fn same_folder(a: &Path, b: &Path) -> bool {
+    let id = |path: &Path| {
+        std::fs::metadata(path)
+            .ok()
+            .and_then(|meta| crate::fs::stat::identity(path, &meta))
+    };
+    a == b || id(a).is_some_and(|a| id(b) == Some(a))
 }
 
 /// Move the folder `from` to `to`: whole where `to` is not there; else
 /// what it holds, name by name, a name `to` has already kept where it is.
 /// Whether nothing is left behind.
 #[cfg(any(not(target_os = "linux"), test))]
-fn moved(from: &Path, to: &Path) -> bool {
-    match crate::op::sys::rename_noreplace(from, to) {
+fn moved(from: &Path, to: &Path, rename: &Rename) -> bool {
+    match rename(from, to) {
         Ok(()) => return true,
         // Another skwir starting at once moved it first.
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return true,
@@ -143,9 +170,41 @@ fn moved(from: &Path, to: &Path) -> bool {
     for entry in read.flatten() {
         // Where `to` has the name already, the one there stays and this
         // one is left.
-        let _ = crate::op::sys::rename_noreplace(&entry.path(), &to.join(entry.file_name()));
+        let _ = rename(&entry.path(), &to.join(entry.file_name()));
     }
-    std::fs::remove_dir(from).is_ok()
+    remove_emptied(from)
+}
+
+/// What Finder (`.DS_Store`) and Explorer (`desktop.ini`) write into a
+/// folder they showed: nothing of Skwir's, so never a name left in both
+/// nor what keeps a folder moved from.
+#[cfg(any(not(target_os = "linux"), test))]
+const LITTER: [&str; 2] = [".DS_Store", "desktop.ini"];
+
+/// Remove the folder `folder` where it holds nothing but [`LITTER`], that
+/// with it: whether it is gone.
+#[cfg(any(not(target_os = "linux"), test))]
+fn remove_emptied(folder: &Path) -> bool {
+    let is_litter = |entry: &std::fs::DirEntry| {
+        let name = entry.file_name();
+        LITTER.iter().any(|litter| {
+            name.as_encoded_bytes()
+                .eq_ignore_ascii_case(litter.as_bytes())
+        }) && entry.file_type().is_ok_and(|kind| kind.is_file())
+    };
+    let mut litter = Vec::new();
+    if let Ok(read) = std::fs::read_dir(folder) {
+        for entry in read.flatten() {
+            if !is_litter(&entry) {
+                return false;
+            }
+            litter.push(entry.path());
+        }
+    }
+    for file in litter {
+        let _ = std::fs::remove_file(file);
+    }
+    std::fs::remove_dir(folder).is_ok()
 }
 
 /// Why a folder of Skwir's own was left in Linux's folder off Linux:
@@ -303,54 +362,143 @@ pub fn private(folder: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-#[cfg(all(test, unix))]
-mod tests {
-    use std::os::unix::fs::PermissionsExt as _;
+// The move off Linux, tried on every system: Windows' renames under Wine
+// (`just test-windows`), a Mac's on GitHub's runner.
+#[cfg(test)]
+mod moving {
+    use std::path::Path;
 
-    use super::{move_installed_from, private, program_of, runtime_of};
+    use super::{move_installed_by, move_installed_from};
+
+    /// A folder of its own under the tests' (`~/.cache/skwir-tests`).
+    fn root() -> tempfile::TempDir {
+        let tests = dirs::home_dir().unwrap().join(".cache").join("skwir-tests");
+        std::fs::create_dir_all(&tests).unwrap();
+        tempfile::tempdir_in(tests).unwrap()
+    }
+
+    fn write(path: &Path, text: &str) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    fn read(path: &Path) -> String {
+        std::fs::read_to_string(path).unwrap()
+    }
 
     /// What earlier versions kept in Linux's folder off Linux moves into
     /// the system's, whole where nothing is there, name by name where
     /// something is; nothing there is replaced, and what stays is said.
-    /// The old folder goes once empty; a start after asks nothing more.
+    /// What Finder and Explorer leave in a folder they showed is no name
+    /// in both, and keeps no folder. The old folder goes once empty; a
+    /// start after asks nothing more.
     #[test]
     fn what_was_kept_as_on_linux_moves_into_the_systems_folder() {
-        let tests = dirs::home_dir().unwrap().join(".cache/skwir-tests");
-        std::fs::create_dir_all(&tests).unwrap();
-        let root = tempfile::tempdir_in(tests).unwrap();
-        let old = root.path().join("local/share/skwir");
-        let new = root.path().join("Application Support/skwir");
-        std::fs::create_dir_all(old.join("models/pack a")).unwrap();
-        std::fs::write(old.join("models/pack a/model.toml"), "a").unwrap();
-        std::fs::create_dir_all(old.join("places")).unwrap();
-        std::fs::write(old.join("places/geonames.bin"), "p").unwrap();
+        let root = root();
+        let old = root.path().join("local").join("share").join("skwir");
+        let new = root.path().join("Application Support").join("skwir");
+        write(&old.join("models").join("pack a").join("model.toml"), "a");
+        // The places' folder is there already, only Explorer's file in both.
+        write(&old.join("places").join("geonames.bin"), "p");
+        write(&old.join("places").join("desktop.ini"), "old");
+        write(&new.join("places").join("desktop.ini"), "new");
         // The plugins' folder is there already, one name in both.
-        std::fs::create_dir_all(old.join("plugins/hex")).unwrap();
-        std::fs::create_dir_all(old.join("plugins/netpbm")).unwrap();
-        std::fs::write(old.join("plugins/hex/plugin.toml"), "old").unwrap();
-        std::fs::create_dir_all(new.join("plugins/hex")).unwrap();
-        std::fs::write(new.join("plugins/hex/plugin.toml"), "new").unwrap();
+        write(&old.join("plugins").join("hex").join("plugin.toml"), "old");
+        std::fs::create_dir_all(old.join("plugins").join("netpbm")).unwrap();
+        write(&new.join("plugins").join("hex").join("plugin.toml"), "new");
+        // Finder showed the old folder.
+        write(&old.join(".DS_Store"), "");
 
         let left = move_installed_from(&old, &new);
         assert_eq!(
             left,
             [(old.join("plugins"), new.join("plugins"))],
-            "the name in both is left, and said"
+            "the name in both is left, and said; Explorer's file is no name"
         );
-        let read = |path: &std::path::Path| std::fs::read_to_string(path).unwrap();
-        assert_eq!(read(&new.join("models/pack a/model.toml")), "a");
-        assert_eq!(read(&new.join("places/geonames.bin")), "p");
-        assert!(new.join("plugins/netpbm").is_dir());
-        assert_eq!(read(&new.join("plugins/hex/plugin.toml")), "new");
-        assert_eq!(read(&old.join("plugins/hex/plugin.toml")), "old");
+        assert_eq!(
+            read(&new.join("models").join("pack a").join("model.toml")),
+            "a"
+        );
+        assert_eq!(read(&new.join("places").join("geonames.bin")), "p");
+        assert_eq!(read(&new.join("places").join("desktop.ini")), "new");
+        assert!(new.join("plugins").join("netpbm").is_dir());
+        assert_eq!(
+            read(&new.join("plugins").join("hex").join("plugin.toml")),
+            "new"
+        );
+        assert_eq!(
+            read(&old.join("plugins").join("hex").join("plugin.toml")),
+            "old"
+        );
         assert!(!old.join("models").exists() && !old.join("places").exists());
 
-        // Once what was left is moved by hand, the old folder goes.
+        // Once what was left is moved by hand, the old folder goes, with
+        // what Finder left in it.
         std::fs::remove_dir_all(old.join("plugins")).unwrap();
         assert!(move_installed_from(&old, &new).is_empty());
         assert!(!old.exists());
         assert!(move_installed_from(&old, &new).is_empty(), "nothing to ask");
     }
+
+    /// What cannot be renamed into the system's folder (it is on another
+    /// volume) is left whole where it was, and said; nothing is copied.
+    #[test]
+    fn what_another_volume_holds_is_left_and_said() {
+        let root = root();
+        let old = root.path().join("old");
+        let new = root.path().join("new");
+        write(&old.join("models").join("pack").join("model.toml"), "a");
+        write(&old.join("plugins").join("hex").join("plugin.toml"), "a");
+        write(&new.join("plugins").join("netpbm").join("plugin.toml"), "b");
+        let elsewhere = |_: &Path, _: &Path| -> std::io::Result<()> {
+            Err(std::io::ErrorKind::CrossesDevices.into())
+        };
+
+        let left = move_installed_by(&old, &new, &elsewhere);
+        assert_eq!(
+            left,
+            [
+                (old.join("models"), new.join("models")),
+                (old.join("plugins"), new.join("plugins"))
+            ]
+        );
+        assert_eq!(
+            read(&old.join("models").join("pack").join("model.toml")),
+            "a"
+        );
+        assert_eq!(
+            read(&old.join("plugins").join("hex").join("plugin.toml")),
+            "a"
+        );
+        assert!(!new.join("models").exists(), "nothing copied");
+    }
+
+    /// One folder named two ways (a link above Linux's folder leading to
+    /// the system's) is not moved onto itself, nor said left at each start.
+    #[cfg(unix)]
+    #[test]
+    fn one_folder_named_two_ways_is_not_moved_onto_itself() {
+        let root = root();
+        let system = root.path().join("Application Support");
+        let new = system.join("skwir");
+        write(&new.join("models").join("pack").join("model.toml"), "a");
+        std::fs::create_dir_all(root.path().join("local")).unwrap();
+        std::os::unix::fs::symlink(&system, root.path().join("local").join("share")).unwrap();
+        let old = root.path().join("local").join("share").join("skwir");
+
+        assert!(move_installed_from(&old, &new).is_empty(), "nothing left");
+        assert_eq!(
+            read(&new.join("models").join("pack").join("model.toml")),
+            "a"
+        );
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    use super::{private, program_of, runtime_of};
 
     /// A program started through a link is in the folder of the file the
     /// link names, not the link's: a Mac's app linked into Homebrew's
