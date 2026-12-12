@@ -59,6 +59,11 @@ pub struct Footprint {
     heavy: bool,
     /// Where a heavy one does ([`Footprint::with_channels`]).
     channels: BTreeSet<Channel>,
+    /// The links its folders are reached through, named as listed
+    /// ([`Footprint::canonical`]): read, among `reads`, so that a rename or
+    /// a removal of one waits for it; on none of its channels, which are
+    /// where it moves bytes.
+    through: BTreeSet<PathBuf>,
 }
 
 /// Where a heavy action moves bytes: one heavy action at a time each.
@@ -436,16 +441,22 @@ impl Footprint {
     /// The same, each folder named whole (module documentation): a tree
     /// by its folder, its own name as it is (a link is itself); a folder
     /// names are made in by itself, its own link followed, so its names
-    /// and the trees in it are named alike. Reads this machine's folders,
-    /// never a remote's: never on the window's thread.
+    /// and the trees in it are named alike. The links followed on the way
+    /// are read too: a plan going through `~/tablet` claims it, and its
+    /// rename waits. Reads this machine's folders, never a remote's: never
+    /// on the window's thread.
     #[must_use]
     pub fn canonical(self, volumes: &Volumes) -> Self {
         let mut folders: std::collections::HashMap<PathBuf, PathBuf> =
             std::collections::HashMap::new();
+        let mut through = self.through;
         let mut folder_named = |folder: &Path| -> PathBuf {
             folders
                 .entry(folder.to_path_buf())
-                .or_insert_with(|| volumes.folder_named(folder))
+                .or_insert_with(|| {
+                    through.extend(volumes.met.links_to(folder).iter().cloned());
+                    volumes.folder_named(folder)
+                })
                 .clone()
         };
         let mut all = |set: BTreeSet<PathBuf>| -> BTreeSet<PathBuf> {
@@ -456,16 +467,18 @@ impl Footprint {
                 })
                 .collect()
         };
-        let reads = all(self.reads);
+        let mut reads = all(self.reads);
         let writes = all(self.writes);
         let mut names: BTreeMap<PathBuf, Names> = BTreeMap::new();
         for (folder, these) in self.names {
             names.entry(folder_named(&folder)).or_default().merge(these);
         }
+        reads.extend(through.iter().cloned());
         Footprint {
             reads,
             writes,
             names,
+            through,
             ..self
         }
     }
@@ -482,7 +495,8 @@ impl Footprint {
         let mut known: std::collections::HashMap<PathBuf, Vec<Channel>> =
             std::collections::HashMap::new();
         let mut channels = BTreeSet::new();
-        for path in self.reads.iter().chain(&self.writes) {
+        let moved = self.reads.difference(&self.through).chain(&self.writes);
+        for path in moved {
             // A file is on its folder's; a volume's top on its own.
             let folder = if volumes.is_point(path) {
                 path.as_path()
@@ -532,6 +546,7 @@ impl Footprint {
         self.every |= other.every;
         self.heavy |= other.heavy;
         self.channels.extend(other.channels);
+        self.through.extend(other.through);
     }
 
     /// What the steps of an action touch together, `None` for a step that
@@ -1265,8 +1280,9 @@ mod tests {
 
     /// A remote reached through a link (`~/tablet`) is named as it is
     /// mounted: two plans naming it two ways meet, a heavy one is on its
-    /// server's channel, and what is below it is taken to be a folder,
-    /// none of it read there (a link there, read, would lead elsewhere).
+    /// server's channel alone, and what is below it is taken to be a
+    /// folder, none of it read there (a link there, read, would lead
+    /// elsewhere). The link is claimed: renamed meanwhile, it waits.
     #[cfg(target_os = "linux")]
     #[test]
     fn a_remote_reached_through_a_link_is_named_as_mounted() {
@@ -1289,7 +1305,21 @@ mod tests {
         };
         let through = made(&link.join("photos/a.jpg"));
         assert!(through.conflicts(&made(&served.join("photos/a.jpg"))));
-        assert!(through.trees().all(|tree| tree.starts_with(&served)));
+        assert!(
+            through
+                .trees()
+                .all(|tree| tree.starts_with(&served) || tree == link),
+            "{through:?}"
+        );
+        assert_eq!(
+            through.channels,
+            BTreeSet::from([Channel::Remote(served.clone())])
+        );
+        let renamed = Footprint::default()
+            .made(&link)
+            .made(&root.join("phone"))
+            .canonical(&volumes);
+        assert!(through.conflicts(&renamed) && renamed.conflicts(&through));
         assert_eq!(
             volumes.channels_of(&link.join("photos")),
             [Channel::Remote(served.clone())]

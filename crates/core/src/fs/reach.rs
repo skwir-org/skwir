@@ -132,11 +132,13 @@ pub fn holding_entry(path: &Path) -> Option<Arc<Remote>> {
 #[derive(Debug, Default)]
 pub struct Met(Mutex<std::collections::HashMap<PathBuf, Named>>);
 
-/// A folder as the mount table names it, and the remote holding it.
+/// A folder as the mount table names it, the remote holding it, and the
+/// links followed on the way to it (each named as listed).
 #[derive(Clone, Debug)]
 struct Named {
     listed: PathBuf,
     remote: Option<Arc<Remote>>,
+    links: Arc<[PathBuf]>,
 }
 
 impl Met {
@@ -149,6 +151,14 @@ impl Met {
     /// followed, its own too ([`holding`]).
     pub fn remote_of(&self, dir: &Path) -> Option<Arc<Remote>> {
         self.named(dir).remote
+    }
+
+    /// The links followed on the way to the folder `dir`, its own too,
+    /// each named as listed (by the folder holding it): what a plan going
+    /// through them claims, so that a rename or a removal of one waits
+    /// for it.
+    pub fn links_to(&self, dir: &Path) -> Arc<[PathBuf]> {
+        self.named(dir).links
     }
 
     /// The remote holding the entry at `path`, its own name taken as
@@ -187,17 +197,30 @@ impl Met {
         }
         let mut found = Vec::with_capacity(unnamed.len());
         for at in unnamed.into_iter().rev() {
-            let listed = match (&above, at.file_name()) {
+            let mut new = Vec::new();
+            let (listed, before) = match (&above, at.file_name()) {
                 // On a remote: named as its folder is, nothing read there.
-                (Some(above), Some(name)) if above.remote.is_some() => above.listed.join(name),
-                (Some(above), Some(name)) => {
-                    listed_from(above.listed.clone(), vec![Some(name.to_owned())])
+                (Some(above), Some(name)) if above.remote.is_some() => {
+                    (above.listed.join(name), Some(&above.links))
                 }
-                _ => as_listed(at),
+                (Some(above), Some(name)) => (
+                    listed_from(above.listed.clone(), vec![Some(name.to_owned())], &mut new),
+                    Some(&above.links),
+                ),
+                _ => (listed_through(at, &mut new), None),
+            };
+            let links: Arc<[PathBuf]> = match before {
+                Some(before) if new.is_empty() => Arc::clone(before),
+                before => before
+                    .into_iter()
+                    .flat_map(|b| b.iter().cloned())
+                    .chain(new)
+                    .collect(),
             };
             let named = Named {
                 remote: of(&listed),
                 listed,
+                links,
             };
             found.push((at.to_path_buf(), named.clone()));
             above = Some(named);
@@ -206,6 +229,7 @@ impl Met {
         above.unwrap_or_else(|| Named {
             listed: dir.to_path_buf(),
             remote: of(dir),
+            links: Arc::default(),
         })
     }
 }
@@ -382,18 +406,28 @@ const MAX_LINKS: usize = 40;
 /// a part, of this machine's folders, on the caller's thread (a worker's,
 /// or a folder known to be in memory, the session's runtime folder).
 pub fn as_listed(path: &Path) -> PathBuf {
+    listed_through(path, &mut Vec::new())
+}
+
+/// [`as_listed`], each link it followed on the way noted in `links`, named
+/// as listed itself (by the folder holding it).
+fn listed_through(path: &Path, links: &mut Vec<PathBuf>) -> PathBuf {
     let mut at = PathBuf::new();
     let mut ahead: Vec<Option<OsString>> = Vec::new();
     take_ahead(&mut at, &mut ahead, path);
-    listed_from(at, ahead)
+    listed_from(at, ahead, links)
 }
 
 /// The parts `ahead` (the first on top, `None` for `..`) named from `at`,
 /// a path named as the table names it already, as [`as_listed`] names
 /// them: what names a folder below one named before ([`Met`]) with a look
-/// of its own alone.
-fn listed_from(mut at: PathBuf, mut ahead: Vec<Option<OsString>>) -> PathBuf {
-    let mut links = 0;
+/// of its own alone. Each link followed is noted in `links`.
+fn listed_from(
+    mut at: PathBuf,
+    mut ahead: Vec<Option<OsString>>,
+    links: &mut Vec<PathBuf>,
+) -> PathBuf {
+    let mut followed = 0;
     let mut reading = true;
     while let Some(part) = ahead.pop() {
         let Some(name) = part else {
@@ -406,9 +440,10 @@ fn listed_from(mut at: PathBuf, mut ahead: Vec<Option<OsString>>) -> PathBuf {
         reading = reading && of(&next).is_none() && !on_demand(&next);
         if reading {
             match std::fs::symlink_metadata(&next) {
-                Ok(meta) if meta.file_type().is_symlink() && links < MAX_LINKS => {
+                Ok(meta) if meta.file_type().is_symlink() && followed < MAX_LINKS => {
                     if let Ok(target) = std::fs::read_link(&next) {
-                        links += 1;
+                        followed += 1;
+                        links.push(next);
                         take_ahead(&mut at, &mut ahead, &crate::os_path::plain(target));
                         continue;
                     }
