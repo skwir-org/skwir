@@ -2659,9 +2659,7 @@ pub(crate) fn opens_as_pages(shell: &Shell) -> bool {
 }
 
 /// An image's own size, from its header, turned as it is shown; a
-/// drawing's, from its document. For a thumbnail of the desktop's shared
-/// cache, Linux's.
-#[cfg(target_os = "linux")]
+/// drawing's, from its document.
 fn image_size(held: &Arc<Held>, mime: &str, cancel: &CancelToken) -> Option<(u32, u32)> {
     use skwir_platform::inspection;
     if skwir_platform::thumb_providers::is_drawing(mime) {
@@ -5414,9 +5412,7 @@ impl Shell {
         // The pinned track is known by the path the pane shows (a link's);
         // everything else reads what the request names.
         let shown = key.path.clone();
-        // The version read: what a thumbnail of the desktop's cache is
-        // checked against, Linux's.
-        #[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
+        // The version read: what a kept thumbnail is checked against.
         let (mut path, modified, code) = (
             request.entry.path.clone(),
             version.modified,
@@ -5684,19 +5680,18 @@ impl Shell {
                         }
                     }
                 }
-                // Reuse only an already cached desktop thumbnail as initial
-                // feedback: Linux's, where the desktop shares its cache.
-                #[cfg(target_os = "linux")]
+                // Reuse only a thumbnail kept already as initial feedback:
+                // what the thumbnails' caches hold (the desktop's on Linux,
+                // Skwir's own elsewhere), nothing made for it.
                 if show_thumbnail {
-                    use skwir_core::thumbs::{ThumbRequest, ThumbSize, ThumbnailProvider};
-                    let cached = skwir_platform::thumb_providers::FreedesktopCache::desktop(false);
+                    use skwir_core::thumbs::{ThumbRequest, ThumbSize};
                     let thumb = ThumbRequest {
                         entry: request.entry.clone(),
                         mime: request.mime.clone().map(Into::into),
                         mtime: modified,
                         size: ThumbSize::Large,
                     };
-                    if let Ok(Some(image)) = cached.thumbnail(&thumb, &cancel)
+                    if let Some(image) = app.thumbnails.cached(&thumb, &cancel)
                         && let Some(render) = crate::thumbs::to_render_image(&image)
                     {
                         // An image's thumbnail stands at the image's own

@@ -831,6 +831,31 @@ impl Thumbnails {
         }
     }
 
+    /// `req`'s picture where one is kept already, made by no one: what
+    /// the service holds, else what a cache provider ([`Stage::Cache`])
+    /// finds. For a stand-in shown while something else is made (a
+    /// preview's first picture), so what asks names no cache: the
+    /// desktop's on Linux, Skwir's own elsewhere, none while the plugin
+    /// that keeps it is off. Read on the caller's thread: a worker's.
+    pub fn cached(&self, req: &ThumbRequest, cancel: &CancelToken) -> Option<Arc<Image>> {
+        if let Some(img) = self.state.lock().ready(&req.key(), false) {
+            return Some(img);
+        }
+        let caches: Vec<Arc<dyn ThumbnailProvider>> = self
+            .providers
+            .read()
+            .iter()
+            .filter(|(_, stage, p)| *stage == Stage::Cache && p.accepts(req))
+            .map(|(_, _, p)| Arc::clone(p))
+            .collect();
+        caches.iter().find_map(|cache| {
+            if cancel.is_cancelled() {
+                return None;
+            }
+            cache.thumbnail(req, cancel).ok().flatten().map(Arc::new)
+        })
+    }
+
     /// (decoded, skipped as stale, cached bytes)
     pub fn stats(&self) -> (u64, u64, usize) {
         let s = self.state.lock();
@@ -1354,6 +1379,33 @@ mod tests {
             }
         }
         panic!("thumbnail never resolved");
+    }
+
+    /// A picture asked of the caches alone is a cache's, or what the
+    /// service holds: nothing is made for it, and nothing is found while
+    /// no cache is registered (the plugin that keeps one off).
+    #[test]
+    fn a_picture_kept_already_is_asked_of_the_caches_alone() {
+        let t = Thumbnails::new(Scheduler::new(1));
+        let maker = Fake::new("maker", Stage::Generate, true);
+        t.register("makes", maker.clone());
+        assert!(t.cached(&req(1), &CancelToken::new()).is_none());
+        let cache = Fake::new("cache", Stage::Cache, true);
+        t.register("keeps", cache.clone());
+        let kept = t.cached(&req(1), &CancelToken::new()).expect("the cache's");
+        assert_eq!((kept.width, kept.height), (2, 2));
+        assert_eq!(maker.calls.load(Ordering::Relaxed), 0, "nothing made");
+        assert_eq!(cache.calls.load(Ordering::Relaxed), 1);
+        let cancelled = CancelToken::new();
+        cancelled.cancel();
+        assert!(t.cached(&req(1), &cancelled).is_none());
+        // Held by the service: answered from it, the cache not asked.
+        cache.produce.store(false, Ordering::Relaxed);
+        assert!(matches!(wait_ready(&t, &req(2)), ThumbState::Ready(_)));
+        let calls = cache.calls.load(Ordering::Relaxed);
+        assert!(t.cached(&req(2), &CancelToken::new()).is_some());
+        assert_eq!(cache.calls.load(Ordering::Relaxed), calls);
+        assert_eq!(maker.calls.load(Ordering::Relaxed), 1);
     }
 
     /// A request another window starts while the providers are asked of a
