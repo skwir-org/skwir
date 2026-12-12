@@ -3782,11 +3782,11 @@ pub use super::records::parse_trash_info;
 /// The name the item of a trash at `item` had where it came from: a trash
 /// holding a file of that name already gives it another (`a.txt.2`), and
 /// taken out, it goes back to its own. `None` for a file that is no item
-/// of a trash. Reads its `.trashinfo`; in a Mac's trash, Skwir's mark
-/// alone (Finder's records are read for all a trash holds at once).
+/// of a trash. Reads its `.trashinfo`; in a Mac's trash, Skwir's mark,
+/// else Finder's records, read once for all its items.
 pub(super) fn trashed_name(item: &Path) -> Option<OsString> {
     if super::mac_trash::is_item(item) {
-        return super::mac_trash::marked_name(item);
+        return super::mac_trash::trashed_name(item);
     }
     let info = trash_info_of(item)?;
     let bytes = read_record(&info).ok()?;

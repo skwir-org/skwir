@@ -21,7 +21,7 @@
 //! by path alone lists them through [`Listed`].
 
 use std::collections::HashMap;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -85,17 +85,77 @@ pub fn unmark(restored: &Path) {
     }
 }
 
-/// The name `item`, of a Mac's trash, had where it came from, as Skwir's
-/// mark says while it holds; `None` without one.
-pub fn marked_name(item: &Path) -> Option<std::ffi::OsString> {
-    let value = crate::fs::xattr::get(item, OsStr::new(MARK)).ok()??;
-    let (original, at) = read_mark(&value)?;
-    if let Some(added) = added(item)
-        && apart(at, added) > MARK_WITHIN
-    {
-        return None;
+/// The name `item`, of a Mac's trash, had where it came from, as its
+/// trash says ([`said_name`]); `None` where it says nothing but the
+/// item's own name. Reads its mark, its date added, and Finder's records
+/// of its trash once for all its items ([`finders_renamed`]).
+pub fn trashed_name(item: &Path) -> Option<OsString> {
+    let mark = crate::fs::xattr::get(item, OsStr::new(MARK)).ok().flatten();
+    said_name(mark.as_deref(), || added(item), || finders_renamed(item))
+}
+
+/// The name an item had where it came from, as [`said`] tells which
+/// speaks of it: its `mark`'s while it holds (it came when the mark says,
+/// `added`, or no date added is kept and Finder did not rename it), else
+/// the name Finder's records give it where it is not its own
+/// (`renamed`). Each asked only when needed.
+fn said_name(
+    mark: Option<&[u8]>,
+    added: impl FnOnce() -> Option<SystemTime>,
+    renamed: impl FnOnce() -> Option<OsString>,
+) -> Option<OsString> {
+    let Some((original, at)) = mark.and_then(read_mark) else {
+        return renamed();
+    };
+    match added() {
+        Some(added) if apart(at, added) <= MARK_WITHIN => {
+            original.file_name().map(OsStr::to_os_string)
+        }
+        Some(_) => renamed(),
+        None => renamed().or_else(|| original.file_name().map(OsStr::to_os_string)),
     }
-    original.file_name().map(OsStr::to_os_string)
+}
+
+/// What Finder's records of the trash last asked by [`finders_renamed`]
+/// say: that trash, its records' file as it was read (its length and
+/// time), and the names they give its items otherwise than the trash.
+struct Renamed {
+    trash: PathBuf,
+    as_read: (u64, Option<SystemTime>),
+    names: std::sync::Arc<HashMap<String, String>>,
+}
+
+static RENAMED: parking_lot::Mutex<Option<Renamed>> = parking_lot::Mutex::new(None);
+
+/// The name Finder's records of its trash give `item` where it is not
+/// the item's own (Finder renamed it as it came, its name taken there):
+/// what a file dragged out of the trash is named. A plan asks it of each
+/// of its items, several times: the records are read once while their
+/// file is as read, for the trash last asked, and of them only the few
+/// names that differ are kept.
+fn finders_renamed(item: &Path) -> Option<OsString> {
+    let trash = item.parent()?;
+    let folder = folder(trash)?;
+    let meta = std::fs::metadata(trash.join(FINDER_RECORDS)).ok()?;
+    let as_read = (meta.len(), meta.modified().ok());
+    let kept = RENAMED
+        .lock()
+        .as_ref()
+        .filter(|kept| kept.trash == trash && kept.as_read == as_read)
+        .map(|kept| std::sync::Arc::clone(&kept.names));
+    let names = if let Some(names) = kept {
+        names
+    } else {
+        let names = std::sync::Arc::new(Records::of_folder(trash, &folder).renamed());
+        *RENAMED.lock() = Some(Renamed {
+            trash: trash.to_path_buf(),
+            as_read,
+            names: std::sync::Arc::clone(&names),
+        });
+        names
+    };
+    let name: String = item.file_name()?.to_str()?.nfc().collect();
+    names.get(&name).map(OsString::from)
 }
 
 /// What stands in the way of deleting an item of a Mac's trash for good,
@@ -282,6 +342,26 @@ impl Records {
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
+
+    /// The names they give items otherwise than the trash does, by the
+    /// items' names there: one name each, never a path.
+    fn renamed(&self) -> HashMap<String, String> {
+        self.0
+            .iter()
+            .filter(|(name, put)| {
+                one_name(&put.name) && put.name.nfc().collect::<String>() != **name
+            })
+            .map(|(name, put)| (name.clone(), put.name.clone()))
+            .collect()
+    }
+}
+
+/// Whether `name` is one name, as a folder holds it (no `..`, no `/`).
+fn one_name(name: &str) -> bool {
+    matches!(
+        Path::new(name).components().collect::<Vec<_>>()[..],
+        [Component::Normal(_)]
+    )
 }
 
 impl PutBack {
@@ -289,13 +369,10 @@ impl PutBack {
     /// would lead elsewhere (a name that is no one name, a folder that
     /// climbs out).
     pub fn original(&self, top: &Path) -> Option<PathBuf> {
-        let name = Path::new(&self.name);
-        if !matches!(
-            name.components().collect::<Vec<_>>()[..],
-            [Component::Normal(_)]
-        ) {
+        if !one_name(&self.name) {
             return None;
         }
+        let name = Path::new(&self.name);
         // The startup volume's records name its data volume's folders as
         // the system mounts them (`System/Volumes/Data/Users/…`), which its
         // firm links show at the top.
@@ -329,16 +406,26 @@ pub fn said(
     folder: &Folder,
     records: &Records,
 ) -> (Option<PathBuf>, Option<SystemTime>) {
-    if let Some((original, at)) = mark.and_then(read_mark)
-        && added.is_none_or(|added| apart(at, added) <= MARK_WITHIN)
-    {
-        return (Some(original), Some(at));
+    let finders = || {
+        folder
+            .top
+            .as_deref()
+            .and_then(|top| records.of(name)?.original(top))
+    };
+    if let Some((original, at)) = mark.and_then(read_mark) {
+        let holds = match added {
+            Some(added) => apart(at, added) <= MARK_WITHIN,
+            // No date added kept (a volume keeping attributes in `._`
+            // files): Finder writes its record as it trashes an item, so
+            // one there speaks of the item since it came by Finder, a mark
+            // of Skwir's then left from before.
+            None => finders().is_none(),
+        };
+        if holds {
+            return (Some(original), Some(at));
+        }
     }
-    let original = folder
-        .top
-        .as_deref()
-        .and_then(|top| records.of(name)?.original(top));
-    (original, added)
+    (finders(), added)
 }
 
 /// What a Mac's trash says of its item `file`, in a trash read as
@@ -1000,9 +1087,23 @@ mod tests {
             ),
             (Some(original.clone()), Some(at))
         );
+        // No date added kept (a volume keeping attributes in `._`
+        // files): the mark holds unless Finder's record speaks of the item,
+        // which it wrote as it trashed it, after the mark.
+        assert_eq!(
+            said(
+                OsStr::new("unsaid"),
+                Some(&value[..]),
+                None,
+                &home,
+                &records
+            )
+            .0,
+            Some(original.clone())
+        );
         assert_eq!(
             said(name, Some(&value[..]), None, &home, &records).0,
-            Some(original)
+            Some(PathBuf::from("/Users/me/Documents/a b.txt"))
         );
         // Put there again since, by Finder: its record says it.
         let later = at + Duration::from_secs(3600);
@@ -1017,6 +1118,49 @@ mod tests {
         assert_eq!(
             said(name, None, Some(later), &Folder { top: None }, &records),
             (None, Some(later))
+        );
+
+        // The name it had: the mark's while it holds, else the one
+        // Finder's records give it where it is not its own.
+        let renamed = || Some(OsString::from("finder's.txt"));
+        let none = || None;
+        let marked = Some(&value[..]);
+        let came = |when: SystemTime| move || Some(when);
+        assert_eq!(
+            said_name(marked, came(at), renamed),
+            original.file_name().map(OsStr::to_os_string)
+        );
+        assert_eq!(said_name(marked, came(later), renamed), renamed());
+        assert_eq!(said_name(marked, came(later), none), None);
+        assert_eq!(said_name(marked, || None, renamed), renamed());
+        assert_eq!(
+            said_name(marked, || None, none),
+            original.file_name().map(OsStr::to_os_string)
+        );
+        assert_eq!(said_name(None, || None, renamed), renamed());
+        // Of Finder's records, only the names that differ, one name each.
+        let renamed = records.renamed();
+        assert_eq!(
+            renamed.get(
+                "l\u{2019}e\u{301}te\u{301} 10.42.13.txt"
+                    .nfc()
+                    .collect::<String>()
+                    .as_str()
+            ),
+            Some(&"l\u{2019}été.txt".to_owned())
+        );
+        assert!(!renamed.contains_key("a b.txt"), "its own name");
+        assert!(
+            !Records::read(&ds_store(
+                &[
+                    ("a", b"ptbL", Value::Text("Users/")),
+                    ("a", b"ptbN", Value::Text("../a"))
+                ],
+                false
+            ))
+            .renamed()
+            .contains_key("a"),
+            "a path is no name"
         );
     }
 
