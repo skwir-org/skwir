@@ -1764,10 +1764,13 @@ Skwir's own files `until_moved`); Usage's reclaim marks on a Mac named
 its caches and trash on the way. Then plugins, model packs and the
 map's places in the system's folder off Linux (`folders::installed`:
 Application Support, the local application data), 0.9.3's
-`~/.local/share/skwir` moved from as Skwir starts.
+`~/.local/share/skwir` moved from as Skwir starts, Windows' bookmarks
+to Skwir's settings (`folders::bookmarks`) and its built grammars to
+the local folder (`folders::grammars`) alike; what stays is named, with
+Show, and only the new folders are read (2026-12-12).
 Left, each silent today, in the order the user approved:
 - at the next major release, let go of that move
-  (`folders::move_installed`, which every start asks through
+  (`folders::move_earlier`, which every start asks through
   `skwir::at_start` and `viewer_at_start`, the user's word of
   2026-12-12): a start until then asks whether the old folder is there;
 - the table's other silent rows, for the next major release, tried
@@ -1803,11 +1806,6 @@ table names it (`fs::reach::Met`; STATUS-LOG). Left:
   other volume is told by text too (`reach::volume_of`, ADR-135: what
   arrives, `TakenAway`): through a link to another drive, a move shows
   as a rename until it lands.
-- Trash asked of a search's hit or an agent's path inside a folder
-  reached through a link into a network folder goes by the path's
-  text: a Trash step its check refuses ("keeps no trash"), never the
-  delete for good an entry of a folder the pane holds open gets
-  (`Pane::held_open`).
 - On a Mac and Windows the mount table holds no device, so a state and
   an original that stayed are read through a link as before
   (`reach::of_device`). A Mac's `getfsstat` may give `st_dev` as
@@ -1816,36 +1814,25 @@ table names it (`fs::reach::Met`; STATUS-LOG). Left:
   stat's, through the link) say a mount made them up anyway.
 
 **The review of 2026-12-12** (the night's, of 99483ea0^..7b30efee and
-the fixes, each looked at again and fixed; STATUS-LOG). For the user,
-each with a recommendation in the night's notes:
-- "New windows keep the last order" (ADR-130) rules only the windows
-  Skwir opens itself (at startup, for another program, the one that
-  replaces a dialog); New Window and Open in New Window copy their
-  pane's. Reword the switch's description.
-- What is installed, moved at a start: what is left is said with two
-  long paths at every start and no way to open the folder (name what
-  clashes, offer Show, read the old folder until the user acts).
-  Windows' bookmarks are still in `~\.config\gtk-3.0`
-  (`xdg::until_moved`); built grammars roam in `%APPDATA%`;
-  `~/.cache/thumbnails/xx-large`, made by 0.9.3 on a Mac and Windows,
-  stays.
+the fixes, each looked at again and fixed; STATUS-LOG). The user's
+calls, answered on its morning, are built (3cb3a53d..364dd0dc,
+STATUS-LOG): the switch says it rules the windows Skwir opens itself
+(ADR-130); what the move at start leaves is named, with Show; Windows'
+bookmarks and grammars moved at start; Windows' cut ends both ways by
+Paste Succeeded (ADR-062, 8); Finder's records only read, trusted by
+time, and Empty Trash leaves Finder only what an administrator may
+remove (ADR-165); Trash follows any path's links (ADR-083). Left:
 - KDE's lists of servers are Linux's (ADR-086 amended): a Mac or
   Windows user who chose them before 57929a1e no longer sees those
-  servers. A line in the release's notes, or read them once into
-  Skwir's list.
-- Windows' cut is never confirmed to Explorer, either way (an OLE data
-  object taking PasteSucceeded, ADR-062). A Mac's copy of 100,000
-  files builds every pasteboard item on the window's thread (measure
-  on the Mac runner first). Following Finder's references can be
-  neither cancelled nor put in a remote's lane (ADR-062, 7: a hung
-  server holds a pool thread and that paste, never the window).
-- A Mac's Trash (ADR-165): Finder's put-back records go stale after
-  Skwir restores or deletes, and the trash's `.DS_Store` is removed
-  outside any plan; a record is trusted over Skwir's mark whatever its
-  age. Drop the removal, trust a record only when the `.DS_Store`
-  changed after the mark. Skwir leaves every item another user owns
-  for Finder to empty, where only their folders and locked items need
-  it.
+  servers. A line in the next release's notes (the user's choice).
+- A Mac's copy of 100,000 files builds every pasteboard item on the
+  window's thread: the full workflow's Mac job now times it
+  (`check.py gpui_macos`), and serving the items lazily waits for that
+  number (ADR-062). Following Finder's references can be neither
+  cancelled nor put in a remote's lane (ADR-062, 7: a hung server holds
+  a pool thread and that paste, never the window).
+- `~/.cache/thumbnails/xx-large`, made by 0.9.3 on a Mac and Windows,
+  stays (the user's choice).
 - Recent on Windows parses its shortcuts on the shell's thread, bounded
   at ten seconds; reading `.lnk` files ourselves (MS-SHLLINK's
   LinkInfo) would take that thread out of it.
@@ -1853,12 +1840,16 @@ Not tried, compiled only or run only where said:
 - Windows: an elevated window's pipe owned by the user; the control
   pipe's DACL, integrity label and busy window tests, which Wine skips
   (it keeps neither DACL nor label) and GitHub's runner runs; Explorer
-  and Finder themselves.
-- A Mac: every trash path (ADR-165), the directory's late names,
-  Spotlight's Recent, the clipboard's references, Usage's
-  `.Trashes/<uid>`, unreached where `.Trashes` cannot be listed
-  (PORTING).
-- No real mount (`just remote-check`) and no window.
+  and Finder themselves: Paste Succeeded told to or by Explorer
+  (Wine's clipboard object refuses SetData; gpui's clipboard tests now
+  run on the Windows runner), the bookmarks and grammars read where
+  they moved.
+- A Mac: every trash path (ADR-165), Finder's records by time and what
+  Empty Trash leaves included, the directory's late names, Spotlight's
+  Recent, the clipboard's references, Usage's `.Trashes/<uid>`,
+  unreached where `.Trashes` cannot be listed (PORTING).
+- No real mount (`just remote-check`) and no window: the notice of
+  what the move left and its Show, the switch's longer title.
 
 **The review since 0.9.2** (2026-12-09, fixed that day; STATUS-LOG). The
 user's four choices, built that evening: a search by meaning asks its

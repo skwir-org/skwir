@@ -30908,3 +30908,118 @@ the user, and what was not tried, are in PLAN ("The review of
   - `skwir cmd` and an index run while Skwir is closed find, on a Mac
     and Windows, the plugins and packs moved from `~/.local/share`.
     Usage counts a volume's trash only where it is the user's.
+
+## 2026-12-12: the review's calls, built
+
+The user answered the night review's calls that morning (PLAN's "The
+review of 2026-12-12"); each was built by the fixer of its area and
+committed here, 3cb3a53d..9f0f93b0.
+
+- **Trash follows any path's links (ADR-083 amended, 3cb3a53d).** Move
+  to Trash names where each entry's folder is before choosing Trash or
+  Delete: a folder the pane holds open answers from memory
+  (`Pane::held_open`), any other (a search's hit, an agent's path) is
+  followed through its links by `fs::reach::Met`, each folder once,
+  nothing on a remote read beyond the mount table. A path in a network
+  folder reached through a link is deleted for good, asked, as a listed
+  one is; the mount point and a link stay Trash steps. It runs where the
+  command runs: on the worker the window plans on, or where an agent
+  asked.
+- **The order switch (ADR-130, 11 amended; 84095e64, b4398bb9).**
+  "Windows Skwir opens keep the last order" says it rules the window
+  Skwir starts with and one it opens for another program; a window
+  opened from a pane takes that pane's order either way (#41's behaviour
+  kept, now tested). The key, `core.new_windows_keep_order`, is
+  unchanged. Its description came to 36 words, over the 30 a setting's
+  keeps to, found by the binary's settings test at the end and said in
+  29.
+- **What the move at start leaves (d5c7ddfc).** `folders::move_earlier`
+  (was `move_installed`) records what stayed in the old folder, by its
+  name there (`plugins/hex`), and why: its name taken, or not moved at
+  all. The notice names five at most, the last "N more", says where what
+  could not be moved goes, and its Show opens the old folder in Skwir;
+  `skwir cmd` and `skwir index` print the same on stderr. Only the new
+  folders are read.
+- **Windows' bookmarks and grammars (b92c7b62, 9b2409e8).** The
+  bookmarks are Skwir's own, kept with its settings
+  (`folders::bookmarks`, `%APPDATA%\skwir\bookmarks`), moved from
+  `~\.config\gtk-3.0` at start, never over a file there, which the
+  notice names instead; the tests keep a file of their own
+  (`places::keep_bookmarks_in`). Built grammars are in the local folder
+  (`folders::grammars`, `%LOCALAPPDATA%\skwir\grammars`), moved at
+  start; a Mac has nothing to move.
+- **Windows' cut ends both ways (ADR-062, 8; f74e261b, a8d87cb4,
+  364dd0dc).** gpui's 0099 puts Skwir's files on the clipboard as its
+  own OLE data object: Paste Succeeded (a move) said on it ends the cut,
+  the clipboard emptied. 0024's `clipboard_files_moved` tells another
+  application's object, on its own thread and only while it still holds
+  those files as a cut (Performed DropEffect none, Logical Performed
+  DropEffect move, Paste Succeeded move); ui's `PastedCuts` calls it
+  once the plan pasting them ends whole, never for one cancelled or
+  stopped. A target saying it copied deletes nothing. Skwir's files stay
+  on the clipboard after it quits (`OleFlushClipboard`). Wine's
+  clipboard object refuses SetData (`E_NOTIMPL`), so neither direction
+  is tried here: the full workflow's Windows job now runs gpui_windows's
+  clipboard tests (`check.py gpui_windows`).
+- **A Mac's 100,000 files on the pasteboard, timed (cdbb8d1d).** The
+  user chose to measure before serving items lazily (AppKit still asks
+  one item a file). gpui_macos's tests write 100,000 files on a
+  pasteboard of their own, read their URLs back and a text paste, and
+  print the times; the full workflow's Mac job runs them (`check.py
+  gpui_macos`) into its summary.
+- **A Mac's Trash and Finder's records (ADR-165 amended; 982c3bd4,
+  6cec0520).** A trash's `.DS_Store` is never removed. A record counts
+  for an item only if the `.DS_Store` was last written no more than 2 s
+  before the item arrived (a volume may keep seconds); on a volume that
+  keeps no date added, Skwir's mark wins where newer than the
+  `.DS_Store`, else the record; where nothing tells, the record, as
+  Finder's Put Back does. The name an item dragged out takes follows the
+  same. The Trash reads an item again when the `.DS_Store` that gave its
+  origin changes length or time. Empty Trash leaves for Finder only
+  another user's folders and locks the user cannot clear (another
+  user's, the system's `schg`/`sappnd`); another user's file, root's
+  included, goes with the rest. Three messages say so under new ids.
+- **Drafts (ef315831, b4398bb9).** French, Italian, Chinese and
+  Portuguese for the switch, the move's notice and the trash's messages;
+  every offered language at 100 %.
+- **A test that counted tries (9f0f93b0).** Core's thumbnail tests
+  waited 500 tries of 2 ms: under the full run's load, the provider that
+  panics on purpose took 1.5 s to unwind with its backtrace. They wait
+  until a deadline of 5 s, as `kept` beside them does.
+- **Checked:**
+  - Each fixer ran its crates' tests on Linux and clippy for Linux,
+    Windows and macOS; under Wine, what Wine answers: the move's 5, the
+    places plugin's 16, the trash's 24 and 4, gpui_windows's 9.
+  - At the end, on 9f0f93b0: `just lint-all`; the default members'
+    tests, 5,357 of 5,357, after the two fixes above, which the first
+    two runs found. Under Wine, the changed crates: core 1,061, platform
+    471, the trash plugin 6, places 16, ui 974, the binary 140, all
+    passed. Platform's
+    `windows_backend_holds_and_lets_go_and_survives_what_is_missing`
+    printed "ok" in 1.9 s on its first try, then took 18 s to exit
+    (Wine's exit under load, as on the night), and passed on its second.
+  - Not tried: no Mac (Finder's records, the pasteboard's time), no real
+    Windows (Paste Succeeded, the bookmarks and grammars where they
+    moved), nothing in a window (the notice and its Show, the switch's
+    title), no real mount.
+- **For the next release's changes:**
+  - Move to Trash on a search's result or a script's path inside a
+    network folder reached through a link asks to delete for good, as it
+    does in the folder itself, instead of failing.
+  - Settings › Folders and views: "New windows keep the last order" is
+    now "Windows Skwir opens keep the last order", and says it rules the
+    window Skwir starts with and one it opens for another program; New
+    Window and Open in New Window take their pane's order either way.
+  - On a Mac or Windows, what an earlier Skwir kept where Skwir keeps it
+    no more and could not be moved is named, and Show opens the folder
+    it stayed in. Windows keeps the bookmarks with Skwir's settings and
+    its built grammars in the local folder, both moved as Skwir starts.
+  - On Windows a cut ends both ways: Explorer pasting Skwir's cut ends
+    it, and Skwir pasting Explorer's tells Explorer, which forgets it.
+  - On a Mac, Skwir no longer removes Finder's records in the trash, and
+    takes a record for an item only when it can be about it. Empty Trash
+    deletes another user's files from your trash and leaves for Finder
+    only what an administrator must remove.
+  - On a Mac and Windows, servers kept in KDE's network folders are no
+    longer listed (KDE's lists are Linux's): add them to Skwir's list
+    again.
