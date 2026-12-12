@@ -1066,3 +1066,24 @@ service_entry_not_yet = Avviare un programma tramite il gestore dei servizi del 
 
 # draft
 service_entry_read_only = { $file } è di sola lettura; modificalo dove viene gestito
+
+# draft
+recent_list_unread = Non è stato possibile leggere l’elenco dei file recenti del desktop: { $error }
+
+# draft
+recent_list_unreadable = Skwir non sa leggere l’elenco dei file recenti del desktop
+
+# draft
+recent_spotlight_refused = Spotlight si è rifiutato di elencare i file recenti
+
+# draft
+recent_spotlight_slow = Spotlight non ha risposto in tempo: non è stato possibile elencare i file recenti
+
+# draft
+recent_windows_no_folder = Windows non ha indicato dove si trova la sua cartella degli elementi recenti
+
+# draft
+recent_windows_no_shell = La shell di Windows non ha risposto: non è stato possibile leggere i collegamenti della cartella degli elementi recenti
+
+# draft
+recent_windows_unread = Non è stato possibile leggere la cartella degli elementi recenti di Windows: { $error }

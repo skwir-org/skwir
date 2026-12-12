@@ -1043,3 +1043,24 @@ service_entry_not_yet = { $system } 上尚不支持通过系统的服务管理�
 
 # draft
 service_entry_read_only = { $file } 为只读；请在管理它的地方修改
+
+# draft
+recent_list_unread = 无法读取桌面环境的最近文件列表：{ $error }
+
+# draft
+recent_list_unreadable = 桌面环境的最近文件列表不是 Skwir 能读取的格式
+
+# draft
+recent_spotlight_refused = Spotlight 拒绝列出最近的文件
+
+# draft
+recent_spotlight_slow = Spotlight 未及时响应：无法列出最近的文件
+
+# draft
+recent_windows_no_folder = Windows 未告知其“最近使用的项目”文件夹的位置
+
+# draft
+recent_windows_no_shell = Windows 外壳未响应：无法读取“最近使用的项目”文件夹中的快捷方式
+
+# draft
+recent_windows_unread = 无法读取 Windows 的“最近使用的项目”文件夹：{ $error }

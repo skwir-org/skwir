@@ -1065,3 +1065,24 @@ windows_unlock_silent = a caixa de desbloqueio do Windows não respondeu
 
 # draft
 windows_unlock_unopened = a caixa de desbloqueio do Windows não pôde ser aberta: { $error }
+
+# draft
+recent_list_unread = Não foi possível ler a lista de arquivos recentes do ambiente: { $error }
+
+# draft
+recent_list_unreadable = A lista de arquivos recentes do ambiente não é uma que o Skwir consiga ler
+
+# draft
+recent_spotlight_refused = O Spotlight se recusou a listar os arquivos recentes
+
+# draft
+recent_spotlight_slow = O Spotlight não respondeu a tempo: não foi possível listar os arquivos recentes
+
+# draft
+recent_windows_no_folder = O Windows não informou onde fica sua pasta de itens recentes
+
+# draft
+recent_windows_no_shell = O shell do Windows não respondeu: não foi possível ler os atalhos da pasta de itens recentes
+
+# draft
+recent_windows_unread = Não foi possível ler a pasta de itens recentes do Windows: { $error }

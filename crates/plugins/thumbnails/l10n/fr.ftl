@@ -22,7 +22,7 @@ thumbnails_imagemagick_description_more = Il lit les images Photoshop et GIMP, l
 thumbnails_none_draws = Aucun générateur de vignettes ne dessine cette image
 
 # draft
-thumbnails_plugin_description = Vignettes du cache du bureau, d’un décodeur d’images, des générateurs de vignettes installés et d’ImageMagick
+thumbnails_plugin_description = Vignettes de leur cache, d’un décodeur d’images, des générateurs de vignettes du système et d’ImageMagick
 
 # draft
 thumbnails_plugin_title = Vignettes

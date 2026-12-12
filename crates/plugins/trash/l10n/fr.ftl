@@ -98,3 +98,6 @@ trash_origin_unknown = { $count ->
         [one] On ne sait pas d’où vient { $name } : faites-le glisser hors de la corbeille là où vous le voulez.
        *[other] On ne sait pas d’où viennent { $count } de ces fichiers : faites-les glisser hors de la corbeille là où vous les voulez.
     }
+
+# draft
+trash_allow_failed = Impossible d’ouvrir Réglages Système : { $error }

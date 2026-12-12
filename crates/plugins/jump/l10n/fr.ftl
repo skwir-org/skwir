@@ -44,3 +44,12 @@ jump_to = Aller à
 
 # draft
 jump_to_description = Aller à un dossier, ou au dossier d’un fichier en le sélectionnant
+
+# draft
+jump_recent_empty_detail_macos = { $days ->
+        [one] Les documents, images et médias que vous avez ouverts au cours du dernier jour sont listés ici, tels que Spotlight les enregistre sur les disques qu’il indexe.
+       *[other] Les documents, images et médias que vous avez ouverts au cours des { $days } derniers jours sont listés ici, tels que Spotlight les enregistre sur les disques qu’il indexe.
+    }
+
+# draft
+jump_recent_empty_detail_windows = Les fichiers que vous ouvrez sont listés ici, tels que Windows les enregistre pour l’Explorateur de fichiers. Windows n’en enregistre aucun si ses paramètres de Démarrer disent de ne pas afficher les fichiers récents.

@@ -10,7 +10,7 @@ thumbnails_budget_description_more = Com valores mais altos, as pastas grandes d
 thumbnails_imagemagick_description_more = Lê imagens do Photoshop e do GIMP, os ficheiros raw de câmara que o Skwir não lê, HEIC e AVIF onde o auxiliar HEIF do Skwir não está instalado, e mais, isolado dos seus ficheiros e da rede.
 
 # draft
-thumbnails_plugin_description = Miniaturas da cache do ambiente de trabalho, de um descodificador de imagens, de geradores de miniaturas instalados e do ImageMagick
+thumbnails_plugin_description = Miniaturas da sua cache, de um descodificador de imagens, dos geradores de miniaturas do sistema e do ImageMagick
 
 # draft
 thumbnails_requirement_magick = Imagens que nenhum gerador de miniaturas desenha (imagens do Photoshop e do GIMP, alguns ficheiros raw…)

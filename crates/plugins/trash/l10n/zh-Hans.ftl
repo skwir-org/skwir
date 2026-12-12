@@ -92,3 +92,6 @@ trash_origin_unknown = { $count ->
         [1] 不知道{ $name }来自哪里：请将它拖出回收站，放到你想要的位置。
        *[other] 不知道其中 { $count } 个文件来自哪里：请将它们拖出回收站，放到你想要的位置。
     }
+
+# draft
+trash_allow_failed = 无法打开“系统设置”：{ $error }

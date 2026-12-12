@@ -22,7 +22,7 @@ thumbnails_imagemagick_description_more = 它能读取 Photoshop 和 GIMP 图像
 thumbnails_none_draws = 没有缩略图生成器能绘制此图片
 
 # draft
-thumbnails_plugin_description = 来自桌面缓存、图像解码器、已安装的缩略图生成器和 ImageMagick 的缩略图
+thumbnails_plugin_description = 来自其缓存、图像解码器、系统缩略图生成器和 ImageMagick 的缩略图
 
 # draft
 thumbnails_plugin_title = 缩略图

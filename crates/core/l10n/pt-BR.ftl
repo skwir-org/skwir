@@ -3549,3 +3549,9 @@ workspace_tab_alone = a aba está sozinha em sua janela
 
 # draft
 workspace_tab_there = a aba já está nessa janela
+
+# draft
+op_trash_holds_another = a Lixeira agora tem outro { $name }
+
+# draft
+op_trash_needs_access = O Skwir precisa do Acesso Total ao Disco para ler a Lixeira: ative-o para o Skwir nos Ajustes do Sistema e abra o Skwir de novo

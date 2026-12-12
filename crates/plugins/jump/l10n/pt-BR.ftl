@@ -46,3 +46,12 @@ jump_to = Saltar para
 
 # draft
 jump_to_description = Ir para um diretório, ou para o diretório de um arquivo, selecionando-o
+
+# draft
+jump_recent_empty_detail_macos = { $days ->
+        [one] Os documentos, imagens e mídias que você abriu no último dia aparecem aqui, conforme o Spotlight os registra nos discos que indexa.
+       *[other] Os documentos, imagens e mídias que você abriu nos últimos { $days } dias aparecem aqui, conforme o Spotlight os registra nos discos que indexa.
+    }
+
+# draft
+jump_recent_empty_detail_windows = Os arquivos que você abre aparecem aqui, conforme o Windows os registra para o Explorador de Arquivos. O Windows não registra nenhum se as configurações de Iniciar disserem para não mostrar arquivos recentes.

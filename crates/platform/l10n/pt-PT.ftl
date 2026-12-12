@@ -437,3 +437,21 @@ shrink_no_smaller = o auxiliar de redução gravou uma cópia não menor que o f
 
 # draft
 windows_no_user = o Windows não diz quem é o utilizador
+
+# draft
+recent_list_unread = Não foi possível ler a lista de ficheiros recentes do ambiente: { $error }
+
+# draft
+recent_list_unreadable = A lista de ficheiros recentes do ambiente não é uma que o Skwir consiga ler
+
+# draft
+recent_spotlight_refused = O Spotlight recusou-se a listar os ficheiros recentes
+
+# draft
+recent_spotlight_slow = O Spotlight não respondeu a tempo: não foi possível listar os ficheiros recentes
+
+# draft
+recent_windows_no_folder = O Windows não indicou onde fica a sua pasta de itens recentes
+
+# draft
+recent_windows_no_shell = A shell do Windows não respondeu: não foi possível ler os atalhos da pasta de itens recentes

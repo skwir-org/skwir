@@ -108,3 +108,6 @@ control_unknown_command = commande inconnue `{ $command }`
 
 # draft
 control_user_only = `{ $command }` répond à l’utilisateur dans la fenêtre de Skwir : seul l’utilisateur peut l’exécuter
+
+# draft
+control_not_answering = le canal des agents et des scripts ne répond pas

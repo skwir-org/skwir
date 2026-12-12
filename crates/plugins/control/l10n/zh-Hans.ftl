@@ -108,3 +108,6 @@ control_unknown_command = 未知命令 `{ $command }`
 
 # draft
 control_user_only = `{ $command }` 在 Skwir 的窗口中向用户作答：只能由用户运行
+
+# draft
+control_not_answering = 代理和脚本的通道没有响应

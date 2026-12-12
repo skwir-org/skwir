@@ -3565,3 +3565,9 @@ workspace_tab_alone = l’onglet est seul dans sa fenêtre
 
 # draft
 workspace_tab_there = l’onglet est déjà dans cette fenêtre
+
+# draft
+op_trash_holds_another = la corbeille contient désormais un autre { $name }
+
+# draft
+op_trash_needs_access = Skwir a besoin de l’Accès complet au disque pour lire la corbeille : activez-le pour Skwir dans Réglages Système, puis rouvrez Skwir

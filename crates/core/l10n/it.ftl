@@ -3549,3 +3549,9 @@ workspace_tab_alone = la scheda è sola nella sua finestra
 
 # draft
 workspace_tab_there = la scheda è già in quella finestra
+
+# draft
+op_trash_holds_another = il cestino ora contiene un altro { $name }
+
+# draft
+op_trash_needs_access = Skwir ha bisogno dell’Accesso completo al disco per leggere il cestino: attivalo per Skwir in Impostazioni di Sistema, poi riapri Skwir

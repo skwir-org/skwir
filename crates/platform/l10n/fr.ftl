@@ -1066,3 +1066,24 @@ service_entry_not_yet = Le lancement d’un programme par le gestionnaire de ser
 
 # draft
 service_entry_read_only = { $file } est en lecture seule ; modifiez-le là où il est géré
+
+# draft
+recent_list_unread = La liste des fichiers récents du bureau n’a pas pu être lue : { $error }
+
+# draft
+recent_list_unreadable = La liste des fichiers récents du bureau n’est pas lisible par Skwir
+
+# draft
+recent_spotlight_refused = Spotlight a refusé de lister les fichiers récents
+
+# draft
+recent_spotlight_slow = Spotlight n’a pas répondu à temps : les fichiers récents n’ont pas pu être listés
+
+# draft
+recent_windows_no_folder = Windows n’a pas indiqué où se trouve son dossier des éléments récents
+
+# draft
+recent_windows_no_shell = Le shell de Windows n’a pas répondu : les raccourcis du dossier des éléments récents n’ont pas pu être lus
+
+# draft
+recent_windows_unread = Le dossier des éléments récents de Windows n’a pas pu être lu : { $error }

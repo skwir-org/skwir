@@ -100,3 +100,6 @@ trash_origin_unknown = { $count ->
         [one] Não se sabe de onde { $name } veio: arraste-o para fora da Lixeira até onde quiser.
        *[other] Não se sabe de onde vieram { $count } destes arquivos: arraste-os para fora da Lixeira até onde quiser.
     }
+
+# draft
+trash_allow_failed = Não foi possível abrir os Ajustes do Sistema: { $error }

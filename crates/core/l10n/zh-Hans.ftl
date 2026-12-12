@@ -3508,3 +3508,9 @@ workspace_tab_alone = 该标签页是其窗口中唯一的标签页
 
 # draft
 workspace_tab_there = 该标签页已在那个窗口中
+
+# draft
+op_trash_holds_another = 回收站中现在是另一个{ $name }
+
+# draft
+op_trash_needs_access = Skwir 需要“完全磁盘访问权限”才能读取回收站：请在“系统设置”中为 Skwir 打开它，然后重新打开 Skwir

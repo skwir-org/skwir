@@ -100,3 +100,6 @@ trash_origin_unknown = { $count ->
         [one] Non si sa da dove provenga { $name }: trascinalo fuori dal cestino dove vuoi.
        *[other] Non si sa da dove provengano { $count } di questi file: trascinali fuori dal cestino dove vuoi.
     }
+
+# draft
+trash_allow_failed = Impossibile aprire Impostazioni di Sistema: { $error }

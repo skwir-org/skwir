@@ -22,7 +22,7 @@ thumbnails_imagemagick_description_more = Ele lê imagens do Photoshop e do GIMP
 thumbnails_none_draws = Nenhum gerador de miniaturas desenha esta imagem
 
 # draft
-thumbnails_plugin_description = Miniaturas do cache do ambiente, de um decodificador de imagens, de geradores de miniaturas instalados e do ImageMagick
+thumbnails_plugin_description = Miniaturas do seu cache, de um decodificador de imagens, dos geradores de miniaturas do sistema e do ImageMagick
 
 # draft
 thumbnails_plugin_title = Miniaturas

@@ -96,3 +96,6 @@ trash_origin_unknown = { $count ->
         [one] Não se sabe de onde veio { $name }: arraste-o para fora do Lixo para onde quiser.
        *[other] Não se sabe de onde vieram { $count } destes ficheiros: arraste-os para fora do Lixo para onde quiser.
     }
+
+# draft
+trash_allow_failed = Não foi possível abrir as Definições do Sistema: { $error }

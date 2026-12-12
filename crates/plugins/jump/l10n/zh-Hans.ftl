@@ -41,3 +41,9 @@ jump_to = 跳转到
 
 # draft
 jump_to_description = 前往某个目录，或前往某个文件所在的目录并选中该文件
+
+# draft
+jump_recent_empty_detail_macos = 您在最近 { $days } 天内打开的文档、图片和媒体会按 Spotlight 在其索引的磁盘上的记录列在这里。
+
+# draft
+jump_recent_empty_detail_windows = 您打开的文件会按 Windows 为文件资源管理器所做的记录列在这里。如果 Windows 的“开始”设置为不显示最近的文件，Windows 就不会记录。

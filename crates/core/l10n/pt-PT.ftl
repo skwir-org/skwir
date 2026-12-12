@@ -1290,3 +1290,9 @@ workspace_tab_alone = o separador está sozinho na sua janela
 
 # draft
 workspace_tab_there = o separador já está nessa janela
+
+# draft
+op_trash_holds_another = o Lixo agora tem outro { $name }
+
+# draft
+op_trash_needs_access = O Skwir precisa do Acesso total ao disco para ler o Lixo: ative-o para o Skwir nas Definições do Sistema e abra o Skwir de novo
