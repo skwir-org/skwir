@@ -360,6 +360,9 @@ impl Operation for AsSeen {
     fn brings_from(&self) -> Option<PathBuf> {
         self.step.brings_from()
     }
+    fn asked_of(&self) -> Option<&Path> {
+        self.step.asked_of()
+    }
     fn made_as(&self, name: std::ffi::OsString) -> Option<Box<dyn Operation>> {
         self.step.made_as(name)
     }

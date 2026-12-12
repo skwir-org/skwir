@@ -116,43 +116,86 @@ fn said_name(
     }
 }
 
-/// What Finder's records of the trash last asked by [`finders_renamed`]
-/// say: that trash, its records' file as it was read (its length and
-/// time), and the names they give its items otherwise than the trash.
+/// What Finder's records of a trash say, as [`finders_renamed`] read them:
+/// that trash, its records' file as it was read (its length and time),
+/// and the names they give its items otherwise than the trash.
 struct Renamed {
     trash: PathBuf,
     as_read: (u64, Option<SystemTime>),
     names: std::sync::Arc<HashMap<String, String>>,
 }
 
-static RENAMED: parking_lot::Mutex<Option<Renamed>> = parking_lot::Mutex::new(None);
+/// The trashes whose records' names are kept: a Mac has its home's,
+/// iCloud Drive's and one a volume mounted, a few at once, and the Trash
+/// place shows them as one (a selection of all of it alternates between
+/// them).
+const RENAMED_KEPT: usize = 8;
 
-/// The name Finder's records of its trash give `item` where it is not
-/// the item's own (Finder renamed it as it came, its name taken there):
-/// what a file dragged out of the trash is named. A plan asks it of each
-/// of its items, several times: the records are read once while their
-/// file is as read, for the trash last asked, and of them only the few
-/// names that differ are kept.
-fn finders_renamed(item: &Path) -> Option<OsString> {
-    let trash = item.parent()?;
-    let folder = folder(trash)?;
-    let meta = std::fs::metadata(trash.join(FINDER_RECORDS)).ok()?;
-    let as_read = (meta.len(), meta.modified().ok());
-    let kept = RENAMED
-        .lock()
-        .as_ref()
-        .filter(|kept| kept.trash == trash && kept.as_read == as_read)
-        .map(|kept| std::sync::Arc::clone(&kept.names));
-    let names = if let Some(names) = kept {
-        names
-    } else {
-        let names = std::sync::Arc::new(Records::of_folder(trash, &folder).renamed());
-        *RENAMED.lock() = Some(Renamed {
+/// What Finder's records of the trashes last asked say, each trash's
+/// read once while its file is as read, the trash asked longest ago let
+/// go once [`RENAMED_KEPT`] are kept.
+struct Kept(Vec<Renamed>);
+
+impl Kept {
+    /// The names `trash`'s records give its items otherwise than the
+    /// trash, kept while its records' file is `as_read`; `None` where they
+    /// must be read.
+    fn find(
+        &mut self,
+        trash: &Path,
+        as_read: (u64, Option<SystemTime>),
+    ) -> Option<std::sync::Arc<HashMap<String, String>>> {
+        let at = self.0.iter().position(|kept| kept.trash == trash)?;
+        let kept = self.0.remove(at);
+        if kept.as_read != as_read {
+            return None;
+        }
+        let names = std::sync::Arc::clone(&kept.names);
+        self.0.push(kept);
+        Some(names)
+    }
+
+    /// Keep `names`, read of `trash`'s records as `as_read`.
+    fn keep(
+        &mut self,
+        trash: &Path,
+        as_read: (u64, Option<SystemTime>),
+        names: HashMap<String, String>,
+    ) -> std::sync::Arc<HashMap<String, String>> {
+        let names = std::sync::Arc::new(names);
+        self.0.retain(|kept| kept.trash != trash);
+        if self.0.len() >= RENAMED_KEPT {
+            self.0.remove(0);
+        }
+        self.0.push(Renamed {
             trash: trash.to_path_buf(),
             as_read,
             names: std::sync::Arc::clone(&names),
         });
         names
+    }
+}
+
+static RENAMED: parking_lot::Mutex<Kept> = parking_lot::Mutex::new(Kept(Vec::new()));
+
+/// The name Finder's records of its trash give `item` where it is not
+/// the item's own (Finder renamed it as it came, its name taken there):
+/// what a file dragged out of the trash is named. A plan asks it of each
+/// of its items, several times: each trash's records are read once while
+/// their file is as read ([`Kept`]), and of them only the few names that
+/// differ are kept. Read outside the lock: another trash's answer waits
+/// for none.
+fn finders_renamed(item: &Path) -> Option<OsString> {
+    let trash = item.parent()?;
+    let folder = folder(trash)?;
+    let meta = std::fs::metadata(trash.join(FINDER_RECORDS)).ok()?;
+    let as_read = (meta.len(), meta.modified().ok());
+    let kept = RENAMED.lock().find(trash, as_read);
+    let names = if let Some(names) = kept {
+        names
+    } else {
+        let read = Records::of_folder(trash, &folder).renamed();
+        RENAMED.lock().keep(trash, as_read, read)
     };
     let name: String = item.file_name()?.to_str()?.nfc().collect();
     names.get(&name).map(OsString::from)
@@ -850,6 +893,43 @@ mod ds_store {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    /// Finder's records of each trash asked are read once while their
+    /// file is as read, whichever trash was asked between: the Trash
+    /// place shows a few as one, and a selection of all of it alternates
+    /// between them. The trash asked longest ago goes once eight are kept.
+    #[test]
+    fn each_trashs_records_are_read_once() {
+        let mut kept = Kept(Vec::new());
+        let reads = std::cell::Cell::new(0);
+        let names = |kept: &mut Kept, trash: &str, as_read: (u64, Option<SystemTime>)| {
+            let trash = Path::new(trash);
+            if let Some(names) = kept.find(trash, as_read) {
+                return names;
+            }
+            reads.set(reads.get() + 1);
+            let read = HashMap::from([("a 2.txt".to_owned(), trash.display().to_string())]);
+            kept.keep(trash, as_read, read)
+        };
+        let (home, stick) = ("/Users/me/.Trash", "/Volumes/stick/.Trashes/501");
+        let as_read = (64, Some(SystemTime::UNIX_EPOCH));
+        for _ in 0..1000 {
+            assert_eq!(names(&mut kept, home, as_read)["a 2.txt"], home);
+            assert_eq!(names(&mut kept, stick, as_read)["a 2.txt"], stick);
+        }
+        assert_eq!(reads.get(), 2, "each read once");
+        // Its file changed: read again.
+        names(&mut kept, home, (65, Some(SystemTime::UNIX_EPOCH)));
+        assert_eq!(reads.get(), 3);
+        // Eight more trashes asked: the stick's, asked longest ago, goes.
+        for n in 0..RENAMED_KEPT {
+            names(&mut kept, &format!("/Volumes/{n}/.Trashes/501"), as_read);
+        }
+        assert_eq!(kept.0.len(), RENAMED_KEPT);
+        let before = reads.get();
+        names(&mut kept, stick, as_read);
+        assert_eq!(reads.get(), before + 1);
+    }
 
     /// A `.DS_Store` as Finder lays one out, holding `records` (an item's
     /// name, a code, a `ustr` or a `long` value), in one leaf, or split

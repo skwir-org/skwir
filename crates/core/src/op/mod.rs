@@ -968,6 +968,14 @@ pub trait Operation: Send + Sync + fmt::Debug {
     fn brings_from(&self) -> Option<PathBuf> {
         None
     }
+    /// The path it is asked of, from its arguments alone, reading nothing:
+    /// where the work of looking at it goes (its remote's lane,
+    /// `fs::reach::lane`), on the window's thread too, where `describe`
+    /// may read (a move out of a trash reads the name its item had there).
+    /// `None` where it does not say; its `describe` then reads nothing.
+    fn asked_of(&self) -> Option<&Path> {
+        None
+    }
     /// The same step making what it makes under `name`: the name kept
     /// beside one taken, or the one `makes` found, which settling fixes
     /// in the step so that what is checked is what is applied.
@@ -1130,6 +1138,10 @@ pub trait Effect: Send + Sync + fmt::Debug {
     fn brings_from(&self) -> Option<PathBuf> {
         None
     }
+    /// `Operation::asked_of`.
+    fn asked_of(&self) -> Option<&Path> {
+        None
+    }
     /// `Operation::made_as`.
     fn made_as(&self, name: std::ffi::OsString) -> Option<Box<dyn Operation>> {
         let _ = name;
@@ -1201,6 +1213,9 @@ impl<T: Kind> Operation for T {
     }
     fn brings_from(&self) -> Option<PathBuf> {
         Effect::brings_from(self)
+    }
+    fn asked_of(&self) -> Option<&Path> {
+        Effect::asked_of(self)
     }
     fn made_as(&self, name: std::ffi::OsString) -> Option<Box<dyn Operation>> {
         Effect::made_as(self, name)

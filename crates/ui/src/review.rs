@@ -523,8 +523,16 @@ impl Shell {
             let id = plan.id;
             let dry = plan.clone();
             let companions = std::sync::Arc::clone(&self.app.companions);
-            let first = plan.steps.first().map(|step| step.describe());
-            let lane = crate::shell::lane_of(first.iter().flat_map(skwir_core::op::Change::paths));
+            // Its first step's path, read nowhere: a move out of the
+            // trash says where it goes only once its item's records are
+            // read, which is no work for the window's thread.
+            let lane = match plan.steps.first() {
+                Some(step) => match step.asked_of() {
+                    Some(path) => crate::shell::lane_of([path]),
+                    None => crate::shell::lane_of(step.describe().paths()),
+                },
+                None => crate::shell::lane_of(std::iter::empty::<&std::path::Path>()),
+            };
             self.reviews.push_back(Review::Plan { plan, diff: None });
             self.off_thread(
                 lane,

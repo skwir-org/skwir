@@ -811,6 +811,9 @@ impl super::Kind for Move {
 }
 
 impl super::Effect for Move {
+    fn asked_of(&self) -> Option<&Path> {
+        Some(&self.entry.path)
+    }
     fn footprint(
         &self,
         volumes: &super::footprint::Volumes,
