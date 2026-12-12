@@ -1234,9 +1234,13 @@ fn system_user_dirs() -> Vec<UserDir> {
     .into_iter()
     .filter_map(|(kind, path)| {
         let path = path?;
-        let name = path
-            .file_name()
-            .map_or_else(|| kind.to_owned(), |n| n.to_string_lossy().into_owned());
+        // As Explorer or Finder shows it (ADR-139, 16), else its name.
+        let name = match skwir_core::folder_names::at(&path) {
+            Some(shown) => shown.to_owned(),
+            None => path
+                .file_name()
+                .map_or_else(|| kind.to_owned(), |n| n.to_string_lossy().into_owned()),
+        };
         Some(UserDir {
             name,
             path,

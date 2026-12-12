@@ -2669,6 +2669,18 @@ settings_file_not_text = { $path } n’est pas du texte
 settings_file_unreadable = { $path } n’a pas pu être lu : { $why }
 
 # draft
+settings_folder_names = Afficher les dossiers sous les noms que montre votre système
+
+# draft
+settings_folder_names_description = Desktop, Documents, Downloads et les autres dossiers que votre système crée s’affichent comme l’Explorateur de fichiers ou le Finder les montre, dans la langue de votre système.
+
+# draft
+settings_folder_names_description_more = Leurs noms sur le disque restent ceux de leurs chemins, copies et renommages, et Propriétés les indique ; une recherche trouve l’un ou l’autre nom.
+
+# draft
+settings_folder_names_on_disk = Linux crée vos dossiers dans votre langue sur le disque
+
+# draft
 settings_folders_first = Dossiers en premier
 
 # draft

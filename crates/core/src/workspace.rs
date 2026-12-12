@@ -2281,7 +2281,13 @@ impl<'a> Test<'a> {
 
     fn keeps(&self, entry: &Entry) -> bool {
         match self {
-            Test::Names(names) => names.holds(&entry.name),
+            // Either name of a folder the system shows by its own
+            // (ADR-139, 16).
+            Test::Names(names) => {
+                names.holds(&entry.name)
+                    || crate::folder_names::of(entry.file())
+                        .is_some_and(|shown| names.holds(OsStr::new(shown)))
+            }
             Test::Read(read, unproved, reached) => {
                 let waits = unproved.contains(&entry.id)
                     || reached.is_some_and(|reached| {

@@ -59,7 +59,7 @@ pub struct Pinned {
 /// shell does not answer (Wine, a shell without Quick Access). Blocking,
 /// for a long while where a shell extension is slow: on a worker.
 pub fn pinned() -> Option<Vec<Pinned>> {
-    in_apartment(|| {
+    in_apartment("skwir-quick-access", || {
         // SAFETY: the shell's folder, by its documented name.
         let home: IShellItem = unsafe { SHCreateItemFromParsingName(HOME, None) }.ok()?;
         // SAFETY: its items, as the folder enumerates them.
@@ -93,7 +93,7 @@ pub fn pinned() -> Option<Vec<Pinned>> {
 /// Pin `folder` to Quick Access, as its menu's "Pin to Quick access" does.
 pub fn pin(folder: &Path) -> std::io::Result<()> {
     let folder = folder.to_owned();
-    in_apartment(move || {
+    in_apartment("skwir-quick-access", move || {
         let item = item_at(&folder)?;
         invoke(&item, PIN)
     })
@@ -103,7 +103,7 @@ pub fn pin(folder: &Path) -> std::io::Result<()> {
 /// Unpin `folder` from Quick Access: its item there, whose menu unpins it.
 pub fn unpin(folder: &Path) -> std::io::Result<()> {
     let folder = folder.to_owned();
-    in_apartment(move || {
+    in_apartment("skwir-quick-access", move || {
         // SAFETY: the shell's folder and its items, as `pinned` reads them.
         let home: IShellItem = unsafe { SHCreateItemFromParsingName(HOME, None) }?;
         let items: IEnumShellItems = unsafe { home.BindToHandler(None, &BHID_EnumItems) }?;
@@ -128,9 +128,12 @@ pub fn unpin(folder: &Path) -> std::io::Result<()> {
 /// `work` on a thread of its own, in a single-threaded apartment, as the
 /// shell's menus need: `None` where the thread could not be made or
 /// panicked.
-fn in_apartment<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+pub(crate) fn in_apartment<T: Send + 'static>(
+    name: &str,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
     std::thread::Builder::new()
-        .name("skwir-quick-access".into())
+        .name(name.into())
         .spawn(move || {
             // SAFETY: COM for this thread alone, left as it ends.
             let joined =
@@ -149,14 +152,14 @@ fn in_apartment<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) ->
 }
 
 /// The item of the folder at `path`.
-fn item_at(path: &Path) -> std::io::Result<IShellItem> {
+pub(crate) fn item_at(path: &Path) -> std::io::Result<IShellItem> {
     let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
     // SAFETY: a path ended by its NUL, read during the call.
     Ok(unsafe { SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None) }?)
 }
 
 /// What `item` is called as `how` asks (its path, its display name).
-fn name_of(item: &IShellItem, how: SIGDN) -> Option<OsString> {
+pub(crate) fn name_of(item: &IShellItem, how: SIGDN) -> Option<OsString> {
     // SAFETY: a name the shell allocated, freed once copied.
     unsafe {
         let name = item.GetDisplayName(how).ok()?;

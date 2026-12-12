@@ -758,6 +758,17 @@ impl Entry {
         self.id.file
     }
 
+    /// The name it is shown and ordered by: what the system shows the
+    /// folder as, where it names it (`Desktop` shown "Bureau", ADR-139, 16:
+    /// [`crate::folder_names`]), else its name. A path, an edit, a copy, a
+    /// rename and Properties take [`Entry::name`].
+    pub fn shown_name(&self) -> &OsStr {
+        match crate::folder_names::of(self.file()) {
+            Some(shown) => OsStr::new(shown),
+            None => &self.name,
+        }
+    }
+
     /// The file this entry's size is of, and that size (`keys::SIZE`): a
     /// link's target's, as a listing sizes it. `None` for a folder, a
     /// package included, whose own size says nothing of what it holds,

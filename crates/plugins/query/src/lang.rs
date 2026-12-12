@@ -199,7 +199,7 @@ impl NamePat {
     }
 
     fn matches(&self, c: &Candidate<'_>) -> bool {
-        self.matcher.finds(&c.named)
+        self.matcher.finds(&c.named) || c.shown.as_ref().is_some_and(|s| self.matcher.finds(s))
     }
 }
 
@@ -2102,6 +2102,9 @@ pub struct Candidate<'a> {
     /// The name as text, and lowercased, computed once for all the terms,
     /// and only once one asks.
     named: Name<'a>,
+    /// What the system shows the folder as, where it names it (ADR-139,
+    /// 16): a name term matches either.
+    shown: Option<Name<'a>>,
 }
 
 impl<'a> Candidate<'a> {
@@ -2121,6 +2124,10 @@ impl<'a> Candidate<'a> {
             late: None,
             types: None,
             named: Name::new(name),
+            shown: (kind == EntryKind::Directory)
+                .then(|| skwir_core::folder_names::at(path))
+                .flatten()
+                .map(|shown| Name::new(OsStr::new(shown))),
         }
     }
 
@@ -2129,6 +2136,8 @@ impl<'a> Candidate<'a> {
         Candidate {
             opens: Some((entry.opens(), entry.type_name())),
             package: entry.is_package(),
+            shown: skwir_core::folder_names::of(entry.file())
+                .map(|shown| Name::new(OsStr::new(shown))),
             ..Candidate::new(&entry.name, entry.kind, path, Some(&entry.metadata))
         }
     }

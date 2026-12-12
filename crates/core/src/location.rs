@@ -444,12 +444,12 @@ fn key_names(event: &mut ListingEvent) {
     match event {
         ListingEvent::Added(batch) => {
             for entry in batch {
-                entry.name_key.0 = Some(crate::collate::sort_key(&entry.name));
+                entry.name_key.0 = Some(crate::collate::sort_key(entry.shown_name()));
             }
         }
         ListingEvent::Renamed(pairs) => {
             for (_, entry) in pairs {
-                entry.name_key.0 = Some(crate::collate::sort_key(&entry.name));
+                entry.name_key.0 = Some(crate::collate::sort_key(entry.shown_name()));
             }
         }
         _ => {}
@@ -2254,7 +2254,7 @@ impl Slot {
             .name_key
             .0
             .take()
-            .unwrap_or_else(|| crate::collate::sort_key(&entry.name));
+            .unwrap_or_else(|| crate::collate::sort_key(entry.shown_name()));
         let beside = companions.and_then(|c| {
             if c.is_folder(&entry.name) {
                 Some(OsString::new())
@@ -5131,7 +5131,7 @@ mod tests {
         sink.send(ListingEvent::Renamed(vec![(old, entry(1, "b"))]));
         sink.send(ListingEvent::Updated(vec![entry(1, "b")]));
         let keyed =
-            |e: &Entry| e.name_key.0.as_deref() == Some(&*crate::collate::sort_key(&e.name));
+            |e: &Entry| e.name_key.0.as_deref() == Some(&*crate::collate::sort_key(e.shown_name()));
         match rx.try_recv() {
             Ok(ListingEvent::Added(batch)) => assert!(keyed(&batch[0])),
             other => panic!("{other:?}"),
@@ -5162,7 +5162,7 @@ mod tests {
             .expect("app");
         let open = app.open_location(&Location::from_path(&dir)).expect("open");
         let keyed =
-            |e: &Entry| e.name_key.0.as_deref() == Some(&*crate::collate::sort_key(&e.name));
+            |e: &Entry| e.name_key.0.as_deref() == Some(&*crate::collate::sort_key(e.shown_name()));
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
         let next = || {
             open.events()
@@ -5234,7 +5234,7 @@ mod tests {
                 .expect("every event passed on")
         };
         let keyed =
-            |e: &Entry| e.name_key.0.as_deref() == Some(&*crate::collate::sort_key(&e.name));
+            |e: &Entry| e.name_key.0.as_deref() == Some(&*crate::collate::sort_key(e.shown_name()));
         for round in 0..rounds {
             match next() {
                 ListingEvent::Added(batch) => {

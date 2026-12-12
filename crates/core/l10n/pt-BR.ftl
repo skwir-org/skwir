@@ -2653,6 +2653,18 @@ settings_file_not_text = { $path } não é texto
 settings_file_unreadable = { $path } não pôde ser lido: { $why }
 
 # draft
+settings_folder_names = Mostrar as pastas pelos nomes que o seu sistema mostra
+
+# draft
+settings_folder_names_description = Desktop, Documents, Downloads e as outras pastas que o seu sistema cria são mostradas como o Explorador de Arquivos ou o Finder as mostra, no idioma do seu sistema.
+
+# draft
+settings_folder_names_description_more = Seus nomes no disco continuam sendo os de seus caminhos, cópias e renomeações, e Propriedades os mostra; uma pesquisa encontra qualquer um dos nomes.
+
+# draft
+settings_folder_names_on_disk = O Linux cria as suas pastas no seu idioma no disco
+
+# draft
 settings_folders_first = Pastas primeiro
 
 # draft

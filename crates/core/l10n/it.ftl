@@ -2653,6 +2653,18 @@ settings_file_not_text = { $path } non è testo
 settings_file_unreadable = { $path } non ha potuto essere letto: { $why }
 
 # draft
+settings_folder_names = Mostra le cartelle con i nomi mostrati dal sistema
+
+# draft
+settings_folder_names_description = Desktop, Documents, Downloads e le altre cartelle create dal sistema sono mostrate come le mostra Esplora file o il Finder, nella lingua del sistema.
+
+# draft
+settings_folder_names_description_more = I loro nomi sul disco restano quelli dei loro percorsi, copie e rinomine, e Proprietà li indica; una ricerca trova l’uno o l’altro nome.
+
+# draft
+settings_folder_names_on_disk = Linux crea le tue cartelle nella tua lingua sul disco
+
+# draft
 settings_folders_first = Cartelle per prime
 
 # draft

@@ -260,6 +260,10 @@ impl App {
             if let Some(known) = self.registry.remotes.find(|known| known.point == path) {
                 return known.label;
             }
+            // A folder the system shows by a name of its own (ADR-139, 16).
+            if let Some(shown) = crate::folder_names::at(&path) {
+                return Words::name_alone(shown.to_owned());
+            }
             return Words::name_alone(path.file_name().map_or_else(
                 || path.display().to_string(),
                 |name| name.to_string_lossy().into_owned(),

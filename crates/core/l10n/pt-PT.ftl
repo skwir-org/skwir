@@ -931,6 +931,9 @@ settings_field_secret = { $title } é guardado no porta-chaves, não nas defini�
 settings_file_invalid = { $path } não é válido ({ $problem }): nada é guardado por cima dele até ser corrigido
 
 # draft
+settings_folder_names_description = Desktop, Documents, Downloads e as outras pastas que o seu sistema cria são mostradas como o Explorador de Ficheiros ou o Finder as mostra, no idioma do seu sistema.
+
+# draft
 settings_folders_first_description = Listar pastas antes dos ficheiros, cada grupo ordenado entre si.
 
 # draft

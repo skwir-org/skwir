@@ -2712,7 +2712,10 @@ pub fn crumbs(path: &std::path::Path, roots: &[crate::sidebar::Root]) -> Vec<(Wo
                 }
                 prefix.as_os_str().to_string_lossy().into_owned()
             }
-            other => other.as_os_str().to_string_lossy().into_owned(),
+            // A folder the system shows by a name of its own (ADR-139, 16).
+            other => skwir_core::folder_names::shown_at(&current, other.as_os_str())
+                .to_string_lossy()
+                .into_owned(),
         };
         out.push((Words::name_alone(label), current.clone()));
     }

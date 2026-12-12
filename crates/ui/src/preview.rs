@@ -4164,7 +4164,7 @@ impl Shell {
                 .location_title(&skwir_core::Location::from_path(&key.path))
                 .say()
         } else {
-            crate::views::entry::DrawnName::of(&entry.name).to_string()
+            crate::views::entry::DrawnName::of(entry.shown_name()).to_string()
         };
     }
 
@@ -4340,7 +4340,7 @@ impl Shell {
                 .as_deref()
                 .is_some_and(crate::fullscreen::is_picture_type);
             self.preview.info = Info {
-                name: crate::views::entry::DrawnName::of(&entry.name).to_string(),
+                name: crate::views::entry::DrawnName::of(entry.shown_name()).to_string(),
                 type_fallback: crate::typenames::fallback_of(&entry),
                 mime,
                 typing,
@@ -4903,7 +4903,7 @@ impl Shell {
         // Playing on whatever its new name says (ADR-136): what it decides
         // is the new name's.
         self.preview.named = Some(Named::of(entry));
-        self.preview.info.name = crate::views::entry::DrawnName::of(&entry.name).to_string();
+        self.preview.info.name = crate::views::entry::DrawnName::of(entry.shown_name()).to_string();
         // A folder's icon may be its name's (one named for what it holds).
         self.preview.info.icon = self.icons.entry_icon(entry, || Some(key.path.clone()), 48);
         cx.notify();

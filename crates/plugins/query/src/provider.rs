@@ -2618,6 +2618,12 @@ impl Shared {
         let real_root = skwir_core::os_path::canonical(&q.root).ok()?;
         let asked = q.named(real_root.clone())?;
         let mut reach = Reach::new(q, &real_root, below);
+        // The folders the system shows by a name of their own (ADR-139,
+        // 16), which no index names by it: considered as the walk would,
+        // whatever an index answers, a name term matching either name.
+        for named in skwir_core::folder_names::below(&real_root) {
+            reach.consider(named, considered, batcher, deferred);
+        }
         let typed = *self.typing.lock() != Typing::No;
         let opened = if typed {
             // Shown as its words are typed: the index the address field

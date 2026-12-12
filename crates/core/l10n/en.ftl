@@ -2490,6 +2490,17 @@ settings_file_not_text = { $path } is not text
 # A file of the settings: its path, then why it could not be read.
 settings_file_unreadable = { $path } could not be read: { $why }
 
+settings_folder_names = Show folders by the names your system shows
+
+# Desktop, Documents and Downloads are folders' names on disk, as Windows and macOS make them, kept in English; Explorer and Finder are the systems' file managers.
+settings_folder_names_description = Desktop, Documents, Downloads and the other folders your system makes are shown as Explorer or Finder shows them, in your system's language.
+
+# What a setting's description says after its first sentence, in its tooltip. Properties is the dialog of that name.
+settings_folder_names_description_more = Their names on disk stay those of their paths, copies and renames, and Properties says them; a search finds either name.
+
+# Why showing folders by the names the system shows does nothing on Linux, said after "Does nothing here." (settings_does_nothing), without its full stop.
+settings_folder_names_on_disk = Linux makes your folders in your language on disk
+
 settings_folders_first = Folders first
 
 settings_folders_first_description = List folders before files, each sorted among themselves.

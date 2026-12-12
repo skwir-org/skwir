@@ -696,7 +696,7 @@ fn side_column(
                     .map(|e| {
                         e.map(|e| SideRow {
                             id: e.id,
-                            label: crate::views::entry::DrawnName::of(&e.name).into(),
+                            label: crate::views::entry::DrawnName::of(e.shown_name()).into(),
                             name: e.name.clone(),
                             is_dir: e.is_dir(),
                             icon: this.icons.entry_icon(

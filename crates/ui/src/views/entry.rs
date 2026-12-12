@@ -213,7 +213,7 @@ impl Shell {
         }
         Some(Look {
             id,
-            name: DrawnName::of(&e.name),
+            name: DrawnName::of(e.shown_name()),
             is_dir: e.is_dir(),
             selected: marks.selected,
             quiet: self.chosen_quietly(pane.id),

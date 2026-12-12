@@ -277,7 +277,13 @@ impl Names {
             Names::None => true,
             Names::Terms(terms) => {
                 let name = Name::new(&entry.name);
-                terms.iter().all(|term| term.finds(&name))
+                // Either name of a folder the system shows by its own
+                // (ADR-139, 16).
+                let shown = skwir_core::folder_names::of(entry.file())
+                    .map(|shown| Name::new(std::ffi::OsStr::new(shown)));
+                terms
+                    .iter()
+                    .all(|term| term.finds(&name) || shown.as_ref().is_some_and(|s| term.finds(s)))
             }
             Names::Expr(expr) => {
                 let c = Candidate::of_entry(entry, Path::new(&entry.name));

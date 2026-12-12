@@ -150,7 +150,9 @@ impl<'a> Of<'a> {
     pub fn collated_name(&self) -> std::borrow::Cow<'a, [u8]> {
         match self.collated {
             Some(key) => std::borrow::Cow::Borrowed(key),
-            None => std::borrow::Cow::Owned(crate::collate::sort_key(&self.entry.name).into_vec()),
+            None => std::borrow::Cow::Owned(
+                crate::collate::sort_key(self.entry.shown_name()).into_vec(),
+            ),
         }
     }
 }

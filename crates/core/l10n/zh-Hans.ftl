@@ -2612,6 +2612,18 @@ settings_file_not_text = { $path }不是文本
 settings_file_unreadable = 无法读取{ $path }：{ $why }
 
 # draft
+settings_folder_names = 按系统显示的名称显示文件夹
+
+# draft
+settings_folder_names_description = Desktop、Documents、Downloads 以及系统创建的其他文件夹，按文件资源管理器或访达的显示方式，以系统语言显示。
+
+# draft
+settings_folder_names_description_more = 它们在磁盘上的名称仍用于路径、复制和重命名，并显示在“属性”中；搜索可以找到任一名称。
+
+# draft
+settings_folder_names_on_disk = Linux 在磁盘上以您的语言创建文件夹
+
+# draft
 settings_folders_first = 文件夹优先
 
 # draft

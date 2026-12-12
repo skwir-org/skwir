@@ -177,7 +177,23 @@ fn main() -> anyhow::Result<()> {
     }
     gpu::say_software();
     speak();
+    // What Explorer or Finder shows folders as (ADR-139, 16), asked while
+    // the core starts and installed before any plugin or listing asks.
+    #[cfg(any(windows, target_os = "macos"))]
+    let folder_names = std::thread::Builder::new()
+        .name("skwir-folder-names".into())
+        .spawn(skwir_platform::folder_names::read);
     let app = App::new(AppConfig::default())?;
+    #[cfg(any(windows, target_os = "macos"))]
+    if let Ok(read) = folder_names
+        && let Ok(named) = read.join()
+        && app
+            .settings
+            .get::<bool>(skwir_core::settings::FOLDER_NAMES)
+            .unwrap_or(true)
+    {
+        skwir_core::folder_names::install(named);
+    }
     // Type-to-find's table for the collation, made on a worker before a
     // key is typed, never on the window's thread.
     app.scheduler.spawn(
