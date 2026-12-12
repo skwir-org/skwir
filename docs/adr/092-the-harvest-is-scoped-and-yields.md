@@ -8,12 +8,16 @@ folders left out by name are ADR-125's); brought up to date 2026-12-01:
 the settings are the `index` plugin's (was `extract`), on the Index
 page ADR-150 made, and the largest file read is the previews' quick
 bound. Built on Linux the same day: the scope, the pace (input, load,
-battery, memory pressure; macOS and Windows read none of the machine's
-signals yet), Off by default, the room of the text and of the index,
-the runs' threads at the lowest priority; a drive's one answer covering
-its contents (the user's choice). The budget `harvest_yield_us` set
-2026-12-08 (`skwir-bench harvest`, a batch bound by `BATCH_TIME`). Not
-built: `posix_fadvise`.
+battery, memory pressure), Off by default, the room of the text and of
+the index, the runs' threads at the lowest priority; a drive's one
+answer covering its contents (the user's choice). The budget
+`harvest_yield_us` set 2026-12-08 (`skwir-bench harvest`, a batch bound
+by `BATCH_TIME`). On macOS and Windows since 2026-12-12: the machine's
+signals, each system's own (`skwir_platform::machine`: the load, the
+power source, the memory pressure; Windows' processors' busy time, power
+line and low memory signal), and the runs' threads at the system's
+lowest priority (background quality of service; background mode),
+compiled only on a Mac. Not built: `posix_fadvise`.
 
 ## Context
 

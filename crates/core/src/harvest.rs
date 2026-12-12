@@ -2619,13 +2619,41 @@ impl InScope {
 }
 
 /// Lower the calling thread to the system's lowest priority (ADR-092, 3):
-/// what a harvest's thread does first, so the user's work goes first. On
-/// Linux the thread's niceness, which the disk's best-effort class follows
-/// too; elsewhere nothing yet (`docs/PORTING.md`).
+/// what a harvest's thread does first, so the user's work goes first. A
+/// thread of its own, which keeps it until it ends: on Linux its niceness,
+/// which the disk's best-effort class follows too; on macOS the background
+/// quality of service, which throttles its disk reads too; on Windows its
+/// background mode, which lowers its processor, disk and memory priority.
 pub fn lower_this_thread() {
     #[cfg(target_os = "linux")]
     if let Err(error) = rustix::process::setpriority_process(Some(rustix::thread::gettid()), 19) {
         tracing::debug!(%error, "the harvest's thread kept its priority");
+    }
+    #[cfg(target_os = "macos")]
+    {
+        // SAFETY: the calling thread's own class; no pointer.
+        #[allow(unsafe_code)] // The thread's quality of service.
+        let set = unsafe {
+            libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_BACKGROUND, 0)
+        };
+        if set != 0 {
+            tracing::debug!(error = set, "the harvest's thread kept its priority");
+        }
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Threading::{
+            GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN,
+        };
+        // SAFETY: the calling thread's pseudo handle, valid while it runs.
+        #[allow(unsafe_code)] // The thread's background mode.
+        let set = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) };
+        if set == 0 {
+            tracing::debug!(
+                error = %std::io::Error::last_os_error(),
+                "the harvest's thread kept its priority"
+            );
+        }
     }
 }
 

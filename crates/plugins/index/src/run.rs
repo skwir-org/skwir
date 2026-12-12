@@ -441,77 +441,20 @@ impl Pace for WindowPace {
     }
 }
 
-/// What the machine says of reading now: busy, on battery (unless
-/// `always`), short of memory.
+/// What the machine says of reading now (`skwir_platform::machine`, each
+/// system's own signals): busy, on battery (unless `always`), short of
+/// memory.
 pub(crate) fn machine(always: bool) -> Result<(), Paused> {
-    if signals::busy() {
+    if skwir_platform::machine::busy() {
         return Err(Paused::Busy);
     }
-    if !always && signals::on_battery() {
+    if !always && skwir_platform::machine::on_battery() {
         return Err(Paused::Battery);
     }
-    if signals::memory_pressed() {
+    if skwir_platform::machine::memory_pressed() {
         return Err(Paused::Memory);
     }
     Ok(())
-}
-
-/// The machine's signals. Linux's from `/proc` and `/sys`; macOS and
-/// Windows say none yet (`docs/PORTING.md`): there the harvest reads
-/// whenever the user leaves the window alone.
-mod signals {
-    /// The last minute's load above the cores the program may use.
-    #[cfg(target_os = "linux")]
-    pub(super) fn busy() -> bool {
-        let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-        std::fs::read_to_string("/proc/loadavg")
-            .ok()
-            .and_then(|text| text.split_whitespace().next()?.parse::<f64>().ok())
-            .is_some_and(|load| load >= cores as f64)
-    }
-
-    /// A battery that discharges.
-    #[cfg(target_os = "linux")]
-    pub(super) fn on_battery() -> bool {
-        let Ok(supplies) = std::fs::read_dir("/sys/class/power_supply") else {
-            return false;
-        };
-        supplies.flatten().any(|supply| {
-            let read =
-                |name: &str| std::fs::read_to_string(supply.path().join(name)).unwrap_or_default();
-            read("type").trim() == "Battery" && read("status").trim() == "Discharging"
-        })
-    }
-
-    /// Some task stalled on memory a tenth of the last ten seconds.
-    #[cfg(target_os = "linux")]
-    pub(super) fn memory_pressed() -> bool {
-        std::fs::read_to_string("/proc/pressure/memory")
-            .ok()
-            .and_then(|text| {
-                let some = text.lines().find(|line| line.starts_with("some"))?;
-                let avg = some
-                    .split_whitespace()
-                    .find_map(|part| part.strip_prefix("avg10="))?;
-                avg.parse::<f64>().ok()
-            })
-            .is_some_and(|share| share >= 10.0)
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    pub(super) fn busy() -> bool {
-        false
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    pub(super) fn on_battery() -> bool {
-        false
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    pub(super) fn memory_pressed() -> bool {
-        false
-    }
 }
 
 /// The settings, on the Index page.

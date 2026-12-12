@@ -84,6 +84,7 @@ pub mod keyfile;
 mod line_channel;
 pub mod links;
 pub mod locale;
+pub mod machine;
 pub mod magick;
 pub mod math;
 pub mod media;
