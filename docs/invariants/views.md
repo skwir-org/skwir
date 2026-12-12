@@ -21,7 +21,10 @@ around the views is in [shell.md](shell.md).
   obeyed (ADR-139, 5; [words.md](words.md)): `Hello_` + U+202E +
   `gnp.js` reads `Hello_⟨RLO⟩gnp.js`, never as a picture. `Look::name` is
   one, made from the entry's name alone, so no view draws a name raw; a
-  grid measures the name it draws. Where a name is words (a location's
+  grid measures the name it draws. The name drawn, ordered by and typed
+  to reach is `Entry::shown_name`: what Explorer or Finder shows a
+  folder of the system's as (ADR-139, 16), else its name; a path, an
+  edit, a copy, a rename and Properties take `Entry::name`. Where a name is words (a location's
   title, `App::location_title`: a tab, the trail, the window's title; a
   crumb, `Crumb::entry` and `address::crumbs`; a bookmark's or a user
   folder's place in the sidebar; a suggestion of the address naming a

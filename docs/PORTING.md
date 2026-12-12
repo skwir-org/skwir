@@ -76,7 +76,7 @@ How the cells were read:
 | List a folder, identity and stat | built | built | built | `core/fs/dir.rs`, `fs/stat.rs`, `fs/win.rs`; ADR-036 | Windows: runner and Wine; 128-bit IDs (ReFS) never met |
 | Folders watched for changes | built | built | built | `core/fs/watch.rs` | inotify, FSEvents, `ReadDirectoryChangesW` |
 | A rename seen as a rename (row and selection follow) | built | built | built | `watch.rs` `RENAME_PARTNER`, `Dir::path_of` | Mac: pairing first ran in the 11th run |
-| A folder moved while shown is followed | built | missing (silent) | missing (silent) | `watch.rs` (`IN_MOVE_SELF`) | the listing keeps its old path until relisted |
+| A folder moved while shown is followed | built | compiled only | compiled only | `watch.rs` (`IN_MOVE_SELF`; FSEvents' root watch; the folder holding it, Windows) | Mac and Windows find where it went by its handle (`F_GETPATH`, `GetFinalPathNameByHandleW`), 2026-12-12; under Wine, which keeps a held folder at its old path, the tests stop after the rename |
 | Hidden files (by name; by the system's mark) | built | compiled only | built | `fs/stat.rs`, `entry.rs` | Mac: no test sets `UF_HIDDEN`; Windows: `a_file_windows_hides_is_hidden` |
 | Created (birth) date | built | compiled only | compiled only | `fs/stat.rs` | no test reads it off Linux |
 | A file being written is marked | built | compiled only | compiled only | `watch.rs` `WRITTEN_WINDOW`; `core/tests/written.rs` | tests are Linux's; told by writes there, not the close |
@@ -136,7 +136,7 @@ How the cells were read:
 | Feature | Linux | macOS | Windows | Where | Note |
 | --- | --- | --- | --- | --- | --- |
 | Home and the user's folders | built | compiled only | built | `platform/places.rs` `user_dirs` | Windows: `windows_lists_its_drives_and_the_users_folders` |
-| User folders named as the system shows them | built | missing (silent) | missing (silent) | ADR-139, 16 | Mac's localized names and `desktop.ini`'s are not read |
+| User folders named as the system shows them | built | compiled only | compiled only | ADR-139, 16; `core/folder_names.rs`, `platform/folder_names.rs` | Windows: the known folders as Explorer names them (`IShellItem`'s display name); Mac: Finder's (`displayNameAtPath`); read once at start, `core.folder_names` (2026-12-12). Linux makes them in the user's language on disk: the setting says it does nothing there |
 | Devices: drives with label and free space | built | compiled only | built | `places.rs` `mounts` | Mac: `/Volumes` by `getmntinfo`, no test |
 | A drive plugged in appears at once | built | compiled only | compiled only | places plugin `follow_mounts`; `reach.rs` (kqueue) | Windows: the volumes' broadcast (`WM_DEVICECHANGE`, `devices.rs`) tells the table, whose followers the sidebar is among, a network drive mapped too (traced 2026-12-12, never a real drive) |
 | Eject a drive | built | not yet | not yet | `places.rs` `unmount` | Eject is offered for udisks mounts only (recorded) |
@@ -144,7 +144,7 @@ How the cells were read:
 | Mount a volume not mounted | built | compiled only | n/a | `places.rs` `mount`, `apfs` | Mac: locked APFS volumes only; N5 |
 | Unlock an encrypted volume | built | compiled only | compiled only | `places.rs` `unlock`; ADR-088 | Mac: `diskutil` (parser tested everywhere); Windows: BitLocker's own dialog (Wine has none) |
 | A folder comes back with its volume | built | compiled only | compiled only | `core/volumes.rs`; ADR-149 | |
-| Bookmarks shared with the desktop | built | missing (silent) | missing (silent) | `places.rs` `bookmarks`, `bookmarks_file` | GTK's file only (a Mac's GTK programs share it; Windows' is Skwir's alone, kept with its settings, `folders::bookmarks`, moved from `~\.config\gtk-3.0` as Skwir starts until the next major release, 2026-12-12); Finder's favorites and Quick Access are not read |
+| Bookmarks shared with the desktop | built | compiled only | compiled only | `places.rs` `bookmarks`, `bookmarks_file`; `finder_favorites.rs`, `quick_access.rs` | GTK's file (a Mac's GTK programs share it); Windows: Quick Access is Skwir's bookmarks, a folder added pinned and one removed unpinned, its file kept for addresses (`folders::bookmarks`, moved from `~\.config\gtk-3.0` as Skwir starts until the next major release); Mac: Finder's favorites shown, read-only, Skwir's own beside them (2026-12-12); Finder's list parsed on every system's tests |
 | Recent files place | built | compiled only | built | `platform/recent.rs` (`used`); `jump` | Mac: Spotlight's last used dates (MDQuery), as Finder's Recents, its tests for the full workflow's Mac job; Windows: the Recent folder's shortcuts, as Explorer's Recent files, read from their bytes in their folder's lane (2026-12-12; under Wine, which marks no folder's shortcut), each read again only once written anew, off where the user's or an administrator's policy says; a list not read keeps what the place listed and says why (2026-12-12) |
 | Jump to a folder (zoxide) | built | compiled only | compiled only | `jump/zoxide.rs` | portable; zoxide never asked by a test |
 | A folder that is a place drawn as its place | built | compiled only | compiled only | `icons::PlaceIcons`, `system_icons::for_name` | issue #20 |
@@ -209,7 +209,7 @@ How the cells were read:
 | Filters, the lens, exclusions | built | built | built | `core/name_match.rs`, query plugin | portable |
 | skwird's index answers a name search | built | built | compiled only | `plugins/skwird`; `skwir/tests/skwird_search.rs`; ADR-150 | Mac: a stand-in engine; tests are Unix's; no real engine asked off Linux |
 | Removable drives in skwird (asked once when plugged) | built | built | compiled only | `skwird/src/volumes.rs` | stand-in engine, never a real drive |
-| The system's index as a hint (plocate, Spotlight, Windows Search) | built | compiled only | missing (silent) | `query/plocate.rs`, `tags/hints.rs` | Mac: Spotlight for tag searches only; off Linux the Plugins page calls plocate missing |
+| The system's index as a hint (plocate, Spotlight, Windows Search) | built | compiled only | compiled only | `query/plocate.rs`, `query/system_index.rs`, `tags/hints.rs` | Mac: Spotlight for tag searches and names (`mdfind -onlyin -name`); Windows: Windows Search's OLE DB provider for names (2026-12-12), answering nothing under Wine; each a hint, the walk going on; off Linux the Plugins page calls plocate missing |
 | Baloo tag hints | built | n/a | n/a | `tags/hints.rs` | N9 |
 | Index of contents and the harvest | built | built | built | `plugins/index`, `plugins/fulltext`; ADR-090, 091 | tests pass on both runners |
 | The index's "While idle" pace | built | compiled only | built | `index/src/run.rs`; `platform/machine.rs` | Mac: the load, `IOKit`'s power source, the kernel's memory pressure; Windows: the processors' busy time, the power line, the low memory signal |
@@ -261,11 +261,11 @@ How the cells were read:
 | A text field's keys as the system's | built | compiled only | built | `ui/src/input.rs`; issue #38 | Mac table since 2026-12-09 |
 | Option as a Mac's drag copy modifier | n/a | compiled only | n/a | `ui/src/dnd.rs` | N13 |
 | Shortcuts on layouts without Latin letters | built | compiled only | compiled only | gpui patch 0076 | gpui's own naming off Linux |
-| Drag files out to other programs | built | compiled only | missing (silent) | gpui patches 0001, 0092 | Linux: Wayland only, X11 hands none out (silent) |
+| Drag files out to other programs | built | compiled only | compiled only | gpui patches 0001, 0092, 0102 | Linux: Wayland only, X11 hands none out (silent); Windows: an OLE drag source of the files' list and their paths as text, offered to copy (0102, 2026-12-12; its source's test under Wine) |
 | Drop files from other programs | built | compiled only | compiled only | `ui/src/dnd.rs` | |
 | Promised drops (Ark, file promises, virtual files) | built | compiled only | compiled only | gpui 0093–0096; ADR-161 | Windows: the writer ran under Wine |
 | Files on the system clipboard | built | compiled only | built | `ui/src/clipboard.rs`; gpui 0024, 0099, 0100; ADR-062 | Windows: a cut pasted ends both ways ("Paste Succeeded", 2026-12-12); gpui's round trip under Wine, which tells no other application, and on the Windows runner (added 2026-12-12, not yet run), Explorer untried; Mac: Finder says no cut, a cut is Skwir's own |
-| Screen kept awake (slideshow, film) | built | missing (silent) | compiled only | gpui patch 0023 | |
+| Screen kept awake (slideshow, film) | built | compiled only | compiled only | gpui patches 0023, 0101 | Mac: an activity of the process keeping the display on (0101, 2026-12-12) |
 | Screen reader | built | compiled only | compiled only | AccessKit in gpui | |
 | Several windows | built | compiled only | compiled only | `ui/src/finishing.rs`; ADR-122 | Mac: `macos-reveal` opens them, unchecked |
 | Window placement remembered | built | compiled only | compiled only | gpui patch 0051 | Linux: X11 (Wayland keeps size only) |
@@ -275,7 +275,7 @@ How the cells were read:
 | Desktop notices | built | compiled only | compiled only | `platform/desktop/` | |
 | Work finishing after the window closes | built | compiled only | built | `desktop/mod.rs`; ADR-115 | Windows: tray icon, session end and sleep held (runner) |
 | Media keys | built | not yet | not yet | `plugins/mpris` | registered on the free desktops only |
-| Menu bar | n/a | missing (silent) | n/a | `cx.set_menus` called nowhere | N15 |
+| Menu bar | n/a | compiled only | n/a | `ui/menu_bar.rs` | N15; Finder's layout (Skwir, File, Edit, View, Go, Window, Help), each item a command of the window with its key, by its topic (ADR-100), 2026-12-12 |
 | Metered connections respected | compiled only | compiled only | compiled only | `platform/network.rs` | Linux: no recorded call to a real portal; Mac: `nw_path_monitor`'s expensive or constrained path; Windows: the network list's cost |
 | Proxies | built | compiled only | built | `platform/http/proxy.rs`; ADR-142 | the variables tested through a local proxy; Linux: the desktop's portal (never a real one); Mac and Windows: the system's settings, without a configuration script |
 
@@ -327,37 +327,25 @@ Rows: 165.
 | State | Linux | macOS | Windows |
 | --- | --- | --- | --- |
 | built | 156 | 54 | 69 |
-| compiled only | 1 | 87 | 53 |
+| compiled only | 1 | 92 | 58 |
 | not yet | 0 | 9 | 20 |
-| missing (silent) | 0 | 5 | 5 |
+| missing (silent) | 0 | 0 | 0 |
 | n/a | 8 | 10 | 18 |
 
 What separates each system from parity:
 
-- **macOS:** 101 rows are not built. Of those, 87 are compiled only: they need a Mac, or a test on GitHub's Mac runner.
-- **Windows:** 78 rows are not built. Of those, 53 are compiled only, and most need a window that draws.
+- **macOS:** 101 rows are not built. Of those, 92 are compiled only: they need a Mac, or a test on GitHub's Mac runner.
+- **Windows:** 78 rows are not built. Of those, 58 are compiled only, and most need a window that draws.
 
-The rows built 2026-12-12 (STATUS-LOG) closed most silent cells; built off Linux, most are compiled only until GitHub's runners run them.
+The rows built 2026-12-12 (STATUS-LOG) closed every silent cell; built off Linux, most are compiled only until GitHub's runners run them.
 
 ### Missing (silent)
 
 **Linux (0).** Two Linux cells are partial though rated built: dragging files out works on Wayland only (X11 hands none out, unsaid), and the window's placement is remembered on X11 only. Metered connections is the one Linux row compiled only.
 
-**macOS (5):**
+**macOS (0).**
 
-- A folder moved while shown is followed (notify tells no move of a watched folder: a watch of each shown folder's parent)
-- User folders named as the system shows them (ADR-139, 16: a later track)
-- Bookmarks shared with the desktop (Finder's favorites)
-- Screen kept awake (gpui patch 0023's Mac side)
-- Menu bar (the user's choice of menus)
-
-**Windows (5):**
-
-- A folder moved while shown is followed (Windows tells no move of a watched folder)
-- User folders named as the system shows them (`desktop.ini`'s names)
-- Bookmarks shared with the desktop (Quick Access)
-- The system's index as a hint (Windows Search, its OLE DB provider)
-- Drag files out to other programs (gpui's OLE drag source)
+**Windows (0).**
 
 ### Cells to confirm
 
@@ -420,8 +408,6 @@ Left:
 
 - Wine has no 128-bit directory records: the 64-bit fallback ran, the
   128-bit path and its folding did not (ADR-036, 5b).
-- A folder moved while shown is not followed off Linux (only inotify's
-  `IN_MOVE_SELF` reports it): the listing keeps its old path until relisted.
 - Windows: a stat opens the file, so hydrating 100,000 rows costs 100,000
   opens. The listing's records already carry size and times, unused.
 - A search batches a folder's files per walking thread (`query`
@@ -1059,9 +1045,10 @@ Left:
   Explorer copies (a phone's, a file inside a zip) are not read: a paste
   says there is nothing to paste.
 - **Drag and drop**: a drag leaves the window as gpui hands it to the
-  platform, on Wayland and macOS; on Wayland under Skwir's icon (gpui
-  patch 0001), on macOS under the icons of the files' types. X11 and
-  Windows hand no drag out yet. A drag's copy modifier is Ctrl; a Mac's
+  platform, on Wayland, macOS and Windows; on Wayland under Skwir's icon
+  (gpui patch 0001), on macOS under the icons of the files' types, on
+  Windows with the system's cursors (0102, compiled only). X11 hands no
+  drag out yet. A drag's copy modifier is Ctrl; a Mac's
   is Option (step J, not done).
 - **3D models turned in the window** (ADR-067) are gpui patch 0033: wgpu's
   pass on Linux, Direct3D 11's and Metal's from naga's translation of the
@@ -1115,9 +1102,10 @@ Left:
   **(c)**. The screen reader is told the window's language through
   AccessKit (0073), heard on no system yet. macOS's bundle declares each
   language offered, drafts included (`.lproj`), not made since French and
-  Chinese were drafted; its Window menu is found by a flag (0083), and
-  Skwir builds no menu bar yet. User folders' names as the system shows
-  them (ADR-139, 16) and `core.folder_names` are not written **(u)**.
+  Chinese were drafted; its Window menu is found by a flag (0083), in the
+  menu bar Skwir builds in Finder's layout (`menu_bar.rs`, compiled only).
+  User folders are shown by the names Explorer or Finder shows
+  (ADR-139, 16; `core.folder_names`, compiled only).
   Windows' installer stays English.
 - **Metered connections** (ADR-142): `skwir_platform::network::metered`
   asks Linux's portal (`NetworkMonitor.GetMetered`), a Mac's path

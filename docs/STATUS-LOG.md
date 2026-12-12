@@ -31291,3 +31291,87 @@ deletion for good.
   `just remote-check`, every part (245 tests against servers on this
   machine, Move to Trash in an sftp folder among them, now told by its
   file's device; NFS, AFP, AFC, Nearby, the three keyrings).
+
+## 2026-12-12 (night): the last silent parity rows (ADR-139, 16; ADR-062 amended)
+
+What PORTING still listed as silent once the evening's rows were in,
+each built its system's way after the user's choices of the evening
+(bookmarks two-way on Windows and read-only from Finder; a menu bar in
+Finder's layout; Windows Search built, compiled only): no cell is
+silent now. Built off Linux, each is compiled only until GitHub's
+runners or a machine of the system run it.
+
+- **A folder moved while shown (5f595047).** A Mac's watch of its root
+  tells the root renamed or removed, Windows' watch of the folder
+  holding it the folder's rename; the provider finds where it went by
+  its handle (`F_GETPATH`, `GetFinalPathNameByHandleW`). Windows' folder
+  telling its times change, as what it holds does, is no change of it.
+- **Windows Search and Spotlight as hints for names (fce11b53).** A
+  new hint key, `hints::NAME`, a part every match's name holds
+  (`name_match::required_run`): Windows Search's OLE DB provider asked
+  with SQL below the root, `mdfind -onlyin -name` on a Mac. Neither says
+  how far it covers a folder, so each is a hint, the walk going on.
+- **A Mac's menu bar (4db96f8c).** Finder's layout: Skwir, File, Edit,
+  View, Go, Window, Help; each item a command of the window with its
+  key, by its topic (ADR-100), the Window menu flagged (0083), Services
+  in Skwir's menu; made again whenever the keys are bound.
+- **Bookmarks (ba33ddb8).** Quick Access is Windows' bookmarks: listed
+  in its order with Explorer's names, a folder added pinned and one
+  removed unpinned (`pintohome`, `unpinfromhome`, invoked without
+  asking anything); the file keeps addresses. A Mac shows Finder's
+  favorites (its shared file list, an `NSKeyedArchiver` archive, each a
+  bookmark resolved without mounting), read-only and said so; a folder
+  bookmarked in Skwir stays Skwir's. No LSSharedFileList call. Where the
+  system's list does not answer (Wine) the file answers as before.
+- **gpui 0101 and 0102 (9fb07375).** A Mac keeps the display on while a
+  film or a slideshow asks (an activity of the process). Windows hands
+  files dragged out to other programs: an OLE data object of their list
+  and their paths as text, offered to copy, the drag run from a message
+  posted to the window.
+- **Finder's references (de2c494f, gpui 0103, ADR-062 amended).** gpui
+  hands them as they are (`ClipboardFiles::references`); Skwir follows
+  them on a worker in the lane of the volume the first names (a
+  remote's, by its device), cancelled with the paste, and says those
+  that lead nowhere.
+- **User folders by the names their system shows (3cd75044, ADR-139, 16
+  amended).** The system's known folders (Windows' `FOLDERID_*` as the
+  shell displays them; a Mac's as `displayNameAtPath` says), read once
+  as the program starts, are installed into core
+  (`skwir_core::folder_names`) where `core.folder_names` is on, before
+  any plugin or listing asks. `Entry::shown_name` draws, orders and
+  types to them in rows, tiles, columns and drags; the trail, titles and
+  the sidebar ask by path; a search and a filter by name match either
+  name, and a names index answering whole has the named folders below
+  its root considered too. On Linux the setting says it does nothing:
+  `xdg-user-dirs` makes the folders in the user's language on disk.
+
+- **Checked:** clippy for Linux, Windows and macOS of each row's
+  crates (the binary's and the window's for macOS in the SDK's shell;
+  gpui_macos for aarch64-apple-darwin, its tests included, upstream
+  gpui's `approx_constant` refusal in `geometry.rs` allowed for that
+  pass alone, as no check of the tree lints gpui).
+  - On Linux: the listing tests of a folder that moves; the hint
+    considered before the walk, and the SQL's scope and quoting; the
+    menu bar's layout (every command of the window once, by its topic);
+    Finder's list parsed and the bookmarks' tests; a reference's volume
+    and the clipboard's tests; a test of the command path with a folder
+    named for it (shown, ordered and titled by that name, found by a
+    search of either name at its path on disk), and core's, the
+    platform's, the query's, the window's and the binary's tests near
+    it (419).
+  - Under Wine: the moving folder's tests, which stop after the rename
+    (Wine keeps a held folder at its old path); Windows Search asked,
+    answering none within its time; the bookmarks' tests; gpui's
+    Windows tests (11, the drag source's and its data object's among
+    them); the system's folders read, only those named otherwise
+    answered; the named folder's test of the command path.
+  - Not run on a Mac; Windows' drag not tried with a window and a
+    pointer; no Windows in another language tried.
+- **Found on the way:** a test module importing `super::*` beside
+  `use gpui::*` takes gpui's `test` attribute, which expands to `#[test]`
+  again until the recursion limit: 0102's test names what it uses.
+- **Left:** each row's run on its system (GitHub's runners once pushed,
+  the user's call); a Mac's copy of 100,000 files to the clipboard,
+  timed by the full workflow's Mac job; folders another program names
+  by a `desktop.ini` or a `.localized` folder of its own show their
+  names on disk.

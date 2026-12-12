@@ -480,6 +480,23 @@ European Portuguese drafted so, by a model, not reviewed.
       - A search matches both names.
     - **A setting, `core.folder_names`,** shows the names on disk
       instead.
+    - **Built** (amended 2026-12-12), compiled only on Windows and
+      macOS:
+      - The folders named are the system's known folders (Windows'
+        `FOLDERID_*`, as Explorer's shell displays them; a Mac's
+        user, application and system folders, as Finder does), read
+        once as the program starts, before any plugin or listing asks
+        (`skwir_core::folder_names`): the setting takes effect at the
+        next start. Another program's `desktop.ini` or `.localized`
+        folder shows its name on disk.
+      - A folder is known by its identity in rows, tiles and the order
+        (`Entry::shown_name`), by its path in the trail, a title, the
+        sidebar and a search's walk.
+      - It is ordered by the name shown, as Explorer and Finder order
+        it; typing its first letters finds it by that name.
+      - A search and a filter by name match either name; a names index
+        answering a search whole, the folders named below its root are
+        considered too.
     - **On Linux** there is nothing to show apart: `xdg-user-dirs`
       makes the user folders in the user's language on disk
       (`~/Images`, `~/Bureau`). There the setting is shown unavailable,

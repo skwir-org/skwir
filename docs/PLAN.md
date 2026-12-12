@@ -1768,7 +1768,7 @@ Application Support, the local application data), 0.9.3's
 to Skwir's settings (`folders::bookmarks`) and its built grammars to
 the local folder (`folders::grammars`) alike; what stays is named, with
 Show, and only the new folders are read (2026-12-12).
-Left, each silent today, in the order the user approved:
+Left, in the order the user approved:
 - at the next major release, let go of that move
   (`folders::move_earlier`, which every start asks through
   `skwir::at_start` and `viewer_at_start`, the user's word of
@@ -1786,19 +1786,18 @@ Left, each silent today, in the order the user approved:
   bytes, the shell's thread no longer held; a drive plugged in shown in
   Windows' sidebar at once was so already (traced), network drives
   told now too;
-- the silent rows left, each a track of its own: user folders named as
-  the system names them (ADR-139's later track); Finder's favorites and
-  Quick Access as bookmarks; a folder moved while shown followed off
-  Linux (notify tells no move of a watched folder there: a watch of each
-  shown folder's parent); dragging files out on Windows (gpui's OLE drag
-  source); the screen kept awake on a Mac (gpui patch 0023's Mac side)
-  and its menu bar (the user's choice of menus); Windows Search as a
-  hint (its OLE DB provider);
-- Finder's references pasted are resolved by gpui (patch 0100) on the
-  window's thread, uncancellable and in no remote's lane: handed
-  unresolved, Skwir would follow them (`fsgetpath`) on a worker; a
-  Mac's copy of 100,000 files to the clipboard is measured first (the
-  user's choice).
+- the silent rows left, built 2026-12-12 too, each compiled only off
+  Linux (no silent cell remains): user folders shown by the names
+  Explorer or Finder shows (ADR-139, 16 amended; `core.folder_names`);
+  Quick Access as Skwir's bookmarks on Windows, Finder's favorites shown
+  read-only on a Mac (the user's choices); a folder moved while shown
+  followed on a Mac and Windows; files dragged out on Windows (gpui
+  0102); the screen kept awake on a Mac (0101) and its menu bar in
+  Finder's layout; Windows Search and Spotlight as hints for names;
+  Finder's references handed as they are (0103) and followed by Skwir in
+  their volume's lane, cancelled with the paste (ADR-062 amended);
+- a Mac's copy of 100,000 files to the clipboard, timed by the full
+  workflow's Mac job once pushed (the user's choice).
 
 **A link into a remote** (2026-12-09, issue #37; built 2026-12-12,
 ADR-083 amended). Every question a plan asks of a path by its remote
@@ -1845,9 +1844,8 @@ remove (ADR-165); Trash follows any path's links (ADR-083). Left:
 - A Mac's copy of 100,000 files builds every pasteboard item on the
   window's thread: the full workflow's Mac job now times it
   (`check.py gpui_macos`), and serving the items lazily waits for that
-  number (ADR-062). Following Finder's references can be neither
-  cancelled nor put in a remote's lane (ADR-062, 7: a hung server holds
-  a pool thread and that paste, never the window).
+  number (ADR-062). Finder's references are followed by Skwir in their
+  volume's lane since 2026-12-12 (gpui 0103).
 - `~/.cache/thumbnails/xx-large`, made by 0.9.3 on a Mac and Windows,
   stays (the user's choice).
 - Recent on Windows parses its shortcuts on the shell's thread, bounded
@@ -3313,9 +3311,7 @@ right-to-left catalog and its review (only the pseudo-language `ar-XB`
 mirrors the window); `dir` on an element inside a page and CSS's
 `direction` (a block reads in its text's direction); AccessKit's AT-SPI
 adapter answers `Locale` with nothing, so Orca cannot use the window's
-language (upstream); a macOS menu bar, for gpui 0083's Window menu flag;
-user folders' shown names on Windows and macOS, and
-`core.folder_names`; Skwir's refusals a plugin from outside echoes reach
+language (upstream); Skwir's refusals a plugin from outside echoes reach
 the window in English; a grid's names balanced on two lines may cut a
 long word in any script; `just idle-pss` with the ICU data and the
 catalogs after `just startup-order` (owed before the next tag), and an
@@ -6595,11 +6591,13 @@ them, with `core.folder_names` for the names on disk (16).
     search, the address field's terms: `skwir_core::segment`);
   - short counts in the language's own powers (万, lakh), CLDR's;
   - a key sequence in a sentence kept left to right (`Arg::Keys`).
-- **A macOS menu bar:** Skwir builds none yet (`cx.set_menus` is called
-  nowhere), so gpui 0083's `Menu::window_menu` flag waits for one; when
-  a menu bar is built, it sets the flag on its Window menu.
-- **User folders' shown names** on Windows and macOS (ADR-139, 16), and
-  `core.folder_names`, unavailable on Linux.
+- **A macOS menu bar:** built 2026-12-12 in Finder's layout
+  (`menu_bar.rs`: each command of the window by its topic, with its key),
+  its Window menu flagged (gpui 0083). Compiled only.
+- **User folders' shown names** (ADR-139, 16 amended): built 2026-12-12
+  on Windows and macOS (the system's known folders, read once as the
+  program starts, `folder_names`), shown and ordered by them, found by
+  either name; `core.folder_names` unavailable on Linux. Compiled only.
 - **The screen reader's language:** built 2026-11-18 (gpui 0073, the
   window's root says its language; isolation marks left out for
   assistive technology, 0077). Left: AccessKit's AT-SPI adapter answers
