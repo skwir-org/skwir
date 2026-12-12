@@ -86,15 +86,17 @@ fn at(server: &str) -> skwir_platform::secrets::SecretRef<'_> {
 }
 
 /// The user an address logs in as: its own, else this machine's (ssh's,
-/// smbclient's and rclone's default). Reads the user database: on a
-/// worker.
+/// smbclient's and rclone's default). Reads nothing (`local_user`).
 pub fn user_of(address: &Address) -> Option<String> {
     address.user.clone().or_else(local_user)
 }
 
-/// This machine's user's name.
+/// This machine's user's name: the user database's where it was read
+/// (`users::load`, on a worker as the window starts), else what the login
+/// set. Never read here: asked under the plugin's lock as it publishes
+/// its places, from the window's thread too, where reading may wait (a
+/// Mac's directory is asked, `dscl`).
 fn local_user() -> Option<String> {
-    skwir_platform::users::load();
     skwir_platform::users::me()
         .and_then(skwir_platform::users::user)
         .or_else(|| std::env::var("USER").ok())
@@ -730,5 +732,18 @@ mod tests {
         assert_eq!(keyed.served(), None, "kept nowhere, forgotten nowhere");
         assert_eq!(*typed.asked.lock(), 0);
         assert_eq!(keyring.desktop.lock().len(), 1);
+    }
+
+    /// The user an address logs in as by default is said without reading
+    /// the user database, which may wait: it is asked under the plugin's
+    /// lock, from the window's thread too.
+    #[test]
+    fn the_default_user_reads_no_user_database() {
+        let address = Address::parse("sftp://nas.test/photos").unwrap();
+        let _ = user_of(&address);
+        assert!(
+            !skwir_platform::users::loaded(),
+            "read on the caller's thread"
+        );
     }
 }
