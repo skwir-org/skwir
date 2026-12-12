@@ -1104,14 +1104,16 @@ fn menu(args: &MenuArgs, cache: &Cached, app: &App) -> anyhow::Result<Outcome> {
         args["app"] = serde_json::json!(application.id);
         Invocation::with_args("open_with", &args)
     };
-    // The default the files share opens them first; without one, Open
-    // stays, said again since this answer takes its place.
-    let ranked = rank(&catalog, &files);
-    // What the system answers (a Mac's, Windows') is asked on a worker,
-    // once this menu is ranked from what is known (a worker answering at
-    // once would otherwise make this answer the next one's): it fills in
-    // once answered (`MenuSource::revision`). The files' own types (Windows':
-    // their extensions), then the types they are kinds of.
+    // What the system answers (a Mac's, Windows') is asked on a worker:
+    // this menu answers from what is known, and fills in once it is
+    // answered (`MenuSource::revision`). What it does not know yet is read
+    // before the menu is ranked, and asked once it is: asked before, a
+    // worker answering at once would make this answer the next one's;
+    // read after, another reader (Properties, an Open) answering between
+    // would leave this menu ranked without it and nothing asked to move
+    // its revision. Off the window's thread, ranking asks the system
+    // itself. The files' own types (Windows': their extensions), then
+    // the types they are kinds of.
     let unknown_files: Vec<FileType> = files
         .iter()
         .filter(|file| !catalog.knows_file(file))
@@ -1122,7 +1124,10 @@ fn menu(args: &MenuArgs, cache: &Cached, app: &App) -> anyhow::Result<Outcome> {
         .flat_map(|file| mime::lineage(&file.mime).into_iter().skip(1))
         .filter(|m| !catalog.knows(m.as_str()))
         .collect();
-    if !unknown_files.is_empty() || !unknown.is_empty() {
+    // The default the files share opens them first; without one, Open
+    // stays, said again since this answer takes its place.
+    let ranked = rank(&catalog, &files);
+    if on_window_thread() && (!unknown_files.is_empty() || !unknown.is_empty()) {
         let catalog = Arc::clone(&catalog);
         let revision = Arc::clone(&cache.menu);
         spawn(app, "open-with.ask", move |app| {
@@ -3607,7 +3612,11 @@ mod tests {
     /// Launch Services, Windows' shell: never asked on the window's
     /// thread) answers what is known, and fills in once it has: the
     /// system asked on a worker moves the menus' revision, which an open
-    /// menu asks again on (`MenuSource::revision`).
+    /// menu asks again on (`MenuSource::revision`). That the first answer
+    /// is ranked before the system is asked rests on the order of
+    /// `menu`'s lines: the scheduler runs no job on the thread that sets
+    /// it going, so this shows the order broken only where a worker
+    /// happens to answer first (on Windows, two runs of three).
     #[test]
     fn the_menu_fills_in_once_the_system_answered() {
         use skwir_platform::apps::{Handler, Handlers};
