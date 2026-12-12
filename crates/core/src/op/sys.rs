@@ -259,14 +259,16 @@ pub(super) fn devices(src: &std::fs::Metadata, dst: &std::fs::Metadata) -> Optio
     }
 }
 
-/// Whether the file holds holes: fewer blocks than its length needs.
+/// Whether the file holds holes: fewer blocks than its length needs (a
+/// Mac's APFS keeps holes as Linux's filesystems do; its HFS+ keeps none,
+/// so a file there never says so).
 pub(super) fn is_sparse(meta: &std::fs::Metadata) -> bool {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         use std::os::unix::fs::MetadataExt;
         meta.blocks().saturating_mul(512) < meta.len()
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         let _ = meta;
         false
@@ -279,7 +281,9 @@ pub(super) fn is_sparse(meta: &std::fs::Metadata) -> bool {
 /// # Errors
 /// When the file cannot be asked.
 pub(super) fn next_data(file: &File, from: u64) -> io::Result<Option<(u64, u64)>> {
-    #[cfg(target_os = "linux")]
+    // macOS answers as Linux does (`SEEK_DATA`, `SEEK_HOLE`; `ENXIO` past
+    // the last data).
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         use rustix::fs::{SeekFrom, seek};
         let data = match seek(file, SeekFrom::Data(from)) {
@@ -290,7 +294,7 @@ pub(super) fn next_data(file: &File, from: u64) -> io::Result<Option<(u64, u64)>
         let hole = seek(file, SeekFrom::Hole(data))?;
         Ok(Some((data, hole)))
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         let _ = (file, from);
         Err(io::Error::from(io::ErrorKind::Unsupported))
@@ -355,8 +359,19 @@ pub(super) fn copy_range(src: &File, dst: &File, len: usize) -> io::Result<Optio
 /// all (`sync_file_range`). Their data only: the file's size and name,
 /// and the drive's own cache, are its volume's write-out
 /// (`Dir::sync_volume`). Of a file a program writes
-/// ([`written_by_a_program`]) it reaches nothing.
+/// ([`written_by_a_program`]) it reaches nothing. A Mac hands no range
+/// alone: nothing is handed, and a wait syncs the whole file (`fsync`,
+/// its data to the drive), once the drive holds the next range as on
+/// Linux.
 pub(super) fn write_range(file: &File, from: u64, len: u64, wait: bool) -> io::Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = (from, len);
+        if wait {
+            rustix::fs::fsync(file)?;
+        }
+        Ok(())
+    }
     #[cfg(target_os = "linux")]
     {
         use std::os::fd::AsRawFd;
@@ -382,7 +397,7 @@ pub(super) fn write_range(file: &File, from: u64, len: u64, wait: bool) -> io::R
             Err(io::Error::last_os_error())
         }
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         let _ = (file, from, len, wait);
         Err(write_through_not_yet())
@@ -391,7 +406,7 @@ pub(super) fn write_range(file: &File, from: u64, len: u64, wait: bool) -> io::R
 
 /// Writing a copy through to its drive as it goes has no implementation on
 /// this system yet.
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn write_through_not_yet() -> io::Error {
     crate::system::not_yet_words(crate::words!(
         sys_write_through_not_yet =
@@ -402,15 +417,14 @@ fn write_through_not_yet() -> io::Error {
 }
 
 /// Whether a copy into `dest_dir` is written through to its drive by
-/// Skwir (`op::pace`): on Linux, onto a drive the user can unplug
-/// (`fs::volume::is_removable`), where the kernel keeps what is written
-/// in memory for as long as it likes. Not on Windows, which writes a
-/// removable drive through itself (quick removal, its default) and writes
-/// out no volume for a user who is no administrator: asked there, a
-/// copy's end would fail (`Dir::sync_volume`). A Mac's drives are not
-/// known removable yet.
+/// Skwir (`op::pace`): on Linux and a Mac, onto a drive the user can
+/// unplug (`fs::volume::is_removable`), where the kernel keeps what is
+/// written in memory for as long as it likes. Not on Windows, which writes
+/// a removable drive through itself (quick removal, its default) and
+/// writes out no volume for a user who is no administrator: asked there,
+/// a copy's end would fail (`Dir::sync_volume`).
 pub(super) fn written_through(dest_dir: &Path) -> bool {
-    cfg!(target_os = "linux") && crate::fs::volume::is_removable(dest_dir)
+    cfg!(any(target_os = "linux", target_os = "macos")) && crate::fs::volume::is_removable(dest_dir)
 }
 
 /// Whether a copy into `dest_dir` (a file's, or one in its folder) is
@@ -422,8 +436,8 @@ pub(super) fn written_through(dest_dir: &Path) -> bool {
 /// removal policy (its default), where this costs nothing. Set to Better
 /// performance, it keeps what is written in memory, and a stick pulled
 /// out unejected would lose a copy, and a move's original with it.
-/// Linux's are written through as they go ([`written_through`]); a Mac's
-/// drives are not known removable yet. Asks the system, not the drive.
+/// Linux's and a Mac's are written through as they go
+/// ([`written_through`]). Asks the system, not the drive.
 pub(super) fn flushed_as_closed(dest_dir: &Path) -> bool {
     cfg!(windows) && crate::fs::volume::is_removable(dest_dir)
 }

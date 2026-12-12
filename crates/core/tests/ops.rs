@@ -1443,8 +1443,9 @@ fn copies_into_a_folder_share_one_staging_folder_that_goes_with_the_plan() {
 
 /// A file with holes is copied with its holes: its data where it was, its
 /// length, and no more blocks than it had.
-// Holes are asked of Linux's filesystems (SEEK_DATA).
-#[cfg(target_os = "linux")]
+// Holes are asked of the filesystem (SEEK_DATA): Linux's, a Mac's APFS
+// (where a copy within one volume may be a clone, which keeps them too).
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn a_file_with_holes_keeps_them_when_copied() {
     use std::os::unix::fs::{FileExt, MetadataExt};

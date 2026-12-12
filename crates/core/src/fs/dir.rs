@@ -312,10 +312,26 @@ mod unix {
         /// volume is or is unmounted, and a drive with a memory of its own
         /// (a USB enclosure's) may lose what it holds when unplugged. A
         /// volume that cannot sync a folder says so, and is no failure.
+        /// A Mac has no `syncfs`: the files a copy wrote were synced as it
+        /// went (`op::sys::write_range`), and the folder is synced, then the
+        /// drive asked to write out its own memory (`F_FULLFSYNC`, which
+        /// commits an APFS or HFS+ volume's records too).
         ///
         /// # Errors
         /// When the volume could not write it all.
         pub fn sync_volume(&self) -> io::Result<()> {
+            #[cfg(target_os = "macos")]
+            {
+                use rustix::io::Errno;
+                let unable = |result: rustix::io::Result<()>| match result {
+                    Err(Errno::INVAL | Errno::NOTSUP | Errno::ROFS | Errno::NOTTY) | Ok(()) => {
+                        Ok(())
+                    }
+                    Err(e) => Err(io::Error::from(e)),
+                };
+                unable(rustix::fs::fsync(&self.0))?;
+                unable(rustix::fs::fcntl_fullfsync(&self.0))
+            }
             #[cfg(target_os = "linux")]
             {
                 use rustix::io::Errno;
@@ -327,7 +343,7 @@ mod unix {
                     Err(e) => Err(e.into()),
                 }
             }
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(not(any(target_os = "linux", target_os = "macos")))]
             {
                 Err(crate::system::not_yet_words(crate::words!(
                     fs_sync_not_yet =

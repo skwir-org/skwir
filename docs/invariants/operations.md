@@ -978,18 +978,22 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   (`Mount::udisks`).
 - **Removable** (`fs::volume::is_removable`): removable, or on USB,
   FireWire or SD, through LUKS or RAID; drawn as removable wherever
-  mounted (`lsblk`'s HOTPLUG when unmounted).
-- **Write-through onto removable drives** (`op::pace`, Linux's alone:
-  `sys::written_through`; Windows writes them through itself): each
-  piece of bytes, an eighth of a window, is handed to the drive as
+  mounted (`lsblk`'s HOTPLUG when unmounted). On a Mac, a local volume
+  that is external or removable (Foundation's volume keys), asked again
+  after five seconds.
+- **Write-through onto removable drives** (`op::pace`, Linux's and a
+  Mac's: `sys::written_through`; Windows writes them through itself):
+  each piece of bytes, an eighth of a window, is handed to the drive as
   written, and the copy waits only while the drive holds a window besides
-  the oldest (`sys::write_range`). Progress moves by pieces, every few
+  the oldest (`sys::write_range`; a Mac hands no range, so its wait syncs
+  the file, `fsync`). Progress moves by pieces, every few
   hundredths of a second, and is the drive's within a quarter second (two
   over FUSE); the drive never idles. A plan's copies onto one volume share
   one pace. Its write-out ends with the drive asked to write its own
   memory: `Dir::sync_volume` syncs the folder after the volume, as FAT
   and exFAT ask it only as a folder or file is synced, never as the
-  volume is or is unmounted (Unmount's flush, `places::flush`, so too).
+  volume is or is unmounted (Unmount's flush, `places::flush`, so too);
+  on a Mac, the folder, then the drive's own cache (`F_FULLFSYNC`).
 - Names and folders are written out once, at the plan's end
   (`StepContext::write_out`, `syncfs`): a journaled or copy-on-write
   volume on a hard drive takes a third of a second per commit, so a

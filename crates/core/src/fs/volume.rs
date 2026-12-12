@@ -1,8 +1,7 @@
-//! What kind of drive a path is on, as the kernel describes it in sysfs.
-//! Only Linux is read so far (ADR-035): elsewhere no drive is known to be
-//! one the user can unplug, so nothing is written through here. Windows
-//! writes a removable drive through itself (its default policy, quick
-//! removal); a Mac's is still to see (5b).
+//! What kind of drive a path is on, as the kernel describes it in sysfs
+//! on Linux, as Foundation does on a Mac (ADR-035), as Windows names its
+//! drive's type. Windows writes a removable drive through itself (its
+//! default policy, quick removal).
 //!
 //! A drive that can be unplugged is written through (`op::builtin`): a copy
 //! is on it, not in memory, when the copy says it is done, as Windows does
@@ -14,10 +13,10 @@
 //! a file names is looked up only where that stays on this machine.
 
 use std::path::{Component, Path, PathBuf, Prefix};
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::time::{Duration, Instant};
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use parking_lot::Mutex;
 
 /// The buses a drive is plugged into by hand, as `lsblk` counts them for
@@ -56,26 +55,67 @@ pub fn user_mounted(point: &Path) -> bool {
 /// card, through any device mapper (LUKS) or RAID layer. Reads sysfs: on a worker. A
 /// filesystem mounted from no block device (FUSE, NFS) is not known to be
 /// on one.
-#[cfg(target_os = "linux")]
+///
+/// On a Mac, a local volume (no server's) on a device no internal bus
+/// holds (USB, Thunderbolt: what Finder calls external), or whose medium
+/// comes out (a card in the Mac's own reader), as Foundation says
+/// (`look_up`).
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub fn is_removable(path: &Path) -> bool {
     let Ok(stat) = rustix::fs::stat(path) else {
         return false;
     };
+    // Its number, whatever its width on this system.
+    #[cfg(target_os = "linux")]
+    let device = stat.st_dev;
+    #[cfg(target_os = "macos")]
+    let device = u64::from(stat.st_dev.cast_unsigned());
     // Asked once per step of a copy: an answer is kept a moment.
     let now = Instant::now();
     let mut known = KNOWN.lock();
     known.retain(|k| now.duration_since(k.asked) < KEEP);
-    if let Some(k) = known.iter().find(|k| k.device == stat.st_dev) {
+    if let Some(k) = known.iter().find(|k| k.device == device) {
         return k.removable;
     }
     drop(known);
-    let removable = look_up(path, stat.st_dev);
+    let removable = look_up(path, device);
     KNOWN.lock().push(Known {
-        device: stat.st_dev,
+        device,
         removable,
         asked: now,
     });
     removable
+}
+
+/// [`is_removable`]'s answer on a Mac, asked of the volume's description.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)] // Foundation's resource values, of the keys it holds.
+fn look_up(path: &Path, _device: u64) -> bool {
+    use objc2_foundation::{
+        NSNumber, NSURL, NSURLResourceKey, NSURLVolumeIsInternalKey, NSURLVolumeIsLocalKey,
+        NSURLVolumeIsRemovableKey,
+    };
+    objc2::rc::autoreleasepool(|_| {
+        let Some(url) = NSURL::from_file_path(path) else {
+            return false;
+        };
+        let flag = |key: &NSURLResourceKey| -> Option<bool> {
+            let mut value = None;
+            // SAFETY: a key whose value is a number, or none.
+            unsafe { url.getResourceValue_forKey_error(&mut value, key) }.ok()?;
+            value?.downcast::<NSNumber>().ok().map(|n| n.boolValue())
+        };
+        // SAFETY: constants Foundation holds for the program's life.
+        let (local, internal, removable) = unsafe {
+            (
+                NSURLVolumeIsLocalKey,
+                NSURLVolumeIsInternalKey,
+                NSURLVolumeIsRemovableKey,
+            )
+        };
+        flag(local) == Some(true)
+            && (flag(internal) == Some(false) || flag(removable) == Some(true))
+    })
 }
 
 /// The bytes free for the user on the volume `path` is on, as the system
@@ -132,25 +172,24 @@ pub fn is_removable(path: &Path) -> bool {
     crate::fs::reach::volume_of(path).is_some_and(|root| super::win::is_removable_drive(&root))
 }
 
-/// [`is_removable`] where neither Linux nor Windows: never known (macOS's
-/// volumes are let go of by where they are mounted, `user_mounted`).
-#[cfg(not(any(target_os = "linux", windows)))]
+/// [`is_removable`] elsewhere: never known.
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 pub fn is_removable(_: &Path) -> bool {
     false
 }
 
 /// How long an answer of [`is_removable`] is kept, by device number.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 const KEEP: Duration = Duration::from_secs(5);
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 struct Known {
     device: u64,
     removable: bool,
     asked: Instant,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 static KNOWN: Mutex<Vec<Known>> = Mutex::new(Vec::new());
 
 #[cfg(target_os = "linux")]
