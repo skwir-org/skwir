@@ -82,6 +82,7 @@ pub(crate) fn register(app: &App, lifetime: &CancelToken, scans: &crate::Scans) 
                 let scope = Scope {
                     left_out: app.left_out(),
                     privacy: app.privacy(),
+                    remote: false,
                 };
                 crate::planned(
                     app,
@@ -91,9 +92,9 @@ pub(crate) fn register(app: &App, lifetime: &CancelToken, scans: &crate::Scans) 
                         command: NAME,
                         folder: Box::new(downloads),
                         title: working,
-                        make: Box::new(move |downloads, task| {
+                        make: Box::new(move |downloads, task, remote| {
                             plan(
-                                &scope,
+                                &scope.reached(remote),
                                 downloads,
                                 days,
                                 SystemTime::now(),

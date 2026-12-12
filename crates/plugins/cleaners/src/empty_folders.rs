@@ -70,6 +70,7 @@ pub(crate) fn register(app: &App, lifetime: &CancelToken, scans: &crate::Scans) 
                 let scope = Scope {
                     left_out: app.left_out(),
                     privacy: app.privacy(),
+                    remote: false,
                 };
                 // Skwir's places as they are now, from memory.
                 let shown: Vec<PathBuf> = app
@@ -85,7 +86,8 @@ pub(crate) fn register(app: &App, lifetime: &CancelToken, scans: &crate::Scans) 
                         command: NAME,
                         folder: Box::new(move || Ok(root)),
                         title: working,
-                        make: Box::new(move |root, task| {
+                        make: Box::new(move |root, task, remote| {
+                            let scope = scope.reached(remote);
                             plan(&scope, root, &places(shown), task.cancel_token())
                         }),
                     },

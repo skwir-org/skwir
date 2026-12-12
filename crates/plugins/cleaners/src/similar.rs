@@ -127,6 +127,7 @@ pub(crate) fn register(app: &App, lifetime: &CancelToken, scans: &crate::Scans) 
                 let scope = Scope {
                     left_out: app.left_out(),
                     privacy: app.privacy(),
+                    remote: false,
                 };
                 let fields = Arc::clone(&app.fields);
                 crate::planned(
@@ -137,8 +138,8 @@ pub(crate) fn register(app: &App, lifetime: &CancelToken, scans: &crate::Scans) 
                         command: NAME,
                         folder: Box::new(move || Ok(root)),
                         title: working,
-                        make: Box::new(move |root, task| {
-                            plan(&fields, &scope, root, distance, task)
+                        make: Box::new(move |root, task, remote| {
+                            plan(&fields, &scope.reached(remote), root, distance, task)
                         }),
                     },
                 )

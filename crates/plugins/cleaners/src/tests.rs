@@ -89,6 +89,7 @@ fn scope(app: &App) -> Scope {
     Scope {
         left_out: app.left_out(),
         privacy: app.privacy(),
+        remote: false,
     }
 }
 

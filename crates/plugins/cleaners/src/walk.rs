@@ -19,7 +19,7 @@ use std::sync::Arc;
 use skwir_core::cancel::CancelToken;
 use skwir_core::entry::{Entry, EntryId, EntryKind};
 use skwir_core::fs::dir::Listed;
-use skwir_core::fs::{Dir, reach, stat_entry, stat_path};
+use skwir_core::fs::{Dir, stat_entry, stat_path};
 use skwir_core::op::Look;
 use skwir_core::permissions::Privacy;
 use skwir_core::scheduler::{self, Lane};
@@ -31,6 +31,17 @@ use skwir_core::words;
 pub(crate) struct Scope {
     pub left_out: Arc<LeftOut>,
     pub privacy: Privacy,
+    /// Whether a remote holds the root, a link on the way followed, its
+    /// own too (`fs::reach::holding`, asked once by the command): nothing
+    /// is probed there (`LeftOut::below`).
+    pub remote: bool,
+}
+
+impl Scope {
+    /// The same, for a root a remote holds or not (`remote`).
+    pub(crate) fn reached(self, remote: bool) -> Self {
+        Scope { remote, ..self }
+    }
 }
 
 /// What a walk stats besides the folders it lists.
@@ -67,9 +78,10 @@ pub(crate) enum Met<'a> {
 
 /// Walk `root` depth first, telling `visit` what it meets; files and
 /// folders are stat-ed as `stats` says. Runs where it is called: in `root`'s
-/// lane (`fs::reach::lane`, ADR-077), a remote's job saying at each folder
-/// that its server answers ([`read_on`]). On a remote, no folder rule's
-/// marker or sibling is looked up (`docs/invariants/remote.md`).
+/// lane (its remote's, ADR-077), a remote's job saying at each folder that
+/// its server answers ([`read_on`]). On a remote (`Scope::remote`), no
+/// folder rule's marker or sibling is looked up
+/// (`docs/invariants/remote.md`).
 ///
 /// # Errors
 /// When `root` is private, cannot be listed, or `cancel` stops the walk.
@@ -89,7 +101,7 @@ pub(crate) fn walk(
             note = "An error: a cleaner (duplicates, similar pictures, empty folders, old downloads) was asked of a folder the Exclusions page keeps private. root: the folder's path."
         )
     );
-    let below = scope.left_out.below(root, reach::of(root).is_none());
+    let below = scope.left_out.below(root, !scope.remote);
     // Asked of a hidden folder, or one inside one, what is hidden in it
     // is what was asked.
     let hidden_too = within_hidden(root);

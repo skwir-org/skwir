@@ -157,8 +157,9 @@ fn root_of(app: &App, root: Option<PathArg>, pane: Option<PaneId>) -> anyhow::Re
 type Folder = Box<dyn FnOnce() -> anyhow::Result<PathBuf> + Send>;
 
 /// What a command makes its plan with, below the folder found, as the
-/// task Activity shows (`Task`: what stops it, how far it went).
-type Make = Box<dyn FnOnce(&Path, &Task) -> anyhow::Result<Plan> + Send>;
+/// task Activity shows (`Task`: what stops it, how far it went), told
+/// whether a remote holds that folder (`fs::reach::holding`, asked once).
+type Make = Box<dyn FnOnce(&Path, &Task, bool) -> anyhow::Result<Plan> + Send>;
 
 /// What a command asks of a cleaner.
 struct Cleaner {
@@ -273,7 +274,10 @@ fn made(
         make,
     } = cleaner;
     let folder = folder()?;
-    trashable(&folder)?;
+    // Asked once, a link on the way followed, its own too: whether it
+    // keeps a trash, the lane it is read in, what its walk probes.
+    let remote = reach::holding(&folder);
+    trashable(&folder, remote.as_deref())?;
     let Some(scanning) = scans.begin(command, &folder) else {
         return Err(Stop::UnderWay(words!(
             cleaners_under_way =
@@ -284,9 +288,10 @@ fn made(
     };
     // Gone from Activity once the plan is made, or given up.
     let task = Arc::new(app.tasks.start(title(&folder), cancel.clone()));
-    let lane = reach::lane(&folder);
+    let lane = remote.as_ref().map_or(Lane::SHARED, |remote| remote.lane());
+    let remote = remote.is_some();
     if lane == Lane::SHARED || scheduler::running_lane() == Some(lane) {
-        return Ok((make(&folder, &task)?, scanning));
+        return Ok((make(&folder, &task, remote)?, scanning));
     }
     let (tx, rx) = mpsc::sync_channel(1);
     let held = Arc::clone(&task);
@@ -296,7 +301,7 @@ fn made(
         "cleaners",
         cancel.clone(),
         move || {
-            let _ = tx.send(make(&folder, &held));
+            let _ = tx.send(make(&folder, &held, remote));
         },
     );
     loop {
@@ -310,15 +315,15 @@ fn made(
 }
 
 /// Refuse `folder` where what a cleaner finds cannot go to the trash:
-/// asked of the mount table, the links on the way followed, the folder's
-/// own too (`~/tablet`, a link into a tablet's mount, holds the tablet's
-/// files; this machine's folders read, never the remote's: on a worker).
+/// held by a remote (`remote`, asked of the mount table, the links on the
+/// way followed, the folder's own too: `~/tablet`, a link into a tablet's
+/// mount, holds the tablet's files) whose program keeps none.
 ///
 /// # Errors
 /// A folder that keeps no trash, or one inside a trash.
-fn trashable(folder: &Path) -> anyhow::Result<()> {
+fn trashable(folder: &Path, remote: Option<&reach::Remote>) -> anyhow::Result<()> {
     anyhow::ensure!(
-        !skwir_core::op::keeps_no_trash_in(folder),
+        remote.is_none_or(reach::Remote::by_kernel),
         words!(
             cleaners_no_trash_there = "{ $folder } is in a network folder a program mounts, which keeps no trash: what a cleaner finds goes to the trash",
             folder = folder,
