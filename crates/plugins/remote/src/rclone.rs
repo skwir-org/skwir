@@ -522,22 +522,13 @@ impl Connector for Rclone {
     }
 
     /// Copies within one mount Skwir made, by rclone on the server
-    /// (`rclone_copy`, Unix's), and what a mount sends after a file is
-    /// closed, waited for before a plan ends (`uploads`, every system).
+    /// (`rclone_copy`), and what a mount sends after a file is closed,
+    /// waited for before a plan ends (`uploads`), on every system.
     fn transfers(&self) -> Vec<Arc<dyn skwir_core::op::transfer::Transfer>> {
-        let sends = Arc::new(crate::uploads::RcloneSends::default())
-            as Arc<dyn skwir_core::op::transfer::Transfer>;
-        #[cfg(unix)]
-        {
-            vec![
-                crate::rclone_copy::shared() as Arc<dyn skwir_core::op::transfer::Transfer>,
-                sends,
-            ]
-        }
-        #[cfg(not(unix))]
-        {
-            vec![sends]
-        }
+        vec![
+            crate::rclone_copy::shared() as Arc<dyn skwir_core::op::transfer::Transfer>,
+            Arc::new(crate::uploads::RcloneSends::default()),
+        ]
     }
 
     fn servers(&self, cancel: &CancelToken) -> crate::connector::Named {
@@ -832,7 +823,8 @@ fn quit(point: &Path, cancel: &CancelToken) {
         return;
     };
     // Ended already: nothing listens there any more.
-    if crate::rclone_copy::call(&socket, "core/quit", &serde_json::json!({}), cancel).is_err() {
+    let at = crate::rc::At::Socket(socket.clone());
+    if crate::rclone_copy::call(&at, "core/quit", &serde_json::json!({}), cancel).is_err() {
         return;
     }
     let deadline = std::time::Instant::now() + Duration::from_secs(5);

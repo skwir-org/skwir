@@ -14,7 +14,8 @@ use skwir_core::cancel::CancelToken;
 use skwir_core::words;
 use skwir_core::words::Words;
 
-use crate::rc::{At, call};
+use crate::rc::call;
+use crate::uploads::control_of;
 
 /// What a mount's storage can do, as rclone says.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -28,26 +29,6 @@ pub struct Features {
     pub public_link: bool,
     /// Where its server keeps what is deleted, said where it is shown.
     pub trash: Option<Words>,
-}
-
-/// The remote control of the mount Skwir made at `point`, where it has
-/// one: its socket (`rclone_copy`), on Windows its login kept (`winfsp`).
-fn control_of(point: &Path) -> Option<At> {
-    #[cfg(unix)]
-    {
-        crate::rclone_copy::socket_for(point)
-            .filter(|socket| socket.exists())
-            .map(At::Socket)
-    }
-    #[cfg(windows)]
-    {
-        crate::winfsp::rc_of(point)
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = point;
-        None
-    }
 }
 
 /// Ask the mount Skwir made at `point` what its storage can do: `None`

@@ -45,7 +45,6 @@ mod provider;
 pub mod rc;
 pub mod rclone;
 pub mod rclone_config;
-#[cfg(unix)]
 pub mod rclone_copy;
 pub mod rclone_features;
 pub mod rclone_forms;

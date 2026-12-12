@@ -3,13 +3,15 @@
 //! backend copies on the server (`Copy`: WebDAV's `COPY`, a cloud's own),
 //! a file is copied there (`operations/copyfile`) and a folder walked
 //! between pause boundaries, its bytes never coming down and going back
-//! up through the mount. Asked through rclone's remote control, which a mount Skwir
-//! makes serves on a socket of the runtime folder (`--rc-addr unix://…`,
-//! the user's alone: no other user can reach it, so it asks no login);
-//! never on the network. The mount is then told to read the folder again
-//! (`vfs/refresh`): it keeps what it listed for a minute. A mount the user
-//! made serves no such socket: its copies go as before. What a backend
-//! cannot copy on the server goes as before too (asked once a mount).
+//! up through the mount. Asked through rclone's remote control, which a
+//! mount Skwir makes serves on a socket of the runtime folder (`--rc-addr
+//! unix://…`, the user's alone: no other user can reach it, so it asks no
+//! login), on Windows on the loopback behind a login of its own
+//! (`winfsp`, `uploads::control_of`); never on the network. The mount is
+//! then told to read the folder again (`vfs/refresh`): it keeps what it
+//! listed for a minute. A mount the user made has no remote control
+//! Skwir knows: its copies go as before. What a backend cannot copy on
+//! the server goes as before too (asked once a mount).
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -23,15 +25,20 @@ use skwir_core::op::transfer::{Aside, Control, NotServed, Told, Transfer};
 use skwir_core::words;
 use skwir_core::words::Words;
 
+use crate::rc::At;
+
 /// The folder of the sockets of the mounts Skwir made, beside the mounts'
 /// own (`connector::mounts_folder`): in the runtime folder, on macOS
-/// (which has none) the user's temporary one.
+/// (which has none) the user's temporary one. Windows' mounts answer on
+/// the loopback instead (`winfsp`).
+#[cfg(unix)]
 pub(crate) fn sockets() -> Option<PathBuf> {
     Some(crate::connector::mounts_folder()?.parent()?.join("rc"))
 }
 
 /// The socket the remote control of the mount Skwir makes at `point`
 /// answers on: named by the point, short enough for a socket's path.
+#[cfg(unix)]
 pub fn socket_for(point: &Path) -> Option<PathBuf> {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in point.as_os_str().as_encoded_bytes() {
@@ -46,6 +53,7 @@ pub fn socket_for(point: &Path) -> Option<PathBuf> {
 ///
 /// # Errors
 /// When it cannot be made.
+#[cfg(unix)]
 pub fn socket_folder() -> anyhow::Result<PathBuf> {
     let folder = sockets().ok_or_else(|| {
         anyhow::anyhow!(words!(
@@ -57,20 +65,15 @@ pub fn socket_folder() -> anyhow::Result<PathBuf> {
     Ok(folder)
 }
 
-/// A call to the remote control on `socket`: `method` with `args`, its
+/// A call to the remote control at `at`: `method` with `args`, its
 /// answer's JSON (`rc::call`).
 pub(crate) fn call(
-    socket: &Path,
+    at: &At,
     method: &str,
     args: &serde_json::Value,
     cancel: &CancelToken,
 ) -> anyhow::Result<serde_json::Value> {
-    crate::rc::call(
-        &crate::rc::At::Socket(socket.to_path_buf()),
-        method,
-        args,
-        cancel,
-    )
+    crate::rc::call(at, method, args, cancel)
 }
 
 fn check_cancelled(cancel: &CancelToken) -> anyhow::Result<()> {
@@ -86,11 +89,16 @@ fn checkpoint(control: &Control) -> anyhow::Result<()> {
     check_cancelled(control.cancel())
 }
 
-/// `path` below the mount at `point`, as rclone names it there.
+/// `path` below the mount at `point`, as rclone names it there: its
+/// names joined by `/`, whatever the system's separator.
 fn on_server(point: &Path, path: &Path) -> Option<String> {
-    let rest = path.strip_prefix(point).ok()?;
-    let rest = rest.to_str()?;
-    Some(rest.trim_start_matches('/').to_owned())
+    let names: Option<Vec<&str>> = path
+        .strip_prefix(point)
+        .ok()?
+        .components()
+        .map(|name| name.as_os_str().to_str())
+        .collect();
+    Some(names?.join("/"))
 }
 
 /// The one each process has: the connector offers it, a test asks it.
@@ -107,7 +115,7 @@ pub fn shared() -> std::sync::Arc<RcloneCopy> {
 /// after it, as `sync/copy` would need. A link stops it: rclone keeps
 /// none.
 fn copy_tree(
-    socket: &Path,
+    at: &At,
     fs: &str,
     (src, src_at): (&Path, &str),
     dst_at: &str,
@@ -118,7 +126,7 @@ fn copy_tree(
     let meta = std::fs::symlink_metadata(src)?;
     if meta.is_file() {
         call(
-            socket,
+            at,
             "operations/copyfile",
             &serde_json::json!({
                 "srcFs": fs,
@@ -140,7 +148,7 @@ fn copy_tree(
         )
     );
     call(
-        socket,
+        at,
         "operations/mkdir",
         &serde_json::json!({ "fs": fs, "remote": dst_at }),
         control.cancel(),
@@ -149,7 +157,7 @@ fn copy_tree(
         let name = entry?.file_name();
         let name = name.to_str().ok_or_else(|| anyhow::anyhow!(unsaid(src)))?;
         copy_tree(
-            socket,
+            at,
             fs,
             (&src.join(name), &format!("{src_at}/{name}")),
             &format!("{dst_at}/{name}"),
@@ -190,7 +198,7 @@ impl RcloneCopy {
     fn copies_on_server(
         &self,
         point: &Path,
-        socket: &Path,
+        at: &At,
         cancel: &CancelToken,
     ) -> anyhow::Result<Option<String>> {
         check_cancelled(cancel)?;
@@ -198,12 +206,12 @@ impl RcloneCopy {
             return Ok(known.clone());
         }
         let asked = || -> anyhow::Result<Option<String>> {
-            let listed = call(socket, "vfs/list", &serde_json::json!({}), cancel)?;
+            let listed = call(at, "vfs/list", &serde_json::json!({}), cancel)?;
             let Some(fs) = listed["vfses"][0].as_str() else {
                 return Ok(None);
             };
             let info = call(
-                socket,
+                at,
                 "operations/fsinfo",
                 &serde_json::json!({ "fs": fs }),
                 cancel,
@@ -235,7 +243,8 @@ impl Transfer for RcloneCopy {
         "rclone"
     }
 
-    /// Within one rclone mount Skwir made, whose remote control answers.
+    /// Within one rclone mount Skwir made, whose remote control answers:
+    /// on a socket, on Windows on the loopback (`uploads::control_of`).
     fn serves(&self, from: &Path, into: &Path) -> bool {
         let (Some(a), Some(b)) = (
             skwir_core::fs::reach::of(from),
@@ -245,7 +254,7 @@ impl Transfer for RcloneCopy {
         };
         a.point == b.point
             && a.fstype == crate::rclone::FSTYPE
-            && socket_for(&a.point).is_some_and(|socket| socket.exists())
+            && crate::uploads::control_of(&a.point).is_some()
     }
 
     fn copy(
@@ -259,10 +268,10 @@ impl Transfer for RcloneCopy {
     ) -> anyhow::Result<()> {
         let remote = skwir_core::fs::reach::of(into).ok_or(NotServed)?;
         let point = remote.point.clone();
-        let socket = socket_for(&point).ok_or(NotServed)?;
+        let at = crate::uploads::control_of(&point).ok_or(NotServed)?;
         checkpoint(control)?;
         let fs = self
-            .copies_on_server(&point, &socket, control.cancel())?
+            .copies_on_server(&point, &at, control.cancel())?
             .ok_or(NotServed)?;
         // Beside what is there, each is made in `temp` and placed after,
         // never over anything.
@@ -280,7 +289,7 @@ impl Transfer for RcloneCopy {
                 on_server(&point, &dst).ok_or_else(|| refused(&dst))?,
             );
             copy_tree(
-                &socket,
+                &at,
                 &fs,
                 (&src, &src_at),
                 &dst_at,
@@ -301,7 +310,7 @@ impl Transfer for RcloneCopy {
             checkpoint(control)?;
             let dir = on_server(&point, folder).ok_or_else(|| refused(folder))?;
             call(
-                &socket,
+                &at,
                 "vfs/refresh",
                 &serde_json::json!({ "dir": if dir.is_empty() { "/".to_owned() } else { dir } }),
                 control.cancel(),
@@ -323,7 +332,7 @@ impl Transfer for RcloneCopy {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
@@ -501,7 +510,7 @@ mod tests {
             let dst = staging.path().join("album");
             let mut copied = 0;
             copy_tree(
-                &self.socket,
+                &At::Socket(self.socket.clone()),
                 "test:",
                 (&src, "album"),
                 &on_server(&self.root, &dst).unwrap(),
@@ -681,8 +690,9 @@ mod tests {
         let transfer = RcloneCopy::default();
         let cancel = CancelToken::new();
         std::thread::scope(|scope| {
-            let probe =
-                scope.spawn(|| transfer.copies_on_server(root.path(), &server.socket, &cancel));
+            let probe = scope.spawn(|| {
+                transfer.copies_on_server(root.path(), &At::Socket(server.socket.clone()), &cancel)
+            });
             let mut stalled = server.next();
             assert_eq!(stalled.method, "vfs/list");
             cancel.cancel();
@@ -692,7 +702,11 @@ mod tests {
         assert!(transfer.known.lock().is_empty());
         std::thread::scope(|scope| {
             let probe = scope.spawn(|| {
-                transfer.copies_on_server(root.path(), &server.socket, &CancelToken::new())
+                transfer.copies_on_server(
+                    root.path(),
+                    &At::Socket(server.socket.clone()),
+                    &CancelToken::new(),
+                )
             });
             server
                 .next()

@@ -289,7 +289,12 @@ fn sweep_left(cancel: &CancelToken) {
             continue;
         }
         let socket = entry.path();
-        let _ = crate::rclone_copy::call(&socket, "core/quit", &json!({}), cancel);
+        let _ = crate::rclone_copy::call(
+            &crate::rc::At::Socket(socket.clone()),
+            "core/quit",
+            &json!({}),
+            cancel,
+        );
         let _ = std::fs::remove_file(&socket);
     }
 }
