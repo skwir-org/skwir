@@ -371,9 +371,10 @@ pub fn read_item(
 #[cfg(any(target_os = "macos", all(test, unix)))]
 pub(super) struct Listed {
     uid: u32,
+    home: Option<PathBuf>,
     /// Where the volumes are mounted (`/Volumes`).
     volumes: PathBuf,
-    /// The volumes' tops whose trashes are in the listing.
+    /// The trashes in the listing.
     read: std::collections::HashSet<PathBuf>,
 }
 
@@ -392,26 +393,37 @@ impl Listed {
     /// The items of the trashes of the user `uid` whose home is `home`,
     /// its volumes mounted in `volumes`.
     fn in_home(home: Option<&Path>, uid: u32, volumes: &Path) -> (Listed, Vec<trash::TrashItem>) {
-        let mut items = Vec::new();
-        if let Some(home) = home {
-            let startup = Folder {
-                top: Some(PathBuf::from("/")),
-            };
-            items.extend(listed_items(&home.join(".Trash"), &startup));
-            let cloud = home.join("Library/Mobile Documents/com~apple~CloudDocs/.Trash");
-            items.extend(listed_items(&cloud, &Folder { top: None }));
-        }
-        let listed = Listed {
+        let mut listed = Listed {
             uid,
+            home: home.map(Path::to_path_buf),
             volumes: volumes.to_path_buf(),
             read: std::collections::HashSet::new(),
         };
+        let mut items = Vec::new();
+        if let Some(home) = home {
+            for trash in [
+                home.join(".Trash"),
+                home.join("Library/Mobile Documents/com~apple~CloudDocs/.Trash"),
+            ] {
+                items.extend(listed.read(&trash));
+            }
+        }
         (listed, items)
     }
 
-    /// The items of the trash of the volume holding `path`, when not read
-    /// yet.
+    /// The items of the trash `path` is in (an item of it, named by a
+    /// step: a volume's mounted anywhere), else of the trash of the volume
+    /// in `/Volumes` holding `path`, when not read yet.
     pub(super) fn near(&mut self, path: &Path) -> Vec<trash::TrashItem> {
+        // A trash is a `.Trash`, or a folder in a `.Trashes`: no other
+        // folder asked.
+        let named = |dir: &Path, name: &str| dir.file_name() == Some(OsStr::new(name));
+        if let Some(trash) = path.ancestors().find(|dir| {
+            (named(dir, ".Trash") || dir.parent().is_some_and(|up| named(up, ".Trashes")))
+                && self.folder(dir).is_some()
+        }) {
+            return self.read(trash);
+        }
         let Some(name) = path
             .strip_prefix(&self.volumes)
             .ok()
@@ -419,12 +431,25 @@ impl Listed {
         else {
             return Vec::new();
         };
-        let top = self.volumes.join(name);
-        if !self.read.insert(top.clone()) {
+        let trash = self.volumes.join(name).join(".Trashes");
+        self.read(&trash.join(self.uid.to_string()))
+    }
+
+    /// The user's trash `dir` is ([`folder_in`]); with no home, only a
+    /// volume's (a step's paths are whole: none is `.Trash` alone).
+    fn folder(&self, dir: &Path) -> Option<Folder> {
+        folder_in(dir, self.home.as_deref().unwrap_or(Path::new("")), self.uid)
+    }
+
+    /// The items of the trash `trash`, once.
+    fn read(&mut self, trash: &Path) -> Vec<trash::TrashItem> {
+        let Some(folder) = self.folder(trash) else {
+            return Vec::new();
+        };
+        if !self.read.insert(trash.to_path_buf()) {
             return Vec::new();
         }
-        let trash = top.join(".Trashes").join(self.uid.to_string());
-        listed_items(&trash, &Folder { top: Some(top) })
+        listed_items(trash, &folder)
     }
 }
 
@@ -988,6 +1013,20 @@ mod tests {
             volumes.join("Stick/Users/me/Documents/a b.txt")
         );
         assert!(listed.near(&volumes.join("Stick/other")).is_empty());
+        // A step naming an item of a trash reads that trash, wherever its
+        // volume is mounted, and once.
+        assert!(listed.near(&trash.join("a b.txt")).is_empty(), "read");
+        let elsewhere = base.join("mounted").join(".Trashes").join("501");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        std::fs::write(elsewhere.join("a b.txt"), b"x").unwrap();
+        std::fs::write(elsewhere.join(FINDER_RECORDS), ds_store(&finders(), false)).unwrap();
+        let near = listed.near(&elsewhere.join("a b.txt"));
+        assert_eq!(near.len(), 1);
+        assert_eq!(
+            near[0].original_path(),
+            base.join("mounted/Users/me/Documents/a b.txt")
+        );
+        assert!(listed.near(&elsewhere.join("other")).is_empty());
     }
 
     #[test]

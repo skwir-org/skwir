@@ -3880,6 +3880,16 @@ fn item_of_info(info: &Path) -> Option<PathBuf> {
     super::records::item_of(info)
 }
 
+/// The item a trash's record speaks of ([`item_of_info`]); a Mac's trash
+/// keeps none, and its item is its own record, as the plan's listing
+/// names it (ADR-165). Reads nothing.
+fn item_of_record(record: &Path) -> Option<PathBuf> {
+    item_of_info(record).or_else(|| {
+        (cfg!(target_os = "macos") && super::mac_trash::is_item(record))
+            .then(|| record.to_path_buf())
+    })
+}
+
 /// Where the companions of a file at `path` are, by every rule
 /// (`Companions::of`): the same places, in the same order, for every
 /// name, so the one at an index is that one wherever its file goes.
@@ -3944,10 +3954,12 @@ pub struct Untrashed {
     #[serde(with = "crate::os_path")]
     #[schemars(with = "PathArg")]
     pub path: PathBuf,
-    /// Its `.trashinfo`, which names its place in the trash.
+    /// Its `.trashinfo`, which names its place in the trash; on a Mac,
+    /// that place itself (`item_of_record`).
     pub info: PathArg,
     /// What the trash said of it, written again when it goes back: a
-    /// text on Linux, bytes on Windows.
+    /// text on Linux, bytes on Windows, nothing on a Mac (its mark is
+    /// written again).
     #[serde(with = "crate::os_path::bytes")]
     #[schemars(with = "String")]
     pub info_text: Vec<u8>,
@@ -3958,13 +3970,21 @@ impl Untrashed {
     /// (into a companions' folder made where needed, `.ts`), what the
     /// trash said of it with it.
     fn take(ctx: &StepContext, info: &Path, to: &Path) -> anyhow::Result<Self> {
-        let item = item_of_info(info).ok_or_else(|| anyhow::Error::new(no_record(info)))?;
-        let info_text = read_record(info).with_context(|| record_unread(info))?;
+        let item = item_of_record(info).ok_or_else(|| anyhow::Error::new(no_record(info)))?;
+        let info_text = if item == info {
+            Vec::new()
+        } else {
+            read_record(info).with_context(|| record_unread(info))?
+        };
         if let Some(dir) = to.parent() {
             std::fs::create_dir_all(dir)?;
         }
         let moved = move_entry(ctx, &item, to, &[])?;
-        let _ = record_goes(ctx, &moved, &item, info);
+        if item == info {
+            super::mac_trash::unmark(to);
+        } else {
+            let _ = record_goes(ctx, &moved, &item, info);
+        }
         Ok(Untrashed {
             path: to.to_path_buf(),
             info: PathArg::from(info),
@@ -3974,7 +3994,7 @@ impl Untrashed {
 
     /// Whether it is in the trash as it was.
     fn is_back(&self) -> bool {
-        self.info.exists() && item_of_info(&self.info).is_some_and(|item| exists(&item))
+        self.info.exists() && item_of_record(&self.info).is_some_and(|item| exists(&item))
     }
 
     /// Whether nothing is left to put back: it is in the trash as it was,
@@ -3982,19 +4002,22 @@ impl Untrashed {
     /// with nothing, and an undo of what it came back with goes on).
     fn is_done(&self) -> bool {
         self.is_back()
-            || !exists(&self.path) && item_of_info(&self.info).is_none_or(|item| !exists(&item))
+            || !exists(&self.path) && item_of_record(&self.info).is_none_or(|item| !exists(&item))
     }
 
     /// Back in the trash where it was, as the trash said; gone since it
     /// came back, there is nothing to put back, nor a record of nothing.
     fn put_back(&self, ctx: &StepContext) -> anyhow::Result<()> {
         let item =
-            item_of_info(&self.info).ok_or_else(|| anyhow::Error::new(no_record(&self.info)))?;
+            item_of_record(&self.info).ok_or_else(|| anyhow::Error::new(no_record(&self.info)))?;
         if !exists(&item) {
             if !exists(&self.path) {
                 return Ok(());
             }
             move_entry(ctx, &self.path, &item, &[])?;
+            if item == *self.info {
+                super::mac_trash::mark_item(&item, &self.path);
+            }
         }
         if !self.info.exists() {
             std::fs::write(&self.info, &self.info_text)
@@ -4072,7 +4095,7 @@ impl Restore {
     /// item named, still in the trash, a folder too.
     fn merging(&self) -> Option<PathBuf> {
         let info = self.item.as_deref().filter(|info| info.exists())?;
-        let item = item_of_info(info)?;
+        let item = item_of_record(info)?;
         let is_dir = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir());
         (is_dir(&item) && is_dir(&self.path)).then_some(item)
     }
@@ -4161,7 +4184,10 @@ impl super::Effect for Restore {
             .or_else(|| super::records::item_of(self.item.as_deref()?))
     }
     fn check(&self, ctx: &StepContext) -> StepStatus {
-        if let Some(item) = self.landed_item() {
+        // A folder there again merges, as below.
+        if let Some(item) = self.landed_item()
+            && self.merging().is_none()
+        {
             return match (exists(&self.path), exists(item)) {
                 (true, false) => StepStatus::AlreadyDone,
                 (true, true) => conflict(there_again(&self.path)),
@@ -4198,12 +4224,23 @@ impl super::Effect for Restore {
         }
     }
     fn apply(&self, ctx: &StepContext) -> anyhow::Result<Option<Box<dyn Operation>>> {
-        if let Some(item) = self.landed_item() {
+        if let Some(item) = self.landed_item()
+            && self.merging().is_none()
+        {
+            // The companions trashed with it, found while the plan's
+            // listing still says when it came; the undo of a trash names
+            // its own (`landed`).
+            let when = if self.landed.is_empty() {
+                trashed_from(ctx, item).map(|(_, when)| when)
+            } else {
+                None
+            };
             // Its folder made again where it went, as Linux's restore does.
             if let Some(folder) = self.path.parent() {
                 std::fs::create_dir_all(folder).with_context(|| folder_path_not_made(folder))?;
             }
             rename_noreplace(item, &self.path).couldnt(|| not_restored(&self.path))?;
+            ctx.trash_taken(item);
             super::mac_trash::unmark(&self.path);
             for companion in &self.landed {
                 if !exists(&companion.from)
@@ -4211,6 +4248,9 @@ impl super::Effect for Restore {
                 {
                     super::mac_trash::unmark(&companion.from);
                 }
+            }
+            if let Some(when) = when {
+                restore_trashed_with(ctx, &self.path, when);
             }
             let r = EntryRef::from_path(&self.path)
                 .ok_or_else(|| anyhow::Error::new(went_missing_restored(&self.path)))?;
@@ -4412,7 +4452,13 @@ fn merge_restore(
         }
         return Err(not_restored(path).because(e));
     }
-    let info_text = read_record(info).unwrap_or_default();
+    // A Mac's item is its own record (`item_of_record`): its mark goes
+    // with it, and is written again undone.
+    let info_text = if item == info {
+        Vec::new()
+    } else {
+        read_record(info).unwrap_or_default()
+    };
     let mut folders = Vec::new();
     for inner in merged.left {
         // One a file was put in since stays, and the trash with it.
@@ -4420,7 +4466,7 @@ fn merge_restore(
             folders.push(PathArg(inner));
         }
     }
-    if !exists(item) {
+    if !exists(item) && item != info {
         let _ = std::fs::remove_file(info);
     }
     Ok(Unmerge {
@@ -4442,7 +4488,8 @@ pub struct Unmerge {
     #[serde(with = "crate::os_path")]
     #[schemars(with = "PathArg")]
     pub path: PathBuf,
-    /// The trashed folder's record (`.trashinfo`, `$I`).
+    /// The trashed folder's record (`.trashinfo`, `$I`); on a Mac, the
+    /// trashed folder itself (`item_of_record`).
     pub info: PathArg,
     /// What it said, written again if it went.
     #[serde(with = "crate::os_path::bytes")]
@@ -4469,7 +4516,7 @@ impl super::Effect for Unmerge {
         }
     }
     fn check(&self, _ctx: &StepContext) -> StepStatus {
-        let Some(item) = item_of_info(&self.info) else {
+        let Some(item) = item_of_record(&self.info) else {
             return conflict(words!(
                 op_no_trash_s = "{ $name } names no item of a trash",
                 name = name_of(&self.info),
@@ -4494,7 +4541,7 @@ impl super::Effect for Unmerge {
     }
     fn apply(&self, ctx: &StepContext) -> anyhow::Result<Option<Box<dyn Operation>>> {
         let item =
-            item_of_info(&self.info).ok_or_else(|| anyhow::Error::new(no_record(&self.info)))?;
+            item_of_record(&self.info).ok_or_else(|| anyhow::Error::new(no_record(&self.info)))?;
         ctx.forget_trash();
         for inner in self.folders.iter().rev() {
             std::fs::create_dir_all(item.join(inner))
@@ -4509,7 +4556,10 @@ impl super::Effect for Unmerge {
                 move_entry(ctx, &now, &back, &[])?;
             }
         }
-        if !self.info.exists() {
+        if item == *self.info {
+            // Back in a Mac's trash, it says again where it came from.
+            super::mac_trash::mark_item(&item, &self.path);
+        } else if !self.info.exists() {
             std::fs::write(&self.info, &self.info_text)
                 .with_context(|| record_unwritten(&self.info))?;
         }
@@ -4661,6 +4711,8 @@ impl super::Effect for RestorePart {
             inside
                 .info
                 .as_deref()
+                // A Mac's item is its own record (`item_of_record`).
+                .or(Some(inside.item.as_path()))
                 .and_then(|info| trashed_from(ctx, info))
                 .map_or_else(Vec::new, |(original, when)| {
                     take_trashed_with(ctx, &companion_places(ctx, &original), when, |n| {
@@ -4703,13 +4755,13 @@ impl super::Effect for RestorePart {
             }
         };
         if item {
-            match &inside.info {
-                Some(info) => {
-                    ctx.trash_taken(info);
-                    let _ = record_goes(ctx, &moved, &src, info);
-                }
+            if let Some(info) = &inside.info {
+                ctx.trash_taken(info);
+                let _ = record_goes(ctx, &moved, &src, info);
+            } else {
                 // A Mac's: its mark goes with it, speaking of no trash now.
-                None => super::mac_trash::unmark(&self.path),
+                ctx.trash_taken(&src);
+                super::mac_trash::unmark(&self.path);
             }
         }
         let mut returned = Vec::new();
@@ -6781,6 +6833,144 @@ mod tests {
             b"mine"
         );
         assert!(!trash.join(".notes").exists());
+    }
+
+    /// A volume's trash on a Mac as a test makes one (ADR-165):
+    /// `.Trashes/<uid>` at the top of `volume`, made.
+    #[cfg(target_os = "macos")]
+    fn mac_trash_of(volume: &Path) -> PathBuf {
+        use std::os::unix::fs::MetadataExt as _;
+        std::fs::create_dir_all(volume).unwrap();
+        let uid = std::fs::metadata(volume).unwrap().uid();
+        let trash = volume.join(".Trashes").join(uid.to_string());
+        std::fs::create_dir_all(&trash).unwrap();
+        trash
+    }
+
+    /// The mark Skwir leaves on what it trashes, there.
+    #[cfg(target_os = "macos")]
+    fn mac_mark(path: &Path) -> Option<Vec<u8>> {
+        crate::fs::xattr::get(path, OsStr::new(super::super::mac_trash::MARK))
+            .ok()
+            .flatten()
+    }
+
+    /// An item of a Mac's trash restored by the place brings back the
+    /// companions trashed with it, as Linux's does: restored whole, and
+    /// taken out as a part (a drag out of the trash), put back undone.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_macs_item_restored_brings_back_its_companions() {
+        use super::super::mac_trash::mark_item;
+        let (tmp, ctx) = beside_rules();
+        let trash = mac_trash_of(&tmp.path().join("volume"));
+        let docs = tmp.path().join("volume/docs");
+        let trashed = |name: &str, from: &Path| {
+            std::fs::write(trash.join(name), name).unwrap();
+            mark_item(&trash.join(name), from);
+        };
+        trashed("it's a.txt", &docs.join("it's a.txt"));
+        trashed("it's a.txt.note", &docs.join(".notes/it's a.txt.note"));
+        let restore = Restore {
+            path: docs.join("it's a.txt"),
+            item: Some(PathArg(trash.join("it's a.txt"))),
+            landed: Vec::new(),
+        };
+        assert_eq!(
+            restore.check(&ctx),
+            StepStatus::Pending { reversible: true }
+        );
+        restore.apply(&ctx).unwrap();
+        assert!(docs.join("it's a.txt").exists());
+        let note = docs.join(".notes/it's a.txt.note");
+        assert!(note.exists(), "its companion came back with it");
+        assert_eq!(mac_mark(&note), None, "speaking of no trash now");
+        assert!(!trash.join("it's a.txt.note").exists());
+
+        // Taken out as a part, then undone.
+        trashed("b.txt", &docs.join("b.txt"));
+        trashed("b.txt.note", &docs.join(".notes/b.txt.note"));
+        ctx.forget_trash();
+        let part = RestorePart {
+            entry: EntryRef::from_path(trash.join("b.txt")).unwrap(),
+            path: tmp.path().join("volume/desk/b.txt"),
+        };
+        assert_eq!(part.check(&ctx), StepStatus::Pending { reversible: true });
+        let undo = part.apply(&ctx).unwrap().unwrap();
+        let note = tmp.path().join("volume/desk/.notes/b.txt.note");
+        assert!(note.exists(), "its companion came out with it");
+        undo.apply(&ctx).unwrap();
+        assert!(trash.join("b.txt").exists() && trash.join("b.txt.note").exists());
+        assert!(!note.exists());
+        assert!(
+            mac_mark(&trash.join("b.txt.note")).is_some(),
+            "marked again"
+        );
+    }
+
+    /// A Mac's trashed folder restored where a folder is again (one of its
+    /// files restored alone first) merges into it, as Linux's does, its
+    /// companion with it; undone, what moved goes back into it, marked.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_macs_trashed_folder_merges_into_one_there_again() {
+        use super::super::mac_trash::mark_item;
+        let (tmp, ctx) = beside_rules();
+        let trash = mac_trash_of(&tmp.path().join("volume"));
+        let folder = tmp.path().join("volume/docs/old project");
+        let item = trash.join("old project");
+        std::fs::create_dir_all(item.join("sub")).unwrap();
+        std::fs::write(item.join("sub/a.txt"), "a").unwrap();
+        std::fs::write(item.join("b.txt"), "b").unwrap();
+        mark_item(&item, &folder);
+        std::fs::write(trash.join("old project.note"), "mine").unwrap();
+        mark_item(
+            &trash.join("old project.note"),
+            &tmp.path().join("volume/docs/.notes/old project.note"),
+        );
+        let part = RestorePart {
+            entry: EntryRef::from_path(item.join("sub/a.txt")).unwrap(),
+            path: folder.join("sub/a.txt"),
+        };
+        part.apply(&ctx).unwrap();
+        assert!(folder.join("sub/a.txt").exists());
+
+        ctx.forget_trash();
+        let whole = Restore {
+            path: folder.clone(),
+            item: Some(PathArg(item.clone())),
+            landed: Vec::new(),
+        };
+        assert_eq!(whole.check(&ctx), StepStatus::Pending { reversible: true });
+        let unmerge = whole.apply(&ctx).unwrap().unwrap();
+        assert_eq!(unmerge.kind(), "unmerge");
+        assert!(folder.join("b.txt").exists() && folder.join("sub/a.txt").exists());
+        assert!(!item.exists(), "left empty, it goes");
+        assert!(
+            tmp.path()
+                .join("volume/docs/.notes/old project.note")
+                .exists()
+        );
+
+        ctx.forget_trash();
+        assert_eq!(
+            unmerge.check(&ctx),
+            StepStatus::Pending { reversible: true }
+        );
+        let again = unmerge.apply(&ctx).unwrap().unwrap();
+        assert!(item.join("b.txt").exists(), "back in the trashed folder");
+        assert!(
+            folder.join("sub/a.txt").exists(),
+            "restored before, it stays"
+        );
+        assert!(
+            mac_mark(&item).is_some(),
+            "it says again where it came from"
+        );
+        assert!(trash.join("old project.note").exists());
+        // Restored again, it merges again.
+        ctx.forget_trash();
+        assert_eq!(again.check(&ctx), StepStatus::Pending { reversible: true });
     }
 
     /// An item of the trash moved elsewhere leaves the trash with what it
