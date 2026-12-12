@@ -377,7 +377,8 @@ configuration names is run, and nothing is written to it.
   drop does (and offers to extract an archive there).
 - **Drag and drop.** Files dropped on a folder ask whether to move, copy
   or link them; hold `Shift` to move, `Ctrl` to copy or `Ctrl+Shift` to
-  link without asking (General can turn the question off). An archive
+  link without asking (on a Mac, as in Finder: `Command` to move,
+  `Option` to copy, both to link; General can turn the question off). An archive
   dropped can be extracted instead. Files dropped on a sidebar place go
   where they would if dropped in that place: into a folder, into the
   Trash, onto a tag. On Wayland, files also drag into other

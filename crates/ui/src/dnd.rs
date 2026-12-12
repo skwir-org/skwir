@@ -56,11 +56,19 @@ impl DropOp {
     /// The keys held that make a drop this one without asking (`held`),
     /// as a binding spells them.
     fn keys(self) -> &'static str {
-        match self {
+        #[cfg(target_os = "macos")]
+        let keys = match self {
+            DropOp::Move => "cmd",
+            DropOp::Copy => "alt",
+            DropOp::Link => "alt-cmd",
+        };
+        #[cfg(not(target_os = "macos"))]
+        let keys = match self {
             DropOp::Move => "shift",
             DropOp::Copy => "ctrl",
             DropOp::Link => "ctrl-shift",
-        }
+        };
+        keys
     }
 
     fn title(self) -> Words {
@@ -159,10 +167,16 @@ impl Dropped {
     }
 }
 
-/// What the keys held say a drop does, when they say: Shift moves, Ctrl
-/// copies, both link.
+/// What the keys held say a drop does, when they say, as each system's
+/// file manager reads them: Ctrl copies, Shift moves, both link on Linux
+/// and Windows; Finder's on a Mac, Option copies, Command moves, both make
+/// a link (Finder's alias).
 pub fn held(modifiers: gpui::Modifiers) -> Option<DropOp> {
-    match (modifiers.control, modifiers.shift) {
+    #[cfg(target_os = "macos")]
+    let (copies, moves) = (modifiers.alt, modifiers.platform);
+    #[cfg(not(target_os = "macos"))]
+    let (copies, moves) = (modifiers.control, modifiers.shift);
+    match (copies, moves) {
         (true, true) => Some(DropOp::Link),
         (true, false) => Some(DropOp::Copy),
         (false, true) => Some(DropOp::Move),
@@ -1220,7 +1234,13 @@ impl Shell {
         if takes("move") {
             drop = drop.with(
                 "move",
-                how.map_or(!window.modifiers().control, |how| how == DropOp::Move),
+                how.map_or(
+                    !matches!(
+                        crate::dnd::held(window.modifiers()),
+                        Some(DropOp::Copy | DropOp::Link)
+                    ),
+                    |how| how == DropOp::Move,
+                ),
             );
         }
         if let Some((false, holder)) = held
@@ -1399,19 +1419,46 @@ mod tests {
     #[test]
     fn keys_decide_a_drop_and_the_filesystem_decides_without_them() {
         let none = gpui::Modifiers::default();
-        let ctrl = gpui::Modifiers {
-            control: true,
-            ..Default::default()
-        };
-        let shift = gpui::Modifiers {
-            shift: true,
-            ..Default::default()
+        // The system's copy key, and its move key: Ctrl and Shift, a Mac's
+        // Option and Command.
+        let (ctrl, shift) = if cfg!(target_os = "macos") {
+            (
+                gpui::Modifiers {
+                    alt: true,
+                    ..Default::default()
+                },
+                gpui::Modifiers {
+                    platform: true,
+                    ..Default::default()
+                },
+            )
+        } else {
+            (
+                gpui::Modifiers {
+                    control: true,
+                    ..Default::default()
+                },
+                gpui::Modifiers {
+                    shift: true,
+                    ..Default::default()
+                },
+            )
         };
         let both = gpui::Modifiers {
-            control: true,
-            shift: true,
+            control: ctrl.control,
+            alt: ctrl.alt,
+            shift: shift.shift,
+            platform: shift.platform,
             ..Default::default()
         };
+        // Ctrl alone on a Mac is no copy: Finder's Option is.
+        if cfg!(target_os = "macos") {
+            let control = gpui::Modifiers {
+                control: true,
+                ..Default::default()
+            };
+            assert_eq!(held(control), None);
+        }
         assert_eq!(drop_op(none, Some(true)), DropOp::Move);
         assert_eq!(drop_op(none, Some(false)), DropOp::Copy);
         // Not known: nothing is taken from where it was by a guess.
