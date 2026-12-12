@@ -30752,3 +30752,159 @@ staging folder's own, were right).
   copy goes through the mount); what a plan brings is read in the lane
   of its first step's path by text; a move's other volume is told by
   text (ADR-135).
+
+## 2026-12-12 (night): the review since #41, fixed, and its fixes looked at again
+
+Six reviewers read 99483ea0^..7b30efee, an area each: #41's order for
+new windows and the Arch check's fix; the parity commits
+b289bd3d..ddcf2a44 (the Windows control pipe, a Mac's owners,
+Linux-only settings, the XDG guard and what is installed moved, Recent
+and the clipboard, a Mac's Trash, ADR-165); and "A link into a remote"
+(7b30efee). Each then fixed what was real in its area, with a test
+that fails on the code before it where one could be written (run
+there, or read against it where the commit says so). Five fresh
+reviewers then read those fixes, and the same fixers fixed what they
+found. 66 commits, f4de83a5..1eb30c23, none pushed. The calls left for
+the user, and what was not tried, are in PLAN ("The review of
+2026-12-12").
+
+- **New windows, menus, keys** (acae6f9a, 36d7158c, 298eea57,
+  2123a732, bafeb83c, 3f8314dd): a pane's order is noted for the next
+  window only where its own order changed, never a folder that
+  remembers its own, a search by meaning or the Folders pane. Open With
+  reads what it does not know before ranking, and asks after, on the
+  window's thread alone. vim's `g c` is `~/.config` on Linux and a
+  Mac, `%APPDATA%` on Windows. Edit-as-buffer says "not yet" on Windows
+  before it reads the pane or writes. A test holds every AUR install
+  script to a package the table merges, and try.sh shows what
+  `packages.py since` says: a package not merged (status 3) is told
+  apart from the script failing.
+- **What is installed, moved** (31140f52, 730ed1fc, 8ab983f5,
+  b9f466b7, 107128e6, 73c3cc49, c9c097b2, 7da26269, 3f06cc85): every
+  start moves first, through `skwir::at_start` and `viewer_at_start`:
+  the window's, the viewer's, `skwir cmd`'s and `skwir index`'s. The old
+  and new folders are compared by identity, and a `.DS_Store` or
+  `desktop.ini` alone goes with its folder. The move's tests run on
+  every system. Usage marks Windows' temporary folder as a cache only
+  where `%TMP%` or `%TEMP%` names it and it is neither the home folder,
+  a drive's top nor the Windows folder. It marks a volume's trash only
+  as the user's own, at the volume's top (`.Trash-<uid>`,
+  `.Trash/<uid>`, `.Trashes/<uid>`, `$RECYCLE.BIN`), so a copied
+  drive's is not counted as freeable. The CLI tests give each skwir
+  they start a data folder of its own, so none can move anything into
+  the machine's.
+- **The control pipe, owners, thumbnails** (114ed4b2, da7676b9,
+  485cf3c2, ffa5a742, c0b6369c, 29be3e35, d8437dae, 1fdc360c,
+  ab95ec85, 01dbfd8e, 13b910a1, 858871d6):
+  - On Windows the user's pipes are owned by the user. A client checks
+    the pipe's owner, its integrity label (no lower than medium) and
+    its server's user, askpass's included. A pipe the user cannot open
+    is another account's on both sides. A pipe busy past its patience
+    is `control_not_answering`, and `skwir cmd` never then runs
+    without the window.
+  - The preview's first picture is a thumbnail already kept, on every
+    system (`Thumbnails::cached`). The failures Skwir's own cache
+    remembers keep within a sixteenth of its budget.
+  - The remote's default user reads no user database.
+  - A Mac's directory is asked again when a window comes to the front,
+    and names drawn are redrawn as they arrive (`users::generation`).
+    An id past 32 bits is read as no other user's.
+  - ADR-086: KDE's lists of servers are Linux's.
+- **The clipboard and Recent** (22248904, 81ef7dfa, 7231ff7e,
+  c502d255; gpui patches 0024, 0099 and 0100):
+  - Windows reads a list of files once, copied out with the clipboard
+    closed, through one parser, for a paste of files, a paste of text
+    and a drag coming in. 50,000 names now take seconds under Wine;
+    before, it took minutes with the clipboard held. Skwir's files are
+    its own while it owns the clipboard, and emptying the clipboard is
+    tried again while another program holds it.
+  - A Mac follows Finder's references off the window's thread, and a
+    file gone since it was copied is said so.
+  - Recent keeps its rows and says why when the system's list is not
+    read, a share not reached included. Windows' shortcuts are kept by
+    their time, read in their lane, and parsed from memory on the
+    shell's thread within ten seconds. The administrator's policy is
+    read. Spotlight is asked newest first, 1,000 at most. Jump's first
+    gathering runs in Recent's lane.
+- **A Mac's Trash** (f4de83a5, e065a72d, e6bf2725, aac5fdda, c89904b7,
+  e9c341e7, 38f73519, 0e1ed05c, dc5caa0a, a3f943dd, 64179dc2,
+  75a8ab7f, fa7cdaa4, af2d7469, 1e3e6c6f, 5cc548cc, ef74f1a4,
+  18da199a, 6b97e6fe):
+  - Empty Trash reads its items on a worker.
+  - Finder's records are read once a trash, again only when its
+    `.DS_Store` changes, each byte once.
+  - A restore knows its item by the file it was (its identity, kept in
+    the plan) and leaves another file of its name. Undoing a drag out
+    of the trash marks the item with where it came from, not where it
+    was dropped. A folder restored merges and brings its companions.
+  - An item no time is known for has no companions.
+  - Locked items are unlocked only once a lock refuses, through held
+    descriptors, only what the walk listed, cancellable.
+  - Privacy settings open off the window's thread. A restore that finds
+    no trash says the trash was refused. The Trash keeps its icon when
+    a Mac refuses to list it.
+  - A shared test fixture got a name of its own, which ends the flake
+    of `companions_trashed_with_a_file_leave_the_trash_with_it`.
+- **A link into a remote** (28d7c5ff, 0aefd440, fd1c9749, 5bdadb7b,
+  6bb9ea95, 6b70a89e, 9a03c5b2, 5dc624a8, 996c4a8d, f6b87b12,
+  e15e4260, cf49af55, 8d5b5819, 523177db):
+  - A move through such a link is across volumes, and a move within a
+    camera is the copy it is.
+  - Delete for good goes through a link into a network folder, for an
+    entry of any folder the pane holds open (`Pane::held_open`).
+    Cleaners refuse such a folder, and read in its lane.
+  - One `Met` serves a plan's dry runs, its question and its run, so
+    Replace does what its question said.
+  - Links are named once and nothing is mounted: the footprint asks
+    nothing of an automount, and claims the links a plan's folders are
+    reached through.
+  - What a plan brings is read in its server's lane, the lane named
+    from the step's arguments without reading.
+- **Words** (5fc17e97): 13 new messages and one changed, drafted in
+  French, Italian, Chinese (Simplified), Brazilian and European
+  Portuguese (7,898 messages each).
+- Two commit messages that claimed a check not run were reworded,
+  their trees unchanged (da7676b9, d8437dae).
+- **Checked:**
+  - Each fixer ran the tests of its crates on Linux and clippy for
+    Linux, Windows and macOS. Under Wine, each ran what Wine can
+    answer: platform 444, control's channel, the trash tests,
+    `gpui-check-windows` 10, Recent and Jump.
+  - At the end, on 1eb30c23: `just lint-all`, and the default members'
+    tests, 5,350 of 5,350. The first run stopped at
+    `network_mounts_below::walks_below_a_folder_leave_the_network_mounts_in_it_alone`,
+    whose `remove_dir_all` of its fixture found it not empty under the
+    load of the whole run; it passed four times alone and in the full
+    run.
+  - Under Wine: core 1,056 of 1,058; the changed plugins and platform
+    723 of 723; ui and the binary 1,112 of 1,113. Each of the three
+    failures (`form`'s asker, the executor's undone entry, the lens's
+    folders) printed "ok" and then crashed at exit (139) under the
+    load of the run. Each passed three times alone.
+  - Every Mac path is compiled only. Nothing was tried in a window or
+    against a real mount.
+- **For the next release's changes:**
+  - Pasting many files copied in Explorer no longer holds Windows'
+    clipboard. A Mac's paste from Finder waits on no network volume in
+    the window, and files gone since copying are said so.
+  - Recent keeps its files, and says why, when the system's list cannot
+    be read; on Windows it follows an administrator's policy.
+  - Windows: `skwir cmd` no longer runs a command without the window
+    when the channel is busy, and another account or a sandboxed
+    program cannot take the channel.
+  - A Mac's names of owners arrive even when the directory was slow at
+    login.
+  - On a Mac, Undo no longer restores another file the trash has taken
+    since under the same name. The Trash keeps its icon when macOS
+    refuses to list it, and Empty Trash unlocks locked items only when
+    a lock stops it.
+  - Through a link into a network folder (`~/tablet`): Replace deletes
+    there only when its question said so, Delete deletes for good, a
+    move there is a copy to another volume, and renaming the link
+    waits for a copy through it.
+  - New windows no longer take the order of a folder that remembers its
+    own, or of the Folders pane. Vim's `g c` goes to `~/.config` on a
+    Mac again.
+  - `skwir cmd` and an index run while Skwir is closed find, on a Mac
+    and Windows, the plugins and packs moved from `~/.local/share`.
+    Usage counts a volume's trash only where it is the user's.
