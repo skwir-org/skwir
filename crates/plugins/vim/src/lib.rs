@@ -10,7 +10,7 @@
 //! and Right, which keep each view's meaning (a grid moves sideways), and
 //! Tab, which moves the keyboard to the toolbar or the other pane.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use parking_lot::Mutex;
 use skwir_core::app::App;
@@ -222,6 +222,20 @@ fn binding(keys: &str, command: &str, args: &serde_json::Value, when: &str) -> K
     }
 }
 
+/// Where `g c` goes: the folder the user's settings are kept in, as the
+/// tools these keys come with keep theirs (yazi's `g c`). `~/.config`
+/// (`$XDG_CONFIG_HOME`) on Linux and on a Mac, where git, Neovim, fish and
+/// yazi keep theirs, rather than a Mac's Application Support; on Windows,
+/// where no tool keeps a `.config`, the roaming application data
+/// (`%APPDATA%`), the system's.
+fn settings_folder() -> Option<PathBuf> {
+    #[cfg(windows)]
+    let folder = skwir_core::folders::configuration();
+    #[cfg(not(windows))]
+    let folder = skwir_core::xdg::tools::config_home();
+    folder
+}
+
 fn go_to(keys: &str, folder: &Path) -> KeyBinding {
     binding(
         keys,
@@ -242,9 +256,7 @@ fn bindings(downloads: Option<&Path>) -> Vec<KeyBinding> {
             binding(keys, command, &args, when)
         })
         .collect();
-    // The system's own folder of settings, not Linux's `~/.config`
-    // wherever it runs.
-    if let Some(config) = skwir_core::folders::configuration() {
+    if let Some(config) = settings_folder() {
         out.push(go_to("g c", &config));
     }
     out.push(match downloads {
@@ -353,5 +365,26 @@ mod tests {
             gd.command.args["location"],
             serde_json::json!("/nowhere/Téléchargements")
         );
+    }
+
+    /// `g c` goes to `~/.config` (`$XDG_CONFIG_HOME` where it is set, as
+    /// the tests set it) on Linux and on a Mac, never a Mac's Application
+    /// Support; to the roaming application data (`%APPDATA%`) on Windows.
+    #[test]
+    fn g_c_goes_where_the_tools_keep_their_settings() {
+        let all = bindings(None);
+        let gc = all.iter().find(|b| b.keys == "g c").expect("g c");
+        let to = std::path::PathBuf::from(gc.command.args["location"].as_str().expect("a path"));
+        #[cfg(windows)]
+        assert_eq!(Some(to.into_os_string()), std::env::var_os("APPDATA"));
+        #[cfg(not(windows))]
+        {
+            let set = std::env::var_os("XDG_CONFIG_HOME")
+                .map(std::path::PathBuf::from)
+                .filter(|dir| dir.is_absolute());
+            let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+            let expected = set.or_else(|| home.map(|home| home.join(".config")));
+            assert_eq!(Some(to), expected);
+        }
     }
 }

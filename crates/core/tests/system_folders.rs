@@ -19,7 +19,18 @@ fn the_folder_of_settings_is_the_systems() {
         Some(dir.clone().into_os_string()),
         std::env::var_os("APPDATA")
     );
+    // Linux's: `$XDG_CONFIG_HOME` where it names a folder from `/` (the
+    // tests set it), else `~/.config`.
     #[cfg(not(any(target_os = "macos", windows)))]
-    assert_eq!(Some(dir.clone()), skwir_core::xdg::config_home());
+    {
+        let set = std::env::var_os("XDG_CONFIG_HOME")
+            .map(std::path::PathBuf::from)
+            .filter(|dir| dir.is_absolute());
+        let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+        assert_eq!(
+            Some(dir.clone()),
+            set.or_else(|| home.map(|home| home.join(".config")))
+        );
+    }
     assert_eq!(folders::config(), Some(dir.join("skwir")));
 }

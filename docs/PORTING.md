@@ -198,7 +198,7 @@ How the cells were read:
 | Custom actions | built | built | compiled only | `plugins/custom-actions`; ADR-152 | tests are Unix's |
 | Other file managers' actions read | built | n/a | n/a | `custom-actions/src/others.rs` | N8 |
 | Edit names in `$EDITOR` (edit-as-buffer) | built | compiled only | not yet | `plugins/edit-as-buffer` | Windows says not yet (no POSIX shell reads `$EDITOR`, 2026-12-11); Mac's end-to-end test is ignored |
-| Vim keys: go to folders (`g c`, `g d`…) | built | compiled only | built | `plugins/vim`; `core/folders.rs` | `g c` is the system's folder of settings (`folders::configuration`: a Mac's Application Support, Windows' `%APPDATA%`, 2026-12-11; `system_folders` under Wine, for the Mac job) |
+| Vim keys: go to folders (`g c`, `g d`…) | built | built | built | `plugins/vim`; `core/folders.rs` | `g c` is `~/.config` on Linux and a Mac, where the tools keep theirs (`xdg::tools`), Windows' `%APPDATA%` (`folders::configuration`, 2026-12-12); vim's test under Wine, and in the Mac job |
 | Converters isolated | built | compiled only | not yet | `platform/sandbox.rs`; ADR-039 | bubblewrap, `sandbox-exec`, an AppContainer to come |
 
 ### Search and indexes
@@ -326,15 +326,15 @@ Rows: 165.
 
 | State | Linux | macOS | Windows |
 | --- | --- | --- | --- |
-| built | 155 | 53 | 63 |
-| compiled only | 1 | 78 | 47 |
+| built | 155 | 54 | 63 |
+| compiled only | 1 | 77 | 47 |
 | not yet | 0 | 9 | 20 |
 | missing (silent) | 1 | 15 | 17 |
 | n/a | 8 | 10 | 18 |
 
 What separates each system from parity:
 
-- **macOS:** 102 rows are not built. Of those, 78 are compiled only: they need a Mac, or a test on GitHub's Mac runner.
+- **macOS:** 101 rows are not built. Of those, 77 are compiled only: they need a Mac, or a test on GitHub's Mac runner.
 - **Windows:** 84 rows are not built. Of those, 47 are compiled only, and most need a window that draws.
 
 ### Missing (silent)
