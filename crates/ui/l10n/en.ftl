@@ -9036,6 +9036,27 @@ typenames_pipe = Pipe
 # The type of a socket file, in the Type column and the preview.
 typenames_socket = Socket
 
+# A menu of a Mac's menu bar: selecting and finding.
+ui_menu_bar_edit = Edit
+
+# A menu of a Mac's menu bar: what is done to files.
+ui_menu_bar_file = File
+
+# A menu of a Mac's menu bar: going to folders and places.
+ui_menu_bar_go = Go
+
+# A menu of a Mac's menu bar: the list of keys.
+ui_menu_bar_help = Help
+
+# The system's Services submenu of a Mac's application menu.
+ui_menu_bar_services = Services
+
+# A menu of a Mac's menu bar: how files are shown.
+ui_menu_bar_view = View
+
+# A menu of a Mac's menu bar: windows, tabs and the window's parts; the system lists the windows below.
+ui_menu_bar_window = Window
+
 # Usage's legend, after Changed within: a block's color for what changed within a day.
 usage_age_day = a day
 

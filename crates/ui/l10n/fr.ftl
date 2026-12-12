@@ -9929,6 +9929,27 @@ typenames_pipe = Tube nommé
 typenames_socket = Socket
 
 # draft
+ui_menu_bar_edit = Édition
+
+# draft
+ui_menu_bar_file = Fichier
+
+# draft
+ui_menu_bar_go = Aller
+
+# draft
+ui_menu_bar_help = Aide
+
+# draft
+ui_menu_bar_services = Services
+
+# draft
+ui_menu_bar_view = Présentation
+
+# draft
+ui_menu_bar_window = Fenêtre
+
+# draft
 usage_age_day = un jour
 
 # draft

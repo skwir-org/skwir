@@ -9491,6 +9491,27 @@ typenames_pipe = 管道
 typenames_socket = 套接字
 
 # draft
+ui_menu_bar_edit = 编辑
+
+# draft
+ui_menu_bar_file = 文件
+
+# draft
+ui_menu_bar_go = 前往
+
+# draft
+ui_menu_bar_help = 帮助
+
+# draft
+ui_menu_bar_services = 服务
+
+# draft
+ui_menu_bar_view = 显示
+
+# draft
+ui_menu_bar_window = 窗口
+
+# draft
 usage_age_day = 一天
 
 # draft

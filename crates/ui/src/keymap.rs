@@ -3312,12 +3312,22 @@ pub fn install(app: &App, user: Vec<UserBinding>, cx: &mut gpui::App) -> Keymap 
     cx.clear_key_bindings();
     cx.bind_keys(crate::input::key_bindings());
     cx.bind_keys(gpui_bindings(&bound));
+    // A Mac's menu bar, its keys those just bound.
+    #[cfg(target_os = "macos")]
+    cx.set_menus(crate::menu_bar::menus(app, &bound));
     Keymap {
         hints,
         bound,
         stamp: Stamp { revisions, user },
         typeahead,
     }
+}
+
+/// Whether a binding of `context` runs in the window as a whole or its
+/// file list: what a Mac's menu bar lists (`menu_bar`).
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn in_the_window(context: &str) -> bool {
+    names_no_place(context) || conditions(context).first() == Some(&PANE)
 }
 
 /// Whether a binding of `context` names no place, only the root or flags:

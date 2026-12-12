@@ -9943,6 +9943,27 @@ typenames_pipe = Pipe
 typenames_socket = Socket
 
 # draft
+ui_menu_bar_edit = Composizione
+
+# draft
+ui_menu_bar_file = File
+
+# draft
+ui_menu_bar_go = Vai
+
+# draft
+ui_menu_bar_help = Aiuto
+
+# draft
+ui_menu_bar_services = Servizi
+
+# draft
+ui_menu_bar_view = Vista
+
+# draft
+ui_menu_bar_window = Finestra
+
+# draft
 usage_age_day = un giorno
 
 # draft

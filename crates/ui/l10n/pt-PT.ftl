@@ -3764,6 +3764,15 @@ typenames_kind_font = Tipo de letra
 typenames_kind_spreadsheet = Folha de cálculo
 
 # draft
+ui_menu_bar_edit = Edição
+
+# draft
+ui_menu_bar_file = Ficheiro
+
+# draft
+ui_menu_bar_view = Visualização
+
+# draft
 usage_calculating = A calcular tamanhos…
 
 # draft

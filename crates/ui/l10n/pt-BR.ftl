@@ -9944,6 +9944,27 @@ typenames_pipe = Pipe
 typenames_socket = Socket
 
 # draft
+ui_menu_bar_edit = Editar
+
+# draft
+ui_menu_bar_file = Arquivo
+
+# draft
+ui_menu_bar_go = Ir
+
+# draft
+ui_menu_bar_help = Ajuda
+
+# draft
+ui_menu_bar_services = Serviços
+
+# draft
+ui_menu_bar_view = Visualizar
+
+# draft
+ui_menu_bar_window = Janela
+
+# draft
 usage_age_day = um dia
 
 # draft

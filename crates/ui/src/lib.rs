@@ -75,6 +75,8 @@ mod markdown;
 mod media;
 mod members;
 pub mod menu;
+#[cfg(any(target_os = "macos", test))]
+mod menu_bar;
 pub mod modal;
 mod model_preview;
 mod name_lines;
