@@ -485,17 +485,22 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   link is its folder's, whatever it leads to), each folder named once a
   plan as the mount table names it (`fs::reach::Met`, one for the
   plan's dry runs, its question and its run alike, so its Replace does
-  what its question said; the footprint's `Volumes` keeps one too).
-  Nothing on a remote is read for it, nor below a point mounted on
-  demand (`fs::reach::on_demand`), where a look would mount it. Never
+  what its question said; the footprint's `Volumes` keeps one too, and
+  claims the links followed on the way, `Met::links_to`, so a rename of
+  `~/tablet` waits for a copy through it). Nothing on a remote is read
+  for it, nor at or below a point mounted on demand
+  (`fs::reach::on_demand`), where a look would mount it: the footprint
+  takes what is there to be a folder, on that point's channel, from the
+  table in memory. Never
   `fs::reach::of` of a path the plan named, by its text, which takes
   `~/tablet`, a link to a tablet's folder, for this machine's: `of`
   asks a path named as listed (`StepContext::as_listed`, what a mount
   that sends later is asked of). What stat-ed a file anyway (a state, an
   original that stayed) asks `fs::reach::of_file` of its device, nothing
   more read where the table names one. What reads a plan's sources
-  before its steps do (what it brings, ADR-135) reads in their remote's
-  lane, the link named on a worker.
+  before its steps do (what it brings, ADR-135) reads in the lane of
+  its first step's subject, the link named on a worker: sources on
+  another server wait on that one's (`docs/PLAN.md`, What is left).
 - **Going on by itself (ADR-080, 9).** A plan stopped by a step that
   reaches a remote (its footprint's paths, a link on the way followed:
   `StepContext::remote_holding`) notes the

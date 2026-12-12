@@ -213,8 +213,11 @@ into a remote).
     times are the server's, the largest file a volume keeps (no remote
     asked), whether a mount sends later (asked with the folder as
     listed, what is written named so), the footprint (named as mounted,
-    its channels, whether a path is a folder) and the server a stopped
-    plan waits for. A clash says whether what it replaces goes for good
+    its channels, whether a path is a folder, the links on the way
+    claimed as read so that renaming `~/tablet` waits for a copy through
+    it; nothing looked at on a remote nor at or below a point mounted on
+    demand, told from the table in memory) and the server a stopped plan
+    waits for. A clash says whether what it replaces goes for good
     as it is met (`Clash::for_good`), the dialog reading nothing as it
     draws. A walk below a folder asks the device it opened
     (`reach::of_device`).
@@ -224,5 +227,10 @@ into a remote).
     the mount's.
   - Consequences: a plugin's transfer is still asked with the plan's
     paths (none serves a folder reached through a link: Skwir's own
-    copy goes through the mount), and what a plan brings is read in the
-    lane its first step's path names (`docs/PLAN.md`, What is left).
+    copy goes through the mount). What a plan brings is read in the lane
+    of its first step's subject, named on a worker, a link followed:
+    sources on two servers are read in the first's. The trash command
+    tells an entry of a folder its pane holds open where that folder is
+    (`OpenLocation::holds`); a search's hit or an agent's path elsewhere
+    goes by its text, a trash step its check refuses there (`docs/PLAN.md`,
+    What is left).
