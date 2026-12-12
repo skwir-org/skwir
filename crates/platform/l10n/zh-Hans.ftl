@@ -712,6 +712,12 @@ places_diskutil_unrun = 无法运行 diskutil：{ $error }
 places_drive = { $label } ({ $letter })
 
 # draft
+places_kept_by_finder = { $name }保存在访达的边栏中：请在访达中更改
+
+# draft
+places_kept_by_quick_access = 快速访问中文件夹的名称和顺序由文件资源管理器决定：请在那里更改{ $name }
+
+# draft
 places_local_disk = 本地磁盘 ({ $letter })
 
 # draft
@@ -719,6 +725,12 @@ places_mount_not_yet = { $system } 暂不支持挂载卷
 
 # draft
 places_no_config_dir = 没有配置目录
+
+# draft
+places_not_pinned = 快速访问未能固定{ $name }
+
+# draft
+places_not_unpinned = 快速访问未能取消固定{ $name }
 
 # draft
 places_passphrase_refused = 密码短语未被接受

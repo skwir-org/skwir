@@ -31,6 +31,9 @@ places_bookmark_this_folder_menu = Bookmark This Folder
 # The bookmark's name, as the sidebar shows it.
 places_bookmarked = Bookmarked { $name }
 
+# The bookmark's name, as the sidebar shows it. On a Mac, Skwir keeps its bookmarks itself, beside Finder's sidebar favorites, which it shows and never changes.
+places_bookmarked_in_skwir = Bookmarked { $name } in Skwir; Finder's sidebar is left as it is
+
 # The error: why the bookmarks file was not written.
 places_bookmarks_not_changed = The bookmarks were not changed: { $error }
 

@@ -298,6 +298,9 @@ places_device_gone = { $device } já não está lá
 places_diskutil_unrun = o diskutil não pôde ser executado: { $error }
 
 # draft
+places_kept_by_quick_access = O Explorador de Ficheiros dá nome e ordem às pastas do Acesso rápido: altere { $name } lá
+
+# draft
 places_passphrase_refused = A frase-passe não foi aceite
 
 # draft

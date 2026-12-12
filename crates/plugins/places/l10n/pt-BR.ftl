@@ -37,6 +37,9 @@ places_bookmark_this_folder_menu = Marcar esta pasta
 places_bookmarked = { $name } foi marcado
 
 # draft
+places_bookmarked_in_skwir = { $name } foi marcado no Skwir; a barra lateral do Finder fica como está
+
+# draft
 places_bookmarks_not_changed = Os marcadores não foram alterados: { $error }
 
 # draft

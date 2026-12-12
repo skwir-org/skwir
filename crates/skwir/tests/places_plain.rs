@@ -47,6 +47,9 @@ fn run(app: &App, name: &str, args: &serde_json::Value) {
 fn without_a_keeper_of_filters_a_folder_is_bookmarked_plain() {
     let tmp = home_tempdir();
     let root = folder(tmp.path());
+    // Bookmarks of the test's own: on Windows they would be Quick Access's,
+    // on a Mac Finder's too.
+    skwir_platform::places::keep_bookmarks_in(tmp.path().join("bookmarks"));
     let app = App::new(AppConfig::ephemeral(tmp.path().join("state"))).unwrap();
     app.plugins
         .add(Arc::new(skwir_plugin_places::PlacesPlugin::default()), &app);

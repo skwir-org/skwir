@@ -63,6 +63,8 @@ pub mod facts;
 pub mod file;
 pub mod file_manager;
 pub mod filesystem;
+#[cfg(any(target_os = "macos", test))]
+mod finder_favorites;
 pub mod fonts;
 pub mod git;
 pub mod grammars;
@@ -112,6 +114,8 @@ pub mod process;
 pub mod program;
 #[cfg(target_os = "linux")]
 mod qt_palette;
+#[cfg(windows)]
+mod quick_access;
 pub mod raw;
 pub mod recent;
 pub mod rendering;

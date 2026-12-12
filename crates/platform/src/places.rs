@@ -1,11 +1,12 @@
 //! Places the user already knows: home, XDG user dirs, GTK bookmarks, mounts.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use skwir_core::CancelToken;
 use skwir_core::words;
-use skwir_core::words::Words;
+use skwir_core::words::{Name, Words};
 
 /// An XDG user directory.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -18,11 +19,27 @@ pub struct UserDir {
     pub kind: String,
 }
 
-/// A GTK sidebar bookmark.
+/// A folder's bookmark: what the sidebar calls it, the folder, and who
+/// keeps it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Bookmark {
     pub title: String,
     pub path: PathBuf,
+    pub kept: Kept,
+}
+
+/// Who keeps a bookmark, which says what may be done to it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Kept {
+    /// The bookmarks file ([`bookmarks_file`]: GTK's on Linux and a Mac,
+    /// Skwir's own on Windows): added, renamed, moved and removed here.
+    #[default]
+    Here,
+    /// Windows' Quick Access: pinned and unpinned here, named and ordered
+    /// by Explorer.
+    QuickAccess,
+    /// Finder's sidebar favorites: shown here, changed in Finder alone.
+    Finder,
 }
 
 /// A mounted volume worth showing.
@@ -1256,14 +1273,17 @@ pub fn parse_user_dirs(text: &str, home: &Path) -> Vec<UserDir> {
         .collect()
 }
 
-/// GTK bookmarks from their file ([`bookmarks_file`]: GTK's
+/// The folders bookmarked ([`every_bookmark`]'s): the system's own list,
+/// then the bookmarks file's ([`bookmarks_file`]: GTK's
 /// `~/.config/gtk-3.0/bookmarks`, on Windows Skwir's own).
 pub fn bookmarks() -> Vec<Bookmark> {
-    let Some(file) = bookmarks_file() else {
-        return Vec::new();
-    };
-    let text = std::fs::read_to_string(file).unwrap_or_default();
-    parse_bookmarks(&text)
+    every_bookmark()
+        .into_iter()
+        .filter_map(|b| match b {
+            Bookmarked::Folder(b) => Some(b),
+            Bookmarked::Address(_) => None,
+        })
+        .collect()
 }
 
 /// Parse `file:///path%20x Label` lines. Non-`file://` entries are skipped.
@@ -1276,7 +1296,11 @@ fn folder_bookmark(line: &Line) -> Option<Bookmark> {
     let title = label
         .or_else(|| path.file_name().map(|n| n.to_string_lossy().into_owned()))
         .unwrap_or_else(|| path.display().to_string());
-    Some(Bookmark { title, path })
+    Some(Bookmark {
+        title,
+        path,
+        kept: Kept::Here,
+    })
 }
 
 /// A bookmark of a remote folder: its address as written
@@ -1335,12 +1359,149 @@ pub enum Bookmarked {
     Address(RemoteBookmark),
 }
 
-/// Every GTK bookmark, folders and addresses, in the file's order.
+/// Every bookmark, folders and addresses: the system's own list first,
+/// as last read ([`read_system_bookmarks`]: Quick Access's pins, Finder's
+/// favorites), then the bookmarks file's in its order, a folder the
+/// system's list holds left out of it. From memory and the file: never
+/// the shell's.
 pub fn every_bookmark() -> Vec<Bookmarked> {
-    let Some(file) = bookmarks_file() else {
-        return Vec::new();
+    let own = bookmarks_file()
+        .map(|file| parse_every_bookmark(&std::fs::read_to_string(file).unwrap_or_default()))
+        .unwrap_or_default();
+    merged(system_bookmarks(), own)
+}
+
+/// `system`'s bookmarks, then `own`'s less the folders `system` holds.
+fn merged(system: Vec<Bookmark>, own: Vec<Bookmarked>) -> Vec<Bookmarked> {
+    let held: HashSet<PathBuf> = system.iter().map(|b| b.path.clone()).collect();
+    system
+        .into_iter()
+        .map(Bookmarked::Folder)
+        .chain(
+            own.into_iter()
+                .filter(|b| !matches!(b, Bookmarked::Folder(f) if held.contains(&f.path))),
+        )
+        .collect()
+}
+
+/// The system's own list of bookmarks as last read
+/// ([`read_system_bookmarks`]); `None` until it answered.
+static SYSTEM: std::sync::Mutex<Option<Vec<Bookmark>>> = std::sync::Mutex::new(None);
+
+/// The system's own list as last read; empty until it answered.
+fn system_bookmarks() -> Vec<Bookmark> {
+    SYSTEM
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+        .unwrap_or_default()
+}
+
+/// Whether the system's own list answered when last read: where it did
+/// not (Wine, a shell without Quick Access), the bookmarks file keeps
+/// every bookmark.
+fn system_answers() -> bool {
+    SYSTEM
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .is_some()
+}
+
+/// Read the system's own list of bookmarks again, kept for
+/// [`every_bookmark`]: Windows' Quick Access, both ways; a Mac's Finder
+/// favorites, read-only, but those already places (the home folder and its
+/// user folders); none on Linux, whose desktop shares GTK's file. Whether
+/// it changed. Blocking, for a while where a shell extension is slow: on a
+/// worker or a watcher's thread, never the window's. Never where a test
+/// keeps its own bookmarks ([`keep_bookmarks_in`]).
+pub fn read_system_bookmarks() -> bool {
+    if OWN_BOOKMARKS.get().is_some() {
+        return false;
+    }
+    let Some(read) = system_list() else {
+        return false;
     };
-    parse_every_bookmark(&std::fs::read_to_string(file).unwrap_or_default())
+    let mut kept = SYSTEM
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if kept.as_ref() == Some(&read) {
+        return false;
+    }
+    *kept = Some(read);
+    true
+}
+
+/// Quick Access's pins.
+#[cfg(windows)]
+fn system_list() -> Option<Vec<Bookmark>> {
+    Some(
+        crate::quick_access::pinned()?
+            .into_iter()
+            .map(|pinned| Bookmark {
+                title: pinned.title,
+                path: pinned.path,
+                kept: Kept::QuickAccess,
+            })
+            .collect(),
+    )
+}
+
+/// Finder's favorites, but the places the sidebar lists already.
+#[cfg(target_os = "macos")]
+fn system_list() -> Option<Vec<Bookmark>> {
+    let places: HashSet<PathBuf> = home()
+        .into_iter()
+        .chain(user_dirs().into_iter().map(|d| d.path))
+        .collect();
+    Some(
+        crate::finder_favorites::favorites()?
+            .into_iter()
+            .filter(|(_, path)| !places.contains(path))
+            .map(|(title, path)| Bookmark {
+                title,
+                path,
+                kept: Kept::Finder,
+            })
+            .collect(),
+    )
+}
+
+/// None: Linux's desktop keeps its bookmarks in GTK's file.
+#[cfg(target_os = "linux")]
+fn system_list() -> Option<Vec<Bookmark>> {
+    None
+}
+
+/// The folder the system's own list is kept in, watched with the
+/// bookmarks file's ([`bookmarks_folders`]): Quick Access's jump list,
+/// beside the Recent folder; Finder's shared file lists.
+#[cfg(windows)]
+fn system_list_folder() -> Option<PathBuf> {
+    Some(crate::recent::shortcuts::folder()?.join("AutomaticDestinations"))
+}
+
+#[cfg(target_os = "macos")]
+fn system_list_folder() -> Option<PathBuf> {
+    Some(home()?.join("Library/Application Support/com.apple.sharedfilelist"))
+}
+
+/// The names of the files the system keeps its list in: Quick Access's
+/// jump list, Finder's favorites (`.sfl2` before macOS 13).
+const SYSTEM_LIST_FILES: [&str; 3] = [
+    "f01b4d95cf55d32a.automaticDestinations-ms",
+    "com.apple.LSSharedFileList.FavoriteItems.sfl3",
+    "com.apple.LSSharedFileList.FavoriteItems.sfl2",
+];
+
+/// Whether `path` is a file a list of bookmarks is kept in: the bookmarks
+/// file, or the system's own list. What a change in the folders
+/// [`bookmarks_folders`] names is told for.
+pub fn is_bookmarks_file(path: &Path) -> bool {
+    let Some(name) = path.file_name() else {
+        return false;
+    };
+    bookmarks_file().is_some_and(|file| file.file_name() == Some(name))
+        || SYSTEM_LIST_FILES.iter().any(|file| name == *file)
 }
 
 /// The bookmarks of `text`, folders and addresses, in its order.
@@ -1729,6 +1890,13 @@ pub fn bookmarks_folders() -> Vec<PathBuf> {
     {
         folders.push(target);
     }
+    #[cfg(any(windows, target_os = "macos"))]
+    if OWN_BOOKMARKS.get().is_none()
+        && let Some(system) = system_list_folder()
+        && !folders.contains(&system)
+    {
+        folders.push(system);
+    }
     folders
 }
 
@@ -1736,6 +1904,14 @@ pub fn bookmarks_folders() -> Vec<PathBuf> {
 /// `None` when nothing changed. Writes a file: call from a worker. A link
 /// is followed and a read-only file refused ([`crate::file::rewrite_words`]).
 pub fn edit_bookmarks(edit: &BookmarkEdit) -> anyhow::Result<Option<BookmarkEdit>> {
+    match system_edit(edit)? {
+        SystemEdit::Done(undo) => Ok(undo),
+        SystemEdit::File => file_edit(edit),
+    }
+}
+
+/// An edit of the bookmarks file alone.
+fn file_edit(edit: &BookmarkEdit) -> anyhow::Result<Option<BookmarkEdit>> {
     let link = bookmarks_file().ok_or_else(|| {
         anyhow::Error::from(words!(
             places_no_config_dir = "no configuration directory",
@@ -1748,6 +1924,110 @@ pub fn edit_bookmarks(edit: &BookmarkEdit) -> anyhow::Result<Option<BookmarkEdit
         note = "Why a bookmark was not kept: the desktop's bookmarks file is a link to a file that cannot be written, as a configuration managed elsewhere (Nix's Home Manager) makes it."
     );
     crate::file::rewrite_words(&link, read_only, |text| edit_text(text, edit))
+}
+
+/// What the system's own list made of an edit of the bookmarks.
+enum SystemEdit {
+    /// Done there (or nothing to do), with the edit that reverts it, if
+    /// anything changed.
+    Done(Option<BookmarkEdit>),
+    /// The bookmarks file's alone: a bookmark it keeps, an address, no
+    /// system list answering.
+    File,
+}
+
+/// An edit of a bookmark the system's own list keeps, done there or
+/// refused; the file's where the bookmarks file answers it alone. A folder
+/// bookmarked in both is shown as the system's, and its edit is the file's
+/// too.
+fn system_edit(edit: &BookmarkEdit) -> anyhow::Result<SystemEdit> {
+    if OWN_BOOKMARKS.get().is_some() || !system_answers() {
+        return Ok(SystemEdit::File);
+    }
+    let system = system_bookmarks();
+    let kept = |path: &Path| system.iter().find(|b| b.path == path);
+    let in_file = |path: &Path| {
+        bookmarks_file()
+            .and_then(|file| std::fs::read_to_string(file).ok())
+            .is_some_and(|text| parse_bookmarks(&text).iter().any(|b| b.path == path))
+    };
+    match edit {
+        BookmarkEdit::Add { path, .. } => {
+            if kept(path).is_some() {
+                return Ok(SystemEdit::Done(None));
+            }
+            // Pinned to Quick Access, which names it; a Mac's is Skwir's.
+            #[cfg(windows)]
+            {
+                crate::quick_access::pin(path).map_err(|_| {
+                    anyhow::Error::from(words!(
+                        places_not_pinned = "Quick Access did not pin { $name }",
+                        name = skwir_core::words::Name::of(path),
+                        note = "Why a folder was not bookmarked on Windows, where the bookmarks are Explorer's Quick Access."
+                    ))
+                })?;
+                read_system_bookmarks();
+                Ok(SystemEdit::Done(Some(BookmarkEdit::Remove {
+                    path: path.clone(),
+                })))
+            }
+            #[cfg(not(windows))]
+            Ok(SystemEdit::File)
+        }
+        BookmarkEdit::Remove { path } => match kept(path) {
+            Some(b) if b.kept == Kept::QuickAccess => {
+                #[cfg(windows)]
+                crate::quick_access::unpin(path).map_err(|_| {
+                    anyhow::Error::from(words!(
+                        places_not_unpinned = "Quick Access did not unpin { $name }",
+                        name = Name(b.title.clone()),
+                        note = "Why a bookmark was not removed on Windows, where the bookmarks are Explorer's Quick Access."
+                    ))
+                })?;
+                read_system_bookmarks();
+                if in_file(path) {
+                    file_edit(edit)?;
+                }
+                Ok(SystemEdit::Done(Some(BookmarkEdit::Add {
+                    path: path.clone(),
+                    title: None,
+                    before: None,
+                })))
+            }
+            Some(b) if !in_file(path) => Err(refused(b)),
+            _ => Ok(SystemEdit::File),
+        },
+        BookmarkEdit::Rename {
+            mark: Marked::Folder(path),
+            ..
+        }
+        | BookmarkEdit::Move {
+            mark: Marked::Folder(path),
+            ..
+        } => match kept(path) {
+            Some(b) if !in_file(path) => Err(refused(b)),
+            _ => Ok(SystemEdit::File),
+        },
+        _ => Ok(SystemEdit::File),
+    }
+}
+
+/// Why a bookmark the system's list keeps is not changed here.
+fn refused(b: &Bookmark) -> anyhow::Error {
+    let name = Name(b.title.clone());
+    anyhow::Error::from(match b.kept {
+        Kept::Finder => words!(
+            places_kept_by_finder = "Finder keeps { $name } in its sidebar: change it in Finder",
+            name = name,
+            note = "Why a Mac's bookmark cannot be changed in Skwir: it is one of Finder's sidebar favorites, which Skwir shows and never changes."
+        ),
+        Kept::QuickAccess | Kept::Here => words!(
+            places_kept_by_quick_access =
+                "Explorer names and orders the folders of Quick Access: change { $name } there",
+            name = name,
+            note = "Why a bookmark cannot be renamed or moved on Windows: the bookmarks are Explorer's Quick Access, which names and orders its folders itself."
+        ),
+    })
 }
 
 /// Mounted volumes the user cares about.
@@ -3297,14 +3577,16 @@ mod tests {
             v[0],
             Bookmark {
                 title: "Docs".into(),
-                path: "/home/u/My Docs".into()
+                path: "/home/u/My Docs".into(),
+                kept: Kept::Here,
             }
         );
         assert_eq!(
             v[1],
             Bookmark {
                 title: "data".into(),
-                path: "/srv/data".into()
+                path: "/srv/data".into(),
+                kept: Kept::Here,
             }
         );
     }

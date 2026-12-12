@@ -17,7 +17,7 @@ use skwir_core::scheduler::Priority;
 use skwir_core::words;
 use skwir_core::words::{Name, Words};
 use skwir_core::workspace::PaneId;
-use skwir_platform::places::{BookmarkEdit, Bookmarked, Marked, address_name};
+use skwir_platform::places::{BookmarkEdit, Bookmarked, Kept, Marked, address_name};
 
 mod passphrases;
 
@@ -654,23 +654,31 @@ fn scan() -> Scanned {
             Bookmarked::Folder(b) => {
                 let path = serde_json::json!(PathArg::from(b.path.as_path()));
                 own_at.push(out.len());
+                // What may be done to it is what its keeper allows: Skwir's
+                // own, anything; Quick Access's, unpinned (Explorer names
+                // and orders them); Finder's, nothing (Finder alone).
+                let kept_here = b.kept == Kept::Here;
                 // Rename… and the item that removes it are the sidebar's,
                 // from `rename` and `forget`.
                 out.push(Place {
                     menu: Vec::new(),
-                    rename: Some(bookmark_rename(
-                        &b.title,
-                        &serde_json::json!({ "path": path }),
-                        &words!(
-                            places_rename_empty_folder = "Name (empty: the folder's own)",
-                            note = "The empty field asking a folder's bookmark's new name: left empty, the bookmark shows the folder's own name."
-                        ),
-                    )),
-                    forget: Some(Invocation::with_args(
-                        "places.unbookmark",
-                        &serde_json::json!({ "path": path }),
-                    )),
-                    reorder: Some(bookmark_reorder(&Marked::Folder(b.path.clone()))),
+                    rename: kept_here.then(|| {
+                        bookmark_rename(
+                            &b.title,
+                            &serde_json::json!({ "path": path }),
+                            &words!(
+                                places_rename_empty_folder = "Name (empty: the folder's own)",
+                                note = "The empty field asking a folder's bookmark's new name: left empty, the bookmark shows the folder's own name."
+                            ),
+                        )
+                    }),
+                    forget: (b.kept != Kept::Finder).then(|| {
+                        Invocation::with_args(
+                            "places.unbookmark",
+                            &serde_json::json!({ "path": path }),
+                        )
+                    }),
+                    reorder: kept_here.then(|| bookmark_reorder(&Marked::Folder(b.path.clone()))),
                     // Its label or its folder's name, drawn alone.
                     ..folder(
                         Words::name_alone(b.title),
@@ -1474,8 +1482,10 @@ impl PlacesPlugin {
         let followed = PlaceFolders::default();
         let place_folders = followed.clone();
         let relevant = move |path: &std::path::Path| {
-            path.file_name()
-                .is_some_and(|name| name == "bookmarks" || name == skwir_core::folder_icon::FILE)
+            skwir_platform::places::is_bookmarks_file(path)
+                || path
+                    .file_name()
+                    .is_some_and(|name| name == skwir_core::folder_icon::FILE)
                 || !(settings.iter().any(|folder| path.parent() == Some(folder))
                     || place_folders.holds(path.parent()))
         };
@@ -1492,6 +1502,9 @@ impl PlacesPlugin {
                 if let Some(held) = held.upgrade() {
                     Watcher(held).watch_bookmarks(&app);
                 }
+                // The system's own list too (Quick Access, Finder's
+                // favorites), here on the watcher's thread.
+                skwir_platform::places::read_system_bookmarks();
                 places.populate(&app);
                 true
             })
@@ -1511,7 +1524,7 @@ impl PlacesPlugin {
         let Some(lifetime) = self.places.0.lock().lifetime.clone() else {
             return;
         };
-        let (following, weak) = (self.watcher.clone(), app.weak());
+        let (following, places, weak) = (self.watcher.clone(), self.places.clone(), app.weak());
         app.scheduler.spawn(
             Priority::Background,
             "places-follow",
@@ -1519,6 +1532,11 @@ impl PlacesPlugin {
             move || {
                 if let Some(app) = weak.upgrade() {
                     following.watch_bookmarks(&app);
+                    // The system's own list of bookmarks, read here: its
+                    // menus ask the shell's extensions (Quick Access).
+                    if skwir_platform::places::read_system_bookmarks() {
+                        places.populate(&app);
+                    }
                 }
             },
         );
@@ -2016,6 +2034,13 @@ fn describe(edit: &BookmarkEdit, shown: Option<&str>, done: bool) -> Option<Word
     };
     let before = || Name(shown.map_or_else(own, str::to_owned));
     Some(match (edit, done) {
+        // A Mac's bookmark is Skwir's alone, Finder's sidebar unchanged:
+        // said, as its favorites are shown beside them.
+        (BookmarkEdit::Add { title, .. }, true) if cfg!(target_os = "macos") => words!(
+            places_bookmarked_in_skwir = "Bookmarked { $name } in Skwir; Finder's sidebar is left as it is",
+            name = Name(one_line(title.as_deref()).unwrap_or_else(own)),
+            note = "The bookmark's name, as the sidebar shows it. On a Mac, Skwir keeps its bookmarks itself, beside Finder's sidebar favorites, which it shows and never changes."
+        ),
         (BookmarkEdit::Add { title, .. } | BookmarkEdit::AddAddress { title, .. }, true) => {
             words!(
                 places_bookmarked = "Bookmarked { $name }",

@@ -37,6 +37,9 @@ places_bookmark_this_folder_menu = 将此文件夹添加到书签
 places_bookmarked = 已将{ $name }添加到书签
 
 # draft
+places_bookmarked_in_skwir = 已将{ $name }添加到 Skwir 的书签；访达的边栏保持不变
+
+# draft
 places_bookmarks_not_changed = 未能更改书签：{ $error }
 
 # draft

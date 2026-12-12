@@ -37,6 +37,9 @@ places_bookmark_this_folder_menu = Ajouter ce dossier aux signets
 places_bookmarked = { $name } ajouté aux signets
 
 # draft
+places_bookmarked_in_skwir = { $name } ajouté aux signets de Skwir ; la barre latérale du Finder reste telle quelle
+
+# draft
 places_bookmarks_not_changed = Les signets n’ont pas été modifiés : { $error }
 
 # draft

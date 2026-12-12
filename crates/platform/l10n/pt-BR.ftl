@@ -718,6 +718,12 @@ places_diskutil_unrun = o diskutil não pôde ser rodado: { $error }
 places_drive = { $label } ({ $letter })
 
 # draft
+places_kept_by_finder = O Finder guarda { $name } na barra lateral dele: altere-o no Finder
+
+# draft
+places_kept_by_quick_access = O Explorador de Arquivos nomeia e ordena as pastas do Acesso rápido: altere { $name } lá
+
+# draft
 places_local_disk = Disco local ({ $letter })
 
 # draft
@@ -725,6 +731,12 @@ places_mount_not_yet = Montar um volume ainda não está disponível em { $syste
 
 # draft
 places_no_config_dir = nenhum diretório de configuração
+
+# draft
+places_not_pinned = O Acesso rápido não fixou { $name }
+
+# draft
+places_not_unpinned = O Acesso rápido não desafixou { $name }
 
 # draft
 places_passphrase_refused = A frase secreta não foi aceita

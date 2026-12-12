@@ -717,6 +717,12 @@ places_diskutil_unrun = diskutil could not be run: { $error }
 # A Windows drive, as Windows names it. label: the drive's own name; letter: its drive letter (C:).
 places_drive = { $label } ({ $letter })
 
+# Why a Mac's bookmark cannot be changed in Skwir: it is one of Finder's sidebar favorites, which Skwir shows and never changes.
+places_kept_by_finder = Finder keeps { $name } in its sidebar: change it in Finder
+
+# Why a bookmark cannot be renamed or moved on Windows: the bookmarks are Explorer's Quick Access, which names and orders its folders itself.
+places_kept_by_quick_access = Explorer names and orders the folders of Quick Access: change { $name } there
+
 # A Windows drive that has no name of its own, as Windows names it. letter: its drive letter (C:).
 places_local_disk = Local Disk ({ $letter })
 
@@ -725,6 +731,12 @@ places_mount_not_yet = Mounting a volume is not available on { $system } yet
 
 # Why a bookmark cannot be kept: the user has no configuration folder to write it in.
 places_no_config_dir = no configuration directory
+
+# Why a folder was not bookmarked on Windows, where the bookmarks are Explorer's Quick Access.
+places_not_pinned = Quick Access did not pin { $name }
+
+# Why a bookmark was not removed on Windows, where the bookmarks are Explorer's Quick Access.
+places_not_unpinned = Quick Access did not unpin { $name }
 
 # Why an encrypted volume was not unlocked: the passphrase was typed wrong, or has changed.
 places_passphrase_refused = The passphrase was not accepted
