@@ -1530,7 +1530,7 @@ Settings › General › Updates turns that off.
 | The window as you left it: its shape, tabs, the hints shown. What the Updates plugin keeps: the newest version you ran (What's new), and for a copy downloaded from the website, when it was first seen, asked and checked, and the new version it told | `~/.local/state/skwir/state.toml` |
 | What you made in Skwir: saved searches, pinned tags, tags' colours and exclusive categories | `~/.local/share/skwir/data.toml`, kept even when the settings file is read-only |
 | The cache | `~/.cache/skwir`: delete it whenever you like, Skwir rebuilds what it needs |
-| Thumbnails it makes | The desktop's cache (`~/.cache/thumbnails`), shared unless Thumbnails › Share generated thumbnails is off |
+| Thumbnails it makes | On Linux, the desktop's cache (`~/.cache/thumbnails`), shared unless Thumbnails › Share generated thumbnails is off; on a Mac and Windows, Skwir's cache, which keeps 512 MB of them at most |
 | Tags, ratings, comments | On the files (see above) |
 | Bookmarks, default applications, the default file manager among them | The desktop's own files (`~/.config/mimeapps.list` for the applications) |
 | While Skwir is the default file manager, on Linux: how the session bus starts it for other programs' Show in Folder | `~/.local/share/dbus-1/services/org.freedesktop.FileManager1.service`, removed once another is chosen ([before removing Skwir](#skwir-for-other-programs)) |

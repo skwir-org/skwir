@@ -72,11 +72,45 @@ pub(crate) fn fit(img: DynamicImage, px: u32) -> Image {
 // ------------------------------------------------------------- freedesktop cache
 
 /// What the thumbnails Skwir keeps in its own cache may take
-/// ([`FreedesktopCache::own`]): some ten thousand large ones.
+/// ([`FreedesktopCache::own`]), the failures it remembers among them:
+/// some ten thousand large ones.
 pub const OWN_BUDGET: u64 = 512 << 20;
 
 /// The folder of a slot of Skwir's cache its thumbnails are kept in.
 const OWN: &str = "pictures";
+
+/// Skwir's own cache of thumbnails, trimmed as it is written: the
+/// pictures (`normal`, `large`… below its folder) and the failures it
+/// remembers (`fail/skwir`, the specification's, a level deeper, which a
+/// trim of the pictures never reaches), each within its share of
+/// `budget`.
+#[derive(Debug, Clone)]
+struct Own {
+    pictures: CacheSlot,
+    failures: CacheSlot,
+    budget: u64,
+}
+
+impl Own {
+    fn in_slot(slot: &CacheSlot, budget: u64) -> Self {
+        let pictures = slot.within(OWN);
+        Self {
+            failures: pictures.within("fail"),
+            pictures,
+            budget,
+        }
+    }
+
+    /// The failures' share: a sixteenth, some eight thousand of them (a
+    /// block each); one let go is tried again at the next look.
+    fn failures_budget(&self) -> u64 {
+        self.budget / 16
+    }
+
+    fn pictures_budget(&self) -> u64 {
+        self.budget - self.failures_budget()
+    }
+}
 
 /// The freedesktop thumbnail cache. Its stage puts it first: it answers
 /// instantly for anything the desktop has already thumbnailed and stores what
@@ -88,17 +122,18 @@ pub struct FreedesktopCache {
     /// `None` when there is no cache directory at all.
     cache: Option<ThumbCache>,
     write_back: bool,
-    /// Where the cache is Skwir's own: its slot, trimmed to
+    /// Where the cache is Skwir's own: its slots, trimmed to
     /// [`OWN_BUDGET`] as it is written.
-    own: Option<CacheSlot>,
+    own: Option<Own>,
 }
 
 impl FreedesktopCache {
     /// The desktop's cache (`$XDG_CACHE_HOME/thumbnails`), which other
-    /// applications share: Linux's alone. A Mac's and Windows' own
-    /// thumbnails are the system's (Quick Look, the shell), each cached by
-    /// it; what Skwir draws there is kept in its own ([`Self::own`]).
-    /// `write_back` stores what later providers make.
+    /// applications share: Linux's alone. On a Mac and Windows every
+    /// thumbnail shown is kept in Skwir's own ([`Self::own`]), the
+    /// system's (Quick Look's, the shell's) as well as what Skwir draws:
+    /// read again sooner than asked again, within its budget. `write_back`
+    /// stores what later providers make.
     #[cfg(target_os = "linux")]
     pub fn desktop(write_back: bool) -> Self {
         Self {
@@ -111,12 +146,18 @@ impl FreedesktopCache {
     /// The cache in `slot` of Skwir's own cache, where no desktop shares
     /// one ([`Self::desktop`]): always written, as nothing else would
     /// read it to share, kept within [`OWN_BUDGET`] (its oldest
-    /// thumbnails let go first), and cleared with Skwir's cache.
+    /// thumbnails let go first, the failures it remembers too), and
+    /// cleared with Skwir's cache.
     pub fn own(slot: &CacheSlot) -> Self {
+        Self::own_within(slot, OWN_BUDGET)
+    }
+
+    /// [`Self::own`], within `budget`.
+    fn own_within(slot: &CacheSlot, budget: u64) -> Self {
         Self {
             cache: Some(ThumbCache::at(slot.folder(OWN))),
             write_back: true,
-            own: Some(slot.within(OWN)),
+            own: Some(Own::in_slot(slot, budget)),
         }
     }
 
@@ -171,8 +212,16 @@ impl ThumbnailProvider for FreedesktopCache {
                 .ok()
         });
         let Some(mtime) = mtime else { return };
-        if let Err(e) = cache.store_failed(&req.entry.path, mtime, &failure_stamp(req)) {
-            tracing::debug!(path = %req.entry.path.display(), "thumbnail failure not kept: {e:#}");
+        match cache.store_failed(&req.entry.path, mtime, &failure_stamp(req)) {
+            // A pixel and its stamp: a block.
+            Ok(()) => {
+                if let Some(own) = &self.own {
+                    own.failures.trim_soon(1, own.failures_budget());
+                }
+            }
+            Err(e) => {
+                tracing::debug!(path = %req.entry.path.display(), "thumbnail failure not kept: {e:#}");
+            }
         }
     }
 
@@ -221,9 +270,9 @@ impl FreedesktopCache {
         };
         match cache.store(path, size, image, mtime) {
             Ok(written) => {
-                if let Some(slot) = &self.own {
+                if let Some(own) = &self.own {
                     let bytes = std::fs::metadata(written).map_or(0, |meta| meta.len());
-                    slot.trim_soon(bytes, OWN_BUDGET);
+                    own.pictures.trim_soon(bytes, own.pictures_budget());
                 }
             }
             Err(e) => {
@@ -1204,5 +1253,33 @@ mod tests {
             slot.folder(OWN).join("normal").read_dir().unwrap().count() == 1,
             "in the slot of Skwir's cache"
         );
+    }
+
+    /// The failures Skwir's own cache remembers are kept within their
+    /// share of its budget, as its pictures are: a folder of files
+    /// nothing draws leaves no marker for each.
+    #[test]
+    fn a_cache_of_skwirs_own_keeps_its_failures_within_its_budget() {
+        let tmp = tempfile::tempdir().unwrap();
+        let slot = skwir_core::cache::Cache::new(tmp.path().join("cache")).namespace("thumbnails");
+        // A block for the failures.
+        let own = FreedesktopCache::own_within(&slot, 16 * skwir_core::fs::stat::BLOCK);
+        for n in 0..20 {
+            let file = tmp.path().join(format!("file {n}"));
+            std::fs::write(&file, "nothing draws it").unwrap();
+            own.store_failure(&ThumbRequest {
+                entry: EntryRef::new(skwir_core::entry::FileId::new(1, n), file),
+                mime: None,
+                mtime: Some(std::time::SystemTime::now()),
+                size: CoreSize::Normal,
+            });
+        }
+        let markers = slot
+            .folder(OWN)
+            .join("fail/skwir")
+            .read_dir()
+            .unwrap()
+            .count();
+        assert!((1..=2).contains(&markers), "{markers} remembered");
     }
 }

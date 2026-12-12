@@ -20,7 +20,7 @@ thumbnails_imagemagick_description_more = It reads Photoshop and GIMP images, th
 # An error in place of a picture's preview: no installed program (a thumbnailer, ImageMagick) draws its type.
 thumbnails_none_draws = No thumbnailer draws this picture
 
-thumbnails_plugin_description = Thumbnails from the desktop cache, an image decoder, installed thumbnailers and ImageMagick
+thumbnails_plugin_description = Thumbnails from their cache, an image decoder, the system's thumbnailers and ImageMagick
 
 thumbnails_plugin_title = Thumbnails
 

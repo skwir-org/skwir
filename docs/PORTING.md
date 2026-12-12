@@ -171,7 +171,7 @@ How the cells were read:
 | Pictures (JPEG, PNG, TIFF, WebP, JPEG XL, raw) | built | built | built | `platform/picture.rs` | portable |
 | HEIC and AVIF | built | not yet | not yet | `platform/heif.rs`; ADR-148 | said as a helper not found; the system's thumbnail stands in |
 | The system's thumbnails | built | compiled only | built | `thumb_providers.rs`, `system_thumbs.rs` | Linux: `.thumbnailer` files; Mac: Quick Look; Windows: the shell asked on the runner |
-| Share generated thumbnails | built | n/a | n/a | `platform/thumb_providers.rs`; thumbnails plugin | N17; Mac and Windows keep what Skwir draws in Skwir's own cache, trimmed, the setting not offered (2026-12-11) |
+| Share generated thumbnails | built | n/a | n/a | `platform/thumb_providers.rs`; thumbnails plugin | N17; Mac and Windows keep every thumbnail shown (the system's too) in Skwir's own cache, within 512 MiB with the failures it remembers, the setting not offered (2026-12-11); a preview's first picture is one kept, asked of the caches on every system (`Thumbnails::cached`, 2026-12-12) |
 | PDFs (PDFium) | built | compiled only | built | `pdf-worker`; ADR-041 | Windows: Wine loaded `pdfium.dll` |
 | Poppler and MuPDF readers | built | not yet | not yet | `poppler-worker`, `mupdf-worker` | no package off Linux carries them; said as not found |
 | DjVu | built | compiled only | built | `djvu-worker`; ADR-061 | Windows: `--probe` under Wine; DjVuLibre's helper is Linux's |

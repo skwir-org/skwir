@@ -317,8 +317,8 @@ impl ThumbnailsPlugin {
         let magick = app.settings.get::<bool>(IMAGEMAGICK).unwrap_or(true);
         app.thumbnails.unregister_owner(ID);
         // The desktop's cache, which other programs share, on Linux;
-        // Skwir's own elsewhere, where the system's thumbnails are cached
-        // by the system (`FreedesktopCache::desktop`).
+        // Skwir's own elsewhere, which keeps every thumbnail shown, the
+        // system's too (`FreedesktopCache::desktop`).
         #[cfg(target_os = "linux")]
         let cache =
             FreedesktopCache::desktop(app.settings.get::<bool>(WRITE_CACHE).unwrap_or(true));
@@ -365,7 +365,7 @@ impl Plugin for ThumbnailsPlugin {
 
     fn description(&self) -> skwir_core::words::Words {
         skwir_core::words!(
-            thumbnails_plugin_description = "Thumbnails from the desktop cache, an image decoder, installed thumbnailers and ImageMagick"
+            thumbnails_plugin_description = "Thumbnails from their cache, an image decoder, the system's thumbnailers and ImageMagick"
         )
     }
 
