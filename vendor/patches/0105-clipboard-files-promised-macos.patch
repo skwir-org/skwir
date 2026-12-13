@@ -1,10 +1,45 @@
 0105 clipboard-files-promised-macos: macOS: each file's URL an application puts on the general pasteboard is promised (an item a file, as before, its public.file-url given by a data provider as a reader asks, on the main thread, the first item's text at once), so that a copy of many files does not make and hand every URL there; the application's own paste, of files or of text, takes what it copied (the paths, the text, whether cut), kept while the pasteboard's change count is the one it put them there with, rather than asking the pasteboard, which would ask the provider for each
 
+diff --git a/crates/gpui_macos/Cargo.toml b/crates/gpui_macos/Cargo.toml
+index a61a76a..dcdf542 100644
+--- a/crates/gpui_macos/Cargo.toml
++++ b/crates/gpui_macos/Cargo.toml
+@@ -12,6 +12,14 @@ workspace = true
+ path = "src/gpui_macos.rs"
+ doctest = false
+ 
++# SKWIR: another process pastes files this one put on a pasteboard, their
++# URLs promised or not, while this one's main thread runs AppKit's loop,
++# which serves the promises (Skwir's ADR-062).
++[[test]]
++name = "promised_paste"
++harness = false
++required-features = ["test-support"]
++
+ [features]
+ default = ["gpui/default"]
+ bench-support = ["gpui/bench-support", "gpui_apple/bench-support"]
+diff --git a/crates/gpui_macos/src/gpui_macos.rs b/crates/gpui_macos/src/gpui_macos.rs
+index a5e3fda..c5dcb89 100644
+--- a/crates/gpui_macos/src/gpui_macos.rs
++++ b/crates/gpui_macos/src/gpui_macos.rs
+@@ -9,6 +9,11 @@ mod display_link;
+ mod events;
+ mod keyboard;
+ mod pasteboard;
++/// SKWIR: the pasteboard, for a test that reads it from another process
++/// (`tests/promised_paste.rs`).
++#[cfg(feature = "test-support")]
++#[doc(hidden)]
++pub use pasteboard::{FileUrls, Pasteboard};
+ mod system_notifications;
+ 
+ #[cfg(feature = "screen-capture")]
 diff --git a/crates/gpui_macos/src/pasteboard.rs b/crates/gpui_macos/src/pasteboard.rs
-index 21a3451..e2b5575 100644
+index 21a3451..b3fbb3d 100644
 --- a/crates/gpui_macos/src/pasteboard.rs
 +++ b/crates/gpui_macos/src/pasteboard.rs
-@@ -1,18 +1,26 @@
+@@ -1,21 +1,29 @@
 +use std::cell::RefCell;
 +use std::collections::HashMap;
  use std::ffi::{CStr, OsString};
@@ -34,14 +69,44 @@ index 21a3451..e2b5575 100644
 +use objc2_foundation::{NSArray, NSData, NSObjectProtocol, NSString, NSURL};
  use smallvec::SmallVec;
  use strum::IntoEnumIterator as _;
- #[cfg(test)]
-@@ -123,13 +131,61 @@ impl Pasteboard {
+-#[cfg(test)]
++#[cfg(any(test, feature = "test-support"))]
+ use uuid::Uuid;
+ 
+ use gpui::{
+@@ -40,12 +48,25 @@ impl Pasteboard {
+         }))
+     }
+ 
+-    #[cfg(test)]
++    #[cfg(any(test, feature = "test-support"))]
+     pub fn unique() -> Self {
+         let name = NSString::from_str(&format!("zed-test-pasteboard-{}", Uuid::new_v4()));
+         Self::new(NSPasteboard::pasteboardWithName(&name))
+     }
+ 
++    /// SKWIR: the pasteboard named `name`, as another process finds the
++    /// one a test made ([`Pasteboard::unique`], [`Pasteboard::name`]).
++    #[cfg(feature = "test-support")]
++    pub fn named(name: &str) -> Self {
++        Self::new(NSPasteboard::pasteboardWithName(&NSString::from_str(name)))
++    }
++
++    /// SKWIR: the pasteboard's name.
++    #[cfg(feature = "test-support")]
++    pub fn name(&self) -> String {
++        self.inner.name().to_string()
++    }
++
+     fn new(inner: Retained<NSPasteboard>) -> Self {
+         // These constructors return autoreleased objects, but a Pasteboard can
+         // outlive the autorelease pool in which it was created.
+@@ -123,13 +144,68 @@ impl Pasteboard {
  
      /// Puts `paths` on the pasteboard as Finder does, an item for each
      /// file's URL, the first with `text` too, for the applications that take
 -    /// text. Returns the pasteboard's change count once it holds them.
 -    pub fn write_files(&self, paths: &[PathBuf], text: &str) -> isize {
--        self.put(Self::file_items(paths, text))
 +    /// text. Each URL is promised (SKWIR): an item says it has one, and
 +    /// [`FileUrls`] makes it as a reader asks, so that a copy of many files
 +    /// does not make and hand every URL on the main thread. Returns the
@@ -92,17 +157,24 @@ index 21a3451..e2b5575 100644
 +            items.push(ProtocolObject::from_retained(item));
 +        }
 +        (items, provider)
++    }
++
++    /// SKWIR: `paths` put on the pasteboard as 0100 put them, each URL made
++    /// at once, for a test to time beside the promised.
++    #[cfg(feature = "test-support")]
++    pub fn write_files_at_once(&self, paths: &[PathBuf], text: &str) -> isize {
+         self.put(Self::file_items(paths, text))
      }
  
 -    /// An item for each of `paths`, its file URL, the first with `text`
 -    /// too; an item of the text alone where none is a file's.
 +    /// An item for each of `paths`, its file URL made at once, the first
 +    /// with `text` too: how 0100 wrote them, timed beside the promised.
-+    #[cfg(test)]
++    #[cfg(any(test, feature = "test-support"))]
      fn file_items(
          paths: &[PathBuf],
          text: &str,
-@@ -336,6 +392,57 @@ impl Pasteboard {
+@@ -336,6 +412,57 @@ impl Pasteboard {
      }
  }
  
@@ -160,7 +232,7 @@ index 21a3451..e2b5575 100644
  impl From<ImageFormat> for UTType {
      fn from(value: ImageFormat) -> Self {
          match value {
-@@ -482,9 +589,6 @@ mod tests {
+@@ -482,9 +609,6 @@ mod tests {
      use objc2::rc::autoreleasepool;
  
      use super::*;
@@ -170,7 +242,7 @@ index 21a3451..e2b5575 100644
  
      #[test]
      fn test_string() {
-@@ -531,10 +635,11 @@ mod tests {
+@@ -531,10 +655,11 @@ mod tests {
              PathBuf::from("/data/l’été ✓"),
              PathBuf::from("/data/50% #1?"),
          ];
@@ -184,7 +256,7 @@ index 21a3451..e2b5575 100644
              Some(ClipboardFiles {
                  paths: paths.clone(),
                  ..ClipboardFiles::default()
-@@ -542,7 +647,8 @@ mod tests {
+@@ -542,7 +667,8 @@ mod tests {
          );
          // The applications that take text read the text, and gpui's own
          // reading the paths.
@@ -194,7 +266,7 @@ index 21a3451..e2b5575 100644
          assert_eq!(item.text().as_deref(), Some("the paths"));
          assert!(item.entries.iter().any(|entry| matches!(
              entry,
-@@ -585,11 +691,13 @@ mod tests {
+@@ -585,11 +711,12 @@ mod tests {
      /// of files and by a paste of text: said, not checked (a shared runner
      /// holds no budget). A copy's time is said in its parts: each file's
      /// URL made, the items holding them made, the items put on the
@@ -205,15 +277,14 @@ index 21a3451..e2b5575 100644
 -    /// pasteboard of its own: the user's is not touched.
 +    /// pasteboard; and the same files promised, as `write_files` puts them,
 +    /// each item saying it has a file URL that [`FileUrls`] gives as a
-+    /// reader asks, and read back, the provider asked for each (what
-+    /// another application's paste costs the window's thread). Skwir's
-+    /// ADR-062 keeps these numbers; the full workflow's Mac job runs it
-+    /// (`check.py gpui_macos`). A pasteboard of its own: the user's is not
-+    /// touched.
++    /// reader asks (another application's paste of them is timed by
++    /// `tests/promised_paste.rs`). Skwir's ADR-062 keeps these numbers; the
++    /// full workflow's Mac job runs it (`check.py gpui_macos`). A pasteboard
++    /// of its own: the user's is not touched.
      #[test]
      fn many_files_are_timed_on_the_pasteboard() {
          const FILES: usize = 100_000;
-@@ -603,13 +711,8 @@ mod tests {
+@@ -603,13 +730,8 @@ mod tests {
              .map(|path| path.to_string_lossy())
              .collect::<Vec<_>>()
              .join("\n");
@@ -229,7 +300,7 @@ index 21a3451..e2b5575 100644
          let (items_made, items) = timed(|| Pasteboard::file_items(&paths, &text));
          let (put, count) = timed(|| pasteboard.put(items));
          assert_eq!(pasteboard.change_count(), count);
-@@ -618,33 +721,24 @@ mod tests {
+@@ -618,28 +740,13 @@ mod tests {
          let (pasted, text_read) = timed(|| pasteboard.read().and_then(|item| item.text()));
          assert_eq!(text_read.as_deref(), Some(text.as_str()));
  
@@ -255,29 +326,17 @@ index 21a3451..e2b5575 100644
 -                .collect::<Vec<Retained<ProtocolObject<dyn NSPasteboardWriting>>>>()
 -        });
 -        let (promised_put, _) = timed(|| pasteboard.put(promised));
-+        // Promised, as `write_files` puts them: each URL made as a reader
-+        // asks, here this thread, as another application's paste asks the
-+        // window's thread.
-+        let paths: Arc<[PathBuf]> = paths.into();
++        // Promised, as `write_files` puts them. Not read here: AppKit
++        // gives a promise to a reader of this process from a background
++        // thread, a tenth of a second each, not as it gives another
++        // application's paste (`tests/promised_paste.rs` times that).
 +        let (promised_made, (items, _provider)) =
-+            timed(|| Pasteboard::promised_items(paths.clone(), &text));
++            timed(|| Pasteboard::promised_items(paths.into(), &text));
 +        let (promised_put, _) = timed(|| pasteboard.put(items));
-+        let (promised_read, read_urls) =
-+            timed(|| answered("the promised URLs", || pasteboard.read_urls().len()));
-+        assert_eq!(read_urls, FILES);
-+        let (promised_pasted, text_read) = timed(|| pasteboard.read().and_then(|item| item.text()));
-+        assert_eq!(text_read.as_deref(), Some(text.as_str()));
          println!(
              "pasteboard: {FILES} files, their URLs made in {urls_made:?}, their items in \
               {items_made:?}, put on the pasteboard in {put:?}; their URLs read in {read:?}, \
-              read by a text paste in {pasted:?}; promised, their items made in \
--             {promised_made:?}, put on the pasteboard in {promised_put:?}"
-+             {promised_made:?}, put on the pasteboard in {promised_put:?}, their URLs given \
-+             and read in {promised_read:?}, read by a text paste in {promised_pasted:?}"
-         );
-         pasteboard.clear();
-     }
-@@ -658,49 +752,24 @@ mod tests {
+@@ -658,49 +765,24 @@ mod tests {
          })
      }
  
@@ -313,9 +372,9 @@ index 21a3451..e2b5575 100644
 -                    item.setString_forType(&NSString::from_str(&ivars.urls[n]), kind);
 -                }
 +    /// `work`'s answer; the test process ended, saying `what`, should it
-+    /// not answer within a minute: AppKit asking a provider on a thread
-+    /// that does not run (the main thread, which a test leaves idle) would
-+    /// wait for good.
++    /// not answer within a minute. AppKit gives a promise to a reader of
++    /// this process from a background thread, a tenth of a second each
++    /// (GitHub's Mac runner, 2026-12-13): a few files only.
 +    fn answered<T>(what: &str, work: impl FnOnce() -> T) -> T {
 +        let (done, finished) = std::sync::mpsc::channel::<()>();
 +        let what = what.to_owned();
@@ -531,3 +590,131 @@ index 222570d..a9879b4 100644
              callback();
              self.0
                  .lock()
+diff --git a/crates/gpui_macos/tests/promised_paste.rs b/crates/gpui_macos/tests/promised_paste.rs
+new file mode 100644
+index 0000000..1b5bdb8
+--- /dev/null
++++ b/crates/gpui_macos/tests/promised_paste.rs
+@@ -0,0 +1,122 @@
++//! SKWIR: how long another application takes to paste 100,000 files this
++//! one put on a pasteboard, their URLs made at once (0100) or promised
++//! (0105), said in the output (Skwir's ADR-062). A promised URL is given
++//! by this process as the other reads, on its main thread, which runs
++//! AppKit's loop meanwhile, as an application's does: a test of the
++//! library cannot, its main thread being the test harness's, and AppKit
++//! there gives a promise to a reader in the same process from a background
++//! thread, a tenth of a second each. The reader is this program again,
++//! asked to read (`read <pasteboard> <files>`). A pasteboard of its own:
++//! the user's is not touched.
++
++#[cfg(target_os = "macos")]
++fn main() {
++    macos::main();
++}
++
++#[cfg(not(target_os = "macos"))]
++fn main() {}
++
++#[cfg(target_os = "macos")]
++mod macos {
++    use std::path::PathBuf;
++    use std::process::Stdio;
++    use std::time::{Duration, Instant};
++
++    use gpui_macos::Pasteboard;
++    use objc2::MainThreadMarker;
++    use objc2_app_kit::NSApplication;
++    use objc2_foundation::{NSDate, NSDefaultRunLoopMode, NSRunLoop};
++
++    const FILES: usize = 100_000;
++
++    /// How long a paste may take before it is said too slow to measure.
++    const PATIENCE: Duration = Duration::from_secs(300);
++
++    pub fn main() {
++        let args: Vec<String> = std::env::args().collect();
++        if let [_, read, name, files] = args.as_slice()
++            && read == "read"
++        {
++            read_as_another(name, files.parse().expect("a count of files"));
++            return;
++        }
++        let mtm = MainThreadMarker::new().expect("a test of its own runs on the main thread");
++        // An application, as the one that copies is.
++        let _app = NSApplication::sharedApplication(mtm);
++        let paths: Vec<PathBuf> = (0..FILES)
++            .map(|n| PathBuf::from(format!("/data/many/file {n}.txt")))
++            .collect();
++        let text = paths
++            .iter()
++            .map(|path| path.to_string_lossy())
++            .collect::<Vec<_>>()
++            .join("\n");
++
++        let pasteboard = Pasteboard::unique();
++        let asked = Instant::now();
++        pasteboard.write_files_at_once(&paths, &text);
++        let at_once_written = asked.elapsed();
++        let at_once = pasted_by_another(&pasteboard);
++
++        let asked = Instant::now();
++        let (_, provider) = pasteboard.write_files(paths.into(), &text);
++        let promised_written = asked.elapsed();
++        let promised = pasted_by_another(&pasteboard);
++        drop(provider);
++        pasteboard.clear();
++
++        println!(
++            "pasteboard: another application pasted {FILES} files put on the pasteboard \
++             at once in {at_once_written:?}: {at_once}; promised in {promised_written:?}: \
++             {promised}"
++        );
++        assert!(
++            !at_once.starts_with("not") && !promised.starts_with("not"),
++            "a paste did not end"
++        );
++    }
++
++    /// What another process says of pasting the files on `pasteboard`,
++    /// this one serving its promises meanwhile.
++    fn pasted_by_another(pasteboard: &Pasteboard) -> String {
++        let me = std::env::current_exe().expect("this program");
++        let mut reader = gpui_util::new_std_command(me)
++            .args(["read", &pasteboard.name(), &FILES.to_string()])
++            .stdout(Stdio::piped())
++            .spawn()
++            .expect("the reader started");
++        let asked = Instant::now();
++        let run_loop = NSRunLoop::currentRunLoop();
++        loop {
++            if let Some(status) = reader.try_wait().expect("the reader waited for") {
++                let mut said = String::new();
++                if let Some(mut out) = reader.stdout.take() {
++                    use std::io::Read as _;
++                    out.read_to_string(&mut said).expect("the reader's answer");
++                }
++                assert!(status.success(), "the reader failed: {said}");
++                return format!("{} (all told, {:?})", said.trim(), asked.elapsed());
++            }
++            if asked.elapsed() > PATIENCE {
++                let _ = reader.kill();
++                let _ = reader.wait();
++                return format!("not pasted within {PATIENCE:?}");
++            }
++            let soon = NSDate::dateWithTimeIntervalSinceNow(0.05);
++            // SAFETY: a static AppKit's Foundation defines.
++            run_loop.runMode_beforeDate(unsafe { NSDefaultRunLoopMode }, &soon);
++        }
++    }
++
++    /// The reader: the URLs on the pasteboard `name`, as an application
++    /// pasting files reads them, and how long that took.
++    fn read_as_another(name: &str, files: usize) {
++        let pasteboard = Pasteboard::named(name);
++        let asked = Instant::now();
++        let read = pasteboard.read_urls().len();
++        let took = asked.elapsed();
++        assert_eq!(read, files, "every file read");
++        println!("its URLs read in {took:?}");
++    }
++}

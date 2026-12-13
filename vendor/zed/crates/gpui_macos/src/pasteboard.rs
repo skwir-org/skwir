@@ -23,7 +23,7 @@ use objc2_app_kit::{
 use objc2_foundation::{NSArray, NSData, NSObjectProtocol, NSString, NSURL};
 use smallvec::SmallVec;
 use strum::IntoEnumIterator as _;
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 use uuid::Uuid;
 
 use gpui::{
@@ -48,10 +48,23 @@ impl Pasteboard {
         }))
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn unique() -> Self {
         let name = NSString::from_str(&format!("zed-test-pasteboard-{}", Uuid::new_v4()));
         Self::new(NSPasteboard::pasteboardWithName(&name))
+    }
+
+    /// SKWIR: the pasteboard named `name`, as another process finds the
+    /// one a test made ([`Pasteboard::unique`], [`Pasteboard::name`]).
+    #[cfg(feature = "test-support")]
+    pub fn named(name: &str) -> Self {
+        Self::new(NSPasteboard::pasteboardWithName(&NSString::from_str(name)))
+    }
+
+    /// SKWIR: the pasteboard's name.
+    #[cfg(feature = "test-support")]
+    pub fn name(&self) -> String {
+        self.inner.name().to_string()
     }
 
     fn new(inner: Retained<NSPasteboard>) -> Self {
@@ -183,9 +196,16 @@ impl Pasteboard {
         (items, provider)
     }
 
+    /// SKWIR: `paths` put on the pasteboard as 0100 put them, each URL made
+    /// at once, for a test to time beside the promised.
+    #[cfg(feature = "test-support")]
+    pub fn write_files_at_once(&self, paths: &[PathBuf], text: &str) -> isize {
+        self.put(Self::file_items(paths, text))
+    }
+
     /// An item for each of `paths`, its file URL made at once, the first
     /// with `text` too: how 0100 wrote them, timed beside the promised.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     fn file_items(
         paths: &[PathBuf],
         text: &str,
@@ -693,11 +713,10 @@ mod tests {
     /// URL made, the items holding them made, the items put on the
     /// pasteboard; and the same files promised, as `write_files` puts them,
     /// each item saying it has a file URL that [`FileUrls`] gives as a
-    /// reader asks, and read back, the provider asked for each (what
-    /// another application's paste costs the window's thread). Skwir's
-    /// ADR-062 keeps these numbers; the full workflow's Mac job runs it
-    /// (`check.py gpui_macos`). A pasteboard of its own: the user's is not
-    /// touched.
+    /// reader asks (another application's paste of them is timed by
+    /// `tests/promised_paste.rs`). Skwir's ADR-062 keeps these numbers; the
+    /// full workflow's Mac job runs it (`check.py gpui_macos`). A pasteboard
+    /// of its own: the user's is not touched.
     #[test]
     fn many_files_are_timed_on_the_pasteboard() {
         const FILES: usize = 100_000;
@@ -721,24 +740,18 @@ mod tests {
         let (pasted, text_read) = timed(|| pasteboard.read().and_then(|item| item.text()));
         assert_eq!(text_read.as_deref(), Some(text.as_str()));
 
-        // Promised, as `write_files` puts them: each URL made as a reader
-        // asks, here this thread, as another application's paste asks the
-        // window's thread.
-        let paths: Arc<[PathBuf]> = paths.into();
+        // Promised, as `write_files` puts them. Not read here: AppKit
+        // gives a promise to a reader of this process from a background
+        // thread, a tenth of a second each, not as it gives another
+        // application's paste (`tests/promised_paste.rs` times that).
         let (promised_made, (items, _provider)) =
-            timed(|| Pasteboard::promised_items(paths.clone(), &text));
+            timed(|| Pasteboard::promised_items(paths.into(), &text));
         let (promised_put, _) = timed(|| pasteboard.put(items));
-        let (promised_read, read_urls) =
-            timed(|| answered("the promised URLs", || pasteboard.read_urls().len()));
-        assert_eq!(read_urls, FILES);
-        let (promised_pasted, text_read) = timed(|| pasteboard.read().and_then(|item| item.text()));
-        assert_eq!(text_read.as_deref(), Some(text.as_str()));
         println!(
             "pasteboard: {FILES} files, their URLs made in {urls_made:?}, their items in \
              {items_made:?}, put on the pasteboard in {put:?}; their URLs read in {read:?}, \
              read by a text paste in {pasted:?}; promised, their items made in \
-             {promised_made:?}, put on the pasteboard in {promised_put:?}, their URLs given \
-             and read in {promised_read:?}, read by a text paste in {promised_pasted:?}"
+             {promised_made:?}, put on the pasteboard in {promised_put:?}"
         );
         pasteboard.clear();
     }
@@ -753,9 +766,9 @@ mod tests {
     }
 
     /// `work`'s answer; the test process ended, saying `what`, should it
-    /// not answer within a minute: AppKit asking a provider on a thread
-    /// that does not run (the main thread, which a test leaves idle) would
-    /// wait for good.
+    /// not answer within a minute. AppKit gives a promise to a reader of
+    /// this process from a background thread, a tenth of a second each
+    /// (GitHub's Mac runner, 2026-12-13): a few files only.
     fn answered<T>(what: &str, work: impl FnOnce() -> T) -> T {
         let (done, finished) = std::sync::mpsc::channel::<()>();
         let what = what.to_owned();

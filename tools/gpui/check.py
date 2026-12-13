@@ -127,6 +127,10 @@ if sys.platform == "darwin":
     # how long 100,000 take to be written and read on the window's thread,
     # eagerly and promised, said in the output (`--nocapture`, ADR-062).
     RUNS.append(("gpui_macos", [], ["pasteboard", "--nocapture"]))
+    # Another application pasting 100,000 of them, made at once or
+    # promised, this process's main thread serving the promises: a test of
+    # its own, whose main thread runs AppKit's loop (0105, ADR-062).
+    RUNS.append(("gpui_macos", ["--features", "test-support", "--test", "promised_paste"], []))
 if sys.platform == "win32":
     # The clipboard (0099) and files dropped that another program writes
     # (0096) on a real Windows: under Wine, OLE's clipboard tells no other
@@ -195,7 +199,8 @@ def main():
             continue
         command = [
             "cargo", "test", "--manifest-path", str(COPY / "Cargo.toml"), "-p", crate,
-            "--target-dir", str(ROOT / "target/gpui-check"), *features, "--lib", *extra,
+            "--target-dir", str(ROOT / "target/gpui-check"), *features,
+            *([] if "--test" in features else ["--lib"]), *extra,
             "--", *filters,
         ]
         print("+", " ".join(command), flush=True)

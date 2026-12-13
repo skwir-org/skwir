@@ -9,6 +9,11 @@ mod display_link;
 mod events;
 mod keyboard;
 mod pasteboard;
+/// SKWIR: the pasteboard, for a test that reads it from another process
+/// (`tests/promised_paste.rs`).
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub use pasteboard::{FileUrls, Pasteboard};
 mod system_notifications;
 
 #[cfg(feature = "screen-capture")]

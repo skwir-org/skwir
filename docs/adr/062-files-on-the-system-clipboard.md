@@ -168,7 +168,9 @@ own copy from what it copied (decision 9).
   provider gives each URL on Skwir's window thread as that application
   reads, the window waiting meanwhile, and AppKit asks for every URL not
   yet given as Skwir quits normally, so that the pasteboard outlives it.
-  The full workflow's Mac job says how long the provider takes for
-  100,000 (gpui's pasteboard test, read in the same process); Finder
-  pasting promised URLs is untried (no Finder on a runner), its reading
-  as documented. A copy of a few files is as before.
+  The full workflow's Mac job says how long another process takes to
+  paste 100,000, made at once and promised (gpui's `promised_paste`,
+  whose main thread serves the promises as an application's does);
+  read in the same process, a promise is given from a background
+  thread, a tenth of a second each. Finder pasting promised URLs is
+  untried (no Finder on a runner), its reading as documented. A copy of a few files is as before.

@@ -2680,8 +2680,14 @@ application waiting meanwhile; AppKit asks for every URL not yet given as
 the application quits normally, so that the pasteboard outlives it.
 
 Tests: the round trip of 0100 through promised URLs, read in the test's
-own process (the provider asked on the reading thread; a minute without an
-answer ends the test process, saying so); the timing test says, beside
-0100's numbers, the promised items made, put on the pasteboard, their URLs
-given and read back, and a text paste of them (`check.py gpui_macos`).
-Finder pasting promised URLs is untried.
+own process (a minute without an answer ends the test process, saying
+so); the timing test says, beside 0100's numbers, the promised items made
+and put on the pasteboard. A promise read in the same process is given
+from a background thread, AppKit warning, a tenth of a second each
+(GitHub's runner, 2026-12-13): 100,000 never ended. So another
+application's paste is timed by a test of its own (`promised_paste`,
+`harness = false`, `--features test-support`, which shows `Pasteboard`):
+its main thread runs AppKit's loop, serving the promises, while the same
+program, started again to read the pasteboard by its name, reads 100,000
+URLs, made at once and then promised (`check.py gpui_macos`). Finder
+pasting promised URLs is untried.

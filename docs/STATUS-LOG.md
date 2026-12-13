@@ -31617,3 +31617,25 @@ Linux). Two failed:
 
 The disk was full during the checks (1.6 GB free): `just prune` gave
 back 53 GiB of units no build used.
+
+## 2026-12-13: the fourth run, and another application's paste timed
+
+Run 49107606566, on af7767ec: every test of the workspace passed on both
+runners (4,736 on the Mac, 4,283 on Windows), the Mac's folder removed
+after it moved (f2e93003) and the Windows plugin group test (6.8 s; it
+waited on nothing this time, so which job held it before is not known).
+
+gpui's pasteboard step failed on the Mac: the timing test read 100,000
+promised URLs in its own process, and AppKit gave each from a background
+thread, warning ("synchronous promise fulfillment requested from a
+background thread"), a tenth of a second each: a minute's watchdog
+ended it at about 580. The round trip (three files) passed so. That
+measured the test's harness, whose main thread runs no loop, not an
+application's paste: the timing test now writes the promised items and
+reads none, and a test of its own (`promised_paste`, gpui 0105) has its
+main thread run AppKit's loop, serving the promises, while the same
+program, started again, pastes 100,000 URLs made at once and then
+promised, each timed. Checked: clippy for `aarch64-apple-darwin` of
+gpui_macos with it, no warning; the series applied again gives
+vendor/zed. Its numbers are the next run's; what a Mac's copy does
+waits for them should a promised paste be slow.
