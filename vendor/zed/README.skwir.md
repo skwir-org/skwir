@@ -2516,7 +2516,12 @@ A data provider (`setDataProvider:forTypes:`) could give each item's URL
 as a reader asks, but the items themselves are still made at copy time.
 Whether that is worth doing waits on Skwir's ADR-062: on GitHub's
 `macos-latest` runner (2026-12-13), 100,000 files took 5.7 s to be
-written, their URLs 1.4 s to be read and a text paste 1.7 s.
+written, their URLs 1.4 s to be read and a text paste 1.7 s. The test
+now says where a copy's time goes (the URLs made, the items made, the
+items put on the pasteboard) and times the same files promised, each item
+given a data provider (`PromisedUrls`, the test's own) that would give its
+URL as a reader asks: written only, since a reader would ask the provider
+on the window's thread, which a test does not run.
 
 A name comes back as it was given. Foundation's conversions between a
 path and a file URL (`NSURL::from_file_path`, `to_file_path`) go through
@@ -2530,8 +2535,8 @@ own and read them back, with the text and gpui's own reading of the
 paths, then empty it; take names composed, decomposed and not UTF-8 to
 their URLs and back, byte for byte, and read other applications' URLs; read a URL that is no file as one; hand two
 references as they are, one to a file since deleted (0103);
-and time 100,000 files written, their URLs read and a text paste's read,
-saying the times (not checked: a shared runner holds no budget). The full
+and time 100,000 files written, in their parts and promised, their URLs
+read and a text paste's read, saying the times (not checked: a shared runner holds no budget). The full
 workflow's Mac job runs them (`check.py gpui_macos`, on a Mac alone) and
 puts the times in its summary; here they are compiled only (clippy for
 `aarch64-apple-darwin`, tests included).
