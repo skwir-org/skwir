@@ -132,7 +132,14 @@ dropped (decision 9).
    took 1.7 s rather than 5.1 s, but another process's paste did not end
    within 300 s, where made at once it read them in 10 s; the window
    would have answered for each meanwhile. The user chose to make them
-   at once. Skwir's own paste read them back in 1.4 s, now none.
+   at once. Skwir's own paste read them back in 1.4 s, now none. Measured
+   after (run 49129561503): a promise is answered, but costs another
+   application's paste about half a millisecond a file (100 in 54 ms,
+   1,000 in 0.53 s), paid on Skwir's window thread; every path in one
+   item, as the deprecated `NSFilenamesPboardType` holds them, took
+   longer than an item a file (7.9 s written, 20.6 s pasted, against
+   7.3 s and 12.1 s), and promised whole it gave a reader of URLs none.
+   An item a file made at once stays.
 
 ## Consequences
 

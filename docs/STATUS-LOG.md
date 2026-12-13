@@ -31676,3 +31676,28 @@ them (one round trip for the list rather than one a file). Measured, not
 checked: Skwir's copy is unchanged until the numbers are read. Checked:
 gpui_macos's clippy for `aarch64-apple-darwin`, the test included, no
 warning; the series applied again gives vendor/zed.
+
+## 2026-12-13: a Mac's paste measured beside, and a moved folder's race
+
+Run 49129561503, on 386952af, the Mac's `paste_from_another` (100,000
+files unless said):
+
+| Written | Copy | Another process's paste |
+| --- | --- | --- |
+| An item a file, at once (Skwir's) | 7.3 s | 12.1 s |
+| An item a file promised, 100 files | 96 ms | 54 ms, 100 asked |
+| An item a file promised, 1,000 files | 20 ms | 0.53 s, 1,000 asked |
+| Every path in one item, at once | 7.9 s | 20.6 s |
+| Every path in one item, promised whole | 0.29 s | none read, none asked |
+
+A promise is answered, at about half a millisecond a file of the paste,
+on the window's thread; one item is slower than an item a file, and
+promised whole is no URL to a reader of URLs. An item a file made at
+once stays (ADR-062, 9).
+
+The Mac's folder moved then removed failed again, having passed twice:
+its new path was said before its watch began there, so a removal done
+at once, before that watch, went untold, and a rescan took the held
+folder as there, APFS still counting its links. The folder is now
+watched where it went before it is said there, and on a Mac a held
+folder whose last path names another file, or nothing, is removed.
