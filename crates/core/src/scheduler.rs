@@ -234,8 +234,9 @@ struct Queue {
     shutdown: bool,
     /// The lanes with jobs running or waiting their turn.
     lanes: std::collections::HashMap<u64, LaneQueue>,
-    /// When each running job began, and its lane, by its sequence number.
-    began: std::collections::HashMap<u64, (Lane, Instant)>,
+    /// When each running job began, its lane and its label, by its
+    /// sequence number.
+    began: std::collections::HashMap<u64, (Lane, Instant, &'static str)>,
     /// Workers waiting for a job.
     waiting: usize,
     /// Workers started in place of held ones (`STUCK`).
@@ -291,7 +292,8 @@ impl Queue {
                 lane.running += 1;
             }
             self.running += 1;
-            self.began.insert(task.seq, (task.lane, Instant::now()));
+            self.began
+                .insert(task.seq, (task.lane, Instant::now(), task.label));
             return Some(task);
         }
         None
@@ -332,7 +334,7 @@ impl Queue {
     /// Whether no job of this machine's (the shared lane) runs or waits:
     /// a remote's may still, held by its server.
     fn idle_here(&self) -> bool {
-        !self.began.values().any(|(lane, _)| lane.is_shared())
+        !self.began.values().any(|(lane, ..)| lane.is_shared())
             && !self.heap.iter().any(|task| task.lane.is_shared())
             && !self.later.iter().any(|later| later.task.lane.is_shared())
     }
@@ -368,7 +370,7 @@ impl Queue {
         let held = self
             .began
             .values()
-            .filter(|(_, began)| began.elapsed() >= STUCK)
+            .filter(|(_, began, _)| began.elapsed() >= STUCK)
             .count();
         if self.extra >= held {
             return false;
@@ -386,7 +388,7 @@ impl Queue {
         let ran = self
             .began
             .values()
-            .map(|(_, began)| began.elapsed())
+            .map(|(_, began, _)| began.elapsed())
             .filter(|ran| *ran < STUCK)
             .max()
             .filter(|_| wanted);
@@ -673,8 +675,8 @@ impl Scheduler {
             .lock()
             .began
             .values()
-            .filter(|(l, _)| *l == lane)
-            .map(|(_, began)| began.elapsed())
+            .filter(|(l, ..)| *l == lane)
+            .map(|(_, began, _)| began.elapsed())
             .max()
     }
 
@@ -705,6 +707,23 @@ impl Scheduler {
             }
         }
         true
+    }
+
+    /// The jobs of this machine's lanes running now, by label, and how long
+    /// each has run, the longest first: what a test whose wait for them
+    /// ended says ([`Scheduler::wait_idle_here`]).
+    pub fn running_here(&self) -> Vec<(&'static str, Duration)> {
+        let mut running: Vec<_> = self
+            .inner
+            .queue
+            .lock()
+            .began
+            .values()
+            .filter(|(lane, ..)| lane.is_shared())
+            .map(|(_, began, label)| (*label, began.elapsed()))
+            .collect();
+        running.sort_by_key(|(_, ran)| std::cmp::Reverse(*ran));
+        running
     }
 
     /// Timing per label since start.

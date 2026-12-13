@@ -92,7 +92,8 @@ fn snapshot(app: &App) -> Snapshot {
     // machine's whose server stopped answering): not what is compared.
     assert!(
         app.scheduler.wait_idle_here(Duration::from_secs(10)),
-        "jobs still running after 10 s"
+        "jobs still running after 10 s: {:?}",
+        app.scheduler.running_here()
     );
     Snapshot {
         commands: app
