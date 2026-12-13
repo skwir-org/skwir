@@ -1826,8 +1826,9 @@ Left, in the order the user approved:
   their volume's lane, cancelled with the paste (ADR-062 amended);
 - a Mac's copy of 100,000 files to the clipboard, timed by the full
   workflow's Mac job (the user's choice): 6.0 s on the window's thread,
-  1.8 s with their URLs promised (2026-12-13, STATUS-LOG), what to do
-  ADR-062's, waiting on the user. The same runs found and fixed a Mac
+  1.8 s with their URLs promised (2026-12-13, STATUS-LOG); promised
+  since, Skwir pasting its own copy from what it copied (gpui 0105,
+  ADR-062, 9; the user's choice), not yet run on the runner. The same runs found and fixed a Mac
   folder left unwatched once it moved, Windows' access list never read,
   and a Mac clipboard name decomposed; the runners' tests built 13 Mac
   cells and 1 of Windows'.
@@ -1886,9 +1887,13 @@ remove (ADR-165); Trash follows any path's links (ADR-083). Left:
   window's thread: 6.0 s on GitHub's Mac runner, most of it putting the
   items on the pasteboard (4.99 s); promised, each URL given as a reader
   asks, 1.8 s, the cost moved to another application's paste, not
-  measured; Skwir's own paste reads them back in 1.5 s (2026-12-13). What
-  to do waits on the user (ADR-062). Finder's references are followed by
-  Skwir in their volume's lane since 2026-12-12 (gpui 0103).
+  measured; Skwir's own paste reads them back in 1.5 s (2026-12-13).
+  Built that day (gpui 0105, ADR-062, 9): URLs promised, Skwir's own paste
+  from what it copied; left, the promised round trip and its timing on
+  the runner (the next full workflow), Finder pasting them, and what an
+  application pasting 100,000 holds the window for. Finder's references
+  are followed by Skwir in their volume's lane since 2026-12-12 (gpui
+  0103).
 - `~/.cache/thumbnails/xx-large`, made by 0.9.3 on a Mac and Windows,
   stays (the user's choice).
 - Recent on Windows parses its shortcuts on the shell's thread, bounded

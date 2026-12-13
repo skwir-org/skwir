@@ -264,7 +264,7 @@ How the cells were read:
 | Drag files out to other programs | built | compiled only | compiled only | gpui patches 0001, 0092, 0102 | Linux: Wayland only, X11 hands none out (silent); Windows: an OLE drag source of the files' list and their paths as text, offered to copy (0102, 2026-12-12; its source's test under Wine) |
 | Drop files from other programs | built | compiled only | compiled only | `ui/src/dnd.rs` | |
 | Promised drops (Ark, file promises, virtual files) | built | compiled only | compiled only | gpui 0093–0096; ADR-161 | Windows: the writer ran under Wine |
-| Files on the system clipboard | built | built | built | `ui/src/clipboard.rs`; gpui 0024, 0099, 0100; ADR-062 | Windows: a cut pasted ends both ways ("Paste Succeeded", 2026-12-12); gpui's round trip under Wine, which tells no other application, and on the Windows runner (2026-12-13), Explorer untried; Mac: gpui's pasteboard tests on the runner (2026-12-13), on a pasteboard of their own, names kept byte for byte (Foundation's path conversions decompose them), Finder untried; 100,000 files take 6 s to copy there, on the window's thread (ADR-062); Finder says no cut, a cut is Skwir's own |
+| Files on the system clipboard | built | built | built | `ui/src/clipboard.rs`; gpui 0024, 0099, 0100, 0105; ADR-062 | Windows: a cut pasted ends both ways ("Paste Succeeded", 2026-12-12); gpui's round trip under Wine, which tells no other application, and on the Windows runner (2026-12-13), Explorer untried; Mac: gpui's pasteboard tests on the runner (2026-12-13), on a pasteboard of their own, names kept byte for byte (Foundation's path conversions decompose them), Finder untried; 100,000 files took 6 s to copy there, on the window's thread, their URLs promised since (gpui 0105, ADR-062, 9; not yet run there); Finder says no cut, a cut is Skwir's own |
 | Screen kept awake (slideshow, film) | built | compiled only | compiled only | gpui patches 0023, 0101 | Mac: an activity of the process keeping the display on (0101, 2026-12-12) |
 | Screen reader | built | compiled only | compiled only | AccessKit in gpui | |
 | Several windows | built | compiled only | compiled only | `ui/src/finishing.rs`; ADR-122 | Mac: `macos-reveal` opens them, unchecked |
@@ -1053,8 +1053,11 @@ Left:
   long 100,000 files take, on the window's thread: 6.0 s to copy (0.09 s
   their URLs, 0.96 s their items, 4.99 s to put them on the pasteboard),
   1.5 s to read back, 1.8 s promised (each item's URL given as a reader
-  asks, the items still made at copy time). What a Mac's copy does with
-  that is ADR-062's. Virtual files
+  asks, the items still made at copy time). Since 2026-12-13 a Mac's
+  URLs are promised (gpui 0105, ADR-062, 9), and Skwir pastes its own
+  copy from what it copied, reading no URL; another application's paste
+  has the window's thread give them (that test times it, in the same
+  process; the promised round trip not yet run on the runner). Virtual files
   Explorer copies (a phone's, a file inside a zip) are not read: a paste
   says there is nothing to paste.
 - **Drag and drop**: a drag leaves the window as gpui hands it to the

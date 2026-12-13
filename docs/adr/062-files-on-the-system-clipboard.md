@@ -3,6 +3,8 @@
 Status: accepted, 2026-10-16. Built on Linux (X11 and Wayland). Amended
 2026-12-11: macOS and Windows have their part (decision 7). Amended
 2026-12-12: on Windows a cut pasted ends both ways (decision 8).
+Amended 2026-12-13: a Mac's file URLs are promised, and Skwir pastes its
+own copy from what it copied (decision 9).
 
 ## Context
 
@@ -118,6 +120,20 @@ Status: accepted, 2026-10-16. Built on Linux (X11 and Wayland). Amended
    test tells the platform's. Explorer's side is read from Microsoft's
    documentation, not tried.
 
+9. **A Mac's file URLs are promised** (amended 2026-12-13). A copy puts
+   an item for each file on the pasteboard, as before, but each says it
+   holds a `public.file-url` that a data provider gives as a reader asks
+   (gpui patch 0105), on the window's thread, where AppKit asks; the
+   first holds the paths as text at once. Skwir keeps what it copied
+   (the paths, the text, whether it was cut) while the pasteboard's
+   change count says it holds them, and its own paste, of files or of
+   text, takes them from there without asking the pasteboard, which
+   would ask the provider for each. Measured on GitHub's Mac runner
+   (2026-12-13, 100,000 files): a copy made every URL and item and put
+   them there in 6.0 s on the window's thread, most of it the
+   pasteboard taking the items (4.99 s); promised, 1.8 s; Skwir's paste
+   read them back in 1.5 s, now none.
+
 ## Consequences
 
 - gpui (patch 0024) offers files with a cut flag beside a text, reads
@@ -144,11 +160,15 @@ Status: accepted, 2026-10-16. Built on Linux (X11 and Wayland). Amended
 - Dimming another application's cut, as Nautilus does, needs the
   clipboard read on each change, which X11 tells only through XFixes: not
   done.
-- A Mac's copy makes an item a file on the window's thread: AppKit has no
-  other way to put many files on the pasteboard (`NSFilenamesPboardType`,
-  one list, is deprecated since macOS 10.14 for an item each). A data
-  provider could give each item's URL as a reader asks for it, the items
-  still made at copy time. Measured first (2026-12-12): the full
-  workflow's Mac job says how long 100,000 files take to be written and
-  read there (gpui's pasteboard test, in its summary), and whether they
-  are served lazily waits for that number.
+- A Mac's copy still makes an item a file on the window's thread (1.8 s
+  for 100,000): AppKit has no other way to put many files on the
+  pasteboard (`NSFilenamesPboardType`, one list, is deprecated since
+  macOS 10.14 for an item each), and an item must exist to be promised.
+  What a promise moves is paid when another application pastes: the
+  provider gives each URL on Skwir's window thread as that application
+  reads, the window waiting meanwhile, and AppKit asks for every URL not
+  yet given as Skwir quits normally, so that the pasteboard outlives it.
+  The full workflow's Mac job says how long the provider takes for
+  100,000 (gpui's pasteboard test, read in the same process); Finder
+  pasting promised URLs is untried (no Finder on a runner), its reading
+  as documented. A copy of a few files is as before.

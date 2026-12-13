@@ -31565,3 +31565,35 @@ and a terminal test racing its prompt.
 - **Left:** the fixes of 7ed8705a, b5033a9e and f6e18172 run on the
   runners at the next full workflow; ADR-062's choice; the timed
   promised paste, should promised items be chosen.
+
+## 2026-12-13: a Mac's file URLs promised (ADR-062 amended)
+
+The user's choice, on the runner's numbers above: a Mac's copy of
+100,000 files took 6.0 s on the window's thread, its promised items
+1.8 s.
+
+- **Built** (gpui patch 0105): each item a file says it holds a
+  `public.file-url`, which a data provider (`FileUrls`) makes from the
+  path when AppKit asks, on the window's thread; the first holds the
+  paths as text at once. The platform keeps what Skwir copied (the
+  provider, the paths, the text, whether it was cut) while the
+  pasteboard's change count is the one they were put there with, and
+  Skwir's own paste of files, or of text, takes them from there rather
+  than reading the pasteboard, which would ask the provider for each.
+- **Cost moved, not gone:** another application pasting has Skwir's
+  window give each URL as it reads; AppKit asks for those not given as
+  Skwir quits normally. The items are still made at copy time.
+- **Tests:** 0100's round trip now reads promised URLs, in the test's
+  process (a minute without an answer ends it, saying so, should AppKit
+  ask the provider on the main thread, which a test leaves idle); the
+  timing test says, beside 0100's numbers, the promised items made, put,
+  their URLs given and read back, and a text paste of them.
+- **Checked:** clippy for `aarch64-apple-darwin` of gpui_macos, its
+  tests included, in vendor/zed's workspace (`--features test-support`,
+  Zed's lints, gpui's own `approx_constant` allowed): no warning of
+  gpui_macos; the series applied again from 0099 gives `vendor/zed`;
+  `cargo fmt --all --check`. Nothing of it ran: a Mac's tests run in the
+  full workflow's Mac job.
+- **Left:** that run (the round trip and the numbers), Finder pasting
+  promised URLs, how long another application's paste of 100,000 holds
+  the window.
