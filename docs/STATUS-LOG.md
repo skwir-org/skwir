@@ -31661,3 +31661,18 @@ gone. ADR-062's decision 9 says what was tried and why it was dropped.
 Checked: gpui_macos's clippy for `aarch64-apple-darwin`, tests included,
 no warning; the series applied again gives vendor/zed; `cargo fmt --all
 --check`. Left: the next run's numbers of the test so renamed.
+
+## 2026-12-13: what a Mac's promised paste costs, measured beside
+
+Asked why another process's paste of 100,000 promised URLs did not end
+within 300 s, and whether it could: the test of another process's paste
+(`paste_from_another`, gpui 0105) now launches its application
+(`finishLaunching`) and says, beside the copy Skwir makes, how long a
+paste takes of 100 and 1,000 files promised an item a file, and how many
+URLs it was asked for (a promise slow, or never answered there); and of
+every path in one item, as the deprecated `NSFilenamesPboardType` holds
+them, written at once and promised whole, as a reader of URLs pastes
+them (one round trip for the list rather than one a file). Measured, not
+checked: Skwir's copy is unchanged until the numbers are read. Checked:
+gpui_macos's clippy for `aarch64-apple-darwin`, the test included, no
+warning; the series applied again gives vendor/zed.

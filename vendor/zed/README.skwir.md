@@ -2680,4 +2680,9 @@ pasteboard of its own and has the same program, started again, read them
 by the pasteboard's name, its main thread running AppKit's loop
 meanwhile, as an application's does; it says how long the copy and the
 paste took (`check.py gpui_macos`, which leaves `--lib` out of a run that
-names a test target).
+names a test target). Beside it, said and not checked: an item a file
+promised for 100 and 1,000 files (how long a paste takes, and how many
+URLs the program was asked for: whether a promise is slow or never
+answered there), and every path in one item, as the deprecated
+`NSFilenamesPboardType` holds them, written at once and promised whole
+(`declareTypes:owner:`), as a reader of URLs pastes them.
