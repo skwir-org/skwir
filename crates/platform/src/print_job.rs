@@ -792,10 +792,15 @@ mod tests {
     fn a_family_the_system_lacks_is_printed_in_the_files_carried() {
         let read = crate::system_fonts::system().families(&["sans-serif", "serif"]);
         let system = &*read.db;
+        // A regular face, upright and not bold, as `exact` tells them: the
+        // family carried is that one file, and a bold one first in the
+        // database's order (DejaVu Sans Bold, Arial Bold) has no regular.
         let Some((name, path)) = read.faces.iter().find_map(|&id| {
             let face = system.face(id)?;
             match &face.source {
-                fontdb::Source::File(path) if face.style == fontdb::Style::Normal => {
+                fontdb::Source::File(path)
+                    if face.style == fontdb::Style::Normal && face.weight.0 < 600 =>
+                {
                     Some((face.families.first()?.0.clone(), path.clone()))
                 }
                 _ => None,
