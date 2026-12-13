@@ -123,10 +123,9 @@ RUNS = [
                         "a_us_position_is", "ark_s_drag_enters", "fontconfig_lists"]),
 ]
 if sys.platform == "darwin":
-    # Files on a Mac's pasteboard (0100), and how long 100,000 take to be
-    # written and read on the window's thread, said in the output
-    # (`--nocapture`): whether they are served lazily waits for that number
-    # (ADR-062).
+    # Files on a Mac's pasteboard (0100), their URLs promised (0105), and
+    # how long 100,000 take to be written and read on the window's thread,
+    # eagerly and promised, said in the output (`--nocapture`, ADR-062).
     RUNS.append(("gpui_macos", [], ["pasteboard", "--nocapture"]))
 if sys.platform == "win32":
     # The clipboard (0099) and files dropped that another program writes

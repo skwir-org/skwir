@@ -1,18 +1,26 @@
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::ffi::{CStr, OsString};
 use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use objc2::{ClassType as _, Message, rc::Retained, runtime::ProtocolObject};
+use objc2::{
+    AnyThread as _, ClassType as _, DefinedClass as _, Message, define_class, msg_send,
+    rc::Retained,
+    runtime::{NSObject, ProtocolObject},
+};
 #[expect(
     deprecated,
     reason = "Preserve the existing file-copy pasteboard format"
 )]
 use objc2_app_kit::NSFilenamesPboardType;
 use objc2_app_kit::{
-    NSPasteboard, NSPasteboardItem, NSPasteboardNameFind, NSPasteboardTypeFileURL,
-    NSPasteboardTypePNG, NSPasteboardTypeString, NSPasteboardTypeTIFF, NSPasteboardWriting,
+    NSPasteboard, NSPasteboardItem, NSPasteboardItemDataProvider, NSPasteboardNameFind,
+    NSPasteboardType, NSPasteboardTypeFileURL, NSPasteboardTypePNG, NSPasteboardTypeString,
+    NSPasteboardTypeTIFF, NSPasteboardWriting,
 };
-use objc2_foundation::{NSArray, NSData, NSString, NSURL};
+use objc2_foundation::{NSArray, NSData, NSObjectProtocol, NSString, NSURL};
 use smallvec::SmallVec;
 use strum::IntoEnumIterator as _;
 #[cfg(test)]
@@ -123,13 +131,61 @@ impl Pasteboard {
 
     /// Puts `paths` on the pasteboard as Finder does, an item for each
     /// file's URL, the first with `text` too, for the applications that take
-    /// text. Returns the pasteboard's change count once it holds them.
-    pub fn write_files(&self, paths: &[PathBuf], text: &str) -> isize {
-        self.put(Self::file_items(paths, text))
+    /// text. Each URL is promised (SKWIR): an item says it has one, and
+    /// [`FileUrls`] makes it as a reader asks, so that a copy of many files
+    /// does not make and hand every URL on the main thread. Returns the
+    /// pasteboard's change count once it holds them, and the provider,
+    /// which the caller keeps while the pasteboard may hold them.
+    pub fn write_files(&self, paths: Arc<[PathBuf]>, text: &str) -> (isize, Retained<FileUrls>) {
+        let (items, provider) = Self::promised_items(paths, text);
+        (self.put(items), provider)
     }
 
-    /// An item for each of `paths`, its file URL, the first with `text`
-    /// too; an item of the text alone where none is a file's.
+    /// An item for each of `paths` that is absolute, its file URL promised
+    /// by the provider returned, the first with `text` too; an item of the
+    /// text alone where none is a file's.
+    fn promised_items(
+        paths: Arc<[PathBuf]>,
+        text: &str,
+    ) -> (
+        Vec<Retained<ProtocolObject<dyn NSPasteboardWriting>>>,
+        Retained<FileUrls>,
+    ) {
+        let provider = FileUrls::new(paths);
+        let text = NSString::from_str(text);
+        let kinds = NSArray::from_slice(&[unsafe { NSPasteboardTypeFileURL }]);
+        let by: &ProtocolObject<dyn NSPasteboardItemDataProvider> =
+            ProtocolObject::from_ref(&*provider);
+        let ivars = provider.ivars();
+        let mut items: Vec<Retained<ProtocolObject<dyn NSPasteboardWriting>>> = Vec::new();
+        {
+            let mut by_item = ivars.items.borrow_mut();
+            for (n, path) in ivars.paths.iter().enumerate() {
+                if path.as_os_str().as_bytes().first() != Some(&b'/') {
+                    continue;
+                }
+                let item = NSPasteboardItem::new();
+                if !item.setDataProvider_forTypes(by, &kinds) {
+                    continue;
+                }
+                if items.is_empty() {
+                    item.setString_forType(&text, unsafe { NSPasteboardTypeString });
+                }
+                by_item.insert(Retained::as_ptr(&item).addr(), n);
+                items.push(ProtocolObject::from_retained(item));
+            }
+        }
+        if items.is_empty() {
+            let item = NSPasteboardItem::new();
+            item.setString_forType(&text, unsafe { NSPasteboardTypeString });
+            items.push(ProtocolObject::from_retained(item));
+        }
+        (items, provider)
+    }
+
+    /// An item for each of `paths`, its file URL made at once, the first
+    /// with `text` too: how 0100 wrote them, timed beside the promised.
+    #[cfg(test)]
     fn file_items(
         paths: &[PathBuf],
         text: &str,
@@ -336,6 +392,57 @@ impl Pasteboard {
     }
 }
 
+/// What a [`FileUrls`] provider holds: the paths copied, and which of them
+/// each item it promised names, by the item's address (an item is on the
+/// pasteboard, so alive, while the provider is asked for it).
+pub struct FileUrlsIvars {
+    paths: Arc<[PathBuf]>,
+    items: RefCell<HashMap<usize, usize>>,
+}
+
+define_class!(
+    // SAFETY: `NSObject` has no subclassing requirements, and `FileUrls`
+    // does not implement `Drop`; `define_class!` manages destruction of its
+    // ivars.
+    /// SKWIR: gives an item's file URL as a reader asks for it, on the main
+    /// thread, where AppKit asks: another application pasting, or this one
+    /// reading the pasteboard. Kept by the application while the pasteboard
+    /// may hold its items; AppKit asks for what is left as the application
+    /// quits normally, so that the pasteboard outlives it.
+    #[unsafe(super(NSObject))]
+    #[ivars = FileUrlsIvars]
+    pub struct FileUrls;
+
+    unsafe impl NSObjectProtocol for FileUrls {}
+
+    unsafe impl NSPasteboardItemDataProvider for FileUrls {
+        #[unsafe(method(pasteboard:item:provideDataForType:))]
+        fn provide(
+            &self,
+            _pasteboard: Option<&NSPasteboard>,
+            item: &NSPasteboardItem,
+            kind: &NSPasteboardType,
+        ) {
+            let ivars = self.ivars();
+            let at = std::ptr::from_ref(item).addr();
+            let n = ivars.items.borrow().get(&at).copied();
+            if let Some(url) = n.and_then(|n| file_url(&ivars.paths[n])) {
+                item.setString_forType(&NSString::from_str(&url), kind);
+            }
+        }
+    }
+);
+
+impl FileUrls {
+    fn new(paths: Arc<[PathBuf]>) -> Retained<Self> {
+        let this = Self::alloc().set_ivars(FileUrlsIvars {
+            paths,
+            items: RefCell::default(),
+        });
+        unsafe { msg_send![super(this), init] }
+    }
+}
+
 impl From<ImageFormat> for UTType {
     fn from(value: ImageFormat) -> Self {
         match value {
@@ -482,9 +589,6 @@ mod tests {
     use objc2::rc::autoreleasepool;
 
     use super::*;
-    use objc2::{AnyThread as _, DefinedClass as _, define_class, msg_send, runtime::NSObject};
-    use objc2_app_kit::{NSPasteboardItemDataProvider, NSPasteboardType};
-    use objc2_foundation::NSObjectProtocol;
 
     #[test]
     fn test_string() {
@@ -531,10 +635,11 @@ mod tests {
             PathBuf::from("/data/l’été ✓"),
             PathBuf::from("/data/50% #1?"),
         ];
-        let count = pasteboard.write_files(&paths, "the paths");
+        let (count, _provider) = pasteboard.write_files(paths.clone().into(), "the paths");
         assert_eq!(pasteboard.change_count(), count);
+        // Their URLs promised, given by the provider as this thread reads.
         assert_eq!(
-            pasteboard.read_files(),
+            answered("the promised URLs", || pasteboard.read_files()),
             Some(ClipboardFiles {
                 paths: paths.clone(),
                 ..ClipboardFiles::default()
@@ -542,7 +647,8 @@ mod tests {
         );
         // The applications that take text read the text, and gpui's own
         // reading the paths.
-        let item = pasteboard.read().expect("the pasteboard holds them");
+        let item = answered("the promised paths", || pasteboard.read())
+            .expect("the pasteboard holds them");
         assert_eq!(item.text().as_deref(), Some("the paths"));
         assert!(item.entries.iter().any(|entry| matches!(
             entry,
@@ -585,11 +691,13 @@ mod tests {
     /// of files and by a paste of text: said, not checked (a shared runner
     /// holds no budget). A copy's time is said in its parts: each file's
     /// URL made, the items holding them made, the items put on the
-    /// pasteboard; and the same files promised, each item saying it has a
-    /// file URL that a data provider gives as a reader asks. Whether a
-    /// Mac's items are served so waits for these numbers (Skwir's ADR-062);
-    /// the full workflow's Mac job runs it (`check.py gpui_macos`). A
-    /// pasteboard of its own: the user's is not touched.
+    /// pasteboard; and the same files promised, as `write_files` puts them,
+    /// each item saying it has a file URL that [`FileUrls`] gives as a
+    /// reader asks, and read back, the provider asked for each (what
+    /// another application's paste costs the window's thread). Skwir's
+    /// ADR-062 keeps these numbers; the full workflow's Mac job runs it
+    /// (`check.py gpui_macos`). A pasteboard of its own: the user's is not
+    /// touched.
     #[test]
     fn many_files_are_timed_on_the_pasteboard() {
         const FILES: usize = 100_000;
@@ -603,13 +711,8 @@ mod tests {
             .map(|path| path.to_string_lossy())
             .collect::<Vec<_>>()
             .join("\n");
-        let (urls_made, urls) = timed(|| {
-            paths
-                .iter()
-                .filter_map(|path| file_url(path))
-                .collect::<Vec<_>>()
-        });
-        assert_eq!(urls.len(), FILES);
+        let (urls_made, urls) = timed(|| paths.iter().filter_map(|path| file_url(path)).count());
+        assert_eq!(urls, FILES);
         let (items_made, items) = timed(|| Pasteboard::file_items(&paths, &text));
         let (put, count) = timed(|| pasteboard.put(items));
         assert_eq!(pasteboard.change_count(), count);
@@ -618,33 +721,24 @@ mod tests {
         let (pasted, text_read) = timed(|| pasteboard.read().and_then(|item| item.text()));
         assert_eq!(text_read.as_deref(), Some(text.as_str()));
 
-        // Promised, never read here: a reader would ask the provider on
-        // the window's thread, which a test does not run.
-        let provider = PromisedUrls::new(urls);
-        let (promised_made, promised) = timed(|| {
-            let kinds = NSArray::from_slice(&[unsafe { NSPasteboardTypeFileURL }]);
-            let text = NSString::from_str(&text);
-            let by: &ProtocolObject<dyn NSPasteboardItemDataProvider> =
-                ProtocolObject::from_ref(&*provider);
-            let mut items = provider.ivars().items.borrow_mut();
-            (0..FILES)
-                .map(|n| {
-                    let item = NSPasteboardItem::new();
-                    assert!(item.setDataProvider_forTypes(by, &kinds));
-                    if n == 0 {
-                        item.setString_forType(&text, unsafe { NSPasteboardTypeString });
-                    }
-                    items.insert(Retained::as_ptr(&item).addr(), n);
-                    ProtocolObject::from_retained(item)
-                })
-                .collect::<Vec<Retained<ProtocolObject<dyn NSPasteboardWriting>>>>()
-        });
-        let (promised_put, _) = timed(|| pasteboard.put(promised));
+        // Promised, as `write_files` puts them: each URL made as a reader
+        // asks, here this thread, as another application's paste asks the
+        // window's thread.
+        let paths: Arc<[PathBuf]> = paths.into();
+        let (promised_made, (items, _provider)) =
+            timed(|| Pasteboard::promised_items(paths.clone(), &text));
+        let (promised_put, _) = timed(|| pasteboard.put(items));
+        let (promised_read, read_urls) =
+            timed(|| answered("the promised URLs", || pasteboard.read_urls().len()));
+        assert_eq!(read_urls, FILES);
+        let (promised_pasted, text_read) = timed(|| pasteboard.read().and_then(|item| item.text()));
+        assert_eq!(text_read.as_deref(), Some(text.as_str()));
         println!(
             "pasteboard: {FILES} files, their URLs made in {urls_made:?}, their items in \
              {items_made:?}, put on the pasteboard in {put:?}; their URLs read in {read:?}, \
              read by a text paste in {pasted:?}; promised, their items made in \
-             {promised_made:?}, put on the pasteboard in {promised_put:?}"
+             {promised_made:?}, put on the pasteboard in {promised_put:?}, their URLs given \
+             and read in {promised_read:?}, read by a text paste in {promised_pasted:?}"
         );
         pasteboard.clear();
     }
@@ -658,49 +752,24 @@ mod tests {
         })
     }
 
-    struct PromisedIvars {
-        urls: Vec<String>,
-        /// Each item's URL, by the item's address.
-        items: std::cell::RefCell<std::collections::HashMap<usize, usize>>,
-    }
-
-    define_class!(
-        // SAFETY: `NSObject` has no subclassing requirements, and
-        // `PromisedUrls` does not implement `Drop`; `define_class!` manages
-        // destruction of its ivars.
-        /// Gives an item's file URL as a reader asks for it: the timing's
-        /// data provider.
-        #[unsafe(super(NSObject))]
-        #[ivars = PromisedIvars]
-        struct PromisedUrls;
-
-        unsafe impl NSObjectProtocol for PromisedUrls {}
-
-        unsafe impl NSPasteboardItemDataProvider for PromisedUrls {
-            #[unsafe(method(pasteboard:item:provideDataForType:))]
-            fn provide(
-                &self,
-                _pasteboard: Option<&NSPasteboard>,
-                item: &NSPasteboardItem,
-                kind: &NSPasteboardType,
-            ) {
-                let ivars = self.ivars();
-                let at = std::ptr::from_ref(item).addr();
-                if let Some(&n) = ivars.items.borrow().get(&at) {
-                    item.setString_forType(&NSString::from_str(&ivars.urls[n]), kind);
-                }
+    /// `work`'s answer; the test process ended, saying `what`, should it
+    /// not answer within a minute: AppKit asking a provider on a thread
+    /// that does not run (the main thread, which a test leaves idle) would
+    /// wait for good.
+    fn answered<T>(what: &str, work: impl FnOnce() -> T) -> T {
+        let (done, finished) = std::sync::mpsc::channel::<()>();
+        let what = what.to_owned();
+        std::thread::spawn(move || {
+            if finished.recv_timeout(std::time::Duration::from_secs(60))
+                == Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+            {
+                eprintln!("{what}: no answer within a minute");
+                std::process::exit(101);
             }
-        }
-    );
-
-    impl PromisedUrls {
-        fn new(urls: Vec<String>) -> Retained<Self> {
-            let this = Self::alloc().set_ivars(PromisedIvars {
-                urls,
-                items: Default::default(),
-            });
-            unsafe { msg_send![super(this), init] }
-        }
+        });
+        let answer = work();
+        drop(done);
+        answer
     }
 
     #[test]

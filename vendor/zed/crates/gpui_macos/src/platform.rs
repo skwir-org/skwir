@@ -1,6 +1,9 @@
 use crate::{
     AppleActivity, AppleDispatcher, BoolExt, MacDisplay, MacKeyboardLayout, MacKeyboardMapper,
-    MacWindow, events::key_to_native, main_thread_marker, ns_string, pasteboard::Pasteboard,
+    MacWindow,
+    events::key_to_native,
+    main_thread_marker, ns_string,
+    pasteboard::{FileUrls, Pasteboard},
     renderer, set_active_window_cursor_style,
 };
 use anyhow::{Context as _, anyhow};
@@ -10,12 +13,12 @@ use ctor::ctor;
 use dispatch2::DispatchQueue;
 use futures::channel::oneshot;
 use gpui::{
-    Action, ActivationPolicy, ActivityGuard, AnyWindowHandle, BackgroundExecutor, ClipboardItem,
-    CursorStyle, ForegroundExecutor, GraphicalEnvironment, KeyContext, Keymap, Menu, MenuItem,
-    OsMenu, OwnedMenu, PathPromptOptions, Platform, PlatformDisplay, PlatformKeyboardLayout,
-    PlatformKeyboardMapper, PlatformTextSystem, PlatformWindow, PowerMode, Result, SystemMenuType,
-    Task, ThermalState, WindowAppearance, WindowKind, WindowParams, WindowingRequest,
-    popup::PopupNotSupportedError,
+    Action, ActivationPolicy, ActivityGuard, AnyWindowHandle, BackgroundExecutor, ClipboardEntry,
+    ClipboardItem, ClipboardString, CursorStyle, ExternalPaths, ForegroundExecutor,
+    GraphicalEnvironment, KeyContext, Keymap, Menu, MenuItem, OsMenu, OwnedMenu, PathPromptOptions,
+    Platform, PlatformDisplay, PlatformKeyboardLayout, PlatformKeyboardMapper, PlatformTextSystem,
+    PlatformWindow, PowerMode, Result, SystemMenuType, Task, ThermalState, WindowAppearance,
+    WindowKind, WindowParams, WindowingRequest, popup::PopupNotSupportedError,
 };
 use gpui_apple::{
     keychain,
@@ -181,10 +184,9 @@ pub(crate) struct MacPlatformState {
     application_created: bool,
     general_pasteboard: Pasteboard,
     find_pasteboard: Pasteboard,
-    /// The general pasteboard's change count once it held the files this
-    /// application put there, and whether they were cut, while it may still
-    /// hold them.
-    clipboard_files: Option<(isize, bool)>,
+    /// The files this application put on the general pasteboard, while it
+    /// may still hold them.
+    clipboard_files: Option<OwnFiles>,
     on_clipboard_files_gone: Option<Box<dyn FnMut()>>,
     reopen: Option<Box<dyn FnMut()>>,
     should_quit: Option<Box<dyn FnMut() -> bool>>,
@@ -208,6 +210,31 @@ pub(crate) struct MacPlatformState {
     /// Mirrors `[NSCursor setHiddenUntilMouseMoves:]` state, which AppKit doesn't expose.
     cursor_visible: Arc<AtomicBool>,
     system_notifications: crate::system_notifications::SystemNotificationState,
+}
+
+/// SKWIR: the files this application put on the general pasteboard, as it
+/// gave them, kept while the pasteboard may hold them: their URLs are given
+/// from them as readers ask (`FileUrls`), and this application's own paste
+/// takes them from here rather than asking the pasteboard, which would ask
+/// the provider for each one on the main thread.
+struct OwnFiles {
+    /// The pasteboard's change count once it held them.
+    count: isize,
+    paths: Arc<[PathBuf]>,
+    /// A Mac's pasteboard says no cut: one is this application's own.
+    cut: bool,
+    text: String,
+    _provider: Retained<FileUrls>,
+}
+
+impl MacPlatformState {
+    /// The files this application put on the general pasteboard, while it
+    /// holds them still.
+    fn own_files(&self) -> Option<&OwnFiles> {
+        self.clipboard_files
+            .as_ref()
+            .filter(|own| own.count == self.general_pasteboard.change_count())
+    }
 }
 
 /// The activation policy that stands for a windowing mode: an app is headless while it has no
@@ -1231,6 +1258,17 @@ impl Platform for MacPlatform {
 
     fn read_from_clipboard(&self) -> Option<ClipboardItem> {
         let state = self.0.lock();
+        // What this application put there, as the pasteboard would say it.
+        if let Some(own) = state.own_files() {
+            return Some(ClipboardItem {
+                entries: vec![
+                    ClipboardEntry::ExternalPaths(ExternalPaths(
+                        own.paths.iter().cloned().collect(),
+                    )),
+                    ClipboardEntry::String(ClipboardString::new(own.text.clone())),
+                ],
+            });
+        }
         state.general_pasteboard.read()
     }
 
@@ -1243,35 +1281,53 @@ impl Platform for MacPlatform {
 
     fn write_files_to_clipboard(&self, files: gpui::ClipboardFiles, text: String) {
         let mut state = self.0.lock();
-        let count = state.general_pasteboard.write_files(&files.paths, &text);
-        state.clipboard_files = Some((count, files.cut));
+        let paths: Arc<[PathBuf]> = files.paths.into();
+        let (count, provider) = state.general_pasteboard.write_files(paths.clone(), &text);
+        let before = state.clipboard_files.replace(OwnFiles {
+            count,
+            paths,
+            cut: files.cut,
+            text,
+            _provider: provider,
+        });
+        drop(state);
+        drop(before);
     }
 
     fn read_files_from_clipboard(&self) -> Task<Option<gpui::ClipboardFiles>> {
         let state = self.0.lock();
+        // What this application put there is taken as it gave it (SKWIR),
+        // its cut included: a Mac's pasteboard says none.
+        if let Some(own) = state.own_files() {
+            let (paths, cut) = (own.paths.clone(), own.cut);
+            drop(state);
+            return self.background_executor().spawn(async move {
+                (!paths.is_empty()).then(|| gpui::ClipboardFiles {
+                    paths: paths.to_vec(),
+                    cut,
+                    ..gpui::ClipboardFiles::default()
+                })
+            });
+        }
         let urls = state.general_pasteboard.read_urls();
-        let count = state.general_pasteboard.change_count();
-        // A Mac's pasteboard says no cut: one is this application's own,
-        // while the pasteboard holds what it put there.
-        let cut = state.clipboard_files == Some((count, true));
         drop(state);
         self.check_clipboard_files();
         // Off the main thread: 100,000 URLs take a while to be made paths. A
         // reference Finder wrote is handed as it is (SKWIR, 0103).
-        self.background_executor().spawn(async move {
-            let mut files = Pasteboard::files_of(urls)?;
-            files.cut = cut;
-            Some(files)
-        })
+        self.background_executor()
+            .spawn(async move { Pasteboard::files_of(urls) })
     }
 
     fn clear_clipboard_files(&self) {
         let mut state = self.0.lock();
-        if let Some((count, _)) = state.clipboard_files.take()
-            && state.general_pasteboard.change_count() == count
+        let own = state.clipboard_files.take();
+        if let Some(own) = &own
+            && state.general_pasteboard.change_count() == own.count
         {
             state.general_pasteboard.clear();
         }
+        drop(state);
+        drop(own);
     }
 
     fn on_clipboard_files_gone(&self, callback: Box<dyn FnMut()>) {
@@ -1339,15 +1395,14 @@ impl MacPlatform {
     /// at as this application comes to the front, writes or reads it.
     fn check_clipboard_files(&self) {
         let mut lock = self.0.lock();
-        let Some((count, _)) = lock.clipboard_files else {
-            return;
-        };
-        if lock.general_pasteboard.change_count() == count {
+        if lock.clipboard_files.is_none() || lock.own_files().is_some() {
             return;
         }
-        lock.clipboard_files = None;
-        if let Some(mut callback) = lock.on_clipboard_files_gone.take() {
-            drop(lock);
+        let gone = lock.clipboard_files.take();
+        let callback = lock.on_clipboard_files_gone.take();
+        drop(lock);
+        drop(gone);
+        if let Some(mut callback) = callback {
             callback();
             self.0
                 .lock()
