@@ -31597,3 +31597,23 @@ The user's choice, on the runner's numbers above: a Mac's copy of
 - **Left:** that run (the round trip and the numbers), Finder pasting
   promised URLs, how long another application's paste of 100,000 holds
   the window.
+
+## 2026-12-13: the third run on the runners
+
+Run 49095630454, on 7a98aa65: of the seven tests that failed before,
+six passed on the runners (Windows' access list, recent and pipe tests;
+the Mac's reach and bookmark tests; the print test, on the Mac and
+Linux). Two failed:
+
+- **The Mac's moved folder, then removed**, was still never said gone,
+  though watched where it went (7ed8705a): a Mac gives a removed folder
+  its last path (`F_GETPATH`), so the folder was taken as still there.
+  Where it is now is a path only while it names the folder (f2e93003).
+- **A plugin group's test on Windows** found jobs still running after
+  10 s, then held its process 15 minutes, its workers waiting on a job
+  that never ended; it passed in 6 s the run before, in 2 s three times
+  under Wine. The test now names the jobs running (79e7421f,
+  `Scheduler::running_here`): the next run says which.
+
+The disk was full during the checks (1.6 GB free): `just prune` gave
+back 53 GiB of units no build used.
