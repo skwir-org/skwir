@@ -59,10 +59,11 @@ pub fn facts_words(path: &Path) -> Vec<(skwir_core::words::Words, String)> {
 
 /// The facts of `path`, by what each is.
 fn read_facts(path: &Path) -> Vec<(Fact, String)> {
-    let Ok(names) = skwir_core::fs::xattr::list_deref(path) else {
-        return Vec::new();
-    };
-    let names: Vec<String> = names
+    // The attributes Linux keeps its lists in; none where they cannot be
+    // listed (a volume that keeps none, Windows'), which leaves the
+    // system's own list (`system_acl`) to be read.
+    let names: Vec<String> = skwir_core::fs::xattr::list_deref(path)
+        .unwrap_or_default()
         .into_iter()
         .filter_map(|n| n.into_string().ok())
         .collect();
@@ -717,6 +718,10 @@ mod tests {
         assert_eq!(capabilities(&[0, 0]), None);
     }
 
+    /// A POSIX ACL, in its attribute, read back. Unix alone: every file
+    /// of Windows has an access list of its own, which keeps no
+    /// attributes (`a_windows_file_shows_its_access_list`).
+    #[cfg(unix)]
     #[test]
     fn an_acl_set_on_a_real_file_is_read_back() {
         let base = dirs::home_dir().unwrap().join(".cache").join("skwir-tests");
