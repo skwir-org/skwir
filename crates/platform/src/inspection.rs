@@ -1274,20 +1274,9 @@ fn render_svg(
         own,
     })
 }
-/// The system's fonts, read once on the first worker that needs them: for
-/// a drawing's text, and a book's that brings no font.
-pub(crate) fn system_fonts() -> &'static std::sync::Arc<resvg::usvg::fontdb::Database> {
-    static SYSTEM: std::sync::LazyLock<std::sync::Arc<resvg::usvg::fontdb::Database>> =
-        std::sync::LazyLock::new(|| {
-            let mut db = resvg::usvg::fontdb::Database::new();
-            db.load_system_fonts();
-            std::sync::Arc::new(db)
-        });
-    &SYSTEM
-}
 /// An SVG document parsed with every reference outside itself refused, its
-/// text set in the system's fonts. Reading those is costly the first time:
-/// a drawing without text never does.
+/// text set in the system's fonts, those it names read as it asks
+/// (`system_fonts`): a drawing without text reads none.
 fn svg_tree(bytes: &[u8]) -> anyhow::Result<resvg::usvg::Tree> {
     svg_tree_styled(bytes, None)
 }
@@ -1319,7 +1308,9 @@ fn svg_tree_styled(bytes: &[u8], style_sheet: Option<&str>) -> anyhow::Result<re
     xml_depth(text)?;
     let mut options = resvg::usvg::Options::default();
     if text.windows(5).any(|window| window == b"<text") {
-        options.fontdb = std::sync::Arc::clone(system_fonts());
+        let fonts = crate::system_fonts::system();
+        options.fontdb = fonts.snapshot();
+        options.font_resolver = fonts.resolver();
     }
     options.image_href_resolver.resolve_string = Box::new(|_, _| None);
     options.style_sheet = style_sheet.map(str::to_owned);
@@ -1941,6 +1932,34 @@ mod tests {
         let plain = drawing(svg.as_bytes(), None).unwrap();
         let compressed = drawing(&gzip(svg.as_bytes()), None).unwrap();
         assert!(plain.rgba == compressed.rgba, "the same text, drawn alike");
+    }
+
+    /// A drawing's text is set in the system's fonts, read as it names
+    /// them: a generic family is the one the system's configuration
+    /// chooses.
+    #[test]
+    fn a_drawing_s_text_is_set_in_the_system_s_fonts() {
+        if crate::system_fonts::system()
+            .families(&["sans-serif"])
+            .faces
+            .is_empty()
+        {
+            eprintln!("skipped: the system has no sans-serif font");
+            return;
+        }
+        let inked = |text: &str| {
+            let svg = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="60"><text x="10" y="40" font-family="sans-serif" font-size="32">{text}</text></svg>"#
+            );
+            drawing(svg.as_bytes(), None)
+                .unwrap()
+                .rgba
+                .chunks(4)
+                .filter(|pixel| pixel[3] != 0)
+                .count()
+        };
+        assert_eq!(inked(""), 0);
+        assert!(inked("Hello") > 100, "the text drawn");
     }
 
     #[test]

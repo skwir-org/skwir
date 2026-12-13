@@ -56,13 +56,21 @@ pub struct Roles {
 
 /// The faces of `roles`' families as files, regular, bold, italic and bold
 /// italic where the family has each (a face it lacks is made up by the
-/// helper), from the system's fonts (`inspection::system_fonts`, read once
-/// a process); a family the system lacks is its generic serif face for the
-/// text, monospaced for code, else any face. And the folders the system's
-/// faces are in, the outermost of each, where the helper finds what those
-/// faces lack. Reads fontconfig's aliases (`fonts::unalias`): a worker's.
+/// helper), from the system's fonts (`system_fonts`, each family read the
+/// first time it is asked); a family the system lacks is its generic serif
+/// face for the text, monospaced for code, else any face read. And the
+/// folders the system's fonts are in, the outermost of each, where the
+/// helper finds what those faces lack. Reads fonts, and fontconfig's
+/// aliases (`fonts::unalias`): a worker's.
 pub fn faces(roles: &Roles) -> (Fonts, Vec<PathBuf>) {
-    let db = crate::inspection::system_fonts();
+    let system = crate::system_fonts::system();
+    let read = system.families(&[
+        roles.text.as_str(),
+        roles.code.as_str(),
+        "serif",
+        "monospace",
+    ]);
+    let db = &*read.db;
     // A family skwir carries that the system lacks (Skwir's own, not
     // installed) is the one its package carries, as the window writes in
     // it (ADR-118): its files, which the helper may read as it reads every
@@ -83,7 +91,7 @@ pub fn faces(roles: &Roles) -> (Fonts, Vec<PathBuf>) {
         text: of(&roles.text, fontdb::Family::Serif),
         code: of(&roles.code, fontdb::Family::Monospace),
     };
-    (fonts, folders(db))
+    (fonts, folders(&system.files()))
 }
 
 /// The faces of the families of `carried` that `roles` name and `db` lacks,
@@ -192,13 +200,12 @@ fn family(db: &fontdb::Database, name: &str, generic: fontdb::Family) -> Family 
     }
 }
 
-/// The folders the system's faces are in, the outermost only: the helper
-/// looks below each.
-fn folders(db: &fontdb::Database) -> Vec<PathBuf> {
-    let all: BTreeSet<PathBuf> = db
-        .faces()
-        .filter_map(face_of)
-        .filter_map(|face| face.path.parent().map(Path::to_path_buf))
+/// The folders `files` are in, the outermost only: the helper looks below
+/// each.
+fn folders(files: &[PathBuf]) -> Vec<PathBuf> {
+    let all: BTreeSet<PathBuf> = files
+        .iter()
+        .filter_map(|file| file.parent().map(Path::to_path_buf))
         .collect();
     // Sorted by component, a folder comes right before those below it.
     let mut kept: Vec<PathBuf> = Vec::new();
@@ -765,17 +772,13 @@ mod tests {
         None
     }
 
-    /// A family the machine has, by name, and one of its faces' names.
+    /// A family the machine has, by name.
     fn a_family() -> Option<String> {
-        let db = crate::inspection::system_fonts();
         let wanted = ["DejaVu Sans", "Noto Sans", "Liberation Sans", "Cantarell"];
-        let named = |name: &str| {
-            db.faces()
-                .any(|face| face.families.iter().any(|(family, _)| family == name))
-        };
+        let system = crate::system_fonts::system();
         let found = wanted
             .iter()
-            .find(|name| named(name))
+            .find(|name| !system.families(&[*name]).faces.is_empty())
             .map(|name| (*name).to_owned());
         if found.is_none() {
             eprintln!("skipped: none of {wanted:?} is installed");
@@ -787,12 +790,16 @@ mod tests {
     /// files its package carries, as the window draws it.
     #[test]
     fn a_family_the_system_lacks_is_printed_in_the_files_carried() {
-        let system = crate::inspection::system_fonts();
-        let Some((name, path)) = system.faces().find_map(|face| match &face.source {
-            fontdb::Source::File(path) if face.style == fontdb::Style::Normal => {
-                Some((face.families.first()?.0.clone(), path.clone()))
+        let read = crate::system_fonts::system().families(&["sans-serif", "serif"]);
+        let system = &*read.db;
+        let Some((name, path)) = read.faces.iter().find_map(|&id| {
+            let face = system.face(id)?;
+            match &face.source {
+                fontdb::Source::File(path) if face.style == fontdb::Style::Normal => {
+                    Some((face.families.first()?.0.clone(), path.clone()))
+                }
+                _ => None,
             }
-            _ => None,
         }) else {
             eprintln!("skipped: no font file on this machine");
             return;
@@ -821,18 +828,18 @@ mod tests {
 
     #[test]
     fn print_job_faces_of_a_family_the_machine_has_are_its_files() {
-        let started = std::time::Instant::now();
-        let db = crate::inspection::system_fonts();
-        eprintln!(
-            "the system's {} faces read in {:?}",
-            db.len(),
-            started.elapsed()
-        );
         let Some(name) = a_family() else { return };
+        let started = std::time::Instant::now();
         let (fonts, folders) = faces(&Roles {
             text: name.clone(),
             code: "monospace".into(),
         });
+        let db = crate::system_fonts::system().snapshot();
+        eprintln!(
+            "faces and folders in {:?}, {} faces read",
+            started.elapsed(),
+            db.len()
+        );
         let regular = fonts.text.regular.expect("its regular face");
         assert!(regular.path.is_file(), "{}", regular.path.display());
         let id = db

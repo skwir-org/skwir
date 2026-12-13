@@ -31449,3 +31449,50 @@ fontdb's scan); gpui's issue #92 measured 7.86 s after a reboot against
   thousands of fonts, a desktop session, Skwir's own reading of the
   system's fonts for drawings and books, upstream; two starts refused by
   Xvfb's display under load, not explained.
+
+## 2026-12-13: what Skwir draws reads the system's fonts as needed (ADR-002 amended)
+
+What Skwir draws itself still read every font of the system, the scan
+patch 0104 took out of gpui: the first drawing with text, book page
+without a font of its own or print job on a worker read all of them
+(`inspection::system_fonts`, fontdb's `load_system_fonts`), 375 files
+here.
+
+- **Built:** `skwir_platform::system_fonts`, one font database a process
+  that only grows, so a face read keeps its id in every later copy.
+  - `families` reads a family's files the first time it is asked, a
+    generic name as the family fontconfig's configuration chooses (the
+    database's generic families set from it).
+  - `covering` reads, once a character, the file fontconfig ranks first
+    for it in the user's language.
+  - `files` lists every font file, for a print job's fallback folders.
+  - Linux's index is fontconfig's (`system_fonts/fontconfig.rs`, the
+    binding gpui links, opened at run time). Without it, and on macOS and
+    Windows, every font is read the first time one is asked, as before.
+  - A drawing's text asks through a usvg `FontResolver`: its families,
+    and a character none read draws.
+  - A book's page reads the families its styles name (none a book brings
+    itself), and the faces chosen note the characters they lack, read
+    before the page is drawn (`Fonts::covered`). A page with fonts of its
+    own takes the system's faces it lacks (`system_fonts::add_to`).
+  - A print job reads its roles' families and the generic serif and
+    monospace.
+- **Measured:** a print job's faces and folders, warm, 13 ms with 22
+  faces read (the test's `faces and folders`), where the first job read
+  every font.
+- **Checked:**
+  - clippy of skwir-platform, all targets;
+  - nextest of skwir-platform and the print, books and shrink plugins,
+    827 passed. The new tests:
+    - a stand-in index over two fonts written to a folder: each family
+      and character asked once, ids kept, a book's database taking the
+      system's faces once;
+    - a drawing reading the family it names and the file for a character
+      it lacks;
+    - fontconfig's index over a configuration of its own (a family's
+      files, a character's file, none for U+10FFFD, every file);
+    - a drawing's text inked in the machine's sans-serif;
+  - `cargo fmt --all --check`; `notices.py --check`.
+- **Left:** clippy for Windows and macOS, with the checks before the next
+  release (as the user asked); no real window opened on a drawing or a
+  book (their tests draw them).

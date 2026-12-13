@@ -127,6 +127,7 @@ pub mod shell_environment;
 #[cfg(any(windows, test))]
 mod shell_link;
 pub mod shrink_job;
+mod system_fonts;
 pub mod system_icons;
 #[cfg(any(windows, target_os = "macos", test))]
 pub mod system_index;

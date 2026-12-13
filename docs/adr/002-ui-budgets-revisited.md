@@ -183,3 +183,16 @@ What cold fonts cost, 187 and 208 ms here (cold less warm), is down to 12 ms
 or less; warm starts are unchanged with the 375 files the scan read here.
 Fontconfig's own caches (202 files, 3.5 MiB) were not dropped, as a boot
 would. The budgets are unchanged.
+
+What Skwir draws itself reads the system's fonts the same way since
+(`skwir_platform::system_fonts`, the same day): a drawing's text in a
+preview, a book's page, a print job's faces. Each reads the families it
+names and, for a character none of those draws, the file fontconfig ranks
+first for it, into one database a process that only grows; a generic family
+(`serif`, `monospace`) is the one the user's configuration chooses, where
+fontdb's own default was Times New Roman. Before, the first of them read
+every font on its worker, the scan above, which also gave a print job's
+helper the folders to find its fallbacks in: fontconfig's list of files
+gives them now. Where fontconfig's library does not open, and on macOS and Windows
+(fontdb's scan of their font folders), every font is read the first time one
+is asked, as before.

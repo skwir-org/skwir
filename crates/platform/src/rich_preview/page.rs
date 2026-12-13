@@ -35,7 +35,12 @@ use resvg::{
 };
 use scraper::{ElementRef, Node};
 use skwir_core::{CancelToken, inspection::Align};
-use std::{collections::HashMap, fmt::Write, rc::Rc, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    fmt::Write,
+    rc::Rc,
+    sync::Arc,
+};
 
 /// Characters of text one page may set.
 const TEXT: usize = 100_000;
@@ -214,7 +219,7 @@ fn layout(
         Drawn {
             width,
             height,
-            fonts: page.fonts.db,
+            fonts: page.fonts.covered(),
             pictures: page.pictures,
         },
     )))
@@ -1111,16 +1116,24 @@ enum Piece {
 
 /// The fonts a page sets text in: the book's, loaded when a style first
 /// names them and renamed to the family the CSS gives them, and the
-/// system's for the rest.
+/// system's for the rest, read as the page names them
+/// (`system_fonts`).
 struct Fonts {
     /// The system's, shared, made a page's own only when the page brings
     /// fonts of its own (`load`): copied for every page drawn, the whole
     /// list of the system's faces was.
     db: Arc<fontdb::Database>,
+    /// Whether `db` is the page's own: the system's faces read later are
+    /// added to it (`system_fonts::add_to`), where a shared one is
+    /// replaced by the system's newer copy.
+    own: bool,
     faces: Vec<super::style::FontFace>,
     loaded: Vec<String>,
     metrics: HashMap<fontdb::ID, Metrics>,
     chosen: HashMap<(Rc<str>, bool, bool), Option<fontdb::ID>>,
+    /// The characters the faces chosen lack, for the system's fonts that
+    /// draw them to be read before the page is drawn (`covered`).
+    lacking: HashSet<char>,
 }
 
 /// What laying text out needs of a face, in ems.
@@ -1130,10 +1143,12 @@ struct Metrics {
     descent: f32,
     gap: f32,
     units: f32,
-    advances: HashMap<char, f32>,
+    /// `None` for a character the face lacks.
+    advances: HashMap<char, Option<f32>>,
 }
 impl Metrics {
-    fn advance(&mut self, db: &fontdb::Database, face: fontdb::ID, c: char) -> f32 {
+    /// The advance of `c`, in ems; `None` where the face lacks it.
+    fn advance(&mut self, db: &fontdb::Database, face: fontdb::ID, c: char) -> Option<f32> {
         if let Some(advance) = self.advances.get(&c) {
             return *advance;
         }
@@ -1148,8 +1163,7 @@ impl Metrics {
                     font.glyph_metrics(unscaled, skrifa::instance::LocationRef::default());
                 Some(metrics.advance_width(glyph)? / units)
             })
-            .flatten()
-            .unwrap_or(0.5);
+            .flatten();
         self.advances.insert(c, advance);
         advance
     }
@@ -1159,12 +1173,50 @@ impl Fonts {
     fn new(faces: Vec<super::style::FontFace>) -> Self {
         Self {
             // The system's, for text whose book brings no font.
-            db: Arc::clone(crate::inspection::system_fonts()),
+            db: crate::system_fonts::system().snapshot(),
+            own: false,
             faces,
             loaded: Vec::new(),
             metrics: HashMap::new(),
             chosen: HashMap::new(),
+            lacking: HashSet::new(),
         }
+    }
+
+    /// The system's faces `read`, in the page's database: a shared one is
+    /// the system's newer copy, which holds every face the older did under
+    /// the same ids; one of the page's own takes those it lacks.
+    fn take(&mut self, read: &crate::system_fonts::Read) {
+        if self.own {
+            crate::system_fonts::add_to(&mut self.db, read);
+        } else {
+            self.db = Arc::clone(&read.db);
+        }
+    }
+
+    /// The system's faces of `family`, read where the book brings none of
+    /// that name: a book's own face is never mistaken for the system's.
+    fn read_family(&mut self, family: &str) {
+        if self
+            .faces
+            .iter()
+            .any(|face| face.family.eq_ignore_ascii_case(family))
+        {
+            return;
+        }
+        let read = crate::system_fonts::system().families(&[family]);
+        self.take(&read);
+    }
+
+    /// The page's fonts for drawing it, with the system's faces that draw
+    /// what the faces chosen lack.
+    fn covered(mut self) -> Arc<fontdb::Database> {
+        if !self.lacking.is_empty() {
+            let lacking: Vec<char> = self.lacking.iter().copied().collect();
+            let read = crate::system_fonts::system().covering(&lacking);
+            self.take(&read);
+        }
+        self.db
     }
 
     /// The face a style's text is set in: its first family the book or the
@@ -1187,6 +1239,7 @@ impl Fonts {
         let mut chosen = None;
         for family in style.families.iter() {
             self.load(family, resources);
+            self.read_family(family);
             let family = match family.to_ascii_lowercase().as_str() {
                 "serif" => fontdb::Family::Serif,
                 "sans-serif" | "system-ui" => fontdb::Family::SansSerif,
@@ -1205,18 +1258,31 @@ impl Fonts {
                 break;
             }
         }
+        if chosen.is_none() {
+            // The system's sans-serif, as its configuration chooses it.
+            self.read_family("sans-serif");
+        }
         let chosen = chosen.or_else(|| {
-            ["DejaVu Sans", "Liberation Sans", "Noto Sans", "Cantarell"]
-                .iter()
-                .find_map(|name| {
-                    self.db.query(&fontdb::Query {
-                        families: &[fontdb::Family::Name(name)],
-                        weight,
-                        style: slant,
-                        stretch: fontdb::Stretch::Normal,
-                    })
+            // Where no index of the system's fonts names its sans-serif
+            // (`system_fonts`), fontdb's is Arial, which few Linux systems
+            // have.
+            [
+                fontdb::Family::SansSerif,
+                fontdb::Family::Name("DejaVu Sans"),
+                fontdb::Family::Name("Liberation Sans"),
+                fontdb::Family::Name("Noto Sans"),
+                fontdb::Family::Name("Cantarell"),
+            ]
+            .iter()
+            .find_map(|family| {
+                self.db.query(&fontdb::Query {
+                    families: std::slice::from_ref(family),
+                    weight,
+                    style: slant,
+                    stretch: fontdb::Stretch::Normal,
                 })
-                .or_else(|| self.db.faces().next().map(|face| face.id))
+            })
+            .or_else(|| self.db.faces().next().map(|face| face.id))
         });
         self.chosen.insert((key, style.bold, style.italic), chosen);
         chosen
@@ -1242,6 +1308,7 @@ impl Fonts {
             let Some(bytes) = face.src.iter().find_map(|src| resources.file(src)) else {
                 continue;
             };
+            self.own = true;
             let db = Arc::make_mut(&mut self.db);
             let ids = db.load_font_source(fontdb::Source::Binary(Arc::new(bytes)));
             for id in ids {
@@ -1265,13 +1332,21 @@ impl Fonts {
         }
     }
 
-    /// The advance of `c` in `face`, in ems.
+    /// The advance of `c` in `face`, in ems: half an em where the face
+    /// lacks it, which the system's face that draws it is read for.
     fn advance(&mut self, face: fontdb::ID, c: char) -> f32 {
         self.metrics(face);
         let db = &self.db;
-        self.metrics
+        let advance = self
+            .metrics
             .get_mut(&face)
-            .map_or(0.5, |metrics| metrics.advance(db, face, c))
+            .and_then(|metrics| metrics.advance(db, face, c));
+        advance.unwrap_or_else(|| {
+            if !c.is_whitespace() && !c.is_control() {
+                self.lacking.insert(c);
+            }
+            0.5
+        })
     }
 
     fn metrics(&mut self, face: fontdb::ID) -> &mut Metrics {

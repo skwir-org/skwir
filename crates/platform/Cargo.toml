@@ -173,6 +173,10 @@ async-io = "2"
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 x11rb = { version = "0.13", features = ["screensaver"] }
+# The system's fonts as fontconfig's index names them, read as they are
+# needed (`system_fonts`): the binding gpui links, its library opened at
+# run time as gpui opens it (vendored gpui's 0104).
+yeslogic-fontconfig-sys = { version = "6.0.2", features = ["dlopen"] }
 
 # The user's folders as the system names them, off Linux (ADR-035).
 [target.'cfg(not(target_os = "linux"))'.dependencies]

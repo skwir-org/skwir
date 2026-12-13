@@ -845,6 +845,12 @@ A text document is read as its structure, or laid out as pages.
     resvg's decoders.
   - Fonts and pictures come only through the caller's `Resources`. The
     provider restores an obfuscated font; an encrypted one is not read.
+  - The system's fonts, for text whose book brings none, come through
+    `system_fonts`, as a drawing's text and a print job's do: the
+    families a page names, and the font drawing a character its faces
+    lack, read before the page is drawn (`Fonts::covered`). Never
+    fontdb's scan of every font (`load_system_fonts`), which reads
+    hundreds of files where one would do.
   - In a book of pages, a page that states no size and is one picture is
     that picture; any other takes the size the first pages state.
 

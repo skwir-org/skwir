@@ -1747,6 +1747,15 @@ configuration of its own), clippy of the two crates, the patches making
 vendor/zed again. Linux alone: macOS and Windows ask Core Text and
 DirectWrite, which keep their own index of the system's fonts.
 
+What Skwir draws itself reads them the same way since
+(`skwir_platform::system_fonts`, the same day): a drawing's text, a
+book's page and a print job's faces read the families they name and the
+font fontconfig ranks first for a character none of those draws, into
+one database a process that only grows; a generic family is the one the
+user's configuration chooses. Before, the first of them read every
+font. macOS, Windows, and a Linux without fontconfig's library read
+every font the first time one is asked, as before.
+
 ## What is left
 
 Gathered on 2026-10-20 from the notes of this plan and of
@@ -1822,10 +1831,7 @@ Left, in the order the user approved:
 2026-12-13, issue #43). Left: idle memory with it (`just idle-pss`,
 owed before the next tag); not tried where thousands of fonts are
 installed (the reporter's machine), nor in a desktop session (Xvfb
-alone); Skwir's own reading of the system's fonts, for a drawing's text
-and a book's that brings none (`inspection::system_fonts`, on a
-worker), still reads every font; the patch offered upstream (gpui's
-issue #92). Two starts of about forty, under a load average of 25,
+alone); the patch offered upstream (gpui's issue #92). Two starts of about forty, under a load average of 25,
 were refused by Xvfb's display (x11rb's "Unknown connection error"),
 none of 112 later with either build: not explained.
 

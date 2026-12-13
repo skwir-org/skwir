@@ -10008,6 +10008,7 @@ dependencies = [
  "windows-sys 0.61.2",
  "x11rb",
  "xdg-mime",
+ "yeslogic-fontconfig-sys",
  "zbus 5.19.0",
  "zip",
 ]

@@ -969,7 +969,12 @@ Left:
 - **Free-desktop shared files**, read through `core/xdg.rs` **(c)**:
   thumbnails, trash, apps, mime, thumbnailers, icons, places; jump, tags,
   vim, geo, edit-as-buffer. Absent elsewhere, so read as nothing.
-- **Fonts**: `mupdf-worker/fonts.rs` `fc-match` **(c)**. Each system's UI
+- **Fonts**: `mupdf-worker/fonts.rs` `fc-match` **(c)**. What Skwir
+  draws itself (a drawing's text, a book's page, a print job) reads the
+  system's fonts as fontconfig's index names them
+  (`platform/system_fonts.rs`) **(c)**; a Mac and Windows read every
+  font in their font folders the first time one is asked (fontdb's
+  scan; the window asks Core Text and DirectWrite there). Each system's UI
   fonts after Inter (step J, done, never run): Helvetica Neue and Menlo on a
   Mac; Segoe UI and Cascadia Mono or Consolas on Windows. The font
   settings (ADR-073) offer every family the text system lists there:
