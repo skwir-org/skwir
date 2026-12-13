@@ -1826,9 +1826,10 @@ Left, in the order the user approved:
   their volume's lane, cancelled with the paste (ADR-062 amended);
 - a Mac's copy of 100,000 files to the clipboard, timed by the full
   workflow's Mac job (the user's choice): 6.0 s on the window's thread,
-  1.8 s with their URLs promised (2026-12-13, STATUS-LOG); promised
-  since, Skwir pasting its own copy from what it copied (gpui 0105,
-  ADR-062, 9; the user's choice), not yet run on the runner. The same runs found and fixed a Mac
+  1.7 s with their URLs promised, but another process's paste of the
+  promised ones did not end within 300 s, where made at once it took
+  10 s (2026-12-13, STATUS-LOG): made at once, the user chose, and Skwir
+  pastes its own copy from what it copied (gpui 0105, ADR-062, 9). The same runs found and fixed a Mac
   folder left unwatched once it moved, Windows' access list never read,
   and a Mac clipboard name decomposed; the runners' tests built 13 Mac
   cells and 1 of Windows'.
@@ -1884,14 +1885,11 @@ remove (ADR-165); Trash follows any path's links (ADR-083). Left:
   Windows user who chose them before 57929a1e no longer sees those
   servers. A line in the next release's notes (the user's choice).
 - A Mac's copy of 100,000 files builds every pasteboard item on the
-  window's thread: 6.0 s on GitHub's Mac runner, most of it putting the
-  items on the pasteboard (4.99 s); promised, each URL given as a reader
-  asks, 1.8 s, the cost moved to another application's paste, not
-  measured; Skwir's own paste reads them back in 1.5 s (2026-12-13).
-  Built that day (gpui 0105, ADR-062, 9): URLs promised, Skwir's own paste
-  from what it copied; left, the promised round trip and its timing on
-  the runner (the next full workflow), Finder pasting them, and what an
-  application pasting 100,000 holds the window for. Finder's references
+  window's thread: 5 to 6 s on GitHub's Mac runner, most of it putting
+  the items on the pasteboard, and another process 10 s to paste them.
+  Promised URLs, tried, were not pasted within 300 s (ADR-062, 9);
+  Skwir's own paste reads none back since (gpui 0105). Left: Finder
+  pasting them, untried. Finder's references
   are followed by Skwir in their volume's lane since 2026-12-12 (gpui
   0103).
 - `~/.cache/thumbnails/xx-large`, made by 0.9.3 on a Mac and Windows,

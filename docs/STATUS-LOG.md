@@ -31639,3 +31639,25 @@ promised, each timed. Checked: clippy for `aarch64-apple-darwin` of
 gpui_macos with it, no warning; the series applied again gives
 vendor/zed. Its numbers are the next run's; what a Mac's copy does
 waits for them should a promised paste be slow.
+
+## 2026-12-13: a Mac's promised URLs dropped (ADR-062 amended)
+
+Run 49113640104, on 58d38b9d: every test of the workspace passed on both
+runners (4,736 on the Mac, 4,283 on Windows), and gpui's clipboard on
+Windows (8). On the Mac, 100,000 files: a copy made their URLs at once
+in 0.08 s, their items in 0.88 s and put them on the pasteboard in
+4.49 s; read back in 1.39 s, by a text paste in 1.46 s; promised, their
+items made in 0.51 s and put in 1.20 s. Another process pasting them
+(`promised_paste`, the copying program's main thread running AppKit's
+loop): written at once in 5.1 s, read in 10.0 s; promised, written in
+1.7 s, not pasted within 300 s.
+
+The user chose URLs made at once: a promise saved 3.4 s of a copy and
+cost another application's paste more than five minutes, the window
+answering meanwhile. Patch 0105 is now Skwir's own paste from what it
+copied, which reads no URL back (1.4 s saved), and the test of another
+process's paste (`paste_from_another`, renamed); the data provider is
+gone. ADR-062's decision 9 says what was tried and why it was dropped.
+Checked: gpui_macos's clippy for `aarch64-apple-darwin`, tests included,
+no warning; the series applied again gives vendor/zed; `cargo fmt --all
+--check`. Left: the next run's numbers of the test so renamed.

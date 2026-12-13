@@ -3,8 +3,9 @@
 Status: accepted, 2026-10-16. Built on Linux (X11 and Wayland). Amended
 2026-12-11: macOS and Windows have their part (decision 7). Amended
 2026-12-12: on Windows a cut pasted ends both ways (decision 8).
-Amended 2026-12-13: a Mac's file URLs are promised, and Skwir pastes its
-own copy from what it copied (decision 9).
+Amended 2026-12-13: Skwir pastes its own copy on a Mac from what it
+copied; a Mac's file URLs are made at once, promised ones tried and
+dropped (decision 9).
 
 ## Context
 
@@ -120,19 +121,18 @@ own copy from what it copied (decision 9).
    test tells the platform's. Explorer's side is read from Microsoft's
    documentation, not tried.
 
-9. **A Mac's file URLs are promised** (amended 2026-12-13). A copy puts
-   an item for each file on the pasteboard, as before, but each says it
-   holds a `public.file-url` that a data provider gives as a reader asks
-   (gpui patch 0105), on the window's thread, where AppKit asks; the
-   first holds the paths as text at once. Skwir keeps what it copied
-   (the paths, the text, whether it was cut) while the pasteboard's
-   change count says it holds them, and its own paste, of files or of
-   text, takes them from there without asking the pasteboard, which
-   would ask the provider for each. Measured on GitHub's Mac runner
-   (2026-12-13, 100,000 files): a copy made every URL and item and put
-   them there in 6.0 s on the window's thread, most of it the
-   pasteboard taking the items (4.99 s); promised, 1.8 s; Skwir's paste
-   read them back in 1.5 s, now none.
+9. **A Mac's own copy pasted from what was copied; URLs made at once**
+   (amended 2026-12-13). Skwir keeps what it copied (the paths, the
+   text, whether it was cut) while the pasteboard's change count says it
+   holds them, and its own paste, of files or of text, takes them from
+   there, reading no URL back (gpui patch 0105). A copy makes every
+   file's URL and item at once, as Finder does. Promising each URL
+   instead, a data provider giving it as a reader asks, was built and
+   measured on GitHub's Mac runner (2026-12-13, 100,000 files): the copy
+   took 1.7 s rather than 5.1 s, but another process's paste did not end
+   within 300 s, where made at once it read them in 10 s; the window
+   would have answered for each meanwhile. The user chose to make them
+   at once. Skwir's own paste read them back in 1.4 s, now none.
 
 ## Consequences
 
@@ -160,17 +160,12 @@ own copy from what it copied (decision 9).
 - Dimming another application's cut, as Nautilus does, needs the
   clipboard read on each change, which X11 tells only through XFixes: not
   done.
-- A Mac's copy still makes an item a file on the window's thread (1.8 s
-  for 100,000): AppKit has no other way to put many files on the
-  pasteboard (`NSFilenamesPboardType`, one list, is deprecated since
-  macOS 10.14 for an item each), and an item must exist to be promised.
-  What a promise moves is paid when another application pastes: the
-  provider gives each URL on Skwir's window thread as that application
-  reads, the window waiting meanwhile, and AppKit asks for every URL not
-  yet given as Skwir quits normally, so that the pasteboard outlives it.
-  The full workflow's Mac job says how long another process takes to
-  paste 100,000, made at once and promised (gpui's `promised_paste`,
-  whose main thread serves the promises as an application's does);
-  read in the same process, a promise is given from a background
-  thread, a tenth of a second each. Finder pasting promised URLs is
-  untried (no Finder on a runner), its reading as documented. A copy of a few files is as before.
+- A Mac's copy makes every file's URL and item on the window's thread,
+  5 s for 100,000 on GitHub's runner, most of it the pasteboard taking
+  them: AppKit has no other way to put many files there
+  (`NSFilenamesPboardType`, one list, is deprecated since macOS 10.14
+  for an item each), and promised URLs cost another application's paste
+  more than a copy saves (decision 9). The full workflow's Mac job says
+  how long a copy takes and another process's paste of it (gpui's
+  `paste_from_another`, whose main thread runs AppKit's loop). Finder
+  pasting is untried (no Finder on a runner).
