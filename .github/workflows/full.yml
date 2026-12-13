@@ -206,6 +206,19 @@ jobs:
         # and the one macOS test of a Mac's own `._` files came after the
         # first failure of 2026-12-01's run.
         run: cargo nextest run --no-tests=pass --no-fail-fast
+      # The tests whose races these runners found (2026-12-13), run again
+      # and again, so that one green run says the race is gone: a folder
+      # moved, then removed at once (a Mac), and a group of plugins
+      # switched off (Windows, where Quick Access was read). After a
+      # failure above too.
+      - name: Races, repeated
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          cargo nextest run --no-fail-fast --stress-count 50 -p skwir-core --test listing \
+            -E 'test(=a_listing_follows_its_folder_when_it_moves_and_says_when_it_is_gone)'
+          cargo nextest run --no-fail-fast --stress-count 10 -p skwir --test plugins_toggle \
+            -E 'test(=a_group_switched_off_withdraws_its_plugins_without_a_trace)'
       # gpui's pasteboard tests on a Mac (0100, 0105), in check.py's copy
       # of vendor/zed, and how long 100,000 files take to be written and
       # read on the window's thread and pasted by another process, said in
