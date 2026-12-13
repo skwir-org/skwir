@@ -31701,3 +31701,17 @@ at once, before that watch, went untold, and a rescan took the held
 folder as there, APFS still counting its links. The folder is now
 watched where it went before it is said there, and on a Mac a held
 folder whose last path names another file, or nothing, is removed.
+
+## 2026-12-13: a headless test's places ask no desktop
+
+Run 49137469700, on 43b21181: the Mac's every test passed, the folder
+moved then removed among them; another process pasted 100,000 files in
+14.8 s. Windows' `plugins_toggle` hung again, now saying why: the places
+plugin's `places-follow` job still ran after 10 s, reading Quick Access
+through the shell's menus, which a runner's Explorer answers slowly. An
+app made by `AppConfig::ephemeral` now reads no system list of bookmarks
+(`App::system_bookmarks`, beside `index_services`): its places are the
+same whatever the machine's desktop pins, and wait on no shell. Checked:
+clippy for the three systems; the places plugin's tests and
+`plugins_toggle` on Linux, `plugins_toggle` under Wine (which has no
+Quick Access: the hang is the runner's alone, untried here).

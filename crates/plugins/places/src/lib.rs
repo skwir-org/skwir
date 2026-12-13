@@ -1503,8 +1503,11 @@ impl PlacesPlugin {
                     Watcher(held).watch_bookmarks(&app);
                 }
                 // The system's own list too (Quick Access, Finder's
-                // favorites), here on the watcher's thread.
-                skwir_platform::places::read_system_bookmarks();
+                // favorites), here on the watcher's thread; never a headless
+                // test's (`App::system_bookmarks`).
+                if app.system_bookmarks() {
+                    skwir_platform::places::read_system_bookmarks();
+                }
                 places.populate(&app);
                 true
             })
@@ -1534,7 +1537,7 @@ impl PlacesPlugin {
                     following.watch_bookmarks(&app);
                     // The system's own list of bookmarks, read here: its
                     // menus ask the shell's extensions (Quick Access).
-                    if skwir_platform::places::read_system_bookmarks() {
+                    if app.system_bookmarks() && skwir_platform::places::read_system_bookmarks() {
                         places.populate(&app);
                     }
                 }
