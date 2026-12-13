@@ -680,17 +680,8 @@ fn open_folder(
         lost: std::sync::atomic::AtomicU8::new(LISTED),
     });
     // Watched before it is listed, so nothing changed
-    // meanwhile is missed. The watcher holds the listing
-    // weakly: closing it lets go of both.
-    let weak = Arc::downgrade(&shared);
-    match watch::watch(dir, Duration::from_millis(50), &ctx.cancel, move |c| {
-        if let Some(s) = weak.upgrade() {
-            s.changed(c);
-        }
-    }) {
-        Ok(watcher) => *shared.watcher.lock() = Some(watcher),
-        Err(error) => tracing::warn!("watch unavailable: {error}"),
-    }
+    // meanwhile is missed.
+    shared.watch(dir);
     {
         let mut slot = slot.lock();
         if ctx.cancel.is_cancelled() {
@@ -1519,8 +1510,11 @@ impl Shared {
     /// The directory itself moved: find where through its descriptor, which
     /// followed it, and tell its holder, which shows it there
     /// (`ListingEvent::Moved`). A directory that is gone empties the
-    /// listing.
-    fn follow_self(&self) -> bool {
+    /// listing. Off Linux it is watched again where it went, and read again
+    /// (a rescan): a Mac's watch is of a path (`FSEvents`), Windows' of the
+    /// folder holding it too, both left where it was; inotify's follows the
+    /// folder itself.
+    fn follow_self(self: &Arc<Self>) -> bool {
         let held = match &*self.folder.read() {
             Folder::Held(held) => Some(Arc::clone(held)),
             Folder::ByPath => None,
@@ -1536,6 +1530,15 @@ impl Shared {
         let now = spelled_as(&before, now);
         if now != before {
             self.dir.write().clone_from(&now);
+            // What changed before the new watch began is read again.
+            #[cfg(not(target_os = "linux"))]
+            {
+                self.watch(&now);
+                self.changed(watch::Changes {
+                    rescan: true,
+                    ..watch::Changes::default()
+                });
+            }
             self.send(ListingEvent::Moved(now));
         }
         true
@@ -1693,6 +1696,20 @@ impl Shared {
             && Dir::open(dir)
                 .and_then(|folder| folder.identity())
                 .is_ok_and(|id| id == self.id)
+    }
+
+    /// Watch the folder at `dir`, in place of any watch before. The watcher
+    /// holds the listing weakly: closing it lets go of both.
+    fn watch(self: &Arc<Self>, dir: &Path) {
+        let weak = Arc::downgrade(self);
+        match watch::watch(dir, Duration::from_millis(50), &self.ctx.cancel, move |c| {
+            if let Some(s) = weak.upgrade() {
+                s.changed(c);
+            }
+        }) {
+            Ok(watcher) => *self.watcher.lock() = Some(watcher),
+            Err(error) => tracing::warn!("watch unavailable: {error}"),
+        }
     }
 
     /// Changes the watcher told, on its thread: handed to a worker.
