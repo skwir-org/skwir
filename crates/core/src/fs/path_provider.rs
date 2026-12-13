@@ -1526,7 +1526,8 @@ impl Shared {
         // A Mac says the last path a removed folder had (`F_GETPATH`), where
         // Linux says " (deleted)" after it: a path that names nothing now,
         // or another file, is none of this folder's (GitHub's runner,
-        // 2026-12-13: a folder moved, then removed, never said gone).
+        // 2026-12-13: a folder moved, then removed, never said gone; and
+        // `is_unlinked`).
         #[cfg(target_os = "macos")]
         let now = now.filter(|now| super::stat::id_of(now) == Some(self.id));
         let Some(now) = now else {
@@ -1535,16 +1536,17 @@ impl Shared {
         let before = self.dir();
         let now = spelled_as(&before, now);
         if now != before {
-            self.dir.write().clone_from(&now);
-            // What changed before the new watch began is read again.
+            // Watched where it went before it is said there, so that nothing
+            // done to it there once said goes untold; what changed before
+            // the new watch began is read again.
             #[cfg(not(target_os = "linux"))]
-            {
-                self.watch(&now);
-                self.changed(watch::Changes {
-                    rescan: true,
-                    ..watch::Changes::default()
-                });
-            }
+            self.watch(&now);
+            self.dir.write().clone_from(&now);
+            #[cfg(not(target_os = "linux"))]
+            self.changed(watch::Changes {
+                rescan: true,
+                ..watch::Changes::default()
+            });
             self.send(ListingEvent::Moved(now));
         }
         true
@@ -1553,9 +1555,22 @@ impl Shared {
     /// Whether the directory was removed. inotify cannot say so while we
     /// hold it open (the inode outlives its name until we close it), but a
     /// removed directory has no links left; its children's removal is the
-    /// event that brings us here.
+    /// event that brings us here. A Mac's APFS may count a removed folder's
+    /// links still: there a folder whose last path (`F_GETPATH`) names
+    /// another file now, or nothing, is removed too (GitHub's runner,
+    /// 2026-12-13: a folder moved, then removed before its new watch began,
+    /// never said gone).
     fn is_unlinked(&self, folder: &Opened) -> bool {
         match folder {
+            #[cfg(target_os = "macos")]
+            Opened::Held(held) => {
+                held.0.is_unlinked()
+                    || held
+                        .0
+                        .path_now()
+                        .is_some_and(|now| super::stat::id_of(&now) != Some(self.id))
+            }
+            #[cfg(not(target_os = "macos"))]
             Opened::Held(held) => held.0.is_unlinked(),
             // Read by its path: another folder there now is this one gone.
             Opened::Now { dir, .. } => dir.identity().is_ok_and(|id| id != self.id),
