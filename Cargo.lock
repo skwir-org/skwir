@@ -4111,6 +4111,8 @@ dependencies = [
  "wayland-protocols-wlr",
  "x11rb",
  "xkbcommon",
+ "yeslogic-fontconfig-sys",
+ "zed-font-kit",
  "zed-scap",
  "zed-xim",
 ]
@@ -4242,6 +4244,7 @@ dependencies = [
  "raw-window-handle",
  "smallvec",
  "swash",
+ "sys-locale",
  "unicode-bidi",
  "unicode-segmentation",
  "web-sys",

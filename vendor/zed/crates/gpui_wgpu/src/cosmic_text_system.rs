@@ -1,5 +1,5 @@
 use anyhow::{Context as _, Ok, Result};
-use collections::HashMap;
+use collections::{HashMap, HashSet};
 use cosmic_text::{
     Attrs, AttrsList, Ellipsize, Family, Font as CosmicTextFont,
     FontFeatures as CosmicFontFeatures, FontSystem, ShapeBuffer, ShapeLine, Stretch, Style, Weight,
@@ -14,7 +14,7 @@ use gpui::{
 use itertools::Itertools;
 use parking_lot::RwLock;
 use smallvec::SmallVec;
-use std::{borrow::Cow, ops::Range, sync::Arc};
+use std::{borrow::Cow, ops::Range, path::PathBuf, sync::Arc};
 use swash::{
     scale::{Render, ScaleContext, Source, StrikeWith},
     zeno::{Format, Vector},
@@ -22,6 +22,31 @@ use swash::{
 use unicode_segmentation::UnicodeSegmentation;
 
 pub struct CosmicTextSystem(RwLock<CosmicTextSystemState>);
+
+/// The system's fonts as an index of them lists them (fontconfig's, on
+/// Linux), answered without opening a font file. A text system given one
+/// reads a family's files once the family is asked for, and a file holding
+/// a character once no font it read has that character, rather than every
+/// font of the system as it starts (`CosmicTextSystem::with_index`).
+pub trait FontIndex: Send + Sync {
+    /// Every family the index lists, each by its first name.
+    fn families(&self) -> Vec<String>;
+    /// The files holding the faces of `family`.
+    fn files_of(&self, family: &str) -> Vec<PathBuf>;
+    /// Files whose fonts draw `characters`, for each the one fittest for
+    /// `language`; a character a file named for another draws needs no
+    /// file of its own. None for a character no font draws.
+    fn covering(&self, characters: &[char], language: &str) -> Vec<PathBuf>;
+}
+
+/// A text system's `FontIndex`, what it was asked and the files it named
+/// that are read: each is asked or read once.
+struct Indexed {
+    index: Arc<dyn FontIndex>,
+    families: HashSet<String>,
+    characters: HashSet<char>,
+    files: HashSet<PathBuf>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct FontKey {
@@ -62,6 +87,9 @@ struct CosmicTextSystemState {
     font_ids_by_family_cache: HashMap<FontKey, SmallVec<[FontId; 4]>>,
     system_font_fallback: String,
     missing_glyph_sink: Option<Arc<dyn MissingGlyphSink>>,
+    /// The system's fonts, read as they are needed; `None` where they were
+    /// all read as the text system was made, or none is.
+    indexed: Option<Indexed>,
 }
 
 struct LoadedFont {
@@ -200,23 +228,35 @@ impl CosmicTextSystem {
             .missing_glyphs(text, font_runs, missing_text_indices)
     }
 
+    /// Every font of the system read as it is made: each file opened and
+    /// parsed, on the thread that makes it. Where an index of the system's
+    /// fonts can be asked, `with_index` reads only those it needs.
     pub fn new(system_font_fallback: &str) -> Self {
         // The system's fonts, its fallbacks picked by the locale's language
         // as cosmic-text names it for Chinese characters (`han_key`).
         let (locale, db) = FontSystem::new().into_locale_and_db();
         let font_system = FontSystem::new_with_locale_and_db(han_key(&locale), db);
+        Self::with_font_system(font_system, system_font_fallback, None)
+    }
 
-        Self(RwLock::new(CosmicTextSystemState {
-            font_system,
-            scratch: ShapeBuffer::default(),
-            swash_scale_context: ScaleContext::new(),
-            pending_glyph_images: HashMap::default(),
-            loaded_fonts: Vec::new(),
-            loaded_font_ids_by_key: HashMap::default(),
-            font_ids_by_family_cache: HashMap::default(),
-            system_font_fallback: system_font_fallback.to_string(),
-            missing_glyph_sink: None,
-        }))
+    /// The system's fonts read as `index` names them, as they are needed: a
+    /// family's files once it is asked for, a font for a character none
+    /// read has once a line holds it. None is read as it is made.
+    pub fn with_index(system_font_fallback: &str, index: Arc<dyn FontIndex>) -> Self {
+        let locale = sys_locale::get_locale().unwrap_or_else(|| "en-US".to_string());
+        let mut db = cosmic_text::fontdb::Database::new();
+        // The generic families `FontSystem::new` names.
+        db.set_monospace_family("Noto Sans Mono");
+        db.set_sans_serif_family("Open Sans");
+        db.set_serif_family("DejaVu Serif");
+        let font_system = FontSystem::new_with_locale_and_db(han_key(&locale), db);
+        let indexed = Indexed {
+            index,
+            families: HashSet::default(),
+            characters: HashSet::default(),
+            files: HashSet::default(),
+        };
+        Self::with_font_system(font_system, system_font_fallback, Some(indexed))
     }
 
     pub fn new_without_system_fonts(system_font_fallback: &str) -> Self {
@@ -224,7 +264,14 @@ impl CosmicTextSystem {
             "en-US".to_string(),
             cosmic_text::fontdb::Database::new(),
         );
+        Self::with_font_system(font_system, system_font_fallback, None)
+    }
 
+    fn with_font_system(
+        font_system: FontSystem,
+        system_font_fallback: &str,
+        indexed: Option<Indexed>,
+    ) -> Self {
         Self(RwLock::new(CosmicTextSystemState {
             font_system,
             scratch: ShapeBuffer::default(),
@@ -235,6 +282,7 @@ impl CosmicTextSystem {
             font_ids_by_family_cache: HashMap::default(),
             system_font_fallback: system_font_fallback.to_string(),
             missing_glyph_sink: None,
+            indexed,
         }))
     }
 }
@@ -266,14 +314,17 @@ impl PlatformTextSystem for CosmicTextSystem {
     }
 
     fn all_font_names(&self) -> Vec<String> {
-        let mut result = self
-            .0
-            .read()
+        let state = self.0.read();
+        let mut result = state
             .font_system
             .db()
             .faces()
             .filter_map(|face| face.families.first().map(|family| family.0.clone()))
             .collect_vec();
+        // The families of the system's not read yet.
+        if let Some(indexed) = &state.indexed {
+            result.extend(indexed.index.families());
+        }
         result.sort_unstable();
         result.dedup();
         result
@@ -430,6 +481,64 @@ impl CosmicTextSystemState {
         Ok(())
     }
 
+    /// Reads the files the index lists for `family`, the first time it is
+    /// asked for.
+    fn read_family(&mut self, family: &str) {
+        let Some(indexed) = &mut self.indexed else {
+            return;
+        };
+        if !indexed.families.insert(family.to_owned()) {
+            return;
+        }
+        let files = indexed.index.files_of(family);
+        self.read_files(files);
+    }
+
+    /// For each character of `text` no glyph was found for in `lines`, and
+    /// not asked of the index before, reads the file the index names for
+    /// it. Whether a file was read: the line is to be shaped again.
+    fn read_covering(&mut self, text: &str, lines: &[cosmic_text::LayoutLine]) -> bool {
+        let Some(indexed) = &mut self.indexed else {
+            return false;
+        };
+        let missing = lines
+            .iter()
+            .flat_map(|line| &line.glyphs)
+            .filter(|glyph| glyph.glyph_id == 0)
+            .flat_map(|glyph| text.get(glyph.start..glyph.end).unwrap_or("").chars())
+            .filter(|&character| indexed.characters.insert(character))
+            .collect_vec();
+        if missing.is_empty() {
+            return false;
+        }
+        let files = indexed.index.covering(&missing, self.font_system.locale());
+        self.read_files(files)
+    }
+
+    /// Reads into the font database each of `files` not read before: their
+    /// faces become what a family is chosen among and a missing glyph is
+    /// looked for in. Whether one was.
+    fn read_files(&mut self, files: Vec<PathBuf>) -> bool {
+        let Some(indexed) = &mut self.indexed else {
+            return false;
+        };
+        let new = files
+            .into_iter()
+            .filter(|file| indexed.files.insert(file.clone()))
+            .collect_vec();
+        if new.is_empty() {
+            return false;
+        }
+        // `db_mut` forgets the faces matched for each set of attributes.
+        let db = self.font_system.db_mut();
+        for file in &new {
+            if let Err(error) = db.load_font_file(file) {
+                log::warn!("failed to read the font {}: {error}", file.display());
+            }
+        }
+        true
+    }
+
     #[profiling::function]
     fn load_family(
         &mut self,
@@ -478,7 +587,8 @@ impl CosmicTextSystemState {
             _ => Arc::from(Vec::new()),
         };
 
-        let name = gpui::font_name_with_fallbacks(name, &self.system_font_fallback);
+        let name = gpui::font_name_with_fallbacks(name, &self.system_font_fallback).to_owned();
+        self.read_family(&name);
 
         let families = self
             .font_system
@@ -906,25 +1016,12 @@ impl CosmicTextSystemState {
             offs = run_end;
         }
 
-        let line = ShapeLine::new(
-            &mut self.font_system,
-            text,
-            &attrs_list,
-            cosmic_text::Shaping::Advanced,
-            4,
-        );
-        let mut layout_lines = Vec::with_capacity(1);
-        line.layout_to_buffer(
-            &mut self.scratch,
-            f32::from(font_size),
-            None, // We do our own wrapping
-            cosmic_text::Wrap::None,
-            Ellipsize::None,
-            None,
-            &mut layout_lines,
-            None,
-            cosmic_text::Hinting::Disabled,
-        );
+        let mut layout_lines = self.shape_line(text, font_size, &attrs_list);
+        // A character no font read draws: the font the index names for it,
+        // read, and the line shaped again, once a character.
+        if self.read_covering(text, &layout_lines) {
+            layout_lines = self.shape_line(text, font_size, &attrs_list);
+        }
 
         let Some(layout) = layout_lines.first() else {
             return LineLayout {
@@ -1014,6 +1111,34 @@ impl CosmicTextSystemState {
             bidi_levels: None,
             bidi_row: Default::default(),
         }
+    }
+
+    fn shape_line(
+        &mut self,
+        text: &str,
+        font_size: Pixels,
+        attrs_list: &AttrsList,
+    ) -> Vec<cosmic_text::LayoutLine> {
+        let line = ShapeLine::new(
+            &mut self.font_system,
+            text,
+            attrs_list,
+            cosmic_text::Shaping::Advanced,
+            4,
+        );
+        let mut layout_lines = Vec::with_capacity(1);
+        line.layout_to_buffer(
+            &mut self.scratch,
+            f32::from(font_size),
+            None, // We do our own wrapping
+            cosmic_text::Wrap::None,
+            Ellipsize::None,
+            None,
+            &mut layout_lines,
+            None,
+            cosmic_text::Hinting::Disabled,
+        );
+        layout_lines
     }
 
     fn missing_glyphs(
@@ -1463,6 +1588,174 @@ mod tests {
             Cow::Borrowed(include_bytes!("../../../assets/fonts/lilex/Lilex-Bold.ttf")),
         ])?;
         assert_eq!(text_system.all_font_names(), ["IBM Plex Sans", "Lilex"]);
+        Ok(())
+    }
+
+    /// An index of fonts written to a folder of their own, saying what it
+    /// is asked.
+    struct Listed {
+        folder: std::path::PathBuf,
+        families: Vec<(&'static str, &'static str)>,
+        covers: Vec<(char, &'static str)>,
+        asked: parking_lot::Mutex<Vec<String>>,
+    }
+
+    impl Listed {
+        /// `fonts` written as the files `families` and `covers` name.
+        fn new(
+            name: &str,
+            fonts: &[(&'static str, &[u8])],
+            families: Vec<(&'static str, &'static str)>,
+            covers: Vec<(char, &'static str)>,
+        ) -> Self {
+            let folder =
+                std::env::temp_dir().join(format!("gpui-font-index-{}-{name}", std::process::id()));
+            std::fs::create_dir_all(&folder).unwrap();
+            for (file, bytes) in fonts {
+                std::fs::write(folder.join(file), bytes).unwrap();
+            }
+            Self {
+                folder,
+                families,
+                covers,
+                asked: Default::default(),
+            }
+        }
+
+        fn asked(&self) -> Vec<String> {
+            self.asked.lock().clone()
+        }
+    }
+
+    impl Drop for Listed {
+        fn drop(&mut self) {
+            std::fs::remove_dir_all(&self.folder).ok();
+        }
+    }
+
+    impl FontIndex for Listed {
+        fn families(&self) -> Vec<String> {
+            self.families
+                .iter()
+                .map(|(family, _)| family.to_string())
+                .collect()
+        }
+
+        fn files_of(&self, family: &str) -> Vec<PathBuf> {
+            self.asked.lock().push(format!("family {family}"));
+            self.families
+                .iter()
+                .filter(|(listed, _)| *listed == family)
+                .map(|(_, file)| self.folder.join(file))
+                .collect()
+        }
+
+        fn covering(&self, characters: &[char], _language: &str) -> Vec<PathBuf> {
+            self.asked.lock().push(format!(
+                "covering {}",
+                characters.iter().collect::<String>()
+            ));
+            let mut files = characters
+                .iter()
+                .filter_map(|character| self.covers.iter().find(|(c, _)| c == character))
+                .map(|(_, file)| self.folder.join(file))
+                .collect_vec();
+            files.dedup();
+            files
+        }
+    }
+
+    /// The system's fonts read from an index as they are needed: none as
+    /// the text system is made, a family's files once it is asked for, a
+    /// file drawing a character no font read draws once a line holds it,
+    /// the line shaped again with it; each asked of the index once.
+    #[test]
+    fn an_index_s_fonts_are_read_as_they_are_needed() -> Result<()> {
+        let listed = Arc::new(Listed::new(
+            "needed",
+            &[("plex.ttf", IBM_PLEX), ("lilex.ttf", LILEX)],
+            vec![("IBM Plex Sans", "plex.ttf"), ("Lilex", "lilex.ttf")],
+            vec![('\u{2500}', "lilex.ttf")],
+        ));
+        let platform = CosmicTextSystem::with_index("IBM Plex Sans", listed.clone());
+        let read = || platform.0.read().font_system.db().len();
+        assert_eq!(read(), 0, "none read as it is made");
+        assert_eq!(platform.all_font_names(), ["IBM Plex Sans", "Lilex"]);
+        assert_eq!(read(), 0, "the families listed, none read");
+
+        let plex = platform.font_id(&gpui::font("IBM Plex Sans"))?;
+        assert_eq!(listed.asked(), ["family IBM Plex Sans"]);
+        assert_eq!(read(), 1);
+        assert_eq!(platform.all_font_names(), ["IBM Plex Sans", "Lilex"]);
+
+        let layout = |text: &str| {
+            platform.layout_line(
+                text,
+                gpui::px(16.),
+                &[FontRun {
+                    len: text.len(),
+                    font_id: plex,
+                    position: Default::default(),
+                }],
+            )
+        };
+        layout("abc");
+        assert_eq!(listed.asked(), ["family IBM Plex Sans"], "drawn by Plex");
+
+        // Box drawing, which Plex lacks and Lilex draws.
+        let line = layout("a\u{2500}b");
+        assert_eq!(
+            listed.asked(),
+            ["family IBM Plex Sans", "covering \u{2500}"]
+        );
+        assert_eq!(read(), 2);
+        let glyphs = line
+            .runs
+            .iter()
+            .flat_map(|run| run.glyphs.iter().map(move |glyph| (run.font_id, glyph)))
+            .collect_vec();
+        assert_eq!(glyphs.len(), 3);
+        assert!(glyphs.iter().all(|(_, glyph)| glyph.id.0 != 0), "all drawn");
+        assert_ne!(glyphs[1].0, plex, "in the font read for it");
+
+        layout("\u{2500}\u{2500}");
+        // A character no font draws, asked once.
+        layout("\u{10fffd}");
+        layout("\u{10fffd}");
+        assert_eq!(
+            listed.asked(),
+            [
+                "family IBM Plex Sans",
+                "covering \u{2500}",
+                "covering \u{10fffd}"
+            ]
+        );
+        assert_eq!(read(), 2);
+        Ok(())
+    }
+
+    /// A family asked for again, or one the index does not list, is not
+    /// asked of it again; a language set keeps what was read.
+    #[test]
+    fn an_index_is_asked_a_family_once() -> Result<()> {
+        let listed = Arc::new(Listed::new(
+            "family",
+            &[("lilex.ttf", LILEX), ("lilex-bold.ttf", LILEX_BOLD)],
+            vec![("Lilex", "lilex.ttf"), ("Lilex", "lilex-bold.ttf")],
+            vec![],
+        ));
+        let platform = CosmicTextSystem::with_index("Lilex", listed.clone());
+        let regular = platform.font_id(&gpui::font("Lilex"))?;
+        let bold = platform.font_id(&gpui::Font {
+            weight: gpui::FontWeight::BOLD,
+            ..gpui::font("Lilex")
+        })?;
+        assert_ne!(regular, bold, "both of the family's files read");
+        assert!(platform.font_id(&gpui::font("Unlisted")).is_err());
+        assert!(platform.font_id(&gpui::font("Unlisted")).is_err());
+        assert!(platform.set_language("ja-JP"));
+        assert_eq!(platform.0.read().font_system.db().len(), 2);
+        assert_eq!(listed.asked(), ["family Lilex", "family Unlisted"]);
         Ok(())
     }
 

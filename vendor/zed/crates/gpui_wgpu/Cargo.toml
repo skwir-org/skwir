@@ -35,6 +35,9 @@ profiling.workspace = true
 raw-window-handle.workspace = true
 smallvec.workspace = true
 swash.workspace = true
+# The locale fallbacks are chosen by where the system's fonts are read as
+# needed (`CosmicTextSystem::with_index`), as `FontSystem::new` reads it.
+sys-locale.workspace = true
 unicode-bidi.workspace = true
 unicode-segmentation.workspace = true
 gpui_util.workspace = true

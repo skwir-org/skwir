@@ -118,8 +118,9 @@ RUNS = [
     # Shortcuts named on layouts whose letters are not Latin, the digit
     # row, the US positions (0076).
     # What KDE's Ark drags, entered as promised files (0094).
+    # Fontconfig's index of the fonts read as they are needed (0104).
     ("gpui_linux", [], ["clipboard", "the_space_bar_with_shift", "a_shortcut_is_named",
-                        "a_us_position_is", "ark_s_drag_enters"]),
+                        "a_us_position_is", "ark_s_drag_enters", "fontconfig_lists"]),
 ]
 if sys.platform == "darwin":
     # Files on a Mac's pasteboard (0100), and how long 100,000 take to be

@@ -155,3 +155,31 @@ loader lists, in the order Mesa's device-select layer gives (`DRI_PRIME`,
 `MESA_VK_DEVICE_SELECT`). Picking the integrated GPU would start faster on
 this machine and is not done (AGENTS.md, "No tuning for the machine it was
 measured on").
+
+### 2026-12-13: the system's fonts read as they are needed
+
+Issue #43: a window waited seconds after a boot where thousands of fonts are
+installed. gpui's Linux text system read every font of the system before the
+first window (fontdb's scan: each file opened and its tables parsed), which
+the 7 ms above measured warm. Cold, each file is read from the disk first:
+here, 375 files and 123.8 MiB before the first frame.
+
+Vendored gpui's patch 0104 reads them as fontconfig's index names them, as
+they are needed: a family's files once it is asked for, a file drawing a
+character once a line holds one no font read draws. Where fontconfig's
+library does not open, every font is read as before. One release build,
+fontconfig hidden from it (every font read) against fontconfig, five starts
+of each, cold (the font files dropped from the page cache) and warm
+alternated, Xvfb and lavapipe, NVMe, in two rounds:
+
+| First frame, median | Every font read | Read as needed |
+|---------------------|----------------:|---------------:|
+| Cold                | 304, 352 ms     | 127, 160 ms    |
+| Warm                | 117, 144 ms     | 115, 159 ms    |
+| Font files opened   | 375             | 5              |
+| Read, cold          | 123.8 MiB       | 13.7 MiB       |
+
+What cold fonts cost, 187 and 208 ms here (cold less warm), is down to 12 ms
+or less; warm starts are unchanged with the 375 files the scan read here.
+Fontconfig's own caches (202 files, 3.5 MiB) were not dropped, as a boot
+would. The budgets are unchanged.

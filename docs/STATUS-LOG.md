@@ -31402,3 +31402,50 @@ rebased under it, so the hashes this log names stay true.
 - **Left:** clippy for Windows and macOS, left as the user asked to the
   checks before the next release (the field is renamed everywhere, none
   of its old name left); no real niri or GNOME session.
+
+## 2026-12-13 (night): the system's fonts read as they are needed, issue #43 (ADR-002 amended)
+
+Issue #43: the window took seconds to open after a boot where thousands
+of fonts are installed. gpui's Linux text system read every font of the
+system on the main thread before the first window (`FontSystem::new`,
+fontdb's scan); gpui's issue #92 measured 7.86 s after a reboot against
+0.33 s warm, for 3,552 files.
+
+- **Measured first** (2026-12-12, the release build of 12-11, Xvfb and
+  lavapipe, NVMe; `~/.cache/skwir-tests/coldfonts/coldfonts.py`, which
+  drops the font files fontconfig lists from the page cache before a cold
+  start): 375 files opened and 121.5 MiB read before the first frame;
+  first frame 802 ms cold against 396 warm (medians of five, the machine
+  loaded). Fontconfig lists 936 files; the scan missed the 556 of the
+  Nix profile (fontdb takes `<dir prefix="xdg">` under `XDG_DATA_HOME`
+  alone).
+- **Built:** vendored gpui's patch 0104. `FontIndex` and
+  `CosmicTextSystem::with_index` (gpui_wgpu): no font read as the text
+  system is made; a family's files read once it is asked for; a line
+  with a character no font read draws asks the index once a character,
+  reads the file and is shaped again, what stays missing reported as
+  before; `all_font_names` lists the index's families. Linux's index is
+  fontconfig's (gpui_linux `text_system::Fontconfig`, `FcFontList` and,
+  for a character, `FcFontSort` as Pango asks), its library opened at
+  run time (`yeslogic-fontconfig-sys`'s `dlopen`, font-kit's fontconfig
+  source told so too); without it, every font read as before. The
+  packages already depend on fontconfig (deb, rpm, AUR; Nix's run path).
+- **Measured after** (2026-12-13, one release build, fontconfig hidden
+  from it against fontconfig, two rounds of five cold and five warm,
+  medians): cold 304 and 352 ms against 127 and 160; warm 117 and 144
+  against 115 and 159; 375 files and 123.8 MiB read cold against 5 (the
+  profile's Inter, DejaVu Sans Mono's four faces) and 13.7 MiB.
+  Fontconfig's caches (202 files, 3.5 MiB) stayed in the page cache.
+- **Checked:** `check.py gpui_wgpu` with and without font-kit (63 and
+  38 tests, the two new: a stand-in index over two fonts written to a
+  folder, read as needed, each family and character asked once, kept
+  through a language set); `check.py gpui_linux` (fontconfig's index
+  over a configuration of its own: families, a family's files, one file
+  for two box-drawing characters, none for U+10FFFD); clippy of the two
+  crates (upstream's golden-ratio error allowed), nothing in the changed
+  files; `cargo fmt --all --check`; `notices.py --check`; a series made
+  from vendor/patches equals vendor/zed.
+- **Left:** see PLAN's "What is left": idle memory, a machine with
+  thousands of fonts, a desktop session, Skwir's own reading of the
+  system's fonts for drawings and books, upstream; two starts refused by
+  Xvfb's display under load, not explained.

@@ -1728,6 +1728,25 @@ beside pressed: 31 selected in its folder, its menu and none beside);
 `a11y-check` with three new steps, `frames-check`; the UI's, core's and
 the grouping tests; clippy.
 
+## The system's fonts read as they are needed (ADR-002 amended, 2026-12-13)
+
+Issue #43: where thousands of fonts are installed, the window took
+seconds to open after a boot (gpui's issue #92 measured 7.86 s against
+0.33 s warm). gpui read every font of the system before its first
+window. Vendored gpui's patch 0104 reads them as fontconfig's index
+names them, as they are needed: a family's files once it is asked for,
+a file drawing a character once a line holds one no font read draws;
+where fontconfig's library does not open, every font as before. Fonts
+fontconfig is told of in `XDG_DATA_DIRS` (a Nix profile's), which the
+scan missed, are found now, in the font settings too. Measured on one
+release build (ADR-002): 375 font files and 123.8 MiB read cold before
+the first frame against 5 and 13.7 MiB; the first frame cold 304 and
+352 ms against 127 and 160, warm unchanged. Checked: `check.py
+gpui_wgpu gpui_linux` (a stand-in index, and fontconfig's over a
+configuration of its own), clippy of the two crates, the patches making
+vendor/zed again. Linux alone: macOS and Windows ask Core Text and
+DirectWrite, which keep their own index of the system's fonts.
+
 ## What is left
 
 Gathered on 2026-10-20 from the notes of this plan and of
@@ -1798,6 +1817,17 @@ Left, in the order the user approved:
   their volume's lane, cancelled with the paste (ADR-062 amended);
 - a Mac's copy of 100,000 files to the clipboard, timed by the full
   workflow's Mac job once pushed (the user's choice).
+
+**The system's fonts read as they are needed** (ADR-002 amended,
+2026-12-13, issue #43). Left: idle memory with it (`just idle-pss`,
+owed before the next tag); not tried where thousands of fonts are
+installed (the reporter's machine), nor in a desktop session (Xvfb
+alone); Skwir's own reading of the system's fonts, for a drawing's text
+and a book's that brings none (`inspection::system_fonts`, on a
+worker), still reads every font; the patch offered upstream (gpui's
+issue #92). Two starts of about forty, under a load average of 25,
+were refused by Xvfb's display (x11rb's "Unknown connection error"),
+none of 112 later with either build: not explained.
 
 **A link into a remote** (2026-12-09, issue #37; built 2026-12-12,
 ADR-083 amended). Every question a plan asks of a path by its remote

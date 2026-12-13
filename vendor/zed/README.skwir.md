@@ -142,6 +142,7 @@ carry: the script takes it from the Inter release Skwir's packages pin
 | `0101-idle-inhibit-macos` | macOS: a window that asks keeps the display on (0023), by an activity of the process (`NSActivityIdleDisplaySleepDisabled`), begun once while it asks, ended when it lets go or closes | — |
 | `0102-drag-out-windows` | Windows: files dragged out of a window go to other programs as Explorer drags them (OLE's `DoDragDrop`, their list and their paths as text, a copy offered), the drag run on the window's next turn, its own drop target telling the drag come back, said ended once dropped or given up | — |
 | `0103-clipboard-references-macos` | macOS: Finder's references to files on the pasteboard handed to the application as they are (`ClipboardFiles::references`), for it to follow in its own time; `gone` goes | — |
+| `0104-fonts-read-as-needed-linux` | Linux: the system's fonts read as fontconfig's index names them, as they are needed (a family's files once it is asked for, a file for a character once a line holds it), not all as the text system is made | — |
 
 The numbers are those of the gpui 0.2.2 series where a patch came from it.
 
@@ -2590,3 +2591,51 @@ deleted, as they are, nothing followed. Compiled only (clippy for
 `aarch64-apple-darwin`, tests included); the full workflow's Mac job runs it
 (`check.py gpui_macos`).
 
+### 0104: The system's fonts read as they are needed, Linux
+
+Upstream's Linux text system read every font of the system as it was made
+(`FontSystem::new`, fontdb's `load_system_fonts`), on the main thread before
+the first window: each file opened, mapped and its tables parsed. Warm, that
+is a few milliseconds (ADR-002: 338 files, 7 ms); after a boot, each file is
+read from the disk first. With thousands of fonts installed the window
+waited seconds (Skwir's issue #43; gpui's issue #92: 3,552 files, 7.86 s
+after a reboot against 0.33 s warm). fontdb also misses fonts fontconfig is
+told of: it takes `<dir prefix="xdg">` under `XDG_DATA_HOME` alone, never
+`XDG_DATA_DIRS` (a Nix profile's fonts).
+
+The text system can now be made over an index of the system's fonts
+(`FontIndex`, `CosmicTextSystem::with_index`), which says without opening a
+font file the families there are, the files of one, and the files drawing
+some characters. It starts with no font read. A family's files are read the
+first time it is asked for (`load_family`). A line holding a character no
+font read draws asks the index for a file drawing it, each character once
+and one file for those it draws together, reads it and shapes the line
+again; what is still missing is reported as before. `all_font_names` lists
+the index's families with those read. The locale is read as
+`FontSystem::new` reads it (`sys_locale`), the generic families named as it
+names them.
+
+On Linux the index is fontconfig's (`text_system::Fontconfig`), the one
+GTK's and Qt's applications ask, answered from the caches fontconfig keeps
+for each folder of fonts: the families and a family's files from
+`FcFontList`, a character's file from `FcFontSort` as Pango asks (the
+user's configuration and the locale's language applied; the first font in a
+format fontdb reads, TrueType or CFF, that draws it). Its library is opened
+as gpui starts (`yeslogic-fontconfig-sys`'s `dlopen`, which font-kit's
+fontconfig source is told of too, the binding being built once): where it
+does not open, or lists no font, every font is read as before.
+
+Tests: a stand-in index over two of Zed's fonts written to a folder:
+nothing read as the text system is made, the families listed unread, a
+family's files read once it is asked for, box drawing (which IBM Plex Sans
+lacks) drawn from Lilex's file once the line holding it is shaped again,
+each family and character asked once, what was read kept through a language
+set. Fontconfig's index, over a configuration of its own listing the same
+fonts: its families, a family's files, one file for two characters of box
+drawing, none for a character no font draws (`check.py gpui_linux`).
+
+Measured in Skwir's release build, fontconfig hidden from it against
+fontconfig, cold and warm (ADR-002, 2026-12-13): 375 font files opened and
+123.8 MiB read before the first frame against 5 and 13.7 MiB; the first
+frame cold 304 and 352 ms against 127 and 160 (medians of two rounds of
+five), warm unchanged.

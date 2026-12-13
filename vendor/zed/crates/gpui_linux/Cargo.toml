@@ -32,6 +32,8 @@ wayland = [
     "open",
     "gpui/wayland",
     "uuid/v5",
+    "font-kit",
+    "yeslogic-fontconfig-sys",
 ]
 x11 = [
     "dep:accesskit_unix",
@@ -45,6 +47,8 @@ x11 = [
     "filedescriptor",
     "open",
     "scap?/x11",
+    "font-kit",
+    "yeslogic-fontconfig-sys",
 ]
 screen-capture = [
     "gpui/screen-capture",
@@ -86,6 +90,13 @@ ashpd = { workspace = true, optional = true }
 filedescriptor = { version = "0.8.2", optional = true }
 open = { version = "5.2.0", optional = true }
 xkbcommon = { workspace = true, optional = true }
+
+# The system's fonts as fontconfig's index lists them, read as they are
+# needed (`text_system`), its library opened as gpui starts. font-kit,
+# which gpui_wgpu matches faces with, builds the same binding, and must be
+# told it is opened so.
+yeslogic-fontconfig-sys = { version = "6.0.2", features = ["dlopen"], optional = true }
+font-kit = { workspace = true, features = ["source-fontconfig-dlopen"], optional = true }
 
 # Screen capture
 scap = { workspace = true, optional = true }
