@@ -1,13 +1,14 @@
 //! SKWIR: how long another application takes to paste 100,000 files this
-//! one put on a pasteboard, their URLs made at once (0100) or promised
-//! (0105), said in the output (Skwir's ADR-062). A promised URL is given
-//! by this process as the other reads, on its main thread, which runs
-//! AppKit's loop meanwhile, as an application's does: a test of the
-//! library cannot, its main thread being the test harness's, and AppKit
-//! there gives a promise to a reader in the same process from a background
-//! thread, a tenth of a second each. The reader is this program again,
-//! asked to read (`read <pasteboard> <files>`). A pasteboard of its own:
-//! the user's is not touched.
+//! one put on a pasteboard (0100), said in the output (Skwir's ADR-062).
+//! The reader is this program again, asked to read (`read <pasteboard>
+//! <files>`), while this one's main thread runs AppKit's loop, as an
+//! application's does: a test of the library cannot, its main thread being
+//! the test harness's. A pasteboard of its own: the user's is not touched.
+//!
+//! It timed the same files promised too (2026-12-13, GitHub's Mac runner):
+//! put on the pasteboard in 1.7 s rather than 5.1 s, but not pasted within
+//! 300 s, where made at once they were read in 10 s. A Mac's URLs are made
+//! at once since.
 
 #[cfg(target_os = "macos")]
 fn main() {
@@ -55,30 +56,20 @@ mod macos {
 
         let pasteboard = Pasteboard::unique();
         let asked = Instant::now();
-        pasteboard.write_files_at_once(&paths, &text);
-        let at_once_written = asked.elapsed();
-        let at_once = pasted_by_another(&pasteboard);
-
-        let asked = Instant::now();
-        let (_, provider) = pasteboard.write_files(paths.into(), &text);
-        let promised_written = asked.elapsed();
-        let promised = pasted_by_another(&pasteboard);
-        drop(provider);
+        pasteboard.write_files(&paths, &text);
+        let written = asked.elapsed();
+        let pasted = pasted_by_another(&pasteboard);
         pasteboard.clear();
 
         println!(
             "pasteboard: another application pasted {FILES} files put on the pasteboard \
-             at once in {at_once_written:?}: {at_once}; promised in {promised_written:?}: \
-             {promised}"
+             in {written:?}: {pasted}"
         );
-        assert!(
-            !at_once.starts_with("not") && !promised.starts_with("not"),
-            "a paste did not end"
-        );
+        assert!(!pasted.starts_with("not"), "the paste did not end");
     }
 
     /// What another process says of pasting the files on `pasteboard`,
-    /// this one serving its promises meanwhile.
+    /// this one running AppKit's loop meanwhile.
     fn pasted_by_another(pasteboard: &Pasteboard) -> String {
         let me = std::env::current_exe().expect("this program");
         let mut reader = gpui_util::new_std_command(me)

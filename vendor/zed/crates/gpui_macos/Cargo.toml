@@ -12,11 +12,10 @@ workspace = true
 path = "src/gpui_macos.rs"
 doctest = false
 
-# SKWIR: another process pastes files this one put on a pasteboard, their
-# URLs promised or not, while this one's main thread runs AppKit's loop,
-# which serves the promises (Skwir's ADR-062).
+# SKWIR: another process pastes files this one put on a pasteboard, timed
+# (Skwir's ADR-062).
 [[test]]
-name = "promised_paste"
+name = "paste_from_another"
 harness = false
 required-features = ["test-support"]
 

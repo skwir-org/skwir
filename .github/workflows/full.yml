@@ -208,8 +208,8 @@ jobs:
         run: cargo nextest run --no-tests=pass --no-fail-fast
       # gpui's pasteboard tests on a Mac (0100, 0105), in check.py's copy
       # of vendor/zed, and how long 100,000 files take to be written and
-      # read on the window's thread, eagerly and promised, said in the
-      # step's summary (ADR-062). On
+      # read on the window's thread and pasted by another process, said in
+      # the step's summary (ADR-062). On
       # Windows, gpui's clipboard and promised files tests (0099, 0096),
       # which elsewhere run under Wine alone: a cut pasted told both ways
       # through OLE's clipboard is tried here only (ADR-062). After a

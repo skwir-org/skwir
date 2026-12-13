@@ -1,9 +1,6 @@
 use crate::{
     AppleActivity, AppleDispatcher, BoolExt, MacDisplay, MacKeyboardLayout, MacKeyboardMapper,
-    MacWindow,
-    events::key_to_native,
-    main_thread_marker, ns_string,
-    pasteboard::{FileUrls, Pasteboard},
+    MacWindow, events::key_to_native, main_thread_marker, ns_string, pasteboard::Pasteboard,
     renderer, set_active_window_cursor_style,
 };
 use anyhow::{Context as _, anyhow};
@@ -213,10 +210,9 @@ pub(crate) struct MacPlatformState {
 }
 
 /// SKWIR: the files this application put on the general pasteboard, as it
-/// gave them, kept while the pasteboard may hold them: their URLs are given
-/// from them as readers ask (`FileUrls`), and this application's own paste
-/// takes them from here rather than asking the pasteboard, which would ask
-/// the provider for each one on the main thread.
+/// gave them, kept while the pasteboard may hold them: this application's
+/// own paste takes them from here rather than reading every URL back on the
+/// main thread (1.4 s for 100,000 on GitHub's Mac runner).
 struct OwnFiles {
     /// The pasteboard's change count once it held them.
     count: isize,
@@ -224,7 +220,6 @@ struct OwnFiles {
     /// A Mac's pasteboard says no cut: one is this application's own.
     cut: bool,
     text: String,
-    _provider: Retained<FileUrls>,
 }
 
 impl MacPlatformState {
@@ -1282,13 +1277,12 @@ impl Platform for MacPlatform {
     fn write_files_to_clipboard(&self, files: gpui::ClipboardFiles, text: String) {
         let mut state = self.0.lock();
         let paths: Arc<[PathBuf]> = files.paths.into();
-        let (count, provider) = state.general_pasteboard.write_files(paths.clone(), &text);
+        let count = state.general_pasteboard.write_files(&paths, &text);
         let before = state.clipboard_files.replace(OwnFiles {
             count,
             paths,
             cut: files.cut,
             text,
-            _provider: provider,
         });
         drop(state);
         drop(before);

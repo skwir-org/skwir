@@ -123,14 +123,14 @@ RUNS = [
                         "a_us_position_is", "ark_s_drag_enters", "fontconfig_lists"]),
 ]
 if sys.platform == "darwin":
-    # Files on a Mac's pasteboard (0100), their URLs promised (0105), and
-    # how long 100,000 take to be written and read on the window's thread,
-    # eagerly and promised, said in the output (`--nocapture`, ADR-062).
+    # Files on a Mac's pasteboard (0100), and how long 100,000 take to be
+    # written and read on the window's thread, said in the output
+    # (`--nocapture`, ADR-062).
     RUNS.append(("gpui_macos", [], ["pasteboard", "--nocapture"]))
-    # Another application pasting 100,000 of them, made at once or
-    # promised, this process's main thread serving the promises: a test of
-    # its own, whose main thread runs AppKit's loop (0105, ADR-062).
-    RUNS.append(("gpui_macos", ["--features", "test-support", "--test", "promised_paste"], []))
+    # Another application pasting 100,000 of them: a test of its own,
+    # whose main thread runs AppKit's loop as an application's does (0105,
+    # ADR-062).
+    RUNS.append(("gpui_macos", ["--features", "test-support", "--test", "paste_from_another"], []))
 if sys.platform == "win32":
     # The clipboard (0099) and files dropped that another program writes
     # (0096) on a real Windows: under Wine, OLE's clipboard tells no other

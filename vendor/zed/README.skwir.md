@@ -142,7 +142,7 @@ carry: the script takes it from the Inter release Skwir's packages pin
 | `0101-idle-inhibit-macos` | macOS: a window that asks keeps the display on (0023), by an activity of the process (`NSActivityIdleDisplaySleepDisabled`), begun once while it asks, ended when it lets go or closes | — |
 | `0102-drag-out-windows` | Windows: files dragged out of a window go to other programs as Explorer drags them (OLE's `DoDragDrop`, their list and their paths as text, a copy offered), the drag run on the window's next turn, its own drop target telling the drag come back, said ended once dropped or given up | — |
 | `0103-clipboard-references-macos` | macOS: Finder's references to files on the pasteboard handed to the application as they are (`ClipboardFiles::references`), for it to follow in its own time; `gone` goes | — |
-| `0105-clipboard-files-promised-macos` | macOS: each file's URL on the pasteboard promised, given by a data provider as a reader asks; the application's own paste takes what it copied, kept while the change count is its, without asking the pasteboard | — |
+| `0105-clipboard-own-files-macos` | macOS: the application's own paste takes the files it put on the pasteboard (and their text, and whether cut) from what it kept while the change count is its, reading no URL back; another process's paste of 100,000 timed (`paste_from_another`) | — |
 | `0104-fonts-read-as-needed-linux` | Linux: the system's fonts read as fontconfig's index names them, as they are needed (a family's files once it is asked for, a file for a character once a line holds it), not all as the text system is made | — |
 
 The numbers are those of the gpui 0.2.2 series where a patch came from it.
@@ -2513,8 +2513,8 @@ Microsoft's documentation.
 Each file is an item, made on the main thread as it is copied: AppKit
 has no way to say many files without an item each (`NSFilenamesPboardType`,
 one list, is deprecated since macOS 10.14 for "multiple pasteboard items").
-Since 0105 each item's URL is promised, given by a data provider as a
-reader asks; the items themselves are still made at copy time.
+Each URL promised instead, given by a data provider as a reader asks,
+was tried (2026-12-13) and dropped: see 0105.
 
 A name comes back as it was given. Foundation's conversions between a
 path and a file URL (`NSURL::from_file_path`, `to_file_path`) go through
@@ -2528,7 +2528,7 @@ own and read them back, with the text and gpui's own reading of the
 paths, then empty it; take names composed, decomposed and not UTF-8 to
 their URLs and back, byte for byte, and read other applications' URLs; read a URL that is no file as one; hand two
 references as they are, one to a file since deleted (0103);
-and time 100,000 files written, in their parts and promised, their URLs
+and time 100,000 files written, in their parts, their URLs
 read and a text paste's read, saying the times (not checked: a shared runner holds no budget). The full
 workflow's Mac job runs them (`check.py gpui_macos`, on a Mac alone) and
 puts the times in its summary; here they are compiled only (clippy for
@@ -2650,44 +2650,34 @@ fontconfig, cold and warm (ADR-002, 2026-12-13): 375 font files opened and
 frame cold 304 and 352 ms against 127 and 160 (medians of two rounds of
 five), warm unchanged.
 
-### 0105: A Mac's file URLs promised, macOS
+### 0105: The application's own paste from what it copied, macOS
 
-0100 made every file's URL and put it on the pasteboard as the files were
-copied, on the main thread: on GitHub's `macos-latest` runner (2026-12-13),
-100,000 files took 6.0 s, their URLs made in 0.09 s, their items in 0.96 s
-and the pasteboard taking them in 4.99 s; reading them back, 1.5 s.
+0100 read every URL back from the pasteboard when the application pasted
+what it had copied itself: on GitHub's `macos-latest` runner (2026-12-13),
+100,000 files took 1.4 s there, on the main thread.
 
-- **Written:** each item says it holds a `public.file-url` that a data
-  provider gives (`FileUrls`, `setDataProvider:forTypes:`), the first with
-  the text at once. The provider holds the paths copied and, for each item,
-  which of them it names (by the item's address: an item on the pasteboard
-  is alive while it is asked for), and makes a URL as 0100 made it
-  (`file_url`) when AppKit asks, on the main thread: another application
-  pasting, or this one reading the pasteboard. The same files took 1.8 s
-  so on that runner (0.54 s their items, 1.26 s put).
-- **Kept** (`OwnFiles`): the provider, the paths, the text and whether they
-  were cut, while the change count is the one they were put there with;
-  let go once it moved (looked at as 0100 looks), when the application
-  empties the clipboard or copies again.
+- **Kept** (`OwnFiles`): the paths, the text and whether they were cut,
+  while the change count is the one they were put there with; let go once
+  it moved (looked at as 0100 looks), when the application empties the
+  clipboard or copies again.
 - **Read by the application itself** from what it kept, files and text
-  alike, while the change count is its: reading the pasteboard would ask
-  the provider for every URL on the main thread. A cut is still the
-  application's own.
+  alike, while the change count is its. A cut is still the application's
+  own.
 
-What a promise moves is paid when another application pastes: the
-provider answers on the main thread as that application reads, the
-application waiting meanwhile; AppKit asks for every URL not yet given as
-the application quits normally, so that the pasteboard outlives it.
+**Promised URLs, tried and dropped.** Each item may say it holds a
+`public.file-url` that a data provider (`setDataProvider:forTypes:`) gives
+as a reader asks, so that a copy does not make and hand every URL at once.
+Built, it put 100,000 files on that runner's pasteboard in 1.7 s rather
+than 5.1 s; but another process pasting them did not end within 300 s,
+where made at once it read them in 10 s, the copying application's main
+thread answering for each meanwhile; and a promise read in the same
+process is given from a background thread, AppKit warning, a tenth of a
+second each. Skwir's ADR-062 chose URLs made at once.
 
-Tests: the round trip of 0100 through promised URLs, read in the test's
-own process (a minute without an answer ends the test process, saying
-so); the timing test says, beside 0100's numbers, the promised items made
-and put on the pasteboard. A promise read in the same process is given
-from a background thread, AppKit warning, a tenth of a second each
-(GitHub's runner, 2026-12-13): 100,000 never ended. So another
-application's paste is timed by a test of its own (`promised_paste`,
-`harness = false`, `--features test-support`, which shows `Pasteboard`):
-its main thread runs AppKit's loop, serving the promises, while the same
-program, started again to read the pasteboard by its name, reads 100,000
-URLs, made at once and then promised (`check.py gpui_macos`). Finder
-pasting promised URLs is untried.
+Tests: `paste_from_another` (`harness = false`, `--features
+test-support`, which shows `Pasteboard`) puts 100,000 files on a
+pasteboard of its own and has the same program, started again, read them
+by the pasteboard's name, its main thread running AppKit's loop
+meanwhile, as an application's does; it says how long the copy and the
+paste took (`check.py gpui_macos`, which leaves `--lib` out of a run that
+names a test target).
