@@ -31496,3 +31496,72 @@ here.
 - **Left:** clippy for Windows and macOS, with the checks before the next
   release (as the user asked); no real window opened on a drawing or a
   book (their tests draw them).
+
+## 2026-12-13: what GitHub's Mac and Windows runners found
+
+The full workflow ran on the night's commits by hand, twice: 49045631949
+on 27525897 and 49082777997 on dbd150b1. Before it, the 12-11 night's
+run (on 308e310c) had stopped on three findings: Open With's race on
+Windows (fixed 12-11, b289bd3d, not yet pushed then), a yanked crate
+and a terminal test racing its prompt.
+
+- **Fixed before the runs:** the terminal test waits for the prompt
+  (eb98dd20); `owned_ttf_parser` 0.25.1, yanked, went to 0.25.3
+  (d48737c5), which made a field ab_glyph 0.2.32 reads private: no
+  runner built (49045631949), and ab_glyph went to 0.2.33 (ce138c11).
+  `cargo deny` reads the lock file and builds nothing, so the math
+  worker is built with such an update since.
+- **The Mac's clipboard** (gpui 0100): a name came back decomposed
+  (`l’été` as `l’e\u{301}te\u{301}`), objc2's `from_file_path` and
+  `to_file_path` going through Foundation's file system representation.
+  The URL's text is written and read byte for byte now (e5b366af),
+  passed on the Mac runner. The time of a copy is said in its parts
+  (dbd150b1). On `macos-latest`, 100,000 files, all on the window's
+  thread:
+  - their URLs made in 0.09 s, their items in 0.96 s, put on the
+    pasteboard in 4.99 s: 6.0 s a copy;
+  - promised (a data provider gives each URL as a reader asks, the
+    items still made), 0.54 s and 1.26 s: 1.8 s, the cost moved to the
+    paste of another application, which this does not measure;
+  - read back by Skwir's paste in 1.53 s, as text in 1.55 s.
+  What a Mac's copy does with that is ADR-062's, the user's to choose.
+- **Windows' clipboard** (gpui 0099): its 8 tests passed on a real
+  Windows, telling another application a cut was pasted included,
+  which Wine cannot.
+- **The workspace's tests**, on both runners for the first time since
+  12-11 (the lint stopped them in between): 4,732 passed on the Mac and
+  4 failed, 4,281 passed on Windows and 3 failed, and one failed on
+  Linux too:
+  - a folder that moved while shown, then removed, was never said gone
+    on a Mac: a Mac's watch is of a path, left on the old one; Windows'
+    second watch, of the folder holding it, too. Off Linux a folder
+    found moved is watched again where it went, then read again
+    (7ed8705a); not run on a Mac since;
+  - Windows' access list was never read: `read_facts` read the system's
+    list only once the file's attributes were listed, which Windows
+    refuses always (b5033a9e), Wine's run stopping before its check;
+  - four tests held to the runners (f6e18172): APFS's `/` names
+    another device to a stat than to `statfs`, so the reach test asks
+    devfs; a Mac's bookmark says Finder's sidebar is left as it is; the
+    runner's temporary folder is named by its short name (`RUNNER~1`);
+    SDDL writes the runner's user (the machine's Administrator) `LA`;
+  - a printed family's test took a bold face first (skwir-51's,
+    ebfe7795).
+- **PORTING:** the cells whose tests exercise the system's own code on
+  the runners are built: owners and groups, the Trash place's list, its
+  restore and emptying, Recent (Spotlight's query, whatever it held),
+  zoxide's stand-in, Run, DjVu, search by meaning and its packs, similar
+  pictures and the clipboard on a Mac, the moved folder on both. A
+  subagent read every compiled-only cell against the two runs' passed
+  tests; its proposals were read here against the tests before they were
+  taken. Compiled only: 79 on a Mac (was 92), 57 on Windows (was 58).
+- **Checked:** for each fix, `cargo fmt --all --check` and clippy for
+  Linux, Windows and macOS (gpui_macos's, tests included, for
+  `aarch64-apple-darwin`); the Linux tests of core's listing, watcher
+  and folder provider, places, access and recent; under Wine, access,
+  recent and the Windows module (18) and core's listing tests (28); the
+  URL conversions built alone on Linux; the gpui patch series applied
+  again from 0099 gives `vendor/zed`.
+- **Left:** the fixes of 7ed8705a, b5033a9e and f6e18172 run on the
+  runners at the next full workflow; ADR-062's choice; the timed
+  promised paste, should promised items be chosen.

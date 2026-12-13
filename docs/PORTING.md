@@ -76,11 +76,11 @@ How the cells were read:
 | List a folder, identity and stat | built | built | built | `core/fs/dir.rs`, `fs/stat.rs`, `fs/win.rs`; ADR-036 | Windows: runner and Wine; 128-bit IDs (ReFS) never met |
 | Folders watched for changes | built | built | built | `core/fs/watch.rs` | inotify, FSEvents, `ReadDirectoryChangesW` |
 | A rename seen as a rename (row and selection follow) | built | built | built | `watch.rs` `RENAME_PARTNER`, `Dir::path_of` | Mac: pairing first ran in the 11th run |
-| A folder moved while shown is followed | built | compiled only | compiled only | `watch.rs` (`IN_MOVE_SELF`; FSEvents' root watch; the folder holding it, Windows) | Mac and Windows find where it went by its handle (`F_GETPATH`, `GetFinalPathNameByHandleW`), 2026-12-12; under Wine, which keeps a held folder at its old path, the tests stop after the rename |
+| A folder moved while shown is followed | built | built | built | `watch.rs` (`IN_MOVE_SELF`; FSEvents' root watch; the folder holding it, Windows); `path_provider.rs` `follow_self` | Mac and Windows find where it went by its handle (`F_GETPATH`, `GetFinalPathNameByHandleW`), 2026-12-12, on their runners 2026-12-13; there it is watched again where it went, then read again, their watches being of paths (2026-12-13: a Mac's left at its old path said nothing of it removed after, on the runner; not run there since); under Wine, which keeps a held folder at its old path, the tests stop after the rename |
 | Hidden files (by name; by the system's mark) | built | compiled only | built | `fs/stat.rs`, `entry.rs` | Mac: no test sets `UF_HIDDEN`; Windows: `a_file_windows_hides_is_hidden` |
 | Created (birth) date | built | compiled only | compiled only | `fs/stat.rs` | no test reads it off Linux |
 | A file being written is marked | built | compiled only | compiled only | `watch.rs` `WRITTEN_WINDOW`; `core/tests/written.rs` | tests are Linux's; told by writes there, not the close |
-| Owners and groups | built | compiled only | not yet | `platform/users.rs` | Mac: named by Directory Services' local node (`dscl`, 2026-12-11), its test for the Mac job; Windows: Properties omits the rows (SIDs) |
+| Owners and groups | built | built | not yet | `platform/users.rs` | Mac: named by Directory Services' local node (`dscl`, 2026-12-11), `a_macs_own_account_is_named` on the runner (2026-12-13); Windows: Properties omits the rows (SIDs) |
 | Permissions shown and changed | built | built | not yet | `core/op/access.rs`; ADR-058 | Windows: read-only attribute for agents only; Properties offers none |
 | Access lists, capabilities, SELinux in Properties | built | compiled only | built | `platform/access.rs` | Mac: its ACL as `ls -le` says it (`acl_to_text`); Windows: each entry as Explorer's Security tab says it (Full control, Modify, Read & execute…), inherited ones apart |
 | Disk usage (Usage) | built | built | not yet | `plugins/usage` | "Disk usage is not available on Windows yet" |
@@ -116,9 +116,9 @@ How the cells were read:
 | --- | --- | --- | --- | --- | --- |
 | Move to Trash | built | built | built | `op/sys.rs` `trash_item` | Mac: `trashItemAtURL` on the runner; Windows: the shell on the runner (Wine's trashes nothing) |
 | Undo a trashing | built | built | built | `op` `Restore`, `records.rs` | Windows: the runner found and checked the `$I` fix |
-| Trash place: list | built | compiled only | compiled only | `platform/trash.rs` `trashes`, `Reading`; `core/op/mac_trash.rs`; `plugins/trash` | Mac (ADR-165): `~/.Trash`, the volumes' `.Trashes/<uid>`, iCloud Drive's; where from by Skwir's mark or Finder's `.DS_Store` (read tested on Linux, on a file made like Finder's), a record taken only where that file was written since the item came, never written nor removed (2026-12-12); refused, it asks for Full Disk Access; Windows: records parsed from fixtures only |
-| Restore from the Trash place | built | compiled only | compiled only | `plugins/trash`, `builtin::restore_listed`; Windows: `sys::trash_restore`; Mac: `mac_trash::Listed` | Mac: by the item (`Restore`), its folder made again, or by its path alone from the plan's own listing; what nothing says the origin of is not restored, and says why, nor an item Skwir's mark says came from elsewhere |
-| Empty the Trash | built | compiled only | compiled only | `plugins/trash`, `mac_trash::unlock` | Mac: locked items said in the review, and unlocked once a lock refuses their deletion; what only an administrator may remove (another user's folders, locks the user may not clear) left for Finder, another user's files deleted (2026-12-12); Windows: the emptying test runs on a freedesktop fixture |
+| Trash place: list | built | built | compiled only | `platform/trash.rs` `trashes`, `Reading`; `core/op/mac_trash.rs`; `plugins/trash` | Mac (ADR-165): `~/.Trash`, the volumes' `.Trashes/<uid>`, iCloud Drive's; where from by Skwir's mark or Finder's `.DS_Store` (read tested on Linux, on a file made like Finder's), a record taken only where that file was written since the item came, never written nor removed (2026-12-12); refused, it asks for Full Disk Access; listed, read again and refused on the runner in a volume's trash a test makes (2026-12-13), `~/.Trash` never read by a test; Windows: records parsed from fixtures only |
+| Restore from the Trash place | built | built | compiled only | `plugins/trash`, `builtin::restore_listed`; Windows: `sys::trash_restore`; Mac: `mac_trash::Listed` | Mac: by the item (`Restore`), its folder made again, or by its path alone from the plan's own listing; what nothing says the origin of is not restored, and says why, nor an item Skwir's mark says came from elsewhere; on the runner in a volume's trash a test makes (2026-12-13) |
+| Empty the Trash | built | built | compiled only | `plugins/trash`, `mac_trash::unlock` | Mac: locked items said in the review, and unlocked once a lock refuses their deletion; what only an administrator may remove (another user's folders, locks the user may not clear) left for Finder, another user's files deleted (2026-12-12); locked items emptied on the runner (2026-12-13); Windows: the emptying test runs on a freedesktop fixture |
 
 ### Notes and tags
 
@@ -145,8 +145,8 @@ How the cells were read:
 | Unlock an encrypted volume | built | compiled only | compiled only | `places.rs` `unlock`; ADR-088 | Mac: `diskutil` (parser tested everywhere); Windows: BitLocker's own dialog (Wine has none) |
 | A folder comes back with its volume | built | compiled only | compiled only | `core/volumes.rs`; ADR-149 | |
 | Bookmarks shared with the desktop | built | compiled only | compiled only | `places.rs` `bookmarks`, `bookmarks_file`; `finder_favorites.rs`, `quick_access.rs` | GTK's file (a Mac's GTK programs share it); Windows: Quick Access is Skwir's bookmarks, a folder added pinned and one removed unpinned, its file kept for addresses (`folders::bookmarks`, moved from `~\.config\gtk-3.0` as Skwir starts until the next major release); Mac: Finder's favorites shown, read-only, Skwir's own beside them (2026-12-12); Finder's list parsed on every system's tests |
-| Recent files place | built | compiled only | built | `platform/recent.rs` (`used`); `jump` | Mac: Spotlight's last used dates (MDQuery), as Finder's Recents, its tests for the full workflow's Mac job; Windows: the Recent folder's shortcuts, as Explorer's Recent files, read from their bytes in their folder's lane (2026-12-12; under Wine, which marks no folder's shortcut), each read again only once written anew, off where the user's or an administrator's policy says; a list not read keeps what the place listed and says why (2026-12-12) |
-| Jump to a folder (zoxide) | built | compiled only | compiled only | `jump/zoxide.rs` | portable; zoxide never asked by a test |
+| Recent files place | built | built | built | `platform/recent.rs` (`used`); `jump` | Mac: Spotlight's last used dates (MDQuery), as Finder's Recents: the query and its order checked on the runner (2026-12-13), whatever its Spotlight held; Windows: the Recent folder's shortcuts, as Explorer's Recent files, read from their bytes in their folder's lane (2026-12-12; under Wine, which marks no folder's shortcut), each read again only once written anew, off where the user's or an administrator's policy says; a list not read keeps what the place listed and says why (2026-12-12) |
+| Jump to a folder (zoxide) | built | built | compiled only | `jump/zoxide.rs` | portable; a stand-in zoxide asked on Linux and the Mac runner (2026-12-13), the test Unix's; zoxide itself never asked by a test |
 | A folder that is a place drawn as its place | built | compiled only | compiled only | `icons::PlaceIcons`, `system_icons::for_name` | issue #20 |
 | A folder's own icon | built | not yet | not yet | `plugins/folder-icons`; ADR-156 | Change Icon… says so |
 
@@ -161,7 +161,7 @@ How the cells were read:
 | Open With: the applications listed | built | built | built | `platform/apps.rs`, `apps/mac.rs`, `apps/windows.rs` | each system's test ran on GitHub's runner (1bab3cb8, 2026-12-11; Wine's shell lists none); opening with one is compiled only; a menu fills in once the system answered; Windows asks the file's own extension, as Explorer |
 | Always use for (set the default) | built | compiled only | compiled only | `apps.rs`, `apps/windows.rs` | Windows: its own Open with dialog chooses it (no program may), no Undo; the Always box as Windows offers it; other files selected open only where the default changed |
 | Default file manager setting | built | not yet | n/a | `open-with/src/file_manager.rs`; ADR-140 | Mac: row hidden, `NSFileViewer` set by hand (guide); N7 |
-| Run a program | built | compiled only | compiled only | `platform/program.rs`; ADR-159 | Windows: a `.exe` is no program by its bytes, and any file may run |
+| Run a program | built | built | compiled only | `platform/program.rs`; ADR-159 | Mac: a script run in its folder on the runner (2026-12-13), Run in Terminal compiled only; Windows: a `.exe` is no program by its bytes, and any file may run |
 | Files dropped on an application open with it | n/a | compiled only | n/a | `open.rs` `open_with_package` | N6 |
 
 ### Thumbnails and previews
@@ -174,7 +174,7 @@ How the cells were read:
 | Share generated thumbnails | built | n/a | n/a | `platform/thumb_providers.rs`; thumbnails plugin | N17; Mac and Windows keep every thumbnail shown (the system's too) in Skwir's own cache, within 512 MiB, a sixteenth of it for the failures it remembers (some 8,000: past them, a file nothing draws is asked of the system again), the setting not offered (2026-12-11); a preview's first picture is one kept, asked of the caches on every system (`Thumbnails::cached`, 2026-12-12) |
 | PDFs (PDFium) | built | compiled only | built | `pdf-worker`; ADR-041 | Windows: Wine loaded `pdfium.dll` |
 | Poppler and MuPDF readers | built | not yet | not yet | `poppler-worker`, `mupdf-worker` | no package off Linux carries them; said as not found |
-| DjVu | built | compiled only | built | `djvu-worker`; ADR-061 | Windows: `--probe` under Wine; DjVuLibre's helper is Linux's |
+| DjVu | built | built | built | `djvu-worker`; ADR-061 | djvu-rs's helper drew, read and searched a document on the Mac and Windows runners (2026-12-13); Windows: `--probe` under Wine; DjVuLibre's helper is Linux's |
 | Office documents (LibreOffice) | built | compiled only | not yet | `platform/preview.rs`, `sandbox.rs`; ADR-039 | Mac: `sandbox-exec` never run; Windows: refused without isolation |
 | ImageMagick conversions | built | compiled only | not yet | `platform/magick.rs` | as LibreOffice |
 | Pandoc documents | built | compiled only | compiled only | `documents/pandoc.rs` | own `--sandbox`; runs alone on Windows |
@@ -215,10 +215,10 @@ How the cells were read:
 | The index's "While idle" pace | built | compiled only | built | `index/src/run.rs`; `platform/machine.rs` | Mac: the load, `IOKit`'s power source, the kernel's memory pressure; Windows: the processors' busy time, the power line, the low memory signal |
 | The harvest at the lowest priority | built | compiled only | compiled only | `core/harvest.rs` `lower_this_thread` | Mac: background quality of service; Windows: the thread's background mode |
 | Index while Skwir is closed | built | compiled only | compiled only | `index/src/closed.rs`, `service_entry.rs`, `idle.rs` | launchd and the Task Scheduler never ran an entry |
-| Search by meaning | built | compiled only | built | `plugins/semantic`; ADR-094 | since 2026-12-08: Wine on 12-09, no Mac run |
-| Model packs fetched and checked | built | compiled only | built | `platform/packs.rs`; ADR-093 | Windows: Wine |
+| Search by meaning | built | built | built | `plugins/semantic`; ADR-094 | since 2026-12-08: Wine on 12-09, the Mac and Windows runners on 2026-12-13 (AVX2's scoring on Windows') |
+| Model packs fetched and checked | built | built | built | `platform/packs.rs`; ADR-093 | Windows: Wine; the Mac and Windows runners (2026-12-13) |
 | Cleaners: duplicates, empty folders, stale downloads | built | built | built | `plugins/cleaners`; ADR-095 | |
-| Similar pictures | built | compiled only | compiled only | `cleaners/src/similar.rs`, `index/src/looks.rs` | since 2026-12-08; end-to-end tests are Unix's |
+| Similar pictures | built | built | compiled only | `cleaners/src/similar.rs`, `index/src/looks.rs` | since 2026-12-08; end-to-end tests are Unix's, run on the Mac runner (2026-12-13) |
 | Timeline | built | built | built | `plugins/timeline` | |
 
 ### Remote folders
@@ -264,7 +264,7 @@ How the cells were read:
 | Drag files out to other programs | built | compiled only | compiled only | gpui patches 0001, 0092, 0102 | Linux: Wayland only, X11 hands none out (silent); Windows: an OLE drag source of the files' list and their paths as text, offered to copy (0102, 2026-12-12; its source's test under Wine) |
 | Drop files from other programs | built | compiled only | compiled only | `ui/src/dnd.rs` | |
 | Promised drops (Ark, file promises, virtual files) | built | compiled only | compiled only | gpui 0093–0096; ADR-161 | Windows: the writer ran under Wine |
-| Files on the system clipboard | built | compiled only | built | `ui/src/clipboard.rs`; gpui 0024, 0099, 0100; ADR-062 | Windows: a cut pasted ends both ways ("Paste Succeeded", 2026-12-12); gpui's round trip under Wine, which tells no other application, and on the Windows runner (added 2026-12-12, not yet run), Explorer untried; Mac: Finder says no cut, a cut is Skwir's own |
+| Files on the system clipboard | built | built | built | `ui/src/clipboard.rs`; gpui 0024, 0099, 0100; ADR-062 | Windows: a cut pasted ends both ways ("Paste Succeeded", 2026-12-12); gpui's round trip under Wine, which tells no other application, and on the Windows runner (2026-12-13), Explorer untried; Mac: gpui's pasteboard tests on the runner (2026-12-13), on a pasteboard of their own, names kept byte for byte (Foundation's path conversions decompose them), Finder untried; 100,000 files take 6 s to copy there, on the window's thread (ADR-062); Finder says no cut, a cut is Skwir's own |
 | Screen kept awake (slideshow, film) | built | compiled only | compiled only | gpui patches 0023, 0101 | Mac: an activity of the process keeping the display on (0101, 2026-12-12) |
 | Screen reader | built | compiled only | compiled only | AccessKit in gpui | |
 | Several windows | built | compiled only | compiled only | `ui/src/finishing.rs`; ADR-122 | Mac: `macos-reveal` opens them, unchecked |
@@ -326,18 +326,18 @@ Rows: 165.
 
 | State | Linux | macOS | Windows |
 | --- | --- | --- | --- |
-| built | 156 | 54 | 69 |
-| compiled only | 1 | 92 | 58 |
+| built | 156 | 67 | 70 |
+| compiled only | 1 | 79 | 57 |
 | not yet | 0 | 9 | 20 |
 | missing (silent) | 0 | 0 | 0 |
 | n/a | 8 | 10 | 18 |
 
 What separates each system from parity:
 
-- **macOS:** 101 rows are not built. Of those, 92 are compiled only: they need a Mac, or a test on GitHub's Mac runner.
-- **Windows:** 78 rows are not built. Of those, 58 are compiled only, and most need a window that draws.
+- **macOS:** 88 rows are not built. Of those, 79 are compiled only: they need a Mac, or a test on GitHub's Mac runner.
+- **Windows:** 77 rows are not built. Of those, 57 are compiled only, and most need a window that draws.
 
-The rows built 2026-12-12 (STATUS-LOG) closed every silent cell; built off Linux, most are compiled only until GitHub's runners run them.
+The rows built 2026-12-12 (STATUS-LOG) closed every silent cell; built off Linux, most are compiled only until GitHub's runners run them. The full workflow ran every test of the default members on both runners on 2026-12-13 (run 49082777997): the cells whose tests exercise the system's own code there are built since.
 
 ### Missing (silent)
 
@@ -858,8 +858,9 @@ Left:
   office pages are drawn by the engine (`document::first_page`); `pdftoppm`
   only where there is none.
 - DjVu (ADR-061): djvu-rs's helper, in Rust, is in the macOS and Windows
-  packages (Windows': its `--probe` answers under Wine; macOS's compiled
-  only **(5b)**); DjVuLibre's links a library those packages do not carry,
+  packages (Windows': its `--probe` answers under Wine; both drew, read
+  and searched a document on GitHub's runners, 2026-12-13); DjVuLibre's
+  links a library those packages do not carry,
   so it is Linux's alone.
 - The Windows package (ADR-074) is made on Linux, a zip and a per-user
   installer of one folder (`tools/package/windows.sh`), and tried under
@@ -1034,19 +1035,26 @@ Left:
   is Skwir's own while the pasteboard holds what it put there, and Finder
   copies it. A Mac tells no change of its pasteboard: Skwir looks as it
   comes to the front, writes or reads it, and reads it on the window's
-  thread, where gpui reads text; Finder's references are followed to
-  their files on a worker, one to a file deleted said gone. gpui's round trip runs under Wine (`just
-  gpui-check-windows`), "Paste Succeeded" said on Skwir's object
-  included; telling another application cannot be tried there (Wine's
-  clipboard object takes nothing said to it): the full workflow's Windows
-  job runs gpui's clipboard tests on a real Windows (`check.py
-  gpui_windows`, added 2026-12-12, not yet run there). Explorer pasting
-  Skwir's files, and Skwir Explorer's, are untried, read from Microsoft's
-  documentation. The Mac's is compiled
-  only here; the full workflow's Mac job runs gpui's pasteboard tests
-  (`check.py gpui_macos`, added 2026-12-12, not yet run there) and says
-  how long 100,000 files take to be written: whether a Mac's items are
-  served lazily (ADR-062) waits for that number. Virtual files
+  thread, where gpui reads text; Finder's references are handed to
+  Skwir as they are (0103), which follows them in their volume's lane,
+  one to a file deleted said gone. A file's URL is written and read
+  there byte for byte: Foundation's path conversions decompose a name
+  (`l’été` came back otherwise on GitHub's Mac runner, 2026-12-13).
+  gpui's round trip runs under Wine (`just gpui-check-windows`), "Paste
+  Succeeded" said on Skwir's object included; telling another
+  application cannot be tried there (Wine's clipboard object takes
+  nothing said to it): the full workflow's Windows job runs gpui's
+  clipboard tests on a real Windows (`check.py gpui_windows`), which
+  passed there 2026-12-13, telling another application included.
+  Explorer pasting Skwir's files, and Skwir Explorer's, are untried, read
+  from Microsoft's documentation. The full workflow's Mac job runs gpui's
+  pasteboard tests (`check.py gpui_macos`), which passed there
+  2026-12-13, on a pasteboard of their own, Finder untried; it says how
+  long 100,000 files take, on the window's thread: 6.0 s to copy (0.09 s
+  their URLs, 0.96 s their items, 4.99 s to put them on the pasteboard),
+  1.5 s to read back, 1.8 s promised (each item's URL given as a reader
+  asks, the items still made at copy time). What a Mac's copy does with
+  that is ADR-062's. Virtual files
   Explorer copies (a phone's, a file inside a zip) are not read: a paste
   says there is nothing to paste.
 - **Drag and drop**: a drag leaves the window as gpui hands it to the

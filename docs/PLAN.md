@@ -1825,7 +1825,12 @@ Left, in the order the user approved:
   Finder's references handed as they are (0103) and followed by Skwir in
   their volume's lane, cancelled with the paste (ADR-062 amended);
 - a Mac's copy of 100,000 files to the clipboard, timed by the full
-  workflow's Mac job once pushed (the user's choice).
+  workflow's Mac job (the user's choice): 6.0 s on the window's thread,
+  1.8 s with their URLs promised (2026-12-13, STATUS-LOG), what to do
+  ADR-062's, waiting on the user. The same runs found and fixed a Mac
+  folder left unwatched once it moved, Windows' access list never read,
+  and a Mac clipboard name decomposed; the runners' tests built 13 Mac
+  cells and 1 of Windows'.
 
 **The system's fonts read as they are needed** (ADR-002 amended,
 2026-12-13, issue #43). Left: idle memory with it (`just idle-pss`,
@@ -1878,10 +1883,12 @@ remove (ADR-165); Trash follows any path's links (ADR-083). Left:
   Windows user who chose them before 57929a1e no longer sees those
   servers. A line in the next release's notes (the user's choice).
 - A Mac's copy of 100,000 files builds every pasteboard item on the
-  window's thread: the full workflow's Mac job now times it
-  (`check.py gpui_macos`), and serving the items lazily waits for that
-  number (ADR-062). Finder's references are followed by Skwir in their
-  volume's lane since 2026-12-12 (gpui 0103).
+  window's thread: 6.0 s on GitHub's Mac runner, most of it putting the
+  items on the pasteboard (4.99 s); promised, each URL given as a reader
+  asks, 1.8 s, the cost moved to another application's paste, not
+  measured; Skwir's own paste reads them back in 1.5 s (2026-12-13). What
+  to do waits on the user (ADR-062). Finder's references are followed by
+  Skwir in their volume's lane since 2026-12-12 (gpui 0103).
 - `~/.cache/thumbnails/xx-large`, made by 0.9.3 on a Mac and Windows,
   stays (the user's choice).
 - Recent on Windows parses its shortcuts on the shell's thread, bounded
@@ -1892,9 +1899,9 @@ Not tried, compiled only or run only where said:
   pipe's DACL, integrity label and busy window tests, which Wine skips
   (it keeps neither DACL nor label) and GitHub's runner runs; Explorer
   and Finder themselves: Paste Succeeded told to or by Explorer
-  (Wine's clipboard object refuses SetData; gpui's clipboard tests now
-  run on the Windows runner), the bookmarks and grammars read where
-  they moved.
+  (Wine's clipboard object refuses SetData; gpui's clipboard tests
+  passed on the Windows runner, 2026-12-13), the bookmarks and grammars
+  read where they moved.
 - A Mac: every trash path (ADR-165), Finder's records by time and what
   Empty Trash leaves included, the directory's late names, Spotlight's
   Recent, the clipboard's references, Usage's `.Trashes/<uid>`,
