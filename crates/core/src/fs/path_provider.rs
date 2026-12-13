@@ -1523,6 +1523,12 @@ impl Shared {
             Some(held) => held.0.path_now(),
             None => self.renamed_to(),
         };
+        // A Mac says the last path a removed folder had (`F_GETPATH`), where
+        // Linux says " (deleted)" after it: a path that names nothing now,
+        // or another file, is none of this folder's (GitHub's runner,
+        // 2026-12-13: a folder moved, then removed, never said gone).
+        #[cfg(target_os = "macos")]
+        let now = now.filter(|now| super::stat::id_of(now) == Some(self.id));
         let Some(now) = now else {
             return false;
         };
