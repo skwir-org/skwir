@@ -1,4 +1,4 @@
-0100 clipboard-files-macos: macOS: files an application puts on the clipboard are put on the general pasteboard as Finder puts them (an item for each file's URL, the first with the text, for the applications that take text), and read back as URLs on the main thread, then off it Finder's references followed to their paths (one to a file gone counted), what names no file kept by its URL; a Mac's pasteboard says no cut (Finder moves as it pastes), so a cut is the application's own while the pasteboard holds what it put there (its change count); emptied only while it does, and said gone once it changed, looked at as the application comes to the front, writes or reads it, since a Mac tells no change of its pasteboard
+0100 clipboard-files-macos: macOS: files an application puts on the clipboard are put on the general pasteboard as Finder puts them (an item for each file's URL, the first with the text, for the applications that take text; each URL's path its bytes as they are, escaped, so that a name comes back as it was given, never decomposed as Foundation's file system representation has it), and read back as URLs on the main thread, then off it Finder's references followed to their paths (one to a file gone counted), what names no file kept by its URL; a Mac's pasteboard says no cut (Finder moves as it pastes), so a cut is the application's own while the pasteboard holds what it put there (its change count); emptied only while it does, and said gone once it changed, looked at as the application comes to the front, writes or reads it, since a Mac tells no change of its pasteboard
 
 diff --git a/crates/gpui_macos/Cargo.toml b/crates/gpui_macos/Cargo.toml
 index 46a60b9..a61a76a 100644
@@ -14,12 +14,15 @@ index 46a60b9..a61a76a 100644
  objc2-core-media = { workspace = true, optional = true }
  objc2-core-video = { workspace = true, features = ["CVHostTime"] }
 diff --git a/crates/gpui_macos/src/pasteboard.rs b/crates/gpui_macos/src/pasteboard.rs
-index 23ac6a0..e6667c2 100644
+index 23ac6a0..e7d28bb 100644
 --- a/crates/gpui_macos/src/pasteboard.rs
 +++ b/crates/gpui_macos/src/pasteboard.rs
-@@ -1,24 +1,25 @@
- use std::ffi::CStr;
- use std::path::PathBuf;
+@@ -1,24 +1,26 @@
+-use std::ffi::CStr;
+-use std::path::PathBuf;
++use std::ffi::{CStr, OsString};
++use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
++use std::path::{Path, PathBuf};
  
 -use objc2::{Message, rc::Retained};
 +use objc2::{ClassType as _, Message, rc::Retained, runtime::ProtocolObject};
@@ -48,7 +51,7 @@ index 23ac6a0..e6667c2 100644
  };
  
  pub struct Pasteboard {
-@@ -108,6 +109,90 @@ impl Pasteboard {
+@@ -108,6 +110,88 @@ impl Pasteboard {
          None
      }
  
@@ -69,10 +72,8 @@ index 23ac6a0..e6667c2 100644
 +    pub fn write_files(&self, paths: &[PathBuf], text: &str) -> isize {
 +        let text = NSString::from_str(text);
 +        let mut items: Vec<Retained<ProtocolObject<dyn NSPasteboardWriting>>> = Vec::new();
-+        for url in paths
-+            .iter()
-+            .filter_map(|path| NSURL::from_file_path(path)?.absoluteString())
-+        {
++        for url in paths.iter().filter_map(|path| file_url(path)) {
++            let url = NSString::from_str(&url);
 +            let item = NSPasteboardItem::new();
 +            item.setString_forType(&url, unsafe { NSPasteboardTypeFileURL });
 +            if items.is_empty() {
@@ -124,7 +125,7 @@ index 23ac6a0..e6667c2 100644
 +            let mut files = ClipboardFiles::default();
 +            for url in urls {
 +                if url.isFileURL() {
-+                    match url.filePathURL().and_then(|url| url.to_file_path()) {
++                    match url.filePathURL().and_then(|url| path_of(&url)) {
 +                        Some(path) => files.paths.push(path),
 +                        None => files.gone += 1,
 +                    }
@@ -139,7 +140,84 @@ index 23ac6a0..e6667c2 100644
      fn read_image(&self, format: ImageFormat) -> Option<ClipboardItem> {
          let ut_type = UTType::from(format);
  
-@@ -344,6 +429,149 @@ mod tests {
+@@ -301,6 +385,76 @@ impl UTType {
+     }
+ }
+ 
++/// The file URL that names `path`, as text: each byte a URL may not hold
++/// as it is percent-encoded, so that [`path_of_file_url`] gives the name
++/// back byte for byte. Foundation's own conversions go through the file
++/// system's representation, which decomposes a name (`é` comes back an
++/// `e` and a combining accent), where APFS keeps a name as it was given.
++/// `None` for a relative path.
++fn file_url(path: &Path) -> Option<String> {
++    const HEX: &[u8; 16] = b"0123456789ABCDEF";
++    let bytes = path.as_os_str().as_bytes();
++    if bytes.first() != Some(&b'/') {
++        return None;
++    }
++    let mut url = String::with_capacity(bytes.len() + 7);
++    url.push_str("file://");
++    for &byte in bytes {
++        if byte.is_ascii_alphanumeric() || b"/-._~".contains(&byte) {
++            url.push(char::from(byte));
++        } else {
++            url.push('%');
++            url.push(char::from(HEX[usize::from(byte >> 4)]));
++            url.push(char::from(HEX[usize::from(byte & 0xf)]));
++        }
++    }
++    Some(url)
++}
++
++/// The path a file URL's text names, its escapes decoded byte for byte, as
++/// [`file_url`] or another application wrote them; `None` for a file on
++/// another host, or a URL that is no file's.
++fn path_of_file_url(url: &str) -> Option<PathBuf> {
++    let scheme = url.get(..7)?;
++    if !scheme.eq_ignore_ascii_case("file://") {
++        return None;
++    }
++    let rest = &url[7..];
++    let path = rest.strip_prefix("localhost").unwrap_or(rest);
++    let path = path.split(['?', '#']).next().unwrap_or_default();
++    if !path.starts_with('/') {
++        return None;
++    }
++    let digit = |byte: u8| {
++        char::from(byte)
++            .to_digit(16)
++            .and_then(|d| u8::try_from(d).ok())
++    };
++    let mut bytes = Vec::with_capacity(path.len());
++    let mut rest = path.as_bytes();
++    while let Some((&byte, tail)) = rest.split_first() {
++        if byte == b'%'
++            && let [high, low, after @ ..] = tail
++            && let (Some(high), Some(low)) = (digit(*high), digit(*low))
++        {
++            bytes.push(high << 4 | low);
++            rest = after;
++        } else {
++            bytes.push(byte);
++            rest = tail;
++        }
++    }
++    Some(PathBuf::from(OsString::from_vec(bytes)))
++}
++
++/// The path a file URL names, as its text says ([`path_of_file_url`]),
++/// else as Foundation reads it.
++fn path_of(url: &NSURL) -> Option<PathBuf> {
++    url.absoluteString()
++        .and_then(|text| path_of_file_url(&text.to_string()))
++        .or_else(|| url.to_file_path())
++}
++
+ #[cfg(test)]
+ mod tests {
+     use gpui::{ClipboardEntry, ClipboardItem, ClipboardString, ImageFormat};
+@@ -344,6 +498,176 @@ mod tests {
          }
      }
  
@@ -172,6 +250,33 @@ index 23ac6a0..e6667c2 100644
 +        pasteboard.clear();
 +        assert_ne!(pasteboard.change_count(), count);
 +        assert_eq!(pasteboard.read_files(), None);
++    }
++
++    /// A name comes back from its file URL byte for byte: composed or
++    /// decomposed as it was, what a URL may not hold escaped, a byte that
++    /// is no UTF-8 kept; another application's URL is read as it says.
++    #[test]
++    fn file_urls_keep_a_name_byte_for_byte() {
++        let composed = PathBuf::from("/data/l’\u{e9}t\u{e9} ✓");
++        let decomposed = PathBuf::from("/data/l’e\u{301}te\u{301} ✓");
++        let not_utf8 = PathBuf::from(OsString::from_vec(b"/data/\xff 50% #1?".to_vec()));
++        for path in [&composed, &decomposed, &not_utf8] {
++            let url = file_url(path).expect("an absolute path");
++            assert!(url.is_ascii(), "{url}");
++            assert_eq!(path_of_file_url(&url).as_ref(), Some(path), "{url}");
++        }
++        assert_ne!(file_url(&composed), file_url(&decomposed));
++        assert_eq!(file_url(Path::new("relative")), None);
++        assert_eq!(
++            path_of_file_url("file://localhost/a%20b/c%C3%A9/"),
++            Some(PathBuf::from("/a b/c\u{e9}/"))
++        );
++        assert_eq!(
++            path_of_file_url("FILE:///a%2/b%zz?query#part"),
++            Some(PathBuf::from("/a%2/b%zz"))
++        );
++        assert_eq!(path_of_file_url("file://server/share/a"), None);
++        assert_eq!(path_of_file_url("sftp://host/a"), None);
 +    }
 +
 +    /// How long 100,000 files take to be written, an item each, as the

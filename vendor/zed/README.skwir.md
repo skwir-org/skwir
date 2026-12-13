@@ -2482,7 +2482,8 @@ Microsoft's documentation.
 0024's `Platform` methods as Finder reads and writes them (ADR-062):
 
 - **Written:** an `NSPasteboardItem` a file, its `public.file-url`
-  (`NSURL::from_file_path`, the name's bytes as they are), the first with
+  (`file_url`: the path's bytes, each a URL may not hold as it is
+  percent-encoded), the first with
   the text as `public.utf8-plain-text`, for the applications that take
   text. The general pasteboard's change count once they are there is kept,
   with whether they were cut.
@@ -2490,7 +2491,9 @@ Microsoft's documentation.
   thread, where gpui reads text: AppKit does not say an `NSPasteboard` may
   be read elsewhere, and Finder writes its URLs whole, never promised.
   What they name is found off it, on the background executor
-  (`Pasteboard::files_of`): a file URL's path, and a URL that is no file
+  (`Pasteboard::files_of`): a file URL's path, its escapes decoded byte
+  for byte (`path_of_file_url`; Foundation's reading, for a URL that
+  names another host, alone), and a URL that is no file
   (`sftp://…`) in `others`, by its text. A file reference
   (`file:///.file/id=…`, which Finder writes) is handed as it is since
   0103 (`references`): following it asks the file system, on a network
@@ -2511,12 +2514,21 @@ has no way to say many files without an item each (`NSFilenamesPboardType`,
 one list, is deprecated since macOS 10.14 for "multiple pasteboard items").
 A data provider (`setDataProvider:forTypes:`) could give each item's URL
 as a reader asks, but the items themselves are still made at copy time.
-Whether that is worth doing waits for the time 100,000 files take
-(Skwir's ADR-062).
+Whether that is worth doing waits on Skwir's ADR-062: on GitHub's
+`macos-latest` runner (2026-12-13), 100,000 files took 5.7 s to be
+written, their URLs 1.4 s to be read and a text paste 1.7 s.
+
+A name comes back as it was given. Foundation's conversions between a
+path and a file URL (`NSURL::from_file_path`, `to_file_path`) go through
+the file system's representation, which decomposes a name: `l’été` came
+back `l’e\u{301}te\u{301}` on that runner, a name APFS keeps as it was
+given, which the application then compares and copies under the other
+form. The URL's text is written and read here instead.
 
 The tests, in `pasteboard.rs`, put three names on a pasteboard of their
 own and read them back, with the text and gpui's own reading of the
-paths, then empty it; read a URL that is no file as one; hand two
+paths, then empty it; take names composed, decomposed and not UTF-8 to
+their URLs and back, byte for byte, and read other applications' URLs; read a URL that is no file as one; hand two
 references as they are, one to a file since deleted (0103);
 and time 100,000 files written, their URLs read and a text paste's read,
 saying the times (not checked: a shared runner holds no budget). The full
