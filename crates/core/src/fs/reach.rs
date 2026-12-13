@@ -2146,11 +2146,14 @@ mod imp {
     #[cfg(test)]
     mod tests {
         /// A file's stat names the device the table says its mount is on,
-        /// so a remote is told by a stat of its file through a link (Apple's
-        /// own volume here: the same `va_fsid` its file systems give).
+        /// so a remote is told by a stat of its file through a link. Asked
+        /// of devfs, a file system of XNU's as the remotes' are: `/`, an
+        /// APFS volume, was 16777228 to a stat and 16777232 to `statfs` on
+        /// GitHub's runner, which harms nothing (`of_device` looks among
+        /// remotes alone) but is no mount a remote is like.
         #[test]
         fn a_files_device_is_its_mounts() {
-            let path = std::ffi::CString::new("/").unwrap();
+            let path = std::ffi::CString::new("/dev").unwrap();
             let mut fs = std::mem::MaybeUninit::<libc::statfs>::uninit();
             // SAFETY: a path ending with a nul, a record to fill.
             #[allow(unsafe_code)]
@@ -2158,7 +2161,7 @@ mod imp {
                 assert_eq!(libc::statfs(path.as_ptr(), fs.as_mut_ptr()), 0);
                 fs.assume_init()
             };
-            let id = crate::fs::stat::id_of(std::path::Path::new("/")).unwrap();
+            let id = crate::fs::stat::id_of(std::path::Path::new("/dev")).unwrap();
             assert_eq!(super::device_of(&fs), id.dev);
         }
     }

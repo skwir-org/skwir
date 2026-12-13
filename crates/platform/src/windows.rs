@@ -1742,6 +1742,57 @@ mod tests {
         assert!(!drive_locked(Path::new("C:\\")));
     }
 
+    /// `sid` as SDDL writes it in a descriptor: a well-known account by
+    /// its two letters (`LA`, the machine's Administrator, which a GitHub
+    /// runner's user is), any other as it is.
+    fn sddl_of(sid: &str) -> String {
+        use windows_sys::Win32::Foundation::LocalFree;
+        use windows_sys::Win32::Security::Authorization::{
+            ConvertSecurityDescriptorToStringSecurityDescriptorW,
+            ConvertStringSecurityDescriptorToSecurityDescriptorW,
+        };
+        use windows_sys::Win32::Security::{OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR};
+        let owner: Vec<u16> = format!("O:{sid}").encode_utf16().chain([0]).collect();
+        let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+        // SAFETY: a NUL-terminated SDDL string, an out pointer for the
+        // descriptor the system allocates.
+        let made = unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                owner.as_ptr(),
+                1,
+                &raw mut descriptor,
+                std::ptr::null_mut(),
+            )
+        };
+        assert_ne!(made, 0, "a descriptor owned by {sid}");
+        let mut text: *mut u16 = std::ptr::null_mut();
+        // SAFETY: the descriptor just made, an out pointer for a string the
+        // system allocates.
+        let written = unsafe {
+            ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                descriptor,
+                1,
+                OWNER_SECURITY_INFORMATION,
+                &raw mut text,
+                std::ptr::null_mut(),
+            )
+        };
+        assert_ne!(written, 0, "written as SDDL");
+        let mut len = 0;
+        // SAFETY: a NUL-terminated string: read up to the NUL.
+        while unsafe { *text.add(len) } != 0 {
+            len += 1;
+        }
+        // SAFETY: `len` units before the NUL.
+        let spelled = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(text, len) });
+        // SAFETY: what the system allocated, each freed once.
+        unsafe {
+            LocalFree(text.cast());
+            LocalFree(descriptor);
+        }
+        spelled.strip_prefix("O:").expect("an owner").to_owned()
+    }
+
     /// What Windows keeps of `pipe`'s security, as SDDL: its owner and
     /// its DACL.
     fn security_of(pipe: &impl std::os::windows::io::AsRawHandle) -> String {
@@ -1821,9 +1872,10 @@ mod tests {
         let _first = pipe::instance(&name, true).expect("the user's pipe");
         let client = client_of(&name);
         let sddl = security_of(&client);
-        assert!(sddl.starts_with(&format!("O:{sid}D:P(")), "{sddl}");
+        let spelled = sddl_of(&sid);
+        assert!(sddl.starts_with(&format!("O:{spelled}D:P(")), "{sddl}");
         assert_eq!(sddl.matches('(').count(), 1, "one entry: {sddl}");
-        assert!(sddl.ends_with(&format!(";;;{sid})")), "{sddl}");
+        assert!(sddl.ends_with(&format!(";;;{spelled})")), "{sddl}");
         assert!(pipe::is_the_users(&client));
         assert!(pipe::served_by_this_user(&client));
 

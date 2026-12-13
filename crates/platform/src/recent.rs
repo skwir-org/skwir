@@ -2331,14 +2331,17 @@ mod windows_tests {
     #[test]
     fn a_shortcut_names_the_file_it_opens() {
         let tmp = tempfile::tempdir().unwrap();
-        let file = tmp.path().join("café notes.txt");
+        // As Windows names it, which its shortcuts say: a runner's
+        // temporary folder is named by its short name (`RUNNER~1`).
+        let root = skwir_core::os_path::canonical(tmp.path()).unwrap();
+        let file = root.join("café notes.txt");
         std::fs::write(&file, "x").unwrap();
-        let folder = tmp.path().join("a folder");
+        let folder = root.join("a folder");
         std::fs::create_dir(&folder).unwrap();
         let (to_file, to_folder, broken) = (
-            tmp.path().join("café notes.txt.lnk"),
-            tmp.path().join("a folder.lnk"),
-            tmp.path().join("no shortcut.lnk"),
+            root.join("café notes.txt.lnk"),
+            root.join("a folder.lnk"),
+            root.join("no shortcut.lnk"),
         );
         shortcut(&file, &to_file);
         shortcut(&folder, &to_folder);
@@ -2346,9 +2349,9 @@ mod windows_tests {
         // A name the code page cannot say: Windows writes it in Unicode
         // beside, which Wine does not (its shortcuts say it in the code
         // page alone, a `?` in its place).
-        let unicode = tmp.path().join("l'été ☂ מסמך.txt");
+        let unicode = root.join("l'été ☂ מסמך.txt");
         std::fs::write(&unicode, "x").unwrap();
-        let to_unicode = tmp.path().join("unicode.lnk");
+        let to_unicode = root.join("unicode.lnk");
         shortcut(&unicode, &to_unicode);
         let named = shortcuts::named_in(&std::fs::read(&to_unicode).unwrap());
         if skwir_core::system::under_wine("Unicode in its shortcuts' link information") {

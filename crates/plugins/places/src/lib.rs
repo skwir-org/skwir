@@ -4285,7 +4285,13 @@ mod tests {
         let pane = app.workspace.read().active_id();
         app.navigate(pane, &Location::from_path(&a)).unwrap();
         let added = run("keep", serde_json::json!({}));
-        assert_eq!(added.text.english(), "Bookmarked “it's 100% a folder”");
+        // A Mac's says Finder's sidebar is left as it is (`describe`).
+        let bookmarked = if cfg!(target_os = "macos") {
+            "Bookmarked “it's 100% a folder” in Skwir; Finder's sidebar is left as it is"
+        } else {
+            "Bookmarked “it's 100% a folder”"
+        };
+        assert_eq!(added.text.english(), bookmarked);
         let again = run("places.bookmark", serde_json::json!({ "path": path(&a) }));
         assert_eq!(
             again.text.english(),
