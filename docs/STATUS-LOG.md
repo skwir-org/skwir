@@ -31715,3 +31715,12 @@ same whatever the machine's desktop pins, and wait on no shell. Checked:
 clippy for the three systems; the places plugin's tests and
 `plugins_toggle` on Linux, `plugins_toggle` under Wine (which has no
 Quick Access: the hang is the runner's alone, untried here).
+
+## 2026-12-13: the full workflow green on every runner
+
+Run 49145651643, on b2a3e068: every job passed. Every test of the
+workspace on the Mac (4,736) and on Windows (4,283); the races these
+runs found, repeated on both: a folder moved then removed at once, 50
+times of 50, and a group of plugins switched off, 10 times of 10 (the
+fixes 58bb7f6f and 6f8719c5); gpui's pasteboard on the Mac and clipboard
+on Windows; the Linux packages; a Mac's reveals.
