@@ -347,9 +347,15 @@ around the views is in [shell.md](shell.md).
   sees only its own folder move). Whether the folder shown is followed
   when a folder above it moves is each system's: a Mac's watch of its
   root tells a folder above it renamed too (`FSEvents`' root watch), so
-  its listing follows it; Linux's (inotify, the folder itself) and
-  Windows' (the folder, and the one holding it for its own name alone)
-  watch nothing higher, so there it is not. On a volume the
+  its listing follows a folder it holds, by its handle; one read by its
+  path (on a volume the user may let go of, below) is looked for in the
+  folder that held it, no more where it was, and said gone. Linux's
+  (inotify, the folder itself) and Windows' (the folder, and the one
+  holding it for its own name alone, whose overflow is the folder maybe
+  moved) watch nothing higher, so there it is not. Where a folder that
+  moved went is not known (a server not answering, a folder that may not
+  be looked in), or it is not watched there, it is asked again a while
+  later, a few times (`path_provider::ASKED_AGAIN`). On a volume the
   user may let go of (`fs::volume::lets_go`: a removable drive, one
   Windows calls removable there, one mounted for the user, a remote), a
   folder is held by nothing between reads, so no unmount is refused
