@@ -1003,15 +1003,22 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   by hand, one rule on every system (`volume::by_hand`, the user's call
   of 2026-12-14): its disk is on USB, FireWire or a memory card's slot,
   or holds a medium that comes out; a drive inside the computer or on
-  PCIe, a Thunderbolt drive's included, is not, on any system. Linux
-  reads sysfs (the disk's flag, `lsblk`'s hot-plug buses, an SD card),
-  through LUKS or RAID, and draws such a drive as removable wherever
-  mounted (`lsblk`'s HOTPLUG when unmounted); a Mac asks DiskArbitration
-  of the disk the volume is mounted from (`DADeviceProtocol`,
-  `DAMediaRemovable`); Windows asks the disk's storage driver
-  (`IOCTL_STORAGE_QUERY_PROPERTY`'s bus and medium) beside
-  `GetDriveTypeW`, which calls a USB disk fixed. An answer is kept five
-  seconds.
+  PCIe, a Thunderbolt drive's included, is not, on any system, nor the
+  eMMC a laptop boots from. Everything that asks it asks the one rule:
+  what a copy writes through, what the panes let go of (ADR-149), what
+  skwird asks about once plugged, and the removable icon the sidebar
+  draws (`Mount::removable`), wherever the drive is mounted. Linux reads
+  sysfs (the disk's flag, `lsblk`'s hot-plug buses, an SD card), through
+  LUKS or RAID (`lsblk`'s HOTPLUG when unmounted); a Mac asks
+  DiskArbitration of the disk the volume is mounted from
+  (`DADeviceProtocol`, `DAMediaRemovable`); Windows asks the disk's
+  storage driver (`IOCTL_STORAGE_QUERY_PROPERTY`'s bus and medium) of a
+  drive it calls fixed, as it calls a USB disk, by the volume mounted at
+  its letter or in a folder (`GetVolumePathNameW`), and asks a network's
+  drive nothing. A disc is one (its medium comes out), MMC only where its
+  medium comes out. An answer is kept five seconds. What Windows' device
+  notices register for (`devices.rs`, `kind_of`) is its own drive type,
+  not this.
 - **Write-through onto removable drives** (`op::pace`, Linux's and a
   Mac's: `sys::written_through`; Windows writes them through itself):
   each piece of bytes, an eighth of a window, is handed to the drive as

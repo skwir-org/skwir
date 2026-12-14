@@ -491,42 +491,70 @@ impl Iterator for Listing {
     }
 }
 
-/// Whether the drive at `root` (`E:\`) is one plugged in by hand
+/// Whether the drive mounted at `root` (`E:\`, or a folder another
+/// drive is mounted in, [`mounted_at`]) is one plugged in by hand
 /// (`volume::by_hand`): one Windows calls removable (a stick, a card
-/// reader), or whose disk its storage driver says is on USB, Firewire or
-/// a memory card's bus, or holds a medium that comes out ([`bus_of`]).
-/// Windows calls a USB disk fixed.
+/// reader) or a disc's, whose medium comes out, or one it calls fixed
+/// whose disk its storage driver says is on USB, Firewire or a memory
+/// card's bus, or holds a medium that comes out ([`bus_of`]): Windows
+/// calls a USB disk fixed. A network's drive is asked nothing more.
 pub(crate) fn is_removable_drive(root: &Path) -> bool {
-    use windows_sys::Win32::System::WindowsProgramming::DRIVE_REMOVABLE;
+    use windows_sys::Win32::System::WindowsProgramming::{
+        DRIVE_CDROM, DRIVE_FIXED, DRIVE_REMOVABLE,
+    };
     // SAFETY: a NUL-ended root that outlives the call.
-    if unsafe { fs::GetDriveTypeW(wide(root).as_ptr()) } == DRIVE_REMOVABLE {
-        return true;
+    match unsafe { fs::GetDriveTypeW(wide(root).as_ptr()) } {
+        // Its medium is not read: a disc can hang the caller.
+        DRIVE_REMOVABLE | DRIVE_CDROM => true,
+        DRIVE_FIXED => bus_of(root).is_some_and(|(bus, removable)| {
+            super::volume::by_hand(super::volume::Bus::of_windows(bus), removable)
+        }),
+        _ => false,
     }
-    bus_of(root).is_some_and(|(bus, removable)| {
-        super::volume::by_hand(super::volume::Bus::of_windows(bus), removable)
-    })
 }
 
-/// The bus of the disk holding the drive at `root` (`E:\`), Windows'
-/// `STORAGE_BUS_TYPE`, and whether its medium comes out, as its storage
-/// driver describes it (`IOCTL_STORAGE_QUERY_PROPERTY` on the volume,
-/// opened for no access: no administrator needed, nothing of the medium
-/// read). `None` for what is no drive letter, or where the driver says
-/// nothing.
+/// Where the drive holding `path` is mounted: at `letter`, its drive's
+/// root (`E:\`), or in a folder of that drive (`C:\mnt\usb\`, a drive
+/// with no letter of its own), as the system says (`GetVolumePathNameW`,
+/// which reads the folders on the way for the mounts among them). Only a
+/// fixed drive's folders are read, where drives are mounted: a stick's
+/// letter, a disc's or a network's is `letter`, its medium not read.
+pub(crate) fn mounted_at(path: &Path, letter: &Path) -> PathBuf {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::System::WindowsProgramming::DRIVE_FIXED;
+    // SAFETY: a NUL-ended root that outlives the call.
+    if unsafe { fs::GetDriveTypeW(wide(letter).as_ptr()) } != DRIVE_FIXED {
+        return letter.to_path_buf();
+    }
+    let path = wide(path);
+    // What is mounted there begins the path, made whole.
+    let mut point = vec![0u16; path.len().max(261) + 1];
+    let size = u32::try_from(point.len()).unwrap_or(u32::MAX);
+    // SAFETY: a NUL-ended path, and a buffer of the length given.
+    if unsafe { fs::GetVolumePathNameW(path.as_ptr(), point.as_mut_ptr(), size) } == 0 {
+        return letter.to_path_buf();
+    }
+    let end = point.iter().position(|c| *c == 0).unwrap_or(point.len());
+    PathBuf::from(std::ffi::OsString::from_wide(&point[..end]))
+}
+
+/// The bus of the disk holding the drive mounted at `root` (`E:\`, or a
+/// folder, [`mounted_at`]), Windows' `STORAGE_BUS_TYPE`, and whether its
+/// medium comes out, as its storage driver describes it
+/// (`IOCTL_STORAGE_QUERY_PROPERTY` on the volume, named by the mount
+/// manager and opened for no access: no administrator needed, nothing of
+/// the medium read). `None` where no volume is mounted there, or the
+/// driver says nothing.
 fn bus_of(root: &Path) -> Option<(i32, bool)> {
     use windows_sys::Win32::System::IO::DeviceIoControl;
     use windows_sys::Win32::System::Ioctl::{
         IOCTL_STORAGE_QUERY_PROPERTY, PropertyStandardQuery, STORAGE_DEVICE_DESCRIPTOR,
         STORAGE_PROPERTY_QUERY, StorageDeviceProperty,
     };
-    let letter = root.to_str()?.trim_end_matches('\\');
-    if letter.len() != 2 || !letter.ends_with(':') {
-        return None;
-    }
     let volume = OpenOptions::new()
         .access_mode(0)
         .share_mode(fs::FILE_SHARE_READ | fs::FILE_SHARE_WRITE)
-        .open(format!(r"\\.\{letter}"))
+        .open(volume_device(root)?)
         .ok()?;
     let query = STORAGE_PROPERTY_QUERY {
         PropertyId: StorageDeviceProperty,
@@ -560,6 +588,27 @@ fn bus_of(root: &Path) -> Option<(i32, bool)> {
     // to its bus, aligned for it.
     let descriptor = unsafe { &*buffer.as_ptr().cast::<STORAGE_DEVICE_DESCRIPTOR>() };
     Some((descriptor.BusType, descriptor.RemovableMedia))
+}
+
+/// The volume mounted at `root` (a drive's root or a folder), as the
+/// mount manager names it, without its last `\` (`\\?\Volume{…}`):
+/// what opens the volume itself, whether it has a letter or not.
+fn volume_device(root: &Path) -> Option<PathBuf> {
+    /// A volume's name (`\\?\Volume{…}\`), 49 characters, and its NUL.
+    const NAME: usize = 50;
+    let mut root = wide(root);
+    // The call takes the root with its last `\`.
+    if root.len() >= 2 && root[root.len() - 2] != u16::from(b'\\') {
+        root.insert(root.len() - 1, u16::from(b'\\'));
+    }
+    let mut name = [0u16; NAME];
+    // SAFETY: a NUL-ended root, and a buffer of the length given.
+    let named = unsafe {
+        fs::GetVolumeNameForVolumeMountPointW(root.as_ptr(), name.as_mut_ptr(), NAME as u32)
+    } != 0;
+    let end = name.iter().position(|c| *c == 0).unwrap_or(NAME);
+    let name = String::from_utf16(&name[..end]).ok()?;
+    (named && !name.is_empty()).then(|| PathBuf::from(name.trim_end_matches('\\')))
 }
 
 /// The bytes free to the caller on the volume `path` is on.

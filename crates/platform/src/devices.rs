@@ -837,6 +837,11 @@ mod imp {
         });
     }
 
+    /// What Windows calls the drive, which tells only whether its removal
+    /// is registered for ([`registers`]: a stick's, a disk's, a disc's
+    /// alike), never whether it is plugged in by hand
+    /// (`fs::volume::is_removable`: what the sidebar draws and what a copy
+    /// writes through), which a USB disk Windows calls fixed is.
     fn kind_of(volume: &Path) -> Kind {
         let root: Vec<u16> = volume.as_os_str().encode_wide().chain([0]).collect();
         // SAFETY: a NUL-terminated path.

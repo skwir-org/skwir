@@ -95,9 +95,10 @@ pub fn is_removable(path: &Path) -> bool {
 
 /// [`is_removable`]'s answer on a Mac: the disk the volume holding `path`
 /// is mounted from (`/dev/disk4s1`, as `statfs` names it; a server's is
-/// none), by its bus and medium.
+/// none), by its bus and medium ([`device_removable`]).
 #[cfg(target_os = "macos")]
 fn look_up(path: &Path, _device: u64) -> bool {
+    use std::os::unix::ffi::OsStrExt;
     let Ok(st) = rustix::fs::statfs(path) else {
         return false;
     };
@@ -107,10 +108,7 @@ fn look_up(path: &Path, _device: u64) -> bool {
         .map(|c| c.cast_unsigned())
         .take_while(|b| *b != 0)
         .collect();
-    from.strip_prefix(b"/dev/")
-        .and_then(|name| std::ffi::CString::new(name).ok())
-        .and_then(|name| disks::described(&name))
-        .is_some_and(|(bus, removable)| by_hand(bus, removable))
+    device_removable(Path::new(std::ffi::OsStr::from_bytes(&from)))
 }
 
 /// What carries a drive, as far as being written through goes: one rule on
@@ -142,11 +140,14 @@ impl Bus {
     }
 
     /// Windows' `STORAGE_BUS_TYPE`, as its storage driver describes the
-    /// disk: USB (7), 1394 (4), SD (12), MMC (13); `NVMe`, SATA, RAID,
-    /// virtual are others.
+    /// disk: USB (7), 1394 (4), SD (12); `NVMe`, SATA, RAID, virtual are
+    /// others, and so is MMC (13), which is a laptop's soldered eMMC as
+    /// often as a card: one there is plugged in by hand by its medium
+    /// alone ([`by_hand`]), as Linux takes an SD card and what says MMC
+    /// only by the disk's own flag (`block_removable`).
     #[cfg(any(windows, test))]
     pub(crate) fn of_windows(bus: i32) -> Bus {
-        if [WINDOWS_USB, WINDOWS_1394, WINDOWS_SD, WINDOWS_MMC].contains(&bus) {
+        if [WINDOWS_USB, WINDOWS_1394, WINDOWS_SD].contains(&bus) {
             Bus::ByHand
         } else {
             Bus::Other
@@ -155,14 +156,15 @@ impl Bus {
 }
 
 /// Windows' numbers of the buses plugged by hand (`STORAGE_BUS_TYPE`'s
-/// `BusTypeUsb`, `BusType1394`, `BusTypeSd`, `BusTypeMmc`).
+/// `BusTypeUsb`, `BusType1394`, `BusTypeSd`), and of MMC's
+/// (`BusTypeMmc`), which is not one.
 #[cfg(any(windows, test))]
 const WINDOWS_USB: i32 = 7;
 #[cfg(any(windows, test))]
 const WINDOWS_1394: i32 = 4;
 #[cfg(any(windows, test))]
 const WINDOWS_SD: i32 = 12;
-#[cfg(any(windows, test))]
+#[cfg(test)]
 const WINDOWS_MMC: i32 = 13;
 
 /// The one rule of a drive the user plugs in by hand, which is written
@@ -344,17 +346,22 @@ pub fn answers(path: &Path) -> std::io::Result<()> {
         .map_err(std::io::Error::from)
 }
 
-/// [`is_removable`] on Windows: the drive letter `path` is on is one
-/// Windows calls removable (`GetDriveTypeW`: a USB stick, a card reader),
-/// or its disk is on USB, Firewire or a memory card's bus or holds a
-/// medium that comes out, as its storage driver describes it ([`by_hand`]:
-/// a USB disk Windows calls fixed is one). Asks the system, not the
-/// medium; an answer is kept a moment, by drive.
+/// [`is_removable`] on Windows: the drive `path` is on, by its letter or
+/// mounted in a folder of another drive, is one Windows calls removable
+/// (`GetDriveTypeW`: a USB stick, a card reader) or a disc's, or its disk
+/// is on USB, Firewire or a memory card's bus or holds a medium that comes
+/// out, as its storage driver describes it ([`by_hand`]: a USB disk
+/// Windows calls fixed is one). A server's share is not asked. Asks the
+/// system, not the medium; an answer is kept a moment, by drive.
 #[cfg(windows)]
 pub fn is_removable(path: &Path) -> bool {
-    let Some(root) = crate::fs::reach::volume_of(path) else {
+    if crate::fs::reach::of(path).is_some() {
+        return false;
+    }
+    let Some(letter) = crate::fs::reach::volume_of(path) else {
         return false;
     };
+    let root = super::win::mounted_at(path, &letter);
     let now = Instant::now();
     let mut known = DRIVES.lock();
     known.retain(|(_, _, asked)| now.duration_since(*asked) < KEEP);
@@ -367,8 +374,8 @@ pub fn is_removable(path: &Path) -> bool {
     removable
 }
 
-/// The answers of [`is_removable`] on Windows, by drive: its root, whether
-/// removable, when asked.
+/// The answers of [`is_removable`] on Windows, by drive: where it is
+/// mounted, whether removable, when asked.
 #[cfg(windows)]
 static DRIVES: Mutex<Vec<(PathBuf, bool, Instant)>> = Mutex::new(Vec::new());
 
@@ -419,8 +426,26 @@ pub fn device_removable(source: &Path) -> bool {
         .is_some_and(|d| removable_in(Path::new("/sys"), &number(d.st_rdev)))
 }
 
-/// [`device_removable`] where only Linux is read yet: never known.
-#[cfg(not(target_os = "linux"))]
+/// [`is_removable`] for the disk `source` a Mac's volume is mounted from
+/// (`/dev/disk4s1`, as `getmntinfo` names it), as `DiskArbitration`
+/// describes it: never the volume itself, so one that does not answer
+/// cannot hold the caller. A server's volume (`//server/share`) is
+/// mounted from no disk.
+#[cfg(target_os = "macos")]
+pub fn device_removable(source: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    source
+        .as_os_str()
+        .as_bytes()
+        .strip_prefix(b"/dev/")
+        .and_then(|name| std::ffi::CString::new(name).ok())
+        .and_then(|name| disks::described(&name))
+        .is_some_and(|(bus, removable)| by_hand(bus, removable))
+}
+
+/// [`device_removable`] on Windows, where a drive is asked by its root,
+/// which its mount names ([`is_removable`]): no device is named so.
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub fn device_removable(_: &Path) -> bool {
     false
 }
@@ -1016,16 +1041,25 @@ mod by_hand_tests {
         ] {
             assert_eq!(Bus::of_mac(protocol), Bus::Other, "{protocol}");
         }
-        for bus in [7, 4, 12, 13] {
+        for bus in [7, 4, 12] {
             assert_eq!(Bus::of_windows(bus), Bus::ByHand, "{bus}");
         }
-        // NVMe (a Thunderbolt drive's too), SATA, RAID, virtual, unknown.
-        for bus in [17, 11, 8, 14, 0] {
+        // NVMe (a Thunderbolt drive's too), SATA, RAID, virtual, unknown,
+        // and MMC: a laptop's eMMC, as Linux tells it apart.
+        for bus in [17, 11, 8, 14, 0, 13] {
             assert_eq!(Bus::of_windows(bus), Bus::Other, "{bus}");
         }
         assert!(by_hand(Bus::ByHand, false));
         assert!(by_hand(Bus::Other, true), "a medium that comes out");
         assert!(!by_hand(Bus::Other, false));
+        assert!(
+            !by_hand(Bus::of_windows(super::WINDOWS_MMC), false),
+            "an eMMC the system boots from"
+        );
+        assert!(
+            by_hand(Bus::of_windows(super::WINDOWS_MMC), true),
+            "an MMC card that comes out"
+        );
     }
 
     /// Windows' own numbers are the ones the rule names.
@@ -1044,6 +1078,25 @@ mod by_hand_tests {
             ],
             [BusTypeUsb, BusType1394, BusTypeSd, BusTypeMmc]
         );
+    }
+
+    /// Where the drive holding a path is mounted, a file there or not yet:
+    /// its drive's root, Wine's as Windows' (a drive mounted in a folder
+    /// is tried on Windows alone: Wine mounts none so). Wine's drive is no
+    /// drive plugged in by hand.
+    #[cfg(windows)]
+    #[test]
+    fn a_path_is_on_the_drive_mounted_where_it_leads() {
+        let dir = std::env::temp_dir();
+        let letter = crate::fs::reach::volume_of(&dir).expect("a drive's letter");
+        for path in [dir.clone(), dir.join("not yet").join("a file.txt")] {
+            assert_eq!(
+                super::super::win::mounted_at(&path, &letter),
+                letter,
+                "{path:?}"
+            );
+        }
+        assert!(!super::is_removable(&dir));
     }
 
     /// The Mac's own volume is no drive plugged in by hand. Compiled only

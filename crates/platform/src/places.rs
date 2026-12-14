@@ -59,9 +59,12 @@ pub struct Mount {
     /// Mounted by udisks for the user (under `/run/media` or `/media`):
     /// what Eject lets go of. System volumes are not ours to detach.
     pub udisks: bool,
-    /// On a drive the user can unplug (`fs::volume::device_removable`:
-    /// sysfs, as `lsblk` says HOTPLUG), wherever it is mounted; filled by
-    /// `mounts`, false from the parser alone.
+    /// On a drive plugged in by hand, by the rule that says which drives
+    /// are written through (`fs::volume::is_removable`), wherever it is
+    /// mounted: sysfs on Linux (`device_removable`, as `lsblk` says
+    /// HOTPLUG), the disk's bus and medium on a Mac (`device_removable`)
+    /// and on Windows (`is_removable` of its root). Filled by `mounts`,
+    /// false from the parser alone. What draws its icon.
     pub removable: bool,
     /// The mounted device (`/dev/sdb1`), as the kernel reports it.
     pub source: String,
@@ -2701,7 +2704,7 @@ mod imp {
                 };
                 Mount {
                     label,
-                    removable: crate::windows::is_removable_drive(&root),
+                    removable: skwir_core::fs::volume::is_removable(&root),
                     fstype,
                     udisks: false,
                     source: letter,
@@ -2760,12 +2763,14 @@ mod imp {
                 } else {
                     path.file_name()?.to_string_lossy().into_owned()
                 });
+                let source = text(&e.f_mntfromname);
                 Some(Mount {
                     label,
                     fstype: text(&e.f_fstypename),
                     udisks: false,
-                    removable: false,
-                    source: text(&e.f_mntfromname),
+                    // By its disk (DiskArbitration), never the volume.
+                    removable: skwir_core::fs::volume::device_removable(Path::new(&source)),
+                    source,
                     root: PathBuf::from("/"),
                     path,
                     locked: false,

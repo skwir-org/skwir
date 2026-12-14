@@ -589,7 +589,9 @@ Done:
   letter, filesystem, removable flag and free space (`platform/windows.rs`,
   under Wine).
 - macOS: the root and the volumes under `/Volumes` the Finder shows
-  (`getmntinfo`, compiled only).
+  (`getmntinfo`, compiled only), each drawn removable by its disk's bus
+  and medium (`fs::volume::device_removable`), as Linux and Windows draw
+  theirs.
 - The user's folders are the system's off Linux (Windows' known folders,
   asked unverified; a Mac's by `dirs`), under Wine.
 - Encrypted volumes (ADR-088), compiled only. macOS: the APFS volumes
@@ -615,12 +617,14 @@ Left:
   DiskArbitration for the bus of the disk the volume is mounted from
   (whether an APFS volume's names its physical disk's is for the Mac
   runner to say: the rule's test runs there); Windows asks the disk's
-  storage driver for its bus beside `GetDriveTypeW`, so a USB hard drive
-  Windows calls fixed is flushed as its copies close, let go of when
-  asked and asked about once when plugged (under Wine only the rule's
-  numbers are tried, against Windows' own). Windows' default
-  policy for external drives (quick removal) already keeps their writes
-  out of its cache. How each writes through: section 3.
+  storage driver for the bus of a drive it calls fixed, by the volume
+  mounted at its letter or in a folder of another drive, so a USB hard
+  drive Windows calls fixed is flushed as its copies close, let go of
+  when asked, asked about once when plugged and drawn removable in the
+  sidebar, as on a Mac and Linux (under Wine only the rule's numbers and
+  a drive's letter are tried: Wine mounts no drive in a folder). Windows'
+  default policy for external drives (quick removal) already keeps their
+  writes out of its cache. How each writes through: section 3.
 - Bookmarks off Linux **(c)**: Finder's favorites (read-only) and
   Windows' Quick Access (pinned and unpinned) are read on a thread of
   their own, which nothing waits for; a pin or an unpin is waited for

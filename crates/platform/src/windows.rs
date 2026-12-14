@@ -353,13 +353,6 @@ fn run_verb(path: &Path, verb: &str) -> anyhow::Result<bool> {
     Ok(true)
 }
 
-/// Whether the drive at `root` is one the user plugs in and out.
-pub fn is_removable_drive(root: &Path) -> bool {
-    let root = wide_path(root);
-    // SAFETY: a NUL-terminated root that outlives the call.
-    unsafe { GetDriveTypeW(root.as_ptr()) == DRIVE_REMOVABLE }
-}
-
 fn wide_path(path: &Path) -> Vec<u16> {
     use std::os::windows::ffi::OsStrExt;
     path.as_os_str().encode_wide().chain([0]).collect()
