@@ -17,6 +17,7 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 use skwir_core::CancelToken;
@@ -188,6 +189,19 @@ fn key_of(remote: &Remote) -> MountKey {
     (remote.point.clone(), remote.source.clone(), remote.device)
 }
 
+/// The mounts the table lists, as each is known ([`MountKey`]): what is
+/// known of any other is let go of.
+fn listed() -> std::collections::HashSet<MountKey> {
+    skwir_core::fs::reach::all()
+        .iter()
+        .map(|remote| key_of(remote))
+        .collect()
+}
+
+/// How long a mount whose remote control did not answer is taken to have
+/// none, before it is asked again (one just made starts its control).
+const ASKED_AGAIN: Duration = Duration::from_secs(5);
+
 /// rclone's copies on the server, within one mount Skwir made.
 #[derive(Default)]
 pub struct RcloneCopy {
@@ -195,6 +209,13 @@ pub struct RcloneCopy {
     /// asked once a mount (`None`: it does not), by what the mount is known
     /// by ([`MountKey`]); let go of once the table lists the mount no more.
     known: Mutex<HashMap<MountKey, Option<String>>>,
+    /// Where each mount's remote control answers (`uploads::control_of`),
+    /// by what the mount is known by, and when that was asked: kept once
+    /// it answered, as each pair of folders a batch copies asks it
+    /// ([`Transfer::serves`]), which on Windows reads a login and connects
+    /// on the loopback; none asked again after [`ASKED_AGAIN`]; asked anew
+    /// by each copy, which goes as before where it moved.
+    controls: Mutex<HashMap<MountKey, (Option<At>, Instant)>>,
     /// The batches it copied (a test asks).
     made: AtomicUsize,
 }
@@ -243,14 +264,34 @@ impl RcloneCopy {
             None
         });
         // What was known of the mounts the table lists no more let go of.
-        let listed: std::collections::HashSet<MountKey> = skwir_core::fs::reach::all()
-            .iter()
-            .map(|remote| key_of(remote))
-            .collect();
+        let listed = listed();
         let mut known = self.known.lock();
         known.retain(|key, _| listed.contains(key));
         known.insert(key, found.clone());
         Ok(found)
+    }
+
+    /// Where the remote control of the mount `remote` answers, as last
+    /// asked ([`Self::controls`]).
+    fn control(&self, remote: &Remote) -> Option<At> {
+        let key = key_of(remote);
+        if let Some((at, asked)) = self.controls.lock().get(&key)
+            && (at.is_some() || asked.elapsed() < ASKED_AGAIN)
+        {
+            return at.clone();
+        }
+        self.ask_control(key, &remote.point)
+    }
+
+    /// Ask where the remote control of the mount at `point`, known by
+    /// `key`, answers now, and keep it.
+    fn ask_control(&self, key: MountKey, point: &Path) -> Option<At> {
+        let at = crate::uploads::control_of(point);
+        let listed = listed();
+        let mut controls = self.controls.lock();
+        controls.retain(|key, _| listed.contains(key));
+        controls.insert(key, (at.clone(), Instant::now()));
+        at
     }
 }
 
@@ -273,9 +314,7 @@ impl Transfer for RcloneCopy {
         ) else {
             return false;
         };
-        a.point == b.point
-            && a.fstype == crate::rclone::FSTYPE
-            && crate::uploads::control_of(&a.point).is_some()
+        a.point == b.point && a.fstype == crate::rclone::FSTYPE && self.control(&a).is_some()
     }
 
     fn copy(
@@ -289,7 +328,8 @@ impl Transfer for RcloneCopy {
     ) -> anyhow::Result<()> {
         let remote = skwir_core::fs::reach::of(into).ok_or(NotServed)?;
         let point = remote.point.clone();
-        let at = crate::uploads::control_of(&point).ok_or(NotServed)?;
+        // Asked anew: one kept may have moved (the mount made again).
+        let at = self.ask_control(key_of(&remote), &point).ok_or(NotServed)?;
         checkpoint(control)?;
         let fs = self
             .copies_on_server(&remote, &at, control.cancel())?
@@ -792,6 +832,34 @@ mod tests {
         assert_eq!(
             asked(":webdav{b}:", ":webdav{b}:").as_deref(),
             Some(":webdav{b}:")
+        );
+    }
+
+    /// Where a mount's remote control answers is asked once, not at each
+    /// pair of folders a batch copies: kept once it answered, whatever
+    /// happens to its socket after; a copy asks again.
+    #[test]
+    fn a_mounts_remote_control_is_asked_once() {
+        let root = tempfile::tempdir().unwrap();
+        let point = root.path().join("it's mounted");
+        let mount = mount(&point, ":webdav{c}:");
+        let transfer = RcloneCopy::default();
+        assert_eq!(transfer.control(&mount), None, "none answers yet");
+        socket_folder().unwrap();
+        let socket = socket_for(&point).unwrap();
+        let listening = UnixListener::bind(&socket).unwrap();
+        assert_eq!(transfer.control(&mount), None, "none, for a moment");
+        assert_eq!(
+            transfer.ask_control(key_of(&mount), &point),
+            Some(At::Socket(socket.clone())),
+            "a copy asks anew"
+        );
+        drop(listening);
+        std::fs::remove_file(&socket).unwrap();
+        assert_eq!(
+            transfer.control(&mount),
+            Some(At::Socket(socket)),
+            "kept, not asked again"
         );
     }
 
