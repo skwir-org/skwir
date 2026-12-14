@@ -32,8 +32,9 @@ working in an area, also read that area's rules (see
 ## Principles (ADR-000, binding)
 
 1. **Always responsive.** No blocking work on the UI thread, ever.
-   A folder appears whole, built and sorted on a worker; searches
-   stream (ADR-120); every provider call is async, batched and
+   A folder appears whole, built, sorted and its names' fonts made
+   ready on a worker; searches stream (ADR-120); every provider call is
+   async, batched and
    cancellable; visible work goes first. The UI sleeps until the core
    wakes it (`App::set_waker`); never run a `request_animation_frame`
    loop.
@@ -42,7 +43,10 @@ working in an area, also read that area's rules (see
    code). `just bench-check` and `just idle-pss` stay green. Budgets are
    tightened when the reference improves, never loosened without an ADR.
 3. **Stateless and idempotent.** No daemon of its own, no database, one
-   deletable cache (`skwir_core::cache`). skwird, the index of names a
+   deletable cache (`skwir_core::cache`): deleting it loses nothing beyond
+   recomputation, or what the system's own tool would answer (a Mac
+   trash's items read without a record, ADR-165). skwird, the index of
+   names a
    search asks, is a program of its own, installed apart or carried beside
    Skwir's by a package; a search, or keeping or forgetting a drive's
    index, may start it, and it ends a minute after its last client
@@ -179,10 +183,16 @@ working in an area, also read that area's rules (see
   undoable; batch results and anything from a background task or an agent
   go through `App::propose` for review (`docs/invariants/commands.md`). A
   stopped action going on by itself once its server answers again is the
-  user's action continuing (ADR-080, 9), not a new one. Every command
-  names its topic where it is registered (`command::Topic`, ADR-100).
+  user's action continuing (ADR-080, 9), not a new one; so is Windows'
+  delete-on-paste, another application ending a move of Skwir's cut by
+  copying it: the window applies its plan at once, with no review and
+  no Undo (ADR-062, 8). A command only the system asks of Skwir is
+  declared `.never_from_elsewhere()`: no tool lists it, and no agent or
+  script runs it. Every command names its topic where it is registered
+  (`command::Topic`, ADR-100).
 - **Operations have inverses**, a dry-run `check`, and idempotent
-  semantics (`docs/invariants/operations.md`).
+  semantics (`docs/invariants/operations.md`), all but `EndMove`, which
+  removes for good what another application already copied.
 - **Provenance.** Metadata fields record where they came from
   (`Provenance::{Filesystem, User, Plugin, Model}`); model output is a
   suggestion until promoted to `User`.
@@ -294,8 +304,14 @@ working in an area, also read that area's rules (see
   (`RENAME_PARTNER`). A name
   another file takes (a rename onto it, an editor saving) is its row
   still: the provider sends the old id renamed to the new. A folder shown
-  that moves says so (`ListingEvent::Moved`), and the pane shows it where
-  it went. A listed entry named by a reference is found at its path
+  that moves, or a folder above it, says so (`ListingEvent::Moved`), and
+  the pane shows it where it went: Skwir's own plans tell it
+  (`path_provider::told_moved`), and a watch of the folders above tells
+  another program's (`watch::watch_above`); where the system cannot tell
+  where it went, it is said gone at the next read. Put in a trash, from
+  outside one, its pane says it was moved to the trash, and shows it
+  again once it is brought back (Undo, Restore). A listed entry named
+  by a reference is found at its path
   (`Pane::entry_at`). A listing finds its entries by name through its
   index (`Listing::named`, `named_file`, `is_named`, `find_by_name`),
   kept current as entries arrive, are renamed and go; never walk a
@@ -412,7 +428,10 @@ working in an area, also read that area's rules (see
 - Keep paths as `Path`/`PathBuf` and process arguments separate for as
   long as possible. Shell quoting, query quoting and URI encoding are
   different grammars; a display string is an escaped form of none of
-  them.
+  them. Two spellings of one place (a plan's path, a folder shown) are
+  compared as the system compares names (`os_path::as_compared`), never
+  byte for byte; one name in any case through
+  `os_path::same_name_any_case`.
 - The XDG directories come from `skwir_core::xdg` (re-exported as
   `skwir_platform::xdg`: an empty variable takes its default, relative
   paths are ignored). Never read the variables elsewhere, nor add a
@@ -423,7 +442,9 @@ working in an area, also read that area's rules (see
   type database), `xdg::tools` (git, bat, Helix, fish, rclone: tools
   that keep `~/.config` on a Mac too), `xdg::until_moved` (where 0.9.3
   kept Skwir's own files as on Linux off Linux: what is installed, and
-  Windows' bookmarks; moved from as Skwir starts, `folders::move_earlier`).
+  Windows' bookmarks; moved from as Skwir starts, `folders::move_earlier`,
+  name by name and nothing removed, Windows' bookmarks merged, or copied
+  where `XDG_CONFIG_HOME` makes GTK's file shared).
   What is installed into Skwir (plugins, packs, the map's places, the
   grammars it builds) is in `folders::installed`, the system's folder.
   Windows' bookmarks are Skwir's own, kept with its settings
@@ -514,7 +535,10 @@ working in an area, also read that area's rules (see
   made once the listing has read that much (`OpenLocation::read`,
   `Listing::reading_wanted`, ADR-121 amended), what moves meanwhile
   left where it was.
-  The window's thread builds no folder it opens. An order asked anew
+  The window's thread builds no folder it opens. The pass that keys the
+  names a location sends hands their characters to `skwir_core::glyphs`
+  (the UI's hook) before the listing takes them: the window ranks no
+  font for them as it first draws them (ADR-120, 9). An order asked anew
   (a column's header) is made on a worker too, the order before shown
   until it is back (ADR-121, `Listing::order_shown`, `sort_job`): what
   reads a pane's order reads `order_shown`, never `sorted`. What streams
@@ -683,6 +707,8 @@ working in an area, also read that area's rules (see
   token (`pane`, `address`, `palette`, `sidebar`,
   `preview`, `menu`…, each listed once in `keymap::PLACES` with its key
   context and what F1 calls it). `a|b` holds when either does, `!a` when it does not.
+  A Mac's menu bar dims an item where its keys' `when` does not hold on
+  the active pane (`keymap::acts_on_the_pane`).
 - Menu `order` groups by its hundreds, by what is done to what the menu
   is about (ADR-099): 0xx open it, 1xx copy and keep it (the clipboard,
   the shelf, bookmarks), 2xx change it (rename, move; the destructive
@@ -697,6 +723,9 @@ working in an area, also read that area's rules (see
 - Zoom keys come from one table (`keymap::ZOOM_KEYS`). F5 refreshes in
   every state. A key never changes meaning with the layout (the split's
   transfers are Shift+F5 and Shift+F6).
+- On a Mac files have no Cut, as in Finder: Cmd+C, then Option+Cmd+V
+  (Move Item Here) moves what was copied, whichever application pastes
+  (ADR-062, 7).
 - What the pointer does has a key: the middle button's background tab is
   Ctrl+Enter; the right button's menu is the Menu key and Shift+F10;
   Ctrl+click is Ctrl+arrows then Ctrl+Space.
