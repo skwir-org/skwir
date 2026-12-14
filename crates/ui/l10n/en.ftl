@@ -3342,6 +3342,9 @@ format_yesterday = Yesterday { $time }
 # What a screen reader calls the bar of buttons over a preview shown on the whole screen.
 fullscreen_controls = Controls
 
+# Why the screen is kept on, as the system lists what keeps it awake (a Mac's activities).
+fullscreen_kept_on = Showing a film or a slideshow
+
 # Said as a slideshow stops at the folder's last picture.
 fullscreen_slideshow_ended = The slideshow ended at the last picture
 

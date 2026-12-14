@@ -38,7 +38,7 @@ index a886156..85e224b 100644
                      .log_err();
              }
 diff --git a/crates/gpui_linux/src/linux/x11/window.rs b/crates/gpui_linux/src/linux/x11/window.rs
-index 7e52aaa..a0a5228 100644
+index 6612740..e60e2fb 100644
 --- a/crates/gpui_linux/src/linux/x11/window.rs
 +++ b/crates/gpui_linux/src/linux/x11/window.rs
 @@ -289,6 +289,11 @@ pub struct X11WindowState {
@@ -175,7 +175,7 @@ index 7e52aaa..a0a5228 100644
              }
  
              let gpu_size = query_render_extent(&self.xcb, self.x_window)?;
-@@ -1643,6 +1697,22 @@ impl PlatformWindow for X11Window {
+@@ -1645,6 +1699,22 @@ impl PlatformWindow for X11Window {
      }
  
      fn map_window(&mut self) -> anyhow::Result<()> {
@@ -198,7 +198,7 @@ index 7e52aaa..a0a5228 100644
          check_reply(
              || "X11 MapWindow failed.",
              self.0.xcb.map_window(self.0.x_window),
-@@ -1700,22 +1770,23 @@ impl PlatformWindow for X11Window {
+@@ -1702,22 +1772,23 @@ impl PlatformWindow for X11Window {
      }
  
      fn zoom(&self) {

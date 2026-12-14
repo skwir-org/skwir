@@ -101,7 +101,7 @@ index be2c315..a2e9874 100644
      /// Only available on Linux.
      #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
-index b539632..004d7b3 100644
+index c44712e..3b1c35f 100644
 --- a/crates/gpui/src/platform.rs
 +++ b/crates/gpui/src/platform.rs
 @@ -598,6 +598,40 @@ pub trait Platform: 'static {
@@ -145,7 +145,7 @@ index b539632..004d7b3 100644
      #[cfg(any(target_os = "linux", target_os = "freebsd"))]
      fn read_from_primary(&self) -> Option<ClipboardItem>;
      #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-@@ -3093,6 +3127,23 @@ pub enum CursorStyle {
+@@ -3094,6 +3128,23 @@ pub enum CursorStyle {
      ContextualMenu,
  }
  

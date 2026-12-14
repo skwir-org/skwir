@@ -1473,8 +1473,9 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     /// tag and description, X11's role. Ignored where unsupported.
     fn set_tag(&mut self, _tag: &WindowTag) {}
     /// Keep the screen on and the session from going idle (no screen saver,
-    /// no blanking, no lock) while `inhibited`. Ignored where unsupported.
-    fn set_idle_inhibited(&self, _inhibited: bool) {}
+    /// no blanking, no lock) while a `reason` is given, said where the
+    /// system lists what keeps it awake. Ignored where unsupported.
+    fn set_idle_inhibited(&self, _reason: Option<&str>) {}
     fn map_window(&mut self) -> anyhow::Result<()> {
         Ok(())
     }

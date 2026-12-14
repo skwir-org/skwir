@@ -1974,7 +1974,9 @@ impl PlatformWindow for WaylandWindow {
         }
     }
 
-    fn set_idle_inhibited(&self, inhibited: bool) {
+    fn set_idle_inhibited(&self, reason: Option<&str>) {
+        // Wayland's inhibitor says no reason.
+        let inhibited = reason.is_some();
         let mut state = self.borrow_mut();
         if let Some(inhibitor) = state.idle_inhibitor.take_if(|_| !inhibited) {
             inhibitor.destroy();

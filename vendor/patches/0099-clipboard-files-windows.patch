@@ -17,7 +17,7 @@ index 61ff3d2..32eca7b 100644
          self.platform.write_files_to_clipboard(files, text)
      }
 diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
-index c31ab0f..ed0423e 100644
+index 809bb63..82f80c5 100644
 --- a/crates/gpui/src/platform.rs
 +++ b/crates/gpui/src/platform.rs
 @@ -607,6 +607,8 @@ pub trait Platform: 'static {
@@ -1429,7 +1429,7 @@ index 72731ec..13aaa27 100644
              stop.store(true, Ordering::Release);
          }
 diff --git a/crates/gpui_windows/src/window.rs b/crates/gpui_windows/src/window.rs
-index 7752307..8af12c0 100644
+index 8a9a77b..3cdcebb 100644
 --- a/crates/gpui_windows/src/window.rs
 +++ b/crates/gpui_windows/src/window.rs
 @@ -5,7 +5,6 @@ use std::{
@@ -1440,7 +1440,7 @@ index 7752307..8af12c0 100644
      sync::{Arc, Once, atomic::AtomicBool},
      time::{Duration, Instant},
  };
-@@ -1303,13 +1302,8 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
+@@ -1305,13 +1304,8 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
                  if idata.u.hGlobal.is_invalid() {
                      return Ok(());
                  }

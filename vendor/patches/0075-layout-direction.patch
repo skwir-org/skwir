@@ -678,7 +678,7 @@ index 534bbeb..ce9c310 100644
  }
  
 diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
-index 07a1278..eecbad3 100644
+index 9ed5a74..fd38bb6 100644
 --- a/crates/gpui/src/window.rs
 +++ b/crates/gpui/src/window.rs
 @@ -13,19 +13,19 @@ use crate::{
@@ -765,7 +765,7 @@ index 07a1278..eecbad3 100644
      /// The current text style. Which is composed of all the style refinements provided to `with_text_style`.
      pub fn text_style(&self) -> TextStyle {
          let mut style = TextStyle::default();
-@@ -4111,6 +4141,7 @@ impl Window {
+@@ -4113,6 +4143,7 @@ impl Window {
                          .clone_from(&deferred_draw.element_id_stack);
                      self.text_style_stack
                          .clone_from(&deferred_draw.text_style_stack);
@@ -773,7 +773,7 @@ index 07a1278..eecbad3 100644
                      (
                          deferred_draw.element.take(),
                          deferred_draw.parent_node,
-@@ -4142,6 +4173,7 @@ impl Window {
+@@ -4144,6 +4175,7 @@ impl Window {
  
              self.element_id_stack.clear();
              self.text_style_stack.clear();
@@ -781,7 +781,7 @@ index 07a1278..eecbad3 100644
              round_start = round_end;
          }
      }
-@@ -4163,6 +4195,7 @@ impl Window {
+@@ -4165,6 +4197,7 @@ impl Window {
                  .clone_from(&deferred_draw.element_id_stack);
              self.text_style_stack
                  .clone_from(&deferred_draw.text_style_stack);
@@ -789,7 +789,7 @@ index 07a1278..eecbad3 100644
              self.next_frame
                  .dispatch_tree
                  .set_active_node(deferred_draw.parent_node);
-@@ -4186,6 +4219,7 @@ impl Window {
+@@ -4188,6 +4221,7 @@ impl Window {
          self.next_frame.deferred_draws = deferred_draws;
          self.element_id_stack.clear();
          self.text_style_stack.clear();
@@ -797,7 +797,7 @@ index 07a1278..eecbad3 100644
      }
  
      fn deferred_draw_traversal_order(&mut self) -> SmallVec<[usize; 8]> {
-@@ -4326,9 +4360,12 @@ impl Window {
+@@ -4328,9 +4362,12 @@ impl Window {
      {
          self.invalidator.debug_assert_paint_or_prepaint();
          if let Some(style) = style {
@@ -810,7 +810,7 @@ index 07a1278..eecbad3 100644
              result
          } else {
              f(self)
-@@ -5599,11 +5636,13 @@ impl Window {
+@@ -5601,11 +5638,13 @@ impl Window {
          cx.layout_id_buffer.extend(children);
          let rem_size = self.rem_size();
          let scale_factor = self.scale_factor();
@@ -824,7 +824,7 @@ index 07a1278..eecbad3 100644
              &cx.layout_id_buffer,
          )
      }
-@@ -5625,10 +5664,11 @@ impl Window {
+@@ -5627,10 +5666,11 @@ impl Window {
  
          let rem_size = self.rem_size();
          let scale_factor = self.scale_factor();

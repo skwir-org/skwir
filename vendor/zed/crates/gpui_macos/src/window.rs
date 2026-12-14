@@ -703,8 +703,8 @@ struct MacWindowState {
     // The parent window if this window is a sheet (Dialog kind)
     sheet_parent: Option<*mut AnyObject>,
     // SKWIR: the activity that keeps the display awake while the window asks
-    // (`set_idle_inhibited`).
-    idle_activity: Option<gpui::ActivityGuard>,
+    // (`set_idle_inhibited`), and the reason it was begun with.
+    idle_activity: Option<(String, gpui::ActivityGuard)>,
 }
 
 impl MacWindowState {
@@ -2200,16 +2200,18 @@ impl PlatformWindow for MacWindow {
     // an activity of the process (`NSActivityIdleDisplaySleepDisabled`, with
     // the system kept awake), which the system counts with every other
     // program's and ends when the window lets go or closes.
-    fn set_idle_inhibited(&self, inhibited: bool) {
+    fn set_idle_inhibited(&self, reason: Option<&str>) {
         let mut this = self.0.lock();
-        if inhibited == this.idle_activity.is_some() {
+        if this.idle_activity.as_ref().map(|(was, _)| was.as_str()) == reason {
             return;
         }
-        this.idle_activity = inhibited.then(|| {
-            AppleActivity::begin(
-                "Showing a film or a slideshow",
-                NSActivityOptions::IdleDisplaySleepDisabled | NSActivityOptions::UserInitiated,
-            )
+        // The activity is the caller's reason, which the system lists
+        // (`pmset -g assertions`); another reason begins another, the one
+        // before ended once it has begun.
+        this.idle_activity = reason.map(|reason| {
+            let options =
+                NSActivityOptions::IdleDisplaySleepDisabled | NSActivityOptions::UserInitiated;
+            (reason.to_owned(), AppleActivity::begin(reason, options))
         });
     }
 

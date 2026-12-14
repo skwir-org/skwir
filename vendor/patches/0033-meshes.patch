@@ -1088,7 +1088,7 @@ index 0000000..cff6859
 +    }
 +}
 diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
-index 004d7b3..a056910 100644
+index 3b1c35f..96c9058 100644
 --- a/crates/gpui/src/platform.rs
 +++ b/crates/gpui/src/platform.rs
 @@ -40,10 +40,10 @@ use crate::{
@@ -1106,7 +1106,7 @@ index 004d7b3..a056910 100644
  };
  #[cfg(any(target_os = "linux", target_os = "freebsd"))]
  use anyhow::bail;
-@@ -1436,6 +1436,15 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
+@@ -1437,6 +1437,15 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
      }
      fn set_client_inset(&self, _inset: Pixels) {}
      fn gpu_specs(&self) -> Option<GpuSpecs>;
@@ -1306,7 +1306,7 @@ index a4116aa..9be4e92 100644
  #[expect(missing_docs)]
  pub struct PathId(pub usize);
 diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
-index b00fbaf..d563d85 100644
+index ae2db59..9658f27 100644
 --- a/crates/gpui/src/window.rs
 +++ b/crates/gpui/src/window.rs
 @@ -13,18 +13,19 @@ use crate::{
@@ -1341,7 +1341,7 @@ index b00fbaf..d563d85 100644
  };
  
  use crate::gestures::{GestureTuning, RecognizedTouchGesture, TouchGestureRecognizer};
-@@ -5217,6 +5218,60 @@ impl Window {
+@@ -5219,6 +5220,60 @@ impl Window {
          Ok(())
      }
  
@@ -2209,10 +2209,10 @@ index 0000000..04e6291
 +    return fs_mesh_compositeOutput { _e10 };
 +}
 diff --git a/crates/gpui_linux/src/linux/wayland/window.rs b/crates/gpui_linux/src/linux/wayland/window.rs
-index f509432..8145198 100644
+index 9e6954b..9e1eb9c 100644
 --- a/crates/gpui_linux/src/linux/wayland/window.rs
 +++ b/crates/gpui_linux/src/linux/wayland/window.rs
-@@ -2250,6 +2250,23 @@ impl PlatformWindow for WaylandWindow {
+@@ -2252,6 +2252,23 @@ impl PlatformWindow for WaylandWindow {
          self.borrow().renderer.as_ref()?.gpu_specs()
      }
  
@@ -2237,10 +2237,10 @@ index f509432..8145198 100644
          let state = self.borrow();
          let surface = if state.surface_state.toplevel().is_some() {
 diff --git a/crates/gpui_linux/src/linux/x11/window.rs b/crates/gpui_linux/src/linux/x11/window.rs
-index c2d2f14..7e52aaa 100644
+index d6d7185..6612740 100644
 --- a/crates/gpui_linux/src/linux/x11/window.rs
 +++ b/crates/gpui_linux/src/linux/x11/window.rs
-@@ -2008,6 +2008,23 @@ impl PlatformWindow for X11Window {
+@@ -2010,6 +2010,23 @@ impl PlatformWindow for X11Window {
          self.0.state.borrow().renderer.as_ref()?.gpu_specs()
      }
  
@@ -4890,7 +4890,7 @@ index 0000000..c1d6fb5
 +    return _e10;
 +}
 diff --git a/crates/gpui_windows/src/window.rs b/crates/gpui_windows/src/window.rs
-index 8d1e570..d726e13 100644
+index 43712e6..8c94bab 100644
 --- a/crates/gpui_windows/src/window.rs
 +++ b/crates/gpui_windows/src/window.rs
 @@ -1087,6 +1087,14 @@ impl PlatformWindow for WindowsWindow {
@@ -4905,6 +4905,6 @@ index 8d1e570..d726e13 100644
 +        self.state.renderer.borrow_mut().prepare_mesh(mesh, smooth)
 +    }
 +
-     fn set_idle_inhibited(&self, inhibited: bool) {
-         if self.state.idle_inhibited.replace(inhibited) != inhibited {
-             hold_display(inhibited);
+     fn set_idle_inhibited(&self, reason: Option<&str>) {
+         // The thread's execution state says no reason.
+         let inhibited = reason.is_some();

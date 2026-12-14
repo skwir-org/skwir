@@ -383,8 +383,9 @@ impl Shell {
     /// or the pinned one (`Window::set_idle_inhibited`, vendored patch
     /// 0023): nothing but the time passing happens, and the screen saver
     /// would take it for an empty room. Music lets it sleep, and so does
-    /// anything at rest. Told on every wake; the window does nothing when
-    /// told what it already does.
+    /// anything at rest. Told on every wake, with why in the user's words
+    /// for where the system lists what keeps it awake (a Mac's activities,
+    /// 0101); the window does nothing when told what it already does.
     pub(crate) fn sync_awake(&self, window: &mut Window) {
         let slideshow = self
             .preview
@@ -399,7 +400,15 @@ impl Shell {
             .pinned
             .as_ref()
             .is_some_and(|pinned| pinned.video && pinned.state.playing());
-        window.set_idle_inhibited(slideshow || film || pinned);
+        let reason = (slideshow || film || pinned).then(|| {
+            skwir_core::words!(
+                fullscreen_kept_on = "Showing a film or a slideshow",
+                note = "Why the screen is kept on, as the system lists what keeps it awake \
+                        (a Mac's activities)."
+            )
+            .say_plain()
+        });
+        window.set_idle_inhibited(reason.as_deref());
     }
 
     /// `ui.fullscreen_step { delta }`: on the whole screen, the arrows go

@@ -1,7 +1,7 @@
 0043 activate-with-token: Window::activate_window_with_token brings the window forward with a token the desktop gave (Wayland's xdg-activation, as a notification's click hands it), else as activate_window
 
 diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
-index a056910..ba21216 100644
+index 96c9058..ea919cc 100644
 --- a/crates/gpui/src/platform.rs
 +++ b/crates/gpui/src/platform.rs
 @@ -1324,6 +1324,13 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
@@ -19,10 +19,10 @@ index a056910..ba21216 100644
      fn request_attention(&self) {}
      fn is_active(&self) -> bool;
 diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
-index d563d85..2a88e0d 100644
+index 9658f27..e40720e 100644
 --- a/crates/gpui/src/window.rs
 +++ b/crates/gpui/src/window.rs
-@@ -6785,6 +6785,16 @@ impl Window {
+@@ -6787,6 +6787,16 @@ impl Window {
          self.platform_window.activate();
      }
  
@@ -40,7 +40,7 @@ index d563d85..2a88e0d 100644
      pub fn request_attention(&self) {
          self.platform_window.request_attention();
 diff --git a/crates/gpui_linux/src/linux/wayland/window.rs b/crates/gpui_linux/src/linux/wayland/window.rs
-index 8145198..a53cd27 100644
+index 9e1eb9c..05d7767 100644
 --- a/crates/gpui_linux/src/linux/wayland/window.rs
 +++ b/crates/gpui_linux/src/linux/wayland/window.rs
 @@ -1889,6 +1889,18 @@ impl PlatformWindow for WaylandWindow {

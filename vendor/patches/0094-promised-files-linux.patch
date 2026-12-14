@@ -810,7 +810,7 @@ index 85e224b..c8c8ee0 100644
          response_type: xproto::CLIENT_MESSAGE_EVENT,
      };
 diff --git a/crates/gpui_linux/src/linux/x11/window.rs b/crates/gpui_linux/src/linux/x11/window.rs
-index 6caa5cc..f220761 100644
+index 6673f45..3fec231 100644
 --- a/crates/gpui_linux/src/linux/x11/window.rs
 +++ b/crates/gpui_linux/src/linux/x11/window.rs
 @@ -50,6 +50,11 @@ x11rb::atom_manager! {

@@ -3301,13 +3301,15 @@ impl Window {
     }
 
     /// Keeps the screen on and the session from going idle (no screen saver,
-    /// no blanking, no lock) while `inhibited` is true, as a film or a
+    /// no blanking, no lock) while a `reason` is given, as a film or a
     /// slideshow needs: Wayland's idle inhibitor while the window is shown,
     /// the X screen saver suspended, the display required on Windows.
-    /// Ignored on other platforms. Telling it what it already does changes
-    /// nothing; a window that closes releases it.
-    pub fn set_idle_inhibited(&self, inhibited: bool) {
-        self.platform_window.set_idle_inhibited(inhibited);
+    /// Ignored on other platforms. The reason, in the user's words, is said
+    /// where the system lists what keeps it awake; `None` lets go. Telling
+    /// it what it already does changes nothing; a window that closes
+    /// releases it.
+    pub fn set_idle_inhibited(&self, reason: Option<&str>) {
+        self.platform_window.set_idle_inhibited(reason);
     }
 
     /// Sets the window background appearance.

@@ -181,7 +181,7 @@ index b5c1fff..4703d4e 100644
      fn test_basic_highlight_style_combination() {
          let style_a = HighlightStyle::default();
 diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
-index 5c5b2dc..cd020c0 100644
+index 5d2188f..a6f0934 100644
 --- a/crates/gpui/src/window.rs
 +++ b/crates/gpui/src/window.rs
 @@ -2290,13 +2290,29 @@ pub struct DispatchEventResult {
@@ -254,7 +254,7 @@ index 5c5b2dc..cd020c0 100644
      }
  }
  
-@@ -3314,6 +3352,7 @@ impl Window {
+@@ -3316,6 +3354,7 @@ impl Window {
                          point(start, bounds.top()),
                          point(end, bounds.bottom()),
                      ),
@@ -262,7 +262,7 @@ index 5c5b2dc..cd020c0 100644
                  },
                  ..underline
              });
-@@ -3385,8 +3424,12 @@ impl Window {
+@@ -3387,8 +3426,12 @@ impl Window {
  
      #[inline]
      fn snapped_content_mask(&self) -> ContentMask<ScaledPixels> {
@@ -276,7 +276,7 @@ index 5c5b2dc..cd020c0 100644
          }
      }
  
-@@ -4384,15 +4427,12 @@ impl Window {
+@@ -4386,15 +4429,12 @@ impl Window {
      /// Obtain the current content mask. This method should only be called during element drawing.
      pub fn content_mask(&self) -> ContentMask<Pixels> {
          self.invalidator.debug_assert_paint_or_prepaint();
@@ -297,7 +297,7 @@ index 5c5b2dc..cd020c0 100644
      }
  
      /// Provide elements in the called function with a new namespace in which their identifiers must be unique.
-@@ -4816,6 +4856,7 @@ impl Window {
+@@ -4818,6 +4858,7 @@ impl Window {
                  self.next_frame.scene.insert_primitive(Quad {
                      content_mask: ContentMask {
                          bounds: content_mask_bounds,
@@ -305,7 +305,7 @@ index 5c5b2dc..cd020c0 100644
                      },
                      ..quad
                  });
-@@ -9859,6 +9900,7 @@ mod tests {
+@@ -9861,6 +9902,7 @@ mod tests {
              let original_opacity = window.element_opacity();
              let mask = ContentMask {
                  bounds: Bounds::from_corners(point(px(4.), px(10.)), point(px(16.), px(12.))),
@@ -313,7 +313,7 @@ index 5c5b2dc..cd020c0 100644
              };
              let style = UnderlineStyle {
                  thickness: px(2.),
-@@ -10007,6 +10049,7 @@ mod tests {
+@@ -10009,6 +10051,7 @@ mod tests {
                              point(px(-1000.), px(-1000.)),
                              point(px(1000.), px(1000.)),
                          ),

@@ -1671,7 +1671,7 @@ index 0000000..a53f391
 +    }
 +}
 diff --git a/crates/gpui_windows/src/window.rs b/crates/gpui_windows/src/window.rs
-index 26746b3..7c8c247 100644
+index 6915c20..6517e98 100644
 --- a/crates/gpui_windows/src/window.rs
 +++ b/crates/gpui_windows/src/window.rs
 @@ -30,6 +30,7 @@ use windows::{
@@ -1682,7 +1682,7 @@ index 26746b3..7c8c247 100644
  use crate::*;
  use gpui::*;
  
-@@ -1217,8 +1218,13 @@ impl accesskit::ActionHandler for A11yActionHandler {
+@@ -1219,8 +1220,13 @@ impl accesskit::ActionHandler for A11yActionHandler {
      }
  }
  
@@ -1697,7 +1697,7 @@ index 26746b3..7c8c247 100644
  
  impl WindowsDragDropHandler {
      fn handle_drag_drop(&self, input: PlatformInput) {
-@@ -1227,6 +1233,23 @@ impl WindowsDragDropHandler {
+@@ -1229,6 +1235,23 @@ impl WindowsDragDropHandler {
              self.0.state.callbacks.input.set(Some(func));
          }
      }
@@ -1721,7 +1721,7 @@ index 26746b3..7c8c247 100644
  }
  
  #[allow(non_snake_case)]
-@@ -1238,6 +1261,8 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
+@@ -1240,6 +1263,8 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
          pt: &POINTL,
          pdweffect: *mut DROPEFFECT,
      ) -> windows::core::Result<()> {
@@ -1730,7 +1730,7 @@ index 26746b3..7c8c247 100644
          unsafe {
              let idata_obj = pdataobj.ok()?;
              let config = FORMATETC {
-@@ -1278,6 +1303,23 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
+@@ -1280,6 +1305,23 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
                      paths: ExternalPaths(paths),
                  });
                  self.handle_drag_drop(input);
@@ -1754,7 +1754,7 @@ index 26746b3..7c8c247 100644
              } else {
                  *pdweffect = DROPEFFECT_NONE;
              }
-@@ -1320,6 +1362,8 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
+@@ -1322,6 +1364,8 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
      }
  
      fn DragLeave(&self) -> windows::core::Result<()> {
@@ -1763,7 +1763,7 @@ index 26746b3..7c8c247 100644
          unsafe {
              self.0.drop_target_helper.DragLeave().log_err();
          }
-@@ -1337,6 +1381,31 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
+@@ -1339,6 +1383,31 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
          pdweffect: *mut DROPEFFECT,
      ) -> windows::core::Result<()> {
          let idata_obj = pdataobj.ok()?;
@@ -1795,7 +1795,7 @@ index 26746b3..7c8c247 100644
          let mut cursor_position = POINT { x: pt.x, y: pt.y };
          unsafe {
              *pdweffect = DROPEFFECT_COPY;
-@@ -1591,7 +1660,7 @@ fn get_module_handle() -> HMODULE {
+@@ -1593,7 +1662,7 @@ fn get_module_handle() -> HMODULE {
  
  fn register_drag_drop(window: &Rc<WindowsWindowInner>) -> Result<()> {
      let window_handle = window.hwnd;

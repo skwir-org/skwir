@@ -1181,7 +1181,9 @@ impl PlatformWindow for WindowsWindow {
         true
     }
 
-    fn set_idle_inhibited(&self, inhibited: bool) {
+    fn set_idle_inhibited(&self, reason: Option<&str>) {
+        // The thread's execution state says no reason.
+        let inhibited = reason.is_some();
         if self.state.idle_inhibited.replace(inhibited) != inhibited {
             hold_display(inhibited);
         }

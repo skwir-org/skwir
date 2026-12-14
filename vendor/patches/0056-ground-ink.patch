@@ -143,7 +143,7 @@ index aa77a20..ce48db5 100644
      fn border_dashed(mut self) -> Self {
          self.style().border_style = Some(BorderStyle::Dashed);
 diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
-index a786f1d..2d18e02 100644
+index f201729..a97e44a 100644
 --- a/crates/gpui/src/window.rs
 +++ b/crates/gpui/src/window.rs
 @@ -1241,6 +1241,7 @@ pub struct Window {
@@ -162,7 +162,7 @@ index a786f1d..2d18e02 100644
              requested_autoscroll: None,
              last_text_input_configuration: None,
              focused_text_input: None,
-@@ -3381,8 +3383,9 @@ impl Window {
+@@ -3383,8 +3385,9 @@ impl Window {
              pad: 0,
              bounds: self.underline_bounds(origin, width, style),
              content_mask: self.snapped_content_mask(),
@@ -174,7 +174,7 @@ index a786f1d..2d18e02 100644
                  .unwrap_or_default()
                  .opacity(self.element_opacity()),
              thickness: self.snap_stroke(style.thickness),
-@@ -4332,6 +4335,22 @@ impl Window {
+@@ -4334,6 +4337,22 @@ impl Window {
          result
      }
  
@@ -197,7 +197,7 @@ index a786f1d..2d18e02 100644
      pub(crate) fn with_element_opacity<R>(
          &mut self,
          opacity: Option<f32>,
-@@ -4980,7 +4999,11 @@ impl Window {
+@@ -4982,7 +5001,11 @@ impl Window {
              bounds,
              content_mask: self.snapped_content_mask(),
              thickness: self.snap_stroke(style.thickness),
@@ -210,7 +210,7 @@ index a786f1d..2d18e02 100644
              wavy: false.into(),
          });
      }
-@@ -5003,6 +5026,7 @@ impl Window {
+@@ -5005,6 +5028,7 @@ impl Window {
      ) -> Result<()> {
          self.invalidator.debug_assert_paint();
  
@@ -218,7 +218,7 @@ index a786f1d..2d18e02 100644
          let element_opacity = self.element_opacity();
          let scale_factor = self.scale_factor();
          let glyph_origin = origin.scale(scale_factor);
-@@ -5166,6 +5190,7 @@ impl Window {
+@@ -5168,6 +5192,7 @@ impl Window {
      ) -> Result<()> {
          self.invalidator.debug_assert_paint();
  

@@ -43,10 +43,10 @@ index 4a8ccc6..396bc4a 100644
  
      fn capslock(&self) -> crate::Capslock {
 diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
-index 15c6a8b..adc1d8c 100644
+index b147ec1..90b1a1c 100644
 --- a/crates/gpui/src/window.rs
 +++ b/crates/gpui/src/window.rs
-@@ -6276,9 +6276,16 @@ impl Window {
+@@ -6278,9 +6278,16 @@ impl Window {
              }
              // Translate dragging and dropping of external files from the operating system
              // to internal drag and drop events.
@@ -63,7 +63,7 @@ index 15c6a8b..adc1d8c 100644
                      let source_window = self.handle.window_id();
                      if !cx.restore_platform_drag(source_window) && cx.active_drag.is_none() {
                          cx.active_drag = Some(AnyDrag {
-@@ -6292,12 +6299,13 @@ impl Window {
+@@ -6294,12 +6301,13 @@ impl Window {
                      PlatformInput::MouseMove(MouseMoveEvent {
                          position,
                          pressed_button: Some(MouseButton::Left),
@@ -78,7 +78,7 @@ index 15c6a8b..adc1d8c 100644
                      let source_window = self.handle.window_id();
                      if !cx.restore_platform_drag(source_window) && cx.active_drag.is_none() {
                          // Kept on the main thread, as every drag's value is:
-@@ -6315,24 +6323,26 @@ impl Window {
+@@ -6317,24 +6325,26 @@ impl Window {
                      PlatformInput::MouseMove(MouseMoveEvent {
                          position,
                          pressed_button: Some(MouseButton::Left),
@@ -108,7 +108,7 @@ index 15c6a8b..adc1d8c 100644
                          click_count: 1,
                      })
                  }
-@@ -9861,6 +9871,62 @@ mod tests {
+@@ -9863,6 +9873,62 @@ mod tests {
          assert_eq!(dropped.get(), 1);
      }
  
@@ -255,7 +255,7 @@ index c8c8ee0..78619f3 100644
  
                      let focused_window = self.get_window(focused_window_id)?;
 diff --git a/crates/gpui_windows/src/window.rs b/crates/gpui_windows/src/window.rs
-index 7c8c247..7752307 100644
+index 6517e98..8a9a77b 100644
 --- a/crates/gpui_windows/src/window.rs
 +++ b/crates/gpui_windows/src/window.rs
 @@ -64,6 +64,10 @@ pub struct WindowsWindowState {
@@ -290,7 +290,7 @@ index 7c8c247..7752307 100644
      }
  
      fn capslock(&self) -> Capslock {
-@@ -1243,6 +1252,18 @@ impl WindowsDragDropHandler {
+@@ -1245,6 +1254,18 @@ impl WindowsDragDropHandler {
          logical_point(position.x as f32, position.y as f32, scale_factor)
      }
  
@@ -309,7 +309,7 @@ index 7c8c247..7752307 100644
      /// SKWIR: lets go of the files the drag offered, unless they are being
      /// written.
      fn end_promise(&self) {
-@@ -1257,12 +1278,13 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
+@@ -1259,12 +1280,13 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
      fn DragEnter(
          &self,
          pdataobj: windows::core::Ref<IDataObject>,
@@ -324,7 +324,7 @@ index 7c8c247..7752307 100644
          unsafe {
              let idata_obj = pdataobj.ok()?;
              let config = FORMATETC {
-@@ -1333,10 +1355,11 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
+@@ -1335,10 +1357,11 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
  
      fn DragOver(
          &self,
@@ -337,7 +337,7 @@ index 7c8c247..7752307 100644
          let mut cursor_position = POINT { x: pt.x, y: pt.y };
          unsafe {
              *pdweffect = DROPEFFECT_COPY;
-@@ -1369,6 +1392,7 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
+@@ -1371,6 +1394,7 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
          }
          let input = PlatformInput::FileDrop(FileDropEvent::Exited);
          self.handle_drag_drop(input);
@@ -345,7 +345,7 @@ index 7c8c247..7752307 100644
  
          Ok(())
      }
-@@ -1376,10 +1400,11 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
+@@ -1378,10 +1402,11 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
      fn Drop(
          &self,
          pdataobj: windows::core::Ref<IDataObject>,
@@ -358,7 +358,7 @@ index 7c8c247..7752307 100644
          let idata_obj = pdataobj.ok()?;
          // SKWIR: files the source writes are asked for by the element that
          // takes them, while the drop is dispatched: the drop is copied where
-@@ -1391,6 +1416,7 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
+@@ -1393,6 +1418,7 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
                  position: self.position_in_window(cursor_position),
              });
              self.handle_drag_drop(input);
@@ -366,7 +366,7 @@ index 7c8c247..7752307 100644
              let effect = if promise.transfer().began() {
                  DROPEFFECT_COPY
              } else {
-@@ -1426,6 +1452,7 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
+@@ -1428,6 +1454,7 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
              ),
          });
          self.handle_drag_drop(input);

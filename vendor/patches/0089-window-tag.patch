@@ -1,7 +1,7 @@
 0089 window-tag: WindowOptions::tag, what a window is for, named for the user's window rules: Wayland's xdg-toplevel-tag-v1 tag and description, set before the first commit where the compositor offers it, X11's WM_WINDOW_ROLE (an ASCII tag alone, the role taken back for another); said again by Window::set_tag, the platform told only what changed; the other systems leave it unread
 
 diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
-index 228155b..f44c2c3 100644
+index 37c6a95..024660d 100644
 --- a/crates/gpui/src/platform.rs
 +++ b/crates/gpui/src/platform.rs
 @@ -1461,6 +1461,9 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
@@ -12,9 +12,9 @@ index 228155b..f44c2c3 100644
 +    /// tag and description, X11's role. Ignored where unsupported.
 +    fn set_tag(&mut self, _tag: &WindowTag) {}
      /// Keep the screen on and the session from going idle (no screen saver,
-     /// no blanking, no lock) while `inhibited`. Ignored where unsupported.
-     fn set_idle_inhibited(&self, _inhibited: bool) {}
-@@ -2757,6 +2760,23 @@ pub enum ForeignParent {
+     /// no blanking, no lock) while a `reason` is given, said where the
+     /// system lists what keeps it awake. Ignored where unsupported.
+@@ -2758,6 +2761,23 @@ pub enum ForeignParent {
      Wayland(String),
  }
  
@@ -38,7 +38,7 @@ index 228155b..f44c2c3 100644
  /// The variables that can be configured when creating a new window
  #[derive(Debug)]
  pub struct WindowOptions {
-@@ -2821,6 +2841,11 @@ pub struct WindowOptions {
+@@ -2822,6 +2842,11 @@ pub struct WindowOptions {
      /// server can (X11, Wayland), so that it floats over it.
      pub foreign_parent: Option<ForeignParent>,
  
@@ -50,7 +50,7 @@ index 228155b..f44c2c3 100644
      /// Window minimum size
      pub window_min_size: Option<Size<Pixels>>,
  
-@@ -2901,6 +2926,10 @@ pub struct WindowParams {
+@@ -2902,6 +2927,10 @@ pub struct WindowParams {
      #[cfg_attr(not(any(target_os = "linux", target_os = "freebsd")), allow(dead_code))]
      pub foreign_parent: Option<ForeignParent>,
  
@@ -61,7 +61,7 @@ index 228155b..f44c2c3 100644
      pub window_min_size: Option<Size<Pixels>>,
  
      /// The background the window opens with and the decorations it asks
-@@ -2975,6 +3004,7 @@ impl Default for WindowOptions {
+@@ -2976,6 +3005,7 @@ impl Default for WindowOptions {
              icon: None,
              app_id: None,
              foreign_parent: None,
@@ -70,7 +70,7 @@ index 228155b..f44c2c3 100644
              window_decorations: None,
              tabbing_identifier: None,
 diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
-index dc220b0..a4399e8 100644
+index ff1a213..5dee8d6 100644
 --- a/crates/gpui/src/window.rs
 +++ b/crates/gpui/src/window.rs
 @@ -24,8 +24,8 @@ use crate::{
@@ -143,7 +143,7 @@ index dc220b0..a4399e8 100644
 +    }
 +
      /// Keeps the screen on and the session from going idle (no screen saver,
-     /// no blanking, no lock) while `inhibited` is true, as a film or a
+     /// no blanking, no lock) while a `reason` is given, as a film or a
      /// slideshow needs: Wayland's idle inhibitor while the window is shown,
 diff --git a/crates/gpui_linux/src/linux/wayland/client.rs b/crates/gpui_linux/src/linux/wayland/client.rs
 index db2818f..48c8462 100644
@@ -183,7 +183,7 @@ index db2818f..48c8462 100644
  // toplevel of its own.
  delegate_noop!(WaylandClientStatePtr: ignore zxdg_imported_v2::ZxdgImportedV2);
 diff --git a/crates/gpui_linux/src/linux/wayland/window.rs b/crates/gpui_linux/src/linux/wayland/window.rs
-index 589cb09..7c6b23f 100644
+index 1dc0cd0..fe8adb2 100644
 --- a/crates/gpui_linux/src/linux/wayland/window.rs
 +++ b/crates/gpui_linux/src/linux/wayland/window.rs
 @@ -41,7 +41,7 @@ use gpui::{
@@ -209,7 +209,7 @@ index 589cb09..7c6b23f 100644
          if let Some(size) = params.window_min_size {
              toplevel.set_min_size(f32::from(size.width) as i32, f32::from(size.height) as i32);
          }
-@@ -1977,6 +1984,16 @@ impl PlatformWindow for WaylandWindow {
+@@ -1979,6 +1986,16 @@ impl PlatformWindow for WaylandWindow {
          }
      }
  
@@ -227,7 +227,7 @@ index 589cb09..7c6b23f 100644
          let mut state = self.borrow_mut();
          if let Some(toplevel) = state.surface_state.toplevel() {
 diff --git a/crates/gpui_linux/src/linux/x11/window.rs b/crates/gpui_linux/src/linux/x11/window.rs
-index e736709..6caa5cc 100644
+index abe76c8..6673f45 100644
 --- a/crates/gpui_linux/src/linux/x11/window.rs
 +++ b/crates/gpui_linux/src/linux/x11/window.rs
 @@ -7,8 +7,8 @@ use gpui::{
@@ -298,7 +298,7 @@ index e736709..6caa5cc 100644
              let parent = if params.kind == WindowKind::Dialog
                  && let Some(parent) = parent_window
              {
-@@ -1691,6 +1727,12 @@ impl PlatformWindow for X11Window {
+@@ -1693,6 +1729,12 @@ impl PlatformWindow for X11Window {
          }
      }
  

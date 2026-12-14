@@ -211,7 +211,7 @@ index cd08d09..3b4aea1 100644
 +    }
 +}
 diff --git a/crates/gpui_windows/src/window.rs b/crates/gpui_windows/src/window.rs
-index 8af12c0..675a5df 100644
+index 3cdcebb..68fd995 100644
 --- a/crates/gpui_windows/src/window.rs
 +++ b/crates/gpui_windows/src/window.rs
 @@ -50,6 +50,9 @@ pub struct WindowsWindowState {
@@ -273,6 +273,6 @@ index 8af12c0..675a5df 100644
 +        true
 +    }
 +
-     fn set_idle_inhibited(&self, inhibited: bool) {
-         if self.state.idle_inhibited.replace(inhibited) != inhibited {
-             hold_display(inhibited);
+     fn set_idle_inhibited(&self, reason: Option<&str>) {
+         // The thread's execution state says no reason.
+         let inhibited = reason.is_some();

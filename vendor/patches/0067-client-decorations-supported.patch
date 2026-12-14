@@ -1,7 +1,7 @@
 0067 client-decorations-supported: A window says whether the application's decorations can be had before they are asked for (Window::client_decorations_supported): not where X11 runs no compositor or its window manager reads no _GTK_FRAME_EXTENTS
 
 diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
-index cf6830c..f3fade8 100644
+index c8359ca..b0749f6 100644
 --- a/crates/gpui/src/platform.rs
 +++ b/crates/gpui/src/platform.rs
 @@ -1427,6 +1427,13 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
@@ -19,7 +19,7 @@ index cf6830c..f3fade8 100644
      fn start_window_move(&self) {}
      fn can_start_external_drag(&self) -> bool {
 diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
-index c958b4d..891e926 100644
+index 85e43eb..7d0dfeb 100644
 --- a/crates/gpui/src/window.rs
 +++ b/crates/gpui/src/window.rs
 @@ -2639,6 +2639,15 @@ impl Window {
@@ -39,10 +39,10 @@ index c958b4d..891e926 100644
      /// reserves so other surfaces avoid occluding it (e.g. a panel reserving space).
      /// Positive values reserve that distance from the anchored edge, 0 lets the
 diff --git a/crates/gpui_linux/src/linux/x11/window.rs b/crates/gpui_linux/src/linux/x11/window.rs
-index a0a5228..8f5f2eb 100644
+index e60e2fb..c3f186b 100644
 --- a/crates/gpui_linux/src/linux/x11/window.rs
 +++ b/crates/gpui_linux/src/linux/x11/window.rs
-@@ -2014,6 +2014,10 @@ impl PlatformWindow for X11Window {
+@@ -2016,6 +2016,10 @@ impl PlatformWindow for X11Window {
          }
      }
  

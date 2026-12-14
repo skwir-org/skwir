@@ -17,10 +17,10 @@ index 9be4e92..1917a0f 100644
  
  impl From<Shadow> for Primitive {
 diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
-index bc81f77..a786f1d 100644
+index 96abb75..f201729 100644
 --- a/crates/gpui/src/window.rs
 +++ b/crates/gpui/src/window.rs
-@@ -4703,7 +4703,7 @@ impl Window {
+@@ -4705,7 +4705,7 @@ impl Window {
                  element_bounds,
                  element_corner_radii,
                  inset: 0,
@@ -29,7 +29,7 @@ index bc81f77..a786f1d 100644
              });
          }
      }
-@@ -4748,11 +4748,65 @@ impl Window {
+@@ -4750,11 +4750,65 @@ impl Window {
                  element_bounds,
                  element_corner_radii,
                  inset: 1,

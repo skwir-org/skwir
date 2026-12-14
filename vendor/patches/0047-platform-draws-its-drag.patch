@@ -22,10 +22,10 @@ index 169fe41..d5a51dc 100644
          let Some(platform_drag) = self
              .platform_owned_drag
 diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
-index 2a88e0d..6bab251 100644
+index e40720e..788cde9 100644
 --- a/crates/gpui/src/window.rs
 +++ b/crates/gpui/src/window.rs
-@@ -3798,10 +3798,14 @@ impl Window {
+@@ -3800,10 +3800,14 @@ impl Window {
              prompt_element = Some(element);
              self.prompt = Some(prompt);
          } else if let Some(active_drag) = cx.active_drag.take() {

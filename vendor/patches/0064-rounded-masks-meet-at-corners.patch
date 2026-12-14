@@ -1,7 +1,7 @@
 0064 rounded-masks-meet-at-corners: Two rounded content masks with a corner at the same point meet there along the larger arc (ContentMask::intersect): a card at a window's corner is rounded as the window is
 
 diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
-index 83536f7..0cfe15f 100644
+index e9ee931..d2415a4 100644
 --- a/crates/gpui/src/window.rs
 +++ b/crates/gpui/src/window.rs
 @@ -2352,22 +2352,45 @@ impl ContentMask<Pixels> {
@@ -57,7 +57,7 @@ index 83536f7..0cfe15f 100644
          }
      }
  }
-@@ -9406,6 +9429,44 @@ mod tests {
+@@ -9408,6 +9431,44 @@ mod tests {
          .unwrap();
      }
  

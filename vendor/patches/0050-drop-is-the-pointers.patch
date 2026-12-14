@@ -1,10 +1,10 @@
 0050 drop-is-the-pointers: a drag the platform brings into a window counts as the pointer's, so a window last used by keyboard takes its drop
 
 diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
-index 6bab251..5c5b2dc 100644
+index 788cde9..5d2188f 100644
 --- a/crates/gpui/src/window.rs
 +++ b/crates/gpui/src/window.rs
-@@ -5751,6 +5751,14 @@ impl Window {
+@@ -5753,6 +5753,14 @@ impl Window {
          self.last_input_modality = match &event {
              PlatformInput::KeyDown(_) => InputModality::Keyboard,
              PlatformInput::MouseMove(_) | PlatformInput::MouseDown(_) => InputModality::Mouse,
@@ -19,7 +19,7 @@ index 6bab251..5c5b2dc 100644
              PlatformInput::Touch(_) => InputModality::Touch,
              _ => self.last_input_modality,
          };
-@@ -9041,6 +9049,59 @@ mod tests {
+@@ -9043,6 +9051,59 @@ mod tests {
          }
      }
  

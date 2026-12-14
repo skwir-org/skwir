@@ -142,7 +142,7 @@ index 0cfeed0..f67fbb9 100644
      fn test_into_element_for() {
          use crate::{ParentElement as _, SharedString, div};
 diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
-index 63dd050..07a1278 100644
+index 6e97117..9ed5a74 100644
 --- a/crates/gpui/src/window.rs
 +++ b/crates/gpui/src/window.rs
 @@ -3214,6 +3214,15 @@ impl Window {

@@ -1724,7 +1724,9 @@ impl PlatformWindow for X11Window {
         xcb_flush(&self.0.xcb);
     }
 
-    fn set_idle_inhibited(&self, inhibited: bool) {
+    fn set_idle_inhibited(&self, reason: Option<&str>) {
+        // The screen saver's suspension says no reason.
+        let inhibited = reason.is_some();
         let mut state = self.0.state.borrow_mut();
         if state.idle_inhibited != inhibited {
             state.idle_inhibited = inhibited;

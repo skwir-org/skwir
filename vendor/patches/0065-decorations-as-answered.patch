@@ -1,7 +1,7 @@
 0065 decorations-as-answered: A Wayland window keeps its decorations until the compositor answers a request (Window::decorations_pending): one that keeps its own shows none of the asked for a frame
 
 diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
-index 4b96bf3..cf6830c 100644
+index c62dc8a..c8359ca 100644
 --- a/crates/gpui/src/platform.rs
 +++ b/crates/gpui/src/platform.rs
 @@ -1422,6 +1422,11 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
@@ -17,7 +17,7 @@ index 4b96bf3..cf6830c 100644
      fn start_window_move(&self) {}
      fn can_start_external_drag(&self) -> bool {
 diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
-index 0cfe15f..af8d5fd 100644
+index d2415a4..11eb419 100644
 --- a/crates/gpui/src/window.rs
 +++ b/crates/gpui/src/window.rs
 @@ -2619,6 +2619,13 @@ impl Window {
@@ -35,7 +35,7 @@ index 0cfe15f..af8d5fd 100644
      /// reserves so other surfaces avoid occluding it (e.g. a panel reserving space).
      /// Positive values reserve that distance from the anchored edge, 0 lets the
 diff --git a/crates/gpui_linux/src/linux/wayland/window.rs b/crates/gpui_linux/src/linux/wayland/window.rs
-index 68190cc..eac998f 100644
+index 80c50b7..25da8fd 100644
 --- a/crates/gpui_linux/src/linux/wayland/window.rs
 +++ b/crates/gpui_linux/src/linux/wayland/window.rs
 @@ -123,6 +123,8 @@ pub struct WaylandWindowState {
@@ -101,7 +101,7 @@ index 68190cc..eac998f 100644
                      // Update background to be transparent
                      let callback = self.callbacks.borrow_mut().appearance_changed.take();
                      if let Some(mut fun) = callback {
-@@ -2224,10 +2243,16 @@ impl PlatformWindow for WaylandWindow {
+@@ -2226,10 +2245,16 @@ impl PlatformWindow for WaylandWindow {
      fn request_decorations(&self, decorations: WindowDecorations) {
          let mut state = self.borrow_mut();
          match state.surface_state.decoration().as_ref() {
@@ -120,7 +120,7 @@ index 68190cc..eac998f 100644
              }
              None => {
                  if matches!(decorations, WindowDecorations::Server) {
-@@ -2242,6 +2267,10 @@ impl PlatformWindow for WaylandWindow {
+@@ -2244,6 +2269,10 @@ impl PlatformWindow for WaylandWindow {
          self.0.request_redraw();
      }
  

@@ -134,10 +134,10 @@ index c1d8dce..54344d8 100644
 +    }
  }
 diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
-index f44c2c3..fb06fc7 100644
+index 024660d..eaeb3d0 100644
 --- a/crates/gpui/src/platform.rs
 +++ b/crates/gpui/src/platform.rs
-@@ -1954,6 +1954,14 @@ pub trait PlatformAtlas {
+@@ -1955,6 +1955,14 @@ pub trait PlatformAtlas {
      ) -> Result<Option<AtlasTile>>;
      fn remove(&self, key: &AtlasKey);
  
@@ -152,7 +152,7 @@ index f44c2c3..fb06fc7 100644
      #[cfg(any(test, feature = "test-support", feature = "bench-support"))]
      fn contains(&self, _key: &AtlasKey) -> bool {
          false
-@@ -3863,6 +3871,7 @@ mod atlas_tests {
+@@ -3864,6 +3872,7 @@ mod atlas_tests {
          AtlasKey::Image(RenderImageParams {
              image_id: crate::ImageId(image_id),
              frame_index: 0,
@@ -161,10 +161,10 @@ index f44c2c3..fb06fc7 100644
      }
  
 diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
-index a4399e8..b78cb6c 100644
+index 5dee8d6..b9393e2 100644
 --- a/crates/gpui/src/window.rs
 +++ b/crates/gpui/src/window.rs
-@@ -5431,9 +5431,28 @@ impl Window {
+@@ -5433,9 +5433,28 @@ impl Window {
              return Ok(());
          }
  
@@ -193,7 +193,7 @@ index a4399e8..b78cb6c 100644
          };
  
          let tile = self
-@@ -5589,16 +5608,123 @@ impl Window {
+@@ -5591,16 +5610,123 @@ impl Window {
  
      /// Removes an image from the sprite atlas.
      pub fn drop_image(&mut self, data: Arc<RenderImage>) -> Result<()> {
@@ -321,7 +321,7 @@ index a4399e8..b78cb6c 100644
      }
  
      /// Removes from the sprite atlas, at every size it was drawn at, the SVG
-@@ -5634,15 +5760,22 @@ impl Window {
+@@ -5636,15 +5762,22 @@ impl Window {
      /// Returns whether every frame of an image is present in the sprite atlas.
      #[cfg(any(test, feature = "test-support"))]
      pub fn has_image_atlas_entry(&self, data: &RenderImage) -> bool {
@@ -351,7 +351,7 @@ index a4399e8..b78cb6c 100644
              })
      }
  
-@@ -8373,6 +8506,72 @@ fn with_element_arena_erased(callback: &mut dyn FnMut(&mut Arena)) -> Result<(),
+@@ -8375,6 +8508,72 @@ fn with_element_arena_erased(callback: &mut dyn FnMut(&mut Arena)) -> Result<(),
  
  #[cfg(test)]
  mod tests {

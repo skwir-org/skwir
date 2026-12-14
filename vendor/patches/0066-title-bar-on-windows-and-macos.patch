@@ -1,7 +1,7 @@
 0066 title-bar-on-windows-and-macos: An open window's title bar hidden on Windows or made transparent on macOS as decorations are requested (request_decorations, window_decorations); Windows' zoom restores a maximized window; a drag area counts in Windows' hit test where it is frontmost
 
 diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
-index af8d5fd..c958b4d 100644
+index 11eb419..85e43eb 100644
 --- a/crates/gpui/src/window.rs
 +++ b/crates/gpui/src/window.rs
 @@ -2135,8 +2135,16 @@ impl Window {
@@ -163,7 +163,7 @@ index 08f91bd..227cb20 100644
          SetWindowPos(
              handle,
 diff --git a/crates/gpui_windows/src/window.rs b/crates/gpui_windows/src/window.rs
-index d726e13..26746b3 100644
+index 8c94bab..6915c20 100644
 --- a/crates/gpui_windows/src/window.rs
 +++ b/crates/gpui_windows/src/window.rs
 @@ -102,7 +102,8 @@ pub(crate) struct WindowsWindowInner {

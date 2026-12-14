@@ -1,7 +1,7 @@
 0091 window-being-resized: Window::is_being_resized: whether the user is resizing the window by dragging (Wayland's xdg_toplevel resizing state), so a size given meanwhile is told apart from one the compositor lays the window out at, whatever its tiled states say; false where the platform does not say
 
 diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
-index fb06fc7..c31ab0f 100644
+index eaeb3d0..809bb63 100644
 --- a/crates/gpui/src/platform.rs
 +++ b/crates/gpui/src/platform.rs
 @@ -1460,6 +1460,12 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
@@ -18,7 +18,7 @@ index fb06fc7..c31ab0f 100644
      /// Say again what the window is for (`WindowParams::tag`): Wayland's
      /// tag and description, X11's role. Ignored where unsupported.
 diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
-index b78cb6c..0c1b9c0 100644
+index b9393e2..93b5ea5 100644
 --- a/crates/gpui/src/window.rs
 +++ b/crates/gpui/src/window.rs
 @@ -3231,6 +3231,14 @@ impl Window {
@@ -37,7 +37,7 @@ index b78cb6c..0c1b9c0 100644
      pub fn is_resizable(&self) -> bool {
          self.is_resizable
 diff --git a/crates/gpui_linux/src/linux/wayland/window.rs b/crates/gpui_linux/src/linux/wayland/window.rs
-index 7c6b23f..c3687b4 100644
+index fe8adb2..8b90060 100644
 --- a/crates/gpui_linux/src/linux/wayland/window.rs
 +++ b/crates/gpui_linux/src/linux/wayland/window.rs
 @@ -132,6 +132,9 @@ pub struct WaylandWindowState {
@@ -66,7 +66,7 @@ index 7c6b23f..c3687b4 100644
                      let visibility_changed = state.visibility != configure.visibility;
                      state.visibility = configure.visibility;
                      // Limit interactive resizes to once per vblank
-@@ -2269,6 +2274,10 @@ impl PlatformWindow for WaylandWindow {
+@@ -2271,6 +2276,10 @@ impl PlatformWindow for WaylandWindow {
          self.borrow().tiling
      }
  

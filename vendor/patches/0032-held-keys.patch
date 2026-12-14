@@ -72,7 +72,7 @@ index e4bce61..0a99121 100644
 +    }
  }
 diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
-index bee39f3..b00fbaf 100644
+index 2afa912..ae2db59 100644
 --- a/crates/gpui/src/window.rs
 +++ b/crates/gpui/src/window.rs
 @@ -1263,6 +1263,7 @@ pub struct Window {
@@ -91,7 +91,7 @@ index bee39f3..b00fbaf 100644
              scale_factor,
              bounds_observers: SingleSubscriberSet::new(),
              appearance,
-@@ -3475,6 +3477,15 @@ impl Window {
+@@ -3477,6 +3479,15 @@ impl Window {
          self.capslock
      }
  
@@ -107,7 +107,7 @@ index bee39f3..b00fbaf 100644
      /// Produces a new frame and assigns it to `rendered_frame`. To actually show
      /// the contents of the new [`Scene`], use [`Self::present`].
      #[profiling::function]
-@@ -5811,7 +5822,14 @@ impl Window {
+@@ -5813,7 +5824,14 @@ impl Window {
          if let Some(any_mouse_event) = event.mouse_event() {
              self.dispatch_mouse_event(any_mouse_event, cx);
          } else if let Some(any_key_event) = event.keyboard_event() {

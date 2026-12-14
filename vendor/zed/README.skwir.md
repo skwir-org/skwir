@@ -36,9 +36,9 @@ same modules:
 virtual files written where dropped (0096) and of files on the clipboard
 (0099) under Wine, built for Windows from the same copy
 (`tools/gpui/check-windows.sh`). The full workflow's Windows job runs those
-of promised files and of the clipboard on a real Windows (`check.py
-gpui_windows`), its Mac job gpui_macos's pasteboard tests (`check.py
-gpui_macos`).
+of promised files, of the clipboard and of files dragged out (0102) on a
+real Windows (`check.py gpui_windows`), its Mac job gpui_macos's
+pasteboard tests (`check.py gpui_macos`).
 Wine's Direct3D 11 draws on OpenGL, through Mesa's llvmpipe on an Xvfb of
 its own.
 
@@ -321,9 +321,11 @@ and the opt-out.
 
 ### 0023: Idle inhibit
 
-`Window::set_idle_inhibited(bool)` keeps the screen on while a film or a
-slideshow plays, with nothing touched for minutes. It is a `PlatformWindow`
-method, ignored by default.
+`Window::set_idle_inhibited(reason)` keeps the screen on while a film or a
+slideshow plays, with nothing touched for minutes: `Some` reason, in the
+user's words, for a system that lists what keeps it awake; `None` lets go.
+The reason is the caller's, never gpui's. It is a `PlatformWindow` method,
+ignored by default.
 
 - **Wayland:** a `zwp_idle_inhibitor_v1` on the window's surface, which holds
   while the surface is shown.
@@ -332,7 +334,11 @@ method, ignored by default.
   that asks, and the server ends them when the client goes.
 - **Windows:** `SetThreadExecutionState` asks for the display while any window
   holds it. Compiled only.
-- **macOS:** an activity of the process (0101). Compiled only.
+- **macOS:** an activity of the process, begun with the reason (0101).
+  Compiled only.
+
+Wayland's inhibitor, the X screen saver and the thread's execution state
+say no reason.
 
 A window releases what it holds when it closes.
 
@@ -2482,8 +2488,8 @@ is emptied. Another reads a
 drag's 50,000 names, an unpaired surrogate among them, within seconds. The
 last reads blocks of both forms, cut short and padded. They run under Wine
 (`just gpui-check-windows`), and on a real Windows in the full workflow's
-Windows job (`check.py gpui_windows`, added 2026-12-12, not yet run
-there), which alone tells another application "Paste Succeeded" through
+Windows job (`check.py gpui_windows`, which passed there 2026-12-13),
+which alone tells another application "Paste Succeeded" through
 OLE (this test's thread and the platform's, apartments apart). Explorer
 pasting Skwir's cut, and Skwir Explorer's, are not tried: read from
 Microsoft's documentation.
@@ -2552,9 +2558,11 @@ an activity (`NSProcessInfo`'s `beginActivityWithOptions:reason:`) that keeps
 the display on and the system awake
 (`NSActivityIdleDisplaySleepDisabled` with `UserInitiated`), as
 gpui's `prevent_idle_sleep` holds one for the system alone
-(`AppleActivity`). The system counts it with every other program's. Asked
-twice, the window holds one; it ends when the window lets go, and when it
-closes (`MacWindow`'s `Drop`).
+(`AppleActivity`). The system counts it with every other program's, and
+lists it under the caller's reason (`pmset -g assertions`). Asked twice
+for one reason, the window holds one; asked for another, it begins one
+with it, then ends the one before; it ends when the window lets go, and
+when it closes (`MacWindow`'s `Drop`).
 
 Compiled only (clippy for `aarch64-apple-darwin`): no Mac here to watch
 the display stay on.

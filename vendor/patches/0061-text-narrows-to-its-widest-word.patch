@@ -453,10 +453,10 @@ index 770c3eb..0734d44 100644
          assert_eq!(wrapped.size(px(20.)).height, px(70.));
          assert_eq!(
 diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
-index c2b1ffe..84230e7 100644
+index 1c4859c..5450352 100644
 --- a/crates/gpui/src/window.rs
 +++ b/crates/gpui/src/window.rs
-@@ -3856,7 +3856,7 @@ impl Window {
+@@ -3858,7 +3858,7 @@ impl Window {
              if !cx.platform_draws_drag(self.handle.window_id()) {
                  let mut element = active_drag.view.clone().into_any_element();
                  let offset = self.mouse_position() - active_drag.cursor_offset;
@@ -465,7 +465,7 @@ index c2b1ffe..84230e7 100644
                  active_drag_element = Some(element);
              }
              cx.active_drag = Some(active_drag);
-@@ -3938,7 +3938,7 @@ impl Window {
+@@ -3940,7 +3940,7 @@ impl Window {
              };
              let mut element = tooltip_request.tooltip.view.clone().into_any_element();
              let mouse_position = tooltip_request.tooltip.mouse_position;
@@ -474,7 +474,7 @@ index c2b1ffe..84230e7 100644
  
              let mut tooltip_bounds =
                  Bounds::new(mouse_position + point(px(1.), px(1.)), tooltip_size);
-@@ -8186,18 +8186,19 @@ mod tests {
+@@ -8188,18 +8188,19 @@ mod tests {
          cell::{Cell, RefCell},
          path::PathBuf,
          rc::Rc,
@@ -502,7 +502,7 @@ index c2b1ffe..84230e7 100644
      };
  
      #[gpui::test]
-@@ -10289,6 +10290,94 @@ mod tests {
+@@ -10291,6 +10292,94 @@ mod tests {
              })
              .unwrap();
      }

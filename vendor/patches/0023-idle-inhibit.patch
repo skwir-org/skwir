@@ -1,35 +1,38 @@
 0023 idle-inhibit: Window::set_idle_inhibited keeps the screen awake (Wayland, X11, Windows)
 
 diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
-index 746897e..b539632 100644
+index 746897e..c44712e 100644
 --- a/crates/gpui/src/platform.rs
 +++ b/crates/gpui/src/platform.rs
-@@ -1391,6 +1391,9 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
+@@ -1391,6 +1391,10 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
          Decorations::Server
      }
      fn set_app_id(&mut self, _app_id: &str) {}
 +    /// Keep the screen on and the session from going idle (no screen saver,
-+    /// no blanking, no lock) while `inhibited`. Ignored where unsupported.
-+    fn set_idle_inhibited(&self, _inhibited: bool) {}
++    /// no blanking, no lock) while a `reason` is given, said where the
++    /// system lists what keeps it awake. Ignored where unsupported.
++    fn set_idle_inhibited(&self, _reason: Option<&str>) {}
      fn map_window(&mut self) -> anyhow::Result<()> {
          Ok(())
      }
 diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
-index 1a5f5a5..bee39f3 100644
+index 1a5f5a5..2afa912 100644
 --- a/crates/gpui/src/window.rs
 +++ b/crates/gpui/src/window.rs
-@@ -3102,6 +3102,16 @@ impl Window {
+@@ -3102,6 +3102,18 @@ impl Window {
          self.platform_window.set_app_id(app_id);
      }
  
 +    /// Keeps the screen on and the session from going idle (no screen saver,
-+    /// no blanking, no lock) while `inhibited` is true, as a film or a
++    /// no blanking, no lock) while a `reason` is given, as a film or a
 +    /// slideshow needs: Wayland's idle inhibitor while the window is shown,
 +    /// the X screen saver suspended, the display required on Windows.
-+    /// Ignored on other platforms. Telling it what it already does changes
-+    /// nothing; a window that closes releases it.
-+    pub fn set_idle_inhibited(&self, inhibited: bool) {
-+        self.platform_window.set_idle_inhibited(inhibited);
++    /// Ignored on other platforms. The reason, in the user's words, is said
++    /// where the system lists what keeps it awake; `None` lets go. Telling
++    /// it what it already does changes nothing; a window that closes
++    /// releases it.
++    pub fn set_idle_inhibited(&self, reason: Option<&str>) {
++        self.platform_window.set_idle_inhibited(reason);
 +    }
 +
      /// Sets the window background appearance.
@@ -87,7 +90,7 @@ index 73bd496..5267bc5 100644
  delegate_noop!(WaylandClientStatePtr: ignore wp_cursor_shape_manager_v1::WpCursorShapeManagerV1);
  delegate_noop!(WaylandClientStatePtr: ignore wl_data_device_manager::WlDataDeviceManager);
 diff --git a/crates/gpui_linux/src/linux/wayland/window.rs b/crates/gpui_linux/src/linux/wayland/window.rs
-index e397b04..f509432 100644
+index e397b04..9e6954b 100644
 --- a/crates/gpui_linux/src/linux/wayland/window.rs
 +++ b/crates/gpui_linux/src/linux/wayland/window.rs
 @@ -18,6 +18,7 @@ use wayland_client::{
@@ -125,11 +128,13 @@ index e397b04..f509432 100644
  
          let client = state.client.clone();
  
-@@ -1902,6 +1909,21 @@ impl PlatformWindow for WaylandWindow {
+@@ -1902,6 +1909,23 @@ impl PlatformWindow for WaylandWindow {
          }
      }
  
-+    fn set_idle_inhibited(&self, inhibited: bool) {
++    fn set_idle_inhibited(&self, reason: Option<&str>) {
++        // Wayland's inhibitor says no reason.
++        let inhibited = reason.is_some();
 +        let mut state = self.borrow_mut();
 +        if let Some(inhibitor) = state.idle_inhibitor.take_if(|_| !inhibited) {
 +            inhibitor.destroy();
@@ -148,7 +153,7 @@ index e397b04..f509432 100644
          let mut state = self.borrow_mut();
          if let Some(toplevel) = state.surface_state.toplevel() {
 diff --git a/crates/gpui_linux/src/linux/x11/window.rs b/crates/gpui_linux/src/linux/x11/window.rs
-index f6ee76a..c2d2f14 100644
+index f6ee76a..d6d7185 100644
 --- a/crates/gpui_linux/src/linux/x11/window.rs
 +++ b/crates/gpui_linux/src/linux/x11/window.rs
 @@ -21,6 +21,7 @@ use x11rb::{
@@ -206,11 +211,13 @@ index f6ee76a..c2d2f14 100644
          // The renderer's GPU objects use the X connection, and a display mode switch closes the
          // connection once no window is left in the client's window map, so both go now.
          state.renderer.take();
-@@ -1594,6 +1614,14 @@ impl PlatformWindow for X11Window {
+@@ -1594,6 +1614,16 @@ impl PlatformWindow for X11Window {
          xcb_flush(&self.0.xcb);
      }
  
-+    fn set_idle_inhibited(&self, inhibited: bool) {
++    fn set_idle_inhibited(&self, reason: Option<&str>) {
++        // The screen saver's suspension says no reason.
++        let inhibited = reason.is_some();
 +        let mut state = self.0.state.borrow_mut();
 +        if state.idle_inhibited != inhibited {
 +            state.idle_inhibited = inhibited;
@@ -234,7 +241,7 @@ index 37e4a2f..e0e1d7e 100644
      "Win32_System_SystemInformation",
      "Win32_System_SystemServices",
 diff --git a/crates/gpui_windows/src/window.rs b/crates/gpui_windows/src/window.rs
-index d6d1d26..8d1e570 100644
+index d6d1d26..43712e6 100644
 --- a/crates/gpui_windows/src/window.rs
 +++ b/crates/gpui_windows/src/window.rs
 @@ -21,7 +21,8 @@ use windows::{
@@ -295,11 +302,13 @@ index d6d1d26..8d1e570 100644
          self.0.dialog_owner.close();
          unsafe { ShowWindowAsync(self.0.hwnd, SW_HIDE).ok().log_err() };
          // `DestroyWindow` below sends `WM_SHOWWINDOW`; without a callback the
-@@ -1061,6 +1087,12 @@ impl PlatformWindow for WindowsWindow {
+@@ -1061,6 +1087,14 @@ impl PlatformWindow for WindowsWindow {
          self.state.renderer.borrow().gpu_specs().log_err()
      }
  
-+    fn set_idle_inhibited(&self, inhibited: bool) {
++    fn set_idle_inhibited(&self, reason: Option<&str>) {
++        // The thread's execution state says no reason.
++        let inhibited = reason.is_some();
 +        if self.state.idle_inhibited.replace(inhibited) != inhibited {
 +            hold_display(inhibited);
 +        }

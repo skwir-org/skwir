@@ -178,10 +178,10 @@ index 396e13d..f2ec036 100644
      Pending {
          /// The position of the mouse relative to the window.
 diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
-index 0c1b9c0..15c6a8b 100644
+index 93b5ea5..b147ec1 100644
 --- a/crates/gpui/src/window.rs
 +++ b/crates/gpui/src/window.rs
-@@ -6218,6 +6218,7 @@ impl Window {
+@@ -6220,6 +6220,7 @@ impl Window {
              // ever land there.
              PlatformInput::FileDrop(
                  FileDropEvent::Entered { .. }
@@ -189,7 +189,7 @@ index 0c1b9c0..15c6a8b 100644
                  | FileDropEvent::Pending { .. }
                  | FileDropEvent::Submit { .. },
              ) => InputModality::Mouse,
-@@ -6294,6 +6295,29 @@ impl Window {
+@@ -6296,6 +6297,29 @@ impl Window {
                          modifiers: Modifiers::default(),
                      })
                  }
@@ -219,7 +219,7 @@ index 0c1b9c0..15c6a8b 100644
                  FileDropEvent::Pending { position } => {
                      self.mouse_position = position;
                      PlatformInput::MouseMove(MouseMoveEvent {
-@@ -9837,6 +9861,101 @@ mod tests {
+@@ -9839,6 +9863,101 @@ mod tests {
          assert_eq!(dropped.get(), 1);
      }
  

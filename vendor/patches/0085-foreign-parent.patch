@@ -1,10 +1,10 @@
 0085 foreign-parent: WindowOptions::foreign_parent: a window shown for another program (a dialog it asked for, the desktop portal's parent_window) is that program's window's child, WM_TRANSIENT_FOR on X11, imported through xdg-foreign (unstable v2) and set its parent on Wayland, so the window manager keeps it over it; a handle that names nothing leaves a window of its own
 
 diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
-index 1033eaf..0fc9a5c 100644
+index 3d4a7af..0e1b29e 100644
 --- a/crates/gpui/src/platform.rs
 +++ b/crates/gpui/src/platform.rs
-@@ -2744,6 +2744,18 @@ pub enum TextInputAction {
+@@ -2745,6 +2745,18 @@ pub enum TextInputAction {
      Send,
  }
  
@@ -23,7 +23,7 @@ index 1033eaf..0fc9a5c 100644
  /// The variables that can be configured when creating a new window
  #[derive(Debug)]
  pub struct WindowOptions {
-@@ -2803,6 +2815,11 @@ pub struct WindowOptions {
+@@ -2804,6 +2816,11 @@ pub struct WindowOptions {
      /// Application identifier of the window. Can by used by desktop environments to group applications together.
      pub app_id: Option<String>,
  
@@ -35,7 +35,7 @@ index 1033eaf..0fc9a5c 100644
      /// Window minimum size
      pub window_min_size: Option<Size<Pixels>>,
  
-@@ -2879,6 +2896,10 @@ pub struct WindowParams {
+@@ -2880,6 +2897,10 @@ pub struct WindowParams {
      #[cfg_attr(feature = "wayland", allow(dead_code))]
      pub app_id: Option<String>,
  
@@ -46,7 +46,7 @@ index 1033eaf..0fc9a5c 100644
      pub window_min_size: Option<Size<Pixels>>,
  
      /// The background the window opens with and the decorations it asks
-@@ -2952,6 +2973,7 @@ impl Default for WindowOptions {
+@@ -2953,6 +2974,7 @@ impl Default for WindowOptions {
              window_background: WindowBackgroundAppearance::default(),
              icon: None,
              app_id: None,
@@ -55,7 +55,7 @@ index 1033eaf..0fc9a5c 100644
              window_decorations: None,
              tabbing_identifier: None,
 diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
-index eecbad3..dc220b0 100644
+index fd38bb6..ff1a213 100644
 --- a/crates/gpui/src/window.rs
 +++ b/crates/gpui/src/window.rs
 @@ -1659,6 +1659,7 @@ impl Window {
@@ -116,7 +116,7 @@ index 84076ac..db2818f 100644
  delegate_noop!(WaylandClientStatePtr: ignore wl_compositor::WlCompositor);
  delegate_noop!(WaylandClientStatePtr: ignore zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1);
 diff --git a/crates/gpui_linux/src/linux/wayland/window.rs b/crates/gpui_linux/src/linux/wayland/window.rs
-index eac998f..589cb09 100644
+index 25da8fd..1dc0cd0 100644
 --- a/crates/gpui_linux/src/linux/wayland/window.rs
 +++ b/crates/gpui_linux/src/linux/wayland/window.rs
 @@ -28,6 +28,7 @@ use wayland_protocols::xdg::shell::client::xdg_toplevel::{self};
@@ -191,7 +191,7 @@ index eac998f..589cb09 100644
                  // The role object (toplevel) must always be destroyed before the xdg_surface.
                  // See https://wayland.app/protocols/xdg-shell#xdg_surface:request:destroy
 diff --git a/crates/gpui_linux/src/linux/x11/window.rs b/crates/gpui_linux/src/linux/x11/window.rs
-index 8f5f2eb..e736709 100644
+index c3f186b..abe76c8 100644
 --- a/crates/gpui_linux/src/linux/x11/window.rs
 +++ b/crates/gpui_linux/src/linux/x11/window.rs
 @@ -3,12 +3,12 @@ use x11rb::connection::RequestConnection;

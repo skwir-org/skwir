@@ -2067,8 +2067,10 @@ is still to come are in `docs/preview-frame.md`.
 - **The screen stays awake** while a slideshow or a film plays, the
   panel's or the pinned one (`Shell::sync_awake`, told on each wake,
   which the window ignores when nothing changed;
-  `Window::set_idle_inhibited`, vendored patch 0023). Music, a paused
-  film and anything at rest let it sleep.
+  `Window::set_idle_inhibited`, vendored patch 0023), with why in the
+  user's words for where the system lists it (a Mac's activities): gpui
+  says none of its own. Music, a paused film and anything at rest let it
+  sleep.
 
 ### Maps
 
