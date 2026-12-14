@@ -31,6 +31,10 @@ pub use windows::Owner;
 #[cfg(all(windows, test))]
 pub(crate) use windows::dialog_held;
 
+/// What is told when an application started to open files ends badly:
+/// why, its name said ([`Application::launch`]).
+pub type Ended = std::sync::Arc<dyn Fn(skwir_core::words::Words) + Send + Sync>;
+
 /// One installed application, from its desktop entry.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[allow(
@@ -801,12 +805,17 @@ impl Catalog {
     ///
     /// # Errors
     /// As [`Application::launch`]; on Windows, when none of those reaches it.
-    pub fn launch(&self, app: &Application, files: &[PathBuf]) -> anyhow::Result<()> {
+    pub fn launch(
+        &self,
+        app: &Application,
+        files: &[PathBuf],
+        ended: &Ended,
+    ) -> anyhow::Result<()> {
         #[cfg(windows)]
         if app.exec.is_empty() && !app.package {
             return windows::launch(app, files, &self.reached_by(app));
         }
-        app.launch(files)
+        app.launch(files, ended)
     }
 
     /// The extensions whose handlers named `app`, the first first, where
@@ -1066,18 +1075,22 @@ impl Application {
     }
 
     /// Open `files` with this application, detached. A terminal
-    /// application runs in the user's terminal. The working directory is
-    /// the entry's `Path`, else the folder of the first file.
+    /// application runs in the user's terminal, which shows how it ended.
+    /// The working directory is the entry's `Path`, else the folder of the
+    /// first file. Where it ends badly, at once or later, `ended` is told
+    /// why, on the thread that waits for every program Skwir started: a
+    /// program that quits on what it is given (Mint's package installer on
+    /// a file it cannot read) would else leave nothing to see. Nothing is
+    /// told where it ends well, or where someone stopped it
+    /// (`process::ended_in_background`).
     ///
     /// # Errors
     /// When the program cannot be started, or the entry's command line is
     /// empty.
-    pub fn launch(&self, files: &[PathBuf]) -> anyhow::Result<()> {
+    pub fn launch(&self, files: &[PathBuf], ended: &Ended) -> anyhow::Result<()> {
         if self.package {
-            let name = self.name.clone();
-            return crate::open::open_with_package(&self.source, files, move |why| {
-                tracing::warn!(app = name, %why, "an application did not take its files");
-            });
+            let ended = std::sync::Arc::clone(ended);
+            return crate::open::open_with_package(&self.source, files, move |why| ended(why));
         }
         // One the shell named (Windows'): started through its handler for
         // the files' extension, else as its program ([`Catalog::launch`]
@@ -1116,8 +1129,19 @@ impl Application {
                 .stdin(std::process::Stdio::null())
                 .stdout(std::process::Stdio::null())
                 .stderr(std::process::Stdio::null());
-            crate::process::spawn_detached(&mut command)
-                .map_err(|e| launch_failed(&self.name, e))?;
+            let name = self.name.clone();
+            let ended = std::sync::Arc::clone(ended);
+            crate::process::spawn_watched(&mut command, move |status| {
+                if let Some(why) = status.ok().and_then(crate::process::ended_in_background) {
+                    ended(skwir_core::words!(
+                        apps_ended = "{ $app } failed: { $why }",
+                        app = name,
+                        why = why,
+                        note = "An application Skwir started to open files ended badly, at once (it could not read what it was given) or later. app: the application's name, as it names itself; why: how it ended (it ended with status 1, it crashed)."
+                    ));
+                }
+            })
+            .map_err(|e| launch_failed(&self.name, e))?;
         }
         Ok(())
     }
@@ -1588,6 +1612,34 @@ mod tests {
             [vec!["sh", "-c", r#"echo "%f" $HOME"#, "/d/it's a b.txt"]],
             "quoted arguments keep their characters and are not expanded"
         );
+    }
+
+    /// An application that quits on what it was given (Mint's package
+    /// installer on an address) is said, not left silent; one that ends
+    /// well says nothing.
+    #[cfg(unix)]
+    #[test]
+    fn an_application_that_ends_badly_is_told() {
+        // The program starts in the file's folder, which must be there.
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("a.deb");
+        let told = |exec: &str| {
+            let (tell, heard) = std::sync::mpsc::channel();
+            let tell = std::sync::Mutex::new(tell);
+            let ended: Ended = std::sync::Arc::new(move |why| {
+                let _ = tell.lock().unwrap().send(why.english());
+            });
+            app(exec)
+                .launch(std::slice::from_ref(&file), &ended)
+                .unwrap();
+            // Only the program's end holds the sender now: one that ends
+            // well drops it, telling nothing.
+            drop(ended);
+            heard.recv_timeout(std::time::Duration::from_secs(10))
+        };
+        let why = told("sh -c 'exit 3' %f").expect("told");
+        assert!(why.starts_with("X failed: ") && why.contains('3'), "{why}");
+        assert!(told("true %f").is_err(), "ended well: nothing told");
     }
 
     #[cfg(unix)]

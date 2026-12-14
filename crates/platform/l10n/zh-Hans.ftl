@@ -64,6 +64,9 @@ apps_default_refused = 系统未将 { $app } 设为默认应用程序
 apps_default_unanswered = 系统未告知 { $app } 是否已设为默认应用程序
 
 # draft
+apps_ended = { $app } 运行失败：{ $why }
+
+# draft
 apps_launch_failed = 无法启动 { $app }：{ $error }
 
 # draft

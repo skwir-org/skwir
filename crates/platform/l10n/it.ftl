@@ -64,6 +64,9 @@ apps_default_refused = il sistema non ha reso { $app } l’applicazione predefin
 apps_default_unanswered = il sistema non ha detto se { $app } è l’applicazione predefinita
 
 # draft
+apps_ended = { $app } non è riuscito: { $why }
+
+# draft
 apps_launch_failed = avvio di { $app }: { $error }
 
 # draft

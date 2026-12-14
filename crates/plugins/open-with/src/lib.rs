@@ -494,9 +494,10 @@ fn launch_defaults(
     if cancel.is_cancelled() {
         return;
     }
+    let ended = told_ended(app);
     let started = runs
         .iter()
-        .map(|(application, paths)| catalog.launch(application, paths))
+        .map(|(application, paths)| catalog.launch(application, paths, &ended))
         .chain(
             rest.iter()
                 .map(|path| skwir_platform::open::open_path(path)),
@@ -504,6 +505,18 @@ fn launch_defaults(
     for e in started.filter_map(Result::err) {
         app.notify(NotifyLevel::Error, Words::of_error(e));
     }
+}
+
+/// What says, as this plugin's notice, that an application started to
+/// open files ended badly (`Application::launch`): queued from the thread
+/// that saw it end, nothing waited for.
+fn told_ended(app: &App) -> skwir_platform::apps::Ended {
+    let app = app.weak();
+    std::sync::Arc::new(move |why| {
+        if let Some(app) = app.upgrade() {
+            app.notify_from(ID, NotifyLevel::Error, why, Vec::new());
+        }
+    })
 }
 
 /// The setting that says what opening a program does (ADR-159, amended).
@@ -2005,7 +2018,7 @@ fn open_with(args: OpenWithArgs, cache: &Cached, app: &App) -> anyhow::Result<Ou
                             .and_then(|chosen| catalog.get(chosen));
                         match chosen {
                             Some(chosen) => {
-                                if let Err(e) = catalog.launch(chosen, rest) {
+                                if let Err(e) = catalog.launch(chosen, rest, &told_ended(app)) {
                                     app.notify(NotifyLevel::Error, Words::of_error(e));
                                 }
                             }
@@ -2023,7 +2036,7 @@ fn open_with(args: OpenWithArgs, cache: &Cached, app: &App) -> anyhow::Result<Ou
             return Ok(());
         }
         let result = match catalog.get(&id) {
-            Some(application) => catalog.launch(application, &paths),
+            Some(application) => catalog.launch(application, &paths, &told_ended(app)),
             None => Err(not_installed(&id).into()),
         };
         if let Err(e) = result {
