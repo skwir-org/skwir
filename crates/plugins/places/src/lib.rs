@@ -656,7 +656,8 @@ fn scan() -> Scanned {
                 own_at.push(out.len());
                 // What may be done to it is what its keeper allows: Skwir's
                 // own, anything; Quick Access's, unpinned (Explorer names
-                // and orders them); Finder's, nothing (Finder alone).
+                // and orders them); Finder's, nothing (Finder alone), but
+                // taken out of the bookmarks file that holds it too.
                 let kept_here = b.kept == Kept::Here;
                 // Rename… and the item that removes it are the sidebar's,
                 // from `rename` and `forget`.
@@ -672,7 +673,7 @@ fn scan() -> Scanned {
                             ),
                         )
                     }),
-                    forget: (b.kept != Kept::Finder).then(|| {
+                    forget: (b.kept != Kept::Finder || b.in_file).then(|| {
                         Invocation::with_args(
                             "places.unbookmark",
                             &serde_json::json!({ "path": path }),
@@ -1852,6 +1853,11 @@ struct BookmarkArgs {
     /// bookmark is the folder alone.
     #[serde(default)]
     unkept: Option<String>,
+    /// Kept in the bookmarks file too where the system's own list keeps it
+    /// (Quick Access pins it, Finder shows it): a removal undone, which
+    /// puts back what the file held.
+    #[serde(default)]
+    in_file: bool,
 }
 
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
@@ -1994,10 +2000,15 @@ fn invocation(edit: &BookmarkEdit, undo: bool) -> Invocation {
             path,
             title,
             before: b,
-        } => (
-            "places.bookmark",
-            serde_json::json!({ "path": arg(path), "title": title, "before": before(b) }),
-        ),
+            in_file,
+        } => {
+            let mut args =
+                serde_json::json!({ "path": arg(path), "title": title, "before": before(b) });
+            if *in_file {
+                args["in_file"] = true.into();
+            }
+            ("places.bookmark", args)
+        }
         BookmarkEdit::Remove { path } => (
             "places.unbookmark",
             serde_json::json!({ "path": arg(path) }),
@@ -2371,6 +2382,7 @@ impl Plugin for PlacesPlugin {
                     path,
                     title: args.title,
                     before: args.before.map(MarkArg::into_marked),
+                    in_file: args.in_file,
                 };
                 places.edit_saying(app, edit, undo, watcher.clone(), unkept)?;
                 Ok(Outcome::Done)

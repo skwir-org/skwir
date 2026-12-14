@@ -105,8 +105,11 @@ pub(crate) fn favorites() -> Option<Vec<(String, PathBuf)>> {
                 {
                     return None;
                 }
+                // Unnamed, as Finder shows the folder (`/Applications`,
+                // ADR-139, 16), else its name.
                 let title = item
                     .name
+                    .or_else(|| skwir_core::folder_names::at(&path).map(str::to_owned))
                     .or_else(|| path.file_name().map(|n| n.to_string_lossy().into_owned()))
                     .unwrap_or_else(|| path.display().to_string());
                 Some((title, path))
