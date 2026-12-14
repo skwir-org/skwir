@@ -384,8 +384,8 @@ impl Shell {
     /// 0023): nothing but the time passing happens, and the screen saver
     /// would take it for an empty room. Music lets it sleep, and so does
     /// anything at rest. Told on every wake, with why in the user's words
-    /// for where the system lists what keeps it awake (a Mac's activities,
-    /// 0101); the window does nothing when told what it already does.
+    /// for where the system lists what keeps it awake ([`kept_on_reason`]);
+    /// the window does nothing when told what it already does.
     pub(crate) fn sync_awake(&self, window: &mut Window) {
         let slideshow = self
             .preview
@@ -400,14 +400,7 @@ impl Shell {
             .pinned
             .as_ref()
             .is_some_and(|pinned| pinned.video && pinned.state.playing());
-        let reason = (slideshow || film || pinned).then(|| {
-            skwir_core::words!(
-                fullscreen_kept_on = "Showing a film or a slideshow",
-                note = "Why the screen is kept on, as the system lists what keeps it awake \
-                        (a Mac's activities)."
-            )
-            .say_plain()
-        });
+        let reason = (slideshow || film || pinned).then(kept_on_reason);
         window.set_idle_inhibited(reason.as_deref());
     }
 
@@ -640,6 +633,46 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
     // (`App::hide_cursor_until_mouse_moves`); the pointer moving brings both
     // back.
     Some(canvas.into_any_element())
+}
+
+/// Why the screen is kept on ([`Shell::sync_awake`]), in the window's
+/// words, for where the system lists what keeps it awake (a Mac's
+/// activities, 0101): said once, and again only once what is said would
+/// change (`words::revision`), not at each wake while a film plays.
+fn kept_on_reason() -> std::rc::Rc<str> {
+    type Said = (u64, std::rc::Rc<str>);
+    thread_local! {
+        static SAID: std::cell::RefCell<Option<Said>> = const { std::cell::RefCell::new(None) };
+    }
+    let now = skwir_core::words::revision();
+    SAID.with_borrow_mut(|said| {
+        if let Some((at, reason)) = said.as_ref()
+            && *at == now
+        {
+            return reason.clone();
+        }
+        let reason: std::rc::Rc<str> = skwir_core::words!(
+            fullscreen_kept_on = "Showing a film or a slideshow",
+            note = "Why the screen is kept on, as the system lists what keeps it awake \
+                    (a Mac's activities)."
+        )
+        .say_plain()
+        .into();
+        *said = Some((now, reason.clone()));
+        reason
+    })
+}
+
+#[cfg(test)]
+mod kept_on_tests {
+    /// The reason is said once while what is said stays as it was: a film
+    /// wakes the window at each frame.
+    #[test]
+    fn the_reason_is_said_once() {
+        let reason = super::kept_on_reason();
+        assert_eq!(&*reason, "Showing a film or a slideshow");
+        assert!(std::rc::Rc::ptr_eq(&reason, &super::kept_on_reason()));
+    }
 }
 
 // Types from the free desktops' database (step E, ADR-035).
