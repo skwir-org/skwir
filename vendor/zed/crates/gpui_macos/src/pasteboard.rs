@@ -447,7 +447,11 @@ fn file_url(path: &Path) -> Option<String> {
 
 /// The path a file URL's text names, its escapes decoded byte for byte, as
 /// [`file_url`] or another application wrote them; `None` for a file on
-/// another host, or a URL that is no file's.
+/// another host, or a URL that is no file's. A folder's URL ends in `/`
+/// (Cocoa writes one), which is no part of its name: the path keeps none
+/// but the root's, as Foundation's reading keeps none, so a link to a
+/// folder stays the link (`lstat`, a copy, a rename act on it), never the
+/// folder it leads to.
 fn path_of_file_url(url: &str) -> Option<PathBuf> {
     let scheme = url.get(..7)?;
     if !scheme.eq_ignore_ascii_case("file://") {
@@ -459,6 +463,10 @@ fn path_of_file_url(url: &str) -> Option<PathBuf> {
     if !path.starts_with('/') {
         return None;
     }
+    let path = match path.trim_end_matches('/') {
+        "" => "/",
+        named => named,
+    };
     let digit = |byte: u8| {
         char::from(byte)
             .to_digit(16)
@@ -565,7 +573,8 @@ mod tests {
 
     /// A name comes back from its file URL byte for byte: composed or
     /// decomposed as it was, what a URL may not hold escaped, a byte that
-    /// is no UTF-8 kept; another application's URL is read as it says.
+    /// is no UTF-8 kept; another application's URL is read as it says, a
+    /// folder's without the slash it ends in, but the root's.
     #[test]
     fn file_urls_keep_a_name_byte_for_byte() {
         let composed = PathBuf::from("/data/l’\u{e9}t\u{e9} ✓");
@@ -580,8 +589,13 @@ mod tests {
         assert_eq!(file_url(Path::new("relative")), None);
         assert_eq!(
             path_of_file_url("file://localhost/a%20b/c%C3%A9/"),
-            Some(PathBuf::from("/a b/c\u{e9}/"))
+            Some(PathBuf::from("/a b/c\u{e9}"))
         );
+        assert_eq!(
+            path_of_file_url("file:///a/link//"),
+            Some(PathBuf::from("/a/link"))
+        );
+        assert_eq!(path_of_file_url("file:///"), Some(PathBuf::from("/")));
         assert_eq!(
             path_of_file_url("FILE:///a%2/b%zz?query#part"),
             Some(PathBuf::from("/a%2/b%zz"))

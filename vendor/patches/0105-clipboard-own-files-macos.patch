@@ -35,7 +35,7 @@ index a5e3fda..f57a7e8 100644
  
  #[cfg(feature = "screen-capture")]
 diff --git a/crates/gpui_macos/src/pasteboard.rs b/crates/gpui_macos/src/pasteboard.rs
-index 21a3451..8244afa 100644
+index 472a5b8..9c39173 100644
 --- a/crates/gpui_macos/src/pasteboard.rs
 +++ b/crates/gpui_macos/src/pasteboard.rs
 @@ -15,7 +15,7 @@ use objc2_app_kit::{
@@ -74,7 +74,7 @@ index 21a3451..8244afa 100644
      fn new(inner: Retained<NSPasteboard>) -> Self {
          // These constructors return autoreleased objects, but a Pasteboard can
          // outlive the autorelease pool in which it was created.
-@@ -482,9 +495,6 @@ mod tests {
+@@ -490,9 +503,6 @@ mod tests {
      use objc2::rc::autoreleasepool;
  
      use super::*;
@@ -84,7 +84,7 @@ index 21a3451..8244afa 100644
  
      #[test]
      fn test_string() {
-@@ -585,9 +595,8 @@ mod tests {
+@@ -599,9 +609,8 @@ mod tests {
      /// of files and by a paste of text: said, not checked (a shared runner
      /// holds no budget). A copy's time is said in its parts: each file's
      /// URL made, the items holding them made, the items put on the
@@ -96,7 +96,7 @@ index 21a3451..8244afa 100644
      /// the full workflow's Mac job runs it (`check.py gpui_macos`). A
      /// pasteboard of its own: the user's is not touched.
      #[test]
-@@ -603,13 +612,8 @@ mod tests {
+@@ -617,13 +626,8 @@ mod tests {
              .map(|path| path.to_string_lossy())
              .collect::<Vec<_>>()
              .join("\n");
@@ -112,7 +112,7 @@ index 21a3451..8244afa 100644
          let (items_made, items) = timed(|| Pasteboard::file_items(&paths, &text));
          let (put, count) = timed(|| pasteboard.put(items));
          assert_eq!(pasteboard.change_count(), count);
-@@ -618,33 +622,10 @@ mod tests {
+@@ -632,33 +636,10 @@ mod tests {
          let (pasted, text_read) = timed(|| pasteboard.read().and_then(|item| item.text()));
          assert_eq!(text_read.as_deref(), Some(text.as_str()));
  
@@ -147,7 +147,7 @@ index 21a3451..8244afa 100644
          );
          pasteboard.clear();
      }
-@@ -658,51 +639,6 @@ mod tests {
+@@ -672,51 +653,6 @@ mod tests {
          })
      }
  

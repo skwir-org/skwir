@@ -23,7 +23,7 @@ index c31ab0f..d466d57 100644
  
  /// A clipboard item that should be copied to the clipboard
 diff --git a/crates/gpui_macos/src/pasteboard.rs b/crates/gpui_macos/src/pasteboard.rs
-index 5c3b49d..21a3451 100644
+index 4249000..472a5b8 100644
 --- a/crates/gpui_macos/src/pasteboard.rs
 +++ b/crates/gpui_macos/src/pasteboard.rs
 @@ -185,25 +185,31 @@ impl Pasteboard {
@@ -68,7 +68,7 @@ index 5c3b49d..21a3451 100644
          })
      }
  
-@@ -716,10 +722,11 @@ mod tests {
+@@ -730,10 +736,11 @@ mod tests {
          );
      }
  
@@ -83,7 +83,7 @@ index 5c3b49d..21a3451 100644
          let folder = std::env::temp_dir().join(format!("gpui-pasteboard-{}", Uuid::new_v4()));
          std::fs::create_dir_all(&folder).unwrap();
          let (kept, gone) = (folder.join("kept file.txt"), folder.join("gone.txt"));
-@@ -739,28 +746,18 @@ mod tests {
+@@ -753,28 +760,18 @@ mod tests {
          pasteboard
              .inner
              .writeObjects(&NSArray::from_retained_slice(&references));

@@ -2493,7 +2493,8 @@ Microsoft's documentation.
   be read elsewhere, and Finder writes its URLs whole, never promised.
   What they name is found off it, on the background executor
   (`Pasteboard::files_of`): a file URL's path, its escapes decoded byte
-  for byte (`path_of_file_url`; Foundation's reading, for a URL that
+  for byte, a folder's without the slash its URL ends in but the root's
+  (`path_of_file_url`; Foundation's reading, for a URL that
   names another host, alone), and a URL that is no file
   (`sftp://…`) in `others`, by its text. A file reference
   (`file:///.file/id=…`, which Finder writes) is handed as it is since
