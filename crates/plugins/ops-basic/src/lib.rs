@@ -271,25 +271,24 @@ fn follow(clipboard: &Mutex<Clipboard>, plan: PlanId, changes: &[Change], app: &
 /// The end of a move another application made by copying what was cut
 /// here, asking for the originals to go (Windows' delete-on-paste, ADR-062,
 /// 8): each file cut among `paths` removed for good, known by the identity
-/// it had when cut (`EndMove`). The cut is over whatever the plan does:
-/// nothing waits for a paste any more. Nothing where nothing is cut, or
-/// what is held was copied.
-fn cut_pasted(clipboard: &Mutex<Clipboard>, a: &CutPastedArg, app: &App) -> Outcome {
+/// it had when cut (`EndMove`). Nothing changes until the plan applies:
+/// the cut follows it as it follows any plan (`follow`), so one dismissed
+/// leaves it whole. Nothing where nothing is cut, or what is held was
+/// copied.
+fn cut_pasted(clipboard: &Mutex<Clipboard>, a: &CutPastedArg) -> Outcome {
     let pasted: std::collections::HashSet<&std::path::Path> =
         a.paths.iter().map(|path| path.0.as_path()).collect();
     let entries: Vec<EntryRef> = {
-        let mut c = clipboard.lock();
-        if !c.cut || c.entries.is_empty() {
+        let c = clipboard.lock();
+        if !c.cut {
             return Outcome::Done;
         }
-        std::mem::take(&mut *c)
-            .entries
-            .into_iter()
+        c.entries
+            .iter()
             .filter(|entry| pasted.contains(entry.path.as_path()))
+            .cloned()
             .collect()
     };
-    app.pending.clear();
-    app.wake();
     if entries.is_empty() {
         return Outcome::Done;
     }
@@ -864,10 +863,11 @@ impl Plugin for OpsBasicPlugin {
                 ops_basic_cut_pasted_description = "End the move of the files cut here that \
                     another application pasted by copying them, asking for the originals to go \
                     (Windows): a plan removing for good those given that are still the files \
-                    cut. Nothing where nothing is cut",
+                    cut. Nothing where nothing is cut. Applied at once only when the system's \
+                    clipboard asks it of the window; an agent's call is reviewed like any other",
                 note = "Read by agents and in F1's list of actions."
             ),
-            move |a, app| Ok(cut_pasted(&cb, &a, app)),
+            move |a, _| Ok(cut_pasted(&cb, &a)),
         );
         // The window's, as the system's clipboard says it: no list of
         // actions runs it.
@@ -1026,11 +1026,12 @@ mod tests {
 
     /// Another application pasted the files cut here by copying them and
     /// asks for the originals to go (Windows' delete-on-paste): those cut
-    /// among the files it names are removed for good, once; one replaced
-    /// since stays, left out and said; what was copied is never removed,
-    /// nor what it does not name.
+    /// among the files it names are removed for good once the plan
+    /// applies, and leave the cut then; one replaced since stays, left out
+    /// and said; what was copied is never removed, nor what it does not
+    /// name.
     #[test]
-    fn a_cut_pasted_by_copying_elsewhere_removes_the_originals_once() {
+    fn a_cut_pasted_by_copying_elsewhere_removes_the_originals_still_cut() {
         let tmp = tempfile::tempdir().unwrap();
         let src = tmp.path().join("it's here");
         std::fs::create_dir_all(src.join("a folder")).unwrap();
@@ -1075,7 +1076,11 @@ mod tests {
         let Outcome::Plan(plan) = pasted(&["a b.txt", "l’été.txt", "a folder"]) else {
             panic!("expected the plan that ends the move");
         };
-        assert!(app.pending.get().is_empty(), "the cut is over");
+        assert_eq!(
+            app.pending.get().len(),
+            4,
+            "nothing changes until it applies"
+        );
         assert_eq!(
             plan.title.english(),
             "finish moving 3 items, pasted in another application"
@@ -1092,11 +1097,9 @@ mod tests {
             "what took its name stays"
         );
         assert!(src.join("not pasted.txt").exists(), "not named: stays");
-        assert!(
-            matches!(pasted(&["not pasted.txt"]), Outcome::Done),
-            "once: the cut is over"
-        );
-        assert!(src.join("not pasted.txt").exists());
+        // The cut follows what applied: those removed leave it, the one
+        // left out and the one not named wait still.
+        assert_eq!(app.pending.get().len(), 2);
     }
 
     fn copied(app: &App) -> (String, String) {

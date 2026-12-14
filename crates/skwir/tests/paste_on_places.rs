@@ -2,7 +2,9 @@
 //! files go to its drop command with only the arguments it takes (the
 //! shelf's and the trash's take the files alone; a tag's is told whether
 //! they move and from where), and a cut pasted on a tag is done by that
-//! paste's plan alone. The trash takes no copy.
+//! paste's plan alone. The trash takes no copy. A cut another application
+//! pasted by copying it ends, at once, only where the window hears it from
+//! the system's clipboard: an agent asking it is reviewed.
 
 #[cfg(unix)]
 use std::path::Path;
@@ -275,4 +277,54 @@ fn a_cut_pasted_on_a_tag_is_not_done_by_another_plan_of_its_changes() {
     let r = s.app.executor.execute_blocking(&paste, s.app.lifetime());
     assert!(r.error.is_none(), "{:?}", r.error);
     until(&s.app, "the cut done", || s.app.pending.get().is_empty());
+}
+
+/// The end of a move another application made by copying Skwir's cut
+/// (ADR-062, 8) applies at once only as the window hears it from the
+/// system's clipboard. An agent's call of `clipboard_cut_pasted` gets its
+/// plan reviewed like any other: nothing is removed, nor the cut
+/// forgotten, until the user applies it; dismissed, the cut is whole.
+#[test]
+fn an_agent_ending_a_move_pasted_elsewhere_waits_for_the_review() {
+    use skwir_core::os_path::PathArg;
+    use skwir_plugin_control::PlanMode;
+
+    let s = setup();
+    take(&s, "draft's.txt", "clipboard_cut");
+    let file = s.root.join("draft's.txt");
+    let args = serde_json::json!({ "paths": [PathArg::from(file.as_path())] });
+    for apply in [false, true] {
+        let call = {
+            let app = Arc::clone(&s.app);
+            let asked = Invocation::with_args("clipboard_cut_pasted", &args);
+            std::thread::spawn(move || {
+                skwir_plugin_control::run(&app, &asked, PlanMode::Propose, &|| false)
+                    .map(|answer| answer.value)
+            })
+        };
+        let mut proposed = Vec::new();
+        until(&s.app, "a proposal", || {
+            proposed.extend(s.app.take_proposals());
+            !proposed.is_empty()
+        });
+        assert!(file.exists(), "nothing removed before the review");
+        assert_eq!(s.app.pending.get().len(), 1, "the cut is whole meanwhile");
+        let plan = proposed.remove(0);
+        if apply {
+            s.app.apply_whole(plan);
+        } else {
+            s.app.dismissed(plan.id);
+        }
+        let answer = call.join().unwrap().unwrap();
+        let verdict = if apply { "applied" } else { "dismissed" };
+        assert_eq!(answer["verdict"], serde_json::json!(verdict), "{answer:#}");
+        assert_eq!(file.exists(), !apply);
+        if apply {
+            until(&s.app, "the cut followed", || {
+                s.app.pending.get().is_empty()
+            });
+        } else {
+            assert_eq!(s.app.pending.get().len(), 1, "dismissed: the cut is whole");
+        }
+    }
 }

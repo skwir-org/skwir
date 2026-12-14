@@ -13,13 +13,15 @@
 //! Finder moves what it copied as it pastes (Option held), so a cut put
 //! there is pasted as one by Skwir alone, and copied by Finder.
 //!
-//! A cut is over once pasted, both ways, as Explorer's is on Windows: the
-//! application that pastes Skwir's says so (its "Paste Succeeded", heard
-//! by gpui as the files gone), and Skwir tells the application whose cut it
-//! pasted once its plan applied whole (`PastedCuts`,
-//! `clipboard_files_moved`), where that plan took the files from where they
-//! were (a move into a folder, into the trash): a tag given them leaves them
-//! there, and their application keeps its cut. A cut is a move wherever it
+//! A cut is over once pasted, whoever cut it and whoever pasted it
+//! (ADR-062, 5). The application that pastes Skwir's says so on Windows
+//! (its "Paste Succeeded", heard by gpui as the files gone). Once Skwir's
+//! plan pasting another application's cut applied whole, Skwir tells that
+//! application where the system has a way (Windows'), and empties the
+//! clipboard of that cut while it holds it still (`PastedCuts`,
+//! `clipboard_files_moved`). Only where that plan took the files from
+//! where they were (a move into a folder, into the trash): a tag given
+//! them leaves them there, and their application keeps its cut. A cut is a move wherever it
 //! is pasted: where the application that pastes Skwir's copies it and asks
 //! for the originals to go (Windows' delete-on-paste), Skwir removes them,
 //! the move's end (`clipboard_files_to_remove`, ADR-062, 8).
@@ -115,9 +117,10 @@ fn takes_away(plan: &Plan, paths: &[PathBuf]) -> bool {
 }
 
 /// Another application's cuts pasted, by the plans that move them, applied
-/// and not ended yet: once one applied whole, the application that cut
-/// them is told (`clipboard_files_moved`). Every plan applied ends, its
-/// window there or not.
+/// and not ended yet: once one applied whole, the cut is over
+/// (`clipboard_files_moved`: the application that cut them told, the
+/// clipboard emptied of them). Every plan applied ends, its window there
+/// or not.
 #[derive(Debug, Default)]
 pub(crate) struct PastedCuts {
     planned: HashMap<PlanId, Vec<PathBuf>>,
@@ -312,8 +315,10 @@ impl Shell {
     }
 
     /// `plan` ended (`done`: applied whole): where it moved another
-    /// application's cut, that application is told, as Explorer tells it
-    /// (Windows' "Paste Succeeded"), so it forgets its cut.
+    /// application's cut, the cut is over. That application is told, as
+    /// Explorer tells it (Windows' "Paste Succeeded"), so it forgets its
+    /// cut, and the clipboard is emptied of it while it holds those files
+    /// still, cut (gpui 0107, ADR-062, 5).
     pub(crate) fn cut_paste_ended(&self, plan: PlanId, done: bool, cx: &mut Context<Self>) {
         if !cx.has_global::<PastedCuts>() {
             return;
@@ -346,9 +351,12 @@ impl Shell {
     /// is Skwir's to make (ADR-062, 8). The first window to hear it while
     /// the system's clipboard holds Skwir's files, whichever cut them, asks
     /// the clipboard's owner for the plan that removes those still the
-    /// files cut (`clipboard_cut_pasted`, which forgets the cut) and applies
-    /// it at once: the user's paste going on (ADR-080, 9), never reviewed,
-    /// said in Activity as their move (`Work::ends_move`).
+    /// files cut (`clipboard_cut_pasted`) and applies it at once: the
+    /// user's paste going on (ADR-080, 9), never reviewed, said in Activity
+    /// as their move (`Work::ends_move`). The cut is over: Skwir's own
+    /// clipboard forgets it, as `clipboard_files_gone` would, which comes
+    /// after and finds it gone already. The same command asked by an agent
+    /// is reviewed like any other plan.
     pub(crate) fn clipboard_files_to_remove(
         &mut self,
         files: &gpui::ClipboardFiles,
@@ -372,6 +380,11 @@ impl Shell {
             }
             Ok(_) => {}
             Err(error) => tracing::debug!(%error, "ending a move pasted elsewhere"),
+        }
+        if !self.app.pending.get().is_empty()
+            && let Err(error) = self.app.dispatch(&Invocation::new("clipboard_clear"))
+        {
+            tracing::debug!(%error, "forgetting the cut pasted elsewhere");
         }
         cx.notify();
     }

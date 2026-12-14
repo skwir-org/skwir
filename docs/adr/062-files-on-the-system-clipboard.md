@@ -7,7 +7,8 @@ Amended 2026-12-13: Skwir pastes its own copy on a Mac from what it
 copied; a Mac's file URLs are made at once, promised ones tried and
 dropped (decision 9). Amended 2026-12-14: a cut of Skwir's that another
 application pastes by copying it, asking for the originals to go, is a
-move Skwir ends (decision 8).
+move Skwir ends (decision 8); another application's cut Skwir pasted is
+emptied from the clipboard (decision 5).
 
 ## Context
 
@@ -66,11 +67,26 @@ move Skwir ends (decision 8).
    with what it holds as `clipboard` (`ClipboardArg`: entries and whether
    they were cut). An agent or a script passes `clipboard` itself, or is
    told the clipboard holds nothing; it never reads the user's.
-5. **Pasting Skwir's own cut empties the system clipboard** once every cut
-   entry has moved, so no other application moves them again. Another
-   application's cut, once pasted, is left where it is: its files have
-   gone from where it names them, and pasting it again says so. On
-   Windows that application is told, and forgets it (decision 8).
+5. **A cut pasted is over, whoever cut it and whoever pasted it**
+   (amended 2026-12-14, the user's call). Until then, another
+   application's cut that Skwir pasted stayed on the clipboard, and
+   pasting it again said its files were gone.
+   - Pasting Skwir's own cut empties the system clipboard once every cut
+     entry has moved, so no other application moves them again.
+   - Pasting another application's cut empties it too, once the plan that
+     moved the files applied whole, as long as the clipboard holds those
+     files still, cut, and nothing else (GNOME's list or KDE's flag on
+     Linux, Explorer's on Windows; gpui patch 0107). On Windows that
+     application is told first, and forgets it (decision 8).
+   - What was copied meanwhile stays:
+     - on X11 the emptying is dated with the time the owner says it took
+       the clipboard (`TIMESTAMP`), which the server ignores once anyone
+       took it since. An owner that says no time keeps its cut;
+     - on Wayland it waits for the offer read to be the clipboard's
+       still;
+     - on Windows the clipboard is held through the look and the
+       emptying.
+   - A Mac's pasteboard says no cut: nothing there.
 6. **Skwir's terminal types files pasted quoted**, as files dropped on
    it: their text, a path a line, would run line by line in a shell that
    takes no bracketed paste.
@@ -131,10 +147,12 @@ move Skwir ends (decision 8).
    - Built as:
      - core's step `EndMove`, which removes its file alone: what is
        beside the file stays, as another application's move leaves it;
-     - a plan from `ops-basic`'s `clipboard_cut_pasted`, which also
-       forgets the cut;
+     - a plan from `ops-basic`'s `clipboard_cut_pasted`, which changes
+       nothing until it applies;
      - the window applies that plan as the user's own action going on
-       (ADR-080, 9).
+       (ADR-080, 9), and forgets the cut. Only the window does: an
+       agent's call of the same command is reviewed like any other
+       plan.
    - Skwir pasting another application's cut tells it, once the plan that
      moves the files applied whole, on the clipboard's object
      (`OleGetClipboard`), while it holds those files still, cut:
@@ -176,7 +194,8 @@ move Skwir ends (decision 8).
   another application's files off the main thread, empties the clipboard
   of the files it put there, says when they are no longer there, and
   tells the application whose cut was moved, where the system has a way
-  (Windows'). On
+  (Windows'), then empties the clipboard of that cut while it holds it
+  still (0107, Linux and Windows). On
   Wayland a set selection takes the latest input's serial (a Copy from the
   menu used the last key press's, which a compositor may refuse once
   another client set the selection since).

@@ -20,7 +20,8 @@ ADR-045 to ADR-047 (plugins from outside) hold the reasoning.
     ADR-062, 8). The user asked for that move by cutting and pasting.
     The window asks the clipboard's owner for the plan
     (`clipboard_cut_pasted`) and applies it at once, unreviewed and with
-    no Undo (`op::EndMove`).
+    no Undo (`op::EndMove`). An agent's call of the same command is
+    reviewed like any other plan.
 - The shell's own commands (`ui.*`) are declared in the registry like
   the rest (`commands.rs`, owner `ui`: a title, what it does, the schema
   of its arguments) and carried out by the shell. A plugin may bind keys
