@@ -102,7 +102,7 @@ How the cells were read:
 | A download's mark kept by a copy | built | built | built | `xattr::kept`, `copy_whole` | Mac: extraction keeping quarantine is compiled only |
 | A named pipe copied as a pipe | built | compiled only | n/a | `op/sys.rs` `make_fifo` | N2; the test is Linux's |
 | A sparse file stays sparse | built | compiled only | n/a | `op/sys.rs` `is_sparse`, `next_data` | Mac: APFS's holes asked as Linux's (`SEEK_DATA`), the hole test to run on the Mac runner; a compressed file (`UF_COMPRESSED`) copied whole, and a volume that cannot say where data is (`EINVAL`, `ENOTTY`, `ENOTSUP`) read as all data, the first to run on the Mac runner (`ditto --hfsCompression`), the second compiled only; N3 |
-| Write-through to a removable drive | built | compiled only | compiled only | `op/sys.rs` `written_through`, `flushed_as_closed`; `fs/volume.rs` | Mac: an external or removable local volume (Foundation's keys), each file synced as its next range is written, at the end the volume written out whole (`fsync_volume_np`, waited for: folders made, names placed, times set after) and the drive's own cache once (`F_FULLFSYNC`), the call to run on the Mac runner; Windows: Wine ran only the reopening fallback |
+| Write-through to a removable drive | built | compiled only | compiled only | `op/sys.rs` `written_through`, `flushed_as_closed`; `fs/volume.rs` | One rule on every system (`volume::by_hand`): a disk on USB, FireWire or a card's slot, or a medium that comes out; Thunderbolt's not. Mac: the disk's bus and medium as DiskArbitration describes them, each file synced as its next range is written, at the end the volume written out whole (`fsync_volume_np`, waited for: folders made, names placed, times set after) and the drive's own cache once (`F_FULLFSYNC`), the call to run on the Mac runner; Windows: Wine ran only the reopening fallback |
 | A file too large for FAT refused before the first byte | built | compiled only | compiled only | `op/sys.rs` `largest_file` | |
 | Links copied and made | built | built | compiled only | `op/sys.rs` `symlink_like` | Windows: needs a privilege; untested |
 | Pause a plan (its tool held) | built | built | built | `platform/process.rs`, `windows.rs` `hold` | Windows: runner and Wine |
@@ -609,13 +609,17 @@ Left:
   Full Disk Access, and whether `bdeunlock.exe` shows on Windows Home
   **(u)**: untried (ADR-088).
 - Removable drives off Linux (`fs::volume::is_removable`, compiled
-  only): a Mac asks Foundation (a local volume, not internal or
-  removable: Thunderbolt's included, which Linux's list of buses leaves
-  out); Windows asks `GetDriveTypeW`, which calls a USB hard drive fixed,
-  so its copies are not flushed as they close (asking its bus, as on
-  Linux, is left); Windows' default policy for external drives (quick
-  removal) already keeps their writes out of its cache. How each writes
-  through: section 3.
+  only), by Linux's rule since 2026-12-14 (USB, FireWire, a card's slot,
+  or a medium that comes out; no Thunderbolt drive): a Mac asks
+  DiskArbitration for the bus of the disk the volume is mounted from
+  (whether an APFS volume's names its physical disk's is for the Mac
+  runner to say: the rule's test runs there); Windows asks the disk's
+  storage driver for its bus beside `GetDriveTypeW`, so a USB hard drive
+  Windows calls fixed is flushed as its copies close, let go of when
+  asked and asked about once when plugged (under Wine only the rule's
+  numbers are tried, against Windows' own). Windows' default
+  policy for external drives (quick removal) already keeps their writes
+  out of its cache. How each writes through: section 3.
 - Bookmarks off Linux **(c)**: Finder's favorites (read-only) and
   Windows' Quick Access (pinned and unpinned) are read on a thread of
   their own, which nothing waits for; a pin or an unpin is waited for

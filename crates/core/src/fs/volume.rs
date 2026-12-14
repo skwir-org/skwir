@@ -13,10 +13,10 @@
 //! a file names is looked up only where that stays on this machine.
 
 use std::path::{Component, Path, PathBuf, Prefix};
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 use std::time::{Duration, Instant};
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 use parking_lot::Mutex;
 
 /// The buses a drive is plugged into by hand, as `lsblk` counts them for
@@ -50,16 +50,22 @@ pub fn user_mounted(point: &Path) -> bool {
     point.starts_with("/run/media") || point.starts_with("/media")
 }
 
-/// Whether `path` is on a drive the user can unplug, on Linux: one whose
-/// disk says it is removable, or sits on USB, Firewire, PCMCIA or an SD
-/// card, through any device mapper (LUKS) or RAID layer. Reads sysfs: on a worker. A
-/// filesystem mounted from no block device (FUSE, NFS) is not known to be
-/// on one.
+/// Whether `path` is on a drive the user plugs in by hand, by one rule on
+/// every system ([`by_hand`]): its disk is on USB, Firewire or a memory
+/// card's slot, or holds a medium that comes out. A drive inside the
+/// computer or on PCI Express, Thunderbolt's included, is not. What is copied
+/// onto one is written through (`op::sys::written_through`,
+/// `flushed_as_closed`).
 ///
-/// On a Mac, a local volume (no server's) on a device no internal bus
-/// holds (USB, Thunderbolt: what Finder calls external), or whose medium
-/// comes out (a card in the Mac's own reader), as Foundation says
-/// (`look_up`).
+/// On Linux, as sysfs says: the disk's own flag, or a bus `lsblk` counts
+/// as hot-plugged ([`PLUGGED`]: USB, Firewire, PC Card, s390's channels)
+/// or an SD card, through any device mapper (LUKS) or RAID layer. Reads
+/// sysfs: on a worker. A filesystem mounted from no block device (FUSE,
+/// NFS) is not known to be on one.
+///
+/// On a Mac, the disk the volume is mounted from, as `DiskArbitration`
+/// describes it (`DADeviceProtocol`, `DAMediaRemovable`, `look_up`): a
+/// server's volume is mounted from none.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub fn is_removable(path: &Path) -> bool {
     let Ok(stat) = rustix::fs::stat(path) else {
@@ -87,35 +93,209 @@ pub fn is_removable(path: &Path) -> bool {
     removable
 }
 
-/// [`is_removable`]'s answer on a Mac, asked of the volume's description.
+/// [`is_removable`]'s answer on a Mac: the disk the volume holding `path`
+/// is mounted from (`/dev/disk4s1`, as `statfs` names it; a server's is
+/// none), by its bus and medium.
 #[cfg(target_os = "macos")]
-#[allow(unsafe_code)] // Foundation's resource values, of the keys it holds.
 fn look_up(path: &Path, _device: u64) -> bool {
-    use objc2_foundation::{
-        NSNumber, NSURL, NSURLResourceKey, NSURLVolumeIsInternalKey, NSURLVolumeIsLocalKey,
-        NSURLVolumeIsRemovableKey,
+    let Ok(st) = rustix::fs::statfs(path) else {
+        return false;
     };
-    objc2::rc::autoreleasepool(|_| {
-        let Some(url) = NSURL::from_file_path(path) else {
-            return false;
-        };
-        let flag = |key: &NSURLResourceKey| -> Option<bool> {
-            let mut value = None;
-            // SAFETY: a key whose value is a number, or none.
-            unsafe { url.getResourceValue_forKey_error(&mut value, key) }.ok()?;
-            value?.downcast::<NSNumber>().ok().map(|n| n.boolValue())
-        };
-        // SAFETY: constants Foundation holds for the program's life.
-        let (local, internal, removable) = unsafe {
+    let from: Vec<u8> = st
+        .f_mntfromname
+        .iter()
+        .map(|c| c.cast_unsigned())
+        .take_while(|b| *b != 0)
+        .collect();
+    from.strip_prefix(b"/dev/")
+        .and_then(|name| std::ffi::CString::new(name).ok())
+        .and_then(|name| disks::described(&name))
+        .is_some_and(|(bus, removable)| by_hand(bus, removable))
+}
+
+/// What carries a drive, as far as being written through goes: one rule on
+/// every system ([`by_hand`]), each system naming its buses its own way.
+#[cfg(any(target_os = "macos", windows, test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Bus {
+    /// A bus made to plug a drive into by hand: USB, Firewire, a memory
+    /// card's slot.
+    ByHand,
+    /// Any other: inside the computer (SATA, `NVMe`, a Mac's own), on PCI Express
+    /// (a Thunderbolt drive's), a disk image, or not said.
+    Other,
+}
+
+#[cfg(any(target_os = "macos", windows, test))]
+impl Bus {
+    /// A Mac's name of the interconnect (`DiskArbitration`'s
+    /// `DADeviceProtocol`, `IOKit`'s "Physical Interconnect"): `USB`,
+    /// `FireWire`, `Secure Digital`; `PCI-Express` (a Thunderbolt drive's
+    /// too), `SATA`, `Apple Fabric`, `Disk Image` are others.
+    #[cfg(any(target_os = "macos", test))]
+    pub(crate) fn of_mac(protocol: &str) -> Bus {
+        if ["USB", "FireWire", "Secure Digital"].contains(&protocol) {
+            Bus::ByHand
+        } else {
+            Bus::Other
+        }
+    }
+
+    /// Windows' `STORAGE_BUS_TYPE`, as its storage driver describes the
+    /// disk: USB (7), 1394 (4), SD (12), MMC (13); `NVMe`, SATA, RAID,
+    /// virtual are others.
+    #[cfg(any(windows, test))]
+    pub(crate) fn of_windows(bus: i32) -> Bus {
+        if [WINDOWS_USB, WINDOWS_1394, WINDOWS_SD, WINDOWS_MMC].contains(&bus) {
+            Bus::ByHand
+        } else {
+            Bus::Other
+        }
+    }
+}
+
+/// Windows' numbers of the buses plugged by hand (`STORAGE_BUS_TYPE`'s
+/// `BusTypeUsb`, `BusType1394`, `BusTypeSd`, `BusTypeMmc`).
+#[cfg(any(windows, test))]
+const WINDOWS_USB: i32 = 7;
+#[cfg(any(windows, test))]
+const WINDOWS_1394: i32 = 4;
+#[cfg(any(windows, test))]
+const WINDOWS_SD: i32 = 12;
+#[cfg(any(windows, test))]
+const WINDOWS_MMC: i32 = 13;
+
+/// The one rule of a drive the user plugs in by hand, which is written
+/// through (operations.md, "Removable"): on a bus made for it, or holding
+/// a medium that comes out. Linux's sysfs walk says the same of its buses
+/// (`block_removable`).
+#[cfg(any(target_os = "macos", windows, test))]
+pub(crate) fn by_hand(bus: Bus, removable_medium: bool) -> bool {
+    bus == Bus::ByHand || removable_medium
+}
+
+/// A disk's bus and whether its medium comes out, as `DiskArbitration`
+/// describes it. Compiled only here: no Mac.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)] // DiskArbitration's and CoreFoundation's C calls, on objects they hand, each released here.
+mod disks {
+    use std::ffi::{CStr, c_char, c_void};
+
+    use super::Bus;
+
+    type Object = *const c_void;
+
+    /// `kCFStringEncodingUTF8`.
+    const UTF8: u32 = 0x0800_0100;
+
+    #[link(name = "DiskArbitration", kind = "framework")]
+    unsafe extern "C" {
+        static kDADiskDescriptionDeviceProtocolKey: Object;
+        static kDADiskDescriptionMediaRemovableKey: Object;
+        fn DASessionCreate(allocator: Object) -> Object;
+        fn DADiskCreateFromBSDName(
+            allocator: Object,
+            session: Object,
+            name: *const c_char,
+        ) -> Object;
+        fn DADiskCopyDescription(disk: Object) -> Object;
+    }
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFRelease(object: Object);
+        fn CFDictionaryGetValue(dictionary: Object, key: Object) -> Object;
+        fn CFGetTypeID(object: Object) -> usize;
+        fn CFStringGetTypeID() -> usize;
+        fn CFBooleanGetTypeID() -> usize;
+        fn CFStringGetCString(
+            string: Object,
+            buffer: *mut c_char,
+            size: isize,
+            encoding: u32,
+        ) -> u8;
+        fn CFBooleanGetValue(boolean: Object) -> u8;
+    }
+
+    /// An object a call handed over, released once dropped.
+    struct Owned(Object);
+
+    impl Owned {
+        fn new(object: Object) -> Option<Owned> {
+            (!object.is_null()).then_some(Owned(object))
+        }
+    }
+
+    impl Drop for Owned {
+        fn drop(&mut self) {
+            // SAFETY: an object handed over to this one, released once.
+            unsafe { CFRelease(self.0) };
+        }
+    }
+
+    /// The bus of the disk named `name` (`disk4s1`), and whether its
+    /// medium comes out; `None` where the framework does not know it.
+    pub(super) fn described(name: &CStr) -> Option<(Bus, bool)> {
+        // SAFETY: the default allocator; a session owned here, or null.
+        let session = Owned::new(unsafe { DASessionCreate(std::ptr::null()) })?;
+        // SAFETY: a session alive, a NUL-ended name; a disk owned here.
+        let disk = Owned::new(unsafe {
+            DADiskCreateFromBSDName(std::ptr::null(), session.0, name.as_ptr())
+        })?;
+        // SAFETY: a disk alive; a description owned here.
+        let description = Owned::new(unsafe { DADiskCopyDescription(disk.0) })?;
+        // SAFETY: keys the framework holds for the program's life; each
+        // value, held by the description while it lives, is read only
+        // once its type is the one asked.
+        let (protocol, removable) = unsafe {
             (
-                NSURLVolumeIsLocalKey,
-                NSURLVolumeIsInternalKey,
-                NSURLVolumeIsRemovableKey,
+                text(CFDictionaryGetValue(
+                    description.0,
+                    kDADiskDescriptionDeviceProtocolKey,
+                )),
+                flag(CFDictionaryGetValue(
+                    description.0,
+                    kDADiskDescriptionMediaRemovableKey,
+                )),
             )
         };
-        flag(local) == Some(true)
-            && (flag(internal) == Some(false) || flag(removable) == Some(true))
-    })
+        Some((
+            protocol.as_deref().map_or(Bus::Other, Bus::of_mac),
+            removable.unwrap_or(false),
+        ))
+    }
+
+    /// The text of `object` where it is a string.
+    ///
+    /// # Safety
+    /// `object` is null or an object alive for the call.
+    unsafe fn text(object: Object) -> Option<String> {
+        // SAFETY: an object alive, as the caller says.
+        if object.is_null() || unsafe { CFGetTypeID(object) != CFStringGetTypeID() } {
+            return None;
+        }
+        let mut buffer: [c_char; 64] = [0; 64];
+        // SAFETY: a string; a buffer of the size given, NUL-ended once
+        // the call succeeds.
+        let ok = unsafe { CFStringGetCString(object, buffer.as_mut_ptr(), 64, UTF8) };
+        // SAFETY: as above.
+        (ok != 0).then(|| {
+            unsafe { CStr::from_ptr(buffer.as_ptr()) }
+                .to_string_lossy()
+                .into_owned()
+        })
+    }
+
+    /// The value of `object` where it is a boolean.
+    ///
+    /// # Safety
+    /// `object` is null or an object alive for the call.
+    unsafe fn flag(object: Object) -> Option<bool> {
+        // SAFETY: an object alive, as the caller says, read as a boolean
+        // only once it is one.
+        (!object.is_null() && unsafe { CFGetTypeID(object) == CFBooleanGetTypeID() })
+            .then(|| unsafe { CFBooleanGetValue(object) } != 0)
+    }
 }
 
 /// The bytes free for the user on the volume `path` is on, as the system
@@ -165,12 +345,32 @@ pub fn answers(path: &Path) -> std::io::Result<()> {
 }
 
 /// [`is_removable`] on Windows: the drive letter `path` is on is one
-/// Windows calls removable (`GetDriveTypeW`: a USB stick, a card reader;
-/// a USB disk Windows calls fixed is not). Asks the system, not the drive.
+/// Windows calls removable (`GetDriveTypeW`: a USB stick, a card reader),
+/// or its disk is on USB, Firewire or a memory card's bus or holds a
+/// medium that comes out, as its storage driver describes it ([`by_hand`]:
+/// a USB disk Windows calls fixed is one). Asks the system, not the
+/// medium; an answer is kept a moment, by drive.
 #[cfg(windows)]
 pub fn is_removable(path: &Path) -> bool {
-    crate::fs::reach::volume_of(path).is_some_and(|root| super::win::is_removable_drive(&root))
+    let Some(root) = crate::fs::reach::volume_of(path) else {
+        return false;
+    };
+    let now = Instant::now();
+    let mut known = DRIVES.lock();
+    known.retain(|(_, _, asked)| now.duration_since(*asked) < KEEP);
+    if let Some((_, removable, _)) = known.iter().find(|(r, ..)| *r == root) {
+        return *removable;
+    }
+    drop(known);
+    let removable = super::win::is_removable_drive(&root);
+    DRIVES.lock().push((root, removable, now));
+    removable
 }
+
+/// The answers of [`is_removable`] on Windows, by drive: its root, whether
+/// removable, when asked.
+#[cfg(windows)]
+static DRIVES: Mutex<Vec<(PathBuf, bool, Instant)>> = Mutex::new(Vec::new());
 
 /// [`is_removable`] elsewhere: never known.
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
@@ -178,8 +378,9 @@ pub fn is_removable(_: &Path) -> bool {
     false
 }
 
-/// How long an answer of [`is_removable`] is kept, by device number.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+/// How long an answer of [`is_removable`] is kept, by device number
+/// (Windows: by drive).
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 const KEEP: Duration = Duration::from_secs(5);
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -794,6 +995,66 @@ fn read(path: &Path) -> Option<String> {
         .map(|s| s.trim().to_owned())
 }
 
+/// The one rule of a drive plugged in by hand, as each system names its
+/// buses.
+#[cfg(test)]
+mod by_hand_tests {
+    use super::{Bus, by_hand};
+
+    #[test]
+    fn a_drive_plugged_in_by_hand_is_told_alike_everywhere() {
+        for protocol in ["USB", "FireWire", "Secure Digital"] {
+            assert_eq!(Bus::of_mac(protocol), Bus::ByHand, "{protocol}");
+        }
+        for protocol in [
+            "PCI-Express",
+            "Thunderbolt",
+            "SATA",
+            "Apple Fabric",
+            "Disk Image",
+            "",
+        ] {
+            assert_eq!(Bus::of_mac(protocol), Bus::Other, "{protocol}");
+        }
+        for bus in [7, 4, 12, 13] {
+            assert_eq!(Bus::of_windows(bus), Bus::ByHand, "{bus}");
+        }
+        // NVMe (a Thunderbolt drive's too), SATA, RAID, virtual, unknown.
+        for bus in [17, 11, 8, 14, 0] {
+            assert_eq!(Bus::of_windows(bus), Bus::Other, "{bus}");
+        }
+        assert!(by_hand(Bus::ByHand, false));
+        assert!(by_hand(Bus::Other, true), "a medium that comes out");
+        assert!(!by_hand(Bus::Other, false));
+    }
+
+    /// Windows' own numbers are the ones the rule names.
+    #[cfg(windows)]
+    #[test]
+    fn windows_buses_are_its_own_numbers() {
+        use windows_sys::Win32::Storage::FileSystem::{
+            BusType1394, BusTypeMmc, BusTypeSd, BusTypeUsb,
+        };
+        assert_eq!(
+            [
+                super::WINDOWS_USB,
+                super::WINDOWS_1394,
+                super::WINDOWS_SD,
+                super::WINDOWS_MMC
+            ],
+            [BusTypeUsb, BusType1394, BusTypeSd, BusTypeMmc]
+        );
+    }
+
+    /// The Mac's own volume is no drive plugged in by hand. Compiled only
+    /// here: it runs on the Mac runner.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_macs_own_volume_is_not_plugged_in_by_hand() {
+        assert!(!super::is_removable(std::path::Path::new("/")));
+    }
+}
+
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use std::os::unix::fs::symlink;
@@ -989,6 +1250,21 @@ mod tests {
         sys.partition("pci0000:00/nvme/nvme0/nvme0n1/nvme0n1p2", "259:2");
         assert!(!sys.removable("259:2"));
         assert!(!sys.removable("1:99"), "no such device");
+    }
+
+    /// A Thunderbolt drive is on PCI Express, as a Mac's and Windows' are told
+    /// (`Bus::Other`): no bus plugged in by hand.
+    #[test]
+    fn a_thunderbolt_drive_is_not() {
+        let sys = Sys::new();
+        sys.device("pci0000:00", Some("pci"));
+        sys.device("pci0000:00/0000:00:07.0/domain0/0-0", Some("thunderbolt"));
+        sys.block(
+            "pci0000:00/0000:00:07.0/domain0/0-0/0000:05:00.0/nvme/nvme1/nvme1n1",
+            "259:5",
+            Some("0"),
+        );
+        assert!(!sys.removable("259:5"));
     }
 
     #[test]

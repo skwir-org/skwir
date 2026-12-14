@@ -455,8 +455,9 @@ pub(super) fn written_through(dest_dir: &Path) -> bool {
 /// on its drive once made ([`copy_whole`]'s `flush`: `FlushFileBuffers`
 /// on the copy's own handle as its copy ends, which no administrator
 /// needs, as a whole volume's would), and a move's names before its
-/// original is removed ([`flush_names`]): on Windows, onto a drive it
-/// calls removable, which it writes through itself only under its Quick
+/// original is removed ([`flush_names`]): on Windows, onto a drive plugged
+/// in by hand (`fs::volume::is_removable`: a USB disk Windows calls fixed
+/// too, as on Linux and a Mac), which it writes through itself only under its Quick
 /// removal policy (its default), where this costs nothing. Set to Better
 /// performance, it keeps what is written in memory, and a stick pulled
 /// out unejected would lose a copy, and a move's original with it.

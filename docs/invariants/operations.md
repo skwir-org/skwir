@@ -983,11 +983,19 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   (`end_busy`).
 - Eject is offered only for what udisks mounted for the user
   (`Mount::udisks`).
-- **Removable** (`fs::volume::is_removable`): removable, or on USB,
-  FireWire or SD, through LUKS or RAID; drawn as removable wherever
-  mounted (`lsblk`'s HOTPLUG when unmounted). On a Mac, a local volume
-  that is external or removable (Foundation's volume keys), asked again
-  after five seconds.
+- **Removable** (`fs::volume::is_removable`): a drive the user plugs in
+  by hand, one rule on every system (`volume::by_hand`, the user's call
+  of 2026-12-14): its disk is on USB, FireWire or a memory card's slot,
+  or holds a medium that comes out; a drive inside the computer or on
+  PCIe, a Thunderbolt drive's included, is not, on any system. Linux
+  reads sysfs (the disk's flag, `lsblk`'s hot-plug buses, an SD card),
+  through LUKS or RAID, and draws such a drive as removable wherever
+  mounted (`lsblk`'s HOTPLUG when unmounted); a Mac asks DiskArbitration
+  of the disk the volume is mounted from (`DADeviceProtocol`,
+  `DAMediaRemovable`); Windows asks the disk's storage driver
+  (`IOCTL_STORAGE_QUERY_PROPERTY`'s bus and medium) beside
+  `GetDriveTypeW`, which calls a USB disk fixed. An answer is kept five
+  seconds.
 - **Write-through onto removable drives** (`op::pace`, Linux's and a
   Mac's: `sys::written_through`; Windows writes them through itself):
   each piece of bytes, an eighth of a window, is handed to the drive as

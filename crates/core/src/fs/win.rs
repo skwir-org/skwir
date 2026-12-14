@@ -440,11 +440,75 @@ impl Iterator for Listing {
     }
 }
 
-/// Whether the drive at `root` (`E:\`) is one Windows calls removable.
+/// Whether the drive at `root` (`E:\`) is one plugged in by hand
+/// (`volume::by_hand`): one Windows calls removable (a stick, a card
+/// reader), or whose disk its storage driver says is on USB, Firewire or
+/// a memory card's bus, or holds a medium that comes out ([`bus_of`]).
+/// Windows calls a USB disk fixed.
 pub(crate) fn is_removable_drive(root: &Path) -> bool {
     use windows_sys::Win32::System::WindowsProgramming::DRIVE_REMOVABLE;
     // SAFETY: a NUL-ended root that outlives the call.
-    unsafe { fs::GetDriveTypeW(wide(root).as_ptr()) == DRIVE_REMOVABLE }
+    if unsafe { fs::GetDriveTypeW(wide(root).as_ptr()) } == DRIVE_REMOVABLE {
+        return true;
+    }
+    bus_of(root).is_some_and(|(bus, removable)| {
+        super::volume::by_hand(super::volume::Bus::of_windows(bus), removable)
+    })
+}
+
+/// The bus of the disk holding the drive at `root` (`E:\`), Windows'
+/// `STORAGE_BUS_TYPE`, and whether its medium comes out, as its storage
+/// driver describes it (`IOCTL_STORAGE_QUERY_PROPERTY` on the volume,
+/// opened for no access: no administrator needed, nothing of the medium
+/// read). `None` for what is no drive letter, or where the driver says
+/// nothing.
+fn bus_of(root: &Path) -> Option<(i32, bool)> {
+    use windows_sys::Win32::System::IO::DeviceIoControl;
+    use windows_sys::Win32::System::Ioctl::{
+        IOCTL_STORAGE_QUERY_PROPERTY, PropertyStandardQuery, STORAGE_DEVICE_DESCRIPTOR,
+        STORAGE_PROPERTY_QUERY, StorageDeviceProperty,
+    };
+    let letter = root.to_str()?.trim_end_matches('\\');
+    if letter.len() != 2 || !letter.ends_with(':') {
+        return None;
+    }
+    let volume = OpenOptions::new()
+        .access_mode(0)
+        .share_mode(fs::FILE_SHARE_READ | fs::FILE_SHARE_WRITE)
+        .open(format!(r"\\.\{letter}"))
+        .ok()?;
+    let query = STORAGE_PROPERTY_QUERY {
+        PropertyId: StorageDeviceProperty,
+        QueryType: PropertyStandardQuery,
+        AdditionalParameters: [0],
+    };
+    // Room for the descriptor and the names after it, aligned for it.
+    let mut buffer = [0u64; 128];
+    let size = |bytes: usize| u32::try_from(bytes).unwrap_or(u32::MAX);
+    let mut written = 0u32;
+    // SAFETY: a query of the size given, a buffer of the size given for
+    // the answer, a handle alive for the call; no overlapped I/O.
+    let ok = unsafe {
+        DeviceIoControl(
+            volume.as_raw_handle(),
+            IOCTL_STORAGE_QUERY_PROPERTY,
+            (&raw const query).cast(),
+            size(size_of::<STORAGE_PROPERTY_QUERY>()),
+            buffer.as_mut_ptr().cast(),
+            size(size_of_val(&buffer)),
+            &raw mut written,
+            std::ptr::null_mut(),
+        )
+    };
+    // The bus and the medium's flag are within what was written.
+    let needed = std::mem::offset_of!(STORAGE_DEVICE_DESCRIPTOR, RawPropertiesLength);
+    if ok == 0 || usize::try_from(written).unwrap_or(0) < needed {
+        return None;
+    }
+    // SAFETY: the buffer holds the descriptor's start, written whole up
+    // to its bus, aligned for it.
+    let descriptor = unsafe { &*buffer.as_ptr().cast::<STORAGE_DEVICE_DESCRIPTOR>() };
+    Some((descriptor.BusType, descriptor.RemovableMedia))
 }
 
 /// The bytes free to the caller on the volume `path` is on.
