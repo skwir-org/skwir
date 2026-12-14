@@ -874,8 +874,6 @@ pub struct Shell {
     pub(crate) chooser: Option<crate::chooser::Chooser>,
     /// The files this window views, a viewer's (`skwir view`, ADR-151).
     pub(crate) viewer: Option<crate::viewer::Viewer>,
-    /// What of Skwir's the system's clipboard may hold (ADR-062).
-    pub(crate) clipboard_holds: crate::clipboard::Held,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -1187,7 +1185,6 @@ impl Shell {
             title: gpui::SharedString::default(),
             chooser: None,
             viewer: None,
-            clipboard_holds: crate::clipboard::Held::Nothing,
             _subscriptions: subs,
         };
         shell.sync_tabs(window, cx);

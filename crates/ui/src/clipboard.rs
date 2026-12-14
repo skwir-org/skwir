@@ -32,7 +32,10 @@ use skwir_core::{CancelToken, Location, workspace::PaneId};
 
 use crate::shell::Shell;
 
-/// What of Skwir's the system's clipboard may hold.
+/// What of Skwir's the system's clipboard may hold: the program's, as the
+/// clipboard and what waits for a paste (`App::pending`) are, never a
+/// window's. Whichever window hears it gone, or finds Skwir's own
+/// clipboard empty, acts on it: the one that copied or cut may be closed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Held {
     /// Nothing Skwir put there, or not any more.
@@ -40,6 +43,21 @@ pub(crate) enum Held {
     Nothing,
     /// Files a copy or a cut put there, until anything else is copied.
     Files,
+}
+
+impl gpui::Global for Held {}
+
+impl Held {
+    /// What the system's clipboard holds of Skwir's now.
+    fn now(cx: &gpui::App) -> Held {
+        cx.try_global::<Held>().copied().unwrap_or_default()
+    }
+
+    /// The files Skwir put there are gone from it: whether they were
+    /// still held, which the first window to hear it is told alone.
+    fn gone(&mut self) -> bool {
+        std::mem::take(self) == Held::Files
+    }
 }
 
 /// Another application's cuts pasted here, until the plans that move them
@@ -111,7 +129,7 @@ impl Shell {
             },
             text,
         );
-        self.clipboard_holds = Held::Files;
+        cx.set_global(Held::Files);
     }
 
     /// Run `invocation` again with the files another application put on the
@@ -294,12 +312,11 @@ impl Shell {
 
     /// The files Skwir put on the system's clipboard are gone from it:
     /// Skwir's own forgets them, and cut entries are no longer dimmed.
+    /// Every window hears it; the first forgets them, whichever copied or
+    /// cut, and each draws again what it dims.
     pub(crate) fn clipboard_files_gone(&mut self, cx: &mut Context<Self>) {
-        if self.clipboard_holds != Held::Files {
-            return;
-        }
-        self.clipboard_holds = Held::Nothing;
-        if !self.app.pending.get().is_empty()
+        if cx.default_global::<Held>().gone()
+            && !self.app.pending.get().is_empty()
             && let Err(error) = self.app.dispatch(&Invocation::new("clipboard_clear"))
         {
             tracing::debug!(%error, "forgetting the clipboard");
@@ -308,10 +325,11 @@ impl Shell {
     }
 
     /// Once Skwir's own clipboard is empty (a cut all pasted, or forgotten),
-    /// the system's holds none of its files any more. Asked at each sync.
+    /// the system's holds none of its files any more. Asked at each sync of
+    /// every window: the one that copied or cut may be closed.
     pub(crate) fn sync_clipboard_files(&mut self, cx: &mut Context<Self>) {
-        if self.clipboard_holds == Held::Files && self.pending.is_empty() {
-            self.clipboard_holds = Held::Nothing;
+        if Held::now(cx) == Held::Files && self.pending.is_empty() {
+            cx.set_global(Held::Nothing);
             cx.clear_clipboard_files();
         }
     }
@@ -459,6 +477,16 @@ mod tests {
         cuts.planned(here, &cut, PlanId(5));
         assert_eq!(cuts.ended(PlanId(5), false), None);
         assert!(cuts.asked.is_empty() && cuts.planned.is_empty());
+    }
+
+    /// The files gone from the system's clipboard are forgotten once, by
+    /// the first window to hear it, whichever copied or cut them.
+    #[test]
+    fn files_gone_are_forgotten_once() {
+        let mut held = Held::Files;
+        assert!(held.gone(), "the first window to hear it forgets");
+        assert!(!held.gone(), "the next has nothing to forget");
+        assert_eq!(held, Held::Nothing);
     }
 
     #[test]
