@@ -10,6 +10,9 @@ ops_basic_clipboard_clear_description = Vider le presse-papiers ; les fichiers
 ops_basic_copied_into_trash = Des fichiers copiés ne peuvent pas être mis à la corbeille : coupez-les plutôt
 
 # draft
+ops_basic_copied_into_trash_move = Des fichiers copiés ne peuvent pas être mis à la corbeille : déplacez-les-y plutôt
+
+# draft
 ops_basic_copied_paths = { $count ->
         [1] Chemin copié
         [one] { $count } chemin copié
@@ -89,6 +92,9 @@ ops_basic_menu_show_in_folder = Afficher dans le dossier
 ops_basic_menu_trash = Mettre à la corbeille
 
 # draft
+ops_basic_move_here = Déplacer l’élément ici
+
+# draft
 ops_basic_nothing_pasted_here = rien ne peut être collé ici
 
 # draft
@@ -101,7 +107,7 @@ ops_basic_pane_shows_nothing = le panneau n’affiche rien
 ops_basic_paste = Coller
 
 # draft
-ops_basic_paste_description = Copier ou déplacer le presse-papiers dans le dossier courant (plan) : celui de Skwir, ou les fichiers donnés en `clipboard`
+ops_basic_paste_description = Copier ou déplacer le presse-papiers dans le dossier courant (plan) : celui de Skwir, ou les fichiers donnés en `clipboard` ; `move` déplace ce qui a été copié (Déplacer l’élément ici sur un Mac, où les fichiers ne se coupent pas)
 
 # draft
 ops_basic_path_not_text = Le chemin de { $name } n’est pas un texte que le presse-papiers peut contenir

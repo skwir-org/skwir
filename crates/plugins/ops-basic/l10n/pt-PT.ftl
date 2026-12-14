@@ -10,6 +10,9 @@ ops_basic_clipboard_clear_description = Esvaziar a área de transferência; os f
 ops_basic_copied_into_trash = Ficheiros copiados não podem ir para o Lixo: corte-os
 
 # draft
+ops_basic_copied_into_trash_move = Ficheiros copiados não podem ir para o Lixo: mova-os para lá
+
+# draft
 ops_basic_cut = Cortar
 
 # draft
@@ -31,7 +34,10 @@ ops_basic_menu_rename = Mudar o nome
 ops_basic_menu_trash = Mover para o Lixo
 
 # draft
-ops_basic_paste_description = Copiar ou mover a área de transferência para o diretório atual (plano): a do Skwir, ou os ficheiros dados como `clipboard`
+ops_basic_move_here = Mover item para aqui
+
+# draft
+ops_basic_paste_description = Copiar ou mover a área de transferência para o diretório atual (plano): a do Skwir, ou os ficheiros dados como `clipboard`; `move` move o que foi copiado (Mover item para aqui num Mac, onde os ficheiros não se cortam)
 
 # draft
 ops_basic_plugin_description = Atalhos predefinidos, menu de contexto e área de transferência

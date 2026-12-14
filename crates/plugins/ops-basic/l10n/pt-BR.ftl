@@ -10,6 +10,9 @@ ops_basic_clipboard_clear_description = Esvaziar a área de transferência; os a
 ops_basic_copied_into_trash = Arquivos copiados não podem ir para a Lixeira: recorte-os
 
 # draft
+ops_basic_copied_into_trash_move = Arquivos copiados não podem ir para a Lixeira: mova-os para lá
+
+# draft
 ops_basic_copied_paths = { $count ->
         [1] Caminho copiado
         [one] { $count } caminho copiado
@@ -89,6 +92,9 @@ ops_basic_menu_show_in_folder = Mostrar na pasta
 ops_basic_menu_trash = Mover para a Lixeira
 
 # draft
+ops_basic_move_here = Mover Item Para Cá
+
+# draft
 ops_basic_nothing_pasted_here = nada pode ser colado aqui
 
 # draft
@@ -101,7 +107,7 @@ ops_basic_pane_shows_nothing = o painel não mostra nada
 ops_basic_paste = Colar
 
 # draft
-ops_basic_paste_description = Copiar ou mover a área de transferência para o diretório atual (plano): a do Skwir, ou os arquivos dados como `clipboard`
+ops_basic_paste_description = Copiar ou mover a área de transferência para o diretório atual (plano): a do Skwir, ou os arquivos dados como `clipboard`; `move` move o que foi copiado (Mover Item Para Cá em um Mac, onde arquivos não são recortados)
 
 # draft
 ops_basic_path_not_text = O caminho de { $name } não é um texto que a área de transferência possa conter

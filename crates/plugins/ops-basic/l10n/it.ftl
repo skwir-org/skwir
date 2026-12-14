@@ -10,6 +10,9 @@ ops_basic_clipboard_clear_description = Svuota gli appunti; i file tagliati rest
 ops_basic_copied_into_trash = I file copiati non possono essere messi nel cestino: tagliali invece
 
 # draft
+ops_basic_copied_into_trash_move = I file copiati non possono essere messi nel cestino: spostali lì invece
+
+# draft
 ops_basic_copied_paths = { $count ->
         [1] Copiato il percorso
        *[other] Copiati { $count } percorsi
@@ -88,6 +91,9 @@ ops_basic_menu_show_in_folder = Mostra nella cartella
 ops_basic_menu_trash = Sposta nel cestino
 
 # draft
+ops_basic_move_here = Sposta elemento qui
+
+# draft
 ops_basic_nothing_pasted_here = qui non si può incollare nulla
 
 # draft
@@ -100,7 +106,7 @@ ops_basic_pane_shows_nothing = il riquadro non mostra nulla
 ops_basic_paste = Incolla
 
 # draft
-ops_basic_paste_description = Copia o sposta gli appunti nella cartella corrente (piano): quelli di Skwir, o i file indicati come `clipboard`
+ops_basic_paste_description = Copia o sposta gli appunti nella cartella corrente (piano): quelli di Skwir, o i file indicati come `clipboard`; `move` sposta ciò che è stato copiato (Sposta elemento qui su un Mac, dove i file non si tagliano)
 
 # draft
 ops_basic_path_not_text = Il percorso di { $name } non è testo che gli appunti possano contenere

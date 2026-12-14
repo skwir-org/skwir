@@ -10,6 +10,9 @@ ops_basic_clipboard_clear_description = 清空剪贴板；已剪切的文件留�
 ops_basic_copied_into_trash = 无法将复制的文件放入回收站：请改为剪切
 
 # draft
+ops_basic_copied_into_trash_move = 无法将复制的文件放入回收站：请改为将其移到那里
+
+# draft
 ops_basic_copied_paths = { $count ->
         [1] 已复制路径
        *[other] 已复制 { $count } 个路径
@@ -88,6 +91,9 @@ ops_basic_menu_show_in_folder = 在文件夹中显示
 ops_basic_menu_trash = 移到回收站
 
 # draft
+ops_basic_move_here = 将项目移到这里
+
+# draft
 ops_basic_nothing_pasted_here = 此处无法粘贴
 
 # draft
@@ -100,7 +106,7 @@ ops_basic_pane_shows_nothing = 窗格中没有显示任何内容
 ops_basic_paste = 粘贴
 
 # draft
-ops_basic_paste_description = 将剪贴板中的内容复制或移动到当前目录（计划）：Skwir 的剪贴板，或以 `clipboard` 给定的文件
+ops_basic_paste_description = 将剪贴板中的内容复制或移动到当前目录（计划）：Skwir 的剪贴板，或以 `clipboard` 给定的文件；`move` 移动已复制的内容（在 Mac 上即“将项目移到这里”，那里的文件不能剪切）
 
 # draft
 ops_basic_path_not_text = { $name }的路径不是剪贴板能容纳的文本
