@@ -343,14 +343,16 @@ fn same_folder(a: &Path, b: &Path) -> bool {
 }
 
 /// Move `from`, named `named` in the old folder, to `to`: whole where `to`
-/// is not there; else, a folder, what it holds, name by name, a name `to`
-/// has already kept where it is. What stays is noted in `left`.
+/// is not there; else, `to` a folder and `from` one, what it holds, name by
+/// name, a name `to` has already kept where it is; else (a file there, a
+/// link that leads nowhere) its name is taken. What stays is noted in
+/// `left`.
 #[cfg(any(not(target_os = "linux"), test))]
 fn moved(from: &Path, to: &Path, named: &Path, rename: &Rename, left: &mut Left) {
     match rename(from, to) {
-        // Moved, or another skwir starting at once moved it first.
         Ok(()) => return,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+        // Another skwir starting at once moved it first.
+        Err(error) if went(&error, from) => return,
         // Another volume, or refused: left for the user to move.
         Err(_) if std::fs::symlink_metadata(to).is_err() => {
             left.unmoved.push(named.to_path_buf());
@@ -358,7 +360,9 @@ fn moved(from: &Path, to: &Path, named: &Path, rename: &Rename, left: &mut Left)
         }
         Err(_) => {}
     }
-    if !std::fs::symlink_metadata(from).is_ok_and(|meta| meta.is_dir()) {
+    if !std::fs::symlink_metadata(from).is_ok_and(|meta| meta.is_dir())
+        || !std::fs::metadata(to).is_ok_and(|meta| meta.is_dir())
+    {
         left.taken.push(named.to_path_buf());
         return;
     }
@@ -370,7 +374,7 @@ fn moved(from: &Path, to: &Path, named: &Path, rename: &Rename, left: &mut Left)
         let into = to.join(entry.file_name());
         match rename(&entry.path(), &into) {
             Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) if went(&error, &entry.path()) => {}
             // What Finder or Explorer left goes with the folder.
             Err(_) if is_litter(&entry) => {}
             // Where `to` has the name already, the one there stays.
@@ -381,6 +385,16 @@ fn moved(from: &Path, to: &Path, named: &Path, rename: &Rename, left: &mut Left)
         }
     }
     remove_emptied(from);
+}
+
+/// Whether a rename of `from` failed with `error` because `from` went
+/// meanwhile (another skwir starting at once moved it first): nothing
+/// found, and nothing at `from` now. Nothing found where it goes (a link
+/// there that leads nowhere; on Windows, a name under a file) moved
+/// nothing.
+#[cfg(any(not(target_os = "linux"), test))]
+fn went(error: &std::io::Error, from: &Path) -> bool {
+    error.kind() == std::io::ErrorKind::NotFound && std::fs::symlink_metadata(from).is_err()
 }
 
 /// What Finder writes into a folder it showed (`.DS_Store`), and Explorer
@@ -688,6 +702,62 @@ mod moving {
             "a"
         );
         assert!(!new.join("models").exists(), "nothing copied");
+    }
+
+    /// A rename that finds nothing is a move only where what was to move
+    /// went (another skwir starting at once moved it first): where it is
+    /// still, what was not found is where it goes, and it stays, said.
+    #[test]
+    fn nothing_found_is_moved_only_where_it_went() {
+        let root = root();
+        let (old, new) = (root.path().join("old"), root.path().join("new"));
+        write(&old.join("models").join("pack").join("model.toml"), "a");
+        let lost = |_: &Path, _: &Path| -> std::io::Result<()> {
+            Err(std::io::ErrorKind::NotFound.into())
+        };
+        assert_eq!(
+            move_names(&old, &INSTALLED, &new, true, &lost),
+            Some(left(&old, &new, &[], &[PathBuf::from("models")]))
+        );
+        let first = |from: &Path, to: &Path| -> std::io::Result<()> {
+            std::fs::rename(from, to)?;
+            Err(std::io::ErrorKind::NotFound.into())
+        };
+        assert_eq!(move_names(&old, &INSTALLED, &new, true, &first), None);
+        assert_eq!(
+            read(&new.join("models").join("pack").join("model.toml")),
+            "a"
+        );
+    }
+
+    /// A name where it goes held by what is no folder (a file; a link that
+    /// leads nowhere, its drive unplugged) is taken: what would go in it
+    /// stays, and is said.
+    #[test]
+    fn a_name_held_by_what_is_no_folder_is_taken() {
+        let root = root();
+        let (old, new) = (root.path().join("old"), root.path().join("new"));
+        write(&old.join("models").join("pack").join("model.toml"), "a");
+        write(&old.join("plugins").join("hex").join("plugin.toml"), "a");
+        write(&new.join("plugins"), "a file");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(root.path().join("unplugged"), new.join("models")).unwrap();
+        let taken: &[PathBuf] = if cfg!(unix) {
+            &[PathBuf::from("models"), PathBuf::from("plugins")]
+        } else {
+            &[PathBuf::from("plugins")]
+        };
+        assert_eq!(installed(&old, &new), Some(left(&old, &new, taken, &[])));
+        assert_eq!(
+            read(&old.join("plugins").join("hex").join("plugin.toml")),
+            "a"
+        );
+        if cfg!(unix) {
+            assert_eq!(
+                read(&old.join("models").join("pack").join("model.toml")),
+                "a"
+            );
+        }
     }
 
     /// A file moves as a folder does: whole where its name is free, left
