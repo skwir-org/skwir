@@ -17,17 +17,18 @@
 //! application that pastes Skwir's says so (its "Paste Succeeded", heard
 //! by gpui as the files gone), and Skwir tells the application whose cut it
 //! pasted once its plan applied whole (`PastedCuts`,
-//! `clipboard_files_moved`).
+//! `clipboard_files_moved`), where that plan took the files from where they
+//! were (a move into a folder, into the trash): a tag given them leaves them
+//! there, and their application keeps its cut.
 
-use std::collections::HashMap;
-use std::path::PathBuf;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 
 use gpui::{Context, Window};
-use skwir_core::command::Invocation;
-use skwir_core::op::PlanId;
+use skwir_core::command::{ClipboardArg, Invocation, Outcome};
+use skwir_core::op::{Followed, Plan, PlanId};
 use skwir_core::words;
 use skwir_core::words::Words;
-use skwir_core::workspace::WindowId;
 use skwir_core::{CancelToken, Location, workspace::PaneId};
 
 use crate::shell::Shell;
@@ -60,39 +61,67 @@ impl Held {
     }
 }
 
-/// Another application's cuts pasted here, until the plans that move them
-/// end: their files as the clipboard named them, by the window that pastes
-/// them until its plan is made, then by that plan. Once it applied whole,
-/// the application that cut them is told (`clipboard_files_moved`).
+/// Another application's cut a window pastes: its files as the clipboard
+/// named them, from the read until the run that pastes them answers, then,
+/// where that run made a plan taking them from where they were, with that
+/// plan until it is applied (`PastedCuts` then). The window's own: what no
+/// plan came of, or what was never applied (a question dismissed), goes
+/// with the next paste or with the window, never kept by the program.
+#[derive(Debug, Default)]
+pub(crate) struct Pasting {
+    asked: Option<Vec<PathBuf>>,
+    made: Option<(PlanId, Vec<PathBuf>)>,
+}
+
+impl Pasting {
+    /// The run with `args` answered, with `plan` where it made one: what
+    /// was asked is let go where it pasted the clipboard, kept with the plan
+    /// where that takes the files from where they were (`takes_away`).
+    fn ran(&mut self, args: &serde_json::Value, plan: Option<&Plan>) {
+        if args.get(ClipboardArg::FIELD).is_none() {
+            return;
+        }
+        if let Some(paths) = self.asked.take()
+            && let Some(plan) = plan.filter(|plan| takes_away(plan, &paths))
+        {
+            self.made = Some((plan.id, paths));
+        }
+    }
+
+    /// `plan` is applied: the cut it pastes, where it is the one made here.
+    fn applied(&mut self, plan: PlanId) -> Option<Vec<PathBuf>> {
+        self.made
+            .take_if(|(made, _)| *made == plan)
+            .map(|(_, paths)| paths)
+    }
+}
+
+/// Whether `plan` takes any of `paths` from where it is, as its steps say
+/// they change it: moved (into a folder, out of the trash) or trashed. A
+/// tag given, a place on the shelf or a link made leaves it there. Read
+/// until the first step that does: a paste's first.
+fn takes_away(plan: &Plan, paths: &[PathBuf]) -> bool {
+    let named: HashSet<&Path> = paths.iter().map(PathBuf::as_path).collect();
+    plan.steps.iter().any(|step| {
+        let change = step.describe();
+        change.subject().is_some_and(|subject| {
+            named.contains(subject) && change.follow(subject) != Followed::Same
+        })
+    })
+}
+
+/// Another application's cuts pasted, by the plans that move them, applied
+/// and not ended yet: once one applied whole, the application that cut
+/// them is told (`clipboard_files_moved`). Every plan applied ends, its
+/// window there or not.
 #[derive(Debug, Default)]
 pub(crate) struct PastedCuts {
-    asked: HashMap<WindowId, Vec<PathBuf>>,
     planned: HashMap<PlanId, Vec<PathBuf>>,
 }
 
 impl gpui::Global for PastedCuts {}
 
 impl PastedCuts {
-    /// `window` pastes `paths`, another application's cut.
-    fn asked(&mut self, window: WindowId, paths: Vec<PathBuf>) {
-        self.asked.insert(window, paths);
-    }
-
-    /// `plan` was made in `window` for a command run with `args`: the plan
-    /// of the cut it pastes, where they say the clipboard's files were cut.
-    fn planned(&mut self, window: WindowId, args: &serde_json::Value, plan: PlanId) {
-        use skwir_core::command::ClipboardArg;
-        let cut = args
-            .get(ClipboardArg::FIELD)
-            .and_then(|clipboard| clipboard.get("cut"))
-            .and_then(serde_json::Value::as_bool);
-        if cut == Some(true)
-            && let Some(paths) = self.asked.remove(&window)
-        {
-            self.planned.insert(plan, paths);
-        }
-    }
-
     /// `plan` ended: the files of the cut it pasted, where it applied whole.
     fn ended(&mut self, plan: PlanId, done: bool) -> Option<Vec<PathBuf>> {
         self.planned.remove(&plan).filter(|_| done)
@@ -178,7 +207,6 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        use skwir_core::command::ClipboardArg;
         let (cancel, shown) = asked;
         if self.app.pane_location(pane) != shown {
             return;
@@ -264,10 +292,7 @@ impl Shell {
                 if !others.is_empty() {
                     shell.set_status(unreachable(&others), true, cx);
                 }
-                if cut {
-                    cx.default_global::<PastedCuts>()
-                        .asked(shell.window_id, paths);
-                }
+                shell.pasting.asked = cut.then_some(paths);
                 let mut invocation = invocation;
                 invocation.args[ClipboardArg::FIELD] = serde_json::json!(ClipboardArg {
                     entries: entries.into_iter().map(Into::into).collect(),
@@ -280,17 +305,30 @@ impl Shell {
         );
     }
 
-    /// `plan` was made in this window for a command run with `args`: the
-    /// plan that moves another application's cut, where it pastes one.
-    pub(crate) fn cut_planned(
-        &self,
+    /// A command run in this window with `args` answered `outcome`: where
+    /// it pasted another application's cut, its plan is the one that moves
+    /// it, if it takes the files from where they were; what was read of
+    /// the clipboard is let go however it answered.
+    pub(crate) fn paste_ran(
+        &mut self,
         args: &serde_json::Value,
-        plan: PlanId,
-        cx: &mut Context<Self>,
+        outcome: &anyhow::Result<Outcome>,
     ) {
-        if cx.has_global::<PastedCuts>() {
-            cx.global_mut::<PastedCuts>()
-                .planned(self.window_id, args, plan);
+        let plan = match outcome {
+            Ok(Outcome::Plan(plan)) => Some(plan),
+            _ => None,
+        };
+        self.pasting.ran(args, plan);
+    }
+
+    /// `plan` is applied as the user's: where it moves another
+    /// application's cut, pasted here, that application is told once it
+    /// applied whole (`cut_paste_ended`).
+    pub(crate) fn cut_applies(&mut self, plan: PlanId, cx: &mut Context<Self>) {
+        if let Some(paths) = self.pasting.applied(plan) {
+            cx.default_global::<PastedCuts>()
+                .planned
+                .insert(plan, paths);
         }
     }
 
@@ -451,32 +489,109 @@ mod tests {
         assert!(nothing_pasted(&referenced).is_none());
     }
 
-    /// A cut pasted is told once its plan applied whole, with the files as
-    /// the clipboard named them; the plan of a copy, of another window, or
-    /// one that stopped short tells nothing.
+    /// A plan of `steps`, by its id.
+    fn plan(id: u64, steps: Vec<Box<dyn skwir_core::op::Operation>>) -> Plan {
+        let mut plan = Plan::with_steps(Words::as_written("paste".to_owned()), steps);
+        plan.id = PlanId(id);
+        plan
+    }
+
+    /// What a cut a paste took names: the files as the clipboard named
+    /// them, one gone since among them.
+    fn named() -> (Vec<PathBuf>, skwir_core::op::EntryRef) {
+        let there = skwir_core::op::EntryRef::new(skwir_core::FileId::new(1, 2), "/data/a b.txt");
+        (vec![there.path.clone(), PathBuf::from("/data/gone")], there)
+    }
+
+    /// A cut pasted is kept with the plan that moves it, until that plan
+    /// is applied; told once that plan applied whole, with the files as
+    /// the clipboard named them. A run with no clipboard leaves what was
+    /// read; one that made no plan, or one of another, lets it go.
     #[test]
     fn a_cut_pasted_is_told_once_its_plan_applied_whole() {
-        let mut cuts = PastedCuts::default();
-        let (here, there) = (WindowId(1), WindowId(2));
-        let named = vec![PathBuf::from("/data/a b.txt"), PathBuf::from("/data/gone")];
+        let (named, there) = named();
         let cut = serde_json::json!({ "clipboard": { "entries": [], "cut": true } });
-        let copied = serde_json::json!({ "clipboard": { "entries": [], "cut": false } });
-
-        cuts.asked(here, named.clone());
-        cuts.planned(here, &serde_json::json!({ "pane": 1 }), PlanId(1));
-        cuts.planned(here, &copied, PlanId(2));
-        cuts.planned(there, &cut, PlanId(3));
-        cuts.planned(here, &cut, PlanId(4));
-        assert_eq!(cuts.ended(PlanId(1), true), None);
-        assert_eq!(cuts.ended(PlanId(2), true), None);
+        let moves = || {
+            plan(
+                4,
+                vec![Box::new(skwir_core::op::Move::new(
+                    there.clone(),
+                    PathBuf::from("/dest"),
+                ))],
+            )
+        };
+        let mut pasting = Pasting {
+            asked: Some(named.clone()),
+            ..Pasting::default()
+        };
+        pasting.ran(&serde_json::json!({ "pane": 1 }), Some(&moves()));
+        assert!(pasting.made.is_none(), "another command's plan");
+        pasting.ran(&cut, Some(&moves()));
+        assert_eq!(pasting.applied(PlanId(3)), None, "another plan applied");
+        let mut cuts = PastedCuts::default();
+        let paths = pasting.applied(PlanId(4)).expect("its plan applied");
+        cuts.planned.insert(PlanId(4), paths);
         assert_eq!(cuts.ended(PlanId(3), true), None);
         assert_eq!(cuts.ended(PlanId(4), true), Some(named.clone()));
         assert_eq!(cuts.ended(PlanId(4), true), None, "told once");
 
-        cuts.asked(here, named);
-        cuts.planned(here, &cut, PlanId(5));
-        assert_eq!(cuts.ended(PlanId(5), false), None);
-        assert!(cuts.asked.is_empty() && cuts.planned.is_empty());
+        cuts.planned.insert(PlanId(5), named.clone());
+        assert_eq!(cuts.ended(PlanId(5), false), None, "stopped short");
+        assert!(cuts.planned.is_empty());
+
+        // What a paste read is let go whatever it answers: no plan (an
+        // error, nothing to do), a plan never applied (a question
+        // dismissed: the next paste's, or the window's going, takes it).
+        pasting.asked = Some(named.clone());
+        pasting.ran(&cut, None);
+        assert!(pasting.asked.is_none() && pasting.made.is_none());
+        pasting.asked = Some(named);
+        pasting.ran(&cut, Some(&moves()));
+        pasting.asked = Some(vec![PathBuf::from("/data/other")]);
+        pasting.ran(&cut, None);
+        assert!(pasting.asked.is_none());
+    }
+
+    /// A cut pasted where its files stay (a tag given them, a link made)
+    /// is no move: its application keeps its cut. Into a folder or the
+    /// trash, it is.
+    #[test]
+    fn a_cut_is_moved_only_where_its_plan_takes_the_files_away() {
+        let (named, there) = named();
+        let links = plan(
+            1,
+            vec![Box::new(skwir_core::op::Link::new(
+                there.clone(),
+                PathBuf::from("/dest"),
+            ))],
+        );
+        assert!(!takes_away(&links, &named));
+        let moves = plan(
+            2,
+            vec![Box::new(skwir_core::op::Move::new(
+                there.clone(),
+                PathBuf::from("/dest"),
+            ))],
+        );
+        assert!(takes_away(&moves, &named));
+        let trashes = plan(3, vec![Box::new(skwir_core::op::Trash { entry: there })]);
+        assert!(takes_away(&trashes, &named));
+        let elsewhere = plan(
+            4,
+            vec![Box::new(skwir_core::op::Move::new(
+                skwir_core::op::EntryRef::new(skwir_core::FileId::new(1, 3), "/data/other"),
+                PathBuf::from("/dest"),
+            ))],
+        );
+        assert!(!takes_away(&elsewhere, &named), "not the clipboard's");
+
+        let cut = serde_json::json!({ "clipboard": { "entries": [], "cut": true } });
+        let mut pasting = Pasting {
+            asked: Some(named),
+            ..Pasting::default()
+        };
+        pasting.ran(&cut, Some(&links));
+        assert_eq!(pasting.applied(PlanId(1)), None);
     }
 
     /// The files gone from the system's clipboard are forgotten once, by

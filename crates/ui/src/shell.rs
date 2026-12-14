@@ -874,6 +874,8 @@ pub struct Shell {
     pub(crate) chooser: Option<crate::chooser::Chooser>,
     /// The files this window views, a viewer's (`skwir view`, ADR-151).
     pub(crate) viewer: Option<crate::viewer::Viewer>,
+    /// Another application's cut this window pastes (ADR-062).
+    pub(crate) pasting: crate::clipboard::Pasting,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -1185,6 +1187,7 @@ impl Shell {
             title: gpui::SharedString::default(),
             chooser: None,
             viewer: None,
+            pasting: crate::clipboard::Pasting::default(),
             _subscriptions: subs,
         };
         shell.sync_tabs(window, cx);
@@ -4001,7 +4004,9 @@ impl Shell {
             let asked = asked.unwrap_or_else(|| self.asked_now(&inv.args));
             return self.plan_off(inv, asked, window, cx);
         }
-        match self.app.dispatch(&inv) {
+        let outcome = self.app.dispatch(&inv);
+        self.paste_ran(&inv.args, &outcome);
+        match outcome {
             // An undo or a redo runs when its turn comes: what it puts back
             // is shown once its run begins (`replays`), known by the id the
             // command answered.
@@ -4016,7 +4021,6 @@ impl Shell {
             Ok(Outcome::Files { paths, cut }) => self.put_files_on_clipboard(paths, cut, cx),
             Ok(Outcome::Plan(plan)) => {
                 self.making = self.making(plan.id, &inv.args);
-                self.cut_planned(&inv.args, plan.id, cx);
                 crate::finishing::ran(cx, plan.id, self.window_id);
                 self.apply_user_plan(plan, window, cx);
             }
@@ -4159,6 +4163,7 @@ impl Shell {
         }
         // What it asks as it runs (names taken, room) is asked here.
         let _asking = skwir_core::app::asking_in(Some(self.pane));
+        self.cut_applies(plan.id, cx);
         self.app.apply_whole(plan);
         cx.notify();
     }

@@ -954,7 +954,10 @@ impl Shell {
             c.back.restore(window, &self.ui().focus, cx);
             match c.then {
                 // Asked and answered: applied as it is.
-                Confirmed::Apply(plan) => self.app.apply_whole(plan),
+                Confirmed::Apply(plan) => {
+                    self.cut_applies(plan.id, cx);
+                    self.app.apply_whole(plan);
+                }
                 // Finished without the window (`finishing.rs`).
                 Confirmed::Quit => self.close_every_window(window, cx),
                 Confirmed::Replace(paths) => self.chooser_replace(paths, window, cx),

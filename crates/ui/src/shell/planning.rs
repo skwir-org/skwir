@@ -344,6 +344,7 @@ impl Shell {
         if !self.stop_making(Some(id), cx) {
             return;
         }
+        self.paste_ran(&inv.args, &outcome);
         match outcome {
             Ok(Outcome::Plan(plan)) => {
                 self.making = (!shown.is_empty()).then_some(Making {
@@ -353,7 +354,6 @@ impl Shell {
                     placed: Vec::new(),
                     renamed: Vec::new(),
                 });
-                self.cut_planned(&inv.args, plan.id, cx);
                 crate::finishing::ran(cx, plan.id, self.window_id);
                 self.apply_user_plan(plan, window, cx);
             }
