@@ -36,7 +36,7 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 use skwir_core::app::{App, PaneArg, TargetsArgs};
 use skwir_core::command::{ClipboardArg, Form, Invocation, Outcome, Topic, WantsClipboard};
-use skwir_core::op::{Change, Copy, EntryRef, Move, Operation, Plan, PlanId};
+use skwir_core::op::{Change, Copy, CutHeld, EntryRef, Move, Operation, Plan, PlanId};
 use skwir_core::plugin::Plugin;
 use skwir_core::registry::{KeyBinding, MenuItem};
 use skwir_core::words;
@@ -48,11 +48,8 @@ const ID: &str = "ops-basic";
 #[derive(Debug, Default)]
 struct Clipboard {
     entries: Vec<EntryRef>,
-    /// When they were cut, if they were (else copied): what changed since
-    /// is not what another application copied of them, and stays where
-    /// they were should it ask for the originals to go (`cut_pasted`,
-    /// `EndMove`).
-    cut_at: Option<std::time::SystemTime>,
+    /// The cut, if they were cut (else copied).
+    cut: Option<Cut>,
     /// Where they were cut or copied: a paste into a place that takes
     /// files (a tag's) is told, so a cut from another tag moves them.
     from: Option<skwir_core::Location>,
@@ -83,6 +80,76 @@ struct PasteArgs {
     /// (Option+Cmd+V), where files have no Cut (ADR-062, 7).
     #[serde(default, rename = "move")]
     moves: bool,
+}
+
+/// A cut, and what it held as it was made (`CutHeld`), read on a worker
+/// in its lane as it is made where another application may paste it by
+/// copying it and ask for the originals to go (Windows: `cut_pasted`,
+/// `EndMove`), to remove only that; stopped and let go with the cut.
+#[derive(Debug, Default)]
+struct Cut {
+    /// Filled once read whole. Read where the system asks for the
+    /// originals to go (`cut_pasted`, Windows'), and in tests.
+    #[cfg_attr(not(any(windows, test)), allow(dead_code))]
+    held: Arc<std::sync::OnceLock<Arc<CutHeld>>>,
+    /// Stops the reading, as the cut goes.
+    reading: Option<skwir_core::CancelToken>,
+}
+
+/// Whether what a cut holds is read as it is made: where the system's
+/// clipboard may ask for the originals to go (Windows), and in this
+/// crate's tests.
+const READS_CUT: bool = cfg!(any(windows, test));
+
+impl Cut {
+    /// The cut of `entries`, made now, what they hold read where
+    /// [`READS_CUT`] says.
+    fn made(app: &App, entries: &[EntryRef]) -> Cut {
+        let held = Arc::new(std::sync::OnceLock::new());
+        if !READS_CUT || entries.is_empty() {
+            return Cut {
+                held,
+                reading: None,
+            };
+        }
+        let token = app.lifetime().child();
+        let paths: Vec<std::path::PathBuf> =
+            entries.iter().map(|entry| entry.path.clone()).collect();
+        let (slot, stop) = (Arc::clone(&held), token.clone());
+        app.scheduler.spawn_reading(
+            skwir_core::fs::reach::Reads::first(&paths),
+            skwir_core::scheduler::Priority::Normal,
+            "cut-held",
+            token.clone(),
+            move || {
+                let read = CutHeld::read(paths.iter().map(std::path::PathBuf::as_path), &|| {
+                    stop.is_cancelled()
+                });
+                if let Some(read) = read {
+                    slot.set(Arc::new(read)).ok();
+                }
+            },
+        );
+        Cut {
+            held,
+            reading: Some(token),
+        }
+    }
+
+    /// What it held as it was made, once read.
+    // Asked where the system asks for the originals to go (Windows').
+    #[cfg_attr(not(any(windows, test)), allow(dead_code))]
+    fn held(&self) -> Option<Arc<CutHeld>> {
+        self.held.get().cloned()
+    }
+}
+
+impl Drop for Cut {
+    fn drop(&mut self) {
+        if let Some(reading) = &self.reading {
+            reading.cancel();
+        }
+    }
 }
 
 /// What a copy or a cut hands the window for the system's clipboard: the
@@ -124,7 +191,7 @@ fn taken(clipboard: &Mutex<Clipboard>, given: Option<ClipboardArg>) -> anyhow::R
     }
     Ok((
         c.entries.clone(),
-        c.cut_at.is_some(),
+        c.cut.is_some(),
         c.places.clone(),
         c.from.clone(),
     ))
@@ -251,7 +318,7 @@ fn follow(clipboard: &Mutex<Clipboard>, plan: PlanId, changes: &[Change], app: &
     // The plan the cut was pasted as, by its id: kept until the clipboard
     // is, a retry of what it had left continuing it.
     let pasted = c.pasted == Some(plan);
-    let cut = c.cut_at.is_some();
+    let cut = c.cut.is_some();
     let follow = skwir_core::op::Follow::new(changes);
     let noted: Vec<&std::path::Path> = changes
         .iter()
@@ -296,7 +363,8 @@ fn follow(clipboard: &Mutex<Clipboard>, plan: PlanId, changes: &[Change], app: &
 /// The end of a move another application made by copying what was cut
 /// here, asking for the originals to go (Windows' delete-on-paste, ADR-062,
 /// 8): each file cut among `paths` removed for good, known by the identity
-/// it had when cut, and what changed since it was cut staying (`EndMove`).
+/// it had when cut, but for what the cut did not hold as it is now, which
+/// stays (`EndMove`); nothing where what it held was not read yet.
 /// Nothing changes until the plan applies: the cut follows it as it
 /// follows any plan (`follow`). Nothing where nothing is cut, or what is
 /// held was copied. Only the system's clipboard asks it, on Windows alone.
@@ -304,9 +372,9 @@ fn follow(clipboard: &Mutex<Clipboard>, plan: PlanId, changes: &[Change], app: &
 fn cut_pasted(clipboard: &Mutex<Clipboard>, a: &skwir_core::command::CutPastedArg) -> Outcome {
     let pasted: std::collections::HashSet<&std::path::Path> =
         a.paths.iter().map(|path| path.0.as_path()).collect();
-    let (entries, cut_at): (Vec<EntryRef>, _) = {
+    let (entries, held): (Vec<EntryRef>, _) = {
         let c = clipboard.lock();
-        let Some(cut_at) = c.cut_at else {
+        let Some(cut) = &c.cut else {
             return Outcome::Done;
         };
         let entries = c
@@ -315,7 +383,7 @@ fn cut_pasted(clipboard: &Mutex<Clipboard>, a: &skwir_core::command::CutPastedAr
             .filter(|entry| pasted.contains(entry.path.as_path()))
             .cloned()
             .collect();
-        (entries, cut_at)
+        (entries, cut.held())
     };
     if entries.is_empty() {
         return Outcome::Done;
@@ -333,7 +401,10 @@ fn cut_pasted(clipboard: &Mutex<Clipboard>, a: &skwir_core::command::CutPastedAr
     );
     let steps: Vec<Box<dyn Operation>> = entries
         .into_iter()
-        .map(|entry| Box::new(skwir_core::op::EndMove { entry, cut_at }) as Box<dyn Operation>)
+        .map(|entry| {
+            let held = held.clone();
+            Box::new(skwir_core::op::EndMove { entry, held }) as Box<dyn Operation>
+        })
         .collect();
     Outcome::Plan(Plan::with_steps(title, steps))
 }
@@ -881,7 +952,7 @@ impl Plugin for OpsBasicPlugin {
                 let outcome = handed(&entries, false);
                 *cb.lock() = Clipboard {
                     entries,
-                    cut_at: None,
+                    cut: None,
                     from,
                     places,
                     pasted: None,
@@ -912,9 +983,10 @@ impl Plugin for OpsBasicPlugin {
                     let (entries, places) = take_selection(app, a.pane, a.entries)?;
                     publish(app, &entries, true);
                     let outcome = handed(&entries, true);
+                    let cut = Cut::made(app, &entries);
                     *cb.lock() = Clipboard {
                         entries,
-                        cut_at: Some(std::time::SystemTime::now()),
+                        cut: Some(cut),
                         from,
                         places,
                         pasted: None,
@@ -980,8 +1052,8 @@ impl Plugin for OpsBasicPlugin {
                     ops_basic_cut_pasted_description = "End the move of the files cut here that \
                         another application pasted by copying them, asking for the originals to \
                         go (Windows): a plan removing for good those given that are still the \
-                        files cut, but for what changed since the cut. Asked by the system's \
-                        clipboard alone, never by an agent or a script",
+                        files cut, only what the cut held as it was made, as it was then. Asked \
+                        by the system's clipboard alone, never by an agent or a script",
                     note = "A command's description, read where Skwir lists its commands for the \
                             user (no agent or script is offered it)."
                 ),
@@ -1383,10 +1455,7 @@ mod tests {
         assert_eq!(app.pending.get().len(), 4);
 
         app.dispatch(&Invocation::new("clipboard_cut")).unwrap();
-        // Cut a while after its files were made: what is written within
-        // two seconds of a cut counts as after it (`EndMove`).
-        plugin.clipboard.lock().cut_at =
-            Some(std::time::SystemTime::now() + Duration::from_secs(3));
+        held_read(&plugin);
         // Replaced since it was cut: another file under its name.
         let other = tmp.path().join("another.txt");
         std::fs::write(&other, "another").unwrap();
@@ -1418,6 +1487,78 @@ mod tests {
         // The cut follows what applied: those removed leave it, the one
         // left out and the one not named wait still.
         assert_eq!(app.pending.get().len(), 2);
+    }
+
+    /// Wait until what the cut held as it was made is read, on a worker.
+    fn held_read(plugin: &OpsBasicPlugin) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while plugin
+            .clipboard
+            .lock()
+            .cut
+            .as_ref()
+            .and_then(Cut::held)
+            .is_none()
+        {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "what the cut held is read"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Pasted elsewhere before what the cut held was read: nothing is
+    /// removed, each said, and the cut stays whole. Once read, what it held
+    /// is let go with the cut, its reading stopped.
+    #[test]
+    #[cfg_attr(target_os = "macos", ignore = "a Mac's files have no Cut (ADR-062, 7)")]
+    fn a_cut_pasted_before_what_it_held_is_read_ends_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("it's here");
+        std::fs::create_dir_all(src.join("a folder")).unwrap();
+        for name in ["a b.txt", "a folder/l’été.txt"] {
+            std::fs::write(src.join(name), name).unwrap();
+        }
+        let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
+        let plugin = Arc::new(OpsBasicPlugin::default());
+        app.plugins
+            .add(Arc::clone(&plugin) as Arc<dyn Plugin>, &app);
+        let pane = app.workspace.read().active_id();
+        app.navigate(pane, &Location::from_path(&src)).unwrap();
+        assert!(app.pump_until_complete(pane, Duration::from_secs(5)));
+        let all = ["a b.txt", "a folder"];
+        app.dispatch(&Invocation::with_args(
+            "select",
+            &serde_json::json!({ "names": all }),
+        ))
+        .unwrap();
+        app.dispatch(&Invocation::new("clipboard_cut")).unwrap();
+        held_read(&plugin);
+        let held = plugin.clipboard.lock().cut.as_ref().and_then(Cut::held);
+        assert_eq!(held.as_ref().map(|held| held.len()), Some(3));
+        // Not read yet when pasted.
+        plugin.clipboard.lock().cut = Some(Cut::default());
+        let paths = all
+            .iter()
+            .map(|name| src.join(name).as_path().into())
+            .collect();
+        let Outcome::Plan(plan) = cut_pasted(
+            &plugin.clipboard,
+            &skwir_core::command::CutPastedArg { paths },
+        ) else {
+            panic!("expected the plan that ends the move");
+        };
+        let ran = app.executor.execute_blocking(&plan, app.lifetime());
+        assert!(ran.error.is_none(), "{:?}", ran.error);
+        assert_eq!((ran.applied, ran.left_out), (0, 2));
+        assert!(src.join("a b.txt").is_file() && src.join("a folder/l’été.txt").is_file());
+        assert_eq!(app.pending.get().len(), 2, "the cut stays whole");
+        // Copied since: the cut goes, and what it held with it, but for
+        // the plan above, which holds none.
+        app.dispatch(&Invocation::new("clipboard_copy")).unwrap();
+        assert!(plugin.clipboard.lock().cut.is_none());
+        assert_eq!(held.map(|held| Arc::strong_count(&held)), Some(1));
     }
 
     fn copied(app: &App) -> (String, String) {

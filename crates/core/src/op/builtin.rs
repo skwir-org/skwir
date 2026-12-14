@@ -5857,24 +5857,30 @@ impl super::Effect for Unlink {
 /// that would stop the files after it; one gone from there (renamed since
 /// included: it is not followed) is done already.
 ///
-/// A move removes only what it took: what changed after the cut
-/// (`below::changed_since`: written, changed, moved or made there since)
-/// may not be what was copied, or was never cut, and stays. A file cut that
-/// changed is left out and said; in a folder cut, what changed stays, and
-/// each folder holding it (`below::Tree::walk_since`), said with how many
-/// (`StepContext::say`), while the rest goes.
+/// A move removes only what it took: what the cut held as it was made
+/// (`CutHeld`, read as it was made), each entry as it was then, and
+/// nothing else. What is not held as it is now (made or moved there since,
+/// another file under its name, written, any of its times set or changed)
+/// may not be what was copied, or was never cut, and stays. A file cut not
+/// held as it is now is left out and said; in a folder cut, what is not
+/// held stays, and each folder holding it (`below::Tree::walk_held`), said
+/// with how many (`StepContext::say`), while the rest goes. No time is
+/// compared with a clock, so a volume that keeps no change time (FAT,
+/// exFAT), a server's clock and this machine's, wherever they stand, are
+/// alike. Where what the cut held was not read yet as the other
+/// application pasted, nothing is removed, and that is said.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct EndMove {
     /// The file cut, known by the identity it had then.
     pub entry: EntryRef,
-    /// When it was cut: what changed then or after stays.
-    pub cut_at: std::time::SystemTime,
+    /// What the cut held as it was made, read then on a worker: what the
+    /// end removes only of. `None` where it was not read yet when the other
+    /// application pasted, and in a step read back from elsewhere, which
+    /// never carries it: nothing removed, said so.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub held: Option<std::sync::Arc<super::CutHeld>>,
 }
-
-/// How far before the cut a time counts as the cut's: FAT (a USB stick's)
-/// keeps a time modified to two seconds, so a file written just after the
-/// cut may say a time just before it.
-const CUT_GRAIN: std::time::Duration = std::time::Duration::from_secs(2);
 
 impl EndMove {
     /// The file cut at its path alone, never followed to another name.
@@ -5882,17 +5888,12 @@ impl EndMove {
         self.entry.clone().with_only_name(false)
     }
 
-    /// From when a time says changed after the cut ([`CUT_GRAIN`]).
-    fn since(&self) -> std::time::SystemTime {
-        self.cut_at.checked_sub(CUT_GRAIN).unwrap_or(self.cut_at)
-    }
-
-    /// Remove the folder `name` of `holding`, at `src`, but for what
-    /// changed in it since the cut, which stays with the folders holding it
-    /// (`Tree::walk_since`): how many entries stayed.
+    /// Remove the folder `name` of `holding`, at `src`, but for what the
+    /// cut did not hold as it is now, which stays with the folders holding
+    /// it (`Tree::walk_held`): how many entries stayed.
     fn end_in_folder(
-        &self,
         ctx: &StepContext,
+        held: &super::CutHeld,
         holding: &crate::fs::Dir,
         src: &Path,
         name: &OsStr,
@@ -5900,27 +5901,26 @@ impl EndMove {
         use super::below::{Stopped, Tree, Walked};
         let couldnt = || not_all_deleted(src);
         let stop = || ctx.check_cancelled().is_err();
-        let tree =
-            match Tree::walk_since(holding, src, name, self.since(), &stop).couldnt(couldnt)? {
-                Walked::Listed(_, tree) => tree,
-                // Itself where a drive or a remote is mounted, reached through
-                // a link above it: never into it.
-                Walked::Mount => return Err(anyhow::Error::new(mount_point(src))).couldnt(couldnt),
-                // A file or a link in its place since it was resolved.
-                Walked::NoFolder => {
-                    return Err(super::seen::ChangedSince(changed_after_cut(src)).into());
-                }
-                Walked::Stopped(Stopped::Asked) => return Err(super::Cancelled.into()),
-                Walked::Stopped(Stopped::TooMany) => {
-                    return Err(anyhow::Error::new(too_many_entries())).couldnt(couldnt);
-                }
-            };
+        let tree = match Tree::walk_held(holding, src, name, held, &stop).couldnt(couldnt)? {
+            Walked::Listed(_, tree) => tree,
+            // Itself where a drive or a remote is mounted, reached through
+            // a link above it: never into it.
+            Walked::Mount => return Err(anyhow::Error::new(mount_point(src))).couldnt(couldnt),
+            // A file or a link in its place since it was resolved.
+            Walked::NoFolder => {
+                return Err(super::seen::ChangedSince(changed_after_cut(src)).into());
+            }
+            Walked::Stopped(Stopped::Asked) => return Err(super::Cancelled.into()),
+            Walked::Stopped(Stopped::TooMany) => {
+                return Err(anyhow::Error::new(too_many_entries())).couldnt(couldnt);
+            }
+        };
         // A drive or a remote mounted below, reached where the mount table
         // could not tell (through a link above it): never entered.
         if let Some(point) = tree.crossing() {
             return Err(anyhow::Error::new(holds_mount_point(src, point))).couldnt(couldnt);
         }
-        let stayed = tree.kept_since();
+        let stayed = tree.stays();
         if let Some(error) = tree.remove(holding, name, None, false) {
             return Err(left_after(src, error)).couldnt(couldnt);
         }
@@ -5934,6 +5934,17 @@ fn changed_after_cut(path: &Path) -> Words {
         op_end_move_changed = "{ $name } changed after it was cut: it stays where it is",
         name = name_of(path),
         note = "Why Skwir did not remove a file cut in it that another application pasted by copying it (Windows): it was written, replaced or put there after the cut, so the copy may not be what is there now. name: the file's name."
+    )
+}
+
+/// Why the entry cut at `path` stays: what it held as it was cut was not
+/// read yet when another application pasted it.
+fn unread_when_pasted(path: &Path) -> Words {
+    words!(
+        op_end_move_unread =
+            "{ $name } was pasted before Skwir had read it as it was cut: it stays where it is",
+        name = name_of(path),
+        note = "Why Skwir did not remove a file or folder cut in it that another application pasted by copying it (Windows): Skwir reads what a cut holds as it is made, to remove only that, and the paste ended before that reading did. name: its name."
     )
 }
 
@@ -5998,21 +6009,22 @@ impl super::Effect for EndMove {
             // A drive's root: no move takes it.
             return Err(super::Unneeded(ResolveError::Gone(src.clone()).words()).into());
         };
+        let Some(held) = self.held.as_deref() else {
+            return Err(super::seen::ChangedSince(unread_when_pasted(&src)).into());
+        };
         let holding = crate::fs::Dir::open(parent).couldnt(couldnt)?;
-        let since = self.since();
-        let changes = super::below::changes_kept(&src, None);
-        let stays = |now: &crate::fs::stat::Own| super::below::changed_since(now, since, changes);
+        let as_cut = |now: &crate::fs::stat::Own| held.holds_cut(&src, now);
         match crate::fs::stat::own(&holding, name) {
             None => Err(super::Unneeded(ResolveError::Gone(src.clone()).words()).into()),
+            Some(now) if !as_cut(&now) => {
+                Err(super::seen::ChangedSince(changed_after_cut(&src)).into())
+            }
             Some(now) if now.kind == crate::entry::EntryKind::Directory => {
-                let stayed = self.end_in_folder(ctx, &holding, &src, name)?;
+                let stayed = Self::end_in_folder(ctx, held, &holding, &src, name)?;
                 if stayed > 0 {
                     ctx.say(left_after_cut(&src, stayed));
                 }
                 Ok(None)
-            }
-            Some(now) if stays(&now) => {
-                Err(super::seen::ChangedSince(changed_after_cut(&src)).into())
             }
             // Looked at once more as it goes (on Windows through the handle
             // that deletes it): written in between, it stays.
@@ -6021,7 +6033,7 @@ impl super::Effect for EndMove {
                     &holding,
                     name,
                     false,
-                    |now| now.kind != crate::entry::EntryKind::Directory && !stays(now),
+                    |now| now.kind != crate::entry::EntryKind::Directory && as_cut(now),
                     super::sys::Unlock::No,
                 )
                 .couldnt(couldnt)?;
@@ -6040,23 +6052,41 @@ impl super::Effect for EndMove {
 
 #[cfg(test)]
 mod end_move_tests {
+    use std::path::Path;
+    use std::sync::Arc;
     use std::time::{Duration, SystemTime};
 
-    use super::super::{Effect as _, Unneeded};
-    use super::{CUT_GRAIN, EndMove, EntryRef, StepContext, StepStatus};
+    use super::super::{CutHeld, Effect as _, Unneeded, seen::ChangedSince};
+    use super::{EndMove, EntryRef, StepContext, StepStatus};
 
-    /// The time of a cut made a moment after what was made before it, its
-    /// grain given back (`CUT_GRAIN`: what is made or written within it
-    /// counts as after the cut): what is made, written or moved after this
-    /// returns is after the cut. The files' clock is coarser than the
-    /// system's (a tick of the kernel's), so the cut is a moment apart from
-    /// both.
-    fn cut() -> SystemTime {
-        let apart = Duration::from_millis(50);
-        std::thread::sleep(apart);
-        let at = SystemTime::now() + CUT_GRAIN;
-        std::thread::sleep(apart);
-        at
+    /// What a cut of the entries at `paths` held as it was made, read as
+    /// the cut is.
+    fn cut(paths: &[&Path]) -> Option<Arc<CutHeld>> {
+        CutHeld::read(paths.iter().copied(), &|| false).map(Arc::new)
+    }
+
+    /// The end of the move of the entry cut at `path`.
+    fn end(path: &Path, held: Option<&Arc<CutHeld>>) -> EndMove {
+        EndMove {
+            entry: EntryRef::from_path(path).unwrap(),
+            held: held.cloned(),
+        }
+    }
+
+    /// Why `step` was left out, said.
+    fn left_out(step: &EndMove, ctx: &StepContext) -> String {
+        let left = step.apply(ctx).unwrap_err();
+        let Some(ChangedSince(why)) = left.downcast_ref() else {
+            panic!("not left out: {left:#}");
+        };
+        why.english()
+    }
+
+    /// Set the times modified and read of the file at `path` to `at`.
+    fn set_times(path: &Path, at: SystemTime) {
+        let file = std::fs::File::options().write(true).open(path).unwrap();
+        file.set_times(std::fs::FileTimes::new().set_modified(at).set_accessed(at))
+            .unwrap();
     }
 
     /// A move another application ends by copying: the files cut are
@@ -6077,13 +6107,11 @@ mod end_move_tests {
         std::fs::write(&replaced, "cut").unwrap();
         let cut_there = tmp.path().join("cut there.txt");
         std::fs::write(&cut_there, "cut").unwrap();
-        let cut_at = cut();
+        let held = cut(&[&file, &folder, &replaced, &cut_there]);
+        assert_eq!(held.as_ref().map(|held| held.len()), Some(6));
         let ctx = StepContext::detached();
         for path in [&file, &folder] {
-            let end = EndMove {
-                entry: EntryRef::from_path(path).unwrap(),
-                cut_at,
-            };
+            let end = end(path, held.as_ref());
             assert_eq!(end.check(&ctx), StepStatus::Pending { reversible: false });
             assert!(end.apply(&ctx).unwrap().is_none(), "nothing takes it back");
             assert!(!path.exists(), "{path:?} removed");
@@ -6094,47 +6122,43 @@ mod end_move_tests {
         assert!(beside.is_file(), "what is beside it stays");
 
         // Replaced since it was cut: left out, said, and still there.
-        let end = EndMove {
-            entry: EntryRef::from_path(&replaced).unwrap(),
-            cut_at,
-        };
+        let step = end(&replaced, held.as_ref());
         // Another file put in its place: its identity is another.
         let other = tmp.path().join("another one.txt");
         std::fs::write(&other, "another").unwrap();
         std::fs::rename(&other, &replaced).unwrap();
-        assert_eq!(end.check(&ctx), StepStatus::Pending { reversible: false });
-        let left = end.apply(&ctx).unwrap_err();
-        let Some(super::super::seen::ChangedSince(why)) = left.downcast_ref() else {
-            panic!("not left out: {left:#}");
-        };
-        assert_eq!(why.english(), "“draft.txt” is now another file");
+        assert_eq!(step.check(&ctx), StepStatus::Pending { reversible: false });
+        assert_eq!(left_out(&step, &ctx), "“draft.txt” is now another file");
         assert_eq!(std::fs::read_to_string(&replaced).unwrap(), "another");
 
         // Renamed since, its only name: not where it was copied from.
-        let entry = EntryRef::from_path(&cut_there).unwrap();
-        assert!(entry.only_name);
-        let end = EndMove { entry, cut_at };
+        let step = end(&cut_there, held.as_ref());
+        assert!(step.entry.only_name);
         let renamed = tmp.path().join("renamed since.txt");
         std::fs::rename(&cut_there, &renamed).unwrap();
-        assert_eq!(end.check(&ctx), StepStatus::AlreadyDone);
-        assert!(end.apply(&ctx).unwrap_err().is::<Unneeded>());
+        assert_eq!(step.check(&ctx), StepStatus::AlreadyDone);
+        assert!(step.apply(&ctx).unwrap_err().is::<Unneeded>());
         assert_eq!(std::fs::read_to_string(&renamed).unwrap(), "cut");
     }
 
-    /// A move removes only what it took (ADR-062, 8): what changed after
-    /// the cut stays. A file cut and written since is left out and said.
-    /// In a folder cut, a file saved there since, one written since, and a
-    /// folder something was saved in or that was moved there since (what
-    /// it holds unchanged: it was never cut) stay, with each folder holding
-    /// them, said with how many; what did not change goes, a folder whole
-    /// where nothing in it changed.
+    /// A move removes only what it took (ADR-062, 8): what the cut held as
+    /// it was made, as it was then; no time is compared with a clock. A
+    /// file cut and written since is left out and said. In a folder cut, a
+    /// file saved there since, one written since, one whose time was set
+    /// back, one moved there since keeping times from before the cut (a
+    /// move within a volume keeps them; FAT keeps no change time), a
+    /// folder moved there since (what it holds unchanged: it was never
+    /// cut) and a file saved in a folder held stay, with each folder
+    /// holding them, said with how many; what the cut held as it was goes,
+    /// a folder whole where all it holds was held.
     #[test]
-    fn a_move_ended_elsewhere_leaves_what_changed_after_the_cut() {
+    fn a_move_ended_elsewhere_leaves_what_the_cut_did_not_hold() {
         let tmp = tempfile::tempdir().unwrap();
         let folder = tmp.path().join("it’s photos");
         for name in [
             "old.jpg",
             "written.jpg",
+            "set back.jpg",
             "untouched/old  one.txt",
             "deep/inner/old.txt",
             "deep/also old.txt",
@@ -6143,42 +6167,36 @@ mod end_move_tests {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, name).unwrap();
         }
-        let trip = tmp.path().join("elsewhere/trip");
+        let elsewhere = tmp.path().join("elsewhere");
+        let trip = elsewhere.join("trip");
         std::fs::create_dir_all(&trip).unwrap();
         std::fs::write(trip.join("l’été.jpg"), "never cut").unwrap();
+        let before = SystemTime::now() - Duration::from_hours(24 * 30);
+        let moved_in = elsewhere.join("trip.jpg");
+        std::fs::write(&moved_in, "never cut").unwrap();
+        set_times(&moved_in, before);
         let alone = tmp.path().join("draft.txt");
         std::fs::write(&alone, "cut").unwrap();
-        let cut_at = cut();
-        let entry = |path: &std::path::Path| EntryRef::from_path(path).unwrap();
-        let (folder_cut, alone_cut) = (entry(&folder), entry(&alone));
+        let held = cut(&[&folder, &alone]);
 
         // After the cut, as the copy runs.
         std::fs::write(folder.join("saved since.jpg"), "new").unwrap();
         std::fs::write(folder.join("written.jpg"), "written since").unwrap();
+        set_times(&folder.join("set back.jpg"), before);
         std::fs::write(folder.join("deep/inner/new.txt"), "new").unwrap();
         std::fs::rename(&trip, folder.join("trip")).unwrap();
+        std::fs::rename(&moved_in, folder.join("trip.jpg")).unwrap();
         std::fs::write(&alone, "written since").unwrap();
 
         let ctx = StepContext::detached();
-        let end = EndMove {
-            entry: alone_cut,
-            cut_at,
-        };
-        let left = end.apply(&ctx).unwrap_err();
-        let Some(super::super::seen::ChangedSince(why)) = left.downcast_ref() else {
-            panic!("not left out: {left:#}");
-        };
         assert_eq!(
-            why.english(),
+            left_out(&end(&alone, held.as_ref()), &ctx),
             "“draft.txt” changed after it was cut: it stays where it is"
         );
         assert_eq!(std::fs::read_to_string(&alone).unwrap(), "written since");
 
-        let end = EndMove {
-            entry: folder_cut,
-            cut_at,
-        };
-        assert!(end.apply(&ctx).unwrap().is_none());
+        let step = end(&folder, held.as_ref());
+        assert!(step.apply(&ctx).unwrap().is_none());
         let said: Vec<String> = ctx
             .take_said()
             .iter()
@@ -6186,19 +6204,51 @@ mod end_move_tests {
             .collect();
         assert_eq!(
             said,
-            ["4 items in “it’s photos” changed after it was cut: they stay there"]
+            ["6 items in “it’s photos” changed after it was cut: they stay there"]
         );
-        for gone in ["old.jpg", "untouched", "deep/also old.txt"] {
+        for gone in [
+            "old.jpg",
+            "untouched",
+            "deep/also old.txt",
+            "deep/inner/old.txt",
+        ] {
             assert!(!folder.join(gone).exists(), "{gone} removed");
         }
         for stays in [
             "saved since.jpg",
             "written.jpg",
+            "set back.jpg",
+            "trip.jpg",
             "deep/inner/new.txt",
-            "deep/inner/old.txt",
             "trip/l’été.jpg",
         ] {
             assert!(folder.join(stays).is_file(), "{stays} stays");
+        }
+    }
+
+    /// Pasted before what the cut held was read, or read back from
+    /// elsewhere (which never carries it): nothing is removed, and that is
+    /// said.
+    #[test]
+    fn nothing_is_removed_before_what_the_cut_held_is_read() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("l’été.txt");
+        std::fs::write(&file, "cut").unwrap();
+        let ctx = StepContext::detached();
+        let read_back: EndMove =
+            serde_json::from_value(serde_json::to_value(end(&file, None)).unwrap()).unwrap();
+        let held = cut(&[&file]);
+        let carried = serde_json::from_value::<EndMove>(
+            serde_json::to_value(end(&file, held.as_ref())).unwrap(),
+        )
+        .unwrap();
+        for step in [end(&file, None), read_back, carried] {
+            assert!(step.held.is_none());
+            assert_eq!(
+                left_out(&step, &ctx),
+                "“l’été.txt” was pasted before Skwir had read it as it was cut: it stays where it is"
+            );
+            assert!(file.is_file());
         }
     }
 }

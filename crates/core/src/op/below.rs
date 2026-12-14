@@ -22,13 +22,17 @@
 //! them: what they hash with is the process's own.
 //!
 //! The end of a move another application made by copying (ADR-062, 8)
-//! has no fingerprint, the cut reading nothing: its walk keeps to the time
-//! of the cut ([`Tree::walk_since`]). An entry below the folder cut that
-//! changed since ([`changed_since`]: written, its own change time, or made
-//! then or after: a file saved, written, put there; a folder whose names
-//! changed, or put there) is listed to stay, a folder never entered, and
-//! stays with every folder holding it ([`Tree::kept_since`]): what was
-//! not cut, or not as it was copied, is never removed.
+//! keeps to what the cut held as it was made ([`CutHeld`]), which a walk
+//! read then: each entry by its path below the entry cut, its file, its
+//! kind and, but for a folder, its size and times. Its walk
+//! ([`Tree::walk_held`]) lists to stay each entry not held as it is now:
+//! made or moved there since, another file under its name, written, any of
+//! its times set or changed, or unread; and it never enters a folder not
+//! held. A folder held is entered whatever its times, which move as its
+//! names come and go, the folder cut too; it stays with what stays in it
+//! ([`Tree::stays`]). No time is compared with a clock: a volume that
+//! keeps no change time (FAT, exFAT), a server's clock or this machine's,
+//! wherever they stand, never make what the cut did not hold look held.
 
 use std::ffi::{OsStr, OsString};
 use std::hash::{BuildHasher, Hash, Hasher};
@@ -80,7 +84,7 @@ impl Below {
         let Ok(root) = parent.open_folder(name) else {
             return Some(Walk::new(false, true, true).unopened());
         };
-        walk(root, path, false, None, stop)
+        walk(root, path, false, Held::No, stop)
             .ok()
             .map(|(below, _)| below)
     }
@@ -96,6 +100,8 @@ const PATH: foldhash::quality::FixedState = foldhash::quality::FixedState::with_
 /// What keys an entry listed by its path below the folder and its look
 /// ([`keyed`]).
 const KEYED: foldhash::quality::FixedState = foldhash::quality::FixedState::with_seed(0x5eed_0004);
+/// What keys an entry in what a cut held ([`CutHeld`]).
+const HELD: foldhash::quality::FixedState = foldhash::quality::FixedState::with_seed(0x5eed_0005);
 
 /// What a hash of something that could not be read folds in, by what it
 /// was: a mark of its own, so a tree read in part is not the tree whole.
@@ -179,38 +185,170 @@ fn keyed(folder: u64, entry: &OsStr, look: u64) -> u64 {
 /// which its deletion leaves where it is.
 const UNREAD: u64 = 0;
 
-/// What no stat hashes to but by chance either: an entry changed since the
-/// time a walk keeps to ([`Tree::walk_since`]), which its removal leaves
-/// where it is, and the folders holding it.
+/// What no stat hashes to but by chance either: an entry the cut did not
+/// hold as it is now ([`Tree::walk_held`]), which its removal leaves where
+/// it is, and the folders holding it.
 const KEPT: u64 = 1;
-
-/// Whether `own`, as a stat says it, changed at `since` or after: written
-/// (its time modified), changed (its own change time, which no one sets
-/// back: a rename or a move there too, where `changes` says the volume
-/// keeps them, not a mount that makes them up) or made (its birth time,
-/// where the system keeps one: a copy keeping the time modified of what it
-/// copied is made anew).
-pub(crate) fn changed_since(own: &Own, since: SystemTime, changes: bool) -> bool {
-    [own.modified, own.changed.filter(|_| changes), own.created]
-        .into_iter()
-        .flatten()
-        .any(|at| at >= since)
-}
 
 /// Whether the change times below `path`, the folder `id` (where it was
 /// opened), are the files' own: not where a remote's mount makes them up
 /// (`Remote::makes_up_change_times`), its remote known by its path, else
 /// by the device of the folder opened (one reached through a link into a
 /// remote, `reach::of_device`).
-pub(crate) fn changes_kept(path: &Path, id: Option<FileId>) -> bool {
+fn changes_kept(path: &Path, id: Option<FileId>) -> bool {
     crate::fs::reach::of(path)
         .or_else(|| id.and_then(|id| crate::fs::reach::of_device(id.dev)))
         .is_none_or(|remote| !remote.makes_up_change_times())
 }
 
+/// What a cut held as it was made (ADR-062, 8): each entry cut, and each
+/// at every depth below a folder cut, as a walk read it then, by its path
+/// below the entry cut, its file, its kind and, but for a folder, its size
+/// and times modified, changed (where the volume keeps change times) and
+/// made. One 64-bit key an entry, sorted: 8 bytes an entry, 800 kB for
+/// 100,000. The end of the move removes only what it holds, as it was
+/// (`EndMove`, [`Tree::walk_held`]). Its keys are the process's own: never
+/// written anywhere, nor read back.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct CutHeld {
+    keys: Vec<u64>,
+}
+
+impl std::fmt::Debug for CutHeld {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CutHeld")
+            .field("entries", &self.keys.len())
+            .finish()
+    }
+}
+
+impl CutHeld {
+    /// Read what the entries at `paths` hold now, each at every depth, as
+    /// a cut is made: blocking, on a worker in their lane. `None` once
+    /// `stop` says so. What cannot be read is not held, and its end leaves
+    /// it; a mount below a folder is not entered (its end refuses it).
+    pub fn read<'p>(
+        paths: impl IntoIterator<Item = &'p Path>,
+        stop: &dyn Fn() -> bool,
+    ) -> Option<CutHeld> {
+        let mut keys = Vec::new();
+        for path in paths {
+            if stop() {
+                return None;
+            }
+            let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+                continue;
+            };
+            let Ok(holding) = Dir::open(parent) else {
+                continue;
+            };
+            let Some(now) = own(&holding, name) else {
+                continue;
+            };
+            keys.push(cut_key(path, &now));
+            if now.kind != EntryKind::Directory
+                || is_mount(&now, holding.identity().ok().map(|id| id.dev))
+            {
+                continue;
+            }
+            let Ok(root) = holding.open_folder(name) else {
+                continue;
+            };
+            let read = Held::Read { keys: &mut keys };
+            if let Err(Stopped::Asked) = walk(root, path, false, read, stop) {
+                return None;
+            }
+        }
+        keys.sort_unstable();
+        keys.dedup();
+        keys.shrink_to_fit();
+        Some(CutHeld { keys })
+    }
+
+    /// How many entries it holds.
+    pub fn len(&self) -> usize {
+        self.keys.len()
+    }
+
+    /// Whether it holds none.
+    pub fn is_empty(&self) -> bool {
+        self.keys.is_empty()
+    }
+
+    fn holds(&self, key: u64) -> bool {
+        self.keys.binary_search(&key).is_ok()
+    }
+
+    /// Whether the entry cut at `path` is, as `now` says it, as the cut
+    /// held it: the same file, and but for a folder the same size and
+    /// times.
+    pub(crate) fn holds_cut(&self, path: &Path, now: &Own) -> bool {
+        self.holds(cut_key(path, now))
+    }
+}
+
+/// What tells an entry from what a cut held as it is now ([`CutHeld`]):
+/// its file and kind, and for what is not a folder its size and times
+/// modified, changed (where `changes`: the volume keeps them) and made. A
+/// folder's own times move as its names come and go, which its walk sees
+/// name by name: its file alone. Its file whether or not its number lasts:
+/// numbered anew, it is not held, and stays.
+fn held_look(own: &Own, changes: bool) -> u64 {
+    let mut hasher = HELD.build_hasher();
+    own.id.hash(&mut hasher);
+    own.kind.hash(&mut hasher);
+    if own.kind != EntryKind::Directory {
+        hasher.write_u64(own.size);
+        time(&mut hasher, own.modified);
+        time(&mut hasher, own.changed.filter(|_| changes));
+        time(&mut hasher, own.created);
+    }
+    hasher.finish()
+}
+
+/// The key of the entry `entry` held, in the folder whose path below the
+/// entry cut hashes to `path`, the entry cut its file `salt` says
+/// ([`salt`]), looking as `look` ([`held_look`]).
+fn held_key(salt: u64, path: u64, entry: &OsStr, look: u64) -> u64 {
+    let mut hasher = HELD.build_hasher();
+    hasher.write_u64(salt);
+    hasher.write_u64(path);
+    name(&mut hasher, entry);
+    hasher.write_u64(look);
+    hasher.finish()
+}
+
+/// What tells the entries below one entry cut from those below another:
+/// its file.
+fn salt(cut: FileId) -> u64 {
+    let mut hasher = HELD.build_hasher();
+    hasher.write_u8(0xc7);
+    cut.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// The key of the entry cut itself, at `path`, as `now` says it: no name
+/// below it is empty.
+fn cut_key(path: &Path, now: &Own) -> u64 {
+    let look = held_look(now, changes_kept(path, Some(now.id)));
+    held_key(salt(now.id), u64::MAX, OsStr::new(""), look)
+}
+
+/// What a walk reads of what a cut holds, or keeps to of what it held
+/// (ADR-062, 8).
+enum Held<'h> {
+    /// Nothing: a deletion's walk, or a fingerprint's.
+    No,
+    /// What the cut holds, read: each entry's key added to `keys`.
+    Read { keys: &'h mut Vec<u64> },
+    /// What the cut held, kept to: an entry not held as it is now, or not
+    /// read, is listed to stay, a folder never entered.
+    Kept { held: &'h CutHeld },
+}
+
 /// A walk under way: what it folded, and what it keeps when it is the
 /// deletion's own listing.
-struct Walk {
+struct Walk<'h> {
     /// Whether the volume's file numbers last (`FileId::lasts`): not a
     /// FUSE program's, which makes them up.
     lasts: bool,
@@ -221,9 +359,10 @@ struct Walk {
     changes: bool,
     below: Below,
     kept: Option<Kept>,
-    /// The time it keeps to ([`Tree::walk_since`]): what changed since is
-    /// listed to stay.
-    since: Option<SystemTime>,
+    /// What it reads of what a cut holds, or keeps to of what it held
+    /// ([`CutHeld`]), below the entry cut its root's file says ([`salt`]).
+    held: Held<'h>,
+    salt: u64,
 }
 
 /// What a walk keeps of each entry: its name, how it looked, and for a
@@ -278,15 +417,34 @@ pub(crate) enum Stopped {
 /// How many entries a walk lists between two asks whether to stop.
 const ASK_EVERY: u32 = 4096;
 
-impl Walk {
-    fn new(keep: bool, lasts: bool, changes: bool) -> Walk {
+impl<'h> Walk<'h> {
+    fn new(keep: bool, lasts: bool, changes: bool) -> Walk<'h> {
         Walk {
             lasts,
             crossing: None,
             changes,
             below: Below { entries: 0, sum: 0 },
             kept: keep.then(Kept::default),
-            since: None,
+            held: Held::No,
+            salt: 0,
+        }
+    }
+
+    /// The entry `entry` of the folder at the path `path` hashes to, as
+    /// `stated` says it, read into what the cut holds, or kept to what it
+    /// held: whether it stays, not held as it is now (unread too).
+    fn held(&mut self, path: u64, entry: &OsStr, stated: Option<&Own>) -> bool {
+        let (salt, changes) = (self.salt, self.changes);
+        let key = |own: &Own| held_key(salt, path, entry, held_look(own, changes));
+        match &mut self.held {
+            Held::No => false,
+            Held::Read { keys } => {
+                if let Some(own) = stated {
+                    keys.push(key(own));
+                }
+                false
+            }
+            Held::Kept { held } => stated.is_none_or(|own| !held.holds(key(own))),
         }
     }
 
@@ -368,13 +526,8 @@ impl Walk {
             };
             let stated = own(dir, &listed.name);
             self.entry(path, &listed.name, stated.as_ref());
-            // Changed since the time it keeps to: listed to stay, a folder
-            // never entered.
-            let stays = self.since.is_some_and(|since| {
-                stated
-                    .as_ref()
-                    .is_some_and(|own| changed_since(own, since, self.changes))
-            });
+            // Not what the cut held: listed to stay, a folder never entered.
+            let stays = self.held(path, &listed.name, stated.as_ref());
             let mut look = stated.as_ref().map_or(UNREAD, |own| {
                 let look = if own.kind == EntryKind::Directory {
                     folder_look(self.lasts, own)
@@ -541,13 +694,14 @@ fn walk(
     root: Dir,
     path: &Path,
     keep: bool,
-    since: Option<SystemTime>,
+    held: Held<'_>,
     stop: &dyn Fn() -> bool,
 ) -> Result<(Below, Option<Tree>), Stopped> {
     let id = root.identity().ok();
     let lasts = id.is_some_and(FileId::lasts);
     let mut walk = Walk::new(keep, lasts, changes_kept(path, id));
-    walk.since = since;
+    walk.held = held;
+    walk.salt = id.map_or(0, salt);
     walk.root(id);
     if let Some(id) = id {
         walk.keep_folder(id)?;
@@ -650,10 +804,10 @@ impl Tree {
             .collect()
     }
 
-    /// How many entries below the folder its walk listed to stay, changed
-    /// since the time it kept to ([`Tree::walk_since`]): its removal
+    /// How many entries below the folder its walk listed to stay, not what
+    /// the cut held as they are now ([`Tree::walk_held`]): its removal
     /// leaves them, and the folders holding them.
-    pub(crate) fn kept_since(&self) -> u64 {
+    pub(crate) fn stays(&self) -> u64 {
         self.kept
             .items
             .iter()
@@ -681,31 +835,32 @@ impl Tree {
         name: &OsStr,
         stop: &dyn Fn() -> bool,
     ) -> io::Result<Walked> {
-        Tree::walk_folder(parent, path, name, None, stop)
+        Tree::walk_folder(parent, path, name, Held::No, stop)
     }
 
-    /// [`Tree::walk`], keeping to the time `since` (the end of a move
-    /// another application made by copying, ADR-062, 8): each entry below
-    /// the folder changed then or after ([`changed_since`]) is listed to
-    /// stay, a folder never entered ([`Tree::kept_since`]).
+    /// [`Tree::walk`], keeping to what a cut held as it was made (the end
+    /// of a move another application made by copying, ADR-062, 8): each
+    /// entry below the folder not `held` as it is now, or unread, is listed
+    /// to stay, a folder never entered ([`Tree::stays`]). A folder held is
+    /// entered whatever its times.
     ///
     /// # Errors
     /// As [`Tree::walk`].
-    pub(crate) fn walk_since(
+    pub(crate) fn walk_held(
         parent: &Dir,
         path: &Path,
         name: &OsStr,
-        since: SystemTime,
+        held: &CutHeld,
         stop: &dyn Fn() -> bool,
     ) -> io::Result<Walked> {
-        Tree::walk_folder(parent, path, name, Some(since), stop)
+        Tree::walk_folder(parent, path, name, Held::Kept { held }, stop)
     }
 
     fn walk_folder(
         parent: &Dir,
         path: &Path,
         name: &OsStr,
-        since: Option<SystemTime>,
+        held: Held<'_>,
         stop: &dyn Fn() -> bool,
     ) -> io::Result<Walked> {
         // Itself a mount (reached through a link above it): never walked.
@@ -726,7 +881,7 @@ impl Tree {
             }
         };
         root.identity()?;
-        Ok(match walk(root, path, true, since, stop) {
+        Ok(match walk(root, path, true, held, stop) {
             Ok((below, Some(tree))) => Walked::Listed(below, tree),
             Ok((_, None)) => Walked::Stopped(Stopped::TooMany),
             Err(stopped) => Walked::Stopped(stopped),
@@ -750,7 +905,7 @@ impl Tree {
     /// through the descriptor of the folder holding it, and that folder
     /// too where it is listed, then removed (`sys::Unlock`): no walk of
     /// its own, and nothing unlisted touched. What its walk listed to stay
-    /// ([`Tree::walk_since`]) is not touched, and each folder holding it,
+    /// ([`Tree::walk_held`]) is not touched, and each folder holding it,
     /// the folder itself too, is left as it is: no error.
     pub(crate) fn remove(
         self,
@@ -857,7 +1012,7 @@ impl Tree {
             let Some(item) = items.get(at).copied() else {
                 continue;
             };
-            // Changed since the time its walk kept to: never touched.
+            // Not what the cut held: never touched.
             if item.look == KEPT {
                 open.kept = true;
                 continue;

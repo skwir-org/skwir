@@ -27,13 +27,20 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   while it is still the one cut, at the path it was cut from: it never
   follows the file to a new name. One replaced since is left out as it
   applies (`seen::ChangedSince`), said, and the files after it go on.
-  A move removes only what it took: what changed since the cut (its
-  time modified, changed or made at it or after, less FAT's two
-  seconds: `below::changed_since`) stays. A file cut that changed is
-  left out and said; in a folder cut, what changed stays, a folder never
-  entered, with each folder holding it, and the step says how many
-  stayed (`below::Tree::walk_since`, its listing's removal leaving
-  them).
+  A move removes only what it took: what the cut held as it was made
+  (`CutHeld`, read on a worker as the cut is made, in its lane, and let
+  go with it), each entry by its path below the entry cut, its identity,
+  kind and, but for a folder, its size and times. Anything not held as
+  it is now stays: made or moved in since, another file under its name,
+  written, any time set or changed, unread. No time is compared with a
+  clock: a volume that keeps no change time, a server's clock and this
+  machine's are alike. A file cut not held as it is now is left out and
+  said; in a folder cut, what is not held stays, a folder not held is
+  never entered, a folder held is entered whatever its times (the folder
+  cut too), each folder holding what stays stays, and the step says how
+  many stayed (`below::Tree::walk_held`, its listing's removal leaving
+  them). Pasted before the reading ended, nothing is removed, said; a
+  step read back from elsewhere carries no reading and removes nothing.
 - **A plan proposed for review keeps what was seen** (ADR-095, amended
   2026-12-04; `op::seen`): each step keeps what was seen of each file it
   acts on and each it relies on (`op::Look`: its `FileId`, size and time

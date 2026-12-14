@@ -7,8 +7,8 @@ Amended 2026-12-13: Skwir pastes its own copy on a Mac from what it
 copied; a Mac's file URLs are made at once, promised ones tried and
 dropped (decision 9). Amended 2026-12-14: a cut of Skwir's that another
 application pastes by copying it, asking for the originals to go, is a
-move Skwir ends, but for what changed since the cut, asked by the system
-alone (decision 8); another application's cut Skwir pasted is emptied
+move Skwir ends, removing only what the cut held as it was made, asked
+by the system alone (decision 8); another application's cut Skwir pasted is emptied
 from the clipboard (decision 5); a Mac's files have no Cut, and Move Item
 Here moves what was copied, as in Finder (decision 7).
 
@@ -89,7 +89,11 @@ Here moves what was copied, as in Finder (decision 7).
        selection is set: where none had it when the files moved (the
        user went elsewhere), at the next focus, the clipboard read again
        as the compositor offers it then (amended 2026-12-14, after
-       review: until then the cut stayed);
+       review: until then the cut stayed). The offer is told by its
+       files, cut: a new cut of the same files made elsewhere meanwhile
+       is emptied too, which loses nothing (they are where they were,
+       and cut again they are moved again). Wayland says nothing that
+       tells the two apart, and no timer stands in for it;
      - on Windows the clipboard is held through the look and the
        emptying.
    - A Mac's pasteboard says no cut: nothing there.
@@ -157,15 +161,32 @@ Here moves what was copied, as in Finder (decision 7).
        (`on_clipboard_files_to_remove`), before they are said gone;
      - only files that are still the ones cut: the identity they had when
        cut, at the same path. One replaced since stays, left out and said;
-     - only what did not change since the cut, which Skwir's clipboard
-       keeps the time of. A file written, changed, moved or made there
-       then or after may not be what was copied, or was never cut: its
-       modification, change or birth time at the cut or after (less two
-       seconds, FAT's grain) keeps it. A file cut that changed is left
-       out and said. In a folder cut, what changed stays, a folder
-       never entered, and so does each folder holding it; the rest goes,
-       and the step says how many items stayed. A browser saving into a
-       folder cut while it is copied loses nothing;
+     - only what the cut held as it was made, as it was then (amended
+       2026-12-14, after a second review: until then a time of the cut,
+       this machine's, was compared with the files' times, so a file
+       moved in keeping times from before it, on a volume that keeps no
+       change time, FAT's or exFAT's, or one saved on a server whose
+       clock is behind, or after this machine's clock stepped back, was
+       deleted, never copied). As the cut is made, `ops-basic` reads
+       what it holds on a worker in its lane, cancelled with the cut:
+       each entry, at every depth, by its path below the entry cut, its
+       identity, its kind and, but for a folder, its size and times
+       modified, changed and made (`CutHeld`, a 64-bit key an entry,
+       sorted: 800 kB for 100,000, let go with the cut). The end removes
+       only an entry held as it is now. Anything else stays: made or
+       moved in since, another file under its name, written, any time
+       set or changed, unread. No time is compared with a clock. A file
+       cut that is not held as it is now is left out and said. In a
+       folder cut, what is not held stays, a folder not held is never
+       entered, and each folder holding what stays stays; a folder held
+       is entered whatever its times (they move as its names come and
+       go), the folder cut too. The rest goes, and the step says how many
+       items stayed. A browser saving into a folder cut while it is
+       copied loses nothing. Pasted before the reading ended, the end
+       removes nothing and says so: the originals stay. What arrives in
+       a folder in the moment between the cut and the reading listing
+       that folder is read as held: the reading starts with the cut, the
+       other application's copy only with its paste;
      - nothing where the application says it moved the files itself;
      - only the system asks it: the command exists on Windows alone and
        no agent or script runs it (`never_from_elsewhere`).
@@ -178,7 +199,9 @@ Here moves what was copied, as in Finder (decision 7).
      - core's step `EndMove`, which removes its file alone: what is
        beside the file stays, as another application's move leaves it.
        In a folder it removes what one walk listed of it, but for what
-       changed since the cut (`below::Tree::walk_since`);
+       the cut did not hold as it is now (`below::Tree::walk_held`). It
+       carries what the cut held in memory alone: a step read back from
+       elsewhere has none and removes nothing;
      - a plan from `ops-basic`'s `clipboard_cut_pasted`, registered on
        Windows alone, which changes nothing until it applies. It is
        declared `never_from_elsewhere`: no tool lists it, and an agent's

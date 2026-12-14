@@ -266,7 +266,7 @@ How the cells were read:
 | Drag files out to other programs | built | compiled only | compiled only | gpui patches 0001, 0092, 0102 | Linux: Wayland only, X11 hands none out (silent); Windows: an OLE drag source of the files' list and their paths as text, offered to copy (0102, 2026-12-12; its source's test under Wine) |
 | Drop files from other programs | built | compiled only | compiled only | `ui/src/dnd.rs` | |
 | Promised drops (Ark, file promises, virtual files) | built | compiled only | compiled only | gpui 0093–0096; ADR-161 | Windows: the writer ran under Wine |
-| Files on the system clipboard | built | built | built | `ui/src/clipboard.rs`; gpui 0024, 0099, 0100, 0105, 0107; ADR-062 | Another application's cut Skwir moved is emptied from the clipboard while it holds it still (Linux, Windows; 2026-12-14; a Mac says no cut); Windows: a cut pasted ends both ways ("Paste Succeeded", 2026-12-12), and one pasted by copying it for Skwir to delete has its originals removed by Skwir, but for what changed since the cut, the program hearing it with a window up or none, the command Windows' alone and no agent's or script's (delete-on-paste, 2026-12-14; Linux's file managers move a cut themselves, a Mac's pasteboard says no cut: decision 7); gpui's round trip under Wine, which tells no other application, and on the Windows runner (2026-12-13), Explorer untried; Mac: gpui's pasteboard tests on the runner (2026-12-13), on a pasteboard of their own, names kept byte for byte (Foundation's path conversions decompose them), Finder untried; files have no Cut there, as in Finder: Move Item Here (Option+Cmd+V) moves what was copied, Skwir's or Finder's, and Paste copies (2026-12-14, ADR-062, 7; compiled only, its tests run on the Mac runner); 100,000 files took 5 to 6 s to copy there, on the window's thread, and another process 10 s to paste them (gpui 0105, ADR-062, 9; promised URLs tried and dropped, not pasted within 300 s); Finder says no cut, a cut is Skwir's own |
+| Files on the system clipboard | built | built | built | `ui/src/clipboard.rs`; gpui 0024, 0099, 0100, 0105, 0107; ADR-062 | Another application's cut Skwir moved is emptied from the clipboard while it holds it still (Linux, Windows; 2026-12-14; a Mac says no cut); Windows: a cut pasted ends both ways ("Paste Succeeded", 2026-12-12), and one pasted by copying it for Skwir to delete has its originals removed by Skwir, only what the cut held as it was made, read then on a worker (nothing where the paste ended first; no time compared with a clock, so FAT and a server's clock are alike, 2026-12-14), the program hearing it with a window up or none, the command Windows' alone and no agent's or script's (delete-on-paste, 2026-12-14; Linux's file managers move a cut themselves, a Mac's pasteboard says no cut: decision 7); gpui's round trip under Wine, which tells no other application, and on the Windows runner (2026-12-13), Explorer untried; Mac: gpui's pasteboard tests on the runner (2026-12-13), on a pasteboard of their own, names kept byte for byte (Foundation's path conversions decompose them), Finder untried; files have no Cut there, as in Finder: Move Item Here (Option+Cmd+V) moves what was copied, Skwir's or Finder's, and Paste copies (2026-12-14, ADR-062, 7; compiled only, its tests run on the Mac runner); 100,000 files took 5 to 6 s to copy there, on the window's thread, and another process 10 s to paste them (gpui 0105, ADR-062, 9; promised URLs tried and dropped, not pasted within 300 s); Finder says no cut, a cut is Skwir's own |
 | Screen kept awake (slideshow, film) | built | compiled only | compiled only | gpui patches 0023, 0101 | Mac: an activity of the process keeping the display on (0101, 2026-12-12); Windows: a power request of the window's (0023, 2026-12-14); both say why, in the user's words |
 | Screen reader | built | compiled only | compiled only | AccessKit in gpui | |
 | Several windows | built | compiled only | compiled only | `ui/src/finishing.rs`; ADR-122 | Mac: `macos-reveal` opens them, unchecked |
@@ -1061,14 +1061,18 @@ Left:
   clipboard's object once its plan moved another's cut (2026-12-12);
   where the application that pastes Skwir's cut copied it for Skwir to
   delete, gpui hands Skwir the files (`on_clipboard_files_to_remove`)
-  and Skwir removes the originals, but for what changed since the cut,
-  the move's end, heard by the program with a window up or none, the
+  and Skwir removes the originals, only what the cut held as it was
+  made (`CutHeld`, read on a worker as the cut is made: identities and
+  times, compared with none of a clock's), the move's end, heard by the program with a window up or none, the
   command (`clipboard_cut_pasted`) registered on Windows alone and never
   run for an agent or a script (2026-12-14); 0107
   empties the clipboard of another's cut once Skwir moved it, while it
   holds it still: on X11 dated by the owner's `TIMESTAMP`, on Wayland
   while the offer read is the clipboard's, at the next keyboard focus
-  where no window had it, on Windows after the telling;
+  where no window had it (the offer told by its files, cut: a new cut of
+  the same files made elsewhere meanwhile is emptied too, which loses
+  nothing; Wayland says nothing that tells them apart), on Windows after
+  the telling;
   0100, Finder's (a `public.file-url` item a file, the first
   with the text). `ui/clipboard.rs` is the same on every system. A Mac's
   pasteboard says no cut (Finder moves at paste time, Option held): files

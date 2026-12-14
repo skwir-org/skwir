@@ -1697,6 +1697,9 @@ op_end_move_left = { $count ->
        *[other] { $count } items in { $name } changed after it was cut: they stay there
     }
 
+# Why Skwir did not remove a file or folder cut in it that another application pasted by copying it (Windows): Skwir reads what a cut holds as it is made, to remove only that, and the paste ended before that reading did. name: its name.
+op_end_move_unread = { $name } was pasted before Skwir had read it as it was cut: it stays where it is
+
 # Why a step does not go on: the file it acts on is gone.
 op_entry_gone = { $name } is not there any more
 

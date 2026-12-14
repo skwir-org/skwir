@@ -26,8 +26,8 @@
 //! them leaves them there, and their application keeps its cut. A cut is a move wherever it
 //! is pasted: where the application that pastes Skwir's copies it and asks
 //! for the originals to go (Windows' delete-on-paste), Skwir removes them,
-//! but for what changed since the cut: the move's end (`files_to_remove`,
-//! ADR-062, 8). What the clipboard says of Skwir's files the program hears,
+//! but for what the cut did not hold as it was made: the move's end
+//! (`files_to_remove`, ADR-062, 8). What the clipboard says of Skwir's files the program hears,
 //! with a window up or none (`follow`).
 
 use std::cell::RefCell;
@@ -381,7 +381,7 @@ fn files_gone(app: &skwir_core::App, cx: &mut gpui::App) {
 /// for the originals to go (Windows' delete-on-paste): the move's end is
 /// Skwir's to make (ADR-062, 8). While the system's clipboard holds Skwir's
 /// files, Skwir asks the clipboard's owner for the plan that removes those
-/// still the files cut, but for what changed since the cut
+/// still the files cut, only what the cut held as it was made
 /// (`clipboard_cut_pasted`, which only the system asks: no agent or script
 /// runs it), and applies it at once: the user's paste going on (ADR-080,
 /// 9), never reviewed, said as their move (`Work::ends_move`) in Activity,
