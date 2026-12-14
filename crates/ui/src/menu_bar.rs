@@ -248,15 +248,17 @@ pub(crate) fn menus(bar: Vec<(Bar, Vec<Vec<Item>>)>) -> Vec<gpui::Menu> {
 
 impl crate::shell::Shell {
     /// Whether the bar's item running `name` with `args` can act now in
-    /// this window, where a click runs it (`keymap::run_from_the_menu`):
-    /// the window runs it (another program's dialog's window keeps to its
-    /// own, a dialog of Skwir's open over the files takes the keys), and
-    /// one of its bindings holds on the active pane, as its keys say
-    /// (`keymap::acts_on_the_pane`).
+    /// this window, where a click runs it (`keymap::run_from_the_menu`), as
+    /// a key would: the window runs it (another program's dialog's window
+    /// keeps to its own, a dialog of Skwir's open over the files takes the
+    /// keys, Settings runs its own; Quit and Close Window run whatever is
+    /// open), and one of its bindings holds on the active pane, as its keys
+    /// say (`keymap::acts_on_the_pane`).
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn acts_from_the_menu(&self, name: &str, args: &serde_json::Value) -> bool {
         self.runs_here(name, args)
             && self.dialog_takes(name)
+            && self.takes_now(name, true)
             && crate::keymap::acts_on_the_pane(
                 self.key_hints.of(name, self.chooser.is_some()),
                 name,
@@ -267,7 +269,7 @@ impl crate::shell::Shell {
 }
 
 /// Whether an item of the bar is enabled, as the system asks when a menu
-/// opens and before an item's key runs (gpui 0107): dimmed where it
+/// opens and before an item's key runs (gpui 0108): dimmed where it
 /// cannot act now in the active window (`Shell::acts_from_the_menu`),
 /// as Finder dims Move to Trash with nothing selected. `None`, gpui's own
 /// answer, for an action that is no item of the bar, or where no window

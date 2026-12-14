@@ -4040,6 +4040,12 @@ impl Shell {
         cx.notify();
     }
 
+    /// Quit and Close Window, which run whatever dialog is open, as the
+    /// window's own close button does (`dialog_takes`, `takes_now`).
+    fn ends_whatever_is_open(name: &str) -> bool {
+        matches!(name, "ui.quit" | "ui.close_window")
+    }
+
     /// Whether `name` runs now, rather than the dialog open taking it:
     /// Settings runs only its own and Up and Down in a list of its (a
     /// long list of choices: the one command every list one picks from
@@ -4051,10 +4057,10 @@ impl Shell {
     /// What is asked from elsewhere waits too while another dialog is open
     /// over the files, as a key pressed meanwhile does nothing
     /// (`dialog_takes`).
-    fn takes_now(&self, name: &str, keyed: bool) -> bool {
+    pub(crate) fn takes_now(&self, name: &str, keyed: bool) -> bool {
         // A field's own edit, from its menu, is the field's, in whatever
         // dialog it is: it acts on the field that has the keyboard.
-        if name == "ui.field_edit" {
+        if name == "ui.field_edit" || Self::ends_whatever_is_open(name) {
             return true;
         }
         if self.settings.is_some() {
@@ -4107,8 +4113,9 @@ impl Shell {
     /// meanwhile (an Alt key, F6, Ctrl+L, a tab's Alt+digit): the keyboard
     /// would leave the dialog open, its Escape and Enter then the window's.
     /// What is pressed in it with the pointer (a tag's color in the tag
-    /// editor) is its own and runs as ever. Settings, the F1 overview and
-    /// About keep their own rule (`takes_now`).
+    /// editor) is its own and runs as ever. Quit and Close Window run
+    /// whatever is open, as the window's own close button does. Settings,
+    /// the F1 overview and About keep their own rule (`takes_now`).
     pub(crate) fn dialog_takes(&self, name: &str) -> bool {
         let open = self.palette.is_some()
             || self.choose.is_some()
@@ -4120,6 +4127,7 @@ impl Shell {
             || (self.review_focus.is_some() && !self.reviews.is_empty());
         !open
             || Self::walks_a_dialog(name)
+            || Self::ends_whatever_is_open(name)
             || matches!(
                 name,
                 "ui.list_move"

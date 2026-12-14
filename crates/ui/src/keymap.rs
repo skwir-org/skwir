@@ -3088,7 +3088,7 @@ pub fn keys_for_where<'a>(
 }
 
 /// Whether an item of a Mac's menu bar running `command` with `args` can
-/// act now (gpui's 0107 asks as a menu opens and before an item's key
+/// act now (gpui's 0108 asks as a menu opens and before an item's key
 /// runs): one of the command's bindings holds on the pane whose key
 /// context is `pane`, its condition read as a context menu reads a `when`
 /// (`keys_for_where`). A click runs the item in the window whatever part
@@ -3421,7 +3421,7 @@ pub fn install(app: &App, user: Vec<UserBinding>, cx: &mut gpui::App) -> Keymap 
         cx.bind_keys(crate::menu_bar::keys_shown(&bar));
         cx.set_menus(crate::menu_bar::menus(bar));
         // Each item enabled where it can act now, as its keys' conditions
-        // say (gpui 0107).
+        // say (gpui 0108).
         cx.on_validate_menu_action(crate::menu_bar::enabled);
     }
     Keymap {
