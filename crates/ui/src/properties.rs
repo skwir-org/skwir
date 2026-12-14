@@ -2633,10 +2633,12 @@ pub fn room(shell: &Shell, previews: bool, wide: bool) -> Room {
 /// What the header says that none of the entry's rows does, for the
 /// header hidden (issue #33): the file's name and its type, put first in
 /// the entry's General as it is drawn (`said_first`), or a General of
-/// their own where it has none (`general_of_its_own`).
+/// their own where it has none (`general_of_its_own`). The name is the
+/// one on disk, as Properties says it (ADR-139, 16), where the header
+/// says the one the system shows.
 fn header_said(shell: &Shell) -> Vec<Row> {
     let info = &shell.preview.info;
-    said_rows(&info.name, crate::preview::type_label(shell, info))
+    said_rows(&info.on_disk, crate::preview::type_label(shell, info))
 }
 
 /// The rows of a file's `name` and its `kind` (`header_said`).

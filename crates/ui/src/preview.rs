@@ -707,6 +707,10 @@ pub struct Info {
     /// What the header names it by, as it is drawn: its name with its
     /// controls shown (`DrawnName`), or the location's title, said.
     pub name: String,
+    /// Its name on disk, drawn as `name` is (ADR-139, 16: a folder the
+    /// system names is shown by that name, and called by its own in
+    /// Properties); the location's title where it has none (a search).
+    pub on_disk: String,
     /// What the type is called until the database's name arrives
     /// (`typenames::fallback_of`).
     pub type_fallback: String,
@@ -4167,6 +4171,13 @@ impl Shell {
         } else {
             crate::views::entry::DrawnName::of(entry.shown_name()).to_string()
         };
+        // A folder the system names (ADR-139, 16) is called by its name
+        // on disk; elsewhere where the pane is keeps its title (Home).
+        self.preview.info.on_disk = if here && skwir_core::folder_names::at(&key.path).is_none() {
+            self.preview.info.name.clone()
+        } else {
+            crate::views::entry::DrawnName::of(&entry.name).to_string()
+        };
     }
 
     /// Nothing to show (`Target::Nothing`, or not known past the hold): what
@@ -4342,6 +4353,7 @@ impl Shell {
                 .is_some_and(crate::fullscreen::is_picture_type);
             self.preview.info = Info {
                 name: crate::views::entry::DrawnName::of(entry.shown_name()).to_string(),
+                on_disk: crate::views::entry::DrawnName::of(&entry.name).to_string(),
                 type_fallback: crate::typenames::fallback_of(&entry),
                 mime,
                 typing,
@@ -4763,6 +4775,10 @@ impl Shell {
             return;
         };
         self.preview.info.name = self.app.location_title(&location).say();
+        self.preview
+            .info
+            .on_disk
+            .clone_from(&self.preview.info.name);
         let found = {
             let ws = self.app.workspace.read();
             ws.pane(self.pane)
@@ -4905,6 +4921,7 @@ impl Shell {
         // is the new name's.
         self.preview.named = Some(Named::of(entry));
         self.preview.info.name = crate::views::entry::DrawnName::of(entry.shown_name()).to_string();
+        self.preview.info.on_disk = crate::views::entry::DrawnName::of(&entry.name).to_string();
         // A folder's icon may be its name's (one named for what it holds).
         self.preview.info.icon = self.icons.entry_icon(entry, || Some(key.path.clone()), 48);
         cx.notify();
