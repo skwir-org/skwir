@@ -1177,7 +1177,9 @@ pub mod classes {
     use std::ptr::{null, null_mut};
 
     use windows_sys::Win32::Foundation::{ERROR_SUCCESS, S_OK};
-    use windows_sys::Win32::System::Registry::{HKEY_CLASSES_ROOT, RRF_RT_REG_SZ, RegGetValueW};
+    use windows_sys::Win32::System::Registry::{
+        HKEY, HKEY_CLASSES_ROOT, RRF_RT_REG_SZ, RegGetValueW,
+    };
     use windows_sys::Win32::UI::Shell::{
         ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR, ASSOCSTR_APPID, ASSOCSTR_EXECUTABLE,
         ASSOCSTR_FRIENDLYDOCNAME, AssocQueryStringW,
@@ -1199,13 +1201,28 @@ pub mod classes {
     /// `HKEY_CLASSES_ROOT` (`.png`, `Content Type`); `None` where there is
     /// none, or it is no text.
     pub fn value(key: &str, name: &str) -> Option<String> {
+        value_under(HKEY_CLASSES_ROOT, key, name)
+    }
+
+    /// The text value `name` of `key` under the user's registry
+    /// (`HKEY_CURRENT_USER`: the Internet settings' proxy), as [`value`].
+    #[cfg(feature = "http")]
+    pub(crate) fn user_value(key: &str, name: &str) -> Option<String> {
+        value_under(
+            windows_sys::Win32::System::Registry::HKEY_CURRENT_USER,
+            key,
+            name,
+        )
+    }
+
+    fn value_under(root: HKEY, key: &str, name: &str) -> Option<String> {
         let (key, name) = (wide(key), wide(name));
         let mut bytes: u32 = 0;
         // SAFETY: a NUL-terminated key and name that outlive the call; no
         // buffer, so the registry only says how many bytes the value takes.
         let asked = unsafe {
             RegGetValueW(
-                HKEY_CLASSES_ROOT,
+                root,
                 key.as_ptr(),
                 name.as_ptr(),
                 RRF_RT_REG_SZ,
@@ -1223,7 +1240,7 @@ pub mod classes {
         // registry writes at most.
         let read = unsafe {
             RegGetValueW(
-                HKEY_CLASSES_ROOT,
+                root,
                 key.as_ptr(),
                 name.as_ptr(),
                 RRF_RT_REG_SZ,

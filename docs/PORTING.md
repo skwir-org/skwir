@@ -277,7 +277,8 @@ How the cells were read:
 | Media keys | built | not yet | not yet | `plugins/mpris` | registered on the free desktops only |
 | Menu bar | n/a | compiled only | n/a | `ui/menu_bar.rs` | N15; Finder's layout (Skwir, File, Edit, View, Go, Window, Help), each item a command of the window with its key, by its topic (ADR-100), 2026-12-12 |
 | Metered connections respected | compiled only | compiled only | compiled only | `platform/network.rs` | Linux: no recorded call to a real portal; Mac: `nw_path_monitor`'s expensive or constrained path; Windows: the network list's cost |
-| Proxies | built | compiled only | built | `platform/http/proxy.rs`; ADR-142 | the variables tested through a local proxy; Linux: the desktop's portal (never a real one); Mac and Windows: the system's settings, without a configuration script |
+| Proxies from the variables (`https_proxy`…) | built | compiled only | built | `platform/http/proxy.rs`; ADR-142 | tested through a local proxy, on Linux and under Wine |
+| Proxies from the system's settings | compiled only | compiled only | compiled only | `platform/http/proxy.rs`; ADR-142 (2026-12-14) | Linux: the desktop's portal, its answers read in tests, never a real one asked; Mac: hyper-util's reading of the dynamic store, the HTTP and HTTPS proxies alone (no exceptions, no SOCKS); Windows: the Internet settings read by Skwir, both forms of `ProxyServer` and the exceptions parsed in Linux's tests, the registry never set; no configuration script (PAC) nor one the network offers (WPAD) on a Mac or Windows |
 
 ### Agents, scripts and plugins from outside
 
@@ -1135,7 +1136,10 @@ Left:
   asks, for each connection, the `https_proxy` variables where set, else
   the system's settings: the desktop's portal on Linux
   (`ProxyResolver.Lookup`), hyper-util's reading of a Mac's dynamic store
-  and Windows' Internet settings (neither's configuration script). The
+  and Windows' Internet settings, read by Skwir (both forms of
+  `ProxyServer`, and `ProxyOverride`; 2026-12-14). A Mac's reading takes
+  the HTTP and HTTPS proxies alone, not the exceptions nor the SOCKS
+  proxy; neither reads a configuration script (PAC, WPAD). The
   variables' path ran on Linux and under Wine; no system's settings were
   asked.
 

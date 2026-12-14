@@ -13,7 +13,8 @@ to a Homebrew cask: a Mac app whose cask is installed never checks;
 amended 2026-11-26, on the user's choice that Skwir's packages bring
 skwird: the repositories list skwird's packages; 2026-11-27, Fedora's
 too, skwird 0.3.0's `.rpm` signed by their key; 2026-12-12, requests
-go through the proxy the user set (the variables, else the system's).
+go through the proxy the user set (the variables, else the system's);
+2026-12-14, Windows' settings read here, and what no reading takes said.
 Amends ADR-020 (a second plugin makes requests, and HTTP
 moves to `skwir-platform`) and ADR-040 (signed repositories for the
 `.deb` and the `.rpm`).
@@ -716,3 +717,29 @@ connection it opens, the proxy the user set (`http/proxy.rs`):
   `no_proxy` names going straight; the portal's answers read
   (`the_first_proxy_skwir_speaks_to_is_taken`). Not tried: a real
   portal, a Mac's or Windows' system settings.
+
+### 2026-12-14: what the system's settings say, read whole
+
+The review of that day found the systems' settings read in part, and the
+portal's list taken badly:
+
+- **Windows' Internet settings** are read by Skwir (`http/proxy.rs`),
+  no longer by hyper-util, which took `ProxyServer` as one address: the
+  form written where "Use the same proxy server for all protocols" is
+  off (`http=host:port;https=host:port;socks=host:port`) failed to parse,
+  and every request went straight. Both forms are read now: the HTTP or
+  HTTPS proxy for its protocol, the SOCKS one (version 4, as Windows
+  speaks it) for what has none of its own; and the exceptions
+  (`ProxyOverride`: hosts, `*.` patterns, address ranges, `<local>` for
+  every name without a dot).
+- **The portal's list** passes over a proxy reached in TLS (`https://`)
+  for the next it names, `direct://` included, rather than take it and
+  fail.
+- **Not read**, said in `docs/PORTING.md`: a configuration script
+  (PAC) or one the network offers (WPAD), on macOS and Windows (Linux's
+  portal runs them); on macOS, hyper-util's reading takes the HTTP and
+  HTTPS proxies alone, not the exceptions nor the SOCKS proxy.
+- **Checked:** both forms of `ProxyServer` and the exceptions, parsed in
+  Linux's tests (`windows_internet_settings_are_read_whole`); the
+  portal's list with a TLS proxy first. Not tried: Windows' registry set
+  for real, a Mac's settings.

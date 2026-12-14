@@ -3,12 +3,16 @@
 //! else the system's settings, read again for each connection opened, as
 //! they change with the network: on Linux the desktop's, resolved by its
 //! portal (`ProxyResolver.Lookup`, which reads GNOME's or KDE's settings
-//! and a configuration script), on macOS and Windows the system's
-//! (hyper-util's reading of them: macOS's dynamic store, Windows' Internet
-//! settings; neither's configuration script). An HTTP proxy carries a
-//! connection in a `CONNECT` tunnel; a SOCKS proxy (4, 4a, 5, 5h) carries
-//! it too. A proxy reached in TLS (`https://`) is not one Skwir speaks to,
-//! and says so.
+//! and a configuration script); on Windows its Internet settings
+//! (`ProxyServer`, one proxy for all or one per protocol, and
+//! `ProxyOverride`), read here; on macOS hyper-util's reading of its
+//! dynamic store, the HTTP and HTTPS proxies alone (neither its
+//! exceptions nor its SOCKS proxy). Neither's configuration script nor
+//! its automatic discovery (PAC, WPAD) is read (`docs/PORTING.md`,
+//! Proxies). An HTTP proxy carries a connection in a `CONNECT` tunnel; a
+//! SOCKS proxy (4, 4a, 5, 5h) carries it too. A proxy reached in TLS
+//! (`https://`) is not one Skwir speaks to: the portal's list goes on past
+//! it, and one named alone fails, saying so.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -98,11 +102,100 @@ impl Settings {
 }
 
 /// What the system's settings say of `dst`.
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(target_os = "macos")]
 fn system(dst: &Uri) -> Route {
     Matcher::from_system()
         .intercept(dst)
         .map_or(Route::Direct, Route::Through)
+}
+
+/// What Windows' Internet settings say of `dst`, where a proxy is on.
+#[cfg(windows)]
+fn system(dst: &Uri) -> Route {
+    use crate::windows::{classes::user_value, style::dword};
+    const SETTINGS: &str = r"Software\Microsoft\Windows\CurrentVersion\Internet Settings";
+    if dword(SETTINGS, "ProxyEnable").unwrap_or(0) == 0 {
+        return Route::Direct;
+    }
+    let Some(server) = user_value(SETTINGS, "ProxyServer") else {
+        return Route::Direct;
+    };
+    let except = user_value(SETTINGS, "ProxyOverride").unwrap_or_default();
+    internet_settings(&server, &except, dst)
+}
+
+/// `ProxyServer` and `ProxyOverride` of Windows' Internet settings, for
+/// `dst`. The server is one proxy for all (`host:port`), or one per
+/// protocol where "Use the same proxy server for all protocols" is off
+/// (`http=host:port;https=host:port;socks=host:port`): the SOCKS one,
+/// version 4 as Windows speaks it, for what has none of its own. The
+/// exceptions, `;` apart, are hosts (`*.example.org`, `10.*`) and
+/// `<local>`, every host whose name holds no dot.
+#[cfg(any(windows, test))]
+fn internet_settings(server: &str, except: &str, dst: &Uri) -> Route {
+    let entries = || except.split(';').map(str::trim).filter(|e| !e.is_empty());
+    let local = entries().any(|entry| entry.eq_ignore_ascii_case("<local>"));
+    if local
+        && dst
+            .host()
+            .is_some_and(|host| !host.contains(['.', ':', '[']))
+    {
+        return Route::Direct;
+    }
+    let no = entries()
+        .filter(|entry| !entry.eq_ignore_ascii_case("<local>"))
+        .map(|entry| wildcard_to_cidr(entry).unwrap_or_else(|| entry.replace("*.", "")))
+        .collect::<Vec<_>>()
+        .join(",");
+    let mut builder = Matcher::builder().no(no);
+    if server.contains('=') {
+        let (mut http, mut https, mut socks) = (None, None, None);
+        for entry in server.split(';') {
+            let Some((protocol, at)) = entry.split_once('=') else {
+                continue;
+            };
+            let at = at.trim();
+            if at.is_empty() {
+                continue;
+            }
+            match protocol.trim().to_ascii_lowercase().as_str() {
+                "http" => http = Some(at.to_owned()),
+                "https" => https = Some(at.to_owned()),
+                "socks" if at.contains("://") => socks = Some(at.to_owned()),
+                "socks" => socks = Some(format!("socks4://{at}")),
+                _ => {}
+            }
+        }
+        if let Some(http) = http.or_else(|| socks.clone()) {
+            builder = builder.http(http);
+        }
+        if let Some(https) = https.or(socks) {
+            builder = builder.https(https);
+        }
+    } else {
+        builder = builder.all(server.trim().to_owned());
+    }
+    builder
+        .build()
+        .intercept(dst)
+        .map_or(Route::Direct, Route::Through)
+}
+
+/// An exception of addresses (`10.*`, `192.168.*`) as the range it names
+/// (`10.0.0.0/8`), which the matcher reads.
+#[cfg(any(windows, test))]
+fn wildcard_to_cidr(entry: &str) -> Option<String> {
+    let parts: Vec<&str> = entry.split('.').collect();
+    let wildcard = parts.iter().position(|part| *part == "*")?;
+    if wildcard == 0 || wildcard > 3 || parts[wildcard..].iter().any(|part| *part != "*") {
+        return None;
+    }
+    let mut octets = [0u8; 4];
+    for (octet, part) in octets.iter_mut().zip(&parts[..wildcard]) {
+        *octet = part.parse().ok()?;
+    }
+    let [a, b, c, d] = octets;
+    Some(format!("{a}.{b}.{c}.{d}/{}", wildcard * 8))
 }
 
 /// What the desktop's portal says of `dst`: the first proxy of its list
@@ -143,12 +236,19 @@ fn system(_dst: &Uri) -> Route {
 }
 
 /// The first of the portal's `proxies` for `dst` Skwir speaks to: `GLib`'s
-/// and libproxy's `socks://` is SOCKS 5, names resolved by the proxy.
+/// and libproxy's `socks://` is SOCKS 5, names resolved by the proxy; one
+/// reached in TLS (`https://`) is passed over.
 #[cfg(any(target_os = "linux", test))]
 fn first_usable(proxies: &[String], dst: &Uri) -> Route {
     for proxy in proxies {
         if proxy.starts_with("direct://") {
             return Route::Direct;
+        }
+        if proxy
+            .get(..8)
+            .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"))
+        {
+            continue;
         }
         let proxy = match proxy.strip_prefix("socks://") {
             Some(rest) => format!("socks5h://{rest}"),
@@ -278,5 +378,61 @@ mod tests {
         };
         assert_eq!(socks.uri().scheme_str(), Some("socks5h"));
         assert_eq!(socks.raw_auth(), Some(("someone", "s@y")));
+        // One reached in TLS is passed over, for the next or none.
+        let Route::Through(next) = route(&["https://tls.example:443", "http://proxy.example:3128"])
+        else {
+            panic!("the HTTP proxy after");
+        };
+        assert_eq!(next.uri().to_string(), "http://proxy.example:3128/");
+        assert!(matches!(
+            route(&["HTTPS://tls.example:443", "direct://"]),
+            Route::Direct
+        ));
+    }
+
+    /// Windows' Internet settings: one proxy for all, or one per protocol
+    /// (the SOCKS one, version 4, for what has none), and the exceptions,
+    /// `<local>` and addresses by their wildcards.
+    #[test]
+    fn windows_internet_settings_are_read_whole() {
+        let page: Uri = "https://tiles.example.org/1/2/3.png".parse().unwrap();
+        let plain: Uri = "http://updates.example.org/latest".parse().unwrap();
+        let through =
+            |server: &str, except: &str, dst: &Uri| match internet_settings(server, except, dst) {
+                Route::Through(proxy) => Some(proxy.uri().to_string()),
+                Route::Direct => None,
+            };
+        assert_eq!(
+            through("proxy.example:3128", "", &page).as_deref(),
+            Some("http://proxy.example:3128/")
+        );
+        let per_protocol = "http=web.example:80;https=secure.example:8443;ftp=old.example:21";
+        assert_eq!(
+            through(per_protocol, "", &page).as_deref(),
+            Some("http://secure.example:8443/")
+        );
+        assert_eq!(
+            through(per_protocol, "", &plain).as_deref(),
+            Some("http://web.example:80/")
+        );
+        let with_socks = "http=web.example:80;socks=socks.example:1080";
+        assert_eq!(
+            through(with_socks, "", &page).as_deref(),
+            Some("socks4://socks.example:1080/")
+        );
+        assert_eq!(
+            through(with_socks, "", &plain).as_deref(),
+            Some("http://web.example:80/")
+        );
+        assert_eq!(through("ftp=old.example:21", "", &page), None);
+        let except = "*.example.org;10.*;<local>";
+        assert_eq!(through("proxy.example:3128", except, &page), None);
+        let address: Uri = "http://10.1.2.3/x".parse().unwrap();
+        assert_eq!(through("proxy.example:3128", except, &address), None);
+        let local: Uri = "http://intranet/x".parse().unwrap();
+        assert_eq!(through("proxy.example:3128", except, &local), None);
+        assert!(through("proxy.example:3128", "*.example.org", &local).is_some());
+        let other: Uri = "https://models.example.net/pack".parse().unwrap();
+        assert!(through("proxy.example:3128", except, &other).is_some());
     }
 }
