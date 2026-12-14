@@ -2667,11 +2667,17 @@ writes it, and with no character asked that is a Latin one, as Pango asks.
 A character is asked in the text's language where that language is written
 in its script (fontconfig's orthographies say which), in the script's own
 where it is not (Pango's sample languages: Arabic's `ar`, Hangul's `ko`),
-and in none (`xx`) for a script no language stands for (Han), so that a
+and in none (`xx`) for a script no language stands for, so that a
 distribution's rules for a script's fonts, which test the language, apply.
-The index holds fontconfig's configuration of the process (`FcInit`, a
-reference of its own), which the application's own reading of the fonts
-shares: one configuration loaded, its calls safe from several threads.
+A Chinese character (or Bopomofo) is asked in the text's language where it
+reads them in forms of its own (`ja`, `ko`, `zh`, `yue`, as `han_key`
+chooses it, 0074), Korean included, whose orthography leaves out the
+Chinese characters it writes; in none (`xx`) in any other. The index holds
+fontconfig's configuration of the process (`FcInit`, a reference of its
+own), which the application's own reading of the fonts shares: one
+configuration loaded, its calls safe from several threads, so that listing
+the fonts takes no lock and a window laying out a line never waits for one
+(what was ranked has a lock of its own).
 Its library is opened as gpui starts (`yeslogic-fontconfig-sys`'s `dlopen`,
 which font-kit's fontconfig source is told of too, the binding being built
 once): where it does not open, or lists no font, every font is read as
@@ -2687,7 +2693,8 @@ fonts: its families, a family's files, one file for two characters of box
 drawing, none for a character no font draws; ten thousand characters no
 font draws, box drawing, a letter and a digit asked in French sorting once,
 Greek and Han ones once more each, in Greek and in no language; the
-language a character is asked in; two indexes holding one configuration
+language a character is asked in (a Chinese one in Korean, Korean); two
+indexes holding one configuration
 (`check.py gpui_linux`).
 
 Measured in Skwir's release build, fontconfig hidden from it against

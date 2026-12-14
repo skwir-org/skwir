@@ -54,10 +54,10 @@ index b8cecd4..b9efe94 100644
          let text_system = Arc::new(gpui::NoopTextSystem::new());
  
 diff --git a/crates/gpui_linux/src/linux/text_system.rs b/crates/gpui_linux/src/linux/text_system.rs
-index d657102..779aba6 100644
+index d657102..345bf0f 100644
 --- a/crates/gpui_linux/src/linux/text_system.rs
 +++ b/crates/gpui_linux/src/linux/text_system.rs
-@@ -1 +1,645 @@
+@@ -1 +1,696 @@
  pub(crate) use gpui_wgpu::CosmicTextSystem;
 +
 +use fontconfig_sys::{
@@ -94,13 +94,39 @@ index d657102..779aba6 100644
 +/// part of the application asks first, and shared with the others.
 +pub(crate) struct Fontconfig {
 +    fc: &'static Fc,
-+    config: Mutex<Config>,
++    /// What was worked out for the languages characters were asked in,
++    /// under a lock of its own: listing the fonts (the families a settings
++    /// dialog offers, on a worker) takes none, so the window's thread,
++    /// which asks for characters as it lays a line out, never waits for a
++    /// listing. Before `config`: the sets sorted are freed first.
++    worked: Mutex<Worked>,
++    config: Configuration,
 +}
 +
-+/// Fontconfig's configuration, the fonts it lists with it, and what was
-+/// worked out of them for the languages characters were asked in.
-+struct Config {
-+    config: *mut FcConfig,
++/// A reference of the index's own to fontconfig's configuration.
++struct Configuration(*mut FcConfig);
++
++// SAFETY: the configuration is the process's, which other parts of the
++// application ask at once: fontconfig's calls on one are safe from several
++// threads since its 2.10.91 (Pango sorts on it from a pool of threads), and
++// it keeps no state of a thread's.
++unsafe impl Send for Configuration {}
++// SAFETY: as above.
++unsafe impl Sync for Configuration {}
++
++impl Drop for Configuration {
++    fn drop(&mut self) {
++        if let Ok(fc) = LIB_RESULT.as_ref() {
++            // SAFETY: a reference of this index's, let go of once, after the
++            // sets sorted of its fonts (`Fontconfig::worked`).
++            unsafe { (fc.FcConfigDestroy)(self.0) };
++        }
++    }
++}
++
++/// What was worked out of the configuration's fonts for the languages
++/// characters were asked in.
++struct Worked {
 +    /// The fonts ranked for each language asked, sorted the first time.
 +    ranked: HashMap<CString, Ranked>,
 +    /// The scripts each language asked writes, as fontconfig's
@@ -109,13 +135,10 @@ index d657102..779aba6 100644
 +}
 +
 +// SAFETY: the sets sorted of the configuration's fonts are used under
-+// `Fontconfig::config`'s lock alone. The configuration is the process's,
-+// which other parts of the application may ask at once: fontconfig's calls
-+// on one are safe from several threads since its 2.10.91 (Pango sorts on
-+// it from a pool of threads), and it keeps no state of a thread's.
-+unsafe impl Send for Config {}
++// `Fontconfig::worked`'s lock alone.
++unsafe impl Send for Worked {}
 +
-+impl Drop for Config {
++impl Drop for Worked {
 +    fn drop(&mut self) {
 +        if let Ok(fc) = LIB_RESULT.as_ref() {
 +            for ranked in self.ranked.values() {
@@ -125,8 +148,6 @@ index d657102..779aba6 100644
 +                    unsafe { (fc.FcFontSetDestroy)(ranked.set) };
 +                }
 +            }
-+            // SAFETY: a reference of this index's, let go of once.
-+            unsafe { (fc.FcConfigDestroy)(self.config) };
 +        }
 +    }
 +}
@@ -178,20 +199,20 @@ index d657102..779aba6 100644
 +        if config.is_null() {
 +            return None;
 +        }
-+        let config = Config {
-+            config,
-+            ranked: HashMap::new(),
-+            writes: HashMap::new(),
-+        };
++        let config = Configuration(config);
 +        // SAFETY: the configuration's own set, not to be freed, read while
 +        // the configuration lives.
-+        let fonts: *mut FcFontSet = unsafe { (fc.FcConfigGetFonts)(config.config, FcSetSystem) };
++        let fonts: *mut FcFontSet = unsafe { (fc.FcConfigGetFonts)(config.0, FcSetSystem) };
 +        if fonts.is_null() || unsafe { (*fonts).nfont } == 0 {
 +            return None;
 +        }
 +        Some(Self {
 +            fc,
-+            config: Mutex::new(config),
++            worked: Mutex::new(Worked {
++                ranked: HashMap::new(),
++                writes: HashMap::new(),
++            }),
++            config,
 +        })
 +    }
 +
@@ -204,7 +225,6 @@ index d657102..779aba6 100644
 +        mut each: impl FnMut(*mut FcPattern) -> Option<T>,
 +    ) -> Vec<T> {
 +        let fc = self.fc;
-+        let config = self.config.lock();
 +        let mut found = Vec::new();
 +        // SAFETY: each pattern, object set and font set made here is freed
 +        // here, after what `each` reads of it is copied.
@@ -219,7 +239,7 @@ index d657102..779aba6 100644
 +                for object in objects {
 +                    (fc.FcObjectSetAdd)(set, object.as_ptr());
 +                }
-+                let fonts = (fc.FcFontList)(config.config, pattern, set);
++                let fonts = (fc.FcFontList)(self.config.0, pattern, set);
 +                found.extend(
 +                    patterns(fonts)
 +                        .filter(|&font| readable(fc, font))
@@ -240,12 +260,13 @@ index d657102..779aba6 100644
 +    }
 +}
 +
-+impl Config {
-+    /// The fonts ranked for `language`, sorted the first time it is asked.
-+    fn ranked(&mut self, fc: &Fc, language: &CStr) -> &Ranked {
++impl Worked {
++    /// The fonts of `config` ranked for `language`, sorted the first time
++    /// it is asked.
++    fn ranked(&mut self, fc: &Fc, config: *mut FcConfig, language: &CStr) -> &Ranked {
 +        if !self.ranked.contains_key(language) {
-+            // SAFETY: this configuration's, under its lock.
-+            let ranked = unsafe { self.rank(fc, language) };
++            // SAFETY: the index's configuration, which it holds.
++            let ranked = unsafe { Self::rank(fc, config, language) };
 +            self.ranked.insert(language.to_owned(), ranked);
 +        }
 +        &self.ranked[language]
@@ -258,8 +279,8 @@ index d657102..779aba6 100644
 +    /// ones before draw left out.
 +    ///
 +    /// # Safety
-+    /// Called under the configuration's lock.
-+    unsafe fn rank(&self, fc: &Fc, language: &CStr) -> Ranked {
++    /// `config` is a configuration held.
++    unsafe fn rank(fc: &Fc, config: *mut FcConfig, language: &CStr) -> Ranked {
 +        let mut ranked = Ranked {
 +            set: ptr::null_mut(),
 +            fonts: Vec::new(),
@@ -268,7 +289,7 @@ index d657102..779aba6 100644
 +        // the pattern are made and freed here; the set sorted holds its own
 +        // references, and is the ranking's to free.
 +        unsafe {
-+            let all = (fc.FcConfigGetFonts)(self.config, FcSetSystem);
++            let all = (fc.FcConfigGetFonts)(config, FcSetSystem);
 +            let mut read = (fc.FcFontSetCreate)();
 +            let pattern = (fc.FcPatternCreate)();
 +            if !read.is_null() && !pattern.is_null() {
@@ -281,11 +302,11 @@ index d657102..779aba6 100644
 +                if !language.is_empty() {
 +                    (fc.FcPatternAddString)(pattern, FC_LANG.as_ptr(), language.as_ptr().cast());
 +                }
-+                (fc.FcConfigSubstitute)(self.config, pattern, FcMatchPattern);
++                (fc.FcConfigSubstitute)(config, pattern, FcMatchPattern);
 +                (fc.FcDefaultSubstitute)(pattern);
 +                let mut result = FcResultMatch;
 +                ranked.set = (fc.FcFontSetSort)(
-+                    self.config,
++                    config,
 +                    &mut read,
 +                    1,
 +                    pattern,
@@ -313,10 +334,15 @@ index d657102..779aba6 100644
 +    /// (digits, punctuation, marks) or of none known; else the script's
 +    /// own (Arabic's `ar`, Hangul's `ko`); else `xx`, which no font says
 +    /// it draws, so that no language weighs (an empty one would be taken
-+    /// as the locale's).
++    /// as the locale's). A Chinese character (or Bopomofo) is asked in
++    /// `language` where it reads them in forms of its own (`reads_han`),
++    /// as the text system's language is chosen for them (`han_key`).
 +    fn asked_in<'a>(&mut self, fc: &Fc, character: char, language: &'a CStr) -> &'a CStr {
 +        let script = character.script();
 +        if matches!(script, Script::Common | Script::Inherited | Script::Unknown) {
++            return language;
++        }
++        if matches!(script, Script::Han | Script::Bopomofo) && reads_han(language) {
 +            return language;
 +        }
 +        if !language.is_empty() {
@@ -376,12 +402,14 @@ index d657102..779aba6 100644
 +    fn covering(&self, characters: &[char], language: &str) -> Vec<PathBuf> {
 +        let fc = self.fc;
 +        let language = CString::new(language).unwrap_or_default();
-+        let mut config = self.config.lock();
++        let mut worked = self.worked.lock();
 +        let mut files = Vec::new();
 +        let mut named = HashSet::new();
 +        for &character in characters {
-+            let asked = config.asked_in(fc, character, &language);
-+            if let Some(file) = config.ranked(fc, asked).file_drawing(fc, character)
++            let asked = worked.asked_in(fc, character, &language);
++            if let Some(file) = worked
++                .ranked(fc, self.config.0, asked)
++                .file_drawing(fc, character)
 +                && named.insert(file.clone())
 +            {
 +                files.push(file);
@@ -449,6 +477,22 @@ index d657102..779aba6 100644
 +    // SAFETY: as the caller says; the set read is the pattern's own.
 +    let found = unsafe { (fc.FcPatternGetCharSet)(font, FC_CHARSET.as_ptr(), 0, &mut characters) };
 +    (found == FcResultMatch && !characters.is_null()).then_some(characters)
++}
++
++/// Whether `language` (a BCP 47 tag) reads Chinese characters in forms of
++/// its own, as `han_key` names them: Japanese, Korean, Chinese, Cantonese.
++/// Fontconfig's orthography of Korean holds no Chinese character, though
++/// Korean writes them (Hanja), and the distributions' rules choose a
++/// Korean face for them by the language asked.
++fn reads_han(language: &CStr) -> bool {
++    let primary = language
++        .to_bytes()
++        .split(|&byte| byte == b'-' || byte == b'_')
++        .next()
++        .unwrap_or_default();
++    [&b"ja"[..], b"ko", b"zh", b"yue"]
++        .iter()
++        .any(|han| primary.eq_ignore_ascii_case(han))
 +}
 +
 +/// The scripts `language` is written in, as fontconfig's orthography of it
@@ -639,7 +683,7 @@ index d657102..779aba6 100644
 +        assert!(covering[0].starts_with(fonts.join("lilex")), "{covering:?}");
 +        assert!(!index.covering(&['a', '1'], "fr-FR").is_empty());
 +        let languages = |index: &Fontconfig| {
-+            let mut ranked: Vec<CString> = index.config.lock().ranked.keys().cloned().collect();
++            let mut ranked: Vec<CString> = index.worked.lock().ranked.keys().cloned().collect();
 +            ranked.sort();
 +            ranked
 +        };
@@ -661,19 +705,20 @@ index d657102..779aba6 100644
 +            eprintln!("no fontconfig, or no font it lists: nothing to check");
 +            return;
 +        };
-+        assert_eq!(first.config.lock().config, second.config.lock().config);
++        assert_eq!(first.config.0, second.config.0);
 +    }
 +
 +    /// A character is asked in the text's language where that language is
 +    /// written in its script, in the script's own where it is not, and in
-+    /// the text's for what every script shares.
++    /// the text's for what every script shares; a Chinese character in the
++    /// text's where it reads them, Korean included.
 +    #[test]
 +    fn fontconfig_lists_a_character_in_its_script_s_language() {
 +        let Some((index, _, cache)) = two_families() else {
 +            return;
 +        };
 +        let fc = index.fc;
-+        let mut config = index.config.lock();
++        let mut worked = index.worked.lock();
 +        for (character, language, asked) in [
 +            ('é', c"fr-FR", c"fr-FR"),
 +            ('1', c"fr-FR", c"fr-FR"),
@@ -684,7 +729,13 @@ index d657102..779aba6 100644
 +            ('\u{6f22}', c"ja", c"ja"),
 +            ('\u{3042}', c"ja", c"ja"),
 +            ('\u{d55c}', c"ja", c"ko"),
++            // Korean writes Chinese characters (Hanja), which its
++            // orthography leaves out: asked in Korean, for Korean forms.
++            ('\u{6f22}', c"ko", c"ko"),
++            ('\u{d55c}', c"ko", c"ko"),
++            ('\u{3105}', c"zh-TW", c"zh-TW"),
 +            ('\u{6f22}', c"zh-TW", c"zh-TW"),
++            ('\u{6f22}', c"zh-HK", c"zh-HK"),
 +            ('\u{3b1}', c"", c"el"),
 +            ('a', c"", c"en"),
 +            ('1', c"", c""),
@@ -693,12 +744,12 @@ index d657102..779aba6 100644
 +            ('\u{3b1}', c"C", c"C"),
 +        ] {
 +            assert_eq!(
-+                config.asked_in(fc, character, language),
++                worked.asked_in(fc, character, language),
 +                asked,
 +                "{character} in {language:?}"
 +            );
 +        }
-+        drop(config);
++        drop(worked);
 +        drop(index);
 +        std::fs::remove_dir_all(&cache).ok();
 +    }
