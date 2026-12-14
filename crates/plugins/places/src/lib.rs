@@ -824,6 +824,23 @@ impl Places {
         self.0.lock().lifetime.as_ref().map(CancelToken::child)
     }
 
+    /// Read the system's own list of bookmarks again (Quick Access,
+    /// Finder's favorites), on a thread of its own, never waited for: its
+    /// folders' menus ask the shell's extensions, a folder on a server its
+    /// server. Shown again once read, if it changed, unless the plugin was
+    /// turned off by then.
+    fn read_system_bookmarks(&self, app: &App) {
+        let Some(lifetime) = self.lifetime() else {
+            return;
+        };
+        let (places, weak) = (self.clone(), app.weak());
+        skwir_platform::places::read_system_bookmarks(&lifetime, move || {
+            if let Some(app) = weak.upgrade() {
+                places.populate(&app);
+            }
+        });
+    }
+
     /// Publish `places` if the scan numbered `generation` is still the latest
     /// and the plugin is enabled. Under the lock, so a newer scan cannot slip
     /// in between the check and the publication (the registry itself refuses
@@ -1503,11 +1520,8 @@ impl PlacesPlugin {
                     Watcher(held).watch_bookmarks(&app);
                 }
                 // The system's own list too (Quick Access, Finder's
-                // favorites), here on the watcher's thread; never a headless
-                // test's (`App::system_bookmarks`).
-                if app.system_bookmarks() {
-                    skwir_platform::places::read_system_bookmarks();
-                }
+                // favorites), read on a thread of its own.
+                places.read_system_bookmarks(&app);
                 places.populate(&app);
                 true
             })
@@ -1535,11 +1549,7 @@ impl PlacesPlugin {
             move || {
                 if let Some(app) = weak.upgrade() {
                     following.watch_bookmarks(&app);
-                    // The system's own list of bookmarks, read here: its
-                    // menus ask the shell's extensions (Quick Access).
-                    if app.system_bookmarks() && skwir_platform::places::read_system_bookmarks() {
-                        places.populate(&app);
-                    }
+                    places.read_system_bookmarks(&app);
                 }
             },
         );

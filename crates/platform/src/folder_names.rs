@@ -80,8 +80,9 @@ mod windows {
         FOLDERID_ProgramFilesX86,
     ];
 
+    /// On a thread of its own, made an apartment for the call.
     pub(super) fn read() -> Vec<Named> {
-        crate::quick_access::in_apartment("skwir-folder-names", || {
+        crate::quick_access::apartment(|| {
             KNOWN
                 .iter()
                 .filter_map(|id| {
@@ -95,7 +96,6 @@ mod windows {
                 })
                 .collect()
         })
-        .unwrap_or_default()
     }
 
     /// Where the known folder `id` is, as the registry says.

@@ -80,8 +80,10 @@ pub(crate) fn items(archive: &plist::Value) -> Vec<Item> {
 /// The folders of Finder's favorites, in its order, each with what Finder
 /// calls it: `None` where its list cannot be read. What a bookmark resolves
 /// to that is no folder on disk (`AirDrop`, Recents, a server not mounted)
-/// is left out. Blocking (a bookmark resolved may look at its volume): on
-/// a worker.
+/// is left out; a folder on a server mounted (`fs::reach`) is never looked
+/// at, and taken for the folder Finder keeps. Blocking (a bookmark
+/// resolved may look at its volume): on a thread of its own
+/// (`places::read_system_bookmarks`'s).
 #[cfg(target_os = "macos")]
 pub(crate) fn favorites() -> Option<Vec<(String, PathBuf)>> {
     let folder =
@@ -92,12 +94,15 @@ pub(crate) fn favorites() -> Option<Vec<(String, PathBuf)>> {
     ]
     .iter()
     .find_map(|name| plist::Value::from_file(folder.join(name)).ok())?;
+    let met = skwir_core::fs::reach::Met::default();
     Some(
         items(&archive)
             .into_iter()
             .filter_map(|item| {
                 let path = resolved(&item.bookmark)?;
-                if !path.is_dir() {
+                if skwir_core::fs::reach::remote_named(&path, None, &met).is_none()
+                    && !path.is_dir()
+                {
                     return None;
                 }
                 let title = item

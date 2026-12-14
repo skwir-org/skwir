@@ -319,12 +319,6 @@ pub struct AppConfig {
     /// test, which must find what a walk finds whatever this machine runs,
     /// and start no engine (`App::index_services`).
     pub index_services: bool,
-    /// Whether the system's own list of bookmarks is read (Explorer's Quick
-    /// Access, Finder's favorites): always, but in a headless test, whose
-    /// places must not depend on this machine's desktop, nor wait on its
-    /// shell (GitHub's Windows runner, 2026-12-13: Quick Access's menus
-    /// held a worker past ten seconds) (`App::system_bookmarks`).
-    pub system_bookmarks: bool,
     /// Entries per `Added` event.
     pub batch_size: usize,
 }
@@ -339,7 +333,6 @@ impl Default for AppConfig {
             workers: 0,
             stand_ins: true,
             index_services: true,
-            system_bookmarks: true,
             batch_size: 1024,
         }
     }
@@ -356,7 +349,6 @@ impl AppConfig {
             workers: 0,
             stand_ins: true,
             index_services: false,
-            system_bookmarks: false,
             batch_size: 1024,
         }
     }
@@ -633,9 +625,6 @@ pub struct App {
     /// Whether the machine's index services are asked
     /// (`AppConfig::index_services`).
     index_services: bool,
-    /// Whether the system's list of bookmarks is read
-    /// (`AppConfig::system_bookmarks`).
-    system_bookmarks: bool,
     /// Cancelled on drop: stops every background task started by this app.
     lifetime: CancelToken,
     /// The windows' roots open now (ADR-154), told when the places they
@@ -742,7 +731,6 @@ impl App {
             woken: Arc::default(),
             batch_size: config.batch_size,
             index_services: config.index_services,
-            system_bookmarks: config.system_bookmarks,
             lifetime,
             roots: Arc::default(),
             roots_seen: parking_lot::Mutex::new(None),
@@ -1071,14 +1059,6 @@ impl App {
     /// machine runs, and starts no engine.
     pub fn index_services(&self) -> bool {
         self.index_services
-    }
-
-    /// Whether the system's own list of bookmarks may be read (Explorer's
-    /// Quick Access, Finder's favorites): never by a headless test's app
-    /// (`AppConfig::ephemeral`), whose places are the same whatever this
-    /// machine's desktop pins.
-    pub fn system_bookmarks(&self) -> bool {
-        self.system_bookmarks
     }
 
     /// Install the UI wake hook: called (from any thread) whenever listing or
