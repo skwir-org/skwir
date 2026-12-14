@@ -1867,7 +1867,7 @@ impl Shared {
             Folder::ByPath => None,
         };
         held.and_then(|held| held.0.path_now())
-            .or_else(|| std::fs::canonicalize(dir).ok())
+            .or_else(|| crate::os_path::canonical(dir).ok())
             .unwrap_or_else(|| dir.to_path_buf())
     }
 
@@ -2093,9 +2093,9 @@ impl Shared {
     }
 
     /// Where a folder read by its path is now: where it was while it
-    /// names it still; on a Mac, where its volume says the file of its
-    /// number is ([`Shared::asked_of_its_volume`]), wherever it went on
-    /// it; where it, or a folder above it, was renamed within the folder
+    /// names it still; on a Mac and Windows, where its volume says the
+    /// file of its number is ([`Shared::asked_of_its_volume`]), wherever
+    /// it went on it; where it, or a folder above it, was renamed within the folder
     /// that held it ([`moved_in`]: the first folder above it still there),
     /// found there by its identity; in its volume's trash
     /// ([`Shared::trashed_on_its_volume`]). Gone otherwise (moved elsewhere,
@@ -2108,7 +2108,7 @@ impl Shared {
         let Some((folder, moved, below)) = moved_in(&before) else {
             return Found::Gone;
         };
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         if let Some(now) = self.asked_of_its_volume(folder) {
             return Found::At(now);
         }
@@ -2122,14 +2122,20 @@ impl Shared {
         }
     }
 
-    /// Where a Mac's volume, the one `folder` is on, says this folder is
-    /// now, by its number (`Dir::path_of`, `fsgetpath`: APFS and HFS+ keep
-    /// a map of their files' numbers), while that path names it (its
-    /// identity); `None` where the volume cannot say (one that keeps no
-    /// such map: FAT and exFAT probably, a server's), or it is no more.
-    #[cfg(target_os = "macos")]
+    /// Where the volume `folder` is on says this folder is now, by its
+    /// number, while that path names it (its identity): a Mac's
+    /// (`Dir::path_of`, `fsgetpath`: APFS and HFS+ keep a map of their
+    /// files' numbers), Windows' (`win::path_of`, `OpenFileById`: NTFS),
+    /// nothing held after. `None` where the volume cannot say (one that
+    /// keeps no such map: FAT and exFAT, a server's, probably), or it is no
+    /// more.
+    #[cfg(any(target_os = "macos", windows))]
     fn asked_of_its_volume(&self, folder: &Path) -> Option<PathBuf> {
+        #[cfg(target_os = "macos")]
         let now = Dir::open(folder).ok()?.path_of(self.id.ino).ok()?;
+        #[cfg(windows)]
+        let now =
+            super::win::path_of(&super::win::open(folder, false, true).ok()?, self.id.ino).ok()?;
         self.names_still(&now).then_some(now)
     }
 
@@ -3087,12 +3093,13 @@ mod tests {
         );
     }
 
-    /// A Mac finds a folder read by its path (its volume about to be let
-    /// go of) wherever a folder above it moved it on its volume: the volume
-    /// says where the file of its number is (`fsgetpath`).
-    #[cfg(target_os = "macos")]
+    /// A Mac and Windows find a folder read by its path (its volume about
+    /// to be let go of) wherever a folder above it moved it on its volume:
+    /// the volume says where the file of its number is (`fsgetpath`,
+    /// `OpenFileById`).
+    #[cfg(any(target_os = "macos", windows))]
     #[test]
-    fn a_mac_finds_a_folder_read_by_its_path_wherever_a_folder_above_moved_it() {
+    fn a_folder_read_by_its_path_is_found_by_its_number_wherever_a_folder_above_moved_it() {
         let tmp = tempfile::tempdir().unwrap();
         let above = tmp.path().join("it's above, été");
         let shown = above.join("shown");

@@ -1250,11 +1250,9 @@ fn a_folder_shown_moved_twice_at_once_is_followed_to_the_last() {
 
 /// A folder above the folder shown that another program renames, or
 /// moves elsewhere on its volume, moves the folder shown: it is followed
-/// where it went, and watched there. Linux watches the folders above for
-/// their moves (`watch::watch_above`); a Mac's watch of a folder tells a
-/// folder above it moved (`FSEvents`' root watch). Windows' is not built
-/// yet (docs/invariants/views.md).
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+/// where it went, and watched there. Linux and Windows watch the folders
+/// above (`watch::watch_above`); a Mac's watch of a folder tells a folder
+/// above it moved (`FSEvents`' root watch).
 #[test]
 fn a_folder_shown_moves_with_a_folder_above_it_moved_by_another_program() {
     let tmp = home_tempdir();
@@ -1268,6 +1266,9 @@ fn a_folder_shown_moves_with_a_folder_above_it_moved_by_another_program() {
 
     let moved = tmp.path().join("above, moved");
     std::fs::rename(&above, &moved).unwrap();
+    if skwir_core::system::under_wine("a held folder's path once a folder above it is renamed") {
+        return;
+    }
     let now = moved.join("between").join("it's shown");
     wait_pane(&app, pane, |p| {
         p.location() == Some(&Location::from_path(&now))

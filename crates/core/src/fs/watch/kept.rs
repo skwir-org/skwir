@@ -68,6 +68,8 @@ pub(super) type Told = Arc<dyn Fn(&Path) + Send + Sync>;
 
 /// A watch, with what makes it again.
 struct Slot {
+    /// How the system watches its folder.
+    start: Start,
     dir: PathBuf,
     /// The volume it is on, by the path's text; `None` where none is
     /// known.
@@ -86,9 +88,9 @@ impl Slot {
     }
 
     /// Its folder watched as the system does, with a token of its own.
-    fn started(&self, start: Start) -> std::io::Result<Held> {
+    fn started(&self) -> std::io::Result<Held> {
         let own = self.cancel.child();
-        let live = start(&self.dir, self.window, &own, &self.deliver)?;
+        let live = (self.start)(&self.dir, self.window, &own, &self.deliver)?;
         Ok(Held { live, own })
     }
 }
@@ -162,7 +164,24 @@ impl Kept {
         cancel: &CancelToken,
         deliver: Deliver,
     ) -> std::io::Result<WatchHandle> {
+        self.watch_with(self.start, dir, window, cancel, deliver)
+    }
+
+    /// Watch `dir` as `start` does, kept as [`Kept::watch`] keeps a watch:
+    /// another kind of watch that holds its folder (Windows' of the
+    /// folders above one shown, `watch::watch_above`).
+    // Windows' alone has another kind.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub(super) fn watch_with(
+        self: &Arc<Self>,
+        start: Start,
+        dir: &Path,
+        window: Duration,
+        cancel: &CancelToken,
+        deliver: Deliver,
+    ) -> std::io::Result<WatchHandle> {
         let slot = Arc::new(Slot {
+            start,
             dir: dir.to_path_buf(),
             volume: (self.volume_of)(dir),
             window,
@@ -189,7 +208,7 @@ impl Kept {
             id,
         };
         if !waits {
-            match slot.started(self.start) {
+            match slot.started() {
                 Ok(watched) => *live = Some(watched),
                 Err(error) => {
                     // Its own lock let go of first: what unkeeps it takes it.
@@ -257,7 +276,7 @@ impl Kept {
             if live.is_some() || slot.cancel.is_cancelled() || self.letting_go(volume) {
                 continue;
             }
-            let changes = match slot.started(self.start) {
+            let changes = match slot.started() {
                 Ok(watched) => {
                     *live = Some(watched);
                     Changes {

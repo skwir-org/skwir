@@ -201,6 +201,57 @@ pub fn path_now(file: &File) -> Option<PathBuf> {
     }
 }
 
+/// Where the file numbered `ino` (an NTFS file's ID) on the volume `on` is
+/// on (any of its files held open) is now: opened by its number
+/// (`OpenFileById`), asked its final path ([`path_now`]), and closed at
+/// once, nothing of it held. NTFS keeps a map of its files' IDs; `ReFS`'s
+/// are folded into 64 bits ([`fold`]), and FAT keeps none: there no file
+/// is found, or another, which the caller tells apart by its identity.
+///
+/// # Errors
+/// Where no file of that number is, or the volume cannot open one by it.
+pub fn path_of(on: &File, ino: u64) -> io::Result<PathBuf> {
+    // kernel32's; windows-sys declares it behind its `Win32_Security`
+    // feature, for a pointer passed here as null.
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn OpenFileById(
+            volume: windows_sys::Win32::Foundation::HANDLE,
+            id: *const fs::FILE_ID_DESCRIPTOR,
+            access: u32,
+            share: u32,
+            security: *const std::ffi::c_void,
+            flags: u32,
+        ) -> windows_sys::Win32::Foundation::HANDLE;
+    }
+    let id = fs::FILE_ID_DESCRIPTOR {
+        dwSize: u32::try_from(size_of::<fs::FILE_ID_DESCRIPTOR>()).expect("a record's size"),
+        Type: fs::FileIdType,
+        Anonymous: fs::FILE_ID_DESCRIPTOR_0 {
+            FileId: i64::from_ne_bytes(ino.to_ne_bytes()),
+        },
+    };
+    // SAFETY: `on` is open while borrowed, `id` is the record the call
+    // reads, and no security record is given.
+    let handle = unsafe {
+        OpenFileById(
+            on.as_raw_handle(),
+            &raw const id,
+            fs::FILE_READ_ATTRIBUTES | fs::SYNCHRONIZE,
+            SHARE_ALL,
+            std::ptr::null(),
+            fs::FILE_FLAG_BACKUP_SEMANTICS,
+        )
+    };
+    if handle == INVALID_HANDLE_VALUE || handle.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: a handle the call opened, owned from here on, closed with
+    // the file.
+    let file = unsafe { <File as std::os::windows::io::FromRawHandle>::from_raw_handle(handle) };
+    path_now(&file).ok_or_else(|| io::ErrorKind::NotFound.into())
+}
+
 /// What [`delete_held`] did.
 pub enum Held {
     /// Deleted: its name is gone at once.

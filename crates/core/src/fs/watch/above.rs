@@ -1,0 +1,337 @@
+//! The folders above a folder shown, watched on Windows for the names of
+//! the folders they hold alone (`watch::watch_above`): what renames or
+//! moves away a folder on the way to the one shown. Each folder is read
+//! with `ReadDirectoryChangesW` for its folders' names
+//! (`FILE_NOTIFY_CHANGE_DIR_NAME`), so a folder above that holds many
+//! files changing (a home) tells nothing of them; notify's watcher reads
+//! every kind of change, with a thread a watcher. One completion port, and
+//! one thread, read them all. Each holds its folder open, as the folder's
+//! own watch does: it is kept by its volume (`kept`), let go of as a drive
+//! is to be removed (ADR-149, 16), and a folder held so can still be
+//! renamed (its handle shares deleting).
+
+// The system's calls, on handles and on a buffer the kernel writes while a
+// read is pending: each `unsafe` block says why it is sound, and nothing
+// unsafe leaves the module.
+#![allow(unsafe_code)]
+
+use std::cell::UnsafeCell;
+use std::ffi::OsString;
+use std::fs::{File, OpenOptions};
+use std::io;
+use std::os::windows::ffi::OsStringExt;
+use std::os::windows::fs::OpenOptionsExt;
+use std::os::windows::io::AsRawHandle;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+use windows_sys::Win32::Foundation::{
+    CloseHandle, ERROR_OPERATION_ABORTED, GetLastError, HANDLE, INVALID_HANDLE_VALUE,
+};
+use windows_sys::Win32::Storage::FileSystem as fs;
+use windows_sys::Win32::System::IO::{
+    CancelIoEx, CreateIoCompletionPort, GetQueuedCompletionStatus, OVERLAPPED,
+};
+use windows_sys::Win32::System::Threading::INFINITE;
+
+use super::kept::Live;
+use super::{Changes, Deliver};
+use crate::cancel::CancelToken;
+
+/// What the kernel writes of a read, aligned as its records are.
+#[repr(C, align(4))]
+struct Records([u8; 4096]);
+
+/// A folder watched, where the kernel writes what changed while a read is
+/// pending. Its read's `OVERLAPPED` first (`repr(C)`): the pointer the
+/// port hands back with a read is the watch's.
+#[repr(C)]
+struct Watch {
+    overlapped: UnsafeCell<OVERLAPPED>,
+    records: UnsafeCell<Records>,
+    folder: File,
+    deliver: Deliver,
+    cancel: CancelToken,
+    /// Let go of: read no more.
+    stopped: AtomicBool,
+    /// Dropped with the watch, after its folder's handle (fields drop in
+    /// order): what says the system let go of the folder (`Live::ended`).
+    _ends: crossbeam_channel::Sender<()>,
+}
+
+// SAFETY: `overlapped` and `records` are written by the kernel while a read
+// is pending alone, and read by the port's thread alone, after the read
+// came back and before it asks the next; nothing else touches them. The
+// rest is `Send` and `Sync`.
+unsafe impl Send for Watch {}
+// SAFETY: as above.
+unsafe impl Sync for Watch {}
+
+/// The completion port every watch's reads come back to, its thread
+/// started with it; kept for the program's life.
+struct Port(HANDLE);
+
+// SAFETY: a completion port's handle may be used from any thread.
+unsafe impl Send for Port {}
+// SAFETY: as above.
+unsafe impl Sync for Port {}
+
+fn port() -> io::Result<&'static Port> {
+    static PORT: OnceLock<Port> = OnceLock::new();
+    static STARTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    if let Some(port) = PORT.get() {
+        return Ok(port);
+    }
+    let _starting = STARTING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(port) = PORT.get() {
+        return Ok(port);
+    }
+    // SAFETY: no file given: a port of its own, read by one thread.
+    let handle =
+        unsafe { CreateIoCompletionPort(INVALID_HANDLE_VALUE, std::ptr::null_mut(), 0, 1) };
+    if handle.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    // A handle is no `Send`: its number is.
+    let number = handle as usize;
+    let started = std::thread::Builder::new()
+        .name("skwir-above".into())
+        .spawn(move || run(number as HANDLE));
+    if let Err(error) = started {
+        // SAFETY: the port opened above, which nothing else knows.
+        unsafe { CloseHandle(handle) };
+        return Err(error);
+    }
+    Ok(PORT.get_or_init(|| Port(handle)))
+}
+
+/// Watch the folder `dir` for the names of the folders it holds: told as
+/// `Changes::names`, those renamed from or removed; what the system lost
+/// (its records overflowed) as `Changes::rescan`; the folder read no more
+/// (gone, its drive removed) as `Changes::deleted`. Told at once, on the
+/// port's thread; nothing once `cancel` fires. A `kept::Start`.
+pub(super) fn start(
+    dir: &Path,
+    _window: Duration,
+    cancel: &CancelToken,
+    deliver: &Deliver,
+) -> io::Result<Live> {
+    let port = port()?;
+    let folder = OpenOptions::new()
+        .access_mode(fs::FILE_LIST_DIRECTORY)
+        .share_mode(fs::FILE_SHARE_READ | fs::FILE_SHARE_WRITE | fs::FILE_SHARE_DELETE)
+        .custom_flags(fs::FILE_FLAG_BACKUP_SEMANTICS | fs::FILE_FLAG_OVERLAPPED)
+        .open(dir)?;
+    // SAFETY: both handles are open; the folder's reads come back to the
+    // port for as long as it is open, each found by its `OVERLAPPED`.
+    if unsafe { CreateIoCompletionPort(folder.as_raw_handle(), port.0, 0, 0) }.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    let (ends, ended) = crossbeam_channel::bounded(0);
+    let watch = Arc::new(Watch {
+        overlapped: UnsafeCell::new(OVERLAPPED::default()),
+        records: UnsafeCell::new(Records([0; 4096])),
+        folder,
+        deliver: Arc::clone(deliver),
+        cancel: cancel.clone(),
+        stopped: AtomicBool::new(false),
+        _ends: ends,
+    });
+    read(&watch)?;
+    Ok(Live {
+        watch: Box::new(Stop(watch)),
+        ended,
+    })
+}
+
+/// Keeps a watch: dropped, its read is cancelled, and the watch goes, its
+/// folder closed, once the port's thread is handed the read back.
+struct Stop(Arc<Watch>);
+
+impl Drop for Stop {
+    fn drop(&mut self) {
+        self.0.stopped.store(true, Ordering::SeqCst);
+        // SAFETY: the folder's handle is open while the watch lives; a read
+        // that came back already, or none, is nothing to cancel.
+        unsafe { CancelIoEx(self.0.folder.as_raw_handle(), self.0.overlapped.get()) };
+    }
+}
+
+/// Ask the system what changes next in the folder, the watch lent to the
+/// read until the port hands it back.
+fn read(watch: &Arc<Watch>) -> io::Result<()> {
+    let lent = Arc::into_raw(Arc::clone(watch));
+    let length = u32::try_from(size_of::<Records>()).expect("a small buffer");
+    // SAFETY: no read is pending (the first, or the last came back), so
+    // nothing else writes the `OVERLAPPED` or the records; the folder's
+    // handle is open while the watch lives, which the read holds (`lent`)
+    // until it comes back; the length is the records'.
+    let asked = unsafe {
+        *watch.overlapped.get() = OVERLAPPED::default();
+        fs::ReadDirectoryChangesW(
+            watch.folder.as_raw_handle(),
+            watch.records.get().cast(),
+            length,
+            0,
+            fs::FILE_NOTIFY_CHANGE_DIR_NAME,
+            std::ptr::null_mut(),
+            watch.overlapped.get(),
+            None,
+        )
+    };
+    if asked == 0 {
+        let error = io::Error::last_os_error();
+        // SAFETY: no read was asked: what was lent to it comes back here.
+        drop(unsafe { Arc::from_raw(lent) });
+        return Err(error);
+    }
+    // Let go of as it was asked: cancelled here, as what let go of it may
+    // have cancelled before.
+    if watch.stopped.load(Ordering::SeqCst) {
+        // SAFETY: the folder's handle is open while the watch lives.
+        unsafe { CancelIoEx(watch.folder.as_raw_handle(), watch.overlapped.get()) };
+    }
+    Ok(())
+}
+
+/// The port's thread: each read handed back is told, and asked again.
+fn run(port: HANDLE) {
+    loop {
+        let mut bytes = 0u32;
+        let mut key = 0usize;
+        let mut overlapped: *mut OVERLAPPED = std::ptr::null_mut();
+        // SAFETY: the port is open for the program's life, and what the
+        // call fills is this frame's.
+        let ok = unsafe {
+            GetQueuedCompletionStatus(
+                port,
+                &raw mut bytes,
+                &raw mut key,
+                &raw mut overlapped,
+                INFINITE,
+            )
+        };
+        if overlapped.is_null() {
+            // No read came back: the port failed, which it does not while
+            // open.
+            continue;
+        }
+        // SAFETY: as `ok` says.
+        let error = if ok == 0 {
+            unsafe { GetLastError() }
+        } else {
+            0
+        };
+        // SAFETY: each read is asked with a watch lent to it (`read`), its
+        // `OVERLAPPED` first: the read handed back gives it back.
+        let watch = unsafe { Arc::from_raw(overlapped.cast_const().cast::<Watch>()) };
+        came_back(&watch, error, bytes);
+    }
+}
+
+/// What a read handed back says, and the next asked, unless the watch was
+/// let go of.
+fn came_back(watch: &Arc<Watch>, error: u32, bytes: u32) {
+    if error == ERROR_OPERATION_ABORTED || watch.stopped.load(Ordering::SeqCst) {
+        return;
+    }
+    let changes = if error != 0 || bytes == 0 {
+        // What changed was lost (the records overflowed), or the read
+        // failed: what may have moved is asked.
+        Changes {
+            rescan: true,
+            ..Changes::default()
+        }
+    } else {
+        // SAFETY: the read came back: the kernel wrote `bytes` of records,
+        // and writes none until the next read, asked below.
+        let records = unsafe { &(*watch.records.get()).0 };
+        let told = usize::try_from(bytes).map_or(records.len(), |bytes| bytes.min(records.len()));
+        gone_from(records.get(..told).unwrap_or_default())
+    };
+    if (changes.rescan || !changes.names.is_empty()) && !watch.cancel.is_cancelled() {
+        (watch.deliver)(changes);
+    }
+    if read(watch).is_err() && !watch.cancel.is_cancelled() {
+        (watch.deliver)(Changes {
+            deleted: true,
+            ..Changes::default()
+        });
+    }
+}
+
+/// The names of the folders the records say renamed from, or removed
+/// (`FILE_NOTIFY_INFORMATION`, one after another).
+fn gone_from(records: &[u8]) -> Changes {
+    let mut changes = Changes::default();
+    let mut at = 0usize;
+    while let Some(head) = records.get(at..at + 12) {
+        let word = |i: usize| {
+            u32::from_ne_bytes(
+                head.get(i..i + 4)
+                    .and_then(|w| w.try_into().ok())
+                    .unwrap_or_default(),
+            )
+        };
+        let (next, action, length) = (word(0), word(4), word(8));
+        let name = usize::try_from(length)
+            .ok()
+            .and_then(|length| records.get(at + 12..at + 12 + length));
+        if let Some(name) = name
+            && matches!(
+                action,
+                fs::FILE_ACTION_REMOVED | fs::FILE_ACTION_RENAMED_OLD_NAME
+            )
+        {
+            let (units, _) = name.as_chunks::<2>();
+            let wide: Vec<u16> = units.iter().map(|&unit| u16::from_ne_bytes(unit)).collect();
+            changes.names.insert(OsString::from_wide(&wide));
+        }
+        match usize::try_from(next) {
+            Ok(next) if next > 0 => at += next,
+            _ => break,
+        }
+    }
+    changes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The records a read gives: what went, by its name, renamed from or
+    /// removed; what came, not.
+    #[test]
+    fn the_names_gone_are_read_from_the_records() {
+        let record = |action: u32, name: &str, last: bool| {
+            let wide: Vec<u8> = name.encode_utf16().flat_map(u16::to_ne_bytes).collect();
+            let mut size = 12 + wide.len();
+            size += (4 - size % 4) % 4;
+            let mut bytes = Vec::new();
+            let next = if last {
+                0
+            } else {
+                u32::try_from(size).unwrap()
+            };
+            bytes.extend(next.to_ne_bytes());
+            bytes.extend(action.to_ne_bytes());
+            bytes.extend(u32::try_from(wide.len()).unwrap().to_ne_bytes());
+            bytes.extend(&wide);
+            bytes.resize(size, 0);
+            bytes
+        };
+        let mut records = record(fs::FILE_ACTION_RENAMED_OLD_NAME, "it's above, été", false);
+        records.extend(record(fs::FILE_ACTION_RENAMED_NEW_NAME, "renamed", false));
+        records.extend(record(fs::FILE_ACTION_ADDED, "new", false));
+        records.extend(record(fs::FILE_ACTION_REMOVED, "gone", true));
+        let gone = gone_from(&records);
+        let mut names: Vec<_> = gone.names.into_iter().collect();
+        names.sort();
+        assert_eq!(names, ["gone", "it's above, été"]);
+        assert!(gone_from(&records[..20]).names.is_empty(), "cut short");
+    }
+}

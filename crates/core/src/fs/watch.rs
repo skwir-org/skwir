@@ -132,9 +132,14 @@ pub fn watch(
 /// Linux watches each with inotify, an instance of their own (`imp`): a
 /// folder both shown and above another keeps both watches, and one above
 /// alone wakes nothing for what it holds; watches hold nothing (an unmount
-/// ends them). Elsewhere it watches nothing yet: a Mac's watch of the
-/// folder itself (`FSEvents`, its root) tells a folder above it moved;
-/// Windows' does not (`docs/PORTING.md`).
+/// ends them). Windows sees a folder's move in the folder holding it: each
+/// folder above the one holding `dir` (watched for `dir`'s own name
+/// already, `holding`), the drive's root too, is watched for the name of
+/// the folder below it on the way, by a watcher of Skwir's own that reads
+/// folders' names alone (`above`); each holds its folder, kept by its
+/// volume as the folder's own watch is, let go of as a drive is to be
+/// removed ([`let_go_on`]). A Mac watches nothing more: its watch of the
+/// folder itself (`FSEvents`, its root) tells a folder above it moved.
 ///
 /// # Errors
 /// When no watch can be made (Linux: the system gave no instance).
@@ -149,7 +154,12 @@ pub fn watch_above(
         let deliver: Deliver = Arc::new(deliver);
         imp::watch_above(dir, window, cancel, &deliver)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        let deliver: Deliver = Arc::new(deliver);
+        Ok(imp::watch_above(dir, window, cancel, &deliver))
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         let _ = (dir, window, cancel, deliver);
         Ok(WatchHandle {
@@ -162,6 +172,10 @@ pub fn watch_above(
 // the system's own elsewhere than Linux; compiled on Linux for its tests.
 #[cfg(any(not(target_os = "linux"), test))]
 mod kept;
+
+// Windows' watch of the folders above a folder (`watch_above`).
+#[cfg(windows)]
+mod above;
 
 /// Let go of every folder watch on `volume` (a drive's root, as
 /// `reach::volume_of` names it), waiting at most `at_most` until the
@@ -926,6 +940,48 @@ mod imp {
         kept().watch(dir, window, cancel, deliver)
     }
 
+    /// Watch each folder above the one holding `dir`, the drive's root
+    /// too, for the name of the folder below it on the way going (renamed,
+    /// moved elsewhere, removed), told as `dir` moved (`super::watch_above`);
+    /// as that one's, what the watch lost, and its folder read no more
+    /// (where `dir` is is asked). One that cannot be watched (not readable)
+    /// is left out, those above it still watched.
+    #[cfg(windows)]
+    pub fn watch_above(
+        dir: &Path,
+        window: Duration,
+        cancel: &CancelToken,
+        deliver: &Deliver,
+    ) -> WatchHandle {
+        let watches: Vec<WatchHandle> = dir
+            .ancestors()
+            .skip(1)
+            .zip(dir.ancestors().skip(2))
+            .filter_map(|(below, folder)| {
+                let name = below.file_name()?.to_os_string();
+                let deliver = Arc::clone(deliver);
+                let told: Deliver = Arc::new(move |c: Changes| {
+                    let going = c
+                        .names
+                        .iter()
+                        .any(|told| super::holding::same_name(told, &name));
+                    if going || c.rescan || c.deleted || c.moved {
+                        deliver(Changes {
+                            moved: true,
+                            ..Changes::default()
+                        });
+                    }
+                });
+                kept()
+                    .watch_with(super::above::start, folder, window, cancel, told)
+                    .ok()
+            })
+            .collect();
+        WatchHandle {
+            _inner: Box::new(watches),
+        }
+    }
+
     /// Watch `dir` as notify does. Its thread that coalesces what is told
     /// ends once notify let go of what it tells to, which its Windows
     /// watcher does once it closed the folder's handle (its own thread
@@ -1469,7 +1525,7 @@ mod holding {
     /// NTFS's table of capitals compares names, near enough: each letter by
     /// its capital where it has one alone (`ß` is no `SS`). A name that is
     /// no Unicode (a lone surrogate) by its ASCII letters alone.
-    fn same_name(a: &OsStr, b: &OsStr) -> bool {
+    pub(super) fn same_name(a: &OsStr, b: &OsStr) -> bool {
         let capital = |c: char| {
             let mut up = c.to_uppercase();
             match (up.next(), up.next()) {
@@ -1633,6 +1689,61 @@ impl Settled {
     pub fn unwatch(&mut self, path: &Path) {
         use notify::Watcher as _;
         let _ = self.watcher.unwatch(path);
+    }
+}
+
+/// Windows' watch of the folders above a folder (`watch_above`), under
+/// Wine too.
+#[cfg(all(test, windows))]
+mod above_tests {
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    fn told_moved(rx: &mpsc::Receiver<Changes>, within: Duration) -> bool {
+        let deadline = Instant::now() + within;
+        while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+            match rx.recv_timeout(left) {
+                Ok(c) if c.moved => return true,
+                Ok(_) => {}
+                Err(_) => return false,
+            }
+        }
+        false
+    }
+
+    /// A folder above the one holding the folder watched, renamed or moved
+    /// away, is told as that folder moved; a folder made or removed beside
+    /// one on the way is not. Let go of with its volume, nothing is told;
+    /// watched again, it is told to ask where the folder is.
+    #[test]
+    fn a_folder_above_moved_is_told_to_the_folder_below() {
+        let root = tempfile::tempdir().unwrap();
+        let above = root.path().join("it's above, été");
+        let shown = above.join("between").join("shown");
+        std::fs::create_dir_all(&shown).unwrap();
+        let (tx, rx) = mpsc::channel();
+        let tx = parking_lot::Mutex::new(tx);
+        let _watch = watch_above(&shown, Duration::ZERO, &CancelToken::new(), move |c| {
+            let _ = tx.lock().send(c);
+        })
+        .unwrap();
+
+        std::fs::create_dir(root.path().join("beside")).unwrap();
+        std::fs::remove_dir(root.path().join("beside")).unwrap();
+        assert!(!told_moved(&rx, Duration::from_millis(500)), "beside");
+
+        let renamed = root.path().join("renamed");
+        std::fs::rename(&above, &renamed).unwrap();
+        assert!(told_moved(&rx, Duration::from_secs(5)), "renamed");
+
+        let volume = crate::fs::reach::volume_of(root.path()).expect("a volume");
+        assert!(let_go_on(&volume, Duration::from_secs(5)), "let go of");
+        std::fs::rename(&renamed, &above).unwrap();
+        assert!(!told_moved(&rx, Duration::from_millis(500)), "let go of");
+        watch_again_on(&volume);
+        assert!(told_moved(&rx, Duration::from_secs(5)), "watched again");
     }
 }
 
