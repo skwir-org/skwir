@@ -187,7 +187,21 @@ fn main() -> anyhow::Result<()> {
         let (named, read) = std::sync::mpsc::sync_channel(1);
         std::thread::Builder::new()
             .name("skwir-folder-names".into())
-            .spawn(move || named.send(skwir_platform::folder_names::read()).ok())
+            .spawn(move || {
+                let began = Instant::now();
+                let answer = skwir_platform::folder_names::read();
+                let took = began.elapsed();
+                // How long it took, for a report of names on disk: past the
+                // wait, or not waited for (the setting off).
+                if named.send(answer).is_ok() {
+                    tracing::debug!(?took, "read the names the system shows folders by");
+                } else {
+                    tracing::info!(
+                        ?took,
+                        "read the names the system shows folders by once the start no longer waited"
+                    );
+                }
+            })
             .ok()
             .map(|_| read)
     };
@@ -203,6 +217,7 @@ fn main() -> anyhow::Result<()> {
             skwir_core::folder_names::install(named);
         } else {
             tracing::warn!(
+                wait = ?FOLDER_NAMES_WAIT,
                 "the names the system shows folders by were not read in time: names on disk this run"
             );
         }
@@ -261,8 +276,6 @@ fn main() -> anyhow::Result<()> {
     ran
 }
 
-/// The system's languages and Skwir's catalogs, before anything says a
-/// word (ADR-139, 6, G).
 /// How long the start waits for the names the system shows folders by
 /// (ADR-139, 16): a few known folders on this machine, asked while the core
 /// starts, which a disk spinning up or a shell extension that hangs may
@@ -270,6 +283,8 @@ fn main() -> anyhow::Result<()> {
 #[cfg(any(windows, target_os = "macos"))]
 const FOLDER_NAMES_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
 
+/// The system's languages and Skwir's catalogs, before anything says a
+/// word (ADR-139, 6, G).
 fn speak() {
     skwir_core::locale::set_system(skwir_platform::locale::languages());
     {
