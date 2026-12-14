@@ -4101,6 +4101,7 @@ dependencies = [
  "smallvec",
  "smol",
  "strum",
+ "unicode-script",
  "url",
  "uuid",
  "wayland-backend",

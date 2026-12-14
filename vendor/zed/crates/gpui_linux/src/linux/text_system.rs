@@ -7,12 +7,14 @@ use fontconfig_sys::{
 use gpui_wgpu::FontIndex;
 use parking_lot::Mutex;
 use std::{
+    collections::{HashMap, HashSet},
     ffi::{CStr, CString, OsStr, c_char},
     os::unix::ffi::OsStrExt as _,
     path::PathBuf,
     ptr,
     sync::Arc,
 };
+use unicode_script::{Script, UnicodeScript as _};
 
 /// The text system, reading the system's fonts as fontconfig's index names
 /// them, as they are needed. Without fontconfig, or where its index lists
@@ -27,26 +29,60 @@ pub(crate) fn text_system(system_font_fallback: &str) -> CosmicTextSystem {
 /// Fontconfig's index of the system's fonts, the one GTK's and Qt's
 /// applications ask: a font found without opening its file, from the
 /// caches fontconfig keeps for each folder of fonts. Its library is opened
-/// as gpui starts (`dlopen`), so gpui runs where it is not installed.
+/// as gpui starts (`dlopen`), so gpui runs where it is not installed. Its
+/// configuration is fontconfig's of the process, loaded once by whichever
+/// part of the application asks first, and shared with the others.
 pub(crate) struct Fontconfig {
     fc: &'static Fc,
     config: Mutex<Config>,
 }
 
-/// Fontconfig's configuration, the fonts it lists with it.
-struct Config(*mut FcConfig);
+/// Fontconfig's configuration, the fonts it lists with it, and what was
+/// worked out of them for the languages characters were asked in.
+struct Config {
+    config: *mut FcConfig,
+    /// The fonts ranked for each language asked, sorted the first time.
+    ranked: HashMap<CString, Ranked>,
+    /// The scripts each language asked writes, as fontconfig's
+    /// orthographies say; `None` for a language they do not know.
+    writes: HashMap<CString, Option<HashSet<Script>>>,
+}
 
-// SAFETY: fontconfig's configuration is used under `Fontconfig::config`'s
-// lock alone, and fontconfig keeps no state of a thread's.
+// SAFETY: the sets sorted of the configuration's fonts are used under
+// `Fontconfig::config`'s lock alone. The configuration is the process's,
+// which other parts of the application may ask at once: fontconfig's calls
+// on one are safe from several threads since its 2.10.91 (Pango sorts on
+// it from a pool of threads), and it keeps no state of a thread's.
 unsafe impl Send for Config {}
 
 impl Drop for Config {
     fn drop(&mut self) {
         if let Ok(fc) = LIB_RESULT.as_ref() {
-            // SAFETY: made by fontconfig, destroyed once.
-            unsafe { (fc.FcConfigDestroy)(self.0) };
+            for ranked in self.ranked.values() {
+                if !ranked.set.is_null() {
+                    // SAFETY: a set fontconfig sorted, freed once, before the
+                    // configuration its fonts are of.
+                    unsafe { (fc.FcFontSetDestroy)(ranked.set) };
+                }
+            }
+            // SAFETY: a reference of this index's, let go of once.
+            unsafe { (fc.FcConfigDestroy)(self.config) };
         }
     }
+}
+
+/// The fonts in a format fontdb reads as fontconfig ranks them for a
+/// language, as Pango ranks a font description's: sorted once, the user's
+/// preferred families first, those that add nothing to what the ones
+/// before draw left out. The font for a character is then the first that
+/// draws it, found without sorting again: a sort scores every font of the
+/// system, milliseconds each, where a character none draws would be sorted
+/// for every time it is asked.
+struct Ranked {
+    /// The sorted set, which holds its fonts; null where none was sorted.
+    set: *mut FcFontSet,
+    /// Its fonts in rank order, each with the characters it draws.
+    fonts: Vec<(*mut FcPattern, *mut FcCharSet)>,
 }
 
 /// The formats fontdb reads: TrueType and OpenType (CFF), collections
@@ -59,20 +95,37 @@ impl Fontconfig {
     /// lists a font.
     pub(crate) fn new() -> Option<Self> {
         let fc = LIB_RESULT.as_ref().ok()?;
-        // SAFETY: fontconfig's own setup; a null configuration is checked.
-        let config = unsafe { (fc.FcInitLoadConfigAndFonts)() };
+        // SAFETY: fontconfig's configuration of the process, loaded the
+        // first time it is asked (its configuration files and the caches of
+        // its folders of fonts), a reference of the index's own taken; a
+        // null one is checked.
+        let config = unsafe {
+            if (fc.FcInit)() == 0 {
+                return None;
+            }
+            let config = (fc.FcConfigGetCurrent)();
+            if config.is_null() {
+                return None;
+            }
+            (fc.FcConfigReference)(config)
+        };
         Self::listing(fc, config)
     }
 
-    /// The index of `config`, where it lists a font.
+    /// The index of `config`, a reference handed to it, where it lists a
+    /// font.
     fn listing(fc: &'static Fc, config: *mut FcConfig) -> Option<Self> {
         if config.is_null() {
             return None;
         }
-        let config = Config(config);
+        let config = Config {
+            config,
+            ranked: HashMap::new(),
+            writes: HashMap::new(),
+        };
         // SAFETY: the configuration's own set, not to be freed, read while
         // the configuration lives.
-        let fonts: *mut FcFontSet = unsafe { (fc.FcConfigGetFonts)(config.0, FcSetSystem) };
+        let fonts: *mut FcFontSet = unsafe { (fc.FcConfigGetFonts)(config.config, FcSetSystem) };
         if fonts.is_null() || unsafe { (*fonts).nfont } == 0 {
             return None;
         }
@@ -106,7 +159,7 @@ impl Fontconfig {
                 for object in objects {
                     (fc.FcObjectSetAdd)(set, object.as_ptr());
                 }
-                let fonts = (fc.FcFontList)(config.0, pattern, set);
+                let fonts = (fc.FcFontList)(config.config, pattern, set);
                 found.extend(
                     patterns(fonts)
                         .filter(|&font| readable(fc, font))
@@ -125,45 +178,113 @@ impl Fontconfig {
         }
         found
     }
+}
 
-    /// The fonts fontconfig ranks for `character` in `language`, as Pango
-    /// asks: the user's preferred families first (`sans-serif`), those that
-    /// add nothing to what the ones before draw left out. Null where none.
+impl Config {
+    /// The fonts ranked for `language`, sorted the first time it is asked.
+    fn ranked(&mut self, fc: &Fc, language: &CStr) -> &Ranked {
+        if !self.ranked.contains_key(language) {
+            // SAFETY: this configuration's, under its lock.
+            let ranked = unsafe { self.rank(fc, language) };
+            self.ranked.insert(language.to_owned(), ranked);
+        }
+        &self.ranked[language]
+    }
+
+    /// The fonts in a format fontdb reads, sorted for `language` as Pango
+    /// sorts what it asks (`pango_fc_patterns_get_font_pattern`): the
+    /// configuration's substitutions, the user's preferred families, the
+    /// defaults, no character asked; those that add nothing to what the
+    /// ones before draw left out.
     ///
     /// # Safety
-    /// `config` is this index's, held locked until the set is freed.
-    unsafe fn sorted(
-        &self,
-        config: &Config,
-        character: char,
-        language: Option<&CStr>,
-    ) -> *mut FcFontSet {
-        let fc = self.fc;
-        // SAFETY: the pattern and character set made here are freed here;
-        // the pattern holds its own reference to the set.
+    /// Called under the configuration's lock.
+    unsafe fn rank(&self, fc: &Fc, language: &CStr) -> Ranked {
+        let mut ranked = Ranked {
+            set: ptr::null_mut(),
+            fonts: Vec::new(),
+        };
+        // SAFETY: the set of the fonts read, its references to them and
+        // the pattern are made and freed here; the set sorted holds its own
+        // references, and is the ranking's to free.
         unsafe {
+            let all = (fc.FcConfigGetFonts)(self.config, FcSetSystem);
+            let mut read = (fc.FcFontSetCreate)();
             let pattern = (fc.FcPatternCreate)();
-            let characters = (fc.FcCharSetCreate)();
-            let mut fonts = ptr::null_mut();
-            if !pattern.is_null() && !characters.is_null() {
-                (fc.FcCharSetAddChar)(characters, u32::from(character));
-                (fc.FcPatternAddCharSet)(pattern, FC_CHARSET.as_ptr(), characters);
-                if let Some(language) = language {
+            if !read.is_null() && !pattern.is_null() {
+                for font in patterns(all).filter(|&font| readable(fc, font)) {
+                    (fc.FcPatternReference)(font);
+                    if (fc.FcFontSetAdd)(read, font) == 0 {
+                        (fc.FcPatternDestroy)(font);
+                    }
+                }
+                if !language.is_empty() {
                     (fc.FcPatternAddString)(pattern, FC_LANG.as_ptr(), language.as_ptr().cast());
                 }
-                (fc.FcConfigSubstitute)(config.0, pattern, FcMatchPattern);
+                (fc.FcConfigSubstitute)(self.config, pattern, FcMatchPattern);
                 (fc.FcDefaultSubstitute)(pattern);
                 let mut result = FcResultMatch;
-                fonts = (fc.FcFontSort)(config.0, pattern, 1, ptr::null_mut(), &mut result);
-            }
-            if !characters.is_null() {
-                (fc.FcCharSetDestroy)(characters);
+                ranked.set = (fc.FcFontSetSort)(
+                    self.config,
+                    &mut read,
+                    1,
+                    pattern,
+                    1,
+                    ptr::null_mut(),
+                    &mut result,
+                );
             }
             if !pattern.is_null() {
                 (fc.FcPatternDestroy)(pattern);
             }
-            fonts
+            if !read.is_null() {
+                (fc.FcFontSetDestroy)(read);
+            }
+            ranked.fonts = patterns(ranked.set)
+                .filter_map(|font| Some((font, characters(fc, font)?)))
+                .collect();
         }
+        ranked
+    }
+
+    /// The language `character` is asked in, as Pango derives a run's
+    /// (`compute_derived_language`): `language` where it writes the
+    /// character's script, or where the character is of every script
+    /// (digits, punctuation, marks) or of none known; else the script's
+    /// own (Arabic's `ar`, Hangul's `ko`); else `xx`, which no font says
+    /// it draws, so that no language weighs (an empty one would be taken
+    /// as the locale's).
+    fn asked_in<'a>(&mut self, fc: &Fc, character: char, language: &'a CStr) -> &'a CStr {
+        let script = character.script();
+        if matches!(script, Script::Common | Script::Inherited | Script::Unknown) {
+            return language;
+        }
+        if !language.is_empty() {
+            let writes = self
+                .writes
+                .entry(language.to_owned())
+                // SAFETY: fontconfig's own table, read here.
+                .or_insert_with(|| unsafe { scripts_of(fc, language) });
+            if writes
+                .as_ref()
+                .is_none_or(|scripts| scripts.contains(&script))
+            {
+                return language;
+            }
+        }
+        sample_language(script).unwrap_or(c"xx")
+    }
+}
+
+impl Ranked {
+    /// The file of the first font that draws `character`.
+    fn file_drawing(&self, fc: &Fc, character: char) -> Option<PathBuf> {
+        let (font, _) = self.fonts.iter().find(|&&(_, characters)| {
+            // SAFETY: a character set of a font the sorted set holds.
+            unsafe { (fc.FcCharSetHasChar)(characters, u32::from(character)) != 0 }
+        })?;
+        // SAFETY: as above.
+        unsafe { file(fc, *font) }
     }
 }
 
@@ -194,44 +315,17 @@ impl FontIndex for Fontconfig {
 
     fn covering(&self, characters: &[char], language: &str) -> Vec<PathBuf> {
         let fc = self.fc;
-        let language = CString::new(language)
-            .ok()
-            .filter(|language| !language.is_empty());
-        let config = self.config.lock();
-        // The sets sorted, kept until every character is answered: a font
-        // found for one is tried first for the next.
-        let mut sets = Vec::new();
-        let mut found: Vec<*mut FcPattern> = Vec::new();
+        let language = CString::new(language).unwrap_or_default();
+        let mut config = self.config.lock();
         let mut files = Vec::new();
+        let mut named = HashSet::new();
         for &character in characters {
-            // SAFETY: the patterns found belong to sets freed below.
-            if found
-                .iter()
-                .any(|&font| unsafe { draws(fc, font, character) })
+            let asked = config.asked_in(fc, character, &language);
+            if let Some(file) = config.ranked(fc, asked).file_drawing(fc, character)
+                && named.insert(file.clone())
             {
-                continue;
+                files.push(file);
             }
-            // SAFETY: under the configuration's lock, held to the end.
-            let fonts = unsafe { self.sorted(&config, character, language.as_deref()) };
-            if fonts.is_null() {
-                continue;
-            }
-            sets.push(fonts);
-            // SAFETY: the patterns of a set kept until the end.
-            let drawing = unsafe { patterns(fonts) }
-                .find(|&font| unsafe { readable(fc, font) && draws(fc, font, character) });
-            if let Some(font) = drawing
-                // SAFETY: as above.
-                && let Some(path) = unsafe { file(fc, font) }
-            {
-                found.push(font);
-                files.push(path);
-            }
-        }
-        for fonts in sets {
-            // SAFETY: each set sorted above, freed once, nothing read of it
-            // after.
-            unsafe { (fc.FcFontSetDestroy)(fonts) };
         }
         files
     }
@@ -286,38 +380,119 @@ unsafe fn readable(fc: &Fc, font: *mut FcPattern) -> bool {
     unsafe { string(fc, font, FC_FONTFORMAT) }.is_some_and(|format| READ.contains(&format))
 }
 
-/// Whether `font`'s characters include `character`.
+/// The characters `font` draws, its own set.
 ///
 /// # Safety
-/// `font` is a pattern of a set that lives through the call.
-unsafe fn draws(fc: &Fc, font: *mut FcPattern, character: char) -> bool {
+/// `font` is a pattern of a set that outlives the character set.
+unsafe fn characters(fc: &Fc, font: *mut FcPattern) -> Option<*mut FcCharSet> {
     let mut characters: *mut FcCharSet = ptr::null_mut();
     // SAFETY: as the caller says; the set read is the pattern's own.
-    unsafe {
-        (fc.FcPatternGetCharSet)(font, FC_CHARSET.as_ptr(), 0, &mut characters) == FcResultMatch
-            && !characters.is_null()
-            && (fc.FcCharSetHasChar)(characters, u32::from(character)) != 0
+    let found = unsafe { (fc.FcPatternGetCharSet)(font, FC_CHARSET.as_ptr(), 0, &mut characters) };
+    (found == FcResultMatch && !characters.is_null()).then_some(characters)
+}
+
+/// The scripts `language` is written in, as fontconfig's orthography of it
+/// holds them; `None` where fontconfig knows no such language.
+///
+/// # Safety
+/// Fontconfig's library, opened.
+unsafe fn scripts_of(fc: &Fc, language: &CStr) -> Option<HashSet<Script>> {
+    // SAFETY: fontconfig's own table, not to be freed.
+    let orthography = unsafe { (fc.FcLangGetCharSet)(language.as_ptr().cast()) };
+    if orthography.is_null() {
+        return None;
     }
+    let mut scripts = HashSet::new();
+    let mut page = [0u32; FC_CHARSET_MAP_SIZE as usize];
+    let mut next = 0;
+    // SAFETY: a page of the set at a time, as fontconfig walks one.
+    let mut base = unsafe { (fc.FcCharSetFirstPage)(orthography, page.as_mut_ptr(), &mut next) };
+    while base != FC_CHARSET_DONE {
+        for (word, bits) in (0..).zip(page) {
+            for bit in (0..32).filter(|bit| bits & (1 << bit) != 0) {
+                if let Some(character) = char::from_u32(base + word * 32 + bit) {
+                    scripts.insert(character.script());
+                }
+            }
+        }
+        // SAFETY: as above.
+        base = unsafe { (fc.FcCharSetNextPage)(orthography, page.as_mut_ptr(), &mut next) };
+    }
+    Some(scripts)
+}
+
+/// A language written in `script`, as Pango names one
+/// (`pango_script_get_sample_language`); none for a script no language
+/// stands for (Han, which Chinese, Japanese and Korean share).
+fn sample_language(script: Script) -> Option<&'static CStr> {
+    Some(match script {
+        Script::Arabic => c"ar",
+        Script::Armenian => c"hy",
+        Script::Bengali => c"bn",
+        Script::Cherokee => c"chr",
+        Script::Coptic => c"cop",
+        Script::Cyrillic => c"ru",
+        Script::Devanagari => c"hi",
+        Script::Ethiopic => c"am",
+        Script::Georgian => c"ka",
+        Script::Greek => c"el",
+        Script::Gujarati => c"gu",
+        Script::Gurmukhi => c"pa",
+        Script::Hangul => c"ko",
+        Script::Hebrew => c"he",
+        Script::Hiragana | Script::Katakana => c"ja",
+        Script::Kannada => c"kn",
+        Script::Khmer => c"km",
+        Script::Lao => c"lo",
+        Script::Latin => c"en",
+        Script::Malayalam => c"ml",
+        Script::Mongolian => c"mn",
+        Script::Myanmar => c"my",
+        Script::Oriya => c"or",
+        Script::Sinhala => c"si",
+        Script::Syriac => c"syr",
+        Script::Tamil => c"ta",
+        Script::Telugu => c"te",
+        Script::Thaana => c"dv",
+        Script::Thai => c"th",
+        Script::Tibetan => c"bo",
+        Script::Canadian_Aboriginal => c"iu",
+        Script::Tagalog => c"tl",
+        Script::Hanunoo => c"hnn",
+        Script::Buhid => c"bku",
+        Script::Tagbanwa => c"tbw",
+        Script::Osmanya => c"so",
+        Script::Ugaritic => c"uga",
+        Script::Buginese => c"bug",
+        Script::Syloti_Nagri => c"syl",
+        Script::Old_Persian => c"peo",
+        Script::Nko => c"nqo",
+        _ => return None,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Fontconfig's index of a folder of two families, as it indexes the
-    /// system's: every family listed, a family's files, the font drawing a
-    /// character the other lacks, nothing for one none draws.
-    #[test]
-    fn fontconfig_lists_families_and_files_and_a_character_s_font() {
+    /// Fontconfig's index of a folder of Zed's two families, Lilex and IBM
+    /// Plex Sans, as it indexes the system's; `None` where fontconfig's
+    /// library does not open. The folder it caches in is the caller's to
+    /// remove.
+    fn two_families() -> Option<(Fontconfig, PathBuf, PathBuf)> {
         let Ok(fc) = LIB_RESULT.as_ref() else {
             eprintln!("no fontconfig to open: nothing to check");
-            return;
+            return None;
         };
         let fonts = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../assets/fonts")
             .canonicalize()
             .unwrap();
-        let cache = std::env::temp_dir().join(format!("gpui-fontconfig-{}", std::process::id()));
+        let cache = std::env::temp_dir().join(format!(
+            "gpui-fontconfig-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
         std::fs::create_dir_all(&cache).unwrap();
         let conf = cache.join("fonts.conf");
         std::fs::write(
@@ -341,6 +516,17 @@ mod tests {
             config
         };
         let index = Fontconfig::listing(fc, config).expect("the folder's fonts listed");
+        Some((index, fonts, cache))
+    }
+
+    /// Fontconfig's index of a folder of two families, as it indexes the
+    /// system's: every family listed, a family's files, the font drawing a
+    /// character the other lacks, nothing for one none draws.
+    #[test]
+    fn fontconfig_lists_families_and_files_and_a_character_s_font() {
+        let Some((index, fonts, cache)) = two_families() else {
+            return;
+        };
 
         let families = index.families();
         assert!(
@@ -369,6 +555,90 @@ mod tests {
         assert!(covering[0].starts_with(fonts.join("lilex")), "{covering:?}");
         assert!(index.covering(&['\u{10fffd}'], "en").is_empty());
 
+        drop(index);
+        std::fs::remove_dir_all(&cache).ok();
+    }
+
+    /// However many characters are asked, the fonts are sorted once for
+    /// each language they are asked in, not once a character: ten thousand
+    /// characters no font draws (a sort scores every font of the system,
+    /// milliseconds each where thousands are installed), the box drawing
+    /// ones Lilex draws, a letter and a digit, asked in French, sort once;
+    /// the Greek and Han ones, scripts French is not written in, are asked
+    /// in Greek and in no language.
+    #[test]
+    fn fontconfig_lists_the_fonts_of_a_language_once() {
+        let Some((index, fonts, cache)) = two_families() else {
+            return;
+        };
+        let unseen: Vec<char> = (0xf0000..0xf2710).filter_map(char::from_u32).collect();
+        assert_eq!(unseen.len(), 10_000);
+        assert!(index.covering(&unseen, "fr-FR").is_empty());
+        let covering = index.covering(&['\u{2500}', '\u{2502}'], "fr-FR");
+        assert_eq!(covering.len(), 1, "{covering:?}");
+        assert!(covering[0].starts_with(fonts.join("lilex")), "{covering:?}");
+        assert!(!index.covering(&['a', '1'], "fr-FR").is_empty());
+        let languages = |index: &Fontconfig| {
+            let mut ranked: Vec<CString> = index.config.lock().ranked.keys().cloned().collect();
+            ranked.sort();
+            ranked
+        };
+        assert_eq!(languages(&index), [c"fr-FR"]);
+
+        index.covering(&['\u{3b1}', '\u{6f22}', '\u{3b2}'], "fr-FR");
+        assert_eq!(languages(&index), [c"el", c"fr-FR", c"xx"]);
+
+        drop(index);
+        std::fs::remove_dir_all(&cache).ok();
+    }
+
+    /// Two indexes of the system's fonts, as the window's and the
+    /// application's own are, hold one configuration: fontconfig's of the
+    /// process, loaded once.
+    #[test]
+    fn fontconfig_lists_through_the_process_s_one_configuration() {
+        let (Some(first), Some(second)) = (Fontconfig::new(), Fontconfig::new()) else {
+            eprintln!("no fontconfig, or no font it lists: nothing to check");
+            return;
+        };
+        assert_eq!(first.config.lock().config, second.config.lock().config);
+    }
+
+    /// A character is asked in the text's language where that language is
+    /// written in its script, in the script's own where it is not, and in
+    /// the text's for what every script shares.
+    #[test]
+    fn fontconfig_lists_a_character_in_its_script_s_language() {
+        let Some((index, _, cache)) = two_families() else {
+            return;
+        };
+        let fc = index.fc;
+        let mut config = index.config.lock();
+        for (character, language, asked) in [
+            ('é', c"fr-FR", c"fr-FR"),
+            ('1', c"fr-FR", c"fr-FR"),
+            ('\u{2500}', c"fr-FR", c"fr-FR"),
+            ('\u{3b1}', c"fr-FR", c"el"),
+            ('\u{627}', c"fr-FR", c"ar"),
+            ('\u{6f22}', c"fr-FR", c"xx"),
+            ('\u{6f22}', c"ja", c"ja"),
+            ('\u{3042}', c"ja", c"ja"),
+            ('\u{d55c}', c"ja", c"ko"),
+            ('\u{6f22}', c"zh-TW", c"zh-TW"),
+            ('\u{3b1}', c"", c"el"),
+            ('a', c"", c"en"),
+            ('1', c"", c""),
+            // A language fontconfig does not know is taken to write every
+            // script, as Pango takes it.
+            ('\u{3b1}', c"C", c"C"),
+        ] {
+            assert_eq!(
+                config.asked_in(fc, character, language),
+                asked,
+                "{character} in {language:?}"
+            );
+        }
+        drop(config);
         drop(index);
         std::fs::remove_dir_all(&cache).ok();
     }

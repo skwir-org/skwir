@@ -34,8 +34,8 @@ pub trait FontIndex: Send + Sync {
     /// The files holding the faces of `family`.
     fn files_of(&self, family: &str) -> Vec<PathBuf>;
     /// Files whose fonts draw `characters`, for each the one fittest for
-    /// `language`; a character a file named for another draws needs no
-    /// file of its own. None for a character no font draws.
+    /// `language`, or for its script's own where `language` is not written
+    /// in it; each file named once. None for a character no font draws.
     fn covering(&self, characters: &[char], language: &str) -> Vec<PathBuf>;
 }
 
@@ -314,16 +314,24 @@ impl PlatformTextSystem for CosmicTextSystem {
     }
 
     fn all_font_names(&self) -> Vec<String> {
-        let state = self.0.read();
-        let mut result = state
-            .font_system
-            .db()
-            .faces()
-            .filter_map(|face| face.families.first().map(|family| family.0.clone()))
-            .collect_vec();
-        // The families of the system's not read yet.
-        if let Some(indexed) = &state.indexed {
-            result.extend(indexed.index.families());
+        let (mut result, index) = {
+            let state = self.0.read();
+            let read = state
+                .font_system
+                .db()
+                .faces()
+                .filter_map(|face| face.families.first().map(|family| family.0.clone()))
+                .collect_vec();
+            (
+                read,
+                state.indexed.as_ref().map(|indexed| indexed.index.clone()),
+            )
+        };
+        // The families of the system's not read yet, listed with the text
+        // system let go of: the index lists every font, while a window
+        // laying out a line waits for the text system.
+        if let Some(index) = index {
+            result.extend(index.families());
         }
         result.sort_unstable();
         result.dedup();

@@ -34,6 +34,7 @@ wayland = [
     "uuid/v5",
     "font-kit",
     "yeslogic-fontconfig-sys",
+    "unicode-script",
 ]
 x11 = [
     "dep:accesskit_unix",
@@ -49,6 +50,7 @@ x11 = [
     "scap?/x11",
     "font-kit",
     "yeslogic-fontconfig-sys",
+    "unicode-script",
 ]
 screen-capture = [
     "gpui/screen-capture",
@@ -97,6 +99,8 @@ xkbcommon = { workspace = true, optional = true }
 # told it is opened so.
 yeslogic-fontconfig-sys = { version = "6.0.2", features = ["dlopen"], optional = true }
 font-kit = { workspace = true, features = ["source-fontconfig-dlopen"], optional = true }
+# A character's script, for the language its font is asked in.
+unicode-script = { workspace = true, optional = true }
 
 # Screen capture
 scap = { workspace = true, optional = true }
