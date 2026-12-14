@@ -1183,7 +1183,9 @@ fn location(app: &skwir_core::App, pane: skwir_core::workspace::PaneId) -> Optio
 /// A folder shown that moves into another folder (on Windows, its name
 /// told gone from the folder that held it, as a removal is) is followed
 /// there and watched there: what comes in it then is listed, its removal
-/// said where it went.
+/// said where it went. A test of the whole, which covers: each way the
+/// following may go is `path_provider`'s
+/// `a_folder_moved_is_watched_where_it_stays`.
 #[test]
 fn a_folder_shown_moved_into_another_is_followed_and_watched_there() {
     let tmp = home_tempdir();
@@ -1213,8 +1215,12 @@ fn a_folder_shown_moved_into_another_is_followed_and_watched_there() {
 }
 
 /// A folder shown moved twice at once is followed to where it went last,
-/// and watched there, however the two moves fall about its watch moving
-/// with it.
+/// and watched there. A test of the whole, which covers: both moves are
+/// made before the first is told, so the folder is found where it went
+/// last at once; how a move told while its watch moves is followed is
+/// tested apart (`path_provider`'s
+/// `a_folder_moved_is_watched_where_it_stays`), and this one, repeated on
+/// the runners, meets it only by chance.
 #[test]
 fn a_folder_shown_moved_twice_at_once_is_followed_to_the_last() {
     let tmp = home_tempdir();

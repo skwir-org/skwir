@@ -98,6 +98,10 @@ struct Shared {
     /// ([`Shared::ticket`]) just before it reads, so of two stats of one
     /// entry the one begun later has the higher (`Names::newest`).
     tickets: super::Tickets,
+    /// How many times where it is was asked again since it was last
+    /// watched where it is shown (`Shared::ask_again`; 0: it is).
+    #[cfg(not(target_os = "linux"))]
+    adrift: std::sync::atomic::AtomicU32,
     /// How many times it was opened from its path for a read: what the
     /// tests count.
     #[cfg(test)]
@@ -143,7 +147,8 @@ enum Found {
     Gone,
     /// Not known now: the path its system gives it cannot be asked (its
     /// server does not answer, a folder above it may not be looked in).
-    /// Nothing is said of it until it can. Never on Linux, whose path is
+    /// Nothing is said of it until it can, asked again a while later
+    /// (`Shared::ask_again`). Never on Linux, whose path is
     /// the kernel's own, asked nothing (`Shared::names_it`).
     #[cfg_attr(target_os = "linux", allow(dead_code))]
     NotKnown,
@@ -162,10 +167,66 @@ fn in_ntfs_own(path: &Path) -> bool {
 
 /// How many times a folder found moved is watched again where it is found,
 /// moving again meanwhile, before it is said there
-/// (`Shared::watch_where_it_is`): a folder moved on and on is said where
-/// it was found last, watched nowhere.
-#[cfg(not(target_os = "linux"))]
+/// ([`watched_where_it_stays`]): a folder moved on and on is said where
+/// it was found last, not watched there.
+#[cfg(any(not(target_os = "linux"), test))]
 const FOLLOWED_AT_MOST: u32 = 4;
+
+/// How long after a folder that moved was not found, or not watched where
+/// it went, where it is is asked again (`Shared::ask_again`): a few times,
+/// ever later, then no more until it is refreshed.
+#[cfg(not(target_os = "linux"))]
+const ASKED_AGAIN: [Duration; 3] = [
+    Duration::from_secs(1),
+    Duration::from_secs(5),
+    Duration::from_secs(30),
+];
+
+/// What following a folder found moved comes to
+/// ([`watched_where_it_stays`]).
+#[cfg(any(not(target_os = "linux"), test))]
+#[derive(Debug, PartialEq)]
+enum Followed {
+    Gone,
+    /// Where it stays, watched there.
+    Watched(PathBuf),
+    /// Where it was found last, not watched there: the system refused, or
+    /// it moved on and on.
+    Unwatched(PathBuf),
+}
+
+/// Follow a folder found moved to `now`: watched there (`watch`, whether
+/// the system took it), then asked where it is (`found`), until it stays
+/// where it was watched, [`FOLLOWED_AT_MOST`] watches at most. Not known
+/// once watched, it is where it was found.
+#[cfg(any(not(target_os = "linux"), test))]
+fn watched_where_it_stays(
+    mut now: PathBuf,
+    mut watch: impl FnMut(&Path) -> bool,
+    mut found: impl FnMut() -> Found,
+) -> Followed {
+    let mut rounds = 1;
+    loop {
+        let watched = watch(&now);
+        let again = match found() {
+            Found::At(again) => again,
+            Found::Gone => return Followed::Gone,
+            Found::NotKnown => now.clone(),
+        };
+        if again == now {
+            return if watched {
+                Followed::Watched(now)
+            } else {
+                Followed::Unwatched(now)
+            };
+        }
+        if rounds == FOLLOWED_AT_MOST {
+            return Followed::Unwatched(again);
+        }
+        now = again;
+        rounds += 1;
+    }
+}
 
 /// The folder as one read finds it: the one held, or opened from its path
 /// for this read alone, counted among the folders held meanwhile.
@@ -704,6 +765,8 @@ fn open_folder(
         slot: Arc::downgrade(slot),
         opening: Arc::downgrade(opening),
         tickets: super::Tickets::default(),
+        #[cfg(not(target_os = "linux"))]
+        adrift: std::sync::atomic::AtomicU32::new(0),
         #[cfg(test)]
         opens: std::sync::atomic::AtomicUsize::new(0),
         #[cfg(test)]
@@ -1546,28 +1609,47 @@ impl Shared {
     /// listing. Off Linux it is watched again where it went, and read again
     /// (a rescan): a Mac's watch is of a path (`FSEvents`), Windows' of the
     /// folder holding it too, both left where it was; inotify's follows the
-    /// folder itself.
+    /// folder itself. Not known where it is now, or not watched there, it
+    /// is asked again a while later, and watched again where it is
+    /// ([`Shared::ask_again`]).
     fn follow_self(self: &Arc<Self>) -> bool {
         let before = self.dir();
         let now = match self.found_since(&before) {
             Found::At(now) => now,
             Found::Gone => return false,
-            Found::NotKnown => return true,
+            Found::NotKnown => {
+                #[cfg(not(target_os = "linux"))]
+                self.ask_again();
+                return true;
+            }
         };
+        #[cfg(target_os = "linux")]
         if now == before {
             return true;
         }
+        // Where it is shown and watched there, nothing to do; not watched
+        // there (its watch refused before), watched again.
         #[cfg(not(target_os = "linux"))]
-        let Some(now) = self.watch_where_it_is(&before, now) else {
-            return false;
+        let now = {
+            if now == before && self.adrift.load(Ordering::Relaxed) == 0 {
+                return true;
+            }
+            let Some(now) = self.watch_where_it_is(&before, now) else {
+                return false;
+            };
+            now
         };
-        self.dir.write().clone_from(&now);
+        if now != before {
+            self.dir.write().clone_from(&now);
+        }
         #[cfg(not(target_os = "linux"))]
         self.changed(watch::Changes {
             rescan: true,
             ..watch::Changes::default()
         });
-        self.send(ListingEvent::Moved(now));
+        if now != before {
+            self.send(ListingEvent::Moved(now));
+        }
         true
     }
 
@@ -1578,35 +1660,64 @@ impl Shared {
     /// holding it too). Moved again meanwhile, it is not where it was
     /// watched (notify refuses a path that names nothing, and a watch of a
     /// path it left tells nothing of it), so where it is is asked again
-    /// once watched, until it stays: watched where it is, or, the system
-    /// refusing (or the folder moving on and on), watched nowhere, never
-    /// left to a watch of where it was. Where it is then (spelled as
-    /// `before` was reached); `None` gone.
+    /// once watched, until it stays ([`watched_where_it_stays`]). Not
+    /// watched where it is then (the system refusing, the folder moving on
+    /// and on), it is never left to a Mac's watch of where it was, while
+    /// Windows' still follows it by its handle, what it holds told; and
+    /// where it is is asked again a while later ([`Shared::ask_again`]).
+    /// Where it is then (spelled as `before` was reached); `None` gone.
     #[cfg(not(target_os = "linux"))]
-    fn watch_where_it_is(self: &Arc<Self>, before: &Path, mut now: PathBuf) -> Option<PathBuf> {
-        let mut rounds = 1;
-        loop {
-            let watched = self.watch(&now);
-            let again = match self.found_since(before) {
-                Found::At(again) => again,
-                Found::Gone => return None,
-                // Not known now: where it was found a moment ago.
-                Found::NotKnown => now.clone(),
-            };
-            if again == now {
-                if !watched {
-                    tracing::warn!("a folder that moved is not watched where it went");
-                    drop(self.watcher.lock().take());
-                }
-                return Some(now);
+    fn watch_where_it_is(self: &Arc<Self>, before: &Path, now: PathBuf) -> Option<PathBuf> {
+        let followed =
+            watched_where_it_stays(now, |at| self.watch(at), || self.found_since(before));
+        match followed {
+            Followed::Gone => None,
+            Followed::Watched(now) => {
+                self.adrift.store(0, Ordering::Relaxed);
+                Some(now)
             }
-            if rounds == FOLLOWED_AT_MOST {
-                tracing::warn!("a folder that moves on and on is watched nowhere");
+            Followed::Unwatched(now) => {
+                tracing::warn!("a folder that moved is not watched where it went");
+                #[cfg(not(windows))]
                 drop(self.watcher.lock().take());
-                return Some(again);
+                self.ask_again();
+                Some(now)
             }
-            now = again;
-            rounds += 1;
+        }
+    }
+
+    /// Ask again a while later where the directory is ([`ASKED_AGAIN`]),
+    /// as if its watch told it moved: not known now (its server not
+    /// answering, a folder it went into that may not be looked in, a Mac's
+    /// privacy rules), or not watched where it went. Only a few times,
+    /// then it is left where it was found last until it is refreshed.
+    #[cfg(not(target_os = "linux"))]
+    fn ask_again(self: &Arc<Self>) {
+        let round = self.adrift.fetch_add(1, Ordering::Relaxed);
+        let Some(&wait) = usize::try_from(round)
+            .ok()
+            .and_then(|round| ASKED_AGAIN.get(round))
+        else {
+            return;
+        };
+        let shared = Arc::downgrade(self);
+        let cancel = self.ctx.cancel.clone();
+        let asked = std::thread::Builder::new()
+            .name("skwir-moved".into())
+            .spawn(move || {
+                let cancelled = cancel.subscribe();
+                if cancelled.receiver().recv_timeout(wait).is_ok() {
+                    return;
+                }
+                if let Some(shared) = shared.upgrade() {
+                    shared.changed(watch::Changes {
+                        moved: true,
+                        ..watch::Changes::default()
+                    });
+                }
+            });
+        if let Err(error) = asked {
+            tracing::warn!("where a folder that moved is is not asked again: {error}");
         }
     }
 
@@ -2389,6 +2500,64 @@ impl Drop for PathLocation {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Following a folder found moved: watched where it went, then asked
+    /// where it is, until it stays where it was watched; its watch refused,
+    /// or moving on and on, said where it was found last, not watched;
+    /// gone meanwhile, gone. (The listing's tests of a folder moved are
+    /// of the whole, which a race may take either way: they cover, this
+    /// tests each way.)
+    #[test]
+    fn a_folder_moved_is_watched_where_it_stays() {
+        let at = |name: &str| PathBuf::from("shown").join(name);
+        let follow = |refused: &[bool], found: Vec<Found>| {
+            let mut watched = Vec::new();
+            let mut refused = refused.iter().copied();
+            let mut found = found.into_iter();
+            let followed = watched_where_it_stays(
+                at("b"),
+                |path| {
+                    watched.push(path.to_path_buf());
+                    !refused.next().unwrap_or(false)
+                },
+                || found.next().expect("asked no more than told"),
+            );
+            (followed, watched)
+        };
+        // Stays where it went.
+        assert_eq!(
+            follow(&[], vec![Found::At(at("b"))]),
+            (Followed::Watched(at("b")), vec![at("b")])
+        );
+        // Moved on before its watch there began: watched where it went next.
+        assert_eq!(
+            follow(&[], vec![Found::At(at("c")), Found::At(at("c"))]),
+            (Followed::Watched(at("c")), vec![at("b"), at("c")])
+        );
+        // Not known once watched: where it was found.
+        assert_eq!(
+            follow(&[], vec![Found::NotKnown]),
+            (Followed::Watched(at("b")), vec![at("b")])
+        );
+        // Its watch refused: said there, not watched.
+        assert_eq!(
+            follow(&[true], vec![Found::At(at("b"))]),
+            (Followed::Unwatched(at("b")), vec![at("b")])
+        );
+        // Gone meanwhile.
+        assert_eq!(
+            follow(&[], vec![Found::At(at("c")), Found::Gone]).0,
+            Followed::Gone
+        );
+        // Moving on and on: given up on, where it was found last.
+        let on = (0..10).map(|n| Found::At(at(&n.to_string()))).collect();
+        let (followed, watched) = follow(&[], on);
+        assert_eq!(watched.len(), FOLLOWED_AT_MOST as usize);
+        assert_eq!(
+            followed,
+            Followed::Unwatched(at(&(FOLLOWED_AT_MOST - 1).to_string()))
+        );
+    }
 
     /// NTFS's own folder, at the root of a volume however it is written,
     /// is no place a folder went; a folder of that name elsewhere is.
