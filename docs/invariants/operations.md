@@ -1047,17 +1047,19 @@ The trash plugin reads ([locations.md](locations.md)); the core acts.
   `.Trash-<uid>`; nothing is ever copied from a remote into this
   machine's trash to be trashed. Move to Trash tells where each entry
   is through the links on the way, whoever names it (a pane's
-  selection, a search's hit, an agent's path; ADR-083 amended): a
-  folder the pane holds open answers from memory (`Pane::held_open`,
-  `OpenLocation::holds`), any other is named by `fs::reach::Met`, this
-  machine's folders read and nothing on a remote beyond the mount
-  table, on the worker the window makes the plan on (never its thread,
-  `shell/planning.rs`), or where an agent or a script asked. The mount
-  point itself, and a link, stay `Trash` steps. Naming reads nothing on
-  a remote, so a link inside a remote's folder that leads back onto this
-  machine is told by the device its entry's stat named, where the table
-  names each mount's (`fs::reach::holding_name`, Linux): its file is
-  this machine's, put in the trash. What a server keeps in a trash of its
+  selection, a search's hit, an agent's path; ADR-083 amended): each
+  folder is named by `fs::reach::Met`, this machine's folders read and
+  nothing on a remote beyond the mount table, on the worker the window
+  makes the plan on (never its thread, `shell/planning.rs`), or where an
+  agent or a script asked. The mount point itself, and a link, stay
+  `Trash` steps. Naming reads nothing on a remote, so a link inside a
+  remote's folder that leads back onto this machine is told by the
+  device its entry's stat named, where the table names each mount's
+  (`fs::reach::holding_name`, Linux): its file is this machine's, put in
+  the trash; elsewhere it is the remote's, deleted, asked. The plan and
+  its `Trash` steps' checks ask one rule (`Met::holding_name`,
+  `StepContext::keeps_no_trash_for`), so a plan never makes a step its
+  own check refuses. What a server keeps in a trash of its
   own (a cloud's, ADR-086) is worked out so by the plan's maker, Move to
   Trash and Delete Permanently alike (`App::kept_in`, `Plan::kept_in`),
   and said from the plan by its question and its toast, never from a

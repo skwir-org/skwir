@@ -5689,43 +5689,22 @@ mod builtin {
     }
 
     /// Where each of `refs` is, and the remote holding its name, if one
-    /// does: what deleting it reaches. Its folder as the system resolved
-    /// it, a link on the way followed, its own name as itself (a link is
-    /// its folder's, whatever it leads to). A folder `pane` holds open
-    /// (the one it shows, those kept beside it, those opened in place)
-    /// answers from memory, as the system resolved it once opened
-    /// (`OpenLocation::holds`); any other is named through its links, each
-    /// folder once (`fs::reach::Met`), reading this machine's folders on
-    /// the way and nothing on a remote beyond the mount table; and the
-    /// device its stat named says a link inside a remote leading back here
-    /// (`fs::reach::holding_name`). Never on the window's thread: the
+    /// does: what deleting it reaches. Its folder named through its links,
+    /// each folder once (`fs::reach::Met`), reading this machine's folders
+    /// on the way and nothing on a remote beyond the mount table, its own
+    /// name as itself (a link is its folder's, whatever it leads to); and
+    /// the device its stat named says a link inside a remote leading back
+    /// here, where the table names each mount's (Linux). The one rule a
+    /// `Trash` step's check asks (`Met::holding_name`,
+    /// `StepContext::keeps_no_trash_for`): the plan never makes a step its
+    /// own check refuses, whoever names the entry (a pane's selection, a
+    /// search's hit, an agent's path). Never on the window's thread: the
     /// window makes its plans on a worker, in its pane's lane
     /// (`shell/planning.rs`); an agent or a script waits where it asked.
-    fn where_each_is(
-        app: &App,
-        pane: PaneId,
-        refs: &[EntryRef],
-    ) -> Vec<(PathBuf, Option<Arc<crate::fs::reach::Remote>>)> {
-        let opened = (app.workspace.read().pane(pane))
-            .map(crate::workspace::Pane::held_open)
-            .unwrap_or_default();
-        let held: HashMap<PathBuf, PathBuf> = opened
-            .iter()
-            .filter_map(|open| Some((open.location().path()?, open.holds()?)))
-            .collect();
+    fn where_each_is(refs: &[EntryRef]) -> Vec<(PathBuf, Option<Arc<crate::fs::reach::Remote>>)> {
         let met = crate::fs::reach::Met::default();
         refs.iter()
-            .map(|e| {
-                let at = match (e.path.parent(), e.path.file_name()) {
-                    (Some(folder), Some(name)) => held
-                        .get(folder)
-                        .map_or_else(|| met.listed(folder), Clone::clone)
-                        .join(name),
-                    _ => e.path.clone(),
-                };
-                let remote = crate::fs::reach::holding_name(&at, e.id);
-                (at, remote)
-            })
+            .map(|e| (met.listed_entry(&e.path), met.holding_name(&e.path, e.id)))
             .collect()
     }
 
@@ -7092,7 +7071,7 @@ mod builtin {
                 // it (a pane's selection, a search's hit, an agent's path;
                 // `where_each_is`).
                 let refs = app.targets(a.pane, a.entries)?;
-                let listed = where_each_is(app, app.pane_or_active(a.pane), &refs);
+                let listed = where_each_is(&refs);
                 // Where each is, and the remote whose program keeps no
                 // trash holding it there (never its own mount point).
                 let without: Vec<Option<(PathBuf, Arc<crate::fs::reach::Remote>)>> = listed
@@ -7198,7 +7177,7 @@ mod builtin {
                 // its question and its toast say they go to. Worked out
                 // only where a server known keeps one.
                 let kept_in = if app.servers_keep_trash() {
-                    let listed = where_each_is(app, pane, &refs);
+                    let listed = where_each_is(&refs);
                     app.kept_in(listed.iter().map(|(_, remote)| remote.as_deref()))
                 } else {
                     None
@@ -8071,13 +8050,16 @@ mod tests {
     /// kept as the plan's maker found each file, never by its path's
     /// text: through a link into the server, it is kept; through a link
     /// inside the server's folder leading back onto this machine, it is
-    /// this machine's, which Move to Trash puts in the trash and Delete
-    /// deletes for good, saying so.
+    /// this machine's, which Move to Trash puts in the trash (its plan's
+    /// check taking the step it made) and Delete deletes for good, saying
+    /// so. On the home's disk: the file is put in a trash.
     #[cfg(target_os = "linux")]
     #[test]
     fn what_a_servers_trash_keeps_is_told_where_each_file_is() {
         use crate::command::{Invocation, Outcome};
-        let tmp = tempfile::tempdir().unwrap();
+        let base = dirs::home_dir().unwrap().join(".cache/skwir-tests");
+        std::fs::create_dir_all(&base).unwrap();
+        let tmp = tempfile::tempdir_in(base).unwrap();
         let root = crate::os_path::canonical(tmp.path()).unwrap();
         let drive = root.join("Drive");
         let here = root.join("here");
@@ -8144,6 +8126,30 @@ mod tests {
             "this machine's: its trash"
         );
         assert_eq!(kept_in(&trashed), None);
+        // Its check takes the step its plan made, by the same rule, and
+        // applying it puts the file in this machine's trash.
+        let file = crate::fs::stat::id_of(&here.join("notes.txt")).unwrap();
+        let args = serde_json::json!({
+            "entries": [{ "id": { "dev": file.dev, "ino": file.ino }, "path": back_home }]
+        });
+        let Ok(Outcome::Plan(trashed)) = app.dispatch(&Invocation::with_args("trash", &args))
+        else {
+            panic!("expected a plan");
+        };
+        assert_eq!(trashed.steps[0].kind(), "trash");
+        assert!(
+            trashed.is_applicable(&app.companions),
+            "its check refuses it: {:?}",
+            trashed.diff(&app.companions)
+        );
+        let done = app.executor.execute_blocking(&trashed, app.lifetime());
+        assert_eq!(
+            (done.applied, done.error.map(|e| e.english())),
+            (1, None),
+            "applied"
+        );
+        assert!(!here.join("notes.txt").exists(), "in the trash");
+        assert!(drive.join("it's kept.txt").exists());
     }
 
     /// A remote folder is kept by its address (ADR-077): what the sidebar

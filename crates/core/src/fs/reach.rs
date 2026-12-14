@@ -173,16 +173,24 @@ impl Met {
     }
 
     /// The remote holding the entry at `path`, its own name taken as
-    /// itself ([`holding_entry`]).
+    /// itself ([`holding_entry`]): [`Self::holding_name`] where no stat
+    /// named it.
     pub fn remote_holding(&self, path: &Path) -> Option<Arc<Remote>> {
-        if let Some(remote) = of(path) {
-            return Some(remote);
-        }
-        let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
-            return None;
+        self.holding_name(path, crate::entry::EntryId::UNKNOWN.file)
+    }
+
+    /// The remote holding the name of the entry at `path`, stat-ed as `id`
+    /// where it was: [`holding_name`] of the entry as the mount table
+    /// names its folder ([`Self::listed_entry`]; a path whose text names a
+    /// remote already is named so). What deleting it reaches: Move to
+    /// Trash's plan and its `Trash` steps' checks ask this one rule, so a
+    /// step the plan makes is never one its own check refuses.
+    pub fn holding_name(&self, path: &Path, id: crate::entry::FileId) -> Option<Arc<Remote>> {
+        let at = match of(path) {
+            Some(_) => path.to_path_buf(),
+            None => self.listed_entry(path),
         };
-        let folder = self.named(folder);
-        folder.remote.or_else(|| of(&folder.listed.join(name)))
+        holding_name(&at, id)
     }
 
     /// `dir` named, and each folder above it not named yet: from the

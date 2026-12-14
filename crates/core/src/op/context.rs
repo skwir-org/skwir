@@ -2032,6 +2032,17 @@ impl StepContext {
             .is_some_and(|remote| !remote.by_kernel())
     }
 
+    /// Whether the name `entry` refers to is on a volume that keeps no
+    /// trash ([`Self::keeps_no_trash`]), its identity's device saying a
+    /// link inside a remote that leads back onto this machine
+    /// (`fs::reach::Met::holding_name`): the one rule Move to Trash's plan
+    /// asks, so a `Trash` step it makes is one its check takes.
+    pub fn keeps_no_trash_for(&self, entry: &super::EntryRef) -> bool {
+        self.met
+            .holding_name(&entry.path, entry.id)
+            .is_some_and(|remote| !remote.by_kernel())
+    }
+
     /// Whether what this plan makes in `dest_dir` is written in place
     /// there, its remote moving nothing between its folders, or not to be
     /// trusted to (a camera, a phone, ADR-083): `fs::reach::writes_in_place`,

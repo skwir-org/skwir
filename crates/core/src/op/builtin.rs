@@ -3554,7 +3554,7 @@ impl super::Effect for Trash {
         if in_trash(&self.entry.path).is_some() {
             return conflict(in_trash_already(&self.entry.path));
         }
-        if ctx.keeps_no_trash(&self.entry.path) {
+        if ctx.keeps_no_trash_for(&self.entry) {
             return conflict(words!(
                 op_no_trash_there =
                     "{ $name } is in a network folder a program mounts, which keeps no trash",
