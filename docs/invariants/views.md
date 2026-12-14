@@ -351,30 +351,39 @@ around the views is in [shell.md](shell.md).
   (`path_provider::in_a_trash`: freedesktop's, a Mac's, Windows'), a
   folder read by its path looked for in its volume's (Windows keeps no
   Recycle Bin there). Moved within a trash, or out of it, it moved.
-  A folder above it moved, renamed or put in the trash by a plan of
-  Skwir's moves it too, on every system and volume: the plan tells each
-  folder listed at or below what it moved (`path_provider::told_moved`),
-  and one read by its path is found where the plan says, by its identity.
-  Whether the folder shown is followed when another program moves a
-  folder above it is each system's: a Mac's watch of its
-  root tells a folder above it renamed too (`FSEvents`' root watch), so
-  its listing follows a folder it holds, by its handle; one read by its
-  path (on a volume the user may let go of, below) is looked for in the
-  folder that held it, no more where it was, and said gone. Linux's
-  (inotify, the folder itself) and Windows' (the folder, and the one
-  holding it for its own name alone, whose overflow is the folder maybe
-  moved) watch nothing higher, so there it is not. Where a folder that
-  moved went is not known (a server not answering, a folder that may not
-  be looked in), or it is not watched there, it is asked again a while
-  later, a few times (`path_provider::ASKED_AGAIN`). On a volume the
-  user may let go of (`fs::volume::lets_go`: a removable drive, one
-  Windows calls removable there, one mounted for the user, a remote), a
-  folder is held by nothing between reads, so no unmount is refused
-  because of it (ADR-149, amended): it is followed only when renamed
-  within its folder, found there by its identity; moved elsewhere it is
-  gone. Its watch holds nothing on Linux (inotify) nor on macOS
-  (FSEvents); Windows' (`ReadDirectoryChangesW`) keeps a handle on the
-  folder, so a drive there is held while a pane shows it (ADR-149, 16).
+  A folder above it that moves, renamed or moved elsewhere on its
+  volume, moves it: it is followed where it went wherever the system can
+  tell, and where it cannot, it is said gone at the next read. A plan of
+  Skwir's always tells, on every system and volume: it tells each folder
+  listed at or below what it moved, swapped or put in the trash
+  (`path_provider::told_moved`), and one read by its path is found where
+  the plan says, by its identity. A watch tells a move as it is made, a
+  plan once it ends: a folder read by its path that a watch says moved,
+  found nowhere while a plan of Skwir's runs, waits for the plan's end
+  before it is said gone (`Shared::waits_for_a_plan`). What another
+  program moves is told on Linux by a watch of each folder above but the
+  root (`watch::watch_above`: inotify, an instance of their own, for
+  their moves alone, holding nothing; one that may not be read goes
+  unwatched), and on a Mac by its watch of the folder (`FSEvents`' root
+  watch); Windows' is not built yet, so there it is not. A folder held is
+  found by its handle; one read by its path below the first folder above
+  it still there, by its identity, where it or a folder above it was
+  renamed within its folder (`path_provider::moved_in`), or in its
+  volume's trash, and moved anywhere else it is said gone: no watch says
+  where. A server's folder another machine moves is told by no watch of
+  this machine's (Linux, a Mac): it is said gone at the next read. Where
+  a folder that moved went is not known (a server not answering, a folder
+  that may not be looked in), or it is not watched there, it is asked
+  again a while later, a few times (`path_provider::ASKED_AGAIN`). On a
+  volume the user may let go of (`fs::volume::lets_go`: a removable
+  drive, one Windows calls removable there, one mounted for the user, a
+  remote), a folder is held by nothing between reads, so no unmount is
+  refused because of it (ADR-149, amended): it is followed where a plan
+  of Skwir's moved it, or where it or a folder above it was renamed
+  within its folder; moved elsewhere by another program it is gone. Its
+  watch holds nothing on Linux (inotify) nor on macOS (FSEvents);
+  Windows' (`ReadDirectoryChangesW`) keeps a handle on the folder, so a
+  drive there is held while a pane shows it (ADR-149, 16).
 - **A search laid out as a tree (ADR-127)** is the tree view's own
   (`PaneView::lays_found_out_as_tree`): the flat order stays the source
   (`Pane::flat_order`) and `Pane::order` reads the tree a worker made of

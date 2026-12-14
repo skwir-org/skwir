@@ -1248,16 +1248,18 @@ fn a_folder_shown_moved_twice_at_once_is_followed_to_the_last() {
     assert_eq!(location(&app, pane), Some(Location::from_path(&last)));
 }
 
-/// A Mac's watch of a folder tells a folder above it renamed too
-/// (`FSEvents`' root watch): the folder shown is followed where it went,
-/// and watched there. Linux's and Windows' watch nothing above the folder
-/// holding it (docs/invariants/views.md).
-#[cfg(target_os = "macos")]
+/// A folder above the folder shown that another program renames, or
+/// moves elsewhere on its volume, moves the folder shown: it is followed
+/// where it went, and watched there. Linux watches the folders above for
+/// their moves (`watch::watch_above`); a Mac's watch of a folder tells a
+/// folder above it moved (`FSEvents`' root watch). Windows' is not built
+/// yet (docs/invariants/views.md).
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
-fn a_mac_follows_the_folder_shown_when_a_folder_above_it_moves() {
+fn a_folder_shown_moves_with_a_folder_above_it_moved_by_another_program() {
     let tmp = home_tempdir();
     let above = tmp.path().join("above");
-    let dir = above.join("it's shown");
+    let dir = above.join("between").join("it's shown");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("f"), b"1").unwrap();
     let app = app(tmp.path());
@@ -1266,12 +1268,22 @@ fn a_mac_follows_the_folder_shown_when_a_folder_above_it_moves() {
 
     let moved = tmp.path().join("above, moved");
     std::fs::rename(&above, &moved).unwrap();
-    let now = moved.join("it's shown");
+    let now = moved.join("between").join("it's shown");
     wait_pane(&app, pane, |p| {
         p.location() == Some(&Location::from_path(&now))
     });
     std::fs::write(now.join("new"), b"2").unwrap();
     wait(&app, pane, |l| l.find_by_name("new".as_ref()).is_some());
+
+    let elsewhere = tmp.path().join("elsewhere, été");
+    std::fs::create_dir(&elsewhere).unwrap();
+    std::fs::rename(moved.join("between"), elsewhere.join("between")).unwrap();
+    let now = elsewhere.join("between").join("it's shown");
+    wait_pane(&app, pane, |p| {
+        p.location() == Some(&Location::from_path(&now))
+    });
+    std::fs::write(now.join("newer"), b"3").unwrap();
+    wait(&app, pane, |l| l.find_by_name("newer".as_ref()).is_some());
 }
 
 /// A folder shown put in a trash, by whoever put it there (here as a

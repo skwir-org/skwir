@@ -739,8 +739,7 @@ impl App {
         app.register_provider("core", Arc::new(PathProvider));
         // A folder listed follows what Skwir's own plans move, it or a
         // folder above it, where no watch tells.
-        app.executor
-            .observe("core", Arc::new(crate::fs::told_moved));
+        crate::fs::follow_plans_of(&app.executor);
         app.register_provider(
             "core",
             Arc::new(crate::roots::Provider::new(

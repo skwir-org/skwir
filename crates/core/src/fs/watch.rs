@@ -1,8 +1,9 @@
 //! Directory watching, coalesced into named changes.
 //!
 //! On Linux this talks to inotify directly: one instance for the process,
-//! read by one thread, each folder watched a descriptor of it (`imp`).
-//! Adding a non-recursive watch is one syscall with no thread round trip.
+//! read by one thread, each folder watched a descriptor of it (`imp`), and
+//! a second for the folders above those (`watch_above`). Adding a
+//! non-recursive watch is one syscall with no thread round trip.
 //! Registration still belongs on a worker: resolving a watched path can
 //! wait for a sleeping drive. Elsewhere the `notify` crate is used, each
 //! watch kept by its volume (`kept`): Windows' holds the folder it watches
@@ -117,6 +118,46 @@ pub fn watch(
     imp::watch(dir, window, cancel, Arc::new(deliver))
 }
 
+/// Watch the folders above `dir` for their own moves: a folder above a
+/// folder shown that moves (renamed, or moved elsewhere on its volume)
+/// moves the folder shown with it, which its own watch does not tell on
+/// Linux. Each move is told as `Changes::moved`, coalesced over `window`,
+/// until `cancel` fires or the handle drops; nothing else is told, nor a
+/// folder above gone (the folder below tells it, gone first). `dir` is
+/// where the system resolved it, links followed: what moves is a folder
+/// it is in. The root is not watched (it never moves), nor a folder above
+/// that may not be read (the system watches only those), whose move goes
+/// untold.
+///
+/// Linux watches each with inotify, an instance of their own (`imp`): a
+/// folder both shown and above another keeps both watches, and one above
+/// alone wakes nothing for what it holds; watches hold nothing (an unmount
+/// ends them). Elsewhere it watches nothing yet: a Mac's watch of the
+/// folder itself (`FSEvents`, its root) tells a folder above it moved;
+/// Windows' does not (`docs/PORTING.md`).
+///
+/// # Errors
+/// When no watch can be made (Linux: the system gave no instance).
+pub fn watch_above(
+    dir: &Path,
+    window: Duration,
+    cancel: &CancelToken,
+    deliver: impl Fn(Changes) + Send + Sync + 'static,
+) -> std::io::Result<WatchHandle> {
+    #[cfg(target_os = "linux")]
+    {
+        let deliver: Deliver = Arc::new(deliver);
+        imp::watch_above(dir, window, cancel, &deliver)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (dir, window, cancel, deliver);
+        Ok(WatchHandle {
+            _inner: Box::new(()),
+        })
+    }
+}
+
 // The watches that hold their folder open, kept by volume (ADR-149, 16):
 // the system's own elsewhere than Linux; compiled on Linux for its tests.
 #[cfg(any(not(target_os = "linux"), test))]
@@ -228,6 +269,11 @@ mod imp {
     //! following their changes. Two subscribers of one folder share its
     //! descriptor (inotify answers the same one for the same inode), which
     //! is removed with the last of them.
+    //!
+    //! The folders above those watched (`watch_above`) are watched by a
+    //! second instance, for their own move alone: inotify keeps one mask a
+    //! folder an instance, so a folder both shown and above another keeps
+    //! both, and one above alone wakes this thread for nothing it holds.
     use std::collections::{BTreeMap, HashMap, HashSet};
     use std::ffi::OsString;
     use std::path::Path;
@@ -250,6 +296,12 @@ mod imp {
         .union(WatchMask::MOVED_TO)
         .union(WatchMask::DELETE_SELF)
         .union(WatchMask::MOVE_SELF);
+
+    /// What a folder above folders watched is watched for (`watch_above`):
+    /// its own move alone, the folder itself, never a link in its place.
+    const ABOVE: WatchMask = WatchMask::MOVE_SELF
+        .union(WatchMask::ONLYDIR)
+        .union(WatchMask::DONT_FOLLOW);
 
     struct Subscriber {
         id: u64,
@@ -399,12 +451,71 @@ mod imp {
     }
 
     struct Hub {
+        /// The folders watched.
+        folders: Instance,
+        /// The folders above them, for their own moves (`watch_above`);
+        /// `None` where the system gave no second instance.
+        above: Option<Instance>,
+    }
+
+    /// An inotify instance's watches and who is told of each.
+    struct Instance {
         /// The instance's watches, cloned to add one: adding resolves a
         /// path, which a sleeping drive or a server that stopped answering
         /// can hold, so no lock is held while it does (ADR-077), and no
         /// other folder waits behind it.
         watches: Watches,
         state: Mutex<State>,
+    }
+
+    impl Instance {
+        fn new(inotify: &Inotify) -> Self {
+            Instance {
+                watches: inotify.watches(),
+                state: Mutex::new(State::default()),
+            }
+        }
+
+        /// Watch `dir` with `mask`, told to `deliver` over `window`.
+        fn subscribe(
+            &'static self,
+            dir: &Path,
+            mask: WatchMask,
+            window: Duration,
+            cancel: &CancelToken,
+            deliver: Deliver,
+        ) -> std::io::Result<Unsubscribe> {
+            let mut since = self.state.lock().begin_add();
+            let (added, mut state) = loop {
+                let added = self.watches.clone().add(dir, mask);
+                let mut state = self.state.lock();
+                if state.end_add(since, added.as_ref().ok()) {
+                    // Given the descriptor another watch of the folder had,
+                    // let go of meanwhile: the kernel's own is a new one.
+                    since = state.begin_add();
+                    continue;
+                }
+                break (added, state);
+            };
+            let wd = added?;
+            let id = state.next;
+            state.next += 1;
+            state.by_wd.entry(wd.clone()).or_default().push(Subscriber {
+                id,
+                window,
+                deliver,
+                cancel: cancel.clone(),
+                pending: None,
+                written: None,
+                open: HashMap::new(),
+                quiet_at: None,
+            });
+            Ok(Unsubscribe {
+                instance: self,
+                wd,
+                id,
+            })
+        }
     }
 
     fn hub() -> std::io::Result<&'static Hub> {
@@ -420,15 +531,21 @@ mod imp {
             return Ok(hub);
         }
         // Started on the first watch, tried again on the next if it could
-        // not be (descriptors used up for now).
+        // not be (descriptors used up for now). The folders above follow
+        // only where a second instance is given.
         let inotify = Inotify::init()?;
+        let above = Inotify::init()
+            .inspect_err(|error| {
+                tracing::warn!("the folders above those shown are not watched: {error}");
+            })
+            .ok();
         let hub: &'static Hub = Box::leak(Box::new(Hub {
-            watches: inotify.watches(),
-            state: Mutex::new(State::default()),
+            folders: Instance::new(&inotify),
+            above: above.as_ref().map(Instance::new),
         }));
         std::thread::Builder::new()
             .name("skwir-inotify".into())
-            .spawn(move || run(inotify, hub))?;
+            .spawn(move || run(inotify, above, hub))?;
         let _ = HUB.set(hub);
         Ok(hub)
     }
@@ -439,50 +556,56 @@ mod imp {
         cancel: &CancelToken,
         deliver: Deliver,
     ) -> std::io::Result<WatchHandle> {
-        let hub = hub()?;
-        let mut since = hub.state.lock().begin_add();
-        let (added, mut state) = loop {
-            let added = hub.watches.clone().add(dir, MASK);
-            let mut state = hub.state.lock();
-            if state.end_add(since, added.as_ref().ok()) {
-                // Given the descriptor another watch of the folder had,
-                // let go of meanwhile: the kernel's own is a new one.
-                since = state.begin_add();
-                continue;
-            }
-            break (added, state);
-        };
-        let added = added.map(|wd| {
-            let id = state.next;
-            state.next += 1;
-            state.by_wd.entry(wd.clone()).or_default().push(Subscriber {
-                id,
-                window,
-                deliver,
-                cancel: cancel.clone(),
-                pending: None,
-                written: None,
-                open: HashMap::new(),
-                quiet_at: None,
-            });
-            (wd, id)
-        });
-        drop(state);
-        let (wd, id) = added?;
+        let watch = hub()?
+            .folders
+            .subscribe(dir, MASK, window, cancel, deliver)?;
         Ok(WatchHandle {
-            _inner: Box::new(Unsubscribe { hub, wd, id }),
+            _inner: Box::new(watch),
+        })
+    }
+
+    /// Watch each folder above `dir` but the root for its own move
+    /// (`super::watch_above`): one that cannot be (not readable, the
+    /// system's watches used up) is left out, those above it still watched.
+    pub fn watch_above(
+        dir: &Path,
+        window: Duration,
+        cancel: &CancelToken,
+        deliver: &Deliver,
+    ) -> std::io::Result<WatchHandle> {
+        let above = hub()?.above.as_ref().ok_or_else(|| {
+            std::io::Error::other("the system gave no instance for the folders above")
+        })?;
+        let watches: Vec<Unsubscribe> = dir
+            .ancestors()
+            .skip(1)
+            .filter(|folder| folder.parent().is_some())
+            .filter_map(|folder| {
+                above
+                    .subscribe(
+                        folder,
+                        ABOVE,
+                        window,
+                        cancel,
+                        std::sync::Arc::clone(deliver),
+                    )
+                    .ok()
+            })
+            .collect();
+        Ok(WatchHandle {
+            _inner: Box::new(watches),
         })
     }
 
     struct Unsubscribe {
-        hub: &'static Hub,
+        instance: &'static Instance,
         wd: WatchDescriptor,
         id: u64,
     }
 
     impl Drop for Unsubscribe {
         fn drop(&mut self) {
-            let mut state = self.hub.state.lock();
+            let mut state = self.instance.state.lock();
             // Gone already when the folder was (its descriptor ignored).
             let Some(subscribers) = state.by_wd.get_mut(&self.wd) else {
                 return;
@@ -492,43 +615,69 @@ mod imp {
                 state.by_wd.remove(&self.wd);
                 state.let_go(self.wd.clone());
                 // By descriptor, which reads no path.
-                let _ = self.hub.watches.clone().remove(self.wd.clone());
+                let _ = self.instance.watches.clone().remove(self.wd.clone());
             }
         }
     }
 
-    /// Wait until the descriptor has events, or `timeout` passes (forever
-    /// when `None`). Whether it has events.
-    fn wait(inotify: &Inotify, timeout: Option<Duration>) -> bool {
-        let mut fds = [PollFd::new(inotify, PollFlags::IN)];
+    /// Wait until either instance has events, or `timeout` passes
+    /// (forever when `None`). Whether each has events.
+    fn wait(inotify: &Inotify, above: Option<&Inotify>, timeout: Option<Duration>) -> (bool, bool) {
+        let mut fds: Vec<PollFd> = std::iter::once(inotify)
+            .chain(above)
+            .map(|fd| PollFd::new(fd, PollFlags::IN))
+            .collect();
         let ts = timeout.map(|t| rustix::time::Timespec {
             tv_sec: i64::try_from(t.as_secs()).unwrap_or(i64::MAX),
             tv_nsec: i64::from(t.subsec_nanos()),
         });
-        matches!(rustix::event::poll(&mut fds, ts.as_ref()), Ok(n) if n > 0)
+        if !matches!(rustix::event::poll(&mut fds, ts.as_ref()), Ok(n) if n > 0) {
+            return (false, false);
+        }
+        let ready = |fd: Option<&PollFd>| fd.is_some_and(|fd| !fd.revents().is_empty());
+        (ready(fds.first()), ready(fds.get(1)))
     }
 
     /// The thread: it sleeps in poll(2) until an event comes or a window
     /// ends; no timer wakes it otherwise.
-    fn run(mut inotify: Inotify, hub: &'static Hub) {
+    fn run(mut inotify: Inotify, mut above: Option<Inotify>, hub: &'static Hub) {
         let mut buf = vec![0u8; 64 * 1024];
+        let instances = || std::iter::once(&hub.folders).chain(&hub.above);
         loop {
-            let next = hub.state.lock().next_due();
+            let next = instances().filter_map(|i| i.state.lock().next_due()).min();
             let timeout = next.map(|due| due.saturating_duration_since(Instant::now()));
-            if wait(&inotify, timeout) {
-                let now = Instant::now();
+            let (folders, folders_above) = wait(&inotify, above.as_ref(), timeout);
+            let now = Instant::now();
+            if folders {
                 match inotify.read_events(&mut buf) {
                     Ok(events) => {
-                        let mut state = hub.state.lock();
+                        let mut state = hub.folders.state.lock();
                         for event in events {
                             state.absorb(&event.wd, event.mask, event.name, now);
                         }
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
-                    Err(_) => hub.state.lock().rescan_all(now),
+                    Err(_) => hub.folders.state.lock().rescan_all(now),
                 }
             }
-            let due = hub.state.lock().take_due(Instant::now());
+            if folders_above
+                && let (Some(inotify), Some(instance)) = (above.as_mut(), hub.above.as_ref())
+            {
+                match inotify.read_events(&mut buf) {
+                    Ok(events) => {
+                        let mut state = instance.state.lock();
+                        for event in events {
+                            state.absorb_above(&event.wd, event.mask, now);
+                        }
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+                    Err(_) => instance.state.lock().moved_all(now),
+                }
+            }
+            let now = Instant::now();
+            let due: Vec<_> = instances()
+                .flat_map(|i| i.state.lock().take_due(now))
+                .collect();
             for (deliver, changes) in due {
                 deliver(changes);
             }
@@ -563,6 +712,36 @@ mod imp {
                 None => self.removed.clear(),
             }
             stale
+        }
+
+        /// What the kernel tells of a folder above folders watched
+        /// (`watch_above`): its move, told each of them as theirs; its watch
+        /// ended (its filesystem unmounted, which the folders below tell by
+        /// their own watches), let go of, nothing told. Events lost, each
+        /// is asked where it is.
+        fn absorb_above(&mut self, wd: &WatchDescriptor, mask: EventMask, now: Instant) {
+            if mask.contains(EventMask::Q_OVERFLOW) {
+                self.moved_all(now);
+                return;
+            }
+            if mask.contains(EventMask::IGNORED) {
+                self.let_go(wd.clone());
+                self.by_wd.remove(wd);
+                return;
+            }
+            if mask.contains(EventMask::MOVE_SELF) {
+                for s in self.by_wd.get_mut(wd).into_iter().flatten() {
+                    s.gathered(now).moved = true;
+                }
+            }
+        }
+
+        /// What may have moved is not known (events lost): each folder
+        /// below a folder watched for its move asks where it is.
+        fn moved_all(&mut self, now: Instant) {
+            for s in self.by_wd.values_mut().flatten() {
+                s.gathered(now).moved = true;
+            }
         }
 
         /// A descriptor is let go of: removed, or its folder gone.
@@ -1766,6 +1945,61 @@ mod tests {
         let took = told_written_no_more(&rx, "notes (Noël).txt", since);
         assert!(took < QUIET / 2, "told {took:?} after the rename");
         drop(writer);
+    }
+
+    fn watched_above(dir: &Path) -> (WatchHandle, mpsc::Receiver<Changes>) {
+        let (tx, rx) = mpsc::channel();
+        let tx = parking_lot::Mutex::new(tx);
+        let handle = watch_above(
+            dir,
+            Duration::from_millis(10),
+            &CancelToken::new(),
+            move |c| {
+                let _ = tx.lock().send(c);
+            },
+        )
+        .unwrap();
+        (handle, rx)
+    }
+
+    fn told_moved(rx: &mpsc::Receiver<Changes>) -> bool {
+        let deadline = std::time::Instant::now() + SOON;
+        while let Some(left) = deadline.checked_duration_since(std::time::Instant::now()) {
+            match rx.recv_timeout(left) {
+                Ok(c) if c.moved => return true,
+                Ok(_) => {}
+                Err(_) => return false,
+            }
+        }
+        false
+    }
+
+    /// A folder above one watched that is renamed, or moved elsewhere, is
+    /// told as the folder below moving; what a folder above holds is not
+    /// told. A folder both watched and above another keeps both watches,
+    /// the one let go of first whichever.
+    #[test]
+    fn a_folder_above_moved_is_told_to_the_folder_below() {
+        let root = tempfile::tempdir().unwrap();
+        let above = root.path().join("it's above, été");
+        let shown = above.join("between").join("shown");
+        std::fs::create_dir_all(&shown).unwrap();
+        let (watch, rx) = watched(&above);
+        let (_above, above_rx) = watched_above(&shown);
+        std::fs::write(above.join("a file"), b"").unwrap();
+        assert!(told(&rx, "a file"), "the folder watched still is");
+        assert!(
+            above_rx.recv_timeout(Duration::from_millis(300)).is_err(),
+            "what a folder above holds is not told"
+        );
+        drop(watch);
+        let renamed = root.path().join("renamed");
+        std::fs::rename(&above, &renamed).unwrap();
+        assert!(told_moved(&above_rx), "renamed");
+        let elsewhere = root.path().join("elsewhere");
+        std::fs::create_dir(&elsewhere).unwrap();
+        std::fs::rename(renamed.join("between"), elsewhere.join("between")).unwrap();
+        assert!(told_moved(&above_rx), "moved elsewhere");
     }
 
     #[test]
