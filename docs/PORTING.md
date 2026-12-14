@@ -229,13 +229,13 @@ How the cells were read:
 | rclone remotes mounted | built | compiled only | compiled only | `remote/rclone.rs`, `winfsp.rs`; ADR-086 | Mac: a macFUSE mount is not recognised (PLAN) |
 | rclone configuration forms | built | compiled only | built | `rclone_config.rs` | Windows: rclone's own release under Wine |
 | GVfs and KIO addresses | built | n/a | n/a | `remote/gvfs.rs`, `kio.rs`; ADR-081 | N10 |
-| The system's own shares | n/a | compiled only | compiled only | `remote/system_shares.rs`, `platform/shares.rs` | N11. Code read, never run: Mac's SMB and NFS go to fstab (no Eject); a Windows share is never listed |
+| The system's own shares | n/a | compiled only | compiled only | `remote/system_shares.rs`, `platform/shares.rs` | N11. Code read, never run: Mac's SMB and NFS go to fstab (no Eject); Windows' shares the session is connected to are listed (`reach.rs` `connections`) and disconnected (`shares::disconnect_unc`) |
 | Servers found nearby | built | not yet | not yet | `remote/nearby.rs`; ADR-084 | place hidden; `nearby:` says not yet |
 | Where servers are kept (Skwir's or KDE's list) | built | n/a | n/a | `remote/servers.rs` | N18; Mac and Windows keep Skwir's list, the choice not offered and KDE's folder never read (2026-12-11) |
 | Passwords in the keyring | built | compiled only | built | `platform/secrets.rs`; ADR-082 | Windows: Credential Manager under Wine; Keychain has no test |
 | Passwords asked through Skwir (askpass) | built | built | built | `platform/askpass.rs` | Mac: the socket's tests only |
 | A server that stops answering holds only its lane | built | compiled only | compiled only | `core/fs/reach.rs` | Windows: `GetDriveTypeW` tested; `share_of` tested under Wine for a share's path in either case, a mapped drive's share from the table's own connections, never asked at a lookup |
-| Disconnect (Eject) a remote | built | compiled only | compiled only | `remote/mounter.rs` | Windows: rclone's mounts only; shares never offered |
+| Disconnect (Eject) a remote | built | compiled only | compiled only | `remote/mounter.rs`, `remote/system_shares.rs` | Windows: rclone's mounts, and the session's shares (`WNetCancelConnection2W`, never run) |
 | Connect at login | built | compiled only | compiled only | `remote/login.rs`, `service_entry.rs`; ADR-087 | entry files tested everywhere; `launchctl` and `schtasks` never run |
 | Network mounts other programs made, listed | built | compiled only | compiled only | `reach.rs` (`connections`), `remote/system_shares.rs` | Windows: the session's connected shares (`WNetOpenEnumW`, on a thread of its own as the table is read), a mapped drive known by its share |
 | Copies within one rclone mount done on the server | built | compiled only | compiled only | `remote/rclone_copy.rs` | Windows: rclone's remote control on its loopback port (`uploads::control_of`) |
@@ -357,7 +357,7 @@ The rows built 2026-12-12 (STATUS-LOG) closed every silent cell; built off Linux
 - **Windows' Show in folder and default file manager.** Rated not yet (said) and n/a. ADR-140 calls the first "not attempted", and Explorer's own verbs cannot be replaced.
 - **Swap on Windows.** Rated not yet. It is refused by design, with words of its own that do not say "yet".
 - **Phones off Linux.** Rated not yet because the gap is recorded and the place hidden. A typed `mtp://` gives "Linux only" reasons, not not-yet words. Windows' Portable Devices are no folders.
-- **The system's shares.** The Mac fstab capture and the Windows share never listed come from reading the code. Neither ran.
+- **The system's shares.** The Mac fstab capture and Windows' shares listed and disconnected come from reading the code. Neither ran.
 - **Finder tags on Windows.** Rated compiled only. I did not confirm whether the AppleDouble reader takes Finder tags from a Mac's `._` files there.
 - **Run on Windows.** `program::of_reader` knows no PE executable, and `is_executable` is true for any file. Whether Run on a `.exe` works was not traced.
 - **3D models on Windows.** Rated compiled only, though the Direct3D pass ran under Wine outside the window.
@@ -482,8 +482,10 @@ Left:
 
 - macOS rename without replacing and swap (`renameatx_np`): run by the
   operations' Unix tests on GitHub's Mac runner.
-- Write-through (`Pace`, `sys::write_range`, `Dir::sync_volume`) is **(n)**
-  off Linux, never reached because nothing is removable there (section 6).
+- Write-through (`Pace`, `sys::write_range`, `Dir::sync_volume`) is built
+  on a Mac (compiled only), onto a volume `fs::volume::is_removable` calls
+  so (section 6); Windows writes a removable drive through itself and
+  Skwir flushes each copy as it closes (`sys::flushed_as_closed`).
   - Linux hands the drive each window of bytes (`sync_file_range`), waits
     for it a window later, and writes the volume out (`syncfs`) once per
     plan and where moves wait to remove their originals.
@@ -492,14 +494,15 @@ Left:
     held a copy onto a USB hard drive to 7 MiB/s where the drive takes 80.
     So neither `F_FULLFSYNC` nor `FlushFileBuffers` may be paid per window
     or per file.
-  - Windows plan: `CopyFileExW` with `COPY_FILE_NO_BUFFERING` (bypasses the
-    system cache; progress counts what the drive took), then
-    `FlushFileBuffers` once per plan on a copied file. To check: whether
-    that writes the other files' names out on FAT and exFAT.
-  - macOS plan: `fsync` per window (writes to the drive without flushing
-    its cache) on its own thread so the copy goes on; `F_FULLFSYNC` once
-    per plan.
-  - Measure each on a USB hard drive before choosing.
+  - Windows: `CopyFileExW`, then `FlushFileBuffers` on the copy's own
+    handle as it ends, and on each folder of it before a move removes
+    its original (`flush_names`), onto a drive `GetDriveTypeW` calls
+    removable. To check: whether that writes the other files' names out
+    on FAT and exFAT.
+  - macOS: a file synced (`fsync`) once the drive holds its next range;
+    the volume written out whole once per plan (`fsync_volume_np`,
+    waited for), then the drive's cache once (`F_FULLFSYNC`).
+  - Neither measured on a USB hard drive.
 - Links copied (`symlink_like`): Windows makes a folder link as a folder
   link; it needs a privilege. Untested.
 - Windows: the staging folder keeps the access it inherits; read-only is
@@ -605,11 +608,14 @@ Left:
 - Whether `diskutil apfs unlockVolume` runs from Skwir's window without
   Full Disk Access, and whether `bdeunlock.exe` shows on Windows Home
   **(u)**: untried (ADR-088).
-- Write-through off Linux: `fs::volume::is_removable` is false **(u)**.
-  Windows calls a USB hard drive fixed (`GetDriveType`), so ask its bus, as
-  on Linux; Windows' default policy for external drives (quick removal)
-  already keeps their writes out of its cache. On a Mac DiskArbitration
-  says. How to write through: section 3.
+- Removable drives off Linux (`fs::volume::is_removable`, compiled
+  only): a Mac asks Foundation (a local volume, not internal or
+  removable: Thunderbolt's included, which Linux's list of buses leaves
+  out); Windows asks `GetDriveTypeW`, which calls a USB hard drive fixed,
+  so its copies are not flushed as they close (asking its bus, as on
+  Linux, is left); Windows' default policy for external drives (quick
+  removal) already keeps their writes out of its cache. How each writes
+  through: section 3.
 - Bookmarks off Linux **(c)**: Finder's favorites (read-only) and
   Windows' Quick Access (pinned and unpinned) are read on a thread of
   their own, which nothing waits for; a pin or an unpin is waited for
