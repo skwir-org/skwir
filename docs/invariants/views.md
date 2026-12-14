@@ -344,8 +344,15 @@ around the views is in [shell.md](shell.md).
   read): the folder shown in its step of the history, so a paste or a new
   folder goes there (`App::works_in`), a folder opened in place under its
   new name, with what is open inside it (`Pane::follow_moves`: a watch
-  sees only its own folder move). Whether the folder shown is followed
-  when a folder above it moves is each system's: a Mac's watch of its
+  sees only its own folder move). Put in a trash, from outside one, by
+  whoever put it there (Skwir, another application, a shell), it is
+  gone, as a folder deleted is, and its pane says it was moved to the
+  trash where it was shown: a trash told by its names on every system
+  (`path_provider::in_a_trash`: freedesktop's, a Mac's, Windows'), a
+  folder read by its path looked for in its volume's (Windows keeps no
+  Recycle Bin there). Moved within a trash, or out of it, it moved.
+  Whether the folder shown is followed when a folder above it moves is
+  each system's: a Mac's watch of its
   root tells a folder above it renamed too (`FSEvents`' root watch), so
   its listing follows a folder it holds, by its handle; one read by its
   path (on a volume the user may let go of, below) is looked for in the

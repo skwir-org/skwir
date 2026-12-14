@@ -1274,6 +1274,61 @@ fn a_mac_follows_the_folder_shown_when_a_folder_above_it_moves() {
     wait(&app, pane, |l| l.find_by_name("new".as_ref()).is_some());
 }
 
+/// A folder shown put in a trash, by whoever put it there (here as a
+/// shell would, a rename into it), is said moved to the trash where it was
+/// shown, never followed there: in freedesktop's trash on every system (a
+/// drive goes from one to another), and in a Mac's or Windows' own where
+/// each is. Moved within a trash, it is followed.
+#[test]
+fn a_folder_shown_put_in_a_trash_is_said_moved_to_the_trash() {
+    let tmp = home_tempdir();
+    // A Mac's and Windows' own beside.
+    let trashes = [
+        tmp.path().join(".Trash-1000").join("files"),
+        #[cfg(target_os = "macos")]
+        tmp.path()
+            .join(".Trashes")
+            .join(rustix::process::getuid().as_raw().to_string()),
+        #[cfg(windows)]
+        tmp.path().join("$Recycle.Bin").join("S-1-5-21-1-2-3-1001"),
+    ];
+    let app = app(tmp.path());
+    let pane = active(&app);
+    for (n, trash) in trashes.iter().enumerate() {
+        std::fs::create_dir_all(trash).unwrap();
+        let name = format!("it's shown {n}, été");
+        let dir = tmp.path().join(&name);
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("f"), b"1").unwrap();
+        navigate(&app, &dir);
+        // Windows' Recycle Bin names what it holds its own way.
+        let item = if trash.ends_with("S-1-5-21-1-2-3-1001") {
+            trash.join("$RAB12CD")
+        } else {
+            trash.join(&name)
+        };
+        std::fs::rename(&dir, &item).unwrap();
+        if skwir_core::system::under_wine("a held folder's path once it is renamed") {
+            return;
+        }
+        wait(&app, pane, |l| {
+            l.is_empty()
+                && l.error()
+                    .is_some_and(|e| e.english() == "This folder was moved to the trash.")
+        });
+        assert_eq!(location(&app, pane), Some(Location::from_path(&dir)));
+    }
+
+    let inside = trashes[0].join("inside, été");
+    std::fs::create_dir(&inside).unwrap();
+    navigate(&app, &inside);
+    let renamed = trashes[0].join("renamed inside");
+    std::fs::rename(&inside, &renamed).unwrap();
+    wait_pane(&app, pane, |p| {
+        p.location() == Some(&Location::from_path(&renamed))
+    });
+}
+
 /// Wait until `done` holds of the pane, pumping it.
 fn wait_pane(
     app: &skwir_core::App,

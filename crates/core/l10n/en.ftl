@@ -1245,6 +1245,9 @@ form_whole_number = { $field } is a whole number from { $min } to { $max }
 # Shown in place of a folder's files: the folder shown went away (deleted, or its drive or server let go).
 fs_folder_gone = This folder was deleted or is no longer available.
 
+# Shown in place of a folder's files: the folder shown was put in the trash (the Recycle Bin on Windows), by Skwir, another application or a command.
+fs_folder_trashed = This folder was moved to the trash.
+
 # Said to an agent or a script: what was given to open as a folder is no path (an address, as written).
 fs_not_a_path = not a path: { $location }
 

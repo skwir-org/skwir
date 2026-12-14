@@ -143,6 +143,9 @@ enum Folder {
 enum Found {
     /// At this path, which names it.
     At(PathBuf),
+    /// Put in a trash ([`in_a_trash`]), by whoever put it there: gone, as
+    /// a folder deleted is, and said so ([`Went::Trashed`]).
+    Trashed,
     /// Removed, or moved where it is not followed.
     Gone,
     /// Not known now: the path its system gives it cannot be asked (its
@@ -152,6 +155,33 @@ enum Found {
     /// the kernel's own, asked nothing (`Shared::names_it`).
     #[cfg_attr(target_os = "linux", allow(dead_code))]
     NotKnown,
+}
+
+/// How a folder shown went where it is not followed: what its pane says
+/// in place of its files.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Went {
+    /// Removed, or moved where it is not followed: "deleted or no longer
+    /// available".
+    Gone,
+    /// Put in a trash: "moved to the trash", whoever put it there (Skwir,
+    /// another application, a shell).
+    Trashed,
+}
+
+/// Whether `path` is in a trash of the user's, by the names trashes have:
+/// in an item of freedesktop's trash (`files/<name>` of the home trash, of
+/// a volume's `.Trash-<uid>` or `.Trash/<uid>`), of Windows' Recycle Bin
+/// (`$R…` in `$Recycle.Bin\<SID>`), of a Mac's (`~/.Trash`, a volume's
+/// `.Trashes/<uid>`, iCloud Drive's). Reads nothing, but where the home
+/// trash's links lead, looked up once.
+fn in_a_trash(path: &Path) -> bool {
+    path.ancestors().any(|at| {
+        crate::op::records::record_of(at).is_some()
+            || at
+                .parent()
+                .is_some_and(|trash| crate::op::mac_trash::folder(trash).is_some())
+    })
 }
 
 /// Whether `path` is in NTFS's own folder, `\$Extend` at the root of its
@@ -188,6 +218,8 @@ const ASKED_AGAIN: [Duration; 3] = [
 #[derive(Debug, PartialEq)]
 enum Followed {
     Gone,
+    /// Put in a trash meanwhile.
+    Trashed,
     /// Where it stays, watched there.
     Watched(PathBuf),
     /// Where it was found last, not watched there: the system refused, or
@@ -210,6 +242,7 @@ fn watched_where_it_stays(
         let watched = watch(&now);
         let again = match found() {
             Found::At(again) => again,
+            Found::Trashed => return Followed::Trashed,
             Found::Gone => return Followed::Gone,
             Found::NotKnown => now.clone(),
         };
@@ -1605,39 +1638,38 @@ impl Shared {
 
     /// The directory itself moved: find where through its descriptor, which
     /// followed it, and tell its holder, which shows it there
-    /// (`ListingEvent::Moved`). A directory that is gone empties the
-    /// listing. Off Linux it is watched again where it went, and read again
+    /// (`ListingEvent::Moved`). A directory that is gone, or was put in a
+    /// trash, is not followed: how it went, for its listing to say
+    /// ([`Shared::lose_as`]). Off Linux it is watched again where it went, and read again
     /// (a rescan): a Mac's watch is of a path (`FSEvents`), Windows' of the
     /// folder holding it too, both left where it was; inotify's follows the
     /// folder itself. Not known where it is now, or not watched there, it
     /// is asked again a while later, and watched again where it is
     /// ([`Shared::ask_again`]).
-    fn follow_self(self: &Arc<Self>) -> bool {
+    fn follow_self(self: &Arc<Self>) -> Result<(), Went> {
         let before = self.dir();
         let now = match self.found_since(&before) {
             Found::At(now) => now,
-            Found::Gone => return false,
+            Found::Trashed => return Err(Went::Trashed),
+            Found::Gone => return Err(Went::Gone),
             Found::NotKnown => {
                 #[cfg(not(target_os = "linux"))]
                 self.ask_again();
-                return true;
+                return Ok(());
             }
         };
         #[cfg(target_os = "linux")]
         if now == before {
-            return true;
+            return Ok(());
         }
         // Where it is shown and watched there, nothing to do; not watched
         // there (its watch refused before), watched again.
         #[cfg(not(target_os = "linux"))]
         let now = {
             if now == before && self.adrift.load(Ordering::Relaxed) == 0 {
-                return true;
+                return Ok(());
             }
-            let Some(now) = self.watch_where_it_is(&before, now) else {
-                return false;
-            };
-            now
+            self.watch_where_it_is(&before, now)?
         };
         if now != before {
             self.dir.write().clone_from(&now);
@@ -1650,7 +1682,7 @@ impl Shared {
         if now != before {
             self.send(ListingEvent::Moved(now));
         }
-        true
+        Ok(())
     }
 
     /// Watch the directory found moved to `now` there, before it is said
@@ -1665,23 +1697,24 @@ impl Shared {
     /// and on), it is never left to a Mac's watch of where it was, while
     /// Windows' still follows it by its handle, what it holds told; and
     /// where it is is asked again a while later ([`Shared::ask_again`]).
-    /// Where it is then (spelled as `before` was reached); `None` gone.
+    /// Where it is then (spelled as `before` was reached), or how it went.
     #[cfg(not(target_os = "linux"))]
-    fn watch_where_it_is(self: &Arc<Self>, before: &Path, now: PathBuf) -> Option<PathBuf> {
+    fn watch_where_it_is(self: &Arc<Self>, before: &Path, now: PathBuf) -> Result<PathBuf, Went> {
         let followed =
             watched_where_it_stays(now, |at| self.watch(at), || self.found_since(before));
         match followed {
-            Followed::Gone => None,
+            Followed::Gone => Err(Went::Gone),
+            Followed::Trashed => Err(Went::Trashed),
             Followed::Watched(now) => {
                 self.adrift.store(0, Ordering::Relaxed);
-                Some(now)
+                Ok(now)
             }
             Followed::Unwatched(now) => {
                 tracing::warn!("a folder that moved is not watched where it went");
                 #[cfg(not(windows))]
                 drop(self.watcher.lock().take());
                 self.ask_again();
-                Some(now)
+                Ok(now)
             }
         }
     }
@@ -1727,13 +1760,17 @@ impl Shared {
     /// the folder still, which the system's path may spell otherwise (in
     /// another case, by a short name, through a junction or a link above
     /// it): that is no move. Asked whenever it may have moved (Windows:
-    /// the folder holding it overflowing), it is shown where it was.
+    /// the folder holding it overflowing), it is shown where it was. Put in
+    /// a trash, from outside one, it is gone ([`Found::Trashed`]); moved
+    /// within a trash or out of it, it moved.
     fn found_since(&self, before: &Path) -> Found {
         match self.found() {
             Found::At(now) => {
                 let now = spelled_as(before, now);
                 if now != before && self.names_still(before) {
                     Found::At(before.to_path_buf())
+                } else if in_a_trash(&now) && !in_a_trash(before) {
+                    Found::Trashed
                 } else {
                     Found::At(now)
                 }
@@ -1757,16 +1794,22 @@ impl Shared {
     /// `\$Extend\$Deleted`, where a deletion with POSIX semantics moved it,
     /// which is no place the folder went, and which [`Shared::names_it`]
     /// refuses too); one read by its path, in its folder by its identity
-    /// ([`Shared::renamed_to`]), the folder's lock let go of first: that
-    /// reads the folder above it, on a remote's server maybe, and what lets
-    /// go of a volume (`hold_nothing`, on the window's thread) waits for it.
+    /// ([`Shared::renamed_to`]), or not there in its volume's trash
+    /// ([`Shared::trashed_on_its_volume`]), the folder's lock let go of
+    /// first: that reads the folder above it, on a remote's server maybe,
+    /// and what lets go of a volume (`hold_nothing`, on the window's
+    /// thread) waits for it.
     fn found(&self) -> Found {
         let held = match &*self.folder.read() {
             Folder::Held(held) => Some(Arc::clone(held)),
             Folder::ByPath => None,
         };
         let Some(held) = held else {
-            return self.renamed_to().map_or(Found::Gone, Found::At);
+            return match self.renamed_to() {
+                Some(now) => Found::At(now),
+                None if self.trashed_on_its_volume() => Found::Trashed,
+                None => Found::Gone,
+            };
         };
         if held.0.is_unlinked() {
             return Found::Gone;
@@ -1865,16 +1908,61 @@ impl Shared {
     /// none is (moved elsewhere, removed).
     fn renamed_to(&self) -> Option<PathBuf> {
         let before = self.dir();
-        let parent = Dir::open(before.parent()?).ok()?;
-        let mut names = parent.read().ok()?;
+        let name = self.named_in(before.parent()?, |_| true)?;
+        Some(before.with_file_name(name))
+    }
+
+    /// Whether a folder read by its path, gone from the folder that held
+    /// it, was put in its volume's trash: a trash at the top of its volume
+    /// (`reach::volume_of`, from memory) holds it, under its name or one
+    /// that begins with it (a name taken there is given a number, or a
+    /// time). freedesktop's (`.Trash-<uid>/files`, `.Trash/<uid>/files`)
+    /// and a Mac's (`.Trashes/<uid>`), on every Unix: a drive goes from one
+    /// system to another. Windows keeps no Recycle Bin on what it reads by
+    /// path (a removable drive, a share): there it was deleted.
+    // Windows asks nothing of it.
+    #[cfg_attr(not(unix), allow(clippy::unused_self))]
+    fn trashed_on_its_volume(&self) -> bool {
+        #[cfg(unix)]
+        {
+            let before = self.dir();
+            if in_a_trash(&before) {
+                return false;
+            }
+            let (Some(name), Some(top)) = (before.file_name(), super::reach::volume_of(&before))
+            else {
+                return false;
+            };
+            let uid = rustix::process::getuid().as_raw().to_string();
+            let trashes = [
+                top.join(format!(".Trash-{uid}")).join("files"),
+                top.join(".Trash").join(&uid).join("files"),
+                top.join(".Trashes").join(&uid),
+            ];
+            let named = |held: &OsStr| held.as_encoded_bytes().starts_with(name.as_encoded_bytes());
+            trashes
+                .iter()
+                .any(|trash| self.named_in(trash, named).is_some())
+        }
+        #[cfg(not(unix))]
+        {
+            false
+        }
+    }
+
+    /// The name this folder has in the folder at `folder`, by its identity,
+    /// of the names `takes` takes; `None` where none is it.
+    fn named_in(&self, folder: &Path, takes: impl Fn(&OsStr) -> bool) -> Option<OsString> {
+        let folder = Dir::open(folder).ok()?;
+        let mut names = folder.read().ok()?;
         names.find_map(|ent| {
             let ent = ent.ok()?;
-            if !matches!(ent.kind, EntryKind::Directory | EntryKind::Unknown) {
+            if !matches!(ent.kind, EntryKind::Directory | EntryKind::Unknown) || !takes(&ent.name) {
                 return None;
             }
             let mut e = Entry::new(EntryId::UNKNOWN, ent.name.clone(), EntryKind::Unknown);
-            (stat_entry_as(&parent, &mut e) == Stated::Found && e.file() == self.id)
-                .then(|| before.with_file_name(&ent.name))
+            (stat_entry_as(&folder, &mut e) == Stated::Found && e.file() == self.id)
+                .then_some(ent.name)
         })
     }
 
@@ -1894,10 +1982,22 @@ impl Shared {
     }
 
     fn lose_self(self: &Arc<Self>) {
-        self.lose(crate::ListingError::missing(crate::words!(
-            fs_folder_gone = "This folder was deleted or is no longer available.",
-            note = "Shown in place of a folder's files: the folder shown went away (deleted, or its drive or server let go)."
-        )));
+        self.lose_as(Went::Gone);
+    }
+
+    /// The folder went as `went` says, which its listing says in place of
+    /// its files.
+    fn lose_as(self: &Arc<Self>, went: Went) {
+        self.lose(crate::ListingError::missing(match went {
+            Went::Gone => crate::words!(
+                fs_folder_gone = "This folder was deleted or is no longer available.",
+                note = "Shown in place of a folder's files: the folder shown went away (deleted, or its drive or server let go)."
+            ),
+            Went::Trashed => crate::words!(
+                fs_folder_trashed = "This folder was moved to the trash.",
+                note = "Shown in place of a folder's files: the folder shown was put in the trash (the Recycle Bin on Windows), by Skwir, another application or a command."
+            ),
+        }));
     }
 
     /// Whether it was lost ([`Shared::lose`]) or handed on
@@ -2059,8 +2159,14 @@ impl Shared {
             drop(self.watcher.lock().take());
             return;
         }
-        if c.deleted || (c.moved && !self.follow_self()) {
+        if c.deleted {
             self.lose_self();
+            return;
+        }
+        if c.moved
+            && let Err(went) = self.follow_self()
+        {
+            self.lose_as(went);
             return;
         }
         // Opened once for what follows: read by its path, the folder there
@@ -2544,10 +2650,14 @@ mod tests {
             follow(&[true], vec![Found::At(at("b"))]),
             (Followed::Unwatched(at("b")), vec![at("b")])
         );
-        // Gone meanwhile.
+        // Gone meanwhile, or put in a trash.
         assert_eq!(
             follow(&[], vec![Found::At(at("c")), Found::Gone]).0,
             Followed::Gone
+        );
+        assert_eq!(
+            follow(&[], vec![Found::At(at("c")), Found::Trashed]).0,
+            Followed::Trashed
         );
         // Moving on and on: given up on, where it was found last.
         let on = (0..10).map(|n| Found::At(at(&n.to_string()))).collect();
@@ -2556,6 +2666,75 @@ mod tests {
         assert_eq!(
             followed,
             Followed::Unwatched(at(&(FOLLOWED_AT_MOST - 1).to_string()))
+        );
+    }
+
+    /// A path in a trash, by the names trashes have on each system, whether
+    /// the item or a folder in it; never a folder merely named so.
+    #[test]
+    fn a_path_in_a_trash_is_told_by_the_names_trashes_have() {
+        let at = Path::new("/a volume");
+        let item = at.join(".Trash-1000").join("files").join("it's here");
+        assert!(in_a_trash(&item));
+        assert!(in_a_trash(&item.join("below, été")));
+        assert!(in_a_trash(
+            &at.join(".Trash").join("1000").join("files").join("x")
+        ));
+        assert!(!in_a_trash(&at.join(".Trash-1000").join("x")));
+        assert!(!in_a_trash(&at.join("Trash").join("files").join("x")));
+        assert!(!in_a_trash(&at.join("files").join("x")));
+        let bin = at.join("$Recycle.Bin").join("S-1-5-21-1-2-3-1001");
+        assert_eq!(in_a_trash(&bin.join("$RABC123")), cfg!(windows));
+        assert!(!in_a_trash(&bin.join("desktop.ini")));
+        #[cfg(target_os = "macos")]
+        {
+            let uid = rustix::process::getuid().as_raw().to_string();
+            let trashes = at.join(".Trashes").join(uid);
+            assert!(in_a_trash(&trashes.join("it's here 10.23.45")));
+            assert!(!in_a_trash(&trashes));
+            let home = dirs::home_dir().unwrap();
+            assert!(in_a_trash(&home.join(".Trash").join("x")));
+            assert!(!in_a_trash(&home.join(".Trash")));
+        }
+    }
+
+    /// A folder read by its path (a remote's, as pretended) put in its
+    /// volume's trash, under a name of its own there, is said moved to the
+    /// trash; one moved elsewhere on its volume, gone, as before.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_folder_read_by_its_path_put_in_its_volumes_trash_is_said_so() {
+        let tmp = tempfile::tempdir().unwrap();
+        let volume = tmp.path().join("a server");
+        let uid = rustix::process::getuid().as_raw();
+        let trash = volume.join(format!(".Trash-{uid}")).join("files");
+        let elsewhere = volume.join("elsewhere");
+        std::fs::create_dir_all(&trash).unwrap();
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        crate::fs::reach::pretend_remote(&volume);
+        let app = crate::App::new(crate::app::AppConfig::ephemeral(tmp.path())).unwrap();
+        let said = |name: &str, to: PathBuf| {
+            let shown = volume.join(name);
+            std::fs::create_dir(&shown).unwrap();
+            let open = opened_here(&app, &shown, Needs::Nothing);
+            events_until(&open.rx, |e| matches!(e, ListingEvent::Complete));
+            let shared = open.shared.lock().clone().expect("listed");
+            assert!(matches!(*shared.folder.read(), Folder::ByPath));
+            std::fs::rename(&shown, to).unwrap();
+            let told = events_until(&open.rx, |e| matches!(e, ListingEvent::Error(_)));
+            open.close();
+            match told.last() {
+                Some(ListingEvent::Error(error)) => error.message.english(),
+                _ => unreachable!(),
+            }
+        };
+        assert_eq!(
+            said("it's trashed, été", trash.join("it's trashed, été.2")),
+            "This folder was moved to the trash."
+        );
+        assert_eq!(
+            said("it's moved", elsewhere.join("it's moved")),
+            "This folder was deleted or is no longer available."
         );
     }
 
