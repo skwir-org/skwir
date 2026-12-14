@@ -9,7 +9,9 @@ use skwir_core::folder_names::Named;
 
 /// The folders the system shows by a name other than theirs on disk, each
 /// with that name. Asks the system's shell, which loads what it names
-/// them with: once, as the program starts, before the window.
+/// them with: once, as the program starts, before the window. A folder on
+/// a server (Documents redirected to a share, a home on NFS) keeps its name
+/// on disk: nothing waits on a server that may not answer (`fs::reach`).
 pub fn read() -> Vec<Named> {
     #[cfg(windows)]
     return windows::read();
@@ -82,12 +84,15 @@ mod windows {
 
     /// On a thread of its own, made an apartment for the call.
     pub(super) fn read() -> Vec<Named> {
+        let met = skwir_core::fs::reach::Met::default();
         crate::quick_access::apartment(|| {
             KNOWN
                 .iter()
                 .filter_map(|id| {
                     let path = folder(id)?;
-                    if !path.is_dir() {
+                    if skwir_core::fs::reach::remote_named(&path, None, &met).is_some()
+                        || !path.is_dir()
+                    {
                         return None;
                     }
                     let item = crate::quick_access::item_at(&path).ok()?;
@@ -144,10 +149,13 @@ mod mac {
     pub(super) fn read() -> Vec<Named> {
         let home = crate::places::home();
         let files = NSFileManager::defaultManager();
+        let met = skwir_core::fs::reach::Met::default();
         home.iter()
             .flat_map(|home| IN_HOME.iter().map(|name| home.join(name)))
             .chain(SYSTEM.iter().map(PathBuf::from))
-            .filter(|path| path.is_dir())
+            .filter(|path| {
+                skwir_core::fs::reach::remote_named(path, None, &met).is_none() && path.is_dir()
+            })
             .filter_map(|path| {
                 let shown = files
                     .displayNameAtPath(&NSString::from_str(path.to_str()?))

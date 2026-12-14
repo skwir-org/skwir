@@ -178,21 +178,34 @@ fn main() -> anyhow::Result<()> {
     gpu::say_software();
     speak();
     // What Explorer or Finder shows folders as (ADR-139, 16), asked while
-    // the core starts and installed before any plugin or listing asks.
+    // the core starts and installed before any plugin or listing asks:
+    // never waited for where the setting is off, and `FOLDER_NAMES_WAIT` at
+    // most where it is on, a folder slow to answer leaving the names on
+    // disk for this run.
     #[cfg(any(windows, target_os = "macos"))]
-    let folder_names = std::thread::Builder::new()
-        .name("skwir-folder-names".into())
-        .spawn(skwir_platform::folder_names::read);
+    let folder_names = {
+        let (named, read) = std::sync::mpsc::sync_channel(1);
+        std::thread::Builder::new()
+            .name("skwir-folder-names".into())
+            .spawn(move || named.send(skwir_platform::folder_names::read()).ok())
+            .ok()
+            .map(|_| read)
+    };
     let app = App::new(AppConfig::default())?;
     #[cfg(any(windows, target_os = "macos"))]
-    if let Ok(read) = folder_names
-        && let Ok(named) = read.join()
+    if let Some(read) = folder_names
         && app
             .settings
             .get::<bool>(skwir_core::settings::FOLDER_NAMES)
             .unwrap_or(true)
     {
-        skwir_core::folder_names::install(named);
+        if let Ok(named) = read.recv_timeout(FOLDER_NAMES_WAIT) {
+            skwir_core::folder_names::install(named);
+        } else {
+            tracing::warn!(
+                "the names the system shows folders by were not read in time: names on disk this run"
+            );
+        }
     }
     // Type-to-find's table for the collation, made on a worker before a
     // key is typed, never on the window's thread.
@@ -250,6 +263,13 @@ fn main() -> anyhow::Result<()> {
 
 /// The system's languages and Skwir's catalogs, before anything says a
 /// word (ADR-139, 6, G).
+/// How long the start waits for the names the system shows folders by
+/// (ADR-139, 16): a few known folders on this machine, asked while the core
+/// starts, which a disk spinning up or a shell extension that hangs may
+/// hold.
+#[cfg(any(windows, target_os = "macos"))]
+const FOLDER_NAMES_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
+
 fn speak() {
     skwir_core::locale::set_system(skwir_platform::locale::languages());
     {
