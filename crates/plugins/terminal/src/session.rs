@@ -438,19 +438,23 @@ fn shell_command(
     if own.is_empty() {
         return (set.is_some() || !args.is_empty()).then(|| tty::Shell::new(found, args.to_vec()));
     }
-    // `$0`, the shell's path, is what runs, with `args`, each one word
-    // quoted (none holds a quote: `start_args`); the rest, the names
-    // unset.
+    // `$0`, the shell's path, is what runs, with `args`, each quoted as
+    // one word; the rest, the names unset.
     let mut exec = "unset -v \"$@\"; exec \"$0\"".to_owned();
     for arg in args {
-        debug_assert!(!arg.contains('\''), "{arg}");
-        exec.push_str(" '");
-        exec.push_str(arg);
-        exec.push('\'');
+        exec.push(' ');
+        exec.push_str(&sh_word(arg));
     }
     let mut args = vec!["-c".to_owned(), exec, found];
     args.extend(own.iter().map(|name| (*name).to_owned()));
     Some(tty::Shell::new("/bin/sh".to_owned(), args))
+}
+
+/// `text` as one word of `sh`'s: in single quotes, each of its own ended,
+/// escaped and begun again.
+#[cfg(unix)]
+fn sh_word(text: &str) -> String {
+    format!("'{}'", text.replace('\'', r"'\''"))
 }
 
 /// What starts the shell: `program` ([`program_named`]) with `args`
@@ -461,30 +465,91 @@ fn shell_command(program: &str, args: Vec<String>) -> tty::Shell {
     tty::Shell::new(program.to_owned(), args)
 }
 
-/// The prompt Skwir gives PowerShell as it starts it: the user's own,
-/// as their profile left it, with where the shell is said before it
-/// (`OSC 9;9`, as Windows Terminal reads it), the location in the file
-/// system alone (a registry key's is no folder). PowerShell keeps its
-/// location apart from its process's folder on every system, so that
-/// folder, which Skwir reads for every other shell, never moves. The
-/// user's prompt runs first, so what it reads of the last command (`$?`,
-/// `$LASTEXITCODE`) is the command's.
-const POWERSHELL_PROMPT: &str = r#"$global:SkwirPrompt = $function:prompt
-if (-not $global:SkwirPrompt) { $global:SkwirPrompt = { 'PS> ' } }
-function global:prompt {
-    $shown = & $global:SkwirPrompt
-    $here = $ExecutionContext.SessionState.Path.CurrentLocation
-    if ($here.Provider.Name -ne 'FileSystem') { return $shown }
-    "$([char]27)]9;9;`"$($here.ProviderPath)`"$([char]27)\" + $shown
+/// The environment variable that hands PowerShell its session's key
+/// ([`session_key`]), which [`POWERSHELL_START`] takes and removes, so no
+/// program the shell starts inherits it; never the command line, which
+/// other users of the machine may read.
+const KEY_VARIABLE: &str = "SKWIR_TERMINAL_KEY";
+
+/// A key only this session knows, for PowerShell's reports of where it is
+/// (`prompt::Scan`): 128 bits drawn from the system's randomness, which
+/// seeds `RandomState`, in `prompt::KEY_LEN` hexadecimal digits.
+fn session_key() -> String {
+    use std::hash::BuildHasher as _;
+    let draw = || std::hash::RandomState::new().hash_one(());
+    format!("{:016x}{:016x}", draw(), draw())
 }
-"#;
+
+/// What Skwir starts PowerShell with, once its profile has run: where it
+/// is said each time it waits for a line, in Skwir's own OSC
+/// (`prompt::TELLS`) with the session's key, which it takes from
+/// [`KEY_VARIABLE`], and a number one more each time; the location in the
+/// file system alone (a registry key's is no folder). PowerShell keeps its
+/// location apart from its process's folder on every system, so that
+/// folder, which Skwir reads for every other shell, never moves.
+///
+/// Said by `PSConsoleHostReadLine`, which the console host calls to read
+/// each line and `PSReadLine` provides (Windows PowerShell 5.1 and
+/// PowerShell 7 alike), and which no prompt of oh-my-posh's, starship's
+/// or posh-git's replaces; only where `PSReadLine` is not loaded, by the
+/// prompt, the user's run first, which a prompt set later replaces. Either
+/// way what the user's part reads of the last command (`$?`) is the
+/// command's: Skwir's leaves it as it found it.
+///
+/// One line once its lines are joined ([`powershell_start`]), each
+/// statement ended by `;`: no double quote, backslash or comment, so it is
+/// passed whole as `-Command`'s one argument however a command line is
+/// quoted (alacritty's on Windows, `sh_word` through `/bin/sh`).
+const POWERSHELL_START: &str = r"& {
+    $key = $env:SKWIR_TERMINAL_KEY;
+    Remove-Item -LiteralPath Env:SKWIR_TERMINAL_KEY -ErrorAction Ignore;
+    if (-not $key) { return };
+    $told = @{ n = 0 };
+    $say = {
+        $here = $ExecutionContext.SessionState.Path.CurrentLocation;
+        if ($here.Provider.Name -eq 'FileSystem') {
+            $told.n += 1;
+            $path = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($here.ProviderPath));
+            [Console]::Out.Write([string][char]27 + ']7701;' + $key + ';' + $told.n + ';' + $path + [char]27 + [char]92)
+        }
+    }.GetNewClosure();
+    $read = Get-Command -Name PSConsoleHostReadLine -CommandType Function -ErrorAction Ignore;
+    if ($read) {
+        $inner = $read.ScriptBlock;
+        Set-Item -LiteralPath Function:global:PSConsoleHostReadLine -Value {
+            $ok = $?;
+            & $say;
+            if (-not $ok) { Write-Error -Message 'failed' -ErrorAction Ignore };
+            & $inner
+        }.GetNewClosure()
+    } else {
+        $inner = $function:prompt;
+        if (-not $inner) { $inner = { 'PS> ' } };
+        Set-Item -LiteralPath Function:global:prompt -Value {
+            $ok = $?;
+            if (-not $ok) { Write-Error -Message 'failed' -ErrorAction Ignore };
+            & $inner;
+            & $say
+        }.GetNewClosure()
+    };
+    & $say
+}";
+
+/// [`POWERSHELL_START`] on one line, as `-Command` takes it.
+fn powershell_start() -> String {
+    POWERSHELL_START
+        .lines()
+        .map(str::trim)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
 
 /// What the shell is started with beside its name: nothing, but for
-/// PowerShell (`family`), the prompt that says where it is
-/// ([`POWERSHELL_PROMPT`]), run once its profile has been (`-NoExit
-/// -EncodedCommand`, which no shell quoting touches); first, as a login
-/// shell (`login`: a Mac's start of the user's own shell, which the crate
-/// would have made a login's, `-Login`).
+/// PowerShell (`family`), [`POWERSHELL_START`], run once its profile has
+/// been (`-NoExit -Command`, plain, which security software reads as it
+/// reads any command, where an encoded one is a sign it watches for);
+/// first, as a login shell (`login`: a Mac's start of the user's own
+/// shell, which the crate would have made a login's, `-Login`).
 fn start_args(family: Option<follow::Family>, login: bool) -> Vec<String> {
     if family != Some(follow::Family::PowerShell) {
         return Vec::new();
@@ -494,31 +559,9 @@ fn start_args(family: Option<follow::Family>, login: bool) -> Vec<String> {
         args.push("-Login".to_owned());
     }
     args.push("-NoExit".to_owned());
-    args.push("-EncodedCommand".to_owned());
-    args.push(encoded_command(POWERSHELL_PROMPT));
+    args.push("-Command".to_owned());
+    args.push(powershell_start());
     args
-}
-
-/// `script` as PowerShell's `-EncodedCommand` takes it: its UTF-16 code
-/// units, little-endian, in Base64.
-fn encoded_command(script: &str) -> String {
-    const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let bytes: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let at = |i: usize| u32::from(chunk.get(i).copied().unwrap_or(0));
-        let group = (at(0) << 16) | (at(1) << 8) | at(2);
-        for digit in 0..4 {
-            if digit <= chunk.len() {
-                out.push(char::from(
-                    DIGITS[(group >> (18 - 6 * digit)) as usize & 63],
-                ));
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
 }
 
 /// The shell started off Unix: the setting's, else the one
@@ -560,7 +603,7 @@ pub(crate) fn open(
         &term_size(size),
         Listener(Arc::clone(&shared)),
     )));
-    let env = HashMap::from([
+    let mut env = HashMap::from([
         ("TERM".to_owned(), "xterm-256color".to_owned()),
         ("COLORTERM".to_owned(), "truecolor".to_owned()),
         ("TERM_PROGRAM".to_owned(), "skwir".to_owned()),
@@ -583,6 +626,12 @@ pub(crate) fn open(
         let command = shell_command(&program, args);
         (Some(program), Some(command))
     };
+    let family = program.as_deref().and_then(follow::family);
+    // PowerShell says where it is with a key only this session knows.
+    let key = (family == Some(follow::Family::PowerShell)).then(session_key);
+    if let Some(key) = &key {
+        env.insert(KEY_VARIABLE.to_owned(), key.clone());
+    }
     let pty = tty::new(
         &tty::Options {
             shell: command,
@@ -606,7 +655,6 @@ pub(crate) fn open(
             .map_or(0, std::num::NonZeroU32::get);
         (skwir_platform::process::Programs::of(pid), pid)
     };
-    let family = program.as_deref().and_then(follow::family);
     let shell = program
         .as_deref()
         .and_then(|program| Path::new(program).file_name())
@@ -620,7 +668,7 @@ pub(crate) fn open(
     });
     let pty = Watched {
         pty,
-        scan: prompt::Scan::default(),
+        scan: prompt::Scan::with_key(key.as_deref()),
         seen: Arc::clone(&seen),
         told: Arc::clone(&told),
         front: Arc::clone(&front),
@@ -1193,7 +1241,7 @@ mod tests {
     /// path it was found at, a Mac's Homebrew's beyond `PATH` included;
     /// with no setting, the crate's own start runs (`$SHELL`, else the
     /// user database's shell, a directory's users' too), but for a shell
-    /// given arguments (PowerShell's prompt), started here.
+    /// given arguments (PowerShell's start), started here.
     #[cfg(unix)]
     #[test]
     fn the_shell_found_is_the_one_started() {
@@ -1220,50 +1268,58 @@ mod tests {
         );
     }
 
-    /// PowerShell alone is started with the prompt that says where it is,
-    /// run once its profile has, a login's first where asked; its command
-    /// is the prompt, encoded as PowerShell decodes `-EncodedCommand`.
+    /// PowerShell alone is started with what says where it is, run once
+    /// its profile has, a login's first where asked, as a plain command of
+    /// one line that any command line passes whole (no double quote,
+    /// backslash or comment); it takes its key from the environment, never
+    /// the command line.
     #[test]
-    fn powershell_is_given_the_prompt_that_says_where_it_is() {
+    fn powershell_is_started_with_what_says_where_it_is() {
         use crate::follow::{Family, family};
         for shell in ["bash", "fish", "cmd", "nu"] {
             assert!(super::start_args(family(shell), true).is_empty(), "{shell}");
         }
         let args = super::start_args(Some(Family::PowerShell), false);
-        assert_eq!(args[..2], ["-NoExit", "-EncodedCommand"]);
+        assert_eq!(args[..2], ["-NoExit", "-Command"]);
+        assert_eq!(args.len(), 3);
         assert_eq!(
-            super::start_args(Some(Family::PowerShell), true)[..2],
-            ["-Login", "-NoExit"]
+            super::start_args(Some(Family::PowerShell), true)[..3],
+            ["-Login", "-NoExit", "-Command"]
         );
-        // As `[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes(…))`
-        // makes them: one, two and three bytes left over.
-        assert_eq!(super::encoded_command("a"), "YQA=");
-        assert_eq!(super::encoded_command("ab"), "YQBiAA==");
-        assert_eq!(super::encoded_command("abc"), "YQBiAGMA");
-        assert_eq!(super::encoded_command("é😀"), "6QA92ADe");
-        let decoded = decode_utf16_base64(&args[2]);
-        assert_eq!(decoded, super::POWERSHELL_PROMPT);
-        assert!(decoded.contains("]9;9;"), "{decoded}");
+        let script = &args[2];
+        assert!(!script.contains(['\n', '\r', '"', '\\', '#']), "{script}");
+        assert!(script.contains("]7701;"), "{script}");
+        assert!(script.contains(super::KEY_VARIABLE), "{script}");
+        assert!(script.starts_with("& { $key = "), "{script}");
     }
 
-    /// What PowerShell decodes from `-EncodedCommand`.
-    fn decode_utf16_base64(text: &str) -> String {
-        const DIGITS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        let mut bits = 0u32;
-        let mut held = 0;
-        let mut bytes = Vec::new();
-        for c in text.chars().filter(|&c| c != '=') {
-            bits = (bits << 6) | u32::try_from(DIGITS.find(c).unwrap()).unwrap();
-            held += 6;
-            if held >= 8 {
-                held -= 8;
-                bytes.push(u8::try_from((bits >> held) & 0xff).unwrap());
-            }
+    /// A session's key is as long as the scan reads, hexadecimal, and
+    /// another each time.
+    #[test]
+    fn a_session_key_is_its_own() {
+        let key = super::session_key();
+        assert_eq!(key.len(), crate::prompt::KEY_LEN);
+        assert!(key.bytes().all(|byte| byte.is_ascii_hexdigit()), "{key}");
+        assert_ne!(key, super::session_key());
+    }
+
+    /// An argument passed through `/bin/sh` is one word, as it was, its
+    /// quotes, spaces and Escape included: PowerShell's start, which holds
+    /// single quotes, arrives whole.
+    #[cfg(unix)]
+    #[test]
+    fn an_argument_passes_through_sh_whole() {
+        for text in [
+            super::powershell_start(),
+            "it's 'quoted' $HOME `x` \\ \"\u{1b}".to_owned(),
+            String::new(),
+        ] {
+            let out = skwir_platform::process::command("/bin/sh")
+                .args(["-c", &format!("printf %s {}", super::sh_word(&text))])
+                .output()
+                .unwrap();
+            assert!(out.status.success());
+            assert_eq!(String::from_utf8(out.stdout).unwrap(), text);
         }
-        let units: Vec<u16> = bytes
-            .chunks(2)
-            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
-            .collect();
-        String::from_utf16(&units).unwrap()
     }
 }

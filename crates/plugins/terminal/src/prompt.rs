@@ -3,24 +3,37 @@
 //! (`Line`), and how the shell's line editor shows that it reads and that
 //! it took a line (`Editor`), learned from the shell itself: the marks it
 //! writes, read from its output as it passes to the engine (`Scan`), else
-//! the terminal's mode. Where the shell says it is (`OSC 9;9`, the prompt
-//! Skwir gives PowerShell) is read there too (`Told`).
+//! the terminal's mode. Where PowerShell says it is, in Skwir's own OSC
+//! with the session's key, is read there too (`Told`), never what it
+//! prints: no other shell's or program's report is taken.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use parking_lot::Mutex;
 
-/// Where the shell last said it is, while it had the terminal (`OSC 9;9`,
-/// as Windows Terminal reads it: `ConEmu`'s, the path in double quotes or
-/// bare). PowerShell keeps its location apart from its process's folder,
-/// on every system: the prompt Skwir gives it as it starts says it
-/// (`session::start_args`).
+/// Where PowerShell last said it is, while it had the terminal
+/// (`Scan::feed`). PowerShell keeps its location apart from its process's
+/// folder on every system: what Skwir starts it with says where it is each
+/// time it waits for a line (`session::start_args`).
 pub type Told = Mutex<Option<PathBuf>>;
 
-/// The longest location an `OSC 9;9` is read for, in bytes: a Windows
-/// path of 32,767 characters, each up to three bytes, and its quotes.
-/// Longer, it is not one.
-const TOLD_MAX: usize = 3 * 32_767 + 2;
+/// What starts a report of where the shell is: Skwir's own OSC, no
+/// terminal's, `OSC 7701 ; key ; number ; path ST`. The key is the
+/// session's (`session::session_key`), which no file or other program
+/// knows, so text printed (a file holding a report, another shell's or a
+/// remote session's prompt) is never taken for one; the number is one
+/// more at each report, so the shell's own report printed again (a
+/// transcript) is not; the path is its UTF-8 in Base64, where no byte ends
+/// the OSC and a Windows console's code page changes none.
+const TELLS: [u8; 5] = *b"7701;";
+
+/// The length of a session's key, in characters (`session::session_key`).
+pub const KEY_LEN: usize = 32;
+
+/// The longest report read, in bytes after `7701;`: the key, a number,
+/// and a Windows path of 32,767 characters, each up to three bytes in
+/// UTF-8, in Base64. Longer, it is not one.
+const TOLD_MAX: usize = KEY_LEN + 1 + 20 + 1 + 4 * (3 * 32_767_usize).div_ceil(3);
 
 /// The marks a shell's line editor wrote, as last read from its output.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -70,7 +83,7 @@ enum Mark {
     Done,
     /// The terminal reset whole (`RIS`, `ESC c`): bracketed paste off.
     Reset,
-    /// Where the shell is (`OSC 9;9`): `Scan::told` holds it.
+    /// Where the shell says it is (`TELLS`): `Scan::report` reads it.
     Told,
 }
 
@@ -138,10 +151,17 @@ pub struct Scan {
     /// The OSC's first bytes: enough for `133;A`.
     osc: [u8; 5],
     len: usize,
-    /// What an `OSC 9;9` says, past its `9;9;`, as it is read.
+    /// What a report of where the shell is says after its `7701;`, as it
+    /// is read.
     told: Vec<u8>,
     /// It said more than `TOLD_MAX`: no location.
     overlong: bool,
+    /// The session's key (`session::session_key`), which a report holds;
+    /// `None`, none is read (a shell other than PowerShell).
+    key: Option<Box<[u8]>>,
+    /// The number of the last report taken: one numbered so again, or
+    /// lower, is a report printed again, not the shell now.
+    said: u64,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -158,14 +178,24 @@ enum Scanning {
 }
 
 impl Scan {
+    /// A scan that reads where the shell says it is in reports holding
+    /// `key`, the session's (`session::session_key`), and in none with no
+    /// key.
+    pub fn with_key(key: Option<&str>) -> Self {
+        Self {
+            key: key.map(|key| key.as_bytes().into()),
+            ..Self::default()
+        }
+    }
+
     /// Read `bytes`, the next the shell wrote, for marks; `front` tells
     /// whether the shell's process group has the terminal, asked once a
     /// mark is read. A mark is read just after it was written, so a
     /// program's is taken for the shell's only where the program lost
     /// the terminal in between: one that ends just after writing it.
-    /// Where the shell says it is goes to `told`, only while it has the
-    /// terminal: a program's (a PowerShell over `ssh`) is another
-    /// machine's, or another shell's.
+    /// Where the shell says it is goes to `told`: a report holding the
+    /// session's key, numbered above the last taken, read while the shell
+    /// has the terminal.
     pub fn feed(
         &mut self,
         bytes: &[u8],
@@ -183,9 +213,11 @@ impl Scan {
             }
             match self.step(bytes[at]) {
                 Some(Mark::Told) => {
-                    if let Some(dir) = told_dir(&self.told)
+                    if let Some((said, dir)) = self.report()
+                        && said > self.said
                         && front()
                     {
+                        self.said = said;
                         *told.lock() = Some(dir);
                     }
                 }
@@ -309,9 +341,26 @@ impl Scan {
         }
     }
 
-    /// The OSC read is an `OSC 9;9`, where the shell is.
+    /// The OSC read is a report of where the shell is, in a session that
+    /// reads them.
     fn tells(&self) -> bool {
-        self.len >= 4 && self.osc[..4] == *b"9;9;"
+        self.key.is_some() && self.len == TELLS.len() && self.osc == TELLS
+    }
+
+    /// What the report read says, its key the session's: its number, and
+    /// the folder, absolute on this system.
+    fn report(&self) -> Option<(u64, PathBuf)> {
+        let mut fields = self.told.splitn(3, |&byte| byte == b';');
+        if fields.next()? != self.key.as_deref()? {
+            return None;
+        }
+        let said = fields.next()?;
+        if said.is_empty() || !said.iter().all(u8::is_ascii_digit) {
+            return None;
+        }
+        let said = std::str::from_utf8(said).ok()?.parse().ok()?;
+        let path = PathBuf::from(String::from_utf8(base64(fields.next()?)?).ok()?);
+        path.is_absolute().then_some((said, path))
     }
 
     fn osc_mark(&self) -> Option<Mark> {
@@ -333,19 +382,36 @@ impl Scan {
     }
 }
 
-/// The folder an `OSC 9;9` names: a path in double quotes (Windows
-/// Terminal's form, which Skwir's prompt for PowerShell writes) or bare
-/// (`ConEmu`'s), absolute on this system. `None` for anything else: a quote
-/// not closed is a path cut short by a control character in its name,
-/// which ends the OSC.
-fn told_dir(told: &[u8]) -> Option<PathBuf> {
-    let told = std::str::from_utf8(told).ok()?;
-    let path = match told.strip_prefix('"') {
-        Some(quoted) => quoted.strip_suffix('"')?,
-        None => told,
-    };
-    let path = Path::new(path);
-    path.is_absolute().then(|| path.to_path_buf())
+/// `text` decoded from Base64 (RFC 4648's alphabet, padded), as
+/// PowerShell's `[Convert]::ToBase64String` writes it; `None` for anything
+/// else.
+fn base64(text: &[u8]) -> Option<Vec<u8>> {
+    if !text.len().is_multiple_of(4) {
+        return None;
+    }
+    let groups = text.len() / 4;
+    let mut out = Vec::with_capacity(groups * 3);
+    for (at, group) in text.chunks(4).enumerate() {
+        let pad = group.iter().rev().take_while(|&&byte| byte == b'=').count();
+        if pad > 2 || (pad > 0 && at + 1 < groups) {
+            return None;
+        }
+        let mut bits = 0_u32;
+        for &byte in &group[..4 - pad] {
+            let digit = match byte {
+                b'A'..=b'Z' => byte - b'A',
+                b'a'..=b'z' => byte - b'a' + 26,
+                b'0'..=b'9' => byte - b'0' + 52,
+                b'+' => 62,
+                b'/' => 63,
+                _ => return None,
+            };
+            bits = (bits << 6) | u32::from(digit);
+        }
+        bits <<= 6 * pad;
+        out.extend_from_slice(&bits.to_be_bytes()[1..4 - pad]);
+    }
+    Some(out)
 }
 
 /// How the shell's line editor shows that it reads a line and that it
@@ -646,61 +712,144 @@ mod tests {
         *seen.lock()
     }
 
+    /// A session's key, as `session::session_key` makes one.
+    const KEY: &str = "0123456789abcdef0123456789abcdef";
+
+    /// `bytes` in Base64, as PowerShell's `[Convert]::ToBase64String`
+    /// writes them.
+    fn base64_of(bytes: &[u8]) -> String {
+        const DIGITS: &[u8; 64] =
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        for chunk in bytes.chunks(3) {
+            let at = |i: usize| u32::from(chunk.get(i).copied().unwrap_or(0));
+            let group = (at(0) << 16) | (at(1) << 8) | at(2);
+            for digit in 0..4 {
+                out.push(if digit <= chunk.len() {
+                    char::from(DIGITS[(group >> (18 - 6 * digit)) as usize & 63])
+                } else {
+                    '='
+                });
+            }
+        }
+        out
+    }
+
+    /// A report of where the shell is, as Skwir's start of PowerShell
+    /// writes it (`session::POWERSHELL_START`), keyed `key` and numbered
+    /// `said`.
+    fn report(key: &str, said: u64, path: &str) -> String {
+        format!(
+            "\x1b]7701;{key};{said};{}\x1b\\",
+            base64_of(path.as_bytes())
+        )
+    }
+
     /// Where `text`, the shell's output, says the shell is, read in pieces
-    /// of `piece` bytes, the shell having the terminal (`front`) or not.
+    /// of `piece` bytes in a session keyed `KEY`, the shell having the
+    /// terminal (`front`) or not.
     fn told(text: &[u8], piece: usize, front: bool) -> Option<PathBuf> {
         let told = Told::default();
-        let mut scan = Scan::default();
+        let mut scan = Scan::with_key(Some(KEY));
         for part in text.chunks(piece) {
             scan.feed(part, &Mutex::default(), &told, || front);
         }
         told.into_inner()
     }
 
-    /// Where the shell says it is (`OSC 9;9`, as the prompt Skwir gives
-    /// PowerShell writes it) is read in any pieces, ended either way, the
-    /// last said winning; a program's (the shell without the terminal),
-    /// one cut short and one not absolute are not.
+    /// A report of where the shell is, its key the session's, is read in
+    /// any pieces, ended either way, the last said winning; one read while
+    /// a program has the terminal, one not absolute, one cut short and one
+    /// too long are not.
     #[test]
-    fn where_the_shell_says_it_is_is_read_while_it_has_the_terminal() {
+    fn where_the_shell_says_it_is_is_read_in_any_pieces() {
         #[cfg(windows)]
-        let (dir, other) = ("C:\\Users\\it's \u{e9}", "\\\\server\\share\\x");
+        let (dir, other) = ("C:\\Users\\it's \u{e9};x", "\\\\server\\share\\x");
         #[cfg(not(windows))]
-        let (dir, other) = ("/home/it's \u{e9}", "/srv/x");
-        let prompt =
-            format!("\x1b]9;9;\"{other}\"\x07PS> ls\r\nfile\r\n\x1b]9;9;\"{dir}\"\x1b\\PS {dir}> ");
-        for piece in [1, 2, 5, prompt.len()] {
+        let (dir, other) = ("/home/it's \u{e9};x", "/srv/x");
+        let output = format!(
+            "{}PS> ls\r\nfile\r\n{}PS {dir}> ",
+            report(KEY, 1, other),
+            report(KEY, 2, dir).replace("\x1b\\", "\x07")
+        );
+        for piece in [1, 2, 5, output.len()] {
             assert_eq!(
-                told(prompt.as_bytes(), piece, true).as_deref(),
-                Some(Path::new(dir)),
+                told(output.as_bytes(), piece, true).as_deref(),
+                Some(std::path::Path::new(dir)),
                 "{piece}"
             );
         }
-        assert_eq!(told(prompt.as_bytes(), 3, false), None, "a program's");
-        // Bare, as ConEmu writes it.
-        let bare = format!("\x1b]9;9;{other}\x07");
-        assert_eq!(
-            told(bare.as_bytes(), 4, true).as_deref(),
-            Some(Path::new(other))
-        );
-        // A name holding a BEL ends the OSC inside its quotes.
-        let cut = format!("\x1b]9;9;\"{other}\x07y\"\x07");
-        assert_eq!(told(cut.as_bytes(), 1, true), None);
+        assert_eq!(told(output.as_bytes(), 3, false), None, "a program's");
+        let path = base64_of(dir.as_bytes());
         for refused in [
-            "\x1b]9;9;\"relative\"\x07",
-            "\x1b]9;9;\x07",
-            "\x1b]9;1;5\x07",
+            report(KEY, 1, "relative"),
+            report(KEY, 1, ""),
+            format!("\x1b]7701;{KEY};1;{}\x07", &path[..path.len() - 1]),
+            format!("\x1b]7701;{KEY};1;{path}x\x07"),
+            format!("\x1b]7701;{KEY};+1;{path}\x07"),
+            format!("\x1b]7701;{KEY};;{path}\x07"),
+            format!("\x1b]7701;{KEY};1\x07"),
+            format!("\x1b]7701;{KEY}\x07"),
+            format!("\x1b]7701;{KEY};1;{}\x07", "A".repeat(TOLD_MAX)),
         ] {
             assert_eq!(told(refused.as_bytes(), 1, true), None, "{refused:?}");
         }
-        let long = format!("\x1b]9;9;/{}\x07", "a".repeat(TOLD_MAX));
-        assert_eq!(told(long.as_bytes(), 4096, true), None, "too long");
         // The marks beside are read as before.
         let seen = read(
-            format!("\x1b]9;9;\"{dir}\"\x07\x1b]133;A\x07").as_bytes(),
+            format!("{}\x1b]133;A\x07", report(KEY, 1, dir)).as_bytes(),
             1,
         );
         assert!(seen.prompt);
+    }
+
+    /// The pane follows where the shell is, never what it prints: a report
+    /// keyed otherwise (a file holding one, another session's), keyed not
+    /// at all, or numbered no higher than the last taken (the shell's own,
+    /// printed again from a transcript), and other terminals' reports
+    /// (`OSC 9;9`, `OSC 7`) are text, as they are to a session that reads
+    /// no reports.
+    #[test]
+    fn what_the_shell_prints_says_nowhere() {
+        #[cfg(windows)]
+        let (dir, share) = ("C:\\Users\\x", "\\\\203.0.113.5\\s");
+        #[cfg(not(windows))]
+        let (dir, share) = ("/home/x", "/net/203.0.113.5/s");
+        let shown = base64_of(share.as_bytes());
+        for printed in [
+            report("fedcba9876543210fedcba9876543210", 3, share),
+            report(&KEY[..KEY_LEN - 1], 3, share),
+            report(&format!("{KEY}0"), 3, share),
+            format!("\x1b]7701;3;{shown}\x1b\\"),
+            format!("\x1b]7701;;3;{shown}\x1b\\"),
+            format!("\x1b]9;9;\"{share}\"\x07"),
+            format!("\x1b]9;9;{share}\x1b\\"),
+            format!("\x1b]7;file://host{share}\x07"),
+        ] {
+            let output = format!("{}PS> type x\r\n{printed}", report(KEY, 1, dir));
+            assert_eq!(
+                told(output.as_bytes(), 1, true).as_deref(),
+                Some(std::path::Path::new(dir)),
+                "{printed:?}"
+            );
+        }
+        // Numbered no higher than the last taken.
+        for again in [2, 1] {
+            let output = format!("{}{}", report(KEY, 2, dir), report(KEY, again, share));
+            assert_eq!(
+                told(output.as_bytes(), 4, true).as_deref(),
+                Some(std::path::Path::new(dir)),
+                "{again}"
+            );
+        }
+        // No key: nothing is read, the session's own key's included.
+        let told = Told::default();
+        Scan::default().feed(
+            report(KEY, 1, dir).as_bytes(),
+            &Mutex::default(),
+            &told,
+            || true,
+        );
+        assert_eq!(told.into_inner(), None);
     }
 
     #[test]

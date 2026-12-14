@@ -16,9 +16,10 @@
 //! `/proc/<pid>/cwd`, a Mac's `proc_pidinfo`, the shell's own memory on
 //! Windows; no shell integration to install: bash, zsh, fish, sh and
 //! `cmd` move it with their `cd`). PowerShell keeps its location apart
-//! from that folder on every system: the prompt Skwir gives it as it
-//! starts it says where it is at each prompt (`OSC 9;9`, as Windows
-//! Terminal reads it; `prompt::Told`), believed once said. A change the
+//! from that folder on every system: what Skwir starts it with says where
+//! it is each time it waits for a line, in Skwir's own OSC with a key only
+//! the session knows (`prompt::Told`), believed once said; nothing it
+//! prints is. A change the
 //! plugin did not type is the user's, and `Screen::moved` advances for
 //! the pane to follow.
 

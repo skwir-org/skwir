@@ -516,7 +516,7 @@ fn bash() -> Option<PathBuf> {
 /// The panel's shell as the user's would start, with none of the machine's
 /// or the user's startup files but those the test writes: a script named
 /// `name` in `dir`, which starts `real` with `vars` set and `args`, then
-/// what the plugin starts the script with (PowerShell's prompt).
+/// what the plugin starts the script with (PowerShell's start).
 fn wrapped(dir: &Path, name: &str, real: &Path, vars: &[(&str, String)], args: &[&str]) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let quoted = |word: &str| format!("'{}'", word.replace('\'', r"'\''"));
@@ -1252,12 +1252,32 @@ fn wrapped_pwsh(root: &Path, pwsh: &Path) -> PathBuf {
     wrapped(&dir, "pwsh", pwsh, &vars, &["-NoLogo"])
 }
 
+/// pwsh, which `just test-all` puts on `PATH` from the flake's nixpkgs
+/// for its run and requires (`SKWIR_TEST_PWSH=required`); elsewhere,
+/// without one, its test is skipped, and says so.
+fn pwsh() -> Option<PathBuf> {
+    let found = installed("pwsh", "exit 0", &[]);
+    if found.is_none() {
+        assert!(
+            std::env::var_os("SKWIR_TEST_PWSH").is_none_or(|wanted| wanted != "required"),
+            "no pwsh on PATH, and this run requires it (SKWIR_TEST_PWSH=required)"
+        );
+        eprintln!(
+            "SKIPPED: PowerShell's test needs pwsh on PATH; `just test-all` runs it with pwsh \
+             from the flake's nixpkgs"
+        );
+    }
+    found
+}
+
 /// PowerShell keeps its location apart from its process's folder, on
-/// Linux too: the prompt Skwir gives it says where it is, and the shell
-/// and the pane follow each other as with every other shell.
+/// Linux too: what Skwir starts it with says where it is each time it
+/// waits for a line, and the shell and the pane follow each other as with
+/// every other shell, a prompt set later included; what it prints says
+/// nowhere.
 #[test]
 fn powershell_and_the_pane_follow_each_other() {
-    let Some(pwsh) = installed("pwsh", "exit 0", &[]) else {
+    let Some(pwsh) = pwsh() else {
         return;
     };
     let tmp = home_tempdir();
@@ -1301,7 +1321,61 @@ fn powershell_and_the_pane_follow_each_other() {
         1,
         "one Set-Location was typed for the user"
     );
+
+    // A file printed that says the shell is elsewhere, by a program in
+    // the shell's process group and by PowerShell itself: reports keyed
+    // otherwise and not at all, and other terminals' (`OSC 9;9`, which
+    // Skwir read before it had its own, and `OSC 7`).
+    let elsewhere = base64(first.to_str().unwrap().as_bytes());
+    let forged = root.join("forged");
+    std::fs::write(
+        &forged,
+        format!(
+            "\x1b]7701;0123456789abcdef0123456789abcdef;99;{elsewhere}\x1b\\\
+             \x1b]7701;99;{elsewhere}\x1b\\\
+             \x1b]9;9;\"{first}\"\x07\x1b]9;9;{first}\x1b\\\
+             \x1b]7;file://localhost{first}\x07\n",
+            first = first.display()
+        ),
+    )
+    .unwrap();
+    shell.type_line("/bin/cat forged; Get-Content -LiteralPath forged; 'prin' + 'ted'");
+    let screen = shell.until("the file printed", |s| has_line(s, "printed"));
+    assert_eq!(
+        screen.cwd.as_deref(),
+        Some(root.as_path()),
+        "it moved nowhere"
+    );
+    assert_eq!(screen.moved, 1, "the pane was not told");
+
+    // A prompt set once Skwir's start ran (oh-my-posh's, starship's):
+    // where the shell is is said still.
+    shell.type_line("function global:prompt { 'new $ ' }");
+    shell.until("the new prompt", |s| last_line(s) == "new $");
+    shell.type_line("Set-Location -LiteralPath shell");
+    let screen = shell.until("the Set-Location after the new prompt", |s| {
+        s.cwd.as_deref() == Some(root.join("shell").as_path())
+    });
+    assert_eq!(screen.moved, 2);
     drop(app);
+}
+
+/// `bytes` in Base64, as PowerShell writes a path it reports.
+fn base64(bytes: &[u8]) -> String {
+    const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for chunk in bytes.chunks(3) {
+        let at = |i: usize| u32::from(chunk.get(i).copied().unwrap_or(0));
+        let group = (at(0) << 16) | (at(1) << 8) | at(2);
+        for digit in 0..4 {
+            out.push(if digit <= chunk.len() {
+                char::from(DIGITS[(group >> (18 - 6 * digit)) as usize & 63])
+            } else {
+                '='
+            });
+        }
+    }
+    out
 }
 
 /// The screen settled with the shell in `dir`, the line typed `line`, and

@@ -84,9 +84,11 @@ test:
     tools/build/prune.py --if-below 40G --quiet
 
 # Run every test, native workers included (full release gate and manual CI);
-# args go to nextest (`--no-fail-fast`).
+# args go to nextest (`--no-fail-fast`). The terminal's PowerShell test runs
+# with pwsh from the flake's nixpkgs, for this run alone, and fails without it.
 test-all *args:
-    cargo nextest run --workspace --no-tests=pass {{args}}
+    PATH="$(nix build --no-link --print-out-paths --inputs-from 'git+file://{{justfile_directory()}}' nixpkgs#powershell)/bin:$PATH" \
+        SKWIR_TEST_PWSH=required cargo nextest run --workspace --no-tests=pass {{args}}
 
 # What smoke, a11y-check and frames-check run, a step of its own in
 # release-check, timed apart.
