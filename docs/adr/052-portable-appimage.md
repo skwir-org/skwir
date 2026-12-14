@@ -13,6 +13,8 @@ Decision 7 amended 2026-11-26 (ADR-050, the user's decision): the
 tarball carries skwird, built in the root from its release's source;
 the AppImage never does. Amended 2026-11-27: the tarball carries
 skwird's own plain Linux build, from its 0.3.0, built nowhere here.
+Decision 2 amended 2026-12-14 (the user's call): fontconfig and FreeType
+are the host's, as its glibc and drivers are.
 
 ## Context
 
@@ -39,6 +41,21 @@ filesystem, as `tools/package/try.sh` already does.
    of optional codecs. Dynamically loaded libraries are explicit inputs.
    Keep the host's glibc and display/audio driver interfaces (including
    ALSA). Every ELF is checked against the glibc 2.35 ceiling.
+   **Amended 2026-12-14 (the user's call):** fontconfig and FreeType are
+   the host's too (`HOST_ABI` in `tools/package/appimage/stage.py`).
+   The window reads fonts through fontconfig from its start (gpui's patch
+   0104), and Jammy's 2.13.1 reads no cache a newer one wrote (their
+   format moved on), so on any newer system a first start scanned every
+   font folder again, and wrote caches of its own beside the system's; nor
+   did it read what a newer configuration says. Fonts are now read as
+   every other program there reads them, its configuration and caches as
+   they are; the native packages always did. The host has them wherever
+   there is a desktop (a window needs fonts; the test roots install
+   them), and their interfaces have kept their compatibility for two
+   decades. A library carried that links them (Poppler, cairo, Pango,
+   libass, FFmpeg's filters) takes the host's, a newer one: the
+   runtime-only roots load every helper with them, and `check.py` fails
+   if the window maps a fontconfig or FreeType of the bundle.
    Build pinned GStreamer 1.28.8, with Orc 0.4.44, from unmodified sources
    against this baseline: Ubuntu's 1.20 playback engine fails the current
    worker's stream selection. **Amended 2026-11-14:** every part of it at
@@ -253,3 +270,20 @@ most, skwird, its licences and notices its release's byte for byte, an
 engine started on a home of its own indexing a folder and finding a
 name, then the PDF, HEIF, media and window checks. Not built: the whole
 of `just package-appimage`.
+
+The host's fontconfig and FreeType, 2026-12-14: `just package-appimage`'s
+build and checks, of 159c327a with this change, made both artifacts
+(linuxdeploy's exclusions and `HOST_ABI` alike leave the two out), and
+`check.py` passed each in the 22.04 runtime-only root and in roots of
+Ubuntu 24.04 and Fedora 44 holding the packages the full workflow's
+portability job installs: 282 ELFs (the tarball's 283) resolving their
+libraries (Poppler, cairo, Pango, libass and FFmpeg's filters linking
+the host's fontconfig and FreeType), the helpers, three PDF engines,
+HEIF, media and film, and the window, which read fonts through the
+host's fontconfig (2.13.1, 2.15.0, 2.17.0). As a user
+on an empty cache, with the system's caches made by `fc-cache -s`, the
+host's fontconfig wrote no cache of its own on 24.04 and Fedora 44
+(17.5 and 14.1 ms to start), while Jammy's 2.13.1, which the AppImage
+carried, wrote its own (`cache-7`, the system's being newer: `cache-9`
+on 24.04) after reading the font folders again (32.5 and 19.2 ms with
+DejaVu alone; a desktop holds thousands of fonts).

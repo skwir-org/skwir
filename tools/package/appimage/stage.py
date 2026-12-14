@@ -19,10 +19,15 @@ TOOLS = ROOT / "tools/package"
 
 # These interfaces must match the host's display/audio drivers and their
 # modules. libc's own libraries are discovered from its package below.
+# Fontconfig and FreeType are the host's too (ADR-052, amended 2026-12-14):
+# the system's font configuration and caches are of its own fontconfig's
+# version, which an older one cannot read (a first start would scan every
+# font folder again), and every program there reads fonts through them.
 HOST_ABI = ("libEGL.so.*", "libGL.so.*", "libGLX.so.*", "libGLdispatch.so.*",
             "libOpenGL.so.*", "libdrm*.so.*", "libgbm.so.*", "libnvidia-*",
             "libvulkan_*.so*", "libasound.so.*", "libstdc++.so.*", "libgcc_s.so.*",
-            "libX11.so.*", "libX11-xcb.so.*", "libxcb.so.*", "libwayland-client.so.*")
+            "libX11.so.*", "libX11-xcb.so.*", "libxcb.so.*", "libwayland-client.so.*",
+            "libfontconfig.so.*", "libfreetype.so.*")
 
 
 def elf(path):
@@ -130,7 +135,9 @@ def main():
                         "gstreamer")
             copy(pathlib.Path("/inputs") / name, licences / part / name)
     deploy = "/opt/linuxdeploy/squashfs-root/AppRun"
-    linked = libraries() | {(multiarch / name).resolve() for name in ("libvulkan.so.1", "libfontconfig.so.1")}
+    # Vulkan's loader is opened, never linked (gpui's fontconfig is opened
+    # too, but the host's: HOST_ABI).
+    linked = libraries() | {(multiarch / "libvulkan.so.1").resolve()}
     # Explicit --library inputs still obey linuxdeploy's exclusion list.
     # Stage our resolved closure ourselves, including each ELF's SONAME.
     for library in sorted(linked):

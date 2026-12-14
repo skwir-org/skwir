@@ -610,6 +610,20 @@ def check_skwird(app, work, carried, archives=None):
           flush=True)
 
 
+def check_host_fonts(app, pid):
+    """The window reads fonts through the host's fontconfig and FreeType,
+    which read the system's configuration and caches as they are (ADR-052,
+    amended 2026-12-14): none of the bundle's."""
+    mapped = {pathlib.Path(line.split(maxsplit=5)[5]) for line in
+              pathlib.Path(f"/proc/{pid}/maps").read_text().splitlines() if len(line.split(maxsplit=5)) == 6}
+    fontconfig = sorted(m for m in mapped if m.name.startswith("libfontconfig.so"))
+    freetype = sorted(m for m in mapped if m.name.startswith("libfreetype.so"))
+    assert fontconfig, "the window opened no fontconfig"
+    for library in fontconfig + freetype:
+        assert not library.is_relative_to(app.resolve()), (library, "the bundle's, not the host's")
+    print(f"ok: the window reads fonts through the host's {fontconfig[0]}", flush=True)
+
+
 def check_window(app, work, launcher):
     # Reuse the real-window harness, then exercise a packaged helper
     # through its user-facing command and a host program through Skwir.
@@ -641,6 +655,7 @@ def check_window(app, work, launcher):
     try:
         window.start()
         smoke.run(window)
+        check_host_fonts(app, window.procs[-1].pid)
         archive = window.files / "a traveller's files.zip"
         # Two members, so they go in a folder named after the archive: one
         # alone is placed as itself (ADR-048), and the smoke run's notes/
