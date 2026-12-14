@@ -235,40 +235,57 @@ fn entry(who: Who, name: &str, allows: bool, rights: &str) -> String {
 
 /// A Mac's access list as `acl_to_text` writes it: after its first line,
 /// an entry a line, `user:UUID:name:id:allow:read,write` (a group's
-/// `group:`), its rights as written; `None` for a list without entries.
+/// `group:`), its rights as written, how it passes down after a comma
+/// (`allow,file_inherit,directory_inherit`, Libc's `acl_translate.c`).
+/// The entries that apply to the item, inherited or passed down too, and
+/// those only given to new items (`only_inherit`, as Windows'
+/// inherit-only entries), each a fact where it has any.
 #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
-fn apple_acl(text: &str) -> Option<String> {
-    let entries: Vec<String> = text
-        .lines()
-        .filter(|line| !line.starts_with('!') && !line.trim().is_empty())
-        .filter_map(|line| {
-            let fields: Vec<&str> = line.trim().split(':').collect();
-            let who = match *fields.first()? {
-                "user" => Who::User,
-                "group" => Who::Group,
-                _ => return None,
-            };
-            let name = match (fields.get(2), fields.get(3), fields.get(1)) {
-                (Some(name), _, _) if !name.is_empty() => *name,
-                (_, Some(id), _) if !id.is_empty() => *id,
-                (_, _, Some(uuid)) => *uuid,
-                _ => return None,
-            };
-            let allows = match *fields.get(4)? {
-                "allow" => true,
-                "deny" => false,
-                _ => return None,
-            };
-            let rights = fields
-                .get(5)
-                .copied()
-                .unwrap_or_default()
-                .replace(',', ", ");
-            Some(entry(who, name, allows, &rights))
-        })
-        .collect();
+fn apple_acl(text: &str) -> Vec<(Fact, String)> {
+    let (mut own, mut given) = (Vec::new(), Vec::new());
+    for line in text.lines() {
+        if line.starts_with('!') || line.trim().is_empty() {
+            continue;
+        }
+        let fields: Vec<&str> = line.trim().split(':').collect();
+        let who = match fields.first() {
+            Some(&"user") => Who::User,
+            Some(&"group") => Who::Group,
+            _ => continue,
+        };
+        let name = match (fields.get(2), fields.get(3), fields.get(1)) {
+            (Some(name), _, _) if !name.is_empty() => *name,
+            (_, Some(id), _) if !id.is_empty() => *id,
+            (_, _, Some(uuid)) => *uuid,
+            _ => continue,
+        };
+        let Some(mut how) = fields.get(4).map(|how| how.split(',')) else {
+            continue;
+        };
+        let allows = match how.next() {
+            Some("allow") => true,
+            Some("deny") => false,
+            _ => continue,
+        };
+        let only_given = how.any(|flag| flag == "only_inherit");
+        let rights = fields
+            .get(5)
+            .copied()
+            .unwrap_or_default()
+            .replace(',', ", ");
+        let line = entry(who, name, allows, &rights);
+        if only_given {
+            given.push(line);
+        } else {
+            own.push(line);
+        }
+    }
     // Transitional: a list argument (ADR-139).
-    (!entries.is_empty()).then(|| entries.join("; "))
+    [(Fact::Access, own), (Fact::Default, given)]
+        .into_iter()
+        .filter(|(_, entries)| !entries.is_empty())
+        .map(|(fact, entries)| (fact, entries.join("; ")))
+        .collect()
 }
 
 /// The Mac's access list of `path`, through what a link leads to.
@@ -302,11 +319,7 @@ fn system_acl(path: &Path) -> Vec<(Fact, String)> {
         acl_free(acl);
         said
     };
-    text.as_deref()
-        .and_then(apple_acl)
-        .map(|acl| (Fact::Access, acl))
-        .into_iter()
-        .collect()
+    text.as_deref().map(apple_acl).unwrap_or_default()
 }
 
 /// Windows' basic rights in `mask`, as Explorer's Security tab names
@@ -620,12 +633,37 @@ mod tests {
     /// Explorer's Security tab names them.
     #[test]
     fn a_macs_and_windows_lists_are_said_as_their_systems_show_them() {
+        let said = |text: &str| {
+            apple_acl(text)
+                .into_iter()
+                .map(|(fact, said)| (matches!(fact, Fact::Access), said))
+                .collect::<Vec<_>>()
+        };
         let text = "!#acl 1\nuser:FFFFEEEE-DDDD-CCCC-BBBB-AAAA000001F5:someone:501:allow:read,write\ngroup:ABCDEFAB-CDEF-ABCD-EFAB-CDEF0000000C:everyone:12:deny:delete\n";
         assert_eq!(
-            apple_acl(text).as_deref(),
-            Some("user someone: read, write; group everyone: denied delete")
+            said(text),
+            [(
+                true,
+                "user someone: read, write; group everyone: denied delete".to_owned()
+            )]
         );
-        assert_eq!(apple_acl("!#acl 1\n"), None);
+        assert!(said("!#acl 1\n").is_empty());
+        // How each passes down, after a comma: inherited, or passed down
+        // too, it applies here; only given to new items, it is said apart.
+        let folder = "!#acl 1\n\
+            user:FFFFEEEE-DDDD-CCCC-BBBB-AAAA000001F5:someone:501:allow,inherited:read\n\
+            group:ABCDEFAB-CDEF-ABCD-EFAB-CDEF0000000C:staff:20:allow,file_inherit,directory_inherit:list,search\n\
+            user:FFFFEEEE-DDDD-CCCC-BBBB-AAAA000001F6:other:502:deny,file_inherit,only_inherit:delete\n";
+        assert_eq!(
+            said(folder),
+            [
+                (
+                    true,
+                    "user someone: read; group staff: list, search".to_owned()
+                ),
+                (false, "user other: denied delete".to_owned())
+            ]
+        );
         assert_eq!(windows_rights(0x001F_01FF), "full control");
         assert_eq!(windows_rights(0x1000_0000), "full control", "generic");
         assert_eq!(windows_rights(0x0013_01BF), "modify");
