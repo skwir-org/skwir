@@ -18,10 +18,11 @@ ADR-045 to ADR-047 (plugins from outside) hold the reasoning.
   - the end of a move that another application made by copying Skwir's
     cut, asking for the originals to go (Windows' delete-on-paste,
     ADR-062, 8). The user asked for that move by cutting and pasting.
-    The window asks the clipboard's owner for the plan
-    (`clipboard_cut_pasted`) and applies it at once, unreviewed and with
-    no Undo (`op::EndMove`). An agent's call of the same command is
-    reviewed like any other plan.
+    The program asks the clipboard's owner for the plan
+    (`clipboard_cut_pasted`, Windows alone) and applies it at once,
+    unreviewed and with no Undo (`op::EndMove`), with a window up or none.
+    Only the system's clipboard asks it: no agent or script runs it
+    (never from elsewhere, below).
 - The shell's own commands (`ui.*`) are declared in the registry like
   the rest (`commands.rs`, owner `ui`: a title, what it does, the schema
   of its arguments) and carried out by the shell. A plugin may bind keys
@@ -219,11 +220,23 @@ ADR-045 to ADR-047 (plugins from outside) hold the reasoning.
   arguments that place makes (a question's buttons, `updates.answer`;
   the Settings window's save, `settings.apply`; its Plugins page's
   switches, `plugins.set_enabled` and `plugins.set_group`; the question
-  of how much of Skwir to use, `plugins.answer`; the end of a move the
-  system's clipboard asks of the window, `clipboard_cut_pasted`), is
+  of how much of Skwir to use, `plugins.answer`), is
   declared `.asked_only()`: the
   palette and the Keyboard page leave it out, as they would run it
   without them. No list of actions names a command to leave out.
+- **Never from elsewhere.** A command only the system asks of Skwir,
+  through Skwir's own code, is declared `.never_from_elsewhere()`
+  (`command::Askers::TheSystem`; the end of a move another application
+  made by copying Skwir's cut, which Windows' clipboard asks,
+  `clipboard_cut_pasted`, ADR-062, 8): asked only, listed as no tool on
+  either endpoint (`permissions::for_agent` refuses it), and refused where
+  it is dispatched to any call from elsewhere, an agent's or a script's,
+  whether it prints or applies (`permissions::from_elsewhere`,
+  `CommandError::FromElsewhere`). No narrower gate fits: `.user_only()`
+  keeps a command from agents alone, and a script, the user's own, runs
+  it. Use it where only the system knows that what the command acts on
+  happened: nothing but the clipboard knows another application pasted
+  the cut.
 
 ## Agents and scripts drive the window (ADR-043)
 

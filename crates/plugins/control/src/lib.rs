@@ -593,6 +593,11 @@ fn admit(
     })?;
     match permissions::for_agent_call(&spec, &invocation.args) {
         AgentGate::Runs => Ok(()),
+        // Only the system asks it of Skwir (the end of a move Windows'
+        // clipboard asks): said so.
+        AgentGate::Refused if spec.never_from_elsewhere() => {
+            Err(skwir_core::command::CommandError::FromElsewhere(spec.name.clone()).into())
+        }
         AgentGate::Refused => anyhow::bail!(words!(
             control_user_only =
                 "`{ $command }` answers the user in Skwir's window: only the user runs it",
@@ -840,6 +845,48 @@ fn planned(app: &App, plan: Plan, mode: PlanMode, cancelled: &dyn Fn() -> bool) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A command only the system asks of Skwir (the end of a move Windows'
+    /// clipboard asks, `Declared::never_from_elsewhere`) runs from Skwir's
+    /// own code, and from nowhere else: no tool lists it, and an agent's
+    /// call is refused, as a script's is, whether it prints or applies,
+    /// saying why; nothing of it runs.
+    #[test]
+    fn what_only_the_system_asks_is_no_agents_nor_scripts() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let tmp = tempfile::tempdir().unwrap();
+        let app = App::new(skwir_core::app::AppConfig::ephemeral(tmp.path())).unwrap();
+        let ran = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&ran);
+        let declared = app.commands.register::<serde_json::Value, _>(
+            "sample",
+            skwir_core::command::Topic::Files,
+            "sample.asked_by_the_system",
+            Words::as_written("End a thing"),
+            Words::as_written(""),
+            move |_, _| {
+                counted.fetch_add(1, Ordering::SeqCst);
+                Ok(skwir_core::command::Outcome::Done)
+            },
+        );
+        declared.never_from_elsewhere();
+        declared.plans();
+        let spec = app.commands.get("sample.asked_by_the_system").unwrap();
+        assert!(spec.asked_only, "no list of actions offers it");
+        assert_eq!(permissions::for_agent(&spec), AgentGate::Refused, "no tool");
+        let asked = Invocation::new("sample.asked_by_the_system");
+        for mode in [PlanMode::Propose, PlanMode::Print, PlanMode::Apply] {
+            let refused = run(&app, &asked, mode, &|| false).unwrap_err();
+            assert_eq!(
+                refused.to_string(),
+                "`sample.asked_by_the_system` is asked of Skwir by the system alone: no agent or script runs it",
+                "{mode:?}"
+            );
+        }
+        assert_eq!(ran.load(Ordering::SeqCst), 0, "nothing of it ran");
+        app.dispatch(&asked).unwrap();
+        assert_eq!(ran.load(Ordering::SeqCst), 1, "Skwir's own code runs it");
+    }
 
     #[test]
     fn the_question_names_the_form_the_arguments_run() {

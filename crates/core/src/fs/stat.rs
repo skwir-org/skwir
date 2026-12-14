@@ -523,6 +523,10 @@ pub struct Own {
     /// change time, which no one can set back), where the system says it
     /// with the rest (Unix's `st_ctime`, Windows' change time).
     pub changed: Option<SystemTime>,
+    /// When it was made, where the system keeps it (`statx`'s birth time, a
+    /// Mac's, Windows' creation time): a copy keeping the time modified of
+    /// what it copied is made anew.
+    pub created: Option<SystemTime>,
     /// Whether it is the root of a mount, where the system says so of a
     /// file (Linux's `statx`): `None` where it does not (macOS, Windows,
     /// a Linux before 5.8).
@@ -546,6 +550,7 @@ pub fn own(dir: &Dir, name: &OsStr) -> Option<Own> {
         names: st.nlink,
         modified: st.modified,
         changed: st.changed,
+        created: st.created,
         mount_root: st.mount_root,
         link,
     })

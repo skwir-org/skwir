@@ -57,7 +57,7 @@ pub(crate) struct Work {
     /// The runs about to start that go on by themselves (`ExecEvent::GoesOn`).
     going_on: HashSet<PlanId>,
     /// The plans that end a move another application made by copying the
-    /// files cut here (`Shell::clipboard_files_to_remove`, ADR-062, 8), and
+    /// files cut here (`clipboard::files_to_remove`, ADR-062, 8), and
     /// their retries: said as that move. Each kept until it ends other than
     /// by an error, which Retry may take up.
     ending_moves: HashSet<PlanId>,

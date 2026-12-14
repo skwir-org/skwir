@@ -422,6 +422,11 @@ pub(crate) fn start(
         take_over(&state.app, &state.takers, asked, None);
     }
     prepare(&prepared, cx);
+    // What the system's clipboard says of Skwir's files (another copy
+    // made, Windows' delete-on-paste) is the program's, heard with a window
+    // up or none.
+    let work = Rc::clone(&cx.global::<Finishing>().work);
+    crate::clipboard::follow(cx, &prepared, &work);
     cx.on_window_closed(|cx, _| {
         if cx.windows().is_empty() {
             closed(cx);

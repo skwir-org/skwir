@@ -5130,6 +5130,15 @@ impl super::Effect for Delete {
     }
 }
 
+/// Why a folder removed for good by its walk's listing (`below::Tree`) was
+/// not removed, nothing of it: it holds too many entries for the listing.
+fn too_many_entries() -> Words {
+    words!(
+        op_too_many_entries = "it holds too many entries to be listed",
+        note = "Why a folder a reviewed plan deletes for good, or the end of a move another application made by copying, was not removed, nothing of it: it holds, at every depth, more names (over four billion, or of their bytes) than the list of what it removes can keep. Begins in lower case: said after the step's own words."
+    )
+}
+
 /// What a deletion for good of `src` could not do: its why follows.
 fn not_all_deleted(src: &Path) -> Couldnt {
     Couldnt::new(
@@ -5189,11 +5198,7 @@ impl Delete {
             Walked::Stopped(Stopped::Asked) => return Err(super::Cancelled.into()),
             // Nothing removed: its listing would not be kept.
             Walked::Stopped(Stopped::TooMany) => {
-                return Err(anyhow::Error::new(words!(
-                    op_too_many_entries = "it holds too many entries to be listed",
-                    note = "Why a folder a reviewed plan deletes for good was not deleted, nothing of it removed: it holds, at every depth, more names (over four billion, or of their bytes) than the list of what it removes can keep. Begins in lower case: said after the step's own words."
-                )))
-                .couldnt(couldnt);
+                return Err(anyhow::Error::new(too_many_entries())).couldnt(couldnt);
             }
         };
         // A drive or a remote mounted below, reached where the mount
@@ -5851,17 +5856,99 @@ impl super::Effect for Unlink {
 /// since is left out and said so (`seen::ChangedSince`), never a conflict
 /// that would stop the files after it; one gone from there (renamed since
 /// included: it is not followed) is done already.
+///
+/// A move removes only what it took: what changed after the cut
+/// (`below::changed_since`: written, changed, moved or made there since)
+/// may not be what was copied, or was never cut, and stays. A file cut that
+/// changed is left out and said; in a folder cut, what changed stays, and
+/// each folder holding it (`below::Tree::walk_since`), said with how many
+/// (`StepContext::say`), while the rest goes.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct EndMove {
     /// The file cut, known by the identity it had then.
     pub entry: EntryRef,
+    /// When it was cut: what changed then or after stays.
+    pub cut_at: std::time::SystemTime,
 }
+
+/// How far before the cut a time counts as the cut's: FAT (a USB stick's)
+/// keeps a time modified to two seconds, so a file written just after the
+/// cut may say a time just before it.
+const CUT_GRAIN: std::time::Duration = std::time::Duration::from_secs(2);
 
 impl EndMove {
     /// The file cut at its path alone, never followed to another name.
     fn at_its_path(&self) -> EntryRef {
         self.entry.clone().with_only_name(false)
     }
+
+    /// From when a time says changed after the cut ([`CUT_GRAIN`]).
+    fn since(&self) -> std::time::SystemTime {
+        self.cut_at.checked_sub(CUT_GRAIN).unwrap_or(self.cut_at)
+    }
+
+    /// Remove the folder `name` of `holding`, at `src`, but for what
+    /// changed in it since the cut, which stays with the folders holding it
+    /// (`Tree::walk_since`): how many entries stayed.
+    fn end_in_folder(
+        &self,
+        ctx: &StepContext,
+        holding: &crate::fs::Dir,
+        src: &Path,
+        name: &OsStr,
+    ) -> anyhow::Result<u64> {
+        use super::below::{Stopped, Tree, Walked};
+        let couldnt = || not_all_deleted(src);
+        let stop = || ctx.check_cancelled().is_err();
+        let tree =
+            match Tree::walk_since(holding, src, name, self.since(), &stop).couldnt(couldnt)? {
+                Walked::Listed(_, tree) => tree,
+                // Itself where a drive or a remote is mounted, reached through
+                // a link above it: never into it.
+                Walked::Mount => return Err(anyhow::Error::new(mount_point(src))).couldnt(couldnt),
+                // A file or a link in its place since it was resolved.
+                Walked::NoFolder => {
+                    return Err(super::seen::ChangedSince(changed_after_cut(src)).into());
+                }
+                Walked::Stopped(Stopped::Asked) => return Err(super::Cancelled.into()),
+                Walked::Stopped(Stopped::TooMany) => {
+                    return Err(anyhow::Error::new(too_many_entries())).couldnt(couldnt);
+                }
+            };
+        // A drive or a remote mounted below, reached where the mount table
+        // could not tell (through a link above it): never entered.
+        if let Some(point) = tree.crossing() {
+            return Err(anyhow::Error::new(holds_mount_point(src, point))).couldnt(couldnt);
+        }
+        let stayed = tree.kept_since();
+        if let Some(error) = tree.remove(holding, name, None, false) {
+            return Err(left_after(src, error)).couldnt(couldnt);
+        }
+        Ok(stayed)
+    }
+}
+
+/// Why the file cut at `path` stays: it changed after the cut.
+fn changed_after_cut(path: &Path) -> Words {
+    words!(
+        op_end_move_changed = "{ $name } changed after it was cut: it stays where it is",
+        name = name_of(path),
+        note = "Why Skwir did not remove a file cut in it that another application pasted by copying it (Windows): it was written, replaced or put there after the cut, so the copy may not be what is there now. name: the file's name."
+    )
+}
+
+/// What a folder cut at `path` kept of what changed in it after the cut:
+/// `count` entries, which stay with the folders holding them.
+fn left_after_cut(path: &Path, count: u64) -> Words {
+    words!(
+        op_end_move_left = "{ $count ->
+            [one] One item in { $name } changed after it was cut: it stays there
+           *[other] { $count } items in { $name } changed after it was cut: they stay there
+        }",
+        count = count,
+        name = name_of(path),
+        note = "Said once Skwir removed a folder cut in it that another application pasted by copying it (Windows), but for what changed in it after the cut (a file saved, written or put there since), which stays, with the folders holding it. count: how many such items; name: the folder's name."
+    )
 }
 
 impl super::Kind for EndMove {
@@ -5907,8 +5994,44 @@ impl super::Effect for EndMove {
         if let Some(why) = mounted_there(&src) {
             return Err(anyhow::Error::new(why)).couldnt(couldnt);
         }
-        remove_recursive(&src).couldnt(couldnt)?;
-        Ok(None)
+        let (Some(parent), Some(name)) = (src.parent(), src.file_name()) else {
+            // A drive's root: no move takes it.
+            return Err(super::Unneeded(ResolveError::Gone(src.clone()).words()).into());
+        };
+        let holding = crate::fs::Dir::open(parent).couldnt(couldnt)?;
+        let since = self.since();
+        let changes = super::below::changes_kept(&src, None);
+        let stays = |now: &crate::fs::stat::Own| super::below::changed_since(now, since, changes);
+        match crate::fs::stat::own(&holding, name) {
+            None => Err(super::Unneeded(ResolveError::Gone(src.clone()).words()).into()),
+            Some(now) if now.kind == crate::entry::EntryKind::Directory => {
+                let stayed = self.end_in_folder(ctx, &holding, &src, name)?;
+                if stayed > 0 {
+                    ctx.say(left_after_cut(&src, stayed));
+                }
+                Ok(None)
+            }
+            Some(now) if stays(&now) => {
+                Err(super::seen::ChangedSince(changed_after_cut(&src)).into())
+            }
+            // Looked at once more as it goes (on Windows through the handle
+            // that deletes it): written in between, it stays.
+            Some(_) => {
+                let removed = super::sys::remove_listed(
+                    &holding,
+                    name,
+                    false,
+                    |now| now.kind != crate::entry::EntryKind::Directory && !stays(now),
+                    super::sys::Unlock::No,
+                )
+                .couldnt(couldnt)?;
+                if removed {
+                    Ok(None)
+                } else {
+                    Err(super::seen::ChangedSince(changed_after_cut(&src)).into())
+                }
+            }
+        }
     }
     fn undoable(&self) -> bool {
         false
@@ -5917,8 +6040,24 @@ impl super::Effect for EndMove {
 
 #[cfg(test)]
 mod end_move_tests {
+    use std::time::{Duration, SystemTime};
+
     use super::super::{Effect as _, Unneeded};
-    use super::{EndMove, EntryRef, StepContext, StepStatus};
+    use super::{CUT_GRAIN, EndMove, EntryRef, StepContext, StepStatus};
+
+    /// The time of a cut made a moment after what was made before it, its
+    /// grain given back (`CUT_GRAIN`: what is made or written within it
+    /// counts as after the cut): what is made, written or moved after this
+    /// returns is after the cut. The files' clock is coarser than the
+    /// system's (a tick of the kernel's), so the cut is a moment apart from
+    /// both.
+    fn cut() -> SystemTime {
+        let apart = Duration::from_millis(50);
+        std::thread::sleep(apart);
+        let at = SystemTime::now() + CUT_GRAIN;
+        std::thread::sleep(apart);
+        at
+    }
 
     /// A move another application ends by copying: the files cut are
     /// removed for good, a folder whole, and nothing beside them; one
@@ -5934,10 +6073,16 @@ mod end_move_tests {
         std::fs::write(&beside, "sidecar").unwrap();
         std::fs::create_dir_all(folder.join("inner")).unwrap();
         std::fs::write(folder.join("inner/l’été.txt"), "x").unwrap();
+        let replaced = tmp.path().join("draft.txt");
+        std::fs::write(&replaced, "cut").unwrap();
+        let cut_there = tmp.path().join("cut there.txt");
+        std::fs::write(&cut_there, "cut").unwrap();
+        let cut_at = cut();
         let ctx = StepContext::detached();
         for path in [&file, &folder] {
             let end = EndMove {
                 entry: EntryRef::from_path(path).unwrap(),
+                cut_at,
             };
             assert_eq!(end.check(&ctx), StepStatus::Pending { reversible: false });
             assert!(end.apply(&ctx).unwrap().is_none(), "nothing takes it back");
@@ -5949,10 +6094,9 @@ mod end_move_tests {
         assert!(beside.is_file(), "what is beside it stays");
 
         // Replaced since it was cut: left out, said, and still there.
-        let replaced = tmp.path().join("draft.txt");
-        std::fs::write(&replaced, "cut").unwrap();
         let end = EndMove {
             entry: EntryRef::from_path(&replaced).unwrap(),
+            cut_at,
         };
         // Another file put in its place: its identity is another.
         let other = tmp.path().join("another one.txt");
@@ -5967,16 +6111,95 @@ mod end_move_tests {
         assert_eq!(std::fs::read_to_string(&replaced).unwrap(), "another");
 
         // Renamed since, its only name: not where it was copied from.
-        let cut = tmp.path().join("cut there.txt");
-        std::fs::write(&cut, "cut").unwrap();
-        let entry = EntryRef::from_path(&cut).unwrap();
+        let entry = EntryRef::from_path(&cut_there).unwrap();
         assert!(entry.only_name);
-        let end = EndMove { entry };
+        let end = EndMove { entry, cut_at };
         let renamed = tmp.path().join("renamed since.txt");
-        std::fs::rename(&cut, &renamed).unwrap();
+        std::fs::rename(&cut_there, &renamed).unwrap();
         assert_eq!(end.check(&ctx), StepStatus::AlreadyDone);
         assert!(end.apply(&ctx).unwrap_err().is::<Unneeded>());
         assert_eq!(std::fs::read_to_string(&renamed).unwrap(), "cut");
+    }
+
+    /// A move removes only what it took (ADR-062, 8): what changed after
+    /// the cut stays. A file cut and written since is left out and said.
+    /// In a folder cut, a file saved there since, one written since, and a
+    /// folder something was saved in or that was moved there since (what
+    /// it holds unchanged: it was never cut) stay, with each folder holding
+    /// them, said with how many; what did not change goes, a folder whole
+    /// where nothing in it changed.
+    #[test]
+    fn a_move_ended_elsewhere_leaves_what_changed_after_the_cut() {
+        let tmp = tempfile::tempdir().unwrap();
+        let folder = tmp.path().join("it’s photos");
+        for name in [
+            "old.jpg",
+            "written.jpg",
+            "untouched/old  one.txt",
+            "deep/inner/old.txt",
+            "deep/also old.txt",
+        ] {
+            let path = folder.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, name).unwrap();
+        }
+        let trip = tmp.path().join("elsewhere/trip");
+        std::fs::create_dir_all(&trip).unwrap();
+        std::fs::write(trip.join("l’été.jpg"), "never cut").unwrap();
+        let alone = tmp.path().join("draft.txt");
+        std::fs::write(&alone, "cut").unwrap();
+        let cut_at = cut();
+        let entry = |path: &std::path::Path| EntryRef::from_path(path).unwrap();
+        let (folder_cut, alone_cut) = (entry(&folder), entry(&alone));
+
+        // After the cut, as the copy runs.
+        std::fs::write(folder.join("saved since.jpg"), "new").unwrap();
+        std::fs::write(folder.join("written.jpg"), "written since").unwrap();
+        std::fs::write(folder.join("deep/inner/new.txt"), "new").unwrap();
+        std::fs::rename(&trip, folder.join("trip")).unwrap();
+        std::fs::write(&alone, "written since").unwrap();
+
+        let ctx = StepContext::detached();
+        let end = EndMove {
+            entry: alone_cut,
+            cut_at,
+        };
+        let left = end.apply(&ctx).unwrap_err();
+        let Some(super::super::seen::ChangedSince(why)) = left.downcast_ref() else {
+            panic!("not left out: {left:#}");
+        };
+        assert_eq!(
+            why.english(),
+            "“draft.txt” changed after it was cut: it stays where it is"
+        );
+        assert_eq!(std::fs::read_to_string(&alone).unwrap(), "written since");
+
+        let end = EndMove {
+            entry: folder_cut,
+            cut_at,
+        };
+        assert!(end.apply(&ctx).unwrap().is_none());
+        let said: Vec<String> = ctx
+            .take_said()
+            .iter()
+            .map(crate::words::Words::english)
+            .collect();
+        assert_eq!(
+            said,
+            ["4 items in “it’s photos” changed after it was cut: they stay there"]
+        );
+        for gone in ["old.jpg", "untouched", "deep/also old.txt"] {
+            assert!(!folder.join(gone).exists(), "{gone} removed");
+        }
+        for stays in [
+            "saved since.jpg",
+            "written.jpg",
+            "deep/inner/new.txt",
+            "deep/inner/old.txt",
+            "trip/l’été.jpg",
+        ] {
+            assert!(folder.join(stays).is_file(), "{stays} stays");
+        }
     }
 }
 

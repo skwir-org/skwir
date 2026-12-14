@@ -292,8 +292,8 @@ around the views is in [shell.md](shell.md).
   file URLs, which say no cut: a cut is Skwir's own), with the paths as
   text. Skwir's own clipboard keeps
   them by identity while they are there; once anything else is copied,
-  here or in another application, the window forgets them
-  (`on_clipboard_files_gone`, `clipboard_clear`), and once Skwir's own is
+  here or in another application, the program forgets them, a window up
+  or none (`on_clipboard_files_gone`, `clipboard_clear`), and once Skwir's own is
   empty (a cut all pasted) the window empties the system's of them.
 - A paste with nothing in Skwir's own answers `WantsClipboard`; the window
   reads the system's off the UI thread, reads each file from the disk on a

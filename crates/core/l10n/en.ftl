@@ -822,6 +822,9 @@ app_up_description = Go to the folder holding the one shown, or to the place bef
 # Why a copy, a move or a link does not go on, where no one is asked: its name is taken in the folder it goes to.
 clash_taken = { $name } is already there
 
+# Read by agents and scripts: why their command is refused (the end of a move Windows' clipboard asks). The command's id, as typed.
+command_from_elsewhere = `{ $command }` is asked of Skwir by the system alone: no agent or script runs it
+
 # Said to an agent or a script: the action's name, then why its arguments were refused, as the JSON reader wrote it (English).
 command_invalid_args = invalid arguments for `{ $command }`: { $reason }
 
@@ -1685,6 +1688,15 @@ op_copy_went_missing = the copy { $name } went missing as it was made
 # Why a copy failed: a device file is a door to hardware, not a file.
 op_device_not_copied = { $name } is a device, which cannot be copied
 
+# Why Skwir did not remove a file cut in it that another application pasted by copying it (Windows): it was written, replaced or put there after the cut, so the copy may not be what is there now. name: the file's name.
+op_end_move_changed = { $name } changed after it was cut: it stays where it is
+
+# Said once Skwir removed a folder cut in it that another application pasted by copying it (Windows), but for what changed in it after the cut (a file saved, written or put there since), which stays, with the folders holding it. count: how many such items; name: the folder's name.
+op_end_move_left = { $count ->
+        [one] One item in { $name } changed after it was cut: it stays there
+       *[other] { $count } items in { $name } changed after it was cut: they stay there
+    }
+
 # Why a step does not go on: the file it acts on is gone.
 op_entry_gone = { $name } is not there any more
 
@@ -1994,7 +2006,7 @@ op_too_large_fat = a drive formatted as FAT keeps no file of { $size } or more
 # Why a copy is refused before it begins: the drive it goes to is formatted as FAT (FAT32, as USB sticks and memory cards often are), which keeps no file of 4 GiB or more. name: the file; folder: where it would go; size: 4 GiB, in the user's units (4.3 GB).
 op_too_large_for_fat = { $name } is too large for { $folder }: a drive formatted as FAT keeps no file of { $size } or more
 
-# Why a folder a reviewed plan deletes for good was not deleted, nothing of it removed: it holds, at every depth, more names (over four billion, or of their bytes) than the list of what it removes can keep. Begins in lower case: said after the step's own words.
+# Why a folder a reviewed plan deletes for good, or the end of a move another application made by copying, was not removed, nothing of it: it holds, at every depth, more names (over four billion, or of their bytes) than the list of what it removes can keep. Begins in lower case: said after the step's own words.
 op_too_many_entries = it holds too many entries to be listed
 
 # Said after why a move into the trash on another drive failed: its copy in the trash could not be removed. path: where it is; why: why it stayed.

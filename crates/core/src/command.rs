@@ -161,8 +161,9 @@ impl ClipboardArg {
 
 /// The files Skwir cut that another application pasted by copying them,
 /// asking for the originals to go (Windows' delete-on-paste, ADR-062, 8):
-/// the arguments of `clipboard_cut_pasted`, which the window passes as they
-/// are (`App::dispatch_args`), however many.
+/// the arguments of `clipboard_cut_pasted` (Windows alone), which Skwir
+/// passes as they are (`App::dispatch_args`), however many, as the
+/// system's clipboard asks it.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
 pub struct CutPastedArg {
     /// The files that application pasted, as the clipboard named them.
@@ -781,6 +782,22 @@ pub fn always(_: &serde_json::Value) -> bool {
     true
 }
 
+/// Who asks a command (`CommandSpec::askers`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Askers {
+    /// The window, an agent or a script, as its effect lets them.
+    #[default]
+    Anyone,
+    /// The system alone, through Skwir's own code
+    /// (`Declared::never_from_elsewhere`: the end of a move another
+    /// application made by copying Skwir's cut, which Windows' clipboard
+    /// asks, ADR-062, 8): no call from elsewhere runs it, an agent's or a
+    /// script's (`permissions::from_elsewhere`, refused where it is
+    /// dispatched), no tool lists it (`permissions::for_agent`), and no
+    /// list of actions offers it (it is asked only).
+    TheSystem,
+}
+
 /// Declared metadata of a command, including the JSON schema of its arguments.
 #[derive(Clone, Debug, Serialize)]
 pub struct CommandSpec {
@@ -837,6 +854,10 @@ pub struct CommandSpec {
     /// agents.
     #[serde(skip)]
     pub asked_only: bool,
+    /// Who asks it (see [`Askers`]): anyone, or the system alone. Never
+    /// said to agents.
+    #[serde(skip)]
+    pub askers: Askers,
     /// Whether a window answering another program's dialog offers it,
     /// said where it is registered (`Declared::in_dialogs`,
     /// `not_in_dialogs`, `in_dialogs_by`); `None`, as its topic and
@@ -867,6 +888,11 @@ pub struct CommandSpec {
 }
 
 impl CommandSpec {
+    /// Whether only the system asks it of Skwir ([`Askers::TheSystem`]).
+    pub fn never_from_elsewhere(&self) -> bool {
+        self.askers == Askers::TheSystem
+    }
+
     /// Whether a window answering another program's dialog offers it by
     /// what its topic and effect say, where it says nothing of dialogs
     /// (ADR-144, 1): by its topic (`Topic::in_dialogs`), but never what
@@ -1011,6 +1037,16 @@ impl Declared<'_> {
         self.update(|spec| spec.asked_only = true);
     }
 
+    /// Only the system asks it of Skwir, through Skwir's own code (see
+    /// [`Askers::TheSystem`]): asked only, and refused to every call from
+    /// elsewhere, an agent's or a script's.
+    pub fn never_from_elsewhere(&self) {
+        self.update(|spec| {
+            spec.askers = Askers::TheSystem;
+            spec.asked_only = true;
+        });
+    }
+
     /// A window answering another program's dialog offers it, whatever
     /// its topic and effect say (see [`DialogRule::Offered`]).
     // Said as it is declared: what it returns only goes on to say more
@@ -1143,6 +1179,9 @@ pub enum CommandError {
     /// Its handler panicked: a fault of skwir's or of a plugin's, never the
     /// caller's. What it said is in the log.
     Panicked(Arc<str>),
+    /// Asked from elsewhere (an agent, a script) where only the system asks
+    /// it of Skwir ([`Askers::TheSystem`]).
+    FromElsewhere(Arc<str>),
 }
 
 impl CommandError {
@@ -1166,6 +1205,11 @@ impl CommandError {
                     "{ $command } stopped on a fault of its own (the log says where)",
                 command = crate::words::Name(name.to_string()),
                 note = "An action failed through a fault of Skwir's or of a plugin's: its name (an identifier, as written)."
+            ),
+            CommandError::FromElsewhere(name) => words!(
+                command_from_elsewhere = "`{ $command }` is asked of Skwir by the system alone: no agent or script runs it",
+                command = name.to_string(),
+                note = "Read by agents and scripts: why their command is refused (the end of a move Windows' clipboard asks). The command's id, as typed."
             ),
         }
     }
@@ -1418,6 +1462,7 @@ impl CommandRegistry {
             data: false,
             same_as: None,
             asked_only: false,
+            askers: Askers::Anyone,
             in_dialogs: None,
             in_viewer: None,
             leads_to: None,
@@ -1546,6 +1591,8 @@ impl CommandRegistry {
 
     /// Dispatch an invocation. The handler runs on the caller's thread and
     /// must not block: long work goes through the scheduler or returns a plan.
+    /// One only the system asks is refused to a call from elsewhere
+    /// ([`Askers::TheSystem`]).
     pub fn dispatch(&self, inv: &Invocation, app: &App) -> anyhow::Result<Outcome> {
         let handlers = self.handlers(&inv.name)?;
         Self::guarded(&inv.name, || (handlers.json)(&inv.args, app))
@@ -1585,14 +1632,22 @@ impl CommandRegistry {
         }
     }
 
-    /// What runs the command `name` now: its last registration's.
+    /// What runs the command `name` now: its last registration's. Refused
+    /// to a call from elsewhere (an agent's, a script's:
+    /// `permissions::from_elsewhere`) where only the system asks it
+    /// ([`Askers::TheSystem`]).
     fn handlers(&self, name: &str) -> Result<Handlers, CommandError> {
-        self.commands
+        let (handlers, never_from_elsewhere) = self
+            .commands
             .read()
             .get(name)
             .and_then(|stack| stack.last())
-            .map(|(_, h, _)| h.clone())
-            .ok_or_else(|| CommandError::Unknown(name.into()))
+            .map(|(spec, h, _)| (h.clone(), spec.never_from_elsewhere()))
+            .ok_or_else(|| CommandError::Unknown(name.into()))?;
+        if never_from_elsewhere && crate::permissions::from_elsewhere() {
+            return Err(CommandError::FromElsewhere(name.into()));
+        }
+        Ok(handlers)
     }
 
     /// Run a handler of the command `name`. Its panic must not unwind into

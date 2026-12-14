@@ -797,6 +797,7 @@ pub(super) fn remove_listed(
             names: info.links,
             modified: info.modified,
             changed: info.changed,
+            created: info.created,
             mount_root: None,
             link: None,
         };

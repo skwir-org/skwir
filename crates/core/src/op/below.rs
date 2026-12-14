@@ -20,6 +20,15 @@
 //! mount table says holds one (`builtin::mounted_there`). Two fingerprints are compared, never a
 //! time with the clock. They are compared within the process that took
 //! them: what they hash with is the process's own.
+//!
+//! The end of a move another application made by copying (ADR-062, 8)
+//! has no fingerprint, the cut reading nothing: its walk keeps to the time
+//! of the cut ([`Tree::walk_since`]). An entry below the folder cut that
+//! changed since ([`changed_since`]: written, its own change time, or made
+//! then or after: a file saved, written, put there; a folder whose names
+//! changed, or put there) is listed to stay, a folder never entered, and
+//! stays with every folder holding it ([`Tree::kept_since`]): what was
+//! not cut, or not as it was copied, is never removed.
 
 use std::ffi::{OsStr, OsString};
 use std::hash::{BuildHasher, Hash, Hasher};
@@ -71,7 +80,9 @@ impl Below {
         let Ok(root) = parent.open_folder(name) else {
             return Some(Walk::new(false, true, true).unopened());
         };
-        walk(root, path, false, stop).ok().map(|(below, _)| below)
+        walk(root, path, false, None, stop)
+            .ok()
+            .map(|(below, _)| below)
     }
 }
 
@@ -168,6 +179,35 @@ fn keyed(folder: u64, entry: &OsStr, look: u64) -> u64 {
 /// which its deletion leaves where it is.
 const UNREAD: u64 = 0;
 
+/// What no stat hashes to but by chance either: an entry changed since the
+/// time a walk keeps to ([`Tree::walk_since`]), which its removal leaves
+/// where it is, and the folders holding it.
+const KEPT: u64 = 1;
+
+/// Whether `own`, as a stat says it, changed at `since` or after: written
+/// (its time modified), changed (its own change time, which no one sets
+/// back: a rename or a move there too, where `changes` says the volume
+/// keeps them, not a mount that makes them up) or made (its birth time,
+/// where the system keeps one: a copy keeping the time modified of what it
+/// copied is made anew).
+pub(crate) fn changed_since(own: &Own, since: SystemTime, changes: bool) -> bool {
+    [own.modified, own.changed.filter(|_| changes), own.created]
+        .into_iter()
+        .flatten()
+        .any(|at| at >= since)
+}
+
+/// Whether the change times below `path`, the folder `id` (where it was
+/// opened), are the files' own: not where a remote's mount makes them up
+/// (`Remote::makes_up_change_times`), its remote known by its path, else
+/// by the device of the folder opened (one reached through a link into a
+/// remote, `reach::of_device`).
+pub(crate) fn changes_kept(path: &Path, id: Option<FileId>) -> bool {
+    crate::fs::reach::of(path)
+        .or_else(|| id.and_then(|id| crate::fs::reach::of_device(id.dev)))
+        .is_none_or(|remote| !remote.makes_up_change_times())
+}
+
 /// A walk under way: what it folded, and what it keeps when it is the
 /// deletion's own listing.
 struct Walk {
@@ -181,6 +221,9 @@ struct Walk {
     changes: bool,
     below: Below,
     kept: Option<Kept>,
+    /// The time it keeps to ([`Tree::walk_since`]): what changed since is
+    /// listed to stay.
+    since: Option<SystemTime>,
 }
 
 /// What a walk keeps of each entry: its name, how it looked, and for a
@@ -243,6 +286,7 @@ impl Walk {
             changes,
             below: Below { entries: 0, sum: 0 },
             kept: keep.then(Kept::default),
+            since: None,
         }
     }
 
@@ -324,6 +368,13 @@ impl Walk {
             };
             let stated = own(dir, &listed.name);
             self.entry(path, &listed.name, stated.as_ref());
+            // Changed since the time it keeps to: listed to stay, a folder
+            // never entered.
+            let stays = self.since.is_some_and(|since| {
+                stated
+                    .as_ref()
+                    .is_some_and(|own| changed_since(own, since, self.changes))
+            });
             let mut look = stated.as_ref().map_or(UNREAD, |own| {
                 let look = if own.kind == EntryKind::Directory {
                     folder_look(self.lasts, own)
@@ -332,8 +383,11 @@ impl Walk {
                 };
                 keyed(path, &listed.name, look)
             });
+            if stays {
+                look = KEPT;
+            }
             let folder = match &stated {
-                Some(own) if own.kind == EntryKind::Directory => {
+                Some(own) if own.kind == EntryKind::Directory && !stays => {
                     let elsewhere = is_mount(own, holding);
                     let at = if elsewhere {
                         // Never touched.
@@ -487,16 +541,13 @@ fn walk(
     root: Dir,
     path: &Path,
     keep: bool,
+    since: Option<SystemTime>,
     stop: &dyn Fn() -> bool,
 ) -> Result<(Below, Option<Tree>), Stopped> {
     let id = root.identity().ok();
     let lasts = id.is_some_and(FileId::lasts);
-    // Its remote by its path, else by the device of the folder opened: one
-    // reached through a link into a remote is told so (`reach::of_device`).
-    let changes = crate::fs::reach::of(path)
-        .or_else(|| id.and_then(|id| crate::fs::reach::of_device(id.dev)))
-        .is_none_or(|remote| !remote.makes_up_change_times());
-    let mut walk = Walk::new(keep, lasts, changes);
+    let mut walk = Walk::new(keep, lasts, changes_kept(path, id));
+    walk.since = since;
     walk.root(id);
     if let Some(id) = id {
         walk.keep_folder(id)?;
@@ -595,8 +646,19 @@ impl Tree {
             .items
             .iter()
             .map(|item| item.look)
-            .filter(|&look| look != UNREAD)
+            .filter(|&look| look != UNREAD && look != KEPT)
             .collect()
+    }
+
+    /// How many entries below the folder its walk listed to stay, changed
+    /// since the time it kept to ([`Tree::walk_since`]): its removal
+    /// leaves them, and the folders holding them.
+    pub(crate) fn kept_since(&self) -> u64 {
+        self.kept
+            .items
+            .iter()
+            .filter(|item| item.look == KEPT)
+            .count() as u64
     }
 
     /// The first folder below the one walked that is a mount (a drive, a
@@ -619,6 +681,33 @@ impl Tree {
         name: &OsStr,
         stop: &dyn Fn() -> bool,
     ) -> io::Result<Walked> {
+        Tree::walk_folder(parent, path, name, None, stop)
+    }
+
+    /// [`Tree::walk`], keeping to the time `since` (the end of a move
+    /// another application made by copying, ADR-062, 8): each entry below
+    /// the folder changed then or after ([`changed_since`]) is listed to
+    /// stay, a folder never entered ([`Tree::kept_since`]).
+    ///
+    /// # Errors
+    /// As [`Tree::walk`].
+    pub(crate) fn walk_since(
+        parent: &Dir,
+        path: &Path,
+        name: &OsStr,
+        since: SystemTime,
+        stop: &dyn Fn() -> bool,
+    ) -> io::Result<Walked> {
+        Tree::walk_folder(parent, path, name, Some(since), stop)
+    }
+
+    fn walk_folder(
+        parent: &Dir,
+        path: &Path,
+        name: &OsStr,
+        since: Option<SystemTime>,
+        stop: &dyn Fn() -> bool,
+    ) -> io::Result<Walked> {
         // Itself a mount (reached through a link above it): never walked.
         if own(parent, name).is_some_and(|own| {
             own.kind == EntryKind::Directory
@@ -637,7 +726,7 @@ impl Tree {
             }
         };
         root.identity()?;
-        Ok(match walk(root, path, true, stop) {
+        Ok(match walk(root, path, true, since, stop) {
             Ok((below, Some(tree))) => Walked::Listed(below, tree),
             Ok((_, None)) => Walked::Stopped(Stopped::TooMany),
             Err(stopped) => Walked::Stopped(stopped),
@@ -660,7 +749,9 @@ impl Tree {
     /// trash deleted for good), a listed entry a lock keeps is unlocked
     /// through the descriptor of the folder holding it, and that folder
     /// too where it is listed, then removed (`sys::Unlock`): no walk of
-    /// its own, and nothing unlisted touched.
+    /// its own, and nothing unlisted touched. What its walk listed to stay
+    /// ([`Tree::walk_since`]) is not touched, and each folder holding it,
+    /// the folder itself too, is left as it is: no error.
     pub(crate) fn remove(
         self,
         parent: &Dir,
@@ -676,6 +767,8 @@ impl Tree {
             path: u64,
             next: usize,
             end: usize,
+            /// It holds what its walk listed to stay ([`KEPT`]).
+            kept: bool,
         }
         // Where a removal begun is retried: only what its first walk
         // listed ([`Tree::keys`]).
@@ -715,14 +808,24 @@ impl Tree {
             path: 0,
             next: root_folder.map_or(0, |f| f.first as usize),
             end: root_folder.map_or(0, |f| f.end as usize),
+            kept: false,
         }];
         while let Some(open) = stack.last_mut() {
             if open.next >= open.end {
                 // Emptied: let go of it, then remove it from the one
                 // holding it (Windows removes no folder held open).
                 let Some(done) = stack.pop() else { break };
-                let Open { dir, item, .. } = done;
+                let Open {
+                    dir, item, kept, ..
+                } = done;
                 drop(dir);
+                // It holds what stays: it stays too, and the one holding it.
+                if kept {
+                    if let Some(holding) = stack.last_mut() {
+                        holding.kept = true;
+                    }
+                    continue;
+                }
                 // The folder listed, where file numbers last.
                 let id = item
                     .and_then(|item| items.get(item))
@@ -754,6 +857,11 @@ impl Tree {
             let Some(item) = items.get(at).copied() else {
                 continue;
             };
+            // Changed since the time its walk kept to: never touched.
+            if item.look == KEPT {
+                open.kept = true;
+                continue;
+            }
             let entry = name_of(at);
             if item.folder == NOT_FOLDER {
                 // Only as it was listed: under its name now, another file
@@ -787,6 +895,7 @@ impl Tree {
                     path,
                     next: folder.first as usize,
                     end: folder.end as usize,
+                    kept: false,
                 }),
                 // Gone already, or another folder under its name, a file
                 // or a link: what is there stays, and the folder holding
@@ -1066,6 +1175,7 @@ mod tests {
             names: 1,
             modified: None,
             changed: None,
+            created: None,
             mount_root,
             link: None,
         };

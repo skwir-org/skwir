@@ -7,8 +7,9 @@ Amended 2026-12-13: Skwir pastes its own copy on a Mac from what it
 copied; a Mac's file URLs are made at once, promised ones tried and
 dropped (decision 9). Amended 2026-12-14: a cut of Skwir's that another
 application pastes by copying it, asking for the originals to go, is a
-move Skwir ends (decision 8); another application's cut Skwir pasted is
-emptied from the clipboard (decision 5).
+move Skwir ends, but for what changed since the cut, asked by the system
+alone (decision 8); another application's cut Skwir pasted is emptied
+from the clipboard (decision 5).
 
 ## Context
 
@@ -129,30 +130,52 @@ emptied from the clipboard (decision 5).
      nothing "on another's word". The user, who had asked for a move,
      was left with two copies and believed the files moved.
    - The user's reason: a cut pasted is a move, wherever it is pasted.
-     On Linux and a Mac the application that pastes (Nautilus, Dolphin,
-     Finder) makes the whole move itself; Windows only splits it in two,
-     the second half the source's. Trashing the originals after a copy
-     would give the move another meaning.
+     On Linux the application that pastes (Nautilus, Dolphin) makes the
+     whole move itself; Windows only splits it in two, the second half
+     the source's. Trashing the originals after a copy would give the
+     move another meaning. A Mac's pasteboard says no cut: Finder copies
+     Skwir's (decision 7).
+   - A move removes only what it took, and only the paste elsewhere ends
+     it (amended 2026-12-14, after review).
    - Guards:
      - only Skwir's own cut, while the clipboard holds Skwir's object,
        and once. gpui hands the files with the paste
        (`on_clipboard_files_to_remove`), before they are said gone;
      - only files that are still the ones cut: the identity they had when
        cut, at the same path. One replaced since stays, left out and said;
-     - nothing where the application says it moved the files itself.
-   - Skwir cannot undo it, as it cannot undo a move Finder made: it never
-     learns where the copies went. Activity says it as the move's end
-     ("Moved 3 items to where they were pasted"), with no Undo. A file
+     - only what did not change since the cut, which Skwir's clipboard
+       keeps the time of. A file written, changed, moved or made there
+       then or after may not be what was copied, or was never cut: its
+       modification, change or birth time at the cut or after (less two
+       seconds, FAT's grain) keeps it. A file cut that changed is left
+       out and said. In a folder cut, what changed stays, a folder
+       never entered, and so does each folder holding it; the rest goes,
+       and the step says how many items stayed. A browser saving into a
+       folder cut while it is copied loses nothing;
+     - nothing where the application says it moved the files itself;
+     - only the system asks it: the command exists on Windows alone and
+       no agent or script runs it (`never_from_elsewhere`).
+   - Skwir cannot undo it, as it cannot undo a move Nautilus or Dolphin
+     made: it never learns where the copies went. Activity says it as the
+     move's end ("Moved 3 items to where they were pasted"), with no
+     Undo; with no window up, the desktop's notice says it. A file
      that cannot be removed (one in use) is said, and Retry goes on.
    - Built as:
      - core's step `EndMove`, which removes its file alone: what is
-       beside the file stays, as another application's move leaves it;
-     - a plan from `ops-basic`'s `clipboard_cut_pasted`, which changes
-       nothing until it applies;
-     - the window applies that plan as the user's own action going on
-       (ADR-080, 9), and forgets the cut. Only the window does: an
-       agent's call of the same command is reviewed like any other
-       plan.
+       beside the file stays, as another application's move leaves it.
+       In a folder it removes what one walk listed of it, but for what
+       changed since the cut (`below::Tree::walk_since`);
+     - a plan from `ops-basic`'s `clipboard_cut_pasted`, registered on
+       Windows alone, which changes nothing until it applies. It is
+       declared `never_from_elsewhere`: no tool lists it, and an agent's
+       call or a script's is refused where it is dispatched. Until then
+       an agent could ask a plan ending a move nothing pasted, which,
+       approved, deleted for good;
+     - the program applies that plan as the user's own action going on
+       (ADR-080, 9), and forgets the cut. It hears the clipboard once,
+       whatever window is up, and with none (ADR-115). Until then each
+       window heard it, and with no window up the originals stayed and
+       nothing was said.
    - Skwir pasting another application's cut tells it, once the plan that
      moves the files applied whole, on the clipboard's object
      (`OleGetClipboard`), while it holds those files still, cut:

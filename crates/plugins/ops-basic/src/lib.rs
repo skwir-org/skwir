@@ -35,8 +35,8 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 use skwir_core::app::{App, PaneArg, TargetsArgs};
-use skwir_core::command::{ClipboardArg, CutPastedArg, Invocation, Outcome, Topic, WantsClipboard};
-use skwir_core::op::{Change, Copy, EndMove, EntryRef, Move, Operation, Plan, PlanId};
+use skwir_core::command::{ClipboardArg, Invocation, Outcome, Topic, WantsClipboard};
+use skwir_core::op::{Change, Copy, EntryRef, Move, Operation, Plan, PlanId};
 use skwir_core::plugin::Plugin;
 use skwir_core::registry::{KeyBinding, MenuItem};
 use skwir_core::words;
@@ -48,7 +48,11 @@ const ID: &str = "ops-basic";
 #[derive(Debug, Default)]
 struct Clipboard {
     entries: Vec<EntryRef>,
-    cut: bool,
+    /// When they were cut, if they were (else copied): what changed since
+    /// is not what another application copied of them, and stays where
+    /// they were should it ask for the originals to go (`cut_pasted`,
+    /// `EndMove`).
+    cut_at: Option<std::time::SystemTime>,
     /// Where they were cut or copied: a paste into a place that takes
     /// files (a tag's) is told, so a cut from another tag moves them.
     from: Option<skwir_core::Location>,
@@ -114,7 +118,12 @@ fn taken(clipboard: &Mutex<Clipboard>, given: Option<ClipboardArg>) -> anyhow::R
     if c.entries.is_empty() && c.places.is_empty() {
         return Err(WantsClipboard.into());
     }
-    Ok((c.entries.clone(), c.cut, c.places.clone(), c.from.clone()))
+    Ok((
+        c.entries.clone(),
+        c.cut_at.is_some(),
+        c.places.clone(),
+        c.from.clone(),
+    ))
 }
 
 /// The ops-basic plugin.
@@ -226,7 +235,7 @@ fn follow(clipboard: &Mutex<Clipboard>, plan: PlanId, changes: &[Change], app: &
     // The plan the cut was pasted as, by its id: kept until the clipboard
     // is, a retry of what it had left continuing it.
     let pasted = c.pasted == Some(plan);
-    let cut = c.cut;
+    let cut = c.cut_at.is_some();
     let follow = skwir_core::op::Follow::new(changes);
     let noted: Vec<&std::path::Path> = changes
         .iter()
@@ -271,23 +280,26 @@ fn follow(clipboard: &Mutex<Clipboard>, plan: PlanId, changes: &[Change], app: &
 /// The end of a move another application made by copying what was cut
 /// here, asking for the originals to go (Windows' delete-on-paste, ADR-062,
 /// 8): each file cut among `paths` removed for good, known by the identity
-/// it had when cut (`EndMove`). Nothing changes until the plan applies:
-/// the cut follows it as it follows any plan (`follow`), so one dismissed
-/// leaves it whole. Nothing where nothing is cut, or what is held was
-/// copied.
-fn cut_pasted(clipboard: &Mutex<Clipboard>, a: &CutPastedArg) -> Outcome {
+/// it had when cut, and what changed since it was cut staying (`EndMove`).
+/// Nothing changes until the plan applies: the cut follows it as it
+/// follows any plan (`follow`). Nothing where nothing is cut, or what is
+/// held was copied. Only the system's clipboard asks it, on Windows alone.
+#[cfg(any(windows, test))]
+fn cut_pasted(clipboard: &Mutex<Clipboard>, a: &skwir_core::command::CutPastedArg) -> Outcome {
     let pasted: std::collections::HashSet<&std::path::Path> =
         a.paths.iter().map(|path| path.0.as_path()).collect();
-    let entries: Vec<EntryRef> = {
+    let (entries, cut_at): (Vec<EntryRef>, _) = {
         let c = clipboard.lock();
-        if !c.cut {
+        let Some(cut_at) = c.cut_at else {
             return Outcome::Done;
-        }
-        c.entries
+        };
+        let entries = c
+            .entries
             .iter()
             .filter(|entry| pasted.contains(entry.path.as_path()))
             .cloned()
-            .collect()
+            .collect();
+        (entries, cut_at)
     };
     if entries.is_empty() {
         return Outcome::Done;
@@ -305,7 +317,7 @@ fn cut_pasted(clipboard: &Mutex<Clipboard>, a: &CutPastedArg) -> Outcome {
     );
     let steps: Vec<Box<dyn Operation>> = entries
         .into_iter()
-        .map(|entry| Box::new(EndMove { entry }) as Box<dyn Operation>)
+        .map(|entry| Box::new(skwir_core::op::EndMove { entry, cut_at }) as Box<dyn Operation>)
         .collect();
     Outcome::Plan(Plan::with_steps(title, steps))
 }
@@ -773,7 +785,7 @@ impl Plugin for OpsBasicPlugin {
                 let outcome = handed(&entries, false);
                 *cb.lock() = Clipboard {
                     entries,
-                    cut: false,
+                    cut_at: None,
                     from,
                     places,
                     pasted: None,
@@ -802,7 +814,7 @@ impl Plugin for OpsBasicPlugin {
                 let outcome = handed(&entries, true);
                 *cb.lock() = Clipboard {
                     entries,
-                    cut: true,
+                    cut_at: Some(std::time::SystemTime::now()),
                     from,
                     places,
                     pasted: None,
@@ -848,31 +860,37 @@ impl Plugin for OpsBasicPlugin {
             },
         )
         .in_dialogs();
-        let cb = Arc::clone(&self.clipboard);
-        let declared = app.commands.register::<CutPastedArg, _>(
-            ID,
-            Topic::Files,
-            "clipboard_cut_pasted",
-            words!(
-                ops_basic_cut_pasted = "Finish moving the files cut",
-                note = "A command's title: another application pasted the files cut in Skwir by \
-                        copying them and asks Skwir to remove the originals (Windows), which \
-                        ends their move."
-            ),
-            words!(
-                ops_basic_cut_pasted_description = "End the move of the files cut here that \
-                    another application pasted by copying them, asking for the originals to go \
-                    (Windows): a plan removing for good those given that are still the files \
-                    cut. Nothing where nothing is cut. Applied at once only when the system's \
-                    clipboard asks it of the window; an agent's call is reviewed like any other",
-                note = "Read by agents and in F1's list of actions."
-            ),
-            move |a, _| Ok(cut_pasted(&cb, &a)),
-        );
-        // The window's, as the system's clipboard says it: no list of
-        // actions runs it.
-        declared.asked_only();
-        declared.plans();
+        // Only Windows' clipboard asks for the originals of a cut pasted
+        // elsewhere: no other system has the event, nor this command.
+        #[cfg(windows)]
+        {
+            let cb = Arc::clone(&self.clipboard);
+            let declared = app.commands.register::<skwir_core::command::CutPastedArg, _>(
+                ID,
+                Topic::Files,
+                "clipboard_cut_pasted",
+                words!(
+                    ops_basic_cut_pasted = "Finish moving the files cut",
+                    note = "A command's title: another application pasted the files cut in Skwir \
+                            by copying them and asks Skwir to remove the originals (Windows), \
+                            which ends their move."
+                ),
+                words!(
+                    ops_basic_cut_pasted_description = "End the move of the files cut here that \
+                        another application pasted by copying them, asking for the originals to \
+                        go (Windows): a plan removing for good those given that are still the \
+                        files cut, but for what changed since the cut. Asked by the system's \
+                        clipboard alone, never by an agent or a script",
+                    note = "A command's description, read where Skwir lists its commands for the \
+                            user (no agent or script is offered it)."
+                ),
+                move |a, _| Ok(cut_pasted(&cb, &a)),
+            );
+            // The system's clipboard asks it of Skwir, no one else: no
+            // list of actions, agent or script runs it.
+            declared.never_from_elsewhere();
+            declared.plans();
+        }
         let cb = Arc::clone(&self.clipboard);
         app.commands
             .register::<PasteArgs, _>(
@@ -1029,7 +1047,8 @@ mod tests {
     /// among the files it names are removed for good once the plan
     /// applies, and leave the cut then; one replaced since stays, left out
     /// and said; what was copied is never removed, nor what it does not
-    /// name.
+    /// name. The plan is made as the system's clipboard asks it of the
+    /// window (`cut_pasted`, the command on Windows alone).
     #[test]
     fn a_cut_pasted_by_copying_elsewhere_removes_the_originals_still_cut() {
         let tmp = tempfile::tempdir().unwrap();
@@ -1044,17 +1063,21 @@ mod tests {
             std::fs::write(src.join(name), name).unwrap();
         }
         let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
-        app.plugins.add(Arc::new(OpsBasicPlugin::default()), &app);
+        let plugin = Arc::new(OpsBasicPlugin::default());
+        app.plugins
+            .add(Arc::clone(&plugin) as Arc<dyn Plugin>, &app);
         let pane = app.workspace.read().active_id();
         app.navigate(pane, &Location::from_path(&src)).unwrap();
         assert!(app.pump_until_complete(pane, Duration::from_secs(5)));
         let pasted = |paths: &[&str]| {
-            let paths: Vec<_> = paths.iter().map(|name| src.join(name)).collect();
-            app.dispatch(&Invocation::with_args(
-                "clipboard_cut_pasted",
-                &serde_json::json!({ "paths": paths }),
-            ))
-            .unwrap()
+            let paths = paths
+                .iter()
+                .map(|name| src.join(name).as_path().into())
+                .collect();
+            cut_pasted(
+                &plugin.clipboard,
+                &skwir_core::command::CutPastedArg { paths },
+            )
         };
         let all = ["a b.txt", "l’été.txt", "not pasted.txt", "a folder"];
         app.dispatch(&Invocation::with_args(
@@ -1069,6 +1092,10 @@ mod tests {
         assert_eq!(app.pending.get().len(), 4);
 
         app.dispatch(&Invocation::new("clipboard_cut")).unwrap();
+        // Cut a while after its files were made: what is written within
+        // two seconds of a cut counts as after it (`EndMove`).
+        plugin.clipboard.lock().cut_at =
+            Some(std::time::SystemTime::now() + Duration::from_secs(3));
         // Replaced since it was cut: another file under its name.
         let other = tmp.path().join("another.txt");
         std::fs::write(&other, "another").unwrap();

@@ -915,14 +915,19 @@ pub enum AgentGate {
     /// It keeps the user's preference, or acts without a plan: the user is
     /// asked first, in the window.
     Asks,
-    /// It answers what the window asked the user: never an agent's.
+    /// It answers what the window asked the user, or only the system asks
+    /// it of Skwir (`command::Askers::TheSystem`): never an agent's.
     Refused,
 }
 
 /// What an agent's call of `spec` does before it runs, as it is declared
 /// (the tool listed for it); a call with its arguments,
-/// [`for_agent_call`].
+/// [`for_agent_call`]. Refused, and listed as no tool, where only the
+/// system asks it (`command::Askers::TheSystem`).
 pub fn for_agent(spec: &CommandSpec) -> AgentGate {
+    if spec.never_from_elsewhere() {
+        return AgentGate::Refused;
+    }
     gate(spec.effect)
 }
 
@@ -931,6 +936,9 @@ pub fn for_agent(spec: &CommandSpec) -> AgentGate {
 /// (`CommandSpec::effect_with`), so that an argument keeping the user's
 /// preference asks first, as `settings.apply` does.
 pub fn for_agent_call(spec: &CommandSpec, args: &Value) -> AgentGate {
+    if spec.never_from_elsewhere() {
+        return AgentGate::Refused;
+    }
     gate(spec.effect_with(args))
 }
 

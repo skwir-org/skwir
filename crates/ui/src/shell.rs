@@ -950,20 +950,6 @@ impl Shell {
                 this.media_shown(visibility.is_visible());
             }),
         );
-        // Anything else copied, here or in another application: Skwir's
-        // own clipboard forgets the files it put on the system's.
-        let shell = cx.entity().downgrade();
-        subs.push(cx.on_clipboard_files_gone(move |cx| {
-            shell.update(cx, Shell::clipboard_files_gone).ok();
-        }));
-        // Skwir's cut pasted elsewhere by copying it (Windows'
-        // delete-on-paste): the move's end is Skwir's to make.
-        let shell = cx.entity().downgrade();
-        subs.push(cx.on_clipboard_files_to_remove(move |files, cx| {
-            shell
-                .update(cx, |shell, cx| shell.clipboard_files_to_remove(files, cx))
-                .ok();
-        }));
         // The keyboard is never left with nothing to act on. When what had
         // focus leaves the window (a tab or pane closed, a placeholder or a
         // toolbar variant replaced, a dialog giving focus back to something

@@ -24,10 +24,15 @@
 //! them leaves them there, and their application keeps its cut. A cut is a move wherever it
 //! is pasted: where the application that pastes Skwir's copies it and asks
 //! for the originals to go (Windows' delete-on-paste), Skwir removes them,
-//! the move's end (`clipboard_files_to_remove`, ADR-062, 8).
+//! but for what changed since the cut: the move's end (`files_to_remove`,
+//! ADR-062, 8). What the clipboard says of Skwir's files the program hears,
+//! with a window up or none (`follow`).
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui::{Context, Window};
 use skwir_core::command::{ClipboardArg, Invocation, Outcome};
@@ -37,11 +42,13 @@ use skwir_core::words::Words;
 use skwir_core::{CancelToken, Location, workspace::PaneId};
 
 use crate::shell::Shell;
+use crate::work::Work;
 
 /// What of Skwir's the system's clipboard may hold: the program's, as the
 /// clipboard and what waits for a paste (`App::pending`) are, never a
-/// window's. Whichever window hears it gone, or finds Skwir's own
-/// clipboard empty, acts on it: the one that copied or cut may be closed.
+/// window's. The program hears it gone (`follow`); whichever window finds
+/// Skwir's own clipboard empty acts on it: the one that copied or cut may
+/// be closed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Held {
     /// Nothing Skwir put there, or not any more.
@@ -60,7 +67,7 @@ impl Held {
     }
 
     /// The files Skwir put there are gone from it: whether they were
-    /// still held, which the first window to hear it is told alone.
+    /// still held, told once.
     fn gone(&mut self) -> bool {
         std::mem::take(self) == Held::Files
     }
@@ -332,63 +339,6 @@ impl Shell {
         }
     }
 
-    /// The files Skwir put on the system's clipboard are gone from it:
-    /// Skwir's own forgets them, and cut entries are no longer dimmed.
-    /// Every window hears it; the first forgets them, whichever copied or
-    /// cut, and each draws again what it dims.
-    pub(crate) fn clipboard_files_gone(&mut self, cx: &mut Context<Self>) {
-        if cx.default_global::<Held>().gone()
-            && !self.app.pending.get().is_empty()
-            && let Err(error) = self.app.dispatch(&Invocation::new("clipboard_clear"))
-        {
-            tracing::debug!(%error, "forgetting the clipboard");
-        }
-        cx.notify();
-    }
-
-    /// The application that pasted the files Skwir cut copied them and asks
-    /// for the originals to go (Windows' delete-on-paste): the move's end
-    /// is Skwir's to make (ADR-062, 8). The first window to hear it while
-    /// the system's clipboard holds Skwir's files, whichever cut them, asks
-    /// the clipboard's owner for the plan that removes those still the
-    /// files cut (`clipboard_cut_pasted`) and applies it at once: the
-    /// user's paste going on (ADR-080, 9), never reviewed, said in Activity
-    /// as their move (`Work::ends_move`). The cut is over: Skwir's own
-    /// clipboard forgets it, as `clipboard_files_gone` would, which comes
-    /// after and finds it gone already. The same command asked by an agent
-    /// is reviewed like any other plan.
-    pub(crate) fn clipboard_files_to_remove(
-        &mut self,
-        files: &gpui::ClipboardFiles,
-        cx: &mut Context<Self>,
-    ) {
-        if !files.cut || !cx.default_global::<Held>().gone() {
-            return;
-        }
-        let pasted = skwir_core::command::CutPastedArg {
-            paths: files
-                .paths
-                .iter()
-                .map(|path| path.as_path().into())
-                .collect(),
-        };
-        match self.app.dispatch_args("clipboard_cut_pasted", pasted) {
-            Ok(Outcome::Plan(plan)) => {
-                self.work.borrow_mut().ends_move(plan.id);
-                crate::finishing::ran(cx, plan.id, self.window_id);
-                self.app.apply(plan);
-            }
-            Ok(_) => {}
-            Err(error) => tracing::debug!(%error, "ending a move pasted elsewhere"),
-        }
-        if !self.app.pending.get().is_empty()
-            && let Err(error) = self.app.dispatch(&Invocation::new("clipboard_clear"))
-        {
-            tracing::debug!(%error, "forgetting the cut pasted elsewhere");
-        }
-        cx.notify();
-    }
-
     /// Once Skwir's own clipboard is empty (a cut all pasted, or forgotten),
     /// the system's holds none of its files any more. Asked at each sync of
     /// every window: the one that copied or cut may be closed.
@@ -397,6 +347,73 @@ impl Shell {
             cx.set_global(Held::Nothing);
             cx.clear_clipboard_files();
         }
+    }
+}
+
+/// What the system's clipboard says of Skwir's files is the program's to
+/// hear, once, whether a window is up or not (ADR-115): Skwir's own
+/// clipboard, what waits for a paste and what runs are the program's, never
+/// a window's. Heard for the program's life.
+pub(crate) fn follow(cx: &mut gpui::App, app: &Arc<skwir_core::App>, work: &Rc<RefCell<Work>>) {
+    let forgets = Arc::clone(app);
+    cx.on_clipboard_files_gone(move |cx| files_gone(&forgets, cx))
+        .detach();
+    let (app, work) = (Arc::clone(app), Rc::clone(work));
+    cx.on_clipboard_files_to_remove(move |files, cx| files_to_remove(&app, &work, files, cx))
+        .detach();
+}
+
+/// The files Skwir put on the system's clipboard are gone from it: Skwir's
+/// own forgets them, and every window draws again what it dimmed
+/// (`clipboard_clear` wakes them).
+fn files_gone(app: &skwir_core::App, cx: &mut gpui::App) {
+    if cx.default_global::<Held>().gone()
+        && !app.pending.get().is_empty()
+        && let Err(error) = app.dispatch(&Invocation::new("clipboard_clear"))
+    {
+        tracing::debug!(%error, "forgetting the clipboard");
+    }
+}
+
+/// The application that pasted the files Skwir cut copied them and asks
+/// for the originals to go (Windows' delete-on-paste): the move's end is
+/// Skwir's to make (ADR-062, 8). While the system's clipboard holds Skwir's
+/// files, Skwir asks the clipboard's owner for the plan that removes those
+/// still the files cut, but for what changed since the cut
+/// (`clipboard_cut_pasted`, which only the system asks: no agent or script
+/// runs it), and applies it at once: the user's paste going on (ADR-080,
+/// 9), never reviewed, said as their move (`Work::ends_move`) in Activity,
+/// or with no window up as the desktop's notice. The cut is over: Skwir's
+/// own clipboard forgets it, as `files_gone` would, which comes after and
+/// finds it gone already.
+fn files_to_remove(
+    app: &skwir_core::App,
+    work: &RefCell<Work>,
+    files: &gpui::ClipboardFiles,
+    cx: &mut gpui::App,
+) {
+    if !files.cut || !cx.default_global::<Held>().gone() {
+        return;
+    }
+    let pasted = skwir_core::command::CutPastedArg {
+        paths: files
+            .paths
+            .iter()
+            .map(|path| path.as_path().into())
+            .collect(),
+    };
+    match app.dispatch_args("clipboard_cut_pasted", pasted) {
+        Ok(Outcome::Plan(plan)) => {
+            work.borrow_mut().ends_move(plan.id);
+            app.apply(plan);
+        }
+        Ok(_) => {}
+        Err(error) => tracing::debug!(%error, "ending a move pasted elsewhere"),
+    }
+    if !app.pending.get().is_empty()
+        && let Err(error) = app.dispatch(&Invocation::new("clipboard_clear"))
+    {
+        tracing::debug!(%error, "forgetting the cut pasted elsewhere");
     }
 }
 

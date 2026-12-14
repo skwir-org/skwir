@@ -216,7 +216,8 @@ fn check(value: &toml::Value, beside: Beside<'_>, app: Option<&crate::App>) -> a
             }
             Err(
                 error @ (crate::command::CommandError::InvalidArgs { .. }
-                | crate::command::CommandError::Panicked(_)),
+                | crate::command::CommandError::Panicked(_)
+                | crate::command::CommandError::FromElsewhere(_)),
             ) => Err(anyhow::Error::new(crate::words!(
                 keymap_refused = "{ $keys }: { $error }",
                 keys = binding.keys,

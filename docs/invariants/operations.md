@@ -19,7 +19,7 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   - the end of a move another application made by copying (`EndMove`).
     What the user asked for is a move, and that application placed the
     copy where Skwir never learns, so no step here takes it back, as
-    none takes back a move Finder or Nautilus made. Activity says it as
+    none takes back a move Nautilus or Dolphin made. Activity says it as
     that move, with no Undo.
 
   `EndMove` removes its file alone: what is beside it (ADR-028) stays,
@@ -27,6 +27,13 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   while it is still the one cut, at the path it was cut from: it never
   follows the file to a new name. One replaced since is left out as it
   applies (`seen::ChangedSince`), said, and the files after it go on.
+  A move removes only what it took: what changed since the cut (its
+  time modified, changed or made at it or after, less FAT's two
+  seconds: `below::changed_since`) stays. A file cut that changed is
+  left out and said; in a folder cut, what changed stays, a folder never
+  entered, with each folder holding it, and the step says how many
+  stayed (`below::Tree::walk_since`, its listing's removal leaving
+  them).
 - **A plan proposed for review keeps what was seen** (ADR-095, amended
   2026-12-04; `op::seen`): each step keeps what was seen of each file it
   acts on and each it relies on (`op::Look`: its `FileId`, size and time
