@@ -653,6 +653,10 @@ impl Platform for WindowsPlatform {
             }
         }
 
+        // SKWIR: the files this application put on the clipboard stay there
+        // after it (0099), left as its loop ends, whatever becomes of the
+        // platform then: one never dropped leaves nothing in `Drop`.
+        self.inner.leave_own_files(self.handle);
         self.inner.with_callback(
             |callbacks| &callbacks.quit,
             |callback| {
@@ -1428,6 +1432,29 @@ impl WindowsPlatformInner {
         object.is_none_or(|object| empty_clipboard_files_of(handle, &object))
     }
 
+    /// The files this application put on the clipboard are left there as
+    /// data of their own, as it ends ([`flush_clipboard_files`]): nothing of
+    /// them is its own after, and no paste can say how it went. Those it was
+    /// emptying are emptied once more rather than left, a cut pasted not
+    /// left for Explorer to paste again.
+    fn leave_own_files(&self, handle: HWND) {
+        match self.state.clipboard_files.get() {
+            OwnFiles::Held => {
+                let object = self.state.clipboard_object.borrow().clone();
+                if let Some(object) = object {
+                    flush_clipboard_files(&object);
+                }
+            }
+            OwnFiles::ToEmpty => {
+                // Never flushed: what cannot be emptied now is OLE's to
+                // let go of as the process ends.
+                let _ = self.try_emptying(handle);
+            }
+            OwnFiles::None => {}
+        }
+        self.forget_own_files(handle);
+    }
+
     /// Nothing of this application's is on the clipboard any more.
     fn forget_own_files(&self, handle: HWND) {
         self.state.clipboard_files.set(OwnFiles::None);
@@ -1701,10 +1728,8 @@ unsafe fn power_saving_status(lparam: LPARAM) -> Option<bool> {
 impl Drop for WindowsPlatform {
     fn drop(&mut self) {
         // SKWIR: the files this application put on the clipboard stay there
-        // after it, as data of their own (0099).
-        if let Some(object) = self.inner.state.clipboard_object.take() {
-            flush_clipboard_files(&object);
-        }
+        // after it, as data of their own (0099), where `run` never ended.
+        self.inner.leave_own_files(self.handle);
         if let Some(stop) = self.vsync_stop.borrow_mut().take() {
             stop.store(true, Ordering::Release);
         }

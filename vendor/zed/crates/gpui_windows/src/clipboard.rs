@@ -1062,7 +1062,9 @@ mod clipboard_files_tests {
             let item = read_from_clipboard().expect("the clipboard holds them");
             assert_eq!(item.text().as_deref(), Some("the paths"));
             // The platform's read, a paste of text, takes their text alone.
-            let item = platform.read_from_clipboard().expect("the clipboard holds them");
+            let item = platform
+                .read_from_clipboard()
+                .expect("the clipboard holds them");
             assert_eq!(item.text().as_deref(), Some("the paths"));
             let listed = item.entries().iter();
             let listed = listed.filter(|entry| matches!(entry, ClipboardEntry::ExternalPaths(_)));
@@ -1214,18 +1216,48 @@ mod clipboard_files_tests {
         assert_eq!(read, Some(files.paths));
         // A paste of text, the platform's read of its own files, makes no
         // path for any of them.
-        let item = platform.read_from_clipboard().expect("the clipboard holds them");
+        let item = platform
+            .read_from_clipboard()
+            .expect("the clipboard holds them");
         assert_eq!(item.text().as_deref(), Some("many files"));
         assert_eq!(item.entries().len(), 1, "{:?}", item.entries().first());
 
-        // Left on the clipboard as data of their own as the platform ends.
+        // Left on the clipboard as data of their own as the platform's loop
+        // ends, whether or not the platform is dropped after.
         let files = ClipboardFiles {
             paths,
             ..ClipboardFiles::default()
         };
         platform.write_files_to_clipboard(files.clone(), "the paths".into());
-        drop(platform);
+        let object = platform.clipboard_object().expect("put there");
+        platform.run(Box::new(|| unsafe {
+            windows::Win32::UI::WindowsAndMessaging::PostQuitMessage(0)
+        }));
+        assert!(!clipboard_holds(&object), "still the platform's");
+        assert!(platform.clipboard_object().is_none());
         assert_eq!(read_clipboard_files(), Some(files));
+        drop(object);
+
+        // A cut being emptied as the platform ends (cleared while another
+        // held the clipboard, not tried again yet) is emptied, not left for
+        // another application to paste again: here as it is dropped, where
+        // no message is handed on first.
+        platform.write_files_to_clipboard(cut.clone(), "the paths".into());
+        let (opened, open) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let holder = std::thread::spawn(move || {
+            unsafe { OpenClipboard(None) }.expect("held");
+            opened.send(()).unwrap();
+            let _ = released.recv();
+            unsafe { CloseClipboard() }.expect("let go");
+        });
+        open.recv().unwrap();
+        platform.clear_clipboard_files();
+        release.send(()).unwrap();
+        holder.join().unwrap();
+        assert_eq!(read_clipboard_files(), Some(cut));
+        drop(platform);
+        assert_eq!(read_clipboard_files(), None);
         let _clip = ClipboardGuard::open().expect("the clipboard");
         unsafe { EmptyClipboard() }.expect("emptied");
     }

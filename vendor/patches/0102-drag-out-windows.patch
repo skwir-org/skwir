@@ -1,7 +1,7 @@
 0102 drag-out-windows: Windows: files dragged out of a window go to other programs as Explorer drags them (OLE's DoDragDrop, their list as CF_HDROP and their paths as text, a copy offered as a Mac's drag offers), the drag run on the window's next turn rather than inside the mouse event that asked, its loop dispatching the window's messages (gpui's tasks, the window's own drop target, which tells a drag come back to the window it began in), and said ended once dropped or given up (Escape)
 
 diff --git a/crates/gpui_windows/src/clipboard.rs b/crates/gpui_windows/src/clipboard.rs
-index cb34048..564b8ff 100644
+index ede7b02..7ef67f3 100644
 --- a/crates/gpui_windows/src/clipboard.rs
 +++ b/crates/gpui_windows/src/clipboard.rs
 @@ -228,6 +228,36 @@ pub(crate) fn write_clipboard_files(
@@ -41,7 +41,7 @@ index cb34048..564b8ff 100644
  /// Files this application put on the clipboard ([`write_clipboard_files`]):
  /// each format's bytes, given as a reader asks; and what the application
  /// that pastes them says of its paste (`SetData`). Called on the thread
-@@ -1228,6 +1258,32 @@ mod clipboard_files_tests {
+@@ -1260,6 +1290,32 @@ mod clipboard_files_tests {
          );
      }
  

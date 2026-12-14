@@ -43,7 +43,7 @@ index e0e1d7e..7e36884 100644
      "Win32_Graphics_Direct3D_Fxc",
      "Win32_Graphics_DirectComposition",
 diff --git a/crates/gpui_windows/src/clipboard.rs b/crates/gpui_windows/src/clipboard.rs
-index 11eb2a8..cb34048 100644
+index 11eb2a8..ede7b02 100644
 --- a/crates/gpui_windows/src/clipboard.rs
 +++ b/crates/gpui_windows/src/clipboard.rs
 @@ -1,29 +1,41 @@
@@ -159,7 +159,7 @@ index 11eb2a8..cb34048 100644
              if let Some(entry) = read_files() {
                  entries.push(entry);
                  have_files = true;
-@@ -127,24 +178,480 @@ pub(crate) fn read_from_clipboard() -> Option<ClipboardItem> {
+@@ -127,23 +178,479 @@ pub(crate) fn read_from_clipboard() -> Option<ClipboardItem> {
      Some(ClipboardItem { entries })
  }
  
@@ -387,10 +387,7 @@ index 11eb2a8..cb34048 100644
 +        let at = GlobalLock(*global);
 +        if at.is_null() {
 +            return Err(E_OUTOFMEMORY.into());
-         }
--        match String::from_utf16(&buffer[0..filename_length]) {
--            Ok(file_name) => f(file_name),
--            Err(e) => log::error!("dragged file name is not UTF-16: {}", e),
++        }
 +        std::ptr::copy_nonoverlapping(bytes.as_ptr(), at.cast::<u8>(), bytes.len());
 +        let _ = GlobalUnlock(*global);
 +        let given = *global;
@@ -494,7 +491,10 @@ index 11eb2a8..cb34048 100644
 +        for unit in path.as_os_str().encode_wide().chain([0]) {
 +            bytes.extend_from_slice(&unit.to_ne_bytes());
          }
-     }
+-        match String::from_utf16(&buffer[0..filename_length]) {
+-            Ok(file_name) => f(file_name),
+-            Err(e) => log::error!("dragged file name is not UTF-16: {}", e),
++    }
 +    bytes.extend_from_slice(&0u16.to_ne_bytes());
 +    bytes
 +}
@@ -588,7 +588,7 @@ index 11eb2a8..cb34048 100644
 +    while let Some(end) = rest.iter().position(|unit| *unit == T::default()) {
 +        if end == 0 {
 +            break;
-+        }
+         }
 +        names.push(rest[..end].to_vec());
 +        rest = &rest[end + 1..];
 +    }
@@ -651,10 +651,9 @@ index 11eb2a8..cb34048 100644
 +        && let Err(e) = unsafe { OleFlushClipboard() }
 +    {
 +        log::error!("Failed to leave files on the clipboard: {e}");
-+    }
+     }
  }
  
- fn set_clipboard_bytes<T>(data: &[T], format: u32) -> Result<()> {
 @@ -264,13 +771,12 @@ fn read_image(format: u32) -> Option<ClipboardEntry> {
      }))
  }
@@ -686,7 +685,7 @@ index 11eb2a8..cb34048 100644
              Ok(()) => Some(Self),
              Err(e) => {
                  log::error!("Failed to open clipboard: {e}");
-@@ -392,3 +903,370 @@ impl Drop for LockedGlobal {
+@@ -392,3 +903,402 @@ impl Drop for LockedGlobal {
          unsafe { GlobalUnlock(self.global).ok() };
      }
  }
@@ -819,7 +818,9 @@ index 11eb2a8..cb34048 100644
 +            let item = read_from_clipboard().expect("the clipboard holds them");
 +            assert_eq!(item.text().as_deref(), Some("the paths"));
 +            // The platform's read, a paste of text, takes their text alone.
-+            let item = platform.read_from_clipboard().expect("the clipboard holds them");
++            let item = platform
++                .read_from_clipboard()
++                .expect("the clipboard holds them");
 +            assert_eq!(item.text().as_deref(), Some("the paths"));
 +            let listed = item.entries().iter();
 +            let listed = listed.filter(|entry| matches!(entry, ClipboardEntry::ExternalPaths(_)));
@@ -971,18 +972,48 @@ index 11eb2a8..cb34048 100644
 +        assert_eq!(read, Some(files.paths));
 +        // A paste of text, the platform's read of its own files, makes no
 +        // path for any of them.
-+        let item = platform.read_from_clipboard().expect("the clipboard holds them");
++        let item = platform
++            .read_from_clipboard()
++            .expect("the clipboard holds them");
 +        assert_eq!(item.text().as_deref(), Some("many files"));
 +        assert_eq!(item.entries().len(), 1, "{:?}", item.entries().first());
 +
-+        // Left on the clipboard as data of their own as the platform ends.
++        // Left on the clipboard as data of their own as the platform's loop
++        // ends, whether or not the platform is dropped after.
 +        let files = ClipboardFiles {
 +            paths,
 +            ..ClipboardFiles::default()
 +        };
 +        platform.write_files_to_clipboard(files.clone(), "the paths".into());
-+        drop(platform);
++        let object = platform.clipboard_object().expect("put there");
++        platform.run(Box::new(|| unsafe {
++            windows::Win32::UI::WindowsAndMessaging::PostQuitMessage(0)
++        }));
++        assert!(!clipboard_holds(&object), "still the platform's");
++        assert!(platform.clipboard_object().is_none());
 +        assert_eq!(read_clipboard_files(), Some(files));
++        drop(object);
++
++        // A cut being emptied as the platform ends (cleared while another
++        // held the clipboard, not tried again yet) is emptied, not left for
++        // another application to paste again: here as it is dropped, where
++        // no message is handed on first.
++        platform.write_files_to_clipboard(cut.clone(), "the paths".into());
++        let (opened, open) = std::sync::mpsc::channel();
++        let (release, released) = std::sync::mpsc::channel::<()>();
++        let holder = std::thread::spawn(move || {
++            unsafe { OpenClipboard(None) }.expect("held");
++            opened.send(()).unwrap();
++            let _ = released.recv();
++            unsafe { CloseClipboard() }.expect("let go");
++        });
++        open.recv().unwrap();
++        platform.clear_clipboard_files();
++        release.send(()).unwrap();
++        holder.join().unwrap();
++        assert_eq!(read_clipboard_files(), Some(cut));
++        drop(platform);
++        assert_eq!(read_clipboard_files(), None);
 +        let _clip = ClipboardGuard::open().expect("the clipboard");
 +        unsafe { EmptyClipboard() }.expect("emptied");
 +    }
@@ -1058,7 +1089,7 @@ index 11eb2a8..cb34048 100644
 +    }
 +}
 diff --git a/crates/gpui_windows/src/platform.rs b/crates/gpui_windows/src/platform.rs
-index 72731ec..081d4b6 100644
+index 72731ec..13aaa27 100644
 --- a/crates/gpui_windows/src/platform.rs
 +++ b/crates/gpui_windows/src/platform.rs
 @@ -24,6 +24,7 @@ use windows::{
@@ -1148,7 +1179,18 @@ index 72731ec..081d4b6 100644
      pub(crate) fn window_from_hwnd(&self, hwnd: HWND) -> Option<Rc<WindowsWindowInner>> {
          self.inner.window_from_hwnd(hwnd)
      }
-@@ -1053,7 +1096,59 @@ impl Platform for WindowsPlatform {
+@@ -610,6 +653,10 @@ impl Platform for WindowsPlatform {
+             }
+         }
+ 
++        // SKWIR: the files this application put on the clipboard stay there
++        // after it (0099), left as its loop ends, whatever becomes of the
++        // platform then: one never dropped leaves nothing in `Drop`.
++        self.inner.leave_own_files(self.handle);
+         self.inner.with_callback(
+             |callbacks| &callbacks.quit,
+             |callback| {
+@@ -1053,7 +1100,59 @@ impl Platform for WindowsPlatform {
      }
  
      fn read_from_clipboard(&self) -> Option<ClipboardItem> {
@@ -1209,7 +1251,7 @@ index 72731ec..081d4b6 100644
      }
  
      fn write_credentials(&self, url: &str, username: &str, password: &[u8]) -> Task<Result<()>> {
-@@ -1240,6 +1335,13 @@ impl WindowsPlatformInner {
+@@ -1240,6 +1339,13 @@ impl WindowsPlatformInner {
              | WM_GPUI_GPU_DEVICE_LOST => self.handle_gpui_events(msg, wparam, lparam),
              WM_POWERBROADCAST => self.handle_power_broadcast(wparam, lparam),
              WM_DISPLAYCHANGE => self.handle_display_change(handle),
@@ -1223,7 +1265,7 @@ index 72731ec..081d4b6 100644
              WM_QUERYENDSESSION => Some(1),
              WM_ENDSESSION if wparam.0 != 0 => self.handle_end_session(),
              _ => None,
-@@ -1270,6 +1372,129 @@ impl WindowsPlatformInner {
+@@ -1270,6 +1376,152 @@ impl WindowsPlatformInner {
          }
      }
  
@@ -1281,6 +1323,29 @@ index 72731ec..081d4b6 100644
 +    fn try_emptying(&self, handle: HWND) -> bool {
 +        let object = self.state.clipboard_object.borrow().clone();
 +        object.is_none_or(|object| empty_clipboard_files_of(handle, &object))
++    }
++
++    /// The files this application put on the clipboard are left there as
++    /// data of their own, as it ends ([`flush_clipboard_files`]): nothing of
++    /// them is its own after, and no paste can say how it went. Those it was
++    /// emptying are emptied once more rather than left, a cut pasted not
++    /// left for Explorer to paste again.
++    fn leave_own_files(&self, handle: HWND) {
++        match self.state.clipboard_files.get() {
++            OwnFiles::Held => {
++                let object = self.state.clipboard_object.borrow().clone();
++                if let Some(object) = object {
++                    flush_clipboard_files(&object);
++                }
++            }
++            OwnFiles::ToEmpty => {
++                // Never flushed: what cannot be emptied now is OLE's to
++                // let go of as the process ends.
++                let _ = self.try_emptying(handle);
++            }
++            OwnFiles::None => {}
++        }
++        self.forget_own_files(handle);
 +    }
 +
 +    /// Nothing of this application's is on the clipboard any more.
@@ -1353,15 +1418,13 @@ index 72731ec..081d4b6 100644
      fn handle_display_change(&self, handle: HWND) -> Option<isize> {
          // Broadcasts can be delivered while the app is mid-update, e.g. inside a
          // COM call, so report the change from the message loop instead.
-@@ -1475,6 +1700,11 @@ unsafe fn power_saving_status(lparam: LPARAM) -> Option<bool> {
+@@ -1475,6 +1727,9 @@ unsafe fn power_saving_status(lparam: LPARAM) -> Option<bool> {
  
  impl Drop for WindowsPlatform {
      fn drop(&mut self) {
 +        // SKWIR: the files this application put on the clipboard stay there
-+        // after it, as data of their own (0099).
-+        if let Some(object) = self.inner.state.clipboard_object.take() {
-+            flush_clipboard_files(&object);
-+        }
++        // after it, as data of their own (0099), where `run` never ended.
++        self.inner.leave_own_files(self.handle);
          if let Some(stop) = self.vsync_stop.borrow_mut().take() {
              stop.store(true, Ordering::Release);
          }

@@ -2451,9 +2451,12 @@ Operations", Shell clipboard formats):
   write, or gpui's text, written with no window), and the callback runs
   (it only schedules, as 0024 asks); once the application let go of them
   (cleared, or pasted), it is not run again.
-- **Left** on the clipboard as the platform is dropped, as data of their
-  own (`OleFlushClipboard`), where it holds them still: they stay after
-  the application, as Explorer's do.
+- **Left** on the clipboard as data of their own (`OleFlushClipboard`),
+  where it holds them still, as the platform's loop ends (`run`), and as
+  the platform is dropped where it never ran: they stay after the
+  application, as Explorer's do, whether or not gpui's `App` is ever
+  dropped. Files being emptied as it ends (a cut pasted, the clipboard
+  held by another a moment) are emptied once more, never left.
 
 Virtual files another application copies (a phone's through Explorer, a
 file inside a zip: `FileGroupDescriptorW` and no `CF_HDROP`) are not read;
@@ -2473,8 +2476,9 @@ files are not told, and those there are (under Wine, whose
 the answer: only a real Windows tells their application); a list naming
 no file reads as none; 50,000 names read back within seconds, by
 `read_clipboard_files` and by a read of every format, the platform's text
-paste of its own answering their text alone; and
-files the platform put there stay once it is dropped. Another reads a
+paste of its own answering their text alone; files the platform put
+there stay once its loop ends, and a cut being emptied as it is dropped
+is emptied. Another reads a
 drag's 50,000 names, an unpaired surrogate among them, within seconds. The
 last reads blocks of both forms, cut short and padded. They run under Wine
 (`just gpui-check-windows`), and on a real Windows in the full workflow's
