@@ -75,8 +75,14 @@ it has run on a Mac: `docs/HELP-WANTED.md` lists what to try.
      may keep either time to the second); where the date added or the
      file's time is not known, nothing tells, and the record is taken.
      Finder's record of an item Skwir deleted for good thus speaks of no
-     later item of that name. An item whose origin a record said is read
-     again once the file's length or time changes
+     item of that name the trash took after the file was last written,
+     and only until Finder writes it again, for whatever reason (an item
+     it trashes): the record then speaks again of an item of that name
+     the trash took before that writing that holds no mark of Skwir's
+     (another program's, or one whose mark failed). Keeping the names
+     Skwir deleted for good, to leave their records out, is not built
+     (2026-12-14). An item whose origin a record said is read again
+     once the file's length or time changes
      (`Trashed::by_records`, `mac_trash::AsRead`): Finder may have put it
      there again since.
    - An item with neither is listed under its name in the trash, with no
