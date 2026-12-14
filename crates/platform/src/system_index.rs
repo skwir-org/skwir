@@ -43,7 +43,7 @@ pub fn names_holding(root: &Path, part: &str, cancel: &CancelToken) -> Option<Ve
         let sql = sql(root, part)?;
         let _turn = oledb::Turn::take(cancel)?;
         oledb::rows(&sql, cancel)
-            .inspect_err(|error| tracing::debug!(%error, "Windows Search did not answer"))
+            .inspect_err(|code| tracing::debug!(?code, "Windows Search did not answer"))
             .ok()
             .filter(|_| !cancel.is_cancelled())
     }
@@ -153,7 +153,7 @@ mod oledb {
         HACCESSOR, IAccessor, ICommand, ICommandText, IDBCreateCommand, IDBCreateSession,
         IDBInitialize, IDataInitialize, IRowset, MSDAINITIALIZE,
     };
-    use ::windows::core::{GUID, HSTRING, IUnknown, Interface};
+    use ::windows::core::{GUID, HRESULT, HSTRING, IUnknown, Interface};
     use crossbeam_channel::{Receiver, Sender};
     use std::os::windows::ffi::OsStringExt;
 
@@ -235,37 +235,58 @@ mod oledb {
         }
     }
 
-    /// A command, cancelled from the thread its token is cancelled on.
-    #[derive(Clone)]
+    /// A command, carried to the thread that cancels it.
     struct Cancelled(ICommand);
 
     // SAFETY: the command was made in the multithreaded apartment, whose
-    // objects any thread may call, and OLE DB's `ICommand::Cancel` is meant
-    // to be called from another thread while `Execute` runs.
+    // objects any of its threads may call, and is carried to a thread that
+    // joins it before calling it (`Canceller`); OLE DB's `ICommand::Cancel`
+    // is meant to be called from another thread while `Execute` runs.
     unsafe impl Send for Cancelled {}
-    // SAFETY: as above; the command is only cancelled through it.
-    unsafe impl Sync for Cancelled {}
 
-    impl Cancelled {
-        /// Cancel the command on a thread of its own, in the apartment:
-        /// the provider may take its time, and the hook that asks this
-        /// must not block.
-        fn cancel(&self) {
-            let command = self.clone();
+    /// A thread of the apartment holding the command from when it is made,
+    /// which cancels it once the question's token is cancelled, and lets
+    /// it go where it joined the apartment: nothing of COM is touched on
+    /// the thread that cancels the token (the window's, which is in an
+    /// apartment of its own). It ends with the question (dropped).
+    struct Canceller {
+        _asked: Sender<()>,
+    }
+
+    impl Canceller {
+        fn start(command: Cancelled, cancel: &CancelToken) -> Canceller {
+            let (asked, done) = crossbeam_channel::bounded::<()>(0);
+            let cancelled = cancel.subscribe();
             let _ = std::thread::Builder::new()
                 .name("windows-search-cancel".to_owned())
                 .spawn(move || {
                     let _apartment = Apartment::join();
-                    // SAFETY: a command of the apartment, cancelled once.
-                    let _ = unsafe { command.0.Cancel() };
+                    let command = command;
+                    crossbeam_channel::select! {
+                        recv(cancelled.receiver()) -> _ => {
+                            // SAFETY: a command of the apartment, cancelled
+                            // once.
+                            let _ = unsafe { command.0.Cancel() };
+                        }
+                        recv(done) -> _ => {}
+                    }
+                    // Let go of before the apartment is left.
                     drop(command);
                 });
+            Canceller { _asked: asked }
         }
     }
 
-    /// The paths `sql` names, at most [`MOST`], read until `cancel`.
-    pub(super) fn rows(sql: &str, cancel: &CancelToken) -> ::windows::core::Result<Vec<PathBuf>> {
+    /// The paths `sql` names, at most [`MOST`], read until `cancel`; where
+    /// it fails, the failure's code, the error it was let go of in the
+    /// apartment (it holds the thread's error information, a COM object).
+    pub(super) fn rows(sql: &str, cancel: &CancelToken) -> Result<Vec<PathBuf>, HRESULT> {
         let _apartment = Apartment::join();
+        asked(sql, cancel).map_err(|error| error.code())
+    }
+
+    /// [`rows`], in the apartment.
+    fn asked(sql: &str, cancel: &CancelToken) -> ::windows::core::Result<Vec<PathBuf>> {
         // SAFETY: the system's class, asked for the interface it serves.
         let init: IDataInitialize =
             unsafe { CoCreateInstance(&MSDAINITIALIZE, None, CLSCTX_INPROC_SERVER) }?;
@@ -294,8 +315,7 @@ mod oledb {
         unsafe { command.SetCommandText(&DBGUID_DEFAULT, &HSTRING::from(sql)) }?;
         // Cancelled as it runs, and as its rows are read: an index that
         // takes long, a service starting or busy.
-        let cancelled = Cancelled(command.cast()?);
-        let _on_cancel = cancel.on_cancel(move || cancelled.cancel());
+        let _canceller = Canceller::start(Cancelled(command.cast()?), cancel);
         if cancel.is_cancelled() {
             return Err(E_ABORT.into());
         }
