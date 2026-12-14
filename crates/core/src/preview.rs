@@ -363,11 +363,15 @@ impl Previews {
         view: &crate::inspection::InspectRequest,
         cancel: &CancelToken,
     ) -> anyhow::Result<Option<crate::inspection::Inspection>> {
-        Ok(self
+        let inspection = self
             .dispatch(cancel, inspector(request, view), |p, cancel| {
                 p.inspect(request, view, cancel)
             })?
-            .flatten())
+            .flatten();
+        if let Some(inspection) = &inspection {
+            inspection.prepare_fonts();
+        }
+        Ok(inspection)
     }
 
     /// The provider that answered the inspection decodes the picture it

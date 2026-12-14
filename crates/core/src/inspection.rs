@@ -879,6 +879,30 @@ impl Inspection {
             ..Self::default()
         }
     }
+    /// Make the fonts drawing what it shows of the file ready, on the
+    /// worker that made it (`glyphs`): its blocks, rows and details, so
+    /// that the window ranks no font for them as it first draws them
+    /// (`Previews::inspect` asks it). Skwir's own words are in the
+    /// window's language, whose fonts are ranked as it starts.
+    pub fn prepare_fonts(&self) {
+        let Some(mut characters) = crate::glyphs::Characters::collecting() else {
+            return;
+        };
+        for block in &self.blocks {
+            characters.add(&block.text);
+            if let Some(marker) = &block.marker {
+                characters.add(marker);
+            }
+        }
+        for cell in self.rows.iter().flat_map(|row| &row.cells) {
+            characters.add(cell);
+        }
+        for detail in &self.details {
+            characters.add(&detail.value);
+        }
+        characters.prepare();
+    }
+
     pub fn plain_text(&self) -> String {
         self.blocks
             .iter()

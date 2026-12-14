@@ -55,6 +55,7 @@ pub mod form;
 mod found_tree;
 pub mod fs;
 pub mod geo;
+pub mod glyphs;
 pub mod grouping;
 pub mod harvest;
 pub mod hashing;

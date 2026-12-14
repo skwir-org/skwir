@@ -365,7 +365,9 @@ impl OpenContext {
 /// workers while the provider goes on listing, so a folder's names are
 /// keyed beside its reading rather than after it; a few are keyed where
 /// they are sent. Events arrive in the order they were sent: one waits
-/// for the batches before it to be keyed.
+/// for the batches before it to be keyed. The fonts drawing the names'
+/// characters are made ready in the same pass (`glyphs`): a folder
+/// appears whole, its names' fonts included.
 #[derive(Clone)]
 pub struct EventSink {
     out: Arc<Out>,
@@ -439,20 +441,27 @@ impl Out {
     }
 }
 
-/// Each name `event` brings keyed for the order (`Entry::name_key`).
+/// Each name `event` brings keyed for the order (`Entry::name_key`), and
+/// the fonts drawing its characters made ready (`glyphs`), in the same
+/// pass, before the listing takes them: the window ranks no font for them
+/// as it first draws them (ADR-120).
 fn key_names(event: &mut ListingEvent) {
+    let mut characters = crate::glyphs::Characters::collecting();
+    let mut key = |entry: &mut Entry| {
+        let name = entry.shown_name();
+        if let Some(characters) = &mut characters {
+            characters.add_name(name);
+        }
+        let keyed = crate::collate::sort_key(name);
+        entry.name_key.0 = Some(keyed);
+    };
     match event {
-        ListingEvent::Added(batch) => {
-            for entry in batch {
-                entry.name_key.0 = Some(crate::collate::sort_key(entry.shown_name()));
-            }
-        }
-        ListingEvent::Renamed(pairs) => {
-            for (_, entry) in pairs {
-                entry.name_key.0 = Some(crate::collate::sort_key(entry.shown_name()));
-            }
-        }
+        ListingEvent::Added(batch) => batch.iter_mut().for_each(&mut key),
+        ListingEvent::Renamed(pairs) => pairs.iter_mut().for_each(|(_, entry)| key(entry)),
         _ => {}
+    }
+    if let Some(characters) = characters {
+        characters.prepare();
     }
 }
 
@@ -5194,6 +5203,77 @@ mod tests {
             }
         }
         open.close();
+    }
+
+    /// The fonts drawing the names a batch brings are made ready before the
+    /// batch is passed on, in the pass that keys them (`glyphs`): where
+    /// they are sent for a few, on a worker for many, a search's batches as
+    /// a folder's; renamed names too; nothing asked for names all ASCII. A
+    /// window then ranks no font for them as it first draws them (ADR-120).
+    #[test]
+    fn the_fonts_of_names_sent_are_made_ready_before_they_are_passed_on() {
+        use std::sync::Mutex;
+        // What was handed to make ready, with how many events had been
+        // passed on then.
+        static SEEN: Mutex<Vec<(String, usize)>> = Mutex::new(Vec::new());
+        static PASSED: Mutex<Option<Receiver<ListingEvent>>> = Mutex::new(None);
+        crate::locale::alone_in_process("what makes the fonts ready");
+        crate::glyphs::set_preparer(Box::new(|characters: &[char]| {
+            let passed = PASSED.lock().unwrap().as_ref().map_or(0, Receiver::len);
+            SEEN.lock()
+                .unwrap()
+                .push((characters.iter().collect(), passed));
+        }));
+        let entry = |ino, name: &str| {
+            Entry::new(
+                EntryId {
+                    file: crate::FileId::new(1, ino),
+                    at: 0,
+                },
+                name.to_owned(),
+                EntryKind::File,
+            )
+        };
+        let seen = || std::mem::take(&mut *SEEN.lock().unwrap());
+
+        let (tx, rx) = crossbeam_channel::unbounded();
+        *PASSED.lock().unwrap() = Some(rx.clone());
+        let few = EventSink {
+            out: Arc::new(Out::new(tx, None)),
+            keyers: None,
+        };
+        assert!(few.send(ListingEvent::Added(vec![
+            entry(1, "\u{3b1}\u{3b2}.txt"),
+            entry(2, "plain.txt"),
+            entry(3, "\u{e44}\u{e17}\u{e22} \u{3b2}"),
+        ])));
+        assert_eq!(rx.len(), 1);
+        assert_eq!(
+            seen(),
+            [("\u{3b1}\u{3b2}\u{e44}\u{e17}\u{e22}".to_owned(), 0)]
+        );
+        assert!(few.send(ListingEvent::Added(vec![entry(4, "ascii.md")])));
+        assert!(few.send(ListingEvent::Renamed(vec![(
+            entry(4, "").id,
+            entry(4, "\u{65e5}\u{672c}.md")
+        )])));
+        assert_eq!(seen(), [("\u{65e5}\u{672c}".to_owned(), 2)]);
+
+        let (tx, rx) = crossbeam_channel::unbounded();
+        *PASSED.lock().unwrap() = Some(rx.clone());
+        let many = EventSink {
+            out: Arc::new(Out::new(tx, None)),
+            keyers: Some(Scheduler::new(2)),
+        };
+        let batch = (0..u64::try_from(KEYED_APART).unwrap() * 2)
+            .map(|i| entry(100 + i, &format!("\u{5d0}{i}")))
+            .collect();
+        assert!(many.send(ListingEvent::Added(batch)));
+        assert!(matches!(
+            rx.recv_timeout(std::time::Duration::from_secs(10)),
+            Ok(ListingEvent::Added(_))
+        ));
+        assert_eq!(seen(), [("\u{5d0}".to_owned(), 0)]);
     }
 
     /// A batch of many names is keyed on a worker while its sender goes on;
