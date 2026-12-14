@@ -1535,13 +1535,15 @@ impl Target {
             .unwrap_or(&self.path)
     }
 
-    /// What is read of it, and its identity where a stat gave it: what
-    /// tells the lane it is read in (`fs::reach::Reads`).
+    /// What is read of it, and the identity of what is read where a stat
+    /// gave it (`Entry::content_file`: a link's target's, none for a link
+    /// not followed yet, named on a worker): what tells the lane it is
+    /// read in (`fs::reach::Reads`).
     fn at(&self) -> (&std::path::Path, Option<skwir_core::FileId>) {
-        let id = self.entry.as_ref().map(|entry| match &entry.target {
-            Some(target) if target.path.is_some() => target.id,
-            _ => entry.file(),
-        });
+        let id = self
+            .entry
+            .as_ref()
+            .and_then(skwir_core::Entry::content_file);
         (self.read_path(), id)
     }
 
@@ -2783,6 +2785,33 @@ mod tests {
         serde_json::from_value::<Words>(value.clone())
             .map(|words| words.english())
             .unwrap_or_default()
+    }
+
+    /// A link not followed yet is read where it leads, which its own
+    /// identity does not say: it is named by its path, on a worker; a file
+    /// by its own identity; a link followed by its target's.
+    #[test]
+    fn a_link_not_followed_is_named_by_its_path() {
+        let (own, leads) = (skwir_core::FileId::new(7, 1), skwir_core::FileId::new(9, 2));
+        let path = PathBuf::from("/far/it's a link");
+        let target = |kind, entry: skwir_core::Entry| Target {
+            path: path.clone(),
+            kind,
+            entry: Some(entry),
+            typed: None,
+        };
+        let id = EntryId::at_path(own, &path);
+        let link = skwir_core::Entry::new(id, "it's a link", EntryKind::Symlink);
+        assert_eq!(target(EntryKind::Symlink, link.clone()).at().1, None);
+        let file = skwir_core::Entry::new(id, "it's a link", EntryKind::File);
+        assert_eq!(target(EntryKind::File, file).at().1, Some(own));
+        let mut followed = link;
+        followed.target = Some(skwir_core::entry::LinkTarget {
+            kind: EntryKind::File,
+            id: leads,
+            path: Some(PathBuf::from("/near/a.txt")),
+        });
+        assert_eq!(target(EntryKind::Symlink, followed).at().1, Some(leads));
     }
 
     struct BlockedWorkers(Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>);
