@@ -7,7 +7,8 @@
 //! information (`LinkInfo`): the drive's path, or the share's name, and
 //! what follows (in the system's code page, and in Unicode where that one
 //! cannot say it). One without (a page of Settings, a printer, what only
-//! the shell's namespace holds) names no file. Whether what it names is a
+//! the shell's namespace holds), or whose link information its header says
+//! to ignore (`ForceNoLinkInfo`), names no file. Whether what it names is a
 //! folder is said by the attributes it was written with, or by its last
 //! item in the shell's namespace.
 
@@ -36,6 +37,8 @@ const CLASS: [u8; 16] = [
 /// The header's flags read here.
 const HAS_ID_LIST: u32 = 0x1;
 const HAS_LINK_INFO: u32 = 0x2;
+/// The link information, where there is one, is ignored.
+const FORCE_NO_LINK_INFO: u32 = 0x100;
 /// A folder, among the attributes the target was written with.
 const DIRECTORY: u32 = 0x10;
 
@@ -62,7 +65,7 @@ pub(crate) fn target(bytes: &[u8], ansi: impl Fn(&[u8]) -> Option<OsString>) -> 
         last_item = last_item_type(list);
         at += 2 + size;
     }
-    if flags & HAS_LINK_INFO == 0 {
+    if flags & HAS_LINK_INFO == 0 || flags & FORCE_NO_LINK_INFO != 0 {
         return Some(Target::Nothing);
     }
     let info = link_info(bytes.get(at..)?)?;
@@ -150,8 +153,15 @@ fn share(link: &[u8], ansi: &impl Fn(&[u8]) -> Option<OsString>) -> Option<OsStr
 }
 
 /// `base` and `suffix` as one path: a separator between them where
-/// neither ends or begins with one.
+/// neither ends or begins with one, and after a drive's letter alone
+/// (`Z:`, a share's drive): without, it names the folder that drive was
+/// last in.
 fn joined(mut base: OsString, suffix: OsString) -> PathBuf {
+    if let [letter, b':'] = base.as_encoded_bytes()
+        && letter.is_ascii_alphabetic()
+    {
+        base.push("\\");
+    }
     if suffix.is_empty() {
         return PathBuf::from(base);
     }
@@ -498,6 +508,31 @@ mod tests {
             target(&named, latin1),
             Some(Target::File(PathBuf::from(r"\\server\team\plans\2026.ods")))
         );
+        // The share itself, by its drive: the drive's root, never the
+        // folder that drive was last in (`Z:`).
+        let whole = shortcut(
+            HAS_LINK_INFO,
+            DIRECTORY,
+            None,
+            Some(on_a_share(r"\\server\team", Some("Z:"), "")),
+        );
+        assert_eq!(
+            target(&whole, latin1),
+            Some(Target::Folder(PathBuf::from(r"Z:\")))
+        );
+    }
+
+    /// Link information its header says to ignore (`ForceNoLinkInfo`)
+    /// names no file, whatever it says.
+    #[test]
+    fn link_information_ignored_names_nothing() {
+        let ignored = shortcut(
+            HAS_ID_LIST | HAS_LINK_INFO | FORCE_NO_LINK_INFO,
+            0x20,
+            Some(id_list(&[0x1F, 0x2F, 0x32])),
+            Some(on_a_drive(r"C:\d\x.txt", "", None)),
+        );
+        assert_eq!(target(&ignored, latin1), Some(Target::Nothing));
     }
 
     /// No link information (a page of Settings, a printer): no file.
