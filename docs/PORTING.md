@@ -209,7 +209,7 @@ How the cells were read:
 | Filters, the lens, exclusions | built | built | built | `core/name_match.rs`, query plugin | portable |
 | skwird's index answers a name search | built | built | compiled only | `plugins/skwird`; `skwir/tests/skwird_search.rs`; ADR-150 | Mac: a stand-in engine; tests are Unix's; no real engine asked off Linux |
 | Removable drives in skwird (asked once when plugged) | built | built | compiled only | `skwird/src/volumes.rs` | stand-in engine, never a real drive |
-| The system's index as a hint (plocate, Spotlight, Windows Search) | built | compiled only | compiled only | `query/plocate.rs`, `query/system_index.rs`, `tags/hints.rs` | Mac: Spotlight for tag searches and names (`mdfind -onlyin -name`); Windows: Windows Search's OLE DB provider for names (2026-12-12), answering nothing under Wine; each a hint, the walk going on; off Linux the Plugins page calls plocate missing |
+| The system's index as a hint (plocate, Spotlight, Windows Search) | built | compiled only | compiled only | `query/plocate.rs`, `query/system_index.rs`, `tags/hints.rs` | Mac: Spotlight for tag searches and names (`mdfind -onlyin -name`); Windows: Windows Search's OLE DB provider for names (2026-12-12), answering nothing under Wine; each a hint, the walk going on, a name's asked beside it and given up on as it ends (2026-12-14); off Linux the Plugins page calls plocate missing |
 | Baloo tag hints | built | n/a | n/a | `tags/hints.rs` | N9 |
 | Index of contents and the harvest | built | built | built | `plugins/index`, `plugins/fulltext`; ADR-090, 091 | tests pass on both runners |
 | The index's "While idle" pace | built | compiled only | built | `index/src/run.rs`; `platform/machine.rs` | Mac: the load, `IOKit`'s power source, the kernel's memory pressure; Windows: the processors' busy time, the power line, the low memory signal |
@@ -974,8 +974,11 @@ Left:
 - **Media keys** (step I): `plugins/mpris` is registered on the free
   desktops only. A Mac's Now Playing and Windows' media controls (SMTC) are
   not written (`skwir_core::playing` is the seam).
-- **Hints** (step I): Spotlight answers a tag search on a Mac (`mdfind`,
-  Finder's tags; compiled only). Windows Search is not asked.
+- **Hints** (step I): Spotlight answers a tag search or a search by name
+  on a Mac (`mdfind`, Finder's tags; compiled only), Windows Search a
+  search by name (2026-12-12). A name is asked beside the walk, which
+  waits for neither (2026-12-14); a tag before it, Spotlight given two
+  seconds.
   `query/plocate.rs` **(c)**, `tags/hints.rs` Baloo **(c)**.
 - **Free-desktop shared files**, read through `core/xdg.rs` **(c)**:
   thumbnails, trash, apps, mime, thumbnailers, icons, places; jump, tags,
