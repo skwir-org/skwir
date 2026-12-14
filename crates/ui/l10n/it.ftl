@@ -3905,6 +3905,9 @@ format_yesterday = Ieri { $time }
 fullscreen_controls = Controlli
 
 # draft
+fullscreen_kept_on = Visione di un film o di una presentazione
+
+# draft
 fullscreen_slideshow_ended = La presentazione è terminata all’ultima immagine
 
 # draft

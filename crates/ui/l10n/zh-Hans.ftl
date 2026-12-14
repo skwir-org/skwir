@@ -3741,6 +3741,9 @@ format_yesterday = 昨天 { $time }
 fullscreen_controls = 控制栏
 
 # draft
+fullscreen_kept_on = 正在播放影片或幻灯片
+
+# draft
 fullscreen_slideshow_ended = 幻灯片放映已在最后一张图片处结束
 
 # draft

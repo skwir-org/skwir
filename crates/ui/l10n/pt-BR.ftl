@@ -3914,6 +3914,9 @@ format_yesterday = Ontem { $time }
 fullscreen_controls = Controles
 
 # draft
+fullscreen_kept_on = Exibindo um filme ou uma apresentação de slides
+
+# draft
 fullscreen_slideshow_ended = A apresentação de slides terminou na última imagem
 
 # draft

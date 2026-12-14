@@ -3895,6 +3895,9 @@ format_yesterday = Hier à { $time }
 fullscreen_controls = Commandes
 
 # draft
+fullscreen_kept_on = Affichage d’un film ou d’un diaporama
+
+# draft
 fullscreen_slideshow_ended = Le diaporama s’est arrêté à la dernière image
 
 # draft

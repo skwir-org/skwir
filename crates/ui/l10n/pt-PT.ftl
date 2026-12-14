@@ -1442,6 +1442,9 @@ form_type_to_filter = Escreva para filtrar
 fullscreen_controls = Controlos
 
 # draft
+fullscreen_kept_on = A mostrar um filme ou uma apresentação de diapositivos
+
+# draft
 fullscreen_slideshow_ended = A apresentação de diapositivos terminou na última imagem
 
 # draft
