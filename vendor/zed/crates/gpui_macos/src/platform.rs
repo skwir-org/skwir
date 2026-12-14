@@ -10,12 +10,12 @@ use ctor::ctor;
 use dispatch2::DispatchQueue;
 use futures::channel::oneshot;
 use gpui::{
-    Action, ActivationPolicy, ActivityGuard, AnyWindowHandle, BackgroundExecutor, ClipboardEntry,
-    ClipboardItem, ClipboardString, CursorStyle, ExternalPaths, ForegroundExecutor,
-    GraphicalEnvironment, KeyContext, Keymap, Menu, MenuItem, OsMenu, OwnedMenu, PathPromptOptions,
-    Platform, PlatformDisplay, PlatformKeyboardLayout, PlatformKeyboardMapper, PlatformTextSystem,
-    PlatformWindow, PowerMode, Result, SystemMenuType, Task, ThermalState, WindowAppearance,
-    WindowKind, WindowParams, WindowingRequest, popup::PopupNotSupportedError,
+    Action, ActivationPolicy, ActivityGuard, AnyWindowHandle, BackgroundExecutor, ClipboardItem,
+    CursorStyle, ForegroundExecutor, GraphicalEnvironment, KeyContext, Keymap, Menu, MenuItem,
+    OsMenu, OwnedMenu, PathPromptOptions, Platform, PlatformDisplay, PlatformKeyboardLayout,
+    PlatformKeyboardMapper, PlatformTextSystem, PlatformWindow, PowerMode, Result, SystemMenuType,
+    Task, ThermalState, WindowAppearance, WindowKind, WindowParams, WindowingRequest,
+    popup::PopupNotSupportedError,
 };
 use gpui_apple::{
     keychain,
@@ -1253,16 +1253,11 @@ impl Platform for MacPlatform {
 
     fn read_from_clipboard(&self) -> Option<ClipboardItem> {
         let state = self.0.lock();
-        // What this application put there, as the pasteboard would say it.
+        // What this application put there: its text alone, never a path for
+        // each of its files, which a paste of text would make on the main
+        // thread (`Platform::write_files_to_clipboard`).
         if let Some(own) = state.own_files() {
-            return Some(ClipboardItem {
-                entries: vec![
-                    ClipboardEntry::ExternalPaths(ExternalPaths(
-                        own.paths.iter().cloned().collect(),
-                    )),
-                    ClipboardEntry::String(ClipboardString::new(own.text.clone())),
-                ],
-            });
+            return Some(ClipboardItem::new_string(own.text.clone()));
         }
         state.general_pasteboard.read()
     }

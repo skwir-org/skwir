@@ -200,28 +200,9 @@ index 472a5b8..9c39173 100644
      fn what_names_no_file_on_the_pasteboard_is_said_by_its_url() {
          let pasteboard = Pasteboard::unique();
 diff --git a/crates/gpui_macos/src/platform.rs b/crates/gpui_macos/src/platform.rs
-index 222570d..a1ffe14 100644
+index 222570d..d77b021 100644
 --- a/crates/gpui_macos/src/platform.rs
 +++ b/crates/gpui_macos/src/platform.rs
-@@ -10,12 +10,12 @@ use ctor::ctor;
- use dispatch2::DispatchQueue;
- use futures::channel::oneshot;
- use gpui::{
--    Action, ActivationPolicy, ActivityGuard, AnyWindowHandle, BackgroundExecutor, ClipboardItem,
--    CursorStyle, ForegroundExecutor, GraphicalEnvironment, KeyContext, Keymap, Menu, MenuItem,
--    OsMenu, OwnedMenu, PathPromptOptions, Platform, PlatformDisplay, PlatformKeyboardLayout,
--    PlatformKeyboardMapper, PlatformTextSystem, PlatformWindow, PowerMode, Result, SystemMenuType,
--    Task, ThermalState, WindowAppearance, WindowKind, WindowParams, WindowingRequest,
--    popup::PopupNotSupportedError,
-+    Action, ActivationPolicy, ActivityGuard, AnyWindowHandle, BackgroundExecutor, ClipboardEntry,
-+    ClipboardItem, ClipboardString, CursorStyle, ExternalPaths, ForegroundExecutor,
-+    GraphicalEnvironment, KeyContext, Keymap, Menu, MenuItem, OsMenu, OwnedMenu, PathPromptOptions,
-+    Platform, PlatformDisplay, PlatformKeyboardLayout, PlatformKeyboardMapper, PlatformTextSystem,
-+    PlatformWindow, PowerMode, Result, SystemMenuType, Task, ThermalState, WindowAppearance,
-+    WindowKind, WindowParams, WindowingRequest, popup::PopupNotSupportedError,
- };
- use gpui_apple::{
-     keychain,
 @@ -181,10 +181,9 @@ pub(crate) struct MacPlatformState {
      application_created: bool,
      general_pasteboard: Pasteboard,
@@ -266,25 +247,20 @@ index 222570d..a1ffe14 100644
  /// The activation policy that stands for a windowing mode: an app is headless while it has no
  /// Dock icon or menu bar.
  fn activation_policy_for(request: &WindowingRequest) -> ActivationPolicy {
-@@ -1231,6 +1253,17 @@ impl Platform for MacPlatform {
+@@ -1231,6 +1253,12 @@ impl Platform for MacPlatform {
  
      fn read_from_clipboard(&self) -> Option<ClipboardItem> {
          let state = self.0.lock();
-+        // What this application put there, as the pasteboard would say it.
++        // What this application put there: its text alone, never a path for
++        // each of its files, which a paste of text would make on the main
++        // thread (`Platform::write_files_to_clipboard`).
 +        if let Some(own) = state.own_files() {
-+            return Some(ClipboardItem {
-+                entries: vec![
-+                    ClipboardEntry::ExternalPaths(ExternalPaths(
-+                        own.paths.iter().cloned().collect(),
-+                    )),
-+                    ClipboardEntry::String(ClipboardString::new(own.text.clone())),
-+                ],
-+            });
++            return Some(ClipboardItem::new_string(own.text.clone()));
 +        }
          state.general_pasteboard.read()
      }
  
-@@ -1243,35 +1276,52 @@ impl Platform for MacPlatform {
+@@ -1243,35 +1271,52 @@ impl Platform for MacPlatform {
  
      fn write_files_to_clipboard(&self, files: gpui::ClipboardFiles, text: String) {
          let mut state = self.0.lock();
@@ -350,7 +326,7 @@ index 222570d..a1ffe14 100644
      }
  
      fn on_clipboard_files_gone(&self, callback: Box<dyn FnMut()>) {
-@@ -1339,15 +1389,14 @@ impl MacPlatform {
+@@ -1339,15 +1384,14 @@ impl MacPlatform {
      /// at as this application comes to the front, writes or reads it.
      fn check_clipboard_files(&self) {
          let mut lock = self.0.lock();

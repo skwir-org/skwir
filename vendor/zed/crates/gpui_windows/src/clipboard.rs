@@ -128,7 +128,19 @@ pub(crate) fn write_to_clipboard(item: ClipboardItem) {
     }
 }
 
+/// Every format the clipboard holds, as the platform reads another
+/// application's (SKWIR: the platform itself reads through
+/// [`read_clipboard`]).
+#[cfg(test)]
 pub(crate) fn read_from_clipboard() -> Option<ClipboardItem> {
+    read_clipboard(true)
+}
+
+/// What the clipboard holds, its list of files (`CF_HDROP`) read only
+/// where `files` says so (SKWIR): the platform's own files are answered by
+/// their text alone, so a paste of text makes no path for each of 100,000
+/// on the main thread (`Platform::read_from_clipboard`, 0099).
+pub(crate) fn read_clipboard(files: bool) -> Option<ClipboardItem> {
     let _clip = ClipboardGuard::open()?;
 
     let mut entries = Vec::new();
@@ -151,7 +163,7 @@ pub(crate) fn read_from_clipboard() -> Option<ClipboardItem> {
                 entries.push(entry);
                 have_image = true;
             }
-        } else if !have_files && format == CF_HDROP.0 as u32 {
+        } else if files && !have_files && format == CF_HDROP.0 as u32 {
             if let Some(entry) = read_files() {
                 entries.push(entry);
                 have_files = true;
@@ -1049,6 +1061,12 @@ mod clipboard_files_tests {
             assert_eq!(read_clipboard_files(), Some(files));
             let item = read_from_clipboard().expect("the clipboard holds them");
             assert_eq!(item.text().as_deref(), Some("the paths"));
+            // The platform's read, a paste of text, takes their text alone.
+            let item = platform.read_from_clipboard().expect("the clipboard holds them");
+            assert_eq!(item.text().as_deref(), Some("the paths"));
+            let listed = item.entries().iter();
+            let listed = listed.filter(|entry| matches!(entry, ClipboardEntry::ExternalPaths(_)));
+            assert_eq!(listed.count(), 0, "{item:?}");
             assert!(clipboard_holds(&object));
             platform.clear_clipboard_files();
             assert!(!clipboard_holds(&object));
@@ -1172,7 +1190,7 @@ mod clipboard_files_tests {
             paths: many,
             ..ClipboardFiles::default()
         };
-        platform.write_files_to_clipboard(files.clone(), String::new());
+        platform.write_files_to_clipboard(files.clone(), "many files".into());
         let asked = Instant::now();
         assert_eq!(read_clipboard_files(), Some(files.clone()));
         assert!(
@@ -1180,8 +1198,8 @@ mod clipboard_files_tests {
             "read in {:?}",
             asked.elapsed()
         );
-        // And by a text paste, which reads every format the clipboard
-        // holds, on the window's thread.
+        // And by a read of every format the clipboard holds, as another
+        // application's list is read on the window's thread.
         let asked = Instant::now();
         let item = read_from_clipboard().expect("the clipboard holds them");
         assert!(
@@ -1194,6 +1212,11 @@ mod clipboard_files_tests {
             _ => None,
         });
         assert_eq!(read, Some(files.paths));
+        // A paste of text, the platform's read of its own files, makes no
+        // path for any of them.
+        let item = platform.read_from_clipboard().expect("the clipboard holds them");
+        assert_eq!(item.text().as_deref(), Some("many files"));
+        assert_eq!(item.entries().len(), 1, "{:?}", item.entries().first());
 
         // Left on the clipboard as data of their own as the platform ends.
         let files = ClipboardFiles {

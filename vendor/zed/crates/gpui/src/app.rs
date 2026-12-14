@@ -1899,7 +1899,10 @@ impl App {
 
     /// Puts files on the platform clipboard as file managers do, copied or
     /// cut, with `text` for the applications that take text. Where
-    /// unsupported, only the text.
+    /// unsupported, only the text. While the clipboard holds them, reading
+    /// it ([`App::read_from_clipboard`]) answers that text alone, never a
+    /// path for each file: a paste of text, on the main thread, never makes
+    /// 100,000 of them; [`App::read_files_from_clipboard`] gives the files.
     pub fn write_files_to_clipboard(&self, files: crate::ClipboardFiles, text: String) {
         self.platform.write_files_to_clipboard(files, text)
     }

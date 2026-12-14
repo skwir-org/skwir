@@ -1096,7 +1096,9 @@ impl Platform for WindowsPlatform {
     }
 
     fn read_from_clipboard(&self) -> Option<ClipboardItem> {
-        read_from_clipboard()
+        // SKWIR: the files this application put there answer by their text
+        // alone (0099).
+        read_clipboard(!self.inner.own_files_held())
     }
 
     fn write_files_to_clipboard(&self, files: ClipboardFiles, text: String) {

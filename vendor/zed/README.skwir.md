@@ -2429,7 +2429,12 @@ Operations", Shell clipboard formats):
   gpui's two other readers of a `CF_HDROP` list read it so too, once each
   name, whatever it is (`paths_in`): a text paste, which reads every format
   the clipboard holds on the window's thread (`read_files`), and a drag
-  entering a window (`DragEnter`, `drop_paths`); upstream's
+  entering a window (`DragEnter`, `drop_paths`). A text paste of the
+  application's own files reads no list at all: while the clipboard holds
+  its object, `Platform::read_from_clipboard` answers their text alone
+  (`read_clipboard`), so 100,000 files make no path each on the window's
+  thread, as gpui's `write_files_to_clipboard` says of every platform
+  (Linux's never read a list for text); upstream's
   `with_file_names`, a `DragQueryFileW` for each name, is gone, and with it
   a dragged name that is no Unicode left out.
 - **Emptied** only while the clipboard holds the object, the clipboard
@@ -2467,7 +2472,8 @@ files are not told, and those there are (under Wine, whose
 `OleGetClipboard` object takes nothing said to it, `E_NOTIMPL`, that is
 the answer: only a real Windows tells their application); a list naming
 no file reads as none; 50,000 names read back within seconds, by
-`read_clipboard_files` and by a text paste's `read_from_clipboard`; and
+`read_clipboard_files` and by a read of every format, the platform's text
+paste of its own answering their text alone; and
 files the platform put there stay once it is dropped. Another reads a
 drag's 50,000 names, an unpaired surrogate among them, within seconds. The
 last reads blocks of both forms, cut short and padded. They run under Wine
@@ -2689,8 +2695,9 @@ what it had copied itself: on GitHub's `macos-latest` runner (2026-12-13),
   it moved (looked at as 0100 looks), when the application empties the
   clipboard or copies again.
 - **Read by the application itself** from what it kept, files and text
-  alike, while the change count is its. A cut is still the application's
-  own.
+  alike, while the change count is its: a paste of text takes the text
+  alone, never a path for each file (gpui's `write_files_to_clipboard`).
+  A cut is still the application's own.
 
 **Promised URLs, tried and dropped.** Each item may say it holds a
 `public.file-url` that a data provider (`setDataProvider:forTypes:`) gives

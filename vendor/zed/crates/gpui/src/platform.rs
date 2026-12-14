@@ -607,6 +607,8 @@ pub trait Platform: 'static {
 
     /// Put `files` on the clipboard as file managers do, with `text` for
     /// the applications that take text. Where unsupported, only the text.
+    /// While the clipboard holds them, [`Platform::read_from_clipboard`]
+    /// answers that text alone, never a path for each file.
     fn write_files_to_clipboard(&self, files: ClipboardFiles, text: String) {
         let _ = files;
         self.write_to_clipboard(ClipboardItem::new_string(text));
