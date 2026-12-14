@@ -145,7 +145,7 @@ carry: the script takes it from the Inter release Skwir's packages pin
 | `0105-clipboard-own-files-macos` | macOS: the application's own paste takes the files it put on the pasteboard (and their text, and whether cut) from what it kept while the change count is its, reading no URL back; another process's paste of 100,000 timed (`paste_from_another`) | — |
 | `0104-fonts-read-as-needed-linux` | Linux: the system's fonts read as fontconfig's index names them, as they are needed (a family's files once it is asked for, a file for a character once a line holds it, the fonts ranked once a language, as Pango ranks them), not all as the text system is made; fontconfig's configuration loaded, and the fonts ranked for the text system's language, on a thread of its own; a call any thread may make readying the fonts some characters need | — |
 | `0106-menu-by-key-macos` | macOS: whether the menu action being run was chosen by its key equivalent (`App::menu_action_by_key`), a press of the item's key, not a click nor the key that chose it in an open menu; `false` elsewhere | — |
-| `0107-clipboard-cut-pasted-emptied` | Once the application moved another's cut (`clipboard_files_moved`), the clipboard is emptied while it holds those files still, cut, and nothing else: a cut pasted is over, whoever cut and whoever pasted. X11 dated by the owner's `TIMESTAMP`, Wayland while the offer read is the clipboard's, Windows after "Paste Succeeded", whatever that application did | — |
+| `0107-clipboard-cut-pasted-emptied` | Once the application moved another's cut (`clipboard_files_moved`), the clipboard is emptied while it holds those files still, cut, and nothing else: a cut pasted is over, whoever cut and whoever pasted. X11 dated by the owner's `TIMESTAMP`, Wayland while the offer read is the clipboard's, at the next keyboard focus where no window had it, Windows after "Paste Succeeded", whatever that application did | — |
 | `0108-menu-validation` | The application decides whether the actions of its menus are enabled where the platform asks (`App::on_validate_menu_action`; macOS, as a menu of the bar opens and before an item's key runs): `Some` decides, `None` leaves it to whether the focused path handles the action | — |
 
 The numbers are those of the gpui 0.2.2 series where a patch came from it.
@@ -2851,12 +2851,23 @@ flag, no URI that is not a file). What was copied since stays:
   `SetSelectionOwner` older than the selection's last change, so once any
   client took the CLIPBOARD since, nothing happens. An owner that says no
   time (or says `CurrentTime`) leaves its cut where it is.
-- **Wayland** (`WaylandConnection::clipboard_files_moved`): the offer's
-  lists are read through pipes on the background executor. The
-  selection is unset (`set_selection(None)`, the latest input's serial)
-  only while the offer read is still the clipboard's (a new offer comes
-  with each selection) and a window of the application has the focus, as
-  a selection is set.
+- **Wayland** (`empty_cut_moved`): the offer's lists are read through
+  pipes on the background executor. The selection is unset
+  (`set_selection(None)`) only while the offer read is still the
+  clipboard's (a new offer comes with each selection), by a window with
+  the keyboard's focus, as a selection is set, with the latest input's
+  serial. With no window focused (the user went elsewhere while the
+  files moved), the cut waits for the next keyboard focus (`cut_moved`),
+  the selection unset with the focus's serial. A compositor tells a
+  client without the focus nothing of the clipboard, and offers it anew
+  as the focus comes: what was copied meanwhile is known only then, and
+  the offer's object is a new one even where the selection is not, so
+  the files it holds tell. An offer that came while one was read is read
+  in turn, the newest deciding: sway (wlroots) offers the clipboard just
+  after `enter`, where the protocol says before, so the read the focus
+  starts is of the offer held before. Checked on a headless sway
+  (2026-12-14): a cut moved after the focus went to another workspace
+  stays on the clipboard, and is emptied once the window has it again.
 - **Windows** (`clipboard_cut_pasted`, on the telling thread): after
   "Paste Succeeded" is said (0099), whatever the source did with it (Wine's
   clipboard object takes nothing said to it), the clipboard is opened,
@@ -2868,7 +2879,8 @@ Tested: the comparison in both families' lists (`clipboard_files`'
 tests); on Windows under Wine, the cut emptied once pasted elsewhere while
 a copy and other files stay (`clipboard_files_come_back_and_go_as_the_platform_hears`).
 The X11 and Wayland emptying are not exercised by a test: they need
-another client owning the clipboard.
+another client owning the clipboard. Skwir checked X11's on a display of
+its own (2026-12-14: a cut owned by another client, pasted, emptied).
 
 ### 0108: The application decides which menu items are enabled
 

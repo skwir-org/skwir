@@ -1062,7 +1062,8 @@ Left:
   run for an agent or a script (2026-12-14); 0107
   empties the clipboard of another's cut once Skwir moved it, while it
   holds it still: on X11 dated by the owner's `TIMESTAMP`, on Wayland
-  while the offer read is the clipboard's, on Windows after the telling;
+  while the offer read is the clipboard's, at the next keyboard focus
+  where no window had it, on Windows after the telling;
   0100, Finder's (a `public.file-url` item a file, the first
   with the text). `ui/clipboard.rs` is the same on every system. A Mac's
   pasteboard says no cut (Finder moves at paste time, Option held): a cut

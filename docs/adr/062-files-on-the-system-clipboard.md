@@ -84,7 +84,11 @@ from the clipboard (decision 5).
        the clipboard (`TIMESTAMP`), which the server ignores once anyone
        took it since. An owner that says no time keeps its cut;
      - on Wayland it waits for the offer read to be the clipboard's
-       still;
+       still, and for a window of Skwir's with the keyboard's focus, as a
+       selection is set: where none had it when the files moved (the
+       user went elsewhere), at the next focus, the clipboard read again
+       as the compositor offers it then (amended 2026-12-14, after
+       review: until then the cut stayed);
      - on Windows the clipboard is held through the look and the
        emptying.
    - A Mac's pasteboard says no cut: nothing there.

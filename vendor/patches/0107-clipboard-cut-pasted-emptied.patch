@@ -1,4 +1,4 @@
-0107 clipboard-cut-pasted-emptied: once an application moved the files another put on the clipboard, cut (clipboard_files_moved), the clipboard is emptied while it holds those files still, cut, and nothing else, as the application's own cut is once pasted: a cut pasted is over, whoever cut and whoever pasted; on X11 dated with the time its owner says it took the CLIPBOARD (TIMESTAMP, asked before the files are read), which the server ignores once any client took it since; on Wayland while the offer read is still the clipboard's and a window has the focus; on Windows after "Paste Succeeded" is said, whatever that application did with it, the clipboard held through the look and the emptying, tried again while another program holds it open
+0107 clipboard-cut-pasted-emptied: once an application moved the files another put on the clipboard, cut (clipboard_files_moved), the clipboard is emptied while it holds those files still, cut, and nothing else, as the application's own cut is once pasted: a cut pasted is over, whoever cut and whoever pasted; on X11 dated with the time its owner says it took the CLIPBOARD (TIMESTAMP, asked before the files are read), which the server ignores once any client took it since; on Wayland while the offer read is still the clipboard's, by a window with the keyboard's focus, or else at the next focus, the clipboard offered then read again; on Windows after "Paste Succeeded" is said, whatever that application did with it, the clipboard held through the look and the emptying, tried again while another program holds it open
 
 diff --git a/crates/gpui/src/app.rs b/crates/gpui/src/app.rs
 index 6597346..f1f1c85 100644
@@ -126,7 +126,7 @@ index b9efe94..2a7772c 100644
  }
  
 diff --git a/crates/gpui_linux/src/linux/wayland/client.rs b/crates/gpui_linux/src/linux/wayland/client.rs
-index 8747b8d..0811b1c 100644
+index 8747b8d..edb619c 100644
 --- a/crates/gpui_linux/src/linux/wayland/client.rs
 +++ b/crates/gpui_linux/src/linux/wayland/client.rs
 @@ -96,7 +96,7 @@ use crate::linux::{
@@ -138,67 +138,149 @@ index 8747b8d..0811b1c 100644
          cursor::Cursor,
          serial::{Serial, SerialKind, SerialTracker},
          to_shape,
-@@ -1758,6 +1758,60 @@ impl WaylandConnection {
+@@ -399,6 +399,11 @@ pub(crate) struct WaylandClientState {
+     compose_state: Option<xkb::compose::State>,
+     drag: DragState,
+     external_drag: Option<ExternalDrag>,
++    // SKWIR: another application's cut this one moved, while no window of
++    // it had the keyboard's focus, which a selection is set with: the
++    // clipboard is emptied of it at the next focus, if it holds it still
++    // (`empty_cut_moved`).
++    cut_moved: Option<gpui::ClipboardFiles>,
+     click: ClickState,
+     repeat: KeyRepeat,
+     pub modifiers: Modifiers,
+@@ -1111,6 +1116,75 @@ impl WaylandClientState {
+ /// Not `Clone`: dropping it tears down the connection and its event-loop sources.
+ pub struct WaylandConnection(Rc<RefCell<WaylandClientState>>);
+ 
++/// Empty the clipboard where another application's offer holds `files`
++/// there still, cut, which this application moved. The offer's lists are
++/// read on the background executor; the clipboard is emptied only while
++/// that offer is still its own, so what was copied meanwhile stays: where
++/// another came meanwhile, that one is read, the newest deciding. A
++/// selection is set by the client with the keyboard's focus: with none, the
++/// files wait for the next focus (`cut_moved`), the selection set with that
++/// focus's serial (`entered`). The compositor offers the clipboard anew as
++/// the focus comes, which wlroots does just after `enter`: the offer read
++/// then is the one held before, and the new one is read once it comes.
++fn empty_cut_moved(
++    client: &Rc<RefCell<WaylandClientState>>,
++    files: gpui::ClipboardFiles,
++    entered: Option<u32>,
++) {
++    let mut state = client.borrow_mut();
++    if state.keyboard_focused_window.is_none() {
++        state.cut_moved = Some(files);
++        return;
++    }
++    state.cut_moved = None;
++    let request = state.clipboard.request_files();
++    let (FilesRequest::Pipes { .. }, Some(offer)) = (&request, state.clipboard.offer_id()) else {
++        return;
++    };
++    let (background, foreground) = {
++        let common = state.common.borrow();
++        (
++            common.background_executor.clone(),
++            common.foreground_executor.clone(),
++        )
++    };
++    drop(state);
++    let this = Rc::downgrade(client);
++    foreground
++        .spawn(async move {
++            let held = background.spawn(async move { request.read() }).await;
++            let Some(this) = this.upgrade() else {
++                return;
++            };
++            let mut state = this.borrow_mut();
++            if state.clipboard.files().is_some() {
++                return;
++            }
++            if state.clipboard.offer_id() != Some(offer) {
++                drop(state);
++                empty_cut_moved(&this, files, entered);
++                return;
++            }
++            if !held.is_some_and(|held| crate::linux::clipboard_files::holds_cut(&held, &files)) {
++                return;
++            }
++            if state.keyboard_focused_window.is_none() {
++                state.cut_moved = Some(files);
++                return;
++            }
++            let serial = entered.or_else(|| {
++                state
++                    .serial_tracker
++                    .selection_serial()
++                    .map(|serial| serial.as_raw())
++            });
++            if let (Some(data_device), Some(serial)) = (state.data_device.clone(), serial) {
++                data_device.set_selection(None, serial);
++            }
++        })
++        .detach();
++}
++
+ impl Drop for WaylandConnection {
+     fn drop(&mut self) {
+         let (loop_handle, registrations) = {
+@@ -1325,6 +1399,7 @@ impl WaylandConnection {
+                 uri_read_generation: 0,
+             },
+             external_drag: None,
++            cut_moved: None,
+             click: ClickState {
+                 last_click: Instant::now(),
+                 last_mouse_button: None,
+@@ -1758,6 +1833,16 @@ impl WaylandConnection {
          executor.spawn(async move { request.read() })
      }
  
 +    /// Empty the clipboard where another application's offer holds `files`
 +    /// there still, cut, which this one moved (`clipboard_files_moved`): a
-+    /// cut pasted is over. The offer's lists are read on the background
-+    /// executor; the clipboard is emptied only while that offer is still
-+    /// its own, so what was copied meanwhile stays, and while a window of
-+    /// this application has the focus, as a selection is set.
++    /// cut pasted is over ([`empty_cut_moved`]).
 +    pub(crate) fn clipboard_files_moved(&self, files: gpui::ClipboardFiles) {
 +        if !files.cut || files.paths.is_empty() {
 +            return;
 +        }
-+        let state = self.0.borrow();
-+        let request = state.clipboard.request_files();
-+        let (FilesRequest::Pipes { .. }, Some(offer)) = (&request, state.clipboard.offer_id())
-+        else {
-+            return;
-+        };
-+        let (background, foreground) = {
-+            let common = state.common.borrow();
-+            (
-+                common.background_executor.clone(),
-+                common.foreground_executor.clone(),
-+            )
-+        };
-+        drop(state);
-+        let this = Rc::downgrade(&self.0);
-+        foreground
-+            .spawn(async move {
-+                let held = background.spawn(async move { request.read() }).await;
-+                if !held.is_some_and(|held| crate::linux::clipboard_files::holds_cut(&held, &files))
-+                {
-+                    return;
-+                }
-+                let Some(this) = this.upgrade() else {
-+                    return;
-+                };
-+                let state = this.borrow();
-+                let focused =
-+                    state.mouse_focused_window.is_some() || state.keyboard_focused_window.is_some();
-+                if !focused
-+                    || state.clipboard.files().is_some()
-+                    || state.clipboard.offer_id() != Some(offer)
-+                {
-+                    return;
-+                }
-+                if let (Some(data_device), Some(serial)) = (
-+                    state.data_device.clone(),
-+                    state.serial_tracker.selection_serial(),
-+                ) {
-+                    data_device.set_selection(None, serial.as_raw());
-+                }
-+            })
-+            .detach();
++        empty_cut_moved(&self.0, files, None);
 +    }
 +
      /// Empty the clipboard if it still holds this application's files.
      pub(crate) fn clear_clipboard_files(&self) {
          let mut state = self.0.borrow_mut();
+@@ -2385,13 +2470,28 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
+ 
+                 this.handle_keyboard_layout_change();
+             }
+-            wl_keyboard::Event::Enter { surface, .. } => {
++            wl_keyboard::Event::Enter {
++                serial, surface, ..
++            } => {
+                 state.keyboard_focused_window = get_window(&mut state, &surface.id());
+                 state.enter_token = Some(());
++                // SKWIR: another application's cut moved while no window
++                // had the focus is emptied now, if the clipboard holds it
++                // still (`empty_cut_moved`).
++                let moved = state
++                    .keyboard_focused_window
++                    .is_some()
++                    .then(|| state.cut_moved.take())
++                    .flatten();
+ 
+                 if let Some(window) = state.keyboard_focused_window.clone() {
+                     drop(state);
+                     window.set_focused(true);
++                } else {
++                    drop(state);
++                }
++                if let Some(files) = moved {
++                    empty_cut_moved(&client, files, Some(serial));
+                 }
+             }
+             wl_keyboard::Event::Leave { surface, .. } => {
 diff --git a/crates/gpui_linux/src/linux/wayland/clipboard.rs b/crates/gpui_linux/src/linux/wayland/clipboard.rs
 index fe07d3b..35aff8c 100644
 --- a/crates/gpui_linux/src/linux/wayland/clipboard.rs
