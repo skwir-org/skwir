@@ -345,12 +345,16 @@ around the views is in [shell.md](shell.md).
   folder goes there (`App::works_in`), a folder opened in place under its
   new name, with what is open inside it (`Pane::follow_moves`: a watch
   sees only its own folder move). Put in a trash, from outside one, by
-  whoever put it there (Skwir, another application, a shell), it is
-  gone, as a folder deleted is, and its pane says it was moved to the
-  trash where it was shown: a trash told by its names on every system
-  (`path_provider::in_a_trash`: freedesktop's, a Mac's, Windows'), a
-  folder read by its path looked for in its volume's (Windows keeps no
-  Recycle Bin there). Moved within a trash, or out of it, it moved.
+  whoever put it there (Skwir, another application, a shell), its rows
+  go, as a folder deleted's, and its pane says it was moved to the trash
+  where it was shown; it is followed still, and brought back (an Undo,
+  Restore; another program, where its watch tells: Linux) it is shown
+  again where it came back to (`Shared::trashed`, `back_from_trash`), a
+  refresh meanwhile opening its path anew. A trash is told by its names
+  on every system (`path_provider::in_a_trash`: freedesktop's, a Mac's,
+  Windows'), a folder read by its path looked for in its volume's
+  (Windows keeps no Recycle Bin there). Moved within a trash, or out of
+  it, it moved.
   A folder above it that moves, renamed or moved elsewhere on its volume,
   moves it: it is followed where it went wherever the system can tell, and
   where it cannot, it is said gone at the next read. A plan of Skwir's

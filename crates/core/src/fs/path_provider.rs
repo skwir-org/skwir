@@ -125,10 +125,11 @@ struct Shared {
     #[cfg(test)]
     hydration_at: Mutex<Option<Box<dyn FnMut() + Send>>>,
     /// Whether it was lost, and how: [`LISTED`] not, [`HANDED_ON`],
-    /// [`LOST_MISSING`] or [`LOST_LEFT`] (its volume let go of, which a
-    /// deletion told after does not say over). Changed only under the
-    /// names' lock, which every event it sends is sent under
-    /// ([`Shared::send`]): nothing it sends reaches its listing once lost.
+    /// [`TRASHED`] (followed still), [`LOST_MISSING`] or [`LOST_LEFT`] (its
+    /// volume let go of, which a deletion told after does not say over).
+    /// Changed only under the names' lock, which every event it sends is
+    /// sent under ([`Shared::send`]): nothing it sends reaches its listing
+    /// once lost.
     lost: std::sync::atomic::AtomicU8,
     /// Where a plan of Skwir's said it went, or that it was put in the
     /// trash, it or a folder above it ([`told_moved`]): asked first where
@@ -139,7 +140,8 @@ struct Shared {
 /// What a plan of Skwir's said of a folder listed, or of a folder above it
 /// ([`told_moved`]).
 enum PlanSaid {
-    /// Renamed or swapped: where it is now, if it is still the folder.
+    /// Renamed, swapped or brought back from the trash: where it is now, if
+    /// it is still the folder.
     At(PathBuf),
     /// Moved: where it is now, the folder itself, or, moved to another
     /// volume (copied, then deleted where it was), the folder the plan
@@ -206,11 +208,12 @@ fn plan_ended() {
 }
 
 /// Tell each folder listed at or below what a plan of Skwir's moved,
-/// renamed, swapped or put in the trash (an observer of the executor's,
-/// [`follow_plans_of`]): a plan knows where a folder it moved went, which
-/// no watch tells on every volume (a folder read by its path, held by
-/// nothing, its folders above watched for their moves, which do not say
-/// where; a server's), and the shown folder moves with a folder above it.
+/// renamed, swapped, put in the trash or brought back from it (an
+/// observer of the executor's, [`follow_plans_of`]): a plan knows where a
+/// folder it moved went, which no watch tells on every volume (a folder
+/// read by its path, held by nothing, its folders above watched for their
+/// moves, which do not say where; a server's), and the shown folder moves
+/// with a folder above it.
 /// Each folder so told is asked where it is, as when its watch tells it
 /// moved ([`Shared::follow_self`]), what the plan said taken only where it
 /// names the folder still (its identity), or where a move made the folder
@@ -223,7 +226,8 @@ pub(crate) fn told_moved(changes: &[crate::op::Change]) {
     use crate::op::Change;
     /// Where a plan put what it moved: a move may make it anew there.
     enum To<'a> {
-        Renamed(&'a Path),
+        /// Renamed, swapped, or brought back from the trash.
+        At(&'a Path),
         Moved(&'a Path),
         Trash,
     }
@@ -231,17 +235,22 @@ pub(crate) fn told_moved(changes: &[crate::op::Change]) {
     for change in changes {
         match change {
             Change::Rename { from, to } => {
-                moved.insert(from, To::Renamed(to));
+                moved.insert(from, To::At(to));
             }
             Change::Move { from, to } => {
                 moved.insert(from, To::Moved(to));
             }
             Change::Swap { a, b } => {
-                moved.insert(a, To::Renamed(b));
-                moved.insert(b, To::Renamed(a));
+                moved.insert(a, To::At(b));
+                moved.insert(b, To::At(a));
             }
             Change::Trash { path } => {
                 moved.insert(path, To::Trash);
+            }
+            // Brought back where it was put in the trash from: a folder
+            // listed there, put in the trash, is there again.
+            Change::Restore { path } => {
+                moved.insert(path, To::At(path));
             }
             _ => {}
         }
@@ -256,7 +265,7 @@ pub(crate) fn told_moved(changes: &[crate::op::Change]) {
         };
         let below = dir.strip_prefix(from).unwrap_or(&dir);
         *shared.plan_said.lock() = Some(match to {
-            To::Renamed(to) => PlanSaid::At(joined(to, below)),
+            To::At(to) => PlanSaid::At(joined(to, below)),
             To::Moved(to) => PlanSaid::Moved(joined(to, below)),
             To::Trash => PlanSaid::Trashed,
         });
@@ -323,8 +332,9 @@ enum Folder {
 enum Found {
     /// At this path, which names it.
     At(PathBuf),
-    /// Put in a trash ([`in_a_trash`]), by whoever put it there: gone, as
-    /// a folder deleted is, and said so ([`Went::Trashed`]).
+    /// Put in a trash ([`in_a_trash`]), by whoever put it there: its rows
+    /// gone, as a folder deleted's, and said so ([`Went::Trashed`]), but
+    /// followed still ([`Shared::trashed`]).
     Trashed,
     /// Removed, or moved where it is not followed.
     Gone,
@@ -487,10 +497,14 @@ const LISTED: u8 = 0;
 /// A folder handed on to the listing that opened its path again
 /// ([`Shared::hand_on`]): its rows are that one's, and it says nothing more.
 const HANDED_ON: u8 = 1;
+/// A folder put in a trash ([`Shared::trashed`]): its rows gone, and said
+/// so, it is followed still, and listed again once brought back
+/// ([`Shared::back_from_trash`]). Lost to whatever is lost by more.
+const TRASHED: u8 = 2;
 /// A folder lost as deleted ([`Shared::lose`]).
-const LOST_MISSING: u8 = 2;
+const LOST_MISSING: u8 = 3;
 /// A folder lost with its volume ([`Shared::lose`], ADR-149).
-const LOST_LEFT: u8 = 3;
+const LOST_LEFT: u8 = 4;
 
 /// The names of the listed entries, both ways, so a watcher event finds its
 /// entry without walking the directory.
@@ -1026,7 +1040,11 @@ fn open_folder(
         if ctx.cancel.is_cancelled() {
             return Ok(None);
         }
-        *slot = Some(Arc::clone(&shared));
+        // A folder put in a trash, followed till now, gives way.
+        if let Some(before) = slot.replace(Arc::clone(&shared)) {
+            before.replaced();
+            let_go(ctx, before);
+        }
         // What its listing says it holds, the folder held now.
         *held.write() = Some(shared.at.clone());
     }
@@ -1182,11 +1200,22 @@ impl PathLocation {
                                     tx.send(ListingEvent::Removed(ids));
                                 }
                                 // Its volume gone says over what the open
-                                // met after.
+                                // met after, and a folder put in a trash,
+                                // followed still, over nothing at its path.
                                 let gone = opening.lock().gone.clone();
-                                tx.send(ListingEvent::Error(
-                                    gone.unwrap_or_else(|| crate::ListingError::of(error)),
-                                ));
+                                let trashed =
+                                    slot.lock().as_ref().is_some_and(|held| held.is_trashed());
+                                match gone {
+                                    Some(gone) => {
+                                        tx.send(ListingEvent::Error(gone));
+                                    }
+                                    None if trashed => {}
+                                    None => {
+                                        tx.send(ListingEvent::Error(crate::ListingError::of(
+                                            error,
+                                        )));
+                                    }
+                                }
                             }
                         }
                     }
@@ -1208,8 +1237,11 @@ impl PathLocation {
         );
     }
 
+    /// List the folder held again, or, where none is or it was put in a
+    /// trash, open its path again: one put in a trash is followed still
+    /// until another is opened in its place (`open_folder`).
     fn start_listing(&self, previous: Option<Vec<EntryId>>) {
-        let Some(s) = self.shared.lock().clone() else {
+        let Some(s) = self.shared.lock().clone().filter(|s| !s.is_lost()) else {
             self.start_open();
             return;
         };
@@ -2132,9 +2164,13 @@ impl Shared {
             }
             return self.found_by_path();
         };
+        // Copied by the plan, and deleted where it was: to another volume,
+        // or to a trash on another filesystem (a btrfs subvolume's files
+        // to the home trash).
         if held.0.is_unlinked() {
             return match said {
                 Some(PlanSaid::Moved(now)) if is_folder(&now) => Found::Copied(now),
+                Some(PlanSaid::Trashed) => Found::Trashed,
                 _ => Found::Gone,
             };
         }
@@ -2366,19 +2402,100 @@ impl Shared {
     }
 
     /// The folder went as `went` says, which its listing says in place of
-    /// its files, or shows where it went made anew ([`Shared::shown_at`]).
+    /// its files, followed still where it was put in a trash
+    /// ([`Shared::trashed`]), or shows where it went made anew
+    /// ([`Shared::shown_at`]).
     fn lose_as(self: &Arc<Self>, went: Went) {
-        self.lose(crate::ListingError::missing(match went {
-            Went::Copied(to) => return self.shown_at(to),
-            Went::Gone => crate::words!(
+        match went {
+            Went::Copied(to) => self.shown_at(to),
+            Went::Gone => self.lose(crate::ListingError::missing(crate::words!(
                 fs_folder_gone = "This folder was deleted or is no longer available.",
                 note = "Shown in place of a folder's files: the folder shown went away (deleted, or its drive or server let go)."
-            ),
-            Went::Trashed => crate::words!(
+            ))),
+            Went::Trashed => self.trashed(crate::ListingError::missing(crate::words!(
                 fs_folder_trashed = "This folder was moved to the trash.",
                 note = "Shown in place of a folder's files: the folder shown was put in the trash (the Recycle Bin on Windows), by Skwir, another application or a command."
-            ),
-        }));
+            ))),
+        }
+    }
+
+    /// Put in a trash: its rows go and its listing says so (`error`), as a
+    /// folder lost's, but it is kept, its watch and what holds it, and
+    /// followed ([`Shared::from_trash`]): brought back (an Undo, Restore,
+    /// another program), it is listed again ([`Shared::back_from_trash`]).
+    /// Its listing lets go of it as it opens another folder in its place
+    /// (a refresh finding one at its path), closes, or its volume is let go
+    /// of ([`Shared::lose`]).
+    fn trashed(self: &Arc<Self>, error: crate::ListingError) {
+        let mut names = self.names.lock();
+        if self.lost.load(Ordering::Acquire) != LISTED {
+            return;
+        }
+        self.lost.store(TRASHED, Ordering::Release);
+        self.listed.store(false, Ordering::Release);
+        let ids = std::mem::take(&mut *names).ids();
+        if !ids.is_empty() {
+            self.tx.send(ListingEvent::Removed(ids));
+        }
+        self.tx.send(ListingEvent::Error(error));
+    }
+
+    /// What its watches, or a plan of Skwir's, told of a folder put in a
+    /// trash ([`Shared::trashed`]): where it is asked, as when it moved.
+    /// Brought back out of the trash, it is listed again there
+    /// ([`Shared::back_from_trash`]); anything else (in a trash still,
+    /// removed with the trash emptied, not found where its volume cannot
+    /// name it) leaves it as it is, its message as true as it was, and a
+    /// refresh opening its path again.
+    fn from_trash(self: &Arc<Self>, c: &watch::Changes) {
+        if (c.moved || c.deleted || c.rescan)
+            && matches!(self.found_since(&self.dir()), Found::At(_))
+        {
+            self.back_from_trash();
+        }
+    }
+
+    /// Brought back from the trash: listed again where it came back to, as
+    /// it was opened, by its listing while it still holds it. Its listing
+    /// then shows it there (`ListingEvent::Moved` where that is elsewhere),
+    /// its rows read anew, and `Complete` ends what it said.
+    fn back_from_trash(self: &Arc<Self>) {
+        let Some(slot) = self.slot.upgrade() else {
+            return;
+        };
+        {
+            let slot = slot.lock();
+            if !slot.as_ref().is_some_and(|held| Arc::ptr_eq(held, self)) {
+                return;
+            }
+            let _names = self.names.lock();
+            if self.lost.load(Ordering::Acquire) != TRASHED {
+                return;
+            }
+            self.lost.store(LISTED, Ordering::Release);
+        }
+        match self.follow_self() {
+            Ok(true) => self.list(&self.ctx.cancel.child(), None, false),
+            // Gone again meanwhile: what a plan under way says, or not.
+            Ok(false) => {}
+            Err(went) => self.lose_as(went),
+        }
+    }
+
+    /// Whether it was put in a trash, and is followed still
+    /// ([`Shared::trashed`]).
+    fn is_trashed(&self) -> bool {
+        self.lost.load(Ordering::Acquire) == TRASHED
+    }
+
+    /// Lost to the folder its listing opened in its place (a folder put in
+    /// a trash, a refresh finding another at its path): nothing more of it
+    /// is sent.
+    fn replaced(&self) {
+        let _names = self.names.lock();
+        if !matches!(self.lost.load(Ordering::Acquire), LOST_MISSING | LOST_LEFT) {
+            self.lost.store(LOST_MISSING, Ordering::Release);
+        }
     }
 
     /// Whether it was lost ([`Shared::lose`]) or handed on
@@ -2391,10 +2508,11 @@ impl Shared {
     /// its listing fails with `error`, and its listing lets go of it, its
     /// directory and its watch closed in the shared lane, so a refresh
     /// opens the folder again from its path. Its volume gone is said over
-    /// a deletion told before, never the other way; one handed on says
-    /// nothing. Said under the names' lock, as every event it sends
-    /// ([`Shared::send`]): what another worker sends after is refused, and
-    /// two losses told at once leave the stronger last.
+    /// a deletion told before, never the other way, and either over a trash
+    /// ([`Shared::trashed`]); one handed on says nothing. Said under the
+    /// names' lock, as every event it sends ([`Shared::send`]): what
+    /// another worker sends after is refused, and two losses told at once
+    /// leave the stronger last.
     fn lose(self: &Arc<Self>, error: crate::ListingError) {
         let rank = if error.kind == crate::location::Failure::Left {
             LOST_LEFT
@@ -2415,7 +2533,8 @@ impl Shared {
                 }
             }
             self.tx.send(ListingEvent::Error(error));
-            before == LISTED
+            // Put in a trash, it was kept: let go of now.
+            matches!(before, LISTED | TRASHED)
         };
         if first {
             self.let_go_of_self();
@@ -2559,9 +2678,11 @@ impl Shared {
     }
 
     fn apply_changes(self: &Arc<Self>, c: watch::Changes) {
-        if self.is_lost() {
-            return;
-        }
+        let trashed = match self.lost.load(Ordering::Acquire) {
+            LISTED => false,
+            TRASHED => true,
+            _ => return,
+        };
         // A drive Windows lets go of (its Eject asked, ADR-149, 16): what
         // its watch told before it was let go of is not read there, which
         // would hold the drive. Should the drive stay, the rescan it is told
@@ -2576,6 +2697,10 @@ impl Shared {
         // filesystem, and a mount made there again opens it anew (`is_at`).
         if c.unmounted && super::reach::on_demand(&self.dir()) {
             drop(self.watcher.lock().take());
+            return;
+        }
+        if trashed {
+            self.from_trash(&c);
             return;
         }
         // Told moved too (a plan of Skwir's said where it went, a watch
@@ -3438,6 +3563,69 @@ mod tests {
             );
             open.close();
         }
+    }
+
+    /// A folder read by its path (a remote's, as pretended) that a plan of
+    /// Skwir's puts in its volume's trash is said moved there and followed
+    /// still, a refresh meanwhile finding nothing at its path saying so
+    /// still: brought back by a plan (an Undo, Restore), it is listed
+    /// again, its message gone.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_folder_read_by_its_path_put_in_the_trash_is_listed_again_once_brought_back() {
+        use crate::op::Change;
+        let tmp = tempfile::tempdir().unwrap();
+        let volume = tmp.path().join("a server");
+        let uid = rustix::process::getuid().as_raw();
+        let trash = volume.join(format!(".Trash-{uid}")).join("files");
+        let dir = volume.join("it's shown, été");
+        std::fs::create_dir_all(&trash).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("f"), b"1").unwrap();
+        crate::fs::reach::pretend_remote(&volume);
+        let app = crate::App::new(crate::app::AppConfig::ephemeral(tmp.path())).unwrap();
+        let open = opened_here(&app, &dir, Needs::Nothing);
+        events_until(&open.rx, |e| matches!(e, ListingEvent::Complete));
+        let shared = open.shared.lock().clone().expect("listed");
+        assert!(matches!(*shared.folder.read(), Folder::ByPath));
+        let item = trash.join("it's shown, été.2");
+
+        let (from, to) = (dir.clone(), item.clone());
+        let put = Gated::new(&dir, Change::Trash { path: dir.clone() }, move || {
+            std::fs::rename(&from, &to).unwrap();
+        });
+        put.run(&app);
+        put.let_go(true);
+        assert_eq!(
+            error_within(&open.rx, Duration::from_secs(5)).as_deref(),
+            Some("This folder was moved to the trash.")
+        );
+        open.refresh();
+        assert_eq!(
+            error_within(&open.rx, Duration::from_millis(500)),
+            None,
+            "what it said stands"
+        );
+
+        let (from, to) = (item.clone(), dir.clone());
+        let back = Gated::new(&dir, Change::Restore { path: dir.clone() }, move || {
+            std::fs::rename(&from, &to).unwrap();
+        });
+        back.run(&app);
+        back.let_go(true);
+        let told = events_until(&open.rx, |e| matches!(e, ListingEvent::Complete));
+        assert!(
+            told.iter().any(
+                |e| matches!(e, ListingEvent::Added(rows) if rows.iter().any(|r| r.name == "f"))
+            ),
+            "{told:?}"
+        );
+        assert!(
+            !told.iter().any(|e| matches!(e, ListingEvent::Error(_))),
+            "{told:?}"
+        );
+        assert!(Arc::ptr_eq(&open.shared.lock().clone().unwrap(), &shared));
+        open.close();
     }
 
     /// A folder read by its path (a remote's, as pretended) put in its

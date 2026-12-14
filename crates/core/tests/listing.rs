@@ -1289,9 +1289,11 @@ fn a_folder_shown_moves_with_a_folder_above_it_moved_by_another_program() {
 
 /// A folder shown put in a trash, by whoever put it there (here as a
 /// shell would, a rename into it), is said moved to the trash where it was
-/// shown, never followed there: in freedesktop's trash on every system (a
+/// shown, never shown there: in freedesktop's trash on every system (a
 /// drive goes from one to another), and in a Mac's or Windows' own where
-/// each is. Moved within a trash, it is followed.
+/// each is. Brought back by another program, it is shown again (Linux,
+/// whose watch follows the folder itself). Moved within a trash, it is
+/// followed.
 #[test]
 fn a_folder_shown_put_in_a_trash_is_said_moved_to_the_trash() {
     let tmp = home_tempdir();
@@ -1330,6 +1332,14 @@ fn a_folder_shown_put_in_a_trash_is_said_moved_to_the_trash() {
                     .is_some_and(|e| e.english() == "This folder was moved to the trash.")
         });
         assert_eq!(location(&app, pane), Some(Location::from_path(&dir)));
+        #[cfg(target_os = "linux")]
+        {
+            std::fs::rename(&item, &dir).unwrap();
+            wait(&app, pane, |l| {
+                l.error().is_none() && l.find_by_name("f".as_ref()).is_some()
+            });
+            assert_eq!(location(&app, pane), Some(Location::from_path(&dir)));
+        }
     }
 
     let inside = trashes[0].join("inside, été");
@@ -1340,6 +1350,45 @@ fn a_folder_shown_put_in_a_trash_is_said_moved_to_the_trash() {
     wait_pane(&app, pane, |p| {
         p.location() == Some(&Location::from_path(&renamed))
     });
+}
+
+/// A folder shown that Skwir puts in the trash is said so, and shown
+/// again as its Undo brings it back: an Undo undoes.
+#[test]
+fn a_folder_shown_put_in_the_trash_is_shown_again_by_its_undo() {
+    use skwir_core::op::{EntryRef, Plan, Trash};
+    let tmp = home_tempdir();
+    let dir = tmp.path().join("it's trashed, été");
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(dir.join("f"), b"1").unwrap();
+    let app = app(tmp.path());
+    let pane = active(&app);
+    navigate(&app, &dir);
+
+    let mut plan = Plan::new(skwir_core::words::Words::as_written("trash"));
+    plan.push(Trash {
+        entry: EntryRef::from_path(dir.clone()).unwrap(),
+    });
+    let done = app.executor.execute_blocking(&plan, app.lifetime());
+    if skwir_core::system::under_wine("the shell's Recycle Bin") {
+        return;
+    }
+    assert!(
+        done.error.is_none() && done.applied == 1,
+        "{:?}",
+        done.error
+    );
+    wait(&app, pane, |l| {
+        l.is_empty()
+            && l.error()
+                .is_some_and(|e| e.english() == "This folder was moved to the trash.")
+    });
+    let undone = app.executor.undo_blocking(app.lifetime()).unwrap();
+    assert!(undone.error.is_none(), "{:?}", undone.error);
+    wait(&app, pane, |l| {
+        l.error().is_none() && l.find_by_name("f".as_ref()).is_some()
+    });
+    assert_eq!(location(&app, pane), Some(Location::from_path(&dir)));
 }
 
 /// A folder above the shown one moved by a plan of Skwir's moves the shown
