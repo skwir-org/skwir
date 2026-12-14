@@ -1152,7 +1152,8 @@ mod imp {
         /// Windows: a folder reached in another case than the volume
         /// spells it is told moved when renamed, as the folder holding it
         /// tells it (`holding`); and that folder, however busy, tells
-        /// nothing else of it, its watch overflowing included.
+        /// nothing else of it: its watch overflowing, the folder maybe
+        /// moved, never what it holds.
         #[cfg(windows)]
         #[test]
         fn the_folder_holding_tells_its_rename_and_nothing_else() {
@@ -1176,10 +1177,16 @@ mod imp {
             for i in 0..2000 {
                 std::fs::write(holding.join(format!("beside {i}")), b"x").unwrap();
             }
-            assert!(
-                rx.recv_timeout(Duration::from_millis(500)).is_err(),
-                "what is beside it told of it"
-            );
+            // Nothing of what is beside it; its watch overflowing (as
+            // Wine's never does), the folder maybe moved, never read again.
+            while let Ok(told) = rx.recv_timeout(Duration::from_millis(500)) {
+                assert!(
+                    told.moved && !told.rescan && told.names.is_empty(),
+                    "what is beside it told of it: {:?}, rescan {}",
+                    told.names,
+                    told.rescan
+                );
+            }
             std::fs::rename(&dir, holding.join("moved")).unwrap();
             let told = rx
                 .recv_timeout(Duration::from_secs(5))
@@ -1194,10 +1201,14 @@ mod imp {
 /// apart (`HOLDING`): of what it tells, only the folder's own name going
 /// (renamed, moved elsewhere, removed) is told, as the folder's own event
 /// (`absorb`), for its listing to find where it is. Nothing else of that
-/// folder is: what else it holds changing, nor its watch overflowing or
-/// failing, which a busy folder's does (a home with `NTUSER.DAT`, `%TEMP%`,
-/// a folder beside being extracted into), and which would read the folder
-/// shown again whole for nothing. Its handle lets the folder be renamed
+/// folder is: what else it holds changing is not, and its watch
+/// overflowing or failing, which a busy folder's does (a home with
+/// `NTUSER.DAT`, `%TEMP%`, a folder beside being extracted into), never
+/// reads the folder shown again whole: what it lost may have been the
+/// folder's own rename (a thousand names moved into a folder beside it, it
+/// among them), so it is told as the folder's going too, its listing
+/// asking where it is, which costs a few questions of what holds it when
+/// it went nowhere. Its handle lets the folder be renamed
 /// (notify shares delete), and goes with the folder's, by its volume
 /// (`Kept`). A drive's root has none, and a folder whose own cannot be
 /// watched is followed as before: its move is seen at its next listing.
@@ -1232,8 +1243,9 @@ mod holding {
 
     /// What `res`, told by the watcher of the folder `dir`, says of it: all
     /// of it, from `dir`'s own watch; from the folder holding it, only
-    /// `dir`'s own name going, as `dir`'s own event, and nothing of its
-    /// overflows and errors.
+    /// `dir`'s own name going, as `dir`'s own event, and what that watch
+    /// lost (its overflow, its errors) as `dir` maybe gone: renamed, for
+    /// its listing to ask where it is.
     pub(super) fn told(
         res: notify::Result<notify::Event>,
         dir: &Path,
@@ -1245,8 +1257,17 @@ mod holding {
         if !holding {
             return Some(res);
         }
-        let ev = res.ok()?;
-        tells_going(&ev, dir).then(|| Ok(notify::Event::new(ev.kind).add_path(dir.to_path_buf())))
+        let going = |kind| Some(Ok(notify::Event::new(kind).add_path(dir.to_path_buf())));
+        match res {
+            Ok(ev) if ev.need_rescan() => going(EventKind::Modify(ModifyKind::Name(
+                notify::event::RenameMode::Any,
+            ))),
+            Ok(ev) if tells_going(&ev, dir) => going(ev.kind),
+            Ok(_) => None,
+            Err(_) => going(EventKind::Modify(ModifyKind::Name(
+                notify::event::RenameMode::Any,
+            ))),
+        }
     }
 
     /// Whether `ev`, told by the folder holding `dir`, says `dir` renamed,
@@ -1293,9 +1314,10 @@ mod holding {
         use super::*;
 
         /// Of what the folder holding the one watched tells, only that
-        /// one's name going, in any case, is told, as its own event: never
-        /// what else it holds, its own going, its overflow or its errors.
-        /// What the folder's own watch tells is told as it is.
+        /// one's name going, in any case, is told, as its own event, and
+        /// what it lost as that one maybe gone: never what else it holds
+        /// or its own going. What the folder's own watch tells is told as
+        /// it is.
         #[test]
         fn the_folder_holding_tells_only_its_folder_going() {
             let holding = Path::new("C:\\Users\\someone");
@@ -1336,12 +1358,21 @@ mod holding {
                 .add_path(twin.clone())
                 .set_user_data(HOLDING);
             assert!(told(Ok(gone), &twin.join("downloads, été")).is_none());
+            // What it lost may have been the folder's rename: told as
+            // the folder maybe gone, never as what it holds changing.
+            let lost = |res| {
+                told(res, &dir).map(Result::unwrap).is_some_and(|ev| {
+                    matches!(ev.kind, EventKind::Modify(ModifyKind::Name(_)))
+                        && ev.paths == [dir.clone()]
+                        && !ev.need_rescan()
+                })
+            };
             let overflowed = notify::Event::new(EventKind::Other)
                 .set_flag(Flag::Rescan)
                 .set_user_data(HOLDING);
-            assert!(told(Ok(overflowed), &dir).is_none(), "its overflow");
+            assert!(lost(Ok(overflowed)), "its overflow");
             let failed = notify::Error::generic("gone").set_user_data(HOLDING);
-            assert!(told(Err(failed), &dir).is_none(), "its errors");
+            assert!(lost(Err(failed)), "its errors");
 
             let own = notify::Event::new(EventKind::Other).set_flag(Flag::Rescan);
             assert!(told(Ok(own), &dir).is_some_and(|ev| ev.unwrap().need_rescan()));

@@ -1548,13 +1548,12 @@ impl Shared {
     /// folder holding it too, both left where it was; inotify's follows the
     /// folder itself.
     fn follow_self(self: &Arc<Self>) -> bool {
-        let now = match self.found() {
+        let before = self.dir();
+        let now = match self.found_since(&before) {
             Found::At(now) => now,
             Found::Gone => return false,
             Found::NotKnown => return true,
         };
-        let before = self.dir();
-        let now = spelled_as(&before, now);
         if now == before {
             return true;
         }
@@ -1588,8 +1587,8 @@ impl Shared {
         let mut rounds = 1;
         loop {
             let watched = self.watch(&now);
-            let again = match self.found() {
-                Found::At(again) => spelled_as(before, again),
+            let again = match self.found_since(before) {
+                Found::At(again) => again,
                 Found::Gone => return None,
                 // Not known now: where it was found a moment ago.
                 Found::NotKnown => now.clone(),
@@ -1609,6 +1608,36 @@ impl Shared {
             now = again;
             rounds += 1;
         }
+    }
+
+    /// Where the directory is now ([`Shared::found`]), spelled as `before`,
+    /// where it is shown, was reached: the folder above it the same one
+    /// through a link ([`spelled_as`]), or `before` itself while it names
+    /// the folder still, which the system's path may spell otherwise (in
+    /// another case, by a short name, through a junction or a link above
+    /// it): that is no move. Asked whenever it may have moved (Windows:
+    /// the folder holding it overflowing), it is shown where it was.
+    fn found_since(&self, before: &Path) -> Found {
+        match self.found() {
+            Found::At(now) => {
+                let now = spelled_as(before, now);
+                if now != before && self.names_still(before) {
+                    Found::At(before.to_path_buf())
+                } else {
+                    Found::At(now)
+                }
+            }
+            other => other,
+        }
+    }
+
+    /// Whether `before`, where the directory is shown, names it still,
+    /// links followed (what it was reached by).
+    fn names_still(&self, before: &Path) -> bool {
+        std::fs::metadata(before)
+            .ok()
+            .and_then(|meta| super::stat::identity(before, &meta))
+            == Some(self.id)
     }
 
     /// Where the directory is now, as its system says: a directory held,
