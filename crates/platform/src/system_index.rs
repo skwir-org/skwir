@@ -28,16 +28,24 @@ const MOST: usize = 100_000;
 /// The files below `root` (a real path) whose name holds `part`, case
 /// ignored, as the system's index has them: `None` where it does not
 /// answer (no index, its service stopped, a root it cannot be asked of,
-/// an answer past [`MOST`]). Blocking, on the search's worker; given up on
-/// with `cancel` between the rows it reads.
+/// an answer past [`MOST`], `cancel` cancelled). Blocking, for as long as
+/// the index's service takes: asked on a thread of its own, beside the
+/// walk, which waits for none of it (the query plugin's `Aside`). Given
+/// up on with `cancel`: Spotlight's program stopped; Windows Search's
+/// command cancelled as it runs, its rows left between two batches, and
+/// one question asked of it at a time, those waiting their turn leaving
+/// with their token, so a service that hangs holds one thread, never one
+/// for every search typed meanwhile.
 #[cfg(any(windows, target_os = "macos"))]
 pub fn names_holding(root: &Path, part: &str, cancel: &CancelToken) -> Option<Vec<PathBuf>> {
     #[cfg(windows)]
     {
         let sql = sql(root, part)?;
+        let _turn = oledb::Turn::take(cancel)?;
         oledb::rows(&sql, cancel)
             .inspect_err(|error| tracing::debug!(%error, "Windows Search did not answer"))
             .ok()
+            .filter(|_| !cancel.is_cancelled())
     }
     #[cfg(target_os = "macos")]
     {
@@ -134,17 +142,19 @@ fn sql(root: &Path, part: &str) -> Option<String> {
 #[allow(unsafe_code)] // OLE DB, through COM.
 mod oledb {
     use super::{CancelToken, MOST, PathBuf};
-    use ::windows::Win32::Foundation::E_FAIL;
+    use ::windows::Win32::Foundation::{E_ABORT, E_FAIL};
     use ::windows::Win32::System::Com::{
         CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+        CoUninitialize,
     };
     use ::windows::Win32::System::Search::{
         DB_S_ENDOFROWSET, DBACCESSOR_ROWDATA, DBBINDING, DBMEMOWNER_CLIENTOWNED,
         DBPARAMIO_NOTPARAM, DBPART_LENGTH, DBPART_STATUS, DBPART_VALUE, DBSTATUS_S_OK, DBTYPE_WSTR,
-        HACCESSOR, IAccessor, ICommandText, IDBCreateCommand, IDBCreateSession, IDBInitialize,
-        IDataInitialize, IRowset, MSDAINITIALIZE,
+        HACCESSOR, IAccessor, ICommand, ICommandText, IDBCreateCommand, IDBCreateSession,
+        IDBInitialize, IDataInitialize, IRowset, MSDAINITIALIZE,
     };
     use ::windows::core::{GUID, HSTRING, IUnknown, Interface};
+    use crossbeam_channel::{Receiver, Sender};
     use std::os::windows::ffi::OsStringExt;
 
     /// What opens Windows Search's catalog, as Windows documents it.
@@ -170,11 +180,92 @@ mod oledb {
         value: [u16; LONGEST + 1],
     }
 
+    /// One question asked of Windows Search at a time in the process,
+    /// held while it is asked.
+    pub(super) struct Turn(());
+
+    /// The one turn, in a channel of one: taken out while held.
+    static TURN: std::sync::LazyLock<(Sender<()>, Receiver<()>)> = std::sync::LazyLock::new(|| {
+        let (give, take) = crossbeam_channel::bounded(1);
+        let _ = give.send(());
+        (give, take)
+    });
+
+    impl Turn {
+        /// The turn, once the question before ended; `None` once `cancel`
+        /// is cancelled first.
+        pub(super) fn take(cancel: &CancelToken) -> Option<Turn> {
+            if cancel.is_cancelled() {
+                return None;
+            }
+            let cancelled = cancel.subscribe();
+            crossbeam_channel::select! {
+                recv(TURN.1) -> taken => taken.ok().map(|()| Turn(())),
+                recv(cancelled.receiver()) -> _ => None,
+            }
+        }
+    }
+
+    impl Drop for Turn {
+        fn drop(&mut self) {
+            let _ = TURN.0.send(());
+        }
+    }
+
+    /// COM joined by this thread, in the multithreaded apartment OLE DB
+    /// needs, left as this is dropped where it was joined (a thread already
+    /// in it is joined again, `S_FALSE`): a question is asked on a thread of
+    /// its own, which ends after it.
+    struct Apartment(bool);
+
+    impl Apartment {
+        fn join() -> Apartment {
+            // SAFETY: COM for this thread, left on drop.
+            Apartment(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok())
+        }
+    }
+
+    impl Drop for Apartment {
+        fn drop(&mut self) {
+            if self.0 {
+                // SAFETY: the apartment joined above, left once, every
+                // object of it let go of before (declared after it).
+                unsafe { CoUninitialize() };
+            }
+        }
+    }
+
+    /// A command, cancelled from the thread its token is cancelled on.
+    #[derive(Clone)]
+    struct Cancelled(ICommand);
+
+    // SAFETY: the command was made in the multithreaded apartment, whose
+    // objects any thread may call, and OLE DB's `ICommand::Cancel` is meant
+    // to be called from another thread while `Execute` runs.
+    unsafe impl Send for Cancelled {}
+    // SAFETY: as above; the command is only cancelled through it.
+    unsafe impl Sync for Cancelled {}
+
+    impl Cancelled {
+        /// Cancel the command on a thread of its own, in the apartment:
+        /// the provider may take its time, and the hook that asks this
+        /// must not block.
+        fn cancel(&self) {
+            let command = self.clone();
+            let _ = std::thread::Builder::new()
+                .name("windows-search-cancel".to_owned())
+                .spawn(move || {
+                    let _apartment = Apartment::join();
+                    // SAFETY: a command of the apartment, cancelled once.
+                    let _ = unsafe { command.0.Cancel() };
+                    drop(command);
+                });
+        }
+    }
+
     /// The paths `sql` names, at most [`MOST`], read until `cancel`.
     pub(super) fn rows(sql: &str, cancel: &CancelToken) -> ::windows::core::Result<Vec<PathBuf>> {
-        // SAFETY: COM for this thread, as OLE DB needs it; a thread
-        // already in it gets S_FALSE, which is no failure.
-        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        let _apartment = Apartment::join();
         // SAFETY: the system's class, asked for the interface it serves.
         let init: IDataInitialize =
             unsafe { CoCreateInstance(&MSDAINITIALIZE, None, CLSCTX_INPROC_SERVER) }?;
@@ -201,6 +292,13 @@ mod oledb {
             unsafe { session.CreateCommand(None::<&IUnknown>, &ICommandText::IID) }?.cast()?;
         // SAFETY: the text copied by the provider.
         unsafe { command.SetCommandText(&DBGUID_DEFAULT, &HSTRING::from(sql)) }?;
+        // Cancelled as it runs, and as its rows are read: an index that
+        // takes long, a service starting or busy.
+        let cancelled = Cancelled(command.cast()?);
+        let _on_cancel = cancel.on_cancel(move || cancelled.cancel());
+        if cancel.is_cancelled() {
+            return Err(E_ABORT.into());
+        }
         let mut rowset: Option<IUnknown> = None;
         // SAFETY: the rows written where asked, of the interface asked.
         unsafe {
@@ -347,5 +445,28 @@ mod tests {
             let name = path.file_name().unwrap().to_string_lossy().to_lowercase();
             assert!(name.contains("invoice"), "{path:?}");
         }
+    }
+
+    /// One question at a time: one asked while another holds the turn
+    /// waits for it, and leaves with its token, answering nothing.
+    #[cfg(windows)]
+    #[test]
+    fn a_question_waiting_its_turn_leaves_with_its_token() {
+        let tmp = tempfile::tempdir().unwrap();
+        let held = oledb::Turn::take(&CancelToken::new()).unwrap();
+        let cancel = CancelToken::new();
+        let asked = {
+            let (root, cancel) = (tmp.path().to_path_buf(), cancel.clone());
+            std::thread::spawn(move || names_holding(&root, "invoice", &cancel))
+        };
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        assert!(!asked.is_finished(), "it waits its turn");
+        cancel.cancel();
+        assert_eq!(asked.join().unwrap(), None);
+        drop(held);
+        assert!(
+            oledb::Turn::take(&CancelToken::new()).is_some(),
+            "given back"
+        );
     }
 }

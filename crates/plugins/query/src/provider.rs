@@ -1299,6 +1299,10 @@ struct Batcher<'a> {
     held: Option<Mutex<Vec<(Entry, PathBuf)>>>,
     /// How many matches it was handed.
     found: AtomicUsize,
+    /// The paths it sent, once two read one tree at once (the walk and
+    /// what the system's index names, [`Aside`]): each sent once, whoever
+    /// reached it first.
+    once_each: std::sync::OnceLock<Mutex<HashSet<PathBuf>>>,
 }
 
 impl<'a> Batcher<'a> {
@@ -1316,6 +1320,7 @@ impl<'a> Batcher<'a> {
             unread: lang::Unread::default(),
             held: None,
             found: AtomicUsize::new(0),
+            once_each: std::sync::OnceLock::new(),
         }
     }
 
@@ -1331,6 +1336,11 @@ impl<'a> Batcher<'a> {
 
     fn push(&self, entry: Entry, path: PathBuf) {
         if self.cancel.is_cancelled() {
+            return;
+        }
+        if let Some(sent) = self.once_each.get()
+            && !sent.lock().insert(path.clone())
+        {
             return;
         }
         self.found.fetch_add(1, Ordering::Relaxed);
@@ -2325,6 +2335,125 @@ impl<'a> Reach<'a> {
     }
 }
 
+/// What the system's index of names (`hints::NAME`: Windows Search,
+/// Spotlight) answers a search no names index answered, asked on a thread
+/// of its own as the walk begins: its service may take as long as it
+/// likes, or never answer, and nothing waits for an index
+/// (`docs/invariants/indexes.md`). The first of the walk's threads to pass
+/// once it answered considers what it names as the walk would have found
+/// it (`Reach`), on as many threads as the walk's hints take
+/// (`hinted_threads`: a remote's on that one, in its lane), and the walk
+/// skips those from then on; a file both reached is sent once
+/// (`Batcher::once_each`). Given up on as the walk ends (dropped): what it
+/// would have named, the walk found.
+struct Aside {
+    /// The ask's token, a child of the search's, cancelled once dropped.
+    asking: CancelToken,
+    answer: Receiver<Option<Vec<PathBuf>>>,
+    /// Whether a thread of the walk took the answer.
+    taken: AtomicBool,
+    /// What it named that the walk would find, once taken: the walk skips
+    /// it.
+    named: std::sync::OnceLock<HashSet<PathBuf>>,
+    real_root: PathBuf,
+    threads: usize,
+}
+
+impl Aside {
+    /// Ask `hints` on a thread of its own, under a child of `cancel`;
+    /// `None` where no thread could be made.
+    fn ask(
+        hints: &Arc<skwir_core::hints::Hints>,
+        part: &str,
+        real_root: PathBuf,
+        cancel: &CancelToken,
+        threads: usize,
+    ) -> Option<Aside> {
+        let asking = cancel.child();
+        let (tell, answer) = crossbeam_channel::bounded(1);
+        let (hints, part, root, token) = (
+            Arc::clone(hints),
+            part.to_owned(),
+            real_root.clone(),
+            asking.clone(),
+        );
+        std::thread::Builder::new()
+            .name("query-system-index".to_owned())
+            .spawn(move || {
+                let named = hints.candidates(skwir_core::hints::NAME, &part, &root, &token);
+                let _ = tell.send(named);
+            })
+            .inspect_err(|error| tracing::debug!(%error, "no thread to ask the system's index"))
+            .ok()?;
+        Some(Aside {
+            asking,
+            answer,
+            taken: AtomicBool::new(false),
+            named: std::sync::OnceLock::new(),
+            real_root,
+            threads,
+        })
+    }
+
+    /// Whether the walk skips `path`: what it named was considered.
+    fn considered(&self, path: &Path) -> bool {
+        self.named.get().is_some_and(|named| named.contains(path))
+    }
+
+    /// Where it answered and no thread took the answer yet, consider what
+    /// it names, but what the walk skips (`checked`): on this thread of the
+    /// walk, which goes on with the walk once done.
+    fn consider_once_answered(
+        &self,
+        q: &Query,
+        below: &Below,
+        checked: &HashSet<PathBuf>,
+        batcher: &Batcher<'_>,
+        deferred: &Deferred<'_>,
+    ) {
+        if self.taken.load(Ordering::Relaxed) {
+            return;
+        }
+        let Ok(answer) = self.answer.try_recv() else {
+            return;
+        };
+        self.taken.store(true, Ordering::Relaxed);
+        let Some(paths) = answer else {
+            return;
+        };
+        let started = Instant::now();
+        let mut reach = Reach::new(q, &self.real_root, below);
+        let mut named = HashSet::new();
+        let mut admitted = Vec::new();
+        for real in &paths {
+            if batcher.cancel.is_cancelled() {
+                return;
+            }
+            admitted.extend(
+                reach
+                    .admit(real, &mut named)
+                    .filter(|(path, ..)| !checked.contains(path)),
+            );
+        }
+        let count = admitted.len();
+        // Skipped by the walk from now on: each is considered below.
+        let _ = self.named.set(named);
+        consider_all(q, admitted, self.threads, batcher, deferred);
+        tracing::debug!(
+            named = paths.len(),
+            considered = count,
+            took_us = started.elapsed().as_micros() as u64,
+            "the system's index considered beside the walk"
+        );
+    }
+}
+
+impl Drop for Aside {
+    fn drop(&mut self) {
+        self.asking.cancel();
+    }
+}
+
 /// What the cheap checks decided about a path.
 enum First {
     No,
@@ -2567,16 +2696,14 @@ impl Shared {
             self.walked_without(cancel, None);
         } else {
             // What the system's index names (`hints::NAME`: Windows
-            // Search, Spotlight), where nothing above answered, considered
-            // first; it proves nothing, and the walk goes on as it would
-            // have, skipping it.
-            if !answered && let Some(part) = q.hinted_name() {
-                let asked = (skwir_core::hints::NAME, part.as_str());
-                let (named, _) = self.hinted_by(asked, q, &below, cancel, &batcher, &deferred);
-                deferred.finish();
-                batcher.flush();
-                considered.extend(named);
-            }
+            // Search, Spotlight), where nothing above answered, asked
+            // beside the walk, which waits for none of it; it proves
+            // nothing, and the walk goes on as it would have.
+            let aside = if !answered && let Some(part) = q.hinted_name() {
+                self.ask_aside(q, &part, cancel, &batcher)
+            } else {
+                None
+            };
             // Walked whole, as Enter's search answers it too: shown as
             // typed, Enter leaves it as it is (ADR-098).
             {
@@ -2585,7 +2712,17 @@ impl Shared {
                     *typing = Typing::TypedAnswered;
                 }
             }
-            let left_out = Self::walk_below(q, &q.root, &below, &considered, &batcher, &deferred);
+            let left_out = Self::walk_below(
+                q,
+                &q.root,
+                &below,
+                &considered,
+                &batcher,
+                &deferred,
+                aside.as_ref(),
+            );
+            // Given up on: what it would name, the walk found.
+            drop(aside);
             self.left_out(cancel, left_out);
             self.rests_on(cancel, None);
             // For want of an index, where one missing would have answered.
@@ -2761,7 +2898,7 @@ impl Shared {
             if batcher.cancel.is_cancelled() {
                 return left_out;
             }
-            left_out += Self::walk_below(q, &path, below, considered, batcher, deferred);
+            left_out += Self::walk_below(q, &path, below, considered, batcher, deferred, None);
         }
         left_out
     }
@@ -2796,7 +2933,10 @@ impl Shared {
     /// Stream a subtree by the same rules as the initial walk. Depth is
     /// always relative to the search root, even for an arriving folder.
     /// Returns how many folders it left out below the root (`left`): a
-    /// folder left out is not entered, but found itself.
+    /// folder left out is not entered, but found itself. What the system's
+    /// index names beside it (`aside`) is considered by the first of its
+    /// threads to pass once it answered, and skipped from then on.
+    #[allow(clippy::too_many_arguments)] // The walk's state, as each caller holds it.
     fn walk_below(
         q: &Query,
         root: &Path,
@@ -2804,6 +2944,7 @@ impl Shared {
         checked: &HashSet<PathBuf>,
         batcher: &Batcher<'_>,
         deferred: &Deferred<'_>,
+        aside: Option<&Aside>,
     ) -> usize {
         if batcher.cancel.is_cancelled() {
             return 0;
@@ -2864,6 +3005,9 @@ impl Shared {
             if cancel.is_cancelled() {
                 return ignore::WalkState::Quit;
             }
+            if let Some(aside) = aside {
+                aside.consider_once_answered(q, left, checked, batcher, deferred);
+            }
             let Ok(dent) = result else {
                 batcher.shared.unlooked.store(true, Ordering::Relaxed);
                 return ignore::WalkState::Continue;
@@ -2875,7 +3019,7 @@ impl Shared {
             let Some(name) = path.file_name() else {
                 return ignore::WalkState::Continue;
             };
-            if checked.contains(path) {
+            if checked.contains(path) || aside.is_some_and(|aside| aside.considered(path)) {
                 return ignore::WalkState::Continue;
             }
             // A folder is left out by the filter above.
@@ -2919,7 +3063,7 @@ impl Shared {
             if cancel.is_cancelled() {
                 return 0;
             }
-            if checked.contains(path) {
+            if checked.contains(path) || aside.is_some_and(|aside| aside.considered(path)) {
                 continue;
             }
             if let Some(name) = path.file_name() {
@@ -2991,6 +3135,30 @@ impl Shared {
             "search hints considered"
         );
         (hinted, true)
+    }
+
+    /// Ask the system's index of names (`hints::NAME`) for the files below
+    /// the query's root whose name holds `part`, beside the walk
+    /// ([`Aside`]), what the batcher sends from then on sent once each;
+    /// `None` where the root has no real path or no thread could be made.
+    fn ask_aside(
+        &self,
+        q: &Query,
+        part: &str,
+        cancel: &CancelToken,
+        batcher: &Batcher<'_>,
+    ) -> Option<Aside> {
+        // Indexes know real paths; the walk goes through the root as typed.
+        let real_root = skwir_core::os_path::canonical(&q.root).ok()?;
+        let aside = Aside::ask(
+            &self.ctx.hints,
+            part,
+            real_root,
+            cancel,
+            self.hinted_threads(),
+        )?;
+        let _ = batcher.once_each.set(Mutex::default());
+        Some(aside)
     }
 
     /// How many threads consider what an index named. Each may be read
@@ -3578,7 +3746,7 @@ impl Shared {
                 continue;
             }
             let below = Arc::clone(&reached.below);
-            Self::walk_below(q, &path, &below, checked, &batcher, &deferred);
+            Self::walk_below(q, &path, &below, checked, &batcher, &deferred, None);
             previous = Some(path);
         }
         deferred.finish();
@@ -6337,10 +6505,25 @@ mod tests {
     }
 
     /// A stand-in for the system's index of names (`hints::NAME`): what it
-    /// names (real paths), noting each key and value it is asked.
+    /// names (real paths), noting each key and value it is asked and the
+    /// token it was asked under; where it is `held`, answering only once
+    /// the test lets it, whatever its token says, as a service that hangs.
     struct SystemNamed {
         named: Vec<PathBuf>,
         asked: Arc<Mutex<Vec<(String, String)>>>,
+        tokens: Arc<Mutex<Vec<CancelToken>>>,
+        held: Option<crossbeam_channel::Receiver<()>>,
+    }
+
+    impl SystemNamed {
+        fn new(named: Vec<PathBuf>, asked: &Arc<Mutex<Vec<(String, String)>>>) -> Self {
+            SystemNamed {
+                named,
+                asked: Arc::clone(asked),
+                tokens: Arc::default(),
+                held: None,
+            }
+        }
     }
 
     impl skwir_core::hints::HintProvider for SystemNamed {
@@ -6352,45 +6535,20 @@ mod tests {
             key: &str,
             value: &str,
             _: &Path,
-            _: &CancelToken,
+            cancel: &CancelToken,
         ) -> Option<Vec<PathBuf>> {
             self.asked.lock().push((key.to_owned(), value.to_owned()));
+            self.tokens.lock().push(cancel.clone());
+            if let Some(held) = &self.held {
+                let _ = held.recv();
+            }
             (key == skwir_core::hints::NAME).then(|| self.named.clone())
         }
     }
 
-    /// A search by name that no names index answers asks the system's
-    /// index for the longest part every match's name holds: what it names
-    /// is matched as any other file, one that does not match left out, and
-    /// the walk finds what it missed, each file once.
-    #[test]
-    fn a_search_by_name_considers_what_the_systems_index_names_then_walks() {
-        let tmp = home_tempdir();
-        let root = tmp.path().join(on_disk("it's \"bills\" é"));
-        std::fs::create_dir_all(root.join("below")).unwrap();
-        for name in [
-            "l'été invoice.pdf",
-            "below/an invoice é.pdf",
-            "invoice.txt",
-            "other.pdf",
-        ] {
-            std::fs::write(root.join(name), "x").unwrap();
-        }
-        let real = skwir_core::os_path::canonical(&root).unwrap();
-        let asked = Arc::default();
-        let hints = Arc::new(skwir_core::hints::Hints::default());
-        hints.register(
-            "test",
-            Arc::new(SystemNamed {
-                // Not the one below: the walk finds it.
-                named: ["l'été invoice.pdf", "invoice.txt", "other.pdf"]
-                    .iter()
-                    .map(|name| real.join(name))
-                    .collect(),
-                asked: Arc::clone(&asked),
-            }),
-        );
-        let (open, _) = open_hinted(&root, "name:*invoice*.pdf", Arc::default(), hints);
+    /// The names a search sends until it is complete, as many times as
+    /// each is sent.
+    fn names_found(open: &QueryLocation) -> Vec<String> {
         let deadline = Instant::now() + Duration::from_secs(10);
         let mut found = Vec::new();
         loop {
@@ -6408,11 +6566,145 @@ mod tests {
             }
         }
         found.sort();
-        assert_eq!(found, ["an invoice é.pdf", "l'été invoice.pdf"]);
-        assert_eq!(
-            *asked.lock(),
-            [(skwir_core::hints::NAME.to_owned(), "invoice".to_owned())]
+        found
+    }
+
+    /// A search by name that no names index answers asks the system's
+    /// index, beside the walk, for the longest part every match's name
+    /// holds: what it names is matched as any other file, one that does not
+    /// match left out, and the walk finds what it missed, each file once.
+    /// The walk may end before the index is asked: then it is not.
+    #[test]
+    fn a_search_by_name_considers_what_the_systems_index_names_beside_the_walk() {
+        let tmp = home_tempdir();
+        let root = tmp.path().join(on_disk("it's \"bills\" é"));
+        std::fs::create_dir_all(root.join("below")).unwrap();
+        for name in [
+            "l'été invoice.pdf",
+            "below/an invoice é.pdf",
+            "invoice.txt",
+            "other.pdf",
+        ] {
+            std::fs::write(root.join(name), "x").unwrap();
+        }
+        let real = skwir_core::os_path::canonical(&root).unwrap();
+        let asked = Arc::default();
+        let hints = Arc::new(skwir_core::hints::Hints::default());
+        hints.register(
+            "test",
+            Arc::new(SystemNamed::new(
+                // Not the one below: the walk finds it.
+                ["l'été invoice.pdf", "invoice.txt", "other.pdf"]
+                    .iter()
+                    .map(|name| real.join(name))
+                    .collect(),
+                &asked,
+            )),
         );
+        let expr = "name:*invoice*.pdf";
+        assert_eq!(
+            lang::parse(expr).unwrap().hinted_name().as_deref(),
+            Some("invoice")
+        );
+        let (open, _) = open_hinted(&root, expr, Arc::default(), hints);
+        assert_eq!(
+            names_found(&open),
+            ["an invoice é.pdf", "l'été invoice.pdf"]
+        );
+        let asked = asked.lock().clone();
+        assert!(
+            asked.is_empty()
+                || asked == [(skwir_core::hints::NAME.to_owned(), "invoice".to_owned())],
+            "{asked:?}"
+        );
+    }
+
+    /// The system's index that never answers (its service hung) holds no
+    /// search: the walk finds every match and the search completes, and
+    /// the index, where it was asked, is given up on as the walk ends.
+    #[test]
+    fn a_system_index_that_does_not_answer_holds_no_search() {
+        let tmp = home_tempdir();
+        let root = tmp.path().join(on_disk("it's \"held\" é"));
+        std::fs::create_dir_all(root.join("below")).unwrap();
+        for name in ["l'été invoice.pdf", "below/an invoice é.pdf", "other.pdf"] {
+            std::fs::write(root.join(name), "x").unwrap();
+        }
+        let real = skwir_core::os_path::canonical(&root).unwrap();
+        let asked = Arc::default();
+        let (release, held) = crossbeam_channel::unbounded();
+        let mut named = SystemNamed::new(vec![real.join("l'été invoice.pdf")], &asked);
+        named.held = Some(held);
+        let tokens = Arc::clone(&named.tokens);
+        let hints = Arc::new(skwir_core::hints::Hints::default());
+        hints.register("test", Arc::new(named));
+        let (open, _) = open_hinted(&root, "name:*invoice*.pdf", Arc::default(), hints);
+        assert_eq!(
+            names_found(&open),
+            ["an invoice é.pdf", "l'été invoice.pdf"]
+        );
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !tokens.lock().iter().all(CancelToken::is_cancelled) {
+            assert!(Instant::now() < deadline, "the index is given up on");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        drop(release);
+    }
+
+    /// What the system's index names while the walk runs is sent once,
+    /// whichever reached it first: it names every match of a tree the walk
+    /// is still in once its first matches are sent.
+    #[test]
+    fn what_the_systems_index_names_while_the_walk_runs_is_sent_once() {
+        let tmp = home_tempdir();
+        let root = tmp.path().join(on_disk("it's \"both\" é"));
+        let mut expected = Vec::new();
+        let mut named = Vec::new();
+        for folder in 0..40 {
+            let dir = root.join(format!("d{folder}"));
+            std::fs::create_dir_all(&dir).unwrap();
+            for file in 0..50 {
+                let name = format!("l'été invoice {folder}-{file}.pdf");
+                std::fs::write(dir.join(&name), "x").unwrap();
+                std::fs::write(dir.join(format!("other {folder}-{file}.pdf")), "x").unwrap();
+                named.push(dir.join(&name));
+                expected.push(name);
+            }
+        }
+        expected.sort();
+        let real = skwir_core::os_path::canonical(&root).unwrap();
+        let named = named
+            .iter()
+            .map(|path| real.join(path.strip_prefix(&root).unwrap()))
+            .collect();
+        let asked = Arc::default();
+        let (release, held) = crossbeam_channel::unbounded();
+        let mut system = SystemNamed::new(named, &asked);
+        system.held = Some(held);
+        let hints = Arc::new(skwir_core::hints::Hints::default());
+        hints.register("test", Arc::new(system));
+        let (open, _) = open_hinted(&root, "name:*invoice*.pdf", Arc::default(), hints);
+        // Let it answer once the walk sent its first matches.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut found = Vec::new();
+        loop {
+            match open
+                .rx
+                .recv_deadline(deadline)
+                .expect("the search completes")
+            {
+                ListingEvent::Added(batch) => {
+                    found.extend(batch.iter().map(|e| e.name.to_string_lossy().into_owned()));
+                    let _ = release.send(());
+                }
+                ListingEvent::Complete => break,
+                ListingEvent::Error(e) => panic!("{e}"),
+                _ => {}
+            }
+        }
+        found.sort();
+        assert_eq!(found.len(), expected.len(), "each once");
+        assert_eq!(found, expected);
     }
 
     /// A stand-in index of meaning ranking `ranked` (real paths) for any
