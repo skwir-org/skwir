@@ -1677,9 +1677,10 @@ pub trait PlatformTextSystem: Send + Sync {
     /// Makes the fonts drawing `characters` ready to be found, on the
     /// calling thread, which may be any: where the platform ranks the
     /// system's fonts for each language a character is asked in (Linux's
-    /// fontconfig index), the languages of these are ranked now, so that a
-    /// window laying out a line holding them sorts none. Cheap where they
-    /// are ranked already. Elsewhere, nothing: a Mac's and Windows' systems
+    /// fontconfig index), those no font read draws have their languages
+    /// ranked and the files drawing them read now, so that a window laying
+    /// out a line holding them sorts and reads none. Cheap for characters
+    /// looked at before. Elsewhere, nothing: a Mac's and Windows' systems
     /// find a character's font themselves.
     fn prepare_characters(&self, _characters: &[char]) {}
     /// Get all available font names.

@@ -64,6 +64,9 @@ struct Indexed {
     lists: bool,
     families: HashSet<String>,
     characters: HashSet<char>,
+    /// Characters prepared (`prepare_characters`) that a face read draws:
+    /// not looked for again.
+    drawn: HashSet<char>,
     files: HashSet<PathBuf>,
 }
 
@@ -273,6 +276,7 @@ impl CosmicTextSystem {
             lists: false,
             families: HashSet::default(),
             characters: HashSet::default(),
+            drawn: HashSet::default(),
             files: HashSet::default(),
         };
         Self::with_font_system(font_system, system_font_fallback, Some(indexed))
@@ -348,6 +352,25 @@ fn every_font() -> cosmic_text::fontdb::Database {
     every
 }
 
+/// Those of `characters` no face of `db` has a glyph for: what a line
+/// holding them would miss, as its fallbacks end with every face read.
+fn undrawn_by(db: &cosmic_text::fontdb::Database, characters: &[char]) -> Vec<char> {
+    let mut undrawn = characters.to_vec();
+    for face in db.faces() {
+        if undrawn.is_empty() {
+            break;
+        }
+        db.with_face_data(face.id, |data, index| {
+            let Some(font) = swash::FontRef::from_index(data, index as usize) else {
+                return;
+            };
+            let charmap = font.charmap();
+            undrawn.retain(|&character| charmap.map(character) == 0);
+        });
+    }
+    undrawn
+}
+
 impl PlatformTextSystem for CosmicTextSystem {
     fn add_fonts(&self, fonts: Vec<Cow<'static, [u8]>>) -> Result<()> {
         self.0.write().add_fonts(fonts)
@@ -383,14 +406,90 @@ impl PlatformTextSystem for CosmicTextSystem {
         if characters.is_empty() || !self.indexing() {
             return;
         }
-        let (index, language) = {
+        // What the first line holding them would do on the window's thread
+        // (`read_covering`), done here, and no more: the characters no face
+        // read draws, not asked before, have the fonts of their languages
+        // ranked and the files drawing them read. Each character is looked
+        // at once; the text system is held only to look and to add.
+        let (index, language, looked, undrawn) = {
             let state = self.0.read();
             let Some(indexed) = &state.indexed else {
                 return;
             };
-            (indexed.index.clone(), state.font_system.locale().to_owned())
+            let looked = characters
+                .iter()
+                .copied()
+                .filter(|character| {
+                    !indexed.characters.contains(character) && !indexed.drawn.contains(character)
+                })
+                .unique()
+                .collect_vec();
+            if looked.is_empty() {
+                return;
+            }
+            let undrawn = undrawn_by(state.font_system.db(), &looked);
+            let index = indexed.index.clone();
+            (
+                index,
+                state.font_system.locale().to_owned(),
+                looked,
+                undrawn,
+            )
         };
-        index.prepare(characters, &language);
+        let files = if undrawn.is_empty() {
+            Vec::new()
+        } else {
+            // Ranked with no lock of the text system held, under the
+            // index's own: a window asking in a language waits for its sort.
+            index.prepare(&undrawn, &language);
+            index.covering(&undrawn, &language)
+        };
+        let unread = {
+            let state = self.0.read();
+            let Some(indexed) = &state.indexed else {
+                return;
+            };
+            files
+                .into_iter()
+                .filter(|file| !indexed.files.contains(file))
+                .collect_vec()
+        };
+        // Read as `every_font` reads, no lock held; their faces added below.
+        let mut read = cosmic_text::fontdb::Database::new();
+        for file in &unread {
+            if let Err(error) = read.load_font_file(file) {
+                log::warn!("failed to read the font {}: {error}", file.display());
+            }
+        }
+        let mut state = self.0.write();
+        let state = &mut *state;
+        let Some(indexed) = &mut state.indexed else {
+            return;
+        };
+        let undrawn: HashSet<char> = undrawn.into_iter().collect();
+        indexed.drawn.extend(
+            looked
+                .into_iter()
+                .filter(|character| !undrawn.contains(character)),
+        );
+        indexed.characters.extend(undrawn);
+        let fresh: HashSet<PathBuf> = unread
+            .into_iter()
+            .filter(|file| indexed.files.insert(file.clone()))
+            .collect();
+        if fresh.is_empty() {
+            return;
+        }
+        // `db_mut` forgets the faces matched for each set of attributes.
+        let db = state.font_system.db_mut();
+        for face in read.faces() {
+            let cosmic_text::fontdb::Source::File(path) = &face.source else {
+                continue;
+            };
+            if fresh.contains(path) {
+                db.push_face_info(face.clone());
+            }
+        }
     }
 
     fn all_font_names(&self) -> Vec<String> {
@@ -1878,29 +1977,69 @@ mod tests {
     }
 
     /// Characters prepared from another thread (a folder's names, on the
-    /// worker listing it) are handed to the index with the language the
-    /// text system asks in; nothing is asked for none, nor without an
-    /// index.
+    /// worker listing it) are those a line holding them would ask the index
+    /// for, no face read drawing them: handed to it with the language the
+    /// text system asks in, and the files drawing them read there. A line
+    /// holding them then asks nothing and finds their glyphs, shaped once.
+    /// Nothing is asked for none, for a character a face read draws, for
+    /// one prepared before, nor without an index.
     #[test]
-    fn characters_prepared_are_asked_of_the_index_in_its_language() {
+    fn characters_prepared_are_those_no_font_read_draws() -> Result<()> {
         let listed = Arc::new(Listed::new(
             "prepared",
-            &[("lilex.ttf", LILEX)],
-            vec![("Lilex", "lilex.ttf")],
-            vec![],
+            &[("plex.ttf", IBM_PLEX), ("lilex.ttf", LILEX)],
+            vec![("IBM Plex Sans", "plex.ttf"), ("Lilex", "lilex.ttf")],
+            vec![('\u{2500}', "lilex.ttf")],
         ));
-        let platform = Arc::new(CosmicTextSystem::with_index("Lilex", listed.clone()));
+        let platform = Arc::new(CosmicTextSystem::with_index(
+            "IBM Plex Sans",
+            listed.clone(),
+        ));
         platform.set_language("ja");
+        let plex = platform.font_id(&gpui::font("IBM Plex Sans"))?;
+        let read = || platform.0.read().font_system.db().len();
+        assert_eq!(read(), 1);
+        // An accent Plex draws, a box Lilex draws, a character none draws.
         let prepared = platform.clone();
-        std::thread::spawn(move || prepared.prepare_characters(&['\u{3042}', '\u{2500}']))
-            .join()
-            .unwrap();
-        platform.prepare_characters(&[]);
-        assert_eq!(
-            listed.asked(),
-            ["asks in ja", "prepare \u{3042}\u{2500} in ja"]
+        std::thread::spawn(move || {
+            prepared.prepare_characters(&['\u{e9}', '\u{2500}', '\u{10fffd}', '\u{2500}']);
+        })
+        .join()
+        .unwrap();
+        let asked = [
+            "asks in ja",
+            "family IBM Plex Sans",
+            "prepare \u{2500}\u{10fffd} in ja",
+            "covering \u{2500}\u{10fffd}",
+        ];
+        assert_eq!(listed.asked(), asked);
+        assert_eq!(read(), 2, "Lilex read where they were prepared");
+
+        let text = "\u{e9}\u{2500}\u{10fffd}";
+        let line = platform.layout_line(
+            text,
+            gpui::px(16.),
+            &[FontRun {
+                len: text.len(),
+                font_id: plex,
+                position: Default::default(),
+            }],
         );
+        assert_eq!(listed.asked(), asked, "the line asks nothing");
+        let glyphs = line
+            .runs
+            .iter()
+            .flat_map(|run| run.glyphs.iter().map(move |glyph| (run.font_id, glyph)))
+            .collect_vec();
+        assert_eq!(glyphs.len(), 3);
+        assert!(glyphs[0].1.id.0 != 0 && glyphs[1].1.id.0 != 0, "drawn");
+        assert_ne!(glyphs[1].0, plex, "the box in the font read for it");
+
+        platform.prepare_characters(&['\u{2500}', '\u{e9}', '\u{10fffd}', 'z']);
+        platform.prepare_characters(&[]);
+        assert_eq!(listed.asked(), asked, "nothing asked again");
         CosmicTextSystem::new_without_system_fonts("Lilex").prepare_characters(&['\u{3042}']);
+        Ok(())
     }
 
     /// An index that lists no font (fontconfig's configuration loaded none,

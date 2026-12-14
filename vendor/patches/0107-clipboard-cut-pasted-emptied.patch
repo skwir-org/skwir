@@ -23,7 +23,7 @@ index 6597346..f1f1c85 100644
          self.platform.clipboard_files_moved(files)
      }
 diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
-index 1fb6e14..2b672d0 100644
+index bcf4f67..da6f2fc 100644
 --- a/crates/gpui/src/platform.rs
 +++ b/crates/gpui/src/platform.rs
 @@ -631,10 +631,14 @@ pub trait Platform: 'static {
