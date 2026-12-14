@@ -360,14 +360,16 @@ mod tests {
 
     /// An item shows the key that wins among its command's (a key the
     /// user binds over the shell's), and runs where that key would run it,
-    /// GPUI reading the keymap: in the files; never in the terminal, which
-    /// keeps the window's keys, nor where its condition does not hold.
+    /// GPUI reading the keymap: in the files; in the terminal too where it
+    /// is a chord with Cmd, which no terminal program reads (a Mac's ⌘W,
+    /// ⌘Q), never one it keeps (Ctrl's); nowhere its condition does not
+    /// hold.
     #[test]
     fn an_item_shows_the_winning_key_and_runs_where_it_would() {
         let (_tmp, app) = app();
         let user = [UserBinding {
             id: "mine".into(),
-            keys: "secondary-alt-w".into(),
+            keys: "cmd-alt-w".into(),
             command: Some(Invocation::with_args(
                 "ui.close_window",
                 &serde_json::json!({}),
@@ -384,10 +386,7 @@ mod tests {
                 .clone()
         };
         let close = item("ui.close_window");
-        assert_eq!(
-            close.keys, "secondary-alt-w",
-            "the user's, the latest layer"
-        );
+        assert_eq!(close.keys, "cmd-alt-w", "the user's, the latest layer");
         let mut keymap = gpui::Keymap::new(crate::keymap::gpui_bindings(&bound));
         keymap.add_bindings(keys_shown(&bar));
         let context = |names: &[&str]| -> gpui::KeyContext {
@@ -404,7 +403,24 @@ mod tests {
             crate::keymap::menu_runs(&keymap, &command(item), stack).map(|run| run.name)
         };
         assert_eq!(runs(&close, &in_files).as_deref(), Some("ui.close_window"));
-        assert_eq!(runs(&close, &in_terminal), None, "the terminal keeps it");
+        assert_eq!(
+            runs(&close, &in_terminal).as_deref(),
+            Some("ui.close_window"),
+            "Cmd's chord the terminal never reads"
+        );
+        let with_ctrl = Item {
+            keys: "ctrl-shift-w".into(),
+            ..close.clone()
+        };
+        let shells = crate::keymap::bindings(&app, &[]);
+        let ctrl_keymap = gpui::Keymap::new(crate::keymap::gpui_bindings(&shells));
+        let runs_ctrl = |stack: &[gpui::KeyContext]| {
+            crate::keymap::menu_runs(&ctrl_keymap, &command(&with_ctrl), stack).map(|run| run.name)
+        };
+        if cfg!(not(target_os = "macos")) {
+            assert_eq!(runs_ctrl(&in_files).as_deref(), Some("ui.close_window"));
+        }
+        assert_eq!(runs_ctrl(&in_terminal), None, "the terminal keeps Ctrl's");
         // A folder made where a folder is shown, not in a search.
         let mkdir = item("ui.mkdir_prompt");
         let in_a_folder = [root.clone(), context(&[crate::keymap::PANE, "folder"])];

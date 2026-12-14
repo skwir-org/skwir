@@ -166,8 +166,23 @@ pub const TERMINAL: &str = "Terminal";
 /// programs while the terminal has the keyboard (Tab completes, Ctrl+L
 /// clears, F-keys drive a file manager). `install` shadows them: every
 /// binding that names no place (`names_no_place`), one the root's flags
-/// make run included (`planning`).
+/// make run included (`planning`), but a chord with Cmd (a Mac's ⌘W, ⌘Q,
+/// ⌘T; the Super key elsewhere), which no terminal program reads
+/// (`terminal::key_of`): it stays the window's, as in Terminal.app, by key
+/// and from a Mac's menu bar ([`reaches_the_terminal`]).
 const TERMINAL_PASSTHROUGH: [&str; 2] = ["ui.terminal", "ui.palette"];
+
+/// Whether `keys`, bound to the window, are the terminal's while it has the
+/// keyboard ([`TERMINAL_PASSTHROUGH`]): all but those that close it or
+/// open the palette, and a chord with Cmd, which the terminal never reads.
+fn reaches_the_terminal(keys: &str, command: &str) -> bool {
+    let with_cmd = keys
+        .split_whitespace()
+        .next()
+        .and_then(|first| parse_keystroke(first).ok())
+        .is_some_and(|stroke| stroke.modifiers.platform);
+    !with_cmd && !TERMINAL_PASSTHROUGH.contains(&command)
+}
 pub const BULK: &str = "BulkRename";
 /// The case of the bulk rename, its values side by side or a dropdown:
 /// the arrows step it (`renamebulk::case_control`).
@@ -3485,7 +3500,7 @@ pub(crate) fn gpui_bindings(bound: &[Bound]) -> Vec<KeyBinding> {
                 && binding
                     .command
                     .as_ref()
-                    .is_some_and(|(name, _)| !TERMINAL_PASSTHROUGH.contains(&name.as_str()))
+                    .is_some_and(|(name, _)| reaches_the_terminal(&binding.keys, name))
         })
         .filter_map(|binding| self::binding(&binding.keys, gpui::NoAction, Some(TERMINAL)))
         .collect();
