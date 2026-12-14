@@ -19,10 +19,11 @@
 //! (`keymap::moves_or_types`: an arrow, Space, a letter, Ctrl+arrows) is
 //! no item's, nor one bound only while the window is in a mode of its own
 //! (a plan worked out, another program's dialog, a name typed, a sweep):
-//! those are that mode's. An item runs its command where
-//! its key would (`keymap::MenuCommand`): the system offers the menu the
-//! keys the window lets go, which must not run there what the keymap
-//! keeps from them (the terminal's, a condition that does not hold).
+//! those are that mode's. An item clicked runs its command in the
+//! window; chosen by its key, only where that key would
+//! (`keymap::run_from_the_menu`): the system offers the menu the keys the
+//! window lets go, which must not run there what the keymap keeps from
+//! them (the terminal's, a condition that does not hold).
 
 use skwir_core::App;
 use skwir_core::command::Topic;

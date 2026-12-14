@@ -32,8 +32,8 @@ use objc2::{
 use objc2_app_kit::{
     NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSAppearanceNameVibrantDark,
     NSAppearanceNameVibrantLight, NSApplication, NSApplicationActivationPolicy,
-    NSControlStateValueOn, NSCursor, NSDocumentController, NSEventModifierFlags, NSMenu,
-    NSMenuItem, NSModalResponse, NSModalResponseOK, NSOpenPanel, NSSavePanel, NSScroller,
+    NSControlStateValueOn, NSCursor, NSDocumentController, NSEventModifierFlags, NSEventType,
+    NSMenu, NSMenuItem, NSModalResponse, NSModalResponseOK, NSOpenPanel, NSSavePanel, NSScroller,
     NSScrollerStyle, NSWorkspace, NSWorkspaceDidWakeNotification, NSWorkspaceWillSleepNotification,
 };
 use objc2_foundation::{
@@ -199,6 +199,8 @@ pub(crate) struct MacPlatformState {
     validate_menu_command: Option<Box<dyn FnMut(&dyn Action) -> bool>>,
     will_open_menu: Option<Box<dyn FnMut()>>,
     menu_actions: Vec<Box<dyn Action>>,
+    /// Whether the menu action being run was chosen by its key equivalent.
+    menu_by_key: bool,
     open_urls: Option<Box<dyn FnMut(Vec<String>)>>,
     finish_launching: Option<Box<dyn FnOnce()>>,
     dock_menu: Option<Retained<NSMenu>>,
@@ -288,6 +290,7 @@ impl MacPlatform {
             validate_menu_command: None,
             will_open_menu: None,
             menu_actions: Default::default(),
+            menu_by_key: false,
             open_urls: None,
             finish_launching: None,
             dock_menu: None,
@@ -1101,6 +1104,10 @@ impl Platform for MacPlatform {
         self.0.lock().menu_command = Some(callback);
     }
 
+    fn menu_action_by_key(&self) -> bool {
+        self.0.lock().menu_by_key
+    }
+
     fn on_will_open_app_menu(&self, callback: Box<dyn FnMut()>) {
         self.0.lock().will_open_menu = Some(callback);
     }
@@ -1677,10 +1684,43 @@ extern "C-unwind" fn handle_menu_item(this: &AnyObject, _: Sel, item: *mut AnyOb
             let index = tag as usize;
             if let Some(action) = lock.menu_actions.get(index) {
                 let action = action.boxed_clone();
+                lock.menu_by_key = chosen_by_key(item);
                 drop(lock);
                 callback(&*action);
+                platform.0.lock().menu_by_key = false;
             }
             platform.0.lock().menu_command.get_or_insert(callback);
+        }
+    }
+}
+
+/// Whether the menu item `item` runs because its key equivalent was
+/// pressed: the event handled is a key press of that key, not a click, nor
+/// the key that chose it in an open menu (Return, Space).
+fn chosen_by_key(item: *mut AnyObject) -> bool {
+    if item.is_null() {
+        return false;
+    }
+    // SAFETY: the application's current event and the menu item, each
+    // asked what it is, on the main thread the menu calls on.
+    unsafe {
+        let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+        let event: *mut AnyObject = msg_send![app, currentEvent];
+        if event.is_null() {
+            return false;
+        }
+        let kind: NSEventType = msg_send![event, type];
+        if kind != NSEventType::KeyDown {
+            return false;
+        }
+        let pressed: *mut NSString = msg_send![event, charactersIgnoringModifiers];
+        let equivalent: *mut NSString = msg_send![item, keyEquivalent];
+        match (pressed.as_ref(), equivalent.as_ref()) {
+            (Some(pressed), Some(equivalent)) => {
+                let equivalent = equivalent.to_string().to_lowercase();
+                !equivalent.is_empty() && pressed.to_string().to_lowercase() == equivalent
+            }
+            _ => false,
         }
     }
 }

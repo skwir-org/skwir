@@ -18,7 +18,8 @@ pub struct RunCommand {
 }
 
 /// What an item of a Mac's menu bar runs (`menu_bar`): its command, with
-/// its arguments, where the keys it shows would run it ([`menu_runs`]).
+/// its arguments, where the window is when clicked, and where the keys it
+/// shows would run it when they chose it ([`run_from_the_menu`]).
 /// Its keys are bound where no part of the window is ([`MENU_BAR`]), for
 /// the system to show beside the item.
 #[derive(Clone, Debug, PartialEq, Action)]
@@ -39,9 +40,8 @@ pub const MENU_BAR: &str = "MenuBar";
 /// deepest place, then the latest binding, its conditions read); `None`
 /// where they would run nothing or another command: a key the terminal
 /// keeps, `!restores` in the trash, nothing selected. The system offers
-/// the menu every key the window lets go: from the menu, it runs what the
-/// keymap runs, or nothing. A click on the item is read alike, the system
-/// not telling it apart.
+/// the menu every key the window lets go: chosen by its key, an item runs
+/// what the keymap runs, or nothing.
 pub fn menu_runs(
     keymap: &gpui::Keymap,
     item: &MenuCommand,
@@ -64,11 +64,19 @@ pub fn menu_runs(
         .then_some(run)
 }
 
-/// Run what a menu item asks, where the keyboard is, as [`menu_runs`]
-/// says.
+/// Run what a menu item asks: clicked, as any command of the window (in
+/// its pane, wherever the keyboard is); chosen by its key (gpui's 0106
+/// tells it), where the keyboard is, as [`menu_runs`] says.
 pub fn run_from_the_menu(item: &MenuCommand, window: &mut gpui::Window, cx: &mut gpui::App) {
-    let stack = window.context_stack();
-    let run = menu_runs(&cx.key_bindings().borrow(), item, &stack);
+    let run = if cx.menu_action_by_key() {
+        let stack = window.context_stack();
+        menu_runs(&cx.key_bindings().borrow(), item, &stack)
+    } else {
+        Some(RunCommand {
+            name: item.name.clone(),
+            args: item.args.clone(),
+        })
+    };
     if let Some(run) = run {
         window.dispatch_action(Box::new(run), cx);
     }

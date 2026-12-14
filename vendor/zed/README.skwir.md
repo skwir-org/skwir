@@ -144,6 +144,7 @@ carry: the script takes it from the Inter release Skwir's packages pin
 | `0103-clipboard-references-macos` | macOS: Finder's references to files on the pasteboard handed to the application as they are (`ClipboardFiles::references`), for it to follow in its own time; `gone` goes | — |
 | `0105-clipboard-own-files-macos` | macOS: the application's own paste takes the files it put on the pasteboard (and their text, and whether cut) from what it kept while the change count is its, reading no URL back; another process's paste of 100,000 timed (`paste_from_another`) | — |
 | `0104-fonts-read-as-needed-linux` | Linux: the system's fonts read as fontconfig's index names them, as they are needed (a family's files once it is asked for, a file for a character once a line holds it, the fonts ranked once a language, as Pango ranks them), not all as the text system is made | — |
+| `0106-menu-by-key-macos` | macOS: whether the menu action being run was chosen by its key equivalent (`App::menu_action_by_key`), a press of the item's key, not a click nor the key that chose it in an open menu; `false` elsewhere | — |
 
 The numbers are those of the gpui 0.2.2 series where a patch came from it.
 
@@ -2742,3 +2743,22 @@ URLs the program was asked for: whether a promise is slow or never
 answered there), and every path in one item, as the deprecated
 `NSFilenamesPboardType` holds them, written at once and promised whole
 (`declareTypes:owner:`), as a reader of URLs pastes them.
+
+### 0106: A menu item chosen by its key, macOS
+
+AppKit offers the menu bar every key a window lets go, and runs the item
+whose key equivalent it is as if it were clicked: the application cannot
+tell the two apart. Skwir runs an item chosen by its key only where that
+key would run its command (`keymap::menu_runs`), the keyboard maybe in a
+text field or the terminal, and an item clicked where the window is.
+
+- **Told** as the item runs (`handle_menu_item`): the application's
+  current event is a key press whose characters, without modifiers, are
+  the item's key equivalent (case ignored). A click, or Return choosing
+  it in an open menu, is not; a press another keyboard layout gives other
+  characters for is taken for a click, as before.
+- **Asked** by the action's handler while it runs, as the menu's callback
+  dispatches it (`App::menu_action_by_key`); `false` once it returned,
+  and on every other platform (`Platform::menu_action_by_key`'s default).
+
+Compiled only (clippy for `aarch64-apple-darwin`): no Mac here.

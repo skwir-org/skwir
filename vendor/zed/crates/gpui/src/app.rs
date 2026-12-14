@@ -3020,6 +3020,12 @@ impl App {
         self.platform.update_jump_list(menus, entries)
     }
 
+    /// Whether the menu action being run was chosen by its key equivalent,
+    /// not clicked or chosen in an open menu (macOS); `false` elsewhere.
+    pub fn menu_action_by_key(&self) -> bool {
+        self.platform.menu_action_by_key()
+    }
+
     /// Dispatch an action to the currently active window or global action handler
     /// See [`crate::Action`] for more information on how actions work
     pub fn dispatch_action(&mut self, action: &dyn Action) {

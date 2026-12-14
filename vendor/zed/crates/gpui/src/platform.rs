@@ -516,6 +516,13 @@ pub trait Platform: 'static {
     fn on_app_menu_action(&self, callback: Box<dyn FnMut(&dyn Action)>);
     fn on_will_open_app_menu(&self, callback: Box<dyn FnMut()>);
     fn on_validate_app_menu_command(&self, callback: Box<dyn FnMut(&dyn Action) -> bool>);
+    /// Whether the menu action being run was chosen by its key equivalent,
+    /// rather than clicked or chosen in an open menu: on macOS the system
+    /// offers the menu bar the keys a window lets go. `false` elsewhere,
+    /// and outside a menu action.
+    fn menu_action_by_key(&self) -> bool {
+        false
+    }
 
     fn thermal_state(&self) -> ThermalState;
     fn on_thermal_state_change(&self, callback: Box<dyn FnMut()>);
