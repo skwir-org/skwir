@@ -1872,6 +1872,54 @@ for good (built the same evening). Left:
   this machine is told by its stat's device on Linux alone
   (`reach::holding_name`): on a Mac and Windows, by its text.
 
+**The review of 2026-12-14** (the night's, of 091ddcd0..d9eca1a5 and
+the fixes, each looked at again and fixed; STATUS-LOG). Fonts are
+ranked once a language (gpui 0104, the platform's reader alike), a
+Chinese character asked in the reader's Han language; the clipboard's
+files are settled in every window; one trash rule for a plan, its
+check, a Replace and an undo (ADR-083 amended); a folder shown is
+followed only where it is, off Linux; the system's bookmarks and
+folder names are read apart, never waited for; Windows Search and
+Spotlight are asked beside the walk; a Mac's menu bar runs an item
+clicked in the window and one keyed where its key runs (gpui 0106).
+The user's calls are in that morning's notes, none built: Windows'
+optimized move (Skwir deletes nothing when another program pastes its
+cut and says "move"), another program's cut cleared once moved, which
+drives are written through, a folder moved into a trash, Windows'
+bookmarks under `XDG_CONFIG_HOME`, the notice of what the move at start
+left, a Mac's menu items enabled by state, Finder's records after
+Finder rewrites `.DS_Store`, PowerShell's location (OSC 9;9), the
+AppImage's own fontconfig, fontconfig's configuration parsed on the
+window's thread (+15 ms at start), a Mac's folder on a drive whose
+parent moves, the folder names' second at a cold start, the words of
+a bookmark Finder keeps, a sort of the fonts for each new script on
+the window's thread. Left:
+- A paste answered while an earlier paste's question is open: the
+  program that cut the files is not told they moved, and keeps its cut.
+- At the first scan a user folder missing shows until the worker drops
+  it; Windows' known folders are first read on the window's thread at
+  start (`SHGetKnownFolderPath`, without its check that each is there),
+  then kept.
+- A file the system's index names that does not match is stated
+  again by the walk; the tag hint is still asked before it, Spotlight
+  given 2 s.
+- hyper-util's `client-proxy-system` is still built on Windows, which
+  reads its proxy itself: leaving it to a Mac changes Cargo.lock.
+Not tried, compiled only or run only where said:
+- A Mac: everything of it (the menu bar and 0106, Finder's references
+  and favorites, the access lists, the volume written out whole, the
+  compressed copy, the folder followed above), compiled only, skwir-ui
+  and the binary included (`--features skwir/bundled-sqlite`, which
+  check-cross leaves out); the new tests run on GitHub's Mac runner
+  once pushed.
+- Windows: Quick Access (pin, unpin, IsPinned, the hung read), Windows
+  Search and its cancel, the console host, the power request (`powercfg
+  /requests`), shares connected and their case, the overflow of the
+  folder holding one shown, all under Wine only where Wine answers
+  (none of these), else by reading.
+- Chinese characters for a Korean reader with fonts split by region
+  (Source Han Sans KR and JP apart, Nanum): none such here.
+
 **The review of 2026-12-12** (the night's, of 99483ea0^..7b30efee and
 the fixes, each looked at again and fixed; STATUS-LOG). The user's
 calls, answered on its morning, are built (3cb3a53d..364dd0dc,
@@ -3117,15 +3165,15 @@ AppImageUpdate and Gear Lever through `skwir.org/latest/` (the update
 information and the zsync file were checked by the AppImage's check
 against an image of a stand-in, not by an updater); a check's notice
 seen in a window (What's new, the same toast, was); the connection's
-cost on Windows and `isExpensive` on macOS, not read (the check runs
-there); a release's copy older than 0.6 never checks. From the review
-of 2026-11-20: the client honours no proxy (hyper-util's `client-proxy`
-and `client-proxy-system` would add `ipnet`, `windows-registry` and
-`system-configuration`, and still not read GNOME's or KDE's settings),
-so behind a network that lets requests out only through one a copy is
-never told; two copies on one state file merge what they keep, but
-without a lock on the file a write by the other between a read and a
-save is lost to that save; an update through GNOME Software or Discover
+cost on Windows and a Mac's expensive path, read since 2026-12-12
+(compiled only); a release's copy older than 0.6 never checks. The
+proxy the user set is honoured since 2026-12-12 (Windows' settings read
+whole 2026-12-14, PORTING's Proxies rows): no configuration script
+(PAC) nor one the network offers (WPAD) on a Mac or Windows, nor a
+Mac's exceptions or SOCKS proxy. From the review of 2026-11-20: two
+copies on one state file merge what they keep, but without a lock on
+the file a write by the other between a read and a save is lost to
+that save; an update through GNOME Software or Discover
 tried on Fedora (each `.rpm` is signed since 2026-11-20, the user's
 choice, for PackageKit, which takes only what a key it trusts signed:
 read in its sources, not tried), and the first Fedora build `try.sh`

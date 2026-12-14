@@ -31724,3 +31724,122 @@ runs found, repeated on both: a folder moved then removed at once, 50
 times of 50, and a group of plugins switched off, 10 times of 10 (the
 fixes 58bb7f6f and 6f8719c5); gpui's pasteboard on the Mac and clipboard
 on Windows; the Linux packages; a Mac's reveals.
+
+## 2026-12-14 (night): the review since 091ddcd0, fixed, and its fixes looked at again
+
+Six reviewers read 091ddcd0..d9eca1a5 (74 commits), an area each: the
+clipboard and drags, fonts read as needed (gpui 0104), remote folders
+and their lanes, folders shown that move, a Mac's Trash, Finder and
+places, and the platform rows built for Windows and macOS. They found
+about sixty problems: one High, about 25 Medium, the rest Low. Six
+fixers, one an area, fixed what was real, with a test that fails on the
+code before it where one could be written. Five fresh reviewers then
+read those fixes (one High, five Medium, the rest Low), and the same
+fixers fixed what they found. 74 commits, c837477f..d310382a, and this
+entry's; none pushed. The calls left for the user, and what was not
+tried, are in PLAN ("The review of 2026-12-14").
+
+- **Fonts** (b68d9dd0, 169a5d21, 898946e1, 6a9fc968, badb9187; gpui
+  0104): the High. A character no font read draws was ranked by
+  fontconfig once a character, 13–25 ms each on the window's thread; it
+  is now ranked once a language (Pango's way: the character's script,
+  sampled by a language that writes it), 15–60 ms once, then 0.005–0.015
+  ms a character. A first visit to 4,800 characters no font read draws,
+  in the release build: 3.95–4.99 s of the window's thread before 0104,
+  0.23–0.30 s now (the 15–25 s first reported was the debug build's).
+  One fontconfig configuration is shared by gpui and the platform's
+  reader, the families listed outside the text system's lock and, since
+  the second look, outside the index's too. The second look found
+  Chinese characters on a Korean desktop asked in no language, which
+  undid 0074's Korean forms: a Chinese character or Bopomofo is asked in
+  the first of the reader's languages that reads them (ja, ko, zh, yue),
+  as `han_key` does. Windows and a Mac offer the fonts Skwir carries
+  (Inter, JetBrains Mono) where the system does not list them.
+- **The clipboard and drags** (96482d75, 067fcbfd, 0071c009, aa79dc81,
+  3100735b, a293b2ad, b1a2f1d5, 1be4284d, 4d31a3f2; gpui patches 0099,
+  0100, 0102, 0103, 0105): the clipboard's files are settled in every
+  window (one holder, app-wide). A cut is told moved only where its
+  paste took the files away; what a dismissed paste planned goes with
+  the next paste's answer. A text paste of the window's own files is
+  answered by their text. Windows' clipboard is flushed as the loop
+  ends, so copied files outlive the window. A Mac reads a folder's URL
+  without its slash, keeps Finder's references' names as on disk, and
+  its terminal pastes their paths. The drag-out test runs on GitHub's
+  Windows runner.
+- **Why the screen is kept on** (130b72d8, 4eb004bc, 86ff31f0, 0c37a975;
+  gpui 0023): the caller says why (`set_idle_inhibited(Some(reason))`,
+  "Showing a film or a slideshow", drafted in every language), said once
+  rather than at each wake. Windows says it through a display power
+  request (`powercfg /requests`) and a Mac through its activity;
+  Wayland's inhibitor and X's screen saver take none.
+- **Remote folders** (11f90297, b385eecc, d76a2d82, 1c8abe5a, 63338505,
+  f48a71ea, 6489545b, 0dce3810, c09e99b1, 53eae488, 20e35456, ede2b2a3,
+  ad7e9cb4, 10ce1bf4, 8f79a5b3, f19668e9, a3c4ad51, d5203b3a, 889f2244):
+  one trash rule for the plan, its check, a Replace's putting aside and
+  a copy's undo (`Met::holding_name`, ADR-083 amended): a link inside a
+  remote leading back to this machine is trashed here on Linux, deleted
+  after asking elsewhere; a mount point's step is the check's "eject
+  it". Work says what it reads (`Reads::content`,
+  `Entry::content_file`), never a link's own identity. Windows names a
+  share in one case, tells it from memory, its connections read on a
+  thread of their own, the newest read kept. A Mac writes a removable
+  volume out whole at a copy's end (`fsync_volume_np`, then
+  `F_FULLFSYNC`) and copies a compressed file whole. rclone's copies are
+  known by their mount, its remote control asked once.
+- **Folders shown that move** (b695f36b, 76bb13b4, fc7d5a44, 78fc7d1d,
+  04bd3255, ed0ce7de, b39d5d7f, eb0da805, 1f311a66): off Linux a folder
+  is followed only where it is, never into a folder Windows holds for a
+  deletion (`DeletePending`, or a path under the volume's `$Extend`), in
+  at most four rounds, its lock let go of before the folder above is
+  read. Windows tells the watch of the folder holding the shown one
+  apart (notify's per-watch data), and an overflow there asks where the
+  shown folder is. Where it cannot be told or watched, it is asked again
+  after 1, 5 and 30 s. A Mac follows a folder above it moved only for a
+  folder it holds open (views.md). The full workflow's race step repeats
+  both racy tests whatever the first found.
+- **Places, Finder, folder names** (f4477ca8, a2979a33, 5f3a15f7,
+  10a88b03, 199dbd5c, df4486c8, 6ff6402c, ef4dfa8d, 6e6a6a16, 3e0af059,
+  e24a4668, eb9c6291, 16408f80, 03fa94cc): the system's bookmarks (Quick
+  Access, Finder's favorites) are read on a thread of their own, never
+  waited for; a read that hangs is let go of after 10 s (doubling to an
+  hour while reads keep hanging) and read anew; a pin or an unpin past
+  five seconds says Quick Access has not answered yet. A place is shown
+  once; Undo of a removal restores what it took (the file's record, the
+  pin, or both). The places' scan looks at no user folder on the
+  window's thread. The system's folder names hold the start one second
+  at most. A headless test's app asks no system's list. ADR-165 says how
+  long Finder's records of a deleted item stay out.
+- **The platform rows** (02a78623, bb772991, b5843c12, 52decaf1,
+  be8506a9, efbede88, e9764b0e, 2f064e59, 19b643fa, b2db8742, e25b2717,
+  ab5cb207, d310382a; gpui 0106): a search asks Windows Search or
+  Spotlight beside its walk, never before it, and only where a provider
+  answers names; Windows Search's command is cancelled with the search,
+  its objects let go of inside their apartment. A PowerShell path
+  holding U+201E is quoted. A shortcut's ignored link information is
+  read as nothing. Windows' proxy settings are read whole (both forms of
+  `ProxyServer`, `ProxyOverride`; ADR-142). A Mac's access list says
+  what passes rights down. Windows' terminal names its default shell and
+  counts as running only what is on the shell's console, a console not
+  yet known counted as not known. A Mac's menu bar names, chooses and
+  runs its items as the keymap does; the second look found ⌘Q, ⌘W, ⌘T
+  and Settings dead while the terminal had the keyboard: the terminal
+  never takes a ⌘ chord, so it leaves them to the window, and an item
+  clicked runs in the window as before, one chosen by its key only where
+  that key runs (0106 tells them apart).
+
+Checked: `just lint-all` (04:25–04:30: formatting, the words, clippy for
+the workspace, Windows and macOS, the media worker) and the macOS clippy
+of skwir-ui and the binary (`--features skwir/bundled-sqlite`, which
+check-cross leaves out); `just test`, 5,421 passed (04:31–04:50); under
+Wine, the tests of core, platform, ui, places, query, shell, remote,
+terminal, folder-icons, tags and shelf (3,028 passed, one flaky:
+`plugin_groups not_asked_of_one_who_chose`, passed again), and each
+fixer's crates under Wine for its step. After the second look's fixes:
+`just lint-all`, the macOS clippy of skwir-ui and the binary again,
+`just test` (5,431 passed), `just gpui-check` (gpui 206, gpui_wgpu 101,
+gpui_linux 13), and under Wine core, platform, ui, places, query,
+remote, terminal, extend and open-with (2,980 passed). Not tried:
+anything on a real Mac or Windows (the Mac code compiled only; the
+Windows code under Wine only where Wine answers: no Quick Access, no
+Windows Search, no console host, no power request), Hanja with fonts
+split by region, the screen kept on in a real session, release-check.
