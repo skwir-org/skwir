@@ -4367,8 +4367,11 @@ impl Pane {
     /// now: what the pane keeps of them or under them goes with them, the
     /// folders kept and opened in place (whose own listings, each watching
     /// its folder alone, see nothing move) and the narrowing's folder. The
-    /// folder shown moved with one above it is not followed: its listing
-    /// would still name its files where they were.
+    /// folder shown moved with one above it is not followed here: its
+    /// listing would still name its files where they were. Its own listing
+    /// says where it went where its watch tells (`follow_moved`): a Mac's,
+    /// whose watch of its root tells a folder above it renamed; Linux's and
+    /// Windows' watch nothing higher than the folder holding it.
     fn follow_moves(&mut self, moves: &[(Location, Location)]) {
         for (before, now) in moves {
             let (Some(from), Some(to)) = (before.path(), now.path()) else {

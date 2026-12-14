@@ -344,8 +344,12 @@ around the views is in [shell.md](shell.md).
   read): the folder shown in its step of the history, so a paste or a new
   folder goes there (`App::works_in`), a folder opened in place under its
   new name, with what is open inside it (`Pane::follow_moves`: a watch
-  sees only its own folder move). The folder shown is not followed when a
-  folder above it moves: nothing watches its parents. On a volume the
+  sees only its own folder move). Whether the folder shown is followed
+  when a folder above it moves is each system's: a Mac's watch of its
+  root tells a folder above it renamed too (`FSEvents`' root watch), so
+  its listing follows it; Linux's (inotify, the folder itself) and
+  Windows' (the folder, and the one holding it for its own name alone)
+  watch nothing higher, so there it is not. On a volume the
   user may let go of (`fs::volume::lets_go`: a removable drive, one
   Windows calls removable there, one mounted for the user, a remote), a
   folder is held by nothing between reads, so no unmount is refused
