@@ -31877,3 +31877,32 @@ one's driver, now added: gpui's own `ZED_DEVICE_ID`, which it tries
 before any other, silently ignored otherwise, and NVIDIA's
 `__VK_LAYER_NV_optimus`, whose `NVIDIA_only` hides every other GPU (its
 driver left out, Vulkan would likely have none; not tried).
+
+## 2026-12-14: a .deb opens with Mint's installer; an application's failure said
+
+The second reporter on issue #43 found that a .deb, opened from Skwir
+on Linux Mint (Enter, a double click, Open With's Package Installer),
+did nothing, while Nemo opened it. Mint's installer is declared
+`Exec=captain %u` and reads a path alone: given the `file://` address
+Skwir passed for `%u`, it printed "File not found" and quit. The
+specification lets `%u` and `%U` be either; GLib, which Nemo and GNOME
+launch through, gives a path wherever the file has one, and an address
+only to an entry that asks with `X-GIO-NoFuse=true`
+(`gdesktopappinfo.c`, `expand_macro`). An application's entry is now
+given paths the same way (`exec::Entry::addresses`,
+`Application::addresses`); a typed line and another file manager's
+action keep their addresses.
+
+Nothing was said because the application was started detached and its
+end never looked at. `Application::launch` now watches it, as a program
+run from its menu is watched (ADR-159), and the open-with plugin says
+"<application> failed: <how it ended>" where it ends badly; an end that
+went well, or one someone asked for (`SIGTERM`, `SIGKILL`, `SIGINT`,
+`SIGHUP`), says nothing.
+
+Checked: the exec and apps tests (captain's line, `X-GIO-NoFuse`, a
+program ending 3 told and one ending 0 not), the open-with and
+custom-actions tests, clippy of the three crates for Linux, Windows and
+macOS, the words with `--release` (drafts in four languages). Not
+tried: Mint itself; the reporter's installer was read in its source
+(`linuxmint/captain`, `usr/lib/captain/captain.py`).
