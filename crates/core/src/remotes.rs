@@ -35,13 +35,28 @@ impl App {
     /// else off the window's thread by the folders on the way, and on it by
     /// the path's text alone (a Mac's, Windows', a path with no identity).
     pub fn shows_thumbnail(&self, reads: &reach::Reads, size: Option<u64>) -> bool {
-        self.thumbnails_rule(reads).shows(size)
+        self.shows_thumbnail_in(reads, size, &reach::Met::default())
+    }
+
+    /// [`App::shows_thumbnail`], the folders on the way named in `met`
+    /// off the window's thread: what asks of several files (a batch's
+    /// folder and the folders it lists, a picture and the file its name
+    /// leads to) names each folder once.
+    pub fn shows_thumbnail_in(
+        &self,
+        reads: &reach::Reads,
+        size: Option<u64>,
+        met: &reach::Met,
+    ) -> bool {
+        self.thumbnails_rule(reads, met).shows(size)
     }
 
     /// The rule [`App::shows_thumbnail`] follows for what `reads` reads,
     /// named once: `Always` on this machine, `Never` on a volume about to be
-    /// let go of, a remote's as it is set.
-    pub fn thumbnails_rule(&self, reads: &reach::Reads) -> reach::Thumbnails {
+    /// let go of, a remote's as it is set. Off the window's thread, the
+    /// folders on the way are named in the caller's `met`, never anew at
+    /// each call.
+    pub fn thumbnails_rule(&self, reads: &reach::Reads, met: &reach::Met) -> reach::Thumbnails {
         let Some(path) = reads.read_path() else {
             return reach::Thumbnails::Always;
         };
@@ -53,12 +68,10 @@ impl App {
         // rule (none set: Never) on the window's thread, named elsewhere.
         let window = crate::scheduler::on_window_thread();
         let remote = match reads.remote_known() {
-            Some(Some(remote)) if reach::is_bridge(&remote) && !window => {
-                reads.remote_in(&reach::Met::default())
-            }
+            Some(Some(remote)) if reach::is_bridge(&remote) && !window => reads.remote_in(met),
             Some(remote) => remote,
             None if window => reach::of(path),
-            None => reads.remote_in(&reach::Met::default()),
+            None => reads.remote_in(met),
         };
         remote.map_or(reach::Thumbnails::Always, |remote| {
             self.known_of(&remote)

@@ -611,7 +611,9 @@ const PICTURES_LANE: skwir_core::scheduler::Lane =
 /// (`icons::lookup`), read as any picture is.
 fn read_picture(app: &App, name: &Path) -> Result<Arc<Picture>, Missed> {
     use skwir_platform::inspection;
-    if !app.shows_thumbnail(&skwir_core::fs::reach::Reads::path(name), Some(0)) {
+    // The folders on the way named once, for the name and the file read.
+    let met = skwir_core::fs::reach::Met::default();
+    if !app.shows_thumbnail_in(&skwir_core::fs::reach::Reads::path(name), Some(0), &met) {
         return Err(Missed::Unread);
     }
     let path = if name.extension().is_none() && !name.is_file() {
@@ -635,7 +637,11 @@ fn read_picture(app: &App, name: &Path) -> Result<Arc<Picture>, Missed> {
     }
     let limit = inspection::limits::BINARY_INPUT as u64;
     if meta.len() > limit
-        || !app.shows_thumbnail(&skwir_core::fs::reach::Reads::path(&path), Some(meta.len()))
+        || !app.shows_thumbnail_in(
+            &skwir_core::fs::reach::Reads::path(&path),
+            Some(meta.len()),
+            &met,
+        )
     {
         return Err(Missed::Unread);
     }

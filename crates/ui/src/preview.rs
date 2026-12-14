@@ -1084,10 +1084,11 @@ fn first_shown(
 /// thumbnails are (`App::shows_thumbnail`, by the file's size: a README
 /// where a remote's small files show theirs), as what a preview reads
 /// ahead is (docs/invariants/remote.md). Its size is a stat: on the
-/// preview's worker, in the folder's lane.
-fn reads_unasked(app: &skwir_core::App, file: &Path) -> bool {
+/// preview's worker, in the folder's lane, the folders on the way named in
+/// `met`.
+fn reads_unasked(app: &skwir_core::App, file: &Path, met: &skwir_core::fs::reach::Met) -> bool {
     use skwir_core::fs::reach::{Reads, Thumbnails};
-    match app.thumbnails_rule(&Reads::path(file)) {
+    match app.thumbnails_rule(&Reads::path(file), met) {
         Thumbnails::Always => true,
         Thumbnails::Never => false,
         rule @ Thumbnails::Small => rule.shows(std::fs::metadata(file).ok().map(|meta| meta.len())),
@@ -5534,7 +5535,9 @@ impl Shell {
                         items: folder.holds.items,
                         folders: folder.holds.folders,
                     };
-                    let unasked = |file: &Path| reads_unasked(&app, file);
+                    // The folder's files: the folders on the way named once.
+                    let met = skwir_core::fs::reach::Met::default();
+                    let unasked = |file: &Path| reads_unasked(&app, file, &met);
                     let Some(member) =
                         first_shown(folder, &previews, &mut request, &unasked, &cancel)
                     else {

@@ -134,8 +134,11 @@ impl MetadataProvider for Provider {
         let Some(app) = self.app.upgrade() else {
             return;
         };
+        // The folders on the way named once, for the batch's folder and
+        // the lanes of the folders it lists.
+        let met = skwir_core::fs::reach::Met::default();
         let file = skwir_core::fs::reach::Reads::path(dir.join(directory::FILE));
-        if !app.shows_thumbnail(&file, Some(directory::LIMIT)) {
+        if !app.shows_thumbnail_in(&file, Some(directory::LIMIT), &met) {
             return;
         }
         // What is read is the folder each entry opens (a link's, where it
@@ -144,7 +147,6 @@ impl MetadataProvider for Provider {
         // folder's lane (ADR-077), so its icon is read where its own
         // folder is listed. A link whose path could not be resolved is
         // not read through.
-        let met = skwir_core::fs::reach::Met::default();
         let here = skwir_core::fs::reach::lane_named(dir, None, &met);
         for e in entries.iter_mut().filter(|e| e.is_dir()) {
             let unresolved =
