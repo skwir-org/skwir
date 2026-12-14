@@ -939,7 +939,9 @@ impl super::Effect for Move {
         let original =
             EntryRef::new(self.entry.id, src.clone()).with_only_name(self.entry.only_name);
         let copy = back.entry.clone();
-        let copy_undo = if ctx.keeps_no_trash(&target) {
+        // By Move to Trash's rule, the copy's identity saying a link inside
+        // a remote that leads back here.
+        let copy_undo = if ctx.keeps_no_trash_for(&copy) {
             CopyUndo::Uncopy(Uncopy {
                 entry: copy,
                 source: original.clone(),
@@ -1374,8 +1376,10 @@ impl super::Effect for Copy {
         })?;
         // Where its volume keeps no trash, Undo removes the copy itself,
         // and what it placed beside it, only while all is as it was made;
-        // its look is the one just made, kept by the kernel a moment.
-        if ctx.keeps_no_trash(&target) {
+        // its look is the one just made, kept by the kernel a moment. By
+        // Move to Trash's rule: the copy's identity says a link inside a
+        // remote that leads back here.
+        if ctx.keeps_no_trash_for(&r) {
             return Ok(Some(Box::new(Uncopy {
                 entry: r,
                 source: EntryRef::new(self.entry.id, src).with_only_name(self.entry.only_name),

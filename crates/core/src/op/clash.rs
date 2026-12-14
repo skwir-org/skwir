@@ -23,13 +23,25 @@ use super::{
 
 /// What is replaced at `there` goes: to the trash, or for good where its
 /// volume keeps none (a network folder a program mounts, reached through
-/// a link or not), as the question said ([`replaces_for_good`]).
+/// a link or not), as the question said ([`replaces_for_good`]), by Move
+/// to Trash's rule (`StepContext::keeps_no_trash_for`: a link inside a
+/// remote that leads back here is this machine's).
 fn put_aside(there: EntryRef, ctx: &StepContext) -> Box<dyn Operation> {
-    if ctx.keeps_no_trash(&there.path) {
+    if ctx.keeps_no_trash_for(&there) {
         Box::new(Delete { entry: there })
     } else {
         Box::new(Trash { entry: there })
     }
+}
+
+/// Whether what is at `there` would go for good, replaced: what
+/// [`put_aside`] does with it, by the same rule, its identity a stat of
+/// it (gone: by its path).
+fn goes_for_good(there: &Path, ctx: &StepContext) -> bool {
+    EntryRef::from_path(there).map_or_else(
+        || ctx.keeps_no_trash(there),
+        |there| ctx.keeps_no_trash_for(&there),
+    )
 }
 
 /// Whether what `clash` replaces would go for good: where it is keeps no
@@ -525,10 +537,12 @@ impl Walk<'_> {
                 self.changed = true;
                 // Where it keeps no trash, the original goes for good, as a
                 // move's does once copied: Undo copies it back.
-                if self.ctx.keeps_no_trash(&src)
+                let entry = transfer.entry();
+                if self
+                    .ctx
+                    .keeps_no_trash_for(&EntryRef::new(entry.id, src.clone()))
                     && let Some(copy) = EntryRef::from_path(&target)
                 {
-                    let entry = transfer.entry();
                     // Its companions are there whole too (`same_tree`):
                     // they go with it.
                     let beside = self
@@ -557,7 +571,7 @@ impl Walk<'_> {
             act: transfer.act(),
             source: Side::of(&src),
             there: Side::of(&target),
-            for_good: self.ctx.keeps_no_trash(&target),
+            for_good: goes_for_good(&target, self.ctx),
         };
         let choice = self.answer.choice(&clash);
         let index = self.clashes.len();
@@ -639,7 +653,7 @@ impl Walk<'_> {
                 size: made.size,
                 modified: newest(&made.inputs, self.ctx),
             },
-            for_good: self.ctx.keeps_no_trash(&there.path),
+            for_good: goes_for_good(&there.path, self.ctx),
             there,
         };
         let choice = self.answer.choice(&clash);
@@ -741,7 +755,7 @@ impl Walk<'_> {
                     modified,
                 },
                 there: Side::of(&there),
-                for_good: self.ctx.keeps_no_trash(&there),
+                for_good: goes_for_good(&there, self.ctx),
             };
             let choice = self.answer.choice(&clash);
             let newer = matches!((clash.source.modified, clash.there.modified),
@@ -1130,6 +1144,50 @@ mod tests {
         // is refused before it reads anything there.
         assert!(super::super::keeps_no_trash_in(&link));
         assert!(!super::super::keeps_no_trash_in(&src));
+    }
+
+    /// A link inside a remote's folder that leads back onto this machine
+    /// (`~/Drive/home notes`) holds this machine's files: what a Replace
+    /// puts aside there goes to the trash, its question saying nothing of
+    /// a deletion, and a copy made there is put in the trash by Undo, by
+    /// Move to Trash's rule (`StepContext::keeps_no_trash_for`), never by
+    /// the path's text alone.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn through_a_remotes_link_back_here_replace_trashes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = crate::os_path::canonical(tmp.path()).unwrap();
+        let (src, drive, here) = (root.join("src"), root.join("Drive"), root.join("here"));
+        for folder in [&src, &drive, &here] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        std::fs::write(src.join("it's a.txt"), "mine").unwrap();
+        std::fs::write(src.join("b é.txt"), "b").unwrap();
+        std::fs::write(here.join("it's a.txt"), "kept, and longer").unwrap();
+        std::os::unix::fs::symlink(&here, drive.join("home notes")).unwrap();
+        // The server's files on a device of its own, as a FUSE mount's.
+        let on_drive = rustix::fs::makedev(0, 93);
+        crate::fs::reach::pretend_mount(&drive, "fuse.rclone", Some(on_drive));
+        let back_home = drive.join("home notes");
+        let copy = |name: &str| -> Box<dyn Operation> {
+            Box::new(Copy {
+                entry: EntryRef::from_path(src.join(name)).unwrap(),
+                dest_dir: back_home.clone(),
+                new_name: None,
+                preserve_attributes: true,
+            })
+        };
+        let replace = Answer::all(Policy {
+            files: FileChoice::Replace,
+            folders: FolderChoice::Merge,
+        });
+        let ctx = StepContext::detached();
+        let settled = settle(&[copy("it's a.txt")], &replace, &ctx);
+        assert!(!replaces_for_good(&settled.clashes[0]));
+        let kinds: Vec<&str> = settled.steps.iter().map(|s| s.kind()).collect();
+        assert_eq!(kinds, ["trash", "copy"]);
+        let undo = copy("b é.txt").apply(&ctx).unwrap().unwrap();
+        assert_eq!(undo.kind(), "trash", "Undo trashes what it made here");
     }
 
     /// What a Replace settled when a copy's turn comes puts in the trash
