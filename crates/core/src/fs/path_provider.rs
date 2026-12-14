@@ -1,5 +1,6 @@
 //! The `path` scheme: stream a directory, stat lazily, watch for changes.
 
+use std::borrow::Cow;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -57,9 +58,12 @@ impl LocationProvider for PathProvider {
 struct Shared {
     /// Where the directory is now: it follows the directory when it moves.
     dir: RwLock<PathBuf>,
-    /// Where the system resolved it as it was opened (a link on the way
-    /// followed): the volume it holds, a read of it too (`Held`).
-    at: PathBuf,
+    /// Where the system resolves it (a link on the way followed, a name
+    /// as its volume keeps it): as it was opened, then where it was
+    /// followed to ([`Shared::follow_self`]). The volume it holds, a read
+    /// of it too (`Held`); what a plan of Skwir's spelling it so tells
+    /// ([`told_moved`]).
+    at: RwLock<PathBuf>,
     /// When it was opened: what a Recycle Bin's records say was put there
     /// since may be it ([`recycled_from`]).
     #[cfg(any(windows, all(test, target_os = "linux")))]
@@ -223,62 +227,112 @@ fn plan_ended() {
 /// names the folder still (its identity), or where a move made the folder
 /// anew on another volume; one that waited for the plan
 /// ([`Shared::waits_for_a_plan`]) is read again too, as is each that waits
-/// once the plan ends ([`plan_ended`]). Linear in the changes and the
-/// folders listed: each looks up the folders above it in a map of what
-/// moved.
+/// once the plan ends ([`plan_ended`]). A folder is told however it and
+/// the plan spell it ([`Moved`]): where it is shown or where its system
+/// resolves it, a link on the way followed ([`Shared::at`]), compared as
+/// its system compares names. Linear in the changes and the folders
+/// listed: each looks up the folders above it in a map of what moved, and
+/// each folder holding what moved is resolved once.
 pub(crate) fn told_moved(changes: &[crate::op::Change]) {
-    use crate::op::Change;
-    /// Where a plan put what it moved: a move may make it anew there.
-    enum To<'a> {
-        /// Renamed, swapped, or brought back from the trash.
-        At(&'a Path),
-        Moved(&'a Path),
-        Trash,
-    }
-    let mut moved: hashing::Map<&Path, To> = hashing::Map::default();
-    for change in changes {
-        match change {
-            Change::Rename { from, to } => {
-                moved.insert(from, To::At(to));
-            }
-            Change::Move { from, to } => {
-                moved.insert(from, To::Moved(to));
-            }
-            Change::Swap { a, b } => {
-                moved.insert(a, To::At(b));
-                moved.insert(b, To::At(a));
-            }
-            Change::Trash { path } => {
-                moved.insert(path, To::Trash);
-            }
-            // Brought back where it was put in the trash from: a folder
-            // listed there, put in the trash, is there again.
-            Change::Restore { path } => {
-                moved.insert(path, To::At(path));
-            }
-            _ => {}
-        }
-    }
-    if moved.is_empty() {
+    // The folders holding what moved, which the plan leaves in place, are
+    // the plan's: it just worked there.
+    let moved = Moved::of(changes, crate::os_path::as_compared, |holding| {
+        crate::os_path::canonical(holding).ok()
+    });
+    if moved.from.is_empty() {
         return;
     }
     for shared in listed_now() {
-        let dir = shared.dir();
-        let Some((from, to)) = dir.ancestors().find_map(|at| moved.get_key_value(at)) else {
+        let spellings = [shared.dir(), shared.at()];
+        let Some(said) = moved.said_of(&spellings, crate::os_path::as_compared) else {
             continue;
         };
-        let below = dir.strip_prefix(from).unwrap_or(&dir);
-        *shared.plan_said.lock() = Some(match to {
-            To::At(to) => PlanSaid::At(joined(to, below)),
-            To::Moved(to) => PlanSaid::Moved(joined(to, below)),
-            To::Trash => PlanSaid::Trashed,
-        });
+        *shared.plan_said.lock() = Some(said);
         let waited = shared.waiting.swap(false, Ordering::SeqCst);
         shared.changed(watch::Changes {
             moved: true,
             rescan: waited,
             ..watch::Changes::default()
         });
+    }
+}
+
+/// Where a plan put what it moved: a move may make it anew there.
+#[derive(Clone, Copy)]
+enum To<'a> {
+    /// Renamed, swapped, or brought back from the trash.
+    At(&'a Path),
+    Moved(&'a Path),
+    Trash,
+}
+
+/// What a plan of Skwir's moved, renamed, swapped, put in the trash or
+/// brought back from it ([`told_moved`]), by where each was, as its system
+/// compares paths (`key`, `os_path::as_compared`: a pane reached as
+/// `…\docs` is told of `…\Docs` on Windows and a Mac): as the plan spells
+/// it, and as the system resolves the folder holding it (`resolve`, asked
+/// once a folder), so a folder shown through a link is told of a plan
+/// that spells it through none, and the other way.
+struct Moved<'a> {
+    from: hashing::Map<PathBuf, To<'a>>,
+}
+
+impl<'a> Moved<'a> {
+    fn of(
+        changes: &'a [crate::op::Change],
+        key: impl Fn(&Path) -> Cow<'_, Path>,
+        resolve: impl Fn(&Path) -> Option<PathBuf>,
+    ) -> Self {
+        use crate::op::Change;
+        let mut said: Vec<(&'a Path, To<'a>)> = Vec::new();
+        for change in changes {
+            match change {
+                Change::Rename { from, to } => said.push((from, To::At(to))),
+                Change::Move { from, to } => said.push((from, To::Moved(to))),
+                Change::Swap { a, b } => {
+                    said.push((a, To::At(b)));
+                    said.push((b, To::At(a)));
+                }
+                Change::Trash { path } => said.push((path, To::Trash)),
+                // Brought back where it was put in the trash from: a folder
+                // listed there, put in the trash, is there again.
+                Change::Restore { path } => said.push((path, To::At(path))),
+                _ => {}
+            }
+        }
+        let mut from = hashing::Map::default();
+        let mut resolved: hashing::Map<&Path, Option<PathBuf>> = hashing::Map::default();
+        for (was, to) in said {
+            if let (Some(holding), Some(name)) = (was.parent(), was.file_name())
+                && let Some(holding) = resolved.entry(holding).or_insert_with(|| resolve(holding))
+            {
+                from.insert(key(&holding.join(name)).into_owned(), to);
+            }
+            from.insert(key(was).into_owned(), to);
+        }
+        Moved { from }
+    }
+
+    /// What it says of a folder at one of `spellings`, or of a folder above
+    /// it, the nearest: where it is now, or that it was put in the trash.
+    fn said_of(
+        &self,
+        spellings: &[PathBuf],
+        key: impl Fn(&Path) -> Cow<'_, Path>,
+    ) -> Option<PlanSaid> {
+        spellings.iter().find_map(|dir| {
+            let compared = key(dir);
+            let (from, to) = compared
+                .ancestors()
+                .find_map(|at| self.from.get_key_value(at))?;
+            // Compared name by name: what is below it, as `dir` spells it.
+            let below: PathBuf = dir.components().skip(from.components().count()).collect();
+            Some(match *to {
+                To::At(to) => PlanSaid::At(joined(to, &below)),
+                To::Moved(to) => PlanSaid::Moved(joined(to, &below)),
+                To::Trash => PlanSaid::Trashed,
+            })
+        })
     }
 }
 
@@ -1048,7 +1102,7 @@ fn open_folder(
     };
     let shared = Arc::new(Shared {
         dir: RwLock::new(dir.to_path_buf()),
-        at,
+        at: RwLock::new(at),
         #[cfg(any(windows, all(test, target_os = "linux")))]
         opened_at: std::time::SystemTime::now(),
         folder: RwLock::new(folder),
@@ -1086,7 +1140,7 @@ fn open_folder(
     // Watched before it is listed, so nothing changed
     // meanwhile is missed; the folders above it too, for their moves.
     shared.watch(dir);
-    shared.watch_above(&shared.at);
+    shared.watch_above(&shared.at());
     {
         let mut slot = slot.lock();
         if ctx.cancel.is_cancelled() {
@@ -1098,7 +1152,7 @@ fn open_folder(
             let_go(ctx, before);
         }
         // What its listing says it holds, the folder held now.
-        *held.write() = Some(shared.at.clone());
+        *held.write() = Some(shared.at());
     }
     // Decided while it opened, and asked of it: held to it now.
     let (hold_nothing, gone, wanted) = {
@@ -1426,7 +1480,7 @@ impl Shared {
     /// path or where the system resolved it: nothing of it is read
     /// meanwhile. From memory.
     fn letting_go(&self) -> bool {
-        watch::letting_go(&self.dir()) || watch::letting_go(&self.at)
+        watch::letting_go(&self.dir()) || watch::letting_go(&self.at())
     }
 
     /// The next stat's ticket, taken just before it reads: after what was
@@ -1447,6 +1501,11 @@ impl Shared {
 
     fn dir(&self) -> PathBuf {
         self.dir.read().clone()
+    }
+
+    /// Where the system resolves it ([`Shared::at`]).
+    fn at(&self) -> PathBuf {
+        self.at.read().clone()
     }
 
     /// What a test does where a listing reads (`listing_at`), taken out
@@ -1974,7 +2033,9 @@ impl Shared {
         };
         if now != before {
             self.dir.write().clone_from(&now);
-            self.watch_above(&self.resolved(&now));
+            let at = self.resolved(&now);
+            self.watch_above(&at);
+            *self.at.write() = at;
         }
         #[cfg(not(target_os = "linux"))]
         self.changed(watch::Changes {
@@ -2025,12 +2086,18 @@ impl Shared {
     /// Whether a plan of Skwir's under way touches the folder or a folder
     /// above it, which tells where it went once it ends: its trees, named
     /// whole (`Footprint::canonical`), above the folder as it is shown or
-    /// as the system resolved it as it was opened (a link on the way
-    /// followed). Not one elsewhere on its volume, which can tell it
-    /// nothing.
+    /// as the system resolves it ([`Shared::at`]), compared as its system
+    /// compares names (`os_path::as_compared`). Not one elsewhere on its
+    /// volume, which can tell it nothing.
     fn plan_meets_it(&self) -> bool {
-        let spellings = [self.dir(), self.at.clone()];
-        let meets = |tree: &Path| spellings.iter().any(|dir| dir.starts_with(tree));
+        let spellings = [self.dir(), self.at()];
+        let spellings = spellings
+            .each_ref()
+            .map(|dir| crate::os_path::as_compared(dir));
+        let meets = |tree: &Path| {
+            let tree = crate::os_path::as_compared(tree);
+            spellings.iter().any(|dir| dir.starts_with(&tree))
+        };
         executors()
             .iter()
             .any(|executor| executor.runs_where(meets))
@@ -2308,7 +2375,7 @@ impl Shared {
         let opened = Dir::open(&dir)?;
         // Counted by where the system resolved it too: a read through a
         // link holds the volume the link leads to.
-        let held = Held::new(&dir, &self.at);
+        let held = Held::new(&dir, &self.at());
         Ok(Opened::Now {
             dir: opened,
             _held: held,
@@ -3374,6 +3441,111 @@ mod tests {
             "{told:?}"
         );
         open.close();
+    }
+
+    /// What a plan moved is told to a folder however the two spell it: in
+    /// any case where its system compares names so (Windows, a Mac; here
+    /// as there, by the key given), where it is shown or where its system
+    /// resolves it, and as the plan spells it or through no link.
+    #[test]
+    fn what_a_plan_moved_is_told_however_it_is_spelled() {
+        use crate::op::Change;
+        fn any_case(path: &Path) -> Cow<'_, Path> {
+            Cow::Owned(crate::os_path::folded(path, false))
+        }
+        let none = |_: &Path| None;
+        let renamed = [Change::Rename {
+            from: PathBuf::from("/v/Docs, été"),
+            to: PathBuf::from("/v/Papers"),
+        }];
+        let typed = [PathBuf::from("/v/DOCS, ÉTÉ/below/it's shown")];
+        let moved = Moved::of(&renamed, any_case, none);
+        assert!(matches!(
+            moved.said_of(&typed, any_case),
+            Some(PlanSaid::At(now)) if now == Path::new("/v/Papers/below/it's shown")
+        ));
+        let moved = Moved::of(&renamed, crate::os_path::as_compared, none);
+        assert_eq!(
+            moved.said_of(&typed, crate::os_path::as_compared).is_some(),
+            cfg!(any(windows, target_os = "macos"))
+        );
+
+        let through = [Change::Move {
+            from: PathBuf::from("/v/a link/shown"),
+            to: PathBuf::from("/v/elsewhere/shown"),
+        }];
+        let resolve =
+            |holding: &Path| (holding == Path::new("/v/a link")).then(|| "/v/real".into());
+        let moved = Moved::of(&through, crate::os_path::as_compared, resolve);
+        let at = [
+            PathBuf::from("/v/another link/shown"),
+            PathBuf::from("/v/real/shown"),
+        ];
+        assert!(matches!(
+            moved.said_of(&at, crate::os_path::as_compared),
+            Some(PlanSaid::Moved(now)) if now == Path::new("/v/elsewhere/shown")
+        ));
+        let elsewhere = [
+            PathBuf::from("/v/realm/shown"),
+            PathBuf::from("/v/real/shown, too"),
+        ];
+        assert!(
+            moved
+                .said_of(&elsewhere, crate::os_path::as_compared)
+                .is_none()
+        );
+    }
+
+    /// A folder read by its path (a remote's, as pretended) follows a plan
+    /// of Skwir's that moves it elsewhere on its volume however the two
+    /// spell it: shown through a link, moved by a plan that spells it
+    /// through none, and the other way.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_folder_read_by_its_path_follows_a_plan_spelling_it_through_a_link_or_none() {
+        let tmp = tempfile::tempdir().unwrap();
+        let volume = tmp.path().join("a server");
+        let real = volume.join("real, été");
+        let link = volume.join("it's a link");
+        let elsewhere = volume.join("elsewhere");
+        std::fs::create_dir_all(&real).unwrap();
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        crate::fs::reach::pretend_remote(&volume);
+        let app = crate::App::new(crate::app::AppConfig::ephemeral(tmp.path())).unwrap();
+        for (name, shown_in, moved_in) in [
+            ("shown through it", &link, &real),
+            ("moved through it", &real, &link),
+        ] {
+            std::fs::create_dir(real.join(name)).unwrap();
+            let open = opened_here(&app, &shown_in.join(name), Needs::Nothing);
+            events_until(&open.rx, |e| matches!(e, ListingEvent::Complete));
+            let shared = open.shared.lock().clone().expect("listed");
+            assert!(matches!(*shared.folder.read(), Folder::ByPath));
+
+            let mut plan = crate::op::Plan::new(crate::words::Words::as_written("move"));
+            plan.push(crate::op::Move {
+                entry: crate::op::EntryRef::from_path(moved_in.join(name)).unwrap(),
+                dest_dir: elsewhere.clone(),
+                new_name: None,
+            });
+            let done = app.executor.execute_blocking(&plan, app.lifetime());
+            assert!(
+                done.error.is_none() && done.applied == 1,
+                "{name}: {:?}",
+                done.error
+            );
+            let told = events_until(&open.rx, |e| {
+                matches!(e, ListingEvent::Moved(_) | ListingEvent::Error(_))
+            });
+            assert!(
+                matches!(told.last(), Some(ListingEvent::Moved(at)) if *at == elsewhere.join(name)),
+                "{name}: {told:?}"
+            );
+            let at = crate::os_path::canonical(elsewhere.join(name)).unwrap();
+            assert_eq!(shared.at(), at, "{name}");
+            open.close();
+        }
     }
 
     /// A step that holds its plan's run, touching the tree `at` alone (its

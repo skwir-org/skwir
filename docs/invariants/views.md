@@ -364,8 +364,12 @@ around the views is in [shell.md](shell.md).
   where it cannot, it is said gone at the next read. A plan of Skwir's
   always tells, on every system and volume: it tells each folder listed at
   or below what it moved, swapped or put in the trash
-  (`path_provider::told_moved`), and one read by its path is found where
-  the plan says, by its identity. A watch tells a move as it is made, a
+  (`path_provider::told_moved`), however the two spell it: through a link
+  or none (where the folder is shown, or where its system resolves it; as
+  the plan names it, or the folder holding it resolved), and as its
+  system compares names (`os_path::as_compared`: in any case on Windows
+  and a Mac, in either Unicode form on a Mac); one read by its path is
+  found where the plan says, by its identity. A watch tells a move as it is made, a
   plan once it ends: a folder gone from where it was (removed, or moved
   where it cannot be found), held or read by its path, while a plan of
   Skwir's that touches it or a folder above it runs, waits for that plan

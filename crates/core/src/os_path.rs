@@ -473,19 +473,21 @@ pub fn canonical(path: impl AsRef<Path>) -> std::io::Result<PathBuf> {
     std::fs::canonicalize(path).map(plain)
 }
 
-/// Whether `a` and `b` are one name on a volume that tells no case apart,
-/// as NTFS's table of capitals compares names, near enough (Windows', a
-/// Mac's made by default): each letter by its capital where it has one
-/// alone (`ß` is no `SS`). A name that is no Unicode (a lone surrogate) by
-/// its ASCII letters alone.
+/// A letter as a volume that tells no case apart compares it, as NTFS's
+/// table of capitals does, near enough: by its capital where it has one
+/// alone (`ß` is no `SS`).
+fn capital(c: char) -> char {
+    let mut up = c.to_uppercase();
+    match (up.next(), up.next()) {
+        (Some(one), None) => one,
+        _ => c,
+    }
+}
+
+/// Whether `a` and `b` are one name on a volume that tells no case apart
+/// (Windows', a Mac's made by default): each letter by its [`capital`]. A
+/// name that is no Unicode (a lone surrogate) by its ASCII letters alone.
 pub fn same_name_any_case(a: &OsStr, b: &OsStr) -> bool {
-    let capital = |c: char| {
-        let mut up = c.to_uppercase();
-        match (up.next(), up.next()) {
-            (Some(one), None) => one,
-            _ => c,
-        }
-    };
     a == b
         || match (a.to_str(), b.to_str()) {
             (Some(a), Some(b)) => a.chars().map(capital).eq(b.chars().map(capital)),
@@ -493,6 +495,52 @@ pub fn same_name_any_case(a: &OsStr, b: &OsStr) -> bool {
                 .as_encoded_bytes()
                 .eq_ignore_ascii_case(b.as_encoded_bytes()),
         }
+}
+
+/// `path` as its system compares the names on its way, to be compared or
+/// looked up as it is: on Windows and a Mac (as their volumes are made by
+/// default) with no case told apart ([`same_name_any_case`]), a Mac's in
+/// one Unicode form too (NFD: HFS+ keeps names so, and APFS takes either
+/// form for the other); elsewhere byte for byte, as it is. What tells two
+/// spellings of one place apart where nothing may be read: a plan's paths
+/// and a folder shown (`fs::path_provider`).
+pub fn as_compared(path: &Path) -> Cow<'_, Path> {
+    #[cfg(windows)]
+    {
+        Cow::Owned(folded(path, false))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Cow::Owned(folded(path, true))
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        Cow::Borrowed(path)
+    }
+}
+
+/// `path` with each name on its way (its drive or server too) as
+/// [`same_name_any_case`] compares it, each letter by its [`capital`], in
+/// NFD first where `nfd`. Tested everywhere.
+#[cfg(any(windows, target_os = "macos", test))]
+pub(crate) fn folded(path: &Path, nfd: bool) -> PathBuf {
+    use std::path::Component;
+    use unicode_normalization::UnicodeNormalization;
+    path.components()
+        .map(|part| match part {
+            Component::Prefix(_) | Component::Normal(_) => {
+                let name = part.as_os_str();
+                match name.to_str() {
+                    Some(text) if nfd => {
+                        OsString::from(text.nfd().map(capital).collect::<String>())
+                    }
+                    Some(text) => OsString::from(text.chars().map(capital).collect::<String>()),
+                    None => from_bytes(name.as_encoded_bytes().to_ascii_uppercase()),
+                }
+            }
+            other => other.as_os_str().to_os_string(),
+        })
+        .collect()
 }
 
 /// `path` without the `\\?\` Windows puts before a path it resolved
@@ -723,6 +771,34 @@ mod tests {
         assert!(same(OsStr::new("Été, it's"), OsStr::new("éTÉ, IT'S")));
         assert!(!same(OsStr::new("straße"), OsStr::new("STRASSE")));
         assert!(!same(OsStr::new("été"), OsStr::new("ete")));
+    }
+
+    /// A path as its system compares it: in any case on Windows and a Mac,
+    /// a Mac's in either Unicode form, byte for byte elsewhere; its names
+    /// folded as one name is, the way it is written kept.
+    #[test]
+    fn a_path_is_compared_as_its_system_compares_names() {
+        let typed = Path::new("/Volumes/a USB disk/docs/été");
+        let kept = Path::new("/volumes/A USB DISK/Docs/E\u{301}te\u{301}");
+        let nfc = Path::new("/volumes/A USB DISK/Docs/ÉTÉ");
+        assert_eq!(
+            super::as_compared(typed) == super::as_compared(nfc),
+            cfg!(any(windows, target_os = "macos"))
+        );
+        assert_eq!(
+            super::as_compared(typed) == super::as_compared(kept),
+            cfg!(target_os = "macos")
+        );
+        assert_eq!(super::folded(typed, true), super::folded(kept, true));
+        assert_ne!(super::folded(typed, false), super::folded(kept, false));
+        assert_eq!(
+            super::folded(typed, false),
+            Path::new("/VOLUMES/A USB DISK/DOCS/ÉTÉ")
+        );
+        assert_eq!(
+            super::folded(Path::new("straße"), false),
+            Path::new("STRAßE")
+        );
     }
 
     use super::*;
