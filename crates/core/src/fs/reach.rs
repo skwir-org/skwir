@@ -1502,6 +1502,18 @@ pub fn drives_changed() {
     told();
 }
 
+/// A program Skwir waited for mounted a remote or let go of one (a share
+/// connected, an sshfs started): the table is forgotten ([`changed`]),
+/// and on Windows the shares the session is connected to are read again
+/// first, on the calling thread (never the window's), so the next read of
+/// the table lists what was connected and drops what was let go of,
+/// rather than the connections as last read.
+pub fn mounted_here() {
+    #[cfg(windows)]
+    imp::read_connections();
+    changed();
+}
+
 /// What follows the table ([`follow`]): each one's lifetime and call.
 type Follower = (crate::cancel::CancelToken, Arc<dyn Fn() + Send + Sync>);
 

@@ -70,7 +70,9 @@ impl Connector for SystemShares {
             anyhow::ensure!(!cancel.is_cancelled(), crate::connector::cancelled());
             match attach(&top, password.as_deref()) {
                 Ok(point) => {
-                    skwir_core::fs::reach::changed();
+                    // Read where it waits: what is published next lists
+                    // the share just connected (Windows' connections).
+                    skwir_core::fs::reach::mounted_here();
                     return Ok(Connected {
                         point,
                         address: top,
