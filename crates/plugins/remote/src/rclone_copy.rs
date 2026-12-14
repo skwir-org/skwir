@@ -20,6 +20,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use parking_lot::Mutex;
 use skwir_core::CancelToken;
+use skwir_core::fs::reach::Remote;
 use skwir_core::op::Cancelled;
 use skwir_core::op::transfer::{Aside, Control, NotServed, Told, Transfer};
 use skwir_core::words;
@@ -177,12 +178,23 @@ fn unsaid(path: &Path) -> Words {
     )
 }
 
+/// What a mount is known by while the table lists it: its point, what was
+/// mounted (a connection string, `:webdav{7Nw38}:`, names its options)
+/// and its device, as the table says them. A mount made again at its point
+/// with other options is another, asked anew.
+type MountKey = (PathBuf, OsString, Option<u64>);
+
+fn key_of(remote: &Remote) -> MountKey {
+    (remote.point.clone(), remote.source.clone(), remote.device)
+}
+
 /// rclone's copies on the server, within one mount Skwir made.
 #[derive(Default)]
 pub struct RcloneCopy {
     /// What each mount's remote is and whether it copies on the server,
-    /// asked once a mount (`None`: it does not).
-    known: Mutex<HashMap<PathBuf, Option<String>>>,
+    /// asked once a mount (`None`: it does not), by what the mount is known
+    /// by ([`MountKey`]); let go of once the table lists the mount no more.
+    known: Mutex<HashMap<MountKey, Option<String>>>,
     /// The batches it copied (a test asks).
     made: AtomicUsize,
 }
@@ -193,16 +205,18 @@ impl RcloneCopy {
         self.made.load(Ordering::Relaxed)
     }
 
-    /// The remote of the mount at `point`, when it copies on the server:
-    /// asked of its remote control once (`vfs/list`, `operations/fsinfo`).
+    /// The remote of the mount `remote`, when it copies on the server:
+    /// asked of its remote control once a mount (`vfs/list`,
+    /// `operations/fsinfo`).
     fn copies_on_server(
         &self,
-        point: &Path,
+        remote: &Remote,
         at: &At,
         cancel: &CancelToken,
     ) -> anyhow::Result<Option<String>> {
         check_cancelled(cancel)?;
-        if let Some(known) = self.known.lock().get(point) {
+        let key = key_of(remote);
+        if let Some(known) = self.known.lock().get(&key) {
             return Ok(known.clone());
         }
         let asked = || -> anyhow::Result<Option<String>> {
@@ -228,7 +242,14 @@ impl RcloneCopy {
             tracing::debug!("rclone's remote control did not say: {error:#}");
             None
         });
-        self.known.lock().insert(point.to_path_buf(), found.clone());
+        // What was known of the mounts the table lists no more let go of.
+        let listed: std::collections::HashSet<MountKey> = skwir_core::fs::reach::all()
+            .iter()
+            .map(|remote| key_of(remote))
+            .collect();
+        let mut known = self.known.lock();
+        known.retain(|key, _| listed.contains(key));
+        known.insert(key, found.clone());
         Ok(found)
     }
 }
@@ -271,7 +292,7 @@ impl Transfer for RcloneCopy {
         let at = crate::uploads::control_of(&point).ok_or(NotServed)?;
         checkpoint(control)?;
         let fs = self
-            .copies_on_server(&point, &at, control.cancel())?
+            .copies_on_server(&remote, &at, control.cancel())?
             .ok_or(NotServed)?;
         // Beside what is there, each is made in `temp` and placed after,
         // never over anything.
@@ -691,7 +712,11 @@ mod tests {
         let cancel = CancelToken::new();
         std::thread::scope(|scope| {
             let probe = scope.spawn(|| {
-                transfer.copies_on_server(root.path(), &At::Socket(server.socket.clone()), &cancel)
+                transfer.copies_on_server(
+                    &mount(root.path(), ":webdav{a}:"),
+                    &At::Socket(server.socket.clone()),
+                    &cancel,
+                )
             });
             let mut stalled = server.next();
             assert_eq!(stalled.method, "vfs/list");
@@ -703,7 +728,7 @@ mod tests {
         std::thread::scope(|scope| {
             let probe = scope.spawn(|| {
                 transfer.copies_on_server(
-                    root.path(),
+                    &mount(root.path(), ":webdav{a}:"),
                     &At::Socket(server.socket.clone()),
                     &CancelToken::new(),
                 )
@@ -716,6 +741,58 @@ mod tests {
             info.answer(&serde_json::json!({"Features": {"Copy": true}}));
             assert_eq!(probe.join().unwrap().unwrap().as_deref(), Some("test:"));
         });
+    }
+
+    /// A mount as the table lists it: rclone's at `point`, of `source`.
+    fn mount(point: &Path, source: &str) -> Remote {
+        Remote {
+            point: point.to_path_buf(),
+            fstype: crate::rclone::FSTYPE.to_owned(),
+            source: source.into(),
+            device: Some(92),
+        }
+    }
+
+    /// What a mount copies on is known by the mount, never by its point
+    /// alone: one made again there with other options (another
+    /// connection string) is asked anew, and the remote rclone names
+    /// there now is the one given its copies.
+    #[test]
+    fn a_mount_made_again_with_other_options_is_asked_again() {
+        let root = tempfile::tempdir().unwrap();
+        let server = Server::new(root.path());
+        let transfer = RcloneCopy::default();
+        let at = At::Socket(server.socket.clone());
+        let asked = |source: &str, fs: &str| {
+            std::thread::scope(|scope| {
+                let probe = scope.spawn(|| {
+                    transfer.copies_on_server(&mount(root.path(), source), &at, &CancelToken::new())
+                });
+                let list = server.next();
+                assert_eq!(list.method, "vfs/list");
+                list.answer(&serde_json::json!({ "vfses": [fs] }));
+                server
+                    .next()
+                    .answer(&serde_json::json!({"Features": {"Copy": true}}));
+                probe.join().unwrap().unwrap()
+            })
+        };
+        assert_eq!(
+            asked(":webdav{a}:", ":webdav{a}:").as_deref(),
+            Some(":webdav{a}:")
+        );
+        // Known: nothing asked of the remote control again.
+        assert_eq!(
+            transfer
+                .copies_on_server(&mount(root.path(), ":webdav{a}:"), &at, &CancelToken::new())
+                .unwrap()
+                .as_deref(),
+            Some(":webdav{a}:")
+        );
+        assert_eq!(
+            asked(":webdav{b}:", ":webdav{b}:").as_deref(),
+            Some(":webdav{b}:")
+        );
     }
 
     #[test]
