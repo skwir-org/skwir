@@ -111,13 +111,26 @@ pub fn pinned() -> Option<Vec<Pinned>> {
 }
 
 /// Whether Quick Access's folder says `item` is pinned
-/// (`System.Home.IsPinned`): `None` where it says nothing of it.
+/// (`System.Home.IsPinned`): `None` where it says nothing of it. Read as
+/// it is, a boolean or nothing: `GetBool` converts an item without the key
+/// (`VT_EMPTY`, an older shell's) to false, which would leave every pin
+/// out rather than ask its menu.
 fn said_pinned(item: &IShellItem) -> Option<bool> {
+    use ::windows::Win32::System::Com::StructuredStorage::PropVariantClear;
+    use ::windows::Win32::System::Variant::VT_BOOL;
+
     let item: IShellItem2 = item.cast().ok()?;
     // SAFETY: the key, read during the call.
-    unsafe { item.GetBool(&IS_PINNED) }
-        .ok()
-        .map(::windows::core::BOOL::as_bool)
+    let mut value = unsafe { item.GetProperty(&IS_PINNED) }.ok()?;
+    // SAFETY: the variant the shell filled: its type, then the boolean it
+    // says it holds.
+    let said = unsafe {
+        let inner = &value.Anonymous.Anonymous;
+        (inner.vt == VT_BOOL).then(|| inner.Anonymous.boolVal.0 != 0)
+    };
+    // SAFETY: the variant, freed once, read no more.
+    let _ = unsafe { PropVariantClear(&raw mut value) };
+    said
 }
 
 /// Quick Access not answering by [`crate::places::SYSTEM_LIST_WAIT`]: a
