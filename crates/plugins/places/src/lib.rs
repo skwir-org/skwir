@@ -2086,8 +2086,15 @@ fn one_line(title: Option<&str>) -> Option<String> {
 }
 
 /// What an edit did, in a sentence, or what it found when it did nothing.
-/// `shown` is the bookmark's label before the edit, when it had one.
-fn describe(edit: &BookmarkEdit, shown: Option<&str>, done: bool) -> Option<Words> {
+/// `shown` is the bookmark's label before the edit, when it had one;
+/// `finder_keeps`, that Finder's sidebar still keeps the folder after it
+/// (a Mac's removal takes Skwir's bookmark alone, and the row stays).
+fn describe(
+    edit: &BookmarkEdit,
+    shown: Option<&str>,
+    done: bool,
+    finder_keeps: bool,
+) -> Option<Words> {
     let own = || {
         edit.path().map_or_else(
             || edit.address().map(address_name).unwrap_or_default(),
@@ -2115,6 +2122,13 @@ fn describe(edit: &BookmarkEdit, shown: Option<&str>, done: bool) -> Option<Word
             places_already_bookmarked = "{ $name } is already bookmarked",
             name = before(),
             note = "The bookmark's name, as the sidebar shows it."
+        ),
+        // Finder's favorite stays one: its row stays, said why.
+        (BookmarkEdit::Remove { .. }, true) if finder_keeps => words!(
+            places_unbookmarked_finder_keeps =
+                "Removed { $name } from Skwir's bookmarks; Finder's sidebar keeps it",
+            name = before(),
+            note = "The bookmark's name, as the sidebar showed it. On a Mac, Skwir keeps its bookmarks itself, beside Finder's sidebar favorites, which it shows and never changes: this folder was both, and stays in the sidebar as Finder's."
         ),
         (BookmarkEdit::Remove { .. } | BookmarkEdit::RemoveAddress { .. }, true) => words!(
             places_unbookmarked = "Removed { $name } from bookmarks",
@@ -2231,10 +2245,14 @@ impl Places {
         if let Some(inverse) = skwir_platform::places::edit_bookmarks(edit)? {
             watcher.watch_bookmarks(app);
             self.populate(app);
-            if let Some(text) = describe(edit, shown.as_deref(), true) {
+            let finder_keeps = matches!(edit, BookmarkEdit::Remove { .. })
+                && skwir_platform::places::bookmarks()
+                    .iter()
+                    .any(|b| b.kept == Kept::Finder && Some(b.path.as_path()) == edit.path());
+            if let Some(text) = describe(edit, shown.as_deref(), true, finder_keeps) {
                 app.notify_undoable(said(text), undo, invocation(&inverse, !undo));
             }
-        } else if let Some(text) = describe(edit, shown.as_deref(), false) {
+        } else if let Some(text) = describe(edit, shown.as_deref(), false, false) {
             app.notify(NotifyLevel::Info, said(text));
         }
         Ok(())
@@ -2879,6 +2897,25 @@ mod tests {
             told.recv()?;
             Ok(Some(point))
         })
+    }
+
+    /// A removal that leaves the folder Finder's favorite says so: the row
+    /// stays, as Finder's, and Skwir's bookmark alone went.
+    #[test]
+    fn a_removal_finder_still_keeps_says_the_row_stays() {
+        let remove = BookmarkEdit::Remove {
+            path: PathBuf::from("/example/Work"),
+        };
+        let said = |finder_keeps| {
+            describe(&remove, Some("Work"), true, finder_keeps)
+                .unwrap()
+                .english()
+        };
+        assert_eq!(said(false), "Removed “Work” from bookmarks");
+        assert_eq!(
+            said(true),
+            "Removed “Work” from Skwir's bookmarks; Finder's sidebar keeps it"
+        );
     }
 
     /// A volume that takes long to mount is shown in the pane that asked

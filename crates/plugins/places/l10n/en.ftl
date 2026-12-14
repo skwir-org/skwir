@@ -175,6 +175,9 @@ places_unbookmark_this_folder = Remove from bookmarks
 # The bookmark's name, as the sidebar showed it.
 places_unbookmarked = Removed { $name } from bookmarks
 
+# The bookmark's name, as the sidebar showed it. On a Mac, Skwir keeps its bookmarks itself, beside Finder's sidebar favorites, which it shows and never changes: this folder was both, and stays in the sidebar as Finder's.
+places_unbookmarked_finder_keeps = Removed { $name } from Skwir's bookmarks; Finder's sidebar keeps it
+
 # An action's title (copy 3 items to USB), quoted.
 places_under_way_title = { $title }
 
