@@ -13,6 +13,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use skwir_core::app::NotifyLevel;
 use skwir_core::command::{Effect, Invocation, Outcome, Topic, is_nothing_selected};
+use skwir_core::fs::reach::{Met, Reads};
 use skwir_core::op::{self, EntryArg, EntryRef, Operation, Plan};
 use skwir_core::permissions::Capability;
 use skwir_core::scheduler::Priority;
@@ -146,59 +147,83 @@ fn run(
     // What it asks reads the files it is handed (their types, privacy):
     // in their remote's lane, where a server that stops answering holds
     // only its own (ADR-077).
-    // The first a remote holds, a link on the way followed (one memory
-    // cannot tell is named where it is queued); else this machine's.
     // At their paths: a reference names a link as itself.
-    let reads = refs
-        .iter()
-        .map(|r| skwir_core::fs::reach::Reads::path(&r.path))
-        .find(|reads| reads.on_remote() != Some(false))
-        .unwrap_or(skwir_core::fs::reach::Reads::Nothing);
-    app.scheduler.spawn_reading(
-        reads,
-        Priority::Normal,
-        "plugin-command",
-        cancel.clone(),
-        move || {
-            let Some(app) = weak.upgrade() else { return };
-            // Its command's title and what it answers are its own words.
-            match ask(&app, &runner, &name, args, &refs, cancel) {
-                Ok(Outcome::Plan(plan)) => app.propose(plan),
-                Ok(Outcome::Value(value)) => {
-                    app.notify(
-                        NotifyLevel::Info,
-                        words!(
-                            extend_answered = "{ $command }: { $value }",
-                            command = title,
-                            value = said(&value),
-                            note = "A notification: what a command of a plugin from outside Skwir answered. Its title (the plugin's words), then its answer, as the plugin wrote it."
-                        ),
-                    );
-                }
-                Ok(Outcome::Clipboard { text, said }) => app.notify_with_action(
+    let reads = refs.iter().map(|r| Reads::path(&r.path)).collect();
+    spawn_reading_any(app, reads, cancel.clone(), move || {
+        let Some(app) = weak.upgrade() else { return };
+        // Its command's title and what it answers are its own words.
+        match ask(&app, &runner, &name, args, &refs, cancel) {
+            Ok(Outcome::Plan(plan)) => app.propose(plan),
+            Ok(Outcome::Value(value)) => {
+                app.notify(
                     NotifyLevel::Info,
-                    said,
                     words!(
-                        extend_copy_answer = "Copy",
-                        note = "A notification's button: copies the text a plugin from outside Skwir answered."
-                    ),
-                    Invocation::with_args("ui.copy_text", &json!({ "text": text })),
-                ),
-                // A plugin from outside answers no files (`CommandAnswer`).
-                Ok(Outcome::Done | Outcome::Files { .. }) => {}
-                Err(error) => app.notify(
-                    NotifyLevel::Error,
-                    words!(
-                        extend_command_failed = "{ $command }: { $error }",
+                        extend_answered = "{ $command }: { $value }",
                         command = title,
-                        error = error,
-                        note = "A notification: a command of a plugin from outside Skwir failed. Its title (the plugin's words), then why."
+                        value = said(&value),
+                        note = "A notification: what a command of a plugin from outside Skwir answered. Its title (the plugin's words), then its answer, as the plugin wrote it."
                     ),
-                ),
+                );
             }
-        },
-    );
+            Ok(Outcome::Clipboard { text, said }) => app.notify_with_action(
+                NotifyLevel::Info,
+                said,
+                words!(
+                    extend_copy_answer = "Copy",
+                    note = "A notification's button: copies the text a plugin from outside Skwir answered."
+                ),
+                Invocation::with_args("ui.copy_text", &json!({ "text": text })),
+            ),
+            // A plugin from outside answers no files (`CommandAnswer`).
+            Ok(Outcome::Done | Outcome::Files { .. }) => {}
+            Err(error) => app.notify(
+                NotifyLevel::Error,
+                words!(
+                    extend_command_failed = "{ $command }: { $error }",
+                    command = title,
+                    error = error,
+                    note = "A notification: a command of a plugin from outside Skwir failed. Its title (the plugin's words), then why."
+                ),
+            ),
+        }
+    });
     Ok(Outcome::Done)
+}
+
+/// Run `job` in the lane of the first of `reads` a remote holds, a link on
+/// the way followed: at once where memory tells one; else each memory
+/// cannot tell is named by a job of the shared lane (this machine's
+/// folders read alone, never a remote's), which hands `job` to the lane
+/// of the first a remote holds; else in this machine's.
+fn spawn_reading_any(
+    app: &App,
+    reads: Vec<Reads>,
+    cancel: CancelToken,
+    job: impl FnOnce() + Send + 'static,
+) {
+    const LABEL: &str = "plugin-command";
+    if let Some(first) = reads.iter().find(|r| r.on_remote() == Some(true)) {
+        let first = first.clone();
+        app.scheduler
+            .spawn_reading(first, Priority::Normal, LABEL, cancel, job);
+        return;
+    }
+    let unknown: Vec<Reads> = reads
+        .into_iter()
+        .filter(|r| r.on_remote().is_none())
+        .collect();
+    let (scheduler, token) = (app.scheduler.clone(), cancel.clone());
+    app.scheduler
+        .spawn_reading(Reads::Nothing, Priority::Normal, LABEL, cancel, move || {
+            let met = Met::default();
+            match unknown.iter().find_map(|r| r.remote_in(&met)) {
+                Some(remote) => {
+                    let lane = Reads::Lane(remote.lane());
+                    scheduler.spawn_reading(lane, Priority::Normal, LABEL, token, job);
+                }
+                None => job(),
+            }
+        });
 }
 
 /// A value in a line, for a notification: as the plugin wrote it, its
