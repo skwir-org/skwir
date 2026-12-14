@@ -186,8 +186,9 @@ and asks nothing.
 ### Any other distribution: AppImage or tarball
 
 Both hold the same files, the optional readers and the player among them, and
-need x86-64 Linux with glibc 2.35 or later. They were tried on Ubuntu 22.04 and
-24.04 and on Fedora 44. The AppImage runs as it is:
+need x86-64 Linux with glibc 2.35 or later and the system's fontconfig and
+FreeType (`libfontconfig.so.1` and `libfreetype.so.6`). They were tried on
+Ubuntu 22.04 and 24.04 and on Fedora 44. The AppImage runs as it is:
 
 ```sh
 chmod +x skwir-0.9.3-x86_64.AppImage
