@@ -4171,12 +4171,14 @@ impl Shell {
         } else {
             crate::views::entry::DrawnName::of(entry.shown_name()).to_string()
         };
-        // A folder the system names (ADR-139, 16) is called by its name
-        // on disk; elsewhere where the pane is keeps its title (Home).
-        self.preview.info.on_disk = if here && skwir_core::folder_names::at(&key.path).is_none() {
+        // Its name on disk, as Properties says it (ADR-139, 16), wherever
+        // the header names it otherwise (a folder the system names, Home, a
+        // bookmark's label); the title of what has none (the root).
+        let on_disk = crate::views::entry::DrawnName::of(&entry.name).to_string();
+        self.preview.info.on_disk = if on_disk.is_empty() {
             self.preview.info.name.clone()
         } else {
-            crate::views::entry::DrawnName::of(&entry.name).to_string()
+            on_disk
         };
     }
 
