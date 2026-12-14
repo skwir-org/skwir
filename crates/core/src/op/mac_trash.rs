@@ -771,59 +771,69 @@ pub fn remember_in(slot: crate::cache::CacheSlot, lifetime: crate::cancel::Cance
 /// trash, read once a run, which lets go then of what is no longer there;
 /// in memory alone with no cache (a test, a tool). Deleting the cache
 /// forgets them: a record of their names may then speak of them, as it
-/// does for Finder's Put Back. Not told either: an item Skwir never read
-/// while it was there, one read in the 30 s before Skwir ended, and one
-/// on a volume that keeps no date added (FAT, exFAT), which nothing tells
-/// apart from another of its name.
+/// does for Finder's Put Back. Not told either: an item Skwir first reads
+/// after Finder wrote its records again since it came, one read in the
+/// 30 s before Skwir ended, and one on a volume that keeps no date added
+/// (FAT, exFAT), which nothing tells apart from another of its name.
 struct Unrecorded {
     slot: parking_lot::Mutex<Option<crate::cache::CacheSlot>>,
     trashes: parking_lot::Mutex<HashMap<PathBuf, HashSet<Seen>>>,
     /// The items read too young to tell ([`RECORD_LAG`]), decided once
     /// old enough ([`Unrecorded::decide`]).
     young: parking_lot::Mutex<HashSet<Seen>>,
-    /// What decides them as each comes of age: the app's thread
-    /// ([`decide_later`]); none for a test's, decided by hand.
+    /// What decides them as each comes of age, on a thread of its own
+    /// ([`decide_later`]): [`UNRECORDED`]'s; none for a test's own,
+    /// decided by hand.
     decider: Option<fn()>,
+    /// Whether that thread runs.
+    deciding: std::sync::atomic::AtomicBool,
+    /// When it decides next, and what wakes it sooner: an item read
+    /// meanwhile that is due before then.
+    waiting: parking_lot::Mutex<Option<(SystemTime, crate::cancel::CancelToken)>>,
     /// What ends that thread: the app's lifetime ([`remember_in`]).
     lifetime: parking_lot::Mutex<crate::cancel::CancelToken>,
 }
 
 static UNRECORDED: std::sync::LazyLock<Unrecorded> = std::sync::LazyLock::new(|| Unrecorded {
-    decider: Some(decide_later),
+    decider: Some(|| decide_later(&UNRECORDED)),
     ..Unrecorded::new(None)
 });
 
-/// Decide [`UNRECORDED`]'s items read too young as each comes of age,
-/// on a thread of its own while some wait (a shared worker would wait
-/// 30 s): it waits through `scheduler::wait_releasing` until the next is
-/// due, and ends once none waits, or with the app.
-fn decide_later() {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    static DECIDING: AtomicBool = AtomicBool::new(false);
-    if DECIDING.swap(true, Ordering::AcqRel) {
+/// Decide `store`'s items read too young as each comes of age, on a
+/// thread of its own while some wait (a shared worker would wait 30 s):
+/// it waits through `scheduler::wait_releasing` until the next is due,
+/// woken sooner by an item read meanwhile that is due before then, and
+/// ends once none waits, or with the app. It waits by the time that
+/// passes as the system counts it, which stops while a Mac sleeps: an
+/// item due then is decided once it wakes, as late as what was left of
+/// the wait.
+fn decide_later(store: &'static Unrecorded) {
+    use std::sync::atomic::Ordering;
+    if store.deciding.swap(true, Ordering::AcqRel) {
         return;
     }
-    let lifetime = UNRECORDED.lifetime.lock().clone();
+    let lifetime = store.lifetime.lock().clone();
     let started = std::thread::Builder::new()
         .name("skwir-mac-trash".to_owned())
         .spawn(move || {
             loop {
-                while let Some(next) = UNRECORDED.decide(SystemTime::now()) {
-                    let wait = next.duration_since(SystemTime::now()).unwrap_or_default();
-                    if crate::scheduler::wait_releasing(&lifetime, wait) {
-                        DECIDING.store(false, Ordering::Release);
+                while let Some((until, wake)) = store.next_wait(SystemTime::now(), &lifetime) {
+                    let wait = until.duration_since(SystemTime::now()).unwrap_or_default();
+                    if crate::scheduler::wait_releasing(&wake, wait) && lifetime.is_cancelled() {
+                        *store.waiting.lock() = None;
+                        store.deciding.store(false, Ordering::Release);
                         return;
                     }
                 }
-                DECIDING.store(false, Ordering::Release);
+                store.deciding.store(false, Ordering::Release);
                 // An item read too young as it ended started no other.
-                if UNRECORDED.young.lock().is_empty() || DECIDING.swap(true, Ordering::AcqRel) {
+                if store.young.lock().is_empty() || store.deciding.swap(true, Ordering::AcqRel) {
                     return;
                 }
             }
         });
     if started.is_err() {
-        DECIDING.store(false, Ordering::Release);
+        store.deciding.store(false, Ordering::Release);
     }
 }
 
@@ -858,6 +868,11 @@ impl Seen {
         SystemTime::UNIX_EPOCH + self.added
     }
 
+    /// When it is old enough to decide, read younger ([`RECORD_LAG`]).
+    fn due(&self) -> SystemTime {
+        self.came() + RECORD_LAG
+    }
+
     /// Whether the item it is is still in its trash: of that name, the
     /// same file. Stats it.
     fn still_there(&self) -> bool {
@@ -875,6 +890,8 @@ impl Unrecorded {
             trashes: parking_lot::Mutex::default(),
             young: parking_lot::Mutex::default(),
             decider: None,
+            deciding: std::sync::atomic::AtomicBool::new(false),
+            waiting: parking_lot::Mutex::default(),
             lifetime: parking_lot::Mutex::default(),
         }
     }
@@ -926,12 +943,36 @@ impl Unrecorded {
             return true;
         }
         // Too young to tell: decided once old enough, whatever Finder
-        // writes meanwhile or after.
+        // writes meanwhile or after; a wait past then is woken.
+        let due = seen.due();
         self.young.lock().insert(seen);
+        if let Some((until, wake)) = &*self.waiting.lock()
+            && due < *until
+        {
+            wake.cancel();
+        }
         if let Some(decide) = self.decider {
             decide();
         }
         false
+    }
+
+    /// Decide what is due by `now` ([`Unrecorded::decide`]), then when the
+    /// next is due and what wakes the wait for it sooner (a child of
+    /// `lifetime`), kept for an item read meanwhile that is due before
+    /// then; `None` once none waits.
+    fn next_wait(
+        &self,
+        now: SystemTime,
+        lifetime: &crate::cancel::CancelToken,
+    ) -> Option<(SystemTime, crate::cancel::CancelToken)> {
+        self.decide(now);
+        let mut waiting = self.waiting.lock();
+        // Under the wait's lock: an item read from here on finds it, one
+        // read before is among these.
+        let next = self.young.lock().iter().map(Seen::due).min();
+        *waiting = next.map(|until| (until, lifetime.child()));
+        waiting.clone()
     }
 
     /// Decide the items read too young that are old enough by `now`
@@ -943,7 +984,7 @@ impl Unrecorded {
         let due: Vec<Seen> = self
             .young
             .lock()
-            .extract_if(|seen| seen.came() + RECORD_LAG <= now)
+            .extract_if(|seen| seen.due() <= now)
             .collect();
         for seen in due {
             if !record_can_be(Some(seen.came()), AsRead::now(&seen.trash).written)
@@ -952,11 +993,7 @@ impl Unrecorded {
                 self.remember(&seen);
             }
         }
-        self.young
-            .lock()
-            .iter()
-            .map(|seen| seen.came() + RECORD_LAG)
-            .min()
+        self.young.lock().iter().map(Seen::due).min()
     }
 
     /// Remember `seen`: a line added to its trash's file.
@@ -1844,6 +1881,71 @@ mod tests {
             .contains_key("a"),
             "a path is no name"
         );
+    }
+
+    /// The deciding thread decides an item read too young once it comes of
+    /// age, woken by one read later that is due before the item it waits
+    /// for, and ends with the app.
+    #[test]
+    fn the_decider_wakes_for_an_item_due_sooner() {
+        use std::sync::atomic::Ordering;
+        static STORE: std::sync::LazyLock<Unrecorded> = std::sync::LazyLock::new(|| Unrecorded {
+            decider: Some(|| decide_later(&STORE)),
+            ..Unrecorded::new(None)
+        });
+        let secs = Duration::from_secs;
+        let tests = dirs::home_dir().unwrap().join(".cache/skwir-tests");
+        std::fs::create_dir_all(&tests).unwrap();
+        let tmp = tempfile::tempdir_in(tests).unwrap();
+        let trash = tmp.path().join(".Trash");
+        std::fs::create_dir_all(&trash).unwrap();
+        let [x, y] = ["x.txt", "y.txt"].map(|name| {
+            let item = trash.join(name);
+            std::fs::write(&item, "").unwrap();
+            item
+        });
+        let now = SystemTime::now();
+        let written = now - secs(3600);
+        let finders = trash.join(FINDER_RECORDS);
+        std::fs::write(&finders, "").unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&finders)
+            .unwrap()
+            .set_modified(written)
+            .unwrap();
+        let lifetime = crate::cancel::CancelToken::new();
+        let slot = crate::cache::Cache::new(tmp.path().join("cache")).namespace("mac-trash");
+        STORE.keep_in(slot, lifetime.clone());
+        let is = |item: &Path, added: SystemTime| {
+            let meta = std::fs::symlink_metadata(item).unwrap();
+            STORE.is_unrecorded(item, &meta, Some(added), Some(written), now)
+        };
+        let remembered = |name: &str| {
+            STORE
+                .trashes
+                .lock()
+                .get(&trash)
+                .is_some_and(|seen| seen.iter().any(|seen| seen.name == name))
+        };
+
+        // Y came 5 s ago: due in 25 s, which the thread waits for.
+        assert!(!is(&y, now - secs(5)));
+        // X, read after, came 29 s ago: due in a second, it wakes the wait.
+        assert!(!is(&x, now - RECORD_LAG + secs(1)));
+        let deadline = std::time::Instant::now() + secs(10);
+        while !remembered("x.txt") {
+            assert!(std::time::Instant::now() < deadline, "x.txt decided late");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!remembered("y.txt"), "y.txt not of age yet");
+
+        // The app ending ends it.
+        lifetime.cancel();
+        while STORE.deciding.load(Ordering::Acquire) {
+            assert!(std::time::Instant::now() < deadline, "the thread ended");
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 
     /// An item read too young to tell is decided once old enough

@@ -94,11 +94,17 @@ it has run on a Mac: `docs/HELP-WANTED.md` lists what to try.
      whether the file was written since the item came: never by the
      next read, which may come after Finder's next write, for another
      item, the very write that lets the stale record speak (review,
-     2026-12-14). An item Finder wrote of later than 30 s after trashing
+     2026-12-14); its wait woken by an item read meanwhile that is due
+     sooner. An item Finder wrote of later than 30 s after trashing
      it reads as one with neither; a write of Finder's within those 30 s,
-     for whatever item, is taken as its own record. Not told, so a stale
-     record may still speak of: an item Skwir never read while it was
-     there; one read in the 30 s before Skwir ended; an item of a volume
+     for whatever item, is taken as its own record. A decision made late
+     counts every write of Finder's since the item came, one after its
+     30 s too: the thread waits by the time the system counts as passing,
+     which stops while a Mac sleeps, so an item due then is decided once
+     it wakes, as late as what was left of the wait. Not told, so a stale
+     record may still speak of: an item Skwir first reads after Finder
+     wrote its records again since it came; one read in the 30 s before
+     Skwir ended; an item of a volume
      that keeps no date added (FAT, exFAT: `Seen::of` has none to know
      it by, and the records' time cannot be compared); and every item
      once the cache is deleted, as for Put Back. An item whose origin a
