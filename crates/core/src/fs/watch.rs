@@ -964,7 +964,7 @@ mod imp {
                     let going = c
                         .names
                         .iter()
-                        .any(|told| super::holding::same_name(told, &name));
+                        .any(|told| crate::os_path::same_name_any_case(told, &name));
                     if going || c.rescan || c.deleted || c.moved {
                         deliver(Changes {
                             moved: true,
@@ -1452,7 +1452,6 @@ mod imp {
 /// reached (typed `…\downloads`).
 #[cfg(any(windows, test))]
 mod holding {
-    use std::ffi::OsStr;
     use std::path::Path;
 
     use notify::EventKind;
@@ -1506,7 +1505,8 @@ mod holding {
     }
 
     /// Whether `ev`, told by the folder holding `dir`, says `dir` renamed,
-    /// moved elsewhere or removed: its name in any case ([`same_name`]).
+    /// moved elsewhere or removed: its name in any case
+    /// ([`crate::os_path::same_name_any_case`]).
     /// Its rename in case alone is told by both names.
     fn tells_going(ev: &notify::Event, dir: &Path) -> bool {
         let (Some(holding), Some(name)) = (dir.parent(), dir.file_name()) else {
@@ -1517,29 +1517,10 @@ mod holding {
             EventKind::Modify(ModifyKind::Name(_)) | EventKind::Remove(_)
         ) && ev.paths.iter().any(|path| {
             path.parent() == Some(holding)
-                && path.file_name().is_some_and(|told| same_name(told, name))
+                && path
+                    .file_name()
+                    .is_some_and(|told| crate::os_path::same_name_any_case(told, name))
         })
-    }
-
-    /// Whether `a` and `b` are one name where case is not told apart, as
-    /// NTFS's table of capitals compares names, near enough: each letter by
-    /// its capital where it has one alone (`ß` is no `SS`). A name that is
-    /// no Unicode (a lone surrogate) by its ASCII letters alone.
-    pub(super) fn same_name(a: &OsStr, b: &OsStr) -> bool {
-        let capital = |c: char| {
-            let mut up = c.to_uppercase();
-            match (up.next(), up.next()) {
-                (Some(one), None) => one,
-                _ => c,
-            }
-        };
-        a == b
-            || match (a.to_str(), b.to_str()) {
-                (Some(a), Some(b)) => a.chars().map(capital).eq(b.chars().map(capital)),
-                _ => a
-                    .as_encoded_bytes()
-                    .eq_ignore_ascii_case(b.as_encoded_bytes()),
-            }
     }
 
     #[cfg(test)]
@@ -1615,9 +1596,6 @@ mod holding {
                 notify::Event::new(EventKind::Modify(ModifyKind::Any)).add_path(dir.join("a"));
             assert!(told(Ok(own), &dir).is_some());
             assert!(told(Err(notify::Error::generic("own")), &dir).is_some_and(|e| e.is_err()));
-
-            assert!(same_name(OsStr::new("straße"), OsStr::new("STRAßE")));
-            assert!(!same_name(OsStr::new("straße"), OsStr::new("STRASSE")));
         }
     }
 }

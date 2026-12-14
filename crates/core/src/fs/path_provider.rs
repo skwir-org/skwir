@@ -60,6 +60,10 @@ struct Shared {
     /// Where the system resolved it as it was opened (a link on the way
     /// followed): the volume it holds, a read of it too (`Held`).
     at: PathBuf,
+    /// When it was opened: what a Recycle Bin's records say was put there
+    /// since may be it ([`recycled_from`]).
+    #[cfg(any(windows, all(test, target_os = "linux")))]
+    opened_at: std::time::SystemTime,
     /// The directory, held open or opened for each read: names are
     /// stat-ed relative to it.
     folder: RwLock<Folder>,
@@ -379,6 +383,52 @@ fn in_a_trash(path: &Path) -> bool {
             || at
                 .parent()
                 .is_some_and(|trash| crate::op::mac_trash::folder(trash).is_some())
+    })
+}
+
+/// Whether the Recycle Bin folder `bin` (`$Recycle.Bin\<SID>` at the top
+/// of a volume) holds what was named `name` in the folder at `folder`, put
+/// there since `since`: as its records say where each item came from and
+/// when (`$I…`, beside its item, `records::parse_recycle_record`), only
+/// those written since read; the folder compared by its identity, the
+/// name as Windows compares names (`os_path::same_name_any_case`).
+#[cfg(any(windows, all(test, target_os = "linux")))]
+fn recycled_from(bin: &Path, folder: &Path, name: &OsStr, since: std::time::SystemTime) -> bool {
+    /// A record is a path and three numbers: 64 KiB is more than any.
+    const RECORD_AT_MOST: u64 = 64 * 1024;
+    // FAT keeps a file's time to two seconds.
+    let since = since.checked_sub(Duration::from_secs(2)).unwrap_or(since);
+    let Ok(records) = std::fs::read_dir(bin) else {
+        return false;
+    };
+    let identity = |path: &Path| {
+        std::fs::metadata(path)
+            .ok()
+            .and_then(|meta| super::stat::identity(path, &meta))
+    };
+    let mut folder_is = None;
+    records.flatten().any(|record| {
+        let written = record
+            .metadata()
+            .and_then(|meta| meta.modified())
+            .is_ok_and(|at| at >= since);
+        if !written || !record.file_name().as_encoded_bytes().starts_with(b"$I") {
+            return false;
+        }
+        let Some((from, deleted)) = crate::fs::file::read_regular(&record.path(), RECORD_AT_MOST)
+            .ok()
+            .and_then(|bytes| crate::op::records::parse_recycle_record(&bytes))
+        else {
+            return false;
+        };
+        deleted.is_none_or(|at| at >= since)
+            && from
+                .file_name()
+                .is_some_and(|from| crate::os_path::same_name_any_case(from, name))
+            && from.parent().is_some_and(|above| {
+                let folder_is = *folder_is.get_or_insert_with(|| identity(folder));
+                folder_is.is_some() && identity(above) == folder_is
+            })
     })
 }
 
@@ -999,6 +1049,8 @@ fn open_folder(
     let shared = Arc::new(Shared {
         dir: RwLock::new(dir.to_path_buf()),
         at,
+        #[cfg(any(windows, all(test, target_os = "linux")))]
+        opened_at: std::time::SystemTime::now(),
         folder: RwLock::new(folder),
         id,
         names: Mutex::new(Names::default()),
@@ -2286,7 +2338,7 @@ impl Shared {
         if let Some(name) = self.named_in(folder, below, |_| true) {
             return Found::At(joined(&folder.join(name), below));
         }
-        if self.trashed_on_its_volume(&before, moved, below) {
+        if self.trashed_on_its_volume(&before, folder, moved, below) {
             Found::Trashed
         } else {
             Found::Gone
@@ -2311,25 +2363,35 @@ impl Shared {
     }
 
     /// Whether a folder read by its path, gone from `before`, was put in
-    /// its volume's trash, or the folder above it that `moved` names, what
-    /// is `below` it in it: a trash at the top of its volume
-    /// (`reach::volume_of`, from memory) holds it, under its name or one
-    /// that begins with it (a name taken there is given a number, or a
-    /// time). freedesktop's (`.Trash-<uid>/files`, `.Trash/<uid>/files`)
-    /// and a Mac's (`.Trashes/<uid>`), on every Unix: a drive goes from one
-    /// system to another. Windows keeps no Recycle Bin on what it reads by
-    /// path (a removable drive, a share): there it was deleted.
-    // Windows asks nothing of it.
-    #[cfg_attr(not(unix), allow(clippy::unused_self))]
-    fn trashed_on_its_volume(&self, before: &Path, moved: &OsStr, below: &Path) -> bool {
+    /// its volume's trash, or the folder above it that `moved` names in
+    /// `folder`, what is `below` it in it: a trash at the top of its volume
+    /// (`reach::volume_of`, from memory) holds it. On every Unix,
+    /// freedesktop's (`.Trash-<uid>/files`, `.Trash/<uid>/files`) and a
+    /// Mac's (`.Trashes/<uid>`), a drive going from one system to another,
+    /// under its name or one that begins with it (a name taken there is
+    /// given a number, or a time); on Windows, its Recycle Bin
+    /// ([`Shared::in_its_recycle_bin`]).
+    fn trashed_on_its_volume(
+        &self,
+        before: &Path,
+        folder: &Path,
+        moved: &OsStr,
+        below: &Path,
+    ) -> bool {
+        if in_a_trash(before) {
+            return false;
+        }
+        let Some(top) = super::reach::volume_of(before) else {
+            return false;
+        };
+        #[cfg(windows)]
+        {
+            self.in_its_recycle_bin(&top, folder, moved, below)
+        }
         #[cfg(unix)]
         {
-            if in_a_trash(before) {
-                return false;
-            }
-            let Some(top) = super::reach::volume_of(before) else {
-                return false;
-            };
+            // Where a folder came from is told by name here.
+            let _ = folder;
             let uid = rustix::process::getuid().as_raw().to_string();
             let trashes = [
                 top.join(format!(".Trash-{uid}")).join("files"),
@@ -2344,11 +2406,33 @@ impl Shared {
                 .iter()
                 .any(|trash| self.named_in(trash, below, named).is_some())
         }
-        #[cfg(not(unix))]
-        {
-            let _ = (before, moved, below);
-            false
-        }
+    }
+
+    /// Whether the Recycle Bin at the top of the volume `top` holds this
+    /// folder, or the folder above it that `moved` names in `folder`, what
+    /// is `below` it in it. A drive Windows calls fixed keeps one (a USB
+    /// disk, which Skwir reads by its path); a stick, a card and a share
+    /// keep none: there it was deleted. Each user's that may be read
+    /// (`$Recycle.Bin\<SID>`: a user's alone on NTFS, anyone's on FAT, a
+    /// folder put there by another being in the trash too): by its identity
+    /// among its items (`$R…`), else by what its records say was put there
+    /// from `folder` under that name since it was opened
+    /// ([`recycled_from`]), as a volume that numbers a folder anew as it
+    /// moves keeps it (FAT, exFAT: the folder itself put there is another
+    /// file to it; what is below a folder above put there is not).
+    #[cfg(any(windows, all(test, target_os = "linux")))]
+    fn in_its_recycle_bin(&self, top: &Path, folder: &Path, moved: &OsStr, below: &Path) -> bool {
+        let Ok(bins) = std::fs::read_dir(top.join("$Recycle.Bin")) else {
+            return false;
+        };
+        let item = |name: &OsStr| name.as_encoded_bytes().starts_with(b"$R");
+        bins.flatten()
+            .filter(|bin| bin.file_name().as_encoded_bytes().starts_with(b"S-"))
+            .any(|bin| {
+                let bin = bin.path();
+                self.named_in(&bin, below, item).is_some()
+                    || recycled_from(&bin, folder, moved, self.opened_at)
+            })
     }
 
     /// The name in the folder at `folder`, of the names `takes` takes, that
@@ -3666,6 +3750,91 @@ mod tests {
             said("it's moved", elsewhere.join("it's moved")),
             "This folder was deleted or is no longer available."
         );
+    }
+
+    /// A folder read by its path (a USB disk on Windows, a remote's as
+    /// pretended here) is found in its volume's Recycle Bin, each user's
+    /// (`$Recycle.Bin\<SID>`): itself or a folder above it among the items
+    /// (`$R…`) by its identity, or, as a volume that numbers a folder anew
+    /// as it moves keeps it (FAT, exFAT), by what the records say was put
+    /// there from the folder above it under its name, in any case, since it
+    /// was opened. Not by a record written before, nor of another folder or
+    /// name, nor a record that is none.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_folder_read_by_its_path_is_found_in_a_recycle_bin() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let tmp = tempfile::tempdir().unwrap();
+        let volume = tmp.path().join("a USB disk");
+        let bin = volume.join("$Recycle.Bin").join("S-1-5-21-1-2-3-1001");
+        let above = volume.join("above, été");
+        let shown = above.join("it's shown");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::create_dir_all(&shown).unwrap();
+        crate::fs::reach::pretend_remote(&volume);
+        let app = crate::App::new(crate::app::AppConfig::ephemeral(tmp.path())).unwrap();
+        let open = opened_here(&app, &shown, Needs::Nothing);
+        events_until(&open.rx, |e| matches!(e, ListingEvent::Complete));
+        let shared = open.shared.lock().clone().expect("listed");
+        assert!(matches!(*shared.folder.read(), Folder::ByPath));
+        let in_bin = |folder: &Path, moved: &str, below: &str| {
+            shared.in_its_recycle_bin(&volume, folder, OsStr::new(moved), Path::new(below))
+        };
+        // Windows 10's record: its version, its item's size, when (100 ns
+        // since 1601), its path's length in UTF-16 units with its end, its
+        // path.
+        let record = |name: &str, from: &Path, at: SystemTime| {
+            let path: Vec<u16> = from.to_string_lossy().encode_utf16().chain([0]).collect();
+            let secs = at.duration_since(UNIX_EPOCH).unwrap().as_secs() + 11_644_473_600;
+            let mut bytes = Vec::new();
+            bytes.extend(2u64.to_le_bytes());
+            bytes.extend(0u64.to_le_bytes());
+            bytes.extend((secs * 10_000_000).to_le_bytes());
+            bytes.extend(u32::try_from(path.len()).unwrap().to_le_bytes());
+            for unit in path {
+                bytes.extend(unit.to_le_bytes());
+            }
+            let record = bin.join(name);
+            std::fs::write(&record, bytes).unwrap();
+            let file = std::fs::File::options().write(true).open(&record).unwrap();
+            file.set_times(std::fs::FileTimes::new().set_accessed(at).set_modified(at))
+                .unwrap();
+        };
+        assert!(!in_bin(&above, "it's shown", ""), "nothing there");
+
+        std::fs::rename(&above, bin.join("$RAB12CD")).unwrap();
+        assert!(
+            in_bin(&volume, "above, été", "it's shown"),
+            "above, by identity"
+        );
+        std::fs::rename(bin.join("$RAB12CD"), &above).unwrap();
+        std::fs::rename(&shown, bin.join("$REF34GH")).unwrap();
+        assert!(in_bin(&above, "it's shown", ""), "itself, by identity");
+
+        // Numbered anew as it moved: another folder to its identity.
+        std::fs::remove_dir(bin.join("$REF34GH")).unwrap();
+        std::fs::create_dir(bin.join("$RGH56IJ")).unwrap();
+        assert!(!in_bin(&above, "it's shown", ""), "no record");
+        let hour = Duration::from_secs(3600);
+        record(
+            "$IKL78MN",
+            &above.join("it's shown"),
+            SystemTime::now() - hour,
+        );
+        record("$IOP90QR", &volume.join("it's shown"), SystemTime::now());
+        record(
+            "$IST12UV",
+            &above.join("it's shown, too"),
+            SystemTime::now(),
+        );
+        std::fs::write(bin.join("$IJUNK"), b"no record").unwrap();
+        assert!(
+            !in_bin(&above, "it's shown", ""),
+            "before, elsewhere, another"
+        );
+        record("$IGH56IJ", &above.join("IT'S SHOWN"), SystemTime::now());
+        assert!(in_bin(&above, "it's shown", ""), "by its record");
+        open.close();
     }
 
     /// A folder read by its path (a remote's, as pretended), held by

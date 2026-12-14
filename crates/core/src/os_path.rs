@@ -473,6 +473,28 @@ pub fn canonical(path: impl AsRef<Path>) -> std::io::Result<PathBuf> {
     std::fs::canonicalize(path).map(plain)
 }
 
+/// Whether `a` and `b` are one name on a volume that tells no case apart,
+/// as NTFS's table of capitals compares names, near enough (Windows', a
+/// Mac's made by default): each letter by its capital where it has one
+/// alone (`ß` is no `SS`). A name that is no Unicode (a lone surrogate) by
+/// its ASCII letters alone.
+pub fn same_name_any_case(a: &OsStr, b: &OsStr) -> bool {
+    let capital = |c: char| {
+        let mut up = c.to_uppercase();
+        match (up.next(), up.next()) {
+            (Some(one), None) => one,
+            _ => c,
+        }
+    };
+    a == b
+        || match (a.to_str(), b.to_str()) {
+            (Some(a), Some(b)) => a.chars().map(capital).eq(b.chars().map(capital)),
+            _ => a
+                .as_encoded_bytes()
+                .eq_ignore_ascii_case(b.as_encoded_bytes()),
+        }
+}
+
 /// `path` without the `\\?\` Windows puts before a path it resolved
 /// (`canonical`, a handle's final path), where it reads the same
 /// without; `path` itself elsewhere.
@@ -692,6 +714,17 @@ fn is_executable(path: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// A name in another case is the same name where case is not told
+    /// apart, each letter by its one capital: `ß` is no `SS`.
+    #[test]
+    fn a_name_in_another_case_is_the_same_name() {
+        use super::same_name_any_case as same;
+        assert!(same(OsStr::new("straße"), OsStr::new("STRAßE")));
+        assert!(same(OsStr::new("Été, it's"), OsStr::new("éTÉ, IT'S")));
+        assert!(!same(OsStr::new("straße"), OsStr::new("STRASSE")));
+        assert!(!same(OsStr::new("été"), OsStr::new("ete")));
+    }
+
     use super::*;
 
     #[test]

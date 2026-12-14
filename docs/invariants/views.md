@@ -352,9 +352,13 @@ around the views is in [shell.md](shell.md).
   again where it came back to (`Shared::trashed`, `back_from_trash`), a
   refresh meanwhile opening its path anew. A trash is told by its names
   on every system (`path_provider::in_a_trash`: freedesktop's, a Mac's,
-  Windows'), a folder read by its path looked for in its volume's
-  (Windows keeps no Recycle Bin there). Moved within a trash, or out of
-  it, it moved.
+  Windows'), a folder read by its path looked for in its volume's: on
+  Windows its Recycle Bin, which a drive Windows calls fixed keeps (a USB
+  disk; a stick, a card and a share keep none: there it was deleted),
+  among its items by its identity, else by the bin's records of what was
+  put there from where it was since it was shown (FAT and exFAT number a
+  folder anew as it moves; `Shared::in_its_recycle_bin`). Moved within a
+  trash, or out of it, it moved.
   A folder above it that moves, renamed or moved elsewhere on its volume,
   moves it: it is followed where it went wherever the system can tell, and
   where it cannot, it is said gone at the next read. A plan of Skwir's
