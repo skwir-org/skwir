@@ -212,13 +212,40 @@ in nine. Opening fontconfig's library is the thread's too: with the seven
 it needs, 4 to 7 ms warm, 26 to 41 ms with their files out of memory. The
 first frame was not compared: the machine's load moved it more than this.
 
-What is left on the window's thread: a script the window's languages are
-not written in (a folder's Thai names) has the fonts ranked for its
-language the first time a line holds it, 8 to 20 ms, once a language in a
-run (three for a folder of names in eight scripts). Ranked on a worker with
-the line laid out again, the name would be drawn twice (ADR-163). Whether
-the worker listing a folder ranks the languages of its names before the
-folder is shown, or it stays as it is, is the user's choice (2026-12-14).
+A script the window's languages are not written in (a folder's Thai names)
+had the fonts ranked for its language on the window's thread the first
+time a line held it, 3 to 20 ms a language, once in a run; ranked on a
+worker with the line laid out again, the name would have been drawn twice
+(ADR-163). Since 2026-12-14 (the user's choice; ADR-120, decision 9), what
+the window's lines holding them would do is done where a listing's names
+are keyed, before the folder is shown: the characters no font read draws
+have their languages ranked and the files drawing them read there, one
+after another as lines lay them out, so that the file read for one spares
+those it draws too (`skwir_core::glyphs`, gpui's
+`TextSystem::prepare_characters`); a preview's text on the worker reading
+it. On a folder of 18 names in eight scripts, its first visit after a
+start in a folder of Latin names, eight starts of each alternated
+(release, Xvfb and lavapipe, no build running; before is the same build
+with nothing installed to prepare; every draw timed, whatever started it;
+medians in brackets): the window's thread spent 28 to 41 ms on the visit
+(34), 41 to 54 before (45). Its longest draw took 8 to 15 ms (12), 25 to
+31 before (29; 59 once): the folder's own, which before laid out 199 lines
+in 20 to 24 ms (42 once), ranking three languages and reading three files
+there (11 to 15 ms) and shaping the lines holding them twice, and now lays
+out 194 in 3 to 7 ms; the fonts read were the same, 83 faces. The window
+changes 21 to 32 ms after the folder is asked for, 3 to 8 before, the
+worker ranking the window's three languages first (Japanese, Hebrew, Thai;
+12 to 17 ms in all); the folder is on screen 40 to 51 ms after (43), 31 to
+42 before (40; 72 once). gpui's own measure of a frame
+(`ZED_MEASUREMENTS`) gave 8 to 10 ms before in three starts of eight: the
+folder was drawn there as Return's release was dispatched
+(`Window::dispatch_key_event` draws a window that changed), which it does
+not time; 29 to 33 ms in the five others, 13 to 19 after. Looking at every
+character at once against the fonts read before ranked six languages,
+Korean and Chinese for characters the font read for Japanese draws, Hindi
+for those the one read for Thai draws, and the window changed 36 to 41 ms
+after the folder was asked for (four starts). What the window lays out
+unprepared (a name typed) is ranked there, as before.
 
 What Skwir draws itself reads the system's fonts the same way since
 (`skwir_platform::system_fonts`, the same day): a drawing's text in a

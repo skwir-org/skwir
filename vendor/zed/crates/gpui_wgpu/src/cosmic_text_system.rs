@@ -406,12 +406,13 @@ impl PlatformTextSystem for CosmicTextSystem {
         if characters.is_empty() || !self.indexing() {
             return;
         }
-        // What the first line holding them would do on the window's thread
+        // What the window's lines holding them would do on its thread
         // (`read_covering`), done here, and no more: the characters no face
         // read draws, not asked before, have the fonts of their languages
         // ranked and the files drawing them read. Each character is looked
         // at once; the text system is held only to look and to add.
-        let (index, language, looked, undrawn) = {
+        let started = std::time::Instant::now();
+        let (index, language, looked, undrawn, known) = {
             let state = self.0.read();
             let Some(indexed) = &state.indexed else {
                 return;
@@ -428,37 +429,39 @@ impl PlatformTextSystem for CosmicTextSystem {
                 return;
             }
             let undrawn = undrawn_by(state.font_system.db(), &looked);
-            let index = indexed.index.clone();
             (
-                index,
+                indexed.index.clone(),
                 state.font_system.locale().to_owned(),
                 looked,
                 undrawn,
+                indexed.files.clone(),
             )
         };
-        let files = if undrawn.is_empty() {
-            Vec::new()
-        } else {
-            // Ranked with no lock of the text system held, under the
-            // index's own: a window asking in a language waits for its sort.
-            index.prepare(&undrawn, &language);
-            index.covering(&undrawn, &language)
-        };
-        let unread = {
-            let state = self.0.read();
-            let Some(indexed) = &state.indexed else {
-                return;
-            };
-            files
-                .into_iter()
-                .filter(|file| !indexed.files.contains(file))
-                .collect_vec()
-        };
-        // Read as `every_font` reads, no lock held; their faces added below.
+        // One character after another, as lines are laid out one after
+        // another: the file read for one often draws others (a Japanese
+        // font, Korean and Chinese characters), which then ask for nothing.
+        // Ranked and read with no lock of the text system held: a window
+        // asking in a language being ranked waits for its sort.
+        let mut undrawn = std::collections::VecDeque::from(undrawn);
+        let mut asked = HashSet::default();
+        let mut unread = HashSet::default();
         let mut read = cosmic_text::fontdb::Database::new();
-        for file in &unread {
-            if let Err(error) = read.load_font_file(file) {
-                log::warn!("failed to read the font {}: {error}", file.display());
+        while let Some(character) = undrawn.pop_front() {
+            asked.insert(character);
+            index.prepare(&[character], &language);
+            let mut more = false;
+            for file in index.covering(&[character], &language) {
+                if known.contains(&file) || !unread.insert(file.clone()) {
+                    continue;
+                }
+                if let Err(error) = read.load_font_file(&file) {
+                    log::warn!("failed to read the font {}: {error}", file.display());
+                }
+                more = true;
+            }
+            if more {
+                let left = undrawn_by(&read, undrawn.make_contiguous());
+                undrawn = left.into();
             }
         }
         let mut state = self.0.write();
@@ -466,17 +469,23 @@ impl PlatformTextSystem for CosmicTextSystem {
         let Some(indexed) = &mut state.indexed else {
             return;
         };
-        let undrawn: HashSet<char> = undrawn.into_iter().collect();
+        let count = looked.len();
         indexed.drawn.extend(
             looked
                 .into_iter()
-                .filter(|character| !undrawn.contains(character)),
+                .filter(|character| !asked.contains(character)),
         );
-        indexed.characters.extend(undrawn);
+        let asked_count = asked.len();
+        indexed.characters.extend(asked);
         let fresh: HashSet<PathBuf> = unread
             .into_iter()
             .filter(|file| indexed.files.insert(file.clone()))
             .collect();
+        log::debug!(
+            "fonts prepared for {count} characters in {:?}: {asked_count} asked, {} files read",
+            started.elapsed(),
+            fresh.len()
+        );
         if fresh.is_empty() {
             return;
         }
@@ -712,6 +721,11 @@ impl CosmicTextSystemState {
             return false;
         }
         let files = indexed.index.covering(&missing, self.font_system.locale());
+        log::debug!(
+            "fonts asked on the laying out thread for {} characters: {} files",
+            missing.len(),
+            files.len()
+        );
         self.read_files(files)
     }
 
@@ -1977,9 +1991,10 @@ mod tests {
     }
 
     /// Characters prepared from another thread (a folder's names, on the
-    /// worker listing it) are those a line holding them would ask the index
-    /// for, no face read drawing them: handed to it with the language the
-    /// text system asks in, and the files drawing them read there. A line
+    /// worker listing it) are those lines holding them would ask the index
+    /// for, no face read drawing them: handed to it one after another with
+    /// the language the text system asks in, and the files drawing them
+    /// read there, one read for a character drawing those after it. A line
     /// holding them then asks nothing and finds their glyphs, shaped once.
     /// Nothing is asked for none, for a character a face read draws, for
     /// one prepared before, nor without an index.
@@ -1999,23 +2014,32 @@ mod tests {
         let plex = platform.font_id(&gpui::font("IBM Plex Sans"))?;
         let read = || platform.0.read().font_system.db().len();
         assert_eq!(read(), 1);
-        // An accent Plex draws, a box Lilex draws, a character none draws.
+        // An accent Plex draws, a box Lilex draws, a character none draws,
+        // another box, which Lilex read for the first draws too.
         let prepared = platform.clone();
         std::thread::spawn(move || {
-            prepared.prepare_characters(&['\u{e9}', '\u{2500}', '\u{10fffd}', '\u{2500}']);
+            prepared.prepare_characters(&[
+                '\u{e9}',
+                '\u{2500}',
+                '\u{10fffd}',
+                '\u{2500}',
+                '\u{2502}',
+            ]);
         })
         .join()
         .unwrap();
         let asked = [
             "asks in ja",
             "family IBM Plex Sans",
-            "prepare \u{2500}\u{10fffd} in ja",
-            "covering \u{2500}\u{10fffd}",
+            "prepare \u{2500} in ja",
+            "covering \u{2500}",
+            "prepare \u{10fffd} in ja",
+            "covering \u{10fffd}",
         ];
         assert_eq!(listed.asked(), asked);
         assert_eq!(read(), 2, "Lilex read where they were prepared");
 
-        let text = "\u{e9}\u{2500}\u{10fffd}";
+        let text = "\u{e9}\u{2500}\u{2502}\u{10fffd}";
         let line = platform.layout_line(
             text,
             gpui::px(16.),
@@ -2031,11 +2055,15 @@ mod tests {
             .iter()
             .flat_map(|run| run.glyphs.iter().map(move |glyph| (run.font_id, glyph)))
             .collect_vec();
-        assert_eq!(glyphs.len(), 3);
-        assert!(glyphs[0].1.id.0 != 0 && glyphs[1].1.id.0 != 0, "drawn");
+        assert_eq!(glyphs.len(), 4);
+        assert!(
+            glyphs[..3].iter().all(|(_, glyph)| glyph.id.0 != 0),
+            "drawn"
+        );
         assert_ne!(glyphs[1].0, plex, "the box in the font read for it");
+        assert_eq!(glyphs[2].0, glyphs[1].0, "the other box in it too");
 
-        platform.prepare_characters(&['\u{2500}', '\u{e9}', '\u{10fffd}', 'z']);
+        platform.prepare_characters(&['\u{2500}', '\u{2502}', '\u{e9}', '\u{10fffd}', 'z']);
         platform.prepare_characters(&[]);
         assert_eq!(listed.asked(), asked, "nothing asked again");
         CosmicTextSystem::new_without_system_fonts("Lilex").prepare_characters(&['\u{3042}']);

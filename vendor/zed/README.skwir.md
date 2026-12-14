@@ -2733,15 +2733,19 @@ calls it for a folder's names and a search's before they are shown): of
 the characters, those no font read draws, which a line holding them would
 ask for, have their languages ranked there, under the index's marker, so
 that a window asking in one waits for that sort and never sorts it twice,
-and the files drawing them read there, with no lock of the text system
-held but to look and to add their faces; each character is looked at once.
-A line holding them then asks nothing and is shaped once. Ranking every
-script's language instead ranked nine for a folder of names in eight
-scripts where the window asks three, the folder shown 50 ms later. A Mac's
-and Windows' text systems find a character's font themselves: there it
-does nothing. What a window lays out unprepared (a name typed, one a watch
-brings) is ranked on its thread, as before. Each sort says in the log how
-long it took and on which thread.
+and the files drawing them read there, one character after another as a
+window's lines lay them out: the file read for one often draws those after
+it (a Japanese font, Korean and Chinese), which then ask for nothing. The
+text system is held only to look and to add their faces; each character
+is looked at once. A line holding them then asks nothing and is shaped
+once. For a folder of names in eight scripts it ranks the three languages
+the window asks (Japanese, Hebrew, Thai); looking at every character at
+once against the fonts read before ranked six, and every script's
+language nine. A Mac's and Windows' text systems find a character's font
+themselves: there it does nothing. What a window lays out unprepared (a
+name typed) is ranked on its thread, as before. Each sort says in the log
+how long it took and on which thread, and each preparing what it asked
+and read.
 
 Tests: a stand-in index over two of Zed's fonts written to a folder:
 nothing read as the text system is made, the families listed unread, a
@@ -2764,9 +2768,10 @@ nothing, nor preparing them again (`check.py gpui_linux`). An index listing
 nothing: every font read the first time one is needed, the index asked
 nothing; a language set is told the index once; characters prepared from
 another thread, only those no font read draws handed to the index, in the
-text system's language, the files drawing them read there and a line
-holding them asking nothing; nothing asked for none, for one a font read
-draws or prepared before, nor without an index (`check.py gpui_wgpu`).
+text system's language, one after another, the files drawing them read
+there, a character the file read for another draws asking nothing, and a
+line holding them asking nothing; nothing asked for none, for one a font
+read draws or prepared before, nor without an index (`check.py gpui_wgpu`).
 
 Measured in Skwir's release build, fontconfig hidden from it against
 fontconfig, cold and warm (ADR-002, 2026-12-13): 375 font files opened and

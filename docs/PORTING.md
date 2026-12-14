@@ -254,7 +254,7 @@ How the cells were read:
 | Colors from the desktop, followed | built | compiled only | built | `platform/desktop_style.rs`; ADR-071 | Windows: read on the runner and Wine, followed under Wine |
 | Interface font and text size from the desktop | built | compiled only | built | `desktop_style.rs`; ADR-117 | |
 | Font lists: Latin and monospace families | built | compiled only | built | `platform/fonts.rs` | Mac: Core Text's families, by their character sets and monospace trait; Windows: DirectWrite's |
-| A folder's names' fonts ready before it is shown | built | n/a | n/a | `core/glyphs.rs`, `location::EventSink`; gpui 0104; ADR-120, 9 | N19; Linux: each language its names are in ranked on the thread keying them, a preview's text on the worker reading it (core's tests with a stand-in; gpui's with fontconfig) |
+| A folder's names' fonts ready before it is shown | built | n/a | n/a | `core/glyphs.rs`, `location::EventSink`; gpui 0104; ADR-120, 9 | N19; Linux: the characters no font read draws have their languages ranked and their fonts read on the thread keying the names, a preview's text on the worker reading it (core's tests with a stand-in; gpui's with fontconfig and fonts of their own) |
 | Languages and formats from the system | built | compiled only | built | `platform/locale.rs`; ADR-139 | |
 | 12- or 24-hour clock | built | compiled only | built | `desktop_style.rs`, `windows.rs` | Windows: following a change compiled only |
 | First weekday from the locale | built | compiled only | built | `platform/calendar.rs` | |
