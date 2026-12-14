@@ -31843,3 +31843,25 @@ anything on a real Mac or Windows (the Mac code compiled only; the
 Windows code under Wine only where Wine answers: no Quick Access, no
 Windows Search, no console host, no power request), Hanja with fonts
 split by region, the screen kept on in a real session, release-check.
+
+## 2026-12-14: a sleeping GPU's driver left out (issue #43)
+
+A second reporter on issue #43 (a laptop with Intel graphics and an RTX
+2060, X11) waited 1.94 s between the window's creation and gpui's list
+of GPUs; with NVIDIA's Vulkan driver turned off by hand, the first frame
+came 54 ms after start instead of 1,993 ms. The fonts were read in 23 ms:
+another cause than the first report's. gpui then drew on the Intel GPU
+the compositor uses, so the time bought nothing: the likely cause is the
+discrete GPU, runtime-suspended, woken by its driver's enumeration (the
+reporter was asked to confirm its power state). ADR-002's driver filter
+now also leaves out a vendor whose every card sleeps with no screen
+connected (`gpu::present_cards`: `device/power/runtime_status` and the
+outputs' `status`, neither of which wakes a card), unless every card
+sleeps, a GPU is asked for (`DRI_PRIME`, `__NV_PRIME_RENDER_OFFLOAD`,
+`MESA_VK_DEVICE_SELECT`) or Skwir draws in software (ADR-002 amended).
+
+Checked: the filter's 9 tests, a fake sysfs among them (`gpu::tests`),
+and clippy of the binary. This machine keeps both drivers, as before
+(NVIDIA active, Intel suspended but its laptop panel connected). Not
+tried: a hybrid laptop with its discrete GPU asleep; that is the
+reporter's.

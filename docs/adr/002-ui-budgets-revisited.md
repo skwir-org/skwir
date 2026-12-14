@@ -37,7 +37,17 @@ render take about 40 ms.
 2. **Vulkan drivers load only for present vendors.** Before any GPU work,
    `skwir` sets `VK_LOADER_DRIVERS_DISABLE` for ICDs whose hardware is absent
    (PCI vendor in sysfs). It never overrides a value the user set, and never
-   disables a present vendor's driver or virtio in a VM. The filter is
+   disables a present vendor's driver or virtio in a VM, but for a vendor
+   whose every card sleeps with no screen on it (amended 2026-12-14, issue
+   #43: a hybrid laptop's RTX 2060, runtime-suspended, was woken by its
+   driver's enumeration, 1.9 s before the first frame, for gpui to draw on
+   the Intel GPU the compositor uses). Asleep, a card draws no screen, so
+   it is not the compositor's; its kernel's power state and its outputs'
+   last-detected status are read, neither of which wakes it. Its driver
+   stays where every card sleeps, where a GPU is asked for (`DRI_PRIME`,
+   `__NV_PRIME_RENDER_OFFLOAD`, `MESA_VK_DEVICE_SELECT`), and when drawing
+   in software, where the card awake could not draw. Drivers go by vendor:
+   two cards of one vendor (an AMD laptop's two GPUs) keep it. The filter is
    Skwir's alone (amended 2026-12-04): a program it starts, the terminal
    panel's shell included, gets the environment Skwir was started with
    (`process::set_own_variables`). Inherited, it left a game started from

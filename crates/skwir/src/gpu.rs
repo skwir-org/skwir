@@ -1,8 +1,13 @@
 //! Keep the Vulkan loader from loading drivers for hardware that is not
-//! here. GPUI enumerates devices at startup, and the loader then maps every
-//! installed ICD (about 40 MB of resident code on a typical Mesa install).
-//! The filter is skwir's alone: a program it starts gets the environment
-//! skwir was started with (`process::set_own_variables`). See ADR-002.
+//! here, or that sleeps. GPUI enumerates devices at startup, and the loader
+//! then maps every installed ICD (about 40 MB of resident code on a typical
+//! Mesa install). A GPU the system has put to sleep (a hybrid laptop's
+//! discrete one, runtime-suspended) is woken by its driver's enumeration,
+//! which took 1.9 s before the first frame on a laptop's RTX 2060 (issue
+//! #43): asleep, it draws no screen, so it is not the compositor's GPU,
+//! which GPUI picks. The filter is skwir's alone: a program it starts gets
+//! the environment skwir was started with (`process::set_own_variables`).
+//! See ADR-002.
 //!
 //! Asked to draw in software (`rendering::SOFTWARE`: a window no GPU could
 //! draw started skwir again, issue #34), it keeps Mesa's software
@@ -29,11 +34,64 @@ const NEVER_HERE: &[&str] = &[
     "broadcom*",
 ];
 
-/// Given the vendors present, the ICD manifests to disable. `None` if no
+/// What asks for a GPU other than the compositor's: then a sleeping one is
+/// woken, as asked.
+const ASKS_A_GPU: &[&str] = &[
+    "DRI_PRIME",
+    "__NV_PRIME_RENDER_OFFLOAD",
+    "MESA_VK_DEVICE_SELECT",
+];
+
+/// A DRM card as sysfs tells it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Card {
+    /// Its PCI vendor, lowercase (`0x10de`).
+    pub vendor: String,
+    /// Runtime-suspended (`device/power/runtime_status`).
+    pub asleep: bool,
+    /// A screen is connected to one of its outputs.
+    pub shows: bool,
+}
+
+impl Card {
+    /// Asleep with no screen on it: what only its driver would wake.
+    fn idle(&self) -> bool {
+        self.asleep && !self.shows
+    }
+}
+
+/// The vendors whose driver the loader should load: those with a card,
+/// less those whose every card is idle, unless that leaves no hardware
+/// vendor, a GPU is asked for (`asked`), or Skwir draws in software
+/// (`software`: the GPUs awake could not draw its window, and one asleep
+/// may).
+fn kept_vendors(cards: &[Card], software: bool, asked: bool) -> BTreeSet<&str> {
+    let present: BTreeSet<&str> = cards.iter().map(|c| c.vendor.as_str()).collect();
+    if asked || software {
+        return present;
+    }
+    let awake: BTreeSet<&str> = cards
+        .iter()
+        .filter(|c| !c.idle())
+        .map(|c| c.vendor.as_str())
+        .collect();
+    let hardware =
+        |set: &BTreeSet<&str>| [NVIDIA, INTEL, AMD, VIRTIO].iter().any(|v| set.contains(v));
+    if hardware(&awake) { awake } else { present }
+}
+
+/// Given the cards present, the ICD manifests to disable. `None` if no
 /// hardware GPU was found, in which case nothing is restricted so the
-/// software rasterizer stays available; it stays too in `software`.
-pub fn drivers_to_disable(vendors: &BTreeSet<String>, software: bool) -> Option<Vec<&'static str>> {
-    let has = |v: &str| vendors.contains(v);
+/// software rasterizer stays available; it stays too in `software`. A
+/// vendor whose every card sleeps without a screen is left out too, unless
+/// it is all there is, `asked` (a GPU asked for by the user) or `software`.
+pub fn drivers_to_disable(
+    cards: &[Card],
+    software: bool,
+    asked: bool,
+) -> Option<Vec<&'static str>> {
+    let kept = kept_vendors(cards, software, asked);
+    let has = |v: &str| kept.contains(v);
     if !(has(NVIDIA) || has(INTEL) || has(AMD) || has(VIRTIO)) {
         return None;
     }
@@ -58,26 +116,54 @@ pub fn drivers_to_disable(vendors: &BTreeSet<String>, software: bool) -> Option<
     Some(out)
 }
 
-/// Vendors of the DRM cards under `sys_class_drm`.
-pub fn present_vendors(sys_class_drm: &Path) -> BTreeSet<String> {
-    let mut out = BTreeSet::new();
+/// The DRM cards under `sys_class_drm`. Nothing read here wakes a card:
+/// its vendor and power state are the kernel's, and an output's `status`
+/// is what was last detected, not a new detection.
+pub fn present_cards(sys_class_drm: &Path) -> Vec<Card> {
     let Ok(rd) = std::fs::read_dir(sys_class_drm) else {
-        return out;
+        return Vec::new();
     };
+    let mut cards: Vec<(String, Card)> = Vec::new();
+    let mut connected: BTreeSet<String> = BTreeSet::new();
     for e in rd.flatten() {
-        let name = e.file_name();
-        let name = name.to_string_lossy();
-        if !name.starts_with("card") || name.contains('-') {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if !name.starts_with("card") {
             continue;
         }
-        if let Ok(v) = std::fs::read_to_string(e.path().join("device/vendor")) {
-            out.insert(v.trim().to_ascii_lowercase());
+        let read = |rel: &str| {
+            std::fs::read_to_string(e.path().join(rel))
+                .map(|v| v.trim().to_ascii_lowercase())
+                .ok()
+        };
+        if let Some((card, _output)) = name.split_once('-') {
+            if read("status").as_deref() == Some("connected") {
+                connected.insert(card.to_owned());
+            }
+            continue;
+        }
+        if let Some(vendor) = read("device/vendor") {
+            let asleep = read("device/power/runtime_status").as_deref() == Some("suspended");
+            cards.push((
+                name,
+                Card {
+                    vendor,
+                    asleep,
+                    shows: false,
+                },
+            ));
         }
     }
-    out
+    cards
+        .into_iter()
+        .map(|(name, mut card)| {
+            card.shows = connected.contains(&name);
+            card
+        })
+        .collect()
 }
 
-/// Set `VK_LOADER_DRIVERS_DISABLE` unless the user already did; drawing
+/// Set `VK_LOADER_DRIVERS_DISABLE` unless the user already did (a GPU
+/// asked for, `ASKS_A_GPU`, keeps a sleeping one's driver); drawing
 /// in software (`rendering::SOFTWARE`: asked, started again in place, or
 /// remembered by the cache for this machine), keep lavapipe and set
 /// `LIBGL_ALWAYS_SOFTWARE` unless the user did. All are skwir's own
@@ -103,8 +189,9 @@ pub fn restrict_vulkan_drivers() -> Option<String> {
     let chosen = std::env::var_os("VK_LOADER_DRIVERS_DISABLE").is_some()
         || std::env::var_os("VK_DRIVER_FILES").is_some()
         || std::env::var_os("VK_ICD_FILENAMES").is_some();
+    let asked = ASKS_A_GPU.iter().any(|v| std::env::var_os(v).is_some());
     let filter = (!chosen)
-        .then(|| drivers_to_disable(&present_vendors(Path::new("/sys/class/drm")), software))
+        .then(|| drivers_to_disable(&present_cards(Path::new("/sys/class/drm")), software, asked))
         .flatten()
         .map(|disabled| disabled.join(","));
     let mut own: Vec<(&'static str, &OsStr)> = Vec::new();
@@ -154,13 +241,29 @@ pub fn say_software() {
 mod tests {
     use super::*;
 
-    fn set(v: &[&str]) -> BTreeSet<String> {
-        v.iter().map(|s| (*s).to_owned()).collect()
+    fn awake(vendor: &str) -> Card {
+        Card {
+            vendor: vendor.to_owned(),
+            asleep: false,
+            shows: true,
+        }
+    }
+
+    fn asleep(vendor: &str) -> Card {
+        Card {
+            vendor: vendor.to_owned(),
+            asleep: true,
+            shows: false,
+        }
+    }
+
+    fn cards(v: &[&str]) -> Vec<Card> {
+        v.iter().map(|v| awake(v)).collect()
     }
 
     #[test]
     fn keeps_present_vendors_and_drops_the_rest() {
-        let d = drivers_to_disable(&set(&[NVIDIA, INTEL]), false).unwrap();
+        let d = drivers_to_disable(&cards(&[NVIDIA, INTEL]), false, false).unwrap();
         assert!(
             d.contains(&"lvp_icd*") && d.contains(&"radeon_icd*") && d.contains(&"virtio_icd*")
         );
@@ -170,11 +273,65 @@ mod tests {
         );
     }
 
+    /// A hybrid laptop's discrete GPU, runtime-suspended with no screen, is
+    /// not the compositor's: its driver, which would wake it (1.9 s on an
+    /// RTX 2060, issue #43), is left out.
+    #[test]
+    fn a_gpu_asleep_without_a_screen_is_left_out() {
+        let d = drivers_to_disable(&[awake(INTEL), asleep(NVIDIA)], false, false).unwrap();
+        assert!(d.contains(&"nvidia_icd*") && d.contains(&"nouveau_icd*"));
+        assert!(!d.iter().any(|g| g.starts_with("intel")));
+    }
+
+    /// Asleep with a screen on it, or awake without one, a GPU stays.
+    #[test]
+    fn a_gpu_awake_or_showing_stays() {
+        let showing = Card {
+            shows: true,
+            ..asleep(NVIDIA)
+        };
+        let unshown = Card {
+            asleep: false,
+            ..asleep(NVIDIA)
+        };
+        for nvidia in [showing, unshown] {
+            let d = drivers_to_disable(&[awake(INTEL), nvidia], false, false).unwrap();
+            assert!(!d.iter().any(|g| g.starts_with("nvidia")));
+        }
+    }
+
+    /// One card of a vendor awake keeps the vendor's driver: drivers go by
+    /// vendor, so two of one vendor cannot be told apart.
+    #[test]
+    fn a_vendor_with_a_card_awake_stays() {
+        let d = drivers_to_disable(&[awake(AMD), asleep(AMD)], false, false).unwrap();
+        assert!(!d.contains(&"radeon_icd*"));
+    }
+
+    /// Every GPU asleep (no screen anywhere, as over SSH), a GPU asked for
+    /// by the user, or drawing in software (the GPU awake could not draw):
+    /// a sleeping GPU's driver stays.
+    #[test]
+    fn sleeping_gpus_stay_when_nothing_else_would_or_one_is_asked() {
+        let all_asleep =
+            drivers_to_disable(&[asleep(INTEL), asleep(NVIDIA)], false, false).unwrap();
+        assert!(
+            !all_asleep
+                .iter()
+                .any(|g| g.starts_with("nvidia") || g.starts_with("intel"))
+        );
+        let hybrid = [awake(INTEL), asleep(NVIDIA)];
+        for (software, asked) in [(false, true), (true, false)] {
+            let d = drivers_to_disable(&hybrid, software, asked).unwrap();
+            assert!(!d.iter().any(|g| g.starts_with("nvidia")));
+        }
+    }
+
     /// Asked to draw in software (a GPU none could draw with, issue #34),
     /// lavapipe stays, and the other vendors' drivers still go.
     #[test]
     fn software_keeps_the_software_rasterizer() {
-        let d = drivers_to_disable(&set(&[INTEL]), true).unwrap();
+        let d = drivers_to_disable(&cards(&[INTEL]), true, false).unwrap();
         assert!(!d.contains(&"lvp_icd*"));
         assert!(d.contains(&"nvidia_icd*") && d.contains(&"radeon_icd*"));
         assert!(!d.iter().any(|g| g.starts_with("intel")));
@@ -182,25 +339,43 @@ mod tests {
 
     #[test]
     fn no_hardware_means_no_restriction() {
-        assert!(drivers_to_disable(&set(&[]), false).is_none());
-        assert!(drivers_to_disable(&set(&["0xdead"]), false).is_none());
+        assert!(drivers_to_disable(&cards(&[]), false, false).is_none());
+        assert!(drivers_to_disable(&cards(&["0xdead"]), false, false).is_none());
     }
 
     #[test]
     fn virtio_keeps_its_driver() {
-        let d = drivers_to_disable(&set(&[VIRTIO]), false).unwrap();
+        let d = drivers_to_disable(&cards(&[VIRTIO]), false, false).unwrap();
         assert!(!d.contains(&"virtio_icd*"));
         assert!(d.contains(&"nvidia_icd*"));
     }
 
     #[test]
-    fn reads_vendors_from_sysfs_layout() {
+    fn reads_cards_from_sysfs_layout() {
         let tmp = tempfile::tempdir().unwrap();
-        for (card, vendor) in [("card0", "0x10DE\n"), ("card1", "0x8086\n")] {
-            std::fs::create_dir_all(tmp.path().join(card).join("device")).unwrap();
-            std::fs::write(tmp.path().join(card).join("device/vendor"), vendor).unwrap();
-        }
-        std::fs::create_dir_all(tmp.path().join("card0-DP-1")).unwrap();
-        assert_eq!(present_vendors(tmp.path()), set(&["0x10de", "0x8086"]));
+        let write = |rel: &str, value: &str| {
+            let path = tmp.path().join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, value).unwrap();
+        };
+        write("card0/device/vendor", "0x10DE\n");
+        write("card0/device/power/runtime_status", "suspended\n");
+        write("card0-HDMI-A-1/status", "disconnected\n");
+        write("card1/device/vendor", "0x8086\n");
+        write("card1/device/power/runtime_status", "active\n");
+        write("card1-eDP-1/status", "connected\n");
+        let mut found = present_cards(tmp.path());
+        found.sort_by(|a, b| a.vendor.cmp(&b.vendor));
+        assert_eq!(
+            found,
+            [
+                asleep(NVIDIA),
+                Card {
+                    asleep: false,
+                    shows: true,
+                    vendor: INTEL.to_owned()
+                }
+            ]
+        );
     }
 }
