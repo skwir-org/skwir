@@ -1936,30 +1936,33 @@ mod tests {
 
     /// A drawing's text is set in the system's fonts, read as it names
     /// them: a generic family is the one the system's configuration
-    /// chooses.
+    /// chooses, the text drawn as when that family is named.
     #[test]
     fn a_drawing_s_text_is_set_in_the_system_s_fonts() {
-        if crate::system_fonts::system()
-            .families(&["sans-serif"])
+        let read = crate::system_fonts::system().families(&["sans-serif"]);
+        let Some(chosen) = read
             .faces
-            .is_empty()
-        {
+            .first()
+            .and_then(|&face| read.db.face(face))
+            .map(|face| face.families[0].0.clone())
+        else {
             eprintln!("skipped: the system has no sans-serif font");
             return;
-        }
-        let inked = |text: &str| {
-            let svg = format!(
-                r#"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="60"><text x="10" y="40" font-family="sans-serif" font-size="32">{text}</text></svg>"#
-            );
-            drawing(svg.as_bytes(), None)
-                .unwrap()
-                .rgba
-                .chunks(4)
-                .filter(|pixel| pixel[3] != 0)
-                .count()
         };
-        assert_eq!(inked(""), 0);
-        assert!(inked("Hello") > 100, "the text drawn");
+        let drawn = |family: &str, text: &str| {
+            let svg = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="60"><text x="10" y="40" font-family="{family}" font-size="32">{text}</text></svg>"#
+            );
+            drawing(svg.as_bytes(), None).unwrap().rgba
+        };
+        let inked = |rgba: &[u8]| rgba.chunks(4).filter(|pixel| pixel[3] != 0).count();
+        assert_eq!(inked(&drawn("sans-serif", "")), 0);
+        let generic = drawn("sans-serif", "Hello");
+        assert!(inked(&generic) > 100, "the text drawn");
+        assert!(
+            generic == drawn(&format!("'{chosen}'"), "Hello"),
+            "sans-serif drawn as {chosen}, the family the system chooses"
+        );
     }
 
     #[test]

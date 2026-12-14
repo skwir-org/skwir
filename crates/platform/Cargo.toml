@@ -177,6 +177,9 @@ x11rb = { version = "0.13", features = ["screensaver"] }
 # needed (`system_fonts`): the binding gpui links, its library opened at
 # run time as gpui opens it (vendored gpui's 0104).
 yeslogic-fontconfig-sys = { version = "6.0.2", features = ["dlopen"] }
+# A character's script, for the language its font is asked in, as gpui's
+# asks it (the version cosmic-text and usvg already bring).
+unicode-script = "0.5"
 
 # The user's folders as the system names them, off Linux (ADR-035).
 [target.'cfg(not(target_os = "linux"))'.dependencies]

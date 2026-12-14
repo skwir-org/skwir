@@ -33,8 +33,10 @@ trait Index: Send {
     /// The family `alias` (`sans-serif`, `monospace`) stands for.
     fn matched(&self, alias: &str) -> Option<String>;
     /// For each of `characters`, a file whose font draws it, the fittest
-    /// for `language`; `None` where no font does.
-    fn covering(&self, characters: &[char], language: &str) -> Vec<Option<PathBuf>>;
+    /// for the first of `languages` (the user's, BCP 47 tags) written in
+    /// its script; `None` where no font does. The index may keep what it
+    /// works out for the next question.
+    fn covering(&mut self, characters: &[char], languages: &[String]) -> Vec<Option<PathBuf>>;
     /// Every file of a font.
     fn files(&self) -> Vec<PathBuf>;
 }
@@ -47,8 +49,8 @@ impl Index for fontconfig::Fontconfig {
     fn matched(&self, alias: &str) -> Option<String> {
         fontconfig::Fontconfig::matched(self, alias)
     }
-    fn covering(&self, characters: &[char], language: &str) -> Vec<Option<PathBuf>> {
-        fontconfig::Fontconfig::covering(self, characters, &fontconfig::language_tag(language))
+    fn covering(&mut self, characters: &[char], languages: &[String]) -> Vec<Option<PathBuf>> {
+        fontconfig::Fontconfig::covering(self, characters, languages)
     }
     fn files(&self) -> Vec<PathBuf> {
         fontconfig::Fontconfig::files(self)
@@ -74,7 +76,12 @@ pub(crate) struct Read {
 }
 
 /// The system's fonts, read as they are asked.
-pub(crate) struct SystemFonts(Mutex<Shared>);
+pub(crate) struct SystemFonts {
+    shared: Mutex<Shared>,
+    /// Whether an index names the fonts to read: without one, every font
+    /// is read as the database is made, and nothing asked reads more.
+    indexed: bool,
+}
 
 static SYSTEM: LazyLock<SystemFonts> = LazyLock::new(|| SystemFonts::over(index()));
 
@@ -130,25 +137,59 @@ impl SystemFonts {
             }
             None => db.load_system_fonts(),
         }
-        Self(Mutex::new(Shared {
-            db: Arc::new(db),
-            index,
-            families: HashSet::new(),
-            characters: HashMap::new(),
-            files: HashMap::new(),
-        }))
+        Self {
+            indexed: index.is_some(),
+            shared: Mutex::new(Shared {
+                db: Arc::new(db),
+                index,
+                families: HashSet::new(),
+                characters: HashMap::new(),
+                files: HashMap::new(),
+            }),
+        }
     }
 
     /// What was read so far: a drawing's database before it asks
     /// (`resolver`).
     pub(crate) fn snapshot(&self) -> Arc<fontdb::Database> {
-        Arc::clone(&self.0.lock().db)
+        Arc::clone(&self.shared.lock().db)
+    }
+
+    /// The family `alias` (`sans-serif`, `mono`, `system-ui`) stands for,
+    /// as the system's index names it; `None` where no index answers.
+    // Asked where fontconfig answers (`fonts::unalias`); tested on every
+    // system.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub(crate) fn unalias(&self, alias: &str) -> Option<String> {
+        let family = generic(alias)?;
+        if !self.indexed {
+            return None;
+        }
+        Some(self.shared.lock().db.family_name(&family).to_owned())
     }
 
     /// The faces of `names`, a generic name (`sans-serif`) as the family
     /// it stands for, each family's files read the first time it is asked.
     pub(crate) fn families(&self, names: &[&str]) -> Read {
-        let mut guard = self.0.lock();
+        let (db, wanted) = self.read_families(names);
+        // The faces of a copy no one changes, found with the lock let go
+        // of: the database may hold every face of the system.
+        let faces = db
+            .faces()
+            .filter(|face| {
+                face.families
+                    .iter()
+                    .any(|(family, _)| wanted.iter().any(|name| name.eq_ignore_ascii_case(family)))
+            })
+            .map(|face| face.id)
+            .collect();
+        Read { db, faces }
+    }
+
+    /// The database once the files of `names` are read, and the families
+    /// they name, a generic one as the family it stands for.
+    fn read_families(&self, names: &[&str]) -> (Arc<fontdb::Database>, Vec<String>) {
+        let mut guard = self.shared.lock();
         let shared = &mut *guard;
         let mut wanted = Vec::with_capacity(names.len());
         for name in names {
@@ -169,20 +210,7 @@ impl SystemFonts {
             }
             wanted.push(name);
         }
-        let faces = shared
-            .db
-            .faces()
-            .filter(|face| {
-                face.families
-                    .iter()
-                    .any(|(family, _)| wanted.iter().any(|name| name.eq_ignore_ascii_case(family)))
-            })
-            .map(|face| face.id)
-            .collect();
-        Read {
-            db: Arc::clone(&shared.db),
-            faces,
-        }
+        (Arc::clone(&shared.db), wanted)
     }
 
     /// The faces of the files drawing `characters`, each asked of the
@@ -190,10 +218,10 @@ impl SystemFonts {
     /// face is read already, and none is named: what draws a character is
     /// found among them where it is drawn (usvg's fallback).
     pub(crate) fn covering(&self, characters: &[char]) -> Read {
-        let mut guard = self.0.lock();
+        let mut guard = self.shared.lock();
         let shared = &mut *guard;
         let characters: BTreeSet<char> = characters.iter().copied().collect();
-        let Some(index) = &shared.index else {
+        let Some(index) = shared.index.as_mut() else {
             return Read {
                 db: Arc::clone(&shared.db),
                 faces: Vec::new(),
@@ -205,11 +233,7 @@ impl SystemFonts {
             .filter(|c| !shared.characters.contains_key(c))
             .collect();
         if !asked.is_empty() {
-            let language = crate::locale::languages()
-                .into_iter()
-                .next()
-                .unwrap_or_default();
-            let found = index.covering(&asked, &language);
+            let found = index.covering(&asked, &crate::locale::languages());
             let files: Vec<PathBuf> = found.iter().flatten().cloned().collect();
             for (character, file) in asked.into_iter().zip(found) {
                 shared.characters.insert(character, file);
@@ -234,7 +258,7 @@ impl SystemFonts {
 
     /// Every file of a font the system has, read or not.
     pub(crate) fn files(&self) -> Vec<PathBuf> {
-        let shared = self.0.lock();
+        let shared = self.shared.lock();
         if let Some(index) = &shared.index {
             return index.files();
         }
@@ -272,15 +296,22 @@ impl SystemFonts {
                 // usvg's own choice ends with the serif family.
                 names.push("serif".to_owned());
                 let names: Vec<&str> = names.iter().map(String::as_str).collect();
-                *db = self.families(&names).db;
+                // The families read, not their faces: usvg's selector
+                // finds the face, for every span of text.
+                *db = self.read_families(&names).0;
                 (usvg::FontResolver::default_font_selector())(font, db)
             }),
             select_fallback: Box::new(|c, used, db| {
                 let fallback = usvg::FontResolver::default_fallback_selector();
-                fallback(c, used, db).or_else(|| {
-                    *db = self.covering(&[c]).db;
-                    fallback(c, used, db)
-                })
+                let found = fallback(c, used, db);
+                if found.is_some() || !self.indexed {
+                    // Without an index every face was read already: the
+                    // fallback looked through them all, and asking again
+                    // finds nothing more.
+                    return found;
+                }
+                *db = self.covering(&[c]).db;
+                fallback(c, used, db)
             }),
         }
     }
@@ -496,7 +527,7 @@ mod tests {
                 .find(|(listed, _)| *listed == alias)
                 .map(|(_, family)| (*family).to_owned())
         }
-        fn covering(&self, characters: &[char], _: &str) -> Vec<Option<PathBuf>> {
+        fn covering(&mut self, characters: &[char], _: &[String]) -> Vec<Option<PathBuf>> {
             self.asked.lock().push(format!(
                 "covering {}",
                 characters.iter().collect::<String>()
@@ -614,6 +645,35 @@ mod tests {
         assert_eq!(own.len(), 3);
     }
 
+    /// A book's own database takes the faces read for the characters its
+    /// faces lack (`page::Fonts::covered`), under ids of its own, once.
+    #[test]
+    fn faces_read_for_characters_are_added_to_a_database_of_its_own_once() {
+        let folder = tempfile::tempdir().unwrap();
+        let (fonts, _) = listed(folder.path());
+        let mut own = fonts.snapshot();
+        Arc::make_mut(&mut own).load_font_data(font("Book", &['A']));
+        let read = fonts.covering(&['γ', '\u{10fffd}']);
+        let ids = add_to(&mut own, &read);
+        assert_eq!(ids.len(), 1);
+        assert_eq!(own.face(ids[0]).unwrap().families[0].0, "Beta");
+        assert_eq!(own.len(), 2, "the book's face and Beta's");
+        assert_eq!(add_to(&mut own, &fonts.covering(&['δ'])), ids);
+        assert_eq!(own.len(), 2);
+    }
+
+    /// An alias is the family the index takes it for, each of the names
+    /// the system gives it; a family that is none is none.
+    #[test]
+    fn an_alias_is_the_family_the_index_takes_it_for() {
+        let folder = tempfile::tempdir().unwrap();
+        let (fonts, _) = listed(folder.path());
+        assert_eq!(fonts.unalias("sans").as_deref(), Some("Alpha"));
+        assert_eq!(fonts.unalias("system-ui").as_deref(), Some("Alpha"));
+        assert_eq!(fonts.unalias("mono").as_deref(), Some("Beta"));
+        assert_eq!(fonts.unalias("Alpha"), None);
+    }
+
     /// A drawing's text reads the family it names and, for a character
     /// that family lacks, the file the index names.
     #[test]
@@ -661,12 +721,12 @@ mod tests {
             ),
         )
         .unwrap();
-        let index = fontconfig::Fontconfig::of_file(&conf).expect("its fonts listed");
+        let mut index = fontconfig::Fontconfig::of_file(&conf).expect("its fonts listed");
         assert_eq!(index.files_of("Alpha"), [fonts.join("alpha.ttf")]);
         assert_eq!(index.files_of("beta"), [fonts.join("beta.ttf")]);
         assert!(index.files_of("Nobody's").is_empty());
         assert_eq!(
-            index.covering(&['β', 'Q', 'γ', '\u{10fffd}'], "en"),
+            index.covering(&['β', 'Q', 'γ', '\u{10fffd}'], &["en-US".to_owned()]),
             [
                 Some(fonts.join("beta.ttf")),
                 Some(fonts.join("alpha.ttf")),
@@ -678,7 +738,25 @@ mod tests {
             index.files(),
             [fonts.join("alpha.ttf"), fonts.join("beta.ttf")]
         );
+        // However many characters are asked, the fonts are ranked once for
+        // each language they are asked in, not once a character (a ranking
+        // scores every font of the system, milliseconds each where
+        // thousands are installed): above, in English, and in Greek for
+        // the Greek letters; ten thousand characters none draws, in
+        // English, rank nothing more; a Latin letter in French ranks French.
+        assert_eq!(index.ranked(), [c"el", c"en-us"]);
+        let unseen: Vec<char> = (0xf0000..0xf2710).filter_map(char::from_u32).collect();
+        assert_eq!(unseen.len(), 10_000);
+        let found = index.covering(&unseen, &["en-US".to_owned()]);
+        assert!(found.iter().all(Option::is_none));
+        assert_eq!(index.ranked(), [c"el", c"en-us"]);
+        assert_eq!(
+            index.covering(&['α', 'Q'], &["fr-FR".to_owned()]),
+            [Some(fonts.join("beta.ttf")), Some(fonts.join("alpha.ttf"))]
+        );
+        assert_eq!(index.ranked(), [c"el", c"en-us", c"fr-fr"]);
         assert!(index.matched("sans-serif").is_some());
-        assert_eq!(fontconfig::language_tag("fr_FR.UTF-8@euro"), "fr-fr");
+        assert_eq!(fontconfig::language_tag("fr-FR"), "fr-fr");
+        assert_eq!(fontconfig::language_tag("zh-Hant-TW"), "zh-hant-tw");
     }
 }

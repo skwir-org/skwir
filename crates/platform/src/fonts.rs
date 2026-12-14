@@ -1,8 +1,9 @@
 //! The system's fonts as skwir asks of them (ADR-073): which families can
 //! write a text skwir shows, which of those are monospaced, and the family
-//! one of fontconfig's aliases stands for. On Linux fontconfig answers
-//! through its programs (`fc-list`, `fc-match`), as the `MuPDF` worker
-//! asks it; on macOS Core Text (the font collection, each face's
+//! one of fontconfig's aliases stands for. On Linux fontconfig answers:
+//! its program `fc-list`, as the `MuPDF` worker asks it, and its index
+//! of the fonts skwir draws with for an alias (`system_fonts`); on macOS
+//! Core Text (the font collection, each face's
 //! character set and traits), on Windows DirectWrite (the system's
 //! collection, each family's first face). fontconfig's aliases are
 //! Linux's: elsewhere a name is taken as it is. Skwir's own fonts, Inter and JetBrains Mono, come with its packages
@@ -112,7 +113,8 @@ pub fn is_alias(name: &str) -> bool {
 
 /// The family `name` stands for: itself, unless it is an alias
 /// (`is_alias`), which is the family fontconfig matches it to where it
-/// can. It may run `fc-match`: on a worker.
+/// can, as the fonts skwir draws with take it (`system_fonts`). The first
+/// time, it may load fontconfig's configuration: on a worker.
 pub fn unalias(name: &str) -> String {
     if !is_alias(name) {
         return name.to_owned();
@@ -184,13 +186,10 @@ mod imp {
             .then(|| String::from_utf8_lossy(&finished.stdout).into_owned())
     }
 
+    /// The family fontconfig's index takes `alias` for, the one a
+    /// drawing, a book's page and a print job are set in.
     pub(super) fn matched(alias: &str) -> Option<String> {
-        let family = run(
-            crate::process::command("fc-match").args(["--format", "%{family[0]}", alias]),
-            4096,
-        )?;
-        let family = family.trim();
-        (!family.is_empty()).then(|| family.to_owned())
+        crate::system_fonts::system().unalias(alias)
     }
 
     pub(super) fn families() -> Option<super::Families> {

@@ -1264,8 +1264,9 @@ impl Fonts {
         }
         let chosen = chosen.or_else(|| {
             // Where no index of the system's fonts names its sans-serif
-            // (`system_fonts`), fontdb's is Arial, which few Linux systems
-            // have.
+            // (`system_fonts`), fontdb's is the family fontconfig's
+            // configuration files prefer first, installed or not (Linux),
+            // or Arial: either may be missing.
             [
                 fontdb::Family::SansSerif,
                 fontdb::Family::Name("DejaVu Sans"),

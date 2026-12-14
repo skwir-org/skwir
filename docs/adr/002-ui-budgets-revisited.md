@@ -180,18 +180,25 @@ alternated, Xvfb and lavapipe, NVMe, in two rounds:
 | Read, cold          | 123.8 MiB       | 13.7 MiB       |
 
 What cold fonts cost, 187 and 208 ms here (cold less warm), is down to 12 ms
-or less; warm starts are unchanged with the 375 files the scan read here.
+or less. Warm, one round was 2 ms faster and the other 15 ms slower, within
+what five starts tell apart: not measured alone, fontconfig's configuration
+is now loaded before the first window, the 375 files the scan read here no
+longer.
 Fontconfig's own caches (202 files, 3.5 MiB) were not dropped, as a boot
 would. The budgets are unchanged.
 
 What Skwir draws itself reads the system's fonts the same way since
 (`skwir_platform::system_fonts`, the same day): a drawing's text in a
 preview, a book's page, a print job's faces. Each reads the families it
-names and, for a character none of those draws, the file fontconfig ranks
-first for it, into one database a process that only grows; a generic family
-(`serif`, `monospace`) is the one the user's configuration chooses, where
-fontdb's own default was Times New Roman. Before, the first of them read
-every font on its worker, the scan above, which also gave a print job's
+names and, for a character none of those draws, the file of the first font
+drawing it as fontconfig ranks them for the character's language (ranked
+once a language, as Pango ranks them, as the window does since 2026-12-14),
+into one database a process that only grows; a generic family (`serif`,
+`monospace`) is the one the user's configuration chooses, the one fontconfig
+matches it to, where fontdb took the first family its configuration files
+prefer, installed or not. Both read through fontconfig's configuration of
+the process, loaded once. Before, the first of them read every font on its
+worker, the scan above, which also gave a print job's
 helper the folders to find its fallbacks in: fontconfig's list of files
 gives them now. Where fontconfig's library does not open, and on macOS and Windows
 (fontdb's scan of their font folders), every font is read the first time one

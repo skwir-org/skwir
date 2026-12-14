@@ -10003,6 +10003,7 @@ dependencies = [
  "tower-service",
  "tracing",
  "two-face",
+ "unicode-script",
  "wayland-client",
  "wayland-protocols",
  "windows 0.62.2",
