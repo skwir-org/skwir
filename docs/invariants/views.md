@@ -351,7 +351,10 @@ around the views is in [shell.md](shell.md).
   where it was shown; it is followed still, and brought back (an Undo,
   Restore; another program, where its watch tells: Linux) it is shown
   again where it came back to (`Shared::trashed`, `back_from_trash`), a
-  refresh meanwhile opening its path anew. A trash is told by its names
+  refresh meanwhile opening its path anew. Brought back by a plan from a
+  trash on another filesystem, a copy made anew, that copy is shown, as a
+  folder moved to another volume is: an Undo means the same on every
+  filesystem. A trash is told by its names
   on every system (`path_provider::in_a_trash`: freedesktop's, a Mac's,
   Windows'), a folder read by its path looked for in its volume's: on
   Windows its Recycle Bin, which a drive Windows calls fixed keeps (a USB

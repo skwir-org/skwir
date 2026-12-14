@@ -1391,6 +1391,67 @@ fn a_folder_shown_put_in_the_trash_is_shown_again_by_its_undo() {
     assert_eq!(location(&app, pane), Some(Location::from_path(&dir)));
 }
 
+/// A folder shown on a filesystem of its own (a btrfs subvolume), which
+/// Skwir puts in the trash as a copy and brings back as a copy, is shown
+/// again by its Undo, as one put in a trash on its own filesystem is: an
+/// Undo means the same on every filesystem.
+#[cfg(target_os = "linux")]
+#[test]
+// A subvolume is made by the system's tool, not a program Skwir starts.
+#[allow(clippy::disallowed_methods)]
+fn a_folder_shown_put_in_a_trash_elsewhere_is_shown_again_by_its_undo() {
+    use skwir_core::op::{EntryRef, Plan, Trash};
+    use std::os::unix::fs::MetadataExt;
+    let tmp = home_tempdir();
+    let sub = tmp.path().join("it's a subvolume");
+    let made = std::process::Command::new("btrfs")
+        .args(["subvolume", "create"])
+        .arg(&sub)
+        .output()
+        .is_ok_and(|out| out.status.success());
+    let trash = skwir_core::xdg::data_home().map(|data| data.join("Trash"));
+    let elsewhere = |trash: &std::path::Path| {
+        std::fs::create_dir_all(trash).is_ok()
+            && std::fs::metadata(&sub).unwrap().dev() != std::fs::metadata(trash).unwrap().dev()
+    };
+    if !made || !trash.as_deref().is_some_and(elsewhere) {
+        eprintln!("skipped: no btrfs subvolume beside the test's folder");
+        return;
+    }
+    let dir = sub.join("it's trashed, été");
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(dir.join("f"), b"1").unwrap();
+    let app = app(tmp.path());
+    let pane = active(&app);
+    navigate(&app, &dir);
+
+    let mut plan = Plan::new(skwir_core::words::Words::as_written("trash"));
+    plan.push(Trash {
+        entry: EntryRef::from_path(dir.clone()).unwrap(),
+    });
+    let done = app.executor.execute_blocking(&plan, app.lifetime());
+    assert!(
+        done.error.is_none() && done.applied == 1,
+        "{:?}",
+        done.error
+    );
+    wait(&app, pane, |l| {
+        l.is_empty()
+            && l.error()
+                .is_some_and(|e| e.english() == "This folder was moved to the trash.")
+    });
+    let undone = app.executor.undo_blocking(app.lifetime()).unwrap();
+    assert!(undone.error.is_none(), "{:?}", undone.error);
+    assert!(dir.join("f").exists(), "brought back");
+    wait(&app, pane, |l| {
+        l.error().is_none() && l.find_by_name("f".as_ref()).is_some()
+    });
+    assert_eq!(location(&app, pane), Some(Location::from_path(&dir)));
+    // An empty subvolume is removed as a folder by its owner.
+    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir(&sub);
+}
+
 /// A folder above the shown one moved by a plan of Skwir's moves the shown
 /// folder with it: shown where it went, on every system, the plan telling
 /// it whatever a watch tells.

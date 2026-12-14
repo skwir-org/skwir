@@ -265,8 +265,10 @@ pub(crate) fn told_moved(changes: &[crate::op::Change]) {
 /// Where a plan put what it moved: a move may make it anew there.
 #[derive(Clone, Copy)]
 enum To<'a> {
-    /// Renamed, swapped, or brought back from the trash.
+    /// Renamed or swapped: there, the same folder.
     At(&'a Path),
+    /// Moved, or brought back from a trash: there, or made anew there
+    /// where it crossed to another filesystem.
     Moved(&'a Path),
     Trash,
 }
@@ -300,8 +302,10 @@ impl<'a> Moved<'a> {
                 }
                 Change::Trash { path } => said.push((path, To::Trash)),
                 // Brought back where it was put in the trash from: a folder
-                // listed there, put in the trash, is there again.
-                Change::Restore { path } => said.push((path, To::At(path))),
+                // listed there, put in the trash, is there again, moved
+                // back, or made anew there from a trash on another
+                // filesystem (copied back, then deleted from the trash).
+                Change::Restore { path } => said.push((path, To::Moved(path))),
                 _ => {}
             }
         }
@@ -2615,15 +2619,21 @@ impl Shared {
     /// What its watches, or a plan of Skwir's, told of a folder put in a
     /// trash ([`Shared::trashed`]): where it is asked, as when it moved.
     /// Brought back out of the trash, it is listed again there
-    /// ([`Shared::back_from_trash`]); anything else (in a trash still,
-    /// removed with the trash emptied, not found where its volume cannot
-    /// name it) leaves it as it is, its message as true as it was, and a
-    /// refresh opening its path again.
+    /// ([`Shared::back_from_trash`]); brought back as a copy, from a trash
+    /// on another filesystem (a plan's restore, its undo), the folder made
+    /// there is shown ([`Shared::shown_at`]), as one moved to another
+    /// volume is: an Undo means the same on every filesystem. Anything
+    /// else (in a trash still, removed with the trash emptied, not found
+    /// where its volume cannot name it) leaves it as it is, its message as
+    /// true as it was, and a refresh opening its path again.
     fn from_trash(self: &Arc<Self>, c: &watch::Changes) {
-        if (c.moved || c.deleted || c.rescan)
-            && matches!(self.found_since(&self.dir()), Found::At(_))
-        {
-            self.back_from_trash();
+        if !(c.moved || c.deleted || c.rescan) {
+            return;
+        }
+        match self.found_since(&self.dir()) {
+            Found::At(_) => self.back_from_trash(),
+            Found::Copied(to) => self.shown_at(to),
+            _ => {}
         }
     }
 
@@ -2713,14 +2723,15 @@ impl Shared {
         }
     }
 
-    /// Moved by a plan of Skwir's to another volume, made anew at `to`
-    /// ([`Found::Copied`]): its listing shows the folder there in its
-    /// place, in its place in the history (`ListingEvent::Redirect`, the
-    /// last it sends), and lets go of this one, as of one lost.
+    /// Moved by a plan of Skwir's to another volume, or brought back from
+    /// a trash on another filesystem, made anew at `to` ([`Found::Copied`]):
+    /// its listing shows the folder there in its place, in its place in the
+    /// history (`ListingEvent::Redirect`, the last it sends), and lets go
+    /// of this one, as of one lost.
     fn shown_at(self: &Arc<Self>, to: PathBuf) {
         {
             let _names = self.names.lock();
-            if self.is_lost() {
+            if !matches!(self.lost.load(Ordering::Acquire), LISTED | TRASHED) {
                 return;
             }
             self.lost.store(LOST_MISSING, Ordering::Release);
