@@ -668,13 +668,7 @@ pub fn volume_of(path: &Path) -> Option<PathBuf> {
                 "{}:\\",
                 char::from(letter.to_ascii_uppercase())
             ))),
-            Prefix::UNC(server, share) | Prefix::VerbatimUNC(server, share) => {
-                let mut point = std::ffi::OsString::from(r"\\");
-                point.push(server.to_ascii_lowercase());
-                point.push(r"\");
-                point.push(share.to_ascii_lowercase());
-                Some(point.into())
-            }
+            // A share is a remote, named by `of` above, its case folded.
             _ => None,
         }
     }
@@ -2697,9 +2691,15 @@ mod tests {
         assert_eq!(upper.point, Path::new(r"\\nas\photos\"));
         assert_eq!(upper.point, lower.point);
         assert_eq!(upper.lane(), lower.lane());
+        // One volume, as `of` names it: a move between them is within it
+        // (ADR-135).
         assert_eq!(
             super::volume_of(Path::new(r"\\Nas\PHOTOS\c")),
-            Some(upper.point.clone())
+            super::volume_of(Path::new(r"\\nas\photos\d")),
+        );
+        assert_eq!(
+            super::volume_of(Path::new(r"c:\Users")),
+            Some(std::path::PathBuf::from(r"C:\"))
         );
     }
 

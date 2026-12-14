@@ -133,8 +133,8 @@ impl App {
         let path = location.path()?;
         let (remote, known) = self.remote(&path)?;
         let address = known?.address?;
-        let below = path.strip_prefix(&remote.point).ok()?;
-        Some(address_below(&address, below))
+        let below = below_point(&path, &remote.point)?;
+        Some(address_below(&address, &below))
     }
 
     /// Remove what copies cut short left on the remote mounted at `point`,
@@ -304,6 +304,32 @@ impl App {
     }
 }
 
+/// `path` below `point`, the point of the remote holding it by its text
+/// (`fs::reach::of`). On Windows the parts are compared as the system
+/// compares names, case aside: a share typed `\\NAS\Photos\x` is below its
+/// point, which is folded (`\\nas\photos\`).
+fn below_point(path: &Path, point: &Path) -> Option<std::path::PathBuf> {
+    if let Ok(below) = path.strip_prefix(point) {
+        return Some(below.to_path_buf());
+    }
+    #[cfg(windows)]
+    {
+        let mut parts = path.components();
+        for part in point.components() {
+            if !parts
+                .next()?
+                .as_os_str()
+                .eq_ignore_ascii_case(part.as_os_str())
+            {
+                return None;
+            }
+        }
+        Some(parts.as_path().to_path_buf())
+    }
+    #[cfg(not(windows))]
+    None
+}
+
 /// The address of what is `below` the folder `address` is of.
 pub fn address_below(address: &Location, below: &Path) -> Location {
     let mut rest = address.rest.trim_end_matches('/').to_owned();
@@ -340,6 +366,36 @@ mod tests {
             address_below(&share, Path::new("2024/a%b")).to_string(),
             "smb://nas/photos/2024/a%25b",
             "what would end it escaped"
+        );
+    }
+
+    /// A share typed in another case than its point is below it: its
+    /// address is the remote's, what a tab keeps of it.
+    #[cfg(windows)]
+    #[test]
+    fn a_share_typed_in_another_case_has_its_address() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = App::new(crate::app::AppConfig::ephemeral(tmp.path())).unwrap();
+        let point = reach::of(Path::new(r"\\nas\photos\x"))
+            .unwrap()
+            .point
+            .clone();
+        app.registry.remotes.add(
+            "test",
+            reach::Known {
+                point,
+                address: Some(Location::new("smb", "//nas/photos/")),
+                label: crate::words::Words::as_written("Photos"),
+                thumbnails: reach::Thumbnails::default(),
+                forget: None,
+                trash: None,
+                looked_at: None,
+            },
+        );
+        let typed = Location::from_path(Path::new(r"\\NAS\Photos\Two Words"));
+        assert_eq!(
+            app.address_of(&typed).map(|at| at.to_string()).as_deref(),
+            Some("smb://nas/photos/Two Words")
         );
     }
 

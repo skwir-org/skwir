@@ -112,8 +112,16 @@ impl Connector for SystemShares {
     ) -> anyhow::Result<()> {
         if cfg!(windows) {
             let _ = (recognised, cancel);
-            skwir_platform::shares::disconnect_unc(&remote.point)?;
-            skwir_core::fs::reach::changed();
+            // Named as the system does: a drive letter by its letter, a
+            // share without one as the session's connections spell it
+            // (its point is folded).
+            let name = if remote.fstype == "network drive" {
+                remote.point.as_path()
+            } else {
+                std::path::Path::new(&remote.source)
+            };
+            skwir_platform::shares::disconnect_unc(name)?;
+            skwir_core::fs::reach::mounted_here();
             Ok(())
         } else {
             crate::mounter::unmount(&remote.point, recognised.ours, cancel)
