@@ -63,6 +63,10 @@ const CODE: &[&str] = &["JetBrains Mono", "SF Mono", "Menlo"];
 #[cfg(windows)]
 const CODE: &[&str] = &["JetBrains Mono", "Cascadia Mono", "Consolas"];
 
+/// The code font skwir's packages carry (`skwir_platform::fonts::CARRIED`),
+/// first of `CODE` on every system.
+const CARRIED_CODE: &str = "JetBrains Mono";
+
 /// The three families a theme holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Families {
@@ -409,9 +413,23 @@ impl Installed {
     /// families reads the text system's index, and what the system says
     /// runs a program.
     pub fn read(text: &Arc<gpui::TextSystem>) -> Self {
-        let said = skwir_platform::fonts::families();
-        let families = text
-            .all_font_names()
+        Self::of(text.all_font_names(), skwir_platform::fonts::families())
+    }
+
+    /// The families the text system lists, as the system says them: those
+    /// it says write Latin, and skwir's own (`CARRIED`), which the text
+    /// system lists once they are registered (`carry`) though the system,
+    /// not having them installed, says nothing of them: both write Latin,
+    /// JetBrains Mono at one width.
+    fn of(listed: Vec<String>, said: Option<skwir_platform::fonts::Families>) -> Self {
+        let said = said.map(|mut said| {
+            for family in skwir_platform::fonts::CARRIED {
+                said.latin.insert(family.to_owned());
+            }
+            said.monospaced.insert(CARRIED_CODE.to_owned());
+            said
+        });
+        let families = listed
             .into_iter()
             .filter(|family| !family.starts_with('.'))
             .filter(|family| said.as_ref().is_none_or(|said| said.latin.contains(family)))
@@ -484,6 +502,37 @@ mod tests {
         for family in [INTERFACE[0], CODE[0]] {
             assert!(skwir_platform::fonts::CARRIED.contains(&family), "{family}");
         }
+        assert_eq!(CODE[0], CARRIED_CODE);
+    }
+
+    /// Skwir's own fonts, listed by the text system once carried, are
+    /// offered though the system, not having them installed, does not say
+    /// them (DirectWrite's and Core Text's collections, fontconfig's
+    /// list); the code font among the monospaced. A family the system says
+    /// writes no Latin, or hides, is not offered.
+    #[test]
+    fn skwir_s_own_fonts_are_offered_where_the_system_does_not_say_them() {
+        let said = skwir_platform::fonts::Families {
+            latin: ["Noto Sans", "Hack"].map(str::to_owned).into(),
+            monospaced: ["Hack"].map(str::to_owned).into(),
+        };
+        let listed = [
+            "Inter",
+            "JetBrains Mono",
+            "Noto Sans",
+            "Hack",
+            "Noto Sans Arabic",
+            ".Hidden",
+        ];
+        let installed = Installed::of(listed.map(str::to_owned).into(), Some(said));
+        assert_eq!(
+            installed.families,
+            ["Inter", "JetBrains Mono", "Noto Sans", "Hack"]
+        );
+        assert_eq!(installed.offered(CODE_FONT_KEY), ["JetBrains Mono", "Hack"]);
+        // Where the system says nothing, every family listed is offered.
+        let installed = Installed::of(listed.map(str::to_owned).into(), None);
+        assert_eq!(installed.families.len(), 5);
     }
 
     #[test]
