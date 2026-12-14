@@ -31,10 +31,23 @@ use skwir_core::words;
 use skwir_core::words::Words;
 
 /// Watches for text no font draws, for the whole run: called once, as
-/// the application starts.
+/// the application starts. Hands what makes a text's fonts ready to core
+/// (`skwir_core::glyphs`), after the language Han characters are drawn in
+/// is set: a folder's names are made ready on the worker that keys them,
+/// before the folder is shown (ADR-120).
 pub fn watch(app: &Arc<App>, cx: &mut gpui::App) {
     if let Some(han) = scripts::han_language() {
         han_forms(cx, &han.tag);
+    }
+    // Linux's text system ranks the system's fonts for each language a
+    // line is asked in (fontconfig's index); a Mac's and Windows' find a
+    // character's font themselves, which nothing here makes ready.
+    #[cfg(target_os = "linux")]
+    {
+        let text = cx.text_system().clone();
+        skwir_core::glyphs::set_preparer(Box::new(move |characters: &[char]| {
+            text.prepare_characters(characters);
+        }));
     }
     let app = app.weak();
     let mut logged: HashSet<Option<Script>> = HashSet::new();

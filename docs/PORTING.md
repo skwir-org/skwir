@@ -45,7 +45,7 @@ its row here with a cell for each system; a port step changes its cells.
 | **compiled only** | the system's own code, never exercised there |
 | **not yet** | absent, and Skwir says so (`not_yet_words`), or the item is hidden on purpose with the gap recorded |
 | **missing (silent)** | absent, and Skwir says nothing (an empty list, a place always empty, a setting with no effect, Linux's code finding nothing) |
-| **n/a** | no meaning on that system (footnotes N1–N16) |
+| **n/a** | no meaning on that system (footnotes N1–N19) |
 
 How the cells were read:
 
@@ -254,6 +254,7 @@ How the cells were read:
 | Colors from the desktop, followed | built | compiled only | built | `platform/desktop_style.rs`; ADR-071 | Windows: read on the runner and Wine, followed under Wine |
 | Interface font and text size from the desktop | built | compiled only | built | `desktop_style.rs`; ADR-117 | |
 | Font lists: Latin and monospace families | built | compiled only | built | `platform/fonts.rs` | Mac: Core Text's families, by their character sets and monospace trait; Windows: DirectWrite's |
+| A folder's names' fonts ready before it is shown | built | n/a | n/a | `core/glyphs.rs`, `location::EventSink`; gpui 0104; ADR-120, 9 | N19; Linux: each language its names are in ranked on the thread keying them, a preview's text on the worker reading it (core's tests with a stand-in; gpui's with fontconfig) |
 | Languages and formats from the system | built | compiled only | built | `platform/locale.rs`; ADR-139 | |
 | 12- or 24-hour clock | built | compiled only | built | `desktop_style.rs`, `windows.rs` | Windows: following a change compiled only |
 | First weekday from the locale | built | compiled only | built | `platform/calendar.rs` | |
@@ -321,6 +322,7 @@ How the cells were read:
 - N16. Each system's packages are its own rows.
 - N17. Only a Linux desktop shares a thumbnail cache between programs (freedesktop's). A Mac's and Windows' own thumbnails are the system's, cached by it.
 - N18. KDE's network folders are its desktop's, on Linux.
+- N19. Core Text and DirectWrite find a character's font themselves as a line is laid out: nothing ranks fonts for a language there. What a first line in a script costs there was not measured.
 
 ### Summary
 

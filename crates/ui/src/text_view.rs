@@ -196,6 +196,14 @@ fn read_chunk(
         });
         lines.push((row.line, row.first));
     }
+    // The fonts its rows need made ready here, on the worker, not on the
+    // window's thread as it first lays them out (`skwir_core::glyphs`).
+    if let Some(mut characters) = skwir_core::glyphs::Characters::collecting() {
+        for block in &blocks {
+            characters.add(&block.text);
+        }
+        characters.prepare();
+    }
     // Lines too long to color quickly are not held back for their colors.
     let reading = match reading {
         Reading::Colored(_, _, Some(_)) | Reading::Tree(_, _, true)

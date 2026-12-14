@@ -7,7 +7,8 @@ its one sort on a worker; then the whole folder filled on a worker, and
 the streaming past a second removed (this record says the last).
 Amended by ADR-163 (2026-12-06): the files of the folder left are drawn
 until the window changes as one, its preview with it, not until the
-folder gone to is filled.
+folder gone to is filled. Amended 2026-12-14 (decision 9, issue #43): a
+folder appears with the fonts its names need ready.
 
 ## Context
 
@@ -97,6 +98,24 @@ folder gone to is filled.
    every listing let go of.
 8. **Refreshing keeps what is shown.** F5 reads the folder again into
    the listing it has: it never goes empty.
+9. **With its names' fonts** (amended 2026-12-14, the user's choice;
+   ADR-002). Where the window's text system ranks the system's fonts
+   for each language a line is asked in (Linux: fontconfig's index,
+   gpui's patch 0104), a name in a script the window's languages are
+   not written in had its language ranked on the window's thread as it
+   was first drawn, 8 to 20 ms a language, once in a run. The pass that
+   keys each name a location sends for the order (`EventSink`, ADR-139)
+   now hands its characters to what the window installs
+   (`skwir_core::glyphs`), where the names are keyed (the provider's
+   thread, or a worker for a large batch) and before the listing takes
+   them: a folder's before it completes, a search's and the trash's
+   before each batch shows. A preview's text is made ready on the worker
+   that reads it. The window's thread then ranks no language for them,
+   and no name is drawn twice, first in another face or in boxes: a
+   language being ranked elsewhere is waited for, never ranked again.
+   What the window lays out unprepared (a name typed, an address) is
+   ranked there, as before. A Mac and Windows find a character's font
+   themselves (Core Text, DirectWrite): nothing is installed there.
 
 ## Consequences
 
@@ -112,6 +131,11 @@ folder gone to is filled.
   window's thread, its tables growing there.
 - The listing filled on a worker is allocated there and freed on a
   worker; what the window's thread changes in it later is its own.
+- A folder whose names are in a script no language of the window is
+  written in appears later, the first time in a run, by the time its
+  languages take to rank on a worker, within the window's hold
+  (ADR-163), rather than the window's thread taking it as it draws them
+  (decision 9; measured in ADR-002).
 
 ## Not done
 
