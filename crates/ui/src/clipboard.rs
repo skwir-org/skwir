@@ -13,7 +13,10 @@
 //! Finder moves what was copied as it pastes (Option held). So a Mac's
 //! files have no Cut, as in Finder: Move Item Here (`clipboard_paste` with
 //! `move`) moves what was copied, Skwir's or Finder's, and Paste copies,
-//! whichever application pastes (ADR-062, 7).
+//! whichever application pastes (ADR-062, 7). Finder's copy names its
+//! files by references, which follow them; Skwir's names paths, so once a
+//! plan of the window moved them, applied whole, the pasteboard is written
+//! again where they went, while it holds what Skwir wrote (`Written`).
 //!
 //! A cut is over once pasted, whoever cut it and whoever pasted it
 //! (ADR-062, 5). The application that pastes Skwir's says so on Windows
@@ -38,7 +41,7 @@ use std::sync::Arc;
 
 use gpui::{Context, Window};
 use skwir_core::command::{ClipboardArg, Invocation, Outcome};
-use skwir_core::op::{Followed, Plan, PlanId};
+use skwir_core::op::{Change, Followed, Plan, PlanId};
 use skwir_core::words;
 use skwir_core::words::Words;
 use skwir_core::{CancelToken, Location, workspace::PaneId};
@@ -86,14 +89,41 @@ impl Held {
 pub(crate) struct Pasting {
     asked: Option<Vec<PathBuf>>,
     made: Option<(PlanId, Vec<PathBuf>)>,
+    /// A Mac's: the plan of the window that moves or renames files, and
+    /// what it changes, until it ends: the pasteboard is written again
+    /// where Skwir's files went (`Written`).
+    moving: Option<(PlanId, Vec<Change>)>,
 }
+
+/// Whether the system's clipboard is written again where Skwir's files
+/// went once a plan moved them: a Mac's, whose Finder copies files by
+/// references that follow them (ADR-062, 7). Linux's file managers and
+/// Explorer copy paths, which stay where they were, as theirs.
+const FOLLOWS_MOVES: bool = cfg!(target_os = "macos");
 
 impl Pasting {
     /// The run with `args` answered, with `plan` where it made one: where
     /// it pasted the clipboard, what was asked is let go, kept with the plan
     /// where that takes the files from where they were (`takes_away`), and
-    /// what an earlier paste made goes, its plan never applied.
+    /// what an earlier paste made goes, its plan never applied. On a Mac,
+    /// a plan that moves files is kept, with what it changes, until it ends
+    /// (`moving`).
     fn ran(&mut self, args: &serde_json::Value, plan: Option<&Plan>) {
+        if FOLLOWS_MOVES && let Some(plan) = plan {
+            let changes: Vec<Change> = plan
+                .steps
+                .iter()
+                .map(|step| step.describe())
+                .filter(|change| {
+                    change
+                        .subject()
+                        .is_some_and(|subject| change.follow(subject) != Followed::Same)
+                })
+                .collect();
+            if !changes.is_empty() {
+                self.moving = Some((plan.id, changes));
+            }
+        }
         if args.get(ClipboardArg::FIELD).is_none() {
             return;
         }
@@ -109,6 +139,54 @@ impl Pasting {
             .take_if(|(made, _)| *made == plan)
             .map(|(_, paths)| paths)
     }
+
+    /// `plan` ended (`done`: applied whole): where it is the one moving
+    /// files kept, where `written` went through it, if anywhere else.
+    fn moved(&mut self, plan: PlanId, done: bool, written: &[PathBuf]) -> Option<Vec<PathBuf>> {
+        let (_, changes) = self.moving.take_if(|(moving, _)| *moving == plan)?;
+        if !done {
+            return None;
+        }
+        written_where_moved(written, &changes)
+    }
+}
+
+/// What Skwir wrote on a Mac's pasteboard, as it named the files, while
+/// it holds them (`Held::Files`): written again where they went once a
+/// plan of a window moved them (`FOLLOWS_MOVES`).
+#[derive(Debug, Default)]
+pub(crate) struct Written {
+    paths: Vec<PathBuf>,
+    cut: bool,
+}
+
+impl gpui::Global for Written {}
+
+impl Written {
+    /// The pasteboard holds Skwir's files no more: let go of what it was
+    /// written.
+    fn forget(cx: &mut gpui::App) {
+        if cx.has_global::<Written>() {
+            cx.set_global(Written::default());
+        }
+    }
+}
+
+/// Where `written` went through `changes`, applied whole: `None` where
+/// none of them moved. One deleted or trashed is left out; where none is
+/// left, nothing is written.
+fn written_where_moved(written: &[PathBuf], changes: &[Change]) -> Option<Vec<PathBuf>> {
+    let follow = skwir_core::op::Follow::new(changes);
+    let mut moved = false;
+    let now: Vec<PathBuf> = written
+        .iter()
+        .filter_map(|path| {
+            let through = follow.through(path);
+            moved |= through.moved;
+            through.at
+        })
+        .collect();
+    (moved && !now.is_empty()).then_some(now)
 }
 
 /// Whether `plan` takes any of `paths` from where it is, as its steps say
@@ -166,6 +244,12 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let text = text_of(&paths);
+        if FOLLOWS_MOVES {
+            cx.set_global(Written {
+                paths: paths.clone(),
+                cut,
+            });
+        }
         cx.write_files_to_clipboard(
             gpui::ClipboardFiles {
                 paths,
@@ -328,7 +412,8 @@ impl Shell {
     /// Explorer tells it (Windows' "Paste Succeeded"), so it forgets its
     /// cut, and the clipboard is emptied of it while it holds those files
     /// still, cut (gpui 0107, ADR-062, 5).
-    pub(crate) fn cut_paste_ended(&self, plan: PlanId, done: bool, cx: &mut Context<Self>) {
+    pub(crate) fn cut_paste_ended(&mut self, plan: PlanId, done: bool, cx: &mut Context<Self>) {
+        self.files_moved(plan, done, cx);
         if !cx.has_global::<PastedCuts>() {
             return;
         }
@@ -341,12 +426,34 @@ impl Shell {
         }
     }
 
+    /// `plan` ended (`done`: applied whole): on a Mac, where it moved the
+    /// files Skwir put on the pasteboard (Move Item Here, a rename), they
+    /// are written there again where they went, while it holds what Skwir
+    /// wrote (`Held::Files`): Finder's copies are references that follow
+    /// their files, and Skwir's copy would name where they were no more
+    /// (ADR-062, 7). A plan stopped part way leaves the pasteboard as it
+    /// is.
+    fn files_moved(&mut self, plan: PlanId, done: bool, cx: &mut Context<Self>) {
+        if !FOLLOWS_MOVES || Held::now(cx) != Held::Files {
+            self.pasting.moving = None;
+            return;
+        }
+        let Some(written) = cx.try_global::<Written>() else {
+            return;
+        };
+        let cut = written.cut;
+        if let Some(paths) = self.pasting.moved(plan, done, &written.paths) {
+            self.put_files_on_clipboard(paths, cut, cx);
+        }
+    }
+
     /// Once Skwir's own clipboard is empty (a cut all pasted, or forgotten),
     /// the system's holds none of its files any more. Asked at each sync of
     /// every window: the one that copied or cut may be closed.
     pub(crate) fn sync_clipboard_files(&mut self, cx: &mut Context<Self>) {
         if Held::now(cx) == Held::Files && self.pending.is_empty() {
             cx.set_global(Held::Nothing);
+            Written::forget(cx);
             cx.clear_clipboard_files();
         }
     }
@@ -369,6 +476,7 @@ pub(crate) fn follow(cx: &mut gpui::App, app: &Arc<skwir_core::App>, work: &Rc<R
 /// own forgets them, and every window draws again what it dimmed
 /// (`clipboard_clear` wakes them).
 fn files_gone(app: &skwir_core::App, cx: &mut gpui::App) {
+    Written::forget(cx);
     if cx.default_global::<Held>().gone()
         && !app.pending.get().is_empty()
         && let Err(error) = app.dispatch(&Invocation::new("clipboard_clear"))
@@ -644,6 +752,53 @@ mod tests {
             assert!(pasting.asked.is_none());
             assert!(pasting.made.is_none(), "the next paste's answer let it go");
         }
+    }
+
+    /// On a Mac, Skwir's copy moved by a plan of the window (Move Item Here,
+    /// a rename) is written again where it went once that plan applied
+    /// whole, one deleted left out; a plan stopped short, or another plan,
+    /// writes nothing (`FOLLOWS_MOVES`).
+    #[test]
+    fn skwir_s_copy_moved_is_written_where_it_went() {
+        let (named, there) = named();
+        let moved = plan(
+            7,
+            vec![Box::new(skwir_core::op::Move::new(
+                there.clone(),
+                PathBuf::from("/dest"),
+            ))],
+        );
+        let changes: Vec<Change> = moved.steps.iter().map(|step| step.describe()).collect();
+        assert_eq!(
+            written_where_moved(&named, &changes),
+            Some(vec![
+                PathBuf::from("/dest/a b.txt"),
+                PathBuf::from("/data/gone")
+            ])
+        );
+        assert_eq!(
+            written_where_moved(&[PathBuf::from("/data/other")], &changes),
+            None,
+            "none of them moved"
+        );
+        let mut pasting = Pasting {
+            moving: Some((PlanId(7), changes.clone())),
+            ..Pasting::default()
+        };
+        assert_eq!(pasting.moved(PlanId(6), true, &named), None, "another plan");
+        assert_eq!(
+            pasting.moved(PlanId(7), false, &named),
+            None,
+            "stopped short"
+        );
+        assert!(pasting.moving.is_none(), "let go as it ended");
+        pasting.moving = Some((PlanId(7), changes));
+        assert_eq!(
+            pasting
+                .moved(PlanId(7), true, &named)
+                .map(|paths| paths.len()),
+            Some(2)
+        );
     }
 
     /// A cut pasted where its files stay (a tag given them, a link made)

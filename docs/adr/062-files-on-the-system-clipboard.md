@@ -8,9 +8,10 @@ copied; a Mac's file URLs are made at once, promised ones tried and
 dropped (decision 9). Amended 2026-12-14: a cut of Skwir's that another
 application pastes by copying it, asking for the originals to go, is a
 move Skwir ends, removing only what the cut held as it was made, asked
-by the system alone (decision 8); another application's cut Skwir pasted is emptied
-from the clipboard (decision 5); a Mac's files have no Cut, and Move Item
-Here moves what was copied, as in Finder (decision 7).
+by the system alone (decision 8); another application's cut Skwir
+pasted is emptied from the clipboard (decision 5); a Mac's files have
+no Cut, and Move Item Here moves what was copied, as in Finder, the
+pasteboard written again where Skwir's copy went (decision 7).
 
 ## Context
 
@@ -119,8 +120,13 @@ Here moves what was copied, as in Finder (decision 7).
    nothing of Skwir. Paste (Cmd+V) copies, whoever pastes. Until then a
    cut in Skwir was a move when Skwir pasted it and a copy when Finder
    did. Skwir's own copy moved stays a copy, following the files where
-   they went; the pasteboard is left as it is. A Mac tells no change of
-   its pasteboard, so Skwir looks at it as it comes to
+   they went, and so does the pasteboard (amended 2026-12-14, after
+   review: until then it named where they were, so Finder's Paste failed
+   where its own copy, references that follow their files, would not):
+   once a plan of the window moved or renamed them, applied whole, Skwir
+   writes them there again where they went, while the pasteboard holds
+   what Skwir wrote. A plan stopped part way leaves it. A Mac tells no
+   change of its pasteboard, so Skwir looks at it as it comes to
    the front, writes or reads it. A Mac reads it on the window's thread,
    where gpui reads text: AppKit does not say a pasteboard may be read
    elsewhere, and Finder writes its URLs whole. What they name is found
