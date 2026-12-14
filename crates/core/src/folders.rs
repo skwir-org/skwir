@@ -78,11 +78,13 @@ pub fn bookmarks() -> Option<PathBuf> {
 #[cfg(windows)]
 const BOOKMARKS: &str = "bookmarks";
 
-/// The folder of the grammars Skwir builds (`…/skwir/grammars`), with what
-/// is installed ([`installed`]): built for this machine, never in a folder
-/// a roaming profile carries to another. On Windows until 0.9.3 in the
-/// roaming application data, moved from as Skwir starts
-/// (`move_earlier`).
+/// The grammars' folder (`…/skwir/grammars`): the user's grammars'
+/// repositories, built here or not, and `languages.toml`
+/// (`skwir_platform::grammars::folder`), none of which Skwir can make
+/// again. With what is installed ([`installed`]): built for this machine,
+/// never in a folder a roaming profile carries to another. On Windows
+/// until 0.9.3 in the roaming application data, moved from as Skwir
+/// starts (`move_earlier`).
 pub fn grammars() -> Option<PathBuf> {
     installed().map(|dir| dir.join(GRAMMARS))
 }
@@ -144,9 +146,10 @@ enum Kind {
     /// programs on Windows (GIMP, Inkscape) read there too: copied, once,
     /// where Skwir keeps none yet, and left to them.
     SharedBookmarks,
-    /// The grammars Skwir builds, built again where missing: moved where
-    /// they can be, one of a name built there already removed, nothing
-    /// said. The old folder keeps Skwir's settings.
+    /// The grammars' folder, the user's own (repositories,
+    /// `languages.toml`), which nothing makes again: moved as what is
+    /// installed is, name by name, nothing removed, what stays said. The
+    /// old folder keeps Skwir's settings, and stays.
     Grammars,
 }
 
@@ -164,8 +167,8 @@ impl Kind {
 /// on Windows, the bookmarks, in Linux's folder for GTK's
 /// (`~\.config\gtk-3.0`), go with Skwir's settings ([`bookmarks`]), GTK's
 /// own copied where `XDG_CONFIG_HOME` names it ([`Kind::SharedBookmarks`]),
-/// and the grammars Skwir built, in the roaming application data with
-/// them, go with what is installed ([`grammars`]). A Mac keeps its
+/// and the grammars' folder, in the roaming application data with them,
+/// goes with what is installed ([`grammars`]). A Mac keeps its
 /// grammars where it did: its application data is one folder.
 #[cfg(not(target_os = "linux"))]
 fn earlier() -> Vec<Earlier> {
@@ -214,8 +217,8 @@ fn earlier() -> Vec<Earlier> {
 /// start that adds plugins, with a window or without), before the plugins
 /// from outside are looked for and anything reads what was moved: once
 /// moved, the old folders are gone, and each start asks no more than
-/// whether each is there. Nothing is replaced: what could not be moved is
-/// left where it was, and said ([`Left`]), but grammars, built again.
+/// whether each is there. Nothing is replaced nor removed: what could not
+/// be moved is left where it was, and said ([`Left`]).
 /// To be let go of at the next major release.
 #[cfg(not(target_os = "linux"))]
 pub fn move_earlier() -> Vec<Left> {
@@ -272,7 +275,7 @@ impl Left {
                 }",
                 names = listed(&self.taken),
                 count = self.taken.len(),
-                note = "A notice as Skwir starts on macOS or Windows, with a Show button that opens the folder they stayed in: an earlier version kept model packs, plugins from outside, the map's places or Windows' bookmarks elsewhere, and these could not be moved to where Skwir keeps them now, a file or folder of the same name being there already. names: the files and folders left, each as named in the folder they stayed in (plugins/hex), the last maybe how many more."
+                note = "A notice as Skwir starts on macOS or Windows, with a Show button that opens the folder they stayed in: an earlier version kept model packs, plugins from outside, the map's places, Windows' bookmarks or the grammars' folder elsewhere, and these could not be moved to where Skwir keeps them now, a file or folder of the same name being there already. names: the files and folders left, each as named in the folder they stayed in (plugins/hex), the last maybe how many more."
             )));
         }
         if !self.unmoved.is_empty() {
@@ -284,7 +287,7 @@ impl Left {
                 names = listed(&self.unmoved),
                 count = self.unmoved.len(),
                 to = &self.to,
-                note = "A notice as Skwir starts on macOS or Windows, with a Show button that opens the folder they stayed in: an earlier version kept model packs, plugins from outside, the map's places or Windows' bookmarks elsewhere, and these could not be moved at all (another drive, or the system refused). names: the files and folders left, each as named in the folder they stayed in (plugins), the last maybe how many more. to: the path of the folder they go to."
+                note = "A notice as Skwir starts on macOS or Windows, with a Show button that opens the folder they stayed in: an earlier version kept model packs, plugins from outside, the map's places, Windows' bookmarks or the grammars' folder elsewhere, and these could not be moved at all (another drive, or the system refused). names: the files and folders left, each as named in the folder they stayed in (plugins), the last maybe how many more. to: the path of the folder they go to."
             )));
         }
         if !self.in_use.is_empty() {
@@ -295,7 +298,7 @@ impl Left {
                 }",
                 names = listed(&self.in_use),
                 count = self.in_use.len(),
-                note = "A notice as Skwir starts on macOS or Windows, with a Show button that opens the folder they stayed in: an earlier version kept model packs, plugins from outside, the map's places or Windows' bookmarks elsewhere, and these could not be moved where Skwir keeps them now because a program has a file of them open (an earlier Skwir still running, maybe). Nothing to do: the next start moves them. names: the files and folders left, each as named in the folder they stayed in (plugins/hex), the last maybe how many more."
+                note = "A notice as Skwir starts on macOS or Windows, with a Show button that opens the folder they stayed in: an earlier version kept model packs, plugins from outside, the map's places, Windows' bookmarks or the grammars' folder elsewhere, and these could not be moved where Skwir keeps them now because a program has a file of them open (an earlier Skwir still running, maybe). Nothing to do: the next start moves them. names: the files and folders left, each as named in the folder they stayed in (plugins/hex), the last maybe how many more."
             )));
         }
         said
@@ -374,32 +377,16 @@ fn move_names(old: &Path, names: &[&str], new: &Path, kind: Kind, rename: &Renam
         }
         let item = Path::new(name);
         if let Err(error) = std::fs::create_dir_all(new) {
-            stayed(&error, item, &mut left);
+            stayed(&error, &from, &to, item, &mut left);
             continue;
         }
         match kind {
-            Kind::Installed => moved(&from, &to, item, rename, &mut left),
+            Kind::Installed | Kind::Grammars => moved(&from, &to, item, rename, &mut left),
             Kind::Bookmarks => merged(&from, &to, item, rename, &mut left),
             Kind::SharedBookmarks => {
                 if let Err(error) = copied(&from, &to, rename) {
-                    stayed(&error, item, &mut left);
+                    stayed(&error, &from, &to, item, &mut left);
                 }
-            }
-            Kind::Grammars => {
-                let mut kept = Left::default();
-                moved(&from, &to, item, rename, &mut kept);
-                // One built there already is the one Skwir reads: this
-                // one goes. What is in use, or on another volume, is tried
-                // again at the next start.
-                for taken in kept.taken {
-                    let taken = old.join(taken);
-                    let _ = if std::fs::symlink_metadata(&taken).is_ok_and(|meta| meta.is_dir()) {
-                        std::fs::remove_dir_all(&taken)
-                    } else {
-                        std::fs::remove_file(&taken)
-                    };
-                }
-                remove_emptied(&from);
             }
         }
     }
@@ -413,25 +400,81 @@ fn move_names(old: &Path, names: &[&str], new: &Path, kind: Kind, rename: &Renam
     (!left.taken.is_empty() || !left.unmoved.is_empty() || !left.in_use.is_empty()).then_some(left)
 }
 
-/// Note in `left` that what is named `named` stayed, for `error`: in use,
-/// or not to be moved at all.
+/// Note in `left` that `from`, named `named`, stayed where it was to go
+/// to `to`, for `error`: in use, or not to be moved at all.
 #[cfg(any(not(target_os = "linux"), test))]
-fn stayed(error: &std::io::Error, named: &Path, left: &mut Left) {
-    if in_use(error) {
+fn stayed(error: &std::io::Error, from: &Path, to: &Path, named: &Path, left: &mut Left) {
+    if in_use(error, from, to) {
         left.in_use.push(named.to_path_buf());
     } else {
         left.unmoved.push(named.to_path_buf());
     }
 }
 
-/// Whether `error` says a file is in use: on Windows a file open without
-/// sharing (`ERROR_SHARING_VIOLATION`, `ERROR_LOCK_VIOLATION`) or a folder
-/// holding one, which Windows refuses to move as it refuses access
-/// (`ERROR_ACCESS_DENIED`); elsewhere busy (a mount point).
+/// Whether `error`, moving `from` to `to`, says it is in use, which a
+/// later start moves: on Windows a file open without sharing
+/// (`ERROR_SHARING_VIOLATION`, `ERROR_LOCK_VIOLATION`), or a refusal of
+/// access (`ERROR_ACCESS_DENIED`) that its own open to be deleted tells is
+/// one ([`refusal_in_use`]); elsewhere busy (a mount point). A refusal
+/// that lasts (access control, an antivirus, Controlled Folder Access) is
+/// none: never promised to move at the next start.
 #[cfg(any(not(target_os = "linux"), test))]
-fn in_use(error: &std::io::Error) -> bool {
-    (cfg!(windows) && matches!(error.raw_os_error(), Some(5 | 32 | 33)))
-        || error.kind() == std::io::ErrorKind::ResourceBusy
+fn in_use(error: &std::io::Error, from: &Path, to: &Path) -> bool {
+    if cfg!(windows) {
+        match error.raw_os_error() {
+            Some(32 | 33) => return true,
+            Some(5) => {
+                return refusal_in_use(opened_to_delete(from), || {
+                    to.parent().is_some_and(|into| {
+                        tempfile::Builder::new()
+                            .prefix(".skwir-")
+                            .tempdir_in(into)
+                            .is_ok()
+                    })
+                });
+            }
+            _ => {}
+        }
+    }
+    error.kind() == std::io::ErrorKind::ResourceBusy
+}
+
+/// What Windows' refusal to move an item as it refuses access
+/// (`ERROR_ACCESS_DENIED`) means, as its own open to be deleted went
+/// (`opened`: whether it is a folder): in use where that open is refused
+/// as shared (`ERROR_SHARING_VIOLATION`, `ERROR_LOCK_VIOLATION`: a program
+/// has it open and lets no one delete it), or where it is a folder that
+/// opens so and where it goes `takes` a folder (Windows refuses a
+/// folder's move as access while a file in it is open). Else a refusal
+/// that lasts: access control, an antivirus, Controlled Folder Access.
+#[cfg(any(not(target_os = "linux"), test))]
+fn refusal_in_use(opened: std::io::Result<bool>, takes: impl FnOnce() -> bool) -> bool {
+    match opened {
+        Err(error) => matches!(error.raw_os_error(), Some(32 | 33)),
+        Ok(folder) => folder && takes(),
+    }
+}
+
+/// `path` opened to be deleted (`DELETE`), shared with everyone, the link
+/// itself, a folder too: whether it is a folder, or why it cannot be.
+#[cfg(windows)]
+fn opened_to_delete(path: &Path) -> std::io::Result<bool> {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    use windows_sys::Win32::Storage::FileSystem as fs;
+    // Not `file::open_regular`: a folder too, opened to tell why it was
+    // refused, nothing read.
+    let file = std::fs::OpenOptions::new()
+        .access_mode(fs::DELETE | fs::FILE_READ_ATTRIBUTES)
+        .share_mode(fs::FILE_SHARE_READ | fs::FILE_SHARE_WRITE | fs::FILE_SHARE_DELETE)
+        .custom_flags(fs::FILE_FLAG_BACKUP_SEMANTICS | fs::FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)?;
+    Ok(file.metadata()?.is_dir())
+}
+
+/// Windows alone refuses a move as it refuses access, and asks this.
+#[cfg(all(not(windows), any(not(target_os = "linux"), test)))]
+fn opened_to_delete(_: &Path) -> std::io::Result<bool> {
+    Err(std::io::ErrorKind::Unsupported.into())
 }
 
 /// The most of a bookmarks file read: GTK's are a few lines.
@@ -452,7 +495,7 @@ fn merged(from: &Path, to: &Path, named: &Path, rename: &Rename, left: &mut Left
         if std::fs::symlink_metadata(to).is_ok() {
             left.taken.push(named.to_path_buf());
         } else {
-            stayed(&error, named, left);
+            stayed(&error, from, to, named, left);
         }
         return;
     }
@@ -470,8 +513,11 @@ fn merged(from: &Path, to: &Path, named: &Path, rename: &Rename, left: &mut Left
         }
         std::fs::remove_file(from)
     };
-    if let Err(error) = merge() {
-        stayed(&error, named, left);
+    // Another Skwir starting at once merged it first: done.
+    if let Err(error) = merge()
+        && !went(&error, from)
+    {
+        stayed(&error, from, to, named, left);
     }
 }
 
@@ -544,7 +590,7 @@ fn moved(from: &Path, to: &Path, named: &Path, rename: &Rename, left: &mut Left)
         // In use, another volume, or refused: left, moved at a later
         // start or by the user.
         Err(error) if std::fs::symlink_metadata(to).is_err() => {
-            stayed(&error, named, left);
+            stayed(&error, from, to, named, left);
             return;
         }
         Err(_) => {}
@@ -557,8 +603,9 @@ fn moved(from: &Path, to: &Path, named: &Path, rename: &Rename, left: &mut Left)
     }
     let read = match std::fs::read_dir(from) {
         Ok(read) => read,
+        Err(error) if went(&error, from) => return,
         Err(error) => {
-            stayed(&error, named, left);
+            stayed(&error, from, to, named, left);
             return;
         }
     };
@@ -573,7 +620,13 @@ fn moved(from: &Path, to: &Path, named: &Path, rename: &Rename, left: &mut Left)
             Err(_) if std::fs::symlink_metadata(&into).is_ok() => {
                 left.taken.push(named.join(entry.file_name()));
             }
-            Err(error) => stayed(&error, &named.join(entry.file_name()), left),
+            Err(error) => stayed(
+                &error,
+                &entry.path(),
+                &into,
+                &named.join(entry.file_name()),
+                left,
+            ),
         }
     }
     remove_emptied(from);
@@ -774,7 +827,7 @@ pub fn private(folder: &Path) -> std::io::Result<()> {
 mod moving {
     use std::path::{Path, PathBuf};
 
-    use super::{INSTALLED, Kind, Left, move_names};
+    use super::{INSTALLED, Kind, Left, move_names, refusal_in_use};
 
     /// A folder of its own under the tests' (`~/.cache/skwir-tests`).
     fn root() -> tempfile::TempDir {
@@ -956,6 +1009,26 @@ mod moving {
         }
     }
 
+    /// Two starts at once (the window and `skwir view`): bookmarks the
+    /// first merged and removed meanwhile are done for the second, never
+    /// said as left.
+    #[test]
+    fn bookmarks_another_start_merged_are_done() {
+        let root = root();
+        let (old, new) = (root.path().join("old"), root.path().join("new"));
+        write(&old.join("bookmarks"), "file:///a\n");
+        write(&new.join("bookmarks"), "file:///b\n");
+        let first = |from: &Path, _: &Path| -> std::io::Result<()> {
+            std::fs::remove_file(from)?;
+            Err(std::io::ErrorKind::AlreadyExists.into())
+        };
+        assert_eq!(
+            move_names(&old, &["bookmarks"], &new, Kind::Bookmarks, &first),
+            None
+        );
+        assert_eq!(read(&new.join("bookmarks")), "file:///b\n");
+    }
+
     /// Windows' bookmarks, Skwir's alone, move whole where Skwir keeps
     /// none; where it keeps some already (a newer Skwir started before),
     /// the earlier ones are merged in line by line, a folder in both kept
@@ -1020,41 +1093,122 @@ mod moving {
         );
     }
 
-    /// Grammars are built again where missing: they move where they can,
-    /// one built there already is the one kept (the earlier one goes), and
-    /// nothing is said, what could not move tried again at the next start.
-    /// The roaming folder they leave keeps Skwir's settings, and stays.
+    /// The grammars' folder is the user's (repositories, `languages.toml`),
+    /// which nothing makes again: moved as what is installed is, name by
+    /// name, nothing removed, a name taken where they go said, as what
+    /// could not be moved at all (the roaming folder on a server). The
+    /// roaming folder they leave keeps Skwir's settings, and stays.
     #[test]
-    fn grammars_move_or_go_and_are_never_said() {
+    fn grammars_move_name_by_name_and_what_stays_is_said() {
         let root = root();
         let rename = |from: &Path, to: &Path| crate::op::sys::rename_noreplace(from, to);
         let (roaming, local) = (root.path().join("roaming"), root.path().join("local"));
-        let grammar = |folder: &Path, name: &str| folder.join("grammars").join(name);
-        write(&grammar(&roaming, "rust").join("grammar.dll"), "earlier");
-        write(&grammar(&roaming, "toml").join("grammar.dll"), "earlier");
-        write(&grammar(&local, "rust").join("grammar.dll"), "built");
+        let grammars = |folder: &Path| folder.join("grammars");
+        let grammar = |folder: &Path, name: &str| grammars(folder).join(name).join("grammar.dll");
+        write(&roaming.join("settings.toml"), "kept");
+        write(&grammar(&roaming, "rust"), "earlier");
+        write(&grammar(&roaming, "toml"), "earlier");
+        write(&grammars(&roaming).join("languages.toml"), "mine");
+        write(&grammar(&local, "rust"), "built");
         assert_eq!(
             move_names(&roaming, &["grammars"], &local, Kind::Grammars, &rename),
-            None
+            Some(left(
+                &roaming,
+                &local,
+                &[Path::new("grammars").join("rust")],
+                &[]
+            ))
         );
-        assert_eq!(read(&grammar(&local, "rust").join("grammar.dll")), "built");
+        assert_eq!(read(&grammar(&local, "rust")), "built");
         assert_eq!(
-            read(&grammar(&local, "toml").join("grammar.dll")),
-            "earlier"
+            read(&grammar(&roaming, "rust")),
+            "earlier",
+            "nothing removed"
         );
-        assert!(!roaming.join("grammars").exists(), "the earlier rust went");
-        assert!(roaming.is_dir(), "a folder it shares stays, emptied");
+        assert_eq!(read(&grammar(&local, "toml")), "earlier");
+        assert_eq!(read(&grammars(&local).join("languages.toml")), "mine");
+        assert_eq!(read(&roaming.join("settings.toml")), "kept");
 
-        write(&grammar(&roaming, "json").join("grammar.dll"), "earlier");
-        let busy = |_: &Path, _: &Path| -> std::io::Result<()> {
-            Err(std::io::ErrorKind::ResourceBusy.into())
-        };
-        assert_eq!(
-            move_names(&roaming, &["grammars"], &local, Kind::Grammars, &busy),
-            None,
-            "in use: not said, tried again"
+        // Where they go is a file: all of them stay, said.
+        let (roaming, local) = (
+            root.path().join("a").join("roaming"),
+            root.path().join("a").join("local"),
         );
-        assert!(grammar(&roaming, "json").is_dir());
+        write(&grammar(&roaming, "rust"), "earlier");
+        write(&grammars(&local), "a file");
+        assert_eq!(
+            move_names(&roaming, &["grammars"], &local, Kind::Grammars, &rename),
+            Some(left(&roaming, &local, &[PathBuf::from("grammars")], &[]))
+        );
+        assert_eq!(read(&grammar(&roaming, "rust")), "earlier");
+
+        // Never moved (another volume): they stay, said, a warning.
+        let (roaming, local) = (
+            root.path().join("b").join("roaming"),
+            root.path().join("b").join("local"),
+        );
+        write(&grammar(&roaming, "rust"), "earlier");
+        let elsewhere = |_: &Path, _: &Path| -> std::io::Result<()> {
+            Err(std::io::ErrorKind::CrossesDevices.into())
+        };
+        let stayed = move_names(&roaming, &["grammars"], &local, Kind::Grammars, &elsewhere);
+        assert_eq!(
+            stayed,
+            Some(left(&roaming, &local, &[], &[PathBuf::from("grammars")]))
+        );
+        assert_eq!(
+            stayed.unwrap().said()[0].0,
+            crate::app::NotifyLevel::Warning
+        );
+        assert_eq!(read(&grammar(&roaming, "rust")), "earlier");
+    }
+
+    /// Windows refuses a move as it refuses access for a refusal that
+    /// lasts (access control, an antivirus, Controlled Folder Access) and
+    /// for a folder holding a file open: the item's own open to be deleted
+    /// tells them apart, and only what is in use is said to move at the
+    /// next start.
+    #[test]
+    fn a_refusal_is_in_use_only_where_the_item_is_held() {
+        let refused = |code| Err(std::io::Error::from_raw_os_error(code));
+        let never = || -> bool { unreachable!("a folder opened alone asks where it goes") };
+        assert!(refusal_in_use(refused(32), never), "open without sharing");
+        assert!(refusal_in_use(refused(33), never), "locked");
+        assert!(!refusal_in_use(refused(5), never), "a refusal that lasts");
+        assert!(
+            refusal_in_use(Ok(true), || true),
+            "a file in the folder open"
+        );
+        assert!(!refusal_in_use(Ok(true), || false), "where it goes refuses");
+        assert!(
+            !refusal_in_use(Ok(false), never),
+            "a file refused elsewhere"
+        );
+    }
+
+    /// Windows tells a file held open by another, which lets no one delete
+    /// it, from one that is not, and a folder from a file, as the move's
+    /// refusal is read ([`opened_to_delete`]).
+    #[cfg(windows)]
+    #[test]
+    fn an_item_held_open_is_told_by_its_open_to_be_deleted() {
+        use super::opened_to_delete;
+        use std::os::windows::fs::OpenOptionsExt as _;
+        let root = root();
+        let file = root.path().join("held.toml");
+        write(&file, "a");
+        assert!(!opened_to_delete(&file).unwrap(), "a file");
+        assert!(opened_to_delete(root.path()).unwrap(), "a folder");
+        // FILE_SHARE_READ alone: no one else may delete it.
+        let _held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&file)
+            .unwrap();
+        assert_eq!(
+            opened_to_delete(&file).unwrap_err().raw_os_error(),
+            Some(32)
+        );
     }
 
     /// What is in use stays, said as moved at the next start, which moves
