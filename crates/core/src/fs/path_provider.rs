@@ -149,6 +149,17 @@ enum Found {
     NotKnown,
 }
 
+/// Whether `path` is in NTFS's own folder, `\$Extend` at the root of its
+/// volume (its change journal, its quotas, what a deletion with POSIX
+/// semantics keeps while open, `\$Extend\$Deleted`): never a user's.
+#[cfg(windows)]
+fn in_ntfs_own(path: &Path) -> bool {
+    use std::path::Component;
+    path.components()
+        .find(|part| matches!(part, Component::Normal(_)))
+        .is_some_and(|first| first.as_os_str().eq_ignore_ascii_case("$Extend"))
+}
+
 /// How many times a folder found moved is watched again where it is found,
 /// moving again meanwhile, before it is said there
 /// (`Shared::watch_where_it_is`): a folder moved on and on is said where
@@ -1604,12 +1615,18 @@ impl Shared {
     /// by what holds it, removed first of all (`Dir::is_unlinked`: Windows
     /// marks one deleted while held, then names it at a path of NTFS's own,
     /// `\$Extend\$Deleted`, where a deletion with POSIX semantics moved it,
-    /// which is no place the folder went); one read by its path, in its
-    /// folder by its identity ([`Shared::renamed_to`]).
+    /// which is no place the folder went, and which [`Shared::names_it`]
+    /// refuses too); one read by its path, in its folder by its identity
+    /// ([`Shared::renamed_to`]), the folder's lock let go of first: that
+    /// reads the folder above it, on a remote's server maybe, and what lets
+    /// go of a volume (`hold_nothing`, on the window's thread) waits for it.
     fn found(&self) -> Found {
         let held = match &*self.folder.read() {
-            Folder::Held(held) => Arc::clone(held),
-            Folder::ByPath => return self.renamed_to().map_or(Found::Gone, Found::At),
+            Folder::Held(held) => Some(Arc::clone(held)),
+            Folder::ByPath => None,
+        };
+        let Some(held) = held else {
+            return self.renamed_to().map_or(Found::Gone, Found::At);
         };
         if held.0.is_unlinked() {
             return Found::Gone;
@@ -1627,7 +1644,9 @@ impl Shared {
     /// folder moved, then removed, never said gone). Only nothing there,
     /// or another file, is the folder gone: a path that cannot be asked
     /// now (a server not answering, a folder above it that may not be
-    /// looked in) says nothing of it.
+    /// looked in) says nothing of it. On Windows a path in NTFS's own
+    /// folder (`\$Extend`, where a deletion with POSIX semantics keeps
+    /// what is still open) is no place a folder went, whatever it names.
     // Linux asks nothing of it.
     #[cfg_attr(target_os = "linux", allow(clippy::unused_self))]
     fn names_it(&self, now: PathBuf) -> Found {
@@ -1638,6 +1657,10 @@ impl Shared {
         #[cfg(not(target_os = "linux"))]
         {
             use std::io::ErrorKind;
+            #[cfg(windows)]
+            if in_ntfs_own(&now) {
+                return Found::Gone;
+            }
             match std::fs::symlink_metadata(&now) {
                 Ok(meta) => match super::stat::identity(&now, &meta) {
                     Some(id) if id == self.id => Found::At(now),
@@ -2337,6 +2360,19 @@ impl Drop for PathLocation {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// NTFS's own folder, at the root of a volume however it is written,
+    /// is no place a folder went; a folder of that name elsewhere is.
+    #[cfg(windows)]
+    #[test]
+    fn ntfs_own_folder_is_no_place_a_folder_went() {
+        assert!(in_ntfs_own(Path::new(
+            r"C:\$Extend\$Deleted\0001000000002E12"
+        )));
+        assert!(in_ntfs_own(Path::new(r"\\?\D:\$EXTEND\it's here")));
+        assert!(!in_ntfs_own(Path::new(r"C:\Users\someone\$Extend")));
+        assert!(!in_ntfs_own(Path::new(r"C:\$Extended, été")));
+    }
 
     /// The events of `open` until one `done` says ends them, 20 s at most.
     #[cfg(target_os = "linux")]
