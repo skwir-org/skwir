@@ -2093,9 +2093,11 @@ impl Shared {
     }
 
     /// Where a folder read by its path is now: where it was while it
-    /// names it still; where it, or a folder above it, was renamed within
-    /// the folder that held it ([`moved_in`]: the first folder above it
-    /// still there), found there by its identity; in its volume's trash
+    /// names it still; on a Mac, where its volume says the file of its
+    /// number is ([`Shared::asked_of_its_volume`]), wherever it went on
+    /// it; where it, or a folder above it, was renamed within the folder
+    /// that held it ([`moved_in`]: the first folder above it still there),
+    /// found there by its identity; in its volume's trash
     /// ([`Shared::trashed_on_its_volume`]). Gone otherwise (moved elsewhere,
     /// removed): a watch tells that a folder moved, never where.
     fn found_by_path(&self) -> Found {
@@ -2106,6 +2108,10 @@ impl Shared {
         let Some((folder, moved, below)) = moved_in(&before) else {
             return Found::Gone;
         };
+        #[cfg(target_os = "macos")]
+        if let Some(now) = self.asked_of_its_volume(folder) {
+            return Found::At(now);
+        }
         if let Some(name) = self.named_in(folder, below, |_| true) {
             return Found::At(joined(&folder.join(name), below));
         }
@@ -2114,6 +2120,17 @@ impl Shared {
         } else {
             Found::Gone
         }
+    }
+
+    /// Where a Mac's volume, the one `folder` is on, says this folder is
+    /// now, by its number (`Dir::path_of`, `fsgetpath`: APFS and HFS+ keep
+    /// a map of their files' numbers), while that path names it (its
+    /// identity); `None` where the volume cannot say (one that keeps no
+    /// such map: FAT and exFAT probably, a server's), or it is no more.
+    #[cfg(target_os = "macos")]
+    fn asked_of_its_volume(&self, folder: &Path) -> Option<PathBuf> {
+        let now = Dir::open(folder).ok()?.path_of(self.id.ino).ok()?;
+        self.names_still(&now).then_some(now)
     }
 
     /// Whether a folder read by its path, gone from `before`, was put in
@@ -3068,6 +3085,38 @@ mod tests {
             told("trashed", &trash.join("trashed.2")),
             Err("This folder was moved to the trash.".to_owned())
         );
+    }
+
+    /// A Mac finds a folder read by its path (its volume about to be let
+    /// go of) wherever a folder above it moved it on its volume: the volume
+    /// says where the file of its number is (`fsgetpath`).
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_mac_finds_a_folder_read_by_its_path_wherever_a_folder_above_moved_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let above = tmp.path().join("it's above, été");
+        let shown = above.join("shown");
+        let elsewhere = tmp.path().join("elsewhere");
+        std::fs::create_dir_all(&shown).unwrap();
+        std::fs::create_dir(&elsewhere).unwrap();
+        let app = crate::App::new(crate::app::AppConfig::ephemeral(tmp.path())).unwrap();
+        let open = opened_here(&app, &shown, Needs::Nothing);
+        events_until(&open.rx, |e| matches!(e, ListingEvent::Complete));
+        assert!(open.hold_nothing());
+        let shared = open.shared.lock().clone().expect("listed");
+        assert!(matches!(*shared.folder.read(), Folder::ByPath));
+
+        std::fs::rename(&above, elsewhere.join("it's above, été")).unwrap();
+        let now = elsewhere.join("it's above, été").join("shown");
+        let told = events_until(&open.rx, |e| {
+            matches!(e, ListingEvent::Moved(_) | ListingEvent::Error(_))
+        });
+        let resolved = |path: &Path| std::fs::canonicalize(path).unwrap();
+        assert!(
+            matches!(told.last(), Some(ListingEvent::Moved(at)) if resolved(at) == resolved(&now)),
+            "{told:?}"
+        );
+        open.close();
     }
 
     /// NTFS's own folder, at the root of a volume however it is written,

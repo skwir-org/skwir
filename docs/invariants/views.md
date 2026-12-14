@@ -366,12 +366,16 @@ around the views is in [shell.md](shell.md).
   their moves alone, holding nothing; one that may not be read goes
   unwatched), and on a Mac by its watch of the folder (`FSEvents`' root
   watch); Windows' is not built yet, so there it is not. A folder held is
-  found by its handle; one read by its path below the first folder above
-  it still there, by its identity, where it or a folder above it was
-  renamed within its folder (`path_provider::moved_in`), or in its
-  volume's trash, and moved anywhere else it is said gone: no watch says
-  where. A server's folder another machine moves is told by no watch of
-  this machine's (Linux, a Mac): it is said gone at the next read. Where
+  found by its handle. One read by its path is found on a Mac by its
+  number, which its volume is asked (`fsgetpath`, `Dir::path_of`)
+  wherever it went on it; elsewhere, or where the volume keeps no map of
+  its files' numbers (a server's, FAT and exFAT probably), below the first
+  folder above it still there, by its identity, where it or a folder
+  above it was renamed within its folder (`path_provider::moved_in`), or
+  in its volume's trash, and moved anywhere else it is said gone: no
+  watch says where. A server's folder another machine moves is told by
+  no watch of this machine's (Linux, a Mac): it is said gone at the next
+  read. Where
   a folder that moved went is not known (a server not answering, a folder
   that may not be looked in), or it is not watched there, it is asked
   again a while later, a few times (`path_provider::ASKED_AGAIN`). On a
@@ -379,8 +383,9 @@ around the views is in [shell.md](shell.md).
   drive, one Windows calls removable there, one mounted for the user, a
   remote), a folder is held by nothing between reads, so no unmount is
   refused because of it (ADR-149, amended): it is followed where a plan
-  of Skwir's moved it, or where it or a folder above it was renamed
-  within its folder; moved elsewhere by another program it is gone. Its
+  of Skwir's moved it, where its volume says it is (a Mac), or where it
+  or a folder above it was renamed within its folder; moved elsewhere by
+  another program it is gone. Its
   watch holds nothing on Linux (inotify) nor on macOS (FSEvents);
   Windows' (`ReadDirectoryChangesW`) keeps a handle on the folder, so a
   drive there is held while a pane shows it (ADR-149, 16).
