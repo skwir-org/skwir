@@ -135,7 +135,7 @@ How the cells were read:
 
 | Feature | Linux | macOS | Windows | Where | Note |
 | --- | --- | --- | --- | --- | --- |
-| Home and the user's folders | built | compiled only | built | `platform/places.rs` `user_dirs` | Windows: `windows_lists_its_drives_and_the_users_folders` |
+| Home and the user's folders | built | compiled only | built | `platform/places.rs` `user_dirs` | Windows: `windows_lists_its_drives_and_the_users_folders`; where they are read once and kept (Linux: again once `user-dirs.dirs` changes; elsewhere on Refresh), Windows' known folders asked unverified, a folder on a server never looked at (2026-12-14) |
 | User folders named as the system shows them | built | compiled only | compiled only | ADR-139, 16; `core/folder_names.rs`, `platform/folder_names.rs` | Windows: the known folders as Explorer names them (`IShellItem`'s display name); Mac: Finder's (`displayNameAtPath`); read once at start, while the core starts, not waited for with `core.folder_names` off and a second at most with it on, a folder on a server left out (its name on disk; 2026-12-14). Linux makes them in the user's language on disk: the setting says it does nothing there |
 | Devices: drives with label and free space | built | compiled only | built | `places.rs` `mounts` | Mac: `/Volumes` by `getmntinfo`, no test |
 | A drive plugged in appears at once | built | compiled only | compiled only | places plugin `follow_mounts`; `reach.rs` (kqueue) | Windows: the volumes' broadcast (`WM_DEVICECHANGE`, `devices.rs`) tells the table, whose followers the sidebar is among, a network drive mapped too (traced 2026-12-12, never a real drive) |
@@ -585,8 +585,8 @@ Done:
   under Wine).
 - macOS: the root and the volumes under `/Volumes` the Finder shows
   (`getmntinfo`, compiled only).
-- The user's folders are the system's off Linux (`dirs`: Windows' known
-  folders, a Mac's), under Wine.
+- The user's folders are the system's off Linux (Windows' known folders,
+  asked unverified; a Mac's by `dirs`), under Wine.
 - Encrypted volumes (ADR-088), compiled only. macOS: the APFS volumes
   `diskutil apfs list -plist` says are locked are listed, unlocked with
   the passphrase on `diskutil apfs unlockVolume`'s input, remembered in

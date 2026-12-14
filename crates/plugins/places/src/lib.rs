@@ -2334,6 +2334,9 @@ impl Plugin for PlacesPlugin {
                 words!(places_refresh = "Refresh places"),
                 words!(places_refresh_description = "Re-scan user folders, bookmarks, and mounts"),
                 move |_, app| {
+                    // Where the user's folders are, asked again: one Windows
+                    // or a Mac moved is seen.
+                    skwir_platform::places::read_user_folders_again();
                     places.populate(app);
                     Ok(Outcome::Done)
                 },

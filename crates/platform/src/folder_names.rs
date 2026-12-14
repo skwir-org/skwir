@@ -34,6 +34,12 @@ fn named(path: std::path::PathBuf, shown: String) -> Option<Named> {
     Some(Named { path, file, shown })
 }
 
+/// Where Windows keeps the known folder `id`, as the registry says,
+/// without the shell looking at it (a folder on a share that stopped
+/// answering holds nothing): the user's folders' places too.
+#[cfg(windows)]
+pub(crate) use self::windows::folder as known_folder;
+
 #[cfg(windows)]
 #[allow(unsafe_code)] // The known folders, as the shell says where they are.
 mod windows {
@@ -103,8 +109,9 @@ mod windows {
         })
     }
 
-    /// Where the known folder `id` is, as the registry says.
-    fn folder(id: &GUID) -> Option<PathBuf> {
+    /// Where the known folder `id` is, as the registry says, never looked
+    /// at (`KF_FLAG_DONT_VERIFY`).
+    pub(crate) fn folder(id: &GUID) -> Option<PathBuf> {
         // SAFETY: a known folder's id; the path the shell makes is copied,
         // then freed once.
         let path = unsafe { SHGetKnownFolderPath(id, KF_FLAG_DONT_VERIFY, None) }.ok()?;

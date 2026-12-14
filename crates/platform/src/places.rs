@@ -1200,32 +1200,137 @@ pub fn home() -> Option<PathBuf> {
     skwir_core::os_path::home()
 }
 
-/// The user's folders, existing ones only, the home folder itself
-/// excluded: XDG's from `~/.config/user-dirs.dirs` on Linux; elsewhere
-/// the system's own (Windows' known folders, a Mac's `~/Documents`…),
-/// named by XDG's kinds.
+/// The user's folders, the home folder itself excluded, where they are
+/// kept ([`user_folders`]): those on this machine that are there, and
+/// those on a server, never looked at there (a Documents redirected to a
+/// share that stopped answering, ADR-077). On a worker: what leads to each
+/// is read on this machine (`fs::reach`).
 pub fn user_dirs() -> Vec<UserDir> {
-    let Some(home) = home() else {
-        return Vec::new();
-    };
-    #[cfg(target_os = "linux")]
-    let dirs = {
-        let Some(cfg) = crate::xdg::config_home() else {
-            return Vec::new();
-        };
-        let text = std::fs::read_to_string(cfg.join("user-dirs.dirs")).unwrap_or_default();
-        parse_user_dirs(&text, &home)
-    };
-    #[cfg(not(target_os = "linux"))]
-    let dirs = system_user_dirs();
-    dirs.into_iter()
-        .filter(|d| d.path != home && d.path.is_dir())
+    user_dirs_of(&user_folders(), &skwir_core::fs::reach::Met::default())
+}
+
+/// `kept`'s folders that are there, those on a server kept unasked.
+fn user_dirs_of(kept: &[UserDir], met: &skwir_core::fs::reach::Met) -> Vec<UserDir> {
+    kept.iter()
+        .filter(|d| {
+            skwir_core::fs::reach::remote_named(&d.path, None, met).is_some() || d.path.is_dir()
+        })
+        .cloned()
         .collect()
 }
 
-/// The system's own user folders, by XDG's kind for each.
-#[cfg(not(target_os = "linux"))]
-fn system_user_dirs() -> Vec<UserDir> {
+/// The user's folders where the system keeps them, the home folder itself
+/// excluded, whether there or not: XDG's from `~/.config/user-dirs.dirs` on
+/// Linux; elsewhere the system's own (Windows' known folders, a Mac's
+/// `~/Documents`…), named by XDG's kinds. Read once and kept: on Linux
+/// read again once its file changes, elsewhere once the places are
+/// refreshed ([`read_user_folders_again`]). Asked without looking at a
+/// folder, which a server may hold.
+fn user_folders() -> std::sync::Arc<Vec<UserDir>> {
+    let Some(home) = home() else {
+        return std::sync::Arc::default();
+    };
+    let read = FoldersRead::now(home);
+    if let Some((kept_read, kept)) = &*USER_FOLDERS.lock()
+        && *kept_read == read
+    {
+        return std::sync::Arc::clone(kept);
+    }
+    let folders = std::sync::Arc::new(read.folders());
+    *USER_FOLDERS.lock() = Some((read, std::sync::Arc::clone(&folders)));
+    folders
+}
+
+/// The user's folders as last read ([`user_folders`]), with what they were
+/// read from.
+static USER_FOLDERS: parking_lot::Mutex<Option<(FoldersRead, std::sync::Arc<Vec<UserDir>>)>> =
+    parking_lot::Mutex::new(None);
+
+/// Read the user's folders again where they are next asked: the places
+/// refreshed, a folder Windows or a Mac moved seen.
+pub fn read_user_folders_again() {
+    *USER_FOLDERS.lock() = None;
+}
+
+/// What the user's folders are read from: the home folder, and on Linux
+/// `user-dirs.dirs` as it is now (its length and time), which a change
+/// tells apart.
+#[derive(PartialEq, Eq)]
+struct FoldersRead {
+    home: PathBuf,
+    #[cfg(target_os = "linux")]
+    file: Option<(PathBuf, Option<(u64, Option<std::time::SystemTime>)>)>,
+}
+
+impl FoldersRead {
+    fn now(home: PathBuf) -> Self {
+        #[cfg(target_os = "linux")]
+        return Self::from_file(
+            home,
+            crate::xdg::config_home().map(|config| config.join("user-dirs.dirs")),
+        );
+        #[cfg(not(target_os = "linux"))]
+        Self { home }
+    }
+
+    /// Read from `file`, `user-dirs.dirs`, as it is now.
+    #[cfg(target_os = "linux")]
+    fn from_file(home: PathBuf, file: Option<PathBuf>) -> Self {
+        Self {
+            file: file.map(|file| {
+                let state = std::fs::metadata(&file)
+                    .ok()
+                    .map(|m| (m.len(), m.modified().ok()));
+                (file, state)
+            }),
+            home,
+        }
+    }
+
+    fn folders(&self) -> Vec<UserDir> {
+        #[cfg(target_os = "linux")]
+        let folders = {
+            let Some((file, _)) = &self.file else {
+                return Vec::new();
+            };
+            let text = std::fs::read_to_string(file).unwrap_or_default();
+            parse_user_dirs(&text, &self.home)
+        };
+        #[cfg(not(target_os = "linux"))]
+        let folders = system_user_dirs();
+        folders
+            .into_iter()
+            .filter(|d| d.path != self.home)
+            .collect()
+    }
+}
+
+/// Where the system keeps the user's folders, by XDG's kind for each:
+/// Windows' known folders, asked without the shell looking at them
+/// (`folder_names::known_folder`).
+#[cfg(windows)]
+fn system_user_folders() -> [(&'static str, Option<PathBuf>); 8] {
+    use ::windows::Win32::UI::Shell::{
+        FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Music,
+        FOLDERID_Pictures, FOLDERID_Public, FOLDERID_Templates, FOLDERID_Videos,
+    };
+    let at = crate::folder_names::known_folder;
+    [
+        ("desktop", at(&FOLDERID_Desktop)),
+        ("download", at(&FOLDERID_Downloads)),
+        ("documents", at(&FOLDERID_Documents)),
+        ("music", at(&FOLDERID_Music)),
+        ("pictures", at(&FOLDERID_Pictures)),
+        ("videos", at(&FOLDERID_Videos)),
+        ("publicshare", at(&FOLDERID_Public)),
+        ("templates", at(&FOLDERID_Templates)),
+    ]
+}
+
+/// Where the system keeps the user's folders, by XDG's kind for each: a
+/// Mac's, in the home folder (`dirs` reads nothing).
+#[cfg(not(any(windows, target_os = "linux")))]
+fn system_user_folders() -> [(&'static str, Option<PathBuf>); 8] {
     [
         ("desktop", dirs::desktop_dir()),
         ("download", dirs::download_dir()),
@@ -1236,23 +1341,29 @@ fn system_user_dirs() -> Vec<UserDir> {
         ("publicshare", dirs::public_dir()),
         ("templates", dirs::template_dir()),
     ]
-    .into_iter()
-    .filter_map(|(kind, path)| {
-        let path = path?;
-        // As Explorer or Finder shows it (ADR-139, 16), else its name.
-        let name = match skwir_core::folder_names::at(&path) {
-            Some(shown) => shown.to_owned(),
-            None => path
-                .file_name()
-                .map_or_else(|| kind.to_owned(), |n| n.to_string_lossy().into_owned()),
-        };
-        Some(UserDir {
-            name,
-            path,
-            kind: kind.to_owned(),
+}
+
+/// The system's own user folders, by XDG's kind for each.
+#[cfg(not(target_os = "linux"))]
+fn system_user_dirs() -> Vec<UserDir> {
+    system_user_folders()
+        .into_iter()
+        .filter_map(|(kind, path)| {
+            let path = path?;
+            // As Explorer or Finder shows it (ADR-139, 16), else its name.
+            let name = match skwir_core::folder_names::at(&path) {
+                Some(shown) => shown.to_owned(),
+                None => path
+                    .file_name()
+                    .map_or_else(|| kind.to_owned(), |n| n.to_string_lossy().into_owned()),
+            };
+            Some(UserDir {
+                name,
+                path,
+                kind: kind.to_owned(),
+            })
         })
-    })
-    .collect()
+        .collect()
 }
 
 /// Parse the `user-dirs.dirs` format.
@@ -1659,12 +1770,12 @@ fn system_list() -> Option<Vec<Bookmark>> {
 
 /// The folders the sidebar lists as places, the home folder and the
 /// user's, which the system's own list may hold too: shown once, as
-/// places.
+/// places. As kept ([`user_folders`]), none looked at.
 #[cfg(any(windows, target_os = "macos"))]
 fn place_folders() -> HashSet<PathBuf> {
     home()
         .into_iter()
-        .chain(user_dirs().into_iter().map(|d| d.path))
+        .chain(user_folders().iter().map(|d| d.path.clone()))
         .collect()
 }
 
@@ -3813,6 +3924,60 @@ mod tests {
         assert_eq!(v[1].kind, "download");
         assert_eq!(v[2].kind, "projects");
         assert_eq!(v[3].path, Path::new("/home/u"));
+    }
+
+    /// The user's folders are kept as read, the home folder left out and
+    /// none looked at, until `user-dirs.dirs` changes; one not there is no
+    /// place.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_users_folders_are_kept_until_their_file_changes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        std::fs::create_dir_all(home.join("Bureau d'été")).unwrap();
+        let file = tmp.path().join("user-dirs.dirs");
+        std::fs::write(
+            &file,
+            "XDG_DESKTOP_DIR=\"$HOME/Bureau d'été\"\nXDG_MUSIC_DIR=\"$HOME/Musique\"\nXDG_TEMPLATES_DIR=\"$HOME\"\n",
+        )
+        .unwrap();
+        let read = FoldersRead::from_file(home.clone(), Some(file.clone()));
+        let folders = read.folders();
+        let paths: Vec<PathBuf> = folders.iter().map(|d| d.path.clone()).collect();
+        assert_eq!(paths, [home.join("Bureau d'été"), home.join("Musique")]);
+        assert!(
+            FoldersRead::from_file(home.clone(), Some(file.clone())) == read,
+            "unchanged, kept"
+        );
+        let there = user_dirs_of(&folders, &skwir_core::fs::reach::Met::default());
+        let kinds: Vec<&str> = there.iter().map(|d| d.kind.as_str()).collect();
+        assert_eq!(kinds, ["desktop"], "Musique is not there");
+        std::fs::write(&file, "XDG_DESKTOP_DIR=\"$HOME/Desktop\"\n").unwrap();
+        assert!(
+            FoldersRead::from_file(home, Some(file)) != read,
+            "read again once written"
+        );
+    }
+
+    /// A user's folder on a share is kept without being looked at (a
+    /// Documents redirected to a server that stopped answering); one on
+    /// this machine that is not there is no place.
+    #[cfg(windows)]
+    #[test]
+    fn a_users_folder_on_a_share_is_never_looked_at() {
+        let folder = |path: &str, kind: &str| UserDir {
+            name: kind.into(),
+            path: path.into(),
+            kind: kind.into(),
+        };
+        let kept = [
+            folder(r"\\unreachable.invalid\users\me\Documents", "documents"),
+            folder(r"C:\skwir-no-such-folder\Music", "music"),
+        ];
+        let started = std::time::Instant::now();
+        let there = user_dirs_of(&kept, &skwir_core::fs::reach::Met::default());
+        assert_eq!(there, kept[..1]);
+        assert!(started.elapsed() < Duration::from_secs(5));
     }
 
     // GTK's bookmarks (step F, ADR-035).
