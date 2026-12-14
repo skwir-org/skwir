@@ -261,8 +261,15 @@ pub(super) fn devices(src: &std::fs::Metadata, dst: &std::fs::Metadata) -> Optio
 
 /// Whether the file holds holes: fewer blocks than its length needs (a
 /// Mac's APFS keeps holes as Linux's filesystems do; its HFS+ keeps none,
-/// so a file there never says so).
+/// so a file there never says so). A Mac's compressed file (`decmpfs`,
+/// `UF_COMPRESSED`: what `ditto --hfsCompression` and the system's own
+/// make) holds fewer blocks than its length for its compression, never a
+/// hole: it is copied whole, never asked where its data is.
 pub(super) fn is_sparse(meta: &std::fs::Metadata) -> bool {
+    #[cfg(target_os = "macos")]
+    if std::os::macos::fs::MetadataExt::st_flags(meta) & libc::UF_COMPRESSED != 0 {
+        return false;
+    }
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         use std::os::unix::fs::MetadataExt;
@@ -282,17 +289,34 @@ pub(super) fn is_sparse(meta: &std::fs::Metadata) -> bool {
 /// When the file cannot be asked.
 pub(super) fn next_data(file: &File, from: u64) -> io::Result<Option<(u64, u64)>> {
     // macOS answers as Linux does (`SEEK_DATA`, `SEEK_HOLE`; `ENXIO` past
-    // the last data).
+    // the last data) where its filesystem can say; one that cannot (no
+    // generic answer, as Linux's `generic_file_llseek`) refuses the seek,
+    // and the rest of the file is taken for data, as Linux takes it.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         use rustix::fs::{SeekFrom, seek};
+        #[cfg(target_os = "macos")]
+        let all_data = |e: rustix::io::Errno| -> io::Result<Option<(u64, u64)>> {
+            use rustix::io::Errno;
+            match e {
+                Errno::INVAL | Errno::NOTTY | Errno::NOTSUP | Errno::OPNOTSUPP => {
+                    let len = file.metadata()?.len();
+                    Ok((from < len).then_some((from, len)))
+                }
+                e => Err(e.into()),
+            }
+        };
+        #[cfg(not(target_os = "macos"))]
+        let all_data = |e: rustix::io::Errno| -> io::Result<Option<(u64, u64)>> { Err(e.into()) };
         let data = match seek(file, SeekFrom::Data(from)) {
             Ok(data) => data,
             Err(rustix::io::Errno::NXIO) => return Ok(None),
-            Err(e) => return Err(e.into()),
+            Err(e) => return all_data(e),
         };
-        let hole = seek(file, SeekFrom::Hole(data))?;
-        Ok(Some((data, hole)))
+        match seek(file, SeekFrom::Hole(data)) {
+            Ok(hole) => Ok(Some((data, hole))),
+            Err(e) => all_data(e).map(|all| all.map(|(_, len)| (data, len))),
+        }
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
@@ -1872,5 +1896,39 @@ pub(super) mod access {
             permissions.set_readonly(mode & 0o200 == 0);
             std::fs::set_permissions(&self.path, permissions)
         }
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    /// A compressed file (`ditto --hfsCompression`, as the system keeps
+    /// its own) holds fewer blocks than its length, and no hole: it is
+    /// copied whole, its data never asked of `SEEK_DATA`, and what is
+    /// asked of a plain file finds it all data.
+    #[test]
+    fn a_compressed_file_is_no_sparse_one() {
+        use std::os::macos::fs::MetadataExt as _;
+        let base = dirs::home_dir().unwrap().join(".cache/skwir-tests");
+        std::fs::create_dir_all(&base).unwrap();
+        let tmp = tempfile::tempdir_in(base).unwrap();
+        let (plain, compressed) = (tmp.path().join("l'été.txt"), tmp.path().join("packed.txt"));
+        std::fs::write(&plain, "it's text, said again and again. ".repeat(1 << 15)).unwrap();
+        let made = std::process::Command::new("ditto")
+            .arg("--hfsCompression")
+            .args([&plain, &compressed])
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let meta = std::fs::metadata(&compressed).unwrap();
+        assert_ne!(meta.st_flags() & libc::UF_COMPRESSED, 0, "compressed");
+        assert!(!super::is_sparse(&meta));
+        assert_eq!(
+            std::fs::read(&compressed).unwrap(),
+            std::fs::read(&plain).unwrap()
+        );
+        let file = std::fs::File::open(&plain).unwrap();
+        let len = file.metadata().unwrap().len();
+        assert_eq!(super::next_data(&file, 0).unwrap(), Some((0, len)));
+        assert_eq!(super::next_data(&file, len).unwrap(), None);
     }
 }
