@@ -159,6 +159,17 @@ impl ClipboardArg {
     pub const FIELD: &'static str = "clipboard";
 }
 
+/// The files Skwir cut that another application pasted by copying them,
+/// asking for the originals to go (Windows' delete-on-paste, ADR-062, 8):
+/// the arguments of `clipboard_cut_pasted`, which the window passes as they
+/// are (`App::dispatch_args`), however many.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
+pub struct CutPastedArg {
+    /// The files that application pasted, as the clipboard named them.
+    #[serde(default)]
+    pub paths: Vec<crate::os_path::PathArg>,
+}
+
 /// Arguments of a command that takes none.
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, JsonSchema)]
 pub struct NoArgs {}

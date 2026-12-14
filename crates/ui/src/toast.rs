@@ -143,6 +143,18 @@ pub(crate) fn goes_on(said: Words) -> Words {
     )
 }
 
+/// What the end of a run is said as.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum ToldAs {
+    /// What its steps did (Deleted 3 items permanently).
+    #[default]
+    Steps,
+    /// The end of a move another application made by copying the files
+    /// cut here, which it removes (`Work::ends_move`, ADR-062, 8): that
+    /// move (Moved 3 items to where they were pasted).
+    MoveEnd,
+}
+
 /// A plan being applied.
 #[derive(Clone, Debug)]
 pub struct Running {
@@ -181,6 +193,8 @@ pub struct Running {
     /// What a plan its server stopped had left, going on by itself once
     /// the server answered again (ADR-080, 9).
     pub(crate) going_on: bool,
+    /// What its end is said as: what its steps did, or the move it ends.
+    pub(crate) told_as: ToldAs,
     /// The share its bar said last (`f32` bits: in order as the shares
     /// are, none being below 0), kept for every copy a frame reads
     /// (`activity::Under`): what `said_share` never goes back from.
@@ -214,6 +228,7 @@ impl Running {
             paused: false,
             cancelling: false,
             going_on,
+            told_as: ToldAs::Steps,
             said: Arc::default(),
         }
     }
@@ -669,6 +684,44 @@ pub fn describe(
                     how many items it went through."
         ),
     }
+}
+
+/// What the originals of a move another application made by copying
+/// them, removed here, say (ADR-062, 8): that move, done. The one by its
+/// name (`named` as [`describe`] has it), several by their count.
+fn moved_where_pasted(first: Option<&Change>, named: Option<&str>, count: usize) -> Words {
+    let name = naming(first, named);
+    let path = first.and_then(Change::subject).unwrap_or(Path::new(""));
+    words!(
+        toast_moved_where_pasted = "{ $count ->
+            [1] Moved { $name } to where it was pasted
+           *[other] Moved { $count } items to where they were pasted
+        }",
+        count = count,
+        name = name(path),
+        note = "Said once Skwir removed the files cut in it that another application pasted \
+                by copying them (Windows): their move is over. name: the one's name."
+    )
+}
+
+/// What the end of a move another application made by copying could not
+/// do: the file not removed, by name, then why (as [`failure`] says it).
+fn move_not_ended(
+    failed: Option<&Change>,
+    named: Option<&str>,
+    error: &Words,
+    reason: Option<&Words>,
+) -> Words {
+    let name = naming(failed, named);
+    let path = failed.and_then(Change::subject).unwrap_or(Path::new(""));
+    words!(
+        toast_move_not_ended = "Couldn't finish moving { $name }: { $why }",
+        name = name(path),
+        why = reason.unwrap_or(error).clone(),
+        note = "Said where Skwir could not remove a file cut in it that another application \
+                pasted by copying it (Windows): the file stays here, beside its copy. why: \
+                what stopped it, as the system said it (it is used by another program)."
+    )
 }
 
 /// What a plan that did nothing could not do, in a sentence: the step that
@@ -1523,7 +1576,11 @@ fn ended_as(
         };
         return (found_done(&said, run, &found), Tone::Info);
     }
-    let done = describe(&said, run, first.as_ref(), named.as_deref(), count, kept_in);
+    let done = if running.told_as == ToldAs::MoveEnd {
+        moved_where_pasted(first.as_ref(), named.as_deref(), count)
+    } else {
+        describe(&said, run, first.as_ref(), named.as_deref(), count, kept_in)
+    };
     match (error, cancelled) {
         (Some(error), _) if applied > 0 => (
             words!(
@@ -1532,6 +1589,15 @@ fn ended_as(
                 error = error,
                 note = "done: what an action did before an error stopped it (Copied 3 items \
                         to Docs); error: what stopped it, as the system or the step said it."
+            ),
+            Tone::Error,
+        ),
+        (Some(error), _) if running.told_as == ToldAs::MoveEnd => (
+            move_not_ended(
+                running.failed.as_ref(),
+                running.failed_named.as_deref(),
+                &error,
+                running.failed_reason.as_ref(),
             ),
             Tone::Error,
         ),
@@ -2025,8 +2091,8 @@ pub fn render_answer(
 #[cfg(test)]
 mod tests {
     use super::{
-        Action, After, Asked, Drawn, End, Running, Toast, ToastState, Tone, bar, finished_actions,
-        made_alone, pace, share, show_action, shown_for, waiting_words, written,
+        Action, After, Asked, Drawn, End, Running, Toast, ToastState, ToldAs, Tone, bar,
+        finished_actions, made_alone, pace, share, show_action, shown_for, waiting_words, written,
     };
     use skwir_core::op::{Change, PlanId, RunKind, Transfer};
     use skwir_core::words::Words;
@@ -2113,6 +2179,7 @@ mod tests {
             paused: false,
             cancelling: false,
             going_on: false,
+            told_as: ToldAs::Steps,
             said: std::sync::Arc::default(),
         };
         let copied = skwir_core::op::Items {
@@ -2426,6 +2493,7 @@ mod tests {
             paused: false,
             cancelling: false,
             going_on: false,
+            told_as: ToldAs::Steps,
             said: std::sync::Arc::default(),
         };
         assert_eq!(
@@ -2796,6 +2864,7 @@ mod tests {
             paused: false,
             cancelling: false,
             going_on: false,
+            told_as: ToldAs::Steps,
             said: std::sync::Arc::default(),
         };
         let long = End {
@@ -2817,6 +2886,62 @@ mod tests {
         assert_eq!(
             ended(running(), short).0,
             "Copied “it's big.iso” to it's here"
+        );
+    }
+
+    /// The originals of a cut another application pasted by copying them,
+    /// removed here, are said as that move (ADR-062, 8): done, by name or
+    /// count; not done, the file that stayed and why.
+    #[test]
+    fn a_move_ended_here_is_said_as_the_move() {
+        let running = |total: usize| Running {
+            plan: skwir_core::op::Plan::new(Words::as_written("finish moving")).id,
+            title: Words::as_written("finish moving"),
+            run: RunKind::Apply,
+            undoes: None,
+            kept_in: None,
+            total,
+            first: Some(Change::Delete {
+                path: PathBuf::from("/example/l’été.txt"),
+            }),
+            first_named: None,
+            failed: None,
+            failed_named: None,
+            failed_reason: None,
+            items: None,
+            paused: false,
+            cancelling: false,
+            going_on: false,
+            told_as: ToldAs::MoveEnd,
+            said: std::sync::Arc::default(),
+        };
+        let done = |applied: usize| End {
+            applied,
+            ..End::default()
+        };
+        assert_eq!(
+            ended(running(1), done(1)),
+            (
+                "Moved “l’été.txt” to where it was pasted".to_owned(),
+                Tone::Success
+            )
+        );
+        assert_eq!(
+            ended(running(3), done(3)).0,
+            "Moved 3 items to where they were pasted"
+        );
+        let mut held = running(3);
+        held.failed = held.first.clone();
+        let failed = End {
+            error: Some(Words::as_written("it is used by another program")),
+            ..End::default()
+        };
+        assert_eq!(
+            ended(held, failed),
+            (
+                "Couldn't finish moving “l’été.txt”: it is used by another program".to_owned(),
+                Tone::Error
+            )
         );
     }
 

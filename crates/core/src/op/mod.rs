@@ -49,7 +49,7 @@ use serde::{Deserialize, Serialize};
 use crate::words::Words;
 
 pub use builtin::{
-    Copy, CopyUndo, Delete, InTrash, Landed, Link, MadeBeside, Mkdir, Move, NewFile,
+    Copy, CopyUndo, Delete, EndMove, InTrash, Landed, Link, MadeBeside, Mkdir, Move, NewFile,
     RemoveEmptyFile, Rename, Restore, RestorePart, ReturnPart, Rmdir, Swap, Trash, Uncopy, Unlink,
     Unmerge, Unmove, Untrash, Untrashed, in_trash, keeps_no_trash, keeps_no_trash_in, made_state,
     made_stays, parse_trash_info, register_builtin, remove_made, trash_info_of,

@@ -56,6 +56,11 @@ pub(crate) struct Work {
     pub(crate) running: Vec<Running>,
     /// The runs about to start that go on by themselves (`ExecEvent::GoesOn`).
     going_on: HashSet<PlanId>,
+    /// The plans that end a move another application made by copying the
+    /// files cut here (`Shell::clipboard_files_to_remove`, ADR-062, 8), and
+    /// their retries: said as that move. Each kept until it ends other than
+    /// by an error, which Retry may take up.
+    ending_moves: HashSet<PlanId>,
     /// The answers of this session, newest first (`EARLIER` at most).
     pub(crate) earlier: VecDeque<Ended>,
     /// The last action an error stopped, said in the strip until seen.
@@ -320,6 +325,13 @@ impl Work {
         }
     }
 
+    /// `plan` ends a move another application made by copying the files
+    /// cut here (ADR-062, 8): its run, and its retries', are said as that
+    /// move. Told before it is applied.
+    pub(crate) fn ends_move(&mut self, plan: PlanId) {
+        self.ending_moves.insert(plan);
+    }
+
     /// The window shown, whose taskbar button shows the progress (Windows),
     /// none while there is none.
     #[cfg(windows)]
@@ -550,6 +562,9 @@ impl Work {
                 let mut running = Running::started(plan, title, run, total, items, going_on);
                 running.undoes = undoes;
                 running.kept_in = kept_in;
+                if self.ending_moves.contains(&plan) {
+                    running.told_as = toast::ToldAs::MoveEnd;
+                }
                 self.running.push(running);
                 if run == RunKind::Apply {
                     Taken::Nothing
@@ -569,9 +584,12 @@ impl Work {
                 }
                 Taken::Nothing
             }
-            ExecEvent::Retried { plan, .. } => {
+            ExecEvent::Retried { plan, next, .. } => {
                 // The same action, counted by what it has left.
                 self.spell.plans.remove(&plan);
+                if self.ending_moves.remove(&plan) {
+                    self.ending_moves.insert(next);
+                }
                 Taken::Nothing
             }
             ExecEvent::WaitsForServer { plan } => {
@@ -607,6 +625,10 @@ impl Work {
             } => {
                 let done = error.is_none() && !cancelled;
                 let counts = self.counting.remove(&plan);
+                // An error may be retried: kept for its retry.
+                if error.is_none() || cancelled {
+                    self.ending_moves.remove(&plan);
+                }
                 let Some(index) = self.running.iter().position(|r| r.plan == plan) else {
                     return Taken::Ended {
                         plan,

@@ -35,8 +35,8 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 use skwir_core::app::{App, PaneArg, TargetsArgs};
-use skwir_core::command::{ClipboardArg, Invocation, Outcome, Topic, WantsClipboard};
-use skwir_core::op::{Change, Copy, EntryRef, Move, Operation, Plan, PlanId};
+use skwir_core::command::{ClipboardArg, CutPastedArg, Invocation, Outcome, Topic, WantsClipboard};
+use skwir_core::op::{Change, Copy, EndMove, EntryRef, Move, Operation, Plan, PlanId};
 use skwir_core::plugin::Plugin;
 use skwir_core::registry::{KeyBinding, MenuItem};
 use skwir_core::words;
@@ -266,6 +266,49 @@ fn follow(clipboard: &Mutex<Clipboard>, plan: PlanId, changes: &[Change], app: &
             publish(app, &c.entries, cut);
         }
     }
+}
+
+/// The end of a move another application made by copying what was cut
+/// here, asking for the originals to go (Windows' delete-on-paste, ADR-062,
+/// 8): each file cut among `paths` removed for good, known by the identity
+/// it had when cut (`EndMove`). The cut is over whatever the plan does:
+/// nothing waits for a paste any more. Nothing where nothing is cut, or
+/// what is held was copied.
+fn cut_pasted(clipboard: &Mutex<Clipboard>, a: &CutPastedArg, app: &App) -> Outcome {
+    let pasted: std::collections::HashSet<&std::path::Path> =
+        a.paths.iter().map(|path| path.0.as_path()).collect();
+    let entries: Vec<EntryRef> = {
+        let mut c = clipboard.lock();
+        if !c.cut || c.entries.is_empty() {
+            return Outcome::Done;
+        }
+        std::mem::take(&mut *c)
+            .entries
+            .into_iter()
+            .filter(|entry| pasted.contains(entry.path.as_path()))
+            .collect()
+    };
+    app.pending.clear();
+    app.wake();
+    if entries.is_empty() {
+        return Outcome::Done;
+    }
+    let title = words!(
+        ops_basic_end_move_title = "{ $count ->
+            [1] finish moving { $name }, pasted in another application
+           *[other] finish moving { $count } items, pasted in another application
+        }",
+        count = entries.len(),
+        name = Name::of(&entries[0].path),
+        note = "An action's title, in the list of actions and the History: the files cut in \
+                Skwir that another application pasted by copying them, removed here to end \
+                their move. Begins in lower case: said inside other words too."
+    );
+    let steps: Vec<Box<dyn Operation>> = entries
+        .into_iter()
+        .map(|entry| Box::new(EndMove { entry }) as Box<dyn Operation>)
+        .collect();
+    Outcome::Plan(Plan::with_steps(title, steps))
 }
 
 fn paste(clipboard: &Mutex<Clipboard>, a: PasteArgs, app: &App) -> anyhow::Result<Outcome> {
@@ -807,6 +850,30 @@ impl Plugin for OpsBasicPlugin {
         )
         .in_dialogs();
         let cb = Arc::clone(&self.clipboard);
+        let declared = app.commands.register::<CutPastedArg, _>(
+            ID,
+            Topic::Files,
+            "clipboard_cut_pasted",
+            words!(
+                ops_basic_cut_pasted = "Finish moving the files cut",
+                note = "A command's title: another application pasted the files cut in Skwir by \
+                        copying them and asks Skwir to remove the originals (Windows), which \
+                        ends their move."
+            ),
+            words!(
+                ops_basic_cut_pasted_description = "End the move of the files cut here that \
+                    another application pasted by copying them, asking for the originals to go \
+                    (Windows): a plan removing for good those given that are still the files \
+                    cut. Nothing where nothing is cut",
+                note = "Read by agents and in F1's list of actions."
+            ),
+            move |a, app| Ok(cut_pasted(&cb, &a, app)),
+        );
+        // The window's, as the system's clipboard says it: no list of
+        // actions runs it.
+        declared.asked_only();
+        declared.plans();
+        let cb = Arc::clone(&self.clipboard);
         app.commands
             .register::<PasteArgs, _>(
                 ID, Topic::Files,
@@ -955,6 +1022,81 @@ mod tests {
             app.pending.get().is_empty(),
             "nothing is waiting after the move"
         );
+    }
+
+    /// Another application pasted the files cut here by copying them and
+    /// asks for the originals to go (Windows' delete-on-paste): those cut
+    /// among the files it names are removed for good, once; one replaced
+    /// since stays, left out and said; what was copied is never removed,
+    /// nor what it does not name.
+    #[test]
+    fn a_cut_pasted_by_copying_elsewhere_removes_the_originals_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("it's here");
+        std::fs::create_dir_all(src.join("a folder")).unwrap();
+        for name in [
+            "a b.txt",
+            "l’été.txt",
+            "not pasted.txt",
+            "a folder/in it.txt",
+        ] {
+            std::fs::write(src.join(name), name).unwrap();
+        }
+        let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
+        app.plugins.add(Arc::new(OpsBasicPlugin::default()), &app);
+        let pane = app.workspace.read().active_id();
+        app.navigate(pane, &Location::from_path(&src)).unwrap();
+        assert!(app.pump_until_complete(pane, Duration::from_secs(5)));
+        let pasted = |paths: &[&str]| {
+            let paths: Vec<_> = paths.iter().map(|name| src.join(name)).collect();
+            app.dispatch(&Invocation::with_args(
+                "clipboard_cut_pasted",
+                &serde_json::json!({ "paths": paths }),
+            ))
+            .unwrap()
+        };
+        let all = ["a b.txt", "l’été.txt", "not pasted.txt", "a folder"];
+        app.dispatch(&Invocation::with_args(
+            "select",
+            &serde_json::json!({ "names": all }),
+        ))
+        .unwrap();
+
+        // Copied: nothing is removed, and the clipboard keeps them.
+        app.dispatch(&Invocation::new("clipboard_copy")).unwrap();
+        assert!(matches!(pasted(&all), Outcome::Done));
+        assert_eq!(app.pending.get().len(), 4);
+
+        app.dispatch(&Invocation::new("clipboard_cut")).unwrap();
+        // Replaced since it was cut: another file under its name.
+        let other = tmp.path().join("another.txt");
+        std::fs::write(&other, "another").unwrap();
+        std::fs::rename(&other, src.join("l’été.txt")).unwrap();
+        let Outcome::Plan(plan) = pasted(&["a b.txt", "l’été.txt", "a folder"]) else {
+            panic!("expected the plan that ends the move");
+        };
+        assert!(app.pending.get().is_empty(), "the cut is over");
+        assert_eq!(
+            plan.title.english(),
+            "finish moving 3 items, pasted in another application"
+        );
+        assert!(plan.steps.iter().all(|step| step.kind() == "end_move"));
+        assert!(!plan.undoable());
+        let ran = app.executor.execute_blocking(&plan, app.lifetime());
+        assert!(ran.error.is_none(), "{:?}", ran.error);
+        assert_eq!((ran.applied, ran.left_out), (2, 1));
+        assert!(!src.join("a b.txt").exists() && !src.join("a folder").exists());
+        assert_eq!(
+            std::fs::read_to_string(src.join("l’été.txt")).unwrap(),
+            "another",
+            "what took its name stays"
+        );
+        assert!(src.join("not pasted.txt").exists(), "not named: stays");
+        assert!(
+            matches!(pasted(&["not pasted.txt"]), Outcome::Done),
+            "once: the cut is over"
+        );
+        assert!(src.join("not pasted.txt").exists());
     }
 
     fn copied(app: &App) -> (String, String) {

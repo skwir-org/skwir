@@ -9,6 +9,18 @@ ADR-045 to ADR-047 (plugins from outside) hold the reasoning.
 
 - Every user action is a command (`skwir_core::command`), shared by the
   keymap, the palette, the CLI, the MCP server and agents.
+- **Applied at once, or reviewed.** A user's single action applies at
+  once, undoable. Batch results, and anything from a background task or
+  an agent, go through `App::propose`. Two continue what the user did,
+  and are never a new action:
+  - a stopped action that goes on by itself once its server answers
+    again (ADR-080, 9);
+  - the end of a move that another application made by copying Skwir's
+    cut, asking for the originals to go (Windows' delete-on-paste,
+    ADR-062, 8). The user asked for that move by cutting and pasting.
+    The window asks the clipboard's owner for the plan
+    (`clipboard_cut_pasted`) and applies it at once, unreviewed and with
+    no Undo (`op::EndMove`).
 - The shell's own commands (`ui.*`) are declared in the registry like
   the rest (`commands.rs`, owner `ui`: a title, what it does, the schema
   of its arguments) and carried out by the shell. A plugin may bind keys
@@ -206,8 +218,9 @@ ADR-045 to ADR-047 (plugins from outside) hold the reasoning.
   arguments that place makes (a question's buttons, `updates.answer`;
   the Settings window's save, `settings.apply`; its Plugins page's
   switches, `plugins.set_enabled` and `plugins.set_group`; the question
-  of how much of Skwir to use, `plugins.answer`), is declared
-  `.asked_only()`: the
+  of how much of Skwir to use, `plugins.answer`; the end of a move the
+  system's clipboard asks of the window, `clipboard_cut_pasted`), is
+  declared `.asked_only()`: the
   palette and the Keyboard page leave it out, as they would run it
   without them. No list of actions names a command to leave out.
 

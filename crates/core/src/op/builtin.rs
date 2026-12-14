@@ -5838,8 +5838,151 @@ impl super::Effect for Unlink {
     }
 }
 
+// ------------------------------------------------------------- a move's end
+
+/// The end of a move another application made by copying (Windows'
+/// delete-on-paste, ADR-062, 8): the file the user cut there, which that
+/// application copied where it was pasted, removed for good. What the user
+/// asked for is a move, which no step here can take back: where the copy
+/// went is that application's to know. Its file alone: what is beside it (a
+/// sidecar, ADR-028) stays where it is, as where another application moves
+/// the file itself. Only while its entry is still the file cut, at the
+/// path it was cut from, where that application copied it: one replaced
+/// since is left out and said so (`seen::ChangedSince`), never a conflict
+/// that would stop the files after it; one gone from there (renamed since
+/// included: it is not followed) is done already.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct EndMove {
+    /// The file cut, known by the identity it had then.
+    pub entry: EntryRef,
+}
+
+impl EndMove {
+    /// The file cut at its path alone, never followed to another name.
+    fn at_its_path(&self) -> EntryRef {
+        self.entry.clone().with_only_name(false)
+    }
+}
+
+impl super::Kind for EndMove {
+    const KIND: &'static str = "end_move";
+}
+
+impl super::Effect for EndMove {
+    fn footprint(
+        &self,
+        volumes: &super::footprint::Volumes,
+    ) -> Option<super::footprint::Footprint> {
+        let path = &self.entry.path;
+        Some(
+            super::footprint::Footprint::default()
+                .made_with(path, volumes)
+                .heavy_if(volumes.is_folder(path)),
+        )
+    }
+    fn describe(&self) -> Change {
+        Change::Delete {
+            path: self.entry.path.clone(),
+        }
+    }
+    fn check(&self, ctx: &StepContext) -> StepStatus {
+        match ctx.resolve(&self.at_its_path()) {
+            Ok(path) => mounted_there(&path).map_or_else(|| pending(false), conflict),
+            Err(ResolveError::Gone(_)) => StepStatus::AlreadyDone,
+            // Left out as it applies, said so (`apply`).
+            Err(ResolveError::Replaced { .. }) => pending(false),
+        }
+    }
+    fn apply(&self, ctx: &StepContext) -> anyhow::Result<Option<Box<dyn Operation>>> {
+        let src = match ctx.resolve(&self.at_its_path()) {
+            Ok(src) => src,
+            Err(replaced @ ResolveError::Replaced { .. }) => {
+                return Err(super::seen::ChangedSince(replaced.words()).into());
+            }
+            Err(gone @ ResolveError::Gone(_)) => {
+                return Err(super::Unneeded(gone.words()).into());
+            }
+        };
+        let couldnt = || not_all_deleted(&src);
+        if let Some(why) = mounted_there(&src) {
+            return Err(anyhow::Error::new(why)).couldnt(couldnt);
+        }
+        remove_recursive(&src).couldnt(couldnt)?;
+        Ok(None)
+    }
+    fn undoable(&self) -> bool {
+        false
+    }
+}
+
+#[cfg(test)]
+mod end_move_tests {
+    use super::super::{Effect as _, Unneeded};
+    use super::{EndMove, EntryRef, StepContext, StepStatus};
+
+    /// A move another application ends by copying: the files cut are
+    /// removed for good, a folder whole, and nothing beside them; one
+    /// replaced since stays and is said, one gone is done already, and one
+    /// renamed since is not followed to its new name.
+    #[test]
+    fn a_move_ended_elsewhere_removes_the_files_cut_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("it’s a photo.jpg");
+        let beside = tmp.path().join("it’s a photo.jpg.xmp");
+        let folder = tmp.path().join("two  words");
+        std::fs::write(&file, "photo").unwrap();
+        std::fs::write(&beside, "sidecar").unwrap();
+        std::fs::create_dir_all(folder.join("inner")).unwrap();
+        std::fs::write(folder.join("inner/l’été.txt"), "x").unwrap();
+        let ctx = StepContext::detached();
+        for path in [&file, &folder] {
+            let end = EndMove {
+                entry: EntryRef::from_path(path).unwrap(),
+            };
+            assert_eq!(end.check(&ctx), StepStatus::Pending { reversible: false });
+            assert!(end.apply(&ctx).unwrap().is_none(), "nothing takes it back");
+            assert!(!path.exists(), "{path:?} removed");
+            assert_eq!(end.check(&ctx), StepStatus::AlreadyDone);
+            let again = end.apply(&ctx).unwrap_err();
+            assert!(again.is::<Unneeded>(), "{again:#}");
+        }
+        assert!(beside.is_file(), "what is beside it stays");
+
+        // Replaced since it was cut: left out, said, and still there.
+        let replaced = tmp.path().join("draft.txt");
+        std::fs::write(&replaced, "cut").unwrap();
+        let end = EndMove {
+            entry: EntryRef::from_path(&replaced).unwrap(),
+        };
+        // Another file put in its place: its identity is another.
+        let other = tmp.path().join("another one.txt");
+        std::fs::write(&other, "another").unwrap();
+        std::fs::rename(&other, &replaced).unwrap();
+        assert_eq!(end.check(&ctx), StepStatus::Pending { reversible: false });
+        let left = end.apply(&ctx).unwrap_err();
+        let Some(super::super::seen::ChangedSince(why)) = left.downcast_ref() else {
+            panic!("not left out: {left:#}");
+        };
+        assert_eq!(why.english(), "“draft.txt” is now another file");
+        assert_eq!(std::fs::read_to_string(&replaced).unwrap(), "another");
+
+        // Renamed since, its only name: not where it was copied from.
+        let cut = tmp.path().join("cut there.txt");
+        std::fs::write(&cut, "cut").unwrap();
+        let entry = EntryRef::from_path(&cut).unwrap();
+        assert!(entry.only_name);
+        let end = EndMove { entry };
+        let renamed = tmp.path().join("renamed since.txt");
+        std::fs::rename(&cut, &renamed).unwrap();
+        assert_eq!(end.check(&ctx), StepStatus::AlreadyDone);
+        assert!(end.apply(&ctx).unwrap_err().is::<Unneeded>());
+        assert_eq!(std::fs::read_to_string(&renamed).unwrap(), "cut");
+    }
+}
+
 /// Register every built-in operation kind under the `core` owner.
 pub fn register_builtin(reg: &OpRegistry) {
+    reg.register::<EndMove>("core");
     reg.register::<Rename>("core");
     reg.register::<Move>("core");
     reg.register::<Copy>("core");

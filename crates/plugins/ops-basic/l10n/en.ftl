@@ -33,6 +33,18 @@ ops_basic_cut = Cut
 # Read by agents and in F1's list of actions.
 ops_basic_cut_description = Remember the selection, or the entries given, for a later paste (move)
 
+# A command's title: another application pasted the files cut in Skwir by copying them and asks Skwir to remove the originals (Windows), which ends their move.
+ops_basic_cut_pasted = Finish moving the files cut
+
+# Read by agents and in F1's list of actions.
+ops_basic_cut_pasted_description = End the move of the files cut here that another application pasted by copying them, asking for the originals to go (Windows): a plan removing for good those given that are still the files cut. Nothing where nothing is cut
+
+# An action's title, in the list of actions and the History: the files cut in Skwir that another application pasted by copying them, removed here to end their move. Begins in lower case: said inside other words too.
+ops_basic_end_move_title = { $count ->
+        [1] finish moving { $name }, pasted in another application
+       *[other] finish moving { $count } items, pasted in another application
+    }
+
 # A context menu's item: the files are copied where they are pasted.
 ops_basic_menu_copy = Copy
 

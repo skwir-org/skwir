@@ -9,8 +9,24 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   user's single action applies at once, undoable; batches and anything
   from a background task or an agent go through `App::propose`. A
   stopped action going on by itself once its server answers again is
-  that action, asked already, going on (ADR-080, 9), not a new one.
-- Every operation has an inverse, a dry-run `check`, and is idempotent.
+  that action, asked already, going on (ADR-080, 9), not a new one. So
+  is the end of a move another application made by copying Skwir's cut,
+  asking for the originals to go (Windows' delete-on-paste, ADR-062, 8):
+  it applies at once, unreviewed.
+- Every operation has an inverse, a dry-run `check`, and is idempotent,
+  but two:
+  - a deletion for good (`Delete`), which the window asks about first;
+  - the end of a move another application made by copying (`EndMove`).
+    What the user asked for is a move, and that application placed the
+    copy where Skwir never learns, so no step here takes it back, as
+    none takes back a move Finder or Nautilus made. Activity says it as
+    that move, with no Undo.
+
+  `EndMove` removes its file alone: what is beside it (ADR-028) stays,
+  as another application's move leaves it. It removes the file only
+  while it is still the one cut, at the path it was cut from: it never
+  follows the file to a new name. One replaced since is left out as it
+  applies (`seen::ChangedSince`), said, and the files after it go on.
 - **A plan proposed for review keeps what was seen** (ADR-095, amended
   2026-12-04; `op::seen`): each step keeps what was seen of each file it
   acts on and each it relies on (`op::Look`: its `FileId`, size and time

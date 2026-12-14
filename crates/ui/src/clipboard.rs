@@ -19,7 +19,10 @@
 //! pasted once its plan applied whole (`PastedCuts`,
 //! `clipboard_files_moved`), where that plan took the files from where they
 //! were (a move into a folder, into the trash): a tag given them leaves them
-//! there, and their application keeps its cut.
+//! there, and their application keeps its cut. A cut is a move wherever it
+//! is pasted: where the application that pastes Skwir's copies it and asks
+//! for the originals to go (Windows' delete-on-paste), Skwir removes them,
+//! the move's end (`clipboard_files_to_remove`, ADR-062, 8).
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -334,6 +337,41 @@ impl Shell {
             && let Err(error) = self.app.dispatch(&Invocation::new("clipboard_clear"))
         {
             tracing::debug!(%error, "forgetting the clipboard");
+        }
+        cx.notify();
+    }
+
+    /// The application that pasted the files Skwir cut copied them and asks
+    /// for the originals to go (Windows' delete-on-paste): the move's end
+    /// is Skwir's to make (ADR-062, 8). The first window to hear it while
+    /// the system's clipboard holds Skwir's files, whichever cut them, asks
+    /// the clipboard's owner for the plan that removes those still the
+    /// files cut (`clipboard_cut_pasted`, which forgets the cut) and applies
+    /// it at once: the user's paste going on (ADR-080, 9), never reviewed,
+    /// said in Activity as their move (`Work::ends_move`).
+    pub(crate) fn clipboard_files_to_remove(
+        &mut self,
+        files: &gpui::ClipboardFiles,
+        cx: &mut Context<Self>,
+    ) {
+        if !files.cut || !cx.default_global::<Held>().gone() {
+            return;
+        }
+        let pasted = skwir_core::command::CutPastedArg {
+            paths: files
+                .paths
+                .iter()
+                .map(|path| path.as_path().into())
+                .collect(),
+        };
+        match self.app.dispatch_args("clipboard_cut_pasted", pasted) {
+            Ok(Outcome::Plan(plan)) => {
+                self.work.borrow_mut().ends_move(plan.id);
+                crate::finishing::ran(cx, plan.id, self.window_id);
+                self.app.apply(plan);
+            }
+            Ok(_) => {}
+            Err(error) => tracing::debug!(%error, "ending a move pasted elsewhere"),
         }
         cx.notify();
     }

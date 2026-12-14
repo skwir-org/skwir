@@ -8824,6 +8824,9 @@ toast_linked = { $count ->
 # why: what stopped it, as the system or the step said it (permission denied).
 toast_move_failed = Couldn't move { $name } to { $folder }: { $why }
 
+# Said where Skwir could not remove a file cut in it that another application pasted by copying it (Windows): the file stays here, beside its copy. why: what stopped it, as the system said it (it is used by another program).
+toast_move_not_ended = Couldn't finish moving { $name }: { $why }
+
 toast_moved = { $count ->
         [1] Moved { $name } to { $folder }
        *[other] Moved { $count } items to { $folder }
@@ -8831,6 +8834,12 @@ toast_moved = { $count ->
 
 # done: what an action did (Copied 3 items to Docs); size: what it moved; took: how long it ran (3 min 20 s).
 toast_moved_in = { $done } ({ $size } in { $took })
+
+# Said once Skwir removed the files cut in it that another application pasted by copying them (Windows): their move is over. name: the one's name.
+toast_moved_where_pasted = { $count ->
+        [1] Moved { $name } to where it was pasted
+       *[other] Moved { $count } items to where they were pasted
+    }
 
 # title: the action, capitalised (Copy 3 items to Docs), which found nothing to do.
 toast_nothing_to_do = { $title }: nothing to do

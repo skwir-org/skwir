@@ -5,7 +5,9 @@ Status: accepted, 2026-10-16. Built on Linux (X11 and Wayland). Amended
 2026-12-12: on Windows a cut pasted ends both ways (decision 8).
 Amended 2026-12-13: Skwir pastes its own copy on a Mac from what it
 copied; a Mac's file URLs are made at once, promised ones tried and
-dropped (decision 9).
+dropped (decision 9). Amended 2026-12-14: a cut of Skwir's that another
+application pastes by copying it, asking for the originals to go, is a
+move Skwir ends (decision 8).
 
 ## Context
 
@@ -102,10 +104,37 @@ dropped (decision 9).
      while the clipboard holds that object (`OleIsCurrentClipboard`).
    - The application that pastes Skwir's cut says "Paste Succeeded" with a
      move on that object: the cut is over, the clipboard is emptied of it
-     and its entries are no longer dimmed. Where it also says it copied
-     the files for Skwir to delete ("Performed DropEffect" a move: an
-     unoptimized move, where the source deletes), Skwir deletes nothing
-     on another's word: the files stay, and the cut is over.
+     and its entries are no longer dimmed.
+   - Where it also says it copied the files for Skwir to delete
+     ("Performed DropEffect" a move: an unoptimized move, where the
+     source deletes; a zip folder's, a phone's), Skwir ends the move
+     (amended 2026-12-14, the user's call): it removes the originals for
+     good, at once, with no review and no trash. Until then Skwir deleted
+     nothing "on another's word". The user, who had asked for a move,
+     was left with two copies and believed the files moved.
+   - The user's reason: a cut pasted is a move, wherever it is pasted.
+     On Linux and a Mac the application that pastes (Nautilus, Dolphin,
+     Finder) makes the whole move itself; Windows only splits it in two,
+     the second half the source's. Trashing the originals after a copy
+     would give the move another meaning.
+   - Guards:
+     - only Skwir's own cut, while the clipboard holds Skwir's object,
+       and once. gpui hands the files with the paste
+       (`on_clipboard_files_to_remove`), before they are said gone;
+     - only files that are still the ones cut: the identity they had when
+       cut, at the same path. One replaced since stays, left out and said;
+     - nothing where the application says it moved the files itself.
+   - Skwir cannot undo it, as it cannot undo a move Finder made: it never
+     learns where the copies went. Activity says it as the move's end
+     ("Moved 3 items to where they were pasted"), with no Undo. A file
+     that cannot be removed (one in use) is said, and Retry goes on.
+   - Built as:
+     - core's step `EndMove`, which removes its file alone: what is
+       beside the file stays, as another application's move leaves it;
+     - a plan from `ops-basic`'s `clipboard_cut_pasted`, which also
+       forgets the cut;
+     - the window applies that plan as the user's own action going on
+       (ADR-080, 9).
    - Skwir pasting another application's cut tells it, once the plan that
      moves the files applied whole, on the clipboard's object
      (`OleGetClipboard`), while it holds those files still, cut:
@@ -161,7 +190,10 @@ dropped (decision 9).
   and what the system's clipboard holds.
 - A Skwir cut is a move wherever it is pasted: GTK's file managers read
   GNOME's `cut`, Dolphin KDE's flag. Between Thunar and Dolphin the
-  families still do not meet; Skwir pastes both.
+  families still do not meet; Skwir pastes both. On Windows, where the
+  application that pastes it copies and leaves the source to delete,
+  Skwir removes the originals for good (decision 8). Skwir cannot take
+  that back; the copy where they were pasted is the user's.
 - Images and text pasted as new files (Nautilus, Dolphin) are another
   decision, for later.
 - Dimming another application's cut, as Nautilus does, needs the
