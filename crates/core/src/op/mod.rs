@@ -61,9 +61,9 @@ pub use executor::AT_ONCE as ACTIONS_AT_ONCE;
 /// The actions the undo history keeps at most (ADR-079, 11).
 pub use executor::JOURNAL_ENTRIES as HISTORY_ENTRIES;
 pub use executor::{
-    Can, ChangeObserver, Done, ExecEvent, ExecResult, Executor, History, HistoryRow, JournalEntry,
-    PlanObserver, Progress, Reader, RunKind, RunningPlan, SecretAsker, Since, Transfer, Verdict,
-    Waiting, WaitsFor, counts_as_action,
+    Can, ChangeObserver, Done, EndObserver, ExecEvent, ExecResult, Executor, History, HistoryRow,
+    JournalEntry, PlanObserver, Progress, Reader, RunKind, RunningPlan, SecretAsker, Since,
+    Transfer, Verdict, Waiting, WaitsFor, counts_as_action,
 };
 pub use made::{MadeItem, MadeTree, Placing};
 pub use mark::{Marked, StepMark};

@@ -1382,6 +1382,61 @@ fn a_folder_shown_moves_with_a_folder_above_it_moved_by_skwir() {
     wait(&app, pane, |l| l.find_by_name("new".as_ref()).is_some());
 }
 
+/// A folder shown that Skwir moves to another volume, copied there, then
+/// deleted where it was, is shown where it went, as the folder made there:
+/// a btrfs subvolume of the test's filesystem is another volume to a move.
+/// Skipped where none can be made (another filesystem, no `btrfs`).
+#[cfg(target_os = "linux")]
+#[test]
+// A subvolume is made by the system's tool, not a program Skwir starts.
+#[allow(clippy::disallowed_methods)]
+fn a_folder_shown_moved_to_another_volume_by_skwir_is_shown_where_it_went() {
+    use skwir_core::op::{EntryRef, Move, Plan};
+    use std::os::unix::fs::MetadataExt;
+    let tmp = home_tempdir();
+    let sub = tmp.path().join("it's a subvolume");
+    let made = std::process::Command::new("btrfs")
+        .args(["subvolume", "create"])
+        .arg(&sub)
+        .output()
+        .is_ok_and(|out| out.status.success());
+    let into = tmp.path().join("over there");
+    std::fs::create_dir(&into).unwrap();
+    if !made || std::fs::metadata(&sub).unwrap().dev() == std::fs::metadata(&into).unwrap().dev() {
+        eprintln!("skipped: no btrfs subvolume beside the test's folder");
+        return;
+    }
+    let dir = sub.join("it's shown, été");
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(dir.join("f"), b"1").unwrap();
+    let app = app(tmp.path());
+    let pane = active(&app);
+    navigate(&app, &dir);
+
+    let mut plan = Plan::new(skwir_core::words::Words::as_written("move"));
+    plan.push(Move {
+        entry: EntryRef::from_path(dir.clone()).unwrap(),
+        dest_dir: into.clone(),
+        new_name: None,
+    });
+    let done = app.executor.execute_blocking(&plan, app.lifetime());
+    assert!(
+        done.error.is_none() && done.applied == 1,
+        "{:?}",
+        done.error
+    );
+    assert!(!dir.exists(), "copied, then deleted where it was");
+    let now = into.join("it's shown, été");
+    wait_pane(&app, pane, |p| {
+        p.location() == Some(&Location::from_path(&now))
+    });
+    wait(&app, pane, |l| {
+        l.error().is_none() && l.find_by_name("f".as_ref()).is_some()
+    });
+    // An empty subvolume is removed as a folder by its owner.
+    let _ = std::fs::remove_dir(&sub);
+}
+
 /// Wait until `done` holds of the pane, pumping it.
 fn wait_pane(
     app: &skwir_core::App,

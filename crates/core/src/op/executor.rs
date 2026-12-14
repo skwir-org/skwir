@@ -489,6 +489,14 @@ pub type ChangeObserver = Arc<dyn Fn(&[Change]) + Send + Sync>;
 /// the same changes, applied.
 pub type PlanObserver = Arc<dyn Fn(PlanId, &[Change]) + Send + Sync>;
 
+/// Told as each run of a plan, an undo or a redo ends, whatever it applied
+/// (nothing, cancelled, failed or refused before its first change, which
+/// no [`ChangeObserver`] is told), once it runs no more
+/// ([`Executor::runs_where`] leaves it out): what waits for the actions
+/// under way to end asks again then. Runs on the plan's thread, no lock
+/// held: keep it brief, and never wait for the executor.
+pub type EndObserver = Arc<dyn Fn() + Send + Sync>;
+
 /// Whether what was asked in `asking`'s window is `only`'s, when a window is
 /// named: another program's dialog's Undo, Redo and Retry take back what
 /// that window did alone (ADR-144, 1).
@@ -1648,6 +1656,7 @@ pub struct Executor {
     /// read its byte progress.
     running: Mutex<Vec<Active>>,
     observers: Contributions<PlanObserver>,
+    ends: Contributions<EndObserver>,
     companions: Mutex<Arc<crate::companions::Companions>>,
     /// The transfers plugins contributed: a batch of copies to or from a
     /// remote is made by one that serves it (ADR-078).
@@ -1843,6 +1852,10 @@ impl Drop for Ended<'_> {
         if idle || brought {
             self.0.wake();
         }
+        // It runs no more (`Executor::runs_where`), whatever it applied.
+        for ended in self.0.ends.all() {
+            ended();
+        }
         self.0.dispatch();
     }
 }
@@ -1977,6 +1990,7 @@ impl Executor {
             step_woken: Mutex::new(None),
             running: Mutex::new(Vec::new()),
             observers: Contributions::default(),
+            ends: Contributions::default(),
             companions: Mutex::new(Arc::default()),
             transfers: Mutex::new(Arc::default()),
             under_way: Mutex::new(None),
@@ -2475,8 +2489,15 @@ impl Executor {
         self.observers.add(owner, observer);
     }
 
+    /// Tell `observer` each run's end ([`EndObserver`]), until `owner`'s
+    /// observers are removed.
+    pub fn observe_ends(&self, owner: &str, observer: EndObserver) {
+        self.ends.add(owner, observer);
+    }
+
     pub fn remove_observers(&self, owner: &str) {
         self.observers.remove_owner(owner);
+        self.ends.remove_owner(owner);
     }
 
     /// Progress and completion events.
@@ -3355,6 +3376,21 @@ impl Executor {
             .started
             .iter()
             .any(|begun| begun.footprint.touches(tree))
+    }
+
+    /// Whether an action that began runs still, cancelled or not, that
+    /// touches everything or a tree `meets` takes: what it reads or
+    /// changes, each named whole (`Footprint::canonical`). What a folder
+    /// shown that went where it cannot be found waits for, before it is
+    /// said gone: one whose tree is it or a folder above it, which tells
+    /// where it went once it ends (`fs::path_provider`). Told ended
+    /// ([`EndObserver`]) once it is left out.
+    pub fn runs_where(&self, meets: impl Fn(&Path) -> bool) -> bool {
+        self.lane
+            .lock()
+            .started
+            .iter()
+            .any(|begun| begun.footprint.is_every() || begun.footprint.trees().any(&meets))
     }
 
     /// Refused while actions of Skwir's are under way at or below `tree`

@@ -77,9 +77,12 @@ struct Shared {
     /// The watch of the folders above it, for their moves
     /// (`watch::watch_above`).
     above: Mutex<Option<watch::WatchHandle>>,
-    /// Moved where it cannot be found while a plan of Skwir's ran: asked
-    /// again once a plan ends ([`Shared::waits_for_a_plan`]).
+    /// Gone from where it was while a plan of Skwir's that touches it ran:
+    /// asked again once a plan ends ([`Shared::waits_for_a_plan`]).
     waiting: std::sync::atomic::AtomicBool,
+    /// When it began to wait for a plan ([`Shared::waits_for_a_plan`]),
+    /// while it waits: it waits [`WAITS_AT_MOST`] from then.
+    wait_began: Mutex<Option<std::time::Instant>>,
     /// Where its work runs: its remote's lane, told by the folder's path or
     /// its device once opened (ADR-077), the shared one on this machine.
     lane: Lane,
@@ -136,8 +139,12 @@ struct Shared {
 /// What a plan of Skwir's said of a folder listed, or of a folder above it
 /// ([`told_moved`]).
 enum PlanSaid {
-    /// Moved or renamed: where it is now, if it is still the folder.
+    /// Renamed or swapped: where it is now, if it is still the folder.
     At(PathBuf),
+    /// Moved: where it is now, the folder itself, or, moved to another
+    /// volume (copied, then deleted where it was), the folder the plan
+    /// made of it there.
+    Moved(PathBuf),
     /// Put in the trash.
     Trashed,
 }
@@ -146,13 +153,14 @@ enum PlanSaid {
 /// to a folder above it ([`told_moved`]); let go of as each is.
 static LISTED_NOW: Mutex<Vec<std::sync::Weak<Shared>>> = Mutex::new(Vec::new());
 
-/// The executors whose plans [`told_moved`] tells of: a folder read by its
-/// path that moved where it cannot be found waits while one of them runs a
-/// plan ([`Shared::waits_for_a_plan`]).
+/// The executors whose plans [`told_moved`] tells of: a folder gone from
+/// where it was waits while one of them runs a plan that touches it or a
+/// folder above it ([`Shared::waits_for_a_plan`]).
 static EXECUTORS: Mutex<Vec<std::sync::Weak<crate::op::Executor>>> = Mutex::new(Vec::new());
 
 /// Follow what `executor`'s plans move, the folders listed told
-/// ([`told_moved`]): once, by `App::new`.
+/// ([`told_moved`]), and each folder that waits for a plan asked again as
+/// one ends ([`plan_ended`]): once, by `App::new`.
 pub(crate) fn follow_plans_of(executor: &Arc<crate::op::Executor>) {
     {
         let mut executors = EXECUTORS.lock();
@@ -160,19 +168,41 @@ pub(crate) fn follow_plans_of(executor: &Arc<crate::op::Executor>) {
         executors.push(Arc::downgrade(executor));
     }
     executor.observe("core", Arc::new(told_moved));
+    executor.observe_ends("core", Arc::new(plan_ended));
 }
 
-/// Whether a plan of Skwir's runs now: what it moves is told only once it
-/// ends ([`told_moved`]).
-fn plan_under_way() -> bool {
-    let executors: Vec<Arc<crate::op::Executor>> = EXECUTORS
+/// The executors [`follow_plans_of`] was given, still there.
+fn executors() -> Vec<Arc<crate::op::Executor>> {
+    EXECUTORS
         .lock()
         .iter()
         .filter_map(std::sync::Weak::upgrade)
-        .collect();
-    executors
+        .collect()
+}
+
+/// The folders listed now, still there.
+fn listed_now() -> Vec<Arc<Shared>> {
+    LISTED_NOW
+        .lock()
         .iter()
-        .any(|executor| !executor.running().is_empty())
+        .filter_map(std::sync::Weak::upgrade)
+        .collect()
+}
+
+/// A run of a plan of Skwir's ended, whatever it applied (nothing:
+/// cancelled, failed, refused; an observer of its end, `EndObserver`):
+/// each folder that waited for one ([`Shared::waits_for_a_plan`]) asks
+/// again where it is, and is read again. Linear in the folders listed.
+fn plan_ended() {
+    for shared in listed_now() {
+        if shared.waiting.swap(false, Ordering::SeqCst) {
+            shared.changed(watch::Changes {
+                moved: true,
+                rescan: true,
+                ..watch::Changes::default()
+            });
+        }
+    }
 }
 
 /// Tell each folder listed at or below what a plan of Skwir's moved,
@@ -183,48 +213,54 @@ fn plan_under_way() -> bool {
 /// where; a server's), and the shown folder moves with a folder above it.
 /// Each folder so told is asked where it is, as when its watch tells it
 /// moved ([`Shared::follow_self`]), what the plan said taken only where it
-/// names the folder still (its identity); and so is each that waited for a
-/// plan to end ([`Shared::waits_for_a_plan`]), read again too. Linear in
-/// the changes and the folders listed: each looks up the folders above it
-/// in a map of what moved.
+/// names the folder still (its identity), or where a move made the folder
+/// anew on another volume; one that waited for the plan
+/// ([`Shared::waits_for_a_plan`]) is read again too, as is each that waits
+/// once the plan ends ([`plan_ended`]). Linear in the changes and the
+/// folders listed: each looks up the folders above it in a map of what
+/// moved.
 pub(crate) fn told_moved(changes: &[crate::op::Change]) {
     use crate::op::Change;
-    let mut moved: hashing::Map<&Path, Option<&Path>> = hashing::Map::default();
+    /// Where a plan put what it moved: a move may make it anew there.
+    enum To<'a> {
+        Renamed(&'a Path),
+        Moved(&'a Path),
+        Trash,
+    }
+    let mut moved: hashing::Map<&Path, To> = hashing::Map::default();
     for change in changes {
         match change {
-            Change::Rename { from, to } | Change::Move { from, to } => {
-                moved.insert(from, Some(to));
+            Change::Rename { from, to } => {
+                moved.insert(from, To::Renamed(to));
+            }
+            Change::Move { from, to } => {
+                moved.insert(from, To::Moved(to));
             }
             Change::Swap { a, b } => {
-                moved.insert(a, Some(b));
-                moved.insert(b, Some(a));
+                moved.insert(a, To::Renamed(b));
+                moved.insert(b, To::Renamed(a));
             }
             Change::Trash { path } => {
-                moved.insert(path, None);
+                moved.insert(path, To::Trash);
             }
             _ => {}
         }
     }
-    let listed: Vec<Arc<Shared>> = LISTED_NOW
-        .lock()
-        .iter()
-        .filter_map(std::sync::Weak::upgrade)
-        .collect();
-    for shared in listed {
-        let waited = shared.waiting.swap(false, Ordering::AcqRel);
+    if moved.is_empty() {
+        return;
+    }
+    for shared in listed_now() {
         let dir = shared.dir();
-        let told = (!moved.is_empty())
-            .then(|| dir.ancestors().find_map(|at| moved.get_key_value(at)))
-            .flatten();
-        if let Some((from, to)) = told {
-            let said = match to {
-                Some(to) => PlanSaid::At(joined(to, dir.strip_prefix(from).unwrap_or(&dir))),
-                None => PlanSaid::Trashed,
-            };
-            *shared.plan_said.lock() = Some(said);
-        } else if !waited {
+        let Some((from, to)) = dir.ancestors().find_map(|at| moved.get_key_value(at)) else {
             continue;
-        }
+        };
+        let below = dir.strip_prefix(from).unwrap_or(&dir);
+        *shared.plan_said.lock() = Some(match to {
+            To::Renamed(to) => PlanSaid::At(joined(to, below)),
+            To::Moved(to) => PlanSaid::Moved(joined(to, below)),
+            To::Trash => PlanSaid::Trashed,
+        });
+        let waited = shared.waiting.swap(false, Ordering::SeqCst);
         shared.changed(watch::Changes {
             moved: true,
             rescan: waited,
@@ -243,17 +279,21 @@ fn joined(path: &Path, below: &Path) -> PathBuf {
     }
 }
 
+/// Whether a folder is at `path`, links followed.
+fn is_folder(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|meta| meta.is_dir())
+}
+
 /// Of `before`, where a folder read by its path was, what moved: the
 /// first folder above it still there, the name in it that moved (the
 /// folder itself, or a folder above it), and what was below that name
 /// (nothing for the folder itself). Where `before` is there still (the
 /// folder, or another in its place), the folder itself.
 fn moved_in(before: &Path) -> Option<(&Path, &OsStr, &Path)> {
-    let there = |path: &Path| std::fs::metadata(path).is_ok_and(|meta| meta.is_dir());
     let mut moved = before;
     let mut folder = moved.parent()?;
-    if !there(before) {
-        while !there(folder) {
+    if !is_folder(before) {
+        while !is_folder(folder) {
             moved = folder;
             folder = moved.parent()?;
         }
@@ -288,6 +328,10 @@ enum Found {
     Trashed,
     /// Removed, or moved where it is not followed.
     Gone,
+    /// Moved by a plan of Skwir's to another volume, made anew there (a
+    /// copy, then a deletion where it was): the folder at this path is
+    /// another, shown in its place ([`Went::Copied`]).
+    Copied(PathBuf),
     /// Not known now: the path its system gives it cannot be asked (its
     /// server does not answer, a folder above it may not be looked in).
     /// Nothing is said of it until it can, asked again a while later
@@ -299,7 +343,7 @@ enum Found {
 
 /// How a folder shown went where it is not followed: what its pane says
 /// in place of its files.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 enum Went {
     /// Removed, or moved where it is not followed: "deleted or no longer
     /// available".
@@ -307,6 +351,10 @@ enum Went {
     /// Put in a trash: "moved to the trash", whoever put it there (Skwir,
     /// another application, a shell).
     Trashed,
+    /// Moved by a plan of Skwir's to another volume ([`Found::Copied`]):
+    /// the folder made there is shown in its place, in its place in the
+    /// history (`ListingEvent::Redirect`).
+    Copied(PathBuf),
 }
 
 /// Whether `path` is in a trash of the user's, by the names trashes have:
@@ -344,13 +392,21 @@ const FOLLOWED_AT_MOST: u32 = 4;
 
 /// How long after a folder that moved was not found, or not watched where
 /// it went, where it is is asked again (`Shared::ask_again`): a few times,
-/// ever later, then no more until it is refreshed.
-#[cfg(not(target_os = "linux"))]
+/// ever later, then no more until it is refreshed. So is one that waits
+/// for a plan of Skwir's to say where it went (`Shared::waits_for_a_plan`),
+/// [`WAITS_AT_MOST`] in all.
 const ASKED_AGAIN: [Duration; 3] = [
     Duration::from_secs(1),
     Duration::from_secs(5),
     Duration::from_secs(30),
 ];
+
+/// How long a folder gone from where it was waits for the plans of Skwir's
+/// that touch it to end before it is said gone: [`ASKED_AGAIN`]'s delays,
+/// one after the other.
+const WAITS_AT_MOST: Duration = ASKED_AGAIN[0]
+    .saturating_add(ASKED_AGAIN[1])
+    .saturating_add(ASKED_AGAIN[2]);
 
 /// What following a folder found moved comes to
 /// ([`watched_where_it_stays`]).
@@ -360,6 +416,9 @@ enum Followed {
     Gone,
     /// Put in a trash meanwhile.
     Trashed,
+    /// Moved by a plan of Skwir's to another volume meanwhile
+    /// ([`Found::Copied`]).
+    Copied(PathBuf),
     /// Where it stays, watched there.
     Watched(PathBuf),
     /// Where it was found last, not watched there: the system refused, or
@@ -384,6 +443,7 @@ fn watched_where_it_stays(
             Found::At(again) => again,
             Found::Trashed => return Followed::Trashed,
             Found::Gone => return Followed::Gone,
+            Found::Copied(to) => return Followed::Copied(to),
             Found::NotKnown => now.clone(),
         };
         if again == now {
@@ -934,6 +994,7 @@ fn open_folder(
         watcher: Mutex::new(None),
         above: Mutex::new(None),
         waiting: std::sync::atomic::AtomicBool::new(false),
+        wait_began: Mutex::new(None),
         lane,
         changes: Mutex::new((None, false)),
         writing: Mutex::new(std::collections::HashSet::new()),
@@ -1803,6 +1864,7 @@ impl Shared {
         let now = match self.found_since(&before) {
             Found::At(now) => now,
             Found::Trashed => return Err(Went::Trashed),
+            Found::Copied(to) => return Err(Went::Copied(to)),
             Found::Gone if self.waits_for_a_plan() => return Ok(false),
             Found::Gone => return Err(Went::Gone),
             Found::NotKnown => {
@@ -1811,6 +1873,8 @@ impl Shared {
                 return Ok(true);
             }
         };
+        // Found: a later wait for a plan waits anew.
+        self.wait_began.lock().take();
         #[cfg(target_os = "linux")]
         if now == before {
             return Ok(true);
@@ -1839,24 +1903,84 @@ impl Shared {
         Ok(true)
     }
 
-    /// Whether a folder read by its path, moved where it cannot be found,
-    /// waits for a plan of Skwir's under way to end, which tells where it
-    /// moved it ([`told_moved`]), before it is said gone: a watch tells a
-    /// move as it is made, a plan once it ends. Asked again then, whatever
-    /// the plan moved. Told already (the plan ended as it was looked for),
-    /// it waits for what it was told. A folder held is found by what holds
-    /// it. One whose plan ends between being told finished and telling
-    /// what it moved is said gone (a moment).
-    fn waits_for_a_plan(&self) -> bool {
-        if !matches!(*self.folder.read(), Folder::ByPath) {
-            return false;
-        }
-        self.waiting.store(true, Ordering::Release);
-        if plan_under_way() || self.plan_said.lock().is_some() {
+    /// Whether the folder, gone from where it was (removed, or moved where
+    /// it cannot be found), waits for a plan of Skwir's under way that
+    /// touches it or a folder above it ([`Shared::plan_meets_it`]) to end
+    /// before it is said gone: a plan tells where it moved it once it ends
+    /// ([`told_moved`]), a watch as it moves, and a move to another volume
+    /// copies it, then deletes it where it was. Asked again as each plan
+    /// ends, whatever it applied ([`plan_ended`]), and a while later
+    /// ([`ASKED_AGAIN`]), for [`WAITS_AT_MOST`] at most: a plan that runs
+    /// on longer is not waited for. Told already (the plan ended as it was
+    /// looked for), it waits for what it was told.
+    fn waits_for_a_plan(self: &Arc<Self>) -> bool {
+        // Before the plans are looked at: one that ends after finds it
+        // waiting (`plan_ended`).
+        self.waiting.store(true, Ordering::SeqCst);
+        if self.plan_said.lock().is_some() {
             return true;
         }
-        self.waiting.store(false, Ordering::Release);
+        if self.plan_meets_it() {
+            let began = {
+                let mut began = self.wait_began.lock();
+                let first = began.is_none();
+                (*began.get_or_insert_with(std::time::Instant::now), first)
+            };
+            if began.0.elapsed() < WAITS_AT_MOST {
+                if began.1 {
+                    self.ask_while_waiting();
+                }
+                return true;
+            }
+        }
+        self.waiting.store(false, Ordering::SeqCst);
+        self.wait_began.lock().take();
         false
+    }
+
+    /// Whether a plan of Skwir's under way touches the folder or a folder
+    /// above it, which tells where it went once it ends: its trees, named
+    /// whole (`Footprint::canonical`), above the folder as it is shown or
+    /// as the system resolved it as it was opened (a link on the way
+    /// followed). Not one elsewhere on its volume, which can tell it
+    /// nothing.
+    fn plan_meets_it(&self) -> bool {
+        let spellings = [self.dir(), self.at.clone()];
+        let meets = |tree: &Path| spellings.iter().any(|dir| dir.starts_with(tree));
+        executors()
+            .iter()
+            .any(|executor| executor.runs_where(meets))
+    }
+
+    /// Ask a folder that began to wait for a plan where it is
+    /// ([`ASKED_AGAIN`]'s delays, one after the other), while it waits still:
+    /// a plan that runs on is not waited for longer than [`WAITS_AT_MOST`].
+    fn ask_while_waiting(self: &Arc<Self>) {
+        let shared = Arc::downgrade(self);
+        let cancel = self.ctx.cancel.clone();
+        let asked = std::thread::Builder::new()
+            .name("skwir-waits".into())
+            .spawn(move || {
+                let cancelled = cancel.subscribe();
+                for wait in ASKED_AGAIN {
+                    if cancelled.receiver().recv_timeout(wait).is_ok() {
+                        return;
+                    }
+                    let Some(shared) = shared.upgrade() else {
+                        return;
+                    };
+                    if shared.waiting.swap(false, Ordering::SeqCst) {
+                        shared.changed(watch::Changes {
+                            moved: true,
+                            rescan: true,
+                            ..watch::Changes::default()
+                        });
+                    }
+                }
+            });
+        if let Err(error) = asked {
+            tracing::warn!("a folder waiting for a plan is not asked again: {error}");
+        }
     }
 
     /// Where the system resolves `dir`, where the folder is now: links
@@ -1891,6 +2015,7 @@ impl Shared {
         match followed {
             Followed::Gone => Err(Went::Gone),
             Followed::Trashed => Err(Went::Trashed),
+            Followed::Copied(to) => Err(Went::Copied(to)),
             Followed::Watched(now) => {
                 self.adrift.store(0, Ordering::Relaxed);
                 Ok(now)
@@ -1985,7 +2110,9 @@ impl Shared {
     /// ([`Shared::found_by_path`]), the folder's lock let go of first: that
     /// reads the folders above it, on a remote's server maybe, and what
     /// lets go of a volume (`hold_nothing`, on the window's thread) waits
-    /// for it.
+    /// for it. Either, gone from where it was where a plan of Skwir's moved
+    /// it, made anew where it went: moved to another volume
+    /// ([`Found::Copied`]).
     fn found(&self) -> Found {
         let said = self.plan_said.lock().take();
         let held = match &*self.folder.read() {
@@ -1994,14 +2121,22 @@ impl Shared {
         };
         let Some(held) = held else {
             match said {
-                Some(PlanSaid::At(now)) if self.names_still(&now) => return Found::At(now),
+                Some(PlanSaid::At(now) | PlanSaid::Moved(now)) if self.names_still(&now) => {
+                    return Found::At(now);
+                }
+                Some(PlanSaid::Moved(now)) if !self.names_still(&self.dir()) && is_folder(&now) => {
+                    return Found::Copied(now);
+                }
                 Some(PlanSaid::Trashed) if !self.names_still(&self.dir()) => return Found::Trashed,
                 _ => {}
             }
             return self.found_by_path();
         };
         if held.0.is_unlinked() {
-            return Found::Gone;
+            return match said {
+                Some(PlanSaid::Moved(now)) if is_folder(&now) => Found::Copied(now),
+                _ => Found::Gone,
+            };
         }
         held.0
             .path_now()
@@ -2221,14 +2356,20 @@ impl Shared {
         }
     }
 
+    /// The folder is gone: said so, once no plan of Skwir's that may say
+    /// where it went runs ([`Shared::waits_for_a_plan`]).
     fn lose_self(self: &Arc<Self>) {
+        if self.waits_for_a_plan() {
+            return;
+        }
         self.lose_as(Went::Gone);
     }
 
     /// The folder went as `went` says, which its listing says in place of
-    /// its files.
+    /// its files, or shows where it went made anew ([`Shared::shown_at`]).
     fn lose_as(self: &Arc<Self>, went: Went) {
         self.lose(crate::ListingError::missing(match went {
+            Went::Copied(to) => return self.shown_at(to),
             Went::Gone => crate::words!(
                 fs_folder_gone = "This folder was deleted or is no longer available.",
                 note = "Shown in place of a folder's files: the folder shown went away (deleted, or its drive or server let go)."
@@ -2277,16 +2418,39 @@ impl Shared {
             before == LISTED
         };
         if first {
-            let taken = self.slot.upgrade().and_then(|slot| {
-                let mut slot = slot.lock();
-                slot.as_ref()
-                    .is_some_and(|held| Arc::ptr_eq(held, self))
-                    .then(|| slot.take())
-                    .flatten()
-            });
-            if let Some(taken) = taken {
-                let_go(&self.ctx, taken);
+            self.let_go_of_self();
+        }
+    }
+
+    /// Moved by a plan of Skwir's to another volume, made anew at `to`
+    /// ([`Found::Copied`]): its listing shows the folder there in its
+    /// place, in its place in the history (`ListingEvent::Redirect`, the
+    /// last it sends), and lets go of this one, as of one lost.
+    fn shown_at(self: &Arc<Self>, to: PathBuf) {
+        {
+            let _names = self.names.lock();
+            if self.is_lost() {
+                return;
             }
+            self.lost.store(LOST_MISSING, Ordering::Release);
+            self.tx
+                .send(ListingEvent::Redirect(Location::from_path(to)));
+        }
+        self.let_go_of_self();
+    }
+
+    /// Taken out of its listing, which opens its path again on a refresh,
+    /// and let go of: its directory and its watch closed in the shared lane.
+    fn let_go_of_self(self: &Arc<Self>) {
+        let taken = self.slot.upgrade().and_then(|slot| {
+            let mut slot = slot.lock();
+            slot.as_ref()
+                .is_some_and(|held| Arc::ptr_eq(held, self))
+                .then(|| slot.take())
+                .flatten()
+        });
+        if let Some(taken) = taken {
+            let_go(&self.ctx, taken);
         }
     }
 
@@ -2414,7 +2578,9 @@ impl Shared {
             drop(self.watcher.lock().take());
             return;
         }
-        if c.deleted {
+        // Told moved too (a plan of Skwir's said where it went, a watch
+        // that it moved before it went): where it is is asked.
+        if c.deleted && !c.moved {
             self.lose_self();
             return;
         }
@@ -2999,6 +3165,279 @@ mod tests {
             "{told:?}"
         );
         open.close();
+    }
+
+    /// A step that holds its plan's run, touching the tree `at` alone (its
+    /// footprint), until it is let go: then it does `then` and says it
+    /// made `change`, or fails having changed nothing.
+    #[cfg(target_os = "linux")]
+    #[derive(Clone)]
+    struct Gated {
+        at: PathBuf,
+        change: crate::op::Change,
+        gate: Arc<(Mutex<Option<bool>>, parking_lot::Condvar)>,
+        holds: Arc<std::sync::atomic::AtomicBool>,
+        then: Arc<dyn Fn() + Send + Sync>,
+    }
+
+    #[cfg(target_os = "linux")]
+    impl std::fmt::Debug for Gated {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("Gated")
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    impl Gated {
+        fn new(
+            at: &Path,
+            change: crate::op::Change,
+            then: impl Fn() + Send + Sync + 'static,
+        ) -> Self {
+            Gated {
+                at: at.to_path_buf(),
+                change,
+                gate: Arc::default(),
+                holds: Arc::default(),
+                then: Arc::new(then),
+            }
+        }
+
+        /// Run in a plan of `app`'s, until it holds the run.
+        fn run(&self, app: &crate::App) {
+            let mut plan = crate::op::Plan::new(crate::words::Words::as_written("gated"));
+            plan.push(self.clone());
+            app.executor.execute(plan, CancelToken::new());
+            let deadline = std::time::Instant::now() + Duration::from_secs(20);
+            while !self.holds.load(Ordering::Acquire) {
+                assert!(std::time::Instant::now() < deadline, "the plan runs");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+
+        /// Let the run go on: `applies`, or fails.
+        fn let_go(&self, applies: bool) {
+            *self.gate.0.lock() = Some(applies);
+            self.gate.1.notify_all();
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    impl crate::op::Operation for Gated {
+        fn kind(&self) -> &'static str {
+            "gated"
+        }
+        fn args(&self) -> serde_json::Value {
+            serde_json::json!({})
+        }
+        fn describe(&self) -> crate::op::Change {
+            self.change.clone()
+        }
+        fn check(&self, _: &crate::op::StepContext) -> crate::op::StepStatus {
+            crate::op::StepStatus::Pending { reversible: false }
+        }
+        fn apply(
+            &self,
+            _: &crate::op::StepContext,
+        ) -> anyhow::Result<Option<Box<dyn crate::op::Operation>>> {
+            self.holds.store(true, Ordering::Release);
+            let applies = {
+                let mut gate = self.gate.0.lock();
+                loop {
+                    if let Some(applies) = *gate {
+                        break applies;
+                    }
+                    self.gate.1.wait(&mut gate);
+                }
+            };
+            anyhow::ensure!(applies, "refused");
+            (self.then)();
+            Ok(None)
+        }
+        fn clone_box(&self) -> Box<dyn crate::op::Operation> {
+            Box::new(self.clone())
+        }
+        fn footprint(
+            &self,
+            _: &crate::op::footprint::Volumes,
+        ) -> Option<crate::op::footprint::Footprint> {
+            Some(crate::op::footprint::Footprint::default().made(&self.at))
+        }
+    }
+
+    /// The error a listing tells next, within `within`; `None` for none.
+    #[cfg(target_os = "linux")]
+    fn error_within(rx: &Receiver<ListingEvent>, within: Duration) -> Option<String> {
+        let deadline = std::time::Instant::now() + within;
+        loop {
+            let left = deadline.checked_duration_since(std::time::Instant::now())?;
+            if let ListingEvent::Error(error) = rx.recv_timeout(left).ok()? {
+                return Some(error.message.english());
+            }
+        }
+    }
+
+    /// A folder read by its path (a remote's, as pretended) that another
+    /// program deletes while a plan of Skwir's touching a folder above it
+    /// runs waits for that plan, which may say where it went: said gone as
+    /// the plan ends, though it applied nothing (failed, cancelled), and
+    /// once it waited [`WAITS_AT_MOST`] while the plan runs on. A plan
+    /// elsewhere on its volume is not waited for.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_folder_read_by_its_path_gone_waits_only_for_a_plan_that_touches_it() {
+        use crate::op::Change;
+        let tmp = tempfile::tempdir().unwrap();
+        let volume = tmp.path().join("a server");
+        let above = volume.join("it's above, été");
+        let elsewhere = volume.join("elsewhere");
+        std::fs::create_dir_all(&above).unwrap();
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        crate::fs::reach::pretend_remote(&volume);
+        let app = crate::App::new(crate::app::AppConfig::ephemeral(tmp.path())).unwrap();
+        let shown = |name: &str| {
+            let dir = above.join(name);
+            std::fs::create_dir(&dir).unwrap();
+            let open = opened_here(&app, &dir, Needs::Nothing);
+            events_until(&open.rx, |e| matches!(e, ListingEvent::Complete));
+            let shared = open.shared.lock().clone().expect("listed");
+            assert!(matches!(*shared.folder.read(), Folder::ByPath));
+            (dir, open, shared)
+        };
+        let touching = |change| Gated::new(&above, change, || {});
+        let gone = "This folder was deleted or is no longer available.";
+
+        // A plan elsewhere: said gone at once.
+        let (dir, open, _) = shown("one");
+        let other = Gated::new(
+            &elsewhere,
+            Change::Delete {
+                path: elsewhere.join("x"),
+            },
+            || {},
+        );
+        other.run(&app);
+        std::fs::remove_dir(&dir).unwrap();
+        assert_eq!(
+            error_within(&open.rx, Duration::from_secs(5)).as_deref(),
+            Some(gone)
+        );
+        open.close();
+
+        // A plan above it that fails having changed nothing, once the first
+        // time it asked again went by: said gone as it ends.
+        let (dir, open, _) = shown("two");
+        let plan = touching(Change::Delete {
+            path: above.join("x"),
+        });
+        plan.run(&app);
+        std::fs::remove_dir(&dir).unwrap();
+        assert_eq!(error_within(&open.rx, ASKED_AGAIN[0] * 2), None, "it waits");
+        plan.let_go(false);
+        assert_eq!(
+            error_within(&open.rx, ASKED_AGAIN[1] / 2).as_deref(),
+            Some(gone)
+        );
+        open.close();
+
+        // A plan above it that runs on: said gone once it waited long
+        // enough.
+        let (dir, open, shared) = shown("three");
+        let plan = touching(Change::Delete {
+            path: above.join("x"),
+        });
+        plan.run(&app);
+        std::fs::remove_dir(&dir).unwrap();
+        assert_eq!(
+            error_within(&open.rx, Duration::from_millis(300)),
+            None,
+            "it waits"
+        );
+        let began = shared.wait_began.lock().expect("it waits");
+        *shared.wait_began.lock() = began.checked_sub(WAITS_AT_MOST);
+        shared.changed(watch::Changes {
+            moved: true,
+            ..watch::Changes::default()
+        });
+        assert_eq!(
+            error_within(&open.rx, Duration::from_secs(5)).as_deref(),
+            Some(gone)
+        );
+        plan.let_go(false);
+        other.let_go(false);
+        open.close();
+    }
+
+    /// A folder a plan of Skwir's moves to another volume, copied there,
+    /// then deleted where it was, is shown where it went, as the folder
+    /// made there: held open or read by its path, the folder itself moved
+    /// or a folder above it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_folder_moved_to_another_volume_by_a_plan_is_shown_where_it_went() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = crate::App::new(crate::app::AppConfig::ephemeral(tmp.path())).unwrap();
+        let there = tmp.path().join("there");
+        std::fs::create_dir(&there).unwrap();
+        let remote = tmp.path().join("a server");
+        std::fs::create_dir(&remote).unwrap();
+        crate::fs::reach::pretend_remote(&remote);
+        for (n, (volume, moved_above)) in [
+            (tmp.path().to_path_buf(), false),
+            (tmp.path().to_path_buf(), true),
+            (remote.clone(), false),
+            (remote.clone(), true),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let moved = volume.join(format!("it's moved {n}, été"));
+            let dir = if moved_above {
+                moved.join("shown")
+            } else {
+                moved.clone()
+            };
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("f"), b"1").unwrap();
+            let open = opened_here(&app, &dir, Needs::Nothing);
+            events_until(&open.rx, |e| matches!(e, ListingEvent::Complete));
+            let held = matches!(
+                *open.shared.lock().clone().expect("listed").folder.read(),
+                Folder::Held(_)
+            );
+            assert_eq!(held, volume != remote);
+            let to = there.join(moved.file_name().unwrap());
+            let (from, made) = (moved.clone(), to.clone());
+            let plan = Gated::new(
+                &moved,
+                crate::op::Change::Move {
+                    from: moved.clone(),
+                    to: to.clone(),
+                },
+                // Copied, then deleted where it was.
+                move || {
+                    let copy = if moved_above {
+                        made.join("shown")
+                    } else {
+                        made.clone()
+                    };
+                    std::fs::create_dir_all(&copy).unwrap();
+                    std::fs::write(copy.join("f"), b"1").unwrap();
+                    std::fs::remove_dir_all(&from).unwrap();
+                },
+            );
+            plan.run(&app);
+            plan.let_go(true);
+            let now = if moved_above { to.join("shown") } else { to };
+            let told = events_until(&open.rx, |e| {
+                matches!(e, ListingEvent::Redirect(_) | ListingEvent::Error(_))
+            });
+            assert!(
+                matches!(told.last(), Some(ListingEvent::Redirect(at)) if *at == Location::from_path(&now)),
+                "{n}: {told:?}"
+            );
+            open.close();
+        }
     }
 
     /// A folder read by its path (a remote's, as pretended) put in its

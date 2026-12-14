@@ -358,9 +358,14 @@ around the views is in [shell.md](shell.md).
   or below what it moved, swapped or put in the trash
   (`path_provider::told_moved`), and one read by its path is found where
   the plan says, by its identity. A watch tells a move as it is made, a
-  plan once it ends: a folder read by its path that a watch says moved,
-  found nowhere while a plan of Skwir's runs, waits for the plan's end
-  before it is said gone (`Shared::waits_for_a_plan`). What another
+  plan once it ends: a folder gone from where it was (removed, or moved
+  where it cannot be found), held or read by its path, while a plan of
+  Skwir's that touches it or a folder above it runs, waits for that plan
+  to end, whatever it applied (cancelled, failed), 36 s at most, before it
+  is said gone (`Shared::waits_for_a_plan`, `Executor::observe_ends`). One
+  a plan moves to another volume (copied, then deleted where it was) is
+  shown where it went, the folder made there, in its place in the history
+  (`ListingEvent::Redirect`). What another
   program moves is told by a watch of the folders above
   (`watch::watch_above`): on Linux of each but the root, for its own move
   (inotify, an instance of their own, holding nothing); on Windows of each
