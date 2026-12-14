@@ -390,9 +390,13 @@ around the views is in [shell.md](shell.md).
   above the one holding it, the drive's root too, for the name of the
   folder below it on the way (a watcher of Skwir's own that reads folders'
   names alone, `watch/above.rs`, one thread for all). A folder above that
-  may not be read goes unwatched. A Mac's watch of the folder tells it
-  (`FSEvents`' root watch). A folder held is found by its handle. One read
-  by its path is found on a Mac and Windows by its number, which its
+  may not be read goes unwatched; one the system stops letting be read
+  (being deleted, its access taken away) is let go of at once, its handle
+  closed, and the folder below asks where it is: read again, it would be
+  refused again, and held, a folder deleted would stay where it was. A
+  Mac's watch of the folder tells it (`FSEvents`' root watch). A folder
+  held is found by its handle. One read by its path is found on a Mac and
+  Windows by its number, which its
   volume is asked (`fsgetpath`; `OpenFileById`, NTFS) wherever it went on
   it; elsewhere, or where the volume keeps no map of its files' numbers (a
   server's, FAT and exFAT probably), below the first folder above it still
