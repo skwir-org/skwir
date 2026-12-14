@@ -791,6 +791,40 @@ fn scan(folders: &[UserDir], missing: &HashSet<PathBuf>) -> Scanned {
 /// on a remote's mount (a bookmark of a server's) keeps its place's, as a
 /// slow or gone server would hold the worker. Reads the folders: on a
 /// worker.
+/// Run each of `asks` on a job of its own, cancelled with `lifetime`, and
+/// wait for them together for `within` at most: what has not answered by
+/// then goes on without being waited for.
+fn ask_within(
+    app: &App,
+    lifetime: &CancelToken,
+    asks: Vec<impl FnOnce() + Send + 'static>,
+    within: Duration,
+) {
+    let deadline = std::time::Instant::now() + within;
+    let count = asks.len();
+    let (answered, answers) = crossbeam_channel::bounded(count);
+    for ask in asks {
+        let answered = answered.clone();
+        app.scheduler.spawn(
+            Priority::Visible,
+            "places-drive",
+            lifetime.child(),
+            move || {
+                ask();
+                let _ = answered.send(());
+            },
+        );
+    }
+    drop(answered);
+    for _ in 0..count {
+        // Each ask answered, the time up, or every ask ended unrun
+        // (cancelled).
+        if answers.recv_deadline(deadline).is_err() {
+            return;
+        }
+    }
+}
+
 fn give_own_icons(app: &App, places: &mut [Place], own: &[bool], cancel: &CancelToken) {
     if !app.fields.knows(skwir_core::entry::keys::ICON) {
         return;
@@ -952,6 +986,25 @@ impl Places {
     /// unreachable volume can block either) and publish again with the
     /// answers.
     fn populate(&self, app: &App) {
+        // A drive never asked is asked before the scan first shows it,
+        // where the scan may wait (the program's start, before the window
+        // is made; a worker), each drive on a job of its own and waited for
+        // the window's hold at most (`workspace::HOLD`): the first sidebar
+        // says each drive's name and kind, never its letter alone first and
+        // its name a moment later (ADR-163), and a drive that sleeps or
+        // fails holds it no longer. One that answers later shows through
+        // the version (`drives_version`). The window's thread (a bookmark
+        // edited) waits for no drive: it shows what was asked.
+        if !skwir_core::scheduler::on_window_thread() {
+            let lifetime = self.0.lock().lifetime.clone();
+            if let Some(lifetime) = lifetime {
+                let asks: Vec<_> = skwir_platform::places::new_drives()
+                    .into_iter()
+                    .map(|drive| move || drive.ask())
+                    .collect();
+                ask_within(app, &lifetime, asks, skwir_core::workspace::HOLD);
+            }
+        }
         let folders = skwir_platform::places::user_folders();
         let missing = self.0.lock().missing.clone();
         // What the scan finds of the drives, as last asked: asked again on
@@ -2865,6 +2918,47 @@ impl Plugin for PlacesPlugin {
 mod tests {
     use super::*;
     use skwir_core::app::AppConfig;
+
+    /// Drives asked before a scan shows them (`ask_within`): asks that
+    /// answer are waited for as long as they take, and one that does not
+    /// answer holds the scan no longer than the time given.
+    #[test]
+    fn a_drive_that_does_not_answer_holds_the_scan_no_longer_than_asked() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
+        let lifetime = app.lifetime().child();
+        let answered = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let quick = |answered: &Arc<std::sync::atomic::AtomicUsize>| {
+            let answered = Arc::clone(answered);
+            Box::new(move || {
+                std::thread::sleep(Duration::from_millis(20));
+                answered.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }) as Box<dyn FnOnce() + Send>
+        };
+        let started = std::time::Instant::now();
+        ask_within(
+            &app,
+            &lifetime,
+            vec![quick(&answered), quick(&answered)],
+            WAIT,
+        );
+        assert_eq!(answered.load(std::sync::atomic::Ordering::SeqCst), 2);
+        assert!(started.elapsed() < WAIT, "not waited for longer");
+        let (release, stuck) = crossbeam_channel::bounded::<()>(0);
+        let within = Duration::from_millis(100);
+        let started = std::time::Instant::now();
+        ask_within(
+            &app,
+            &lifetime,
+            vec![Box::new(move || {
+                let _ = stuck.recv();
+            }) as Box<dyn FnOnce() + Send>],
+            within,
+        );
+        let waited = started.elapsed();
+        assert!(waited >= within && waited < WAIT, "{waited:?}");
+        drop(release);
+    }
 
     /// How long a test waits for a worker or the pacing thread: a bound on
     /// a hang, not a measure.
