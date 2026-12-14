@@ -6541,6 +6541,8 @@ impl Render for Shell {
             })
             .capture_action(cx.listener(Self::capture_run_command))
             .on_action(cx.listener(Self::on_run_command))
+            // A Mac's menu bar: its command where its key would run it.
+            .on_action(keymap::run_from_the_menu)
             // A text field asks for its menu, wherever it is in the window.
             .on_action(cx.listener(Self::open_field_menu))
             .capture_key_up(cx.listener(|this, event: &gpui::KeyUpEvent, window, cx| {
@@ -6718,6 +6720,8 @@ impl Shell {
             .key_context(keymap::ROOT)
             .capture_action(cx.listener(Self::capture_run_command))
             .on_action(cx.listener(Self::on_run_command))
+            // A Mac's menu bar: its command where its key would run it.
+            .on_action(keymap::run_from_the_menu)
             // A text field asks for its menu, wherever it is in the window.
             .on_action(cx.listener(Self::open_field_menu))
             .on_modifiers_changed(cx.listener(Self::on_modifiers))

@@ -17,6 +17,63 @@ pub struct RunCommand {
     pub args: serde_json::Value,
 }
 
+/// What an item of a Mac's menu bar runs (`menu_bar`): its command, with
+/// its arguments, where the keys it shows would run it ([`menu_runs`]).
+/// Its keys are bound where no part of the window is ([`MENU_BAR`]), for
+/// the system to show beside the item.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = skwir, no_json)]
+pub struct MenuCommand {
+    pub name: String,
+    pub args: serde_json::Value,
+    /// The keys the item shows: the latest layer's among its command's.
+    pub keys: String,
+}
+
+/// The key context no part of the window says: where a menu item's keys
+/// are bound, to be shown and never run as keys.
+pub const MENU_BAR: &str = "MenuBar";
+
+/// The command a menu item runs, where its keys, pressed where the
+/// keyboard is now (`stack`), would run it as GPUI reads the keymap (the
+/// deepest place, then the latest binding, its conditions read); `None`
+/// where they would run nothing or another command: a key the terminal
+/// keeps, `!restores` in the trash, nothing selected. The system offers
+/// the menu every key the window lets go: from the menu, it runs what the
+/// keymap runs, or nothing. A click on the item is read alike, the system
+/// not telling it apart.
+pub fn menu_runs(
+    keymap: &gpui::Keymap,
+    item: &MenuCommand,
+    stack: &[gpui::KeyContext],
+) -> Option<RunCommand> {
+    let strokes = item
+        .keys
+        .split_whitespace()
+        .map(parse_keystroke)
+        .collect::<Result<Vec<_>, _>>()
+        .ok()?;
+    let run = RunCommand {
+        name: item.name.clone(),
+        args: item.args.clone(),
+    };
+    let (found, _) = keymap.bindings_for_input(&strokes, stack);
+    found
+        .first()
+        .is_some_and(|binding| binding.action().partial_eq(&run))
+        .then_some(run)
+}
+
+/// Run what a menu item asks, where the keyboard is, as [`menu_runs`]
+/// says.
+pub fn run_from_the_menu(item: &MenuCommand, window: &mut gpui::Window, cx: &mut gpui::App) {
+    let stack = window.context_stack();
+    let run = menu_runs(&cx.key_bindings().borrow(), item, &stack);
+    if let Some(run) = run {
+        window.dispatch_action(Box::new(run), cx);
+    }
+}
+
 /// Key context of the window root: bindings with no `when` live here, so
 /// deeper contexts (the text input) win on collisions.
 /// The system whose key conventions the window follows, as gpui names
@@ -3312,9 +3369,14 @@ pub fn install(app: &App, user: Vec<UserBinding>, cx: &mut gpui::App) -> Keymap 
     cx.clear_key_bindings();
     cx.bind_keys(crate::input::key_bindings());
     cx.bind_keys(gpui_bindings(&bound));
-    // A Mac's menu bar, its keys those just bound.
+    // A Mac's menu bar, its keys bound before it is set: the system reads
+    // them as it is.
     #[cfg(target_os = "macos")]
-    cx.set_menus(crate::menu_bar::menus(app, &bound));
+    {
+        let bar = crate::menu_bar::layout(app, &bound);
+        cx.bind_keys(crate::menu_bar::keys_shown(&bar));
+        cx.set_menus(crate::menu_bar::menus(bar));
+    }
     Keymap {
         hints,
         bound,
@@ -3328,6 +3390,48 @@ pub fn install(app: &App, user: Vec<UserBinding>, cx: &mut gpui::App) -> Keymap 
 #[cfg(any(target_os = "macos", test))]
 pub(crate) fn in_the_window(context: &str) -> bool {
     names_no_place(context) || conditions(context).first() == Some(&PANE)
+}
+
+/// The flags of the window's modes: a plan worked out, another program's
+/// dialog answered, a name typed to reach a file, a sweep, a preview's
+/// links labelled. A key bound only while one holds is the mode's, no menu
+/// item's (`menu_bar`).
+#[cfg(any(target_os = "macos", test))]
+const MODES: [&str; 5] = ["planning", "choosing", "typing", "sweep", "labelling"];
+
+/// Whether a binding of `context` holds only while the window is in one
+/// of its [`MODES`].
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn in_a_mode(context: &str) -> bool {
+    conditions(context)
+        .into_iter()
+        .any(|atom| MODES.contains(&atom.trim()))
+}
+
+/// Whether `keys` only move or type where the keyboard is: a first stroke
+/// with no modifier but Shift (an arrow, Space, Return, Delete, a letter,
+/// a sequence of them), or an arrow, Home, End, a page or Space with Ctrl
+/// too (the cursor moved without selecting, Ctrl+Space); but a function
+/// key, which does one thing anywhere, and what Alt or Cmd changes (⌘↑,
+/// the folder above). A Mac's menu bar shows none of them (`menu_bar`).
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn moves_or_types(keys: &str) -> bool {
+    let Some(Ok(stroke)) = keys.split_whitespace().next().map(parse_keystroke) else {
+        return false;
+    };
+    let m = stroke.modifiers;
+    let key = stroke.key.as_str();
+    let function = key
+        .strip_prefix('f')
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    if function || m.platform || m.alt || m.function {
+        return false;
+    }
+    let moves = matches!(
+        key,
+        "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown" | "space"
+    );
+    !m.control || moves
 }
 
 /// Whether a binding of `context` names no place, only the root or flags:
@@ -3368,7 +3472,7 @@ fn hints_of(bound: &[Bound]) -> Vec<KeyHint> {
 }
 
 /// What GPUI binds for `bound`, beside the text input's own keys.
-fn gpui_bindings(bound: &[Bound]) -> Vec<KeyBinding> {
+pub(crate) fn gpui_bindings(bound: &[Bound]) -> Vec<KeyBinding> {
     // The window's keys, bound to nothing in the terminal: the deeper
     // place wins, and the key goes on to the terminal's own listener.
     // First, so a key bound in the terminal itself (Ctrl+Shift+C) is the
