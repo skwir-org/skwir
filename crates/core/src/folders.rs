@@ -256,14 +256,16 @@ pub struct Left {
 
 #[cfg(any(not(target_os = "linux"), test))]
 impl Left {
-    /// What its notice says, a sentence for each reason: the names taken,
-    /// then what could not be moved, then what is in use. Names, never the
-    /// two folders' paths: Show opens the one, and the other is said only
-    /// where the user must move something there.
-    pub fn said(&self) -> Vec<crate::words::Words> {
+    /// What its notice says, a sentence for each reason with its level:
+    /// the names taken, then what could not be moved, each a warning (the
+    /// user must act), then what is in use, a note (the next start moves
+    /// it). Names, never the two folders' paths: Show opens the one, and
+    /// the other is said only where the user must move something there.
+    pub fn said(&self) -> Vec<(crate::app::NotifyLevel, crate::words::Words)> {
+        use crate::app::NotifyLevel::{Info, Warning};
         let mut said = Vec::new();
         if !self.taken.is_empty() {
-            said.push(crate::words!(
+            said.push((Warning, crate::words!(
                 folders_left_taken = "{ $count ->
                     [1] { $names } stayed where an earlier Skwir kept it: where Skwir keeps it now already holds one of that name. Move or remove it yourself.
                    *[other] { $names } stayed where an earlier Skwir kept them: where Skwir keeps them now already holds one of each name. Move or remove them yourself.
@@ -271,10 +273,10 @@ impl Left {
                 names = listed(&self.taken),
                 count = self.taken.len(),
                 note = "A notice as Skwir starts on macOS or Windows, with a Show button that opens the folder they stayed in: an earlier version kept model packs, plugins from outside, the map's places or Windows' bookmarks elsewhere, and these could not be moved to where Skwir keeps them now, a file or folder of the same name being there already. names: the files and folders left, each as named in the folder they stayed in (plugins/hex), the last maybe how many more."
-            ));
+            )));
         }
         if !self.unmoved.is_empty() {
-            said.push(crate::words!(
+            said.push((Warning, crate::words!(
                 folders_left_unmoved = "{ $count ->
                     [1] { $names } stayed where an earlier Skwir kept it: it could not be moved to { $to }, where Skwir keeps it now. Move it there yourself to keep using it.
                    *[other] { $names } stayed where an earlier Skwir kept them: they could not be moved to { $to }, where Skwir keeps them now. Move them there yourself to keep using them.
@@ -283,10 +285,10 @@ impl Left {
                 count = self.unmoved.len(),
                 to = &self.to,
                 note = "A notice as Skwir starts on macOS or Windows, with a Show button that opens the folder they stayed in: an earlier version kept model packs, plugins from outside, the map's places or Windows' bookmarks elsewhere, and these could not be moved at all (another drive, or the system refused). names: the files and folders left, each as named in the folder they stayed in (plugins), the last maybe how many more. to: the path of the folder they go to."
-            ));
+            )));
         }
         if !self.in_use.is_empty() {
-            said.push(crate::words!(
+            said.push((Info, crate::words!(
                 folders_left_in_use = "{ $count ->
                     [1] { $names } stayed where an earlier Skwir kept it: it is in use. Skwir moves it at its next start.
                    *[other] { $names } stayed where an earlier Skwir kept them: they are in use. Skwir moves them at its next start.
@@ -294,7 +296,7 @@ impl Left {
                 names = listed(&self.in_use),
                 count = self.in_use.len(),
                 note = "A notice as Skwir starts on macOS or Windows, with a Show button that opens the folder they stayed in: an earlier version kept model packs, plugins from outside, the map's places or Windows' bookmarks elsewhere, and these could not be moved where Skwir keeps them now because a program has a file of them open (an earlier Skwir still running, maybe). Nothing to do: the next start moves them. names: the files and folders left, each as named in the folder they stayed in (plugins/hex), the last maybe how many more."
-            ));
+            )));
         }
         said
     }
@@ -1168,9 +1170,12 @@ mod moving {
 
     /// The notice names what stayed, never the two folders' paths, at
     /// most five names, the last how many more; what could not be moved
-    /// says where it goes. Its button shows the folder it stayed in.
+    /// says where it goes. What the user must act on is a warning, what
+    /// the next start moves a note. Its button shows the folder it stayed
+    /// in.
     #[test]
     fn the_notice_names_what_stayed_and_shows_its_folder() {
+        use crate::app::NotifyLevel::{self, Info, Warning};
         let names = |names: &[&str]| -> Vec<PathBuf> { names.iter().map(PathBuf::from).collect() };
         let old = PathBuf::from("old folder");
         let new = PathBuf::from("new folder");
@@ -1181,16 +1186,18 @@ mod moving {
             unmoved: Vec::new(),
             in_use: Vec::new(),
         };
-        let said: Vec<String> = one
-            .said()
-            .iter()
-            .map(crate::words::Words::english)
-            .collect();
+        let said = |left: &Left| -> Vec<(NotifyLevel, String)> {
+            left.said()
+                .iter()
+                .map(|(level, said)| (*level, said.english()))
+                .collect()
+        };
         assert_eq!(
-            said,
-            [
-                "hex stayed where an earlier Skwir kept it: where Skwir keeps it now already holds one of that name. Move or remove it yourself."
-            ]
+            said(&one),
+            [(
+                Warning,
+                "hex stayed where an earlier Skwir kept it: where Skwir keeps it now already holds one of that name. Move or remove it yourself.".to_owned()
+            )]
         );
         let many = Left {
             taken: names(&["a", "b", "c", "d", "e", "f", "g"]),
@@ -1198,17 +1205,23 @@ mod moving {
             in_use: names(&["bookmarks"]),
             ..one.clone()
         };
-        let said: Vec<String> = many
-            .said()
-            .iter()
-            .map(crate::words::Words::english)
-            .collect();
+        // What the user must act on warns; what the next start moves is a
+        // note.
         assert_eq!(
-            said,
+            said(&many),
             [
-                "a, b, c, d, and 3 more stayed where an earlier Skwir kept them: where Skwir keeps them now already holds one of each name. Move or remove them yourself.",
-                "models and places stayed where an earlier Skwir kept them: they could not be moved to new folder, where Skwir keeps them now. Move them there yourself to keep using them.",
-                "bookmarks stayed where an earlier Skwir kept it: it is in use. Skwir moves it at its next start.",
+                (
+                    Warning,
+                    "a, b, c, d, and 3 more stayed where an earlier Skwir kept them: where Skwir keeps them now already holds one of each name. Move or remove them yourself.".to_owned()
+                ),
+                (
+                    Warning,
+                    "models and places stayed where an earlier Skwir kept them: they could not be moved to new folder, where Skwir keeps them now. Move them there yourself to keep using them.".to_owned()
+                ),
+                (
+                    Info,
+                    "bookmarks stayed where an earlier Skwir kept it: it is in use. Skwir moves it at its next start.".to_owned()
+                ),
             ]
         );
         assert_eq!(

@@ -57,16 +57,17 @@ pub fn viewer_at_start(app: &skwir_core::App) -> Vec<Arc<dyn Plugin>> {
 /// keeps it no more (`folders::move_earlier`: model packs, plugins from
 /// outside, the map's places), before plugins are looked for and anything
 /// reads what moved, naming what stayed: in a notice whose Show opens the
-/// folder it stayed in, or on standard error, that folder's path on the
-/// line after. Once moved, a start asks whether each old folder is there,
+/// folder it stayed in, a warning where the user must act and a note where
+/// the next start moves it (`Left::said`), or on standard error, that
+/// folder's path on the line after. Once moved, a start asks whether each old folder is there,
 /// no more. Nothing on Linux. To be let go of at the next major release.
 fn move_earlier(app: &skwir_core::App, told: Told) {
     #[cfg(not(target_os = "linux"))]
     for left in skwir_core::folders::move_earlier() {
-        for said in left.said() {
+        for (level, said) in left.said() {
             match told {
                 Told::Notices => app.notify_with_action(
-                    skwir_core::app::NotifyLevel::Warning,
+                    level,
                     said,
                     skwir_core::folders::Left::show_label(),
                     left.show(),
