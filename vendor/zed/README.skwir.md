@@ -36,9 +36,9 @@ same modules:
 virtual files written where dropped (0096) and of files on the clipboard
 (0099) under Wine, built for Windows from the same copy
 (`tools/gpui/check-windows.sh`). The full workflow's Windows job runs those
-of promised files, of the clipboard and of files dragged out (0102) on a
-real Windows (`check.py gpui_windows`), its Mac job gpui_macos's
-pasteboard tests (`check.py gpui_macos`).
+of promised files, of the clipboard, of files dragged out (0102) and of
+the display kept on (0023) on a real Windows (`check.py gpui_windows`), its
+Mac job gpui_macos's pasteboard tests (`check.py gpui_macos`).
 Wine's Direct3D 11 draws on OpenGL, through Mesa's llvmpipe on an Xvfb of
 its own.
 
@@ -332,13 +332,15 @@ ignored by default.
 - **X11:** `ScreenSaverSuspend` (MIT-SCREEN-SAVER 1.1), which Xorg also applies
   to the display's power saving. Suspensions nest per client, one per window
   that asks, and the server ends them when the client goes.
-- **Windows:** `SetThreadExecutionState` asks for the display while any window
-  holds it. Compiled only.
+- **Windows:** a power request of the window's (`PowerCreateRequest`), the
+  display and the system required, made with the reason, which the system
+  lists (`powercfg /requests`); another reason makes another. gpui's own
+  `prevent_idle_sleep` makes its request alike. Under Wine, whose power
+  requests do nothing, and compiled.
 - **macOS:** an activity of the process, begun with the reason (0101).
   Compiled only.
 
-Wayland's inhibitor, the X screen saver and the thread's execution state
-say no reason.
+Wayland's inhibitor and the X screen saver say no reason.
 
 A window releases what it holds when it closes.
 

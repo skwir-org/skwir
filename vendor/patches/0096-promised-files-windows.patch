@@ -1671,10 +1671,10 @@ index 0000000..a53f391
 +    }
 +}
 diff --git a/crates/gpui_windows/src/window.rs b/crates/gpui_windows/src/window.rs
-index 6915c20..6517e98 100644
+index e8d290b..3042df7 100644
 --- a/crates/gpui_windows/src/window.rs
 +++ b/crates/gpui_windows/src/window.rs
-@@ -30,6 +30,7 @@ use windows::{
+@@ -29,6 +29,7 @@ use windows::{
  };
  
  use crate::direct_manipulation::DirectManipulationHandler;
@@ -1682,7 +1682,7 @@ index 6915c20..6517e98 100644
  use crate::*;
  use gpui::*;
  
-@@ -1219,8 +1220,13 @@ impl accesskit::ActionHandler for A11yActionHandler {
+@@ -1206,8 +1207,13 @@ impl accesskit::ActionHandler for A11yActionHandler {
      }
  }
  
@@ -1697,7 +1697,7 @@ index 6915c20..6517e98 100644
  
  impl WindowsDragDropHandler {
      fn handle_drag_drop(&self, input: PlatformInput) {
-@@ -1229,6 +1235,23 @@ impl WindowsDragDropHandler {
+@@ -1216,6 +1222,23 @@ impl WindowsDragDropHandler {
              self.0.state.callbacks.input.set(Some(func));
          }
      }
@@ -1721,7 +1721,7 @@ index 6915c20..6517e98 100644
  }
  
  #[allow(non_snake_case)]
-@@ -1240,6 +1263,8 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
+@@ -1227,6 +1250,8 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
          pt: &POINTL,
          pdweffect: *mut DROPEFFECT,
      ) -> windows::core::Result<()> {
@@ -1730,7 +1730,7 @@ index 6915c20..6517e98 100644
          unsafe {
              let idata_obj = pdataobj.ok()?;
              let config = FORMATETC {
-@@ -1280,6 +1305,23 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
+@@ -1267,6 +1292,23 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
                      paths: ExternalPaths(paths),
                  });
                  self.handle_drag_drop(input);
@@ -1754,7 +1754,7 @@ index 6915c20..6517e98 100644
              } else {
                  *pdweffect = DROPEFFECT_NONE;
              }
-@@ -1322,6 +1364,8 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
+@@ -1309,6 +1351,8 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
      }
  
      fn DragLeave(&self) -> windows::core::Result<()> {
@@ -1763,7 +1763,7 @@ index 6915c20..6517e98 100644
          unsafe {
              self.0.drop_target_helper.DragLeave().log_err();
          }
-@@ -1339,6 +1383,31 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
+@@ -1326,6 +1370,31 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
          pdweffect: *mut DROPEFFECT,
      ) -> windows::core::Result<()> {
          let idata_obj = pdataobj.ok()?;
@@ -1795,7 +1795,7 @@ index 6915c20..6517e98 100644
          let mut cursor_position = POINT { x: pt.x, y: pt.y };
          unsafe {
              *pdweffect = DROPEFFECT_COPY;
-@@ -1593,7 +1662,7 @@ fn get_module_handle() -> HMODULE {
+@@ -1580,7 +1649,7 @@ fn get_module_handle() -> HMODULE {
  
  fn register_drag_drop(window: &Rc<WindowsWindowInner>) -> Result<()> {
      let window_handle = window.hwnd;

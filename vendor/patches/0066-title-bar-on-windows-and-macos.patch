@@ -163,10 +163,10 @@ index 08f91bd..227cb20 100644
          SetWindowPos(
              handle,
 diff --git a/crates/gpui_windows/src/window.rs b/crates/gpui_windows/src/window.rs
-index 8c94bab..6915c20 100644
+index 490a48d..e8d290b 100644
 --- a/crates/gpui_windows/src/window.rs
 +++ b/crates/gpui_windows/src/window.rs
-@@ -102,7 +102,8 @@ pub(crate) struct WindowsWindowInner {
+@@ -103,7 +103,8 @@ pub(crate) struct WindowsWindowInner {
      pub(crate) state: WindowsWindowState,
      system_settings: WindowsSystemSettings,
      pub(crate) handle: AnyWindowHandle,
@@ -176,7 +176,7 @@ index 8c94bab..6915c20 100644
      pub(crate) is_movable: bool,
      pub(crate) is_resizable: bool,
      pub(crate) is_minimizable: bool,
-@@ -292,7 +293,7 @@ impl WindowsWindowInner {
+@@ -293,7 +294,7 @@ impl WindowsWindowInner {
              drop_target_helper: context.drop_target_helper.clone(),
              state,
              handle: context.handle,
@@ -185,7 +185,7 @@ index 8c94bab..6915c20 100644
              is_movable: context.is_movable,
              is_resizable: context.is_resizable,
              is_minimizable: context.is_minimizable,
-@@ -658,6 +659,38 @@ impl Drop for WindowsWindow {
+@@ -638,6 +639,38 @@ impl Drop for WindowsWindow {
  }
  
  impl PlatformWindow for WindowsWindow {
@@ -224,7 +224,7 @@ index 8c94bab..6915c20 100644
      fn bounds(&self) -> Bounds<Pixels> {
          self.state.bounds()
      }
-@@ -972,7 +1005,10 @@ impl PlatformWindow for WindowsWindow {
+@@ -952,7 +985,10 @@ impl PlatformWindow for WindowsWindow {
  
      fn zoom(&self) {
          unsafe {

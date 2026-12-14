@@ -211,28 +211,28 @@ index cd08d09..3b4aea1 100644
 +    }
 +}
 diff --git a/crates/gpui_windows/src/window.rs b/crates/gpui_windows/src/window.rs
-index 3cdcebb..68fd995 100644
+index 2ad34da..d47fc87 100644
 --- a/crates/gpui_windows/src/window.rs
 +++ b/crates/gpui_windows/src/window.rs
-@@ -50,6 +50,9 @@ pub struct WindowsWindowState {
-     pub fullscreen_restore_bounds: Cell<Bounds<Pixels>>,
-     /// While the window keeps the display on (`hold_display`).
-     idle_inhibited: Cell<bool>,
+@@ -51,6 +51,9 @@ pub struct WindowsWindowState {
+     /// and the power request that holds it, where one could be made
+     /// (`set_idle_inhibited`).
+     idle_request: RefCell<Option<(String, Option<PowerRequest>)>>,
 +    /// SKWIR: the files to drag out of the window, until the window's next
 +    /// turn drags them (`start_external_drag`).
 +    pub(crate) drag_out: Cell<Option<IDataObject>>,
      pub border_offset: WindowBorderOffset,
      pub appearance: Cell<WindowAppearance>,
      pub background_appearance: Cell<WindowBackgroundAppearance>,
-@@ -171,6 +174,7 @@ impl WindowsWindowState {
+@@ -172,6 +175,7 @@ impl WindowsWindowState {
              logical_size: Cell::new(logical_size),
              fullscreen_restore_bounds: Cell::new(fullscreen_restore_bounds),
-             idle_inhibited: Cell::new(false),
+             idle_request: RefCell::new(None),
 +            drag_out: Cell::new(None),
              border_offset,
              appearance: Cell::new(appearance),
              background_appearance: Cell::new(WindowBackgroundAppearance::Opaque),
-@@ -1140,6 +1144,43 @@ impl PlatformWindow for WindowsWindow {
+@@ -1120,6 +1124,43 @@ impl PlatformWindow for WindowsWindow {
          self.state.renderer.borrow_mut().prepare_mesh(mesh, smooth)
      }
  
@@ -274,5 +274,5 @@ index 3cdcebb..68fd995 100644
 +    }
 +
      fn set_idle_inhibited(&self, reason: Option<&str>) {
-         // The thread's execution state says no reason.
-         let inhibited = reason.is_some();
+         let mut held = self.state.idle_request.borrow_mut();
+         if held.as_ref().map(|(was, _)| was.as_str()) == reason {

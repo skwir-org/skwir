@@ -4890,10 +4890,10 @@ index 0000000..c1d6fb5
 +    return _e10;
 +}
 diff --git a/crates/gpui_windows/src/window.rs b/crates/gpui_windows/src/window.rs
-index 43712e6..8c94bab 100644
+index 6a27649..490a48d 100644
 --- a/crates/gpui_windows/src/window.rs
 +++ b/crates/gpui_windows/src/window.rs
-@@ -1087,6 +1087,14 @@ impl PlatformWindow for WindowsWindow {
+@@ -1067,6 +1067,14 @@ impl PlatformWindow for WindowsWindow {
          self.state.renderer.borrow().gpu_specs().log_err()
      }
  
@@ -4906,5 +4906,5 @@ index 43712e6..8c94bab 100644
 +    }
 +
      fn set_idle_inhibited(&self, reason: Option<&str>) {
-         // The thread's execution state says no reason.
-         let inhibited = reason.is_some();
+         let mut held = self.state.idle_request.borrow_mut();
+         if held.as_ref().map(|(was, _)| was.as_str()) == reason {

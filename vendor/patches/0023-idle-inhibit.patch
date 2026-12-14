@@ -240,78 +240,150 @@ index 37e4a2f..e0e1d7e 100644
      "Win32_System_StationsAndDesktops",
      "Win32_System_SystemInformation",
      "Win32_System_SystemServices",
-diff --git a/crates/gpui_windows/src/window.rs b/crates/gpui_windows/src/window.rs
-index d6d1d26..43712e6 100644
---- a/crates/gpui_windows/src/window.rs
-+++ b/crates/gpui_windows/src/window.rs
-@@ -21,7 +21,8 @@ use windows::{
-         Graphics::Dwm::*,
-         Graphics::Gdi::*,
-         System::{
--            Com::*, Diagnostics::Debug::MessageBeep, LibraryLoader::*, Ole::*, SystemServices::*,
-+            Com::*, Diagnostics::Debug::MessageBeep, LibraryLoader::*, Ole::*, Power::*,
-+            SystemServices::*,
-         },
-         UI::{Controls::*, HiDpi::*, Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*},
-     },
-@@ -47,6 +48,8 @@ pub struct WindowsWindowState {
-     pub logical_size: Cell<Size<Pixels>>,
-     pub min_size: Option<Size<Pixels>>,
-     pub fullscreen_restore_bounds: Cell<Bounds<Pixels>>,
-+    /// While the window keeps the display on (`hold_display`).
-+    idle_inhibited: Cell<bool>,
-     pub border_offset: WindowBorderOffset,
-     pub appearance: Cell<WindowAppearance>,
-     pub background_appearance: Cell<WindowBackgroundAppearance>,
-@@ -162,6 +165,7 @@ impl WindowsWindowState {
-             origin: Cell::new(origin),
-             logical_size: Cell::new(logical_size),
-             fullscreen_restore_bounds: Cell::new(fullscreen_restore_bounds),
-+            idle_inhibited: Cell::new(false),
-             border_offset,
-             appearance: Cell::new(appearance),
-             background_appearance: Cell::new(WindowBackgroundAppearance::Opaque),
-@@ -608,8 +612,30 @@ impl rwh::HasDisplayHandle for WindowsWindow {
+diff --git a/crates/gpui_windows/src/platform.rs b/crates/gpui_windows/src/platform.rs
+index 72731ec..103aebe 100644
+--- a/crates/gpui_windows/src/platform.rs
++++ b/crates/gpui_windows/src/platform.rs
+@@ -136,8 +136,10 @@ impl WindowsPlatformState {
      }
  }
  
-+/// How many windows keep the display on. The window thread, which every
-+/// window shares, asks for the display while any does.
-+static DISPLAY_HOLDERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+-struct PowerRequest {
++pub(crate) struct PowerRequest {
+     handle: HANDLE,
++    // SKWIR: what it asks, cleared as it ends (0023).
++    kinds: &'static [POWER_REQUEST_TYPE],
+     // `PowerCreateRequest` retains a pointer into the reason string for the
+     // lifetime of the handle, so the UTF-16 buffer must outlive the request.
+     _reason: Vec<u16>,
+@@ -147,6 +149,19 @@ unsafe impl Send for PowerRequest {}
+ 
+ impl PowerRequest {
+     fn prevent_idle_sleep(reason: &str) -> Result<Self> {
++        Self::new(reason, &[PowerRequestSystemRequired])
++    }
 +
-+fn hold_display(hold: bool) {
-+    use std::sync::atomic::Ordering::SeqCst;
-+    let holders = if hold {
-+        DISPLAY_HOLDERS.fetch_add(1, SeqCst) + 1
-+    } else {
-+        DISPLAY_HOLDERS.fetch_sub(1, SeqCst) - 1
-+    };
-+    let state = if holders > 0 {
-+        ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED
-+    } else {
-+        ES_CONTINUOUS
-+    };
-+    unsafe { SetThreadExecutionState(state) };
++    /// SKWIR: the display kept on and the system awake for `reason`, which
++    /// the system lists with the request (`powercfg /requests`, 0023).
++    pub(crate) fn keep_display_on(reason: &str) -> Result<Self> {
++        Self::new(
++            reason,
++            &[PowerRequestDisplayRequired, PowerRequestSystemRequired],
++        )
++    }
++
++    fn new(reason: &str, kinds: &'static [POWER_REQUEST_TYPE]) -> Result<Self> {
+         let mut reason = reason.encode_utf16().chain([0]).collect::<Vec<_>>();
+         let context = REASON_CONTEXT {
+             Version: POWER_REQUEST_CONTEXT_VERSION,
+@@ -157,14 +172,20 @@ impl PowerRequest {
+         };
+         let handle = unsafe { PowerCreateRequest(&context) }
+             .context("Failed to create a Windows power request")?;
+-        if let Err(error) = unsafe { PowerSetRequest(handle, PowerRequestSystemRequired) } {
+-            unsafe { CloseHandle(handle) }
+-                .context("Failed to close the Windows power request")
+-                .log_err();
+-            return Err(error).context("Failed to set the Windows power request");
++        for (set, kind) in kinds.iter().enumerate() {
++            if let Err(error) = unsafe { PowerSetRequest(handle, *kind) } {
++                // What was set is cleared, and the handle closed, as it ends.
++                drop(Self {
++                    handle,
++                    kinds: &kinds[..set],
++                    _reason: reason,
++                });
++                return Err(error).context("Failed to set the Windows power request");
++            }
+         }
+         Ok(Self {
+             handle,
++            kinds,
+             _reason: reason,
+         })
+     }
+@@ -172,15 +193,30 @@ impl PowerRequest {
+ 
+ impl Drop for PowerRequest {
+     fn drop(&mut self) {
+-        unsafe { PowerClearRequest(self.handle, PowerRequestSystemRequired) }
+-            .context("Failed to clear the Windows power request")
+-            .log_err();
++        for kind in self.kinds {
++            unsafe { PowerClearRequest(self.handle, *kind) }
++                .context("Failed to clear the Windows power request")
++                .log_err();
++        }
+         unsafe { CloseHandle(self.handle) }
+             .context("Failed to close the Windows power request")
+             .log_err();
+     }
+ }
+ 
++/// SKWIR: the display kept on for a reason, then let go (0023): Windows
++/// lists the request with it (`powercfg /requests`) while it holds.
++#[cfg(test)]
++mod power_request_tests {
++    #[test]
++    fn the_display_is_kept_on_for_a_reason() {
++        let request = super::PowerRequest::keep_display_on("Showing a film or a slideshow")
++            .expect("a power request");
++        assert_eq!(request.kinds.len(), 2);
++        drop(request);
++    }
 +}
 +
+ impl WindowsPlatform {
+     pub fn new(headless: bool) -> Result<Self> {
+         unsafe {
+diff --git a/crates/gpui_windows/src/window.rs b/crates/gpui_windows/src/window.rs
+index d6d1d26..6a27649 100644
+--- a/crates/gpui_windows/src/window.rs
++++ b/crates/gpui_windows/src/window.rs
+@@ -47,6 +47,10 @@ pub struct WindowsWindowState {
+     pub logical_size: Cell<Size<Pixels>>,
+     pub min_size: Option<Size<Pixels>>,
+     pub fullscreen_restore_bounds: Cell<Bounds<Pixels>>,
++    /// While the window keeps the display on: the reason it was asked for,
++    /// and the power request that holds it, where one could be made
++    /// (`set_idle_inhibited`).
++    idle_request: RefCell<Option<(String, Option<PowerRequest>)>>,
+     pub border_offset: WindowBorderOffset,
+     pub appearance: Cell<WindowAppearance>,
+     pub background_appearance: Cell<WindowBackgroundAppearance>,
+@@ -162,6 +166,7 @@ impl WindowsWindowState {
+             origin: Cell::new(origin),
+             logical_size: Cell::new(logical_size),
+             fullscreen_restore_bounds: Cell::new(fullscreen_restore_bounds),
++            idle_request: RefCell::new(None),
+             border_offset,
+             appearance: Cell::new(appearance),
+             background_appearance: Cell::new(WindowBackgroundAppearance::Opaque),
+@@ -610,6 +615,7 @@ impl rwh::HasDisplayHandle for WindowsWindow {
+ 
  impl Drop for WindowsWindow {
      fn drop(&mut self) {
-+        if self.0.state.idle_inhibited.get() {
-+            hold_display(false);
-+        }
++        self.0.state.idle_request.take();
          self.0.dialog_owner.close();
          unsafe { ShowWindowAsync(self.0.hwnd, SW_HIDE).ok().log_err() };
          // `DestroyWindow` below sends `WM_SHOWWINDOW`; without a callback the
-@@ -1061,6 +1087,14 @@ impl PlatformWindow for WindowsWindow {
+@@ -1061,6 +1067,21 @@ impl PlatformWindow for WindowsWindow {
          self.state.renderer.borrow().gpu_specs().log_err()
      }
  
 +    fn set_idle_inhibited(&self, reason: Option<&str>) {
-+        // The thread's execution state says no reason.
-+        let inhibited = reason.is_some();
-+        if self.state.idle_inhibited.replace(inhibited) != inhibited {
-+            hold_display(inhibited);
++        let mut held = self.state.idle_request.borrow_mut();
++        if held.as_ref().map(|(was, _)| was.as_str()) == reason {
++            return;
 +        }
++        // A power request of the window's, which the system lists with its
++        // reason (`powercfg /requests`) and counts with every other; another
++        // reason makes another, the one before cleared once it is set. One
++        // that cannot be made is not asked again until the reason changes.
++        *held = reason.map(|reason| {
++            let request = PowerRequest::keep_display_on(reason).log_err();
++            (reason.to_owned(), request)
++        });
 +    }
 +
      fn update_ime_position(&self, bounds: Bounds<Pixels>) {

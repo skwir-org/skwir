@@ -265,7 +265,7 @@ How the cells were read:
 | Drop files from other programs | built | compiled only | compiled only | `ui/src/dnd.rs` | |
 | Promised drops (Ark, file promises, virtual files) | built | compiled only | compiled only | gpui 0093–0096; ADR-161 | Windows: the writer ran under Wine |
 | Files on the system clipboard | built | built | built | `ui/src/clipboard.rs`; gpui 0024, 0099, 0100, 0105; ADR-062 | Windows: a cut pasted ends both ways ("Paste Succeeded", 2026-12-12); gpui's round trip under Wine, which tells no other application, and on the Windows runner (2026-12-13), Explorer untried; Mac: gpui's pasteboard tests on the runner (2026-12-13), on a pasteboard of their own, names kept byte for byte (Foundation's path conversions decompose them), Finder untried; 100,000 files took 5 to 6 s to copy there, on the window's thread, and another process 10 s to paste them (gpui 0105, ADR-062, 9; promised URLs tried and dropped, not pasted within 300 s); Finder says no cut, a cut is Skwir's own |
-| Screen kept awake (slideshow, film) | built | compiled only | compiled only | gpui patches 0023, 0101 | Mac: an activity of the process keeping the display on (0101, 2026-12-12) |
+| Screen kept awake (slideshow, film) | built | compiled only | compiled only | gpui patches 0023, 0101 | Mac: an activity of the process keeping the display on (0101, 2026-12-12); Windows: a power request of the window's (0023, 2026-12-14); both say why, in the user's words |
 | Screen reader | built | compiled only | compiled only | AccessKit in gpui | |
 | Several windows | built | compiled only | compiled only | `ui/src/finishing.rs`; ADR-122 | Mac: `macos-reveal` opens them, unchecked |
 | Window placement remembered | built | compiled only | compiled only | gpui patch 0051 | Linux: X11 (Wayland keeps size only) |
@@ -1032,8 +1032,9 @@ Left:
   for Windows alone; GitHub's Mac runner builds it and runs its tests.
 - **The screen kept awake** during a slideshow or a film is gpui patch
   0023: Wayland's idle inhibitor and X11's screen saver, tried on Linux;
-  Windows' display requirement, compiled only; nothing on a Mac yet (an
-  `IOPMAssertion`).
+  Windows' power request (display and system required, with why), its
+  test under Wine, where it does nothing; a Mac's activity (0101),
+  compiled only.
 - **Files on the clipboard** (ADR-062, amended) are gpui patch 0024,
   Wayland's and X11's; 0099, Explorer's (`CF_HDROP`, "Preferred
   DropEffect" a move for a cut, the text), a data object of Skwir's,

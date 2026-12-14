@@ -637,7 +637,7 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
 
 /// Why the screen is kept on ([`Shell::sync_awake`]), in the window's
 /// words, for where the system lists what keeps it awake (a Mac's
-/// activities, 0101): said once, and again only once what is said would
+/// activities, 0101; Windows' power requests, 0023): said once, and again only once what is said would
 /// change (`words::revision`), not at each wake while a film plays.
 fn kept_on_reason() -> std::rc::Rc<str> {
     type Said = (u64, std::rc::Rc<str>);

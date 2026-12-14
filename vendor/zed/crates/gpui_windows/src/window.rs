@@ -20,8 +20,7 @@ use windows::{
         Graphics::Dwm::*,
         Graphics::Gdi::*,
         System::{
-            Com::*, Diagnostics::Debug::MessageBeep, LibraryLoader::*, Ole::*, Power::*,
-            SystemServices::*,
+            Com::*, Diagnostics::Debug::MessageBeep, LibraryLoader::*, Ole::*, SystemServices::*,
         },
         UI::{Controls::*, HiDpi::*, Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*},
     },
@@ -48,8 +47,10 @@ pub struct WindowsWindowState {
     pub logical_size: Cell<Size<Pixels>>,
     pub min_size: Option<Size<Pixels>>,
     pub fullscreen_restore_bounds: Cell<Bounds<Pixels>>,
-    /// While the window keeps the display on (`hold_display`).
-    idle_inhibited: Cell<bool>,
+    /// While the window keeps the display on: the reason it was asked for,
+    /// and the power request that holds it, where one could be made
+    /// (`set_idle_inhibited`).
+    idle_request: RefCell<Option<(String, Option<PowerRequest>)>>,
     /// SKWIR: the files to drag out of the window, until the window's next
     /// turn drags them (`start_external_drag`).
     pub(crate) drag_out: Cell<Option<IDataObject>>,
@@ -173,7 +174,7 @@ impl WindowsWindowState {
             origin: Cell::new(origin),
             logical_size: Cell::new(logical_size),
             fullscreen_restore_bounds: Cell::new(fullscreen_restore_bounds),
-            idle_inhibited: Cell::new(false),
+            idle_request: RefCell::new(None),
             drag_out: Cell::new(None),
             border_offset,
             appearance: Cell::new(appearance),
@@ -622,30 +623,9 @@ impl rwh::HasDisplayHandle for WindowsWindow {
     }
 }
 
-/// How many windows keep the display on. The window thread, which every
-/// window shares, asks for the display while any does.
-static DISPLAY_HOLDERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-fn hold_display(hold: bool) {
-    use std::sync::atomic::Ordering::SeqCst;
-    let holders = if hold {
-        DISPLAY_HOLDERS.fetch_add(1, SeqCst) + 1
-    } else {
-        DISPLAY_HOLDERS.fetch_sub(1, SeqCst) - 1
-    };
-    let state = if holders > 0 {
-        ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED
-    } else {
-        ES_CONTINUOUS
-    };
-    unsafe { SetThreadExecutionState(state) };
-}
-
 impl Drop for WindowsWindow {
     fn drop(&mut self) {
-        if self.0.state.idle_inhibited.get() {
-            hold_display(false);
-        }
+        self.0.state.idle_request.take();
         self.0.dialog_owner.close();
         unsafe { ShowWindowAsync(self.0.hwnd, SW_HIDE).ok().log_err() };
         // `DestroyWindow` below sends `WM_SHOWWINDOW`; without a callback the
@@ -1182,11 +1162,18 @@ impl PlatformWindow for WindowsWindow {
     }
 
     fn set_idle_inhibited(&self, reason: Option<&str>) {
-        // The thread's execution state says no reason.
-        let inhibited = reason.is_some();
-        if self.state.idle_inhibited.replace(inhibited) != inhibited {
-            hold_display(inhibited);
+        let mut held = self.state.idle_request.borrow_mut();
+        if held.as_ref().map(|(was, _)| was.as_str()) == reason {
+            return;
         }
+        // A power request of the window's, which the system lists with its
+        // reason (`powercfg /requests`) and counts with every other; another
+        // reason makes another, the one before cleared once it is set. One
+        // that cannot be made is not asked again until the reason changes.
+        *held = reason.map(|reason| {
+            let request = PowerRequest::keep_display_on(reason).log_err();
+            (reason.to_owned(), request)
+        });
     }
 
     fn update_ime_position(&self, bounds: Bounds<Pixels>) {

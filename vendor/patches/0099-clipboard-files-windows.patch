@@ -1089,7 +1089,7 @@ index 11eb2a8..ede7b02 100644
 +    }
 +}
 diff --git a/crates/gpui_windows/src/platform.rs b/crates/gpui_windows/src/platform.rs
-index 72731ec..13aaa27 100644
+index 103aebe..5e8969d 100644
 --- a/crates/gpui_windows/src/platform.rs
 +++ b/crates/gpui_windows/src/platform.rs
 @@ -24,6 +24,7 @@ use windows::{
@@ -1156,7 +1156,7 @@ index 72731ec..13aaa27 100644
          }
      }
  }
-@@ -257,6 +291,9 @@ impl WindowsPlatform {
+@@ -293,6 +327,9 @@ impl WindowsPlatform {
              .take()
              .context("CreateWindowExW did not run correctly")?;
          let handle = result?;
@@ -1166,7 +1166,7 @@ index 72731ec..13aaa27 100644
  
          let disable_direct_composition = std::env::var(DISABLE_DIRECT_COMPOSITION)
              .is_ok_and(|value| value == "true" || value == "1");
-@@ -300,6 +337,12 @@ impl WindowsPlatform {
+@@ -336,6 +373,12 @@ impl WindowsPlatform {
          })
      }
  
@@ -1179,7 +1179,7 @@ index 72731ec..13aaa27 100644
      pub(crate) fn window_from_hwnd(&self, hwnd: HWND) -> Option<Rc<WindowsWindowInner>> {
          self.inner.window_from_hwnd(hwnd)
      }
-@@ -610,6 +653,10 @@ impl Platform for WindowsPlatform {
+@@ -646,6 +689,10 @@ impl Platform for WindowsPlatform {
              }
          }
  
@@ -1190,7 +1190,7 @@ index 72731ec..13aaa27 100644
          self.inner.with_callback(
              |callbacks| &callbacks.quit,
              |callback| {
-@@ -1053,7 +1100,59 @@ impl Platform for WindowsPlatform {
+@@ -1089,7 +1136,59 @@ impl Platform for WindowsPlatform {
      }
  
      fn read_from_clipboard(&self) -> Option<ClipboardItem> {
@@ -1251,7 +1251,7 @@ index 72731ec..13aaa27 100644
      }
  
      fn write_credentials(&self, url: &str, username: &str, password: &[u8]) -> Task<Result<()>> {
-@@ -1240,6 +1339,13 @@ impl WindowsPlatformInner {
+@@ -1276,6 +1375,13 @@ impl WindowsPlatformInner {
              | WM_GPUI_GPU_DEVICE_LOST => self.handle_gpui_events(msg, wparam, lparam),
              WM_POWERBROADCAST => self.handle_power_broadcast(wparam, lparam),
              WM_DISPLAYCHANGE => self.handle_display_change(handle),
@@ -1265,7 +1265,7 @@ index 72731ec..13aaa27 100644
              WM_QUERYENDSESSION => Some(1),
              WM_ENDSESSION if wparam.0 != 0 => self.handle_end_session(),
              _ => None,
-@@ -1270,6 +1376,152 @@ impl WindowsPlatformInner {
+@@ -1306,6 +1412,152 @@ impl WindowsPlatformInner {
          }
      }
  
@@ -1418,7 +1418,7 @@ index 72731ec..13aaa27 100644
      fn handle_display_change(&self, handle: HWND) -> Option<isize> {
          // Broadcasts can be delivered while the app is mid-update, e.g. inside a
          // COM call, so report the change from the message loop instead.
-@@ -1475,6 +1727,9 @@ unsafe fn power_saving_status(lparam: LPARAM) -> Option<bool> {
+@@ -1511,6 +1763,9 @@ unsafe fn power_saving_status(lparam: LPARAM) -> Option<bool> {
  
  impl Drop for WindowsPlatform {
      fn drop(&mut self) {
@@ -1429,7 +1429,7 @@ index 72731ec..13aaa27 100644
              stop.store(true, Ordering::Release);
          }
 diff --git a/crates/gpui_windows/src/window.rs b/crates/gpui_windows/src/window.rs
-index 8a9a77b..3cdcebb 100644
+index 32379ea..2ad34da 100644
 --- a/crates/gpui_windows/src/window.rs
 +++ b/crates/gpui_windows/src/window.rs
 @@ -5,7 +5,6 @@ use std::{
@@ -1440,7 +1440,7 @@ index 8a9a77b..3cdcebb 100644
      sync::{Arc, Once, atomic::AtomicBool},
      time::{Duration, Instant},
  };
-@@ -1305,13 +1304,8 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
+@@ -1292,13 +1291,8 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
                  if idata.u.hGlobal.is_invalid() {
                      return Ok(());
                  }

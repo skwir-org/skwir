@@ -170,8 +170,10 @@ impl WindowsPlatformState {
     }
 }
 
-struct PowerRequest {
+pub(crate) struct PowerRequest {
     handle: HANDLE,
+    // SKWIR: what it asks, cleared as it ends (0023).
+    kinds: &'static [POWER_REQUEST_TYPE],
     // `PowerCreateRequest` retains a pointer into the reason string for the
     // lifetime of the handle, so the UTF-16 buffer must outlive the request.
     _reason: Vec<u16>,
@@ -181,6 +183,19 @@ unsafe impl Send for PowerRequest {}
 
 impl PowerRequest {
     fn prevent_idle_sleep(reason: &str) -> Result<Self> {
+        Self::new(reason, &[PowerRequestSystemRequired])
+    }
+
+    /// SKWIR: the display kept on and the system awake for `reason`, which
+    /// the system lists with the request (`powercfg /requests`, 0023).
+    pub(crate) fn keep_display_on(reason: &str) -> Result<Self> {
+        Self::new(
+            reason,
+            &[PowerRequestDisplayRequired, PowerRequestSystemRequired],
+        )
+    }
+
+    fn new(reason: &str, kinds: &'static [POWER_REQUEST_TYPE]) -> Result<Self> {
         let mut reason = reason.encode_utf16().chain([0]).collect::<Vec<_>>();
         let context = REASON_CONTEXT {
             Version: POWER_REQUEST_CONTEXT_VERSION,
@@ -191,14 +206,20 @@ impl PowerRequest {
         };
         let handle = unsafe { PowerCreateRequest(&context) }
             .context("Failed to create a Windows power request")?;
-        if let Err(error) = unsafe { PowerSetRequest(handle, PowerRequestSystemRequired) } {
-            unsafe { CloseHandle(handle) }
-                .context("Failed to close the Windows power request")
-                .log_err();
-            return Err(error).context("Failed to set the Windows power request");
+        for (set, kind) in kinds.iter().enumerate() {
+            if let Err(error) = unsafe { PowerSetRequest(handle, *kind) } {
+                // What was set is cleared, and the handle closed, as it ends.
+                drop(Self {
+                    handle,
+                    kinds: &kinds[..set],
+                    _reason: reason,
+                });
+                return Err(error).context("Failed to set the Windows power request");
+            }
         }
         Ok(Self {
             handle,
+            kinds,
             _reason: reason,
         })
     }
@@ -206,12 +227,27 @@ impl PowerRequest {
 
 impl Drop for PowerRequest {
     fn drop(&mut self) {
-        unsafe { PowerClearRequest(self.handle, PowerRequestSystemRequired) }
-            .context("Failed to clear the Windows power request")
-            .log_err();
+        for kind in self.kinds {
+            unsafe { PowerClearRequest(self.handle, *kind) }
+                .context("Failed to clear the Windows power request")
+                .log_err();
+        }
         unsafe { CloseHandle(self.handle) }
             .context("Failed to close the Windows power request")
             .log_err();
+    }
+}
+
+/// SKWIR: the display kept on for a reason, then let go (0023): Windows
+/// lists the request with it (`powercfg /requests`) while it holds.
+#[cfg(test)]
+mod power_request_tests {
+    #[test]
+    fn the_display_is_kept_on_for_a_reason() {
+        let request = super::PowerRequest::keep_display_on("Showing a film or a slideshow")
+            .expect("a power request");
+        assert_eq!(request.kinds.len(), 2);
+        drop(request);
     }
 }
 
