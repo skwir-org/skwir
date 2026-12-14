@@ -365,14 +365,21 @@ impl Fontconfig {
     /// every script (digits, punctuation, marks) or of none known; else the
     /// script's own (Arabic's `ar`, Hangul's `ko`); else `xx`, which no
     /// font says it draws, so that no language weighs (an empty one would
-    /// be taken as the locale's).
+    /// be taken as the locale's). A Chinese character (or Bopomofo) is
+    /// asked in the first that reads them in forms of its own
+    /// (`reads_han`), as the window's text system asks them (gpui's 0104,
+    /// its language chosen for them by 0074's `han_key`).
     fn asked_in<'a>(&mut self, character: char, languages: &'a [CString]) -> &'a CStr {
         let script = character.script();
         if matches!(script, Script::Common | Script::Inherited | Script::Unknown) {
             return languages.first().map_or(c"", CString::as_c_str);
         }
         let fc = self.fc;
+        let han = matches!(script, Script::Han | Script::Bopomofo);
         for language in languages {
+            if han && reads_han(language) {
+                return language;
+            }
             let writes = self
                 .writes
                 .entry(language.clone())
@@ -478,6 +485,22 @@ unsafe fn characters(fc: &Fc, font: *mut FcPattern) -> Option<*mut FcCharSet> {
     let found =
         unsafe { (fc.FcPatternGetCharSet)(font, FC_CHARSET.as_ptr(), 0, &raw mut characters) };
     (found == FcResultMatch && !characters.is_null()).then_some(characters)
+}
+
+/// Whether `language` (a BCP 47 tag) reads Chinese characters in forms of
+/// its own: Japanese, Korean, Chinese, Cantonese. Fontconfig's orthography
+/// of Korean holds no Chinese character, though Korean writes them (Hanja),
+/// and the distributions' rules choose a Korean face for them by the
+/// language asked.
+fn reads_han(language: &CStr) -> bool {
+    let primary = language
+        .to_bytes()
+        .split(|&byte| byte == b'-' || byte == b'_')
+        .next()
+        .unwrap_or_default();
+    [&b"ja"[..], b"ko", b"zh", b"yue"]
+        .iter()
+        .any(|han| primary.eq_ignore_ascii_case(han))
 }
 
 /// The scripts `language` is written in, as fontconfig's orthography of it
@@ -586,6 +609,11 @@ mod tests {
             ('\u{6f22}', &["fr-fr", "ja"], c"ja"),
             ('\u{3042}', &["fr-fr", "ja"], c"ja"),
             ('\u{d55c}', &["ja"], c"ko"),
+            // Korean writes Chinese characters (Hanja), which its
+            // orthography leaves out: asked in Korean, for Korean forms.
+            ('\u{6f22}', &["ko-kr"], c"ko-kr"),
+            ('\u{6f22}', &["en-us", "ko-kr", "ja"], c"ko-kr"),
+            ('\u{3105}', &["zh-tw"], c"zh-tw"),
             ('\u{6f22}', &["zh-tw"], c"zh-tw"),
             ('a', &[], c"en"),
             ('1', &[], c""),
