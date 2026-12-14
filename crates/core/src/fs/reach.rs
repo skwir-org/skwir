@@ -2287,8 +2287,15 @@ mod imp {
     /// changed: never by what reads the table, which a lookup on the
     /// window's thread may do. Each network provider answers that call
     /// (MPR), and none promises to from memory: one that hangs holds the
-    /// one thread reading, never a caller.
-    static CONNECTIONS: parking_lot::Mutex<Option<Vec<Remote>>> = parking_lot::Mutex::new(None);
+    /// one thread reading, never a caller. Kept with the ticket of the
+    /// read that found them ([`TICKETS`]).
+    static CONNECTIONS: parking_lot::Mutex<Option<(u64, Vec<Remote>)>> =
+        parking_lot::Mutex::new(None);
+
+    /// The tickets each read of the connections takes as it begins: of
+    /// two reads (one on the drives' thread, one on a thread of its own),
+    /// the one begun later stands, whichever ends last.
+    static TICKETS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
     /// Whether a read of the connections on a thread of its own is under
     /// way, and whether another was asked meanwhile.
@@ -2300,16 +2307,42 @@ mod imp {
     /// once in [`super::FRESH`] while it is looked up), never waited for.
     fn connections_known() -> Vec<Remote> {
         read_connections_aside();
-        CONNECTIONS.lock().clone().unwrap_or_default()
+        known_now()
+    }
+
+    /// The connections as last kept ([`CONNECTIONS`]), none before the
+    /// first read.
+    pub(super) fn known_now() -> Vec<Remote> {
+        CONNECTIONS
+            .lock()
+            .as_ref()
+            .map(|(_, known)| known.clone())
+            .unwrap_or_default()
     }
 
     /// Read the connections now, on the calling thread (never the
-    /// window's): whether they changed since last read.
+    /// window's): whether they changed since last read. A read begun
+    /// before another that was kept first is left out ([`TICKETS`]).
     pub(super) fn read_connections() -> bool {
-        let read = connections();
+        let ticket = ticket();
+        keep_connections(ticket, connections())
+    }
+
+    /// The ticket of a read of the connections about to begin
+    /// ([`TICKETS`]).
+    pub(super) fn ticket() -> u64 {
+        TICKETS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Keep `read`, the connections a read with `ticket` found, unless a
+    /// read begun later was kept already: whether they changed.
+    pub(super) fn keep_connections(ticket: u64, read: Vec<Remote>) -> bool {
         let mut known = CONNECTIONS.lock();
-        let changed = known.as_ref() != Some(&read);
-        *known = Some(read);
+        if known.as_ref().is_some_and(|(newer, _)| *newer > ticket) {
+            return false;
+        }
+        let changed = known.as_ref().map(|(_, known)| known) != Some(&read);
+        *known = Some((ticket, read));
         changed
     }
 
@@ -2656,6 +2689,28 @@ mod tests {
             super::volume_of(Path::new(r"\\Nas\PHOTOS\c")),
             Some(upper.point.clone())
         );
+    }
+
+    /// Of two reads of the connections, the one begun later stands,
+    /// whichever ends last: a slower read begun before a drive went never
+    /// brings it back.
+    #[cfg(windows)]
+    #[test]
+    fn the_newest_read_of_the_connections_stands() {
+        use std::path::Path;
+        let share = |point: &str| super::Remote {
+            point: Path::new(point).to_path_buf(),
+            source: r"\\NAS\Photos".into(),
+            fstype: "network drive".to_owned(),
+            device: None,
+        };
+        let (older, newer) = (super::imp::ticket(), super::imp::ticket());
+        assert!(super::imp::keep_connections(newer, Vec::new()));
+        assert!(!super::imp::keep_connections(older, vec![share(r"Z:\")]));
+        assert!(super::imp::known_now().is_empty(), "the drive stays gone");
+        let newest = super::imp::ticket();
+        assert!(super::imp::keep_connections(newest, vec![share(r"Y:\")]));
+        assert_eq!(super::imp::known_now()[0].point, Path::new(r"Y:\"));
     }
 
     /// The kernel's own filesystems are told by the table, wherever they
