@@ -200,6 +200,17 @@ longer.
 Fontconfig's own caches (202 files, 3.5 MiB) were not dropped, as a boot
 would. The budgets are unchanged.
 
+Measured alone the next day, loading fontconfig's configuration (`FcInit`:
+its files parsed, the caches of its folders of fonts read; 2,509 fonts
+listed) took 12 to 40 ms of the window's thread in five warm starts of a
+release build on a loaded machine, 13 ms where it was quieter, before the
+first window. Since 2026-12-14 it is loaded on a thread of its own as the
+text system is made, and the fonts ranked there for the window's language
+(patch 0104): in eleven starts the window's thread first asked for it 20
+to 244 ms after the start and waited 7.5 ms at most, under 0.1 ms in nine.
+The first frame was not compared: the machine's load moved it more than
+this.
+
 What Skwir draws itself reads the system's fonts the same way since
 (`skwir_platform::system_fonts`, the same day): a drawing's text in a
 preview, a book's page, a print job's faces. Each reads the families it

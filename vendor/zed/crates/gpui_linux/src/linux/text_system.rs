@@ -12,17 +12,159 @@ use std::{
     os::unix::ffi::OsStrExt as _,
     path::PathBuf,
     ptr,
-    sync::Arc,
+    sync::{Arc, OnceLock},
+    thread::JoinHandle,
+    time::Instant,
 };
 use unicode_script::{Script, UnicodeScript as _};
 
 /// The text system, reading the system's fonts as fontconfig's index names
 /// them, as they are needed. Without fontconfig, or where its index lists
-/// no font, every font is read as it is made, as gpui did before.
+/// no font, every font is read, as gpui did before: as it is made where its
+/// library does not open, else the first time a font is needed.
 pub(crate) fn text_system(system_font_fallback: &str) -> CosmicTextSystem {
-    match Fontconfig::new() {
-        Some(index) => CosmicTextSystem::with_index(system_font_fallback, Arc::new(index)),
-        None => CosmicTextSystem::new(system_font_fallback),
+    if LIB_RESULT.is_err() {
+        return CosmicTextSystem::new(system_font_fallback);
+    }
+    let index: Arc<dyn FontIndex> = match Made::spawn(Fontconfig::new, CosmicTextSystem::language())
+    {
+        Ok((made, _)) => Arc::new(made),
+        Err(error) => {
+            log::warn!("fontconfig's index made where it is asked: {error}");
+            match Fontconfig::new() {
+                Some(index) => Arc::new(index),
+                None => return CosmicTextSystem::new(system_font_fallback),
+            }
+        }
+    };
+    CosmicTextSystem::with_index(system_font_fallback, index)
+}
+
+/// Fontconfig's index made on a thread of its own as the text system is
+/// made: loading its configuration (its files parsed, the caches of its
+/// folders of fonts read: 12 to 40 ms warm) is no longer the window's
+/// thread's, which goes on making the window meanwhile. The first question
+/// waits for the index (or makes it, asked before the thread began). The
+/// thread then ranks the fonts for the language the text system asks
+/// characters in, and again for one set meanwhile or later
+/// (`will_ask_in`): a question in that language waits for its ranking,
+/// under the index's lock, only while it is under way. A line is laid out
+/// once, with the fonts it is drawn in.
+struct Made {
+    index: Arc<OnceLock<Option<Arc<Fontconfig>>>>,
+    make: Arc<Mutex<Option<Make>>>,
+    ahead: Arc<Mutex<Ahead>>,
+}
+
+type Make = Box<dyn FnOnce() -> Option<Fontconfig> + Send>;
+
+/// The language to rank the fonts for ahead, and whether a thread is
+/// ranking: it ranks the language again until the one it ranked is the
+/// last set.
+struct Ahead {
+    language: String,
+    ranking: bool,
+}
+
+impl Made {
+    /// `make` called on a thread of its own, which then ranks the fonts for
+    /// `language`; the thread's handle, for a test to wait for it.
+    fn spawn(
+        make: impl FnOnce() -> Option<Fontconfig> + Send + 'static,
+        language: String,
+    ) -> std::io::Result<(Self, JoinHandle<()>)> {
+        let made = Self {
+            index: Arc::default(),
+            make: Arc::new(Mutex::new(Some(Box::new(make)))),
+            ahead: Arc::new(Mutex::new(Ahead {
+                language,
+                ranking: true,
+            })),
+        };
+        let thread = made.ranking()?;
+        Ok((made, thread))
+    }
+
+    /// A thread making the index, unless made, and ranking its fonts for
+    /// the language last set.
+    fn ranking(&self) -> std::io::Result<JoinHandle<()>> {
+        let (index, make, ahead) = (self.index.clone(), self.make.clone(), self.ahead.clone());
+        std::thread::Builder::new()
+            .name("fontconfig".into())
+            .spawn(move || {
+                let started = Instant::now();
+                let Some(index) = index.get_or_init(|| Self::made(&make)) else {
+                    ahead.lock().ranking = false;
+                    return;
+                };
+                let making = started.elapsed();
+                loop {
+                    let language = ahead.lock().language.clone();
+                    index.rank_ahead(&language);
+                    log::debug!(
+                        "fontconfig's index made in {making:?}; its fonts ranked for {language} \
+                         {:?} later",
+                        started.elapsed() - making
+                    );
+                    let mut ahead = ahead.lock();
+                    if ahead.language == language {
+                        ahead.ranking = false;
+                        return;
+                    }
+                }
+            })
+    }
+
+    /// The index made, by whichever thread asks first (`OnceLock` runs one).
+    fn made(make: &Mutex<Option<Make>>) -> Option<Arc<Fontconfig>> {
+        let make = make.lock().take();
+        make.and_then(|make| make()).map(Arc::new)
+    }
+
+    /// The index, waited for (or made) the first time.
+    fn index(&self) -> Option<&Fontconfig> {
+        if let Some(index) = self.index.get() {
+            return index.as_deref();
+        }
+        let asked = Instant::now();
+        let index = self.index.get_or_init(|| Self::made(&self.make));
+        log::debug!("fontconfig's index waited for {:?}", asked.elapsed());
+        index.as_deref()
+    }
+}
+
+impl FontIndex for Made {
+    fn families(&self) -> Vec<String> {
+        self.index().map_or_else(Vec::new, FontIndex::families)
+    }
+
+    fn files_of(&self, family: &str) -> Vec<PathBuf> {
+        self.index()
+            .map_or_else(Vec::new, |index| index.files_of(family))
+    }
+
+    fn covering(&self, characters: &[char], language: &str) -> Vec<PathBuf> {
+        self.index()
+            .map_or_else(Vec::new, |index| index.covering(characters, language))
+    }
+
+    fn lists(&self) -> bool {
+        self.index().is_some()
+    }
+
+    fn will_ask_in(&self, language: &str) {
+        let mut ahead = self.ahead.lock();
+        ahead.language = language.to_owned();
+        // A thread ranking ranks it next; none where no index was made.
+        if ahead.ranking || matches!(self.index.get(), Some(None)) {
+            return;
+        }
+        ahead.ranking = true;
+        drop(ahead);
+        if let Err(error) = self.ranking() {
+            log::warn!("fontconfig's fonts not ranked ahead for {language}: {error}");
+            self.ahead.lock().ranking = false;
+        }
     }
 }
 
@@ -154,6 +296,15 @@ impl Fontconfig {
             }),
             config,
         })
+    }
+
+    /// The fonts ranked for `language` ahead, as a character asked in it
+    /// would have them ranked (`covering`).
+    fn rank_ahead(&self, language: &str) {
+        let Ok(language) = CString::new(language) else {
+            return;
+        };
+        self.worked.lock().ranked(self.fc, self.config.0, &language);
     }
 
     /// What `each` reads of every font fontconfig lists for `family` (every
@@ -634,6 +785,94 @@ mod tests {
 
         drop(index);
         std::fs::remove_dir_all(&cache).ok();
+    }
+
+    /// Fontconfig's index made on a thread of its own, as the text system
+    /// is: what it is asked answered once it is made, the fonts ranked there
+    /// for the text system's language before any character is asked, and
+    /// for a language set later; where no index is made, nothing listed,
+    /// the text system to read every font.
+    #[test]
+    fn fontconfig_lists_from_a_thread_of_its_own() {
+        let Some((index, fonts, cache)) = two_families() else {
+            return;
+        };
+        let (made, thread) = Made::spawn(move || Some(index), "fr-FR".to_owned()).unwrap();
+        thread.join().unwrap();
+        let ranked = |made: &Made| {
+            let mut ranked: Vec<CString> = made
+                .index()
+                .expect("the index made")
+                .worked
+                .lock()
+                .ranked
+                .keys()
+                .cloned()
+                .collect();
+            ranked.sort();
+            ranked
+        };
+        assert_eq!(ranked(&made), [c"fr-FR"], "ranked ahead");
+        assert!(made.lists());
+        assert!(made.families().iter().any(|family| family == "Lilex"));
+        assert!(!made.files_of("Lilex").is_empty());
+        let covering = made.covering(&['\u{2500}'], "fr-FR");
+        assert_eq!(covering.len(), 1, "{covering:?}");
+        assert!(covering[0].starts_with(fonts.join("lilex")), "{covering:?}");
+
+        // A language set once the thread ended: ranked on another.
+        made.will_ask_in("el");
+        let deadline = Instant::now() + std::time::Duration::from_secs(10);
+        while made.ahead.lock().ranking && Instant::now() < deadline {
+            std::thread::yield_now();
+        }
+        assert_eq!(ranked(&made), [c"el", c"fr-FR"]);
+        drop(made);
+        std::fs::remove_dir_all(&cache).ok();
+
+        // A language set while the index is made: ranked once it is.
+        let Some((index, _, cache)) = two_families() else {
+            return;
+        };
+        let (made, _) = Made::spawn(
+            move || {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                Some(index)
+            },
+            "fr-FR".to_owned(),
+        )
+        .unwrap();
+        made.will_ask_in("el");
+        let deadline = Instant::now() + std::time::Duration::from_secs(10);
+        while made.ahead.lock().ranking && Instant::now() < deadline {
+            std::thread::yield_now();
+        }
+        assert!(
+            ranked(&made).contains(&c"el".to_owned()),
+            "{:?}",
+            ranked(&made)
+        );
+        drop(made);
+        std::fs::remove_dir_all(&cache).ok();
+
+        // None made: asked before the thread made it, waited for.
+        let (none, _) = Made::spawn(
+            || {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                None
+            },
+            "fr-FR".to_owned(),
+        )
+        .unwrap();
+        assert!(!none.lists());
+        assert!(none.families().is_empty());
+        assert!(none.covering(&['a'], "fr-FR").is_empty());
+        let deadline = Instant::now() + std::time::Duration::from_secs(10);
+        while none.ahead.lock().ranking && Instant::now() < deadline {
+            std::thread::yield_now();
+        }
+        none.will_ask_in("el");
+        assert!(!none.ahead.lock().ranking, "no thread for no index");
     }
 
     /// Two indexes of the system's fonts, as the window's and the

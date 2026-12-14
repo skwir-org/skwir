@@ -143,7 +143,7 @@ carry: the script takes it from the Inter release Skwir's packages pin
 | `0102-drag-out-windows` | Windows: files dragged out of a window go to other programs as Explorer drags them (OLE's `DoDragDrop`, their list and their paths as text, a copy offered), the drag run on the window's next turn, its own drop target telling the drag come back, said ended once dropped or given up | — |
 | `0103-clipboard-references-macos` | macOS: Finder's references to files on the pasteboard handed to the application as they are (`ClipboardFiles::references`), for it to follow in its own time; `gone` goes | — |
 | `0105-clipboard-own-files-macos` | macOS: the application's own paste takes the files it put on the pasteboard (and their text, and whether cut) from what it kept while the change count is its, reading no URL back; another process's paste of 100,000 timed (`paste_from_another`) | — |
-| `0104-fonts-read-as-needed-linux` | Linux: the system's fonts read as fontconfig's index names them, as they are needed (a family's files once it is asked for, a file for a character once a line holds it, the fonts ranked once a language, as Pango ranks them), not all as the text system is made | — |
+| `0104-fonts-read-as-needed-linux` | Linux: the system's fonts read as fontconfig's index names them, as they are needed (a family's files once it is asked for, a file for a character once a line holds it, the fonts ranked once a language, as Pango ranks them), not all as the text system is made; fontconfig's configuration loaded, and the fonts ranked for the text system's language, on a thread of its own | — |
 | `0106-menu-by-key-macos` | macOS: whether the menu action being run was chosen by its key equivalent (`App::menu_action_by_key`), a press of the item's key, not a click nor the key that chose it in an open menu; `false` elsewhere | — |
 | `0107-clipboard-cut-pasted-emptied` | Once the application moved another's cut (`clipboard_files_moved`), the clipboard is emptied while it holds those files still, cut, and nothing else: a cut pasted is over, whoever cut and whoever pasted. X11 dated by the owner's `TIMESTAMP`, Wayland while the offer read is the clipboard's, Windows after "Paste Succeeded", whatever that application did | — |
 | `0108-menu-validation` | The application decides whether the actions of its menus are enabled where the platform asks (`App::on_validate_menu_action`; macOS, as a menu of the bar opens and before an item's key runs): `Some` decides, `None` leaves it to whether the focused path handles the action | — |
@@ -2698,8 +2698,22 @@ the fonts takes no lock and a window laying out a line never waits for one
 (what was ranked has a lock of its own).
 Its library is opened as gpui starts (`yeslogic-fontconfig-sys`'s `dlopen`,
 which font-kit's fontconfig source is told of too, the binding being built
-once): where it does not open, or lists no font, every font is read as
-before.
+once): where it does not open, every font is read as before, as the text
+system is made.
+
+The index is made on a thread of its own as the text system is made
+(`text_system::Made`): loading fontconfig's configuration (its files
+parsed, the caches of its folders of fonts read) took 12 to 40 ms of the
+main thread before the first window, warm, and no longer does. The first
+question waits for it, or makes it where asked before the thread began (one
+`OnceLock`). The thread then ranks the fonts for the language the text
+system asks characters in, and again for one set later
+(`FontIndex::will_ask_in`, told by `set_language`); a character asked in
+that language waits for the ranking, under the index's lock, while it is
+under way, so that a line is laid out once, in the fonts it is drawn in.
+Where the configuration lists no font, found once the index is made, the
+text system reads every font the first time it needs one
+(`FontIndex::lists`).
 
 Tests: a stand-in index over two of Zed's fonts written to a folder:
 nothing read as the text system is made, the families listed unread, a
@@ -2712,14 +2726,23 @@ drawing, none for a character no font draws; ten thousand characters no
 font draws, box drawing, a letter and a digit asked in French sorting once,
 Greek and Han ones once more each, in Greek and in no language; the
 language a character is asked in (a Chinese one in Korean, Korean); two
-indexes holding one configuration
-(`check.py gpui_linux`).
+indexes holding one configuration; the index made on a thread of its own,
+answering once made, its fonts ranked there for the text system's language
+and for one set later, the thread ended or not, nothing listed where no
+index is made (`check.py gpui_linux`). An index listing nothing: every font
+read the first time one is needed, the index asked nothing; a language set
+is told the index once (`check.py gpui_wgpu`).
 
 Measured in Skwir's release build, fontconfig hidden from it against
 fontconfig, cold and warm (ADR-002, 2026-12-13): 375 font files opened and
 123.8 MiB read before the first frame against 5 and 13.7 MiB; the first
 frame cold 304 and 352 ms against 127 and 160 (medians of two rounds of
-five), warm unchanged.
+five), warm unchanged. Made on a thread of its own (2026-12-14, eleven
+starts of the release build on a loaded machine, 2,509 fonts listed): the
+index made there in 7 to 137 ms, the fonts ranked for the window's language
+4 to 106 ms after, while the main thread went on; its first question came
+20 to 244 ms after the start and waited 7.5 ms at most, under 0.1 ms in
+nine starts of the eleven.
 
 ### 0105: The application's own paste from what it copied, macOS
 
