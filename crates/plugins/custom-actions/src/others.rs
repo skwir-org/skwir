@@ -265,6 +265,7 @@ fn made(
                         name: label,
                         icon: None,
                         source,
+                        addresses: true,
                     },
                 )
             } else {

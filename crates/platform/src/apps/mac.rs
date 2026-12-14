@@ -108,6 +108,7 @@ fn application(path: &Path) -> Option<Application> {
         shown: true,
         source: path.to_path_buf(),
         package: true,
+        addresses: false,
     })
 }
 

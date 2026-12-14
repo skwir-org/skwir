@@ -58,6 +58,13 @@ pub struct Entry<'a> {
     pub icon: Option<&'a str>,
     /// `%k`: where its desktop file is.
     pub source: &'a Path,
+    /// Whether `%u` and `%U` give `file://` addresses. An application's
+    /// entry is given paths, as `GLib` gives them, unless it asks for
+    /// addresses (`X-GIO-NoFuse`): the specification allows either, and
+    /// some programs read a path alone (Mint's package installer quits on
+    /// an address). An action another file manager keeps (Dolphin's) is
+    /// still given addresses.
+    pub addresses: bool,
 }
 
 /// A command line read in the `Exec` grammar.
@@ -89,7 +96,9 @@ impl Line {
             }
             let alone = match word.as_str() {
                 "%F" => Some(Piece::Files { uri: false }),
-                "%U" => Some(Piece::Files { uri: true }),
+                "%U" => Some(Piece::Files {
+                    uri: entry.addresses,
+                }),
                 "%i" => Some(Piece::Icon),
                 _ => None,
             };
@@ -111,7 +120,9 @@ impl Line {
                 match chars.next() {
                     Some(code @ ('f' | 'u')) => {
                         flush(&mut pieces, &mut literal);
-                        pieces.push(Piece::File { uri: code == 'u' });
+                        pieces.push(Piece::File {
+                            uri: code == 'u' && entry.addresses,
+                        });
                     }
                     Some('c') => literal.push_str(entry.name),
                     Some('k') => {
@@ -220,7 +231,9 @@ impl Line {
     /// The command lines that run it on `files`: one when it takes several
     /// at once, else one per file, and one when there are none or a typed
     /// line names none. Paths go in as they are, bytes and all; `%u` and
-    /// `%U` give `file://` URIs.
+    /// `%U` give `file://` URIs where the line asks for addresses (a typed
+    /// line, an action's, an entry's with `X-GIO-NoFuse`; see
+    /// [`Entry::addresses`]), else paths.
     #[must_use]
     pub fn runs(&self, files: &[PathBuf]) -> Vec<Vec<OsString>> {
         let given = self.names_files() || self.appends;
@@ -506,6 +519,7 @@ mod tests {
             name: "X",
             icon: Some("x-icon"),
             source: Path::new("/apps/x.desktop"),
+            addresses: false,
         }
     }
 
@@ -744,12 +758,55 @@ mod tests {
         assert_eq!(
             strings(desktop("viewer a%Fb %u").runs(&files)),
             [
-                vec!["viewer", "ab", "file:///d/it's%20a%20b.txt"],
-                vec!["viewer", "ab", "file:///d/%C3%BC.txt"]
+                vec!["viewer", "ab", "/d/it's a b.txt"],
+                vec!["viewer", "ab", "/d/ü.txt"]
             ],
             "%F inside a word means nothing; %u runs once per file"
         );
         assert_eq!(strings(desktop("viewer %f").runs(&[])), [vec!["viewer"]]);
         assert!(!desktop("game").names_files());
+    }
+
+    /// `%u` and `%U` give an application paths, as `GLib` does: Mint's
+    /// package installer (`captain %u`) reads a path alone, and quit on
+    /// the address Skwir gave it. An entry that asks for addresses
+    /// (`X-GIO-NoFuse`) is given them.
+    #[cfg(unix)]
+    #[test]
+    fn an_entry_is_given_paths_unless_it_asks_for_addresses() {
+        let files: Vec<PathBuf> = ["/d/it's a b.deb", "/d/ü.deb"]
+            .iter()
+            .map(PathBuf::from)
+            .collect();
+        let paths = |exec| Line::desktop(exec, entry());
+        assert_eq!(
+            strings(paths("captain %u").runs(&files[..1])),
+            [vec!["captain", "/d/it's a b.deb"]]
+        );
+        assert_eq!(
+            strings(paths("viewer %U").runs(&files)),
+            [vec!["viewer", "/d/it's a b.deb", "/d/ü.deb"]]
+        );
+        let addresses = |exec| {
+            Line::desktop(
+                exec,
+                Entry {
+                    addresses: true,
+                    ..entry()
+                },
+            )
+        };
+        assert_eq!(
+            strings(addresses("player %U").runs(&files)),
+            [vec![
+                "player",
+                "file:///d/it's%20a%20b.deb",
+                "file:///d/%C3%BC.deb"
+            ]]
+        );
+        assert_eq!(
+            strings(addresses("player %u").runs(&files[..1])),
+            [vec!["player", "file:///d/it's%20a%20b.deb"]]
+        );
     }
 }

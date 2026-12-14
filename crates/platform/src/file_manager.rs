@@ -979,6 +979,7 @@ mod tests {
                 shown: true,
                 source: "/apps/org.skwir.skwir.desktop".into(),
                 package: false,
+                addresses: false,
             }
         }
 

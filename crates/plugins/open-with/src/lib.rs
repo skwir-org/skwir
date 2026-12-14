@@ -3489,6 +3489,7 @@ mod tests {
                     shown: true,
                     source: id.into(),
                     package: false,
+                    addresses: false,
                 }),
             }
         }
@@ -3707,6 +3708,7 @@ mod tests {
             shown: true,
             source: "/apps/viewer".into(),
             package: false,
+            addresses: false,
         };
         *cache.last.lock() = Some((
             cache.stamp(),
@@ -3789,6 +3791,7 @@ mod tests {
             shown: true,
             source: format!("/apps/{id}").into(),
             package: false,
+            addresses: false,
         };
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("root");

@@ -33,6 +33,10 @@ pub(crate) use windows::dialog_held;
 
 /// One installed application, from its desktop entry.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each is a key of its desktop entry, independent of the others"
+)]
 pub struct Application {
     /// The desktop file ID: `org.gnome.Loupe.desktop`, a subdirectory
     /// joined with `-` (`kde4-okular.desktop`).
@@ -62,6 +66,9 @@ pub struct Application {
     /// system's opener starts with the files (`open -a`), not a command
     /// line of its own.
     pub package: bool,
+    /// `X-GIO-NoFuse`: its `%u` and `%U` are given `file://` addresses,
+    /// not paths (`exec::Entry::addresses`).
+    pub addresses: bool,
 }
 
 /// What `mimeapps.list` files say about one type.
@@ -1026,6 +1033,9 @@ pub(crate) fn parse_entry(
         shown,
         source: path.to_path_buf(),
         package: false,
+        addresses: values
+            .get("X-GIO-NoFuse")
+            .is_some_and(|v| keyfile::is_true(v)),
     })
 }
 
@@ -1039,13 +1049,15 @@ impl Application {
                 name: &self.name,
                 icon: self.icon.as_deref(),
                 source: &self.source,
+                addresses: self.addresses,
             },
         )
     }
 
     /// The command lines that open `files`: one when the application takes
     /// several files at once, else one per file. Paths go in as they are,
-    /// bytes and all; `%u` and `%U` give `file://` URIs. An `Exec` without
+    /// bytes and all, `%u` and `%U` too unless it asks for `file://`
+    /// addresses (`X-GIO-NoFuse`, as `GLib` reads it). An `Exec` without
     /// a field code gets the file appended, as the desktop does, so a
     /// program that says nothing about files still receives the one chosen.
     #[must_use]
@@ -1513,6 +1525,7 @@ mod tests {
             shown: true,
             source: "/apps/x.desktop".into(),
             package: false,
+            addresses: false,
         }
     }
 
@@ -1537,10 +1550,22 @@ mod tests {
         assert_eq!(
             lines(&app("viewer %u"), &files),
             [
+                vec!["viewer", "/d/it's a b.txt"],
+                vec!["viewer", "/d/ünï.txt"]
+            ],
+            "%u: one run per file, a path as GLib gives it"
+        );
+        let addresses = Application {
+            addresses: true,
+            ..app("viewer %u")
+        };
+        assert_eq!(
+            lines(&addresses, &files),
+            [
                 vec!["viewer", "file:///d/it's%20a%20b.txt"],
                 vec!["viewer", "file:///d/%C3%BCn%C3%AF.txt"]
             ],
-            "%u: one run per file, as a URI"
+            "%u where the entry asks for addresses (X-GIO-NoFuse): a URI"
         );
         assert_eq!(
             lines(&app("game"), &files[..1]),
@@ -1607,6 +1632,38 @@ mod tests {
         assert_eq!(language_tag("zh-Hant-TW").as_deref(), Some("zh-Hant-TW"));
         assert_eq!(language_tag("fr").as_deref(), Some("fr"));
         assert_eq!(language_tag("en@shaw"), None, "no English");
+    }
+
+    /// An entry is given its files as paths, `%u` and `%U` too, as `GLib`
+    /// gives them (Mint's package installer, `captain %u`, quit on an
+    /// address), and as addresses where it asks (`X-GIO-NoFuse`).
+    #[cfg(unix)]
+    #[test]
+    fn an_entry_takes_paths_unless_it_asks_for_addresses() {
+        let lines = |extra: &str| {
+            let text = format!("[Desktop Entry]\nType=Application\nExec=captain %u\n{extra}");
+            parse_entry(
+                "captain.desktop",
+                Path::new("/usr/share/applications/captain.desktop"),
+                &text,
+                &Locale::default(),
+                &[],
+            )
+            .unwrap()
+            .command_lines(&[PathBuf::from("/d/a b.deb")])
+        };
+        let given = |extra: &str| -> Vec<String> {
+            lines(extra)[0]
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect()
+        };
+        assert_eq!(given(""), ["captain", "/d/a b.deb"]);
+        assert_eq!(given("X-GIO-NoFuse=false\n"), ["captain", "/d/a b.deb"]);
+        assert_eq!(
+            given("X-GIO-NoFuse=true\n"),
+            ["captain", "file:///d/a%20b.deb"]
+        );
     }
 
     /// A desktop entry's name in the first of the user's languages it has
@@ -2055,6 +2112,7 @@ mod tests {
             shown: true,
             source: path.into(),
             package: true,
+            addresses: false,
         };
         let catalog = Catalog::from_system(
             vec![
@@ -2132,6 +2190,7 @@ mod tests {
                     shown: true,
                     source: id.into(),
                     package: false,
+                    addresses: false,
                 }),
             }
         }
@@ -2222,6 +2281,7 @@ mod tests {
             shown: true,
             source: format!("/Applications/{id}.app").into(),
             package: true,
+            addresses: false,
         };
         let catalog = Catalog::from_system(vec![bundle("Old"), bundle("New")], ask);
         let default = || catalog.default_for("image/png").map(|app| app.name.clone());

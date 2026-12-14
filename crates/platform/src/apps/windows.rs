@@ -181,6 +181,7 @@ fn named(handler: &IAssocHandler) -> Option<Handler> {
             shown: true,
             source,
             package: false,
+            addresses: false,
         }),
     })
 }
