@@ -447,6 +447,16 @@ fn shell_command(set: Option<&str>) -> Option<tty::Shell> {
     set.map(|program| tty::Shell::new(program.to_owned(), Vec::new()))
 }
 
+/// The shell started off Unix: the setting's, else the one
+/// `alacritty_terminal` starts with none, Windows' PowerShell, named so
+/// that how it quotes a path and is told a folder is known
+/// (`follow::family`). Never `$SHELL`, which MSYS2 and Git's Bash set to a
+/// program not started here.
+#[cfg(any(not(unix), test))]
+fn program_named(set: Option<&str>) -> String {
+    set.map_or_else(|| "powershell".to_owned(), ToOwned::to_owned)
+}
+
 /// Start a shell in `spawn.dir`. Returns the UI's handle and what the
 /// plugin keeps to stop it.
 pub(crate) fn open(
@@ -490,13 +500,11 @@ pub(crate) fn open(
         (Some(program), command)
     };
     #[cfg(not(unix))]
-    let (program, command) = (
-        options
-            .program
-            .clone()
-            .or_else(|| std::env::var("SHELL").ok()),
-        shell_command(options.program.as_deref()),
-    );
+    let (program, command) = {
+        let program = program_named(options.program.as_deref());
+        let command = shell_command(Some(&program));
+        (Some(program), command)
+    };
     let pty = tty::new(
         &tty::Options {
             shell: command,
@@ -1075,6 +1083,22 @@ impl Worker {
 
 #[cfg(test)]
 mod tests {
+    /// Off Unix with no setting, the shell started is named, so its
+    /// family is known: PowerShell, as the crate starts it.
+    #[test]
+    fn windows_default_shell_is_named() {
+        assert_eq!(
+            super::program_named(None).as_str(),
+            "powershell",
+            "the crate's own"
+        );
+        assert_eq!(
+            crate::follow::family(&super::program_named(None)),
+            Some(crate::follow::Family::PowerShell)
+        );
+        assert_eq!(super::program_named(Some("cmd")).as_str(), "cmd");
+    }
+
     /// With nothing Skwir set for itself, the setting's shell starts at the
     /// path it was found at, a Mac's Homebrew's beyond `PATH` included;
     /// with no setting, the crate's own start runs (`$SHELL`, else the

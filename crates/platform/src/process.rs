@@ -2174,12 +2174,13 @@ impl Programs {
     /// compiler server left running, a daemon), as on Linux a program
     /// outside the terminal's foreground group. One cheap call while the
     /// shell runs alone; each program asked otherwise, one not known taken
-    /// for a console's on the shell's.
+    /// for a console's on the shell's (one just started, which has not
+    /// yet connected to its console, too).
     pub fn console_runs(&self) -> bool {
         if self.job.running() <= 1 {
             return false;
         }
-        let console = crate::windows::console_host(self.shell).filter(|host| *host != 0);
+        let console = crate::windows::console_host(self.shell);
         self.job
             .processes()
             .into_iter()

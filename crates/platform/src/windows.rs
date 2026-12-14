@@ -695,8 +695,10 @@ pub fn console_program(_pid: u32) -> Option<bool> {
 /// number (`ProcessConsoleHostProcess`, by which Task Manager shows a
 /// console's host under its program): the same for every process of one
 /// console (a shell and what it runs in it, a pseudoconsole's too), its
-/// own for a program started without a window (a build server, a daemon),
-/// 0 for one attached to none. `None` where it cannot be read.
+/// own for a program started without a window (a build server, a daemon).
+/// `None` where it cannot be read, or none is known: a program attached to
+/// no console, and one just started, which connects to its console as it
+/// starts, after its parent was told it runs, both say 0.
 pub fn console_host(pid: u32) -> Option<usize> {
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Wdk::System::Threading::{NtQueryInformationProcess, PROCESSINFOCLASS};
@@ -717,7 +719,8 @@ pub fn console_host(pid: u32) -> Option<usize> {
         )
     };
     // Its low bits are flags, not the number's.
-    (status >= 0).then_some(host & !3)
+    let host = host & !3;
+    (status >= 0 && host != 0).then_some(host)
 }
 
 /// Hold the processes `pids` where they are, each of their threads
@@ -1782,12 +1785,9 @@ mod tests {
         /// `CREATE_NO_WINDOW`: a console of its own, shown nowhere.
         const NO_WINDOW: u32 = 0x0800_0000;
         let mine = console_host(std::process::id());
-        if mine.is_none_or(|host| host == 0)
-            && skwir_core::system::under_wine("a console's host (Wine names none)")
-        {
+        if mine.is_none() && skwir_core::system::under_wine("a console's host (Wine names none)") {
             return;
         }
-        let mine = mine.expect("the test's console host");
         let start = |flags: u32| {
             // A program of the test's own, started directly.
             #[allow(clippy::disallowed_methods)]
@@ -1801,17 +1801,27 @@ mod tests {
                 .unwrap();
             child
         };
+        // Known once the program connected to its console, as it starts.
+        let host_of = |child: &std::process::Child| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            loop {
+                let host = console_host(child.id());
+                if host.is_some() || std::time::Instant::now() > deadline {
+                    return host;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        };
         let mut apart = start(NO_WINDOW);
-        let theirs = console_host(apart.id());
+        let theirs = host_of(&apart);
         let _ = apart.kill();
         let _ = apart.wait();
         let theirs = theirs.expect("a console's host, its own");
-        assert_ne!(theirs, 0, "a console of its own");
-        assert_ne!(theirs, mine, "not the test's console");
+        assert_ne!(Some(theirs), mine, "not the test's console");
         // On the test's console, where it has one.
-        if mine != 0 {
+        if let Some(mine) = mine {
             let mut on_it = start(0);
-            let theirs = console_host(on_it.id());
+            let theirs = host_of(&on_it);
             let _ = on_it.kill();
             let _ = on_it.wait();
             assert_eq!(theirs, Some(mine), "the test's console");
