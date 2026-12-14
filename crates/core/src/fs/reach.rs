@@ -2265,6 +2265,18 @@ mod imp {
         (remotes, super::MadeUp::default(), drives())
     }
 
+    /// `\\server\share\` as a point: the case of its server and share
+    /// folded, as [`super::volume_of`] folds it, so a share typed in
+    /// another case is the same remote (its lane, what its plugin knows).
+    fn share_point(server: &std::ffi::OsStr, share: &std::ffi::OsStr) -> std::path::PathBuf {
+        let mut point = std::ffi::OsString::from(r"\\");
+        point.push(server.to_ascii_lowercase());
+        point.push(r"\");
+        point.push(share.to_ascii_lowercase());
+        point.push(r"\");
+        point.into()
+    }
+
     /// The text at `wide`, a string the system wrote; `None` for none.
     ///
     /// # Safety
@@ -2355,14 +2367,27 @@ mod imp {
                     continue;
                 };
                 // A drive letter mapped to the share, else the share's own
-                // path: its point, with a separator after.
-                let (mut point, fstype) = match local {
-                    Some(letter) => (letter, "network drive"),
-                    None => (share.clone(), "smb"),
+                // path: its point, with a separator after, named as
+                // `share_of` names it (a letter in capitals, a share's
+                // case folded).
+                let (point, fstype) = match local {
+                    Some(letter) => {
+                        let mut letter = letter.to_ascii_uppercase();
+                        letter.push("\\");
+                        (letter.into(), "network drive")
+                    }
+                    None => match std::path::Path::new(&share).components().next() {
+                        Some(Component::Prefix(prefix)) => match prefix.kind() {
+                            Prefix::UNC(server, name) | Prefix::VerbatimUNC(server, name) => {
+                                (share_point(server, name), "smb")
+                            }
+                            _ => continue,
+                        },
+                        _ => continue,
+                    },
                 };
-                point.push("\\");
                 remotes.push(Remote {
-                    point: point.into(),
+                    point,
                     fstype: fstype.to_owned(),
                     source: share,
                     device: None,
@@ -2450,23 +2475,20 @@ mod imp {
             .collect()
     }
 
-    /// The share holding `path`: a UNC path's (`\\server\share`), or a
-    /// drive letter mapped to one (`GetDriveTypeW`'s `DRIVE_REMOTE`).
+    /// The share holding `path`: a UNC path's (`\\server\share`, its case
+    /// folded, [`share_point`]), or a drive letter mapped to one
+    /// (`GetDriveTypeW`'s `DRIVE_REMOTE`).
     pub(super) fn share_of(path: &Path) -> Option<Remote> {
         let Some(Component::Prefix(prefix)) = path.components().next() else {
             return None;
         };
         match prefix.kind() {
             Prefix::UNC(server, share) | Prefix::VerbatimUNC(server, share) => {
-                let mut point = std::ffi::OsString::from(r"\\");
-                point.push(server);
-                point.push(r"\");
-                point.push(share);
-                point.push(r"\");
+                let point = share_point(server, share);
                 Some(Remote {
-                    point: point.clone().into(),
+                    source: point.clone().into_os_string(),
+                    point,
                     fstype: "smb".to_owned(),
-                    source: point,
                     device: None,
                 })
             }
@@ -2533,6 +2555,25 @@ mod tests {
         );
         assert!(first.iter().all(|(point, _)| point.as_os_str().len() == 3));
         assert_eq!(listed(), first, "told apart the same way");
+    }
+
+    /// A share is one remote however its path is typed: its server's and
+    /// share's case folded, as Windows takes them, so it has one lane and
+    /// its plugin's rules are found (`Known::point`). Told from the path,
+    /// no network provider asked.
+    #[cfg(windows)]
+    #[test]
+    fn a_share_is_one_remote_whatever_its_case() {
+        use std::path::Path;
+        let upper = super::of(Path::new(r"\\NAS\Photos\l'été\a.jpg")).unwrap();
+        let lower = super::of(Path::new(r"\\nas\photos\b.jpg")).unwrap();
+        assert_eq!(upper.point, Path::new(r"\\nas\photos\"));
+        assert_eq!(upper.point, lower.point);
+        assert_eq!(upper.lane(), lower.lane());
+        assert_eq!(
+            super::volume_of(Path::new(r"\\Nas\PHOTOS\c")),
+            Some(upper.point.clone())
+        );
     }
 
     /// The kernel's own filesystems are told by the table, wherever they
