@@ -181,6 +181,15 @@ pub mod until_moved {
     pub fn config_home() -> Option<PathBuf> {
         super::home("XDG_CONFIG_HOME", ".config")
     }
+
+    /// Whether `$XDG_CONFIG_HOME` is set: on Windows GTK's programs
+    /// (GIMP, Inkscape) then keep GTK's files there too, so GTK's
+    /// bookmarks there are theirs as well as an earlier Skwir's
+    /// (`folders::move_earlier` copies them); unset, they keep theirs in
+    /// the local application data, and `~\.config` is Skwir's alone.
+    pub fn config_home_set() -> bool {
+        super::folder_of(std::env::var_os("XDG_CONFIG_HOME")).is_some()
+    }
 }
 
 /// `$XDG_CONFIG_DIRS`, the system's configuration (`/etc/xdg`).

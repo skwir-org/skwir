@@ -64,10 +64,11 @@ pub fn data() -> Option<PathBuf> {
 }
 
 /// Skwir's bookmarks on Windows, its own, kept with its settings
-/// ([`config`]) in GTK's format: no program there shares GTK's file, and
-/// Explorer's Quick Access is another list (`docs/PORTING.md`). Kept until
-/// 0.9.3 in Linux's folder for GTK's (`~\.config\gtk-3.0`), moved from as
-/// Skwir starts (`move_earlier`).
+/// ([`config`]) in GTK's format: GTK's file is GIMP's and Inkscape's where
+/// they share it, and Explorer's Quick Access is another list
+/// (`docs/PORTING.md`). Kept until 0.9.3 in Linux's folder for GTK's
+/// (`~\.config\gtk-3.0`), moved from as Skwir starts (`move_earlier`), or
+/// copied where `XDG_CONFIG_HOME` names it ([`Kind::SharedBookmarks`]).
 #[cfg(windows)]
 pub fn bookmarks() -> Option<PathBuf> {
     config().map(|dir| dir.join(BOOKMARKS))
@@ -109,24 +110,63 @@ pub fn installed() -> Option<PathBuf> {
 const INSTALLED: [&str; 3] = ["models", "plugins", "places"];
 
 /// What an earlier Skwir kept off Linux where this one keeps it no more:
-/// the folder it was in, its names there, the folder they go to, and
-/// whether the old folder was Skwir's alone, to go once emptied.
+/// the folder it was in, its names there, the folder they go to, and how
+/// they come there.
 #[cfg(not(target_os = "linux"))]
 struct Earlier {
     old: PathBuf,
     names: &'static [&'static str],
     new: PathBuf,
-    alone: bool,
+    kind: Kind,
+}
+
+/// What an earlier Skwir kept, which says how it comes where this one
+/// keeps it ([`move_names`]). Nothing is ever replaced; what is in use
+/// (Windows: a file open, a folder holding one) stays and is moved at a
+/// later start, by itself.
+#[cfg(any(not(target_os = "linux"), test))]
+#[cfg_attr(
+    all(target_os = "macos", not(test)),
+    allow(dead_code, reason = "bookmarks and grammars move on Windows alone")
+)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    /// What is installed: moved, a folder name by name into one there;
+    /// what stays is said. The old folder, Skwir's alone, goes once
+    /// emptied.
+    Installed,
+    /// Windows' bookmarks file, Skwir's alone (`~\.config\gtk-3.0`, where
+    /// no program of the system's reads GTK's): moved, or where Skwir
+    /// keeps one already, merged into it line by line, a folder's line
+    /// it has kept where it is, and the old one removed.
+    Bookmarks,
+    /// GTK's bookmarks file where `XDG_CONFIG_HOME` is set, which GTK's
+    /// programs on Windows (GIMP, Inkscape) read there too: copied, once,
+    /// where Skwir keeps none yet, and left to them.
+    SharedBookmarks,
+    /// The grammars Skwir builds, built again where missing: moved where
+    /// they can be, one of a name built there already removed, nothing
+    /// said. The old folder keeps Skwir's settings.
+    Grammars,
+}
+
+#[cfg(any(not(target_os = "linux"), test))]
+impl Kind {
+    /// Whether the old folder is Skwir's alone, to go once emptied.
+    fn alone(self) -> bool {
+        matches!(self, Kind::Installed | Kind::Bookmarks)
+    }
 }
 
 /// Each of [`Earlier`], all kept until 0.9.3: model packs, plugins from
 /// outside and the map's places, in Linux's folder (`~/.local/share/skwir`,
 /// `xdg::until_moved`), go into [`installed`], as the system keeps them;
 /// on Windows, the bookmarks, in Linux's folder for GTK's
-/// (`~\.config\gtk-3.0`), go with Skwir's settings ([`bookmarks`]), and
-/// the grammars Skwir built, in the roaming application data with them, go
-/// with what is installed ([`grammars`]). A Mac keeps its grammars where
-/// it did: its application data is one folder.
+/// (`~\.config\gtk-3.0`), go with Skwir's settings ([`bookmarks`]), GTK's
+/// own copied where `XDG_CONFIG_HOME` names it ([`Kind::SharedBookmarks`]),
+/// and the grammars Skwir built, in the roaming application data with
+/// them, go with what is installed ([`grammars`]). A Mac keeps its
+/// grammars where it did: its application data is one folder.
 #[cfg(not(target_os = "linux"))]
 fn earlier() -> Vec<Earlier> {
     let mut moves = Vec::new();
@@ -138,7 +178,7 @@ fn earlier() -> Vec<Earlier> {
             old,
             names: &INSTALLED,
             new,
-            alone: true,
+            kind: Kind::Installed,
         });
     }
     #[cfg(windows)]
@@ -150,7 +190,11 @@ fn earlier() -> Vec<Earlier> {
             old,
             names: &[BOOKMARKS],
             new,
-            alone: true,
+            kind: if crate::xdg::until_moved::config_home_set() {
+                Kind::SharedBookmarks
+            } else {
+                Kind::Bookmarks
+            },
         });
     }
     #[cfg(windows)]
@@ -159,7 +203,7 @@ fn earlier() -> Vec<Earlier> {
             old,
             names: &[GRAMMARS],
             new,
-            alone: false,
+            kind: Kind::Grammars,
         });
     }
     moves
@@ -171,8 +215,8 @@ fn earlier() -> Vec<Earlier> {
 /// from outside are looked for and anything reads what was moved: once
 /// moved, the old folders are gone, and each start asks no more than
 /// whether each is there. Nothing is replaced: what could not be moved is
-/// left where it was, and said ([`Left`]). To be let go of at the next
-/// major release.
+/// left where it was, and said ([`Left`]), but grammars, built again.
+/// To be let go of at the next major release.
 #[cfg(not(target_os = "linux"))]
 pub fn move_earlier() -> Vec<Left> {
     earlier()
@@ -182,7 +226,7 @@ pub fn move_earlier() -> Vec<Left> {
                 &earlier.old,
                 earlier.names,
                 &earlier.new,
-                earlier.alone,
+                earlier.kind,
                 &|from, to| crate::op::sys::rename_noreplace(from, to),
             )
         })
@@ -205,14 +249,17 @@ pub struct Left {
     pub taken: Vec<PathBuf>,
     /// What could not be moved at all: another volume, or refused.
     pub unmoved: Vec<PathBuf>,
+    /// What is in use (Windows: a file open, a folder holding one): moved
+    /// at a later start, by itself.
+    pub in_use: Vec<PathBuf>,
 }
 
 #[cfg(any(not(target_os = "linux"), test))]
 impl Left {
     /// What its notice says, a sentence for each reason: the names taken,
-    /// then what could not be moved. Names, never the two folders' paths:
-    /// Show opens the one, and the other is said only where the user must
-    /// move something there.
+    /// then what could not be moved, then what is in use. Names, never the
+    /// two folders' paths: Show opens the one, and the other is said only
+    /// where the user must move something there.
     pub fn said(&self) -> Vec<crate::words::Words> {
         let mut said = Vec::new();
         if !self.taken.is_empty() {
@@ -223,7 +270,7 @@ impl Left {
                 }",
                 names = listed(&self.taken),
                 count = self.taken.len(),
-                note = "A notice as Skwir starts on macOS or Windows, with a Show button that opens the folder they stayed in: an earlier version kept model packs, plugins from outside, the map's places, built grammars or Windows' bookmarks elsewhere, and these could not be moved to where Skwir keeps them now, a file or folder of the same name being there already. names: the files and folders left, each as named in the folder they stayed in (plugins/hex), the last maybe how many more."
+                note = "A notice as Skwir starts on macOS or Windows, with a Show button that opens the folder they stayed in: an earlier version kept model packs, plugins from outside, the map's places or Windows' bookmarks elsewhere, and these could not be moved to where Skwir keeps them now, a file or folder of the same name being there already. names: the files and folders left, each as named in the folder they stayed in (plugins/hex), the last maybe how many more."
             ));
         }
         if !self.unmoved.is_empty() {
@@ -235,7 +282,18 @@ impl Left {
                 names = listed(&self.unmoved),
                 count = self.unmoved.len(),
                 to = &self.to,
-                note = "A notice as Skwir starts on macOS or Windows, with a Show button that opens the folder they stayed in: an earlier version kept model packs, plugins from outside, the map's places, built grammars or Windows' bookmarks elsewhere, and these could not be moved at all (another drive, or the system refused). names: the files and folders left, each as named in the folder they stayed in (plugins), the last maybe how many more. to: the path of the folder they go to."
+                note = "A notice as Skwir starts on macOS or Windows, with a Show button that opens the folder they stayed in: an earlier version kept model packs, plugins from outside, the map's places or Windows' bookmarks elsewhere, and these could not be moved at all (another drive, or the system refused). names: the files and folders left, each as named in the folder they stayed in (plugins), the last maybe how many more. to: the path of the folder they go to."
+            ));
+        }
+        if !self.in_use.is_empty() {
+            said.push(crate::words!(
+                folders_left_in_use = "{ $count ->
+                    [1] { $names } stayed where an earlier Skwir kept it: it is in use. Skwir moves it at its next start.
+                   *[other] { $names } stayed where an earlier Skwir kept them: they are in use. Skwir moves them at its next start.
+                }",
+                names = listed(&self.in_use),
+                count = self.in_use.len(),
+                note = "A notice as Skwir starts on macOS or Windows, with a Show button that opens the folder they stayed in: an earlier version kept model packs, plugins from outside, the map's places or Windows' bookmarks elsewhere, and these could not be moved where Skwir keeps them now because a program has a file of them open (an earlier Skwir still running, maybe). Nothing to do: the next start moves them. names: the files and folders left, each as named in the folder they stayed in (plugins/hex), the last maybe how many more."
             ));
         }
         said
@@ -289,17 +347,11 @@ const NAMED: usize = 5;
 #[cfg(any(not(target_os = "linux"), test))]
 type Rename = dyn Fn(&Path, &Path) -> std::io::Result<()>;
 
-/// Move `names` from the folder `old` into `new`, each by `rename`; `old`
-/// removed once emptied where it was Skwir's `alone`. What stayed, if
-/// anything did.
+/// Bring `names` from the folder `old` into `new` as their `kind` says,
+/// each moved by `rename`; `old` removed once emptied where it was
+/// Skwir's alone. What stayed and is said, if anything is.
 #[cfg(any(not(target_os = "linux"), test))]
-fn move_names(
-    old: &Path,
-    names: &[&str],
-    new: &Path,
-    alone: bool,
-    rename: &Rename,
-) -> Option<Left> {
+fn move_names(old: &Path, names: &[&str], new: &Path, kind: Kind, rename: &Rename) -> Option<Left> {
     // The one question asked at each start once moved.
     if std::fs::symlink_metadata(old).is_err() || same_folder(old, new) {
         return None;
@@ -311,22 +363,156 @@ fn move_names(
     };
     for name in names {
         let from = old.join(name);
-        if std::fs::symlink_metadata(&from).is_err() {
+        let to = new.join(name);
+        if std::fs::symlink_metadata(&from).is_err()
+            // GTK's, copied once: Skwir's own is kept from then on.
+            || (kind == Kind::SharedBookmarks && std::fs::symlink_metadata(&to).is_ok())
+        {
             continue;
         }
-        if std::fs::create_dir_all(new).is_err() {
-            left.unmoved.push(PathBuf::from(name));
+        let item = Path::new(name);
+        if let Err(error) = std::fs::create_dir_all(new) {
+            stayed(&error, item, &mut left);
             continue;
         }
-        moved(&from, &new.join(name), Path::new(name), rename, &mut left);
+        match kind {
+            Kind::Installed => moved(&from, &to, item, rename, &mut left),
+            Kind::Bookmarks => merged(&from, &to, item, rename, &mut left),
+            Kind::SharedBookmarks => {
+                if let Err(error) = copied(&from, &to, rename) {
+                    stayed(&error, item, &mut left);
+                }
+            }
+            Kind::Grammars => {
+                let mut kept = Left::default();
+                moved(&from, &to, item, rename, &mut kept);
+                // One built there already is the one Skwir reads: this
+                // one goes. What is in use, or on another volume, is tried
+                // again at the next start.
+                for taken in kept.taken {
+                    let taken = old.join(taken);
+                    let _ = if std::fs::symlink_metadata(&taken).is_ok_and(|meta| meta.is_dir()) {
+                        std::fs::remove_dir_all(&taken)
+                    } else {
+                        std::fs::remove_file(&taken)
+                    };
+                }
+                remove_emptied(&from);
+            }
+        }
     }
     // Gone once it holds nothing more: anything else in it stays.
-    if alone {
+    if kind.alone() {
         remove_emptied(old);
     }
     left.taken.sort();
     left.unmoved.sort();
-    (!left.taken.is_empty() || !left.unmoved.is_empty()).then_some(left)
+    left.in_use.sort();
+    (!left.taken.is_empty() || !left.unmoved.is_empty() || !left.in_use.is_empty()).then_some(left)
+}
+
+/// Note in `left` that what is named `named` stayed, for `error`: in use,
+/// or not to be moved at all.
+#[cfg(any(not(target_os = "linux"), test))]
+fn stayed(error: &std::io::Error, named: &Path, left: &mut Left) {
+    if in_use(error) {
+        left.in_use.push(named.to_path_buf());
+    } else {
+        left.unmoved.push(named.to_path_buf());
+    }
+}
+
+/// Whether `error` says a file is in use: on Windows a file open without
+/// sharing (`ERROR_SHARING_VIOLATION`, `ERROR_LOCK_VIOLATION`) or a folder
+/// holding one, which Windows refuses to move as it refuses access
+/// (`ERROR_ACCESS_DENIED`); elsewhere busy (a mount point).
+#[cfg(any(not(target_os = "linux"), test))]
+fn in_use(error: &std::io::Error) -> bool {
+    (cfg!(windows) && matches!(error.raw_os_error(), Some(5 | 32 | 33)))
+        || error.kind() == std::io::ErrorKind::ResourceBusy
+}
+
+/// The most of a bookmarks file read: GTK's are a few lines.
+#[cfg(any(not(target_os = "linux"), test))]
+const BOOKMARKS_READ: u64 = 16 << 20;
+
+/// Move the bookmarks file `from` to `to`, or where `to` is a file already
+/// (a newer Skwir started before), merge it there line by line
+/// ([`merged_lines`]) and remove it. What stays is noted in `left`.
+#[cfg(any(not(target_os = "linux"), test))]
+fn merged(from: &Path, to: &Path, named: &Path, rename: &Rename, left: &mut Left) {
+    let error = match rename(from, to) {
+        Ok(()) => return,
+        Err(error) if went(&error, from) => return,
+        Err(error) => error,
+    };
+    if !std::fs::symlink_metadata(to).is_ok_and(|meta| meta.is_file()) {
+        if std::fs::symlink_metadata(to).is_ok() {
+            left.taken.push(named.to_path_buf());
+        } else {
+            stayed(&error, named, left);
+        }
+        return;
+    }
+    let text = |path: &Path| crate::fs::file::read_regular_text(path, BOOKMARKS_READ);
+    let merge = || -> std::io::Result<()> {
+        let kept = text(to)?;
+        let lines = merged_lines(&kept, &text(from)?);
+        if lines != kept {
+            let parent = to.parent().unwrap_or(Path::new("."));
+            let mut staged = tempfile::Builder::new()
+                .prefix(".skwir-")
+                .tempfile_in(parent)?;
+            std::io::Write::write_all(&mut staged, lines.as_bytes())?;
+            crate::fs::file::take_place(staged, to)?;
+        }
+        std::fs::remove_file(from)
+    };
+    if let Err(error) = merge() {
+        stayed(&error, named, left);
+    }
+}
+
+/// The lines of the bookmarks `kept`, then those of `earlier` naming a
+/// folder (its first word, a URI) `kept` does not: a folder kept in both
+/// keeps the line and the place `kept` gives it.
+#[cfg(any(not(target_os = "linux"), test))]
+fn merged_lines(kept: &str, earlier: &str) -> String {
+    let folder = |line: &str| line.split(' ').next().unwrap_or_default().to_owned();
+    let mut known: std::collections::HashSet<String> = kept
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(folder)
+        .collect();
+    let mut merged = kept.to_owned();
+    for line in earlier.lines().filter(|line| !line.trim().is_empty()) {
+        if known.insert(folder(line)) {
+            if !merged.is_empty() && !merged.ends_with('\n') {
+                merged.push('\n');
+            }
+            merged.push_str(line);
+            merged.push('\n');
+        }
+    }
+    merged
+}
+
+/// Copy the file `from` to `to`, where nothing is: written beside, then
+/// put there by `rename`, never replacing (another Skwir starting at once
+/// copied it first).
+#[cfg(any(not(target_os = "linux"), test))]
+fn copied(from: &Path, to: &Path, rename: &Rename) -> std::io::Result<()> {
+    let bytes = crate::fs::file::read_regular(from, BOOKMARKS_READ)?;
+    let parent = to.parent().unwrap_or(Path::new("."));
+    let mut staged = tempfile::Builder::new()
+        .prefix(".skwir-")
+        .tempfile_in(parent)?;
+    std::io::Write::write_all(&mut staged, &bytes)?;
+    let staged = staged.into_temp_path();
+    match rename(&staged, to) {
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        done => done,
+    }
 }
 
 /// Whether `a` and `b` name one folder: alike, or one file however each
@@ -353,9 +539,10 @@ fn moved(from: &Path, to: &Path, named: &Path, rename: &Rename, left: &mut Left)
         Ok(()) => return,
         // Another skwir starting at once moved it first.
         Err(error) if went(&error, from) => return,
-        // Another volume, or refused: left for the user to move.
-        Err(_) if std::fs::symlink_metadata(to).is_err() => {
-            left.unmoved.push(named.to_path_buf());
+        // In use, another volume, or refused: left, moved at a later
+        // start or by the user.
+        Err(error) if std::fs::symlink_metadata(to).is_err() => {
+            stayed(&error, named, left);
             return;
         }
         Err(_) => {}
@@ -366,9 +553,12 @@ fn moved(from: &Path, to: &Path, named: &Path, rename: &Rename, left: &mut Left)
         left.taken.push(named.to_path_buf());
         return;
     }
-    let Ok(read) = std::fs::read_dir(from) else {
-        left.unmoved.push(named.to_path_buf());
-        return;
+    let read = match std::fs::read_dir(from) {
+        Ok(read) => read,
+        Err(error) => {
+            stayed(&error, named, left);
+            return;
+        }
     };
     for entry in read.flatten() {
         let into = to.join(entry.file_name());
@@ -381,7 +571,7 @@ fn moved(from: &Path, to: &Path, named: &Path, rename: &Rename, left: &mut Left)
             Err(_) if std::fs::symlink_metadata(&into).is_ok() => {
                 left.taken.push(named.join(entry.file_name()));
             }
-            Err(_) => left.unmoved.push(named.join(entry.file_name())),
+            Err(error) => stayed(&error, &named.join(entry.file_name()), left),
         }
     }
     remove_emptied(from);
@@ -582,7 +772,7 @@ pub fn private(folder: &Path) -> std::io::Result<()> {
 mod moving {
     use std::path::{Path, PathBuf};
 
-    use super::{INSTALLED, Left, move_names};
+    use super::{INSTALLED, Kind, Left, move_names};
 
     /// A folder of its own under the tests' (`~/.cache/skwir-tests`).
     fn root() -> tempfile::TempDir {
@@ -602,7 +792,7 @@ mod moving {
 
     /// [`move_names`] of what is installed, by the system's renames.
     fn installed(old: &Path, new: &Path) -> Option<Left> {
-        move_names(old, &INSTALLED, new, true, &|from, to| {
+        move_names(old, &INSTALLED, new, Kind::Installed, &|from, to| {
             crate::op::sys::rename_noreplace(from, to)
         })
     }
@@ -614,6 +804,7 @@ mod moving {
             to: new.to_path_buf(),
             taken: taken.to_vec(),
             unmoved: unmoved.to_vec(),
+            in_use: Vec::new(),
         }
     }
 
@@ -685,7 +876,7 @@ mod moving {
         };
 
         assert_eq!(
-            move_names(&old, &INSTALLED, &new, true, &elsewhere),
+            move_names(&old, &INSTALLED, &new, Kind::Installed, &elsewhere),
             Some(left(
                 &old,
                 &new,
@@ -716,14 +907,17 @@ mod moving {
             Err(std::io::ErrorKind::NotFound.into())
         };
         assert_eq!(
-            move_names(&old, &INSTALLED, &new, true, &lost),
+            move_names(&old, &INSTALLED, &new, Kind::Installed, &lost),
             Some(left(&old, &new, &[], &[PathBuf::from("models")]))
         );
         let first = |from: &Path, to: &Path| -> std::io::Result<()> {
             std::fs::rename(from, to)?;
             Err(std::io::ErrorKind::NotFound.into())
         };
-        assert_eq!(move_names(&old, &INSTALLED, &new, true, &first), None);
+        assert_eq!(
+            move_names(&old, &INSTALLED, &new, Kind::Installed, &first),
+            None
+        );
         assert_eq!(
             read(&new.join("models").join("pack").join("model.toml")),
             "a"
@@ -760,38 +954,142 @@ mod moving {
         }
     }
 
-    /// A file moves as a folder does: whole where its name is free, left
-    /// and named where it is taken. A folder Skwir's alone goes once
-    /// emptied; one it shares with what stays (its settings') stays.
+    /// Windows' bookmarks, Skwir's alone, move whole where Skwir keeps
+    /// none; where it keeps some already (a newer Skwir started before),
+    /// the earlier ones are merged in line by line, a folder in both kept
+    /// as the newer file has it, and the old file goes with its folder.
     #[test]
-    fn a_file_moves_and_stays_as_a_folder_does() {
+    fn bookmarks_move_or_are_merged_line_by_line() {
         let root = root();
         let rename = |from: &Path, to: &Path| crate::op::sys::rename_noreplace(from, to);
         let (old, new) = (root.path().join("gtk"), root.path().join("skwir"));
-        write(&old.join("bookmarks"), "file:///a");
-        assert_eq!(move_names(&old, &["bookmarks"], &new, true, &rename), None);
-        assert_eq!(read(&new.join("bookmarks")), "file:///a");
-        assert!(!old.exists(), "Skwir's alone, gone once emptied");
-
-        write(&old.join("bookmarks"), "file:///b");
+        write(&old.join("bookmarks"), "file:///a A\n");
         assert_eq!(
-            move_names(&old, &["bookmarks"], &new, true, &rename),
-            Some(left(&old, &new, &[PathBuf::from("bookmarks")], &[]))
-        );
-        assert_eq!(read(&new.join("bookmarks")), "file:///a", "never replaced");
-        assert_eq!(read(&old.join("bookmarks")), "file:///b");
-
-        let (shared, local) = (root.path().join("roaming"), root.path().join("local"));
-        write(
-            &shared.join("grammars").join("rust").join("grammar.js"),
-            "g",
-        );
-        assert_eq!(
-            move_names(&shared, &["grammars"], &local, false, &rename),
+            move_names(&old, &["bookmarks"], &new, Kind::Bookmarks, &rename),
             None
         );
-        assert!(local.join("grammars").join("rust").is_dir());
-        assert!(shared.is_dir(), "a folder it shares stays, emptied");
+        assert_eq!(read(&new.join("bookmarks")), "file:///a A\n");
+        assert!(!old.exists(), "Skwir's alone, gone once emptied");
+
+        write(&new.join("bookmarks"), "file:///a Kept\nfile:///c");
+        write(
+            &old.join("bookmarks"),
+            "file:///b It's B\n\nfile:///a Earlier\nfile:///d%20e\n",
+        );
+        assert_eq!(
+            move_names(&old, &["bookmarks"], &new, Kind::Bookmarks, &rename),
+            None,
+            "nothing left to say"
+        );
+        assert_eq!(
+            read(&new.join("bookmarks")),
+            "file:///a Kept\nfile:///c\nfile:///b It's B\nfile:///d%20e\n"
+        );
+        assert!(!old.exists());
+    }
+
+    /// GTK's bookmarks, where `XDG_CONFIG_HOME` names the folder GIMP and
+    /// Inkscape keep them in too, are copied once where Skwir keeps none,
+    /// and left to them: never removed, never merged again, never said.
+    #[test]
+    fn gtk_s_shared_bookmarks_are_copied_once_and_left() {
+        let root = root();
+        let rename = |from: &Path, to: &Path| crate::op::sys::rename_noreplace(from, to);
+        let (gtk, new) = (root.path().join("gtk-3.0"), root.path().join("skwir"));
+        write(&gtk.join("bookmarks"), "file:///a GIMP's\n");
+        let shared = |rename: &super::Rename| {
+            move_names(&gtk, &["bookmarks"], &new, Kind::SharedBookmarks, rename)
+        };
+        assert_eq!(shared(&rename), None);
+        assert_eq!(read(&new.join("bookmarks")), "file:///a GIMP's\n");
+        assert_eq!(read(&gtk.join("bookmarks")), "file:///a GIMP's\n", "left");
+
+        // Skwir's changed since, GTK's too: each keeps its own.
+        write(&new.join("bookmarks"), "file:///b\n");
+        write(&gtk.join("bookmarks"), "file:///c Inkscape's\n");
+        assert_eq!(shared(&rename), None);
+        assert_eq!(read(&new.join("bookmarks")), "file:///b\n");
+        assert_eq!(read(&gtk.join("bookmarks")), "file:///c Inkscape's\n");
+        assert!(
+            std::fs::read_dir(&new)
+                .unwrap()
+                .all(|entry| entry.unwrap().file_name() == "bookmarks"),
+            "nothing staged left beside"
+        );
+    }
+
+    /// Grammars are built again where missing: they move where they can,
+    /// one built there already is the one kept (the earlier one goes), and
+    /// nothing is said, what could not move tried again at the next start.
+    /// The roaming folder they leave keeps Skwir's settings, and stays.
+    #[test]
+    fn grammars_move_or_go_and_are_never_said() {
+        let root = root();
+        let rename = |from: &Path, to: &Path| crate::op::sys::rename_noreplace(from, to);
+        let (roaming, local) = (root.path().join("roaming"), root.path().join("local"));
+        let grammar = |folder: &Path, name: &str| folder.join("grammars").join(name);
+        write(&grammar(&roaming, "rust").join("grammar.dll"), "earlier");
+        write(&grammar(&roaming, "toml").join("grammar.dll"), "earlier");
+        write(&grammar(&local, "rust").join("grammar.dll"), "built");
+        assert_eq!(
+            move_names(&roaming, &["grammars"], &local, Kind::Grammars, &rename),
+            None
+        );
+        assert_eq!(read(&grammar(&local, "rust").join("grammar.dll")), "built");
+        assert_eq!(
+            read(&grammar(&local, "toml").join("grammar.dll")),
+            "earlier"
+        );
+        assert!(!roaming.join("grammars").exists(), "the earlier rust went");
+        assert!(roaming.is_dir(), "a folder it shares stays, emptied");
+
+        write(&grammar(&roaming, "json").join("grammar.dll"), "earlier");
+        let busy = |_: &Path, _: &Path| -> std::io::Result<()> {
+            Err(std::io::ErrorKind::ResourceBusy.into())
+        };
+        assert_eq!(
+            move_names(&roaming, &["grammars"], &local, Kind::Grammars, &busy),
+            None,
+            "in use: not said, tried again"
+        );
+        assert!(grammar(&roaming, "json").is_dir());
+    }
+
+    /// What is in use stays, said as moved at the next start, which moves
+    /// it: a folder whole or a name in it, a bookmarks file.
+    #[test]
+    fn what_is_in_use_stays_and_moves_at_the_next_start() {
+        let root = root();
+        let (old, new) = (root.path().join("old"), root.path().join("new"));
+        write(&old.join("models").join("pack").join("model.toml"), "a");
+        write(&old.join("plugins").join("hex").join("plugin.toml"), "a");
+        write(&new.join("plugins").join("netpbm").join("plugin.toml"), "b");
+        let busy = |_: &Path, _: &Path| -> std::io::Result<()> {
+            Err(std::io::ErrorKind::ResourceBusy.into())
+        };
+        assert_eq!(
+            move_names(&old, &INSTALLED, &new, Kind::Installed, &busy),
+            Some(Left {
+                in_use: vec![PathBuf::from("models"), Path::new("plugins").join("hex")],
+                ..left(&old, &new, &[], &[])
+            })
+        );
+        assert_eq!(installed(&old, &new), None, "the next start moves them");
+        assert_eq!(
+            read(&new.join("plugins").join("hex").join("plugin.toml")),
+            "a"
+        );
+
+        let (gtk, skwir) = (root.path().join("gtk"), root.path().join("skwir"));
+        write(&gtk.join("bookmarks"), "file:///a\n");
+        assert_eq!(
+            move_names(&gtk, &["bookmarks"], &skwir, Kind::Bookmarks, &busy),
+            Some(Left {
+                in_use: vec![PathBuf::from("bookmarks")],
+                ..left(&gtk, &skwir, &[], &[])
+            })
+        );
+        assert_eq!(read(&gtk.join("bookmarks")), "file:///a\n");
     }
 
     /// What moves at start, from where to where, and which old folder goes
@@ -801,17 +1099,17 @@ mod moving {
     #[cfg(not(target_os = "linux"))]
     #[test]
     fn what_moves_at_start_goes_to_the_systems_folders() {
-        let moves: Vec<(&[&str], PathBuf, PathBuf, bool)> = super::earlier()
+        let moves: Vec<(&[&str], PathBuf, PathBuf, Kind)> = super::earlier()
             .into_iter()
-            .map(|earlier| (earlier.names, earlier.old, earlier.new, earlier.alone))
+            .map(|earlier| (earlier.names, earlier.old, earlier.new, earlier.kind))
             .collect();
         let until_moved = crate::xdg::until_moved::data_home().unwrap();
         #[allow(unused_mut, reason = "Windows' moves are added")]
-        let mut expected: Vec<(&[&str], PathBuf, PathBuf, bool)> = vec![(
+        let mut expected: Vec<(&[&str], PathBuf, PathBuf, Kind)> = vec![(
             &INSTALLED[..],
             until_moved.join("skwir"),
             super::installed().unwrap(),
-            true,
+            Kind::Installed,
         )];
         #[cfg(windows)]
         {
@@ -825,12 +1123,18 @@ mod moving {
             let gtk = crate::xdg::until_moved::config_home()
                 .unwrap()
                 .join("gtk-3.0");
-            expected.push((&["bookmarks"][..], gtk, config.clone(), true));
+            // GTK's own, GIMP's too, where the variable is set.
+            let bookmarks = if crate::xdg::until_moved::config_home_set() {
+                Kind::SharedBookmarks
+            } else {
+                Kind::Bookmarks
+            };
+            expected.push((&["bookmarks"][..], gtk, config.clone(), bookmarks));
             expected.push((
                 &["grammars"][..],
                 config,
                 super::installed().unwrap(),
-                false,
+                Kind::Grammars,
             ));
         }
         #[cfg(target_os = "macos")]
@@ -875,6 +1179,7 @@ mod moving {
             to: new.clone(),
             taken: names(&["hex"]),
             unmoved: Vec::new(),
+            in_use: Vec::new(),
         };
         let said: Vec<String> = one
             .said()
@@ -890,6 +1195,7 @@ mod moving {
         let many = Left {
             taken: names(&["a", "b", "c", "d", "e", "f", "g"]),
             unmoved: names(&["models", "places"]),
+            in_use: names(&["bookmarks"]),
             ..one.clone()
         };
         let said: Vec<String> = many
@@ -902,6 +1208,7 @@ mod moving {
             [
                 "a, b, c, d, and 3 more stayed where an earlier Skwir kept them: where Skwir keeps them now already holds one of each name. Move or remove them yourself.",
                 "models and places stayed where an earlier Skwir kept them: they could not be moved to new folder, where Skwir keeps them now. Move them there yourself to keep using them.",
+                "bookmarks stayed where an earlier Skwir kept it: it is in use. Skwir moves it at its next start.",
             ]
         );
         assert_eq!(
