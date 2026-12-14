@@ -2695,25 +2695,40 @@ fontconfig's configuration of the process (`FcInit`, a reference of its
 own), which the application's own reading of the fonts shares: one
 configuration loaded, its calls safe from several threads, so that listing
 the fonts takes no lock and a window laying out a line never waits for one
-(what was ranked has a lock of its own).
-Its library is opened as gpui starts (`yeslogic-fontconfig-sys`'s `dlopen`,
-which font-kit's fontconfig source is told of too, the binding being built
-once): where it does not open, every font is read as before, as the text
-system is made.
+(what was ranked has a lock of its own, never held through a sort).
+Its library is opened as the index is made (`yeslogic-fontconfig-sys`'s
+`dlopen`, which font-kit's fontconfig source is told of too, the binding
+being built once): where it does not open, every font is read as before,
+the first time one is needed.
 
 The index is made on a thread of its own as the text system is made
-(`text_system::Made`): loading fontconfig's configuration (its files
-parsed, the caches of its folders of fonts read) took 12 to 40 ms of the
-main thread before the first window, warm, and no longer does. The first
-question waits for it, or makes it where asked before the thread began (one
-`OnceLock`). The thread then ranks the fonts for the language the text
-system asks characters in, and again for one set later
-(`FontIndex::will_ask_in`, told by `set_language`); a character asked in
-that language waits for the ranking, under the index's lock, while it is
-under way, so that a line is laid out once, in the fonts it is drawn in.
-Where the configuration lists no font, found once the index is made, the
-text system reads every font the first time it needs one
-(`FontIndex::lists`).
+(`text_system::Made`): opening fontconfig's library (4 to 7 ms warm with
+the seven it needs, 26 to 41 ms with their files out of memory) and
+loading its configuration (its files parsed, the caches of its folders of
+fonts read: 12 to 40 ms warm) were the main thread's before the first
+window, and no longer are. The first question waits for it, or makes it
+where asked before the thread began (one `OnceLock`). The thread then
+ranks the fonts for the language the text system asks characters in, and
+again for one set later (`FontIndex::will_ask_in`, told by
+`set_language`). A language's fonts are sorted with the index's lock let
+go of, the language marked as being ranked meanwhile
+(`Fontconfig::rank`): a character asked in it waits for that sort (a
+condition variable), one asked in another language does not, so that a
+line is laid out once, in the fonts it is drawn in, and never waits for a
+language it does not ask in. Where the library does not open or the
+configuration lists no font, found once the index is made, every font is
+read the first time one is needed (`FontIndex::lists`), into a database of
+its own with the text system let go of, and its faces added to the text
+system's.
+
+What is left: a script the window's languages are not written in (a
+folder's Thai names) has the fonts ranked for its language the first time
+a line holds it, on the window's thread: 8 to 20 ms, once a language in a
+run (a folder of names in eight scripts asked three: Japanese, Hebrew,
+Thai). Ranked on a worker with the line laid out again, it would be drawn
+twice, first in boxes or another face. Whether the worker listing a folder
+ranks the languages of its names before the folder is shown, which nothing
+would see, is the user's to choose (Skwir, 2026-12-14).
 
 Tests: a stand-in index over two of Zed's fonts written to a folder:
 nothing read as the text system is made, the families listed unread, a
@@ -2729,9 +2744,11 @@ language a character is asked in (a Chinese one in Korean, Korean); two
 indexes holding one configuration; the index made on a thread of its own,
 answering once made, its fonts ranked there for the text system's language
 and for one set later, the thread ended or not, nothing listed where no
-index is made (`check.py gpui_linux`). An index listing nothing: every font
-read the first time one is needed, the index asked nothing; a language set
-is told the index once (`check.py gpui_wgpu`).
+index is made; a question in French answered while Greek's fonts are sorted
+elsewhere, one in Greek waiting for them (`check.py gpui_linux`). An index
+listing nothing: every font read the first time one is needed, the index
+asked nothing; a language set is told the index once (`check.py
+gpui_wgpu`).
 
 Measured in Skwir's release build, fontconfig hidden from it against
 fontconfig, cold and warm (ADR-002, 2026-12-13): 375 font files opened and
@@ -2741,8 +2758,10 @@ five), warm unchanged. Made on a thread of its own (2026-12-14, eleven
 starts of the release build on a loaded machine, 2,509 fonts listed): the
 index made there in 7 to 137 ms, the fonts ranked for the window's language
 4 to 106 ms after, while the main thread went on; its first question came
-20 to 244 ms after the start and waited 7.5 ms at most, under 0.1 ms in
-nine starts of the eleven.
+20 to 244 ms after the start and waited for the index to be made 7.5 ms at
+most, under 0.1 ms in nine starts of the eleven. Those starts held the
+index's lock through a sort; a question waiting for a language's ranking,
+logged since, was not measured.
 
 ### 0105: The application's own paste from what it copied, macOS
 

@@ -309,6 +309,40 @@ impl CosmicTextSystem {
     }
 }
 
+impl CosmicTextSystem {
+    /// Whether the system's fonts are read as an index names them, found
+    /// with the text system let go of, before a way in that reads them
+    /// takes its lock: the first time, the index is asked whether it lists
+    /// them (one made on a thread of its own answers once made). Where it
+    /// does not, every font of the system is read into a database of its
+    /// own, outside the lock too, and its faces added to the text system's,
+    /// the index let go of: a window waits for the faces added, not for the
+    /// files read.
+    fn indexing(&self) -> bool {
+        let index = match &self.0.read().indexed {
+            None => return false,
+            Some(indexed) if indexed.lists => return true,
+            Some(indexed) => indexed.index.clone(),
+        };
+        if index.lists() {
+            if let Some(indexed) = &mut self.0.write().indexed {
+                indexed.lists = true;
+            }
+            return true;
+        }
+        let every = every_font();
+        self.0.write().read_every_font(&every);
+        false
+    }
+}
+
+/// Every font of the system, read as `CosmicTextSystem::new` reads them.
+fn every_font() -> cosmic_text::fontdb::Database {
+    let mut every = cosmic_text::fontdb::Database::new();
+    every.load_system_fonts();
+    every
+}
+
 impl PlatformTextSystem for CosmicTextSystem {
     fn add_fonts(&self, fonts: Vec<Cow<'static, [u8]>>) -> Result<()> {
         self.0.write().add_fonts(fonts)
@@ -341,23 +375,21 @@ impl PlatformTextSystem for CosmicTextSystem {
     }
 
     fn all_font_names(&self) -> Vec<String> {
-        let index = self
-            .0
-            .read()
-            .indexed
-            .as_ref()
-            .map(|indexed| indexed.index.clone());
         // The families of the system's not read yet, listed with the text
         // system let go of: the index lists every font (and one made on a
         // thread of its own answers once made), while a window laying out a
         // line waits for the text system.
-        let listed = index
-            .as_ref()
-            .filter(|index| index.lists())
+        let listed = self
+            .indexing()
+            .then(|| {
+                self.0
+                    .read()
+                    .indexed
+                    .as_ref()
+                    .map(|indexed| indexed.index.clone())
+            })
+            .flatten()
             .map(|index| index.families());
-        if index.is_some() && listed.is_none() {
-            self.0.write().indexing();
-        }
         let mut result = self
             .0
             .read()
@@ -373,6 +405,7 @@ impl PlatformTextSystem for CosmicTextSystem {
     }
 
     fn font_id(&self, font: &Font) -> Result<FontId> {
+        self.indexing();
         let mut state = self.0.write();
         let key = FontKey::new(
             font.family.clone(),
@@ -459,6 +492,7 @@ impl PlatformTextSystem for CosmicTextSystem {
     }
 
     fn layout_line(&self, text: &str, font_size: Pixels, runs: &[FontRun]) -> LineLayout {
+        self.indexing();
         self.0.write().layout_line(text, font_size, runs)
     }
 
@@ -563,10 +597,9 @@ impl CosmicTextSystemState {
         self.read_files(files)
     }
 
-    /// Whether the system's fonts are read as an index names them. The first
-    /// time, the index is asked whether it lists them; where it does not,
-    /// every font is read, as `CosmicTextSystem::new` reads them, and the
-    /// index let go of.
+    /// Whether the system's fonts are read as an index names them, as the
+    /// way in found before taking the lock (`CosmicTextSystem::indexing`);
+    /// found here, under the lock, by one that did not.
     fn indexing(&mut self) -> bool {
         let Some(indexed) = &mut self.indexed else {
             return false;
@@ -578,10 +611,21 @@ impl CosmicTextSystemState {
             indexed.lists = true;
             return true;
         }
-        log::info!("no index of the system's fonts: every font read");
-        self.indexed = None;
-        self.font_system.db_mut().load_system_fonts();
+        self.read_every_font(&every_font());
         false
+    }
+
+    /// The faces of `every` font of the system added to the text system's,
+    /// the index let go of; nothing where another thread did so first.
+    fn read_every_font(&mut self, every: &cosmic_text::fontdb::Database) {
+        if self.indexed.take().is_none() {
+            return;
+        }
+        log::info!("no index of the system's fonts: every font read");
+        let db = self.font_system.db_mut();
+        for face in every.faces() {
+            db.push_face_info(face.clone());
+        }
     }
 
     /// Reads into the font database each of `files` not read before: their

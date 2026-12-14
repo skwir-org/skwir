@@ -5,11 +5,12 @@ use fontconfig_sys::{
     constants::*, statics::LIB_RESULT,
 };
 use gpui_wgpu::FontIndex;
-use parking_lot::Mutex;
+use parking_lot::{Condvar, Mutex, MutexGuard};
 use std::{
     collections::{HashMap, HashSet},
     ffi::{CStr, CString, OsStr, c_char},
     os::unix::ffi::OsStrExt as _,
+    panic::{self, AssertUnwindSafe},
     path::PathBuf,
     ptr,
     sync::{Arc, OnceLock},
@@ -20,12 +21,10 @@ use unicode_script::{Script, UnicodeScript as _};
 
 /// The text system, reading the system's fonts as fontconfig's index names
 /// them, as they are needed. Without fontconfig, or where its index lists
-/// no font, every font is read, as gpui did before: as it is made where its
-/// library does not open, else the first time a font is needed.
+/// no font, every font is read, as gpui did before, the first time one is
+/// needed. Its library is opened on the index's thread too: with the seven
+/// it needs, 4 to 7 ms warm, 26 to 41 ms with their files out of memory.
 pub(crate) fn text_system(system_font_fallback: &str) -> CosmicTextSystem {
-    if LIB_RESULT.is_err() {
-        return CosmicTextSystem::new(system_font_fallback);
-    }
     let index: Arc<dyn FontIndex> = match Made::spawn(Fontconfig::new, CosmicTextSystem::language())
     {
         Ok((made, _)) => Arc::new(made),
@@ -41,15 +40,15 @@ pub(crate) fn text_system(system_font_fallback: &str) -> CosmicTextSystem {
 }
 
 /// Fontconfig's index made on a thread of its own as the text system is
-/// made: loading its configuration (its files parsed, the caches of its
-/// folders of fonts read: 12 to 40 ms warm) is no longer the window's
-/// thread's, which goes on making the window meanwhile. The first question
-/// waits for the index (or makes it, asked before the thread began). The
-/// thread then ranks the fonts for the language the text system asks
-/// characters in, and again for one set meanwhile or later
-/// (`will_ask_in`): a question in that language waits for its ranking,
-/// under the index's lock, only while it is under way. A line is laid out
-/// once, with the fonts it is drawn in.
+/// made: opening its library and loading its configuration (its files
+/// parsed, the caches of its folders of fonts read: 12 to 40 ms warm) is no
+/// longer the window's thread's, which goes on making the window meanwhile.
+/// The first question waits for the index (or makes it, asked before the
+/// thread began). The thread then ranks the fonts for the language the text
+/// system asks characters in, and again for one set meanwhile or later
+/// (`will_ask_in`): a question in that language waits for its ranking while
+/// it is under way, one in another does not (`Fontconfig::rank`). A line is
+/// laid out once, with the fonts it is drawn in.
 struct Made {
     index: Arc<OnceLock<Option<Arc<Fontconfig>>>>,
     make: Arc<Mutex<Option<Make>>>,
@@ -171,17 +170,23 @@ impl FontIndex for Made {
 /// Fontconfig's index of the system's fonts, the one GTK's and Qt's
 /// applications ask: a font found without opening its file, from the
 /// caches fontconfig keeps for each folder of fonts. Its library is opened
-/// as gpui starts (`dlopen`), so gpui runs where it is not installed. Its
-/// configuration is fontconfig's of the process, loaded once by whichever
-/// part of the application asks first, and shared with the others.
+/// as the index is made (`dlopen`), so gpui runs where it is not installed.
+/// Its configuration is fontconfig's of the process, loaded once by
+/// whichever part of the application asks first, and shared with the
+/// others.
 pub(crate) struct Fontconfig {
     fc: &'static Fc,
     /// What was worked out for the languages characters were asked in,
-    /// under a lock of its own: listing the fonts (the families a settings
-    /// dialog offers, on a worker) takes none, so the window's thread,
-    /// which asks for characters as it lays a line out, never waits for a
-    /// listing. Before `config`: the sets sorted are freed first.
+    /// under a lock of its own, never held through a sort: listing the
+    /// fonts (the families a settings dialog offers, on a worker) takes
+    /// none, so the window's thread, which asks for characters as it lays
+    /// a line out, never waits for a listing, nor for fonts ranked for a
+    /// language it does not ask in. Before `config`: the sets sorted are
+    /// freed first.
     worked: Mutex<Worked>,
+    /// Told each time the fonts are ranked for a language, which a question
+    /// in that language waits for while they are ranked elsewhere.
+    sorted: Condvar,
     config: Configuration,
 }
 
@@ -209,8 +214,9 @@ impl Drop for Configuration {
 /// What was worked out of the configuration's fonts for the languages
 /// characters were asked in.
 struct Worked {
-    /// The fonts ranked for each language asked, sorted the first time.
-    ranked: HashMap<CString, Ranked>,
+    /// The fonts ranked for each language asked, sorted the first time;
+    /// `None` while they are sorted, with the lock let go of.
+    ranked: HashMap<CString, Option<Ranked>>,
     /// The scripts each language asked writes, as fontconfig's
     /// orthographies say; `None` for a language they do not know.
     writes: HashMap<CString, Option<HashSet<Script>>>,
@@ -223,7 +229,7 @@ unsafe impl Send for Worked {}
 impl Drop for Worked {
     fn drop(&mut self) {
         if let Ok(fc) = LIB_RESULT.as_ref() {
-            for ranked in self.ranked.values() {
+            for ranked in self.ranked.values().flatten() {
                 if !ranked.set.is_null() {
                     // SAFETY: a set fontconfig sorted, freed once, before the
                     // configuration its fonts are of.
@@ -294,6 +300,7 @@ impl Fontconfig {
                 ranked: HashMap::new(),
                 writes: HashMap::new(),
             }),
+            sorted: Condvar::new(),
             config,
         })
     }
@@ -304,7 +311,55 @@ impl Fontconfig {
         let Ok(language) = CString::new(language) else {
             return;
         };
-        self.worked.lock().ranked(self.fc, self.config.0, &language);
+        self.rank(&mut self.worked.lock(), &language);
+    }
+
+    /// The fonts ranked for `language`, in `worked` once this returns:
+    /// sorted the first time it is asked, with the lock let go of, so that
+    /// a question in another language goes on meanwhile; one in this
+    /// language waits for the sort under way, said in the log.
+    fn rank(&self, worked: &mut MutexGuard<'_, Worked>, language: &CStr) {
+        let mut waited = None;
+        loop {
+            match worked.ranked.get(language) {
+                Some(Some(_)) => break,
+                Some(None) => {
+                    waited.get_or_insert_with(Instant::now);
+                    self.sorted.wait(worked);
+                }
+                None => {
+                    worked.ranked.insert(language.to_owned(), None);
+                    let (fc, config) = (self.fc, self.config.0);
+                    let sorted = MutexGuard::unlocked(worked, || {
+                        panic::catch_unwind(AssertUnwindSafe(|| {
+                            // SAFETY: the index's configuration, which it
+                            // holds.
+                            unsafe { Worked::rank(fc, config, language) }
+                        }))
+                    });
+                    match sorted {
+                        Ok(ranked) => {
+                            worked.ranked.insert(language.to_owned(), Some(ranked));
+                            self.sorted.notify_all();
+                        }
+                        Err(panic) => {
+                            // Sorted again by the next question; those
+                            // waiting sort it themselves.
+                            worked.ranked.remove(language);
+                            self.sorted.notify_all();
+                            panic::resume_unwind(panic);
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+        if let Some(waited) = waited {
+            log::debug!(
+                "fontconfig's fonts for {language:?} waited for {:?}, ranked elsewhere",
+                waited.elapsed()
+            );
+        }
     }
 
     /// What `each` reads of every font fontconfig lists for `family` (every
@@ -352,17 +407,6 @@ impl Fontconfig {
 }
 
 impl Worked {
-    /// The fonts of `config` ranked for `language`, sorted the first time
-    /// it is asked.
-    fn ranked(&mut self, fc: &Fc, config: *mut FcConfig, language: &CStr) -> &Ranked {
-        if !self.ranked.contains_key(language) {
-            // SAFETY: the index's configuration, which it holds.
-            let ranked = unsafe { Self::rank(fc, config, language) };
-            self.ranked.insert(language.to_owned(), ranked);
-        }
-        &self.ranked[language]
-    }
-
     /// The fonts in a format fontdb reads, sorted for `language` as Pango
     /// sorts what it asks (`pango_fc_patterns_get_font_pattern`): the
     /// configuration's substitutions, the user's preferred families, the
@@ -498,9 +542,12 @@ impl FontIndex for Fontconfig {
         let mut named = HashSet::new();
         for &character in characters {
             let asked = worked.asked_in(fc, character, &language);
+            self.rank(&mut worked, asked);
             if let Some(file) = worked
-                .ranked(fc, self.config.0, asked)
-                .file_drawing(fc, character)
+                .ranked
+                .get(asked)
+                .and_then(Option::as_ref)
+                .and_then(|ranked| ranked.file_drawing(fc, character))
                 && named.insert(file.clone())
             {
                 files.push(file);
@@ -873,6 +920,55 @@ mod tests {
         }
         none.will_ask_in("el");
         assert!(!none.ahead.lock().ranking, "no thread for no index");
+    }
+
+    /// A question waits for the fonts ranked for its own language while
+    /// they are sorted elsewhere, never for another language's: the index's
+    /// lock is let go of through a sort.
+    #[test]
+    fn fontconfig_lists_while_another_language_is_ranked() {
+        let Some((index, fonts, cache)) = two_families() else {
+            return;
+        };
+        let index = Arc::new(index);
+        // Greek's fonts being sorted elsewhere.
+        index.worked.lock().ranked.insert(c"el".to_owned(), None);
+        let ask = |characters: &'static [char], language: &'static str| {
+            let index = index.clone();
+            let (answer, answered) = std::sync::mpsc::channel();
+            std::thread::spawn(move || answer.send(index.covering(characters, language)));
+            answered
+        };
+        let long = std::time::Duration::from_secs(10);
+
+        let covering = ask(&['\u{2500}'], "fr-FR")
+            .recv_timeout(long)
+            .expect("French's fonts, Greek's not waited for");
+        assert_eq!(covering.len(), 1, "{covering:?}");
+        assert!(covering[0].starts_with(fonts.join("lilex")), "{covering:?}");
+
+        let greek = ask(&['\u{3b1}'], "el");
+        assert!(
+            greek
+                .recv_timeout(std::time::Duration::from_millis(200))
+                .is_err(),
+            "waiting for Greek's fonts"
+        );
+        // The sort elsewhere ends.
+        // SAFETY: the index's configuration, which it holds.
+        let ranked = unsafe { Worked::rank(index.fc, index.config.0, c"el") };
+        index
+            .worked
+            .lock()
+            .ranked
+            .insert(c"el".to_owned(), Some(ranked));
+        index.sorted.notify_all();
+        greek
+            .recv_timeout(long)
+            .expect("Greek's fonts, once ranked");
+
+        drop(index);
+        std::fs::remove_dir_all(&cache).ok();
     }
 
     /// Two indexes of the system's fonts, as the window's and the

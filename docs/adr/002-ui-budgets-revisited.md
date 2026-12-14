@@ -207,9 +207,18 @@ release build on a loaded machine, 13 ms where it was quieter, before the
 first window. Since 2026-12-14 it is loaded on a thread of its own as the
 text system is made, and the fonts ranked there for the window's language
 (patch 0104): in eleven starts the window's thread first asked for it 20
-to 244 ms after the start and waited 7.5 ms at most, under 0.1 ms in nine.
-The first frame was not compared: the machine's load moved it more than
-this.
+to 244 ms after the start and waited for it 7.5 ms at most, under 0.1 ms
+in nine. Opening fontconfig's library is the thread's too: with the seven
+it needs, 4 to 7 ms warm, 26 to 41 ms with their files out of memory. The
+first frame was not compared: the machine's load moved it more than this.
+
+What is left on the window's thread: a script the window's languages are
+not written in (a folder's Thai names) has the fonts ranked for its
+language the first time a line holds it, 8 to 20 ms, once a language in a
+run (three for a folder of names in eight scripts). Ranked on a worker with
+the line laid out again, the name would be drawn twice (ADR-163). Whether
+the worker listing a folder ranks the languages of its names before the
+folder is shown, or it stays as it is, is the user's choice (2026-12-14).
 
 What Skwir draws itself reads the system's fonts the same way since
 (`skwir_platform::system_fonts`, the same day): a drawing's text in a
