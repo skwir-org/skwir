@@ -1170,6 +1170,102 @@ fn a_listing_follows_its_folder_when_it_moves_and_says_when_it_is_gone() {
 
     std::fs::remove_dir_all(&moved).unwrap();
     wait(&app, pane, |l| l.is_empty() && l.error().is_some());
+    // Said gone where it was, never followed first where its system keeps
+    // what a deletion left open (Windows' `\$Extend\$Deleted`).
+    assert_eq!(location(&app, pane), Some(Location::from_path(&moved)));
+}
+
+/// Where the pane shows.
+fn location(app: &skwir_core::App, pane: skwir_core::workspace::PaneId) -> Option<Location> {
+    app.workspace.read().pane(pane).unwrap().location().cloned()
+}
+
+/// A folder shown that moves into another folder (on Windows, its name
+/// told gone from the folder that held it, as a removal is) is followed
+/// there and watched there: what comes in it then is listed, its removal
+/// said where it went.
+#[test]
+fn a_folder_shown_moved_into_another_is_followed_and_watched_there() {
+    let tmp = home_tempdir();
+    let dir = tmp.path().join("it's here").join("shown");
+    let into = tmp.path().join("over there, été");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::create_dir(&into).unwrap();
+    std::fs::write(dir.join("f"), b"1").unwrap();
+    let app = app(tmp.path());
+    let pane = active(&app);
+    navigate(&app, &dir);
+
+    let moved = into.join("it’s moved");
+    std::fs::rename(&dir, &moved).unwrap();
+    if skwir_core::system::under_wine("a held folder's path once it is renamed") {
+        return;
+    }
+    wait_pane(&app, pane, |p| {
+        p.location() == Some(&Location::from_path(&moved))
+    });
+    std::fs::write(moved.join("new"), b"2").unwrap();
+    wait(&app, pane, |l| l.find_by_name("new".as_ref()).is_some());
+
+    std::fs::remove_dir_all(&moved).unwrap();
+    wait(&app, pane, |l| l.is_empty() && l.error().is_some());
+    assert_eq!(location(&app, pane), Some(Location::from_path(&moved)));
+}
+
+/// A folder shown moved twice at once is followed to where it went last,
+/// and watched there, however the two moves fall about its watch moving
+/// with it.
+#[test]
+fn a_folder_shown_moved_twice_at_once_is_followed_to_the_last() {
+    let tmp = home_tempdir();
+    let dir = tmp.path().join("first");
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(dir.join("f"), b"1").unwrap();
+    let app = app(tmp.path());
+    let pane = active(&app);
+    navigate(&app, &dir);
+
+    let (second, last) = (tmp.path().join("second"), tmp.path().join("last, ü"));
+    std::fs::rename(&dir, &second).unwrap();
+    std::fs::rename(&second, &last).unwrap();
+    if skwir_core::system::under_wine("a held folder's path once it is renamed") {
+        return;
+    }
+    wait_pane(&app, pane, |p| {
+        p.location() == Some(&Location::from_path(&last))
+    });
+    std::fs::write(last.join("new"), b"2").unwrap();
+    wait(&app, pane, |l| l.find_by_name("new".as_ref()).is_some());
+
+    std::fs::remove_dir_all(&last).unwrap();
+    wait(&app, pane, |l| l.is_empty() && l.error().is_some());
+    assert_eq!(location(&app, pane), Some(Location::from_path(&last)));
+}
+
+/// A Mac's watch of a folder tells a folder above it renamed too
+/// (`FSEvents`' root watch): the folder shown is followed where it went,
+/// and watched there. Linux's and Windows' watch nothing above the folder
+/// holding it (docs/invariants/views.md).
+#[cfg(target_os = "macos")]
+#[test]
+fn a_mac_follows_the_folder_shown_when_a_folder_above_it_moves() {
+    let tmp = home_tempdir();
+    let above = tmp.path().join("above");
+    let dir = above.join("it's shown");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("f"), b"1").unwrap();
+    let app = app(tmp.path());
+    let pane = active(&app);
+    navigate(&app, &dir);
+
+    let moved = tmp.path().join("above, moved");
+    std::fs::rename(&above, &moved).unwrap();
+    let now = moved.join("it's shown");
+    wait_pane(&app, pane, |p| {
+        p.location() == Some(&Location::from_path(&now))
+    });
+    std::fs::write(now.join("new"), b"2").unwrap();
+    wait(&app, pane, |l| l.find_by_name("new".as_ref()).is_some());
 }
 
 /// Wait until `done` holds of the pane, pumping it.

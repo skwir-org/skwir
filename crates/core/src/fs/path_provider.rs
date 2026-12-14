@@ -134,6 +134,28 @@ enum Folder {
     ByPath,
 }
 
+/// Where a folder listed is now, as far as its system tells
+/// (`Shared::found`).
+enum Found {
+    /// At this path, which names it.
+    At(PathBuf),
+    /// Removed, or moved where it is not followed.
+    Gone,
+    /// Not known now: the path its system gives it cannot be asked (its
+    /// server does not answer, a folder above it may not be looked in).
+    /// Nothing is said of it until it can. Never on Linux, whose path is
+    /// the kernel's own, asked nothing (`Shared::names_it`).
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
+    NotKnown,
+}
+
+/// How many times a folder found moved is watched again where it is found,
+/// moving again meanwhile, before it is said there
+/// (`Shared::watch_where_it_is`): a folder moved on and on is said where
+/// it was found last, watched nowhere.
+#[cfg(not(target_os = "linux"))]
+const FOLLOWED_AT_MOST: u32 = 4;
+
 /// The folder as one read finds it: the one held, or opened from its path
 /// for this read alone, counted among the folders held meanwhile.
 enum Opened {
@@ -1515,41 +1537,119 @@ impl Shared {
     /// folder holding it too, both left where it was; inotify's follows the
     /// folder itself.
     fn follow_self(self: &Arc<Self>) -> bool {
-        let held = match &*self.folder.read() {
-            Folder::Held(held) => Some(Arc::clone(held)),
-            Folder::ByPath => None,
-        };
-        let now = match held {
-            Some(held) => held.0.path_now(),
-            None => self.renamed_to(),
-        };
-        // A Mac says the last path a removed folder had (`F_GETPATH`), where
-        // Linux says " (deleted)" after it: a path that names nothing now,
-        // or another file, is none of this folder's (GitHub's runner,
-        // 2026-12-13: a folder moved, then removed, never said gone; and
-        // `is_unlinked`).
-        #[cfg(target_os = "macos")]
-        let now = now.filter(|now| super::stat::id_of(now) == Some(self.id));
-        let Some(now) = now else {
-            return false;
+        let now = match self.found() {
+            Found::At(now) => now,
+            Found::Gone => return false,
+            Found::NotKnown => return true,
         };
         let before = self.dir();
         let now = spelled_as(&before, now);
-        if now != before {
-            // Watched where it went before it is said there, so that nothing
-            // done to it there once said goes untold; what changed before
-            // the new watch began is read again.
-            #[cfg(not(target_os = "linux"))]
-            self.watch(&now);
-            self.dir.write().clone_from(&now);
-            #[cfg(not(target_os = "linux"))]
-            self.changed(watch::Changes {
-                rescan: true,
-                ..watch::Changes::default()
-            });
-            self.send(ListingEvent::Moved(now));
+        if now == before {
+            return true;
         }
+        #[cfg(not(target_os = "linux"))]
+        let Some(now) = self.watch_where_it_is(&before, now) else {
+            return false;
+        };
+        self.dir.write().clone_from(&now);
+        #[cfg(not(target_os = "linux"))]
+        self.changed(watch::Changes {
+            rescan: true,
+            ..watch::Changes::default()
+        });
+        self.send(ListingEvent::Moved(now));
         true
+    }
+
+    /// Watch the directory found moved to `now` there, before it is said
+    /// there, so that nothing done to it there once said goes untold (what
+    /// changed before the new watch began is read again): off Linux, where
+    /// a watch is of a path (a Mac's `FSEvents`, Windows' of the folder
+    /// holding it too). Moved again meanwhile, it is not where it was
+    /// watched (notify refuses a path that names nothing, and a watch of a
+    /// path it left tells nothing of it), so where it is is asked again
+    /// once watched, until it stays: watched where it is, or, the system
+    /// refusing (or the folder moving on and on), watched nowhere, never
+    /// left to a watch of where it was. Where it is then (spelled as
+    /// `before` was reached); `None` gone.
+    #[cfg(not(target_os = "linux"))]
+    fn watch_where_it_is(self: &Arc<Self>, before: &Path, mut now: PathBuf) -> Option<PathBuf> {
+        let mut rounds = 1;
+        loop {
+            let watched = self.watch(&now);
+            let again = match self.found() {
+                Found::At(again) => spelled_as(before, again),
+                Found::Gone => return None,
+                // Not known now: where it was found a moment ago.
+                Found::NotKnown => now.clone(),
+            };
+            if again == now {
+                if !watched {
+                    tracing::warn!("a folder that moved is not watched where it went");
+                    drop(self.watcher.lock().take());
+                }
+                return Some(now);
+            }
+            if rounds == FOLLOWED_AT_MOST {
+                tracing::warn!("a folder that moves on and on is watched nowhere");
+                drop(self.watcher.lock().take());
+                return Some(again);
+            }
+            now = again;
+            rounds += 1;
+        }
+    }
+
+    /// Where the directory is now, as its system says: a directory held,
+    /// by what holds it, removed first of all (`Dir::is_unlinked`: Windows
+    /// marks one deleted while held, then names it at a path of NTFS's own,
+    /// `\$Extend\$Deleted`, where a deletion with POSIX semantics moved it,
+    /// which is no place the folder went); one read by its path, in its
+    /// folder by its identity ([`Shared::renamed_to`]).
+    fn found(&self) -> Found {
+        let held = match &*self.folder.read() {
+            Folder::Held(held) => Arc::clone(held),
+            Folder::ByPath => return self.renamed_to().map_or(Found::Gone, Found::At),
+        };
+        if held.0.is_unlinked() {
+            return Found::Gone;
+        }
+        held.0
+            .path_now()
+            .map_or(Found::Gone, |now| self.names_it(now))
+    }
+
+    /// Whether `now`, the path the system gives the directory held, names
+    /// it. Linux's is the kernel's own, " (deleted)" after a removed one's
+    /// (`Dir::path_now` leaves that out). Elsewhere a path is asked whether
+    /// it names this folder (`stat::identity`): a Mac gives a removed
+    /// folder its last path (`F_GETPATH`; GitHub's runner, 2026-12-13: a
+    /// folder moved, then removed, never said gone). Only nothing there,
+    /// or another file, is the folder gone: a path that cannot be asked
+    /// now (a server not answering, a folder above it that may not be
+    /// looked in) says nothing of it.
+    // Linux asks nothing of it.
+    #[cfg_attr(target_os = "linux", allow(clippy::unused_self))]
+    fn names_it(&self, now: PathBuf) -> Found {
+        #[cfg(target_os = "linux")]
+        {
+            Found::At(now)
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            use std::io::ErrorKind;
+            match std::fs::symlink_metadata(&now) {
+                Ok(meta) => match super::stat::identity(&now, &meta) {
+                    Some(id) if id == self.id => Found::At(now),
+                    Some(_) => Found::Gone,
+                    None => Found::NotKnown,
+                },
+                Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+                    Found::Gone
+                }
+                Err(_) => Found::NotKnown,
+            }
+        }
     }
 
     /// Whether the directory was removed. inotify cannot say so while we
@@ -1559,7 +1659,8 @@ impl Shared {
     /// links still: there a folder whose last path (`F_GETPATH`) names
     /// another file now, or nothing, is removed too (GitHub's runner,
     /// 2026-12-13: a folder moved, then removed before its new watch began,
-    /// never said gone).
+    /// never said gone); one that cannot be asked now is not
+    /// ([`Shared::names_it`]).
     fn is_unlinked(&self, folder: &Opened) -> bool {
         match folder {
             #[cfg(target_os = "macos")]
@@ -1568,7 +1669,7 @@ impl Shared {
                     || held
                         .0
                         .path_now()
-                        .is_some_and(|now| super::stat::id_of(&now) != Some(self.id))
+                        .is_some_and(|now| matches!(self.names_it(now), Found::Gone))
             }
             #[cfg(not(target_os = "macos"))]
             Opened::Held(held) => held.0.is_unlinked(),
@@ -1720,16 +1821,24 @@ impl Shared {
     }
 
     /// Watch the folder at `dir`, in place of any watch before. The watcher
-    /// holds the listing weakly: closing it lets go of both.
-    fn watch(self: &Arc<Self>, dir: &Path) {
+    /// holds the listing weakly: closing it lets go of both. Whether it is
+    /// watched there: where the system refuses (`dir` names nothing now,
+    /// its watches are used up), the watch before is kept.
+    fn watch(self: &Arc<Self>, dir: &Path) -> bool {
         let weak = Arc::downgrade(self);
         match watch::watch(dir, Duration::from_millis(50), &self.ctx.cancel, move |c| {
             if let Some(s) = weak.upgrade() {
                 s.changed(c);
             }
         }) {
-            Ok(watcher) => *self.watcher.lock() = Some(watcher),
-            Err(error) => tracing::warn!("watch unavailable: {error}"),
+            Ok(watcher) => {
+                *self.watcher.lock() = Some(watcher);
+                true
+            }
+            Err(error) => {
+                tracing::warn!("watch unavailable: {error}");
+                false
+            }
         }
     }
 
