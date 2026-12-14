@@ -78,14 +78,17 @@ pub fn quote_paths(paths: &[PathBuf]) -> String {
 /// one form serves both: bare when safe; in double quotes, as Explorer's
 /// Copy as path writes it, which both read as written unless PowerShell
 /// would read a `$` or a backtick there (and it takes the typographic
-/// double quotes for double quotes too); else in PowerShell's single
-/// quotes, where nothing is read but a quote, doubled (its typographic
-/// single quotes too). A name that is no Unicode (a lone surrogate) is
+/// double quotes for double quotes too, its tokenizer's `IsDoubleQuote`:
+/// left, right and low); else in PowerShell's single quotes, where
+/// nothing is read but a quote, doubled (its typographic single quotes
+/// too, `IsSingleQuote`). A name that is no Unicode (a lone surrogate) is
 /// written with PowerShell's `` `u{…} `` escapes (PowerShell 6 and later),
-/// never lossily.
+/// never lossily. cmd reads a `%NAME%` in double quotes as its variable,
+/// where one by that name is set, as it reads Explorer's Copy as path:
+/// cmd has no quotes that keep it.
 fn quote_windows(path: &std::ffi::OsStr) -> String {
     const SINGLE: [char; 5] = ['\'', '\u{2018}', '\u{2019}', '\u{201A}', '\u{201B}'];
-    const DOUBLE: [char; 3] = ['"', '\u{201C}', '\u{201D}'];
+    const DOUBLE: [char; 4] = ['"', '\u{201C}', '\u{201D}', '\u{201E}'];
     let Some(text) = path.to_str() else {
         let units = os_path_wide(path);
         let mut out = String::from("\"");
@@ -869,11 +872,15 @@ mod tests {
             q("C:\\\u{201C}a\u{201D} \u{2019}b"),
             "'C:\\\u{201C}a\u{201D} \u{2019}\u{2019}b'"
         );
+        // German's opening quote ends PowerShell's double quotes too.
+        assert_eq!(q("C:\\a \u{201E}b.txt"), "'C:\\a \u{201E}b.txt'");
         #[cfg(windows)]
         {
             use std::os::windows::ffi::OsStringExt as _;
             let lone = std::ffi::OsString::from_wide(&[u16::from(b'a'), 0xD800, u16::from(b'$')]);
             assert_eq!(quote_windows(&lone), r#""a`u{D800}`$""#);
+            let low = std::ffi::OsString::from_wide(&[0xD800, 0x201E]);
+            assert_eq!(quote_windows(&low), "\"`u{D800}`\u{201E}\"");
         }
     }
 
