@@ -10,7 +10,8 @@ takes back is what it made; a staging folder's own entry under a name a
 placed file took goes with it; a note's record cut short left out).
 Amended 2026-12-12 (every question a plan asks of a path follows a link
 into a remote), and that day, the user's choice after review (Move to
-Trash follows the links of any path it is given).
+Trash follows the links of any path it is given). Amended 2026-12-14 (one
+rule for Move to Trash's plan and its steps' checks).
 
 ## Context
 
@@ -265,3 +266,25 @@ Trash follows the links of any path it is given).
   - Consequences: a trash of many hits reads each folder on the way to
     them once, on the worker; nothing more is read where the pane holds
     the folder open.
+
+- 2026-12-14, after review (11f90297), **one rule for the plan and its
+  checks.** The plan told an entry of a folder the pane holds open from
+  memory, and a file by the device its stat named, while the `Trash`
+  step's check answered by the path's text first: a file through a link
+  inside a remote that leads back onto this machine
+  (`~/Drive/home notes`) was a `Trash` step its own check refused.
+  - Decided: the plan and every check ask one rule
+    (`StepContext::keeps_no_trash_for`, `Met::holding_name`), whoever
+    names the entry: its folder named through `fs::reach::Met`, once a
+    plan, and on Linux the device its stat names, so a file reached
+    through such a link is this machine's and put in the trash. The pane's
+    held-open shortcut is gone. A mount point is no name its remote holds
+    (`Remote::keeps_no_trash_at`): it stays a `Trash` step, refused as a
+    mount point (eject it). What a Replace puts aside and what Undo does
+    with a copy made there ask the same rule.
+  - Consequences: this supersedes the 2026-12-12 entry's "from memory"
+    and "nothing more is read where the pane holds the folder open": a
+    folder the pane holds open is named like any other, its links on the
+    way read once a plan, on a worker. Off Linux, where the table names
+    no device, the text and the links on the way decide, plan and check
+    alike.
