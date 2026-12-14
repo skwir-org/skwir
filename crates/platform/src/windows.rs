@@ -691,6 +691,35 @@ pub fn console_program(_pid: u32) -> Option<bool> {
     None
 }
 
+/// The console host the process `pid` is attached to, by its process's
+/// number (`ProcessConsoleHostProcess`, by which Task Manager shows a
+/// console's host under its program): the same for every process of one
+/// console (a shell and what it runs in it, a pseudoconsole's too), its
+/// own for a program started without a window (a build server, a daemon),
+/// 0 for one attached to none. `None` where it cannot be read.
+pub fn console_host(pid: u32) -> Option<usize> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Wdk::System::Threading::{NtQueryInformationProcess, PROCESSINFOCLASS};
+    use windows_sys::Win32::System::Threading::PROCESS_QUERY_LIMITED_INFORMATION;
+    /// `ProcessConsoleHostProcess`, which the crate does not name.
+    const CONSOLE_HOST: PROCESSINFOCLASS = 49;
+    let process = open_process(pid, PROCESS_QUERY_LIMITED_INFORMATION)?;
+    let mut host: usize = 0;
+    let size = u32::try_from(size_of::<usize>()).ok()?;
+    // SAFETY: an open handle, and a number of the size given.
+    let status = unsafe {
+        NtQueryInformationProcess(
+            process.as_raw_handle(),
+            CONSOLE_HOST,
+            (&raw mut host).cast(),
+            size,
+            std::ptr::null_mut(),
+        )
+    };
+    // Its low bits are flags, not the number's.
+    (status >= 0).then_some(host & !3)
+}
+
 /// Hold the processes `pids` where they are, each of their threads
 /// suspended, or let them go on (`held` false): Windows has no `SIGSTOP`.
 /// A thread started meanwhile is not held.
@@ -1741,6 +1770,52 @@ mod tests {
         }
         assert!(programs.is_some(), "the shell put in a job");
         assert!(seen.1, "ping, a console's program the shell started, runs");
+    }
+
+    /// The console a program runs on is told by its host: one started on
+    /// the test's console has the test's, one started on a console of its
+    /// own (a build server, which no shell waits for) another, as a
+    /// terminal's shell asks of what it started (`Programs::console_runs`).
+    #[test]
+    fn a_program_on_a_console_of_its_own_is_told_apart() {
+        use std::os::windows::process::CommandExt as _;
+        /// `CREATE_NO_WINDOW`: a console of its own, shown nowhere.
+        const NO_WINDOW: u32 = 0x0800_0000;
+        let mine = console_host(std::process::id());
+        if mine.is_none_or(|host| host == 0)
+            && skwir_core::system::under_wine("a console's host (Wine names none)")
+        {
+            return;
+        }
+        let mine = mine.expect("the test's console host");
+        let start = |flags: u32| {
+            // A program of the test's own, started directly.
+            #[allow(clippy::disallowed_methods)]
+            let child = std::process::Command::new("ping")
+                .args(["-n", "30", "127.0.0.1"])
+                .creation_flags(flags)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .unwrap();
+            child
+        };
+        let mut apart = start(NO_WINDOW);
+        let theirs = console_host(apart.id());
+        let _ = apart.kill();
+        let _ = apart.wait();
+        let theirs = theirs.expect("a console's host, its own");
+        assert_ne!(theirs, 0, "a console of its own");
+        assert_ne!(theirs, mine, "not the test's console");
+        // On the test's console, where it has one.
+        if mine != 0 {
+            let mut on_it = start(0);
+            let theirs = console_host(on_it.id());
+            let _ = on_it.kill();
+            let _ = on_it.wait();
+            assert_eq!(theirs, Some(mine), "the test's console");
+        }
     }
 
     #[test]
