@@ -739,6 +739,9 @@ places_passphrase_refused = 密码短语未被接受
 places_password_unasked = 需要密码，但没有正在运行的程序来询问密码（polkit 身份验证代理）
 
 # draft
+places_pin_unanswered = 快速访问尚未响应：固定{ $name }后，它就会出现在书签中
+
+# draft
 places_root = 根目录
 
 # draft
@@ -752,6 +755,9 @@ places_udisks_unreached = 无法连接 udisks：{ $error }
 
 # draft
 places_unmount_not_yet = { $system } 暂不支持卸载卷
+
+# draft
+places_unpin_unanswered = 快速访问尚未响应：取消固定{ $name }后，它就会从书签中移除
 
 # draft
 portals_changed_since = 自 Skwir 写入后该文件已被修改，因此保持原样

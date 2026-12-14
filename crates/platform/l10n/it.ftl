@@ -745,6 +745,9 @@ places_passphrase_refused = La passphrase non è stata accettata
 places_password_unasked = serve una password, e nessun programma è in esecuzione per chiederla (un agente di autenticazione polkit)
 
 # draft
+places_pin_unanswered = Accesso rapido non ha ancora risposto: { $name } sarà tra i segnalibri appena lo avrà aggiunto
+
+# draft
 places_root = Radice
     .gender = feminine
     .definite = la Radice
@@ -763,6 +766,9 @@ places_udisks_unreached = impossibile raggiungere udisks: { $error }
 
 # draft
 places_unmount_not_yet = Lo smontaggio di un volume non è ancora disponibile su { $system }
+
+# draft
+places_unpin_unanswered = Accesso rapido non ha ancora risposto: { $name } lascerà i segnalibri appena lo avrà rimosso
 
 # draft
 portals_changed_since = il file è stato modificato dopo che Skwir lo ha scritto, e resta com’è

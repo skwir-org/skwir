@@ -745,6 +745,9 @@ places_passphrase_refused = A frase secreta não foi aceita
 places_password_unasked = é preciso uma senha, e nenhum programa está rodando para pedi-la (um agente de autenticação do polkit)
 
 # draft
+places_pin_unanswered = O Acesso rápido ainda não respondeu: { $name } fica nos marcadores assim que ele o fixar
+
+# draft
 places_root = Raiz
     .gender = feminine
     .definite = a Raiz
@@ -762,6 +765,9 @@ places_udisks_unreached = não foi possível falar com o udisks: { $error }
 
 # draft
 places_unmount_not_yet = Desmontar um volume ainda não está disponível em { $system }
+
+# draft
+places_unpin_unanswered = O Acesso rápido ainda não respondeu: { $name } sai dos marcadores assim que ele o desafixar
 
 # draft
 portals_changed_since = o arquivo mudou desde que o Skwir o gravou, e fica como está
