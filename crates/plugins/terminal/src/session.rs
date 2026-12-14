@@ -216,12 +216,13 @@ impl EventListener for Listener {
 
 /// The shell's side of the pseudo-terminal, as the engine's event loop
 /// reads it: what the shell writes is read for its line editor's marks
-/// (`prompt::Scan`) as it passes, just before the engine parses it, so
-/// none is missed between two looks.
+/// (`prompt::Scan`) and where it says it is as it passes, just before the
+/// engine parses it, so none is missed between two looks.
 struct Watched {
     pty: tty::Pty,
     scan: prompt::Scan,
     seen: Arc<Mutex<prompt::Seen>>,
+    told: Arc<prompt::Told>,
     front: Arc<Front>,
 }
 
@@ -229,8 +230,9 @@ impl std::io::Read for Watched {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         let read = self.pty.reader().read(buf)?;
         let front = &self.front;
-        self.scan
-            .feed(&buf[..read], &self.seen, || front.shell_has_terminal());
+        self.scan.feed(&buf[..read], &self.seen, &self.told, || {
+            front.shell_has_terminal()
+        });
         Ok(read)
     }
 }
@@ -421,30 +423,102 @@ fn shell_of(set: Option<&str>, dir: &Path) -> std::io::Result<(String, PathBuf)>
 ///   holds.
 ///
 /// A path that is no text (a folder of `PATH`'s) is given as the name,
-/// which the start looks for as `find_program` did.
+/// which the start looks for as `find_program` did. `args` follow the
+/// shell's name ([`start_args`]): given any, the shell is started here
+/// whether or not it was set.
 #[cfg(unix)]
-fn shell_command(set: Option<&str>, program: &str, found: &Path) -> Option<tty::Shell> {
+fn shell_command(
+    set: Option<&str>,
+    program: &str,
+    found: &Path,
+    args: &[String],
+) -> Option<tty::Shell> {
     let found = found.to_str().unwrap_or(program).to_owned();
     let own = skwir_platform::process::own_variables();
     if own.is_empty() {
-        return set.map(|_| tty::Shell::new(found, Vec::new()));
+        return (set.is_some() || !args.is_empty()).then(|| tty::Shell::new(found, args.to_vec()));
     }
-    // `$0`, the shell's path, is what runs; the rest, the names unset.
-    let mut args = vec![
-        "-c".to_owned(),
-        "unset -v \"$@\"; exec \"$0\"".to_owned(),
-        found,
-    ];
+    // `$0`, the shell's path, is what runs, with `args`, each one word
+    // quoted (none holds a quote: `start_args`); the rest, the names
+    // unset.
+    let mut exec = "unset -v \"$@\"; exec \"$0\"".to_owned();
+    for arg in args {
+        debug_assert!(!arg.contains('\''), "{arg}");
+        exec.push_str(" '");
+        exec.push_str(arg);
+        exec.push('\'');
+    }
+    let mut args = vec!["-c".to_owned(), exec, found];
     args.extend(own.iter().map(|name| (*name).to_owned()));
     Some(tty::Shell::new("/bin/sh".to_owned(), args))
 }
 
-/// What starts the shell: `set`, the setting's, else the crate's own
-/// choice. Skwir sets no variable for itself here (ADR-002's filter reads
-/// Linux's sysfs), so none is left out.
+/// What starts the shell: `program` ([`program_named`]) with `args`
+/// ([`start_args`]). Skwir sets no variable for itself here (ADR-002's
+/// filter reads Linux's sysfs), so none is left out.
 #[cfg(not(unix))]
-fn shell_command(set: Option<&str>) -> Option<tty::Shell> {
-    set.map(|program| tty::Shell::new(program.to_owned(), Vec::new()))
+fn shell_command(program: &str, args: Vec<String>) -> tty::Shell {
+    tty::Shell::new(program.to_owned(), args)
+}
+
+/// The prompt Skwir gives PowerShell as it starts it: the user's own,
+/// as their profile left it, with where the shell is said before it
+/// (`OSC 9;9`, as Windows Terminal reads it), the location in the file
+/// system alone (a registry key's is no folder). PowerShell keeps its
+/// location apart from its process's folder on every system, so that
+/// folder, which Skwir reads for every other shell, never moves. The
+/// user's prompt runs first, so what it reads of the last command (`$?`,
+/// `$LASTEXITCODE`) is the command's.
+const POWERSHELL_PROMPT: &str = r#"$global:SkwirPrompt = $function:prompt
+if (-not $global:SkwirPrompt) { $global:SkwirPrompt = { 'PS> ' } }
+function global:prompt {
+    $shown = & $global:SkwirPrompt
+    $here = $ExecutionContext.SessionState.Path.CurrentLocation
+    if ($here.Provider.Name -ne 'FileSystem') { return $shown }
+    "$([char]27)]9;9;`"$($here.ProviderPath)`"$([char]27)\" + $shown
+}
+"#;
+
+/// What the shell is started with beside its name: nothing, but for
+/// PowerShell (`family`), the prompt that says where it is
+/// ([`POWERSHELL_PROMPT`]), run once its profile has been (`-NoExit
+/// -EncodedCommand`, which no shell quoting touches); first, as a login
+/// shell (`login`: a Mac's start of the user's own shell, which the crate
+/// would have made a login's, `-Login`).
+fn start_args(family: Option<follow::Family>, login: bool) -> Vec<String> {
+    if family != Some(follow::Family::PowerShell) {
+        return Vec::new();
+    }
+    let mut args = Vec::new();
+    if login {
+        args.push("-Login".to_owned());
+    }
+    args.push("-NoExit".to_owned());
+    args.push("-EncodedCommand".to_owned());
+    args.push(encoded_command(POWERSHELL_PROMPT));
+    args
+}
+
+/// `script` as PowerShell's `-EncodedCommand` takes it: its UTF-16 code
+/// units, little-endian, in Base64.
+fn encoded_command(script: &str) -> String {
+    const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let bytes: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let at = |i: usize| u32::from(chunk.get(i).copied().unwrap_or(0));
+        let group = (at(0) << 16) | (at(1) << 8) | at(2);
+        for digit in 0..4 {
+            if digit <= chunk.len() {
+                out.push(char::from(
+                    DIGITS[(group >> (18 - 6 * digit)) as usize & 63],
+                ));
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
 }
 
 /// The shell started off Unix: the setting's, else the one
@@ -496,14 +570,18 @@ pub(crate) fn open(
     #[cfg(unix)]
     let (program, command) = {
         let (program, found) = shell_of(options.program.as_deref(), &spawn.dir)?;
-        let command = shell_command(options.program.as_deref(), &program, &found);
+        // The crate's own start of the user's shell is a login's on a Mac.
+        let login = cfg!(target_os = "macos") && options.program.is_none();
+        let args = start_args(follow::family(&program), login);
+        let command = shell_command(options.program.as_deref(), &program, &found, &args);
         (Some(program), command)
     };
     #[cfg(not(unix))]
     let (program, command) = {
         let program = program_named(options.program.as_deref());
-        let command = shell_command(Some(&program));
-        (Some(program), command)
+        let args = start_args(follow::family(&program), false);
+        let command = shell_command(&program, args);
+        (Some(program), Some(command))
     };
     let pty = tty::new(
         &tty::Options {
@@ -534,6 +612,7 @@ pub(crate) fn open(
         .and_then(|program| Path::new(program).file_name())
         .map(|name| name.to_string_lossy().into_owned());
     let seen = Arc::new(Mutex::new(prompt::Seen::default()));
+    let told = Arc::new(prompt::Told::default());
     let front = Arc::new(Front {
         controller,
         #[cfg(unix)]
@@ -543,6 +622,7 @@ pub(crate) fn open(
         pty,
         scan: prompt::Scan::default(),
         seen: Arc::clone(&seen),
+        told: Arc::clone(&told),
         front: Arc::clone(&front),
     };
     let event_loop = EventLoop::new(
@@ -574,6 +654,7 @@ pub(crate) fn open(
             Editor::Marks
         }),
         seen,
+        told,
         keyed: Instant::now(),
         stirred: Instant::now(),
         recheck: None,
@@ -635,6 +716,8 @@ struct Worker {
     line: prompt::Line,
     /// The marks the shell's line editor wrote, as `Watched` read them.
     seen: Arc<Mutex<prompt::Seen>>,
+    /// Where the shell last said it is, as `Watched` read it.
+    told: Arc<prompt::Told>,
     /// When bytes were last sent for the user: keys, text, a paste.
     keyed: Instant,
     /// When the terminal last moved: output, or bytes sent to it.
@@ -825,9 +908,16 @@ impl Worker {
         }
     }
 
-    /// Where the shell is now, as the system says
-    /// (`process::working_dir`).
+    /// Where the shell is now: as PowerShell last said it, once it has
+    /// (`prompt::Told`: its location is not its process's folder), else
+    /// as the system says (`process::working_dir`), where every other
+    /// shell's `cd` moves it.
     fn shell_dir(&self) -> Option<PathBuf> {
+        if self.family == Some(follow::Family::PowerShell)
+            && let Some(told) = self.told.lock().clone()
+        {
+            return Some(told);
+        }
         skwir_platform::process::working_dir(self.pid)
     }
 
@@ -1102,7 +1192,8 @@ mod tests {
     /// With nothing Skwir set for itself, the setting's shell starts at the
     /// path it was found at, a Mac's Homebrew's beyond `PATH` included;
     /// with no setting, the crate's own start runs (`$SHELL`, else the
-    /// user database's shell, a directory's users' too).
+    /// user database's shell, a directory's users' too), but for a shell
+    /// given arguments (PowerShell's prompt), started here.
     #[cfg(unix)]
     #[test]
     fn the_shell_found_is_the_one_started() {
@@ -1110,12 +1201,69 @@ mod tests {
         use std::path::Path;
         assert!(skwir_platform::process::own_variables().is_empty());
         assert_eq!(
-            super::shell_command(Some("fish"), "fish", Path::new("/opt/homebrew/bin/fish")),
+            super::shell_command(
+                Some("fish"),
+                "fish",
+                Path::new("/opt/homebrew/bin/fish"),
+                &[]
+            ),
             Some(Shell::new("/opt/homebrew/bin/fish".to_owned(), Vec::new()))
         );
         assert_eq!(
-            super::shell_command(None, "/bin/sh", Path::new("/bin/sh")),
+            super::shell_command(None, "/bin/sh", Path::new("/bin/sh"), &[]),
             None
         );
+        let args = super::start_args(crate::follow::family("pwsh"), true);
+        assert_eq!(
+            super::shell_command(None, "pwsh", Path::new("/usr/bin/pwsh"), &args),
+            Some(Shell::new("/usr/bin/pwsh".to_owned(), args))
+        );
+    }
+
+    /// PowerShell alone is started with the prompt that says where it is,
+    /// run once its profile has, a login's first where asked; its command
+    /// is the prompt, encoded as PowerShell decodes `-EncodedCommand`.
+    #[test]
+    fn powershell_is_given_the_prompt_that_says_where_it_is() {
+        use crate::follow::{Family, family};
+        for shell in ["bash", "fish", "cmd", "nu"] {
+            assert!(super::start_args(family(shell), true).is_empty(), "{shell}");
+        }
+        let args = super::start_args(Some(Family::PowerShell), false);
+        assert_eq!(args[..2], ["-NoExit", "-EncodedCommand"]);
+        assert_eq!(
+            super::start_args(Some(Family::PowerShell), true)[..2],
+            ["-Login", "-NoExit"]
+        );
+        // As `[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes(…))`
+        // makes them: one, two and three bytes left over.
+        assert_eq!(super::encoded_command("a"), "YQA=");
+        assert_eq!(super::encoded_command("ab"), "YQBiAA==");
+        assert_eq!(super::encoded_command("abc"), "YQBiAGMA");
+        assert_eq!(super::encoded_command("é😀"), "6QA92ADe");
+        let decoded = decode_utf16_base64(&args[2]);
+        assert_eq!(decoded, super::POWERSHELL_PROMPT);
+        assert!(decoded.contains("]9;9;"), "{decoded}");
+    }
+
+    /// What PowerShell decodes from `-EncodedCommand`.
+    fn decode_utf16_base64(text: &str) -> String {
+        const DIGITS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut bits = 0u32;
+        let mut held = 0;
+        let mut bytes = Vec::new();
+        for c in text.chars().filter(|&c| c != '=') {
+            bits = (bits << 6) | u32::try_from(DIGITS.find(c).unwrap()).unwrap();
+            held += 6;
+            if held >= 8 {
+                held -= 8;
+                bytes.push(u8::try_from((bits >> held) & 0xff).unwrap());
+            }
+        }
+        let units: Vec<u16> = bytes
+            .chunks(2)
+            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+            .collect();
+        String::from_utf16(&units).unwrap()
     }
 }

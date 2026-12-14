@@ -3,9 +3,24 @@
 //! (`Line`), and how the shell's line editor shows that it reads and that
 //! it took a line (`Editor`), learned from the shell itself: the marks it
 //! writes, read from its output as it passes to the engine (`Scan`), else
-//! the terminal's mode.
+//! the terminal's mode. Where the shell says it is (`OSC 9;9`, the prompt
+//! Skwir gives PowerShell) is read there too (`Told`).
+
+use std::path::{Path, PathBuf};
 
 use parking_lot::Mutex;
+
+/// Where the shell last said it is, while it had the terminal (`OSC 9;9`,
+/// as Windows Terminal reads it: `ConEmu`'s, the path in double quotes or
+/// bare). PowerShell keeps its location apart from its process's folder,
+/// on every system: the prompt Skwir gives it as it starts says it
+/// (`session::start_args`).
+pub type Told = Mutex<Option<PathBuf>>;
+
+/// The longest location an `OSC 9;9` is read for, in bytes: a Windows
+/// path of 32,767 characters, each up to three bytes, and its quotes.
+/// Longer, it is not one.
+const TOLD_MAX: usize = 3 * 32_767 + 2;
 
 /// The marks a shell's line editor wrote, as last read from its output.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -55,6 +70,8 @@ enum Mark {
     Done,
     /// The terminal reset whole (`RIS`, `ESC c`): bracketed paste off.
     Reset,
+    /// Where the shell is (`OSC 9;9`): `Scan::told` holds it.
+    Told,
 }
 
 impl Seen {
@@ -97,6 +114,8 @@ impl Seen {
                 self.running = false;
                 self.prompt = false;
             }
+            // Not a mark of the line editor's (`Scan::feed`).
+            Mark::Told => {}
         }
     }
 }
@@ -119,6 +138,10 @@ pub struct Scan {
     /// The OSC's first bytes: enough for `133;A`.
     osc: [u8; 5],
     len: usize,
+    /// What an `OSC 9;9` says, past its `9;9;`, as it is read.
+    told: Vec<u8>,
+    /// It said more than `TOLD_MAX`: no location.
+    overlong: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -140,7 +163,16 @@ impl Scan {
     /// mark is read. A mark is read just after it was written, so a
     /// program's is taken for the shell's only where the program lost
     /// the terminal in between: one that ends just after writing it.
-    pub fn feed(&mut self, bytes: &[u8], seen: &Mutex<Seen>, front: impl Fn() -> bool) {
+    /// Where the shell says it is goes to `told`, only while it has the
+    /// terminal: a program's (a PowerShell over `ssh`) is another
+    /// machine's, or another shell's.
+    pub fn feed(
+        &mut self,
+        bytes: &[u8],
+        seen: &Mutex<Seen>,
+        told: &Told,
+        front: impl Fn() -> bool,
+    ) {
         let mut at = 0;
         while at < bytes.len() {
             if self.state == Scanning::Text {
@@ -149,9 +181,19 @@ impl Scan {
                     None => return,
                 }
             }
-            if let Some(mark) = self.step(bytes[at]) {
-                let front = front();
-                seen.lock().apply(mark, front);
+            match self.step(bytes[at]) {
+                Some(Mark::Told) => {
+                    if let Some(dir) = told_dir(&self.told)
+                        && front()
+                    {
+                        *told.lock() = Some(dir);
+                    }
+                }
+                Some(mark) => {
+                    let front = front();
+                    seen.lock().apply(mark, front);
+                }
+                None => {}
             }
             at += 1;
         }
@@ -170,6 +212,8 @@ impl Scan {
                     b'[' => Scanning::Csi,
                     b']' => {
                         self.len = 0;
+                        self.told.clear();
+                        self.overlong = false;
                         Scanning::Osc
                     }
                     ESC => Scanning::Escape,
@@ -239,6 +283,13 @@ impl Scan {
                     None
                 }
                 _ => {
+                    if self.tells() {
+                        if self.told.len() < TOLD_MAX {
+                            self.told.push(byte);
+                        } else {
+                            self.overlong = true;
+                        }
+                    }
                     if let Some(slot) = self.osc.get_mut(self.len) {
                         *slot = byte;
                         self.len += 1;
@@ -258,7 +309,15 @@ impl Scan {
         }
     }
 
+    /// The OSC read is an `OSC 9;9`, where the shell is.
+    fn tells(&self) -> bool {
+        self.len >= 4 && self.osc[..4] == *b"9;9;"
+    }
+
     fn osc_mark(&self) -> Option<Mark> {
+        if self.tells() {
+            return (!self.overlong).then_some(Mark::Told);
+        }
         if self.len < self.osc.len() {
             return None;
         }
@@ -272,6 +331,21 @@ impl Scan {
             _ => None,
         }
     }
+}
+
+/// The folder an `OSC 9;9` names: a path in double quotes (Windows
+/// Terminal's form, which Skwir's prompt for PowerShell writes) or bare
+/// (`ConEmu`'s), absolute on this system. `None` for anything else: a quote
+/// not closed is a path cut short by a control character in its name,
+/// which ends the OSC.
+fn told_dir(told: &[u8]) -> Option<PathBuf> {
+    let told = std::str::from_utf8(told).ok()?;
+    let path = match told.strip_prefix('"') {
+        Some(quoted) => quoted.strip_suffix('"')?,
+        None => told,
+    };
+    let path = Path::new(path);
+    path.is_absolute().then(|| path.to_path_buf())
 }
 
 /// How the shell's line editor shows that it reads a line and that it
@@ -567,9 +641,66 @@ mod tests {
         let seen = Mutex::new(Seen::default());
         let mut scan = Scan::default();
         for part in text.chunks(piece) {
-            scan.feed(part, &seen, || true);
+            scan.feed(part, &seen, &Told::default(), || true);
         }
         *seen.lock()
+    }
+
+    /// Where `text`, the shell's output, says the shell is, read in pieces
+    /// of `piece` bytes, the shell having the terminal (`front`) or not.
+    fn told(text: &[u8], piece: usize, front: bool) -> Option<PathBuf> {
+        let told = Told::default();
+        let mut scan = Scan::default();
+        for part in text.chunks(piece) {
+            scan.feed(part, &Mutex::default(), &told, || front);
+        }
+        told.into_inner()
+    }
+
+    /// Where the shell says it is (`OSC 9;9`, as the prompt Skwir gives
+    /// PowerShell writes it) is read in any pieces, ended either way, the
+    /// last said winning; a program's (the shell without the terminal),
+    /// one cut short and one not absolute are not.
+    #[test]
+    fn where_the_shell_says_it_is_is_read_while_it_has_the_terminal() {
+        #[cfg(windows)]
+        let (dir, other) = ("C:\\Users\\it's \u{e9}", "\\\\server\\share\\x");
+        #[cfg(not(windows))]
+        let (dir, other) = ("/home/it's \u{e9}", "/srv/x");
+        let prompt =
+            format!("\x1b]9;9;\"{other}\"\x07PS> ls\r\nfile\r\n\x1b]9;9;\"{dir}\"\x1b\\PS {dir}> ");
+        for piece in [1, 2, 5, prompt.len()] {
+            assert_eq!(
+                told(prompt.as_bytes(), piece, true).as_deref(),
+                Some(Path::new(dir)),
+                "{piece}"
+            );
+        }
+        assert_eq!(told(prompt.as_bytes(), 3, false), None, "a program's");
+        // Bare, as ConEmu writes it.
+        let bare = format!("\x1b]9;9;{other}\x07");
+        assert_eq!(
+            told(bare.as_bytes(), 4, true).as_deref(),
+            Some(Path::new(other))
+        );
+        // A name holding a BEL ends the OSC inside its quotes.
+        let cut = format!("\x1b]9;9;\"{other}\x07y\"\x07");
+        assert_eq!(told(cut.as_bytes(), 1, true), None);
+        for refused in [
+            "\x1b]9;9;\"relative\"\x07",
+            "\x1b]9;9;\x07",
+            "\x1b]9;1;5\x07",
+        ] {
+            assert_eq!(told(refused.as_bytes(), 1, true), None, "{refused:?}");
+        }
+        let long = format!("\x1b]9;9;/{}\x07", "a".repeat(TOLD_MAX));
+        assert_eq!(told(long.as_bytes(), 4096, true), None, "too long");
+        // The marks beside are read as before.
+        let seen = read(
+            format!("\x1b]9;9;\"{dir}\"\x07\x1b]133;A\x07").as_bytes(),
+            1,
+        );
+        assert!(seen.prompt);
     }
 
     #[test]

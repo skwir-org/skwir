@@ -14,8 +14,13 @@
 //! Terminal to pane: after the shell's output, the plugin reads the shell's
 //! working directory from the system (`process::working_dir`: Linux's
 //! `/proc/<pid>/cwd`, a Mac's `proc_pidinfo`, the shell's own memory on
-//! Windows; no shell integration to install, any shell works). A change the plugin did not
-//! type is the user's, and `Screen::moved` advances for the pane to follow.
+//! Windows; no shell integration to install: bash, zsh, fish, sh and
+//! `cmd` move it with their `cd`). PowerShell keeps its location apart
+//! from that folder on every system: the prompt Skwir gives it as it
+//! starts it says where it is at each prompt (`OSC 9;9`, as Windows
+//! Terminal reads it; `prompt::Told`), believed once said. A change the
+//! plugin did not type is the user's, and `Screen::moved` advances for
+//! the pane to follow.
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};

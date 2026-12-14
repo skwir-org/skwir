@@ -2,8 +2,9 @@
 //! what is typed runs, the shell and the pane keep to the same folder, the
 //! shell follows only at an empty prompt (a line typed runs where it was
 //! typed, then the shell follows), and disabling the plugin hangs up on
-//! the shell. A POSIX shell, and bash, zsh, fish and dash where the
-//! machine has them: Unix's (the Windows terminal is step H, ADR-035).
+//! the shell. A POSIX shell, and bash, zsh, fish, dash and PowerShell
+//! where the machine has them: Unix's (the Windows terminal is step H,
+//! ADR-035).
 #![cfg(unix)]
 
 use std::path::{Path, PathBuf};
@@ -514,7 +515,8 @@ fn bash() -> Option<PathBuf> {
 
 /// The panel's shell as the user's would start, with none of the machine's
 /// or the user's startup files but those the test writes: a script named
-/// `name` in `dir`, which starts `real` with `vars` set and `args`.
+/// `name` in `dir`, which starts `real` with `vars` set and `args`, then
+/// what the plugin starts the script with (PowerShell's prompt).
 fn wrapped(dir: &Path, name: &str, real: &Path, vars: &[(&str, String)], args: &[&str]) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let quoted = |word: &str| format!("'{}'", word.replace('\'', r"'\''"));
@@ -525,6 +527,7 @@ fn wrapped(dir: &Path, name: &str, real: &Path, vars: &[(&str, String)], args: &
     );
     words.push(quoted(real.to_str().expect("a shell's path is text")));
     words.extend(args.iter().map(|arg| quoted(arg)));
+    words.push("\"$@\"".to_owned());
     std::fs::create_dir_all(dir).unwrap();
     let script = dir.join(name);
     std::fs::write(&script, format!("#!/bin/sh\n{}\n", words.join(" "))).unwrap();
@@ -1225,6 +1228,80 @@ fn fish_follows_only_at_an_empty_prompt() {
     let tmp = home_tempdir();
     let root = skwir_core::os_path::canonical(tmp.path()).unwrap();
     lines_typed_with_alt_enter_run_where_they_were_typed(&root, &wrapped_fish(&root, &fish));
+}
+
+/// PowerShell with `$ ` for a prompt, set by its profile as a user's
+/// would be, and none of the machine's or the user's files: the prompt
+/// Skwir gives it wraps that one.
+fn wrapped_pwsh(root: &Path, pwsh: &Path) -> PathBuf {
+    let dir = root.join("shell");
+    let profile = dir.join("config").join("powershell");
+    std::fs::create_dir_all(&profile).unwrap();
+    std::fs::write(
+        profile.join("Microsoft.PowerShell_profile.ps1"),
+        "function prompt { '$ ' }\n",
+    )
+    .unwrap();
+    let vars = [
+        ("XDG_CONFIG_HOME", dir.join("config").display().to_string()),
+        ("XDG_DATA_HOME", dir.join("data").display().to_string()),
+        ("XDG_CACHE_HOME", dir.join("cache").display().to_string()),
+        ("POWERSHELL_TELEMETRY_OPTOUT", "1".to_owned()),
+        ("POWERSHELL_UPDATECHECK", "Off".to_owned()),
+    ];
+    wrapped(&dir, "pwsh", pwsh, &vars, &["-NoLogo"])
+}
+
+/// PowerShell keeps its location apart from its process's folder, on
+/// Linux too: the prompt Skwir gives it says where it is, and the shell
+/// and the pane follow each other as with every other shell.
+#[test]
+fn powershell_and_the_pane_follow_each_other() {
+    let Some(pwsh) = installed("pwsh", "exit 0", &[]) else {
+        return;
+    };
+    let tmp = home_tempdir();
+    let root = skwir_core::os_path::canonical(tmp.path()).unwrap();
+    let first = root.join("it's a dir");
+    let second = root.join("an \u{2019}other");
+    std::fs::create_dir_all(&first).unwrap();
+    std::fs::create_dir_all(&second).unwrap();
+    let program = wrapped_pwsh(&root, &pwsh);
+    let (app, _plugin) = app_running(&root, program.to_str().unwrap());
+    let shell = Shell::open(&app, &first);
+
+    shell.type_line("Write-Output ('hel' + 'lo')");
+    shell.until("the command's output", |s| has_line(s, "hello"));
+
+    // The pane goes elsewhere: the shell follows, which it says at its
+    // next prompt, and that is not the user moving.
+    shell.session.send(Input::Follow(second.clone()));
+    shell.until("the shell following the pane", |s| {
+        s.cwd.as_deref() == Some(second.as_path())
+    });
+    shell.type_line("Write-Output done-following");
+    let screen = shell.until("the shell in the pane's folder", |s| {
+        s.cwd.as_deref() == Some(second.as_path()) && has_line(s, "done-following")
+    });
+    assert_eq!(
+        screen.moved, 0,
+        "the plugin's own Set-Location is not the user's"
+    );
+
+    // The user's `Set-Location`: the pane is told once.
+    shell.type_line("Set-Location ..");
+    let screen = shell.until("the user's Set-Location seen", |s| {
+        s.cwd.as_deref() == Some(root.as_path())
+    });
+    assert_eq!(screen.moved, 1);
+    assert_eq!(
+        text(&screen)
+            .matches(" Set-Location -LiteralPath '")
+            .count(),
+        1,
+        "one Set-Location was typed for the user"
+    );
+    drop(app);
 }
 
 /// The screen settled with the shell in `dir`, the line typed `line`, and
