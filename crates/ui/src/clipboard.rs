@@ -65,8 +65,9 @@ impl Held {
 /// named them, from the read until the run that pastes them answers, then,
 /// where that run made a plan taking them from where they were, with that
 /// plan until it is applied (`PastedCuts` then). The window's own: what no
-/// plan came of, or what was never applied (a question dismissed), goes
-/// with the next paste or with the window, never kept by the program.
+/// plan came of goes as the run answers, and a plan never applied (a
+/// question dismissed) with the next paste's answer, whatever it is, or
+/// with the window; never kept by the program.
 #[derive(Debug, Default)]
 pub(crate) struct Pasting {
     asked: Option<Vec<PathBuf>>,
@@ -74,18 +75,18 @@ pub(crate) struct Pasting {
 }
 
 impl Pasting {
-    /// The run with `args` answered, with `plan` where it made one: what
-    /// was asked is let go where it pasted the clipboard, kept with the plan
-    /// where that takes the files from where they were (`takes_away`).
+    /// The run with `args` answered, with `plan` where it made one: where
+    /// it pasted the clipboard, what was asked is let go, kept with the plan
+    /// where that takes the files from where they were (`takes_away`), and
+    /// what an earlier paste made goes, its plan never applied.
     fn ran(&mut self, args: &serde_json::Value, plan: Option<&Plan>) {
         if args.get(ClipboardArg::FIELD).is_none() {
             return;
         }
-        if let Some(paths) = self.asked.take()
-            && let Some(plan) = plan.filter(|plan| takes_away(plan, &paths))
-        {
-            self.made = Some((plan.id, paths));
-        }
+        self.made = (self.asked.take())
+            .zip(plan)
+            .filter(|(paths, plan)| takes_away(plan, paths))
+            .map(|(paths, plan)| (plan.id, paths));
     }
 
     /// `plan` is applied: the cut it pastes, where it is the one made here.
@@ -559,15 +560,20 @@ mod tests {
 
         // What a paste read is let go whatever it answers: no plan (an
         // error, nothing to do), a plan never applied (a question
-        // dismissed: the next paste's, or the window's going, takes it).
+        // dismissed: the next paste's answer, whatever it is, or the
+        // window's going, takes it).
         pasting.asked = Some(named.clone());
         pasting.ran(&cut, None);
         assert!(pasting.asked.is_none() && pasting.made.is_none());
-        pasting.asked = Some(named);
-        pasting.ran(&cut, Some(&moves()));
-        pasting.asked = Some(vec![PathBuf::from("/data/other")]);
-        pasting.ran(&cut, None);
-        assert!(pasting.asked.is_none());
+        for next in [None, Some(PathBuf::from("/data/other"))] {
+            pasting.asked = Some(named.clone());
+            pasting.ran(&cut, Some(&moves()));
+            assert!(pasting.made.is_some(), "kept for its question");
+            pasting.asked = next.map(|path| vec![path]);
+            pasting.ran(&cut, None);
+            assert!(pasting.asked.is_none());
+            assert!(pasting.made.is_none(), "the next paste's answer let it go");
+        }
     }
 
     /// A cut pasted where its files stay (a tag given them, a link made)
