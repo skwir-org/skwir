@@ -1206,7 +1206,13 @@ pub fn home() -> Option<PathBuf> {
 /// share that stopped answering, ADR-077). On a worker: what leads to each
 /// is read on this machine (`fs::reach`).
 pub fn user_dirs() -> Vec<UserDir> {
-    user_dirs_of(&user_folders(), &skwir_core::fs::reach::Met::default())
+    user_dirs_there(&user_folders())
+}
+
+/// `kept`'s folders that are there ([`user_folders`]'s, as one read
+/// them), those on a server kept unasked: on a worker, as [`user_dirs`].
+pub fn user_dirs_there(kept: &[UserDir]) -> Vec<UserDir> {
+    user_dirs_of(kept, &skwir_core::fs::reach::Met::default())
 }
 
 /// `kept`'s folders that are there, those on a server kept unasked.
@@ -1225,8 +1231,10 @@ fn user_dirs_of(kept: &[UserDir], met: &skwir_core::fs::reach::Met) -> Vec<UserD
 /// `~/Documents`…), named by XDG's kinds. Read once and kept: on Linux
 /// read again once its file changes, elsewhere once the places are
 /// refreshed ([`read_user_folders_again`]). Asked without looking at a
-/// folder, which a server may hold.
-fn user_folders() -> std::sync::Arc<Vec<UserDir>> {
+/// folder, which a server or a sleeping disk may hold: on Linux the
+/// configuration's file stat-ed, elsewhere the system's settings read
+/// once (Windows' registry, unverified).
+pub fn user_folders() -> std::sync::Arc<Vec<UserDir>> {
     let Some(home) = home() else {
         return std::sync::Arc::default();
     };
@@ -1247,7 +1255,8 @@ static USER_FOLDERS: parking_lot::Mutex<Option<(FoldersRead, std::sync::Arc<Vec<
     parking_lot::Mutex::new(None);
 
 /// Read the user's folders again where they are next asked: the places
-/// refreshed, a folder Windows or a Mac moved seen.
+/// refreshed, a folder Windows or a Mac moved seen. On a worker, which
+/// asks them next.
 pub fn read_user_folders_again() {
     *USER_FOLDERS.lock() = None;
 }

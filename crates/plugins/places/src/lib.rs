@@ -1,6 +1,7 @@
 //! skwir plugin: places. Fills the sidebar from what the desktop already
 //! knows: home, XDG user dirs, GTK bookmarks, mounted volumes.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -17,7 +18,7 @@ use skwir_core::scheduler::Priority;
 use skwir_core::words;
 use skwir_core::words::{Name, Words};
 use skwir_core::workspace::PaneId;
-use skwir_platform::places::{BookmarkEdit, Bookmarked, Kept, Marked, address_name};
+use skwir_platform::places::{BookmarkEdit, Bookmarked, Kept, Marked, UserDir, address_name};
 
 mod passphrases;
 
@@ -226,6 +227,9 @@ struct Publisher {
     measuring: bool,
     /// A thread asks them again every `MEASURED_EVERY` (`Places::pace`).
     pacing: bool,
+    /// The user's folders the worker found are not there, which the quick
+    /// scan leaves out (`scan`): it looks at no folder.
+    missing: HashSet<PathBuf>,
     /// Where each volume was last seen mounted this run, by its key
     /// (`volume_key`): what its place offers to mount again once it is
     /// not (`Place::reopen`, ADR-149).
@@ -607,12 +611,13 @@ struct Scanned {
 }
 
 /// Scan the environment and return every place, in sidebar order. Reads
-/// the bookmarks' and the user folders' files, never the folders: what a
-/// folder says of itself (its own icon) is asked on the worker that
-/// measures the volumes (`populate`), as a folder on a sleeping disk
-/// holds whoever reads it, and this runs where the places are asked
-/// again, the window's thread or the program's start.
-fn scan() -> Scanned {
+/// the bookmarks' and the user folders' files, never the folders: the
+/// user's `folders` as kept, but those the worker found `missing`; whether
+/// each is there, and what a folder says of itself (its own icon), is
+/// asked on the worker that measures the volumes (`populate`), as a
+/// folder on a sleeping disk holds whoever reads it, and this runs where
+/// the places are asked again, the window's thread or the program's start.
+fn scan(folders: &[UserDir], missing: &HashSet<PathBuf>) -> Scanned {
     let folder = |title: Words, path: PathBuf, icon: &str, group: &str| Place {
         menu: folder_menu(&path),
         ..Place::new(group, title, icon, Location::from_path(path))
@@ -637,13 +642,13 @@ fn scan() -> Scanned {
             )
         });
     }
-    for d in skwir_platform::places::user_dirs() {
+    for d in folders.iter().filter(|d| !missing.contains(&d.path)) {
         // The system's name of the folder, as it says it: a name drawn
         // alone, its bidirectional controls shown (ADR-139, 5).
         own_at.push(out.len());
         out.push(folder(
-            Words::name_alone(d.name),
-            d.path,
+            Words::name_alone(d.name.clone()),
+            d.path.clone(),
             icon_for_user_dir(&d.kind),
             skwir_core::registry::groups::PLACES.id,
         ));
@@ -944,7 +949,9 @@ impl Places {
     /// unreachable volume can block either) and publish again with the
     /// answers.
     fn populate(&self, app: &App) {
-        let scanned = scan();
+        let folders = skwir_platform::places::user_folders();
+        let missing = self.0.lock().missing.clone();
+        let scanned = scan(&folders, &missing);
         let (generation, lifetime, quick) = {
             let mut publisher = self.0.lock();
             publisher.generation += 1;
@@ -970,6 +977,29 @@ impl Places {
             "places-space",
             cancel.clone(),
             move || {
+                // Which of the user's folders are there, those on a server
+                // kept unasked: the scan shown again without those that
+                // are not, with those that came back.
+                let there: HashSet<PathBuf> = skwir_platform::places::user_dirs_there(&folders)
+                    .into_iter()
+                    .map(|d| d.path)
+                    .collect();
+                let now_missing: HashSet<PathBuf> = folders
+                    .iter()
+                    .filter(|d| !there.contains(&d.path))
+                    .map(|d| d.path.clone())
+                    .collect();
+                if now_missing != missing {
+                    let latest = {
+                        let mut publisher = this.0.lock();
+                        publisher.missing = now_missing;
+                        publisher.generation == generation
+                    };
+                    if latest && let Some(app) = weak.upgrade() {
+                        this.populate(&app);
+                    }
+                    return;
+                }
                 let Scanned { mut places, own } = scanned;
                 // As the scan has them, asked again below: an own icon taken
                 // off goes.
@@ -2334,10 +2364,14 @@ impl Plugin for PlacesPlugin {
                 words!(places_refresh = "Refresh places"),
                 words!(places_refresh_description = "Re-scan user folders, bookmarks, and mounts"),
                 move |_, app| {
-                    // Where the user's folders are, asked again: one Windows
-                    // or a Mac moved is seen.
-                    skwir_platform::places::read_user_folders_again();
-                    places.populate(app);
+                    // On a worker: where the user's folders are is asked
+                    // again (one Windows or a Mac moved is seen), and the
+                    // window's thread reads nothing.
+                    let again = places.clone();
+                    places.spawn(app, "places-refresh", move |app| {
+                        skwir_platform::places::read_user_folders_again();
+                        again.populate(app);
+                    });
                     Ok(Outcome::Done)
                 },
             )
@@ -3342,6 +3376,35 @@ mod tests {
             let text = std::fs::read_to_string(path)?;
             Ok(Some(skwir_core::Value::Text(Arc::from(text.trim()))))
         }
+    }
+
+    /// The quick scan, which runs where the places are asked (the window's
+    /// thread), looks at no folder: the user's folders as kept, none of
+    /// them there, but those the worker found missing.
+    #[test]
+    fn the_scan_lists_the_users_folders_as_kept_but_those_missing() {
+        let folder = |path: &str| UserDir {
+            name: "Documents".into(),
+            path: PathBuf::from(path),
+            kind: "documents".into(),
+        };
+        let folders = [
+            folder("/example/not there/Documents d'été"),
+            folder("/example/not there/Music"),
+        ];
+        let missing: HashSet<PathBuf> = [PathBuf::from("/example/not there/Music")].into();
+        let scanned = scan(&folders, &missing);
+        let listed = |path: &str| {
+            scanned
+                .places
+                .iter()
+                .any(|p| p.location == Location::from_path(path))
+        };
+        assert!(
+            listed("/example/not there/Documents d'été"),
+            "not looked at"
+        );
+        assert!(!listed("/example/not there/Music"));
     }
 
     /// The user's folders are drawn with the icon they were given, asked
