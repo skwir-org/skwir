@@ -120,8 +120,19 @@ fn said_pinned(item: &IShellItem) -> Option<bool> {
         .map(::windows::core::BOOL::as_bool)
 }
 
+/// Quick Access not answering by [`crate::places::SYSTEM_LIST_WAIT`]: a
+/// pin or an unpin it may still make, which the list read once it does
+/// shows.
+fn unanswered() -> std::io::Error {
+    std::io::Error::new(
+        std::io::ErrorKind::TimedOut,
+        "Quick Access has not answered yet",
+    )
+}
+
 /// Pin `folder` to Quick Access, as its menu's "Pin to Quick access" does,
-/// waited for [`crate::places::SYSTEM_LIST_WAIT`] at most.
+/// waited for [`crate::places::SYSTEM_LIST_WAIT`] at most (`TimedOut`
+/// past that).
 pub fn pin(folder: &Path) -> std::io::Result<()> {
     let folder = folder.to_owned();
     in_apartment(
@@ -132,7 +143,7 @@ pub fn pin(folder: &Path) -> std::io::Result<()> {
             invoke(&item, PIN)
         },
     )
-    .unwrap_or_else(|| Err(std::io::Error::other("Quick Access did not answer")))
+    .unwrap_or_else(|| Err(unanswered()))
 }
 
 /// Unpin `folder` from Quick Access: its item there, whose menu unpins it,
@@ -164,7 +175,7 @@ pub fn unpin(folder: &Path) -> std::io::Result<()> {
             }
         },
     )
-    .unwrap_or_else(|| Err(std::io::Error::other("Quick Access did not answer")))
+    .unwrap_or_else(|| Err(unanswered()))
 }
 
 /// `work` in a single-threaded apartment, as the shell's menus need, on

@@ -744,6 +744,9 @@ places_passphrase_refused = The passphrase was not accepted
 # Why a volume was not mounted, unlocked or unmounted: the system wants the user's or an administrator's password, and the desktop runs no program that asks for it. polkit is a name.
 places_password_unasked = a password is needed, and no program is running to ask for it (a polkit authentication agent)
 
+# Said on Windows, where the bookmarks are Explorer's Quick Access, when it took too long to pin a folder: the sidebar shows the bookmark by itself once Quick Access has pinned it.
+places_pin_unanswered = Quick Access has not answered yet: { $name } is bookmarked once it pins it
+
 # The name of the volume the system runs from (/), in the sidebar's Devices.
 # noun
 places_root = Root
@@ -759,6 +762,9 @@ places_udisks_unreached = udisks could not be reached: { $error }
 
 # Why a volume was not unmounted. system: the system's name (Windows).
 places_unmount_not_yet = Unmounting a volume is not available on { $system } yet
+
+# Said on Windows, where the bookmarks are Explorer's Quick Access, when it took too long to unpin a folder: the bookmark leaves the sidebar by itself once Quick Access has unpinned it.
+places_unpin_unanswered = Quick Access has not answered yet: { $name } leaves the bookmarks once it unpins it
 
 # Why Undo of a choice of what answers other programs' Open and Save dialogs did nothing: the portal's configuration file was edited after the choice. Begins in lower case: said after other words.
 portals_changed_since = the file was changed since Skwir wrote it, and is kept as it is

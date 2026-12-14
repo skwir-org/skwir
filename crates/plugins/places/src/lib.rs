@@ -1888,6 +1888,10 @@ struct BookmarkArgs {
     /// puts back what the file held.
     #[serde(default)]
     in_file: bool,
+    /// Pinned to Quick Access again (Windows): an unpin undone. With
+    /// `in_file` alone, the file's record is put back and nothing pinned.
+    #[serde(default)]
+    pinned: bool,
 }
 
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
@@ -2031,11 +2035,15 @@ fn invocation(edit: &BookmarkEdit, undo: bool) -> Invocation {
             title,
             before: b,
             in_file,
+            pinned,
         } => {
             let mut args =
                 serde_json::json!({ "path": arg(path), "title": title, "before": before(b) });
             if *in_file {
                 args["in_file"] = true.into();
+            }
+            if *pinned {
+                args["pinned"] = true.into();
             }
             ("places.bookmark", args)
         }
@@ -2420,6 +2428,7 @@ impl Plugin for PlacesPlugin {
                     title: args.title,
                     before: args.before.map(MarkArg::into_marked),
                     in_file: args.in_file,
+                    pinned: args.pinned,
                 };
                 places.edit_saying(app, edit, undo, watcher.clone(), unkept)?;
                 Ok(Outcome::Done)
