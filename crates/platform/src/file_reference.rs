@@ -33,7 +33,12 @@ pub fn follow(url: &str) -> Option<PathBuf> {
     }
 }
 
-/// Where a Mac's reference leads, by Core Foundation's file path of it.
+/// Where a Mac's reference leads: Core Foundation's file path URL of it,
+/// its text read byte for byte (`uri::path_of_file_url`), never through
+/// its file system representation (`CFURL::to_file_path`), which
+/// decomposes a name: a copy of `l’été` would be written `l’e\u{301}te\u{301}`,
+/// another name in bytes on exFAT or a server, and Skwir's own comparisons
+/// by path would miss it.
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)] // CoreFoundation's following of a reference.
 fn followed(url: &str) -> Option<PathBuf> {
@@ -52,7 +57,7 @@ fn followed(url: &str) -> Option<PathBuf> {
         )?;
         CFURL::new_file_path_url(None, Some(&reference), std::ptr::null_mut())?
     };
-    path_url.to_file_path()
+    crate::uri::path_of_file_url(&path_url.string().to_string())
 }
 
 #[cfg(test)]
@@ -86,5 +91,44 @@ mod tests {
     #[test]
     fn a_reference_is_followed_on_a_mac_alone() {
         assert_eq!(follow("file:///.file/id=6571367.2773272"), None);
+    }
+
+    /// A reference to a file whose name is composed, and to a folder, leads
+    /// to its name as it is on disk, byte for byte, without the slash a
+    /// folder's URL ends in.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[allow(unsafe_code)] // CoreFoundation's reference to a file, made as Finder's is.
+    fn a_reference_leads_to_the_name_on_disk() {
+        use objc2_core_foundation::CFURL;
+        let base = dirs::home_dir().unwrap().join(".cache").join("skwir-tests");
+        std::fs::create_dir_all(&base).unwrap();
+        let dir = tempfile::tempdir_in(&base).unwrap();
+        let within = dir.path().canonicalize().unwrap();
+        for (name, folder) in [
+            ("l\u{2019}\u{e9}t\u{e9} \u{2713}", false),
+            ("caf\u{e9}", true),
+        ] {
+            let path = within.join(name);
+            if folder {
+                std::fs::create_dir(&path).unwrap();
+            } else {
+                std::fs::write(&path, b"x").unwrap();
+            }
+            let url = CFURL::from_file_path(&path).unwrap();
+            // SAFETY: a file URL of this machine, no error asked.
+            let reference =
+                unsafe { CFURL::new_file_reference_url(None, Some(&url), std::ptr::null_mut()) }
+                    .unwrap();
+            let text = reference.string().to_string();
+            assert!(volume(&text).is_some(), "{text}");
+            let led = follow(&text).unwrap();
+            assert_eq!(led.parent(), Some(within.as_path()), "{text}");
+            assert_eq!(
+                led.file_name().unwrap().as_encoded_bytes(),
+                name.as_bytes(),
+                "{text}: the name composed, as on disk"
+            );
+        }
     }
 }

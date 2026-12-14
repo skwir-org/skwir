@@ -127,6 +127,27 @@ pub fn local_path_of(uri: &str) -> Option<PathBuf> {
     })
 }
 
+/// The path a Mac's file URL names (`file:///a/l%E2%80%99e%CC%81te/`), as
+/// its text says: [`local_path_of`], its escapes decoded byte for byte, as
+/// gpui reads the pasteboard's (patch 0100's `path_of_file_url`), never
+/// through Foundation's file system representation, which decomposes a
+/// name. A folder's URL ends in `/`, which is no part of its name: the path
+/// keeps none (but the root's), as Foundation's reading keeps none, so a
+/// link to a folder is the link, not the folder it leads to.
+pub fn path_of_file_url(url: &str) -> Option<PathBuf> {
+    let path = local_path_of(url)?;
+    let bytes = path.as_os_str().as_encoded_bytes();
+    let slashes = bytes.iter().rev().take_while(|&&b| b == b'/').count();
+    if slashes == 0 {
+        return Some(path);
+    }
+    // The root is all slashes: its own one stays.
+    let kept = (bytes.len() - slashes).max(1);
+    Some(PathBuf::from(skwir_core::os_path::from_bytes(
+        bytes[..kept].to_vec(),
+    )))
+}
+
 /// [`path_of`] on Windows, for a URI's `host` and `path` (`/C:/a%20b`):
 /// a drive's path here, a share's elsewhere. Tested everywhere.
 #[cfg(any(windows, test))]
@@ -277,6 +298,37 @@ mod tests {
         ] {
             assert_eq!(local_path_of(uri), Some(PathBuf::from(path)), "{uri}");
         }
+    }
+
+    /// A Mac's file URL names its file byte for byte, a name composed or
+    /// decomposed as it is on disk, and a folder's ends in no slash but
+    /// the root's (Finder's references followed, `file_reference`).
+    #[cfg(unix)]
+    #[test]
+    fn a_macs_file_url_keeps_its_names_bytes() {
+        use std::os::unix::ffi::OsStrExt;
+        let composed = "/Users/someone/l\u{2019}\u{e9}t\u{e9} \u{2713}";
+        let decomposed = "/Users/someone/l\u{2019}e\u{301}te\u{301} \u{2713}";
+        for name in [composed, decomposed] {
+            let url = file_uri(Path::new(name));
+            assert_eq!(path_of_file_url(&url), Some(PathBuf::from(name)), "{url}");
+            assert_eq!(
+                path_of_file_url(&format!("{url}/")),
+                Some(PathBuf::from(name)),
+                "{url}/"
+            );
+        }
+        assert_eq!(
+            path_of_file_url("file:///Volumes/disk/a%20folder//"),
+            Some(PathBuf::from("/Volumes/disk/a folder"))
+        );
+        assert_eq!(path_of_file_url("file:///"), Some(PathBuf::from("/")));
+        assert_eq!(
+            path_of_file_url("file://localhost/x/caf%E9/").as_deref(),
+            Some(Path::new(std::ffi::OsStr::from_bytes(b"/x/caf\xe9")))
+        );
+        assert_eq!(path_of_file_url("file://server.example/share/a/"), None);
+        assert_eq!(path_of_file_url("file:///.file/bad%00/"), None);
     }
 
     #[test]
