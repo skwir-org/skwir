@@ -374,7 +374,9 @@ around the views is in [shell.md](shell.md).
   where it cannot be found), held or read by its path, while a plan of
   Skwir's that touches it or a folder above it runs, waits for that plan
   to end, whatever it applied (cancelled, failed), 36 s at most, before it
-  is said gone (`Shared::waits_for_a_plan`, `Executor::observe_ends`). One
+  is said gone (`Shared::waits_for_a_plan`, `Executor::observe_ends`),
+  looking at the plans under way before at what one said: a plan says
+  where it moved a folder before it ends. One
   a plan moves to another volume (copied, then deleted where it was) is
   shown where it went, the folder made there, in its place in the history
   (`ListingEvent::Redirect`). What another

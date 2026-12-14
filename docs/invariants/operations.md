@@ -561,6 +561,12 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   its own, which names no plan asked. Never by the changes it
   describes: another plan, a redo, makes the same (ops-basic's paste on
   a tag). Both are withdrawn with their owner (`App::unregister_owner`).
+  A run is under way (`Executor::runs_where`, `under_way_in`) until its
+  observers were told, and only then told ended (`observe_ends`): what
+  waits for a run to say something looks whether one is under way first,
+  then at what one said, never the other way round, or a run telling and
+  ending between the two looks is missed (a folder shown,
+  `Shared::waits_for_a_plan`).
 - The bar counts items, the current item's bytes moving it between two
   counts; a one-item plan counts bytes (`toast::bar`). An item counts as
   done when its step ends, or, copied by a batch, when the batch says it

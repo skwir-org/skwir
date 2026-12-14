@@ -477,7 +477,10 @@ pub struct RunningPlan {
 /// It runs on the plan's thread after the `Finished` event, before any plan
 /// that touches what it did starts; plans that share nothing with it may
 /// run, and tell their own, meanwhile (ADR-079): keep it brief (update a
-/// map, wake), and never wait for the executor.
+/// map, wake), and never wait for the executor. The run is among those
+/// running still ([`Executor::runs_where`]) as it is told, and left out
+/// only after: what saw it running and then looks for what it said
+/// finds it said.
 pub type ChangeObserver = Arc<dyn Fn(&[Change]) + Send + Sync>;
 
 /// A [`ChangeObserver`] told also which plan made the changes: the id of
@@ -3383,8 +3386,9 @@ impl Executor {
     /// changes, each named whole (`Footprint::canonical`). What a folder
     /// shown that went where it cannot be found waits for, before it is
     /// said gone: one whose tree is it or a folder above it, which tells
-    /// where it went once it ends (`fs::path_provider`). Told ended
-    /// ([`EndObserver`]) once it is left out.
+    /// where it went once it ends (`fs::path_provider`). A run reports what
+    /// it changed ([`ChangeObserver`]) before it is left out here, then is
+    /// told ended ([`EndObserver`]).
     pub fn runs_where(&self, meets: impl Fn(&Path) -> bool) -> bool {
         self.lane
             .lock()
@@ -6157,6 +6161,49 @@ mod tests {
             ["unmade /srv/c", "unmade /srv/b", "unmade /srv/a"]
         );
         assert!(!executor.can_undo());
+    }
+
+    /// A run reports what it changed while it is among those running
+    /// (`runs_where`), and is told ended once it is no more: what waits for
+    /// a run touching it, then looks at what the run said (a folder shown
+    /// gone, `fs::path_provider`), never misses its report.
+    #[test]
+    fn a_run_reports_what_it_changed_before_it_runs_no_more() {
+        let tmp = tempfile::tempdir().unwrap();
+        let from = tmp.path().join("it's renamed, été");
+        std::fs::create_dir(&from).unwrap();
+        let executor = Arc::new(Executor::new(Scheduler::new(2)));
+        let heard = Arc::new(parking_lot::Mutex::new(Vec::new()));
+        let (runs, sink) = (Arc::downgrade(&executor), Arc::clone(&heard));
+        executor.observe(
+            "test",
+            Arc::new(move |_| {
+                let runs = runs.upgrade().is_some_and(|e| e.runs_where(|_| true));
+                sink.lock().push(("reported", runs));
+            }),
+        );
+        let (runs, sink) = (Arc::downgrade(&executor), Arc::clone(&heard));
+        executor.observe_ends(
+            "test",
+            Arc::new(move || {
+                let runs = runs.upgrade().is_some_and(|e| e.runs_where(|_| true));
+                sink.lock().push(("ended", runs));
+            }),
+        );
+        let mut plan = Plan::new(Words::as_written("rename"));
+        plan.push(super::super::Rename {
+            entry: super::super::EntryRef::from_path(from).unwrap(),
+            new_name: "renamed".into(),
+        });
+        let r = executor.execute_blocking(&plan, &CancelToken::new());
+        assert_eq!((r.applied, r.error), (1, None));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while heard.lock().len() < 2 {
+            assert!(Instant::now() < deadline, "{:?}", heard.lock());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(*heard.lock(), [("reported", true), ("ended", false)]);
+        executor.remove_observers("test");
     }
 
     /// An observer of plans hears what held as the plan asked's, its

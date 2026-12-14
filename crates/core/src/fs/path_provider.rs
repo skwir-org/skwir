@@ -132,6 +132,11 @@ struct Shared {
     /// applied: where a test holds it, as a slow server would.
     #[cfg(test)]
     hydration_at: Mutex<Option<Box<dyn FnMut() + Send>>>,
+    /// Called as a folder gone has looked whether a plan of Skwir's that
+    /// touches it runs, before it looks at what one said: where a test
+    /// ends a plan ([`Shared::waits_for_a_plan`]).
+    #[cfg(test)]
+    between_looks: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     /// Whether it was lost, and how: [`LISTED`] not, [`HANDED_ON`],
     /// [`TRASHED`] (followed still), [`LOST_MISSING`] or [`LOST_LEFT`] (its
     /// volume let go of, which a deletion told after does not say over).
@@ -1129,6 +1134,8 @@ fn open_folder(
         listing_at: Mutex::new(None),
         #[cfg(test)]
         hydration_at: Mutex::new(None),
+        #[cfg(test)]
+        between_looks: Mutex::new(None),
         lost: std::sync::atomic::AtomicU8::new(LISTED),
         plan_said: Mutex::new(None),
     });
@@ -2062,10 +2069,24 @@ impl Shared {
         // Before the plans are looked at: one that ends after finds it
         // waiting (`plan_ended`).
         self.waiting.store(true, Ordering::SeqCst);
+        // The plans under way first, then what one said: a plan says where
+        // it moved the folder (`told_moved`) before it is left out of those
+        // under way (`Executor::runs_where`), so one gone when looked at
+        // has said it by the time what it said is looked at. The other way
+        // round, a plan telling and ending between the two looks was
+        // missed, the folder said deleted where the plan said it went.
+        let meets = self.plan_meets_it();
+        #[cfg(test)]
+        {
+            let hook = self.between_looks.lock().take();
+            if let Some(hook) = hook {
+                hook();
+            }
+        }
         if self.plan_said.lock().is_some() {
             return true;
         }
-        if self.plan_meets_it() {
+        if meets {
             let began = {
                 let mut began = self.wait_began.lock();
                 let first = began.is_none();
@@ -3656,6 +3677,58 @@ mod tests {
                 return Some(error.message.english());
             }
         }
+    }
+
+    /// A folder read by its path (a remote's, as pretended) found gone while
+    /// a plan of Skwir's that moved it runs, the plan telling where it went
+    /// and ending just after the folder looked at the plans under way, is
+    /// shown where the plan said, never said deleted: it looks at what the
+    /// plan said after.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_folder_gone_never_misses_what_a_plan_ending_meanwhile_said() {
+        use crate::op::Change;
+        let tmp = tempfile::tempdir().unwrap();
+        let volume = tmp.path().join("a server");
+        let dir = volume.join("it's shown, été");
+        let elsewhere = volume.join("elsewhere");
+        let now = elsewhere.join("it's shown, été");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        crate::fs::reach::pretend_remote(&volume);
+        let app = crate::App::new(crate::app::AppConfig::ephemeral(tmp.path())).unwrap();
+        let open = opened_here(&app, &dir, Needs::Nothing);
+        events_until(&open.rx, |e| matches!(e, ListingEvent::Complete));
+        let shared = open.shared.lock().clone().expect("listed");
+        assert!(matches!(*shared.folder.read(), Folder::ByPath));
+
+        let moved = Change::Move {
+            from: dir.clone(),
+            to: now.clone(),
+        };
+        let plan = Gated::new(&dir, moved, || {});
+        plan.run(&app);
+        // The plan moved it (here as it holds), and ends as the folder,
+        // told by its watch, has looked at the plans under way.
+        let (go, executor) = (plan.clone(), Arc::clone(&app.executor));
+        *shared.between_looks.lock() = Some(Box::new(move || {
+            go.let_go(true);
+            let deadline = std::time::Instant::now() + Duration::from_secs(5);
+            while executor.runs_where(|_| true) {
+                assert!(std::time::Instant::now() < deadline, "the plan ends");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }));
+        std::fs::rename(&dir, &now).unwrap();
+        let told = events_until(&open.rx, |e| {
+            matches!(e, ListingEvent::Moved(_) | ListingEvent::Error(_))
+        });
+        assert!(
+            matches!(told.last(), Some(ListingEvent::Moved(at)) if *at == now),
+            "{told:?}"
+        );
+        assert!(shared.between_looks.lock().is_none(), "it looked");
+        open.close();
     }
 
     /// A folder read by its path (a remote's, as pretended) that another
