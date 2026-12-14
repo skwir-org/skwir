@@ -17,6 +17,13 @@ ADR-077 (which revises ADR-021).
   (`reach::changed`), and once the system says another program changed
   it (`reach::follow`). Never decide it by reading the path: a lookup is
   in memory, from any thread. Never `canonicalize` a path to classify it.
+  On Windows the table lists the drives and the shares the session is
+  connected to, which every network provider answers (MPR, never
+  promised from memory): read on a thread of their own as the table is
+  read and before a drive come or gone is told, never by a lookup, which
+  takes a mapped drive's share from the table's own entry; a share's
+  path is told by its text, its server and share in lowercase, as
+  `volume_of` names it (one lane, one rule, however it is typed).
 - **The table is followed**, never polled (`reach::follow`, one thread
   for every follower, each until its lifetime ends): on Linux the kernel
   marks `/proc/self/mountinfo` held open (`POLLPRI`) at any mount or

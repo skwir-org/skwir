@@ -234,10 +234,10 @@ How the cells were read:
 | Where servers are kept (Skwir's or KDE's list) | built | n/a | n/a | `remote/servers.rs` | N18; Mac and Windows keep Skwir's list, the choice not offered and KDE's folder never read (2026-12-11) |
 | Passwords in the keyring | built | compiled only | built | `platform/secrets.rs`; ADR-082 | Windows: Credential Manager under Wine; Keychain has no test |
 | Passwords asked through Skwir (askpass) | built | built | built | `platform/askpass.rs` | Mac: the socket's tests only |
-| A server that stops answering holds only its lane | built | compiled only | compiled only | `core/fs/reach.rs` | Windows: `GetDriveTypeW` tested, `share_of` not |
+| A server that stops answering holds only its lane | built | compiled only | compiled only | `core/fs/reach.rs` | Windows: `GetDriveTypeW` tested; `share_of` tested under Wine for a share's path in either case, a mapped drive's share from the table's own connections, never asked at a lookup |
 | Disconnect (Eject) a remote | built | compiled only | compiled only | `remote/mounter.rs` | Windows: rclone's mounts only; shares never offered |
 | Connect at login | built | compiled only | compiled only | `remote/login.rs`, `service_entry.rs`; ADR-087 | entry files tested everywhere; `launchctl` and `schtasks` never run |
-| Network mounts other programs made, listed | built | compiled only | compiled only | `reach.rs` (`connections`), `remote/system_shares.rs` | Windows: the session's connected shares (`WNetOpenEnumW`), a mapped drive known by its share |
+| Network mounts other programs made, listed | built | compiled only | compiled only | `reach.rs` (`connections`), `remote/system_shares.rs` | Windows: the session's connected shares (`WNetOpenEnumW`, on a thread of its own as the table is read), a mapped drive known by its share |
 | Copies within one rclone mount done on the server | built | compiled only | compiled only | `remote/rclone_copy.rs` | Windows: rclone's remote control on its loopback port (`uploads::control_of`) |
 | Set Up Key Login | built | compiled only | compiled only | `remote/keys.rs` | |
 | Servers read again when another program changes them | built | built | built | `remote/sources.rs` | |

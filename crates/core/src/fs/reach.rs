@@ -1482,9 +1482,12 @@ const SETTLE: Duration = Duration::from_millis(250);
 /// hidden window hears): the table, which lists the drives there, is read
 /// again and its followers told, as Linux's kernel tells a mount made or
 /// let go of (ADR-149, 16). On the calling thread, which the table's read
-/// holds a moment (the folders programs mount in are listed).
+/// holds a moment (the folders programs mount in are listed, the shares
+/// the session is connected to asked of the network's providers): never
+/// the window's.
 #[cfg(windows)]
 pub fn drives_changed() {
+    imp::read_connections();
     told();
 }
 
@@ -1672,8 +1675,8 @@ impl Table {
 
     fn of(&self, path: &Path) -> Option<Arc<Remote>> {
         #[cfg(windows)]
-        if let Some(share) = imp::share_of(path) {
-            return Some(Arc::new(share));
+        if let Some(share) = imp::share_of(path, &self.remotes, &self.points) {
+            return Some(share);
         }
         let remote = self.remotes.iter().find(|r| path.starts_with(&r.point))?;
         if let Some(depth) = bridge_depth(remote)
@@ -2261,8 +2264,74 @@ mod imp {
                 }
             }
         }
-        remotes.extend(connections());
+        remotes.extend(connections_known());
         (remotes, super::MadeUp::default(), drives())
+    }
+
+    /// The shares the session is connected to, as last read
+    /// ([`connections`]), `None` before the first read. Read where the
+    /// system says a drive came or went ([`super::drives_changed`], on its
+    /// own thread), and on a thread of its own each time the table is read
+    /// ([`connections_known`]), the table's followers told where they
+    /// changed: never by what reads the table, which a lookup on the
+    /// window's thread may do. Each network provider answers that call
+    /// (MPR), and none promises to from memory: one that hangs holds the
+    /// one thread reading, never a caller.
+    static CONNECTIONS: parking_lot::Mutex<Option<Vec<Remote>>> = parking_lot::Mutex::new(None);
+
+    /// Whether a read of the connections on a thread of its own is under
+    /// way, and whether another was asked meanwhile.
+    static READING: parking_lot::Mutex<(bool, bool)> = parking_lot::Mutex::new((false, false));
+
+    /// The connections as last read ([`CONNECTIONS`]), none before the
+    /// first read; read again on a thread of its own
+    /// ([`read_connections_aside`]), as often as the table is read (at most
+    /// once in [`super::FRESH`] while it is looked up), never waited for.
+    fn connections_known() -> Vec<Remote> {
+        read_connections_aside();
+        CONNECTIONS.lock().clone().unwrap_or_default()
+    }
+
+    /// Read the connections now, on the calling thread (never the
+    /// window's): whether they changed since last read.
+    pub(super) fn read_connections() -> bool {
+        let read = connections();
+        let mut known = CONNECTIONS.lock();
+        let changed = known.as_ref() != Some(&read);
+        *known = Some(read);
+        changed
+    }
+
+    /// Read the connections on a thread of its own ([`read_connections`]),
+    /// the table's followers told where they changed ([`super::told`]):
+    /// one read at a time, one asked meanwhile made once after it.
+    fn read_connections_aside() {
+        {
+            let mut reading = READING.lock();
+            if reading.0 {
+                reading.1 = true;
+                return;
+            }
+            *reading = (true, false);
+        }
+        let started = std::thread::Builder::new()
+            .name("skwir-shares".into())
+            .spawn(|| {
+                loop {
+                    if read_connections() {
+                        super::told();
+                    }
+                    let mut reading = READING.lock();
+                    if !reading.1 {
+                        reading.0 = false;
+                        return;
+                    }
+                    reading.1 = false;
+                }
+            });
+        if started.is_err() {
+            *READING.lock() = (false, false);
+        }
     }
 
     /// `\\server\share\` as a point: the case of its server and share
@@ -2275,6 +2344,11 @@ mod imp {
         point.push(share.to_ascii_lowercase());
         point.push(r"\");
         point.into()
+    }
+
+    /// A drive's root as a point, its letter in capitals.
+    fn drive_point(letter: u8) -> std::path::PathBuf {
+        format!("{}:\\", char::from(letter.to_ascii_uppercase())).into()
     }
 
     /// The text at `wide`, a string the system wrote; `None` for none.
@@ -2402,26 +2476,6 @@ mod imp {
         remotes
     }
 
-    /// The share a mapped drive's `letter` is connected to (`\\server\share`),
-    /// as the system remembers it.
-    fn connection_of(letter: u8) -> Option<std::ffi::OsString> {
-        use std::os::windows::ffi::OsStringExt as _;
-        use windows_sys::Win32::Foundation::NO_ERROR;
-        use windows_sys::Win32::NetworkManagement::WNet::WNetGetConnectionW;
-        let local = [u16::from(letter), u16::from(b':'), 0];
-        let mut share = [0u16; 512];
-        let mut length = 512u32;
-        // SAFETY: a NUL-ended drive name, and a buffer of the length given.
-        #[allow(unsafe_code)]
-        let status =
-            unsafe { WNetGetConnectionW(local.as_ptr(), share.as_mut_ptr(), &raw mut length) };
-        if status != NO_ERROR {
-            return None;
-        }
-        let end = share.iter().position(|&c| c == 0).unwrap_or(share.len());
-        (end > 0).then(|| std::ffi::OsString::from_wide(&share[..end]))
-    }
-
     /// The machine's drives that can hold a folder shown and go (a stick,
     /// a disk; not a network's, which [`share_of`] tells), each told apart
     /// by the volume the mount manager names at its letter
@@ -2476,40 +2530,57 @@ mod imp {
     }
 
     /// The share holding `path`: a UNC path's (`\\server\share`, its case
-    /// folded, [`share_point`]), or a drive letter mapped to one
-    /// (`GetDriveTypeW`'s `DRIVE_REMOTE`).
-    pub(super) fn share_of(path: &Path) -> Option<Remote> {
+    /// folded, [`share_point`]), the table's own entry where it lists one;
+    /// or a drive letter mapped to one, as the session's connections
+    /// listed it (`remotes`, [`connections_known`]), else as
+    /// `GetDriveTypeW` says (`DRIVE_REMOTE`) of a letter the table names no
+    /// drive of this machine's (`drives`). Asks no network provider: on
+    /// any thread, the window's too.
+    pub(super) fn share_of(
+        path: &Path,
+        remotes: &[std::sync::Arc<Remote>],
+        drives: &[super::Mount],
+    ) -> Option<std::sync::Arc<Remote>> {
+        use std::os::windows::ffi::OsStrExt as _;
         let Some(Component::Prefix(prefix)) = path.components().next() else {
             return None;
         };
+        let listed = |point: &Path| remotes.iter().find(|r| r.point == point).cloned();
         match prefix.kind() {
             Prefix::UNC(server, share) | Prefix::VerbatimUNC(server, share) => {
                 let point = share_point(server, share);
-                Some(Remote {
-                    source: point.clone().into_os_string(),
-                    point,
-                    fstype: "smb".to_owned(),
-                    device: None,
+                listed(&point).or_else(|| {
+                    Some(std::sync::Arc::new(Remote {
+                        source: point.clone().into_os_string(),
+                        point,
+                        fstype: "smb".to_owned(),
+                        device: None,
+                    }))
                 })
             }
             Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => {
                 /// `DRIVE_REMOTE`.
                 const REMOTE: u32 = 4;
-                let root: Vec<u16> =
-                    [u16::from(letter), u16::from(b':'), u16::from(b'\\'), 0].to_vec();
+                let point = drive_point(letter);
+                if let Some(remote) = listed(&point) {
+                    return Some(remote);
+                }
+                if drives.iter().any(|drive| drive.point == point) {
+                    return None;
+                }
+                let root: Vec<u16> = point.as_os_str().encode_wide().chain([0]).collect();
                 // SAFETY: a NUL-terminated wide string of a drive's root.
                 #[allow(unsafe_code)]
                 let kind = unsafe {
                     windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(root.as_ptr())
                 };
                 (kind == REMOTE).then(|| {
-                    let point = format!("{}:\\", char::from(letter));
-                    Remote {
-                        source: connection_of(letter).unwrap_or_else(|| point.clone().into()),
-                        point: point.into(),
+                    std::sync::Arc::new(Remote {
+                        source: point.clone().into_os_string(),
+                        point,
                         fstype: "network drive".to_owned(),
                         device: None,
-                    }
+                    })
                 })
             }
             _ => None,
