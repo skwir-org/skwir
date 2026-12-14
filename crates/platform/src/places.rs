@@ -1532,7 +1532,7 @@ fn merged(system: Vec<Bookmark>, own: Vec<Bookmarked>) -> Vec<Bookmarked> {
 /// The system's own list of bookmarks as last read, and its reading
 /// ([`read_system_bookmarks`]).
 static SYSTEM: std::sync::LazyLock<SystemList> =
-    std::sync::LazyLock::new(|| SystemList::new(Box::new(system_list)));
+    std::sync::LazyLock::new(|| SystemList::new(Box::new(system_list), READ_DEADLINE));
 
 /// Whether this system keeps a list of bookmarks of its own: Quick
 /// Access, Finder's favorites. Linux's desktop shares GTK's file.
@@ -1566,15 +1566,29 @@ fn system_answers() -> bool {
 /// Read on a thread of its own, one read at a time (a read asked while one
 /// runs is made once it ends), and never waited for: a shell extension
 /// that is slow, or a folder on a server that does not answer, holds no
-/// thread of the caller's, nor what turns the caller off. `changed` runs
-/// on that thread once a read begun after this call ends, if the list
-/// changed since this call, unless `cancel` was cancelled by then.
-pub fn read_system_bookmarks(cancel: &CancelToken, changed: impl FnOnce() + Send + 'static) {
+/// thread of the caller's, nor what turns the caller off. A read that has
+/// not ended by `READ_DEADLINE` is let go of, and the next ask reads anew.
+/// `changed` runs on that thread once a read begun after this call ends,
+/// if the list changed since this call, unless `cancel` was cancelled by
+/// then; `asker` is told once, whatever it asked meanwhile (the newest
+/// `changed`), as Explorer rewrites what Quick Access lists at every
+/// folder it opens.
+pub fn read_system_bookmarks(
+    asker: &'static str,
+    cancel: &CancelToken,
+    changed: impl FnOnce() + Send + 'static,
+) {
     if OWN_BOOKMARKS.get().is_some() || !SYSTEM_KEEPS_A_LIST {
         return;
     }
-    SYSTEM.ask(Some(Told::new(cancel, changed)));
+    SYSTEM.ask(Some(Told::new(asker, cancel, changed)));
 }
+
+/// How long a read of the system's list is waited for before the next
+/// ask reads anew, the read let go of (a shell extension that hangs):
+/// doubled at each read let go of in a row, an hour at most, so one that
+/// always hangs holds a thread an hour, not one an ask.
+const READ_DEADLINE: Duration = Duration::from_secs(10);
 
 /// Read the system's own list again and wait for it, [`SYSTEM_LIST_WAIT`]
 /// at most: after an edit of it, before what the edit changed is shown.
@@ -1595,6 +1609,9 @@ struct SystemList {
     ended: parking_lot::Condvar,
     /// What reads the list: the system's ([`system_list`]), a test's.
     read: Box<dyn Fn() -> Option<Vec<Bookmark>> + Send + Sync>,
+    /// How long a read is waited for before the next ask reads anew
+    /// (`READ_DEADLINE`).
+    deadline: Duration,
 }
 
 /// What a [`SystemList`] holds.
@@ -1611,14 +1628,22 @@ struct Listed {
     covered: u64,
     /// A thread reads the list.
     reading: bool,
+    /// The thread reading it, numbered: one let go of (`READ_DEADLINE`)
+    /// keeps nothing it reads.
+    reader: u64,
+    /// When the read under way began.
+    began: Option<std::time::Instant>,
+    /// The reads let go of in a row.
+    let_go: u32,
     /// Who asked to be told the list changed, once a read covering their
-    /// ask ends.
+    /// ask ends: one each.
     told: Vec<Told>,
 }
 
-/// One asking to be told the list changed: what runs, unless `cancel` was
-/// cancelled by then, the read it asked, and the list's version then.
+/// One asking to be told the list changed: who, what runs unless `cancel`
+/// was cancelled by then, the read it asked, and the list's version then.
 struct Told {
+    asker: &'static str,
     cancel: CancelToken,
     then: Box<dyn FnOnce() + Send>,
     asked: u64,
@@ -1626,8 +1651,13 @@ struct Told {
 }
 
 impl Told {
-    fn new(cancel: &CancelToken, then: impl FnOnce() + Send + 'static) -> Told {
+    fn new(
+        asker: &'static str,
+        cancel: &CancelToken,
+        then: impl FnOnce() + Send + 'static,
+    ) -> Told {
         Told {
+            asker,
             cancel: cancel.clone(),
             then: Box::new(then),
             asked: 0,
@@ -1637,11 +1667,15 @@ impl Told {
 }
 
 impl SystemList {
-    fn new(read: Box<dyn Fn() -> Option<Vec<Bookmark>> + Send + Sync>) -> SystemList {
+    fn new(
+        read: Box<dyn Fn() -> Option<Vec<Bookmark>> + Send + Sync>,
+        deadline: Duration,
+    ) -> SystemList {
         SystemList {
             state: parking_lot::Mutex::new(Listed::default()),
             ended: parking_lot::Condvar::new(),
             read,
+            deadline,
         }
     }
 
@@ -1667,19 +1701,37 @@ impl SystemList {
         // a read that never ends would keep them.
         state.told.retain(|told| !told.cancel.is_cancelled());
         if let Some(told) = told {
-            let seen = state.version;
+            // One each: told after the newest read it asked, of a change
+            // since its first ask still waiting.
+            let seen = state
+                .told
+                .iter()
+                .position(|t| t.asker == told.asker)
+                .map_or(state.version, |at| state.told.swap_remove(at).seen);
             state.told.push(Told {
                 asked,
                 seen,
                 ..told
             });
         }
+        // A read that hangs is let go of: the next ask reads anew.
+        let deadline = self.deadline.saturating_mul(1 << state.let_go.min(8));
+        let hangs = state
+            .began
+            .is_some_and(|began| began.elapsed() > deadline.min(Duration::from_secs(3600)));
+        if state.reading && hangs {
+            state.let_go += 1;
+            state.reading = false;
+        }
         if !state.reading {
+            state.reader += 1;
+            let reader = state.reader;
             let started = std::thread::Builder::new()
                 .name("skwir-system-bookmarks".into())
-                .spawn(move || self.run());
+                .spawn(move || self.run(reader));
             if started.is_ok() {
                 state.reading = true;
+                state.began = None;
             } else {
                 // Nothing reads: nobody waits for it, nor is told.
                 state.covered = asked;
@@ -1690,16 +1742,26 @@ impl SystemList {
     }
 
     /// Read the list until a read covers every ask, telling, as each read
-    /// ends, those whose ask it covers that the list changed since.
-    fn run(&self) {
+    /// ends, those whose ask it covers that the list changed since; the
+    /// thread numbered `reader`, which ends keeping nothing once let go of.
+    fn run(&self, reader: u64) {
         loop {
-            let asked = self.state.lock().asked;
+            let asked = {
+                let mut state = self.state.lock();
+                state.began = Some(std::time::Instant::now());
+                state.asked
+            };
             // A read that panicked answers nothing, as a shell that did not.
             let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (self.read)()))
                 .ok()
                 .flatten();
             let (changed, again) = {
                 let mut state = self.state.lock();
+                if state.reader != reader {
+                    return;
+                }
+                state.began = None;
+                state.let_go = 0;
                 if let Some(read) = read
                     && state.list.as_ref() != Some(&read)
                 {
@@ -4480,10 +4542,13 @@ mod tests {
         let (answer, answers) = crossbeam_channel::unbounded::<Option<Vec<Bookmark>>>();
         let reads = Arc::new(AtomicUsize::new(0));
         let counted = Arc::clone(&reads);
-        let list: &'static SystemList = Box::leak(Box::new(SystemList::new(Box::new(move || {
-            counted.fetch_add(1, Ordering::SeqCst);
-            answers.recv().ok().flatten()
-        }))));
+        let list: &'static SystemList = Box::leak(Box::new(SystemList::new(
+            Box::new(move || {
+                counted.fetch_add(1, Ordering::SeqCst);
+                answers.recv().ok().flatten()
+            }),
+            Duration::from_secs(3600),
+        )));
         let pinned = |name: &str| Bookmark {
             title: name.into(),
             path: PathBuf::from(format!("/pinned/{name}")),
@@ -4491,12 +4556,14 @@ mod tests {
             in_file: false,
         };
         let (told, tellings) = crossbeam_channel::unbounded::<&'static str>();
-        let tell = |what: &'static str, cancel: &CancelToken| {
+        // Each its own asker, but where said.
+        let tell_as = |asker: &'static str, what: &'static str, cancel: &CancelToken| {
             let told = told.clone();
-            Told::new(cancel, move || {
+            Told::new(asker, cancel, move || {
                 let _ = told.send(what);
             })
         };
+        let tell = |what: &'static str, cancel: &CancelToken| tell_as(what, what, cancel);
         let long = Duration::from_secs(10);
         let on = CancelToken::new();
         // Asked, the read waits for the system; the caller does not.
@@ -4533,5 +4600,61 @@ mod tests {
         assert_eq!(list.list().map(|list| list.len()), Some(2));
         assert!(tellings.try_recv().is_err(), "told what did not change");
         assert_eq!(reads.load(Ordering::SeqCst), 5);
+        // One asker asking again while a read runs is told once, by what
+        // it asked last, of a change since its first ask.
+        let held = list.ask(Some(tell_as("places", "older", &on)));
+        list.ask(Some(tell_as("places", "newer", &on)));
+        answer.send(Some(vec![pinned("c")])).unwrap();
+        assert!(list.wait(held, long));
+        answer.send(Some(vec![pinned("c")])).unwrap();
+        assert_eq!(tellings.recv_timeout(long), Ok("newer"));
+        assert!(
+            tellings.recv_timeout(Duration::from_millis(200)).is_err(),
+            "told once"
+        );
+    }
+
+    /// A read of the system's list that hangs (a shell extension) is let
+    /// go of once past its deadline: the next ask reads anew, and what the
+    /// read let go of answers later is kept out.
+    #[test]
+    fn a_read_of_the_system_list_that_hangs_is_let_go_of() {
+        use super::{Bookmark, Kept, SystemList};
+        use std::path::PathBuf;
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::time::Duration;
+
+        let (release, hangs) = crossbeam_channel::bounded::<()>(0);
+        let reads = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&reads);
+        let pinned = |name: &str| Bookmark {
+            title: name.into(),
+            path: PathBuf::from(format!("/pinned/{name}")),
+            kept: Kept::QuickAccess,
+            in_file: false,
+        };
+        let late = vec![pinned("late")];
+        let list: &'static SystemList = Box::leak(Box::new(SystemList::new(
+            Box::new(move || {
+                if counted.fetch_add(1, Ordering::SeqCst) == 0 {
+                    let _ = hangs.recv();
+                    return Some(late.clone());
+                }
+                Some(vec![pinned("a")])
+            }),
+            Duration::from_millis(30),
+        )));
+        let first = list.ask(None);
+        assert!(!list.wait(first, Duration::from_millis(200)), "it hangs");
+        let second = list.ask(None);
+        assert!(list.wait(second, Duration::from_secs(10)), "read anew");
+        assert!(list.wait(first, Duration::ZERO));
+        assert_eq!(list.list(), Some(vec![pinned("a")]));
+        assert_eq!(reads.load(Ordering::SeqCst), 2);
+        // The read let go of answers at last: kept out.
+        release.send(()).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(list.list(), Some(vec![pinned("a")]));
     }
 }

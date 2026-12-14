@@ -840,7 +840,7 @@ impl Places {
             return;
         };
         let (places, weak) = (self.clone(), app.weak());
-        skwir_platform::places::read_system_bookmarks(&lifetime, move || {
+        skwir_platform::places::read_system_bookmarks(ID, &lifetime, move || {
             if let Some(app) = weak.upgrade() {
                 places.populate(&app);
             }
