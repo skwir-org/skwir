@@ -479,7 +479,7 @@ impl Iterator for Listing {
 }
 
 /// Whether the drive mounted at `root` (`E:\`, or a folder another
-/// drive is mounted in, [`mounted_at`]) is one plugged in by hand
+/// drive is mounted in, [`mount_points`]) is one plugged in by hand
 /// (`volume::by_hand`): one Windows calls removable (a stick, a card
 /// reader) or a disc's, whose medium comes out, or one it calls fixed
 /// whose disk its storage driver says is on USB, Firewire or a memory
@@ -500,33 +500,68 @@ pub(crate) fn is_removable_drive(root: &Path) -> bool {
     }
 }
 
-/// Where the drive holding `path` is mounted: at `letter`, its drive's
-/// root (`E:\`), or in a folder of that drive (`C:\mnt\usb\`, a drive
-/// with no letter of its own), as the system says (`GetVolumePathNameW`,
-/// which reads the folders on the way for the mounts among them). Only a
-/// fixed drive's folders are read, where drives are mounted: a stick's
-/// letter, a disc's or a network's is `letter`, its medium not read.
-pub(crate) fn mounted_at(path: &Path, letter: &Path) -> PathBuf {
+/// Where each volume is mounted: its drive's root (`E:\`) and the
+/// folders of other drives it is mounted in (`C:\mnt\usb\`), as the
+/// mount manager lists them (`FindFirstVolumeW`,
+/// `GetVolumePathNamesForVolumeNameW`). Nothing of a volume is read, its
+/// medium neither; a network's drive is no volume listed.
+pub(crate) fn mount_points() -> Vec<PathBuf> {
     use std::os::windows::ffi::OsStringExt;
-    use windows_sys::Win32::System::WindowsProgramming::DRIVE_FIXED;
-    // SAFETY: a NUL-ended root that outlives the call.
-    if unsafe { fs::GetDriveTypeW(wide(letter).as_ptr()) } != DRIVE_FIXED {
-        return letter.to_path_buf();
+    use windows_sys::Win32::Foundation::ERROR_MORE_DATA;
+    /// A volume's name (`\\?\Volume{…}\`), 49 characters, and its NUL.
+    const NAME: usize = 50;
+    let length = |buffer: &[u16]| u32::try_from(buffer.len()).unwrap_or(u32::MAX);
+    let mut points = Vec::new();
+    let mut volume = [0u16; NAME];
+    // SAFETY: a buffer of the length given, for the first volume's name.
+    let search = unsafe { fs::FindFirstVolumeW(volume.as_mut_ptr(), length(&volume)) };
+    if search == INVALID_HANDLE_VALUE || search.is_null() {
+        return points;
     }
-    let path = wide(path);
-    // What is mounted there begins the path, made whole.
-    let mut point = vec![0u16; path.len().max(261) + 1];
-    let size = u32::try_from(point.len()).unwrap_or(u32::MAX);
-    // SAFETY: a NUL-ended path, and a buffer of the length given.
-    if unsafe { fs::GetVolumePathNameW(path.as_ptr(), point.as_mut_ptr(), size) } == 0 {
-        return letter.to_path_buf();
+    // Its points, each ending in a NUL, an empty one last.
+    let mut names = vec![0u16; 262];
+    loop {
+        let mut needed = 0u32;
+        // SAFETY: the NUL-ended name the search gave, a buffer of the
+        // length given, and a place for the length it needs.
+        let listed = unsafe {
+            fs::GetVolumePathNamesForVolumeNameW(
+                volume.as_ptr(),
+                names.as_mut_ptr(),
+                length(&names),
+                &raw mut needed,
+            )
+        } != 0;
+        let more = !listed
+            && io::Error::last_os_error()
+                .raw_os_error()
+                .and_then(|c| u32::try_from(c).ok())
+                == Some(ERROR_MORE_DATA);
+        let needed = usize::try_from(needed).unwrap_or(0);
+        if more && needed > names.len() {
+            names.resize(needed, 0);
+            continue;
+        }
+        if listed {
+            points.extend(
+                names
+                    .split(|c| *c == 0)
+                    .take_while(|name| !name.is_empty())
+                    .map(|name| PathBuf::from(std::ffi::OsString::from_wide(name))),
+            );
+        }
+        // SAFETY: the search open, a buffer of the length given.
+        if unsafe { fs::FindNextVolumeW(search, volume.as_mut_ptr(), length(&volume)) } == 0 {
+            break;
+        }
     }
-    let end = point.iter().position(|c| *c == 0).unwrap_or(point.len());
-    PathBuf::from(std::ffi::OsString::from_wide(&point[..end]))
+    // SAFETY: the search FindFirstVolumeW opened, closed once.
+    unsafe { fs::FindVolumeClose(search) };
+    points
 }
 
 /// The bus of the disk holding the drive mounted at `root` (`E:\`, or a
-/// folder, [`mounted_at`]), Windows' `STORAGE_BUS_TYPE`, and whether its
+/// folder, [`mount_points`]), Windows' `STORAGE_BUS_TYPE`, and whether its
 /// medium comes out, as its storage driver describes it
 /// (`IOCTL_STORAGE_QUERY_PROPERTY` on the volume, named by the mount
 /// manager and opened for no access: no administrator needed, nothing of

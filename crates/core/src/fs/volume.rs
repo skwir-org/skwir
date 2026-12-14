@@ -32,8 +32,9 @@ const LAYERS: u8 = 8;
 /// Skwir shows it, whose unmount nothing of Skwir's may refuse as busy
 /// (ADR-149, amended): a remote, one mounted for the user
 /// ([`user_mounted`]) or a drive that can be unplugged ([`is_removable`]).
-/// Reads the table in memory, and sysfs (Windows asks the drive's type):
-/// on a worker.
+/// Reads the table in memory, and asks the system of the drive as
+/// [`is_removable`] does (sysfs; a Mac's `diskarbitrationd`; Windows' mount
+/// manager and the drive's storage driver): on a worker.
 pub fn lets_go(path: &Path) -> bool {
     crate::fs::reach::of(path).is_some()
         || crate::fs::reach::volume_of(path).is_some_and(|point| user_mounted(&point))
@@ -352,7 +353,10 @@ pub fn answers(path: &Path) -> std::io::Result<()> {
 /// is on USB, Firewire or a memory card's bus or holds a medium that comes
 /// out, as its storage driver describes it ([`by_hand`]: a USB disk
 /// Windows calls fixed is one). A server's share is not asked. Asks the
-/// system, not the medium; an answer is kept a moment, by drive.
+/// system, not the medium: where each drive is mounted is listed once in
+/// [`KEEP`] (`win::mount_points`), and `path` found among them by its
+/// text, as the system compares names (`os_path::as_compared`), a link on
+/// its way not followed; each drive is asked once in that time.
 #[cfg(windows)]
 pub fn is_removable(path: &Path) -> bool {
     if crate::fs::reach::of(path).is_some() {
@@ -361,23 +365,81 @@ pub fn is_removable(path: &Path) -> bool {
     let Some(letter) = crate::fs::reach::volume_of(path) else {
         return false;
     };
-    let root = super::win::mounted_at(path, &letter);
     let now = Instant::now();
-    let mut known = DRIVES.lock();
-    known.retain(|(_, _, asked)| now.duration_since(*asked) < KEEP);
-    if let Some((_, removable, _)) = known.iter().find(|(r, ..)| *r == root) {
-        return *removable;
+    if DRIVES
+        .lock()
+        .as_ref()
+        .is_none_or(|drives| now.duration_since(drives.listed) >= KEEP)
+    {
+        let drives = Drives::listed(super::win::mount_points(), now);
+        *DRIVES.lock() = Some(drives);
     }
-    drop(known);
+    let root = {
+        let drives = DRIVES.lock();
+        let Some(drives) = drives.as_ref() else {
+            return false;
+        };
+        let root = drives.mounted_at(path, &letter);
+        if let Some(removable) = drives.answers.get(&root) {
+            return *removable;
+        }
+        root
+    };
     let removable = super::win::is_removable_drive(&root);
-    DRIVES.lock().push((root, removable, now));
+    if let Some(drives) = DRIVES.lock().as_mut() {
+        drives.answers.insert(root, removable);
+    }
     removable
 }
 
-/// The answers of [`is_removable`] on Windows, by drive: where it is
-/// mounted, whether removable, when asked.
+/// Where Windows' drives are mounted, listed at most once in [`KEEP`],
+/// and what [`is_removable`] answered of each since.
 #[cfg(windows)]
-static DRIVES: Mutex<Vec<(PathBuf, bool, Instant)>> = Mutex::new(Vec::new());
+struct Drives {
+    listed: Instant,
+    /// Each mount, as the system compares names and as it names it, the
+    /// deepest first.
+    points: Vec<(PathBuf, PathBuf)>,
+    /// Whether each drive is plugged in by hand, by where it is mounted.
+    answers: std::collections::HashMap<PathBuf, bool>,
+}
+
+#[cfg(windows)]
+impl Drives {
+    fn listed(points: Vec<PathBuf>, listed: Instant) -> Drives {
+        let mut points: Vec<(PathBuf, PathBuf)> = points
+            .into_iter()
+            .map(|point| (crate::os_path::as_compared(&point).into_owned(), point))
+            .collect();
+        points.sort_by_key(|(compared, _)| std::cmp::Reverse(compared.components().count()));
+        Drives {
+            listed,
+            points,
+            answers: std::collections::HashMap::new(),
+        }
+    }
+
+    /// Where the drive holding `path` is mounted: the deepest mount that
+    /// holds it, whether a file is there yet or not, however its drive is
+    /// spelled (`\\?\C:\`, `c:\`); its drive's `letter` where none does (a
+    /// drive Windows lists no volume of).
+    fn mounted_at(&self, path: &Path, letter: &Path) -> PathBuf {
+        let below: PathBuf = path
+            .components()
+            .skip_while(|part| matches!(part, Component::Prefix(_) | Component::RootDir))
+            .collect();
+        let path = letter.join(below);
+        let path = crate::os_path::as_compared(&path);
+        self.points
+            .iter()
+            .find(|(compared, _)| path.starts_with(compared))
+            .map_or_else(|| letter.to_path_buf(), |(_, point)| point.clone())
+    }
+}
+
+/// [`Drives`], once listed.
+#[cfg(windows)]
+static DRIVES: Mutex<Option<Drives>> = Mutex::new(None);
 
 /// [`is_removable`] elsewhere: never known.
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
@@ -386,7 +448,7 @@ pub fn is_removable(_: &Path) -> bool {
 }
 
 /// How long an answer of [`is_removable`] is kept, by device number
-/// (Windows: by drive).
+/// (Windows: where the drives are mounted, and each drive's answer).
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 const KEEP: Duration = Duration::from_secs(5);
 
@@ -428,9 +490,10 @@ pub fn device_removable(source: &Path) -> bool {
 
 /// [`is_removable`] for the disk `source` a Mac's volume is mounted from
 /// (`/dev/disk4s1`, as `getmntinfo` names it), as `DiskArbitration`
-/// describes it: never the volume itself, so one that does not answer
-/// cannot hold the caller. A server's volume (`//server/share`) is
-/// mounted from no disk.
+/// describes it. The volume itself is not read, but the description is
+/// asked of `diskarbitrationd`, waited for with no time limit, and a disk
+/// that fails can keep the daemon busy: on a worker, never the window's
+/// thread. A server's volume (`//server/share`) is mounted from no disk.
 #[cfg(target_os = "macos")]
 pub fn device_removable(source: &Path) -> bool {
     use std::os::unix::ffi::OsStrExt;
@@ -1081,22 +1144,57 @@ mod by_hand_tests {
     }
 
     /// Where the drive holding a path is mounted, a file there or not yet:
-    /// its drive's root, Wine's as Windows' (a drive mounted in a folder
-    /// is tried on Windows alone: Wine mounts none so). Wine's drive is no
-    /// drive plugged in by hand.
+    /// its drive's root, Wine's as Windows', listed or not. Wine's drive is
+    /// no drive plugged in by hand.
     #[cfg(windows)]
     #[test]
     fn a_path_is_on_the_drive_mounted_where_it_leads() {
         let dir = std::env::temp_dir();
         let letter = crate::fs::reach::volume_of(&dir).expect("a drive's letter");
+        let drives =
+            super::Drives::listed(super::super::win::mount_points(), std::time::Instant::now());
         for path in [dir.clone(), dir.join("not yet").join("a file.txt")] {
-            assert_eq!(
-                super::super::win::mounted_at(&path, &letter),
-                letter,
-                "{path:?}"
-            );
+            assert_eq!(drives.mounted_at(&path, &letter), letter, "{path:?}");
         }
         assert!(!super::is_removable(&dir));
+    }
+
+    /// A drive mounted in a folder holds what is below that folder,
+    /// however the path spells its names and its drive, and nothing
+    /// beside it whose name only begins alike. Wine mounts no drive in a
+    /// folder: the mounts are given.
+    #[cfg(windows)]
+    #[test]
+    fn a_drive_mounted_in_a_folder_holds_what_is_below_it() {
+        use std::path::{Path, PathBuf};
+        let drives = super::Drives::listed(
+            vec![
+                PathBuf::from(r"C:\"),
+                PathBuf::from(r"C:\mnt\Stick\"),
+                PathBuf::from(r"C:\mnt\Stick\inner\"),
+                PathBuf::from(r"E:\"),
+            ],
+            std::time::Instant::now(),
+        );
+        let c = Path::new(r"C:\");
+        for (path, point) in [
+            (r"C:\mnt\Stick\a file.txt", r"C:\mnt\Stick\"),
+            (r"c:\MNT\stick\not yet\a file.txt", r"C:\mnt\Stick\"),
+            (r"\\?\C:\mnt\Stick\a file.txt", r"C:\mnt\Stick\"),
+            (r"C:\mnt\Stick", r"C:\mnt\Stick\"),
+            (r"C:\mnt\Stick\inner\b", r"C:\mnt\Stick\inner\"),
+            (r"C:\mnt\Sticks\a file.txt", r"C:\"),
+            (r"C:\mnt", r"C:\"),
+        ] {
+            assert_eq!(
+                drives.mounted_at(Path::new(path), c),
+                Path::new(point),
+                "{path}"
+            );
+        }
+        // A letter no volume listed is its own drive's root.
+        let z = Path::new(r"Z:\");
+        assert_eq!(drives.mounted_at(Path::new(r"Z:\a"), z), z);
     }
 
     /// The Mac's own volume is no drive plugged in by hand. Compiled only

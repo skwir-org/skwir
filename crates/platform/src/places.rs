@@ -62,9 +62,10 @@ pub struct Mount {
     /// On a drive plugged in by hand, by the rule that says which drives
     /// are written through (`fs::volume::is_removable`), wherever it is
     /// mounted: sysfs on Linux (`device_removable`, as `lsblk` says
-    /// HOTPLUG), the disk's bus and medium on a Mac (`device_removable`)
-    /// and on Windows (`is_removable` of its root). Filled by `mounts`,
-    /// false from the parser alone. What draws its icon.
+    /// HOTPLUG), read by `mounts` from memory; the disk's bus and medium
+    /// on a Mac (`device_removable`) and on Windows (`is_removable` of its
+    /// root), as [`ask_removable`] last found on a worker, false until it
+    /// has. False from the parser alone. What draws its icon.
     pub removable: bool,
     /// The mounted device (`/dev/sdb1`), as the kernel reports it.
     pub source: String,
@@ -2578,9 +2579,77 @@ fn refused(b: &Bookmark) -> anyhow::Error {
     })
 }
 
-/// Mounted volumes the user cares about.
+/// Mounted volumes the user cares about. Which are on a drive plugged in
+/// by hand (`Mount::removable`) is read from memory: sysfs on Linux, what
+/// [`ask_removable`] last found on a Mac and on Windows.
 pub fn mounts() -> Vec<Mount> {
     imp::mounts()
+}
+
+/// Ask again which drives mounted are plugged in by hand, what [`mounts`]
+/// says of them after (`Mount::removable`): on a Mac of
+/// `diskarbitrationd`, on Windows of the mount manager and the drive's
+/// storage driver (`fs::volume::is_removable`). Either can hold the
+/// caller, with no time limit: on a worker, never where the places are
+/// scanned. On Linux, where [`mounts`] reads sysfs itself, nothing.
+/// Returns the answers' version ([`removable_version`]), which moves when
+/// an answer did.
+pub fn ask_removable() -> u64 {
+    #[cfg(any(target_os = "macos", windows))]
+    {
+        let asked = imp::asked_removable();
+        let mut kept = REMOVABLE.lock();
+        if kept.answers != asked {
+            kept.answers = asked;
+            kept.version += 1;
+        }
+        kept.version
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        0
+    }
+}
+
+/// The version of what [`mounts`] says of the drives plugged in by hand,
+/// which [`ask_removable`] moves when an answer changed: what read the
+/// mounts before asking tells by it whether to read them again.
+pub fn removable_version() -> u64 {
+    #[cfg(any(target_os = "macos", windows))]
+    {
+        REMOVABLE.lock().version
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        0
+    }
+}
+
+/// What [`ask_removable`] last found, by what each volume is mounted from
+/// and where (`Mount::source`, `Mount::path`): a disk's name, which
+/// another disk may take once it is gone, is told apart by where it is
+/// mounted.
+#[cfg(any(target_os = "macos", windows))]
+#[derive(Default)]
+struct Removable {
+    answers: std::collections::HashMap<(String, PathBuf), bool>,
+    version: u64,
+}
+
+#[cfg(any(target_os = "macos", windows))]
+static REMOVABLE: std::sync::LazyLock<parking_lot::Mutex<Removable>> =
+    std::sync::LazyLock::new(parking_lot::Mutex::default);
+
+/// Whether the volume mounted from `source` at `path` is on a drive
+/// plugged in by hand, as [`ask_removable`] last found: not until it has.
+#[cfg(any(target_os = "macos", windows))]
+fn kept_removable(source: &str, path: &Path) -> bool {
+    REMOVABLE
+        .lock()
+        .answers
+        .get(&(source.to_owned(), path.to_path_buf()))
+        .copied()
+        .unwrap_or(false)
 }
 
 /// Filesystems that hold user data (others are pseudo or system).
@@ -2678,13 +2747,33 @@ mod imp {
 /// itself: an empty card reader's says nothing either).
 #[cfg(windows)]
 mod imp {
+    use std::path::{Path, PathBuf};
+
     use super::Mount;
+
+    /// A drive's letter (`E:`), what names its volume's source.
+    fn letter(root: &Path) -> String {
+        root.to_string_lossy().trim_end_matches('\\').to_owned()
+    }
+
+    /// Whether each drive is plugged in by hand, by its letter and root:
+    /// asks the mount manager and the drive's storage driver, never its
+    /// medium (`fs::volume::is_removable`). On a worker.
+    pub fn asked_removable() -> std::collections::HashMap<(String, PathBuf), bool> {
+        crate::windows::local_drives()
+            .into_iter()
+            .map(|root| {
+                let removable = skwir_core::fs::volume::is_removable(&root);
+                ((letter(&root), root), removable)
+            })
+            .collect()
+    }
 
     pub fn mounts() -> Vec<Mount> {
         crate::windows::local_drives()
             .into_iter()
             .map(|root| {
-                let letter = root.to_string_lossy().trim_end_matches('\\').to_owned();
+                let letter = letter(&root);
                 let information = crate::windows::volume_information(&root);
                 let locked = information.is_none() && crate::windows::drive_locked(&root);
                 let (label, fstype) = information.unwrap_or_default();
@@ -2704,7 +2793,7 @@ mod imp {
                 };
                 Mount {
                     label,
-                    removable: skwir_core::fs::volume::is_removable(&root),
+                    removable: super::kept_removable(&letter, &root),
                     fstype,
                     udisks: false,
                     source: letter,
@@ -2726,6 +2815,19 @@ mod imp {
     use std::path::{Path, PathBuf};
 
     use super::Mount;
+
+    /// Whether each volume shown is on a drive plugged in by hand, by its
+    /// disk and where it is mounted: asks `diskarbitrationd` of its disk,
+    /// never the volume (`fs::volume::device_removable`). On a worker.
+    pub fn asked_removable() -> std::collections::HashMap<(String, PathBuf), bool> {
+        mounts()
+            .into_iter()
+            .map(|m| {
+                let removable = skwir_core::fs::volume::device_removable(Path::new(&m.source));
+                ((m.source, m.path), removable)
+            })
+            .collect()
+    }
 
     pub fn mounts() -> Vec<Mount> {
         let mut list: *mut libc::statfs = std::ptr::null_mut();
@@ -2768,8 +2870,8 @@ mod imp {
                     label,
                     fstype: text(&e.f_fstypename),
                     udisks: false,
-                    // By its disk (DiskArbitration), never the volume.
-                    removable: skwir_core::fs::volume::device_removable(Path::new(&source)),
+                    // As a worker last asked (`asked_removable`).
+                    removable: super::kept_removable(&source, &path),
                     source,
                     root: PathBuf::from("/"),
                     path,

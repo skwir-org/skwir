@@ -1027,11 +1027,17 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   (`DADeviceProtocol`, `DAMediaRemovable`); Windows asks the disk's
   storage driver (`IOCTL_STORAGE_QUERY_PROPERTY`'s bus and medium) of a
   drive it calls fixed, as it calls a USB disk, by the volume mounted at
-  its letter or in a folder (`GetVolumePathNameW`), and asks a network's
-  drive nothing. A disc is one (its medium comes out), MMC only where its
-  medium comes out. An answer is kept five seconds. What Windows' device
-  notices register for (`devices.rs`, `kind_of`) is its own drive type,
-  not this.
+  its letter or in a folder, and asks a network's drive nothing. A disc
+  is one (its medium comes out), MMC only where its medium comes out.
+  What a plan asks of each file is answered from memory: an answer is
+  kept five seconds by drive, and on Windows where each volume is mounted
+  is listed once in that time (`win::mount_points`) and a path found
+  among the mounts by its text, never a walk of its folders. Asking can
+  hold the asker (a Mac's `diskarbitrationd`, a Windows drive's driver,
+  busy with a disk that fails): only a worker asks, and the sidebar draws
+  what its worker last found (`places::ask_removable`), the plain drive's
+  icon until then. What Windows' device notices register for
+  (`devices.rs`, `kind_of`) is its own drive type, not this.
 - **Write-through onto removable drives** (`op::pace`, Linux's and a
   Mac's: `sys::written_through`; Windows writes them through itself):
   each piece of bytes, an eighth of a window, is handed to the drive as

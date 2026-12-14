@@ -623,10 +623,15 @@ Left:
   mounted at its letter or in a folder of another drive, so a USB hard
   drive Windows calls fixed is flushed as its copies close, let go of
   when asked, asked about once when plugged and drawn removable in the
-  sidebar, as on a Mac and Linux (under Wine only the rule's numbers and
-  a drive's letter are tried: Wine mounts no drive in a folder). Windows'
-  default policy for external drives (quick removal) already keeps their
-  writes out of its cache. How each writes through: section 3.
+  sidebar, as on a Mac and Linux. Where a path's drive is mounted is
+  found among the mounts listed once in five seconds, never by a walk of
+  its folders per file. Both systems' answers can wait on a daemon or a
+  driver, so the sidebar's are asked on its worker and drawn once found
+  (under Wine the rule's numbers, its mount manager's list, and a path
+  found among mounts a test gives are tried: Wine mounts no drive in a
+  folder). Windows' default policy for external drives (quick removal)
+  already keeps their writes out of its cache. How each writes through:
+  section 3.
 - Bookmarks off Linux **(c)**: Finder's favorites (read-only) and
   Windows' Quick Access (pinned and unpinned) are read on a thread of
   their own, which nothing waits for; a pin or an unpin is waited for
