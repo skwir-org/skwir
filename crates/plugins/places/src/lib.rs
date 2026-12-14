@@ -2307,6 +2307,10 @@ impl Plugin for PlacesPlugin {
         skwir_core::permissions::Capabilities::of(&[Capability::Programs])
     }
     fn register(&self, app: &App) {
+        // A headless test's app asks none of the machine's services: its
+        // bookmarks are the file's alone, never Quick Access's nor
+        // Finder's, and no edit of it pins there.
+        skwir_platform::places::ask_the_systems_list(app.index_services());
         {
             let mut publisher = self.places.0.lock();
             if let Some(previous) = publisher.lifetime.replace(app.lifetime().child()) {

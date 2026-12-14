@@ -1547,6 +1547,9 @@ pub(crate) const SYSTEM_LIST_WAIT: Duration = Duration::from_secs(5);
 
 /// The system's own list as last read; empty until it answered.
 fn system_bookmarks() -> Vec<Bookmark> {
+    if !system_list_asked() {
+        return Vec::new();
+    }
     SYSTEM.list().unwrap_or_default()
 }
 
@@ -1578,7 +1581,7 @@ pub fn read_system_bookmarks(
     cancel: &CancelToken,
     changed: impl FnOnce() + Send + 'static,
 ) {
-    if OWN_BOOKMARKS.get().is_some() || !SYSTEM_KEEPS_A_LIST {
+    if !system_list_asked() {
         return;
     }
     SYSTEM.ask(Some(Told::new(asker, cancel, changed)));
@@ -1593,7 +1596,7 @@ const READ_DEADLINE: Duration = Duration::from_secs(10);
 /// Read the system's own list again and wait for it, [`SYSTEM_LIST_WAIT`]
 /// at most: after an edit of it, before what the edit changed is shown.
 fn read_system_list_now() {
-    if OWN_BOOKMARKS.get().is_some() || !SYSTEM_KEEPS_A_LIST {
+    if !system_list_asked() {
         return;
     }
     let asked = SYSTEM.ask(None);
@@ -2279,6 +2282,27 @@ pub fn keep_bookmarks_in(file: PathBuf) {
 /// The bookmarks file a test named ([`keep_bookmarks_in`]).
 static OWN_BOOKMARKS: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
+/// Whether the system's own list is asked ([`ask_the_systems_list`]).
+static SYSTEM_ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Whether the system's own list of bookmarks is asked at all, by
+/// [`every_bookmark`] and the edits: not by a headless test's app, which
+/// must find the same bookmarks whatever this machine's desktop pins and
+/// never pin there (the places plugin says so as it registers, from
+/// `App::index_services`, which `AppConfig::ephemeral` turns off), nor
+/// where a test keeps its own bookmarks ([`keep_bookmarks_in`]), nor
+/// where the system keeps none (Linux).
+pub fn ask_the_systems_list(asked: bool) {
+    SYSTEM_ASKED.store(asked, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// [`ask_the_systems_list`]'s answer, and whether there is a list to ask.
+fn system_list_asked() -> bool {
+    SYSTEM_KEEPS_A_LIST
+        && OWN_BOOKMARKS.get().is_none()
+        && SYSTEM_ASKED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// The folders to watch to see the bookmarks change: the file's own, and
 /// the one it points into when it is a link (a dotfile manager's), since
 /// writers replace the file rather than write into it.
@@ -2345,7 +2369,7 @@ enum SystemEdit {
 /// bookmarked in both is shown as the system's, and its edit is the file's
 /// too.
 fn system_edit(edit: &BookmarkEdit) -> anyhow::Result<SystemEdit> {
-    if OWN_BOOKMARKS.get().is_some() || !SYSTEM_KEEPS_A_LIST {
+    if !system_list_asked() {
         return Ok(SystemEdit::File);
     }
     // A folder added or removed may be the system's to pin or unpin: not
