@@ -312,10 +312,14 @@ mod unix {
         /// volume is or is unmounted, and a drive with a memory of its own
         /// (a USB enclosure's) may lose what it holds when unplugged. A
         /// volume that cannot sync a folder says so, and is no failure.
-        /// A Mac has no `syncfs`: the files a copy wrote were synced as it
-        /// went (`op::sys::write_range`), and the folder is synced, then the
-        /// drive asked to write out its own memory (`F_FULLFSYNC`, which
-        /// commits an APFS or HFS+ volume's records too).
+        /// A Mac's `syncfs` is `fsync_volume_np`, waited for: every folder
+        /// and file of the volume written since, wherever below (folders
+        /// made, staged files renamed into place, times and modes set after
+        /// a file's data was synced), which FAT and exFAT, keeping no
+        /// journal, would otherwise leave in memory; then the folder is
+        /// synced, and the drive asked once to write out its own memory
+        /// (`F_FULLFSYNC`, which commits an APFS or HFS+ volume's records
+        /// too).
         ///
         /// # Errors
         /// When the volume could not write it all.
@@ -323,12 +327,31 @@ mod unix {
             #[cfg(target_os = "macos")]
             {
                 use rustix::io::Errno;
+                use std::os::fd::AsRawFd;
+                // libSystem's since macOS 10.8 (`unistd.h`), which neither
+                // rustix nor the libc crate declares.
+                #[allow(unsafe_code)]
+                unsafe extern "C" {
+                    /// The volume holding the descriptor's file synced.
+                    fn fsync_volume_np(fd: libc::c_int, flags: libc::c_int) -> libc::c_int;
+                }
+                /// `SYNC_VOLUME_WAIT`: returned once written, not when asked.
+                const WAIT: libc::c_int = 0x02;
                 let unable = |result: rustix::io::Result<()>| match result {
                     Err(Errno::INVAL | Errno::NOTSUP | Errno::ROFS | Errno::NOTTY) | Ok(()) => {
                         Ok(())
                     }
                     Err(e) => Err(io::Error::from(e)),
                 };
+                // SAFETY: a call on the descriptor this folder holds open;
+                // no memory is passed.
+                #[allow(unsafe_code)]
+                let synced = unsafe { fsync_volume_np(self.0.as_raw_fd(), WAIT) };
+                unable(if synced == 0 {
+                    Ok(())
+                } else {
+                    Err(Errno::from_io_error(&io::Error::last_os_error()).unwrap_or(Errno::IO))
+                })?;
                 unable(rustix::fs::fsync(&self.0))?;
                 unable(rustix::fs::fcntl_fullfsync(&self.0))
             }
@@ -550,5 +573,21 @@ mod tests {
         );
         std::fs::remove_file(&new).unwrap();
         assert!(folder.path_of(ino).is_err(), "gone");
+    }
+
+    /// A volume is written out whole, what is below the folder included,
+    /// and says no failure where nothing failed: `fsync_volume_np` found
+    /// and answering. On a Mac alone: Linux's `syncfs` of the home's volume
+    /// would wait for everything else written there.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_volume_written_out_says_no_failure() {
+        let base = dirs::home_dir().unwrap().join(".cache/skwir-tests");
+        std::fs::create_dir_all(&base).unwrap();
+        let tmp = tempfile::tempdir_in(base).unwrap();
+        let folder = Dir::open(tmp.path()).unwrap();
+        std::fs::create_dir(tmp.path().join("l'été")).unwrap();
+        std::fs::write(tmp.path().join("l'été/it's new"), b"x").unwrap();
+        folder.sync_volume().unwrap();
     }
 }

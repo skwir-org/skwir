@@ -102,7 +102,7 @@ How the cells were read:
 | A download's mark kept by a copy | built | built | built | `xattr::kept`, `copy_whole` | Mac: extraction keeping quarantine is compiled only |
 | A named pipe copied as a pipe | built | compiled only | n/a | `op/sys.rs` `make_fifo` | N2; the test is Linux's |
 | A sparse file stays sparse | built | compiled only | n/a | `op/sys.rs` `is_sparse`, `next_data` | Mac: APFS's holes asked as Linux's (`SEEK_DATA`), the hole test to run on the Mac runner; N3 |
-| Write-through to a removable drive | built | compiled only | compiled only | `op/sys.rs` `written_through`, `flushed_as_closed`; `fs/volume.rs` | Mac: an external or removable local volume (Foundation's keys), each file synced as its next range is written, the drive's own cache at the end (`F_FULLFSYNC`); Windows: Wine ran only the reopening fallback |
+| Write-through to a removable drive | built | compiled only | compiled only | `op/sys.rs` `written_through`, `flushed_as_closed`; `fs/volume.rs` | Mac: an external or removable local volume (Foundation's keys), each file synced as its next range is written, at the end the volume written out whole (`fsync_volume_np`, waited for: folders made, names placed, times set after) and the drive's own cache once (`F_FULLFSYNC`), the call tried on the Mac runner; Windows: Wine ran only the reopening fallback |
 | A file too large for FAT refused before the first byte | built | compiled only | compiled only | `op/sys.rs` `largest_file` | |
 | Links copied and made | built | built | compiled only | `op/sys.rs` `symlink_like` | Windows: needs a privilege; untested |
 | Pause a plan (its tool held) | built | built | built | `platform/process.rs`, `windows.rs` `hold` | Windows: runner and Wine |
