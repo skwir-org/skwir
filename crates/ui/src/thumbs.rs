@@ -222,7 +222,10 @@ impl Shell {
             };
             // Told by what is read, its identity saying a remote a link
             // leads to.
-            if !self.app.shows_thumbnail(&(&content).into(), bytes) {
+            if !self
+                .app
+                .shows_thumbnail(&skwir_core::fs::reach::Reads::content(&content), bytes)
+            {
                 return ThumbView::Unavailable;
             }
             let req = ThumbRequest {
@@ -270,7 +273,10 @@ impl Shell {
         if let Some(img) = self.thumbs.get(&key) {
             return ThumbView::Ready(img);
         }
-        if !self.app.shows_thumbnail(&(&req.entry).into(), None) {
+        if !self
+            .app
+            .shows_thumbnail(&skwir_core::fs::reach::Reads::content(&req.entry), None)
+        {
             return ThumbView::Unavailable;
         }
         self.thumb_asked(key, req)

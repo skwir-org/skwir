@@ -252,12 +252,13 @@ impl Shared {
         }
         // Each remote's in its lane, a link on the way followed: counted
         // pending until every lane's share is handed (`Handing`), named on
-        // a worker where memory cannot tell.
+        // a worker where memory cannot tell. Told by what it reads
+        // (`Entry::content_file`), never a link's own identity.
         this.pending.fetch_add(1, Ordering::AcqRel);
         let handing = Handing(Arc::clone(this));
         this.ctx.scheduler.split_reading(
             ready,
-            |(entry, path, _)| (path.as_path(), Some(entry.file())),
+            |(entry, path, _)| (path.as_path(), entry.content_file()),
             this.lifetime.child(),
             move |lane, batch| {
                 let this = &handing.0;

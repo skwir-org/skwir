@@ -271,10 +271,13 @@ pub enum Reads {
     /// [`Remote::lane`]), a folder's as its listing found it opening it
     /// (`OpenLocation::lane`).
     Lane(Lane),
-    /// The file at a path, as a stat of it named it (an entry's
-    /// `FileId`; what is read of a link, its target's, `Entry::content`):
+    /// The file at a path, as a stat of it named it: the identity of what
+    /// is read (`Entry::content_file`: a link's target's, never the
+    /// link's own, which is on its folder's volume whatever it leads to):
     /// its remote by the path's text, else by the device the stat named
-    /// (Linux's table names each remote's), nothing read.
+    /// (Linux's table names each remote's), nothing read. A reference that
+    /// may name a link as itself (a selection's, the shelf's, a tag's) is
+    /// a [`Reads::Path`].
     File(PathBuf, crate::entry::FileId),
     /// A path alone (a name typed, the clipboard's, a drop's, a folder to
     /// open): its remote by its text, else named on a worker, each link on
@@ -299,7 +302,8 @@ impl Reads {
             .map_or(Reads::Nothing, |path| Reads::path(path.as_ref()))
     }
 
-    /// The file at `path`, stat-ed as `id` ([`Reads::File`]); a path alone
+    /// The file at `path`, stat-ed as `id`, the identity of what is read
+    /// ([`Reads::File`]: a link's target's, never its own); a path alone
     /// where the identity is none a stat gives (an entry not stat-ed yet,
     /// a place).
     pub fn file(path: impl Into<PathBuf>, id: crate::entry::FileId) -> Reads {
@@ -317,8 +321,18 @@ impl Reads {
         let path = path.as_ref();
         entry.content(path).map_or_else(
             || Reads::file(path, entry.file()),
-            |opens| Reads::from(&opens),
+            |opens| Reads::content(&opens),
         )
+    }
+
+    /// What reading `opens` reads, a reference to what is read itself
+    /// (`Entry::content`'s, a preview's or a thumbnail's request's: a
+    /// link's target, with its own identity), told by its identity
+    /// ([`Reads::File`]). A reference that may name a link as itself (a
+    /// selection's, the shelf's) is read at its path, followed on a
+    /// worker: [`Reads::path`] of it.
+    pub fn content(opens: &crate::op::EntryRef) -> Reads {
+        Reads::file(opens.path.clone(), opens.id)
     }
 
     /// The lane, from memory alone where it can be told so
@@ -454,7 +468,9 @@ pub fn lane_named(path: &Path, id: Option<crate::entry::FileId>, met: &Met) -> L
 }
 
 /// `items` grouped by the lane of the file each reads (`at`: its path, and
-/// its identity where a stat gave it), a link on the way followed, in the
+/// the identity of what is read where a stat gave it, `Entry::content_file`:
+/// never a link's own, `None` where only an `EntryId` or a reference is held,
+/// which may name a link), a link on the way followed, in the
 /// order each lane was first met ([`lane_named`], each folder named once in
 /// `met`): what reads files from anywhere runs a job a lane, so a server
 /// that stopped answering holds its own alone. Reads this machine's
@@ -482,13 +498,6 @@ pub fn split<T>(
 impl From<Lane> for Reads {
     fn from(lane: Lane) -> Reads {
         Reads::Lane(lane)
-    }
-}
-
-impl From<&crate::op::EntryRef> for Reads {
-    /// The file the reference names, at its path.
-    fn from(entry: &crate::op::EntryRef) -> Reads {
-        Reads::file(entry.path.clone(), entry.id)
     }
 }
 

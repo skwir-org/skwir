@@ -925,6 +925,26 @@ impl Entry {
         })
     }
 
+    /// The identity of what is read to show this entry, its path aside
+    /// ([`Entry::content`]'s): a link's target's, the entry's own
+    /// otherwise; `None` where nothing is read, a link not followed yet
+    /// among them. What tells the lane of work reading it from memory
+    /// (`fs::reach::Reads::File`, `Scheduler::split_reading`), never a
+    /// link's own identity: a link is on its folder's volume, whatever it
+    /// leads to.
+    pub fn content_file(&self) -> Option<FileId> {
+        let opens = self.opens();
+        if opens == EntryKind::Symlink || opens.is_special() || self.is_package() {
+            return None;
+        }
+        Some(match &self.target {
+            Some(LinkTarget {
+                id, path: Some(_), ..
+            }) => *id,
+            _ => self.file(),
+        })
+    }
+
     /// Whether this entry is its file's one name, as far as is known: a
     /// folder always is (no folder has two), a file once stat-ed when its
     /// link count is one. A link's own count is not known (what is read

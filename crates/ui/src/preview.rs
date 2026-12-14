@@ -2280,7 +2280,7 @@ impl PreviewState {
             .as_ref()
             .map_or(skwir_core::fs::reach::Reads::Nothing, |key| {
                 match &key.content {
-                    Some(content) => skwir_core::fs::reach::Reads::from(content),
+                    Some(content) => skwir_core::fs::reach::Reads::content(content),
                     None => skwir_core::fs::reach::Reads::file(&key.path, key.id.file),
                 }
             })
@@ -5338,7 +5338,7 @@ impl Shell {
                 self.waker(),
             );
             self.app.scheduler.spawn_reading(
-                skwir_core::fs::reach::Reads::from(&asked.entry),
+                skwir_core::fs::reach::Reads::content(&asked.entry),
                 Priority::Visible,
                 "preview-ways",
                 cancel.clone(),
@@ -5447,7 +5447,7 @@ impl Shell {
         // timestamp. Only use it before this file has any preview content.
         let show_thumbnail = !is_dir && self.preview.content.is_none();
         // A remote's file is read in its lane (ADR-077).
-        let reads = skwir_core::fs::reach::Reads::from(&request.entry);
+        let reads = skwir_core::fs::reach::Reads::content(&request.entry);
         self.app.scheduler.spawn_reading(
             reads,
             Priority::Visible,
@@ -6162,10 +6162,13 @@ impl Shell {
         // Read ahead on a remote only where its files show thumbnails
         // unasked, whatever their size (ADR-077): elsewhere a picture is
         // read across the network when it is stepped to.
-        if !self.app.shows_thumbnail(&(&content).into(), Some(u64::MAX)) {
+        if !self.app.shows_thumbnail(
+            &skwir_core::fs::reach::Reads::content(&content),
+            Some(u64::MAX),
+        ) {
             return;
         }
-        let reads = skwir_core::fs::reach::Reads::from(&content);
+        let reads = skwir_core::fs::reach::Reads::content(&content);
         let mime = mime.to_string();
         // As a request's would, kept to be the preview's (`take_ahead`).
         let held = HeldSlot::default();
@@ -7071,7 +7074,7 @@ impl Shell {
         let weak = self.app.weak();
         let target = skwir_core::op::EntryRef::new(entry.file(), path);
         self.app.scheduler.spawn_reading(
-            skwir_core::fs::reach::Reads::from(&target),
+            skwir_core::fs::reach::Reads::entry(entry, path),
             skwir_core::scheduler::Priority::Visible,
             "properties-sources",
             cancel,
@@ -7355,7 +7358,7 @@ impl Shell {
         };
         let app = self.app.clone();
         self.app.scheduler.spawn_reading(
-            skwir_core::fs::reach::Reads::from(&entry),
+            skwir_core::fs::reach::Reads::path(&entry.path),
             Priority::Visible,
             "preview-open",
             self.app.lifetime().child(),
@@ -8376,7 +8379,7 @@ impl Shell {
         };
         self.preview.detail_wanted = Some((region, side));
         tracing::debug!(?region, side, "draw a region sharper");
-        let reads = skwir_core::fs::reach::Reads::from(&request.entry);
+        let reads = skwir_core::fs::reach::Reads::content(&request.entry);
         let wake = self.waker();
         self.preview.detail_asked.ask_waking(
             &self.app,
@@ -8463,7 +8466,7 @@ impl Shell {
         let previews = Arc::clone(&self.app.previews);
         self.preview.media.sharper.ask(
             &self.app,
-            skwir_core::fs::reach::Reads::from(&request.entry),
+            skwir_core::fs::reach::Reads::content(&request.entry),
             self.app.lifetime(),
             skwir_core::scheduler::Priority::Visible,
             "poster",

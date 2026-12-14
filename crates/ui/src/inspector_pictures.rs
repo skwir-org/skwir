@@ -277,7 +277,7 @@ impl Shell {
         let previews = Arc::clone(&self.app.previews);
         pictures.asked.ask(
             &self.app,
-            skwir_core::fs::reach::Reads::from(&request.entry),
+            skwir_core::fs::reach::Reads::content(&request.entry),
             self.app.lifetime(),
             Priority::Visible,
             "preview-picture",

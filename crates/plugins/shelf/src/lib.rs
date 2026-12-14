@@ -732,12 +732,13 @@ impl OpenLocation for ShelfLocation {
             return;
         }
         // A job for each slice, side by side on the workers, each remote's
-        // in its lane, a link on the way followed.
+        // in its lane, a link on the way followed: by its path, as an id
+        // is an item's own, a link's itself, never what reading it reaches.
         let (scheduler, metadata) = (self.ctx.scheduler.clone(), Arc::clone(&self.ctx.metadata));
         let (state, lifetime) = (Arc::clone(&self.state), self.ctx.cancel.clone());
         self.ctx.scheduler.split_reading(
             items,
-            |(id, path)| (path.as_path(), Some(id.file)),
+            |(_, path)| (path.as_path(), None),
             lifetime.child(),
             move |lane, items| {
                 for items in items.chunks(skwir_core::fs::HYDRATE_JOB) {

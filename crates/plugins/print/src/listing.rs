@@ -57,10 +57,12 @@ pub(crate) fn listing(app: &App, pane: PaneId, cancel: &CancelToken) -> anyhow::
             .collect();
         (location, pane.filter().map(str::to_owned), shown)
     };
-    let unread: Vec<(EntryId, PathBuf)> = shown
+    // Each with the identity of what reading it reads
+    // (`Entry::content_file`), never a link's own.
+    let unread: Vec<((EntryId, PathBuf), Option<skwir_core::FileId>)> = shown
         .iter()
         .filter(|(entry, ..)| !entry.metadata.is_filled() && !entry.is_place())
-        .filter_map(|(entry, _, path)| Some((entry.id, path.clone()?)))
+        .filter_map(|(entry, _, path)| Some(((entry.id, path.clone()?), entry.content_file())))
         .collect();
     if !unread.is_empty() {
         let mut read: HashMap<EntryId, Entry> = HashMap::new();
@@ -69,10 +71,11 @@ pub(crate) fn listing(app: &App, pane: PaneId, cancel: &CancelToken) -> anyhow::
         let met = skwir_core::fs::reach::Met::default();
         let lanes = skwir_core::fs::reach::split(
             unread,
-            |(id, path)| (path.as_path(), Some(id.file)),
+            |((_, path), reads)| (path.as_path(), *reads),
             &met,
         );
         for (lane, items) in lanes {
+            let items: Vec<(EntryId, PathBuf)> = items.into_iter().map(|(item, _)| item).collect();
             let (weak, token) = (app.weak(), cancel.clone());
             let found = crate::in_lane(app, lane, "print-listing", cancel, move || {
                 let app = weak.upgrade().with_context(crate::closing)?;

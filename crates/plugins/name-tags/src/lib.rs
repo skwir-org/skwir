@@ -315,11 +315,9 @@ fn planned(
         return make(app, refs, known, a.convention).map(Outcome::Plan);
     }
     // A selection's files lie together: read in the first one's lane
-    // (ADR-077), a link on the way followed.
-    let reads = refs.first().map_or(
-        skwir_core::fs::reach::Reads::Nothing,
-        skwir_core::fs::reach::Reads::from,
-    );
+    // (ADR-077), a link on the way followed, at its path (a reference
+    // names a link as itself).
+    let reads = skwir_core::fs::reach::Reads::first(refs.iter().map(|r| &r.path));
     let weak = app.weak();
     let convention = a.convention;
     app.scheduler.spawn_reading(

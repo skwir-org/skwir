@@ -52,10 +52,14 @@ ADR-077 (which revises ADR-021).
   `fs::reach::Reads` being `Nothing` (nothing a remote holds),
   `Lane` (known already: a remote's own work, a folder's as its listing
   found it opening it, `OpenLocation::lane`, which `App::pane_reads`
-  gives for what a pane shows), `File` (a path as a stat named it, an
-  entry's: `Reads::entry`, `Reads::from(&EntryRef)`, a link's target
-  with its own identity) or `Path` (a path alone: a name typed, the
-  clipboard's, a drop's; `Reads::first` for files that lie together, a
+  gives for what a pane shows), `File` (a path with the identity a stat
+  gave what is read: `Reads::entry`, `Reads::content` of a reference to
+  what is read, a preview's or a thumbnail's request's,
+  `Entry::content_file`: a link's target's, never the link's own, which
+  is on its folder's volume whatever it leads to) or `Path` (a path
+  alone: a name typed, the clipboard's, a drop's, a reference that may
+  name a link as itself, a selection's, the shelf's, a tag's, what only
+  an `EntryId` names; `Reads::first` for files that lie together, a
   selection's). In the window, `Shell::off_thread`, `off_thread_until`
   and `latest::Latest::ask` take it first, with no default, so every
   caller says one; a lane of the caller's own for this machine's files

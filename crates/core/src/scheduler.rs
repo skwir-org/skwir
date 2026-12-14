@@ -617,7 +617,9 @@ impl Scheduler {
     }
 
     /// Hand `then` each lane's share of `items`, by the file each reads
-    /// (`at`: its path, and its identity where a stat gave it), as
+    /// (`at`: its path, and the identity of what is read where a stat gave
+    /// it, `Entry::content_file`: never a link's own; `None` where only an
+    /// `EntryId` or a reference is held, which may name a link), as
     /// [`Scheduler::spawn_reading`] tells a lane: what reads files from
     /// anywhere (the shelf's, a tag's, a plan's) runs a job a lane, so a
     /// server that stopped answering holds its own alone. The shares memory

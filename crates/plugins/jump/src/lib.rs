@@ -944,12 +944,13 @@ impl Recent {
             return;
         }
         // A job for each slice, side by side on the workers, each remote's
-        // in its lane, a link on the way followed.
+        // in its lane, a link on the way followed: by its path, as an id is
+        // a row's own, a link's itself, never what reading it reaches.
         let (recent, scheduler) = (Arc::clone(self), self.ctx.scheduler.clone());
         let lifetime = self.ctx.cancel.clone();
         self.ctx.scheduler.split_reading(
             wanted,
-            |(id, path)| (path.as_path(), Some(id.file)),
+            |(_, path)| (path.as_path(), None),
             lifetime.child(),
             move |lane, wanted| {
                 for wanted in wanted.chunks(skwir_core::fs::HYDRATE_JOB) {

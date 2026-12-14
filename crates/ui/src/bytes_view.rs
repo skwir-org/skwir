@@ -164,7 +164,7 @@ impl BytesView {
         self.asking = Some(chunk);
         self.asked.ask(
             app,
-            &self.request.entry,
+            skwir_core::fs::reach::Reads::content(&self.request.entry),
             app.lifetime(),
             Priority::Visible,
             "bytes-read",
@@ -207,7 +207,7 @@ impl BytesView {
         };
         self.found.ask(
             app,
-            &self.request.entry,
+            skwir_core::fs::reach::Reads::content(&self.request.entry),
             app.lifetime(),
             Priority::Visible,
             "bytes-find",

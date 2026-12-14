@@ -1624,7 +1624,7 @@ impl Shell {
             let members = crate::preview::members_dir(self.app.cache.root());
             let cancel = self.app.lifetime().child();
             let job = cancel.clone();
-            let reads = skwir_core::fs::reach::Reads::from(&request.entry);
+            let reads = skwir_core::fs::reach::Reads::content(&request.entry);
             self.app.scheduler.spawn_reading(
                 reads,
                 Priority::Normal,

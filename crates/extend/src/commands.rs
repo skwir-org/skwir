@@ -148,9 +148,10 @@ fn run(
     // only its own (ADR-077).
     // The first a remote holds, a link on the way followed (one memory
     // cannot tell is named where it is queued); else this machine's.
+    // At their paths: a reference names a link as itself.
     let reads = refs
         .iter()
-        .map(skwir_core::fs::reach::Reads::from)
+        .map(|r| skwir_core::fs::reach::Reads::path(&r.path))
         .find(|reads| reads.on_remote() != Some(false))
         .unwrap_or(skwir_core::fs::reach::Reads::Nothing);
     app.scheduler.spawn_reading(

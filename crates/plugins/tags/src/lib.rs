@@ -1432,8 +1432,9 @@ impl Plugin for TagsPlugin {
                 }
                 let refs = app.targets(a.pane, a.entries)?;
                 // What reads them all in one job runs in the first one's
-                // lane: a selection's files lie together (ADR-077).
-                let reads = refs.first().map_or(reach::Reads::Nothing, reach::Reads::from);
+                // lane: a selection's files lie together (ADR-077), at its
+                // path, a link followed (a reference names a link as itself).
+                let reads = reach::Reads::first(refs.iter().map(|r| &r.path));
                 // What the pane knows of each first: a key's toggle reads
                 // a file only where its listing has not.
                 let pane = app.pane_or_active(a.pane);

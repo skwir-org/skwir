@@ -998,11 +998,10 @@ impl Shell {
             _sub: sub,
         });
         let app = std::sync::Arc::clone(&self.app);
-        // The files' notes are read where they are (ADR-077).
-        let reads = entries.first().map_or(
-            skwir_core::fs::reach::Reads::Nothing,
-            skwir_core::fs::reach::Reads::from,
-        );
+        // The files' notes are read where they are (ADR-077), at the
+        // first one's path, a link followed (a reference names a link as
+        // itself).
+        let reads = skwir_core::fs::reach::Reads::first(entries.iter().map(|e| &e.path));
         self.off_thread(
             reads,
             "tags-selected",

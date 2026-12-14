@@ -1211,12 +1211,14 @@ fn print(app: &Arc<App>, request: Request, cancel: &CancelToken) -> anyhow::Resu
                     .say_plain(),
                 ),
             };
-            let read_in = skwir_core::fs::reach::Reads::from(&entries[0]);
+            // The selection's references, which name a link as itself:
+            // read at their path, a link followed on a worker.
+            let read_in = skwir_core::fs::reach::Reads::path(&entries[0].path);
             (what, title, read_in, Make::Files(entries, shown))
         }
         What::Sheet(entries) => {
-            let read_in =
-                skwir_core::fs::reach::Reads::from(entries.first().with_context(nothing_to_print)?);
+            let first = entries.first().with_context(nothing_to_print)?;
+            let read_in = skwir_core::fs::reach::Reads::path(&first.path);
             (
                 Printed::Sheet,
                 contact_sheet_title().say_plain(),
@@ -2062,9 +2064,11 @@ impl op::Effect for MakePdf {
         let (weak, token, at) = (app.weak(), cancel.clone(), work.path().to_owned());
         let smaller = self.smaller;
         let (gauge, inputs) = (ctx.gauge(), self.of.entries().to_vec());
+        // At its path, a link followed on a worker: a reference names a
+        // link as itself.
         let read_in = self.of.entries().first().map_or_else(
             || skwir_core::fs::reach::Reads::path(self.of.from()),
-            Into::into,
+            |first| skwir_core::fs::reach::Reads::path(&first.path),
         );
         let ready = in_lane(&app, read_in, "print-save", cancel, move || {
             let app = weak.upgrade().with_context(closing)?;

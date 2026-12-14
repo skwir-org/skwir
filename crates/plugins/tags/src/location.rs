@@ -1308,11 +1308,12 @@ impl OpenLocation for Open {
         let Some(me) = self.me.upgrade() else { return };
         // A job for each slice, side by side on the workers, each remote's
         // in its lane, a link on the way followed (a tag's files are from
-        // anywhere under its folder).
+        // anywhere under its folder), by its path: an id is the file's
+        // own, a link's itself, never what reading it reaches.
         let (scheduler, lifetime) = (self.ctx.scheduler.clone(), self.ctx.cancel.clone());
         self.ctx.scheduler.split_reading(
             items,
-            |(id, path)| (path.as_path(), Some(id.file)),
+            |(_, path)| (path.as_path(), None),
             lifetime.child(),
             move |lane, items| {
                 for items in items.chunks(skwir_core::fs::HYDRATE_JOB) {

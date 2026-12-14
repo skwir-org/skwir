@@ -235,13 +235,12 @@ struct Named {
 }
 
 impl Named {
-    /// What reading it reads (`fs::reach::Reads`): its file, a link on
-    /// the way followed.
+    /// What reading it reads (`fs::reach::Reads`): its file, at its path,
+    /// a link on the way followed, its own too. Never told by its identity,
+    /// which is the entry's own: a link's is its folder's volume, not what
+    /// it leads to.
     fn reads(&self) -> skwir_core::fs::reach::Reads {
-        match self.id {
-            Some(id) => skwir_core::fs::reach::Reads::file(&self.path, id),
-            None => skwir_core::fs::reach::Reads::path(&self.path),
-        }
+        skwir_core::fs::reach::Reads::path(&self.path)
     }
 
     /// The one file `entries` name.

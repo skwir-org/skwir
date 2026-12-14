@@ -3059,10 +3059,12 @@ impl App {
             // Each remote's in its lane, so a server that stopped answering
             // holds its own files alone, a link on the way followed; a job a
             // batch, so the pool reads this machine's at once, and a remote's
-            // lane two at a time.
+            // lane two at a time. Told by its file where it is a file stat-ed
+            // (`identity_of_entry`), never a link's own identity: a link is
+            // named on a worker, followed.
             self.scheduler.split_reading(
                 entries,
-                |(id, path, _, _)| (path.as_path(), Some(id.file)),
+                |(_, path, known, _)| (path.as_path(), known.as_ref().map(|(file, ..)| *file)),
                 cancel.clone(),
                 move |lane, entries| {
                     let mut entries = entries.into_iter();
@@ -4476,9 +4478,11 @@ impl App {
             self.scheduler.clone(),
         );
         let lanes = cancel.clone();
+        // By their paths, links on the way followed: an id is the entry's
+        // own, a link's itself, never what reading it reaches.
         self.scheduler.split_reading(
             items,
-            |(id, path)| (path.as_path(), Some(id.file)),
+            |(_, path)| (path.as_path(), None),
             lanes,
             move |lane, items| {
                 let app = weak.clone();
@@ -8150,6 +8154,74 @@ mod tests {
         );
         assert!(!here.join("notes.txt").exists(), "in the trash");
         assert!(drive.join("it's kept.txt").exists());
+    }
+
+    /// What a pane reads on demand (a picture's date, ADR-131) runs in the
+    /// lane of what it reads (ADR-077): through a link into a remote, the
+    /// remote's, never the shared one the link's own identity would say,
+    /// which a server that stopped answering would hold.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn fields_read_through_a_link_into_a_remote_run_in_its_lane() {
+        use crate::scheduler::Lane;
+        use std::collections::HashMap;
+        use std::sync::Arc;
+        use std::time::{Duration, Instant};
+        type Read = Vec<(PathBuf, Option<Lane>)>;
+        struct Lanes(parking_lot::Mutex<Read>);
+        impl crate::fields::FieldProvider for Lanes {
+            fn id(&self) -> &'static str {
+                "test.lanes"
+            }
+            fn keys(&self) -> &'static [&'static str] {
+                &[crate::entry::keys::TAKEN]
+            }
+            fn accepts(&self, _key: &str, _name: &std::ffi::OsStr) -> bool {
+                true
+            }
+            fn read(
+                &self,
+                _key: &str,
+                path: &Path,
+                _cancel: &crate::cancel::CancelToken,
+            ) -> anyhow::Result<Option<crate::entry::Value>> {
+                let lane = crate::scheduler::running_lane();
+                self.0.lock().push((path.to_path_buf(), lane));
+                Ok(None)
+            }
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let root = crate::os_path::canonical(tmp.path()).unwrap();
+        let (server, here) = (root.join("server"), root.join("here"));
+        std::fs::create_dir_all(&server).unwrap();
+        std::fs::create_dir_all(&here).unwrap();
+        std::fs::write(server.join("l'été far.jpg"), "x").unwrap();
+        std::fs::write(here.join("near.jpg"), "x").unwrap();
+        let far = here.join("far.jpg");
+        std::os::unix::fs::symlink(server.join("l'été far.jpg"), &far).unwrap();
+        let on_server = rustix::fs::makedev(0, 92);
+        crate::fs::reach::pretend_mount(&server, "fuse.sshfs", Some(on_server));
+        let remote = crate::fs::reach::of(&server).unwrap().lane();
+        let app = super::App::new(super::AppConfig::ephemeral(root.join("app"))).unwrap();
+        let lanes = Arc::new(Lanes(parking_lot::Mutex::default()));
+        app.fields.register("test", Arc::clone(&lanes) as _);
+        let pane = app.workspace.read().active_id();
+        app.navigate(pane, &crate::Location::from_path(&here))
+            .unwrap();
+        assert!(app.pump_until_complete(pane, Duration::from_secs(10)));
+        app.show_fields(pane, &[crate::entry::keys::TAKEN]);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while lanes.0.lock().len() < 2 && Instant::now() < deadline {
+            app.pump();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let read: HashMap<PathBuf, Option<Lane>> = lanes.0.lock().iter().cloned().collect();
+        assert_eq!(read.get(&far), Some(&Some(remote)), "{read:?}");
+        assert_eq!(
+            read.get(&here.join("near.jpg")),
+            Some(&Some(Lane::SHARED)),
+            "{read:?}"
+        );
     }
 
     /// A remote folder is kept by its address (ADR-077): what the sidebar
