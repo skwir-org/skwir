@@ -25,8 +25,9 @@ pub const CONTENT: &str = "content";
 /// index names the files whose name holds it, case ignored. The system's
 /// own index answers it where it says nothing of how far it covers a
 /// folder (Windows Search, Spotlight): asked only where no names index
-/// answered (`names`), what it names is considered before the walk, which
-/// goes on as it would have.
+/// answered (`names`) and a provider answers it
+/// ([`HintProvider::answers_names`]), beside the walk, which waits for none
+/// of it and goes on as it would have.
 pub const NAME: &str = "name";
 
 /// The key of what files mean (`about:`, ADR-094): a hint's value is the
@@ -68,6 +69,13 @@ pub trait HintProvider: Send + Sync {
     /// looked over all of it.
     fn coverage(&self, _key: &str, _root: &Path) -> Option<crate::coverage::Coverage> {
         None
+    }
+
+    /// Whether it answers [`NAME`]: a search asks for names on a thread of
+    /// its own, beside its walk, only where one does. `false` (the
+    /// default).
+    fn answers_names(&self) -> bool {
+        false
     }
 
     /// How many files of what its coverage of `root` holds it could not
@@ -122,6 +130,11 @@ impl Hints {
 
     pub fn ids(&self) -> Vec<&'static str> {
         self.list.all().iter().map(|p| p.id()).collect()
+    }
+
+    /// Whether a provider answers [`NAME`] (`HintProvider::answers_names`).
+    pub fn any_answers_names(&self) -> bool {
+        self.list.all().iter().any(|p| p.answers_names())
     }
 
     /// Whether an index looked over all of `root` for `key`, by what it

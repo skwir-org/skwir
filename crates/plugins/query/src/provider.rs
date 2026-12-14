@@ -1308,6 +1308,15 @@ struct Batcher<'a> {
 impl<'a> Batcher<'a> {
     const MAX_AGE: Duration = Duration::from_millis(100);
 
+    /// Whether `real`, below `real_root`, was sent already as the walk
+    /// names it (below `root`), where what is sent is kept (`once_each`).
+    fn sent(&self, real_root: &Path, root: &Path, real: &Path) -> bool {
+        self.once_each.get().is_some_and(|sent| {
+            real.strip_prefix(real_root)
+                .is_ok_and(|relative| sent.lock().contains(&root.join(relative)))
+        })
+    }
+
     /// A batcher of what a read that took `ticket` finds, sending each
     /// match as found.
     fn new(shared: &'a Shared, cancel: &'a CancelToken, ticket: u64) -> Self {
@@ -2429,6 +2438,10 @@ impl Aside {
             if batcher.cancel.is_cancelled() {
                 return;
             }
+            // Sent already, the walk having passed: not read again.
+            if batcher.sent(&self.real_root, &q.root, real) {
+                continue;
+            }
             admitted.extend(
                 reach
                     .admit(real, &mut named)
@@ -3140,7 +3153,9 @@ impl Shared {
     /// Ask the system's index of names (`hints::NAME`) for the files below
     /// the query's root whose name holds `part`, beside the walk
     /// ([`Aside`]), what the batcher sends from then on sent once each;
-    /// `None` where the root has no real path or no thread could be made.
+    /// `None` where no provider answers names (Linux's: nothing is
+    /// started, nor anything sent kept), the root has no real path, or no
+    /// thread could be made.
     fn ask_aside(
         &self,
         q: &Query,
@@ -3148,6 +3163,9 @@ impl Shared {
         cancel: &CancelToken,
         batcher: &Batcher<'_>,
     ) -> Option<Aside> {
+        if !self.ctx.hints.any_answers_names() {
+            return None;
+        }
         // Indexes know real paths; the walk goes through the root as typed.
         let real_root = skwir_core::os_path::canonical(&q.root).ok()?;
         let aside = Aside::ask(
@@ -6513,6 +6531,8 @@ mod tests {
         asked: Arc<Mutex<Vec<(String, String)>>>,
         tokens: Arc<Mutex<Vec<CancelToken>>>,
         held: Option<crossbeam_channel::Receiver<()>>,
+        /// Whether it says it answers names (`answers_names`).
+        names: bool,
     }
 
     impl SystemNamed {
@@ -6522,6 +6542,7 @@ mod tests {
                 asked: Arc::clone(asked),
                 tokens: Arc::default(),
                 held: None,
+                names: true,
             }
         }
     }
@@ -6529,6 +6550,9 @@ mod tests {
     impl skwir_core::hints::HintProvider for SystemNamed {
         fn id(&self) -> &'static str {
             "named"
+        }
+        fn answers_names(&self) -> bool {
+            self.names
         }
         fn candidates(
             &self,
@@ -6544,6 +6568,133 @@ mod tests {
             }
             (key == skwir_core::hints::NAME).then(|| self.named.clone())
         }
+    }
+
+    /// What the system's index named, once it answered, is considered by
+    /// the first thread of the walk to pass, as the walk would find it: a
+    /// match sent, one that does not match left out, the walk told to skip
+    /// what it stated; one the walk sent already neither stated again nor
+    /// sent twice; and the answer taken once.
+    #[test]
+    fn what_the_systems_index_answered_is_considered_once_beside_the_walk() {
+        let tmp = home_tempdir();
+        let root = tmp.path().join(on_disk("aside é"));
+        std::fs::create_dir_all(&root).unwrap();
+        for name in ["an invoice.pdf", "invoice.txt", "invoice 2.pdf"] {
+            std::fs::write(root.join(name), "x").unwrap();
+        }
+        let real = skwir_core::os_path::canonical(&root).unwrap();
+        let mut query = lang::parse("name:*invoice*.pdf").unwrap();
+        query.root = root.clone();
+        let ctx = OpenContext {
+            scheduler: skwir_core::scheduler::Scheduler::new(1),
+            cancel: CancelToken::new(),
+            batch_size: 64,
+            waker: None,
+            metadata: Arc::default(),
+            fields: Arc::default(),
+            hints: Arc::default(),
+            names: Arc::default(),
+            companions: Arc::default(),
+            hidden_shown: false,
+            reads: skwir_core::location::Needs::Nothing,
+            folders_only: false,
+        };
+        let (tx, rx) = ctx.channel();
+        let cancel = CancelToken::new();
+        let shared = Shared {
+            me: Weak::new(),
+            tx,
+            root: root.clone(),
+            rule: Arc::new(|| Arc::new(LeftOut::none())),
+            lane: Mutex::new(None),
+            real_root: Mutex::new(None),
+            results: Mutex::default(),
+            tickets: Tickets::default(),
+            walk: Mutex::new(cancel.clone()),
+            lifetime: cancel.clone(),
+            first: None,
+            unlooked: AtomicBool::new(false),
+            typing: Mutex::new(Typing::No),
+            ctx,
+            counted: Counted::default(),
+        };
+        let batcher = Batcher::new(&shared, &cancel, 0);
+        let deferred = Deferred::new(&shared, &query, &batcher);
+        let below = shared.below(&query);
+        let _ = batcher.once_each.set(Mutex::default());
+        // The walk found one first.
+        let walked = root.join("invoice 2.pdf");
+        consider(
+            &query,
+            &walked,
+            (OsStr::new("invoice 2.pdf"), Known::Kind(EntryKind::File)),
+            &batcher,
+            &deferred,
+            &mut Statter::default(),
+        );
+        let (tell, answer) = crossbeam_channel::bounded(1);
+        tell.send(Some(
+            ["an invoice.pdf", "invoice.txt", "invoice 2.pdf"]
+                .iter()
+                .map(|name| real.join(name))
+                .collect(),
+        ))
+        .unwrap();
+        let aside = Aside {
+            asking: cancel.child(),
+            answer,
+            taken: AtomicBool::new(false),
+            named: std::sync::OnceLock::new(),
+            real_root: real.clone(),
+            threads: 1,
+        };
+        let none = HashSet::new();
+        aside.consider_once_answered(&query, &below, &none, &batcher, &deferred);
+        // Taken once: a later pass considers nothing again.
+        tell.send(Some(vec![real.join("an invoice.pdf")])).unwrap();
+        aside.consider_once_answered(&query, &below, &none, &batcher, &deferred);
+        deferred.finish();
+        batcher.finish();
+        let mut sent: Vec<String> = rx
+            .try_iter()
+            .filter_map(|event| match event {
+                ListingEvent::Added(batch) => Some(batch),
+                _ => None,
+            })
+            .flatten()
+            .map(|entry| entry.name.to_string_lossy().into_owned())
+            .collect();
+        sent.sort();
+        assert_eq!(sent, ["an invoice.pdf", "invoice 2.pdf"], "each once");
+        assert!(aside.considered(&root.join("an invoice.pdf")));
+        assert!(
+            aside.considered(&root.join("invoice.txt")),
+            "stated, left out"
+        );
+        assert!(!aside.considered(&walked), "sent before: not stated again");
+    }
+
+    /// Where no hint provider answers names (Linux's), a search by name
+    /// asks none for them: nothing is started beside the walk.
+    #[test]
+    fn a_search_by_name_asks_names_only_of_what_answers_them() {
+        let tmp = home_tempdir();
+        let root = tmp.path().join("no names");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("an invoice.pdf"), "x").unwrap();
+        let asked = Arc::default();
+        let hints = Arc::new(skwir_core::hints::Hints::default());
+        hints.register(
+            "test",
+            Arc::new(SystemNamed {
+                names: false,
+                ..SystemNamed::new(Vec::new(), &asked)
+            }),
+        );
+        let (open, _) = open_hinted(&root, "name:*invoice*.pdf", Arc::default(), hints);
+        assert_eq!(names_found(&open), ["an invoice.pdf"]);
+        assert!(asked.lock().is_empty(), "{:?}", asked.lock());
     }
 
     /// The names a search sends until it is complete, as many times as
