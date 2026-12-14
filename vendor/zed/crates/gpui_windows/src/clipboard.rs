@@ -936,7 +936,7 @@ impl Drop for LockedGlobal {
 
 #[cfg(test)]
 mod clipboard_files_tests {
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
     use std::ffi::OsString;
     use std::os::windows::ffi::OsStringExt as _;
     use std::path::PathBuf;
@@ -1034,9 +1034,16 @@ mod clipboard_files_tests {
     fn clipboard_files_come_back_and_go_as_the_platform_hears() {
         let platform = crate::WindowsPlatform::new(true).expect("a platform");
         let gone = Rc::new(Cell::new(false));
+        // What the platform asked to remove, and whether they were said
+        // gone by then.
+        let to_remove = Rc::new(RefCell::new(Vec::<(ClipboardFiles, bool)>::new()));
         platform.on_clipboard_files_gone(Box::new({
             let gone = gone.clone();
             move || gone.set(true)
+        }));
+        platform.on_clipboard_files_to_remove(Box::new({
+            let (gone, to_remove) = (gone.clone(), to_remove.clone());
+            move |files| to_remove.borrow_mut().push((files, gone.get()))
         }));
         // A name Windows keeps that is no Unicode: an unpaired surrogate.
         let mut odd: Vec<u16> = r"C:\data\odd ".encode_utf16().collect();
@@ -1140,6 +1147,23 @@ mod clipboard_files_tests {
         say_effect(&object, *PASTE_SUCCEEDED, DROPEFFECT_MOVE).expect("said");
         assert!(messages_until(|| gone.get()), "the cut never ended");
         assert_eq!(read_clipboard_files(), None);
+        assert!(to_remove.borrow().is_empty(), "moved by who pasted them");
+        gone.set(false);
+
+        // Pasted as a copy for this one to remove (delete-on-paste: a zip
+        // folder's, a phone's): the files cut are asked to be removed, once
+        // and before they are said gone, then the cut is over.
+        platform.write_files_to_clipboard(cut.clone(), "the paths".into());
+        let object = platform.clipboard_object().expect("put there");
+        say_effect(&object, *PERFORMED_DROP_EFFECT, DROPEFFECT_MOVE).expect("said");
+        say_effect(&object, *PASTE_SUCCEEDED, DROPEFFECT_MOVE).expect("said");
+        assert!(messages_until(|| gone.get()), "the cut never ended");
+        assert_eq!(read_clipboard_files(), None);
+        assert_eq!(*to_remove.borrow(), [(cut.clone(), false)]);
+        say_effect(&object, *PASTE_SUCCEEDED, DROPEFFECT_MOVE).expect("said");
+        messages_for(Duration::from_millis(200));
+        assert_eq!(to_remove.borrow().len(), 1, "asked once");
+        to_remove.borrow_mut().clear();
         gone.set(false);
         let copied = ClipboardFiles {
             cut: false,
@@ -1147,9 +1171,11 @@ mod clipboard_files_tests {
         };
         platform.write_files_to_clipboard(copied.clone(), "the paths".into());
         let object = platform.clipboard_object().expect("put there");
+        say_effect(&object, *PERFORMED_DROP_EFFECT, DROPEFFECT_MOVE).expect("said");
         say_effect(&object, *PASTE_SUCCEEDED, DROPEFFECT_MOVE).expect("said");
         messages_for(Duration::from_millis(200));
         assert!(!gone.get(), "a copy pasted ends nothing");
+        assert!(to_remove.borrow().is_empty(), "nothing copied is removed");
         assert_eq!(read_clipboard_files(), Some(copied));
 
         // This platform telling another application it moved the files it

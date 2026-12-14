@@ -1,10 +1,10 @@
 0103 clipboard-references-macos: macOS: Finder's references to files on the pasteboard (file:///.file/id=…) are handed to the application as they are (ClipboardFiles::references), never followed here: following one asks the file system, on a network volume its server, which may not answer and which gpui could neither stop nor set aside; the application follows them in its own time, off the main thread, and says those that lead nowhere (ClipboardFiles::gone is gone)
 
 diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
-index 82f80c5..08d8271 100644
+index 038cf17..670221c 100644
 --- a/crates/gpui/src/platform.rs
 +++ b/crates/gpui/src/platform.rs
-@@ -3318,10 +3318,13 @@ pub struct ClipboardFiles {
+@@ -3331,10 +3331,13 @@ pub struct ClipboardFiles {
      /// What the clipboard named that is no local file (`sftp://…`), left
      /// out of `paths`.
      pub others: Vec<String>,

@@ -1,10 +1,10 @@
 0106 menu-by-key-macos: macOS: whether the menu action being run was chosen by its key equivalent (App::menu_action_by_key), told by the event AppKit handles as it runs the item: a press of that item's key, not a click nor the key that chose it in an open menu; false elsewhere and outside a menu action, so an application may run what a click asks where the keyboard is not, and what a key asks only where the key would
 
 diff --git a/crates/gpui/src/app.rs b/crates/gpui/src/app.rs
-index 32eca7b..0b0ec46 100644
+index a71245e..6597346 100644
 --- a/crates/gpui/src/app.rs
 +++ b/crates/gpui/src/app.rs
-@@ -3020,6 +3020,12 @@ impl App {
+@@ -3060,6 +3060,12 @@ impl App {
          self.platform.update_jump_list(menus, entries)
      }
  
@@ -18,7 +18,7 @@ index 32eca7b..0b0ec46 100644
      /// See [`crate::Action`] for more information on how actions work
      pub fn dispatch_action(&mut self, action: &dyn Action) {
 diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
-index 08d8271..061508c 100644
+index 670221c..b3bb206 100644
 --- a/crates/gpui/src/platform.rs
 +++ b/crates/gpui/src/platform.rs
 @@ -516,6 +516,13 @@ pub trait Platform: 'static {

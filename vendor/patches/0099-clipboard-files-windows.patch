@@ -1,10 +1,62 @@
 0099 clipboard-files-windows: Windows: files an application puts on the clipboard are put there as Explorer puts them (CF_HDROP, "Preferred DropEffect" a move for a cut, the text beside), as a data object of the application's (OLE's clipboard), each format given as it is asked; read back off the main thread whatever their names (an unpaired surrogate kept, an old program's list in the system's code page), each name once, from what was copied out of the clipboard, closed before they are read; cut where the drop effect says a move; the clipboard is emptied of them only while it holds that object, and they are said gone once it no longer does (a clipboard format listener on the platform's window) or once the application that pasted them says it moved them ("Paste Succeeded"), which this one says in turn on another's object once it moved that one's cut; left on the clipboard as the application ends
 
 diff --git a/crates/gpui/src/app.rs b/crates/gpui/src/app.rs
-index 61ff3d2..32eca7b 100644
+index 61ff3d2..a71245e 100644
 --- a/crates/gpui/src/app.rs
 +++ b/crates/gpui/src/app.rs
-@@ -1899,7 +1899,10 @@ impl App {
+@@ -395,6 +395,7 @@ impl Application {
+ type Handler = Box<dyn FnMut(&mut App) -> bool + 'static>;
+ type AppLifecycleHandler = Box<dyn FnMut(AppLifecyclePhase, &mut App) -> bool + 'static>;
+ type DisplayHandler = Box<dyn FnMut(DisplayEvent, &mut App) -> bool + 'static>;
++type FilesHandler = Box<dyn FnMut(&crate::ClipboardFiles, &mut App) -> bool + 'static>;
+ 
+ /// The properties of a display that GPUI reports changes to.
+ #[derive(Clone, Copy, PartialEq)]
+@@ -905,6 +906,7 @@ pub struct App {
+     pub(crate) keystroke_interceptors: SingleSubscriberSet<KeystrokeObserver>,
+     pub(crate) keyboard_layout_observers: SingleSubscriberSet<Handler>,
+     pub(crate) clipboard_files_observers: SingleSubscriberSet<Handler>,
++    pub(crate) clipboard_removal_observers: SingleSubscriberSet<FilesHandler>,
+     missing_glyph_callback: Rc<MissingGlyphCallbackSlot>,
+     pub(crate) thermal_state_observers: SingleSubscriberSet<Handler>,
+     pub(crate) display_observers: SingleSubscriberSet<DisplayHandler>,
+@@ -1054,6 +1056,7 @@ impl App {
+                 keystroke_interceptors: SingleSubscriberSet::new(),
+                 keyboard_layout_observers: SingleSubscriberSet::new(),
+                 clipboard_files_observers: SingleSubscriberSet::new(),
++                clipboard_removal_observers: SingleSubscriberSet::new(),
+                 missing_glyph_callback: Rc::default(),
+                 thermal_state_observers: SingleSubscriberSet::new(),
+                 display_observers: SingleSubscriberSet::new(),
+@@ -1114,7 +1117,26 @@ impl App {
+         }));
+ 
+         // Called by the platform as it learns it, maybe within an update:
+-        // the observers run once that is done.
++        // the observers run once that is done, in the order the platform
++        // called (the files to remove before they are said gone).
++        platform.on_clipboard_files_to_remove(Box::new({
++            let app = Rc::downgrade(&app);
++            let executor = platform.foreground_executor();
++            move |files| {
++                let app = app.clone();
++                executor
++                    .spawn(async move {
++                        if let Some(app) = app.upgrade() {
++                            app.borrow_mut().update(|cx| {
++                                cx.clipboard_removal_observers
++                                    .clone()
++                                    .retain(|callback| callback(&files, cx));
++                            });
++                        }
++                    })
++                    .detach();
++            }
++        }));
+         platform.on_clipboard_files_gone(Box::new({
+             let app = Rc::downgrade(&app);
+             let executor = platform.foreground_executor();
+@@ -1899,7 +1921,10 @@ impl App {
  
      /// Puts files on the platform clipboard as file managers do, copied or
      /// cut, with `text` for the applications that take text. Where
@@ -16,8 +68,33 @@ index 61ff3d2..32eca7b 100644
      pub fn write_files_to_clipboard(&self, files: crate::ClipboardFiles, text: String) {
          self.platform.write_files_to_clipboard(files, text)
      }
+@@ -1942,6 +1967,24 @@ impl App {
+         }))
+     }
+ 
++    /// Invokes a handler with the files this application put on the
++    /// clipboard, cut, where the application that pasted them copied them
++    /// and asks this one to remove the originals: the move's end, this
++    /// application's to make (Windows' delete-on-paste). Once a paste,
++    /// before the files are said gone ([`App::on_clipboard_files_gone`]).
++    /// Never where the application that pastes a cut moves it itself
++    /// (elsewhere than on Windows).
++    pub fn on_clipboard_files_to_remove<F>(&self, mut callback: F) -> Subscription
++    where
++        F: 'static + FnMut(&crate::ClipboardFiles, &mut App),
++    {
++        self.clipboard_removal_observers
++            .insert(Box::new(move |files, cx| {
++                callback(files, cx);
++                true
++            }))
++    }
++
+     /// Reads data from the primary selection buffer.
+     /// Only available on Linux.
+     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
-index 809bb63..82f80c5 100644
+index 809bb63..038cf17 100644
 --- a/crates/gpui/src/platform.rs
 +++ b/crates/gpui/src/platform.rs
 @@ -607,6 +607,8 @@ pub trait Platform: 'static {
@@ -29,6 +106,26 @@ index 809bb63..82f80c5 100644
      fn write_files_to_clipboard(&self, files: ClipboardFiles, text: String) {
          let _ = files;
          self.write_to_clipboard(ClipboardItem::new_string(text));
+@@ -638,6 +640,19 @@ pub trait Platform: 'static {
+     fn on_clipboard_files_gone(&self, callback: Box<dyn FnMut()>) {
+         let _ = callback;
+     }
++    /// Call `callback` with the files this application put on the
++    /// clipboard, cut, where the application that pasted them copied them
++    /// and asks this one to remove the originals: the move's end, which is
++    /// this one's to make (Windows' delete-on-paste: "Paste Succeeded" a
++    /// move after "Performed DropEffect" a move). Once a paste, before the
++    /// files are said gone, and only while the clipboard holds what this
++    /// application put there. It may be called while the application is
++    /// being updated: it must only schedule work. Never where the
++    /// application that pastes a cut moves the files itself (elsewhere than
++    /// on Windows).
++    fn on_clipboard_files_to_remove(&self, callback: Box<dyn FnMut(ClipboardFiles)>) {
++        let _ = callback;
++    }
+ 
+     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+     fn read_from_primary(&self) -> Option<ClipboardItem>;
 diff --git a/crates/gpui_windows/Cargo.toml b/crates/gpui_windows/Cargo.toml
 index e0e1d7e..7e36884 100644
 --- a/crates/gpui_windows/Cargo.toml
@@ -43,7 +140,7 @@ index e0e1d7e..7e36884 100644
      "Win32_Graphics_Direct3D_Fxc",
      "Win32_Graphics_DirectComposition",
 diff --git a/crates/gpui_windows/src/clipboard.rs b/crates/gpui_windows/src/clipboard.rs
-index 11eb2a8..ede7b02 100644
+index 11eb2a8..f1c5d44 100644
 --- a/crates/gpui_windows/src/clipboard.rs
 +++ b/crates/gpui_windows/src/clipboard.rs
 @@ -1,29 +1,41 @@
@@ -254,10 +351,13 @@ index 11eb2a8..ede7b02 100644
 +        };
 +        if format.dwAspect != DVASPECT_CONTENT.0 {
 +            return Err(DV_E_DVASPECT);
-+        }
+         }
+-        match String::from_utf16(&buffer[0..filename_length]) {
+-            Ok(file_name) => f(file_name),
+-            Err(e) => log::error!("dragged file name is not UTF-16: {}", e),
 +        if format.tymed & TYMED_HGLOBAL.0 as u32 == 0 {
 +            return Err(DV_E_TYMED);
-+        }
+         }
 +        Ok(bytes)
 +    }
 +}
@@ -490,10 +590,7 @@ index 11eb2a8..ede7b02 100644
 +    for path in paths {
 +        for unit in path.as_os_str().encode_wide().chain([0]) {
 +            bytes.extend_from_slice(&unit.to_ne_bytes());
-         }
--        match String::from_utf16(&buffer[0..filename_length]) {
--            Ok(file_name) => f(file_name),
--            Err(e) => log::error!("dragged file name is not UTF-16: {}", e),
++        }
 +    }
 +    bytes.extend_from_slice(&0u16.to_ne_bytes());
 +    bytes
@@ -588,7 +685,7 @@ index 11eb2a8..ede7b02 100644
 +    while let Some(end) = rest.iter().position(|unit| *unit == T::default()) {
 +        if end == 0 {
 +            break;
-         }
++        }
 +        names.push(rest[..end].to_vec());
 +        rest = &rest[end + 1..];
 +    }
@@ -685,14 +782,14 @@ index 11eb2a8..ede7b02 100644
              Ok(()) => Some(Self),
              Err(e) => {
                  log::error!("Failed to open clipboard: {e}");
-@@ -392,3 +903,402 @@ impl Drop for LockedGlobal {
+@@ -392,3 +903,428 @@ impl Drop for LockedGlobal {
          unsafe { GlobalUnlock(self.global).ok() };
      }
  }
 +
 +#[cfg(test)]
 +mod clipboard_files_tests {
-+    use std::cell::Cell;
++    use std::cell::{Cell, RefCell};
 +    use std::ffi::OsString;
 +    use std::os::windows::ffi::OsStringExt as _;
 +    use std::path::PathBuf;
@@ -790,9 +887,16 @@ index 11eb2a8..ede7b02 100644
 +    fn clipboard_files_come_back_and_go_as_the_platform_hears() {
 +        let platform = crate::WindowsPlatform::new(true).expect("a platform");
 +        let gone = Rc::new(Cell::new(false));
++        // What the platform asked to remove, and whether they were said
++        // gone by then.
++        let to_remove = Rc::new(RefCell::new(Vec::<(ClipboardFiles, bool)>::new()));
 +        platform.on_clipboard_files_gone(Box::new({
 +            let gone = gone.clone();
 +            move || gone.set(true)
++        }));
++        platform.on_clipboard_files_to_remove(Box::new({
++            let (gone, to_remove) = (gone.clone(), to_remove.clone());
++            move |files| to_remove.borrow_mut().push((files, gone.get()))
 +        }));
 +        // A name Windows keeps that is no Unicode: an unpaired surrogate.
 +        let mut odd: Vec<u16> = r"C:\data\odd ".encode_utf16().collect();
@@ -896,6 +1000,23 @@ index 11eb2a8..ede7b02 100644
 +        say_effect(&object, *PASTE_SUCCEEDED, DROPEFFECT_MOVE).expect("said");
 +        assert!(messages_until(|| gone.get()), "the cut never ended");
 +        assert_eq!(read_clipboard_files(), None);
++        assert!(to_remove.borrow().is_empty(), "moved by who pasted them");
++        gone.set(false);
++
++        // Pasted as a copy for this one to remove (delete-on-paste: a zip
++        // folder's, a phone's): the files cut are asked to be removed, once
++        // and before they are said gone, then the cut is over.
++        platform.write_files_to_clipboard(cut.clone(), "the paths".into());
++        let object = platform.clipboard_object().expect("put there");
++        say_effect(&object, *PERFORMED_DROP_EFFECT, DROPEFFECT_MOVE).expect("said");
++        say_effect(&object, *PASTE_SUCCEEDED, DROPEFFECT_MOVE).expect("said");
++        assert!(messages_until(|| gone.get()), "the cut never ended");
++        assert_eq!(read_clipboard_files(), None);
++        assert_eq!(*to_remove.borrow(), [(cut.clone(), false)]);
++        say_effect(&object, *PASTE_SUCCEEDED, DROPEFFECT_MOVE).expect("said");
++        messages_for(Duration::from_millis(200));
++        assert_eq!(to_remove.borrow().len(), 1, "asked once");
++        to_remove.borrow_mut().clear();
 +        gone.set(false);
 +        let copied = ClipboardFiles {
 +            cut: false,
@@ -903,9 +1024,11 @@ index 11eb2a8..ede7b02 100644
 +        };
 +        platform.write_files_to_clipboard(copied.clone(), "the paths".into());
 +        let object = platform.clipboard_object().expect("put there");
++        say_effect(&object, *PERFORMED_DROP_EFFECT, DROPEFFECT_MOVE).expect("said");
 +        say_effect(&object, *PASTE_SUCCEEDED, DROPEFFECT_MOVE).expect("said");
 +        messages_for(Duration::from_millis(200));
 +        assert!(!gone.get(), "a copy pasted ends nothing");
++        assert!(to_remove.borrow().is_empty(), "nothing copied is removed");
 +        assert_eq!(read_clipboard_files(), Some(copied));
 +
 +        // This platform telling another application it moved the files it
@@ -1089,7 +1212,7 @@ index 11eb2a8..ede7b02 100644
 +    }
 +}
 diff --git a/crates/gpui_windows/src/platform.rs b/crates/gpui_windows/src/platform.rs
-index 103aebe..5e8969d 100644
+index 103aebe..84f2a96 100644
 --- a/crates/gpui_windows/src/platform.rs
 +++ b/crates/gpui_windows/src/platform.rs
 @@ -24,6 +24,7 @@ use windows::{
@@ -1100,7 +1223,7 @@ index 103aebe..5e8969d 100644
              LibraryLoader::*,
              Ole::*,
              Power::*,
-@@ -100,8 +101,36 @@ pub(crate) struct WindowsPlatformState {
+@@ -100,8 +101,39 @@ pub(crate) struct WindowsPlatformState {
      pub(crate) draw_coordinator: Rc<DrawCoordinator>,
      directx_devices: RefCell<Option<DirectXDevices>>,
      low_power_mode_enabled: Cell<bool>,
@@ -1108,6 +1231,9 @@ index 103aebe..5e8969d 100644
 +    clipboard_files: Cell<OwnFiles>,
 +    /// The data object they are, while the clipboard may hold it.
 +    clipboard_object: RefCell<Option<IDataObject>>,
++    /// The files of a cut it holds, which the application that pastes them
++    /// may ask this one to remove (`clipboard_files_to_remove`).
++    clipboard_cut: RefCell<Vec<PathBuf>>,
 +    /// The number of the last write of files: a paste said of an earlier
 +    /// one is no news.
 +    clipboard_writes: Cell<usize>,
@@ -1137,26 +1263,28 @@ index 103aebe..5e8969d 100644
  #[derive(Default)]
  struct PlatformCallbacks {
      open_urls: Cell<Option<Box<dyn FnMut(Vec<String>)>>>,
-@@ -115,6 +144,7 @@ struct PlatformCallbacks {
+@@ -115,6 +147,8 @@ struct PlatformCallbacks {
      system_wake: Cell<Option<Box<dyn FnMut()>>>,
      low_power_mode_change: Cell<Option<Box<dyn FnMut()>>>,
      displays_changed: Cell<Option<Box<dyn FnMut()>>>,
 +    clipboard_files_gone: Cell<Option<Box<dyn FnMut()>>>,
++    clipboard_files_to_remove: Cell<Option<Box<dyn FnMut(ClipboardFiles)>>>,
  }
  
  impl WindowsPlatformState {
-@@ -132,6 +162,10 @@ impl WindowsPlatformState {
+@@ -132,6 +166,11 @@ impl WindowsPlatformState {
              directx_devices: RefCell::new(directx_devices),
              low_power_mode_enabled: Cell::new(false),
              menus: RefCell::new(Vec::new()),
 +            clipboard_files: Cell::new(OwnFiles::None),
 +            clipboard_object: RefCell::new(None),
++            clipboard_cut: RefCell::new(Vec::new()),
 +            clipboard_writes: Cell::new(0),
 +            emptying_tries: Cell::new(0),
          }
      }
  }
-@@ -293,6 +327,9 @@ impl WindowsPlatform {
+@@ -293,6 +332,9 @@ impl WindowsPlatform {
              .take()
              .context("CreateWindowExW did not run correctly")?;
          let handle = result?;
@@ -1166,7 +1294,7 @@ index 103aebe..5e8969d 100644
  
          let disable_direct_composition = std::env::var(DISABLE_DIRECT_COMPOSITION)
              .is_ok_and(|value| value == "true" || value == "1");
-@@ -336,6 +373,12 @@ impl WindowsPlatform {
+@@ -336,6 +378,12 @@ impl WindowsPlatform {
          })
      }
  
@@ -1179,7 +1307,7 @@ index 103aebe..5e8969d 100644
      pub(crate) fn window_from_hwnd(&self, hwnd: HWND) -> Option<Rc<WindowsWindowInner>> {
          self.inner.window_from_hwnd(hwnd)
      }
-@@ -646,6 +689,10 @@ impl Platform for WindowsPlatform {
+@@ -646,6 +694,10 @@ impl Platform for WindowsPlatform {
              }
          }
  
@@ -1190,7 +1318,7 @@ index 103aebe..5e8969d 100644
          self.inner.with_callback(
              |callbacks| &callbacks.quit,
              |callback| {
-@@ -1089,7 +1136,59 @@ impl Platform for WindowsPlatform {
+@@ -1089,7 +1141,74 @@ impl Platform for WindowsPlatform {
      }
  
      fn read_from_clipboard(&self) -> Option<ClipboardItem> {
@@ -1210,6 +1338,13 @@ index 103aebe..5e8969d 100644
 +        } else {
 +            OwnFiles::None
 +        });
++        state
++            .clipboard_cut
++            .replace(if object.is_some() && files.cut {
++                files.paths
++            } else {
++                Vec::new()
++            });
 +        state.clipboard_object.replace(object);
 +    }
 +
@@ -1248,10 +1383,18 @@ index 103aebe..5e8969d 100644
 +            .callbacks
 +            .clipboard_files_gone
 +            .set(Some(callback));
++    }
++
++    fn on_clipboard_files_to_remove(&self, callback: Box<dyn FnMut(ClipboardFiles)>) {
++        self.inner
++            .state
++            .callbacks
++            .clipboard_files_to_remove
++            .set(Some(callback));
      }
  
      fn write_credentials(&self, url: &str, username: &str, password: &[u8]) -> Task<Result<()>> {
-@@ -1276,6 +1375,13 @@ impl WindowsPlatformInner {
+@@ -1276,6 +1395,13 @@ impl WindowsPlatformInner {
              | WM_GPUI_GPU_DEVICE_LOST => self.handle_gpui_events(msg, wparam, lparam),
              WM_POWERBROADCAST => self.handle_power_broadcast(wparam, lparam),
              WM_DISPLAYCHANGE => self.handle_display_change(handle),
@@ -1265,7 +1408,7 @@ index 103aebe..5e8969d 100644
              WM_QUERYENDSESSION => Some(1),
              WM_ENDSESSION if wparam.0 != 0 => self.handle_end_session(),
              _ => None,
-@@ -1306,6 +1412,152 @@ impl WindowsPlatformInner {
+@@ -1306,6 +1432,163 @@ impl WindowsPlatformInner {
          }
      }
  
@@ -1287,8 +1430,9 @@ index 103aebe..5e8969d 100644
 +    /// clipboard is emptied of them, as Explorer empties it of a cut pasted,
 +    /// and they are said gone. Said of an earlier write (`written`), it is
 +    /// no news. Where that application said it copied them for this one to
-+    /// delete (`copied`: "Performed DropEffect" a move), they are left where
-+    /// they are: nothing is deleted on another's word.
++    /// remove (`copied`: "Performed DropEffect" a move, Microsoft's
++    /// delete-on-paste), the application hears which first: the move's end
++    /// is its to make.
 +    fn handle_clipboard_files_pasted(
 +        &self,
 +        handle: HWND,
@@ -1300,8 +1444,17 @@ index 103aebe..5e8969d 100644
 +        {
 +            return Some(0);
 +        }
-+        if copied {
-+            log::info!("The files cut were copied where they were pasted: left where they were");
++        let cut = self.state.clipboard_cut.take();
++        if copied && !cut.is_empty() {
++            let files = ClipboardFiles {
++                paths: cut,
++                cut: true,
++                ..ClipboardFiles::default()
++            };
++            self.with_callback(
++                |callbacks| &callbacks.clipboard_files_to_remove,
++                |callback| callback(files),
++            );
 +        }
 +        self.empty_own_files(handle);
 +        self.with_callback(
@@ -1352,6 +1505,7 @@ index 103aebe..5e8969d 100644
 +    fn forget_own_files(&self, handle: HWND) {
 +        self.state.clipboard_files.set(OwnFiles::None);
 +        self.state.clipboard_object.replace(None);
++        self.state.clipboard_cut.take();
 +        self.stop_emptying(handle);
 +    }
 +
@@ -1418,7 +1572,7 @@ index 103aebe..5e8969d 100644
      fn handle_display_change(&self, handle: HWND) -> Option<isize> {
          // Broadcasts can be delivered while the app is mid-update, e.g. inside a
          // COM call, so report the change from the message loop instead.
-@@ -1511,6 +1763,9 @@ unsafe fn power_saving_status(lparam: LPARAM) -> Option<bool> {
+@@ -1511,6 +1794,9 @@ unsafe fn power_saving_status(lparam: LPARAM) -> Option<bool> {
  
  impl Drop for WindowsPlatform {
      fn drop(&mut self) {

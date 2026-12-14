@@ -395,6 +395,7 @@ impl Application {
 type Handler = Box<dyn FnMut(&mut App) -> bool + 'static>;
 type AppLifecycleHandler = Box<dyn FnMut(AppLifecyclePhase, &mut App) -> bool + 'static>;
 type DisplayHandler = Box<dyn FnMut(DisplayEvent, &mut App) -> bool + 'static>;
+type FilesHandler = Box<dyn FnMut(&crate::ClipboardFiles, &mut App) -> bool + 'static>;
 
 /// The properties of a display that GPUI reports changes to.
 #[derive(Clone, Copy, PartialEq)]
@@ -905,6 +906,7 @@ pub struct App {
     pub(crate) keystroke_interceptors: SingleSubscriberSet<KeystrokeObserver>,
     pub(crate) keyboard_layout_observers: SingleSubscriberSet<Handler>,
     pub(crate) clipboard_files_observers: SingleSubscriberSet<Handler>,
+    pub(crate) clipboard_removal_observers: SingleSubscriberSet<FilesHandler>,
     missing_glyph_callback: Rc<MissingGlyphCallbackSlot>,
     pub(crate) thermal_state_observers: SingleSubscriberSet<Handler>,
     pub(crate) display_observers: SingleSubscriberSet<DisplayHandler>,
@@ -1054,6 +1056,7 @@ impl App {
                 keystroke_interceptors: SingleSubscriberSet::new(),
                 keyboard_layout_observers: SingleSubscriberSet::new(),
                 clipboard_files_observers: SingleSubscriberSet::new(),
+                clipboard_removal_observers: SingleSubscriberSet::new(),
                 missing_glyph_callback: Rc::default(),
                 thermal_state_observers: SingleSubscriberSet::new(),
                 display_observers: SingleSubscriberSet::new(),
@@ -1114,7 +1117,26 @@ impl App {
         }));
 
         // Called by the platform as it learns it, maybe within an update:
-        // the observers run once that is done.
+        // the observers run once that is done, in the order the platform
+        // called (the files to remove before they are said gone).
+        platform.on_clipboard_files_to_remove(Box::new({
+            let app = Rc::downgrade(&app);
+            let executor = platform.foreground_executor();
+            move |files| {
+                let app = app.clone();
+                executor
+                    .spawn(async move {
+                        if let Some(app) = app.upgrade() {
+                            app.borrow_mut().update(|cx| {
+                                cx.clipboard_removal_observers
+                                    .clone()
+                                    .retain(|callback| callback(&files, cx));
+                            });
+                        }
+                    })
+                    .detach();
+            }
+        }));
         platform.on_clipboard_files_gone(Box::new({
             let app = Rc::downgrade(&app);
             let executor = platform.foreground_executor();
@@ -1943,6 +1965,24 @@ impl App {
             callback(cx);
             true
         }))
+    }
+
+    /// Invokes a handler with the files this application put on the
+    /// clipboard, cut, where the application that pasted them copied them
+    /// and asks this one to remove the originals: the move's end, this
+    /// application's to make (Windows' delete-on-paste). Once a paste,
+    /// before the files are said gone ([`App::on_clipboard_files_gone`]).
+    /// Never where the application that pastes a cut moves it itself
+    /// (elsewhere than on Windows).
+    pub fn on_clipboard_files_to_remove<F>(&self, mut callback: F) -> Subscription
+    where
+        F: 'static + FnMut(&crate::ClipboardFiles, &mut App),
+    {
+        self.clipboard_removal_observers
+            .insert(Box::new(move |files, cx| {
+                callback(files, cx);
+                true
+            }))
     }
 
     /// Reads data from the primary selection buffer.

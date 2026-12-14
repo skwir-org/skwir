@@ -647,6 +647,19 @@ pub trait Platform: 'static {
     fn on_clipboard_files_gone(&self, callback: Box<dyn FnMut()>) {
         let _ = callback;
     }
+    /// Call `callback` with the files this application put on the
+    /// clipboard, cut, where the application that pasted them copied them
+    /// and asks this one to remove the originals: the move's end, which is
+    /// this one's to make (Windows' delete-on-paste: "Paste Succeeded" a
+    /// move after "Performed DropEffect" a move). Once a paste, before the
+    /// files are said gone, and only while the clipboard holds what this
+    /// application put there. It may be called while the application is
+    /// being updated: it must only schedule work. Never where the
+    /// application that pastes a cut moves the files itself (elsewhere than
+    /// on Windows).
+    fn on_clipboard_files_to_remove(&self, callback: Box<dyn FnMut(ClipboardFiles)>) {
+        let _ = callback;
+    }
 
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     fn read_from_primary(&self) -> Option<ClipboardItem>;

@@ -137,7 +137,7 @@ carry: the script takes it from the Inter release Skwir's packages pin
 | `0096-promised-files-windows` | Windows: a drag offering virtual files (`FileGroupDescriptorW`, `FileContents`) and no `CF_HDROP` is promised files; at the drop the data object goes to a thread of its own (an agile reference; the source's asynchronous mode where it has one), which writes each item (a stream, a memory block or a compound file, in chunks), a name taken placed beside by the application's rule, a file failing midway removed, write times kept; a name that would leave the folder is refused and never asked for | — |
 | `0097-software-recovers-in-software` | A context that drew on the CPU, where no GPU could, recovers a lost device on the CPU too (`recover`), rather than rejecting software renderers as for a GPU that came back, which there fails again at every frame, each try sleeping 350 ms on the window's thread; the renderer keeps whether it drew on the CPU (`drew_on_the_cpu`), so a recovery that failed tries the CPU again | — |
 | `0098-drop-carries-the-keys-held` | A drag the platform brings into a window carries the keys the platform says are held, never none (issue #40): Wayland forgets them as the keyboard's focus leaves, but while a drag of its own lasts, X11 keeps them from the keyboard's state whatever has the focus, Windows takes those OLE says a drag carries | — |
-| `0099-clipboard-files-windows` | Windows: files on the clipboard as Explorer puts them (`CF_HDROP`, "Preferred DropEffect" a move for a cut, the text), a data object of the application's (OLE's clipboard), read back off the main thread whatever their names, each once, the clipboard closed meanwhile (a text paste's and a drag's lists read once each name too), emptied only while the clipboard holds that object, tried again where another held it open, said gone once it does not (a clipboard format listener) or once another application says it pasted them as a move ("Paste Succeeded"), which this one says in turn of another's cut it moved; left on the clipboard as the application ends | — |
+| `0099-clipboard-files-windows` | Windows: files on the clipboard as Explorer puts them (`CF_HDROP`, "Preferred DropEffect" a move for a cut, the text), a data object of the application's (OLE's clipboard), read back off the main thread whatever their names, each once, the clipboard closed meanwhile (a text paste's and a drag's lists read once each name too), emptied only while the clipboard holds that object, tried again where another held it open, said gone once it does not (a clipboard format listener) or once another application says it pasted them as a move ("Paste Succeeded"), which this one says in turn of another's cut it moved; a cut pasted as a copy for this application to delete handed to it to remove (delete-on-paste); left on the clipboard as the application ends | — |
 | `0100-clipboard-files-macos` | macOS: files on the general pasteboard as Finder puts them (an item a file URL, the first with the text), read back as URLs (references followed off the main thread, one to a file gone counted, what is no file kept by its URL); a cut is the application's own while the change count is its; said gone once the count moved, looked at on coming to the front, a write and a read | — |
 | `0101-idle-inhibit-macos` | macOS: a window that asks keeps the display on (0023), by an activity of the process (`NSActivityIdleDisplaySleepDisabled`), begun once while it asks, ended when it lets go or closes | — |
 | `0102-drag-out-windows` | Windows: files dragged out of a window go to other programs as Explorer drags them (OLE's `DoDragDrop`, their list and their paths as text, a copy offered), the drag run on the window's next turn, its own drop target telling the drag come back, said ended once dropped or given up | — |
@@ -370,6 +370,11 @@ Windows' are 0099, macOS's 0100.
 - **`on_clipboard_files_gone(callback)`** says when the files are no longer
   there: another application copied something, or this one did, or
   (Windows) another pasted them, cut, as a move, which ends the cut.
+- **`on_clipboard_files_to_remove(callback)`** hands the application the
+  files it cut where the application that pasted them copied them and asks
+  it to remove the originals (Windows' delete-on-paste, 0099): the move's
+  end is its to make. Once a paste, before they are said gone. Elsewhere
+  the application that pastes a cut moves it itself: never called.
 - **`clipboard_files_moved(files)`** tells the application that put
   `files` on the clipboard, cut, that this one moved them, where the
   platform has a way (Windows' "Paste Succeeded", 0099), so it forgets its
@@ -2414,8 +2419,12 @@ Operations", Shell clipboard formats):
   earlier write is no news), handled on the window's own turn: the cut is
   over, the clipboard is emptied of it, as Explorer empties it of a cut
   pasted, and the files are said gone. Where the application said it
-  copied them for this one to delete, nothing is deleted: the files stay
-  where they were. A paste said a copy, or of files copied, ends nothing.
+  copied them for this one to delete (delete-on-paste: a zip folder's, a
+  phone's), the application hears which first
+  (`on_clipboard_files_to_remove`, with the cut's paths, kept with the
+  write): the move's end is its to make, as a move another application
+  makes is whole (ADR-062, 8, amended 2026-12-14). A paste said a copy, or
+  of files copied, ends nothing.
 - **Told:** `clipboard_files_moved(files)` tells the application whose cut
   this one moved, on a thread of its own, OLE started there for the call
   alone (`tell_clipboard_files_moved`): the clipboard's object

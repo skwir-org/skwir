@@ -105,6 +105,9 @@ pub(crate) struct WindowsPlatformState {
     clipboard_files: Cell<OwnFiles>,
     /// The data object they are, while the clipboard may hold it.
     clipboard_object: RefCell<Option<IDataObject>>,
+    /// The files of a cut it holds, which the application that pastes them
+    /// may ask this one to remove (`clipboard_files_to_remove`).
+    clipboard_cut: RefCell<Vec<PathBuf>>,
     /// The number of the last write of files: a paste said of an earlier
     /// one is no news.
     clipboard_writes: Cell<usize>,
@@ -145,6 +148,7 @@ struct PlatformCallbacks {
     low_power_mode_change: Cell<Option<Box<dyn FnMut()>>>,
     displays_changed: Cell<Option<Box<dyn FnMut()>>>,
     clipboard_files_gone: Cell<Option<Box<dyn FnMut()>>>,
+    clipboard_files_to_remove: Cell<Option<Box<dyn FnMut(ClipboardFiles)>>>,
 }
 
 impl WindowsPlatformState {
@@ -164,6 +168,7 @@ impl WindowsPlatformState {
             menus: RefCell::new(Vec::new()),
             clipboard_files: Cell::new(OwnFiles::None),
             clipboard_object: RefCell::new(None),
+            clipboard_cut: RefCell::new(Vec::new()),
             clipboard_writes: Cell::new(0),
             emptying_tries: Cell::new(0),
         }
@@ -1151,6 +1156,13 @@ impl Platform for WindowsPlatform {
         } else {
             OwnFiles::None
         });
+        state
+            .clipboard_cut
+            .replace(if object.is_some() && files.cut {
+                files.paths
+            } else {
+                Vec::new()
+            });
         state.clipboard_object.replace(object);
     }
 
@@ -1188,6 +1200,14 @@ impl Platform for WindowsPlatform {
             .state
             .callbacks
             .clipboard_files_gone
+            .set(Some(callback));
+    }
+
+    fn on_clipboard_files_to_remove(&self, callback: Box<dyn FnMut(ClipboardFiles)>) {
+        self.inner
+            .state
+            .callbacks
+            .clipboard_files_to_remove
             .set(Some(callback));
     }
 
@@ -1430,8 +1450,9 @@ impl WindowsPlatformInner {
     /// clipboard is emptied of them, as Explorer empties it of a cut pasted,
     /// and they are said gone. Said of an earlier write (`written`), it is
     /// no news. Where that application said it copied them for this one to
-    /// delete (`copied`: "Performed DropEffect" a move), they are left where
-    /// they are: nothing is deleted on another's word.
+    /// remove (`copied`: "Performed DropEffect" a move, Microsoft's
+    /// delete-on-paste), the application hears which first: the move's end
+    /// is its to make.
     fn handle_clipboard_files_pasted(
         &self,
         handle: HWND,
@@ -1443,8 +1464,17 @@ impl WindowsPlatformInner {
         {
             return Some(0);
         }
-        if copied {
-            log::info!("The files cut were copied where they were pasted: left where they were");
+        let cut = self.state.clipboard_cut.take();
+        if copied && !cut.is_empty() {
+            let files = ClipboardFiles {
+                paths: cut,
+                cut: true,
+                ..ClipboardFiles::default()
+            };
+            self.with_callback(
+                |callbacks| &callbacks.clipboard_files_to_remove,
+                |callback| callback(files),
+            );
         }
         self.empty_own_files(handle);
         self.with_callback(
@@ -1495,6 +1525,7 @@ impl WindowsPlatformInner {
     fn forget_own_files(&self, handle: HWND) {
         self.state.clipboard_files.set(OwnFiles::None);
         self.state.clipboard_object.replace(None);
+        self.state.clipboard_cut.take();
         self.stop_emptying(handle);
     }
 
