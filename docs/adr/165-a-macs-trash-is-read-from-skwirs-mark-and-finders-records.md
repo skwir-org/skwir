@@ -83,16 +83,26 @@ it has run on a Mac: `docs/HELP-WANTED.md` lists what to try.
      Skwir's (another program's, or one whose mark failed): an item
      Skwir read with no record that could speak of it, there 30 s at
      least (`RECORD_LAG`: Finder may write its file a while after it
-     trashes, and a younger item is read again next time), gains none
+     trashes), gains none
      since (amended 2026-12-14, the user's choice). Skwir remembers it by
      its trash, name, file and date added, in its cache
      (`mac_trash::Unrecorded`, one file a trash, a line an item, read
      once a run, letting go then of what is no longer there); only
      where a record of its name is there, as Finder records an item
-     under a name no other holds. Deleting the cache forgets them: such a
-     record may then speak of them, as it does for Put Back. An item
-     Finder wrote of later than 30 s after trashing it reads as one with
-     neither. An item whose origin a record said is read again
+     under a name no other holds. An item read younger than 30 s is
+     decided once that old, on a thread of its own while some wait, by
+     whether the file was written since the item came: never by the
+     next read, which may come after Finder's next write, for another
+     item, the very write that lets the stale record speak (review,
+     2026-12-14). An item Finder wrote of later than 30 s after trashing
+     it reads as one with neither; a write of Finder's within those 30 s,
+     for whatever item, is taken as its own record. Not told, so a stale
+     record may still speak of: an item Skwir never read while it was
+     there; one read in the 30 s before Skwir ended; an item of a volume
+     that keeps no date added (FAT, exFAT: `Seen::of` has none to know
+     it by, and the records' time cannot be compared); and every item
+     once the cache is deleted, as for Put Back. An item whose origin a
+     record said is read again
      once the file's length or time changes
      (`Trashed::by_records`, `mac_trash::AsRead`): Finder may have put it
      there again since.

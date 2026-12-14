@@ -737,18 +737,24 @@ pub fn read_item(file: &Path, folder: &Folder, records: &Records) -> Option<Said
 /// How long an item must have been in its trash before the silence of
 /// Finder's records on it is taken as final (`Unrecorded`): Finder
 /// may write its `.DS_Store` a while after it trashes, so an item younger
-/// than this that no record can speak of yet may still get Finder's own,
-/// and is read again next time (30 s, the user's choice, 2026-12-14). An
-/// item Finder trashed and wrote of later still is taken as unrecorded:
-/// its origin is then not known, as for any item without a record.
+/// than this that no record can speak of yet may still get Finder's own
+/// (30 s, the user's choice, 2026-12-14). Such an item read younger is
+/// decided once this old, by whether Finder wrote its file since the item
+/// came (`Unrecorded::decide`): never by the next read, which may follow
+/// Finder's next write, for another item, that lets a record of a name
+/// whose item went speak of it. An item Finder trashed and wrote of
+/// later still is taken as unrecorded: its origin is then not known, as
+/// for any item without a record; a write of Finder's within it, for
+/// whatever item, is taken as its own.
 pub const RECORD_LAG: Duration = Duration::from_secs(30);
 
 /// Keep what Skwir reads of the Mac's trashes with no record that could
 /// speak of it (`Unrecorded`) in `slot`, a namespace of the app's
-/// cache: set as the app starts (`App::new`), each ephemeral app's in its
-/// own; in memory alone before.
-pub fn remember_in(slot: crate::cache::CacheSlot) {
-    UNRECORDED.keep_in(slot);
+/// cache, the items read too young to tell decided until `lifetime` is
+/// cancelled: set as the app starts (`App::new`), each ephemeral app's in
+/// its own; in memory alone before.
+pub fn remember_in(slot: crate::cache::CacheSlot, lifetime: crate::cancel::CancelToken) {
+    UNRECORDED.keep_in(slot, lifetime);
 }
 
 /// The items of each trash Skwir read with no record of Finder's that
@@ -765,14 +771,61 @@ pub fn remember_in(slot: crate::cache::CacheSlot) {
 /// trash, read once a run, which lets go then of what is no longer there;
 /// in memory alone with no cache (a test, a tool). Deleting the cache
 /// forgets them: a record of their names may then speak of them, as it
-/// does for Finder's Put Back.
+/// does for Finder's Put Back. Not told either: an item Skwir never read
+/// while it was there, one read in the 30 s before Skwir ended, and one
+/// on a volume that keeps no date added (FAT, exFAT), which nothing tells
+/// apart from another of its name.
 struct Unrecorded {
     slot: parking_lot::Mutex<Option<crate::cache::CacheSlot>>,
     trashes: parking_lot::Mutex<HashMap<PathBuf, HashSet<Seen>>>,
+    /// The items read too young to tell ([`RECORD_LAG`]), decided once
+    /// old enough ([`Unrecorded::decide`]).
+    young: parking_lot::Mutex<HashSet<Seen>>,
+    /// What decides them as each comes of age: the app's thread
+    /// ([`decide_later`]); none for a test's, decided by hand.
+    decider: Option<fn()>,
+    /// What ends that thread: the app's lifetime ([`remember_in`]).
+    lifetime: parking_lot::Mutex<crate::cancel::CancelToken>,
 }
 
-static UNRECORDED: std::sync::LazyLock<Unrecorded> =
-    std::sync::LazyLock::new(|| Unrecorded::new(None));
+static UNRECORDED: std::sync::LazyLock<Unrecorded> = std::sync::LazyLock::new(|| Unrecorded {
+    decider: Some(decide_later),
+    ..Unrecorded::new(None)
+});
+
+/// Decide [`UNRECORDED`]'s items read too young as each comes of age,
+/// on a thread of its own while some wait (a shared worker would wait
+/// 30 s): it waits through `scheduler::wait_releasing` until the next is
+/// due, and ends once none waits, or with the app.
+fn decide_later() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static DECIDING: AtomicBool = AtomicBool::new(false);
+    if DECIDING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let lifetime = UNRECORDED.lifetime.lock().clone();
+    let started = std::thread::Builder::new()
+        .name("skwir-mac-trash".to_owned())
+        .spawn(move || {
+            loop {
+                while let Some(next) = UNRECORDED.decide(SystemTime::now()) {
+                    let wait = next.duration_since(SystemTime::now()).unwrap_or_default();
+                    if crate::scheduler::wait_releasing(&lifetime, wait) {
+                        DECIDING.store(false, Ordering::Release);
+                        return;
+                    }
+                }
+                DECIDING.store(false, Ordering::Release);
+                // An item read too young as it ended started no other.
+                if UNRECORDED.young.lock().is_empty() || DECIDING.swap(true, Ordering::AcqRel) {
+                    return;
+                }
+            }
+        });
+    if started.is_err() {
+        DECIDING.store(false, Ordering::Release);
+    }
+}
 
 /// An item of a trash as Skwir read it: the trash, its name there (in one
 /// form of its accents), its file and when the trash took it.
@@ -800,6 +853,11 @@ impl Seen {
         })
     }
 
+    /// When its trash took it.
+    fn came(&self) -> SystemTime {
+        SystemTime::UNIX_EPOCH + self.added
+    }
+
     /// Whether the item it is is still in its trash: of that name, the
     /// same file. Stats it.
     fn still_there(&self) -> bool {
@@ -815,12 +873,17 @@ impl Unrecorded {
         Unrecorded {
             slot: parking_lot::Mutex::new(slot),
             trashes: parking_lot::Mutex::default(),
+            young: parking_lot::Mutex::default(),
+            decider: None,
+            lifetime: parking_lot::Mutex::default(),
         }
     }
 
-    /// Keep them in `slot`, the trashes' lists read from it again.
-    fn keep_in(&self, slot: crate::cache::CacheSlot) {
+    /// Keep them in `slot`, the trashes' lists read from it again, and
+    /// decide the young until `lifetime` is cancelled.
+    fn keep_in(&self, slot: crate::cache::CacheSlot, lifetime: crate::cancel::CancelToken) {
         *self.slot.lock() = Some(slot);
+        *self.lifetime.lock() = lifetime;
         self.trashes.lock().clear();
     }
 
@@ -829,8 +892,9 @@ impl Unrecorded {
     /// read `now`, a record of whose name their file last written
     /// `written` holds: it was read so before, or is now, there
     /// [`RECORD_LAG`] at least, the file written before it came
-    /// ([`record_can_be`]); remembered then. Reads its trash's list once
-    /// a run: a worker's.
+    /// ([`record_can_be`]); remembered then. Younger, it is decided once
+    /// old enough ([`Unrecorded::decide`]). Reads its trash's list once a
+    /// run: a worker's.
     fn is_unrecorded(
         &self,
         item: &Path,
@@ -851,14 +915,48 @@ impl Unrecorded {
         {
             return true;
         }
-        let unrecorded = added.is_some_and(|added| {
-            !record_can_be(Some(added), written)
-                && now.duration_since(added).is_ok_and(|age| age >= RECORD_LAG)
-        });
-        if unrecorded {
-            self.remember(&seen);
+        if record_can_be(added, written) {
+            return false;
         }
-        unrecorded
+        if now
+            .duration_since(seen.came())
+            .is_ok_and(|age| age >= RECORD_LAG)
+        {
+            self.remember(&seen);
+            return true;
+        }
+        // Too young to tell: decided once old enough, whatever Finder
+        // writes meanwhile or after.
+        self.young.lock().insert(seen);
+        if let Some(decide) = self.decider {
+            decide();
+        }
+        false
+    }
+
+    /// Decide the items read too young that are old enough by `now`
+    /// ([`RECORD_LAG`]): one still there whose trash's records' file was
+    /// not written since it came is remembered, as Finder, had it trashed
+    /// it, would have written its record by then. When the next is due,
+    /// if any. Stats each and its trash's records' file.
+    fn decide(&self, now: SystemTime) -> Option<SystemTime> {
+        let due: Vec<Seen> = self
+            .young
+            .lock()
+            .extract_if(|seen| seen.came() + RECORD_LAG <= now)
+            .collect();
+        for seen in due {
+            if !record_can_be(Some(seen.came()), AsRead::now(&seen.trash).written)
+                && seen.still_there()
+            {
+                self.remember(&seen);
+            }
+        }
+        self.young
+            .lock()
+            .iter()
+            .map(|seen| seen.came() + RECORD_LAG)
+            .min()
     }
 
     /// Remember `seen`: a line added to its trash's file.
@@ -1746,6 +1844,79 @@ mod tests {
             .contains_key("a"),
             "a path is no name"
         );
+    }
+
+    /// An item read too young to tell is decided once old enough
+    /// ([`RECORD_LAG`]), by whether Finder wrote its records' file since it
+    /// came, never by the next read: not written, it is remembered, and a
+    /// later write of Finder's, for another item, gives it no record;
+    /// written, the record is Finder's own. One gone meanwhile is let go.
+    #[test]
+    fn an_item_read_too_young_is_decided_once_old_enough() {
+        let secs = Duration::from_secs;
+        let tests = dirs::home_dir().unwrap().join(".cache/skwir-tests");
+        std::fs::create_dir_all(&tests).unwrap();
+        let tmp = tempfile::tempdir_in(tests).unwrap();
+        let trash = tmp.path().join(".Trash");
+        std::fs::create_dir_all(&trash).unwrap();
+        let [a, b, c] = ["a b.txt", "b.txt", "c.txt"].map(|name| {
+            let item = trash.join(name);
+            std::fs::write(&item, "").unwrap();
+            item
+        });
+        let finders = trash.join(FINDER_RECORDS);
+        std::fs::write(&finders, "").unwrap();
+        let wrote = |at: SystemTime| {
+            std::fs::File::options()
+                .write(true)
+                .open(&finders)
+                .unwrap()
+                .set_modified(at)
+                .unwrap();
+        };
+        let slot = crate::cache::Cache::new(tmp.path().join("cache")).namespace("mac-trash");
+        let store = Unrecorded::new(Some(slot.clone()));
+        let is = |item: &Path, added: SystemTime, written: SystemTime, now: SystemTime| {
+            let meta = std::fs::symlink_metadata(item).unwrap();
+            store.is_unrecorded(item, &meta, Some(added), Some(written), now)
+        };
+        let lines = || {
+            std::fs::read(kept_file(&slot, &trash))
+                .unwrap_or_default()
+                .split(|&byte| byte == b'\n')
+                .filter(|line| !line.is_empty())
+                .count()
+        };
+
+        // Read a second after it came, Finder's file written before.
+        let written = SystemTime::UNIX_EPOCH + Duration::from_hours(500_000);
+        wrote(written);
+        let came = written + secs(60);
+        assert!(!is(&a, came, written, came + secs(1)), "too young to tell");
+        assert_eq!(store.decide(came + secs(10)), Some(came + RECORD_LAG));
+        assert_eq!(lines(), 0);
+        // Of age, Finder having written nothing since: remembered.
+        assert_eq!(store.decide(came + RECORD_LAG), None);
+        assert_eq!(lines(), 1);
+        // Finder writes later, for another item: the record of its name,
+        // which by time alone could speak of it, does not.
+        let later = came + secs(60);
+        wrote(later);
+        assert!(is(&a, came, later, later + secs(1)));
+
+        // Read young, Finder writing within the 30 s: its own record.
+        let b_came = later + secs(5);
+        assert!(!is(&b, b_came, later, b_came + secs(1)));
+        let finder_wrote = b_came + secs(10);
+        wrote(finder_wrote);
+        assert_eq!(store.decide(b_came + RECORD_LAG), None);
+        assert!(!is(&b, b_came, finder_wrote, b_came + RECORD_LAG + secs(1)));
+        // Gone before it came of age: let go of.
+        let c_came = finder_wrote + secs(5);
+        assert!(!is(&c, c_came, finder_wrote, c_came + secs(1)));
+        std::fs::remove_file(&c).unwrap();
+        assert_eq!(store.decide(c_came + RECORD_LAG), None);
+        assert_eq!(lines(), 1);
     }
 
     /// An item Skwir read with no record that could speak of it (Finder's
