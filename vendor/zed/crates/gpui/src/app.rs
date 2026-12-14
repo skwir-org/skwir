@@ -1944,11 +1944,12 @@ impl App {
         self.platform.clear_clipboard_files()
     }
 
-    /// Tells the application that put `files` on the platform clipboard,
-    /// cut, that this one moved them, where the platform has a way
-    /// (Windows: "Paste Succeeded", as Explorer tells it), so it forgets
-    /// its cut. Nothing where the clipboard holds other files now, or where
-    /// unsupported.
+    /// SKWIR: says that this application moved `files`, which another put on
+    /// the platform clipboard, cut: a cut pasted is over. That application
+    /// is told where the platform has a way (Windows: "Paste Succeeded", as
+    /// Explorer tells it), and the clipboard is emptied while it holds those
+    /// files still, cut, and nothing else. Nothing where it holds other
+    /// files now, or a copy, or where unsupported.
     pub fn clipboard_files_moved(&self, files: crate::ClipboardFiles) {
         self.platform.clipboard_files_moved(files)
     }

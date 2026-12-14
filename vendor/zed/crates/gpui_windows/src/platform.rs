@@ -1183,12 +1183,14 @@ impl Platform for WindowsPlatform {
         if !files.cut || files.paths.is_empty() {
             return;
         }
-        // A thread of its own: OLE is started there for the call alone, and
-        // the application told may be slow to answer.
+        // A thread of its own: OLE is started there for the call alone, the
+        // application told may be slow to answer, and the clipboard, to be
+        // emptied of the cut, may be held open a moment by another program.
         std::thread::Builder::new()
             .name("gpui-clipboard-moved".into())
             .spawn(move || {
-                if let Err(e) = tell_clipboard_files_moved(&files.paths) {
+                let every = std::time::Duration::from_millis(EMPTY_OWN_FILES_EVERY.into());
+                if let Err(e) = clipboard_cut_pasted(&files.paths, every, EMPTY_OWN_FILES_TRIES) {
                     log::debug!("Could not tell the clipboard's files were moved: {e}");
                 }
             })

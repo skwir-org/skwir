@@ -1222,6 +1222,10 @@ impl Platform for LinuxPlatform {
         self.connection.borrow().clear_clipboard_files()
     }
 
+    fn clipboard_files_moved(&self, files: gpui::ClipboardFiles) {
+        self.connection.borrow().clipboard_files_moved(files)
+    }
+
     fn add_recent_document(&self, _path: &Path) {}
 }
 

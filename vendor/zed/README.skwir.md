@@ -145,6 +145,7 @@ carry: the script takes it from the Inter release Skwir's packages pin
 | `0105-clipboard-own-files-macos` | macOS: the application's own paste takes the files it put on the pasteboard (and their text, and whether cut) from what it kept while the change count is its, reading no URL back; another process's paste of 100,000 timed (`paste_from_another`) | — |
 | `0104-fonts-read-as-needed-linux` | Linux: the system's fonts read as fontconfig's index names them, as they are needed (a family's files once it is asked for, a file for a character once a line holds it, the fonts ranked once a language, as Pango ranks them), not all as the text system is made | — |
 | `0106-menu-by-key-macos` | macOS: whether the menu action being run was chosen by its key equivalent (`App::menu_action_by_key`), a press of the item's key, not a click nor the key that chose it in an open menu; `false` elsewhere | — |
+| `0107-clipboard-cut-pasted-emptied` | Once the application moved another's cut (`clipboard_files_moved`), the clipboard is emptied while it holds those files still, cut, and nothing else: a cut pasted is over, whoever cut and whoever pasted. X11 dated by the owner's `TIMESTAMP`, Wayland while the offer read is the clipboard's, Windows after "Paste Succeeded", whatever that application did | — |
 
 The numbers are those of the gpui 0.2.2 series where a patch came from it.
 
@@ -378,7 +379,10 @@ Windows' are 0099, macOS's 0100.
 - **`clipboard_files_moved(files)`** tells the application that put
   `files` on the clipboard, cut, that this one moved them, where the
   platform has a way (Windows' "Paste Succeeded", 0099), so it forgets its
-  cut. Linux's file managers and Finder have none: nothing there.
+  cut. Linux's file managers and Finder have none. Since 0107 the
+  clipboard is then emptied of that cut while it holds it still, on Linux
+  and Windows: a cut pasted is over. A Mac's pasteboard says no cut:
+  nothing there.
 
 The formats are in `gpui_linux`'s `clipboard_files.rs`, with their tests. The
 details are those of the 0.2.2 patch (ADR-062).
@@ -2432,6 +2436,7 @@ Operations", Shell clipboard formats):
   (`CF_HDROP` read and compared) with a move as their drop effect, then
   "Performed DropEffect" none (moved here: nothing is left to delete),
   "Logical Performed DropEffect" a move, and "Paste Succeeded" a move.
+  Then the clipboard is emptied of the cut while it holds it still (0107).
 - **Read** on a thread of the pool, the clipboard opened for the read
   alone: the application that put them there may be asked to write them
   now (delayed rendering, OLE's clipboard). The block is copied out and the
@@ -2771,3 +2776,41 @@ text field or the terminal, and an item clicked where the window is.
   and on every other platform (`Platform::menu_action_by_key`'s default).
 
 Compiled only (clippy for `aarch64-apple-darwin`): no Mac here.
+
+### 0107: A cut pasted is over, Linux and Windows
+
+A cut pasted is a move, and once moved the files are no longer where the
+clipboard names them: pasting it again would find nothing. The
+application's own cut is emptied from the clipboard once pasted (Skwir's
+`clear_clipboard_files`; on Windows the source empties it once told
+"Paste Succeeded"). Another's cut that this application moved is now
+emptied too (`clipboard_files_moved`), whoever cut it. Nothing is emptied
+unless the clipboard still holds those files, cut, and nothing else
+(`clipboard_files::holds_cut`: the same paths, GNOME's list or KDE's
+flag, no URI that is not a file). What was copied since stays:
+
+- **X11** (`FilesReader::clear_if_cut`, on the background executor): the
+  owner is first asked the time it took the CLIPBOARD (its `TIMESTAMP`,
+  ICCCM 2.6.2), then the files are read and compared. The CLIPBOARD is
+  then given up, set to no owner at that time. The server ignores a
+  `SetSelectionOwner` older than the selection's last change, so once any
+  client took the CLIPBOARD since, nothing happens. An owner that says no
+  time (or says `CurrentTime`) leaves its cut where it is.
+- **Wayland** (`WaylandConnection::clipboard_files_moved`): the offer's
+  lists are read through pipes on the background executor. The
+  selection is unset (`set_selection(None)`, the latest input's serial)
+  only while the offer read is still the clipboard's (a new offer comes
+  with each selection) and a window of the application has the focus, as
+  a selection is set.
+- **Windows** (`clipboard_cut_pasted`, on the telling thread): after
+  "Paste Succeeded" is said (0099), whatever the source did with it (Wine's
+  clipboard object takes nothing said to it), the clipboard is opened,
+  `CF_HDROP` and "Preferred DropEffect" are read and compared, and it is
+  emptied while still held. Another program holding it open is waited for
+  as the application's own emptying waits (100 ms, 30 times).
+
+Tested: the comparison in both families' lists (`clipboard_files`'
+tests); on Windows under Wine, the cut emptied once pasted elsewhere while
+a copy and other files stay (`clipboard_files_come_back_and_go_as_the_platform_hears`).
+The X11 and Wayland emptying are not exercised by a test: they need
+another client owning the clipboard.

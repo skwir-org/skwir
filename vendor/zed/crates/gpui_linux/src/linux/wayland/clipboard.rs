@@ -239,6 +239,13 @@ impl Clipboard {
         self.files = None;
     }
 
+    /// The offer the clipboard holds, another application's, by its
+    /// object: a new one for each selection.
+    pub fn offer_id(&self) -> Option<wayland_client::backend::ObjectId> {
+        use wayland_client::Proxy as _;
+        self.current_offer.as_ref().map(|offer| offer.inner.id())
+    }
+
     /// What reading the files on the clipboard takes: this application's
     /// own, or pipes from the application whose offer it is.
     pub fn request_files(&self) -> FilesRequest {

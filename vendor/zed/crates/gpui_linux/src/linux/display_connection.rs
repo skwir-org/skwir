@@ -202,6 +202,10 @@ impl DisplayConnection {
         dispatch!(self, connection => connection.clear_clipboard_files(), headless => ())
     }
 
+    pub(crate) fn clipboard_files_moved(&self, files: gpui::ClipboardFiles) {
+        dispatch!(self, connection => connection.clipboard_files_moved(files), headless => ())
+    }
+
     pub(crate) fn read_from_primary(&self) -> Option<ClipboardItem> {
         dispatch!(self, connection => connection.read_from_primary(), headless => None)
     }

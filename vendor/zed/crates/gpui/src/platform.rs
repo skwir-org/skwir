@@ -631,10 +631,14 @@ pub trait Platform: 'static {
     /// Empty the clipboard if it still holds the files this application
     /// put there.
     fn clear_clipboard_files(&self) {}
-    /// Tell the application that put `files` on the clipboard, cut, that
-    /// this one moved them, where the platform has a way (Windows: "Paste
-    /// Succeeded", as Explorer tells it), so it forgets its cut. Nothing
-    /// where the clipboard holds other files now, or where unsupported.
+    /// SKWIR: `files`, which another application put on the clipboard, cut,
+    /// this one moved: a cut pasted is over, as this application's own is
+    /// once pasted. That application is told where the platform has a way
+    /// (Windows: "Paste Succeeded", as Explorer tells it), so it forgets its
+    /// cut, and the clipboard is emptied while it holds those files still,
+    /// cut, and nothing else (Linux: GNOME's list or KDE's flag; Windows).
+    /// Nothing where it holds other files now, or a copy, or where
+    /// unsupported (a Mac's pasteboard says no cut).
     fn clipboard_files_moved(&self, files: ClipboardFiles) {
         let _ = files;
     }

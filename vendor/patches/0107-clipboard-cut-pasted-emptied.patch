@@ -1,0 +1,446 @@
+0107 clipboard-cut-pasted-emptied: once an application moved the files another put on the clipboard, cut (clipboard_files_moved), the clipboard is emptied while it holds those files still, cut, and nothing else, as the application's own cut is once pasted: a cut pasted is over, whoever cut and whoever pasted; on X11 dated with the time its owner says it took the CLIPBOARD (TIMESTAMP, asked before the files are read), which the server ignores once any client took it since; on Wayland while the offer read is still the clipboard's and a window has the focus; on Windows after "Paste Succeeded" is said, whatever that application did with it, the clipboard held through the look and the emptying, tried again while another program holds it open
+
+diff --git a/crates/gpui/src/app.rs b/crates/gpui/src/app.rs
+index 6597346..f1f1c85 100644
+--- a/crates/gpui/src/app.rs
++++ b/crates/gpui/src/app.rs
+@@ -1944,11 +1944,12 @@ impl App {
+         self.platform.clear_clipboard_files()
+     }
+ 
+-    /// Tells the application that put `files` on the platform clipboard,
+-    /// cut, that this one moved them, where the platform has a way
+-    /// (Windows: "Paste Succeeded", as Explorer tells it), so it forgets
+-    /// its cut. Nothing where the clipboard holds other files now, or where
+-    /// unsupported.
++    /// SKWIR: says that this application moved `files`, which another put on
++    /// the platform clipboard, cut: a cut pasted is over. That application
++    /// is told where the platform has a way (Windows: "Paste Succeeded", as
++    /// Explorer tells it), and the clipboard is emptied while it holds those
++    /// files still, cut, and nothing else. Nothing where it holds other
++    /// files now, or a copy, or where unsupported.
+     pub fn clipboard_files_moved(&self, files: crate::ClipboardFiles) {
+         self.platform.clipboard_files_moved(files)
+     }
+diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
+index b3bb206..b626584 100644
+--- a/crates/gpui/src/platform.rs
++++ b/crates/gpui/src/platform.rs
+@@ -631,10 +631,14 @@ pub trait Platform: 'static {
+     /// Empty the clipboard if it still holds the files this application
+     /// put there.
+     fn clear_clipboard_files(&self) {}
+-    /// Tell the application that put `files` on the clipboard, cut, that
+-    /// this one moved them, where the platform has a way (Windows: "Paste
+-    /// Succeeded", as Explorer tells it), so it forgets its cut. Nothing
+-    /// where the clipboard holds other files now, or where unsupported.
++    /// SKWIR: `files`, which another application put on the clipboard, cut,
++    /// this one moved: a cut pasted is over, as this application's own is
++    /// once pasted. That application is told where the platform has a way
++    /// (Windows: "Paste Succeeded", as Explorer tells it), so it forgets its
++    /// cut, and the clipboard is emptied while it holds those files still,
++    /// cut, and nothing else (Linux: GNOME's list or KDE's flag; Windows).
++    /// Nothing where it holds other files now, or a copy, or where
++    /// unsupported (a Mac's pasteboard says no cut).
+     fn clipboard_files_moved(&self, files: ClipboardFiles) {
+         let _ = files;
+     }
+diff --git a/crates/gpui_linux/src/linux/clipboard_files.rs b/crates/gpui_linux/src/linux/clipboard_files.rs
+index d5b845d..39c3347 100644
+--- a/crates/gpui_linux/src/linux/clipboard_files.rs
++++ b/crates/gpui_linux/src/linux/clipboard_files.rs
+@@ -149,6 +149,13 @@ pub(crate) fn files_from(
+     (!files.paths.is_empty() || !files.others.is_empty()).then_some(files)
+ }
+ 
++/// Whether the files the clipboard holds (`held`, as read in any family's
++/// lists) are the cut this application `moved`, and nothing else: the
++/// clipboard then holds a cut that is over, to be emptied.
++pub(crate) fn holds_cut(held: &ClipboardFiles, moved: &ClipboardFiles) -> bool {
++    held.cut && held.paths == moved.paths && held.others.is_empty() && held.references.is_empty()
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+@@ -165,6 +172,31 @@ mod tests {
+         }
+     }
+ 
++    /// A cut pasted is told in GNOME's list and in KDE's (the URI list
++    /// and its flag) alike; a copy, other files, or more than were moved
++    /// are not that cut.
++    #[test]
++    fn the_cut_moved_is_known_in_each_family() {
++        let moved = files(&[b"/tmp/a b.txt", b"/tmp/it's caf\xc3\xa9.txt"], true);
++        let gnome = copied_files(&moved);
++        let kde = uri_list(&moved);
++        let in_gnome = files_from(Some(&gnome), None, None).unwrap();
++        let in_kde = files_from(None, Some(&kde), Some(KDE_CUT)).unwrap();
++        assert!(holds_cut(&in_gnome, &moved));
++        assert!(holds_cut(&in_kde, &moved));
++        let copy = files_from(None, Some(&kde), None).unwrap();
++        assert!(!holds_cut(&copy, &moved), "a copy is no cut");
++        let one = files(&[b"/tmp/a b.txt"], true);
++        assert!(!holds_cut(&in_gnome, &one), "more than were moved");
++        let elsewhere = files_from(
++            Some(b"cut\nfile:///tmp/a%20b.txt\nfile:///tmp/it's%20caf%C3%A9.txt\nsftp://host/c"),
++            None,
++            None,
++        )
++        .unwrap();
++        assert!(!holds_cut(&elsewhere, &moved), "one left where it was");
++    }
++
+     #[test]
+     fn lists_are_written_as_each_family_reads_them() {
+         let copied = files(&[b"/tmp/a b.txt", b"/tmp/it's caf\xc3\xa9.txt"], true);
+diff --git a/crates/gpui_linux/src/linux/display_connection.rs b/crates/gpui_linux/src/linux/display_connection.rs
+index 00d1557..bb5e5f5 100644
+--- a/crates/gpui_linux/src/linux/display_connection.rs
++++ b/crates/gpui_linux/src/linux/display_connection.rs
+@@ -202,6 +202,10 @@ impl DisplayConnection {
+         dispatch!(self, connection => connection.clear_clipboard_files(), headless => ())
+     }
+ 
++    pub(crate) fn clipboard_files_moved(&self, files: gpui::ClipboardFiles) {
++        dispatch!(self, connection => connection.clipboard_files_moved(files), headless => ())
++    }
++
+     pub(crate) fn read_from_primary(&self) -> Option<ClipboardItem> {
+         dispatch!(self, connection => connection.read_from_primary(), headless => None)
+     }
+diff --git a/crates/gpui_linux/src/linux/platform.rs b/crates/gpui_linux/src/linux/platform.rs
+index b9efe94..2a7772c 100644
+--- a/crates/gpui_linux/src/linux/platform.rs
++++ b/crates/gpui_linux/src/linux/platform.rs
+@@ -1222,6 +1222,10 @@ impl Platform for LinuxPlatform {
+         self.connection.borrow().clear_clipboard_files()
+     }
+ 
++    fn clipboard_files_moved(&self, files: gpui::ClipboardFiles) {
++        self.connection.borrow().clipboard_files_moved(files)
++    }
++
+     fn add_recent_document(&self, _path: &Path) {}
+ }
+ 
+diff --git a/crates/gpui_linux/src/linux/wayland/client.rs b/crates/gpui_linux/src/linux/wayland/client.rs
+index 8747b8d..0811b1c 100644
+--- a/crates/gpui_linux/src/linux/wayland/client.rs
++++ b/crates/gpui_linux/src/linux/wayland/client.rs
+@@ -96,7 +96,7 @@ use crate::linux::{
+     keystroke_from_xkb, keystroke_underlying_dead_key, modifiers_from_xkb, new_xkb_context,
+     open_uri_internal, read_fd_with_timeout, reveal_path_internal,
+     wayland::{
+-        clipboard::{Clipboard, DataOffer, FILE_LIST_MIME_TYPE, TEXT_MIME_TYPES},
++        clipboard::{Clipboard, DataOffer, FILE_LIST_MIME_TYPE, FilesRequest, TEXT_MIME_TYPES},
+         cursor::Cursor,
+         serial::{Serial, SerialKind, SerialTracker},
+         to_shape,
+@@ -1758,6 +1758,60 @@ impl WaylandConnection {
+         executor.spawn(async move { request.read() })
+     }
+ 
++    /// Empty the clipboard where another application's offer holds `files`
++    /// there still, cut, which this one moved (`clipboard_files_moved`): a
++    /// cut pasted is over. The offer's lists are read on the background
++    /// executor; the clipboard is emptied only while that offer is still
++    /// its own, so what was copied meanwhile stays, and while a window of
++    /// this application has the focus, as a selection is set.
++    pub(crate) fn clipboard_files_moved(&self, files: gpui::ClipboardFiles) {
++        if !files.cut || files.paths.is_empty() {
++            return;
++        }
++        let state = self.0.borrow();
++        let request = state.clipboard.request_files();
++        let (FilesRequest::Pipes { .. }, Some(offer)) = (&request, state.clipboard.offer_id())
++        else {
++            return;
++        };
++        let (background, foreground) = {
++            let common = state.common.borrow();
++            (
++                common.background_executor.clone(),
++                common.foreground_executor.clone(),
++            )
++        };
++        drop(state);
++        let this = Rc::downgrade(&self.0);
++        foreground
++            .spawn(async move {
++                let held = background.spawn(async move { request.read() }).await;
++                if !held.is_some_and(|held| crate::linux::clipboard_files::holds_cut(&held, &files))
++                {
++                    return;
++                }
++                let Some(this) = this.upgrade() else {
++                    return;
++                };
++                let state = this.borrow();
++                let focused =
++                    state.mouse_focused_window.is_some() || state.keyboard_focused_window.is_some();
++                if !focused
++                    || state.clipboard.files().is_some()
++                    || state.clipboard.offer_id() != Some(offer)
++                {
++                    return;
++                }
++                if let (Some(data_device), Some(serial)) = (
++                    state.data_device.clone(),
++                    state.serial_tracker.selection_serial(),
++                ) {
++                    data_device.set_selection(None, serial.as_raw());
++                }
++            })
++            .detach();
++    }
++
+     /// Empty the clipboard if it still holds this application's files.
+     pub(crate) fn clear_clipboard_files(&self) {
+         let mut state = self.0.borrow_mut();
+diff --git a/crates/gpui_linux/src/linux/wayland/clipboard.rs b/crates/gpui_linux/src/linux/wayland/clipboard.rs
+index fe07d3b..35aff8c 100644
+--- a/crates/gpui_linux/src/linux/wayland/clipboard.rs
++++ b/crates/gpui_linux/src/linux/wayland/clipboard.rs
+@@ -239,6 +239,13 @@ impl Clipboard {
+         self.files = None;
+     }
+ 
++    /// The offer the clipboard holds, another application's, by its
++    /// object: a new one for each selection.
++    pub fn offer_id(&self) -> Option<wayland_client::backend::ObjectId> {
++        use wayland_client::Proxy as _;
++        self.current_offer.as_ref().map(|offer| offer.inner.id())
++    }
++
+     /// What reading the files on the clipboard takes: this application's
+     /// own, or pipes from the application whose offer it is.
+     pub fn request_files(&self) -> FilesRequest {
+diff --git a/crates/gpui_linux/src/linux/x11/client.rs b/crates/gpui_linux/src/linux/x11/client.rs
+index 78619f3..9f59740 100644
+--- a/crates/gpui_linux/src/linux/x11/client.rs
++++ b/crates/gpui_linux/src/linux/x11/client.rs
+@@ -2336,6 +2336,23 @@ impl X11Client {
+         executor.spawn(async move { reader.read() })
+     }
+ 
++    /// Empty the CLIPBOARD where another client holds `files` there still,
++    /// cut, which this client moved (`clipboard_files_moved`): read and
++    /// emptied on the background executor (`FilesReader::clear_if_cut`).
++    pub(crate) fn clipboard_files_moved(&self, files: gpui::ClipboardFiles) {
++        let state = self.0.borrow();
++        if !files.cut || files.paths.is_empty() || state.clipboard_files.is_some() {
++            return;
++        }
++        let reader = state.clipboard.files_reader();
++        let executor = state.common.borrow().background_executor.clone();
++        executor
++            .spawn(async move {
++                reader.clear_if_cut(&files);
++            })
++            .detach();
++    }
++
+     /// Empty the CLIPBOARD if it still holds this client's files.
+     pub(crate) fn clear_clipboard_files(&self) {
+         let mut state = self.0.borrow_mut();
+diff --git a/crates/gpui_linux/src/linux/x11/clipboard.rs b/crates/gpui_linux/src/linux/x11/clipboard.rs
+index 8d77e09..6f5cf1c 100644
+--- a/crates/gpui_linux/src/linux/x11/clipboard.rs
++++ b/crates/gpui_linux/src/linux/x11/clipboard.rs
+@@ -64,6 +64,7 @@ x11rb::atom_manager! {
+         CLIPBOARD_MANAGER,
+         SAVE_TARGETS,
+         TARGETS,
++        TIMESTAMP,
+         ATOM,
+         INCR,
+ 
+@@ -1306,6 +1307,40 @@ impl FilesReader {
+         let uri_list = one(atoms.URI_LIST);
+         clipboard_files::files_from(Some(&first.bytes), uri_list.as_deref(), None)
+     }
++
++    /// Empty the CLIPBOARD where another client holds `moved` there, cut,
++    /// which this client moved: a cut pasted is over. The emptying is dated
++    /// with the time that client says it took the CLIPBOARD (its TIMESTAMP,
++    /// ICCCM 2.6.2), asked before the files are read: the server ignores it
++    /// once any client took the CLIPBOARD since, so what was copied
++    /// meanwhile stays. Nothing where that client says no time. Whether it
++    /// was emptied.
++    pub(crate) fn clear_if_cut(self, moved: &ClipboardFiles) -> bool {
++        let inner = &self.0;
++        let selection = ClipboardKind::Clipboard;
++        if inner.is_owner(selection).unwrap_or(true) {
++            return false;
++        }
++        let taken = XContext::new(&inner.display)
++            .and_then(|reader| inner.read_single(&reader, selection, inner.atoms.TIMESTAMP))
++            .ok()
++            .and_then(|data| Some(u32::from_ne_bytes(data.bytes.get(..4)?.try_into().ok()?)))
++            // 0 is CurrentTime, which the server takes as now.
++            .filter(|&taken| taken != 0);
++        let Some(taken) = taken else {
++            return false;
++        };
++        let held = FilesReader(Arc::clone(inner)).read();
++        if !held.is_some_and(|held| clipboard_files::holds_cut(&held, moved)) {
++            return false;
++        }
++        inner
++            .server
++            .conn
++            .set_selection_owner(x11rb::NONE, inner.atoms.CLIPBOARD, taken)
++            .is_ok()
++            && inner.server.conn.flush().is_ok()
++    }
+ }
+ 
+ impl Drop for Clipboard {
+diff --git a/crates/gpui_windows/src/clipboard.rs b/crates/gpui_windows/src/clipboard.rs
+index 081cb03..24973de 100644
+--- a/crates/gpui_windows/src/clipboard.rs
++++ b/crates/gpui_windows/src/clipboard.rs
+@@ -434,6 +434,57 @@ fn global_medium(bytes: &[u8]) -> windows::core::Result<STGMEDIUM> {
+     }
+ }
+ 
++/// What follows this application's move of the files another put on the
++/// clipboard, cut (`clipboard_files_moved`), on a thread of its own: that
++/// application is told ([`tell_clipboard_files_moved`]), then the
++/// clipboard is emptied of the cut where it holds those files still, cut
++/// ([`empty_clipboard_cut`]), tried again every `every` while another
++/// program holds the clipboard open, `tries` times. A cut pasted is over,
++/// whatever that application does with what it is told (Wine's clipboard
++/// object takes nothing said to it), as this application's own cut is
++/// once pasted. Whether that application was told.
++pub(crate) fn clipboard_cut_pasted(
++    paths: &[std::path::PathBuf],
++    every: std::time::Duration,
++    tries: u32,
++) -> windows::core::Result<bool> {
++    let told = tell_clipboard_files_moved(paths);
++    for _ in 0..tries {
++        if empty_clipboard_cut(paths).is_some() {
++            break;
++        }
++        std::thread::sleep(every);
++    }
++    told
++}
++
++/// Empties the clipboard where it holds `paths`, cut ("Preferred
++/// DropEffect" a move), held meanwhile so that none writes between the look
++/// and the emptying: what another application put there since stays.
++/// Whether it emptied it; `None` where another program held it open.
++fn empty_clipboard_cut(paths: &[std::path::PathBuf]) -> Option<bool> {
++    unsafe { OpenClipboard(None) }.ok()?;
++    let _clip = ClipboardGuard;
++    let held = get_clipboard_data(CF_HDROP.0 as u32).map(|list| paths_in(list.as_bytes()));
++    let cut = get_clipboard_data(*PREFERRED_DROP_EFFECT)
++        .and_then(|effect| {
++            Some(u32::from_ne_bytes(
++                effect.as_bytes().get(..4)?.try_into().ok()?,
++            ))
++        })
++        .is_some_and(|effect| effect & DROPEFFECT_MOVE != 0);
++    if held.as_deref() != Some(paths) || !cut {
++        return Some(false);
++    }
++    match unsafe { EmptyClipboard() } {
++        Ok(()) => Some(true),
++        Err(e) => {
++            log::debug!("Could not empty the clipboard of the cut pasted: {e}");
++            Some(false)
++        }
++    }
++}
++
+ /// Tells the application that put `paths` on the clipboard, cut, that this
+ /// one moved them, as Explorer tells it as it pastes a cut (Microsoft's
+ /// delete-on-paste): it moved them itself ("Performed DropEffect" none:
+@@ -1017,12 +1068,14 @@ mod clipboard_files_tests {
+         })
+     }
+ 
+-    /// `paths` told moved ([`tell_clipboard_files_moved`]) from a thread of
+-    /// its own, as the platform tells it, this thread's messages handed on
+-    /// meanwhile: the clipboard's data object is this thread's.
+-    fn told_moved_elsewhere(paths: &[PathBuf]) -> windows::core::Result<bool> {
++    /// `paths` pasted elsewhere as a cut ([`clipboard_cut_pasted`]) from a
++    /// thread of its own, as the platform says it, this thread's messages
++    /// handed on meanwhile: the clipboard's data object is this thread's.
++    fn cut_pasted_elsewhere(paths: &[PathBuf]) -> windows::core::Result<bool> {
+         let paths = paths.to_vec();
+-        let telling = std::thread::spawn(move || tell_clipboard_files_moved(&paths));
++        let telling = std::thread::spawn(move || {
++            clipboard_cut_pasted(&paths, Duration::from_millis(100), 30)
++        });
+         assert!(messages_until(|| telling.is_finished()), "never told");
+         telling.join().expect("told")
+     }
+@@ -1176,7 +1229,7 @@ mod clipboard_files_tests {
+         messages_for(Duration::from_millis(200));
+         assert!(!gone.get(), "a copy pasted ends nothing");
+         assert!(to_remove.borrow().is_empty(), "nothing copied is removed");
+-        assert_eq!(read_clipboard_files(), Some(copied));
++        assert_eq!(read_clipboard_files(), Some(copied.clone()));
+ 
+         // This platform telling another application it moved the files it
+         // cut, through OLE's clipboard, from a thread of its own: other
+@@ -1184,21 +1237,26 @@ mod clipboard_files_tests {
+         // takes what is said to it. Wine's (`OleGetClipboard`'s) takes
+         // nothing (`SetData` is not implemented there), so only Windows
+         // tells the files' application: under Wine the answer is that.
++        // Either way the cut is over: the clipboard is emptied of it, as
++        // long as it holds those files, cut, and only then.
++        assert_eq!(cut_pasted_elsewhere(&copied.paths), Ok(false));
++        assert_eq!(read_clipboard_files(), Some(copied), "a copy stays");
+         platform.write_files_to_clipboard(cut.clone(), "the paths".into());
+         assert_eq!(
+-            told_moved_elsewhere(&[PathBuf::from(r"C:\data\another.txt")]),
++            cut_pasted_elsewhere(&[PathBuf::from(r"C:\data\another.txt")]),
+             Ok(false)
+         );
+-        let told = told_moved_elsewhere(&cut.paths);
++        messages_for(Duration::from_millis(200));
++        assert!(!gone.get(), "other files pasted leave these");
++        assert_eq!(read_clipboard_files(), Some(cut.clone()));
++        let told = cut_pasted_elsewhere(&cut.paths);
+         if under_wine() {
+             assert_eq!(told.map_err(|e| e.code()), Err(E_NOTIMPL));
+-            messages_for(Duration::from_millis(200));
+-            assert!(!gone.get());
+         } else {
+             assert_eq!(told, Ok(true));
+-            assert!(messages_until(|| gone.get()), "the cut never ended");
+-            assert_eq!(read_clipboard_files(), None);
+         }
++        assert!(messages_until(|| gone.get()), "the cut never ended");
++        assert_eq!(read_clipboard_files(), None);
+         gone.set(false);
+ 
+         // A list that names no file is none.
+diff --git a/crates/gpui_windows/src/platform.rs b/crates/gpui_windows/src/platform.rs
+index 84f2a96..287299f 100644
+--- a/crates/gpui_windows/src/platform.rs
++++ b/crates/gpui_windows/src/platform.rs
+@@ -1183,12 +1183,14 @@ impl Platform for WindowsPlatform {
+         if !files.cut || files.paths.is_empty() {
+             return;
+         }
+-        // A thread of its own: OLE is started there for the call alone, and
+-        // the application told may be slow to answer.
++        // A thread of its own: OLE is started there for the call alone, the
++        // application told may be slow to answer, and the clipboard, to be
++        // emptied of the cut, may be held open a moment by another program.
+         std::thread::Builder::new()
+             .name("gpui-clipboard-moved".into())
+             .spawn(move || {
+-                if let Err(e) = tell_clipboard_files_moved(&files.paths) {
++                let every = std::time::Duration::from_millis(EMPTY_OWN_FILES_EVERY.into());
++                if let Err(e) = clipboard_cut_pasted(&files.paths, every, EMPTY_OWN_FILES_TRIES) {
+                     log::debug!("Could not tell the clipboard's files were moved: {e}");
+                 }
+             })

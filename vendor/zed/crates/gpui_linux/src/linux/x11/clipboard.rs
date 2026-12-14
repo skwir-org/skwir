@@ -64,6 +64,7 @@ x11rb::atom_manager! {
         CLIPBOARD_MANAGER,
         SAVE_TARGETS,
         TARGETS,
+        TIMESTAMP,
         ATOM,
         INCR,
 
@@ -1305,6 +1306,40 @@ impl FilesReader {
         }
         let uri_list = one(atoms.URI_LIST);
         clipboard_files::files_from(Some(&first.bytes), uri_list.as_deref(), None)
+    }
+
+    /// Empty the CLIPBOARD where another client holds `moved` there, cut,
+    /// which this client moved: a cut pasted is over. The emptying is dated
+    /// with the time that client says it took the CLIPBOARD (its TIMESTAMP,
+    /// ICCCM 2.6.2), asked before the files are read: the server ignores it
+    /// once any client took the CLIPBOARD since, so what was copied
+    /// meanwhile stays. Nothing where that client says no time. Whether it
+    /// was emptied.
+    pub(crate) fn clear_if_cut(self, moved: &ClipboardFiles) -> bool {
+        let inner = &self.0;
+        let selection = ClipboardKind::Clipboard;
+        if inner.is_owner(selection).unwrap_or(true) {
+            return false;
+        }
+        let taken = XContext::new(&inner.display)
+            .and_then(|reader| inner.read_single(&reader, selection, inner.atoms.TIMESTAMP))
+            .ok()
+            .and_then(|data| Some(u32::from_ne_bytes(data.bytes.get(..4)?.try_into().ok()?)))
+            // 0 is CurrentTime, which the server takes as now.
+            .filter(|&taken| taken != 0);
+        let Some(taken) = taken else {
+            return false;
+        };
+        let held = FilesReader(Arc::clone(inner)).read();
+        if !held.is_some_and(|held| clipboard_files::holds_cut(&held, moved)) {
+            return false;
+        }
+        inner
+            .server
+            .conn
+            .set_selection_owner(x11rb::NONE, inner.atoms.CLIPBOARD, taken)
+            .is_ok()
+            && inner.server.conn.flush().is_ok()
     }
 }
 

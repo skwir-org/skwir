@@ -2336,6 +2336,23 @@ impl X11Client {
         executor.spawn(async move { reader.read() })
     }
 
+    /// Empty the CLIPBOARD where another client holds `files` there still,
+    /// cut, which this client moved (`clipboard_files_moved`): read and
+    /// emptied on the background executor (`FilesReader::clear_if_cut`).
+    pub(crate) fn clipboard_files_moved(&self, files: gpui::ClipboardFiles) {
+        let state = self.0.borrow();
+        if !files.cut || files.paths.is_empty() || state.clipboard_files.is_some() {
+            return;
+        }
+        let reader = state.clipboard.files_reader();
+        let executor = state.common.borrow().background_executor.clone();
+        executor
+            .spawn(async move {
+                reader.clear_if_cut(&files);
+            })
+            .detach();
+    }
+
     /// Empty the CLIPBOARD if it still holds this client's files.
     pub(crate) fn clear_clipboard_files(&self) {
         let mut state = self.0.borrow_mut();

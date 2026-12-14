@@ -96,7 +96,7 @@ use crate::linux::{
     keystroke_from_xkb, keystroke_underlying_dead_key, modifiers_from_xkb, new_xkb_context,
     open_uri_internal, read_fd_with_timeout, reveal_path_internal,
     wayland::{
-        clipboard::{Clipboard, DataOffer, FILE_LIST_MIME_TYPE, TEXT_MIME_TYPES},
+        clipboard::{Clipboard, DataOffer, FILE_LIST_MIME_TYPE, FilesRequest, TEXT_MIME_TYPES},
         cursor::Cursor,
         serial::{Serial, SerialKind, SerialTracker},
         to_shape,
@@ -1756,6 +1756,60 @@ impl WaylandConnection {
         let request = state.clipboard.request_files();
         let executor = state.common.borrow().background_executor.clone();
         executor.spawn(async move { request.read() })
+    }
+
+    /// Empty the clipboard where another application's offer holds `files`
+    /// there still, cut, which this one moved (`clipboard_files_moved`): a
+    /// cut pasted is over. The offer's lists are read on the background
+    /// executor; the clipboard is emptied only while that offer is still
+    /// its own, so what was copied meanwhile stays, and while a window of
+    /// this application has the focus, as a selection is set.
+    pub(crate) fn clipboard_files_moved(&self, files: gpui::ClipboardFiles) {
+        if !files.cut || files.paths.is_empty() {
+            return;
+        }
+        let state = self.0.borrow();
+        let request = state.clipboard.request_files();
+        let (FilesRequest::Pipes { .. }, Some(offer)) = (&request, state.clipboard.offer_id())
+        else {
+            return;
+        };
+        let (background, foreground) = {
+            let common = state.common.borrow();
+            (
+                common.background_executor.clone(),
+                common.foreground_executor.clone(),
+            )
+        };
+        drop(state);
+        let this = Rc::downgrade(&self.0);
+        foreground
+            .spawn(async move {
+                let held = background.spawn(async move { request.read() }).await;
+                if !held.is_some_and(|held| crate::linux::clipboard_files::holds_cut(&held, &files))
+                {
+                    return;
+                }
+                let Some(this) = this.upgrade() else {
+                    return;
+                };
+                let state = this.borrow();
+                let focused =
+                    state.mouse_focused_window.is_some() || state.keyboard_focused_window.is_some();
+                if !focused
+                    || state.clipboard.files().is_some()
+                    || state.clipboard.offer_id() != Some(offer)
+                {
+                    return;
+                }
+                if let (Some(data_device), Some(serial)) = (
+                    state.data_device.clone(),
+                    state.serial_tracker.selection_serial(),
+                ) {
+                    data_device.set_selection(None, serial.as_raw());
+                }
+            })
+            .detach();
     }
 
     /// Empty the clipboard if it still holds this application's files.

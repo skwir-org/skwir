@@ -434,6 +434,57 @@ fn global_medium(bytes: &[u8]) -> windows::core::Result<STGMEDIUM> {
     }
 }
 
+/// What follows this application's move of the files another put on the
+/// clipboard, cut (`clipboard_files_moved`), on a thread of its own: that
+/// application is told ([`tell_clipboard_files_moved`]), then the
+/// clipboard is emptied of the cut where it holds those files still, cut
+/// ([`empty_clipboard_cut`]), tried again every `every` while another
+/// program holds the clipboard open, `tries` times. A cut pasted is over,
+/// whatever that application does with what it is told (Wine's clipboard
+/// object takes nothing said to it), as this application's own cut is
+/// once pasted. Whether that application was told.
+pub(crate) fn clipboard_cut_pasted(
+    paths: &[std::path::PathBuf],
+    every: std::time::Duration,
+    tries: u32,
+) -> windows::core::Result<bool> {
+    let told = tell_clipboard_files_moved(paths);
+    for _ in 0..tries {
+        if empty_clipboard_cut(paths).is_some() {
+            break;
+        }
+        std::thread::sleep(every);
+    }
+    told
+}
+
+/// Empties the clipboard where it holds `paths`, cut ("Preferred
+/// DropEffect" a move), held meanwhile so that none writes between the look
+/// and the emptying: what another application put there since stays.
+/// Whether it emptied it; `None` where another program held it open.
+fn empty_clipboard_cut(paths: &[std::path::PathBuf]) -> Option<bool> {
+    unsafe { OpenClipboard(None) }.ok()?;
+    let _clip = ClipboardGuard;
+    let held = get_clipboard_data(CF_HDROP.0 as u32).map(|list| paths_in(list.as_bytes()));
+    let cut = get_clipboard_data(*PREFERRED_DROP_EFFECT)
+        .and_then(|effect| {
+            Some(u32::from_ne_bytes(
+                effect.as_bytes().get(..4)?.try_into().ok()?,
+            ))
+        })
+        .is_some_and(|effect| effect & DROPEFFECT_MOVE != 0);
+    if held.as_deref() != Some(paths) || !cut {
+        return Some(false);
+    }
+    match unsafe { EmptyClipboard() } {
+        Ok(()) => Some(true),
+        Err(e) => {
+            log::debug!("Could not empty the clipboard of the cut pasted: {e}");
+            Some(false)
+        }
+    }
+}
+
 /// Tells the application that put `paths` on the clipboard, cut, that this
 /// one moved them, as Explorer tells it as it pastes a cut (Microsoft's
 /// delete-on-paste): it moved them itself ("Performed DropEffect" none:
@@ -1017,12 +1068,14 @@ mod clipboard_files_tests {
         })
     }
 
-    /// `paths` told moved ([`tell_clipboard_files_moved`]) from a thread of
-    /// its own, as the platform tells it, this thread's messages handed on
-    /// meanwhile: the clipboard's data object is this thread's.
-    fn told_moved_elsewhere(paths: &[PathBuf]) -> windows::core::Result<bool> {
+    /// `paths` pasted elsewhere as a cut ([`clipboard_cut_pasted`]) from a
+    /// thread of its own, as the platform says it, this thread's messages
+    /// handed on meanwhile: the clipboard's data object is this thread's.
+    fn cut_pasted_elsewhere(paths: &[PathBuf]) -> windows::core::Result<bool> {
         let paths = paths.to_vec();
-        let telling = std::thread::spawn(move || tell_clipboard_files_moved(&paths));
+        let telling = std::thread::spawn(move || {
+            clipboard_cut_pasted(&paths, Duration::from_millis(100), 30)
+        });
         assert!(messages_until(|| telling.is_finished()), "never told");
         telling.join().expect("told")
     }
@@ -1176,7 +1229,7 @@ mod clipboard_files_tests {
         messages_for(Duration::from_millis(200));
         assert!(!gone.get(), "a copy pasted ends nothing");
         assert!(to_remove.borrow().is_empty(), "nothing copied is removed");
-        assert_eq!(read_clipboard_files(), Some(copied));
+        assert_eq!(read_clipboard_files(), Some(copied.clone()));
 
         // This platform telling another application it moved the files it
         // cut, through OLE's clipboard, from a thread of its own: other
@@ -1184,21 +1237,26 @@ mod clipboard_files_tests {
         // takes what is said to it. Wine's (`OleGetClipboard`'s) takes
         // nothing (`SetData` is not implemented there), so only Windows
         // tells the files' application: under Wine the answer is that.
+        // Either way the cut is over: the clipboard is emptied of it, as
+        // long as it holds those files, cut, and only then.
+        assert_eq!(cut_pasted_elsewhere(&copied.paths), Ok(false));
+        assert_eq!(read_clipboard_files(), Some(copied), "a copy stays");
         platform.write_files_to_clipboard(cut.clone(), "the paths".into());
         assert_eq!(
-            told_moved_elsewhere(&[PathBuf::from(r"C:\data\another.txt")]),
+            cut_pasted_elsewhere(&[PathBuf::from(r"C:\data\another.txt")]),
             Ok(false)
         );
-        let told = told_moved_elsewhere(&cut.paths);
+        messages_for(Duration::from_millis(200));
+        assert!(!gone.get(), "other files pasted leave these");
+        assert_eq!(read_clipboard_files(), Some(cut.clone()));
+        let told = cut_pasted_elsewhere(&cut.paths);
         if under_wine() {
             assert_eq!(told.map_err(|e| e.code()), Err(E_NOTIMPL));
-            messages_for(Duration::from_millis(200));
-            assert!(!gone.get());
         } else {
             assert_eq!(told, Ok(true));
-            assert!(messages_until(|| gone.get()), "the cut never ended");
-            assert_eq!(read_clipboard_files(), None);
         }
+        assert!(messages_until(|| gone.get()), "the cut never ended");
+        assert_eq!(read_clipboard_files(), None);
         gone.set(false);
 
         // A list that names no file is none.

@@ -149,6 +149,13 @@ pub(crate) fn files_from(
     (!files.paths.is_empty() || !files.others.is_empty()).then_some(files)
 }
 
+/// Whether the files the clipboard holds (`held`, as read in any family's
+/// lists) are the cut this application `moved`, and nothing else: the
+/// clipboard then holds a cut that is over, to be emptied.
+pub(crate) fn holds_cut(held: &ClipboardFiles, moved: &ClipboardFiles) -> bool {
+    held.cut && held.paths == moved.paths && held.others.is_empty() && held.references.is_empty()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -163,6 +170,31 @@ mod tests {
             cut,
             ..ClipboardFiles::default()
         }
+    }
+
+    /// A cut pasted is told in GNOME's list and in KDE's (the URI list
+    /// and its flag) alike; a copy, other files, or more than were moved
+    /// are not that cut.
+    #[test]
+    fn the_cut_moved_is_known_in_each_family() {
+        let moved = files(&[b"/tmp/a b.txt", b"/tmp/it's caf\xc3\xa9.txt"], true);
+        let gnome = copied_files(&moved);
+        let kde = uri_list(&moved);
+        let in_gnome = files_from(Some(&gnome), None, None).unwrap();
+        let in_kde = files_from(None, Some(&kde), Some(KDE_CUT)).unwrap();
+        assert!(holds_cut(&in_gnome, &moved));
+        assert!(holds_cut(&in_kde, &moved));
+        let copy = files_from(None, Some(&kde), None).unwrap();
+        assert!(!holds_cut(&copy, &moved), "a copy is no cut");
+        let one = files(&[b"/tmp/a b.txt"], true);
+        assert!(!holds_cut(&in_gnome, &one), "more than were moved");
+        let elsewhere = files_from(
+            Some(b"cut\nfile:///tmp/a%20b.txt\nfile:///tmp/it's%20caf%C3%A9.txt\nsftp://host/c"),
+            None,
+            None,
+        )
+        .unwrap();
+        assert!(!holds_cut(&elsewhere, &moved), "one left where it was");
     }
 
     #[test]
