@@ -8,8 +8,8 @@ its own), so gpui's dev dependencies stay out of Skwir's.
 The text, list, scrolling and key tests need no GPU; gpui_wgpu's atlas and
 renderer tests ask wgpu for any adapter (lavapipe will do). On a Mac (the
 full workflow's Mac job) gpui_macos's pasteboard tests run too; on Windows
-(its Windows job) gpui_windows's clipboard and promised files tests, which
-`check-windows.sh` runs under Wine. gpui's library
+(its Windows job) gpui_windows's clipboard, promised files and drag out
+tests, which `check-windows.sh` runs under Wine. gpui's library
 tests embed two of Zed's fonts, which the vendored crates leave out: they are
 fetched once from Zed's repository at the vendored commit, into
 ~/.cache/skwir-tests. A variable font's weights (0045) are tried with Inter's,
@@ -132,11 +132,12 @@ if sys.platform == "darwin":
     # ADR-062).
     RUNS.append(("gpui_macos", ["--features", "test-support", "--test", "paste_from_another"], []))
 if sys.platform == "win32":
-    # The clipboard (0099) and files dropped that another program writes
-    # (0096) on a real Windows: under Wine, OLE's clipboard tells no other
-    # application that a cut was pasted (ADR-062).
+    # The clipboard (0099), files dropped that another program writes
+    # (0096) and files dragged out to another (0102) on a real Windows:
+    # under Wine, OLE's clipboard tells no other application that a cut was
+    # pasted (ADR-062).
     RUNS.append(("gpui_windows", ["--features", "test-support"],
-                 ["clipboard_files", "promised_files"]))
+                 ["clipboard_files", "promised_files", "drag_out"]))
 
 
 def fonts(commit):
