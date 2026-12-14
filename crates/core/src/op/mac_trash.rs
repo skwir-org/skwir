@@ -15,7 +15,10 @@
 //!   Finder's own, never documented: read here, never written nor
 //!   removed, and a file that does not read as expected says nothing.
 //!   Finder writes a record as it trashes: none speaks of an item that
-//!   came after the file was last written (`record_can_be`).
+//!   came after the file was last written (`record_can_be`), nor of one
+//!   Skwir read once with none that could (`Unrecorded`): a later
+//!   write, for another item, keeps the record of a name whose item went,
+//!   which would speak of it.
 //!
 //! Read from bytes and paths, so tried on every system; the folders are
 //! looked for on a Mac alone ([`folder`]). The Trash place reads items
@@ -93,11 +96,19 @@ pub fn unmark(restored: &Path) {
 /// of its trash once for all its items (`finders_names`).
 pub fn trashed_name(item: &Path) -> Option<OsString> {
     let mark = crate::fs::xattr::get(item, OsStr::new(MARK)).ok().flatten();
-    said_name(
-        mark.as_deref(),
-        || added(item),
-        |recorded| finders_names(item, recorded),
-    )
+    // When the folder took it: read once, for both that ask.
+    let took = std::cell::OnceCell::new();
+    let came = || *took.get_or_init(|| added(item));
+    said_name(mark.as_deref(), came, |recorded| {
+        let finders = finders_names(item, recorded)?;
+        // A record of its name speaks of it only where Skwir did not read
+        // it before with none that could.
+        let unrecorded = finders.named
+            && std::fs::symlink_metadata(item).is_ok_and(|meta| {
+                UNRECORDED.is_unrecorded(item, &meta, came(), finders.written, SystemTime::now())
+            });
+        (!unrecorded).then_some(finders)
+    })
 }
 
 /// What Finder's records of an item's trash say of its name, as
@@ -111,6 +122,9 @@ struct FindersName {
     /// Whether they say where it came from; asked only where it tells
     /// whether a mark holds, `false` otherwise.
     recorded: bool,
+    /// Whether they hold a record of its name at all, which may speak of
+    /// it ([`Unrecorded`]).
+    named: bool,
 }
 
 /// The name an item had where it came from, as [`said`] tells which
@@ -151,6 +165,8 @@ struct Names {
     /// of a volume keeping no date added, whose mark's holding it tells);
     /// `None` before: a trash's items are many, and seldom asked.
     recorded: Option<HashSet<String>>,
+    /// The names they hold a record of.
+    named: HashSet<String>,
 }
 
 /// What Finder's records of a trash say, as [`finders_names`] read them:
@@ -230,6 +246,7 @@ fn finders_names(item: &Path, recorded: bool) -> Option<FindersName> {
         let names = Names {
             renamed: read.renamed(),
             recorded: recorded.then(|| read.recorded(top)),
+            named: read.put.keys().cloned().collect(),
         };
         (
             RENAMED.lock().keep(trash, read.as_read, names),
@@ -244,6 +261,7 @@ fn finders_names(item: &Path, recorded: bool) -> Option<FindersName> {
             .recorded
             .as_ref()
             .is_some_and(|all| all.contains(&name)),
+        named: names.named.contains(&name),
     })
 }
 
@@ -603,8 +621,21 @@ pub fn said(
     folder: &Folder,
     records: &Records,
 ) -> Said {
+    said_of(name, mark, added, folder, records, false)
+}
+
+/// [`said`], of an item Skwir read before with no record that could
+/// speak of it where `unrecorded` ([`Unrecorded`]): none does since.
+fn said_of(
+    name: &OsStr,
+    mark: Option<&[u8]>,
+    added: Option<SystemTime>,
+    folder: &Folder,
+    records: &Records,
+    unrecorded: bool,
+) -> Said {
     let finders = || {
-        if !record_can_be(added, records.as_read.written) {
+        if unrecorded || !record_can_be(added, records.as_read.written) {
             return None;
         }
         folder
@@ -680,9 +711,254 @@ pub fn read_item(file: &Path, folder: &Folder, records: &Records) -> Option<Said
     if !is_item_name(name) {
         return None;
     }
-    std::fs::symlink_metadata(file).ok()?;
+    let meta = std::fs::symlink_metadata(file).ok()?;
     let mark = crate::fs::xattr::get(file, OsStr::new(MARK)).ok().flatten();
-    Some(said(name, mark.as_deref(), added(file), folder, records))
+    let added = added(file);
+    // A record of its name speaks of it only where Skwir did not read it
+    // before with none that could.
+    let unrecorded = records.of(name).is_some()
+        && UNRECORDED.is_unrecorded(
+            file,
+            &meta,
+            added,
+            records.as_read.written,
+            SystemTime::now(),
+        );
+    Some(said_of(
+        name,
+        mark.as_deref(),
+        added,
+        folder,
+        records,
+        unrecorded,
+    ))
+}
+
+/// How long an item must have been in its trash before the silence of
+/// Finder's records on it is taken as final (`Unrecorded`): Finder
+/// may write its `.DS_Store` a while after it trashes, so an item younger
+/// than this that no record can speak of yet may still get Finder's own,
+/// and is read again next time (30 s, the user's choice, 2026-12-14). An
+/// item Finder trashed and wrote of later still is taken as unrecorded:
+/// its origin is then not known, as for any item without a record.
+pub const RECORD_LAG: Duration = Duration::from_secs(30);
+
+/// Keep what Skwir reads of the Mac's trashes with no record that could
+/// speak of it (`Unrecorded`) in `slot`, a namespace of the app's
+/// cache: set as the app starts (`App::new`), each ephemeral app's in its
+/// own; in memory alone before.
+pub fn remember_in(slot: crate::cache::CacheSlot) {
+    UNRECORDED.keep_in(slot);
+}
+
+/// The items of each trash Skwir read with no record of Finder's that
+/// could speak of them: none does since, whatever Finder writes later
+/// (ADR-165, amended 2026-12-14, the user's choice). Finder's record of a
+/// name stays once its item went (deleted for good, by Skwir or another
+/// program; dragged out), and once Finder writes its file again, for
+/// another item, it would speak by its time of an item of that name the
+/// trash took before. An item is one only where a record of its name is
+/// there: Finder records an item under a name no other item holds, so
+/// none of an item's name comes while it is there.
+///
+/// Kept in the app's cache ([`remember_in`]), a line an item in a file a
+/// trash, read once a run, which lets go then of what is no longer there;
+/// in memory alone with no cache (a test, a tool). Deleting the cache
+/// forgets them: a record of their names may then speak of them, as it
+/// does for Finder's Put Back.
+struct Unrecorded {
+    slot: parking_lot::Mutex<Option<crate::cache::CacheSlot>>,
+    trashes: parking_lot::Mutex<HashMap<PathBuf, HashSet<Seen>>>,
+}
+
+static UNRECORDED: std::sync::LazyLock<Unrecorded> =
+    std::sync::LazyLock::new(|| Unrecorded::new(None));
+
+/// An item of a trash as Skwir read it: the trash, its name there (in one
+/// form of its accents), its file and when the trash took it.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+struct Seen {
+    /// Its trash, whose file keeps it.
+    #[serde(skip)]
+    trash: PathBuf,
+    name: String,
+    /// `FileId::kept_as`.
+    file: Vec<u8>,
+    /// Since the epoch.
+    added: Duration,
+}
+
+impl Seen {
+    /// The item `item` of its trash, `meta` its own (not followed), that
+    /// came `added`; `None` where that or its file is not known.
+    fn of(item: &Path, meta: &std::fs::Metadata, added: Option<SystemTime>) -> Option<Seen> {
+        Some(Seen {
+            trash: item.parent()?.to_path_buf(),
+            name: item.file_name()?.to_str()?.nfc().collect(),
+            file: crate::fs::stat::identity(item, meta)?.kept_as(item),
+            added: added?.duration_since(SystemTime::UNIX_EPOCH).ok()?,
+        })
+    }
+
+    /// Whether the item it is is still in its trash: of that name, the
+    /// same file. Stats it.
+    fn still_there(&self) -> bool {
+        let item = self.trash.join(&self.name);
+        std::fs::symlink_metadata(&item).is_ok_and(|meta| {
+            crate::fs::stat::identity(&item, &meta).is_some_and(|id| id.kept_as(&item) == self.file)
+        })
+    }
+}
+
+impl Unrecorded {
+    fn new(slot: Option<crate::cache::CacheSlot>) -> Self {
+        Unrecorded {
+            slot: parking_lot::Mutex::new(slot),
+            trashes: parking_lot::Mutex::default(),
+        }
+    }
+
+    /// Keep them in `slot`, the trashes' lists read from it again.
+    fn keep_in(&self, slot: crate::cache::CacheSlot) {
+        *self.slot.lock() = Some(slot);
+        self.trashes.lock().clear();
+    }
+
+    /// Whether no record of Finder's speaks of the item `item` of a trash
+    /// (`meta` its own, not followed; `added` when the trash took it),
+    /// read `now`, a record of whose name their file last written
+    /// `written` holds: it was read so before, or is now, there
+    /// [`RECORD_LAG`] at least, the file written before it came
+    /// ([`record_can_be`]); remembered then. Reads its trash's list once
+    /// a run: a worker's.
+    fn is_unrecorded(
+        &self,
+        item: &Path,
+        meta: &std::fs::Metadata,
+        added: Option<SystemTime>,
+        written: Option<SystemTime>,
+        now: SystemTime,
+    ) -> bool {
+        let Some(seen) = Seen::of(item, meta, added) else {
+            return false;
+        };
+        self.load(&seen.trash);
+        if self
+            .trashes
+            .lock()
+            .get(&seen.trash)
+            .is_some_and(|seen_there| seen_there.contains(&seen))
+        {
+            return true;
+        }
+        let unrecorded = added.is_some_and(|added| {
+            !record_can_be(Some(added), written)
+                && now.duration_since(added).is_ok_and(|age| age >= RECORD_LAG)
+        });
+        if unrecorded {
+            self.remember(&seen);
+        }
+        unrecorded
+    }
+
+    /// Remember `seen`: a line added to its trash's file.
+    fn remember(&self, seen: &Seen) {
+        let new = self
+            .trashes
+            .lock()
+            .entry(seen.trash.clone())
+            .or_default()
+            .insert(seen.clone());
+        let slot = self.slot.lock().clone();
+        if new
+            && let Some(slot) = slot
+            && let Err(error) = add_line(&slot, seen)
+        {
+            tracing::debug!(%error, "an item of a trash read with no record was not kept");
+        }
+    }
+
+    /// Read the list of `trash` from the cache, once a run: outside the
+    /// locks, as it stats each item kept.
+    fn load(&self, trash: &Path) {
+        if self.trashes.lock().contains_key(trash) {
+            return;
+        }
+        let slot = self.slot.lock().clone();
+        let kept = slot.map(|slot| read_kept(&slot, trash)).unwrap_or_default();
+        self.trashes
+            .lock()
+            .entry(trash.to_path_buf())
+            .or_default()
+            .extend(kept);
+    }
+}
+
+/// The file in `slot` that keeps `trash`'s list, named by its path.
+fn kept_file(slot: &crate::cache::CacheSlot, trash: &Path) -> PathBuf {
+    slot.folder(
+        blake3::hash(trash.as_os_str().as_encoded_bytes())
+            .to_hex()
+            .as_str(),
+    )
+}
+
+/// The items of `trash` still there that `slot` keeps ([`Unrecorded`]):
+/// the file written again without the others where some went (or a line
+/// does not read, cut short or written twice).
+fn read_kept(slot: &crate::cache::CacheSlot, trash: &Path) -> HashSet<Seen> {
+    let path = kept_file(slot, trash);
+    let Ok(bytes) = std::fs::read(&path) else {
+        return HashSet::new();
+    };
+    let lines: Vec<&[u8]> = bytes
+        .split(|&byte| byte == b'\n')
+        .filter(|line| !line.is_empty())
+        .collect();
+    let kept: HashSet<Seen> = lines
+        .iter()
+        .filter_map(|line| serde_json::from_slice::<Seen>(line).ok())
+        .map(|seen| Seen {
+            trash: trash.to_path_buf(),
+            ..seen
+        })
+        .filter(Seen::still_there)
+        .collect();
+    if kept.len() < lines.len()
+        && let Err(error) = write_kept(&path, &kept)
+    {
+        tracing::debug!(%error, "a trash's items read with no record were not written again");
+    }
+    kept
+}
+
+/// Write `kept`, a line an item, in place of `path`'s.
+fn write_kept(path: &Path, kept: &HashSet<Seen>) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let mut file = tempfile::Builder::new()
+        .prefix(".tmp-")
+        .tempfile_in(path.parent().unwrap_or(Path::new(".")))?;
+    for seen in kept {
+        serde_json::to_writer(&mut file, seen)?;
+        file.write_all(b"\n")?;
+    }
+    crate::fs::file::take_place(file, path)
+}
+
+/// Add `seen` to its trash's file in `slot`, a line written at once.
+fn add_line(slot: &crate::cache::CacheSlot, seen: &Seen) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let path = kept_file(slot, &seen.trash);
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let mut line = serde_json::to_vec(seen)?;
+    line.push(b'\n');
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)?
+        .write_all(&line)
 }
 
 /// The items of a Mac's trash a plan reads (`StepContext::with_trash_near`,
@@ -1114,6 +1390,7 @@ mod tests {
             let read = Names {
                 renamed: HashMap::from([("a 2.txt".to_owned(), trash.display().to_string())]),
                 recorded: recorded.then(|| HashSet::from(["a 2.txt".to_owned()])),
+                named: HashSet::from(["a 2.txt".to_owned()]),
             };
             kept.keep(trash, as_read, read)
         };
@@ -1471,6 +1748,119 @@ mod tests {
         );
     }
 
+    /// An item Skwir read with no record that could speak of it (Finder's
+    /// file written before it came), there [`RECORD_LAG`] at least, has
+    /// none since, whatever Finder writes later: its record of the name
+    /// then speaks of an item that went. Younger, it may yet get Finder's
+    /// own, and is read again next time. Kept in the cache for the next
+    /// run, by trash, name, file and arrival; let go of once gone.
+    #[test]
+    fn an_item_read_without_a_record_never_gains_one() {
+        let secs = Duration::from_secs;
+        let tests = dirs::home_dir().unwrap().join(".cache/skwir-tests");
+        std::fs::create_dir_all(&tests).unwrap();
+        let tmp = tempfile::tempdir_in(tests).unwrap();
+        let trash = tmp.path().join(".Trash");
+        std::fs::create_dir_all(&trash).unwrap();
+        let item = trash.join("a b.txt");
+        std::fs::write(&item, "").unwrap();
+        let meta = std::fs::symlink_metadata(&item).unwrap();
+        let slot = crate::cache::Cache::new(tmp.path().join("cache")).namespace("mac-trash");
+        let store = Unrecorded::new(Some(slot.clone()));
+
+        let written = SystemTime::UNIX_EPOCH + Duration::from_hours(500_000);
+        let came = written + secs(60);
+        let read = came + RECORD_LAG;
+        let is = |store: &Unrecorded, added, written, now| {
+            store.is_unrecorded(&item, &meta, added, written, now)
+        };
+        // Finder may still write its record; or wrote since it came; or
+        // nothing tells.
+        assert!(!is(&store, Some(came), Some(written), read - secs(1)));
+        assert!(!is(&store, Some(came), Some(came), read));
+        assert!(!is(&store, None, Some(written), read));
+        assert!(!is(&store, Some(came), None, read));
+        assert!(!is(
+            &store,
+            Some(came),
+            Some(came + secs(600)),
+            read + secs(600)
+        ));
+        // There long enough, the file written before it came: none
+        // speaks of it, and once Finder writes again, for another item,
+        // none still.
+        assert!(is(&store, Some(came), Some(written), read));
+        assert!(is(
+            &store,
+            Some(came),
+            Some(came + secs(600)),
+            read + secs(600)
+        ));
+
+        // So read, Finder's record of its name says nothing of it.
+        let home = Folder {
+            top: Some(PathBuf::from("/")),
+        };
+        let mut records = Records::read(&ds_store(&finders(), false));
+        records.as_read = AsRead {
+            len: 1,
+            written: Some(came + secs(600)),
+        };
+        let name = OsStr::new("a b.txt");
+        assert_eq!(
+            said_of(name, None, Some(came), &home, &records, false).original,
+            Some(PathBuf::from("/Users/me/Documents/a b.txt"))
+        );
+        assert_eq!(
+            said_of(name, None, Some(came), &home, &records, true),
+            Said {
+                original: None,
+                at: Some(came),
+                by_records: None,
+            }
+        );
+
+        // The next run reads it from the cache; another arrival of the
+        // name is another item.
+        let next = Unrecorded::new(Some(slot.clone()));
+        assert!(is(
+            &next,
+            Some(came),
+            Some(came + secs(600)),
+            read + secs(600)
+        ));
+        assert!(!is(
+            &next,
+            Some(came + secs(1)),
+            Some(came + secs(600)),
+            read + secs(600)
+        ));
+
+        // Gone, it is let go of as the next run reads the list.
+        let other = trash.join("other");
+        std::fs::write(&other, "").unwrap();
+        let other_meta = std::fs::symlink_metadata(&other).unwrap();
+        assert!(next.is_unrecorded(&other, &other_meta, Some(came), Some(written), read));
+        std::fs::remove_file(&item).unwrap();
+        let lines = || {
+            std::fs::read(kept_file(&slot, &trash))
+                .unwrap()
+                .split(|&byte| byte == b'\n')
+                .filter(|line| !line.is_empty())
+                .count()
+        };
+        assert_eq!(lines(), 2);
+        let after = Unrecorded::new(Some(slot.clone()));
+        assert!(after.is_unrecorded(
+            &other,
+            &other_meta,
+            Some(came),
+            Some(came + secs(600)),
+            read + secs(600)
+        ));
+        assert_eq!(lines(), 1);
+    }
+
     /// Finder writes its record of an item as it trashes it: its records
     /// speak of no item that came to the trash after they were last
     /// written (a moment allowed), whatever they say of its name. Where no
@@ -1565,6 +1955,7 @@ mod tests {
                     written: Some(written),
                     renamed: recorded.then(|| OsString::from("finder's.txt")),
                     recorded: asked && recorded,
+                    named: recorded,
                 })
             }
         };
@@ -1597,6 +1988,7 @@ mod tests {
                 written: Some(written),
                 renamed: None,
                 recorded: asked,
+                named: true,
             })
         };
         assert_eq!(said_name(Some(&older[..]), || None, own), None);

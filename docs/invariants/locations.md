@@ -150,8 +150,9 @@ sends by itself:
   on it while its arrival in the trash is the mark's, else Finder's
   record, read from the trash's `.DS_Store`, never written, and taken
   only where it can speak of the item (that file written since the item
-  came; `op::mac_trash`, ADR-165); an item a record spoke of is read
-  again once that file changes. One nothing speaks of keeps its name in
+  came, and the item not read before with none that could, remembered
+  in the cache; `op::mac_trash`, ADR-165); an item a record spoke of is
+  read again once that file changes. One nothing speaks of keeps its name in
   the trash, shows no folder, and is not restored, which says why.
   Refused (no Full Disk Access), the listing fails as Denied with its way
   out (`ListingError::way_out`, `trash.allow`), never shows the trash in

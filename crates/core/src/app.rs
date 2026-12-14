@@ -662,6 +662,7 @@ impl App {
             None => Settings::in_memory(),
         };
         let cache = Cache::open(config.cache_root);
+        crate::op::mac_trash::remember_in(cache.namespace("mac-trash"));
         let fields = Arc::new(crate::fields::Fields::new(cache.namespace("fields")));
         // One gate for every store a plugin publishes in: a disabled
         // plugin's worker publishing late is refused everywhere.

@@ -4,7 +4,8 @@ Status: accepted 2026-12-11, the user's choices below (parity plan, step
 3); amended 2026-12-12 (a restore by path alone, decision 3; Finder's
 records read only, and taken only where they can speak of the item, the
 user's choice, decisions 2 and 5; what Empty Trash leaves for Finder,
-decision 5). Built for
+decision 5); amended 2026-12-14 (an item read with no record that could
+speak of it never gains one, the user's choice). Built for
 macOS and compiled only (`just check-cross`, clippy for
 `aarch64-apple-darwin`); what reads bytes and paths (Finder's records,
 the mark, which folders are a Mac's trashes) tested on Linux. Nothing of
@@ -75,13 +76,23 @@ it has run on a Mac: `docs/HELP-WANTED.md` lists what to try.
      may keep either time to the second); where the date added or the
      file's time is not known, nothing tells, and the record is taken.
      Finder's record of an item Skwir deleted for good thus speaks of no
-     item of that name the trash took after the file was last written,
-     and only until Finder writes it again, for whatever reason (an item
-     it trashes): the record then speaks again of an item of that name
-     the trash took before that writing that holds no mark of Skwir's
-     (another program's, or one whose mark failed). Keeping the names
-     Skwir deleted for good, to leave their records out, is not built
-     (2026-12-14). An item whose origin a record said is read again
+     item of that name the trash took after the file was last written.
+     Once Finder writes it again, for whatever reason (an item it
+     trashes), the record would speak by its time of an item of that
+     name the trash took before that writing that holds no mark of
+     Skwir's (another program's, or one whose mark failed): an item
+     Skwir read with no record that could speak of it, there 30 s at
+     least (`RECORD_LAG`: Finder may write its file a while after it
+     trashes, and a younger item is read again next time), gains none
+     since (amended 2026-12-14, the user's choice). Skwir remembers it by
+     its trash, name, file and date added, in its cache
+     (`mac_trash::Unrecorded`, one file a trash, a line an item, read
+     once a run, letting go then of what is no longer there); only
+     where a record of its name is there, as Finder records an item
+     under a name no other holds. Deleting the cache forgets them: such a
+     record may then speak of them, as it does for Put Back. An item
+     Finder wrote of later than 30 s after trashing it reads as one with
+     neither. An item whose origin a record said is read again
      once the file's length or time changes
      (`Trashed::by_records`, `mac_trash::AsRead`): Finder may have put it
      there again since.
