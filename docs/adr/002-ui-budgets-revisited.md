@@ -45,8 +45,11 @@ render take about 40 ms.
    it is not the compositor's; its kernel's power state and its outputs'
    last-detected status are read, neither of which wakes it. Its driver
    stays where every card sleeps, where a GPU is asked for (`DRI_PRIME`,
-   `__NV_PRIME_RENDER_OFFLOAD`, `MESA_VK_DEVICE_SELECT`), and when drawing
-   in software, where the card awake could not draw. Drivers go by vendor:
+   `MESA_VK_DEVICE_SELECT`, `__NV_PRIME_RENDER_OFFLOAD`,
+   `__VK_LAYER_NV_optimus`, gpui's `ZED_DEVICE_ID`), and when drawing in
+   software, where the card awake could not draw. Where the display does
+   not say which GPU the compositor uses, gpui tries a discrete one first:
+   there, one asleep is left for the GPU awake. Drivers go by vendor:
    two cards of one vendor (an AMD laptop's two GPUs) keep it. The filter is
    Skwir's alone (amended 2026-12-04): a program it starts, the terminal
    panel's shell included, gets the environment Skwir was started with

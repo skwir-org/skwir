@@ -31857,11 +31857,23 @@ reporter was asked to confirm its power state). ADR-002's driver filter
 now also leaves out a vendor whose every card sleeps with no screen
 connected (`gpu::present_cards`: `device/power/runtime_status` and the
 outputs' `status`, neither of which wakes a card), unless every card
-sleeps, a GPU is asked for (`DRI_PRIME`, `__NV_PRIME_RENDER_OFFLOAD`,
-`MESA_VK_DEVICE_SELECT`) or Skwir draws in software (ADR-002 amended).
+sleeps, a GPU is asked for (`DRI_PRIME`, `MESA_VK_DEVICE_SELECT`,
+`__NV_PRIME_RENDER_OFFLOAD`, `__VK_LAYER_NV_optimus`, gpui's
+`ZED_DEVICE_ID`) or Skwir draws in software (ADR-002 amended).
 
 Checked: the filter's 9 tests, a fake sysfs among them (`gpu::tests`),
 and clippy of the binary. This machine keeps both drivers, as before
 (NVIDIA active, Intel suspended but its laptop panel connected). Not
 tried: a hybrid laptop with its discrete GPU asleep; that is the
 reporter's.
+
+Reviewed the same day. Reading a sleeping card's outputs' `status` and
+its vendor left it asleep (this machine's Intel card, kernel 6.18: still
+`suspended`, its `runtime_active_time` unchanged). gpui tries first the
+GPU the display names (DRI3 on X11, the dmabuf feedback on Wayland), so
+on the reporter's X11 laptop it was to draw on Intel anyway. Two
+variables that choose a GPU were missing from those that keep a sleeping
+one's driver, now added: gpui's own `ZED_DEVICE_ID`, which it tries
+before any other, silently ignored otherwise, and NVIDIA's
+`__VK_LAYER_NV_optimus`, whose `NVIDIA_only` hides every other GPU (its
+driver left out, Vulkan would likely have none; not tried).

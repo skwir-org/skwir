@@ -1840,7 +1840,11 @@ owed before the next tag); not tried where thousands of fonts are
 installed (the reporter's machine), nor in a desktop session (Xvfb
 alone); the patch offered upstream (gpui's issue #92). Two starts of about forty, under a load average of 25,
 were refused by Xvfb's display (x11rb's "Unknown connection error"),
-none of 112 later with either build: not explained.
+none of 112 later with either build: not explained. A second reporter's
+wait was another cause: a hybrid laptop's discrete GPU, asleep, woken by
+its Vulkan driver's enumeration (1.94 s), whose driver Skwir now leaves
+out (ADR-002 amended 2026-12-14). Left: the reporter to confirm its power
+state; not tried on a hybrid laptop with its GPU asleep.
 
 **A link into a remote** (2026-12-09, issue #37; built 2026-12-12,
 ADR-083 amended). Every question a plan asks of a path by its remote

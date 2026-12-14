@@ -4,10 +4,13 @@
 //! Mesa install). A GPU the system has put to sleep (a hybrid laptop's
 //! discrete one, runtime-suspended) is woken by its driver's enumeration,
 //! which took 1.9 s before the first frame on a laptop's RTX 2060 (issue
-//! #43): asleep, it draws no screen, so it is not the compositor's GPU,
-//! which GPUI picks. The filter is skwir's alone: a program it starts gets
-//! the environment skwir was started with (`process::set_own_variables`).
-//! See ADR-002.
+//! #43): asleep, it draws no screen, so it is not the compositor's GPU.
+//! GPUI picks the compositor's GPU where the display says which it is
+//! (DRI3 on X11, the dmabuf feedback on Wayland), and a discrete GPU first
+//! where it does not: there, the one asleep is left for the GPU awake,
+//! which the compositor draws with. The filter is skwir's alone: a program
+//! it starts gets the environment skwir was started with
+//! (`process::set_own_variables`). See ADR-002.
 //!
 //! Asked to draw in software (`rendering::SOFTWARE`: a window no GPU could
 //! draw started skwir again, issue #34), it keeps Mesa's software
@@ -35,11 +38,17 @@ const NEVER_HERE: &[&str] = &[
 ];
 
 /// What asks for a GPU other than the compositor's: then a sleeping one is
-/// woken, as asked.
+/// woken, as asked. Mesa's choice (`DRI_PRIME`, `MESA_VK_DEVICE_SELECT`),
+/// NVIDIA's (`__NV_PRIME_RENDER_OFFLOAD`, and `__VK_LAYER_NV_optimus`,
+/// whose `NVIDIA_only` hides every other GPU: its driver left out, Vulkan
+/// would have none), and gpui's own (`ZED_DEVICE_ID`, which it tries
+/// before any other).
 const ASKS_A_GPU: &[&str] = &[
     "DRI_PRIME",
-    "__NV_PRIME_RENDER_OFFLOAD",
     "MESA_VK_DEVICE_SELECT",
+    "__NV_PRIME_RENDER_OFFLOAD",
+    "__VK_LAYER_NV_optimus",
+    "ZED_DEVICE_ID",
 ];
 
 /// A DRM card as sysfs tells it.
