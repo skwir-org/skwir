@@ -4871,7 +4871,7 @@ impl Shell {
             "timeline" => self.toggle_timeline(cx),
             "terminal" => self.toggle_terminal(window, cx),
             "terminal_copy" => self.terminal_copy(cx),
-            "terminal_paste" => self.terminal_paste(args, cx),
+            "terminal_paste" => self.terminal_paste(args, window, cx),
             "terminal_select_all" => {
                 self.terminal_input(skwir_core::terminal::Input::SelectAll);
             }

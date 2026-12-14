@@ -219,24 +219,9 @@ impl Shell {
             self.set_status(said, true, cx);
             return;
         }
+        let reads = reads_of(&files);
         let others = files.others;
         let cut = files.cut;
-        let paths = files.paths;
-        // A Mac's references (Finder's, `file:///.file/id=…`), followed here
-        // to where their files are, which asks the volume, a network one's
-        // server: where no path is named, in the lane of the volume the
-        // first names (a remote's by its device, else the shared one).
-        let references = files.references;
-        let reads = match references
-            .first()
-            .and_then(|url| skwir_platform::file_reference::volume(url))
-        {
-            Some(volume) if paths.is_empty() => skwir_core::fs::reach::Reads::Lane(
-                skwir_core::fs::reach::of_device(volume)
-                    .map_or(skwir_core::scheduler::Lane::SHARED, |remote| remote.lane()),
-            ),
-            _ => skwir_core::fs::reach::Reads::first(&paths),
-        };
         let stop = cancel.clone();
         self.off_thread_until(
             reads,
@@ -248,17 +233,7 @@ impl Shell {
             // come back as the clipboard named them, for a cut's
             // application to be told of its files.
             move || {
-                let mut paths = paths;
-                let mut gone = 0;
-                for url in &references {
-                    if stop.is_cancelled() {
-                        break;
-                    }
-                    match skwir_platform::file_reference::follow(url) {
-                        Some(path) => paths.push(path),
-                        None => gone += 1,
-                    }
-                }
+                let (paths, gone) = followed(files.paths, &files.references, &stop);
                 let entries: Vec<_> = paths
                     .iter()
                     .filter_map(skwir_core::op::EntryRef::from_path)
@@ -376,6 +351,49 @@ impl Shell {
 /// What the clipboard's files are read as on a worker: those there, how
 /// many are not, and the paths as the clipboard named them.
 type Read = (Vec<skwir_core::op::EntryRef>, usize, Vec<PathBuf>);
+
+/// Whose lane reading what the clipboard names is work of: its first
+/// path's; where it names a Mac's references alone (Finder's,
+/// `file:///.file/id=…`), which following asks the volume, a network
+/// one's server, the lane of the volume the first names (a remote's by its
+/// device, else the shared one).
+pub(crate) fn reads_of(files: &gpui::ClipboardFiles) -> skwir_core::fs::reach::Reads {
+    use skwir_core::fs::reach::{self, Reads};
+    match files
+        .references
+        .first()
+        .and_then(|url| skwir_platform::file_reference::volume(url))
+    {
+        Some(volume) if files.paths.is_empty() => Reads::Lane(
+            reach::of_device(volume)
+                .map_or(skwir_core::scheduler::Lane::SHARED, |remote| remote.lane()),
+        ),
+        _ => Reads::first(&files.paths),
+    }
+}
+
+/// The clipboard's paths, then where its references lead (on a worker, in
+/// the lane `reads_of` says), and how many references lead nowhere (a
+/// file since deleted, a volume gone); none followed once `stop` is
+/// cancelled.
+pub(crate) fn followed(
+    paths: Vec<PathBuf>,
+    references: &[String],
+    stop: &CancelToken,
+) -> (Vec<PathBuf>, usize) {
+    let mut paths = paths;
+    let mut gone = 0;
+    for url in references {
+        if stop.is_cancelled() {
+            break;
+        }
+        match skwir_platform::file_reference::follow(url) {
+            Some(path) => paths.push(path),
+            None => gone += 1,
+        }
+    }
+    (paths, gone)
+}
 
 /// What a paste says where the files the clipboard names give it nothing to
 /// paste: none of them is there any more, or what it names is on another

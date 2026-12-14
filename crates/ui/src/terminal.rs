@@ -442,8 +442,15 @@ impl Shell {
     /// the middle button pastes (Shift+Insert). Files on the clipboard
     /// (ADR-062) are typed quoted, as when dropped: their paths as text,
     /// a line each, would run line by line in a shell that takes no
-    /// bracketed paste.
-    pub(crate) fn terminal_paste(&mut self, args: &serde_json::Value, cx: &mut Context<Self>) {
+    /// bracketed paste. A Mac's references to files (Finder's copies) are
+    /// followed to their paths first, on a worker in their volume's lane,
+    /// as a paste of them in a pane is (`clipboard::followed`).
+    pub(crate) fn terminal_paste(
+        &mut self,
+        args: &serde_json::Value,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.terminal_session().is_none() {
             return;
         }
@@ -452,23 +459,45 @@ impl Shell {
             return;
         }
         let files = cx.read_files_from_clipboard();
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             let files = files.await;
-            this.update(cx, |shell, cx| match files {
-                Some(files) if !files.paths.is_empty() => {
-                    let Some(session) = shell.terminal_session() else {
-                        return;
-                    };
-                    match session.quote(&files.paths) {
-                        Ok(words) => session.send(Input::Paste(format!("{words} "))),
-                        Err(error) => shell.set_status(Words::of_error(error), true, cx),
-                    }
+            this.update_in(cx, |shell, window, cx| match files {
+                Some(files) if !files.references.is_empty() => {
+                    let reads = crate::clipboard::reads_of(&files);
+                    let cancel = shell.app.lifetime().child();
+                    let stop = cancel.clone();
+                    shell.off_thread_until(
+                        reads,
+                        "clipboard-references",
+                        cancel,
+                        move || crate::clipboard::followed(files.paths, &files.references, &stop).0,
+                        |shell, paths: Vec<PathBuf>, _, cx| shell.terminal_paste_files(&paths, cx),
+                        window,
+                        cx,
+                    );
                 }
-                _ => shell.terminal_paste_text(cx.read_from_clipboard()),
+                Some(files) => shell.terminal_paste_files(&files.paths, cx),
+                None => shell.terminal_paste_text(cx.read_from_clipboard()),
             })
             .ok();
         })
         .detach();
+    }
+
+    /// The clipboard's files typed quoted at the terminal; where it names
+    /// none there (references that lead nowhere), its text.
+    fn terminal_paste_files(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
+        if paths.is_empty() {
+            self.terminal_paste_text(cx.read_from_clipboard());
+            return;
+        }
+        let Some(session) = self.terminal_session() else {
+            return;
+        };
+        match session.quote(paths) {
+            Ok(words) => session.send(Input::Paste(format!("{words} "))),
+            Err(error) => self.set_status(Words::of_error(error), true, cx),
+        }
     }
 
     fn terminal_paste_text(&mut self, item: Option<ClipboardItem>) {
