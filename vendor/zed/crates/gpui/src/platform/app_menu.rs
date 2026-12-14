@@ -362,7 +362,7 @@ pub(crate) fn init_app_menus(platform: &dyn Platform, cx: &App) {
         move |action| {
             cx.app
                 .upgrade()
-                .map(|app| app.borrow_mut().update(|cx| cx.is_action_available(action)))
+                .map(|app| app.borrow_mut().update(|cx| cx.menu_action_enabled(action)))
                 .unwrap_or(false)
         }
     }));
@@ -393,6 +393,23 @@ mod tests {
         assert_eq!(menu.name.as_ref(), "App");
         assert_eq!(menu.items.len(), 2);
         assert!(menu.disabled);
+    }
+
+    /// The application decides whether its menus' actions are enabled
+    /// (0108), one action told apart by its fields as it chooses; left
+    /// undecided, an action is enabled where it is available, here
+    /// nowhere.
+    #[gpui::test]
+    fn the_application_decides_whether_a_menu_action_is_enabled(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            assert!(!cx.menu_action_enabled(&gpui::NoAction), "handled nowhere");
+            cx.on_validate_menu_action(|action, _| {
+                action.partial_eq(&gpui::NoAction).then_some(true)
+            });
+            assert!(cx.menu_action_enabled(&gpui::NoAction));
+            cx.on_validate_menu_action(|_, _| None);
+            assert!(!cx.menu_action_enabled(&gpui::NoAction), "left undecided");
+        });
     }
 
     /// The menu the system lists the windows in is the one that says it

@@ -922,6 +922,9 @@ pub struct App {
     pub(crate) quit_observers: SingleSubscriberSet<QuitHandler>,
     pub(crate) restart_observers: SingleSubscriberSet<Handler>,
     pub(crate) window_closed_observers: SingleSubscriberSet<WindowClosedHandler>,
+    /// Whether an action of the application's menus is enabled, where the
+    /// platform asks ([`App::on_validate_menu_action`]).
+    menu_validator: Option<Rc<dyn Fn(&dyn Action, &mut App) -> Option<bool>>>,
 
     /// Per-App element arena. This isolates element allocations between different
     /// App instances (important for tests where multiple Apps run concurrently).
@@ -1071,6 +1074,7 @@ impl App {
                 restart_path: None,
                 restart_arguments: Vec::new(),
                 window_closed_observers: SingleSubscriberSet::new(),
+                menu_validator: None,
                 layout_id_buffer: Default::default(),
                 propagate_event: true,
                 prompt_builder: Some(PromptBuilder::Default),
@@ -3065,6 +3069,31 @@ impl App {
     /// not clicked or chosen in an open menu (macOS); `false` elsewhere.
     pub fn menu_action_by_key(&self) -> bool {
         self.platform.menu_action_by_key()
+    }
+
+    /// Decide whether the actions of the application's menus are enabled,
+    /// where the platform asks (macOS, as a menu of the menu bar opens and
+    /// before an item's key equivalent runs): `Some` decides, `None` leaves
+    /// it to whether an element on the focused path handles the action
+    /// ([`App::is_action_available`]), which tells apart no two items
+    /// running one action type with other fields. Replaces the one set
+    /// before.
+    pub fn on_validate_menu_action(
+        &mut self,
+        validate: impl Fn(&dyn Action, &mut App) -> Option<bool> + 'static,
+    ) {
+        self.menu_validator = Some(Rc::new(validate));
+    }
+
+    /// Whether a menu's `action` is enabled: as the application decides
+    /// ([`App::on_validate_menu_action`]), else whether it is available.
+    pub(crate) fn menu_action_enabled(&mut self, action: &dyn Action) -> bool {
+        if let Some(validate) = self.menu_validator.clone()
+            && let Some(enabled) = validate(action, self)
+        {
+            return enabled;
+        }
+        self.is_action_available(action)
     }
 
     /// Dispatch an action to the currently active window or global action handler

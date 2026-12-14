@@ -146,6 +146,7 @@ carry: the script takes it from the Inter release Skwir's packages pin
 | `0104-fonts-read-as-needed-linux` | Linux: the system's fonts read as fontconfig's index names them, as they are needed (a family's files once it is asked for, a file for a character once a line holds it, the fonts ranked once a language, as Pango ranks them), not all as the text system is made | — |
 | `0106-menu-by-key-macos` | macOS: whether the menu action being run was chosen by its key equivalent (`App::menu_action_by_key`), a press of the item's key, not a click nor the key that chose it in an open menu; `false` elsewhere | — |
 | `0107-clipboard-cut-pasted-emptied` | Once the application moved another's cut (`clipboard_files_moved`), the clipboard is emptied while it holds those files still, cut, and nothing else: a cut pasted is over, whoever cut and whoever pasted. X11 dated by the owner's `TIMESTAMP`, Wayland while the offer read is the clipboard's, Windows after "Paste Succeeded", whatever that application did | — |
+| `0108-menu-validation` | The application decides whether the actions of its menus are enabled where the platform asks (`App::on_validate_menu_action`; macOS, as a menu of the bar opens and before an item's key runs): `Some` decides, `None` leaves it to whether the focused path handles the action | — |
 
 The numbers are those of the gpui 0.2.2 series where a patch came from it.
 
@@ -2814,3 +2815,21 @@ tests); on Windows under Wine, the cut emptied once pasted elsewhere while
 a copy and other files stay (`clipboard_files_come_back_and_go_as_the_platform_hears`).
 The X11 and Wayland emptying are not exercised by a test: they need
 another client owning the clipboard.
+
+### 0108: The application decides which menu items are enabled
+
+macOS asks whether each item of the menu bar is enabled as a menu opens
+and before an item's key equivalent runs (`validateMenuItem:`). gpui
+answered whether an element on the focused path handles the item's
+action: an application whose items all run one action type, told apart by
+its fields (Skwir's `MenuCommand`, a command and its arguments), had every
+item enabled whatever it could do.
+
+- **Asked** of the application first (`App::on_validate_menu_action`, one
+  hook, the latest set): `Some` decides, `None` leaves it to
+  `is_action_available`, as before (`App::menu_action_enabled`, which
+  `init_app_menus`' validator calls).
+
+Tested: `platform::app_menu`'s
+`the_application_decides_whether_a_menu_action_is_enabled` (`check.py
+gpui`). Only macOS asks: there, compiled only.

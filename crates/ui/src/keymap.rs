@@ -3087,6 +3087,27 @@ pub fn keys_for_where<'a>(
         .map(|hint| display_keys(&hint.keys))
 }
 
+/// Whether an item of a Mac's menu bar running `command` with `args` can
+/// act now (gpui's 0107 asks as a menu opens and before an item's key
+/// runs): one of the command's bindings holds on the pane whose key
+/// context is `pane`, its condition read as a context menu reads a `when`
+/// (`keys_for_where`). A click runs the item in the window whatever part
+/// has the keyboard (`run_from_the_menu`), so a context, a place's
+/// written with a capital (`Pane`, `AddressBar`, the root's `Shell`),
+/// holds; a flag holds where the pane says it (`selection`, `split`, the
+/// view's id).
+pub fn acts_on_the_pane<'a>(
+    hints: impl IntoIterator<Item = &'a KeyHint>,
+    command: &str,
+    args: &serde_json::Value,
+    pane: &gpui::KeyContext,
+) -> bool {
+    keys_for_where(hints, command, args, |token| {
+        (!token.starts_with(char::is_uppercase)).then(|| pane.contains(token))
+    })
+    .is_some()
+}
+
 /// Every binding, in the order of their layers: the plugins', the shell's
 /// own, the schemes', the user's; the shell's keys of a dialog's window
 /// after a scheme's that would hide them (`dialog_after_schemes`). A
@@ -3399,6 +3420,9 @@ pub fn install(app: &App, user: Vec<UserBinding>, cx: &mut gpui::App) -> Keymap 
         let bar = crate::menu_bar::layout(app, &bound);
         cx.bind_keys(crate::menu_bar::keys_shown(&bar));
         cx.set_menus(crate::menu_bar::menus(bar));
+        // Each item enabled where it can act now, as its keys' conditions
+        // say (gpui 0107).
+        cx.on_validate_menu_action(crate::menu_bar::enabled);
     }
     Keymap {
         hints,
@@ -3538,9 +3562,9 @@ pub(crate) fn gpui_bindings(bound: &[Bound]) -> Vec<KeyBinding> {
 #[cfg(test)]
 mod tests {
     use super::{
-        BUILTIN, BUILTIN_ARGS, KeyHint, Layer, Spec, context_label, context_of, display_keys,
-        key_caps, keys_for_where, shadowed, specs, takes_a_character, typed_in_fields,
-        types_a_character, valid_keys, zoom_specs,
+        BUILTIN, BUILTIN_ARGS, KeyHint, Layer, PANE, Spec, acts_on_the_pane, context_label,
+        context_of, display_keys, key_caps, keys_for_where, shadowed, specs, takes_a_character,
+        typed_in_fields, types_a_character, valid_keys, zoom_specs,
     };
     use skwir_core::command::Invocation;
     use skwir_core::keymap::UserBinding;
@@ -4868,6 +4892,56 @@ mod tests {
         assert_eq!(
             keys_for_where(&hints, "trash", &args, in_a_folder).as_deref(),
             Some("Delete")
+        );
+    }
+
+    /// A Mac's menu bar item can act where one of its command's bindings
+    /// holds on the pane: Move to Trash with a selection outside a tag,
+    /// the other pane's focus while split, Usage's keys in Usage; a place
+    /// (the address field) and the window's own keys hold wherever the
+    /// keyboard is, and a command bound nowhere never acts.
+    #[test]
+    fn a_menu_bar_item_acts_where_its_keys_hold_on_the_pane() {
+        let hint = |command: &str, when: Option<&str>| KeyHint {
+            keys: "f9".into(),
+            command: command.into(),
+            args: serde_json::json!({}),
+            context: context_of(when),
+            layer: Layer::Plugin,
+        };
+        let hints = [
+            hint("trash", Some("pane selection !refs")),
+            hint("ui.focus_other_pane", Some("pane split")),
+            hint("usage.up", Some("pane usage")),
+            hint("ui.focus_address", Some("address")),
+            hint("ui.focus_address", Some("pane selection")),
+            hint("ui.new_window", None),
+        ];
+        let pane = |flags: &[&str]| {
+            let mut context = gpui::KeyContext::default();
+            context.add(PANE);
+            for flag in flags {
+                context.add(*flag);
+            }
+            context
+        };
+        let args = serde_json::json!({});
+        let acts =
+            |command: &str, flags: &[&str]| acts_on_the_pane(&hints, command, &args, &pane(flags));
+        assert!(!acts("trash", &["list"]), "nothing selected");
+        assert!(acts("trash", &["list", "selection"]));
+        assert!(!acts("trash", &["list", "selection", "refs"]), "in a tag");
+        assert!(!acts("ui.focus_other_pane", &["selection"]));
+        assert!(acts("ui.focus_other_pane", &["split"]));
+        assert!(!acts("usage.up", &["list"]));
+        assert!(acts("usage.up", &["usage"]));
+        assert!(acts("ui.focus_address", &[]), "a place holds");
+        assert!(acts("ui.new_window", &[]));
+        assert!(!acts("ui.nothing", &["selection"]), "bound nowhere");
+        let other = serde_json::json!({ "view": "grid" });
+        assert!(
+            !acts_on_the_pane(&hints, "ui.new_window", &other, &pane(&[])),
+            "its arguments' bindings alone"
         );
     }
 

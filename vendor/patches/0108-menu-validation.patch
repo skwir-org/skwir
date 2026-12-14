@@ -1,0 +1,93 @@
+0108 menu-validation: the application decides whether the actions of its menus are enabled where the platform asks (App::on_validate_menu_action; macOS as a menu of the menu bar opens and before an item's key equivalent runs): Some decides, None leaves it to whether the focused path handles the action, which tells apart no two items running one action type with other fields
+
+diff --git a/crates/gpui/src/app.rs b/crates/gpui/src/app.rs
+index f1f1c85..80350d4 100644
+--- a/crates/gpui/src/app.rs
++++ b/crates/gpui/src/app.rs
+@@ -922,6 +922,9 @@ pub struct App {
+     pub(crate) quit_observers: SingleSubscriberSet<QuitHandler>,
+     pub(crate) restart_observers: SingleSubscriberSet<Handler>,
+     pub(crate) window_closed_observers: SingleSubscriberSet<WindowClosedHandler>,
++    /// Whether an action of the application's menus is enabled, where the
++    /// platform asks ([`App::on_validate_menu_action`]).
++    menu_validator: Option<Rc<dyn Fn(&dyn Action, &mut App) -> Option<bool>>>,
+ 
+     /// Per-App element arena. This isolates element allocations between different
+     /// App instances (important for tests where multiple Apps run concurrently).
+@@ -1071,6 +1074,7 @@ impl App {
+                 restart_path: None,
+                 restart_arguments: Vec::new(),
+                 window_closed_observers: SingleSubscriberSet::new(),
++                menu_validator: None,
+                 layout_id_buffer: Default::default(),
+                 propagate_event: true,
+                 prompt_builder: Some(PromptBuilder::Default),
+@@ -3067,6 +3071,31 @@ impl App {
+         self.platform.menu_action_by_key()
+     }
+ 
++    /// Decide whether the actions of the application's menus are enabled,
++    /// where the platform asks (macOS, as a menu of the menu bar opens and
++    /// before an item's key equivalent runs): `Some` decides, `None` leaves
++    /// it to whether an element on the focused path handles the action
++    /// ([`App::is_action_available`]), which tells apart no two items
++    /// running one action type with other fields. Replaces the one set
++    /// before.
++    pub fn on_validate_menu_action(
++        &mut self,
++        validate: impl Fn(&dyn Action, &mut App) -> Option<bool> + 'static,
++    ) {
++        self.menu_validator = Some(Rc::new(validate));
++    }
++
++    /// Whether a menu's `action` is enabled: as the application decides
++    /// ([`App::on_validate_menu_action`]), else whether it is available.
++    pub(crate) fn menu_action_enabled(&mut self, action: &dyn Action) -> bool {
++        if let Some(validate) = self.menu_validator.clone()
++            && let Some(enabled) = validate(action, self)
++        {
++            return enabled;
++        }
++        self.is_action_available(action)
++    }
++
+     /// Dispatch an action to the currently active window or global action handler
+     /// See [`crate::Action`] for more information on how actions work
+     pub fn dispatch_action(&mut self, action: &dyn Action) {
+diff --git a/crates/gpui/src/platform/app_menu.rs b/crates/gpui/src/platform/app_menu.rs
+index ccfdc23..3078f20 100644
+--- a/crates/gpui/src/platform/app_menu.rs
++++ b/crates/gpui/src/platform/app_menu.rs
+@@ -362,7 +362,7 @@ pub(crate) fn init_app_menus(platform: &dyn Platform, cx: &App) {
+         move |action| {
+             cx.app
+                 .upgrade()
+-                .map(|app| app.borrow_mut().update(|cx| cx.is_action_available(action)))
++                .map(|app| app.borrow_mut().update(|cx| cx.menu_action_enabled(action)))
+                 .unwrap_or(false)
+         }
+     }));
+@@ -395,6 +395,23 @@ mod tests {
+         assert!(menu.disabled);
+     }
+ 
++    /// The application decides whether its menus' actions are enabled
++    /// (0108), one action told apart by its fields as it chooses; left
++    /// undecided, an action is enabled where it is available, here
++    /// nowhere.
++    #[gpui::test]
++    fn the_application_decides_whether_a_menu_action_is_enabled(cx: &mut gpui::TestAppContext) {
++        cx.update(|cx| {
++            assert!(!cx.menu_action_enabled(&gpui::NoAction), "handled nowhere");
++            cx.on_validate_menu_action(|action, _| {
++                action.partial_eq(&gpui::NoAction).then_some(true)
++            });
++            assert!(cx.menu_action_enabled(&gpui::NoAction));
++            cx.on_validate_menu_action(|_, _| None);
++            assert!(!cx.menu_action_enabled(&gpui::NoAction), "left undecided");
++        });
++    }
++
+     /// The menu the system lists the windows in is the one that says it
+     /// is, whatever it is called, and its owned copy says so too.
+     #[test]

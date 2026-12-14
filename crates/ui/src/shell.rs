@@ -4109,7 +4109,7 @@ impl Shell {
     /// What is pressed in it with the pointer (a tag's color in the tag
     /// editor) is its own and runs as ever. Settings, the F1 overview and
     /// About keep their own rule (`takes_now`).
-    fn dialog_takes(&self, name: &str) -> bool {
+    pub(crate) fn dialog_takes(&self, name: &str) -> bool {
         let open = self.palette.is_some()
             || self.choose.is_some()
             || self.tag_editor.is_some()

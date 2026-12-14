@@ -23,7 +23,9 @@
 //! window; chosen by its key, only where that key would
 //! (`keymap::run_from_the_menu`): the system offers the menu the keys the
 //! window lets go, which must not run there what the keymap keeps from
-//! them (the terminal's, a condition that does not hold).
+//! them (the terminal's, a condition that does not hold). An item that
+//! cannot act now is dimmed (`enabled`), by its keys' conditions on the
+//! active pane, as Skwir's own menus leave it out.
 
 use skwir_core::App;
 use skwir_core::command::Topic;
@@ -242,6 +244,44 @@ pub(crate) fn menus(bar: Vec<(Bar, Vec<Vec<Item>>)>) -> Vec<gpui::Menu> {
                 .window_menu(bar == Bar::Window)
         })
         .collect()
+}
+
+impl crate::shell::Shell {
+    /// Whether the bar's item running `name` with `args` can act now in
+    /// this window, where a click runs it (`keymap::run_from_the_menu`):
+    /// the window runs it (another program's dialog's window keeps to its
+    /// own, a dialog of Skwir's open over the files takes the keys), and
+    /// one of its bindings holds on the active pane, as its keys say
+    /// (`keymap::acts_on_the_pane`).
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub(crate) fn acts_from_the_menu(&self, name: &str, args: &serde_json::Value) -> bool {
+        self.runs_here(name, args)
+            && self.dialog_takes(name)
+            && crate::keymap::acts_on_the_pane(
+                self.key_hints.of(name, self.chooser.is_some()),
+                name,
+                args,
+                &self.pane_key_context(),
+            )
+    }
+}
+
+/// Whether an item of the bar is enabled, as the system asks when a menu
+/// opens and before an item's key runs (gpui 0107): dimmed where it
+/// cannot act now in the active window (`Shell::acts_from_the_menu`),
+/// as Finder dims Move to Trash with nothing selected. `None`, gpui's own
+/// answer, for an action that is no item of the bar, or where no window
+/// of Skwir's is active.
+#[cfg(target_os = "macos")]
+pub(crate) fn enabled(action: &dyn gpui::Action, cx: &mut gpui::App) -> Option<bool> {
+    let item = action
+        .as_any()
+        .downcast_ref::<crate::keymap::MenuCommand>()?;
+    let window = cx.active_window()?.downcast::<crate::shell::Shell>()?;
+    window
+        .read(cx)
+        .ok()
+        .map(|shell| shell.acts_from_the_menu(&item.name, &item.args))
 }
 
 #[cfg(test)]

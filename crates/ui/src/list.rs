@@ -1518,7 +1518,7 @@ impl Shell {
         }
     }
 
-    fn pane_key_context(&self) -> KeyContext {
+    pub(crate) fn pane_key_context(&self) -> KeyContext {
         let mut kc = KeyContext::default();
         kc.add(keymap::PANE);
         for f in self.selection_ctx().flags() {
