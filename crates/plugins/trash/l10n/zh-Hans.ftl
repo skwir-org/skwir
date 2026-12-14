@@ -84,10 +84,10 @@ trash_origin_unknown = { $count ->
 trash_allow_failed = 无法打开“系统设置”：{ $error }
 
 # draft
-trash_empty_left = { $count } 个项目将会保留，因为只有管理员可以移除它们：请在访达中清空回收站以移除它们。
+trash_empty_left = { $count } 个项目将会保留，因为只有管理员可以移除它们：请在访达中清倒废纸篓以移除它们。
 
 # draft
-trash_empty_locked_left = 已锁定的项目也会被删除。{ $count } 个项目将会保留，因为只有管理员可以移除它们：请在访达中清空回收站以移除它们。
+trash_empty_locked_left = 已锁定的项目也会被删除。{ $count } 个项目将会保留，因为只有管理员可以移除它们：请在访达中清倒废纸篓以移除它们。
 
 # draft
-trash_only_left = 只有管理员可以移除回收站中的内容：请在访达中清空回收站以移除它们。
+trash_only_left = 只有管理员可以移除回收站中的内容：请在访达中清倒废纸篓以移除它们。
