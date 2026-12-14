@@ -48,6 +48,11 @@ pub trait FontIndex: Send + Sync {
     /// (`set_language`): an index may rank its fonts for it ahead, off the
     /// window's thread.
     fn will_ask_in(&self, _language: &str) {}
+    /// Makes the files drawing `characters` ready to be found in `language`
+    /// as `covering` finds them, on the calling thread: what they are
+    /// ranked by is worked out now where it was not, so that `covering`
+    /// sorts nothing for them.
+    fn prepare(&self, _characters: &[char], _language: &str) {}
 }
 
 /// A text system's `FontIndex`, what it was asked and the files it named
@@ -372,6 +377,20 @@ impl PlatformTextSystem for CosmicTextSystem {
 
     fn set_missing_glyph_sink(&self, sink: Option<Arc<dyn MissingGlyphSink>>) {
         self.0.write().missing_glyph_sink = sink;
+    }
+
+    fn prepare_characters(&self, characters: &[char]) {
+        if characters.is_empty() || !self.indexing() {
+            return;
+        }
+        let (index, language) = {
+            let state = self.0.read();
+            let Some(indexed) = &state.indexed else {
+                return;
+            };
+            (indexed.index.clone(), state.font_system.locale().to_owned())
+        };
+        index.prepare(characters, &language);
     }
 
     fn all_font_names(&self) -> Vec<String> {
@@ -1780,6 +1799,13 @@ mod tests {
         fn will_ask_in(&self, language: &str) {
             self.asked.lock().push(format!("asks in {language}"));
         }
+
+        fn prepare(&self, characters: &[char], language: &str) {
+            self.asked.lock().push(format!(
+                "prepare {} in {language}",
+                characters.iter().collect::<String>()
+            ));
+        }
     }
 
     /// The system's fonts read from an index as they are needed: none as
@@ -1849,6 +1875,32 @@ mod tests {
         );
         assert_eq!(read(), 2);
         Ok(())
+    }
+
+    /// Characters prepared from another thread (a folder's names, on the
+    /// worker listing it) are handed to the index with the language the
+    /// text system asks in; nothing is asked for none, nor without an
+    /// index.
+    #[test]
+    fn characters_prepared_are_asked_of_the_index_in_its_language() {
+        let listed = Arc::new(Listed::new(
+            "prepared",
+            &[("lilex.ttf", LILEX)],
+            vec![("Lilex", "lilex.ttf")],
+            vec![],
+        ));
+        let platform = Arc::new(CosmicTextSystem::with_index("Lilex", listed.clone()));
+        platform.set_language("ja");
+        let prepared = platform.clone();
+        std::thread::spawn(move || prepared.prepare_characters(&['\u{3042}', '\u{2500}']))
+            .join()
+            .unwrap();
+        platform.prepare_characters(&[]);
+        assert_eq!(
+            listed.asked(),
+            ["asks in ja", "prepare \u{3042}\u{2500} in ja"]
+        );
+        CosmicTextSystem::new_without_system_fonts("Lilex").prepare_characters(&['\u{3042}']);
     }
 
     /// An index that lists no font (fontconfig's configuration loaded none,

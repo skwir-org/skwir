@@ -1,5 +1,43 @@
-0104 fonts-read-as-needed-linux: Linux: the system's fonts read as fontconfig's index names them, as they are needed (a family's files once it is asked for, the file drawing a character once a line holds one no font read draws, the line shaped again), not every font as the text system is made, before the first window (FontIndex, CosmicTextSystem::with_index); fontconfig's library opened as the index is made, every font read as before where it does not open or lists none, the first time one is needed, outside the text system's lock; the fonts a character is looked for in ranked once for each language it is asked in, as Pango ranks them (its script's language where the text's is not written in it), never once a character; the index over fontconfig's configuration of the process, its families listed with the text system let go of; the index made on a thread of its own as the text system is made, its first question waiting for it, the fonts then ranked there for the language the text system asks in and for one set later (FontIndex::will_ask_in), each language's fonts sorted with the index's lock let go of, a question waiting only for its own language's, a line laid out once
+0104 fonts-read-as-needed-linux: Linux: the system's fonts read as fontconfig's index names them, as they are needed (a family's files once it is asked for, the file drawing a character once a line holds one no font read draws, the line shaped again), not every font as the text system is made, before the first window (FontIndex, CosmicTextSystem::with_index); fontconfig's library opened as the index is made, every font read as before where it does not open or lists none, the first time one is needed, outside the text system's lock; the fonts a character is looked for in ranked once for each language it is asked in, as Pango ranks them (its script's language where the text's is not written in it), never once a character; the index over fontconfig's configuration of the process, its families listed with the text system let go of; the index made on a thread of its own as the text system is made, its first question waiting for it, the fonts then ranked there for the language the text system asks in and for one set later (FontIndex::will_ask_in), each language's fonts sorted with the index's lock let go of, a question waiting only for its own language's, a line laid out once; a call any thread may make readying the fonts some characters need, their languages ranked there (TextSystem::prepare_characters, FontIndex::prepare), a no-op where the system finds them itself
 
+diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
+index 670221c..605586d 100644
+--- a/crates/gpui/src/platform.rs
++++ b/crates/gpui/src/platform.rs
+@@ -1663,6 +1663,14 @@ pub trait PlatformTextSystem: Send + Sync {
+     }
+     /// Installs a nonblocking sink for unresolved grapheme clusters.
+     fn set_missing_glyph_sink(&self, _sink: Option<Arc<dyn MissingGlyphSink>>) {}
++    /// Makes the fonts drawing `characters` ready to be found, on the
++    /// calling thread, which may be any: where the platform ranks the
++    /// system's fonts for each language a character is asked in (Linux's
++    /// fontconfig index), the languages of these are ranked now, so that a
++    /// window laying out a line holding them sorts none. Cheap where they
++    /// are ranked already. Elsewhere, nothing: a Mac's and Windows' systems
++    /// find a character's font themselves.
++    fn prepare_characters(&self, _characters: &[char]) {}
+     /// Get all available font names.
+     fn all_font_names(&self) -> Vec<String>;
+     /// Get the font ID for a font descriptor.
+diff --git a/crates/gpui/src/text_system.rs b/crates/gpui/src/text_system.rs
+index 2732f9b..4438326 100644
+--- a/crates/gpui/src/text_system.rs
++++ b/crates/gpui/src/text_system.rs
+@@ -326,6 +326,14 @@ impl TextSystem {
+         }
+     }
+ 
++    /// Makes the fonts drawing `characters` ready to be found, from any
++    /// thread (`PlatformTextSystem::prepare_characters`): text prepared on a
++    /// worker (a folder's names, before the folder is shown) is then laid
++    /// out on the window's thread with no font ranked there for it.
++    pub fn prepare_characters(&self, characters: &[char]) {
++        self.platform_text_system.prepare_characters(characters);
++    }
++
+     /// Takes the receiver for missing-glyph reports.
+     ///
+     /// Only one receiver is available for each text system. Returns `None` when
 diff --git a/crates/gpui_linux/Cargo.toml b/crates/gpui_linux/Cargo.toml
 index 9b1fed0..69d4165 100644
 --- a/crates/gpui_linux/Cargo.toml
@@ -54,10 +92,10 @@ index b8cecd4..b9efe94 100644
          let text_system = Arc::new(gpui::NoopTextSystem::new());
  
 diff --git a/crates/gpui_linux/src/linux/text_system.rs b/crates/gpui_linux/src/linux/text_system.rs
-index d657102..384d4bd 100644
+index d657102..7896c2b 100644
 --- a/crates/gpui_linux/src/linux/text_system.rs
 +++ b/crates/gpui_linux/src/linux/text_system.rs
-@@ -1 +1,1031 @@
+@@ -1 +1,1107 @@
  pub(crate) use gpui_wgpu::CosmicTextSystem;
 +
 +use fontconfig_sys::{
@@ -211,6 +249,12 @@ index d657102..384d4bd 100644
 +        self.index().is_some()
 +    }
 +
++    fn prepare(&self, characters: &[char], language: &str) {
++        if let Some(index) = self.index() {
++            index.prepare(characters, language);
++        }
++    }
++
 +    fn will_ask_in(&self, language: &str) {
 +        let mut ahead = self.ahead.lock();
 +        ahead.language = language.to_owned();
@@ -277,6 +321,8 @@ index d657102..384d4bd 100644
 +    /// The fonts ranked for each language asked, sorted the first time;
 +    /// `None` while they are sorted, with the lock let go of.
 +    ranked: HashMap<CString, Option<Ranked>>,
++    /// How many sorts were made, said in the log.
++    sorts: usize,
 +    /// The scripts each language asked writes, as fontconfig's
 +    /// orthographies say; `None` for a language they do not know.
 +    writes: HashMap<CString, Option<HashSet<Script>>>,
@@ -358,6 +404,7 @@ index d657102..384d4bd 100644
 +            fc,
 +            worked: Mutex::new(Worked {
 +                ranked: HashMap::new(),
++                sorts: 0,
 +                writes: HashMap::new(),
 +            }),
 +            sorted: Condvar::new(),
@@ -390,6 +437,7 @@ index d657102..384d4bd 100644
 +                None => {
 +                    worked.ranked.insert(language.to_owned(), None);
 +                    let (fc, config) = (self.fc, self.config.0);
++                    let started = Instant::now();
 +                    let sorted = MutexGuard::unlocked(worked, || {
 +                        panic::catch_unwind(AssertUnwindSafe(|| {
 +                            // SAFETY: the index's configuration, which it
@@ -400,7 +448,15 @@ index d657102..384d4bd 100644
 +                    match sorted {
 +                        Ok(ranked) => {
 +                            worked.ranked.insert(language.to_owned(), Some(ranked));
++                            worked.sorts += 1;
 +                            self.sorted.notify_all();
++                            log::debug!(
++                                "fontconfig's fonts ranked for {language:?} in {:?} on the {:?} \
++                                 thread, sort {}",
++                                started.elapsed(),
++                                std::thread::current().name().unwrap_or("unnamed"),
++                                worked.sorts
++                            );
 +                        }
 +                        Err(panic) => {
 +                            // Sorted again by the next question; those
@@ -570,6 +626,26 @@ index d657102..384d4bd 100644
 +}
 +
 +impl FontIndex for Fontconfig {
++    /// One character of each script is asked its language, as the language
++    /// a character is asked in follows from its script (`asked_in`), and
++    /// each language not ranked is ranked (`rank`): a check a character
++    /// once they are, the lock never held through a sort.
++    fn prepare(&self, characters: &[char], language: &str) {
++        let fc = self.fc;
++        let language = CString::new(language).unwrap_or_default();
++        let mut worked = self.worked.lock();
++        let mut scripts = HashSet::new();
++        let mut asked = HashSet::new();
++        for &character in characters {
++            if scripts.insert(character.script()) {
++                asked.insert(worked.asked_in(fc, character, &language));
++            }
++        }
++        for language in asked {
++            self.rank(&mut worked, language);
++        }
++    }
++
 +    fn families(&self) -> Vec<String> {
 +        let fc = self.fc;
 +        self.list(None, &[FC_FAMILY], |font| {
@@ -1031,6 +1107,44 @@ index d657102..384d4bd 100644
 +        std::fs::remove_dir_all(&cache).ok();
 +    }
 +
++    /// The fonts for characters prepared on another thread (a folder's
++    /// names, on the worker listing it) are ranked there for the language
++    /// each is asked in: the window's question then sorts nothing, nor does
++    /// preparing them again.
++    #[test]
++    fn fontconfig_lists_what_was_prepared_without_sorting() {
++        let Some((index, fonts, cache)) = two_families() else {
++            return;
++        };
++        let index = Arc::new(index);
++        let prepared = index.clone();
++        std::thread::spawn(move || {
++            prepared.prepare(&['\u{3b1}', '\u{2500}', '\u{e9}', '\u{3b2}'], "fr-FR")
++        })
++        .join()
++        .unwrap();
++        let worked = || {
++            let worked = index.worked.lock();
++            let mut ranked: Vec<CString> = worked.ranked.keys().cloned().collect();
++            ranked.sort();
++            (ranked, worked.sorts)
++        };
++        assert_eq!(worked(), (vec![c"el".to_owned(), c"fr-FR".to_owned()], 2));
++
++        let covering = index.covering(&['\u{2500}', '\u{3b1}'], "fr-FR");
++        assert!(
++            covering
++                .iter()
++                .any(|file| file.starts_with(fonts.join("lilex"))),
++            "{covering:?}"
++        );
++        index.prepare(&['\u{3b3}', 'a'], "fr-FR");
++        assert_eq!(worked().1, 2, "sorted nothing more");
++
++        drop(index);
++        std::fs::remove_dir_all(&cache).ok();
++    }
++
 +    /// Two indexes of the system's fonts, as the window's and the
 +    /// application's own are, hold one configuration: fontconfig's of the
 +    /// process, loaded once.
@@ -1104,7 +1218,7 @@ index 6fd2cf2..c0d8552 100644
  unicode-segmentation.workspace = true
  gpui_util.workspace = true
 diff --git a/crates/gpui_wgpu/src/cosmic_text_system.rs b/crates/gpui_wgpu/src/cosmic_text_system.rs
-index 7714600..d7c73d9 100644
+index 7714600..2413106 100644
 --- a/crates/gpui_wgpu/src/cosmic_text_system.rs
 +++ b/crates/gpui_wgpu/src/cosmic_text_system.rs
 @@ -1,5 +1,5 @@
@@ -1123,7 +1237,7 @@ index 7714600..d7c73d9 100644
  use swash::{
      scale::{Render, ScaleContext, Source, StrikeWith},
      zeno::{Format, Vector},
-@@ -23,6 +23,45 @@ use unicode_segmentation::UnicodeSegmentation;
+@@ -23,6 +23,50 @@ use unicode_segmentation::UnicodeSegmentation;
  
  pub struct CosmicTextSystem(RwLock<CosmicTextSystemState>);
  
@@ -1152,6 +1266,11 @@ index 7714600..d7c73d9 100644
 +    /// (`set_language`): an index may rank its fonts for it ahead, off the
 +    /// window's thread.
 +    fn will_ask_in(&self, _language: &str) {}
++    /// Makes the files drawing `characters` ready to be found in `language`
++    /// as `covering` finds them, on the calling thread: what they are
++    /// ranked by is worked out now where it was not, so that `covering`
++    /// sorts nothing for them.
++    fn prepare(&self, _characters: &[char], _language: &str) {}
 +}
 +
 +/// A text system's `FontIndex`, what it was asked and the files it named
@@ -1169,7 +1288,7 @@ index 7714600..d7c73d9 100644
  #[derive(Debug, Clone, PartialEq, Eq, Hash)]
  struct FontKey {
      family: SharedString,
-@@ -62,6 +101,9 @@ struct CosmicTextSystemState {
+@@ -62,6 +106,9 @@ struct CosmicTextSystemState {
      font_ids_by_family_cache: HashMap<FontKey, SmallVec<[FontId; 4]>>,
      system_font_fallback: String,
      missing_glyph_sink: Option<Arc<dyn MissingGlyphSink>>,
@@ -1179,7 +1298,7 @@ index 7714600..d7c73d9 100644
  }
  
  struct LoadedFont {
-@@ -200,23 +242,43 @@ impl CosmicTextSystem {
+@@ -200,23 +247,43 @@ impl CosmicTextSystem {
              .missing_glyphs(text, font_runs, missing_text_indices)
      }
  
@@ -1234,7 +1353,7 @@ index 7714600..d7c73d9 100644
      }
  
      pub fn new_without_system_fonts(system_font_fallback: &str) -> Self {
-@@ -224,7 +286,14 @@ impl CosmicTextSystem {
+@@ -224,7 +291,14 @@ impl CosmicTextSystem {
              "en-US".to_string(),
              cosmic_text::fontdb::Database::new(),
          );
@@ -1249,7 +1368,7 @@ index 7714600..d7c73d9 100644
          Self(RwLock::new(CosmicTextSystemState {
              font_system,
              scratch: ShapeBuffer::default(),
-@@ -235,10 +304,45 @@ impl CosmicTextSystem {
+@@ -235,10 +309,45 @@ impl CosmicTextSystem {
              font_ids_by_family_cache: HashMap::default(),
              system_font_fallback: system_font_fallback.to_string(),
              missing_glyph_sink: None,
@@ -1295,7 +1414,7 @@ index 7714600..d7c73d9 100644
  impl PlatformTextSystem for CosmicTextSystem {
      fn add_fonts(&self, fonts: Vec<Cow<'static, [u8]>>) -> Result<()> {
          self.0.write().add_fonts(fonts)
-@@ -256,8 +360,13 @@ impl PlatformTextSystem for CosmicTextSystem {
+@@ -256,8 +365,13 @@ impl PlatformTextSystem for CosmicTextSystem {
          let empty =
              FontSystem::new_with_locale_and_db(String::new(), cosmic_text::fontdb::Database::new());
          let (_, db) = std::mem::replace(&mut state.font_system, empty).into_locale_and_db();
@@ -1310,9 +1429,24 @@ index 7714600..d7c73d9 100644
          true
      }
  
-@@ -266,6 +375,21 @@ impl PlatformTextSystem for CosmicTextSystem {
+@@ -265,7 +379,36 @@ impl PlatformTextSystem for CosmicTextSystem {
+         self.0.write().missing_glyph_sink = sink;
      }
  
++    fn prepare_characters(&self, characters: &[char]) {
++        if characters.is_empty() || !self.indexing() {
++            return;
++        }
++        let (index, language) = {
++            let state = self.0.read();
++            let Some(indexed) = &state.indexed else {
++                return;
++            };
++            (indexed.index.clone(), state.font_system.locale().to_owned())
++        };
++        index.prepare(characters, &language);
++    }
++
      fn all_font_names(&self) -> Vec<String> {
 +        // The families of the system's not read yet, listed with the text
 +        // system let go of: the index lists every font (and one made on a
@@ -1332,7 +1466,7 @@ index 7714600..d7c73d9 100644
          let mut result = self
              .0
              .read()
-@@ -274,12 +398,14 @@ impl PlatformTextSystem for CosmicTextSystem {
+@@ -274,12 +417,14 @@ impl PlatformTextSystem for CosmicTextSystem {
              .faces()
              .filter_map(|face| face.families.first().map(|family| family.0.clone()))
              .collect_vec();
@@ -1347,7 +1481,7 @@ index 7714600..d7c73d9 100644
          let mut state = self.0.write();
          let key = FontKey::new(
              font.family.clone(),
-@@ -366,6 +492,7 @@ impl PlatformTextSystem for CosmicTextSystem {
+@@ -366,6 +511,7 @@ impl PlatformTextSystem for CosmicTextSystem {
      }
  
      fn layout_line(&self, text: &str, font_size: Pixels, runs: &[FontRun]) -> LineLayout {
@@ -1355,7 +1489,7 @@ index 7714600..d7c73d9 100644
          self.0.write().layout_line(text, font_size, runs)
      }
  
-@@ -430,6 +557,101 @@ impl CosmicTextSystemState {
+@@ -430,6 +576,101 @@ impl CosmicTextSystemState {
          Ok(())
      }
  
@@ -1457,7 +1591,7 @@ index 7714600..d7c73d9 100644
      #[profiling::function]
      fn load_family(
          &mut self,
-@@ -478,7 +700,8 @@ impl CosmicTextSystemState {
+@@ -478,7 +719,8 @@ impl CosmicTextSystemState {
              _ => Arc::from(Vec::new()),
          };
  
@@ -1467,7 +1601,7 @@ index 7714600..d7c73d9 100644
  
          let families = self
              .font_system
-@@ -906,25 +1129,12 @@ impl CosmicTextSystemState {
+@@ -906,25 +1148,12 @@ impl CosmicTextSystemState {
              offs = run_end;
          }
  
@@ -1499,7 +1633,7 @@ index 7714600..d7c73d9 100644
  
          let Some(layout) = layout_lines.first() else {
              return LineLayout {
-@@ -1016,6 +1226,34 @@ impl CosmicTextSystemState {
+@@ -1016,6 +1245,34 @@ impl CosmicTextSystemState {
          }
      }
  
@@ -1534,7 +1668,7 @@ index 7714600..d7c73d9 100644
      fn missing_glyphs(
          &self,
          text: &str,
-@@ -1466,6 +1704,223 @@ mod tests {
+@@ -1466,6 +1723,256 @@ mod tests {
          Ok(())
      }
  
@@ -1614,6 +1748,13 @@ index 7714600..d7c73d9 100644
 +        fn will_ask_in(&self, language: &str) {
 +            self.asked.lock().push(format!("asks in {language}"));
 +        }
++
++        fn prepare(&self, characters: &[char], language: &str) {
++            self.asked.lock().push(format!(
++                "prepare {} in {language}",
++                characters.iter().collect::<String>()
++            ));
++        }
 +    }
 +
 +    /// The system's fonts read from an index as they are needed: none as
@@ -1683,6 +1824,32 @@ index 7714600..d7c73d9 100644
 +        );
 +        assert_eq!(read(), 2);
 +        Ok(())
++    }
++
++    /// Characters prepared from another thread (a folder's names, on the
++    /// worker listing it) are handed to the index with the language the
++    /// text system asks in; nothing is asked for none, nor without an
++    /// index.
++    #[test]
++    fn characters_prepared_are_asked_of_the_index_in_its_language() {
++        let listed = Arc::new(Listed::new(
++            "prepared",
++            &[("lilex.ttf", LILEX)],
++            vec![("Lilex", "lilex.ttf")],
++            vec![],
++        ));
++        let platform = Arc::new(CosmicTextSystem::with_index("Lilex", listed.clone()));
++        platform.set_language("ja");
++        let prepared = platform.clone();
++        std::thread::spawn(move || prepared.prepare_characters(&['\u{3042}', '\u{2500}']))
++            .join()
++            .unwrap();
++        platform.prepare_characters(&[]);
++        assert_eq!(
++            listed.asked(),
++            ["asks in ja", "prepare \u{3042}\u{2500} in ja"]
++        );
++        CosmicTextSystem::new_without_system_fonts("Lilex").prepare_characters(&['\u{3042}']);
 +    }
 +
 +    /// An index that lists no font (fontconfig's configuration loaded none,

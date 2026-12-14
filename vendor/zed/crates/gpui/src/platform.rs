@@ -1674,6 +1674,14 @@ pub trait PlatformTextSystem: Send + Sync {
     }
     /// Installs a nonblocking sink for unresolved grapheme clusters.
     fn set_missing_glyph_sink(&self, _sink: Option<Arc<dyn MissingGlyphSink>>) {}
+    /// Makes the fonts drawing `characters` ready to be found, on the
+    /// calling thread, which may be any: where the platform ranks the
+    /// system's fonts for each language a character is asked in (Linux's
+    /// fontconfig index), the languages of these are ranked now, so that a
+    /// window laying out a line holding them sorts none. Cheap where they
+    /// are ranked already. Elsewhere, nothing: a Mac's and Windows' systems
+    /// find a character's font themselves.
+    fn prepare_characters(&self, _characters: &[char]) {}
     /// Get all available font names.
     fn all_font_names(&self) -> Vec<String>;
     /// Get the font ID for a font descriptor.

@@ -326,6 +326,14 @@ impl TextSystem {
         }
     }
 
+    /// Makes the fonts drawing `characters` ready to be found, from any
+    /// thread (`PlatformTextSystem::prepare_characters`): text prepared on a
+    /// worker (a folder's names, before the folder is shown) is then laid
+    /// out on the window's thread with no font ranked there for it.
+    pub fn prepare_characters(&self, characters: &[char]) {
+        self.platform_text_system.prepare_characters(characters);
+    }
+
     /// Takes the receiver for missing-glyph reports.
     ///
     /// Only one receiver is available for each text system. Returns `None` when

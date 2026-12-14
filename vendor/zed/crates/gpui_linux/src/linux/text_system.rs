@@ -151,6 +151,12 @@ impl FontIndex for Made {
         self.index().is_some()
     }
 
+    fn prepare(&self, characters: &[char], language: &str) {
+        if let Some(index) = self.index() {
+            index.prepare(characters, language);
+        }
+    }
+
     fn will_ask_in(&self, language: &str) {
         let mut ahead = self.ahead.lock();
         ahead.language = language.to_owned();
@@ -217,6 +223,8 @@ struct Worked {
     /// The fonts ranked for each language asked, sorted the first time;
     /// `None` while they are sorted, with the lock let go of.
     ranked: HashMap<CString, Option<Ranked>>,
+    /// How many sorts were made, said in the log.
+    sorts: usize,
     /// The scripts each language asked writes, as fontconfig's
     /// orthographies say; `None` for a language they do not know.
     writes: HashMap<CString, Option<HashSet<Script>>>,
@@ -298,6 +306,7 @@ impl Fontconfig {
             fc,
             worked: Mutex::new(Worked {
                 ranked: HashMap::new(),
+                sorts: 0,
                 writes: HashMap::new(),
             }),
             sorted: Condvar::new(),
@@ -330,6 +339,7 @@ impl Fontconfig {
                 None => {
                     worked.ranked.insert(language.to_owned(), None);
                     let (fc, config) = (self.fc, self.config.0);
+                    let started = Instant::now();
                     let sorted = MutexGuard::unlocked(worked, || {
                         panic::catch_unwind(AssertUnwindSafe(|| {
                             // SAFETY: the index's configuration, which it
@@ -340,7 +350,15 @@ impl Fontconfig {
                     match sorted {
                         Ok(ranked) => {
                             worked.ranked.insert(language.to_owned(), Some(ranked));
+                            worked.sorts += 1;
                             self.sorted.notify_all();
+                            log::debug!(
+                                "fontconfig's fonts ranked for {language:?} in {:?} on the {:?} \
+                                 thread, sort {}",
+                                started.elapsed(),
+                                std::thread::current().name().unwrap_or("unnamed"),
+                                worked.sorts
+                            );
                         }
                         Err(panic) => {
                             // Sorted again by the next question; those
@@ -510,6 +528,26 @@ impl Ranked {
 }
 
 impl FontIndex for Fontconfig {
+    /// One character of each script is asked its language, as the language
+    /// a character is asked in follows from its script (`asked_in`), and
+    /// each language not ranked is ranked (`rank`): a check a character
+    /// once they are, the lock never held through a sort.
+    fn prepare(&self, characters: &[char], language: &str) {
+        let fc = self.fc;
+        let language = CString::new(language).unwrap_or_default();
+        let mut worked = self.worked.lock();
+        let mut scripts = HashSet::new();
+        let mut asked = HashSet::new();
+        for &character in characters {
+            if scripts.insert(character.script()) {
+                asked.insert(worked.asked_in(fc, character, &language));
+            }
+        }
+        for language in asked {
+            self.rank(&mut worked, language);
+        }
+    }
+
     fn families(&self) -> Vec<String> {
         let fc = self.fc;
         self.list(None, &[FC_FAMILY], |font| {
@@ -966,6 +1004,44 @@ mod tests {
         greek
             .recv_timeout(long)
             .expect("Greek's fonts, once ranked");
+
+        drop(index);
+        std::fs::remove_dir_all(&cache).ok();
+    }
+
+    /// The fonts for characters prepared on another thread (a folder's
+    /// names, on the worker listing it) are ranked there for the language
+    /// each is asked in: the window's question then sorts nothing, nor does
+    /// preparing them again.
+    #[test]
+    fn fontconfig_lists_what_was_prepared_without_sorting() {
+        let Some((index, fonts, cache)) = two_families() else {
+            return;
+        };
+        let index = Arc::new(index);
+        let prepared = index.clone();
+        std::thread::spawn(move || {
+            prepared.prepare(&['\u{3b1}', '\u{2500}', '\u{e9}', '\u{3b2}'], "fr-FR")
+        })
+        .join()
+        .unwrap();
+        let worked = || {
+            let worked = index.worked.lock();
+            let mut ranked: Vec<CString> = worked.ranked.keys().cloned().collect();
+            ranked.sort();
+            (ranked, worked.sorts)
+        };
+        assert_eq!(worked(), (vec![c"el".to_owned(), c"fr-FR".to_owned()], 2));
+
+        let covering = index.covering(&['\u{2500}', '\u{3b1}'], "fr-FR");
+        assert!(
+            covering
+                .iter()
+                .any(|file| file.starts_with(fonts.join("lilex"))),
+            "{covering:?}"
+        );
+        index.prepare(&['\u{3b3}', 'a'], "fr-FR");
+        assert_eq!(worked().1, 2, "sorted nothing more");
 
         drop(index);
         std::fs::remove_dir_all(&cache).ok();
