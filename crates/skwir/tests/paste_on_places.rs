@@ -119,6 +119,10 @@ fn files_copied_or_cut_are_pasted_on_the_shelf() {
         listed(&s).contains(&"notes one.txt".to_owned())
     });
 
+    // A Mac's files have no Cut (ADR-062, 7).
+    if cfg!(target_os = "macos") {
+        return;
+    }
     take(&s, "draft's.txt", "clipboard_cut");
     go(&s, &Location::parse("shelf:"));
     s.app
@@ -179,11 +183,30 @@ fn files_copied_are_not_pasted_in_the_trash() {
     );
 }
 
+/// Move Item Here in the Trash (`move`, a Mac's Option+Cmd+V, where
+/// files have no Cut): what was copied goes to the trash, as a cut would
+/// (ADR-062, 7).
+#[cfg(target_os = "linux")]
+#[test]
+fn files_copied_and_moved_are_put_in_the_trash() {
+    let s = setup();
+    take(&s, "notes one.txt", "clipboard_copy");
+    go(&s, &Location::parse("trash:"));
+    let moved = Invocation::with_args("clipboard_paste", &serde_json::json!({ "move": true }));
+    let Outcome::Plan(plan) = s.app.dispatch(&moved).expect("the trash takes them moved") else {
+        panic!("a plan that trashes them")
+    };
+    let r = s.app.executor.execute_blocking(&plan, s.app.lifetime());
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(!s.root.join("notes one.txt").exists(), "in the trash");
+}
+
 /// A cut pasted on a tag, its plan dismissed: another plan's notes on the
 /// file (another tag) leave it cut; the paste's own plan, applied later,
 /// is what makes it done.
 #[cfg(unix)]
 #[test]
+#[cfg_attr(target_os = "macos", ignore = "a Mac's files have no Cut (ADR-062, 7)")]
 fn a_cut_pasted_on_a_tag_is_done_by_that_plan_alone() {
     let s = setup();
     s.app
@@ -232,6 +255,7 @@ fn a_cut_pasted_on_a_tag_is_done_by_that_plan_alone() {
 /// not by what it changes. Its own plan, applied, makes it done.
 #[cfg(unix)]
 #[test]
+#[cfg_attr(target_os = "macos", ignore = "a Mac's files have no Cut (ADR-062, 7)")]
 fn a_cut_pasted_on_a_tag_is_not_done_by_another_plan_of_its_changes() {
     let s = setup();
     s.app

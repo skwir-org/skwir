@@ -10,8 +10,10 @@
 //! (`x-special/gnome-copied-files`, KDE's cut mark, `text/uri-list`; 0024),
 //! Explorer's (`CF_HDROP`, a cut's `Preferred DropEffect`; 0099) and
 //! Finder's (a file URL an item; 0100). A Mac's pasteboard says no cut:
-//! Finder moves what it copied as it pastes (Option held), so a cut put
-//! there is pasted as one by Skwir alone, and copied by Finder.
+//! Finder moves what was copied as it pastes (Option held). So a Mac's
+//! files have no Cut, as in Finder: Move Item Here (`clipboard_paste` with
+//! `move`) moves what was copied, Skwir's or Finder's, and Paste copies,
+//! whichever application pastes (ADR-062, 7).
 //!
 //! A cut is over once pasted, whoever cut it and whoever pasted it
 //! (ADR-062, 5). The application that pastes Skwir's says so on Windows

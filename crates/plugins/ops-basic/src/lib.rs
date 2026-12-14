@@ -35,7 +35,7 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 use skwir_core::app::{App, PaneArg, TargetsArgs};
-use skwir_core::command::{ClipboardArg, Invocation, Outcome, Topic, WantsClipboard};
+use skwir_core::command::{ClipboardArg, Form, Invocation, Outcome, Topic, WantsClipboard};
 use skwir_core::op::{Change, Copy, EntryRef, Move, Operation, Plan, PlanId};
 use skwir_core::plugin::Plugin;
 use skwir_core::registry::{KeyBinding, MenuItem};
@@ -79,6 +79,10 @@ struct PasteArgs {
     /// application copied or cut, as the window read it.
     #[serde(default)]
     clipboard: Option<ClipboardArg>,
+    /// Move what was copied, as if it was cut: a Mac's Move Item Here
+    /// (Option+Cmd+V), where files have no Cut (ADR-062, 7).
+    #[serde(default, rename = "move")]
+    moves: bool,
 }
 
 /// What a copy or a cut hands the window for the system's clipboard: the
@@ -127,9 +131,21 @@ fn taken(clipboard: &Mutex<Clipboard>, given: Option<ClipboardArg>) -> anyhow::R
 }
 
 /// The ops-basic plugin.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct OpsBasicPlugin {
     clipboard: Arc<Mutex<Clipboard>>,
+    /// Whether files have a Cut: this system's answer (`HAS_CUT`), the
+    /// other's in a test of what it registers there.
+    has_cut: bool,
+}
+
+impl Default for OpsBasicPlugin {
+    fn default() -> Self {
+        Self {
+            clipboard: Arc::default(),
+            has_cut: HAS_CUT,
+        }
+    }
 }
 
 /// The selection's files, and its places (a tag's), what a copy or a cut
@@ -322,13 +338,24 @@ fn cut_pasted(clipboard: &Mutex<Clipboard>, a: &skwir_core::command::CutPastedAr
     Outcome::Plan(Plan::with_steps(title, steps))
 }
 
-fn paste(clipboard: &Mutex<Clipboard>, a: PasteArgs, app: &App) -> anyhow::Result<Outcome> {
+fn paste(
+    clipboard: &Mutex<Clipboard>,
+    a: PasteArgs,
+    has_cut: bool,
+    app: &App,
+) -> anyhow::Result<Outcome> {
     let pane = app.pane_or_active(a.pane);
     // The folder shown; the Folders pane's under its cursor (ADR-154, 7).
     let Ok(dest) = app.works_in(pane) else {
-        return paste_on_place(clipboard, pane, a.clipboard, app);
+        let asked = Asked {
+            given: a.clipboard,
+            moves: a.moves,
+            has_cut,
+        };
+        return paste_on_place(clipboard, pane, asked, app);
     };
     let (entries, cut, places, _) = taken(clipboard, a.clipboard)?;
+    let moves = cut || a.moves;
     // Places (a tag's) are copied in as their location says: a folder of
     // their files.
     for place in places {
@@ -347,7 +374,7 @@ fn paste(clipboard: &Mutex<Clipboard>, a: PasteArgs, app: &App) -> anyhow::Resul
     let steps: Vec<Box<dyn Operation>> = entries
         .into_iter()
         .map(|entry| -> Box<dyn Operation> {
-            if cut {
+            if moves {
                 Box::new(Move::new(entry, dest.clone()))
             } else {
                 Box::new(Copy::from_settings(entry, dest.clone(), &app.settings))
@@ -359,9 +386,38 @@ fn paste(clipboard: &Mutex<Clipboard>, a: PasteArgs, app: &App) -> anyhow::Resul
         .filter_map(|step| step.describe().subject().map(std::path::Path::to_path_buf))
         .collect();
     Ok(Outcome::Plan(Plan::with_steps(
-        paste_title(cut, &sources, &dest),
+        paste_title(moves, &sources, &dest),
         steps,
     )))
+}
+
+/// Why what was copied is not pasted in the trash, which keeps files, not
+/// copies: how to move them there instead, as files are moved where they
+/// have a Cut or none (a Mac's: Move Item Here moves what was copied).
+fn copied_into_trash(has_cut: bool) -> Words {
+    if has_cut {
+        words!(
+            ops_basic_copied_into_trash =
+                "Copied files cannot be put in the trash: cut them instead",
+            note = "An error of Paste in the trash: only files cut (moved) go there, never copies."
+        )
+    } else {
+        words!(
+            ops_basic_copied_into_trash_move =
+                "Copied files cannot be put in the trash: move them there instead",
+            note = "An error of Paste in the trash, on a Mac: only files moved go there, never copies; files are moved with Move Item Here (Option-Command-V)."
+        )
+    }
+}
+
+/// A Mac's Move Item Here, as Finder says it: what was copied, in Skwir or
+/// in another application, moved into the folder shown (`clipboard_paste`
+/// with `move`, Option+Cmd+V; ADR-062, 7).
+fn move_here() -> Words {
+    words!(
+        ops_basic_move_here = "Move Item Here",
+        note = "On a Mac, as Finder says it: a menu item and an action's title (Option-Command-V) that moves what was copied into the folder shown, where Paste would copy it."
+    )
 }
 
 /// A paste's title: core's transfer's (`op::transfer_words`, ADR-135),
@@ -377,18 +433,33 @@ fn paste_title(cut: bool, sources: &[std::path::PathBuf], dest: &std::path::Path
     skwir_core::op::transfer_words(carried, &taken, dest)
 }
 
+/// What a paste on a place is asked: the files given (what the window read
+/// of the system's clipboard) or none (Skwir's own), whether what was
+/// copied is moved, and whether files have a Cut (`HAS_CUT`).
+struct Asked {
+    given: Option<ClipboardArg>,
+    moves: bool,
+    has_cut: bool,
+}
+
 /// A paste into a location that is no folder but takes files (a tag's):
 /// what its provider says a drop means there (`Verbs::drop`), with the
-/// clipboard's files, whether they were cut, and where from. A cut is
-/// done once pasted: once the plan it answers applies, when it answers
-/// one. The trash keeps files, not copies of them (`Verbs::restore`):
-/// what was copied is refused there, and stays copied.
+/// clipboard's files, whether they were cut (or are moved: `moves`), and
+/// where from. A cut is done once pasted: once the plan it answers
+/// applies, when it answers one. The trash keeps files, not copies of them
+/// (`Verbs::restore`): what was copied is refused there, and stays copied,
+/// unless it is moved.
 fn paste_on_place(
     clipboard: &Mutex<Clipboard>,
     pane: PaneId,
-    given: Option<ClipboardArg>,
+    asked: Asked,
     app: &App,
 ) -> anyhow::Result<Outcome> {
+    let Asked {
+        given,
+        moves,
+        has_cut,
+    } = asked;
     let shown = app.pane_location(pane).ok_or_else(|| {
         anyhow::anyhow!(words!(
             ops_basic_pane_shows_nothing = "the pane shows nothing",
@@ -406,14 +477,8 @@ fn paste_on_place(
     };
     let own = given.is_none();
     let (entries, cut, places, from) = taken(clipboard, given)?;
-    anyhow::ensure!(
-        cut || verbs.restore.is_none(),
-        words!(
-            ops_basic_copied_into_trash =
-                "Copied files cannot be put in the trash: cut them instead",
-            note = "An error of Paste in the trash: only files cut (moved) go there, never copies."
-        )
-    );
+    let moves = cut || moves;
+    anyhow::ensure!(moves || verbs.restore.is_none(), copied_into_trash(has_cut));
     let mut invocation = drop;
     if !invocation.args.is_object() {
         invocation.args = serde_json::json!({});
@@ -426,7 +491,7 @@ fn paste_on_place(
     let takes = |name: &str| spec.as_ref().is_some_and(|spec| spec.accepts(name));
     invocation.args["entries"] = serde_json::json!(entries);
     if takes("move") {
-        invocation.args["move"] = serde_json::json!(cut);
+        invocation.args["move"] = serde_json::json!(moves);
     }
     if takes("places") {
         invocation.args["places"] =
@@ -483,9 +548,6 @@ const BINDINGS: &[(&str, &str, Option<&str>)] = &[
     // `Shell::apply_user_plan`).
     ("shift-delete", "delete", Some("pane selection !place")),
     ("secondary-c", "clipboard_copy", Some("pane selection")),
-    // In the trash too: pasted, a file of the trash leaves it as a
-    // restore does, to where it is pasted (`op::Move`).
-    ("secondary-x", "clipboard_cut", Some("pane selection")),
     // Windows' Copy as path and Dolphin's Copy Location; with nothing
     // selected, the folder's.
     ("ctrl-shift-c", "copy_paths", Some("pane selection|folder")),
@@ -520,6 +582,36 @@ const BINDINGS: &[(&str, &str, Option<&str>)] = &[
     // As in browsers and file managers: a window on the folder shown
     // (ADR-122).
     ("secondary-n", "window.new", None),
+];
+
+/// Cut, where files have one (`HAS_CUT`): in the trash too, a file of the
+/// trash pasted leaves it as a restore does, to where it is pasted
+/// (`op::Move`).
+const CUT_KEYS: &[(&str, &str, Option<&str>)] =
+    &[("secondary-x", "clipboard_cut", Some("pane selection"))];
+
+/// Whether files have a Cut here. A Mac's have none, as in Finder: what
+/// was copied, in Skwir or in Finder, is moved by Move Item Here
+/// (`MOVE_KEYS`), and Cmd+V copies whichever application pastes: one
+/// meaning on a Mac (ADR-062, 7).
+const HAS_CUT: bool = !cfg!(target_os = "macos");
+
+/// A Mac's Move Item Here, as in Finder: Option+Cmd+V moves what was
+/// copied where Cmd+V would copy it, wherever it would (paste's `when`).
+/// Bound where files have no Cut (`HAS_CUT`).
+const MOVE_KEYS: &[(&str, &str, &str, Option<&str>)] = &[
+    (
+        "alt-cmd-v",
+        "clipboard_paste",
+        r#"{"move":true}"#,
+        Some("pane folder|drops"),
+    ),
+    (
+        "alt-cmd-v",
+        "clipboard_paste",
+        r#"{"move":true}"#,
+        Some("pane folders"),
+    ),
 ];
 
 // Keys for core commands that take arguments: moving between tabs, and
@@ -577,8 +669,8 @@ fn new_folder_item() -> Words {
 /// A context menu item: its title, command, `when`, order and icon.
 type MenuRow = (Words, &'static str, Option<&'static str>, i32, &'static str);
 
-fn menu() -> Vec<MenuRow> {
-    vec![
+fn menu(has_cut: bool) -> Vec<MenuRow> {
+    let mut rows = vec![
         (
             words!(
                 ops_basic_menu_open_tab = "Open in New Tab",
@@ -619,19 +711,6 @@ fn menu() -> Vec<MenuRow> {
             Some("single !restores"),
             200,
             "rename",
-        ),
-        // A place too: a tag copied into a folder is a folder of its files,
-        // cut and pasted in a tag it goes inside. A file of the trash pasted
-        // elsewhere leaves the trash.
-        (
-            words!(
-                ops_basic_menu_cut = "Cut",
-                note = "A context menu's item: the files are moved where they are pasted."
-            ),
-            "clipboard_cut",
-            Some("selection"),
-            110,
-            "cut",
         ),
         (
             words!(
@@ -738,7 +817,24 @@ fn menu() -> Vec<MenuRow> {
             490,
             "refresh",
         ),
-    ]
+    ];
+    // A place too: a tag copied into a folder is a folder of its files,
+    // cut and pasted in a tag it goes inside. A file of the trash pasted
+    // elsewhere leaves the trash. Where files have no Cut (a Mac's), Move
+    // Item Here beside Paste moves what was copied.
+    if has_cut {
+        rows.push((
+            words!(
+                ops_basic_menu_cut = "Cut",
+                note = "A context menu's item: the files are moved where they are pasted."
+            ),
+            "clipboard_cut",
+            Some("selection"),
+            110,
+            "cut",
+        ));
+    }
+    rows
 }
 
 impl Plugin for OpsBasicPlugin {
@@ -794,35 +890,40 @@ impl Plugin for OpsBasicPlugin {
             },
         )
         .in_dialogs();
-        let cb = Arc::clone(&self.clipboard);
-        app.commands.register::<TargetsArgs, _>(
-            ID,
-            Topic::Files,
-            "clipboard_cut",
-            words!(
-                ops_basic_cut = "Cut",
-                note = "A command's title, in the list of actions: the files are moved where they are pasted."
-            ),
-            words!(
-                ops_basic_cut_description = "Remember the selection, or the entries given, for a later paste (move)",
-                note = "Read by agents and in F1's list of actions."
-            ),
-            move |a, app| {
-                let from = taken_from(app, &a);
-                let (entries, places) = take_selection(app, a.pane, a.entries)?;
-                publish(app, &entries, true);
-                let outcome = handed(&entries, true);
-                *cb.lock() = Clipboard {
-                    entries,
-                    cut_at: Some(std::time::SystemTime::now()),
-                    from,
-                    places,
-                    pasted: None,
-                };
-                Ok(outcome)
-            },
-        )
-        .in_dialogs();
+        // A Mac's files have none, as in Finder (`HAS_CUT`): agents and
+        // scripts there copy, then paste with `move`.
+        let has_cut = self.has_cut;
+        if has_cut {
+            let cb = Arc::clone(&self.clipboard);
+            app.commands.register::<TargetsArgs, _>(
+                ID,
+                Topic::Files,
+                "clipboard_cut",
+                words!(
+                    ops_basic_cut = "Cut",
+                    note = "A command's title, in the list of actions: the files are moved where they are pasted."
+                ),
+                words!(
+                    ops_basic_cut_description = "Remember the selection, or the entries given, for a later paste (move)",
+                    note = "Read by agents and in F1's list of actions."
+                ),
+                move |a, app| {
+                    let from = taken_from(app, &a);
+                    let (entries, places) = take_selection(app, a.pane, a.entries)?;
+                    publish(app, &entries, true);
+                    let outcome = handed(&entries, true);
+                    *cb.lock() = Clipboard {
+                        entries,
+                        cut_at: Some(std::time::SystemTime::now()),
+                        from,
+                        places,
+                        pasted: None,
+                    };
+                    Ok(outcome)
+                },
+            )
+            .in_dialogs();
+        }
         app.commands
             .register::<TargetsArgs, _>(
                 ID, Topic::Files,
@@ -892,7 +993,7 @@ impl Plugin for OpsBasicPlugin {
             declared.plans();
         }
         let cb = Arc::clone(&self.clipboard);
-        app.commands
+        let declared = app.commands
             .register::<PasteArgs, _>(
                 ID, Topic::Files,
                 "clipboard_paste",
@@ -901,13 +1002,18 @@ impl Plugin for OpsBasicPlugin {
                     note = "A command's title, in the list of actions: what was cut or copied is put in the folder shown."
                 ),
                 words!(
-                    ops_basic_paste_description = "Copy or move the clipboard into the current directory (plan): Skwir's, or the files given as `clipboard`",
-                    note = "Read by agents and in F1's list of actions. clipboard is an argument's name, as typed."
+                    ops_basic_paste_description = "Copy or move the clipboard into the current directory (plan): Skwir's, or the files given as `clipboard`; `move` moves what was copied (a Mac's Move Item Here, where files have no Cut)",
+                    note = "Read by agents and in F1's list of actions. clipboard and move are arguments' names, as typed."
                 ),
-                move |a, app| paste(&cb, a, app),
+                move |a, app| paste(&cb, a, has_cut, app),
             )
-            .in_dialogs()
-            .plans();
+            .in_dialogs();
+        // Where files have no Cut (a Mac's), Move Item Here is an action of
+        // its own, in every list of actions and the menu bar (ADR-062, 7).
+        if !has_cut {
+            declared.forms([Form::new(serde_json::json!({ "move": true }), move_here())]);
+        }
+        declared.plans();
         let cb = Arc::clone(&self.clipboard);
         let weak = app.weak();
         app.executor.observe_plans(
@@ -919,7 +1025,8 @@ impl Plugin for OpsBasicPlugin {
             }),
         );
 
-        for (keys, command, when) in BINDINGS {
+        let cut_keys: &[(&str, &str, Option<&str>)] = if has_cut { CUT_KEYS } else { &[] };
+        for (keys, command, when) in BINDINGS.iter().chain(cut_keys) {
             app.registry.keymap.add(
                 ID,
                 KeyBinding {
@@ -940,7 +1047,19 @@ impl Plugin for OpsBasicPlugin {
                 },
             );
         }
-        for (title, command, when, order, icon) in menu() {
+        let move_keys: &[(&str, &str, &str, Option<&str>)] = if has_cut { &[] } else { MOVE_KEYS };
+        for (keys, command, args, when) in move_keys {
+            let args: serde_json::Value = serde_json::from_str(args).expect("valid arguments");
+            app.registry.keymap.add(
+                ID,
+                KeyBinding {
+                    keys: (*keys).into(),
+                    command: Invocation::with_args(*command, &args),
+                    when: when.map(str::to_owned),
+                },
+            );
+        }
+        for (title, command, when, order, icon) in menu(self.has_cut) {
             app.registry.menus.add(
                 ID,
                 MenuItem {
@@ -956,6 +1075,31 @@ impl Plugin for OpsBasicPlugin {
                     color: None,
                 },
             );
+        }
+        // Where files have no Cut (a Mac's), Move Item Here beside Paste,
+        // wherever Paste is offered: Skwir's menus show no item that
+        // Option changes, so it is an item of its own.
+        if !has_cut {
+            for when in ["empty folder|drops", "folders single"] {
+                app.registry.menus.add(
+                    ID,
+                    MenuItem {
+                        menu: "context".into(),
+                        title: move_here(),
+                        command: Invocation::with_args(
+                            "clipboard_paste",
+                            &serde_json::json!({ "move": true }),
+                        ),
+                        when: Some(when.into()),
+                        order: 131,
+                        icon: Some("paste".into()),
+                        submenu: None,
+                        checked: None,
+                        choice: None,
+                        color: None,
+                    },
+                );
+            }
         }
     }
 
@@ -993,7 +1137,153 @@ mod tests {
         assert!(app.commands.get("clipboard_paste").is_none());
     }
 
+    /// Files have a Cut where the system's file manager has one: on a Mac,
+    /// as in Finder, none (no command, key or menu item), and Move Item
+    /// Here moves what was copied, Option+Cmd+V wherever Cmd+V pastes
+    /// (ADR-062, 7). This system's choice, and both halves on every
+    /// system.
     #[test]
+    fn files_have_a_cut_where_the_system_has_one() {
+        assert_eq!(
+            OpsBasicPlugin::default().has_cut,
+            !cfg!(target_os = "macos")
+        );
+        for has_cut in [true, false] {
+            let tmp = tempfile::tempdir().unwrap();
+            let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
+            let plugin = OpsBasicPlugin {
+                has_cut,
+                ..OpsBasicPlugin::default()
+            };
+            app.plugins.add(Arc::new(plugin), &app);
+            let keys = app.registry.keymap.all();
+            let menus = app.registry.menus.all();
+            let bound = |stroke: &str, command: &str| {
+                keys.iter()
+                    .filter(|b| b.keys == stroke && &*b.command.name == command)
+                    .collect::<Vec<_>>()
+            };
+            let cut_items = menus
+                .iter()
+                .filter(|m| &*m.command.name == "clipboard_cut")
+                .count();
+            let moved = serde_json::json!({ "move": true });
+            let paste = app.commands.get("clipboard_paste").unwrap();
+            if has_cut {
+                assert!(app.commands.get("clipboard_cut").is_some());
+                assert_eq!(bound("secondary-x", "clipboard_cut").len(), 1);
+                assert_eq!(cut_items, 1);
+                assert!(bound("alt-cmd-v", "clipboard_paste").is_empty());
+                assert!(paste.forms.is_empty());
+                continue;
+            }
+            assert!(app.commands.get("clipboard_cut").is_none());
+            assert!(bound("secondary-x", "clipboard_cut").is_empty());
+            assert_eq!(cut_items, 0);
+            let pastes: Vec<Option<String>> = bound("secondary-v", "clipboard_paste")
+                .iter()
+                .map(|b| b.when.clone())
+                .collect();
+            assert!(!pastes.is_empty());
+            let movers = bound("alt-cmd-v", "clipboard_paste");
+            assert_eq!(
+                movers.iter().map(|b| b.when.clone()).collect::<Vec<_>>(),
+                pastes,
+                "moved wherever it is pasted"
+            );
+            assert!(movers.iter().all(|b| b.command.args == moved));
+            assert_eq!(paste.title_for(&moved).english(), "Move Item Here");
+            let pasted_in_menus: Vec<_> = menus
+                .iter()
+                .filter(|m| &*m.command.name == "clipboard_paste")
+                .collect();
+            let moved_in_menus: Vec<_> = pasted_in_menus
+                .iter()
+                .filter(|m| m.command.args == moved)
+                .collect();
+            assert_eq!(moved_in_menus.len(), pasted_in_menus.len() / 2);
+            assert!(
+                moved_in_menus
+                    .iter()
+                    .all(|m| m.title.english() == "Move Item Here"),
+                "beside each Paste"
+            );
+            app.plugins.set_enabled(ID, false, &app);
+            assert!(app.registry.keymap.all().is_empty());
+            assert!(app.registry.menus.all().is_empty());
+        }
+    }
+
+    /// What was copied is moved when asked (`move`, a Mac's Move Item
+    /// Here), in Skwir or from what the window read of the system's
+    /// clipboard: Skwir's own copy follows the files where they went, still
+    /// a copy.
+    #[test]
+    fn what_was_copied_is_moved_when_asked() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("src’s");
+        let dst = tmp.path().join("dst  two");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(&dst).unwrap();
+        std::fs::write(src.join("a b.txt"), b"a").unwrap();
+        std::fs::write(src.join("l’été.txt"), b"b").unwrap();
+        let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
+        app.plugins.add(Arc::new(OpsBasicPlugin::default()), &app);
+        let pane = app.workspace.read().active_id();
+        app.navigate(pane, &Location::from_path(&src)).unwrap();
+        assert!(app.pump_until_complete(pane, Duration::from_secs(5)));
+        app.dispatch(&Invocation::with_args(
+            "select",
+            &serde_json::json!({ "names": ["a b.txt"] }),
+        ))
+        .unwrap();
+        app.dispatch(&Invocation::new("clipboard_copy")).unwrap();
+        app.navigate(pane, &Location::from_path(&dst)).unwrap();
+        assert!(app.pump_until_complete(pane, Duration::from_secs(5)));
+        let moved = Invocation::with_args("clipboard_paste", &serde_json::json!({ "move": true }));
+        let Outcome::Plan(plan) = app.dispatch(&moved).unwrap() else {
+            panic!("expected a plan")
+        };
+        assert_eq!(plan.steps.len(), 1);
+        assert_eq!(plan.steps[0].kind(), "move");
+        let r = app.executor.execute_blocking(&plan, app.lifetime());
+        assert!(r.error.is_none(), "{:?}", r.error);
+        assert!(dst.join("a b.txt").exists() && !src.join("a b.txt").exists());
+        let pending = app.pending.get();
+        assert!(!pending.cut && pending.len() == 1, "still a copy");
+        let Outcome::Plan(again) = app.dispatch(&Invocation::new("clipboard_paste")).unwrap()
+        else {
+            panic!("expected a plan")
+        };
+        assert_eq!(again.steps[0].kind(), "copy");
+        assert_eq!(
+            again.steps[0].describe().subject(),
+            Some(dst.join("a b.txt").as_path()),
+            "the copy follows the file where it went"
+        );
+
+        // What another application copied, as the window read it.
+        let given = serde_json::json!({
+            "move": true,
+            "clipboard": {
+                "entries": [skwir_core::os_path::PathArg::from(src.join("l’été.txt").as_path())],
+                "cut": false
+            }
+        });
+        let Outcome::Plan(plan) = app
+            .dispatch(&Invocation::with_args("clipboard_paste", &given))
+            .unwrap()
+        else {
+            panic!("expected a plan")
+        };
+        assert_eq!(plan.steps[0].kind(), "move");
+        let r = app.executor.execute_blocking(&plan, app.lifetime());
+        assert!(r.error.is_none(), "{:?}", r.error);
+        assert!(dst.join("l’été.txt").exists() && !src.join("l’été.txt").exists());
+    }
+
+    #[test]
+    #[cfg_attr(target_os = "macos", ignore = "a Mac's files have no Cut (ADR-062, 7)")]
     fn copy_then_paste_yields_a_copy_plan_and_cut_clears() {
         let tmp = tempfile::tempdir().unwrap();
         let src = tmp.path().join("src");
@@ -1050,6 +1340,7 @@ mod tests {
     /// name. The plan is made as the system's clipboard asks it of the
     /// window (`cut_pasted`, the command on Windows alone).
     #[test]
+    #[cfg_attr(target_os = "macos", ignore = "a Mac's files have no Cut (ADR-062, 7)")]
     fn a_cut_pasted_by_copying_elsewhere_removes_the_originals_still_cut() {
         let tmp = tempfile::tempdir().unwrap();
         let src = tmp.path().join("it's here");
@@ -1201,6 +1492,7 @@ mod tests {
     /// nothing in Skwir's clipboard asks for the system's, and takes it as
     /// `clipboard`, a copy or a move as it says.
     #[test]
+    #[cfg_attr(target_os = "macos", ignore = "a Mac's files have no Cut (ADR-062, 7)")]
     fn the_clipboard_is_handed_to_the_window_and_taken_from_it() {
         let tmp = tempfile::tempdir().unwrap();
         let src = tmp.path().join("it's from");
@@ -1267,6 +1559,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(target_os = "macos", ignore = "a Mac's files have no Cut (ADR-062, 7)")]
     fn a_cut_survives_a_paste_that_fails() {
         let tmp = tempfile::tempdir().unwrap();
         let src = tmp.path().join("src");

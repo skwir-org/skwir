@@ -9,6 +9,9 @@ ops_basic_clipboard_clear_description = Empty the clipboard; files that were cut
 # An error of Paste in the trash: only files cut (moved) go there, never copies.
 ops_basic_copied_into_trash = Copied files cannot be put in the trash: cut them instead
 
+# An error of Paste in the trash, on a Mac: only files moved go there, never copies; files are moved with Move Item Here (Option-Command-V).
+ops_basic_copied_into_trash_move = Copied files cannot be put in the trash: move them there instead
+
 # What Copy Path says once the paths are on the clipboard, as text.
 ops_basic_copied_paths = { $count ->
         [1] Copied the path
@@ -87,6 +90,9 @@ ops_basic_menu_show_in_folder = Show in Folder
 # A context menu's item: moves the files to the trash, from where they can be restored.
 ops_basic_menu_trash = Move to Trash
 
+# On a Mac, as Finder says it: a menu item and an action's title (Option-Command-V) that moves what was copied into the folder shown, where Paste would copy it.
+ops_basic_move_here = Move Item Here
+
 # An error of Paste: what the pane shows (a search) takes no files. In lower case.
 ops_basic_nothing_pasted_here = nothing can be pasted here
 
@@ -99,8 +105,8 @@ ops_basic_pane_shows_nothing = the pane shows nothing
 # A command's title, in the list of actions: what was cut or copied is put in the folder shown.
 ops_basic_paste = Paste
 
-# Read by agents and in F1's list of actions. clipboard is an argument's name, as typed.
-ops_basic_paste_description = Copy or move the clipboard into the current directory (plan): Skwir's, or the files given as `clipboard`
+# Read by agents and in F1's list of actions. clipboard and move are arguments' names, as typed.
+ops_basic_paste_description = Copy or move the clipboard into the current directory (plan): Skwir's, or the files given as `clipboard`; `move` moves what was copied (a Mac's Move Item Here, where files have no Cut)
 
 # An error of Copy Path: a file's name is bytes no text spells (not UTF-8).
 ops_basic_path_not_text = The path of { $name } is not text the clipboard can hold

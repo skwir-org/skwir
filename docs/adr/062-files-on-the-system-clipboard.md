@@ -9,7 +9,8 @@ dropped (decision 9). Amended 2026-12-14: a cut of Skwir's that another
 application pastes by copying it, asking for the originals to go, is a
 move Skwir ends, but for what changed since the cut, asked by the system
 alone (decision 8); another application's cut Skwir pasted is emptied
-from the clipboard (decision 5).
+from the clipboard (decision 5); a Mac's files have no Cut, and Move Item
+Here moves what was copied, as in Finder (decision 7).
 
 ## Context
 
@@ -103,10 +104,19 @@ from the clipboard (decision 5).
    Skwir's while the window it put them there for owns the clipboard.
    macOS: Finder's items, a
    `public.file-url` each, the first with the paths as text (0100). A Mac's
-   pasteboard says no cut (Finder moves what it copied as it pastes,
-   Option held): a cut in Skwir is pasted as a move by Skwir alone, while
-   the pasteboard holds what it put there, and Finder copies it. A Mac
-   tells no change of its pasteboard, so Skwir looks at it as it comes to
+   pasteboard says no cut: Finder moves what was copied as it pastes,
+   Option held. So on a Mac files have no Cut, as in Finder (amended
+   2026-12-14, the user's call: one meaning on a Mac, whichever
+   application pastes). Copy, then Move Item Here (Option+Cmd+V, beside
+   Paste in the context menu and the menu bar, an item of its own there:
+   gpui shows no item that Option changes) moves what was copied, in
+   Skwir or in Finder alike, both ways: Finder's copy moved by Skwir
+   (`clipboard_paste` with `move`), Skwir's moved by Finder, which needs
+   nothing of Skwir. Paste (Cmd+V) copies, whoever pastes. Until then a
+   cut in Skwir was a move when Skwir pasted it and a copy when Finder
+   did. Skwir's own copy moved stays a copy, following the files where
+   they went; the pasteboard is left as it is. A Mac tells no change of
+   its pasteboard, so Skwir looks at it as it comes to
    the front, writes or reads it. A Mac reads it on the window's thread,
    where gpui reads text: AppKit does not say a pasteboard may be read
    elsewhere, and Finder writes its URLs whole. What they name is found

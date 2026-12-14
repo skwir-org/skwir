@@ -289,7 +289,8 @@ around the views is in [shell.md](shell.md).
   to the window (`Outcome::Files`), which puts them there as the system's
   file managers do (on Linux both families: GNOME's list, MATE's, the URI
   list and KDE's cut flag; Explorer's `CF_HDROP` and drop effect; Finder's
-  file URLs, which say no cut: a cut is Skwir's own), with the paths as
+  file URLs, which say no cut: a Mac's files have none, and Move Item Here
+  moves what was copied, ADR-062, 7), with the paths as
   text. Skwir's own clipboard keeps
   them by identity while they are there; once anything else is copied,
   here or in another application, the program forgets them, a window up

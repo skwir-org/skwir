@@ -827,6 +827,7 @@ fn a_tag_opens_in_a_tab_where_it_leads() {
 /// Files cut and pasted on a tag stay cut until the paste's plan applies:
 /// one refused, failed or cancelled leaves them to paste again.
 #[test]
+#[cfg_attr(target_os = "macos", ignore = "a Mac's files have no Cut (ADR-062, 7)")]
 fn files_cut_and_pasted_on_a_tag_stay_cut_until_its_plan_applies() {
     let s = setup();
     go(&s, &Location::from_path(&s.root));

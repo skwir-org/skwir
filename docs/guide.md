@@ -367,7 +367,10 @@ configuration names is run, and nothing is written to it.
   to what is selected, with `Ctrl` it toggles what it covers (what was
   selected there is deselected). The Menu key or
   `Shift+F10` opens the context menu.
-- **Copy, cut, paste:** `Ctrl+C`, `Ctrl+X`, `Ctrl+V`. What waits for a
+- **Copy, cut, paste:** `Ctrl+C`, `Ctrl+X`, `Ctrl+V`. On a Mac, as in
+  Finder, files have no Cut: `Command+C`, then `Option+Command+V` (Move
+  Item Here, also in the context menu) moves what was copied, in Skwir or
+  in Finder, either way; `Command+V` copies. What waits for a
   paste is dimmed and counted in the footer; a click on the count
   forgets it. On Linux the clipboard is the desktop's: files copied or
   cut in Skwir paste in other file managers (GNOME's, Thunar, Dolphin…)
