@@ -389,7 +389,10 @@ around the views is in [shell.md](shell.md).
   (inotify, an instance of their own, holding nothing); on Windows of each
   above the one holding it, the drive's root too, for the name of the
   folder below it on the way (a watcher of Skwir's own that reads folders'
-  names alone, `watch/above.rs`, one thread for all). A folder above that
+  names alone, `watch/above.rs`, one thread for all), by its long name or
+  its short (8.3) one, which a change's record may hold in its place (read
+  as the watch starts, `win::short_path`), as the watch of the folder
+  holding the one shown does. A folder above that
   may not be read goes unwatched; one the system stops letting be read
   (being deleted, its access taken away) is let go of at once, its handle
   closed, and the folder below asks where it is: read again, it would be

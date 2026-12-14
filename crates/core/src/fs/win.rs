@@ -693,6 +693,35 @@ fn wide(path: &Path) -> Vec<u16> {
     path.as_os_str().encode_wide().chain([0]).collect()
 }
 
+/// `path` by the short (8.3) name of each folder on its way and of its
+/// own, where its volume keeps one, else by its long one
+/// (`GetShortPathNameW`): what a change's record may name in place of a
+/// long name. `None` where nothing is there.
+pub fn short_path(path: &Path) -> Option<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+
+    let wide = wide(path);
+    let mut short = vec![0u16; wide.len()];
+    // Asked again, once, where the buffer was too short: the length needed
+    // then, its NUL included.
+    for _ in 0..2 {
+        let room = u32::try_from(short.len()).ok()?;
+        // SAFETY: `wide` is a NUL-terminated UTF-16 string, and `short` a
+        // buffer of `room` units, both outliving the call.
+        let length = unsafe { fs::GetShortPathNameW(wide.as_ptr(), short.as_mut_ptr(), room) };
+        let length = usize::try_from(length).ok()?;
+        if length == 0 {
+            return None;
+        }
+        if length < short.len() {
+            short.truncate(length);
+            return Some(PathBuf::from(std::ffi::OsString::from_wide(&short)));
+        }
+        short.resize(length, 0);
+    }
+    None
+}
+
 /// The name its folder stores for what `path`'s last name finds, as its
 /// listing says it (`FindFirstFileW`): its case as written, its long name
 /// where `path` names it by its short one. `None` where nothing is there.

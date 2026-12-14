@@ -942,7 +942,8 @@ mod imp {
 
     /// Watch each folder above the one holding `dir`, the drive's root
     /// too, for the name of the folder below it on the way going (renamed,
-    /// moved elsewhere, removed), told as `dir` moved (`super::watch_above`);
+    /// moved elsewhere, removed; by its long name or its short one,
+    /// `holding::Named`), told as `dir` moved (`super::watch_above`);
     /// as that one's, what the watch lost, and its folder read no more
     /// (where `dir` is is asked). One that cannot be watched (not readable)
     /// is left out, those above it still watched.
@@ -953,18 +954,16 @@ mod imp {
         cancel: &CancelToken,
         deliver: &Deliver,
     ) -> WatchHandle {
+        let names = super::holding::on_the_way(dir);
         let watches: Vec<WatchHandle> = dir
             .ancestors()
-            .skip(1)
-            .zip(dir.ancestors().skip(2))
-            .filter_map(|(below, folder)| {
-                let name = below.file_name()?.to_os_string();
+            .skip(2)
+            .zip(names.into_iter().skip(1))
+            .filter_map(|(folder, name)| {
+                let name = name?;
                 let deliver = Arc::clone(deliver);
                 let told: Deliver = Arc::new(move |c: Changes| {
-                    let going = c
-                        .names
-                        .iter()
-                        .any(|told| crate::os_path::same_name_any_case(told, &name));
+                    let going = c.names.iter().any(|told| name.is(told));
                     if going || c.rescan || c.deleted || c.moved {
                         deliver(Changes {
                             moved: true,
@@ -998,7 +997,7 @@ mod imp {
         let renames = renames_wait(dir);
         let (raw_tx, raw_rx) = unbounded::<notify::Result<notify::Event>>();
         #[cfg(windows)]
-        let folder = dir.to_path_buf();
+        let folder = super::holding::Watched::of(dir);
         let mut watcher = notify::recommended_watcher(move |res| {
             #[cfg(windows)]
             let Some(res) = super::holding::told(res, &folder) else {
@@ -1449,10 +1448,13 @@ mod imp {
 /// watched is followed as before: its move is seen at its next listing.
 /// Its name is compared in any case, as NTFS compares names: the folder
 /// holding it tells it as the volume spells it, which may not be as it was
-/// reached (typed `…\downloads`).
+/// reached (typed `…\downloads`); and by its short (8.3) name too, which a
+/// change's record may hold in place of its long one
+/// (`FILE_NOTIFY_INFORMATION`).
 #[cfg(any(windows, test))]
 mod holding {
-    use std::path::Path;
+    use std::ffi::{OsStr, OsString};
+    use std::path::{Path, PathBuf};
 
     use notify::EventKind;
     use notify::event::ModifyKind;
@@ -1475,15 +1477,79 @@ mod holding {
         }
     }
 
-    /// What `res`, told by the watcher of the folder `dir`, says of it: all
-    /// of it, from `dir`'s own watch; from the folder holding it, only
-    /// `dir`'s own name going, as `dir`'s own event, and what that watch
-    /// lost (its overflow, its errors) as `dir` maybe gone: renamed, for
-    /// its listing to ask where it is.
+    /// A folder's name as the folder holding it tells it: in any case
+    /// ([`crate::os_path::same_name_any_case`]), or by its short (8.3)
+    /// name, read as its watch starts (`win::short_path`).
+    pub(super) struct Named {
+        long: OsString,
+        short: Option<OsString>,
+    }
+
+    impl Named {
+        pub(super) fn new(long: &OsStr, short: Option<&OsStr>) -> Self {
+            let short = short.filter(|short| !crate::os_path::same_name_any_case(short, long));
+            Named {
+                long: long.to_owned(),
+                short: short.map(OsStr::to_owned),
+            }
+        }
+
+        /// Whether a record's `told` names the folder.
+        pub(super) fn is(&self, told: &OsStr) -> bool {
+            crate::os_path::same_name_any_case(told, &self.long)
+                || self
+                    .short
+                    .as_deref()
+                    .is_some_and(|short| crate::os_path::same_name_any_case(told, short))
+        }
+    }
+
+    /// The names of `dir` and of each folder on its way, as
+    /// `dir.ancestors()` gives them (`None` for a drive's root, which has
+    /// none): each with its short one, read of the whole path at once.
+    #[cfg(windows)]
+    pub(super) fn on_the_way(dir: &Path) -> Vec<Option<Named>> {
+        let short = crate::fs::win::short_path(dir)
+            .filter(|short| short.components().count() == dir.components().count());
+        let mut shorts = short.iter().flat_map(|short| short.ancestors());
+        dir.ancestors()
+            .map(|at| {
+                let short = shorts.next().and_then(Path::file_name);
+                Some(Named::new(at.file_name()?, short))
+            })
+            .collect()
+    }
+
+    /// The folder watched, and its name as the folder holding it tells it.
+    pub(super) struct Watched {
+        dir: PathBuf,
+        name: Option<Named>,
+    }
+
+    impl Watched {
+        /// `dir`, its name read as its watch starts.
+        #[cfg(windows)]
+        pub(super) fn of(dir: &Path) -> Self {
+            let short = crate::fs::win::short_path(dir);
+            Watched {
+                dir: dir.to_path_buf(),
+                name: dir
+                    .file_name()
+                    .map(|long| Named::new(long, short.as_deref().and_then(Path::file_name))),
+            }
+        }
+    }
+
+    /// What `res`, told by the watcher of the folder `folder`, says of it:
+    /// all of it, from its own watch; from the folder holding it, only its
+    /// own name going, as its own event, and what that watch lost (its
+    /// overflow, its errors) as it maybe gone: renamed, for its listing to
+    /// ask where it is.
     pub(super) fn told(
         res: notify::Result<notify::Event>,
-        dir: &Path,
+        folder: &Watched,
     ) -> Option<notify::Result<notify::Event>> {
+        let dir = folder.dir.as_path();
         let holding = match &res {
             Ok(ev) => ev.user_data(),
             Err(e) => e.user_data(),
@@ -1496,7 +1562,7 @@ mod holding {
             Ok(ev) if ev.need_rescan() => going(EventKind::Modify(ModifyKind::Name(
                 notify::event::RenameMode::Any,
             ))),
-            Ok(ev) if tells_going(&ev, dir) => going(ev.kind),
+            Ok(ev) if tells_going(&ev, folder) => going(ev.kind),
             Ok(_) => None,
             Err(_) => going(EventKind::Modify(ModifyKind::Name(
                 notify::event::RenameMode::Any,
@@ -1504,22 +1570,18 @@ mod holding {
         }
     }
 
-    /// Whether `ev`, told by the folder holding `dir`, says `dir` renamed,
-    /// moved elsewhere or removed: its name in any case
-    /// ([`crate::os_path::same_name_any_case`]).
+    /// Whether `ev`, told by the folder holding `folder`, says it renamed,
+    /// moved elsewhere or removed: by its name ([`Named::is`]).
     /// Its rename in case alone is told by both names.
-    fn tells_going(ev: &notify::Event, dir: &Path) -> bool {
-        let (Some(holding), Some(name)) = (dir.parent(), dir.file_name()) else {
+    fn tells_going(ev: &notify::Event, folder: &Watched) -> bool {
+        let (Some(holding), Some(name)) = (folder.dir.parent(), folder.name.as_ref()) else {
             return false;
         };
         matches!(
             ev.kind,
             EventKind::Modify(ModifyKind::Name(_)) | EventKind::Remove(_)
         ) && ev.paths.iter().any(|path| {
-            path.parent() == Some(holding)
-                && path
-                    .file_name()
-                    .is_some_and(|told| crate::os_path::same_name_any_case(told, name))
+            path.parent() == Some(holding) && path.file_name().is_some_and(|told| name.is(told))
         })
     }
 
@@ -1538,12 +1600,18 @@ mod holding {
         fn the_folder_holding_tells_only_its_folder_going() {
             let holding = Path::new("C:\\Users\\someone");
             let dir = holding.join("downloads, été");
+            let short = OsStr::new("DOWNLO~1");
+            let watched = |dir: &Path| Watched {
+                dir: dir.to_path_buf(),
+                name: dir.file_name().map(|long| Named::new(long, Some(short))),
+            };
+            let folder = watched(&dir);
             let from_holding = |kind: EventKind, path: &Path| {
                 told(
                     Ok(notify::Event::new(kind)
                         .add_path(path.to_path_buf())
                         .set_user_data(HOLDING)),
-                    &dir,
+                    &folder,
                 )
                 .map(Result::unwrap)
             };
@@ -1556,6 +1624,8 @@ mod holding {
             };
             assert!(going(renamed, "downloads, été"));
             assert!(going(removed, "Downloads, ÉTÉ"), "its name in another case");
+            assert!(going(renamed, "downlo~1"), "its short name");
+            assert!(from_holding(removed, &holding.join("DOWNLO~2")).is_none());
             assert!(going(
                 EventKind::Modify(ModifyKind::Name(RenameMode::To)),
                 "DOWNLOADS, été"
@@ -1573,11 +1643,11 @@ mod holding {
             let gone = notify::Event::new(removed)
                 .add_path(twin.clone())
                 .set_user_data(HOLDING);
-            assert!(told(Ok(gone), &twin.join("downloads, été")).is_none());
+            assert!(told(Ok(gone), &watched(&twin.join("downloads, été"))).is_none());
             // What it lost may have been the folder's rename: told as
             // the folder maybe gone, never as what it holds changing.
             let lost = |res| {
-                told(res, &dir).map(Result::unwrap).is_some_and(|ev| {
+                told(res, &folder).map(Result::unwrap).is_some_and(|ev| {
                     matches!(ev.kind, EventKind::Modify(ModifyKind::Name(_)))
                         && ev.paths == [dir.clone()]
                         && !ev.need_rescan()
@@ -1591,11 +1661,11 @@ mod holding {
             assert!(lost(Err(failed)), "its errors");
 
             let own = notify::Event::new(EventKind::Other).set_flag(Flag::Rescan);
-            assert!(told(Ok(own), &dir).is_some_and(|ev| ev.unwrap().need_rescan()));
+            assert!(told(Ok(own), &folder).is_some_and(|ev| ev.unwrap().need_rescan()));
             let own =
                 notify::Event::new(EventKind::Modify(ModifyKind::Any)).add_path(dir.join("a"));
-            assert!(told(Ok(own), &dir).is_some());
-            assert!(told(Err(notify::Error::generic("own")), &dir).is_some_and(|e| e.is_err()));
+            assert!(told(Ok(own), &folder).is_some());
+            assert!(told(Err(notify::Error::generic("own")), &folder).is_some_and(|e| e.is_err()));
         }
     }
 }
@@ -1722,6 +1792,29 @@ mod above_tests {
         assert!(!told_moved(&rx, Duration::from_millis(500)), "let go of");
         watch_again_on(&volume);
         assert!(told_moved(&rx, Duration::from_secs(5)), "watched again");
+    }
+
+    /// Each folder on the way is known by its short name too, where its
+    /// volume keeps one (Wine makes one up for a long name): what a
+    /// change's record may hold in place of its long one.
+    #[test]
+    fn a_folder_on_the_way_is_known_by_its_short_name() {
+        let root = tempfile::tempdir().unwrap();
+        let shown = root.path().join("it's a long name, été").join("shown");
+        std::fs::create_dir_all(&shown).unwrap();
+        let short = crate::fs::win::short_path(&shown).expect("its short path");
+        assert_eq!(short.components().count(), shown.components().count());
+        let names = holding::on_the_way(&shown);
+        assert_eq!(names.len(), shown.ancestors().count());
+        for ((long, short), name) in shown.ancestors().zip(short.ancestors()).zip(&names) {
+            let (Some(long), Some(short)) = (long.file_name(), short.file_name()) else {
+                assert!(name.is_none(), "a root has no name");
+                continue;
+            };
+            let name = name.as_ref().expect("named");
+            assert!(name.is(long) && name.is(short), "{long:?} as {short:?}");
+        }
+        assert!(!names[1].as_ref().unwrap().is(std::ffi::OsStr::new("shown")));
     }
 }
 
