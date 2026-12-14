@@ -7062,7 +7062,7 @@ mod builtin {
                     .into_iter()
                     .map(|(at, remote)| {
                         remote
-                            .filter(|remote| !remote.by_kernel() && remote.point != at)
+                            .filter(|remote| remote.keeps_no_trash_at(&at))
                             .map(|remote| (at, remote))
                     })
                     .collect();
@@ -7981,6 +7981,15 @@ mod tests {
         assert_eq!(far.steps[0].kind(), "delete");
         let top = trash(&up, &up.join("mount"));
         assert_eq!(top.steps[0].kind(), "trash", "the mount point itself");
+        // Its check refuses it as a mount point, by the rule its plan
+        // asked, never as a name a remote holds.
+        match &top.diff(&app.companions).steps[0].1 {
+            crate::op::StepStatus::Conflict { reason } => {
+                let said = reason.english();
+                assert!(said.contains("eject it"), "{said}");
+            }
+            other => panic!("expected a conflict, got {other:?}"),
+        }
         let link = trash(&root, &tablet);
         assert_eq!(link.steps[0].kind(), "trash", "the link is this machine's");
         // An entry of a folder the pane keeps open beside the one it shows

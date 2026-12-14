@@ -1058,8 +1058,10 @@ The trash plugin reads ([locations.md](locations.md)); the core acts.
   (`fs::reach::holding_name`, Linux): its file is this machine's, put in
   the trash; elsewhere it is the remote's, deleted, asked. The plan and
   its `Trash` steps' checks ask one rule (`Met::holding_name`,
-  `StepContext::keeps_no_trash_for`), so a plan never makes a step its
-  own check refuses. What a server keeps in a trash of its
+  `Remote::keeps_no_trash_at`, `StepContext::keeps_no_trash_for`), so a
+  check refuses no step its plan made for being on a remote; the mount
+  point itself, no name its remote holds, stays a `Trash` step, which
+  its check refuses as a mount point (eject it). What a server keeps in a trash of its
   own (a cloud's, ADR-086) is worked out so by the plan's maker, Move to
   Trash and Delete Permanently alike (`App::kept_in`, `Plan::kept_in`),
   and said from the plan by its question and its toast, never from a

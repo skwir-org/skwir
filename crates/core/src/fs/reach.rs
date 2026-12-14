@@ -56,6 +56,17 @@ impl Remote {
         !self.fstype.starts_with("fuse")
     }
 
+    /// Whether the name at `at` (as the mount table names its folder,
+    /// `Met::listed_entry`), which this remote holds, keeps no trash Skwir
+    /// may put it in: a program's mount keeps none, the kernel's a
+    /// `.Trash-<uid>` of its own. Its own mount point is no name it holds
+    /// but where it is mounted: a `Trash` step there is refused as a mount
+    /// point (eject it), never deleted. The one rule Move to Trash's plan
+    /// and its steps' checks ask.
+    pub fn keeps_no_trash_at(&self, at: &Path) -> bool {
+        !self.by_kernel() && self.point != at
+    }
+
     /// The lane its work runs in.
     pub fn lane(&self) -> Lane {
         Lane::keyed(key_of(&self.point))
