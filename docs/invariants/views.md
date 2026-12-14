@@ -351,8 +351,12 @@ around the views is in [shell.md](shell.md).
   (`path_provider::in_a_trash`: freedesktop's, a Mac's, Windows'), a
   folder read by its path looked for in its volume's (Windows keeps no
   Recycle Bin there). Moved within a trash, or out of it, it moved.
-  Whether the folder shown is followed when a folder above it moves is
-  each system's: a Mac's watch of its
+  A folder above it moved, renamed or put in the trash by a plan of
+  Skwir's moves it too, on every system and volume: the plan tells each
+  folder listed at or below what it moved (`path_provider::told_moved`),
+  and one read by its path is found where the plan says, by its identity.
+  Whether the folder shown is followed when another program moves a
+  folder above it is each system's: a Mac's watch of its
   root tells a folder above it renamed too (`FSEvents`' root watch), so
   its listing follows a folder it holds, by its handle; one read by its
   path (on a volume the user may let go of, below) is looked for in the

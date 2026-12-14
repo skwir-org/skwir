@@ -1329,6 +1329,46 @@ fn a_folder_shown_put_in_a_trash_is_said_moved_to_the_trash() {
     });
 }
 
+/// A folder above the shown one moved by a plan of Skwir's moves the shown
+/// folder with it: shown where it went, on every system, the plan telling
+/// it whatever a watch tells.
+#[test]
+fn a_folder_shown_moves_with_a_folder_above_it_moved_by_skwir() {
+    use skwir_core::op::{EntryRef, Move, Plan};
+    let tmp = home_tempdir();
+    let above = tmp.path().join("it's above, été");
+    let dir = above.join("shown");
+    let into = tmp.path().join("over there");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::create_dir(&into).unwrap();
+    std::fs::write(dir.join("f"), b"1").unwrap();
+    let app = app(tmp.path());
+    let pane = active(&app);
+    navigate(&app, &dir);
+
+    let mut plan = Plan::new(skwir_core::words::Words::as_written("move"));
+    plan.push(Move {
+        entry: EntryRef::from_path(above.clone()).unwrap(),
+        dest_dir: into.clone(),
+        new_name: None,
+    });
+    let done = app.executor.execute_blocking(&plan, app.lifetime());
+    assert!(
+        done.error.is_none() && done.applied == 1,
+        "{:?}",
+        done.error
+    );
+    if skwir_core::system::under_wine("a held folder's path once a folder above it is renamed") {
+        return;
+    }
+    let now = into.join("it's above, été").join("shown");
+    wait_pane(&app, pane, |p| {
+        p.location() == Some(&Location::from_path(&now))
+    });
+    std::fs::write(now.join("new"), b"2").unwrap();
+    wait(&app, pane, |l| l.find_by_name("new".as_ref()).is_some());
+}
+
 /// Wait until `done` holds of the pane, pumping it.
 fn wait_pane(
     app: &skwir_core::App,

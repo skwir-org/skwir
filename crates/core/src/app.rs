@@ -737,6 +737,10 @@ impl App {
             roots_seen: parking_lot::Mutex::new(None),
         });
         app.register_provider("core", Arc::new(PathProvider));
+        // A folder listed follows what Skwir's own plans move, it or a
+        // folder above it, where no watch tells.
+        app.executor
+            .observe("core", Arc::new(crate::fs::told_moved));
         app.register_provider(
             "core",
             Arc::new(crate::roots::Provider::new(

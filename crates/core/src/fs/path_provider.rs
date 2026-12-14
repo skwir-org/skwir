@@ -121,6 +121,79 @@ struct Shared {
     /// names' lock, which every event it sends is sent under
     /// ([`Shared::send`]): nothing it sends reaches its listing once lost.
     lost: std::sync::atomic::AtomicU8,
+    /// Where a plan of Skwir's said it went, or that it was put in the
+    /// trash, it or a folder above it ([`told_moved`]): asked first where
+    /// it is next, by its identity.
+    plan_said: Mutex<Option<PlanSaid>>,
+}
+
+/// What a plan of Skwir's said of a folder listed, or of a folder above it
+/// ([`told_moved`]).
+enum PlanSaid {
+    /// Moved or renamed: where it is now, if it is still the folder.
+    At(PathBuf),
+    /// Put in the trash.
+    Trashed,
+}
+
+/// The folders listed now, each told what a plan of Skwir's did to it or
+/// to a folder above it ([`told_moved`]); let go of as each is.
+static LISTED_NOW: Mutex<Vec<std::sync::Weak<Shared>>> = Mutex::new(Vec::new());
+
+/// Tell each folder listed at or below what a plan of Skwir's moved,
+/// renamed, swapped or put in the trash (an observer of the executor's,
+/// `App::new`): a plan knows where a folder it moved went, which no watch
+/// tells on every volume (a folder read by its path, held by nothing,
+/// whose folders above nothing follows; a server's), and the shown folder
+/// moves with a folder above it. Each folder so told is asked where it is,
+/// as when its watch tells it moved ([`Shared::follow_self`]), what the
+/// plan said taken only where it names the folder still (its identity).
+/// Linear in the changes and the folders listed: each looks up the
+/// folders above it in a map of what moved.
+pub(crate) fn told_moved(changes: &[crate::op::Change]) {
+    use crate::op::Change;
+    let mut moved: hashing::Map<&Path, Option<&Path>> = hashing::Map::default();
+    for change in changes {
+        match change {
+            Change::Rename { from, to } | Change::Move { from, to } => {
+                moved.insert(from, Some(to));
+            }
+            Change::Swap { a, b } => {
+                moved.insert(a, Some(b));
+                moved.insert(b, Some(a));
+            }
+            Change::Trash { path } => {
+                moved.insert(path, None);
+            }
+            _ => {}
+        }
+    }
+    if moved.is_empty() {
+        return;
+    }
+    let listed: Vec<Arc<Shared>> = LISTED_NOW
+        .lock()
+        .iter()
+        .filter_map(std::sync::Weak::upgrade)
+        .collect();
+    for shared in listed {
+        let dir = shared.dir();
+        let Some((from, to)) = dir.ancestors().find_map(|at| moved.get_key_value(at)) else {
+            continue;
+        };
+        let said = match to {
+            Some(to) => PlanSaid::At(match dir.strip_prefix(from) {
+                Ok(below) if !below.as_os_str().is_empty() => to.join(below),
+                _ => to.to_path_buf(),
+            }),
+            None => PlanSaid::Trashed,
+        };
+        *shared.plan_said.lock() = Some(said);
+        shared.changed(watch::Changes {
+            moved: true,
+            ..watch::Changes::default()
+        });
+    }
 }
 
 /// How a folder listed is held (ADR-149, amended).
@@ -807,7 +880,13 @@ fn open_folder(
         #[cfg(test)]
         hydration_at: Mutex::new(None),
         lost: std::sync::atomic::AtomicU8::new(LISTED),
+        plan_said: Mutex::new(None),
     });
+    {
+        let mut listed = LISTED_NOW.lock();
+        listed.retain(|shared| shared.strong_count() > 0);
+        listed.push(Arc::downgrade(&shared));
+    }
     // Watched before it is listed, so nothing changed
     // meanwhile is missed.
     shared.watch(dir);
@@ -1795,16 +1874,22 @@ impl Shared {
     /// which is no place the folder went, and which [`Shared::names_it`]
     /// refuses too); one read by its path, in its folder by its identity
     /// ([`Shared::renamed_to`]), or not there in its volume's trash
-    /// ([`Shared::trashed_on_its_volume`]), the folder's lock let go of
-    /// first: that reads the folder above it, on a remote's server maybe,
-    /// and what lets go of a volume (`hold_nothing`, on the window's
-    /// thread) waits for it.
+    /// ([`Shared::trashed_on_its_volume`]), where a plan of Skwir's said it
+    /// went first ([`told_moved`]), the folder's lock let go of first: that
+    /// reads the folder above it, on a remote's server maybe, and what lets
+    /// go of a volume (`hold_nothing`, on the window's thread) waits for it.
     fn found(&self) -> Found {
+        let said = self.plan_said.lock().take();
         let held = match &*self.folder.read() {
             Folder::Held(held) => Some(Arc::clone(held)),
             Folder::ByPath => None,
         };
         let Some(held) = held else {
+            match said {
+                Some(PlanSaid::At(now)) if self.names_still(&now) => return Found::At(now),
+                Some(PlanSaid::Trashed) if !self.names_still(&self.dir()) => return Found::Trashed,
+                _ => {}
+            }
             return match self.renamed_to() {
                 Some(now) => Found::At(now),
                 None if self.trashed_on_its_volume() => Found::Trashed,
@@ -2696,6 +2781,49 @@ mod tests {
             assert!(in_a_trash(&home.join(".Trash").join("x")));
             assert!(!in_a_trash(&home.join(".Trash")));
         }
+    }
+
+    /// A folder read by its path (a remote's, as pretended), held by
+    /// nothing, whose folder above a plan of Skwir's moves elsewhere on its
+    /// volume is shown where it went: the plan tells it, as no watch can.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_folder_read_by_its_path_follows_a_folder_above_moved_by_a_plan() {
+        let tmp = tempfile::tempdir().unwrap();
+        let volume = tmp.path().join("a server");
+        let above = volume.join("it's above, été");
+        let shown = above.join("shown");
+        let elsewhere = volume.join("elsewhere");
+        std::fs::create_dir_all(&shown).unwrap();
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        crate::fs::reach::pretend_remote(&volume);
+        let app = crate::App::new(crate::app::AppConfig::ephemeral(tmp.path())).unwrap();
+        let open = opened_here(&app, &shown, Needs::Nothing);
+        events_until(&open.rx, |e| matches!(e, ListingEvent::Complete));
+        let shared = open.shared.lock().clone().expect("listed");
+        assert!(matches!(*shared.folder.read(), Folder::ByPath));
+
+        let mut plan = crate::op::Plan::new(crate::words::Words::as_written("move"));
+        plan.push(crate::op::Move {
+            entry: crate::op::EntryRef::from_path(above.clone()).unwrap(),
+            dest_dir: elsewhere.clone(),
+            new_name: None,
+        });
+        let done = app.executor.execute_blocking(&plan, app.lifetime());
+        assert!(
+            done.error.is_none() && done.applied == 1,
+            "{:?}",
+            done.error
+        );
+        let now = elsewhere.join("it's above, été").join("shown");
+        let told = events_until(&open.rx, |e| {
+            matches!(e, ListingEvent::Moved(_) | ListingEvent::Error(_))
+        });
+        assert!(
+            matches!(told.last(), Some(ListingEvent::Moved(at)) if *at == now),
+            "{told:?}"
+        );
+        open.close();
     }
 
     /// A folder read by its path (a remote's, as pretended) put in its

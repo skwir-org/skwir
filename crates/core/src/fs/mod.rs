@@ -26,6 +26,7 @@ pub use hydrate::{
     read_paths_newest,
 };
 pub use newest::{Newest, Reading, Tickets};
+pub(crate) use path_provider::told_moved;
 pub use path_provider::{PathProvider, wait_let_go};
 pub use stat::{Statter, content_path, stat_entry, stat_path, typed_by_name, typed_path};
 pub use watch::Settled;
