@@ -35,6 +35,18 @@ ops_basic_cut = Recortar
 ops_basic_cut_description = Lembrar a seleção, ou os itens dados, para uma colagem posterior (mover)
 
 # draft
+ops_basic_cut_pasted = Concluir a movimentação dos arquivos recortados
+
+# draft
+ops_basic_cut_pasted_description = Concluir a movimentação dos arquivos recortados aqui que outro aplicativo colou copiando-os, pedindo que os originais saiam (Windows): um plano que remove de vez os dados que ainda são os arquivos recortados, exceto o que mudou desde o recorte. Pedido apenas pela área de transferência do sistema, nunca por um agente ou script
+
+# draft
+ops_basic_end_move_title = { $count ->
+        [1] concluir a movimentação de { $name }, colado em outro aplicativo
+       *[other] concluir a movimentação de { $count } itens, colados em outro aplicativo
+    }
+
+# draft
 ops_basic_menu_copy = Copiar
 
 # draft

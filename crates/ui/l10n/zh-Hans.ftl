@@ -9287,6 +9287,9 @@ toast_linked = { $count ->
 toast_move_failed = 无法将{ $name }移动到 { $folder }：{ $why }
 
 # draft
+toast_move_not_ended = 无法完成移动{ $name }：{ $why }
+
+# draft
 toast_moved = { $count ->
         [1] 已将{ $name }移动到 { $folder }
        *[other] 已将 { $count } 个项目移动到 { $folder }
@@ -9294,6 +9297,12 @@ toast_moved = { $count ->
 
 # draft
 toast_moved_in = { $done }（{ $size }，用时 { $took }）
+
+# draft
+toast_moved_where_pasted = { $count ->
+        [1] 已将{ $name }移到粘贴的位置
+       *[other] 已将 { $count } 个项目移到粘贴的位置
+    }
 
 # draft
 toast_nothing_to_do = { $title }：无需执行任何操作

@@ -923,6 +923,9 @@ app_up_description = Aller au dossier qui contient celui affiché, ou à l’emp
 clash_taken = { $name } est déjà là
 
 # draft
+command_from_elsewhere = `{ $command }` n’est demandée à Skwir que par le système : aucun agent ni script ne l’exécute
+
+# draft
 command_invalid_args = arguments non valides pour `{ $command }` : { $reason }
 
 # draft
@@ -1309,6 +1312,12 @@ exec_undo_held_waiting = { $title } ne peut pas être annulé seul : { $other }
 exec_undone_already = { $title } est déjà annulé
 
 # draft
+folders_left_in_use = { $count ->
+        [1] { $names } est resté là où une version antérieure de Skwir le gardait : il est en cours d’utilisation. Skwir le déplace à son prochain démarrage.
+       *[other] { $names } sont restés là où une version antérieure de Skwir les gardait : ils sont en cours d’utilisation. Skwir les déplace à son prochain démarrage.
+    }
+
+# draft
 folders_not_private = { $path } n’appartient pas qu’à vous
 
 # draft
@@ -1322,6 +1331,9 @@ form_whole_number = { $field } est un nombre entier de { $min } à { $max }
 
 # draft
 fs_folder_gone = Ce dossier a été supprimé ou n’est plus disponible.
+
+# draft
+fs_folder_trashed = Ce dossier a été mis à la corbeille.
 
 # draft
 fs_not_a_path = pas un chemin : { $location }
@@ -1810,6 +1822,15 @@ op_copy_went_missing = la copie { $name } a disparu aussitôt créée
 
 # draft
 op_device_not_copied = { $name } est un périphérique, qui ne peut pas être copié
+
+# draft
+op_end_move_changed = { $name } a changé après avoir été coupé : il reste où il est
+
+# draft
+op_end_move_left = { $count ->
+        [one] Un élément de { $name } a changé après avoir été coupé : il y reste
+       *[other] { $count } éléments de { $name } ont changé après avoir été coupés : ils y restent
+    }
 
 # draft
 op_entry_gone = { $name } n’est plus là

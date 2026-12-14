@@ -35,3 +35,15 @@ ops_basic_paste_description = Copiar ou mover a área de transferência para o d
 
 # draft
 ops_basic_plugin_description = Atalhos predefinidos, menu de contexto e área de transferência
+
+# draft
+ops_basic_cut_pasted = Concluir a movimentação dos ficheiros cortados
+
+# draft
+ops_basic_cut_pasted_description = Concluir a movimentação dos ficheiros cortados aqui que outra aplicação colou copiando-os, pedindo que os originais saiam (Windows): um plano que remove de vez os dados que ainda são os ficheiros cortados, exceto o que mudou desde o corte. Pedido apenas pela área de transferência do sistema, nunca por um agente ou script
+
+# draft
+ops_basic_end_move_title = { $count ->
+        [1] concluir a movimentação de { $name }, colado noutra aplicação
+       *[other] concluir a movimentação de { $count } itens, colados noutra aplicação
+    }

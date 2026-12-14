@@ -916,6 +916,9 @@ app_up_description = Ir para a pasta que contém a mostrada, ou para o local ant
 clash_taken = { $name } já está lá
 
 # draft
+command_from_elsewhere = `{ $command }` só é pedido ao Skwir pelo sistema: nenhum agente ou script o executa
+
+# draft
 command_invalid_args = argumentos inválidos para `{ $command }`: { $reason }
 
 # draft
@@ -1300,6 +1303,12 @@ exec_undo_held_waiting = { $title } não pode ser desfeita sozinha: { $other }, 
 exec_undone_already = { $title } já está desfeita
 
 # draft
+folders_left_in_use = { $count ->
+        [1] { $names } ficou onde um Skwir anterior o guardava: está em uso. O Skwir o move na próxima vez que iniciar.
+       *[other] { $names } ficaram onde um Skwir anterior os guardava: estão em uso. O Skwir os move na próxima vez que iniciar.
+    }
+
+# draft
 folders_not_private = { $path } não é só do usuário
 
 # draft
@@ -1313,6 +1322,9 @@ form_whole_number = { $field } é um número inteiro de { $min } a { $max }
 
 # draft
 fs_folder_gone = Esta pasta foi excluída ou não está mais disponível.
+
+# draft
+fs_folder_trashed = Esta pasta foi movida para a Lixeira.
 
 # draft
 fs_not_a_path = não é um caminho: { $location }
@@ -1796,6 +1808,15 @@ op_copy_went_missing = a cópia { $name } sumiu assim que foi feita
 
 # draft
 op_device_not_copied = { $name } é um dispositivo, que não pode ser copiado
+
+# draft
+op_end_move_changed = { $name } mudou depois de ser recortado: fica onde está
+
+# draft
+op_end_move_left = { $count ->
+        [one] Um item em { $name } mudou depois de ser recortado: fica lá
+       *[other] { $count } itens em { $name } mudaram depois de serem recortados: ficam lá
+    }
 
 # draft
 op_entry_gone = { $name } não está mais lá

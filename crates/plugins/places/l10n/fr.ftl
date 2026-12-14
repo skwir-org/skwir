@@ -208,6 +208,9 @@ places_unbookmark_this_folder = Retirer des signets
 places_unbookmarked = { $name } retiré des signets
 
 # draft
+places_unbookmarked_finder_keeps = { $name } retiré des signets de Skwir ; la barre latérale du Finder le garde
+
+# draft
 places_under_way_title = { $title }
 
 # draft

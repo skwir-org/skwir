@@ -34,6 +34,18 @@ ops_basic_cut = 剪切
 ops_basic_cut_description = 记住所选项目或给定的项目，以便稍后粘贴（移动）
 
 # draft
+ops_basic_cut_pasted = 完成移动已剪切的文件
+
+# draft
+ops_basic_cut_pasted_description = 完成在此剪切、由另一个应用程序以复制方式粘贴并要求移除原件的文件的移动（Windows）：一个计划，永久删除给定的、仍是所剪切文件的项目，剪切后发生更改的除外。仅由系统剪贴板请求，绝不由代理或脚本请求
+
+# draft
+ops_basic_end_move_title = { $count ->
+        [1] 完成移动{ $name }（已在另一个应用程序中粘贴）
+       *[other] 完成移动 { $count } 个项目（已在另一个应用程序中粘贴）
+    }
+
+# draft
 ops_basic_menu_copy = 复制
 
 # draft

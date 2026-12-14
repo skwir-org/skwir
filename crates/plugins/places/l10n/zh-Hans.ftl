@@ -205,6 +205,9 @@ places_unbookmark_this_folder = 从书签中移除
 places_unbookmarked = 已将{ $name }从书签中移除
 
 # draft
+places_unbookmarked_finder_keeps = 已将{ $name }从 Skwir 的书签中移除；访达的边栏仍保留它
+
+# draft
 places_under_way_title = { $title }
 
 # draft

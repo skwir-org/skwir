@@ -9724,6 +9724,9 @@ toast_linked = { $count ->
 toast_move_failed = Não foi possível mover { $name } para { $folder }: { $why }
 
 # draft
+toast_move_not_ended = Não foi possível concluir a movimentação de { $name }: { $why }
+
+# draft
 toast_moved = { $count ->
         [1] Movido { $name } para { $folder }
        *[other] Movidos { $count } itens para { $folder }
@@ -9731,6 +9734,12 @@ toast_moved = { $count ->
 
 # draft
 toast_moved_in = { $done } ({ $size } em { $took })
+
+# draft
+toast_moved_where_pasted = { $count ->
+        [1] { $name } foi movido para onde foi colado
+       *[other] { $count } itens foram movidos para onde foram colados
+    }
 
 # draft
 toast_nothing_to_do = { $title }: nada a fazer

@@ -35,6 +35,18 @@ ops_basic_cut = Couper
 ops_basic_cut_description = Retenir la sélection, ou les éléments donnés, pour un collage ultérieur (déplacement)
 
 # draft
+ops_basic_cut_pasted = Terminer le déplacement des fichiers coupés
+
+# draft
+ops_basic_cut_pasted_description = Terminer le déplacement des fichiers coupés ici qu’une autre application a collés en les copiant, en demandant que les originaux partent (Windows) : un plan qui supprime définitivement ceux donnés qui sont encore les fichiers coupés, sauf ce qui a changé depuis la coupe. Demandé par le presse-papiers du système seul, jamais par un agent ou un script
+
+# draft
+ops_basic_end_move_title = { $count ->
+        [1] terminer le déplacement de { $name }, collé dans une autre application
+       *[other] terminer le déplacement de { $count } éléments, collés dans une autre application
+    }
+
+# draft
 ops_basic_menu_copy = Copier
 
 # draft

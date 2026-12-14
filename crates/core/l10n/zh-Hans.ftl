@@ -916,6 +916,9 @@ app_up_description = 转到包含所示文件夹的文件夹，或其路径栏�
 clash_taken = { $name }已在该处
 
 # draft
+command_from_elsewhere = `{ $command }` 只由系统向 Skwir 请求：任何代理或脚本都不能运行它
+
+# draft
 command_invalid_args = `{ $command }` 的参数无效：{ $reason }
 
 # draft
@@ -1294,6 +1297,12 @@ exec_undo_held_waiting = 无法单独撤销{ $title }：在它之后请求、正
 exec_undone_already = { $title }已撤销
 
 # draft
+folders_left_in_use = { $count ->
+        [1] { $names } 仍留在早期版本的 Skwir 存放它的位置：它正在使用中。Skwir 会在下次启动时移动它。
+       *[other] { $names } 仍留在早期版本的 Skwir 存放它们的位置：它们正在使用中。Skwir 会在下次启动时移动它们。
+    }
+
+# draft
 folders_not_private = { $path } 并非仅归该用户所有
 
 # draft
@@ -1307,6 +1316,9 @@ form_whole_number = { $field }须为 { $min } 到 { $max } 之间的整数
 
 # draft
 fs_folder_gone = 此文件夹已被删除或不再可用。
+
+# draft
+fs_folder_trashed = 此文件夹已移到回收站。
 
 # draft
 fs_not_a_path = 不是路径：{ $location }
@@ -1766,6 +1778,14 @@ op_copy_went_missing = 副本{ $name }在创建时就消失了
 
 # draft
 op_device_not_copied = { $name }是设备，无法复制
+
+# draft
+op_end_move_changed = { $name }在剪切后发生了更改：它保留在原处
+
+# draft
+op_end_move_left = { $count ->
+       *[other] { $name }中有 { $count } 个项目在剪切后发生了更改：它们保留在原处
+    }
 
 # draft
 op_entry_gone = { $name }已不存在

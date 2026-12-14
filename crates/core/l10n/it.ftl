@@ -916,6 +916,9 @@ app_up_description = Vai alla cartella che contiene quella mostrata, o alla posi
 clash_taken = { $name } c’è già
 
 # draft
+command_from_elsewhere = `{ $command }` viene chiesto a Skwir solo dal sistema: nessun agente né script lo esegue
+
+# draft
 command_invalid_args = argomenti non validi per `{ $command }`: { $reason }
 
 # draft
@@ -1300,6 +1303,12 @@ exec_undo_held_waiting = { $title } non può essere annullato da solo: { $other 
 exec_undone_already = { $title } è già annullato
 
 # draft
+folders_left_in_use = { $count ->
+        [1] { $names } è rimasto dove lo teneva una versione precedente di Skwir: è in uso. Skwir lo sposta al prossimo avvio.
+       *[other] { $names } sono rimasti dove li teneva una versione precedente di Skwir: sono in uso. Skwir li sposta al prossimo avvio.
+    }
+
+# draft
 folders_not_private = { $path } non è riservata al solo utente
 
 # draft
@@ -1313,6 +1322,9 @@ form_whole_number = { $field } è un numero intero da { $min } a { $max }
 
 # draft
 fs_folder_gone = Questa cartella è stata eliminata o non è più disponibile.
+
+# draft
+fs_folder_trashed = Questa cartella è stata spostata nel Cestino.
 
 # draft
 fs_not_a_path = non è un percorso: { $location }
@@ -1796,6 +1808,15 @@ op_copy_went_missing = la copia { $name } è scomparsa appena creata
 
 # draft
 op_device_not_copied = { $name } è un dispositivo e non può essere copiato
+
+# draft
+op_end_move_changed = { $name } è cambiato dopo essere stato tagliato: resta dov’è
+
+# draft
+op_end_move_left = { $count ->
+        [one] Un elemento in { $name } è cambiato dopo essere stato tagliato: resta lì
+       *[other] { $count } elementi in { $name } sono cambiati dopo essere stati tagliati: restano lì
+    }
 
 # draft
 op_entry_gone = { $name } non esiste più

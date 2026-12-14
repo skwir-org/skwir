@@ -210,6 +210,9 @@ places_unbookmark_this_folder = Rimuovi dai segnalibri
 places_unbookmarked = { $name } rimosso dai segnalibri
 
 # draft
+places_unbookmarked_finder_keeps = { $name } rimosso dai segnalibri di Skwir; la barra laterale del Finder lo mantiene
+
+# draft
 places_under_way_title = { $title }
 
 # draft

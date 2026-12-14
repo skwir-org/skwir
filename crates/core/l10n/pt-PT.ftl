@@ -469,6 +469,9 @@ form_one_of_choices = { $field } é uma das suas escolhas
 fs_folder_gone = Esta pasta foi eliminada ou já não está disponível.
 
 # draft
+fs_folder_trashed = Esta pasta foi movida para o Lixo.
+
+# draft
 fs_not_regular = não é um ficheiro comum
 
 # draft
@@ -1307,4 +1310,13 @@ folders_left_taken = { $count ->
 folders_left_unmoved = { $count ->
         [1] { $names } ficou onde um Skwir anterior o guardava: não foi possível movê-lo para { $to }, onde o Skwir o guarda agora. Mova-o para lá por si para continuar a usá-lo.
        *[other] { $names } ficaram onde um Skwir anterior os guardava: não foi possível movê-los para { $to }, onde o Skwir os guarda agora. Mova-os para lá por si para continuar a usá-los.
+    }
+
+# draft
+op_end_move_changed = { $name } mudou depois de ser cortado: fica onde está
+
+# draft
+op_end_move_left = { $count ->
+        [one] Um item em { $name } mudou depois de ser cortado: fica lá
+       *[other] { $count } itens em { $name } mudaram depois de serem cortados: ficam lá
     }
