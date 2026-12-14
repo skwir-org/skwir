@@ -1035,7 +1035,7 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   among the mounts by its text, never a walk of its folders. Asking can
   hold the asker (a Mac's `diskarbitrationd`, a Windows drive's driver,
   busy with a disk that fails): only a worker asks, and the sidebar draws
-  what its worker last found (`places::ask_removable`), the plain drive's
+  what its worker last found (`places::ask_drives`), the plain drive's
   icon until then. What Windows' device notices register for
   (`devices.rs`, `kind_of`) is its own drive type, not this.
 - **Write-through onto removable drives** (`op::pace`, Linux's and a

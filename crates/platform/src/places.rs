@@ -52,9 +52,12 @@ pub enum Kept {
 pub struct Mount {
     /// What it is called, said where it is shown: its folder's name as
     /// written, or Skwir's words for the volume the system runs from
-    /// ("Root") and a Windows drive ("Local Disk (C:)").
+    /// ("Root") and a Windows drive ("Local Disk (C:)", its letter alone
+    /// until [`ask_drives`] has asked it).
     pub label: Words,
     pub path: PathBuf,
+    /// Its filesystem: as the mount table says it, or on Windows as the
+    /// drive says (`NTFS`), empty until [`ask_drives`] has asked it.
     pub fstype: String,
     /// Mounted by udisks for the user (under `/run/media` or `/media`):
     /// what Eject lets go of. System volumes are not ours to detach.
@@ -64,7 +67,7 @@ pub struct Mount {
     /// mounted: sysfs on Linux (`device_removable`, as `lsblk` says
     /// HOTPLUG), read by `mounts` from memory; the disk's bus and medium
     /// on a Mac (`device_removable`) and on Windows (`is_removable` of its
-    /// root), as [`ask_removable`] last found on a worker, false until it
+    /// root), as [`ask_drives`] last found on a worker, false until it
     /// has. False from the parser alone. What draws its icon.
     pub removable: bool,
     /// The mounted device (`/dev/sdb1`), as the kernel reports it.
@@ -74,7 +77,8 @@ pub struct Mount {
     pub root: PathBuf,
     /// Its volume is locked, though its place is there: a Windows drive
     /// BitLocker keeps locked (`windows::drive_locked`), its letter given
-    /// and nothing readable. Opening it unlocks it ([`unlock_by_system`]).
+    /// and nothing readable, as [`ask_drives`] last found. Opening it
+    /// unlocks it ([`unlock_by_system`]).
     pub locked: bool,
 }
 
@@ -2579,26 +2583,29 @@ fn refused(b: &Bookmark) -> anyhow::Error {
     })
 }
 
-/// Mounted volumes the user cares about. Which are on a drive plugged in
-/// by hand (`Mount::removable`) is read from memory: sysfs on Linux, what
-/// [`ask_removable`] last found on a Mac and on Windows.
+/// Mounted volumes the user cares about, read from memory: the mount
+/// table, sysfs on Linux, and what [`ask_drives`] last found of each
+/// drive on a Mac and on Windows.
 pub fn mounts() -> Vec<Mount> {
     imp::mounts()
 }
 
-/// Ask again which drives mounted are plugged in by hand, what [`mounts`]
-/// says of them after (`Mount::removable`): on a Mac of
-/// `diskarbitrationd`, on Windows of the mount manager and the drive's
-/// storage driver (`fs::volume::is_removable`). Either can hold the
-/// caller, with no time limit: on a worker, never where the places are
-/// scanned. On Linux, where [`mounts`] reads sysfs itself, nothing.
-/// Returns the answers' version ([`removable_version`]), which moves when
-/// an answer did.
-pub fn ask_removable() -> u64 {
+/// Ask again what [`mounts`] says of each drive that asking can hold the
+/// asker for: on a Mac whether it is plugged in by hand
+/// (`Mount::removable`, of `diskarbitrationd`); on Windows that, of the
+/// mount manager and the drive's storage driver
+/// (`fs::volume::is_removable`), and what the drive says of itself, its
+/// label and filesystem, or whether BitLocker keeps it locked (asked of
+/// the volume, which a sleeping or failing disk holds). None is asked
+/// with a time limit: on a worker, never where the places are scanned. On
+/// Linux, where [`mounts`] reads the mount table and sysfs from memory,
+/// nothing. Returns the answers' version ([`drives_version`]), which
+/// moves when an answer did.
+pub fn ask_drives() -> u64 {
     #[cfg(any(target_os = "macos", windows))]
     {
-        let asked = imp::asked_removable();
-        let mut kept = REMOVABLE.lock();
+        let asked = imp::asked();
+        let mut kept = ASKED.lock();
         if kept.answers != asked {
             kept.answers = asked;
             kept.version += 1;
@@ -2611,13 +2618,13 @@ pub fn ask_removable() -> u64 {
     }
 }
 
-/// The version of what [`mounts`] says of the drives plugged in by hand,
-/// which [`ask_removable`] moves when an answer changed: what read the
-/// mounts before asking tells by it whether to read them again.
-pub fn removable_version() -> u64 {
+/// The version of what [`mounts`] says of the drives as [`ask_drives`]
+/// found, which it moves when an answer changed: what read the mounts
+/// before asking tells by it whether to read them again.
+pub fn drives_version() -> u64 {
     #[cfg(any(target_os = "macos", windows))]
     {
-        REMOVABLE.lock().version
+        ASKED.lock().version
     }
     #[cfg(not(any(target_os = "macos", windows)))]
     {
@@ -2625,31 +2632,30 @@ pub fn removable_version() -> u64 {
     }
 }
 
-/// What [`ask_removable`] last found, by what each volume is mounted from
+/// What [`ask_drives`] last found, by what each volume is mounted from
 /// and where (`Mount::source`, `Mount::path`): a disk's name, which
 /// another disk may take once it is gone, is told apart by where it is
 /// mounted.
 #[cfg(any(target_os = "macos", windows))]
 #[derive(Default)]
-struct Removable {
-    answers: std::collections::HashMap<(String, PathBuf), bool>,
+struct Asked {
+    answers: std::collections::HashMap<(String, PathBuf), imp::Asked>,
     version: u64,
 }
 
 #[cfg(any(target_os = "macos", windows))]
-static REMOVABLE: std::sync::LazyLock<parking_lot::Mutex<Removable>> =
+static ASKED: std::sync::LazyLock<parking_lot::Mutex<Asked>> =
     std::sync::LazyLock::new(parking_lot::Mutex::default);
 
-/// Whether the volume mounted from `source` at `path` is on a drive
-/// plugged in by hand, as [`ask_removable`] last found: not until it has.
+/// What [`ask_drives`] last found of the volume mounted from `source` at
+/// `path`: `None` until it has asked.
 #[cfg(any(target_os = "macos", windows))]
-fn kept_removable(source: &str, path: &Path) -> bool {
-    REMOVABLE
+fn kept(source: &str, path: &Path) -> Option<imp::Asked> {
+    ASKED
         .lock()
         .answers
         .get(&(source.to_owned(), path.to_path_buf()))
-        .copied()
-        .unwrap_or(false)
+        .cloned()
 }
 
 /// Filesystems that hold user data (others are pseudo or system).
@@ -2744,60 +2750,101 @@ mod imp {
 /// Windows: the local drives, each its label (or what Windows calls an
 /// unnamed one) with its letter, removable when it is plugged in, locked
 /// when BitLocker keeps it so (asked only of a drive that says nothing of
-/// itself: an empty card reader's says nothing either).
+/// itself: an empty card reader's says nothing either), as a worker last
+/// asked them ([`super::ask_drives`]): its letter alone until then.
 #[cfg(windows)]
 mod imp {
     use std::path::{Path, PathBuf};
 
+    use skwir_core::words::Words;
+
     use super::Mount;
+
+    /// What a worker asks of a drive ([`super::ask_drives`]).
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Asked {
+        /// Plugged in by hand (`fs::volume::is_removable`).
+        removable: bool,
+        /// Its label and filesystem (`windows::volume_information`),
+        /// `None` where it says nothing of itself.
+        information: Option<(String, String)>,
+        /// BitLocker keeps it locked (`windows::drive_locked`), asked only
+        /// where it says nothing of itself.
+        locked: bool,
+    }
 
     /// A drive's letter (`E:`), what names its volume's source.
     fn letter(root: &Path) -> String {
         root.to_string_lossy().trim_end_matches('\\').to_owned()
     }
 
-    /// Whether each drive is plugged in by hand, by its letter and root:
-    /// asks the mount manager and the drive's storage driver, never its
-    /// medium (`fs::volume::is_removable`). On a worker.
-    pub fn asked_removable() -> std::collections::HashMap<(String, PathBuf), bool> {
+    /// What each drive is, by its letter and root: asks the mount
+    /// manager, the drive's storage driver and the drive itself. On a
+    /// worker.
+    pub fn asked() -> std::collections::HashMap<(String, PathBuf), Asked> {
         crate::windows::local_drives()
             .into_iter()
             .map(|root| {
-                let removable = skwir_core::fs::volume::is_removable(&root);
-                ((letter(&root), root), removable)
+                let information = crate::windows::volume_information(&root);
+                let asked = Asked {
+                    removable: skwir_core::fs::volume::is_removable(&root),
+                    locked: information.is_none() && crate::windows::drive_locked(&root),
+                    information,
+                };
+                ((letter(&root), root), asked)
             })
             .collect()
     }
 
+    /// A drive called `label` (empty for none) with its `letter`, as
+    /// Windows names it.
+    fn named(label: String, letter: &str) -> Words {
+        if label.is_empty() {
+            skwir_core::words!(
+                places_local_disk = "Local Disk ({ $letter })",
+                letter = letter.to_owned(),
+                note = "A Windows drive that has no name of its own, as Windows names it. letter: its drive letter (C:)."
+            )
+        } else {
+            skwir_core::words!(
+                places_drive = "{ $label } ({ $letter })",
+                label = label,
+                letter = letter.to_owned(),
+                note = "A Windows drive, as Windows names it. label: the drive's own name; letter: its drive letter (C:)."
+            )
+        }
+    }
+
+    /// Asks no drive: reads what [`asked`] last found.
     pub fn mounts() -> Vec<Mount> {
         crate::windows::local_drives()
             .into_iter()
             .map(|root| {
                 let letter = letter(&root);
-                let information = crate::windows::volume_information(&root);
-                let locked = information.is_none() && crate::windows::drive_locked(&root);
-                let (label, fstype) = information.unwrap_or_default();
-                let label = if label.is_empty() {
-                    skwir_core::words!(
-                        places_local_disk = "Local Disk ({ $letter })",
-                        letter = letter.clone(),
-                        note = "A Windows drive that has no name of its own, as Windows names it. letter: its drive letter (C:)."
-                    )
-                } else {
-                    skwir_core::words!(
-                        places_drive = "{ $label } ({ $letter })",
-                        label = label,
-                        letter = letter.clone(),
-                        note = "A Windows drive, as Windows names it. label: the drive's own name; letter: its drive letter (C:)."
-                    )
+                let (label, fstype, removable, locked) = match super::kept(&letter, &root) {
+                    Some(Asked {
+                        removable,
+                        information,
+                        locked,
+                    }) => {
+                        let (label, fstype) = information.unwrap_or_default();
+                        (named(label, &letter), fstype, removable, locked)
+                    }
+                    // Not asked yet: its letter alone, the plain drive.
+                    None => (
+                        Words::as_written(letter.clone()),
+                        String::new(),
+                        false,
+                        false,
+                    ),
                 };
                 Mount {
                     label,
-                    removable: super::kept_removable(&letter, &root),
+                    removable,
                     fstype,
                     udisks: false,
                     source: letter,
-                    root: std::path::PathBuf::from("\\"),
+                    root: PathBuf::from("\\"),
                     path: root,
                     locked,
                 }
@@ -2816,15 +2863,21 @@ mod imp {
 
     use super::Mount;
 
-    /// Whether each volume shown is on a drive plugged in by hand, by its
-    /// disk and where it is mounted: asks `diskarbitrationd` of its disk,
-    /// never the volume (`fs::volume::device_removable`). On a worker.
-    pub fn asked_removable() -> std::collections::HashMap<(String, PathBuf), bool> {
+    /// What a worker asks of a volume ([`super::ask_drives`]).
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Asked {
+        /// Its disk is plugged in by hand (`fs::volume::device_removable`).
+        removable: bool,
+    }
+
+    /// What each volume shown is, by its disk and where it is mounted:
+    /// asks `diskarbitrationd` of its disk, never the volume. On a worker.
+    pub fn asked() -> std::collections::HashMap<(String, PathBuf), Asked> {
         mounts()
             .into_iter()
             .map(|m| {
                 let removable = skwir_core::fs::volume::device_removable(Path::new(&m.source));
-                ((m.source, m.path), removable)
+                ((m.source, m.path), Asked { removable })
             })
             .collect()
     }
@@ -2870,8 +2923,8 @@ mod imp {
                     label,
                     fstype: text(&e.f_fstypename),
                     udisks: false,
-                    // As a worker last asked (`asked_removable`).
-                    removable: super::kept_removable(&source, &path),
+                    // As a worker last asked (`asked`).
+                    removable: super::kept(&source, &path).is_some_and(|a| a.removable),
                     source,
                     root: PathBuf::from("/"),
                     path,
@@ -4405,16 +4458,32 @@ mod tests {
         }
     }
 
-    /// Windows' drives are the devices, each named with its letter.
+    /// Windows' drives are the devices, each named with its letter: the
+    /// letter alone until a worker asked what the drive says of itself,
+    /// then as Windows names it. Asking again what did not move keeps the
+    /// version. Wine's drive says its label and filesystem, and is never
+    /// locked (Wine has no BitLocker).
     #[cfg(windows)]
     #[test]
     fn windows_lists_its_drives_and_the_users_folders() {
-        let mounts = super::mounts();
-        let c = mounts
-            .iter()
-            .find(|m| m.path == std::path::Path::new("C:\\"))
-            .unwrap_or_else(|| panic!("{mounts:?}"));
+        let drive_c = || {
+            let mounts = super::mounts();
+            mounts
+                .iter()
+                .find(|m| m.path == std::path::Path::new("C:\\"))
+                .cloned()
+                .unwrap_or_else(|| panic!("{mounts:?}"))
+        };
+        let unasked = drive_c();
+        assert_eq!(unasked.label.english(), "C:");
+        assert!(unasked.fstype.is_empty() && !unasked.removable && !unasked.locked);
+        let version = super::drives_version();
+        let asked = super::ask_drives();
+        assert_ne!(asked, version, "what C: says was found");
+        assert_eq!(super::ask_drives(), asked, "nothing moved");
+        let c = drive_c();
         assert!(c.label.english().ends_with("(C:)"), "{}", c.label);
+        assert!(!c.fstype.is_empty() && !c.locked, "{c:?}");
         assert!(super::space(&c.path).is_some());
         let dirs = super::user_dirs();
         assert!(

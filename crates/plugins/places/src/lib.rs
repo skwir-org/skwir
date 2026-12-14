@@ -617,8 +617,9 @@ struct Scanned {
 /// asked on the worker that measures the volumes (`populate`), as a
 /// folder on a sleeping disk holds whoever reads it, and this runs where
 /// the places are asked again, the window's thread or the program's start.
-/// Which drives are plugged in by hand is asked there too
-/// (`places::ask_removable`), and read here as last found.
+/// What asking a drive can hold the asker for (whether it is plugged in
+/// by hand; a Windows drive's label, filesystem and lock) is asked there
+/// too (`places::ask_drives`), and read here as last found.
 fn scan(folders: &[UserDir], missing: &HashSet<PathBuf>) -> Scanned {
     let folder = |title: Words, path: PathBuf, icon: &str, group: &str| Place {
         menu: folder_menu(&path),
@@ -953,9 +954,9 @@ impl Places {
     fn populate(&self, app: &App) {
         let folders = skwir_platform::places::user_folders();
         let missing = self.0.lock().missing.clone();
-        // Which drives the scan finds plugged in by hand, as last asked:
-        // asked again on the worker (`ask_removable`).
-        let removable = skwir_platform::places::removable_version();
+        // What the scan finds of the drives, as last asked: asked again on
+        // the worker (`ask_drives`).
+        let drives = skwir_platform::places::drives_version();
         let scanned = scan(&folders, &missing);
         let (generation, lifetime, quick) = {
             let mut publisher = self.0.lock();
@@ -995,8 +996,8 @@ impl Places {
                     .map(|d| d.path.clone())
                     .collect();
                 // A Mac's disks and Windows' drives are asked here: their
-                // daemon or driver can hold the asker.
-                let asked = skwir_platform::places::ask_removable() != removable;
+                // daemon, driver or medium can hold the asker.
+                let asked = skwir_platform::places::ask_drives() != drives;
                 if now_missing != missing || asked {
                     let latest = {
                         let mut publisher = this.0.lock();
