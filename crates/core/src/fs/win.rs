@@ -211,19 +211,6 @@ pub fn path_now(file: &File) -> Option<PathBuf> {
 /// # Errors
 /// Where no file of that number is, or the volume cannot open one by it.
 pub fn path_of(on: &File, ino: u64) -> io::Result<PathBuf> {
-    // kernel32's; windows-sys declares it behind its `Win32_Security`
-    // feature, for a pointer passed here as null.
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn OpenFileById(
-            volume: windows_sys::Win32::Foundation::HANDLE,
-            id: *const fs::FILE_ID_DESCRIPTOR,
-            access: u32,
-            share: u32,
-            security: *const std::ffi::c_void,
-            flags: u32,
-        ) -> windows_sys::Win32::Foundation::HANDLE;
-    }
     let id = fs::FILE_ID_DESCRIPTOR {
         dwSize: u32::try_from(size_of::<fs::FILE_ID_DESCRIPTOR>()).expect("a record's size"),
         Type: fs::FileIdType,
@@ -234,7 +221,7 @@ pub fn path_of(on: &File, ino: u64) -> io::Result<PathBuf> {
     // SAFETY: `on` is open while borrowed, `id` is the record the call
     // reads, and no security record is given.
     let handle = unsafe {
-        OpenFileById(
+        fs::OpenFileById(
             on.as_raw_handle(),
             &raw const id,
             fs::FILE_READ_ATTRIBUTES | fs::SYNCHRONIZE,
