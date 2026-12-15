@@ -1774,8 +1774,8 @@ closes an item removes its line; work that leaves one adds it here.
   two ways out). On GitHub's Windows runner (a check branch, 2026-12-15)
   a step renamed a folder above one shown, listed and watched; its test
   failed on how the folder was then spelled, and a plugin saying its
-  mount folder waited there for good: both fixed that day (STATUS-LOG),
-  the runner not asked again yet. Still refused:
+  mount folder waited there for good: both fixed that day, and the
+  runners asked again passed (STATUS-LOG). Still refused:
   another program's move of a folder above one Skwir shows (watching a
   drive from its root, one recursive `ReadDirectoryChangesW`, would lift
   it, at the cost of reading every change of the drive); a step meeting

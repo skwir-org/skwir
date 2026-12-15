@@ -32273,4 +32273,10 @@ pane was told where it went. Two faults, both fixed:
 - **Checked:** both new tests failed with the code before and pass;
   format and clippy of core; core's tests on Linux (1,433) and under
   Wine (1,121); `skwir`'s under Wine (146, before the fix: its timing
-  had the table fresh); `check-cross`. The runners not asked again yet.
+  had the table fresh); `check-cross`.
+- **The runners asked again** on a check branch of 81920d99 (run
+  49572924814): every job passed. Windows' tests, 4,385 (the let-go's,
+  the new stale table's, `plugins_toggle`'s, those run again ten times
+  among them); a Mac's, 4,829 (the link's new test and `notes_stores`
+  among them). A Mac's two jobs, which no runner took in 15 minutes
+  (GitHub's capacity), were run again alone.
