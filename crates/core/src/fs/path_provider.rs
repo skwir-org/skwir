@@ -4210,7 +4210,20 @@ mod tests {
         let shared = open.shared.lock().clone().expect("listed");
         assert!(matches!(*shared.folder.read(), Folder::ByPath));
 
-        std::fs::rename(&above, elsewhere.join("it's above, été")).unwrap();
+        // Windows refuses to rename or move a folder while a folder below
+        // it is open, whatever the handle shares, and the watch of the
+        // folder shown holds it open: no one moves it there (Wine lets it
+        // be moved).
+        match std::fs::rename(&above, elsewhere.join("it's above, été")) {
+            Err(refused)
+                if cfg!(windows) && refused.kind() == std::io::ErrorKind::PermissionDenied =>
+            {
+                eprintln!("Windows refuses to move a folder above one shown: {refused}");
+                open.close();
+                return;
+            }
+            moved => moved.unwrap(),
+        }
         let now = elsewhere.join("it's above, été").join("shown");
         let told = events_until(&open.rx, |e| {
             matches!(e, ListingEvent::Moved(_) | ListingEvent::Error(_))

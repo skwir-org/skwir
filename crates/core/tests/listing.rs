@@ -1248,6 +1248,22 @@ fn a_folder_shown_moved_twice_at_once_is_followed_to_the_last() {
     assert_eq!(location(&app, pane), Some(Location::from_path(&last)));
 }
 
+/// Rename `from`, a folder above one shown, to `to`, unless the system
+/// refuses it: Windows refuses to rename or move a folder while a folder
+/// below it is open, whatever the handle shares, and the watch of the
+/// folder shown holds it open (Wine lets it be renamed). False where
+/// refused.
+fn renamed_above(from: &std::path::Path, to: &std::path::Path) -> bool {
+    match std::fs::rename(from, to) {
+        Ok(()) => true,
+        Err(refused) if cfg!(windows) && refused.kind() == std::io::ErrorKind::PermissionDenied => {
+            eprintln!("Windows refuses to rename a folder above one shown: {refused}");
+            false
+        }
+        Err(other) => panic!("{} not renamed: {other}", from.display()),
+    }
+}
+
 /// A folder above the folder shown that another program renames, or
 /// moves elsewhere on its volume, moves the folder shown: it is followed
 /// where it went, and watched there. Linux and Windows watch the folders
@@ -1265,7 +1281,10 @@ fn a_folder_shown_moves_with_a_folder_above_it_moved_by_another_program() {
     navigate(&app, &dir);
 
     let moved = tmp.path().join("above, moved");
-    std::fs::rename(&above, &moved).unwrap();
+    if !renamed_above(&above, &moved) {
+        assert_eq!(location(&app, pane), Some(Location::from_path(&dir)));
+        return;
+    }
     if skwir_core::system::under_wine("a held folder's path once a folder above it is renamed") {
         return;
     }
@@ -1476,6 +1495,16 @@ fn a_folder_shown_moves_with_a_folder_above_it_moved_by_skwir() {
         new_name: None,
     });
     let done = app.executor.execute_blocking(&plan, app.lifetime());
+    // Windows refuses it (`renamed_above`): the plan fails, saying so,
+    // nothing moved, and the pane stays where it was.
+    if cfg!(windows) && done.applied == 0 && done.error.is_some() && dir.is_dir() {
+        eprintln!(
+            "Windows refuses to move a folder above one shown: {:?}",
+            done.error
+        );
+        assert_eq!(location(&app, pane), Some(Location::from_path(&dir)));
+        return;
+    }
     assert!(
         done.error.is_none() && done.applied == 1,
         "{:?}",

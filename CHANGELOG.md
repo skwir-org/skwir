@@ -19,7 +19,8 @@ files have no Cut any more, as in Finder.
   for it (#43).
 - **A folder shown follows a folder above it that moves**, by Skwir or
   another program; one put in the trash says so, and comes back with
-  Undo or Restore.
+  Undo or Restore. Windows still refuses to move a folder above one
+  Skwir shows.
 - **Files on the system's clipboard go between Skwir and Finder or
   Explorer**, and a cut pasted in another application is a move.
 - **A Mac's Trash place lists, restores and empties**, Recent lists
@@ -124,7 +125,10 @@ happens](docs/HELP-WANTED.md).
   again once it is brought back (Undo, Restore).
   On a Mac and Windows, a folder shown that moves is followed as on
   Linux, its tests run on GitHub's runners; a folder above it moving is
-  tried under Wine on Windows, compiled only on a Mac.
+  tried under Wine on Windows, compiled only on a Mac. Windows refuses
+  to rename or move a folder while a folder below it is open, as it did
+  in 0.9.3: the watch of the folder shown holds it, so while it is
+  shown no one moves a folder above it there, Skwir included.
 - **Files on the clipboard of a Mac and Windows**
   ([ADR-062](docs/adr/062-files-on-the-system-clipboard.md), amended):
   Copy and Cut put files on the system's clipboard on Linux alone, and
