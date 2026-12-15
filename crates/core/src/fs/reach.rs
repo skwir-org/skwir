@@ -2243,9 +2243,18 @@ mod imp {
         let Some((watcher, followed)) = held.as_mut() else {
             return;
         };
-        for (folder, _) in super::MOUNT_FOLDERS.lock().iter() {
-            if !followed.contains(folder) && watcher.watch(folder) {
-                followed.push(folder.clone());
+        // Taken out first, the lock let go of: a watch made asks its
+        // folder's volume (`watch::kept`), which reads the table again
+        // where it is stale ([`read`], from these folders), on this thread.
+        let new: Vec<std::path::PathBuf> = super::MOUNT_FOLDERS
+            .lock()
+            .iter()
+            .filter(|(folder, _)| !followed.contains(folder))
+            .map(|(folder, _)| folder.clone())
+            .collect();
+        for folder in new {
+            if watcher.watch(&folder) {
+                followed.push(folder);
             }
         }
     }
@@ -2676,6 +2685,34 @@ mod tests {
         );
         assert!(first.iter().all(|(point, _)| point.as_os_str().len() == 3));
         assert_eq!(listed(), first, "told apart the same way");
+    }
+
+    /// A folder said to hold mounts ([`super::mounts_in`]) once the table
+    /// is followed is watched there with the table stale: the watch asks
+    /// its folder's volume (`watch::kept`), which reads the table again
+    /// from the folders said, on the same thread. GitHub's Windows runner,
+    /// 2026-12-15: a plugin saying its folder a second after another
+    /// followed the table waited there for good.
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_said_to_hold_mounts_is_watched_with_the_table_stale() {
+        let tmp = tempfile::tempdir().unwrap();
+        let lifetime = crate::cancel::CancelToken::new();
+        assert!(super::follow(&lifetime, || {}), "the table followed");
+        let folder = tmp.path().join("mounts, été");
+        std::fs::create_dir(&folder).unwrap();
+        super::changed();
+        let (done, said) = crossbeam_channel::bounded(1);
+        std::thread::spawn(move || {
+            super::mounts_in(folder, "rclone");
+            let _ = done.send(());
+        });
+        assert!(
+            said.recv_timeout(std::time::Duration::from_secs(20))
+                .is_ok(),
+            "said, never held for good"
+        );
+        lifetime.cancel();
     }
 
     /// A share is one remote however its path is typed: its server's and
