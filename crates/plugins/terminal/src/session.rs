@@ -466,9 +466,11 @@ fn shell_command(program: &str, args: Vec<String>) -> tty::Shell {
 }
 
 /// The environment variable that hands PowerShell its session's key
-/// ([`session_key`]), which [`POWERSHELL_START`] takes and removes, so no
-/// program the shell starts inherits it; never the command line, which
-/// other users of the machine may read.
+/// ([`session_key`]), which [`POWERSHELL_START`] takes and removes once
+/// its profile has run: what the profile starts inherits it (the user's
+/// own, which can write to the terminal anyway), nothing the user runs at
+/// its prompt. Never the command line, which other users of the machine
+/// may read.
 const KEY_VARIABLE: &str = "SKWIR_TERMINAL_KEY";
 
 /// A key only this session knows, for PowerShell's reports of where it is
@@ -494,7 +496,11 @@ fn session_key() -> String {
 /// or posh-git's replaces; only where `PSReadLine` is not loaded, by the
 /// prompt, the user's run first, which a prompt set later replaces. Either
 /// way what the user's part reads of the last command (`$?`) is the
-/// command's: Skwir's leaves it as it found it.
+/// command's: Skwir's leaves it as it found it, and whatever it meets
+/// (a stream closed) is caught there, so the line is always read.
+/// Where the language is constrained (an `AppLocker` or App Control
+/// policy), which refuses the .NET calls that say it, nothing is
+/// installed: the pane stays where it is, and the shell prints nothing.
 ///
 /// One line once its lines are joined ([`powershell_start`]), each
 /// statement ended by `;`: no double quote, backslash or comment, so it is
@@ -503,7 +509,7 @@ fn session_key() -> String {
 const POWERSHELL_START: &str = r"& {
     $key = $env:SKWIR_TERMINAL_KEY;
     Remove-Item -LiteralPath Env:SKWIR_TERMINAL_KEY -ErrorAction Ignore;
-    if (-not $key) { return };
+    if (-not $key -or $ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') { return };
     $told = @{ n = 0 };
     $say = {
         $here = $ExecutionContext.SessionState.Path.CurrentLocation;
@@ -518,7 +524,7 @@ const POWERSHELL_START: &str = r"& {
         $inner = $read.ScriptBlock;
         Set-Item -LiteralPath Function:global:PSConsoleHostReadLine -Value {
             $ok = $?;
-            & $say;
+            try { & $say } catch {};
             if (-not $ok) { Write-Error -Message 'failed' -ErrorAction Ignore };
             & $inner
         }.GetNewClosure()
@@ -529,10 +535,10 @@ const POWERSHELL_START: &str = r"& {
             $ok = $?;
             if (-not $ok) { Write-Error -Message 'failed' -ErrorAction Ignore };
             & $inner;
-            & $say
+            try { & $say } catch {}
         }.GetNewClosure()
     };
-    & $say
+    try { & $say } catch {}
 }";
 
 /// [`POWERSHELL_START`] on one line, as `-Command` takes it.
@@ -1291,6 +1297,17 @@ mod tests {
         assert!(script.contains("]7701;"), "{script}");
         assert!(script.contains(super::KEY_VARIABLE), "{script}");
         assert!(script.starts_with("& { $key = "), "{script}");
+        // Installed only where the language is whole, and said where
+        // nothing it meets can keep the line from being read.
+        assert!(
+            script.contains("LanguageMode -ne 'FullLanguage'"),
+            "{script}"
+        );
+        assert_eq!(
+            script.matches("& $say").count(),
+            script.matches("try { & $say } catch {}").count(),
+            "{script}"
+        );
     }
 
     /// A session's key is as long as the scan reads, hexadecimal, and

@@ -1231,15 +1231,22 @@ fn fish_follows_only_at_an_empty_prompt() {
 }
 
 /// PowerShell with `$ ` for a prompt, set by its profile as a user's
-/// would be, and none of the machine's or the user's files: the prompt
-/// Skwir gives it wraps that one.
+/// would be, and none of the machine's or the user's files: what Skwir
+/// starts it with wraps that one. The profile notes what the last command
+/// left in `$?` where the user's part reads it (`$global:seen`): in its
+/// own `PSConsoleHostReadLine` wrapping `PSReadLine`'s, which reads it
+/// for its prompt's error mark, or, without `PSReadLine`, in the prompt.
 fn wrapped_pwsh(root: &Path, pwsh: &Path) -> PathBuf {
     let dir = root.join("shell");
     let profile = dir.join("config").join("powershell");
     std::fs::create_dir_all(&profile).unwrap();
     std::fs::write(
         profile.join("Microsoft.PowerShell_profile.ps1"),
-        "function prompt { '$ ' }\n",
+        "function prompt { $global:seen = $?; '$ ' }\n\
+         $global:hostread = (Get-Command -Name PSConsoleHostReadLine -ErrorAction Ignore).ScriptBlock\n\
+         if ($global:hostread) {\n\
+             function global:PSConsoleHostReadLine { $global:seen = $?; & $global:hostread }\n\
+         }\n",
     )
     .unwrap();
     let vars = [
@@ -1274,7 +1281,7 @@ fn pwsh() -> Option<PathBuf> {
 /// Linux too: what Skwir starts it with says where it is each time it
 /// waits for a line, and the shell and the pane follow each other as with
 /// every other shell, a prompt set later included; what it prints says
-/// nowhere.
+/// nowhere, and what the last command left in `$?` is read as it left it.
 #[test]
 fn powershell_and_the_pane_follow_each_other() {
     let Some(pwsh) = pwsh() else {
@@ -1347,6 +1354,19 @@ fn powershell_and_the_pane_follow_each_other() {
         "it moved nowhere"
     );
     assert_eq!(screen.moved, 1, "the pane was not told");
+
+    // What the user's part reads of the last command (`$?`) is the
+    // command's, Skwir's report said between: a failure, then a success.
+    shell.type_line("'fail' + 'ing'; Get-Item -LiteralPath nowhere-at-all");
+    shell.until("the failure", |s| {
+        has_line(s, "failing") && last_line(s) == "$"
+    });
+    shell.type_line("'status ' + $global:seen + ' ' + $?");
+    shell.until("a failure read as one", |s| {
+        has_line(s, "status False False")
+    });
+    shell.type_line("'status ' + $global:seen + ' ' + $?");
+    shell.until("a success read as one", |s| has_line(s, "status True True"));
 
     // A prompt set once Skwir's start ran (oh-my-posh's, starship's):
     // where the shell is is said still.
