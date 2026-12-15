@@ -61,12 +61,12 @@ pub use entry_ref::{EntryArg, EntryRef, ResolveError};
 pub use executor::AT_ONCE as ACTIONS_AT_ONCE;
 /// The actions the undo history keeps at most (ADR-079, 11).
 pub use executor::JOURNAL_ENTRIES as HISTORY_ENTRIES;
+pub(crate) use executor::Stepped;
 pub use executor::{
     Can, ChangeObserver, Done, EndObserver, ExecEvent, ExecResult, Executor, History, HistoryRow,
     JournalEntry, PlanObserver, Progress, Reader, RunKind, RunningPlan, SecretAsker, Since,
     Transfer, Verdict, Waiting, WaitsFor, counts_as_action,
 };
-pub(crate) use executor::Stepped;
 pub use made::{MadeItem, MadeTree, Placing};
 pub use mark::{Marked, StepMark};
 pub use order::{RenameOrderError, RenameRequest, order_renames};
