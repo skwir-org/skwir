@@ -31906,3 +31906,192 @@ custom-actions tests, clippy of the three crates for Linux, Windows and
 macOS, the words with `--release` (drafts in four languages). Not
 tried: Mint itself; the reporter's installer was read in its source
 (`linuxmint/captain`, `usr/lib/captain/captain.py`).
+
+## 2026-12-14 (day and evening): the user's calls built, and looked at twice
+
+The user answered the night's fifteen calls that morning: every
+recommendation, and call 1 after a discussion (a cut pasted anywhere is
+a move, so Windows' delete-on-paste removes the originals for good).
+Their rule: one meaning for one gesture first, on every system and
+with every application, and a rule that cannot hold is amended, not
+bent around. Two calls built that way would have given one gesture two
+meanings and were asked again the same day (8: what a Mac trash item
+read with no record keeps; 12: follow everywhere a folder whose folder
+above moves); a second look raised three more (a Mac's cut, the cache's
+principle, where a new script's fonts are ranked). Six fixers built
+them, an area each; five reviewers read the commits (two High: an
+agent could delete for good, PowerShell's printed text moved the pane;
+two more found as High, a grammars folder deleted and a Mac trash item
+read young never protected); the same fixers fixed what was real. A
+short look at those fixes that evening found more, below, fixed the
+same night. 6bbe6383..0ae9ac28 and this entry, none pushed.
+
+- **A cut pasted anywhere is a move** (calls 1 and 2; 3fe40a78,
+  083bb970, c6cb86d9, 9834a618, 702f3c82, 9dde5904, afb8c69b; gpui
+  0099, 0107; ADR-062 decisions 5, 7 and 8 amended). Windows'
+  delete-on-paste hands Skwir the files another application copied
+  (`App::on_clipboard_files_to_remove`); the program, heard once from
+  `finishing`, window or none, removes for good those still the files
+  cut (`op::builtin::EndMove`, no Undo, the second exception to
+  inverses), all but what was written, added or changed since the cut,
+  which it says. Only the system asks it: `command::Askers::TheSystem`
+  (`.never_from_elsewhere()`) keeps it off every tool list and refuses
+  an agent's or a script's call. Another program's cut Skwir moved is
+  emptied from the clipboard (X11 by the owner's TIMESTAMP, Wayland at
+  the next focus if still that offer, Windows after telling). A Mac's
+  pasteboard has no cut: files have no Cut there, and Cmd+C then
+  Option+Cmd+V (Move Item Here) moves, in Skwir and in Finder.
+- **One rule of a drive plugged in by hand** (call 3; 6b607857,
+  132deed7): USB, FireWire, a card slot, a removable medium, a disc;
+  never PCIe, Thunderbolt or a laptop's eMMC; a Mac by DiskArbitration,
+  Windows by the storage driver's bus (fixed drives alone, a drive
+  mounted in a folder by its volume's name). Copies write through, and
+  the sidebar draws it removable, on every system.
+- **A folder shown is followed wherever it goes** (calls 4 and 12;
+  4b48d36d, 159c327a, 669ad656, 81adbc8a, c6ee5f80, 6fc8d7ee, d224edad,
+  ddc3f541, bd6f5c11, dcb92486, fd75d088). Put in a trash, it is said so
+  and shown again once brought back (Undo, Restore, another program). A
+  folder above it that moves is followed: Skwir's plans tell the
+  listings below what they moved, however each spells the path
+  (`os_path::as_compared`), a move to another drive included; Linux
+  watches the folders above (a second inotify instance, moves alone),
+  Windows with a watcher of Skwir's own (`watch/above.rs`, one
+  completion port); a folder read by its path is found by number on a
+  Mac (`fsgetpath`) and NTFS (`OpenFileById`), in its drive's Recycle
+  Bin on Windows, and waits only for a plan that touches it, asked again
+  as each ends (a race found by a test that failed once under load,
+  fixed by reading the plans under way first).
+- **What an earlier Skwir kept** (calls 5 and 6; 8a1ecb5e, 30b6d7eb,
+  3a94c31d): moved name by name, nothing removed. The second look found
+  the grammars treated as rebuildable: they are the user's repositories
+  and `languages.toml`, and are now moved as what is installed. Windows'
+  bookmarks are merged line by line, or copied once where
+  `XDG_CONFIG_HOME` makes GTK's file shared; what is in use is a note,
+  a refusal that lasts (access control, an antivirus) a warning.
+- **A Mac's Trash and Finder** (calls 8 and 14; d79f6571, e04d1146,
+  9ca20b4d; ADR-165 amended): an item read with no Finder record that
+  could speak of it is remembered in the cache (file and date added),
+  decided once it is 30 s old even if no read comes then, and never
+  takes a stale record (AGENTS.md's principle 3 amended: the cache may hold
+  what the system's own tool would answer). Removing a bookmark Finder
+  also keeps says Finder's sidebar keeps it.
+- **A Mac's menu bar and Quit** (call 7; 815f7b50, fbc09e8d; gpui
+  0108): an item is dimmed where its keys' `when` does not hold on the
+  active pane, the window does not run it, or a dialog keeps it; Quit
+  and Close Window pass any dialog, by key and menu alike.
+- **PowerShell** (call 9; b9d11b41, e53a5bd3): followed by a report of
+  Skwir's own (`OSC 7701`, a session key handed in the environment, a
+  rising number, the path in Base64), said from PSReadLine's line
+  reader, which no prompt tool replaces; started with a plain
+  `-Command`. A file printing a forged report, OSC 9;9 or OSC 7 moves
+  nothing.
+- **Fonts** (calls 10, 11 and 15; 8ceca360, f5381800, 5e6b3fb3,
+  a78d7500, c844e816, 2445a4f0, 8145e83f, 6be4edcd, 57866baf; gpui
+  0104; ADR-002, ADR-052 and ADR-120 amended): fontconfig's library and
+  configuration are loaded on a thread of their own as the text system
+  is made, the reader's languages ranked there, a question waiting only
+  for its own language's sort. The worker keying a folder's names (and a
+  search's, a preview's text) makes ready the fonts no font read draws
+  before the listing takes them, so the window ranks and reads none as
+  it first draws them (`skwir_core::glyphs`, installed on Linux). The
+  AppImage and tarball read fonts through the system's fontconfig and
+  FreeType. The worker takes characters one after another, as lines lay
+  them out, checking what is left against each file it reads: it ranks
+  and reads what the window would have, no more (Japanese, Hebrew and
+  Thai for a folder of eight scripts, where all at once ranked six).
+  Measured on a folder of 18 names in eight scripts, its first visit
+  after a start in Latin names, eight alternated starts each (release,
+  Xvfb and lavapipe; before is the same build with no hook installed;
+  medians in brackets):
+
+  | | before | after |
+  |---|---|---|
+  | window thread's CPU on the visit | 41–54 ms (45) | 28–41 ms (34) |
+  | longest draw | 25–31 ms (29; 59 once) | 8–15 ms (12) |
+  | the window changes after Return | 3–8 ms | 21–32 ms |
+  | the folder on screen after Return | 31–42 ms (40; 72 once) | 40–51 ms (43) |
+
+  gpui's frame measure (`ZED_MEASUREMENTS`) misses the draw
+  `Window::dispatch_key_event` makes when a key's release comes to a
+  window that changed, where the folder was drawn in three starts of
+  eight before: a first measure gave the longest frame as longer after,
+  wrongly. Every draw timed, the folder's own laid out its lines in
+  3–7 ms after, 20–24 before (three languages ranked and three files
+  read there, then those lines shaped again); 83 faces read either way.
+- **Words** (47cb91c5, c487942b, 7c7d5e9c): the new messages drafted
+  in five languages.
+- **The short look at the fixes** (the evening; each fix's test fails
+  without it):
+  - Windows' end of a move compared the files' times with this
+    machine's clock: a file moved into the cut folder keeps its times,
+    FAT keeps no change time, and a share's times are its server's. A
+    cut is now read as it is made, on a worker in its lane (each
+    entry's path, identity, kind, size and times, one 64-bit key an
+    entry, 800 kB for 100,000), and only what is held as it was is
+    removed; pasted before the reading ends, nothing is (1f820706). On
+    a Mac, what Skwir copied then moved is written on the pasteboard
+    where it went (036b7686).
+  - The sidebar asked a Mac's disk daemon and a Windows drive's driver
+    and volume on the window's thread (a bookmark edited): now on its
+    worker, kept by mount, the first sidebar waiting the window's hold
+    at most so no drive is renamed after it shows (41d42f6e, 77af3de6,
+    eb3ed5ed). A Windows copy asked each file's mount point: the mount
+    points are listed once (41d42f6e).
+  - Windows' watch of the folders above read again after any error (a
+    folder above being deleted could spin its thread, or keep a FAT
+    folder delete-pending), and missed short names (6f2cb9e7,
+    12cf9c3d). A folder moved to another drive with other items was
+    said deleted after 36 s while the rest copied: a plan now tells each
+    step as it lands, and a folder gone waits for a step that could
+    tell it, with no deadline (0ae9ac28). An Undo of a trash onto
+    another filesystem shows the folder again (fb6e04ff).
+  - Quit's question opened under another dialog, and Enter meant for
+    Apply answered it: what is open gives way first, others' questions
+    set aside and asked again if the window stays (96f9219d). PowerShell
+    in constrained language is left as it is, and a failing report
+    never stops PSReadLine (4c03a5ba).
+  - A few names sent under a folder's lock had their fonts ranked
+    there, which the window waits for in `path_of`: a batch bringing new
+    characters is made ready on a worker, and metadata's texts too
+    (461a96da). The Mac trash's deciding thread is woken by an item due
+    sooner (8db87173).
+- **Checked:** each fixer's crates, clippy on Linux and for Windows and
+  a Mac, their tests on Linux and under Wine (the counts in each
+  commit); core's listing and path_provider tests 20 times over; the
+  font A/B above. The full gate is 0.9.4's (its entry).
+- **Not tried:** a real Windows (Explorer as the pasting application,
+  ConPTY passing Skwir's report, Windows PowerShell 5.1, a Recycle Bin,
+  a drive mounted in a folder, renaming a folder above one Skwir holds
+  on NTFS and FAT); everything of a Mac; Mutter and KWin's clipboard.
+- **For the next release's changes:**
+  - Files cut in Skwir and pasted in another application on Windows are
+    moved, not copied, all but what changed since the cut; a cut from
+    another application that Skwir pasted is emptied from the
+    clipboard, as Nautilus and Dolphin do.
+  - On a Mac, files have no Cut, as in Finder: Option+Cmd+V (Move Item
+    Here) moves what was copied, in Skwir or in Finder. (Breaking:
+    Cmd+X and `clipboard_cut` are gone there; `clipboard_paste` takes
+    `move`.)
+  - A folder shown follows a folder above it that moves, by Skwir or
+    another program, on Linux, macOS and Windows, and is followed when
+    Skwir moves it to another drive; put in the trash, it is said so,
+    and comes back with Undo or Restore.
+  - A drive plugged in by hand is told alike everywhere: copies onto a
+    USB disk are written through on Windows too, no longer onto a
+    Thunderbolt drive on a Mac, and the sidebar draws it removable.
+  - The terminal panel and the folder follow each other in PowerShell
+    too.
+  - On a Mac, the menu bar dims what cannot act now; Quit and Close
+    Window work while a dialog is open.
+  - Linux: Skwir starts a little sooner, the font configuration read
+    while the window is made, and a folder of names in other scripts no
+    longer stalls the window as it opens: their fonts are found while it
+    is read. The
+    AppImage reads fonts through the system's fontconfig: its first
+    start no longer reads every font again.
+  - Windows: what an earlier Skwir kept in the roaming application data
+    (bookmarks, grammars) is merged or moved, never removed; what is in
+    use moves at the next start.
+  - A Mac's Trash: an item Skwir read with no Finder record never takes
+    the record Finder kept for an item of the same name that went; a
+    bookmark Finder also keeps says it stays in Finder's sidebar.

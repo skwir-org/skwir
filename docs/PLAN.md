@@ -1876,6 +1876,82 @@ for good (built the same evening). Left:
   this machine is told by its stat's device on Linux alone
   (`reach::holding_name`): on a Mac and Windows, by its text.
 
+**The user's calls of 2026-12-14** (answered that morning, built the
+same day, each looked at again and fixed; STATUS-LOG). One meaning for
+one gesture first, on every system and with every application; the
+rules that could not hold were amended:
+- A cut pasted anywhere is a move. Windows' delete-on-paste ends
+  Skwir's cut: the originals removed for good, at once, only what the
+  cut held as it was made, read on a worker as it was cut (no clock
+  compared), asked by the system alone (`command::Askers::TheSystem`,
+  ADR-062, 8). Another program's cut
+  Skwir moved is emptied from the clipboard (gpui 0107; on Wayland at
+  the next focus). A Mac moves as Finder does: Cmd+C, then
+  Option+Cmd+V, whichever application pastes, and what Skwir copied
+  then moves is written where it went (ADR-062, 7).
+- A drive plugged in by hand is one rule everywhere: copies written
+  through, the sidebar's icon (a laptop's eMMC is not one). What a
+  drive says of itself is asked on a worker, never where the sidebar is
+  scanned on the window's thread, and a Windows copy finds its drive
+  among mount points listed once.
+- A folder shown is followed wherever it goes: put in a trash, it is
+  said so, and shown again once brought back; a folder above it that
+  moves is followed (Skwir's own plans on every system, the folders
+  above watched on Linux and Windows, a Mac's volume asked by number,
+  a Windows drive's Recycle Bin), however a plan spells it, as each of
+  a plan's steps lands.
+- What an earlier Skwir kept moves name by name, nothing removed (the
+  grammars are the user's: the call's premise was wrong); Windows'
+  bookmarks merged, or copied where GTK's file is shared; what is in
+  use is a note.
+- A Mac's menu bar dims an item where its keys' `when` does not hold
+  (gpui 0108); Quit and Close Window pass any dialog, what is open
+  giving way to Quit's question.
+- A Mac trash item read with no Finder record that could speak of it
+  never gains one, decided at 30 s (ADR-165; the cache keeps it,
+  principle 3 amended).
+- PowerShell is followed by Skwir's own keyed report, said from its
+  line reader.
+- fontconfig is loaded beside the window, and a folder's names' fonts
+  (and its metadata's) are ranked on a worker before it is shown, the
+  characters taken as lines lay them out (ADR-120, 9; gpui 0104;
+  ADR-002's figures).
+- The AppImage reads fonts through the system's fontconfig (ADR-052).
+Left:
+- A command's own "can act now", for its keys, the menu bar and the
+  palette alike: Undo with nothing to undo, Back with no history, Paste
+  with nothing to paste stay enabled.
+- Running a program in a terminal starts PowerShell with
+  `-EncodedCommand` (`open.rs`, ADR-159), which security software
+  watches for.
+- On Linux, a FAT stick reached by a name in another case is not told
+  of a plan's move.
+- A Mac trash item Skwir first reads after Finder wrote its records
+  again, read in the 30 s before Skwir ended, or on a volume keeping no
+  date added, may still take a stale Finder record.
+- A file moved into a cut folder between the cut and the reading of
+  that folder counts as held: ending the move removes it.
+- A folder refused moving (error 5) for another reason, that opens to
+  be deleted, is said in use at every start.
+- A window closed before a paste's plan ends leaves another program's
+  cut on the clipboard.
+- Without PSReadLine, a prompt set later ends the following unnoticed.
+- On a Mac, the menu bar keeps the clipboard's items under File (Finder:
+  Edit); after a copy the footer says only Paste with ⌘V; vim's `x`
+  does nothing.
+Not tried, compiled only or run only where said:
+- Windows: Explorer as the pasting application (its Ctrl+Z after Skwir
+  removed the originals may lose them), ConPTY passing Skwir's report,
+  Windows PowerShell 5.1, a real Recycle Bin, a drive mounted in a
+  folder, the rename of a folder above one Skwir holds (NTFS, FAT),
+  the error 5 cases, how long a start waits for its drives' names;
+  under Wine where it answers.
+- Quit over an open dialog with a copy under way, in a window.
+- A Mac: all of it (0108, DiskArbitration, `fsgetpath`, Finder's write
+  lag and date added, the move by Option+Cmd+V).
+- Linux: the clipboard emptied under Mutter and KWin (sway and X11
+  tried, each on a display of its own).
+
 **The review of 2026-12-14** (the night's, of 091ddcd0..d9eca1a5 and
 the fixes, each looked at again and fixed; STATUS-LOG). Fonts are
 ranked once a language (gpui 0104, the platform's reader alike), a
@@ -1886,18 +1962,8 @@ followed only where it is, off Linux; the system's bookmarks and
 folder names are read apart, never waited for; Windows Search and
 Spotlight are asked beside the walk; a Mac's menu bar runs an item
 clicked in the window and one keyed where its key runs (gpui 0106).
-The user's calls are in that morning's notes, none built: Windows'
-optimized move (Skwir deletes nothing when another program pastes its
-cut and says "move"), another program's cut cleared once moved, which
-drives are written through, a folder moved into a trash, Windows'
-bookmarks under `XDG_CONFIG_HOME`, the notice of what the move at start
-left, a Mac's menu items enabled by state, Finder's records after
-Finder rewrites `.DS_Store`, PowerShell's location (OSC 9;9), the
-AppImage's own fontconfig, fontconfig's configuration parsed on the
-window's thread (+15 ms at start), a Mac's folder on a drive whose
-parent moves, the folder names' second at a cold start, the words of
-a bookmark Finder keeps, a sort of the fonts for each new script on
-the window's thread. Left:
+The user's calls, answered that morning, are built the same day
+(the paragraph above). Left:
 - A paste answered while an earlier paste's question is open: the
   program that cut the files is not told they moved, and keeps its cut.
 - At the first scan a user folder missing shows until the worker drops
