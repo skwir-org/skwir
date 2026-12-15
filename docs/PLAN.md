@@ -35,9 +35,10 @@ Binding, from ADR-000 (AGENTS.md has the working rules):
 ## Current status (2026-12-15)
 
 - **Where:** named Skwir (skwir.org, application id `org.skwir.skwir`),
-  version 0.9.4 made ready 2026-12-15 after the reviews of 2026-12-12
-  and 2026-12-14 and the user's calls, a Mac's files with no Cut (its
-  draft on GitHub for the user to publish; STATUS-LOG, 2026-12-15);
+  version 0.9.4 not released yet: its checks passed and its packages
+  were built on 2026-12-15, after the reviews of 2026-12-12 and
+  2026-12-14 and the user's calls (a Mac's files with no Cut); the user
+  then held it back for more commits (STATUS-LOG, 2026-12-15);
   0.9.3 released 2026-12-11 on GitHub, the AUR and Homebrew's tap, its
   repositories with the site's next push, its search by meaning an
   unfinished preview, off by default; 0.9.2 2026-12-07; 0.9.1 2026-12-06; 0.9.0 2026-12-04; 0.8.0 2026-11-30, the first with the Linux packages split by
@@ -1762,6 +1763,29 @@ Gathered on 2026-10-20 from the notes of this plan and of
 `docs/STATUS-LOG.md`, each as recorded on the date it gives. Later work
 may have covered one: check the source before starting it. Work that
 closes an item removes its line; work that leaves one adds it here.
+
+**Found by 0.9.4's rehearsals** (2026-12-15; STATUS-LOG, that night):
+
+- **Windows refuses to move a folder above one shown.** Windows refuses
+  to rename or move a folder while a folder below it is open, whatever
+  the handle shares, and the watch of a folder shown holds it open (as
+  in 0.9.3): while a folder is shown, no one moves a folder above it,
+  Skwir's plans included, and a columns view keeps the folders above
+  open too. Two ways out, the user's call: Skwir lets go of its watches
+  (and folders held) below a folder its plan moves and watches them
+  again where they went, which lifts it for Skwir's own moves alone; or
+  a drive is watched from its root (one recursive
+  `ReadDirectoryChangesW`, the root never moved), which lifts it for
+  every program, at the cost of reading every change of the drive.
+- **Index Now's pace on a Mac.** `index.build` lowers its thread as the
+  background pace does (`lower_this_thread`: a Mac's background QoS,
+  which slows its reads too), though the user asked for it.
+- **A build server in the terminal's shell (Windows).** Every program
+  the shell started counts as running, one left on a console of its own
+  too (a build server), which stops the terminal following the pane
+  until it ends. Telling them apart by their console's host was taken
+  back: on the Windows runner a program on the test's own console was
+  told another host. Why is not known.
 
 **Parity on every system** (2026-12-10; AGENTS.md, "Every system";
 `docs/PORTING.md`, Parity). Open With was planned for every system (Phase

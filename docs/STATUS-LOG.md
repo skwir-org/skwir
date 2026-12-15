@@ -32095,3 +32095,77 @@ same night. 6bbe6383..0ae9ac28 and this entry, none pushed.
   - A Mac's Trash: an item Skwir read with no Finder record never takes
     the record Finder kept for an item of the same name that went; a
     bookmark Finder also keeps says it stays in Finder's sidebar.
+
+## 2026-12-15 (night): 0.9.4's rehearsals
+
+What the release's checks found once the night's fixes were in, and
+why 0.9.4 was then held back. The hashes named are those the commits
+have since three of them were rewritten (below), not those the runs
+were given. `release-preflight` had passed on 34e311fa (one
+file's formatting fixed, 77d6ec64; the guide's "Skwir 0.9.3's", which
+`release-metadata` would have refused, said otherwise, f59f0848).
+
+- **The first rehearsal** (GitHub run 49444577290, of f4f9c62e) failed
+  on Linux alone, one test: a folder found in a Windows drive's Recycle
+  Bin by its identity removed the folder moved there and made another,
+  meant to have another identity; ext4 gives a freed inode's number to
+  the next file made at once, so the other folder was found by it.
+  btrfs, here, never does. The other folder is made before the first
+  goes (ed44ab3c).
+- **The second rehearsal** (run 49448507154, of ed44ab3c) failed on
+  Windows (four tests) and a Mac (one); here, test-all stopped once.
+  - **Windows refuses to rename or move a folder while a folder below
+    it is open**, whatever the handle shares: Access denied, on the
+    runner's NTFS, which PORTING had left to try (FastFat's source
+    refuses alike). The watch of a folder shown holds it open, as in
+    0.9.3, so while a folder is shown no one moves a folder above it
+    there, Skwir's plans included (they fail, saying so). The three
+    tests of a folder above moved (by another program, by Skwir, found
+    by its number), written 12-14 and run under Wine alone, failed at
+    the move itself; where Windows refuses, they check that the pane
+    stays where it was and stop (34ef9aae). Wine lets the folder be
+    moved and runs the rest. Letting go of Skwir's watches below a
+    folder its plan moves, or watching a drive from its root, would
+    lift it: not built, a call for the user (PLAN, What is left).
+  - **A program on a console of its own** (efbede88, 12-14: the
+    terminal counted as running only the shell's programs on its
+    console, by `ProcessConsoleHostProcess`): its test, first run on
+    Windows, found a program started on the test's own console told
+    another host. Were a program in the shell told so, the terminal
+    would take the shell for idle and type a `cd` into what runs there;
+    every program the shell started counts again, as in 0.9.3
+    (719539b0).
+  - **A Mac's index of a 20 MB text file** was not built in the test's
+    30 s, the run started and its first batch not handed. It passed on
+    every Mac run since 12-12; a read-only look found no change since
+    on the harvest's path. The run's thread goes at the background pace
+    (a Mac's background QoS, which slows its reads too), the tests are
+    a debug build, and the runner was busy: the deadline, which only
+    bounds a failure, is 120 s (48df1ea5). Whether `index.build`, asked
+    by the user, should go at the background pace is a call (PLAN).
+  - **Here, the test of a mount below reached through a link** walks
+    `/sys/fs` twice and compares; a FUSE mount another test makes adds
+    a connection there, so during test-all the walks differed once
+    (alone: 30 of 30). The walks are asked again until they agree, three
+    times at most (6282f45f).
+- **The third rehearsal** (run 49456572585, of 48df1ea5) passed whole
+  on GitHub: Linux's tests, the window, the packages of every
+  distribution, the AppImage, the readers, lint, a Mac's reveals; on
+  Windows 4,372 tests (the end of a move pasted elsewhere among them,
+  `end_move_tests`, `a_cut_pasted_by_copying_elsewhere_…`), on a Mac
+  4,816, the large file's index in 2.1 s. Here `release-check` passed
+  its 16 checks in 1 h 28 min (test-windows 36 min, the end of a move's
+  tests under Wine too) and stamped 48df1ea5, then tagged v0.9.4.
+- **Built, then held back.** `release-build` took the stamp, ran
+  `deny` again and made every package in 2 h 44 min (the AppImage 16
+  min; Debian, Ubuntu and Fedora tried in their roots, 18 to 21 min;
+  Arch 1 h 01 min; Windows 16 min; a Mac 14 min); `release-verify`
+  agreed. Arch's root said "libfakeroot internal error: payload not
+  recognized!" once, as the empty `skwir-full` package's man pages were
+  compressed, and pacman's hooks could not give a system group a file
+  in the root's one-user namespace, as before; the packages were made
+  and their checks passed. Before the push, three of the night's
+  commits were found authored under an address the published history
+  never used. The user held the release back for more commits and had
+  the three rewritten, which gave them and every commit after them
+  other hashes. The tag was let go of; nothing was pushed or uploaded.
