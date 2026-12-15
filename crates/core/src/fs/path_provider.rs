@@ -4110,9 +4110,11 @@ mod tests {
         std::fs::rename(&shown, bin.join("$REF34GH")).unwrap();
         assert!(in_bin(&above, "it's shown", ""), "itself, by identity");
 
-        // Numbered anew as it moved: another folder to its identity.
-        std::fs::remove_dir(bin.join("$REF34GH")).unwrap();
+        // Numbered anew as it moved: another folder to its identity. The
+        // new one is made before the old goes, so it cannot take the number
+        // the old one let go of (ext4 gives a freed inode at once).
         std::fs::create_dir(bin.join("$RGH56IJ")).unwrap();
+        std::fs::remove_dir(bin.join("$REF34GH")).unwrap();
         assert!(!in_bin(&above, "it's shown", ""), "no record");
         let hour = Duration::from_secs(3600);
         record(
