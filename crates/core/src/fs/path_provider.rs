@@ -2617,8 +2617,8 @@ impl Shared {
     }
 
     /// Where the directory is now ([`Shared::found`]), spelled as `before`,
-    /// where it is shown, was reached: the folder above it the same one
-    /// through a link ([`spelled_as`]), or `before` itself while it names
+    /// where it is shown, was reached as far as the two share a folder
+    /// ([`spelled_as`]), or `before` itself while it names
     /// the folder still, which the system's path may spell otherwise (in
     /// another case, by a short name, through a junction or a link above
     /// it): that is no move. Asked whenever it may have moved (Windows:
@@ -3510,16 +3510,17 @@ impl Shared {
     }
 }
 
-/// Where a folder that was at `before` is `now` (a path the system
-/// resolved), spelled as `before` was while it stays in the same folder:
-/// renamed, it keeps the address it was reached by (through a link above
-/// it). Stats both folders above it: on the listing's worker.
+/// Where a folder that was at `before` is `now` (a path its system
+/// resolved: links followed, each name as the volume keeps it, by its long
+/// name on Windows), spelled as `before` was reached as far as the two
+/// share a folder: the nearest folder above `before` still there that is
+/// one above `now` too, known by its identity. Renamed, or a folder above
+/// it renamed, it keeps the address it was reached by (through a link, a
+/// short name, another case), as a step of Skwir's says it. Stats the
+/// folders above `now`, then those above `before` until one is among
+/// them: linear in their depth, on the listing's worker.
 fn spelled_as(before: &Path, now: PathBuf) -> PathBuf {
-    let (Some(was_in), Some(is_in), Some(name)) = (before.parent(), now.parent(), now.file_name())
-    else {
-        return now;
-    };
-    if was_in == is_in {
+    if before.parent() == now.parent() {
         return now;
     }
     let id = |p: &Path| {
@@ -3527,9 +3528,21 @@ fn spelled_as(before: &Path, now: PathBuf) -> PathBuf {
             .ok()
             .and_then(|meta| super::stat::identity(p, &meta))
     };
-    match id(was_in) {
-        Some(folder) if id(is_in) == Some(folder) => was_in.join(name),
-        _ => now,
+    // The nearest of each identity: one folder at two depths is none of
+    // a path's.
+    let mut above_now: hashing::Map<crate::entry::FileId, &Path> = hashing::Map::default();
+    for is_in in now.ancestors().skip(1) {
+        if let Some(folder) = id(is_in) {
+            above_now.entry(folder).or_insert(is_in);
+        }
+    }
+    let shared = before.ancestors().skip(1).find_map(|was_in| {
+        let is_in = *above_now.get(&id(was_in)?)?;
+        Some((was_in, now.strip_prefix(is_in).ok()?))
+    });
+    match shared {
+        Some((was_in, below)) => joined(was_in, below),
+        None => now,
     }
 }
 
@@ -4005,6 +4018,35 @@ mod tests {
             assert_eq!(shared.at(), at, "{name}");
             open.close();
         }
+    }
+
+    /// A folder shown through a link above it, a folder between the two
+    /// renamed by another program: shown where it went through the link
+    /// still, as it was reached ([`spelled_as`]), never as its system
+    /// resolves it (a Mac's `/var` is a link to `/private/var`; Windows
+    /// names a short name long).
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_shown_through_a_link_stays_so_once_a_folder_above_it_is_renamed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let real = tmp.path().join("real, été");
+        let link = tmp.path().join("it's a link");
+        std::fs::create_dir_all(real.join("above").join("shown")).unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let app = crate::App::new(crate::app::AppConfig::ephemeral(tmp.path())).unwrap();
+        let open = opened_here(&app, &link.join("above").join("shown"), Needs::Nothing);
+        events_until(&open.rx, |e| matches!(e, ListingEvent::Complete));
+
+        std::fs::rename(real.join("above"), real.join("renamed, été")).unwrap();
+        let told = events_until(&open.rx, |e| {
+            matches!(e, ListingEvent::Moved(_) | ListingEvent::Error(_))
+        });
+        let now = link.join("renamed, été").join("shown");
+        assert!(
+            matches!(told.last(), Some(ListingEvent::Moved(at)) if *at == now),
+            "{told:?}"
+        );
+        open.close();
     }
 
     /// A step that holds its plan's run, touching the tree `at` alone (its
