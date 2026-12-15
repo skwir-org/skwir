@@ -143,7 +143,10 @@ fn build(app: &App, root: &Path) {
         &serde_json::json!({}),
     ))
     .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(30);
+    // The run's thread goes at the background pace (on a Mac its QoS,
+    // which slows its reads too): a debug build on a busy runner reads a
+    // 20 MB file slowly. The deadline only bounds a failure.
+    let deadline = Instant::now() + Duration::from_secs(120);
     loop {
         let status = app.harvest.status(root);
         if let Proof::Checked { at } = status.proof
