@@ -2167,31 +2167,20 @@ impl Programs {
         })
     }
 
-    /// Whether a console's program the shell started runs on the shell's
-    /// console, which it reads (a command, a shell it starts, `ssh`); a
-    /// window's (Notepad, an editor) reads none, nor one on a console of
-    /// its own or none (`windows::console_host`: a build server or a
-    /// compiler server left running, a daemon), as on Linux a program
-    /// outside the terminal's foreground group. One cheap call while the
-    /// shell runs alone; each program asked otherwise, one not known taken
-    /// for a console's on the shell's (one just started, which has not
-    /// yet connected to its console, too).
+    /// Whether a console's program the shell started runs, which reads
+    /// the console (a command, a shell it starts, `ssh`); a window's
+    /// (Notepad, an editor) reads none. One cheap call while the shell runs
+    /// alone; each program asked otherwise, one not known taken for a
+    /// console's.
     pub fn console_runs(&self) -> bool {
         if self.job.running() <= 1 {
             return false;
         }
-        let console = crate::windows::console_host(self.shell);
         self.job
             .processes()
             .into_iter()
             .filter(|&id| id != self.shell)
-            .any(|id| {
-                let on_it = match (console, crate::windows::console_host(id)) {
-                    (Some(shell), Some(theirs)) => theirs == shell,
-                    _ => true,
-                };
-                on_it && crate::windows::console_program(id) != Some(false)
-            })
+            .any(|id| crate::windows::console_program(id) != Some(false))
     }
 }
 
