@@ -32236,3 +32236,41 @@ system). One shown again before its worker ran stays followed.
   core (the pane keeps the hold while it shows the answer, and lets go
   of it once it shows another); the Git plugin's tests, core's Git-state
   and clash tests, `plugins_toggle`; format and clippy.
+
+## 2026-12-15: the runners' check of the let-go, and what it found
+
+GitHub's full workflow ran on a check branch of 7bd0e488 (run
+49541495196), the user's call: Linux's jobs and packages passed; a Mac's
+and Windows' tests failed. The let-go itself held on the Windows runner:
+a step renamed a folder above one shown, listed and watched, and its
+pane was told where it went. Two faults, both fixed:
+
+- **A folder shown spelled as its system resolves it** once a folder
+  above it was renamed (both runners, `what_is_held_below_a_folder_a_
+  step_moves_is_let_go_of_first`): a Mac's temporary folder is reached
+  through `/var`, a link to `/private/var`, and Windows' through the
+  runner's short name, `RUNNER~1`. Where the folder is now, as its
+  system says, was spelled as the pane reached it only where the folder
+  itself was renamed in place (`spelled_as`): with a folder above
+  renamed, the folder it was in is gone, and the system's path stood.
+  It is now spelled so as far up as the two paths share a folder, found
+  by identity: one look at each folder above. A folder shown through a
+  link is shown through it still, on Linux too (a new test, which failed
+  before).
+- **A watch made while the mount table is read again waited for good
+  on Windows** (`plugins_toggle`'s two tests that turn each plugin on
+  alone, 15 minutes each; Skwir could have, as it started): `fs::reach`
+  follows the folders programs mount in (`mounts_in`, the remote
+  plugin's), and watched a new one holding the list of them. A watch is
+  now kept (`watch::kept`), and asks its folder's volume of the table,
+  which, stale for a second, is read again from that list, on the same
+  thread. The list is taken out first. Under Wine the table was fresh;
+  a new test makes it stale, and failed under Wine before (20 s, then
+  given up on).
+- **Not these changes**: a Mac's renames lost a selection once more
+  (`notes_stores`, as on 2026-12-03 and 2026-12-10), and a Mac's
+  PowerShell said nothing in 11 s once (`skwir-plugin-terminal`): PLAN.
+- **Checked:** both new tests failed with the code before and pass;
+  format and clippy of core; core's tests on Linux (1,433) and under
+  Wine (1,121); `skwir`'s under Wine (146, before the fix: its timing
+  had the table fresh); `check-cross`. The runners not asked again yet.

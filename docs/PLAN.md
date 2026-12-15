@@ -1771,8 +1771,11 @@ closes an item removes its line; work that leaves one adds it here.
   whatever the handle shares. Skwir's own steps now let go first of what
   Skwir lists, holds and watches there, and take it up again where the
   step put it (ADR-149, amended 2026-12-15, the user's choice of the
-  two ways out): compiled and run under Wine, not yet seen on GitHub's
-  Windows runner, which a check branch would show. Still refused:
+  two ways out). On GitHub's Windows runner (a check branch, 2026-12-15)
+  a step renamed a folder above one shown, listed and watched; its test
+  failed on how the folder was then spelled, and a plugin saying its
+  mount folder waited there for good: both fixed that day (STATUS-LOG),
+  the runner not asked again yet. Still refused:
   another program's move of a folder above one Skwir shows (watching a
   drive from its root, one recursive `ReadDirectoryChangesW`, would lift
   it, at the cost of reading every change of the drive); a step meeting
@@ -1789,7 +1792,10 @@ closes an item removes its line; work that leaves one adds it here.
   (Linux, seven crates' tests at once) and `skwir-core`'s
   `places::an_agent_counts_no_file_whose_path_is_unknown` (under Wine,
   4 s, a stand-in location). Their messages were not kept; each passed
-  alone and in a full run again. Not looked into yet.
+  alone and in a full run again. Not looked into yet. On the runners'
+  check the same day, a Mac's `skwir-plugin-terminal`
+  `powershell_and_the_pane_follow_each_other` saw its command typed and
+  no output in 11 s; it passed in the run before.
 - **A build server in the terminal's shell (Windows).** Every program
   the shell started counts as running, one left on a console of its own
   too (a build server), which stops the terminal following the pane
@@ -2179,7 +2185,10 @@ kept file is not held to its own file.
 - A folder renamed outside left the lens for a moment on a Mac again
   (`a_folder_renamed_keeps_its_place_and_its_selection`, 2026-12-10,
   run 48613860438), after the rename's pairing by number and
-  `RENAME_PARTNER` (2026-12-03): passed run again; not read.
+  `RENAME_PARTNER` (2026-12-03): passed run again; not read. Again on
+  2026-12-15 (run 49541495196): `notes_stores`'
+  `tags_added_reach_a_name_holding_tags_once_it_is_set_to_follow_them`,
+  the selection empty 5 s after a plan renamed the file.
 
 **Phase 7 after the review before 0.9.0** (2026-12-04, at the freeze,
 9c66e764; Phase 7's own status says what was built). The index: texts already kept in the fields' cache for files of a folder made
