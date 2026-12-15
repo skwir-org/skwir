@@ -1788,6 +1788,9 @@ op_end_move_left = { $count ->
     }
 
 # draft
+op_end_move_unread = { $name }在 Skwir 读取其剪切时的状态之前就被粘贴了：它保留在原处
+
+# draft
 op_entry_gone = { $name }已不存在
 
 # draft

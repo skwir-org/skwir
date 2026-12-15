@@ -1,4 +1,7 @@
-# Catálogo de português (Portugal) de core, sobre o de português (Brasil): só o que Portugal diz de outro modo (tools/words/regions, ADR-139), rascunhado por um modelo; cada mensagem é um rascunho até ser revista.
+## draft
+op_end_move_unread = { $name } foi colado antes de o Skwir o ler como estava ao ser cortado: fica onde está
+
+ Catálogo de português (Portugal) de core, sobre o de português (Brasil): só o que Portugal diz de outro modo (tools/words/regions, ADR-139), rascunhado por um modelo; cada mensagem é um rascunho até ser revista.
 
 # draft
 access_another_file = { $name } agora é outro ficheiro

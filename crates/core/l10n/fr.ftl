@@ -1833,6 +1833,9 @@ op_end_move_left = { $count ->
     }
 
 # draft
+op_end_move_unread = { $name } a été collé avant que Skwir l’ait lu tel qu’il était coupé : il reste où il est
+
+# draft
 op_entry_gone = { $name } n’est plus là
 
 # draft

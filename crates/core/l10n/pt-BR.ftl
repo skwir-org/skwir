@@ -1819,6 +1819,9 @@ op_end_move_left = { $count ->
     }
 
 # draft
+op_end_move_unread = { $name } foi colado antes de o Skwir o ler como estava ao ser recortado: fica onde está
+
+# draft
 op_entry_gone = { $name } não está mais lá
 
 # draft

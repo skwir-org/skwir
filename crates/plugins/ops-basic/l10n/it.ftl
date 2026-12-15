@@ -40,7 +40,7 @@ ops_basic_cut_description = Ricorda la selezione, o le voci indicate, per un inc
 ops_basic_cut_pasted = Completa lo spostamento dei file tagliati
 
 # draft
-ops_basic_cut_pasted_description = Termina lo spostamento dei file tagliati qui che un’altra applicazione ha incollato copiandoli, chiedendo che gli originali vengano rimossi (Windows): un piano che rimuove definitivamente quelli indicati che sono ancora i file tagliati, tranne ciò che è cambiato dopo il taglio. Chiesto solo dagli appunti del sistema, mai da un agente o da uno script
+ops_basic_cut_pasted_description = Termina lo spostamento dei file tagliati qui che un’altra applicazione ha incollato copiandoli, chiedendo che gli originali vengano rimossi (Windows): un piano che rimuove definitivamente quelli indicati che sono ancora i file tagliati, solo ciò che il taglio conteneva quando è stato fatto, com’era allora. Chiesto solo dagli appunti del sistema, mai da un agente o da uno script
 
 # draft
 ops_basic_end_move_title = { $count ->
