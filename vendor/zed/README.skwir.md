@@ -2721,11 +2721,10 @@ read the first time one is needed (`FontIndex::lists`), into a database of
 its own with the text system let go of, and its faces added to the text
 system's.
 
-A script the window's languages are not written in (a folder's Thai
-names) had the fonts ranked for its language the first time a line held
-it, on the window's thread: 8 to 20 ms, once a language in a run (a folder
-of names in eight scripts asked three: Japanese, Hebrew, Thai). Ranked on
-a worker with the line laid out again, it would be drawn twice, first in
+A script the window's languages are not written in (a folder's Thai names)
+had the fonts ranked for its language the first time a line held it, on
+the window's thread: 8 to 20 ms, once a language in a run. Ranked on a
+worker with the line laid out again, it would be drawn twice, first in
 boxes or another face. Text prepared on a worker is made ready there
 instead (`TextSystem::prepare_characters`, from any thread, through
 `PlatformTextSystem::prepare_characters` and `FontIndex::prepare`; Skwir
@@ -2733,45 +2732,61 @@ calls it for a folder's names and a search's before they are shown): of
 the characters, those no font read draws, which a line holding them would
 ask for, have their languages ranked there, under the index's marker, so
 that a window asking in one waits for that sort and never sorts it twice,
-and the files drawing them read there, one character after another as a
-window's lines lay them out: the file read for one often draws those after
-it (a Japanese font, Korean and Chinese), which then ask for nothing. The
-text system is held only to look and to add their faces; each character
-is looked at once. A line holding them then asks nothing and is shaped
-once. For a folder of names in eight scripts it ranks the three languages
-the window asks (Japanese, Hebrew, Thai); looking at every character at
-once against the fonts read before ranked six, and every script's
-language nine. A Mac's and Windows' text systems find a character's font
-themselves: there it does nothing. What a window lays out unprepared (a
-name typed) is ranked on its thread, as before. Each sort says in the log
-how long it took and on which thread, and each preparing what it asked
-and read.
+and the files drawing them read there. The text system is held only to
+take what to look at and the faces read (a face keeps its id, and faces
+are only added), and to add the faces of the files read: the characters
+are looked for in the faces with it let go of, a face's file opened and
+mapped there where it is not shared yet; each character is looked at once.
+They are prepared in rounds: the index ranks the languages of the first
+characters at once, as many as there are cores but one (the window's),
+each sort on a thread of its own, this one among them
+(`FontIndex::prepare` says how many characters its round holds); then the
+files drawing them are read one character after another, as a window's
+lines lay them out: the file read for one often draws others (a Japanese
+font, Korean and Chinese), in its round or the next, which then ask for
+nothing, their languages not ranked. A machine of two cores ranks one
+language at a time, as a window's lines would. The fonts every sort sorts
+(those in a format fontdb reads) are gathered once for the index: a sort
+gathering its own took a reference to each font, each under fontconfig's
+one lock of its caches, and fifteen at once took 16 to 21 ms each, 7 to 10
+gathered once. A line holding them then asks nothing and is shaped once.
+For a folder of 21 names in 20 scripts it ranks fifteen languages at once
+on a machine of twenty cores, in 11 to 14 ms, where a character at a time
+ranked six, one after another, in 24 to 28 (ADR-002). A Mac's and Windows'
+text systems find a character's font themselves: there it does nothing.
+What a window lays out unprepared (a name typed) is ranked on its thread,
+as before. Each sort says in the log how long it took and on which thread,
+and each preparing what it asked and read.
 
 Tests: a stand-in index over two of Zed's fonts written to a folder:
 nothing read as the text system is made, the families listed unread, a
 family's files read once it is asked for, box drawing (which IBM Plex Sans
 lacks) drawn from Lilex's file once the line holding it is shaped again,
-each family and character asked once, what was read kept through a language
-set. Fontconfig's index, over a configuration of its own listing the same
-fonts: its families, a family's files, one file for two characters of box
-drawing, none for a character no font draws; ten thousand characters no
-font draws, box drawing, a letter and a digit asked in French sorting once,
-Greek and Han ones once more each, in Greek and in no language; the
-language a character is asked in (a Chinese one in Korean, Korean); two
-indexes holding one configuration; the index made on a thread of its own,
-answering once made, its fonts ranked there for the text system's language
-and for one set later, the thread ended or not, nothing listed where no
-index is made; a question in French answered while Greek's fonts are sorted
-elsewhere, one in Greek waiting for them; characters prepared on another
-thread ranked there by their languages, the window's question then sorting
-nothing, nor preparing them again (`check.py gpui_linux`). An index listing
-nothing: every font read the first time one is needed, the index asked
-nothing; a language set is told the index once; characters prepared from
-another thread, only those no font read draws handed to the index, in the
-text system's language, one after another, the files drawing them read
-there, a character the file read for another draws asking nothing, and a
-line holding them asking nothing; nothing asked for none, for one a font
-read draws or prepared before, nor without an index (`check.py gpui_wgpu`).
+each family and character asked once, what was read kept through a
+language set. Fontconfig's index, over a configuration of its own listing
+the same fonts: its families, a family's files, one file for two
+characters of box drawing, none for a character no font draws; ten
+thousand characters no font draws, box drawing, a letter and a digit asked
+in French sorting once, Greek and Han ones once more each, in Greek and in
+no language; the language a character is asked in (a Chinese one in
+Korean, Korean); two indexes holding one configuration; the index made on
+a thread of its own, answering once made, its fonts ranked there for the
+text system's language and for one set later, the thread ended or not,
+nothing listed where no index is made; a question in French answered while
+Greek's fonts are sorted elsewhere, one in Greek waiting for them;
+characters prepared on another thread ranked there by their languages, two
+at once as on a machine of two cores, the characters before a third
+language the first round's and the rest the next's, the window's question
+then sorting nothing, nor preparing them again; what is ranked together
+shared between threads, each answer in its place (`check.py gpui_linux`).
+An index listing nothing: every font read the first time one is needed,
+the index asked nothing; a language set is told the index once; characters
+prepared from another thread, only those no font read draws handed to the
+index, in the text system's language, a round at a time (the stand-in's of
+one character), the files drawing them read there, a character the file
+read for another draws asking nothing in the next round, and a line
+holding them asking nothing; nothing asked for none, for one a font read
+draws or prepared before, nor without an index (`check.py gpui_wgpu`).
 
 Measured in Skwir's release build, fontconfig hidden from it against
 fontconfig, cold and warm (ADR-002, 2026-12-13): 375 font files opened and

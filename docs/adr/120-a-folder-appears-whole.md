@@ -8,7 +8,9 @@ the streaming past a second removed (this record says the last).
 Amended by ADR-163 (2026-12-06): the files of the folder left are drawn
 until the window changes as one, its preview with it, not until the
 folder gone to is filled. Amended 2026-12-14 (decision 9, issue #43): a
-folder appears with the fonts its names need ready.
+folder appears with the fonts its names need ready; 2026-12-15: made
+ready on a worker, its metadata's texts too, their languages ranked in
+rounds.
 
 ## Context
 
@@ -98,24 +100,54 @@ folder appears with the fonts its names need ready.
    every listing let go of.
 8. **Refreshing keeps what is shown.** F5 reads the folder again into
    the listing it has: it never goes empty.
-9. **With its names' fonts** (amended 2026-12-14, the user's choice;
-   ADR-002). Where the window's text system ranks the system's fonts
-   for each language a line is asked in (Linux: fontconfig's index,
-   gpui's patch 0104), a name in a script the window's languages are
-   not written in had its language ranked on the window's thread as it
-   was first drawn, 8 to 20 ms a language, once in a run. The pass that
-   keys each name a location sends for the order (`EventSink`, ADR-139)
-   now hands its characters to what the window installs
-   (`skwir_core::glyphs`), where the names are keyed (the provider's
-   thread, or a worker for a large batch) and before the listing takes
-   them: a folder's before it completes, a search's and the trash's
-   before each batch shows. A preview's text is made ready on the worker
-   that reads it. The window's thread then ranks no language for them,
-   and no name is drawn twice, first in another face or in boxes: a
-   language being ranked elsewhere is waited for, never ranked again.
-   What the window lays out unprepared (a name typed, an address) is
-   ranked there, as before. A Mac and Windows find a character's font
-   themselves (Core Text, DirectWrite): nothing is installed there.
+9. **With its names' fonts** (amended 2026-12-14 and 2026-12-15, the
+   user's choice; ADR-002). Where the window's text system ranks the
+   system's fonts for each language a line is asked in (Linux:
+   fontconfig's index, gpui's patch 0104), a name in a script the
+   window's languages are not written in had its language ranked on the
+   window's thread as it was first drawn, 8 to 20 ms a language, once
+   in a run. The pass that keys each name a location sends for the order
+   (`EventSink`, ADR-139) now hands the characters of what each event
+   brings, its names and their metadata's texts (an update's too: a
+   music folder's Japanese titles in a column or under the names), to
+   what the window installs (`skwir_core::glyphs`), before the listing
+   takes them: a folder's before it completes, a search's and the
+   trash's before each batch shows. What was handed over is remembered
+   for the run, and ASCII is never asked: a batch of a few names
+   bringing no character new is keyed and passed on where it is sent;
+   one bringing one, as a large batch, is keyed and made ready on a
+   worker, its place among what waits to be passed on kept. No sender
+   waits for a font, nor holds a lock while one is ranked or read (the
+   folder provider sends under its names' lock, which the window's
+   thread takes to answer `path_of`). A preview's text is made ready on
+   the worker that reads it. The window's thread then ranks no language
+   for them, and no name is drawn twice, first in another face or in
+   boxes: a language being ranked elsewhere is waited for, never ranked
+   again.
+
+   The languages are ranked in rounds: those of the first characters
+   at once, as many as there are cores but one (the window's), then
+   the files drawing those characters read, which often draw others,
+   whose languages are then not ranked. For L languages asked, a
+   folder waits for at most ⌈L / (cores − 1)⌉ rounds, each about as
+   long as its slowest sort (3 to 5 ms alone with 2,509 fonts on the
+   reference machine, 7 to 10 with fifteen at once); a machine of two
+   cores ranks one language at a time, as the window's lines would.
+   A folder of 21 names in 20 scripts, first visited (ADR-002): fifteen
+   languages ranked at once on twenty cores, its fonts ready in 11 to
+   14 ms, where a character at a time took 24 to 28; on four cores
+   (nine, three at once) 23 to 25 ms, and on two (six, one at a time)
+   37, the window drawing meanwhile. Each is within the window's hold
+   (`tabs::HOLD`, 150 ms, ADR-163); a machine several times slower,
+   with two cores and names in twenty scripts, may pass it, and the
+   window then changes twice, the folder last.
+
+   What the window lays out unprepared is ranked on its thread, as
+   before, the first time a line holds a script: a name typed (the
+   address, a rename, a filter), the sidebar's labels, Properties'
+   values, the terminal panel. A Mac and Windows find a character's
+   font themselves (Core Text, DirectWrite): nothing is installed
+   there.
 
 ## Consequences
 
@@ -133,9 +165,10 @@ folder appears with the fonts its names need ready.
   worker; what the window's thread changes in it later is its own.
 - A folder whose names are in a script no language of the window is
   written in appears later, the first time in a run, by the time its
-  languages take to rank on a worker, within the window's hold
-  (ADR-163), rather than the window's thread taking it as it draws them
-  (decision 9; measured in ADR-002).
+  languages take to rank on a worker, in rounds of as many as there are
+  cores but one, within the window's hold (ADR-163), rather than the
+  window's thread taking it as it draws them (decision 9; measured in
+  ADR-002).
 
 ## Not done
 

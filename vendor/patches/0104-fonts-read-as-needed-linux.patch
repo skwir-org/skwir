@@ -93,10 +93,10 @@ index b8cecd4..b9efe94 100644
          let text_system = Arc::new(gpui::NoopTextSystem::new());
  
 diff --git a/crates/gpui_linux/src/linux/text_system.rs b/crates/gpui_linux/src/linux/text_system.rs
-index d657102..7896c2b 100644
+index d657102..f8a3780 100644
 --- a/crates/gpui_linux/src/linux/text_system.rs
 +++ b/crates/gpui_linux/src/linux/text_system.rs
-@@ -1 +1,1107 @@
+@@ -1 +1,1338 @@
  pub(crate) use gpui_wgpu::CosmicTextSystem;
 +
 +use fontconfig_sys::{
@@ -108,11 +108,15 @@ index d657102..7896c2b 100644
 +use std::{
 +    collections::{HashMap, HashSet},
 +    ffi::{CStr, CString, OsStr, c_char},
++    num::NonZero,
 +    os::unix::ffi::OsStrExt as _,
 +    panic::{self, AssertUnwindSafe},
 +    path::PathBuf,
 +    ptr,
-+    sync::{Arc, OnceLock},
++    sync::{
++        Arc, OnceLock,
++        atomic::{AtomicUsize, Ordering},
++    },
 +    thread::JoinHandle,
 +    time::Instant,
 +};
@@ -250,10 +254,10 @@ index d657102..7896c2b 100644
 +        self.index().is_some()
 +    }
 +
-+    fn prepare(&self, characters: &[char], language: &str) {
-+        if let Some(index) = self.index() {
-+            index.prepare(characters, language);
-+        }
++    fn prepare(&self, characters: &[char], language: &str) -> usize {
++        self.index().map_or(characters.len(), |index| {
++            index.prepare(characters, language)
++        })
 +    }
 +
 +    fn will_ask_in(&self, language: &str) {
@@ -292,7 +296,35 @@ index d657102..7896c2b 100644
 +    /// Told each time the fonts are ranked for a language, which a question
 +    /// in that language waits for while they are ranked elsewhere.
 +    sorted: Condvar,
++    /// The fonts in a format fontdb reads, which every sort sorts, gathered
++    /// once (`readable`). Before `config`, whose fonts it holds.
++    readable: OnceLock<Readable>,
++    /// How many languages are ranked at once (`prepare`): the cores but
++    /// one, which the window keeps, and one at least.
++    at_once: usize,
 +    config: Configuration,
++}
++
++/// A set of the configuration's fonts the index gathered, with its
++/// references to them.
++struct Readable(*mut FcFontSet);
++
++// SAFETY: made once, then only read: fontconfig reads the sets it sorts
++// (`FcFontSetSort`) and changes none, from any thread.
++unsafe impl Send for Readable {}
++// SAFETY: as above.
++unsafe impl Sync for Readable {}
++
++impl Drop for Readable {
++    fn drop(&mut self) {
++        if let Ok(fc) = LIB_RESULT.as_ref()
++            && !self.0.is_null()
++        {
++            // SAFETY: the set made for the index, freed once, before the
++            // configuration its fonts are of.
++            unsafe { (fc.FcFontSetDestroy)(self.0) };
++        }
++    }
 +}
 +
 +/// A reference of the index's own to fontconfig's configuration.
@@ -361,6 +393,11 @@ index d657102..7896c2b 100644
 +    fonts: Vec<(*mut FcPattern, *mut FcCharSet)>,
 +}
 +
++// SAFETY: a set sorted on one thread and handed to the index's lock, which
++// alone uses it after: no two threads use it at once, and fontconfig's
++// sets keep no state of a thread's.
++unsafe impl Send for Ranked {}
++
 +/// The formats fontdb reads: TrueType and OpenType (CFF), collections
 +/// included. Type 1 and bitmap fonts are left out, as fontdb's own scan
 +/// leaves them.
@@ -409,8 +446,25 @@ index d657102..7896c2b 100644
 +                writes: HashMap::new(),
 +            }),
 +            sorted: Condvar::new(),
++            readable: OnceLock::new(),
++            at_once: std::thread::available_parallelism()
++                .map_or(1, |cores| cores.get().saturating_sub(1).max(1)),
 +            config,
 +        })
++    }
++
++    /// The fonts every sort sorts, gathered the first time one is sorted:
++    /// a reference to each is taken under fontconfig's lock of its caches,
++    /// which sorts on several threads at once, each gathering its own,
++    /// waited for in turn (each sort five times as long, fifteen at once).
++    fn readable(&self) -> *mut FcFontSet {
++        let fc = self.fc;
++        self.readable
++            .get_or_init(|| {
++                // SAFETY: the index's configuration, which it holds.
++                Readable(unsafe { Worked::readable(fc, self.config.0) })
++            })
++            .0
 +    }
 +
 +    /// The fonts ranked for `language` ahead, as a character asked in it
@@ -441,9 +495,10 @@ index d657102..7896c2b 100644
 +                    let started = Instant::now();
 +                    let sorted = MutexGuard::unlocked(worked, || {
 +                        panic::catch_unwind(AssertUnwindSafe(|| {
++                            let read = self.readable();
 +                            // SAFETY: the index's configuration, which it
-+                            // holds.
-+                            unsafe { Worked::rank(fc, config, language) }
++                            // holds, and the fonts it gathered of it.
++                            unsafe { Worked::rank(fc, config, read, language) }
 +                        }))
 +                    });
 +                    match sorted {
@@ -476,6 +531,69 @@ index d657102..7896c2b 100644
 +                "fontconfig's fonts for {language:?} waited for {:?}, ranked elsewhere",
 +                waited.elapsed()
 +            );
++        }
++    }
++
++    /// The fonts ranked for each of `languages` (`rank`), those no thread
++    /// ranks yet at once: each sort on a thread of its own as far as there
++    /// are cores, this one among them (`together`), with the lock let go
++    /// of; those ranked elsewhere waited for. Characters in many scripts
++    /// wait for about one sort a core, not one a language.
++    fn rank_together(&self, worked: &mut MutexGuard<'_, Worked>, languages: &[&CStr]) {
++        let claimed: Vec<&CStr> = languages
++            .iter()
++            .copied()
++            .filter(|&language| !worked.ranked.contains_key(language))
++            .collect();
++        if claimed.len() > 1 {
++            for &language in &claimed {
++                worked.ranked.insert(language.to_owned(), None);
++            }
++            let (fc, config) = (self.fc, &self.config);
++            let sorted = MutexGuard::unlocked(worked, || {
++                together(&claimed, |&language| {
++                    let started = Instant::now();
++                    let ranked = panic::catch_unwind(AssertUnwindSafe(|| {
++                        let read = self.readable();
++                        // SAFETY: the index's configuration, which it
++                        // holds, and the fonts it gathered of it.
++                        unsafe { Worked::rank(fc, config.0, read, language) }
++                    }));
++                    let thread = std::thread::current();
++                    let thread = thread.name().unwrap_or("unnamed").to_owned();
++                    (ranked, started.elapsed(), thread)
++                })
++            });
++            let mut panicked = None;
++            for (&language, sorted) in claimed.iter().zip(sorted) {
++                match sorted {
++                    Some((Ok(ranked), took, thread)) => {
++                        worked.ranked.insert(language.to_owned(), Some(ranked));
++                        worked.sorts += 1;
++                        log::debug!(
++                            "fontconfig's fonts ranked for {language:?} in {took:?} on the \
++                             {thread:?} thread, sort {}",
++                            worked.sorts
++                        );
++                    }
++                    // Sorted again by the next question; those waiting
++                    // sort it themselves.
++                    Some((Err(panic), ..)) => {
++                        worked.ranked.remove(language);
++                        panicked.get_or_insert(panic);
++                    }
++                    None => {
++                        worked.ranked.remove(language);
++                    }
++                }
++            }
++            self.sorted.notify_all();
++            if let Some(panic) = panicked {
++                panic::resume_unwind(panic);
++            }
++        }
++        for &language in languages {
++            self.rank(worked, language);
 +        }
 +    }
 +
@@ -524,6 +642,30 @@ index d657102..7896c2b 100644
 +}
 +
 +impl Worked {
++    /// The configuration's fonts in a format fontdb reads, in a set of
++    /// their own holding a reference to each; null where none could be
++    /// made.
++    ///
++    /// # Safety
++    /// `config` is a configuration held.
++    unsafe fn readable(fc: &Fc, config: *mut FcConfig) -> *mut FcFontSet {
++        // SAFETY: the configuration's own set, read; the set made holds a
++        // reference to each font it adds, its maker's to free.
++        unsafe {
++            let all = (fc.FcConfigGetFonts)(config, FcSetSystem);
++            let read = (fc.FcFontSetCreate)();
++            if !read.is_null() {
++                for font in patterns(all).filter(|&font| readable(fc, font)) {
++                    (fc.FcPatternReference)(font);
++                    if (fc.FcFontSetAdd)(read, font) == 0 {
++                        (fc.FcPatternDestroy)(font);
++                    }
++                }
++            }
++            read
++        }
++    }
++
 +    /// The fonts in a format fontdb reads, sorted for `language` as Pango
 +    /// sorts what it asks (`pango_fc_patterns_get_font_pattern`): the
 +    /// configuration's substitutions, the user's preferred families, the
@@ -531,26 +673,23 @@ index d657102..7896c2b 100644
 +    /// ones before draw left out.
 +    ///
 +    /// # Safety
-+    /// `config` is a configuration held.
-+    unsafe fn rank(fc: &Fc, config: *mut FcConfig, language: &CStr) -> Ranked {
++    /// `config` is a configuration held, and `read` null or a set of its
++    /// fonts (`Worked::readable`), which is only read.
++    unsafe fn rank(
++        fc: &Fc,
++        config: *mut FcConfig,
++        mut read: *mut FcFontSet,
++        language: &CStr,
++    ) -> Ranked {
 +        let mut ranked = Ranked {
 +            set: ptr::null_mut(),
 +            fonts: Vec::new(),
 +        };
-+        // SAFETY: the set of the fonts read, its references to them and
-+        // the pattern are made and freed here; the set sorted holds its own
-+        // references, and is the ranking's to free.
++        // SAFETY: the pattern is made and freed here; the set sorted holds
++        // its own references, and is the ranking's to free.
 +        unsafe {
-+            let all = (fc.FcConfigGetFonts)(config, FcSetSystem);
-+            let mut read = (fc.FcFontSetCreate)();
 +            let pattern = (fc.FcPatternCreate)();
 +            if !read.is_null() && !pattern.is_null() {
-+                for font in patterns(all).filter(|&font| readable(fc, font)) {
-+                    (fc.FcPatternReference)(font);
-+                    if (fc.FcFontSetAdd)(read, font) == 0 {
-+                        (fc.FcPatternDestroy)(font);
-+                    }
-+                }
 +                if !language.is_empty() {
 +                    (fc.FcPatternAddString)(pattern, FC_LANG.as_ptr(), language.as_ptr().cast());
 +                }
@@ -569,9 +708,6 @@ index d657102..7896c2b 100644
 +            }
 +            if !pattern.is_null() {
 +                (fc.FcPatternDestroy)(pattern);
-+            }
-+            if !read.is_null() {
-+                (fc.FcFontSetDestroy)(read);
 +            }
 +            ranked.fonts = patterns(ranked.set)
 +                .filter_map(|font| Some((font, characters(fc, font)?)))
@@ -627,24 +763,40 @@ index d657102..7896c2b 100644
 +}
 +
 +impl FontIndex for Fontconfig {
-+    /// One character of each script is asked its language, as the language
-+    /// a character is asked in follows from its script (`asked_in`), and
-+    /// each language not ranked is ranked (`rank`): a check a character
-+    /// once they are, the lock never held through a sort.
-+    fn prepare(&self, characters: &[char], language: &str) {
++    /// The characters' languages ranked at once (`rank_together`), as many
++    /// as there are cores but one (`at_once`; a machine of two ranks one
++    /// at a time, as a window's lines would: sorts at once there take as
++    /// long as one after another, and a round ranks languages the files
++    /// read for its first may draw), in the order the characters ask: one
++    /// character of each script is asked its language, as the language a
++    /// character is asked in follows from its script (`asked_in`). Those
++    /// ranked are left out of the count, and the characters up to the first
++    /// whose language would be one too many are the round's. A check a
++    /// character once they are; the lock never held through a sort.
++    fn prepare(&self, characters: &[char], language: &str) -> usize {
 +        let fc = self.fc;
 +        let language = CString::new(language).unwrap_or_default();
 +        let mut worked = self.worked.lock();
-+        let mut scripts = HashSet::new();
-+        let mut asked = HashSet::new();
-+        for &character in characters {
-+            if scripts.insert(character.script()) {
-+                asked.insert(worked.asked_in(fc, character, &language));
++        let mut languages = HashMap::new();
++        let mut seen = HashSet::new();
++        let mut asked = Vec::new();
++        let mut round = characters.len();
++        for (at, &character) in characters.iter().enumerate() {
++            let language = *languages
++                .entry(character.script())
++                .or_insert_with(|| worked.asked_in(fc, character, &language));
++            if worked.ranked.contains_key(language) || seen.contains(language) {
++                continue;
 +            }
++            if asked.len() == self.at_once {
++                round = at;
++                break;
++            }
++            seen.insert(language);
++            asked.push(language);
 +        }
-+        for language in asked {
-+            self.rank(&mut worked, language);
-+        }
++        self.rank_together(&mut worked, &asked);
++        round
 +    }
 +
 +    fn families(&self) -> Vec<String> {
@@ -692,6 +844,40 @@ index d657102..7896c2b 100644
 +        }
 +        files
 +    }
++}
++
++/// `each` of `items` at once: on threads of their own as far as there are
++/// cores, this one among them; the answers in the order of `items`, `None`
++/// for one never answered (a thread that panicked on another).
++fn together<I: Sync, T: Send>(items: &[I], each: impl Fn(&I) -> T + Sync) -> Vec<Option<T>> {
++    let threads = std::thread::available_parallelism()
++        .map_or(1, NonZero::get)
++        .min(items.len());
++    if threads <= 1 {
++        return items.iter().map(|item| Some(each(item))).collect();
++    }
++    let next = AtomicUsize::new(0);
++    let answers: Mutex<Vec<Option<T>>> = Mutex::new(items.iter().map(|_| None).collect());
++    let work = || {
++        loop {
++            let at = next.fetch_add(1, Ordering::Relaxed);
++            let Some(item) = items.get(at) else {
++                break;
++            };
++            let answer = each(item);
++            answers.lock()[at] = Some(answer);
++        }
++    };
++    std::thread::scope(|scope| {
++        for _ in 1..threads {
++            // One that cannot be made leaves its share to the others.
++            let _ = std::thread::Builder::new()
++                .name("fontconfig sort".into())
++                .spawn_scoped(scope, &work);
++        }
++        work();
++    });
++    answers.into_inner()
 +}
 +
 +/// The patterns of `fonts`, none where it is null.
@@ -1092,8 +1278,9 @@ index d657102..7896c2b 100644
 +            "waiting for Greek's fonts"
 +        );
 +        // The sort elsewhere ends.
-+        // SAFETY: the index's configuration, which it holds.
-+        let ranked = unsafe { Worked::rank(index.fc, index.config.0, c"el") };
++        // SAFETY: the index's configuration, which it holds, and the fonts
++        // it gathered of it.
++        let ranked = unsafe { Worked::rank(index.fc, index.config.0, index.readable(), c"el") };
 +        index
 +            .worked
 +            .lock()
@@ -1110,27 +1297,43 @@ index d657102..7896c2b 100644
 +
 +    /// The fonts for characters prepared on another thread (a folder's
 +    /// names, on the worker listing it) are ranked there for the language
-+    /// each is asked in: the window's question then sorts nothing, nor does
-+    /// preparing them again.
++    /// each is asked in, each once, as many languages at once as there are
++    /// cores, the characters of the next round left for the next call: the
++    /// window's question then sorts nothing, nor does preparing them again.
 +    #[test]
 +    fn fontconfig_lists_what_was_prepared_without_sorting() {
-+        let Some((index, fonts, cache)) = two_families() else {
++        let Some((mut index, fonts, cache)) = two_families() else {
 +            return;
 +        };
++        // Two at once, as on a machine of two cores: the characters up to
++        // Hebrew, a third, are the first round's.
++        index.at_once = 2;
 +        let index = Arc::new(index);
 +        let prepared = index.clone();
-+        std::thread::spawn(move || {
-+            prepared.prepare(&['\u{3b1}', '\u{2500}', '\u{e9}', '\u{3b2}'], "fr-FR")
++        let characters = [
++            '\u{3b1}', '\u{2500}', '\u{e9}', '\u{5d0}', '\u{3b2}', '\u{e44}',
++        ];
++        let rounds = std::thread::spawn(move || {
++            let first = prepared.prepare(&characters, "fr-FR");
++            let (sorts, ranked) = {
++                let worked = prepared.worked.lock();
++                (worked.sorts, worked.ranked.len())
++            };
++            let second = prepared.prepare(&characters[first..], "fr-FR");
++            (first, sorts, ranked, second)
 +        })
 +        .join()
 +        .unwrap();
++        assert_eq!(rounds, (3, 2, 2, 3));
 +        let worked = || {
 +            let worked = index.worked.lock();
 +            let mut ranked: Vec<CString> = worked.ranked.keys().cloned().collect();
 +            ranked.sort();
-+            (ranked, worked.sorts)
++            let sorted = worked.ranked.values().all(Option::is_some);
++            (ranked, worked.sorts, sorted)
 +        };
-+        assert_eq!(worked(), (vec![c"el".to_owned(), c"fr-FR".to_owned()], 2));
++        let languages = [c"el", c"fr-FR", c"he", c"th"].map(CStr::to_owned).to_vec();
++        assert_eq!(worked(), (languages, 4, true));
 +
 +        let covering = index.covering(&['\u{2500}', '\u{3b1}'], "fr-FR");
 +        assert!(
@@ -1139,11 +1342,39 @@ index d657102..7896c2b 100644
 +                .any(|file| file.starts_with(fonts.join("lilex"))),
 +            "{covering:?}"
 +        );
-+        index.prepare(&['\u{3b3}', 'a'], "fr-FR");
-+        assert_eq!(worked().1, 2, "sorted nothing more");
++        assert_eq!(index.prepare(&['\u{3b3}', 'a', '\u{5d1}'], "fr-FR"), 3);
++        assert_eq!(worked().1, 4, "sorted nothing more");
 +
 +        drop(index);
 +        std::fs::remove_dir_all(&cache).ok();
++    }
++
++    /// Languages ranked together (`together`) are shared between threads
++    /// as far as there are cores, each once, the answers in their order.
++    #[test]
++    fn fontconfig_lists_ranked_together_each_in_its_place() {
++        let items: Vec<u32> = (0..16).collect();
++        let answers = together(&items, |&item| {
++            std::thread::sleep(std::time::Duration::from_millis(20));
++            (item * 2, std::thread::current().id())
++        });
++        let doubled: Vec<u32> = answers
++            .iter()
++            .flatten()
++            .map(|&(doubled, _)| doubled)
++            .collect();
++        assert_eq!(
++            doubled,
++            items.iter().map(|item| item * 2).collect::<Vec<_>>()
++        );
++        let threads: HashSet<_> = answers
++            .iter()
++            .flatten()
++            .map(|&(_, thread)| thread)
++            .collect();
++        let cores = std::thread::available_parallelism().map_or(1, NonZero::get);
++        assert_eq!(threads.len() > 1, cores > 1, "{} threads", threads.len());
++        assert!(together(&[] as &[u32], |&item| item).is_empty());
 +    }
 +
 +    /// Two indexes of the system's fonts, as the window's and the
@@ -1219,7 +1450,7 @@ index 6fd2cf2..c0d8552 100644
  unicode-segmentation.workspace = true
  gpui_util.workspace = true
 diff --git a/crates/gpui_wgpu/src/cosmic_text_system.rs b/crates/gpui_wgpu/src/cosmic_text_system.rs
-index 7714600..6b9157b 100644
+index 7714600..7b86882 100644
 --- a/crates/gpui_wgpu/src/cosmic_text_system.rs
 +++ b/crates/gpui_wgpu/src/cosmic_text_system.rs
 @@ -1,5 +1,5 @@
@@ -1238,7 +1469,7 @@ index 7714600..6b9157b 100644
  use swash::{
      scale::{Render, ScaleContext, Source, StrikeWith},
      zeno::{Format, Vector},
-@@ -23,6 +23,53 @@ use unicode_segmentation::UnicodeSegmentation;
+@@ -23,6 +23,58 @@ use unicode_segmentation::UnicodeSegmentation;
  
  pub struct CosmicTextSystem(RwLock<CosmicTextSystemState>);
  
@@ -1267,11 +1498,16 @@ index 7714600..6b9157b 100644
 +    /// (`set_language`): an index may rank its fonts for it ahead, off the
 +    /// window's thread.
 +    fn will_ask_in(&self, _language: &str) {}
-+    /// Makes the files drawing `characters` ready to be found in `language`
-+    /// as `covering` finds them, on the calling thread: what they are
-+    /// ranked by is worked out now where it was not, so that `covering`
-+    /// sorts nothing for them.
-+    fn prepare(&self, _characters: &[char], _language: &str) {}
++    /// Makes the files drawing the first of `characters` ready to be found
++    /// in `language` as `covering` finds them, on the calling thread, and
++    /// says how many: what they are ranked by is worked out now where it
++    /// was not, several languages at once where the index can (a round),
++    /// so that `covering` sorts nothing for them. The rest are asked again
++    /// once the files drawing those are read, which often draw some of
++    /// them. All of them where nothing needs working out.
++    fn prepare(&self, characters: &[char], _language: &str) -> usize {
++        characters.len()
++    }
 +}
 +
 +/// A text system's `FontIndex`, what it was asked and the files it named
@@ -1292,7 +1528,7 @@ index 7714600..6b9157b 100644
  #[derive(Debug, Clone, PartialEq, Eq, Hash)]
  struct FontKey {
      family: SharedString,
-@@ -62,6 +109,9 @@ struct CosmicTextSystemState {
+@@ -62,6 +114,9 @@ struct CosmicTextSystemState {
      font_ids_by_family_cache: HashMap<FontKey, SmallVec<[FontId; 4]>>,
      system_font_fallback: String,
      missing_glyph_sink: Option<Arc<dyn MissingGlyphSink>>,
@@ -1302,7 +1538,7 @@ index 7714600..6b9157b 100644
  }
  
  struct LoadedFont {
-@@ -200,23 +250,44 @@ impl CosmicTextSystem {
+@@ -200,23 +255,44 @@ impl CosmicTextSystem {
              .missing_glyphs(text, font_runs, missing_text_indices)
      }
  
@@ -1358,7 +1594,7 @@ index 7714600..6b9157b 100644
      }
  
      pub fn new_without_system_fonts(system_font_fallback: &str) -> Self {
-@@ -224,7 +295,14 @@ impl CosmicTextSystem {
+@@ -224,7 +300,14 @@ impl CosmicTextSystem {
              "en-US".to_string(),
              cosmic_text::fontdb::Database::new(),
          );
@@ -1373,7 +1609,7 @@ index 7714600..6b9157b 100644
          Self(RwLock::new(CosmicTextSystemState {
              font_system,
              scratch: ShapeBuffer::default(),
-@@ -235,10 +313,64 @@ impl CosmicTextSystem {
+@@ -235,10 +318,64 @@ impl CosmicTextSystem {
              font_ids_by_family_cache: HashMap::default(),
              system_font_fallback: system_font_fallback.to_string(),
              missing_glyph_sink: None,
@@ -1438,7 +1674,7 @@ index 7714600..6b9157b 100644
  impl PlatformTextSystem for CosmicTextSystem {
      fn add_fonts(&self, fonts: Vec<Cow<'static, [u8]>>) -> Result<()> {
          self.0.write().add_fonts(fonts)
-@@ -256,8 +388,13 @@ impl PlatformTextSystem for CosmicTextSystem {
+@@ -256,8 +393,13 @@ impl PlatformTextSystem for CosmicTextSystem {
          let empty =
              FontSystem::new_with_locale_and_db(String::new(), cosmic_text::fontdb::Database::new());
          let (_, db) = std::mem::replace(&mut state.font_system, empty).into_locale_and_db();
@@ -1453,7 +1689,7 @@ index 7714600..6b9157b 100644
          true
      }
  
-@@ -265,7 +402,121 @@ impl PlatformTextSystem for CosmicTextSystem {
+@@ -265,7 +407,133 @@ impl PlatformTextSystem for CosmicTextSystem {
          self.0.write().missing_glyph_sink = sink;
      }
  
@@ -1465,9 +1701,13 @@ index 7714600..6b9157b 100644
 +        // (`read_covering`), done here, and no more: the characters no face
 +        // read draws, not asked before, have the fonts of their languages
 +        // ranked and the files drawing them read. Each character is looked
-+        // at once; the text system is held only to look and to add.
++        // at once; the text system is held only to take what to look at and
++        // the faces read (a face's id stays its own, and faces are only
++        // added), and to add: the faces' files are opened and their
++        // characters looked up with it let go of (`undrawn_by`), as a
++        // character no face draws is looked for in each of them.
 +        let started = std::time::Instant::now();
-+        let (index, language, looked, undrawn, known) = {
++        let (index, language, looked, faces, known) = {
 +            let state = self.0.read();
 +            let Some(indexed) = &state.indexed else {
 +                return;
@@ -1483,40 +1723,48 @@ index 7714600..6b9157b 100644
 +            if looked.is_empty() {
 +                return;
 +            }
-+            let undrawn = undrawn_by(state.font_system.db(), &looked);
 +            (
 +                indexed.index.clone(),
 +                state.font_system.locale().to_owned(),
 +                looked,
-+                undrawn,
++                state.font_system.db().clone(),
 +                indexed.files.clone(),
 +            )
 +        };
-+        // One character after another, as lines are laid out one after
-+        // another: the file read for one often draws others (a Japanese
-+        // font, Korean and Chinese characters), which then ask for nothing.
-+        // Ranked and read with no lock of the text system held: a window
-+        // asking in a language being ranked waits for its sort.
-+        let mut undrawn = std::collections::VecDeque::from(undrawn);
++        let mut undrawn = undrawn_by(&faces, &looked);
++        drop(faces);
++        // In rounds, with no lock of the text system held: the languages of
++        // the first characters ranked at once, as many as the index ranks
++        // together (`FontIndex::prepare`: Linux's, the cores but one; a
++        // window asking in one being ranked waits for its sort); then the
++        // files drawing those characters read one character after another,
++        // as lines are laid out one after another: the file read for one
++        // often draws others (a Japanese font, Korean and Chinese
++        // characters), which then ask for nothing, in this round or the
++        // next, whose languages are then not ranked. A round of one
++        // language is what a character at a time would do.
 +        let mut asked = HashSet::default();
 +        let mut unread = HashSet::default();
 +        let mut read = cosmic_text::fontdb::Database::new();
-+        while let Some(character) = undrawn.pop_front() {
-+            asked.insert(character);
-+            index.prepare(&[character], &language);
-+            let mut more = false;
-+            for file in index.covering(&[character], &language) {
-+                if known.contains(&file) || !unread.insert(file.clone()) {
-+                    continue;
++        while !undrawn.is_empty() {
++            let ready = index.prepare(&undrawn, &language).clamp(1, undrawn.len());
++            let mut round = std::collections::VecDeque::from(undrawn.drain(..ready).collect_vec());
++            while let Some(character) = round.pop_front() {
++                asked.insert(character);
++                let mut more = false;
++                for file in index.covering(&[character], &language) {
++                    if known.contains(&file) || !unread.insert(file.clone()) {
++                        continue;
++                    }
++                    if let Err(error) = read.load_font_file(&file) {
++                        log::warn!("failed to read the font {}: {error}", file.display());
++                    }
++                    more = true;
 +                }
-+                if let Err(error) = read.load_font_file(&file) {
-+                    log::warn!("failed to read the font {}: {error}", file.display());
++                if more {
++                    round = undrawn_by(&read, round.make_contiguous()).into();
++                    undrawn = undrawn_by(&read, &undrawn);
 +                }
-+                more = true;
-+            }
-+            if more {
-+                let left = undrawn_by(&read, undrawn.make_contiguous());
-+                undrawn = left.into();
 +            }
 +        }
 +        let mut state = self.0.write();
@@ -1575,7 +1823,7 @@ index 7714600..6b9157b 100644
          let mut result = self
              .0
              .read()
-@@ -274,12 +525,14 @@ impl PlatformTextSystem for CosmicTextSystem {
+@@ -274,12 +542,14 @@ impl PlatformTextSystem for CosmicTextSystem {
              .faces()
              .filter_map(|face| face.families.first().map(|family| family.0.clone()))
              .collect_vec();
@@ -1590,7 +1838,7 @@ index 7714600..6b9157b 100644
          let mut state = self.0.write();
          let key = FontKey::new(
              font.family.clone(),
-@@ -366,6 +619,7 @@ impl PlatformTextSystem for CosmicTextSystem {
+@@ -366,6 +636,7 @@ impl PlatformTextSystem for CosmicTextSystem {
      }
  
      fn layout_line(&self, text: &str, font_size: Pixels, runs: &[FontRun]) -> LineLayout {
@@ -1598,7 +1846,7 @@ index 7714600..6b9157b 100644
          self.0.write().layout_line(text, font_size, runs)
      }
  
-@@ -430,6 +684,106 @@ impl CosmicTextSystemState {
+@@ -430,6 +701,106 @@ impl CosmicTextSystemState {
          Ok(())
      }
  
@@ -1705,7 +1953,7 @@ index 7714600..6b9157b 100644
      #[profiling::function]
      fn load_family(
          &mut self,
-@@ -478,7 +832,8 @@ impl CosmicTextSystemState {
+@@ -478,7 +849,8 @@ impl CosmicTextSystemState {
              _ => Arc::from(Vec::new()),
          };
  
@@ -1715,7 +1963,7 @@ index 7714600..6b9157b 100644
  
          let families = self
              .font_system
-@@ -906,25 +1261,12 @@ impl CosmicTextSystemState {
+@@ -906,25 +1278,12 @@ impl CosmicTextSystemState {
              offs = run_end;
          }
  
@@ -1747,7 +1995,7 @@ index 7714600..6b9157b 100644
  
          let Some(layout) = layout_lines.first() else {
              return LineLayout {
-@@ -1016,6 +1358,34 @@ impl CosmicTextSystemState {
+@@ -1016,6 +1375,34 @@ impl CosmicTextSystemState {
          }
      }
  
@@ -1782,7 +2030,7 @@ index 7714600..6b9157b 100644
      fn missing_glyphs(
          &self,
          text: &str,
-@@ -1466,6 +1836,310 @@ mod tests {
+@@ -1466,6 +1853,314 @@ mod tests {
          Ok(())
      }
  
@@ -1863,11 +2111,14 @@ index 7714600..6b9157b 100644
 +            self.asked.lock().push(format!("asks in {language}"));
 +        }
 +
-+        fn prepare(&self, characters: &[char], language: &str) {
++        /// A round of one character, as an index ranking one language at a
++        /// time for characters of a language each.
++        fn prepare(&self, characters: &[char], language: &str) -> usize {
 +            self.asked.lock().push(format!(
 +                "prepare {} in {language}",
 +                characters.iter().collect::<String>()
 +            ));
++            1
 +        }
 +    }
 +
@@ -1942,9 +2193,10 @@ index 7714600..6b9157b 100644
 +
 +    /// Characters prepared from another thread (a folder's names, on the
 +    /// worker listing it) are those lines holding them would ask the index
-+    /// for, no face read drawing them: handed to it one after another with
-+    /// the language the text system asks in, and the files drawing them
-+    /// read there, one read for a character drawing those after it. A line
++    /// for, no face read drawing them: handed to it with the language the
++    /// text system asks in, a round at a time, and the files drawing them
++    /// read there one after another, one read for a character drawing those
++    /// after it, which ask for nothing, in its round or the next. A line
 +    /// holding them then asks nothing and finds their glyphs, shaped once.
 +    /// Nothing is asked for none, for a character a face read draws, for
 +    /// one prepared before, nor without an index.
@@ -1981,7 +2233,7 @@ index 7714600..6b9157b 100644
 +        let asked = [
 +            "asks in ja",
 +            "family IBM Plex Sans",
-+            "prepare \u{2500} in ja",
++            "prepare \u{2500}\u{10fffd}\u{2502} in ja",
 +            "covering \u{2500}",
 +            "prepare \u{10fffd} in ja",
 +            "covering \u{10fffd}",

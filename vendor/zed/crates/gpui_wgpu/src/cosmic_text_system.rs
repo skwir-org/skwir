@@ -48,11 +48,16 @@ pub trait FontIndex: Send + Sync {
     /// (`set_language`): an index may rank its fonts for it ahead, off the
     /// window's thread.
     fn will_ask_in(&self, _language: &str) {}
-    /// Makes the files drawing `characters` ready to be found in `language`
-    /// as `covering` finds them, on the calling thread: what they are
-    /// ranked by is worked out now where it was not, so that `covering`
-    /// sorts nothing for them.
-    fn prepare(&self, _characters: &[char], _language: &str) {}
+    /// Makes the files drawing the first of `characters` ready to be found
+    /// in `language` as `covering` finds them, on the calling thread, and
+    /// says how many: what they are ranked by is worked out now where it
+    /// was not, several languages at once where the index can (a round),
+    /// so that `covering` sorts nothing for them. The rest are asked again
+    /// once the files drawing those are read, which often draw some of
+    /// them. All of them where nothing needs working out.
+    fn prepare(&self, characters: &[char], _language: &str) -> usize {
+        characters.len()
+    }
 }
 
 /// A text system's `FontIndex`, what it was asked and the files it named
@@ -410,9 +415,13 @@ impl PlatformTextSystem for CosmicTextSystem {
         // (`read_covering`), done here, and no more: the characters no face
         // read draws, not asked before, have the fonts of their languages
         // ranked and the files drawing them read. Each character is looked
-        // at once; the text system is held only to look and to add.
+        // at once; the text system is held only to take what to look at and
+        // the faces read (a face's id stays its own, and faces are only
+        // added), and to add: the faces' files are opened and their
+        // characters looked up with it let go of (`undrawn_by`), as a
+        // character no face draws is looked for in each of them.
         let started = std::time::Instant::now();
-        let (index, language, looked, undrawn, known) = {
+        let (index, language, looked, faces, known) = {
             let state = self.0.read();
             let Some(indexed) = &state.indexed else {
                 return;
@@ -428,40 +437,48 @@ impl PlatformTextSystem for CosmicTextSystem {
             if looked.is_empty() {
                 return;
             }
-            let undrawn = undrawn_by(state.font_system.db(), &looked);
             (
                 indexed.index.clone(),
                 state.font_system.locale().to_owned(),
                 looked,
-                undrawn,
+                state.font_system.db().clone(),
                 indexed.files.clone(),
             )
         };
-        // One character after another, as lines are laid out one after
-        // another: the file read for one often draws others (a Japanese
-        // font, Korean and Chinese characters), which then ask for nothing.
-        // Ranked and read with no lock of the text system held: a window
-        // asking in a language being ranked waits for its sort.
-        let mut undrawn = std::collections::VecDeque::from(undrawn);
+        let mut undrawn = undrawn_by(&faces, &looked);
+        drop(faces);
+        // In rounds, with no lock of the text system held: the languages of
+        // the first characters ranked at once, as many as the index ranks
+        // together (`FontIndex::prepare`: Linux's, the cores but one; a
+        // window asking in one being ranked waits for its sort); then the
+        // files drawing those characters read one character after another,
+        // as lines are laid out one after another: the file read for one
+        // often draws others (a Japanese font, Korean and Chinese
+        // characters), which then ask for nothing, in this round or the
+        // next, whose languages are then not ranked. A round of one
+        // language is what a character at a time would do.
         let mut asked = HashSet::default();
         let mut unread = HashSet::default();
         let mut read = cosmic_text::fontdb::Database::new();
-        while let Some(character) = undrawn.pop_front() {
-            asked.insert(character);
-            index.prepare(&[character], &language);
-            let mut more = false;
-            for file in index.covering(&[character], &language) {
-                if known.contains(&file) || !unread.insert(file.clone()) {
-                    continue;
+        while !undrawn.is_empty() {
+            let ready = index.prepare(&undrawn, &language).clamp(1, undrawn.len());
+            let mut round = std::collections::VecDeque::from(undrawn.drain(..ready).collect_vec());
+            while let Some(character) = round.pop_front() {
+                asked.insert(character);
+                let mut more = false;
+                for file in index.covering(&[character], &language) {
+                    if known.contains(&file) || !unread.insert(file.clone()) {
+                        continue;
+                    }
+                    if let Err(error) = read.load_font_file(&file) {
+                        log::warn!("failed to read the font {}: {error}", file.display());
+                    }
+                    more = true;
                 }
-                if let Err(error) = read.load_font_file(&file) {
-                    log::warn!("failed to read the font {}: {error}", file.display());
+                if more {
+                    round = undrawn_by(&read, round.make_contiguous()).into();
+                    undrawn = undrawn_by(&read, &undrawn);
                 }
-                more = true;
-            }
-            if more {
-                let left = undrawn_by(&read, undrawn.make_contiguous());
-                undrawn = left.into();
             }
         }
         let mut state = self.0.write();
@@ -1913,11 +1930,14 @@ mod tests {
             self.asked.lock().push(format!("asks in {language}"));
         }
 
-        fn prepare(&self, characters: &[char], language: &str) {
+        /// A round of one character, as an index ranking one language at a
+        /// time for characters of a language each.
+        fn prepare(&self, characters: &[char], language: &str) -> usize {
             self.asked.lock().push(format!(
                 "prepare {} in {language}",
                 characters.iter().collect::<String>()
             ));
+            1
         }
     }
 
@@ -1992,9 +2012,10 @@ mod tests {
 
     /// Characters prepared from another thread (a folder's names, on the
     /// worker listing it) are those lines holding them would ask the index
-    /// for, no face read drawing them: handed to it one after another with
-    /// the language the text system asks in, and the files drawing them
-    /// read there, one read for a character drawing those after it. A line
+    /// for, no face read drawing them: handed to it with the language the
+    /// text system asks in, a round at a time, and the files drawing them
+    /// read there one after another, one read for a character drawing those
+    /// after it, which ask for nothing, in its round or the next. A line
     /// holding them then asks nothing and finds their glyphs, shaped once.
     /// Nothing is asked for none, for a character a face read draws, for
     /// one prepared before, nor without an index.
@@ -2031,7 +2052,7 @@ mod tests {
         let asked = [
             "asks in ja",
             "family IBM Plex Sans",
-            "prepare \u{2500} in ja",
+            "prepare \u{2500}\u{10fffd}\u{2502} in ja",
             "covering \u{2500}",
             "prepare \u{10fffd} in ja",
             "covering \u{10fffd}",

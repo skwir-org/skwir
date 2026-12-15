@@ -247,6 +247,30 @@ for those the one read for Thai draws, and the window changed 36 to 41 ms
 after the folder was asked for (four starts). What the window lays out
 unprepared (a name typed) is ranked there, as before.
 
+Since 2026-12-15 (ADR-120, decision 9 amended), the languages are ranked
+in rounds, as many at once as there are cores but one, and the characters
+are looked for in the faces read with the text system let go of; a few
+names bringing no character new are passed on where they are sent, others
+made ready on a worker. Measured the same way on a folder of 21 names in
+20 scripts, against the build of the day before (six starts of each
+alternated, then four of each with the cores bounded by `taskset`;
+medians in brackets): on twenty cores, fifteen languages ranked at once,
+each sort 7 to 10 ms (3 to 5 alone), the fonts ready in 11 to 14 ms (12)
+where six languages one after another took 24 to 28 (26); the window
+changed 16 to 22 ms after the folder was asked for (20), 35 to 40 before
+(37), and its longest draw took 7 to 10 ms (8), 20 to 24 before (22):
+before, a draw waited for the text system, held while the characters were
+looked for in its faces. On four cores, nine languages, three at once:
+ready in 23 to 25 ms (24) against 22 to 29 (23), the window changing 27
+to 31 ms after (29) against 34 to 40 (36). On two, six one at a time as
+before: ready in 37 ms against 25, the window drawing meanwhile, and
+changing 40 to 41 ms after against 41 to 42. The folder of eight scripts
+again against nothing prepared (six starts of each): the window's thread
+spent 27 to 35 ms (29) against 41 to 52 (44), its longest draw 8 to 12
+(9) against 25 to 35 (29); six languages ranked at once in 9 to 10 ms,
+the window changing 15 to 23 ms after (20), 6 to 8 before, and the
+folder on screen 24 to 44 ms after (36), 35 to 48 before (40).
+
 What Skwir draws itself reads the system's fonts the same way since
 (`skwir_platform::system_fonts`, the same day): a drawing's text in a
 preview, a book's page, a print job's faces. Each reads the families it

@@ -9,11 +9,15 @@ use parking_lot::{Condvar, Mutex, MutexGuard};
 use std::{
     collections::{HashMap, HashSet},
     ffi::{CStr, CString, OsStr, c_char},
+    num::NonZero,
     os::unix::ffi::OsStrExt as _,
     panic::{self, AssertUnwindSafe},
     path::PathBuf,
     ptr,
-    sync::{Arc, OnceLock},
+    sync::{
+        Arc, OnceLock,
+        atomic::{AtomicUsize, Ordering},
+    },
     thread::JoinHandle,
     time::Instant,
 };
@@ -151,10 +155,10 @@ impl FontIndex for Made {
         self.index().is_some()
     }
 
-    fn prepare(&self, characters: &[char], language: &str) {
-        if let Some(index) = self.index() {
-            index.prepare(characters, language);
-        }
+    fn prepare(&self, characters: &[char], language: &str) -> usize {
+        self.index().map_or(characters.len(), |index| {
+            index.prepare(characters, language)
+        })
     }
 
     fn will_ask_in(&self, language: &str) {
@@ -193,7 +197,35 @@ pub(crate) struct Fontconfig {
     /// Told each time the fonts are ranked for a language, which a question
     /// in that language waits for while they are ranked elsewhere.
     sorted: Condvar,
+    /// The fonts in a format fontdb reads, which every sort sorts, gathered
+    /// once (`readable`). Before `config`, whose fonts it holds.
+    readable: OnceLock<Readable>,
+    /// How many languages are ranked at once (`prepare`): the cores but
+    /// one, which the window keeps, and one at least.
+    at_once: usize,
     config: Configuration,
+}
+
+/// A set of the configuration's fonts the index gathered, with its
+/// references to them.
+struct Readable(*mut FcFontSet);
+
+// SAFETY: made once, then only read: fontconfig reads the sets it sorts
+// (`FcFontSetSort`) and changes none, from any thread.
+unsafe impl Send for Readable {}
+// SAFETY: as above.
+unsafe impl Sync for Readable {}
+
+impl Drop for Readable {
+    fn drop(&mut self) {
+        if let Ok(fc) = LIB_RESULT.as_ref()
+            && !self.0.is_null()
+        {
+            // SAFETY: the set made for the index, freed once, before the
+            // configuration its fonts are of.
+            unsafe { (fc.FcFontSetDestroy)(self.0) };
+        }
+    }
 }
 
 /// A reference of the index's own to fontconfig's configuration.
@@ -262,6 +294,11 @@ struct Ranked {
     fonts: Vec<(*mut FcPattern, *mut FcCharSet)>,
 }
 
+// SAFETY: a set sorted on one thread and handed to the index's lock, which
+// alone uses it after: no two threads use it at once, and fontconfig's
+// sets keep no state of a thread's.
+unsafe impl Send for Ranked {}
+
 /// The formats fontdb reads: TrueType and OpenType (CFF), collections
 /// included. Type 1 and bitmap fonts are left out, as fontdb's own scan
 /// leaves them.
@@ -310,8 +347,25 @@ impl Fontconfig {
                 writes: HashMap::new(),
             }),
             sorted: Condvar::new(),
+            readable: OnceLock::new(),
+            at_once: std::thread::available_parallelism()
+                .map_or(1, |cores| cores.get().saturating_sub(1).max(1)),
             config,
         })
+    }
+
+    /// The fonts every sort sorts, gathered the first time one is sorted:
+    /// a reference to each is taken under fontconfig's lock of its caches,
+    /// which sorts on several threads at once, each gathering its own,
+    /// waited for in turn (each sort five times as long, fifteen at once).
+    fn readable(&self) -> *mut FcFontSet {
+        let fc = self.fc;
+        self.readable
+            .get_or_init(|| {
+                // SAFETY: the index's configuration, which it holds.
+                Readable(unsafe { Worked::readable(fc, self.config.0) })
+            })
+            .0
     }
 
     /// The fonts ranked for `language` ahead, as a character asked in it
@@ -342,9 +396,10 @@ impl Fontconfig {
                     let started = Instant::now();
                     let sorted = MutexGuard::unlocked(worked, || {
                         panic::catch_unwind(AssertUnwindSafe(|| {
+                            let read = self.readable();
                             // SAFETY: the index's configuration, which it
-                            // holds.
-                            unsafe { Worked::rank(fc, config, language) }
+                            // holds, and the fonts it gathered of it.
+                            unsafe { Worked::rank(fc, config, read, language) }
                         }))
                     });
                     match sorted {
@@ -377,6 +432,69 @@ impl Fontconfig {
                 "fontconfig's fonts for {language:?} waited for {:?}, ranked elsewhere",
                 waited.elapsed()
             );
+        }
+    }
+
+    /// The fonts ranked for each of `languages` (`rank`), those no thread
+    /// ranks yet at once: each sort on a thread of its own as far as there
+    /// are cores, this one among them (`together`), with the lock let go
+    /// of; those ranked elsewhere waited for. Characters in many scripts
+    /// wait for about one sort a core, not one a language.
+    fn rank_together(&self, worked: &mut MutexGuard<'_, Worked>, languages: &[&CStr]) {
+        let claimed: Vec<&CStr> = languages
+            .iter()
+            .copied()
+            .filter(|&language| !worked.ranked.contains_key(language))
+            .collect();
+        if claimed.len() > 1 {
+            for &language in &claimed {
+                worked.ranked.insert(language.to_owned(), None);
+            }
+            let (fc, config) = (self.fc, &self.config);
+            let sorted = MutexGuard::unlocked(worked, || {
+                together(&claimed, |&language| {
+                    let started = Instant::now();
+                    let ranked = panic::catch_unwind(AssertUnwindSafe(|| {
+                        let read = self.readable();
+                        // SAFETY: the index's configuration, which it
+                        // holds, and the fonts it gathered of it.
+                        unsafe { Worked::rank(fc, config.0, read, language) }
+                    }));
+                    let thread = std::thread::current();
+                    let thread = thread.name().unwrap_or("unnamed").to_owned();
+                    (ranked, started.elapsed(), thread)
+                })
+            });
+            let mut panicked = None;
+            for (&language, sorted) in claimed.iter().zip(sorted) {
+                match sorted {
+                    Some((Ok(ranked), took, thread)) => {
+                        worked.ranked.insert(language.to_owned(), Some(ranked));
+                        worked.sorts += 1;
+                        log::debug!(
+                            "fontconfig's fonts ranked for {language:?} in {took:?} on the \
+                             {thread:?} thread, sort {}",
+                            worked.sorts
+                        );
+                    }
+                    // Sorted again by the next question; those waiting
+                    // sort it themselves.
+                    Some((Err(panic), ..)) => {
+                        worked.ranked.remove(language);
+                        panicked.get_or_insert(panic);
+                    }
+                    None => {
+                        worked.ranked.remove(language);
+                    }
+                }
+            }
+            self.sorted.notify_all();
+            if let Some(panic) = panicked {
+                panic::resume_unwind(panic);
+            }
+        }
+        for &language in languages {
+            self.rank(worked, language);
         }
     }
 
@@ -425,6 +543,30 @@ impl Fontconfig {
 }
 
 impl Worked {
+    /// The configuration's fonts in a format fontdb reads, in a set of
+    /// their own holding a reference to each; null where none could be
+    /// made.
+    ///
+    /// # Safety
+    /// `config` is a configuration held.
+    unsafe fn readable(fc: &Fc, config: *mut FcConfig) -> *mut FcFontSet {
+        // SAFETY: the configuration's own set, read; the set made holds a
+        // reference to each font it adds, its maker's to free.
+        unsafe {
+            let all = (fc.FcConfigGetFonts)(config, FcSetSystem);
+            let read = (fc.FcFontSetCreate)();
+            if !read.is_null() {
+                for font in patterns(all).filter(|&font| readable(fc, font)) {
+                    (fc.FcPatternReference)(font);
+                    if (fc.FcFontSetAdd)(read, font) == 0 {
+                        (fc.FcPatternDestroy)(font);
+                    }
+                }
+            }
+            read
+        }
+    }
+
     /// The fonts in a format fontdb reads, sorted for `language` as Pango
     /// sorts what it asks (`pango_fc_patterns_get_font_pattern`): the
     /// configuration's substitutions, the user's preferred families, the
@@ -432,26 +574,23 @@ impl Worked {
     /// ones before draw left out.
     ///
     /// # Safety
-    /// `config` is a configuration held.
-    unsafe fn rank(fc: &Fc, config: *mut FcConfig, language: &CStr) -> Ranked {
+    /// `config` is a configuration held, and `read` null or a set of its
+    /// fonts (`Worked::readable`), which is only read.
+    unsafe fn rank(
+        fc: &Fc,
+        config: *mut FcConfig,
+        mut read: *mut FcFontSet,
+        language: &CStr,
+    ) -> Ranked {
         let mut ranked = Ranked {
             set: ptr::null_mut(),
             fonts: Vec::new(),
         };
-        // SAFETY: the set of the fonts read, its references to them and
-        // the pattern are made and freed here; the set sorted holds its own
-        // references, and is the ranking's to free.
+        // SAFETY: the pattern is made and freed here; the set sorted holds
+        // its own references, and is the ranking's to free.
         unsafe {
-            let all = (fc.FcConfigGetFonts)(config, FcSetSystem);
-            let mut read = (fc.FcFontSetCreate)();
             let pattern = (fc.FcPatternCreate)();
             if !read.is_null() && !pattern.is_null() {
-                for font in patterns(all).filter(|&font| readable(fc, font)) {
-                    (fc.FcPatternReference)(font);
-                    if (fc.FcFontSetAdd)(read, font) == 0 {
-                        (fc.FcPatternDestroy)(font);
-                    }
-                }
                 if !language.is_empty() {
                     (fc.FcPatternAddString)(pattern, FC_LANG.as_ptr(), language.as_ptr().cast());
                 }
@@ -470,9 +609,6 @@ impl Worked {
             }
             if !pattern.is_null() {
                 (fc.FcPatternDestroy)(pattern);
-            }
-            if !read.is_null() {
-                (fc.FcFontSetDestroy)(read);
             }
             ranked.fonts = patterns(ranked.set)
                 .filter_map(|font| Some((font, characters(fc, font)?)))
@@ -528,24 +664,40 @@ impl Ranked {
 }
 
 impl FontIndex for Fontconfig {
-    /// One character of each script is asked its language, as the language
-    /// a character is asked in follows from its script (`asked_in`), and
-    /// each language not ranked is ranked (`rank`): a check a character
-    /// once they are, the lock never held through a sort.
-    fn prepare(&self, characters: &[char], language: &str) {
+    /// The characters' languages ranked at once (`rank_together`), as many
+    /// as there are cores but one (`at_once`; a machine of two ranks one
+    /// at a time, as a window's lines would: sorts at once there take as
+    /// long as one after another, and a round ranks languages the files
+    /// read for its first may draw), in the order the characters ask: one
+    /// character of each script is asked its language, as the language a
+    /// character is asked in follows from its script (`asked_in`). Those
+    /// ranked are left out of the count, and the characters up to the first
+    /// whose language would be one too many are the round's. A check a
+    /// character once they are; the lock never held through a sort.
+    fn prepare(&self, characters: &[char], language: &str) -> usize {
         let fc = self.fc;
         let language = CString::new(language).unwrap_or_default();
         let mut worked = self.worked.lock();
-        let mut scripts = HashSet::new();
-        let mut asked = HashSet::new();
-        for &character in characters {
-            if scripts.insert(character.script()) {
-                asked.insert(worked.asked_in(fc, character, &language));
+        let mut languages = HashMap::new();
+        let mut seen = HashSet::new();
+        let mut asked = Vec::new();
+        let mut round = characters.len();
+        for (at, &character) in characters.iter().enumerate() {
+            let language = *languages
+                .entry(character.script())
+                .or_insert_with(|| worked.asked_in(fc, character, &language));
+            if worked.ranked.contains_key(language) || seen.contains(language) {
+                continue;
             }
+            if asked.len() == self.at_once {
+                round = at;
+                break;
+            }
+            seen.insert(language);
+            asked.push(language);
         }
-        for language in asked {
-            self.rank(&mut worked, language);
-        }
+        self.rank_together(&mut worked, &asked);
+        round
     }
 
     fn families(&self) -> Vec<String> {
@@ -593,6 +745,40 @@ impl FontIndex for Fontconfig {
         }
         files
     }
+}
+
+/// `each` of `items` at once: on threads of their own as far as there are
+/// cores, this one among them; the answers in the order of `items`, `None`
+/// for one never answered (a thread that panicked on another).
+fn together<I: Sync, T: Send>(items: &[I], each: impl Fn(&I) -> T + Sync) -> Vec<Option<T>> {
+    let threads = std::thread::available_parallelism()
+        .map_or(1, NonZero::get)
+        .min(items.len());
+    if threads <= 1 {
+        return items.iter().map(|item| Some(each(item))).collect();
+    }
+    let next = AtomicUsize::new(0);
+    let answers: Mutex<Vec<Option<T>>> = Mutex::new(items.iter().map(|_| None).collect());
+    let work = || {
+        loop {
+            let at = next.fetch_add(1, Ordering::Relaxed);
+            let Some(item) = items.get(at) else {
+                break;
+            };
+            let answer = each(item);
+            answers.lock()[at] = Some(answer);
+        }
+    };
+    std::thread::scope(|scope| {
+        for _ in 1..threads {
+            // One that cannot be made leaves its share to the others.
+            let _ = std::thread::Builder::new()
+                .name("fontconfig sort".into())
+                .spawn_scoped(scope, &work);
+        }
+        work();
+    });
+    answers.into_inner()
 }
 
 /// The patterns of `fonts`, none where it is null.
@@ -993,8 +1179,9 @@ mod tests {
             "waiting for Greek's fonts"
         );
         // The sort elsewhere ends.
-        // SAFETY: the index's configuration, which it holds.
-        let ranked = unsafe { Worked::rank(index.fc, index.config.0, c"el") };
+        // SAFETY: the index's configuration, which it holds, and the fonts
+        // it gathered of it.
+        let ranked = unsafe { Worked::rank(index.fc, index.config.0, index.readable(), c"el") };
         index
             .worked
             .lock()
@@ -1011,27 +1198,43 @@ mod tests {
 
     /// The fonts for characters prepared on another thread (a folder's
     /// names, on the worker listing it) are ranked there for the language
-    /// each is asked in: the window's question then sorts nothing, nor does
-    /// preparing them again.
+    /// each is asked in, each once, as many languages at once as there are
+    /// cores, the characters of the next round left for the next call: the
+    /// window's question then sorts nothing, nor does preparing them again.
     #[test]
     fn fontconfig_lists_what_was_prepared_without_sorting() {
-        let Some((index, fonts, cache)) = two_families() else {
+        let Some((mut index, fonts, cache)) = two_families() else {
             return;
         };
+        // Two at once, as on a machine of two cores: the characters up to
+        // Hebrew, a third, are the first round's.
+        index.at_once = 2;
         let index = Arc::new(index);
         let prepared = index.clone();
-        std::thread::spawn(move || {
-            prepared.prepare(&['\u{3b1}', '\u{2500}', '\u{e9}', '\u{3b2}'], "fr-FR")
+        let characters = [
+            '\u{3b1}', '\u{2500}', '\u{e9}', '\u{5d0}', '\u{3b2}', '\u{e44}',
+        ];
+        let rounds = std::thread::spawn(move || {
+            let first = prepared.prepare(&characters, "fr-FR");
+            let (sorts, ranked) = {
+                let worked = prepared.worked.lock();
+                (worked.sorts, worked.ranked.len())
+            };
+            let second = prepared.prepare(&characters[first..], "fr-FR");
+            (first, sorts, ranked, second)
         })
         .join()
         .unwrap();
+        assert_eq!(rounds, (3, 2, 2, 3));
         let worked = || {
             let worked = index.worked.lock();
             let mut ranked: Vec<CString> = worked.ranked.keys().cloned().collect();
             ranked.sort();
-            (ranked, worked.sorts)
+            let sorted = worked.ranked.values().all(Option::is_some);
+            (ranked, worked.sorts, sorted)
         };
-        assert_eq!(worked(), (vec![c"el".to_owned(), c"fr-FR".to_owned()], 2));
+        let languages = [c"el", c"fr-FR", c"he", c"th"].map(CStr::to_owned).to_vec();
+        assert_eq!(worked(), (languages, 4, true));
 
         let covering = index.covering(&['\u{2500}', '\u{3b1}'], "fr-FR");
         assert!(
@@ -1040,11 +1243,39 @@ mod tests {
                 .any(|file| file.starts_with(fonts.join("lilex"))),
             "{covering:?}"
         );
-        index.prepare(&['\u{3b3}', 'a'], "fr-FR");
-        assert_eq!(worked().1, 2, "sorted nothing more");
+        assert_eq!(index.prepare(&['\u{3b3}', 'a', '\u{5d1}'], "fr-FR"), 3);
+        assert_eq!(worked().1, 4, "sorted nothing more");
 
         drop(index);
         std::fs::remove_dir_all(&cache).ok();
+    }
+
+    /// Languages ranked together (`together`) are shared between threads
+    /// as far as there are cores, each once, the answers in their order.
+    #[test]
+    fn fontconfig_lists_ranked_together_each_in_its_place() {
+        let items: Vec<u32> = (0..16).collect();
+        let answers = together(&items, |&item| {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            (item * 2, std::thread::current().id())
+        });
+        let doubled: Vec<u32> = answers
+            .iter()
+            .flatten()
+            .map(|&(doubled, _)| doubled)
+            .collect();
+        assert_eq!(
+            doubled,
+            items.iter().map(|item| item * 2).collect::<Vec<_>>()
+        );
+        let threads: HashSet<_> = answers
+            .iter()
+            .flatten()
+            .map(|&(_, thread)| thread)
+            .collect();
+        let cores = std::thread::available_parallelism().map_or(1, NonZero::get);
+        assert_eq!(threads.len() > 1, cores > 1, "{} threads", threads.len());
+        assert!(together(&[] as &[u32], |&item| item).is_empty());
     }
 
     /// Two indexes of the system's fonts, as the window's and the
