@@ -1431,11 +1431,19 @@ mod tests {
         );
         let parent = Dir::open(&via).unwrap();
         let name = folder.file_name().unwrap();
-        let seen = Below::of(&parent, &folder, name, &never).unwrap();
-        let Walked::Listed(now, tree) = Tree::walk(&parent, &folder, name, &never).unwrap() else {
-            panic!("a folder");
-        };
-        assert_eq!(now, seen);
+        // `/sys` changes as it is read (a FUSE mount another test makes adds
+        // a connection below `/sys/fs`): the two walks are asked again until
+        // they agree, three times at most.
+        let tree = (0..3)
+            .find_map(|_| {
+                let seen = Below::of(&parent, &folder, name, &never).unwrap();
+                let Walked::Listed(now, tree) = Tree::walk(&parent, &folder, name, &never).unwrap()
+                else {
+                    panic!("a folder");
+                };
+                (now == seen).then_some(tree)
+            })
+            .expect("the two walks agree");
         let crossing = tree.crossing().expect("a mount below").to_path_buf();
         assert!(points.contains(&holder.join(&crossing)), "{crossing:?}");
 
