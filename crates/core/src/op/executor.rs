@@ -500,6 +500,45 @@ pub type PlanObserver = Arc<dyn Fn(PlanId, &[Change]) + Send + Sync>;
 /// held: keep it brief, and never wait for the executor.
 pub type EndObserver = Arc<dyn Fn() + Send + Sync>;
 
+/// What a run tells, of each of its steps, whoever follows the folders
+/// plans move (the path provider alone, `fs::follow_plans_of`): what the
+/// step changed as it landed (`Landed`: applied, or found done, as a
+/// [`ChangeObserver`] is told them all once the run ends), told while the
+/// step is among those under way ([`Executor::steps_under_way`]); then
+/// that it is no more (`Ended`), whatever it did. So a folder a step moves
+/// is told so as the step lands, not once every other item of its plan
+/// was moved (minutes, onto another drive), and what waits for a step to
+/// say where it moved a folder sees it under way until it said so, and
+/// looks again once it ended.
+pub(crate) enum Stepped<'a> {
+    Landed(&'a Change),
+    Ended,
+}
+
+/// Made as each run begins ([`Executor::follow_steps`]), and told of its
+/// steps ([`Stepped`]) on the run's thread: what it learns stays the
+/// run's (what it asked the system, once a run). Keep it brief, and never
+/// wait for the executor.
+pub(crate) type StepFollower = Arc<dyn Fn() -> Box<dyn Fn(Stepped<'_>)> + Send + Sync>;
+
+/// A step of a run under way ([`Executor::steps_under_way`]) while it
+/// lives: dropped, it is left out, then its run's follower told it ended.
+struct Stepping<'a> {
+    executor: &'a Executor,
+    run: u64,
+    follow: &'a dyn Fn(Stepped<'_>),
+}
+
+impl Drop for Stepping<'_> {
+    fn drop(&mut self) {
+        self.executor
+            .stepping
+            .lock()
+            .retain(|(run, _)| *run != self.run);
+        (self.follow)(Stepped::Ended);
+    }
+}
+
 /// Whether what was asked in `asking`'s window is `only`'s, when a window is
 /// named: another program's dialog's Undo, Redo and Retry take back what
 /// that window did alone (ADR-144, 1).
@@ -1660,6 +1699,13 @@ pub struct Executor {
     running: Mutex<Vec<Active>>,
     observers: Contributions<PlanObserver>,
     ends: Contributions<EndObserver>,
+    /// Who follows each run's steps ([`StepFollower`]).
+    step_follower: Mutex<Option<StepFollower>>,
+    /// The step each run followed applies now, by what it changes, by a
+    /// number of the run's own ([`Executor::steps_under_way`]).
+    stepping: Mutex<Vec<(u64, Change)>>,
+    /// The number the next run's steps are kept by.
+    runs_stepped: std::sync::atomic::AtomicU64,
     companions: Mutex<Arc<crate::companions::Companions>>,
     /// The transfers plugins contributed: a batch of copies to or from a
     /// remote is made by one that serves it (ADR-078).
@@ -1994,6 +2040,9 @@ impl Executor {
             running: Mutex::new(Vec::new()),
             observers: Contributions::default(),
             ends: Contributions::default(),
+            step_follower: Mutex::new(None),
+            stepping: Mutex::new(Vec::new()),
+            runs_stepped: std::sync::atomic::AtomicU64::new(0),
             companions: Mutex::new(Arc::default()),
             transfers: Mutex::new(Arc::default()),
             under_way: Mutex::new(None),
@@ -2496,6 +2545,25 @@ impl Executor {
     /// observers are removed.
     pub fn observe_ends(&self, owner: &str, observer: EndObserver) {
         self.ends.add(owner, observer);
+    }
+
+    /// Follow each run's steps ([`StepFollower`]): the path provider's,
+    /// once, as the app starts.
+    pub(crate) fn follow_steps(&self, follower: StepFollower) {
+        *self.step_follower.lock() = Some(follower);
+    }
+
+    /// What the step each run applies now changes, of the runs followed
+    /// ([`Executor::follow_steps`]): what a folder gone from where it was
+    /// waits for, a step that may say where it moved it
+    /// (`fs::path_provider`). A step is among them until it told what it
+    /// changed ([`Stepped::Landed`]), and left out before it is told ended.
+    pub(crate) fn steps_under_way(&self) -> Vec<Change> {
+        self.stepping
+            .lock()
+            .iter()
+            .map(|(_, change)| change.clone())
+            .collect()
     }
 
     pub fn remove_observers(&self, owner: &str) {
@@ -3383,12 +3451,11 @@ impl Executor {
 
     /// Whether an action that began runs still, cancelled or not, that
     /// touches everything or a tree `meets` takes: what it reads or
-    /// changes, each named whole (`Footprint::canonical`). What a folder
-    /// shown that went where it cannot be found waits for, before it is
-    /// said gone: one whose tree is it or a folder above it, which tells
-    /// where it went once it ends (`fs::path_provider`). A run reports what
-    /// it changed ([`ChangeObserver`]) before it is left out here, then is
-    /// told ended ([`EndObserver`]).
+    /// changes, each named whole (`Footprint::canonical`). A run reports
+    /// what it changed ([`ChangeObserver`]) before it is left out here,
+    /// then is told ended ([`EndObserver`]): what saw it here and then
+    /// looks at what it said finds it said. (A folder gone waits for a
+    /// step, not a run: [`Executor::steps_under_way`].)
     pub fn runs_where(&self, meets: impl Fn(&Path) -> bool) -> bool {
         self.lane
             .lock()
@@ -5308,6 +5375,9 @@ impl Executor {
         // observers, even of nothing changed, so the holder takes it up
         // again or goes on without it.
         let taking = let_go_of_kept(&plan.steps, origin);
+        // Whoever follows its steps, told of each as it lands and ends.
+        let follow = self.step_follower.lock().clone().map(|follower| follower());
+        let run = self.runs_stepped.fetch_add(1, Ordering::Relaxed);
         let let_go = taking
             .as_ref()
             .map_or(0, crate::fs::kept_open::Taking::count);
@@ -5331,6 +5401,14 @@ impl Executor {
                 break;
             }
             let change = step.describe();
+            let _stepping = follow.as_deref().map(|follow| {
+                self.stepping.lock().push((run, change.clone()));
+                Stepping {
+                    executor: self,
+                    run,
+                    follow,
+                }
+            });
             // What a toast names: read before the step takes the record.
             let mut named = if i == 0 { self::named(&change) } else { None };
             ctx.step_begins(i);
@@ -5457,6 +5535,9 @@ impl Executor {
             }
             came.push(step_came);
             if holds {
+                if let Some(follow) = &follow {
+                    follow(Stepped::Landed(&change));
+                }
                 held.push(change.clone());
             }
             // Failed, its record is still there: the toast names it too.

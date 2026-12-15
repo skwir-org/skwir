@@ -572,8 +572,12 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   observers were told, and only then told ended (`observe_ends`): what
   waits for a run to say something looks whether one is under way first,
   then at what one said, never the other way round, or a run telling and
-  ending between the two looks is missed (a folder shown,
-  `Shared::waits_for_a_plan`).
+  ending between the two looks is missed. So is a step for whoever
+  follows each step (`Executor::follow_steps`: the path provider alone,
+  which tells a folder a step moved where it went as the step lands, not
+  once its plan's other items moved): under way (`steps_under_way`) until
+  it told what it changed (`Stepped::Landed`), and only then told ended
+  (`Stepped::Ended`; a folder shown, `Shared::waits_for_a_plan`).
 - The bar counts items, the current item's bytes moving it between two
   counts; a one-item plan counts bytes (`toast::bar`). An item counts as
   done when its step ends, or, copied by a batch, when the batch says it

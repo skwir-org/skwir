@@ -66,6 +66,7 @@ pub use executor::{
     JournalEntry, PlanObserver, Progress, Reader, RunKind, RunningPlan, SecretAsker, Since,
     Transfer, Verdict, Waiting, WaitsFor, counts_as_action,
 };
+pub(crate) use executor::Stepped;
 pub use made::{MadeItem, MadeTree, Placing};
 pub use mark::{Marked, StepMark};
 pub use order::{RenameOrderError, RenameRequest, order_renames};

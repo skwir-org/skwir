@@ -373,14 +373,20 @@ around the views is in [shell.md](shell.md).
   the plan names it, or the folder holding it resolved), and as its
   system compares names (`os_path::as_compared`: in any case on Windows
   and a Mac, in either Unicode form on a Mac); one read by its path is
-  found where the plan says, by its identity. A watch tells a move as it is made, a
-  plan once it ends: a folder gone from where it was (removed, or moved
-  where it cannot be found), held or read by its path, while a plan of
-  Skwir's that touches it or a folder above it runs, waits for that plan
-  to end, whatever it applied (cancelled, failed), 36 s at most, before it
-  is said gone (`Shared::waits_for_a_plan`, `Executor::observe_ends`),
-  looking at the plans under way before at what one said: a plan says
-  where it moved a folder before it ends. One
+  found where the plan says, by its identity. A watch tells a move as it
+  is made, a plan as the step that made it lands, never once all its
+  items moved (`Executor::follow_steps`, which the path provider alone
+  follows): a folder gone from where it was (removed, or moved where it
+  cannot be found), held or read by its path, while a step of Skwir's
+  that may say where it went runs (one moving, renaming, swapping, putting
+  in a trash or bringing back it or a folder above it), waits for that
+  step, as long as it runs, before it is said gone, and is asked again as
+  it ends, whatever it did (cancelled, failed; `Shared::waits_for_a_plan`,
+  `Executor::steps_under_way`), looking at the steps under way before at
+  what one said: a step says where it moved a folder before it is left
+  out of them. A step that can say nothing of it (a deletion, one
+  elsewhere) is not waited for, and no time ends a wait: the same gesture
+  means one thing whatever its plan's size. One
   a plan moves to another volume (copied, then deleted where it was) is
   shown where it went, the folder made there, in its place in the history
   (`ListingEvent::Redirect`). What another
