@@ -18,7 +18,9 @@ its mount is said lost as a folder of it fails, with Connect where its
 files still show; nothing is read unasked on a volume let go of; what
 udisks unmounts unannounced is let go of as it begins; Windows' removable
 drives are read by their path (their watch still holds them, corrected
-after review).
+after review). Amended 2026-12-15, on the user's decision (decision 17):
+before a step of Skwir's own moves or removes a folder, Windows lets go of
+what Skwir holds below it, as Eject does.
 
 ## Context
 
@@ -232,6 +234,59 @@ after review).
     (after the review of 2026-11-24). macOS's notice of an unmount to
     come (DiskArbitration's approval) is still not followed: compiled
     only.
+17. **Amended 2026-12-15: a step of Skwir's lets go of what is held below
+    the folder it moves, on Windows.** Windows refuses to rename, move or
+    remove a folder while anything below it is open, whatever the handle
+    shares (Access denied, on GitHub's runner's NTFS; FastFat's source
+    refuses alike), and Skwir holds each folder it shows twice there (its
+    listing's folder, its watch; the folders above it are watched too):
+    while a folder was shown, in a pane, a tab, a column of the columns
+    view or opened in place, no plan of Skwir's could rename, move, trash
+    or delete a folder above it. So before a step renames, moves, swaps,
+    puts in a trash or removes a folder, what Skwir holds at or below it
+    is let go of, through this decision's way, by folder rather than by
+    volume, from one place (the executor's follower of its steps,
+    `Stepped::Applying`, in `path_provider::SteppedAway`): the watches
+    there end (`watch::let_go_below`, a watch made there meanwhile
+    waiting), the listings there hold nothing and read nothing, and the
+    step waits until Windows closed them, 2 s at most, as Eject does, then
+    applies (failing as before where something is slower). Once it has
+    landed, each watch is watched again where the step put its folder,
+    each listing read again there (a rescan, as what changed meanwhile was
+    not told) and held again if it was held; a folder removed or put in a
+    trash is told so; a step that failed or was cancelled takes everything
+    up again where it was. On Windows alone: Linux's inotify and macOS's
+    FSEvents hold nothing, and a folder held there blocks nothing. By its
+    path, whatever its volume: a network share's server refuses alike, and
+    nothing there is read while the step runs. What plays and a
+    document's or an archive's helper were let go of already, as a plan
+    begins (ADR-136), found under what the plan names as the system
+    compares names. Another program's move of a folder above one Skwir
+    shows is still refused, and the terminal panel's shell, a process of
+    its own, still holds its working folder.
+
+    Whether a step lets go of anything is a look a spelling of what it
+    moves, never a walk: the listings, the folders held and the watches
+    are each counted at their folder and every folder above it
+    (`fs::beneath::Beneath`), as the system compares names, kept as each
+    comes, moves and goes. Where nothing is at or below, the step marks
+    nothing and lets go of nothing: a plan of a hundred thousand files in a
+    folder not shown costs that look a step, and the folder holding them
+    resolved once. A folder first opened below just as that look found
+    nothing may hold it as the step applies, which fails then as before:
+    accepted, as a look that waited for every opening would cost each step.
+
+    Every watch is kept so, not a folder shown's alone: what a plugin
+    follows (`fs::Settled`: Git's repositories' git folders, the trashes,
+    the places, a remote's sources, a member a preview stands for's
+    folder, the platform's settings) and Usage's tree (`fs::KeptWatcher`,
+    a watcher of notify's whose watches are kept) are let go of by a step
+    and by Eject alike, and watched again after, told to read again, by
+    the path each was asked for. notify's watchers are made in `fs::watch`
+    alone: clippy refuses their constructors elsewhere. The Git plugin
+    follows up to 32 repositories it was asked of, shown or not: on
+    Windows their git folders are held against another program's move
+    while it follows them (Skwir's own steps let go of them).
 
 ## Considered
 
@@ -292,3 +347,16 @@ after review).
   shown as it was (`Pane::take_kept`), and an address's location that
   redirected is closed as the pane follows it, so connecting again
   connects (`App::follow_redirect`); before, a pane sent home hid both.
+- Decision 17 (2026-12-15): `Stepped::Applying`, told before a step
+  applies; `watch::let_go_below` and `take_up_below` (`Kept` keeps where
+  each watch's folder is, moved where a step put it); the folders a step
+  lets go of, which a listing reads nothing below; `fs::beneath::Beneath`,
+  what counts the listings, the folders held and the watches at and above
+  each folder; `fs::KeptWatcher`, on which `Settled` is built;
+  `fs::let_go_before_steps` turns it on anywhere for tests. A step on
+  Windows that moves or removes anything asks one look a spelling, from
+  memory, and resolves the folder holding it once a run; one with a folder
+  held or watched below it waits until they are closed, 2 s at most. Tried
+  under Wine and on Linux with it turned on (Wine lets a folder with
+  handles below it be renamed, so the refusal itself shows on the Windows
+  runner alone).

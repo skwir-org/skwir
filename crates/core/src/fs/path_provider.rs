@@ -19,6 +19,7 @@ use crate::location::{
 };
 use crate::scheduler::{Lane, Priority};
 
+use super::beneath::Beneath;
 use super::dir::Dir;
 use super::stat::{Stated, stat_entry_as};
 use super::watch;
@@ -146,6 +147,17 @@ struct Shared {
     /// trash, it or a folder above it ([`told_moved`]): asked first where
     /// it is next, by its identity.
     plan_said: Mutex<Option<PlanSaid>>,
+    /// Let go of by a step of Skwir's while it held its folder
+    /// ([`SteppedAway`]): held again once it is read where it is now
+    /// ([`Shared::hold_again`]).
+    rehold: std::sync::atomic::AtomicBool,
+    /// Let go of by a step of Skwir's, or opened below a folder one let go
+    /// of ([`SteppedAway`]): what changed meanwhile was not read, so it is
+    /// read again once no step lets go of it ([`read_again`]).
+    to_read_again: std::sync::atomic::AtomicBool,
+    /// Where it is shown and where its system resolves it, counted among
+    /// the folders listed ([`LISTINGS`]) while it lives.
+    counted: Counted,
 }
 
 /// What a plan of Skwir's said of a folder listed, or of a folder above it
@@ -184,28 +196,385 @@ pub(crate) fn follow_plans_of(executor: &Arc<crate::op::Executor>) {
     executor.follow_steps(Arc::new(follow_run));
 }
 
-/// What follows one run's steps (`Executor::follow_steps`): each step that
-/// landed told to the folders listed ([`told_moved`]), the folder holding
-/// what it moved resolved once a run (a plan moving many files from one
-/// folder asks it once); each step's end asks again the folders that
-/// waited for it ([`step_ended`]).
+/// What follows one run's steps (`Executor::follow_steps`): what is held
+/// at or below a folder a step moves or removes let go of before it
+/// applies, where that is refused otherwise ([`SteppedAway`], Windows),
+/// and taken up again as it lands or ends; each step that landed told to
+/// the folders listed ([`told_moved`]), the folder holding what it moved
+/// resolved once a run (a plan moving many files from one folder asks it
+/// once); each step's end asks again the folders that waited for it
+/// ([`step_ended`]).
 fn follow_run() -> Box<dyn Fn(crate::op::Stepped<'_>)> {
     use crate::op::Stepped;
-    let resolved: std::cell::RefCell<hashing::Map<PathBuf, Option<PathBuf>>> =
-        std::cell::RefCell::default();
+    let resolved = Resolved::default();
+    let away: std::cell::RefCell<Option<SteppedAway>> = std::cell::RefCell::default();
     Box::new(move |stepped| match stepped {
-        Stepped::Landed(change) => told_moved(std::slice::from_ref(change), |holding| {
-            if let Some(known) = resolved.borrow().get(holding) {
-                return known.clone();
+        Stepped::Applying(change) => {
+            // A step before that told no end (none does): taken up first.
+            drop(away.borrow_mut().take());
+            if LETS_GO.load(Ordering::Relaxed) {
+                *away.borrow_mut() = SteppedAway::let_go(change, |holding| resolved.of(holding));
             }
-            let found = crate::os_path::canonical(holding).ok();
-            resolved
-                .borrow_mut()
-                .insert(holding.to_path_buf(), found.clone());
-            found
-        }),
-        Stepped::Ended => step_ended(),
+        }
+        Stepped::Landed(change) => {
+            let mut away = away.borrow_mut().take();
+            if let Some(away) = &mut away {
+                away.watch_again(change, |holding| resolved.of(holding));
+                away.end();
+            }
+            told_moved(std::slice::from_ref(change), |holding| resolved.of(holding));
+            // Its listings read again.
+            drop(away);
+        }
+        Stepped::Ended => {
+            // Failed or cancelled: taken up again where it was.
+            drop(away.borrow_mut().take());
+            step_ended();
+        }
     })
+}
+
+/// Where the system resolves each folder holding what a run's steps move
+/// (a link on the way followed), asked once a folder a run.
+#[derive(Default)]
+struct Resolved(std::cell::RefCell<hashing::Map<PathBuf, Option<PathBuf>>>);
+
+impl Resolved {
+    fn of(&self, holding: &Path) -> Option<PathBuf> {
+        if let Some(known) = self.0.borrow().get(holding) {
+            return known.clone();
+        }
+        let found = crate::os_path::canonical(holding).ok();
+        self.0
+            .borrow_mut()
+            .insert(holding.to_path_buf(), found.clone());
+        found
+    }
+}
+
+/// Whether what is held at or below a folder is let go of before a step
+/// of Skwir's renames, moves, swaps, puts in a trash or removes it
+/// ([`SteppedAway`]): Windows refuses that while anything below the folder
+/// is open, whatever the handle shares, and its watches and the folders
+/// listings hold are open (ADR-149, amended 2026-12-15). Linux's inotify
+/// and a Mac's `FSEvents` hold nothing, and a folder held there blocks
+/// nothing: off there, unless a test asks ([`let_go_before_steps`]).
+static LETS_GO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(cfg!(windows));
+
+/// For tests on any system: what is held at or below a folder a step of
+/// Skwir's moves or removes is let go of first, as on Windows
+/// ([`SteppedAway`]). Process-wide: in core's own tests, it refuses in a
+/// process other tests share (`locale::alone_in_process`).
+#[doc(hidden)]
+pub fn let_go_before_steps() {
+    crate::locale::alone_in_process("whether steps let go of the folders they move");
+    LETS_GO.store(true, Ordering::Relaxed);
+}
+
+/// The folders steps of Skwir's let go of now ([`SteppedAway`]), by the
+/// step's own number, each as its system compares names: a listing at or
+/// below one reads nothing and holds nothing until it is taken up again
+/// (`Shared::letting_go`), one opened meanwhile too.
+static AWAY: Mutex<Vec<(u64, Vec<PathBuf>)>> = Mutex::new(Vec::new());
+/// How many are in [`AWAY`], read without its lock: no step lets go of
+/// anything most of the time, and each read of a folder asks.
+static AWAY_NOW: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// Numbers the steps that let go ([`AWAY`]).
+static AWAY_NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Whether one of `spellings` (each as its system compares names) is at
+/// or below a folder a step of Skwir's lets go of now ([`AWAY`]): one
+/// load while none is. From memory.
+fn stepped_away(spellings: &[PathBuf]) -> bool {
+    if AWAY_NOW.load(Ordering::Acquire) == 0 {
+        return false;
+    }
+    AWAY.lock().iter().any(|(_, folders)| {
+        spellings
+            .iter()
+            .any(|path| folders.iter().any(|folder| path.starts_with(folder)))
+    })
+}
+
+/// Where each folder listed is shown and where its system resolves it
+/// ([`Shared::dir`], [`Shared::at`]), as its system compares names, each
+/// counted at it and every folder above it ([`Counted`]): whether a step
+/// of Skwir's must let go of a listing at or below what it moves is one
+/// look ([`SteppedAway::let_go`]).
+static LISTINGS: std::sync::LazyLock<Mutex<Beneath>> = std::sync::LazyLock::new(Mutex::default);
+
+/// A folder listed's spellings counted among [`LISTINGS`] while it lives,
+/// moved with it: where it is shown first, then where its system resolves
+/// it where that differs, each as its system compares names.
+struct Counted(RwLock<Vec<PathBuf>>);
+
+impl Counted {
+    fn new(dir: &Path, at: &Path) -> Self {
+        let spellings = spellings(dir, at);
+        let mut listed = LISTINGS.lock();
+        for spelling in &spellings {
+            listed.add(spelling);
+        }
+        Counted(RwLock::new(spellings))
+    }
+
+    /// It is shown at `dir` now, which its system resolves as `at`.
+    fn moved(&self, dir: &Path, at: &Path) {
+        let now = spellings(dir, at);
+        let mut spellings = self.0.write();
+        let mut listed = LISTINGS.lock();
+        for spelling in spellings.iter() {
+            listed.remove(spelling);
+        }
+        for spelling in &now {
+            listed.add(spelling);
+        }
+        *spellings = now;
+    }
+
+    /// Where it is shown, as its system compares names.
+    fn shown(&self) -> PathBuf {
+        self.0.read().first().cloned().unwrap_or_default()
+    }
+
+    /// Whether it is at or below one of `folders` (compared already).
+    fn below_any(&self, folders: &[PathBuf]) -> bool {
+        self.0
+            .read()
+            .iter()
+            .any(|path| folders.iter().any(|folder| path.starts_with(folder)))
+    }
+
+    /// Whether a step of Skwir's lets go of it now ([`AWAY`]).
+    fn stepped_away(&self) -> bool {
+        AWAY_NOW.load(Ordering::Acquire) != 0 && stepped_away(&self.0.read())
+    }
+}
+
+impl Drop for Counted {
+    fn drop(&mut self) {
+        let spellings = std::mem::take(self.0.get_mut());
+        let mut listed = LISTINGS.lock();
+        for spelling in &spellings {
+            listed.remove(spelling);
+        }
+    }
+}
+
+/// `dir`, then `at` where it differs, each as its system compares names.
+fn spellings(dir: &Path, at: &Path) -> Vec<PathBuf> {
+    let dir = crate::os_path::as_compared(dir).into_owned();
+    let at = crate::os_path::as_compared(at).into_owned();
+    if dir == at { vec![dir] } else { vec![dir, at] }
+}
+
+/// Whether anything of Skwir's holds, lists or watches a folder at or
+/// below `folder` (as its system compares names): a listing
+/// ([`LISTINGS`]), a folder held ([`HELD`]), a watch of any kind
+/// (`watch::any_below`). Three looks.
+fn kept_at_or_below(folder: &Path) -> bool {
+    LISTINGS.lock().holds(folder) || HELD.lock().holds(folder) || watch::any_below(folder)
+}
+
+/// How many steps let go of something below what they move: what a test
+/// of a plan that should let go of nothing counts.
+#[cfg(test)]
+static LET_GO_OF: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// What a step of a plan of Skwir's let go of before it renamed, moved,
+/// swapped, put in a trash or removed a folder (ADR-149, amended
+/// 2026-12-15): Windows refuses that while anything below the folder is
+/// open, whatever the handle shares. Before it applies, every watch at or
+/// below the folder ends (`watch::let_go_below`, which a watch made there
+/// meanwhile waits for), and every listing there holds nothing, reading
+/// nothing (`Shared::letting_go`), so no read opens it meanwhile; the step
+/// waits until the system closed them all, [`crate::op::LET_GO_WITHIN`]
+/// at most, as Eject does (ADR-149, 16), then fails as it would where one
+/// is slower. Once it landed, each watch is watched again where the step
+/// put its folder, told that its folder went where it was removed or put
+/// in a trash ([`SteppedAway::watch_again`]); ended otherwise (failed,
+/// cancelled), where it was, as it is dropped; each listing there is read
+/// again, held again where it was held, where it is now ([`read_again`],
+/// `Shared::hold_again`). What a step moves is never read to tell a folder
+/// from a file: each is looked up, as the plan spells it and as its system
+/// resolves the folder holding it (asked once a folder a run), in what
+/// counts the listings, the folders held and the watches at and above
+/// each folder ([`kept_at_or_below`]), a look each; where none is, it lets
+/// go of nothing, marks nothing and reads nothing again: a plan of many
+/// files in a folder not shown costs that look a step. A folder first
+/// opened below what a step moves just as that look found nothing (a
+/// listing begun, a watch started) may hold it as the step applies, which
+/// then fails as it did before Skwir let go: a race accepted, as a look
+/// that waited for every opening would cost each step more.
+struct SteppedAway {
+    /// Its number among [`AWAY`].
+    away: u64,
+    /// What takes its watches up again (`watch::take_up_below`); none on
+    /// Linux, whose watches hold nothing.
+    watches: Option<u64>,
+}
+
+impl SteppedAway {
+    /// Let go of what is held at or below what `change` moves or removes:
+    /// on the run's thread, before the step applies, waiting for the system
+    /// to close it, [`crate::op::LET_GO_WITHIN`] at most. `None` for a
+    /// change that moves nothing (a copy, a folder made), or where nothing
+    /// is at or below what it moves ([`kept_at_or_below`], a look a
+    /// spelling); linear in the folders listed and the watches otherwise.
+    fn let_go(
+        change: &crate::op::Change,
+        resolve: impl Fn(&Path) -> Option<PathBuf>,
+    ) -> Option<Self> {
+        use crate::op::Change;
+        let moved: Vec<&Path> = match change {
+            Change::Rename { from, .. } | Change::Move { from, .. } => vec![from],
+            Change::Swap { a, b } => vec![a, b],
+            Change::Trash { path } | Change::Delete { path } | Change::Remove { path } => {
+                vec![path]
+            }
+            _ => return None,
+        };
+        // As the plan spells it, and through no link: a folder shown
+        // through one, held where its system resolves it, is let go of too.
+        let mut compared: Vec<PathBuf> = Vec::with_capacity(moved.len() * 2);
+        for path in moved {
+            compared.push(crate::os_path::as_compared(path).into_owned());
+            if let (Some(holding), Some(name)) = (path.parent(), path.file_name())
+                && let Some(holding) = resolve(holding)
+            {
+                let resolved = crate::os_path::as_compared(&holding.join(name)).into_owned();
+                if !compared.contains(&resolved) {
+                    compared.push(resolved);
+                }
+            }
+        }
+        if !compared.iter().any(|folder| kept_at_or_below(folder)) {
+            return None;
+        }
+        #[cfg(test)]
+        LET_GO_OF.fetch_add(1, Ordering::Relaxed);
+        let deadline = std::time::Instant::now() + crate::op::LET_GO_WITHIN;
+        // Marked first, then the listings looked at: one opened meanwhile
+        // finds the mark once it is listed (`open_folder`).
+        let away = AWAY_NEXT.fetch_add(1, Ordering::Relaxed);
+        {
+            let mut marked = AWAY.lock();
+            marked.push((away, compared.clone()));
+            AWAY_NOW.store(marked.len(), Ordering::Release);
+        }
+        let mut folders = compared.clone();
+        for shared in listed_now() {
+            if !shared.counted.below_any(&compared) {
+                continue;
+            }
+            shared.let_go_for_a_step();
+            // Its watch is of where it is shown, which may be through a
+            // link into what moves.
+            let shown = shared.counted.shown();
+            if !folders.iter().any(|folder| shown.starts_with(folder)) {
+                folders.push(shown);
+            }
+        }
+        // What it moves or removes, as the plan spells it and as its system
+        // resolves the folder holding it, and where each listing let go of
+        // is shown.
+        let (watches, unwatched) = watch::let_go_below(&folders, deadline);
+        // Its watches let go of, the listings' folders, each closed by the
+        // last read that holds it.
+        let unheld = wait_let_go_below(&compared, deadline);
+        if !(unwatched && unheld) {
+            tracing::warn!(
+                unwatched,
+                unheld,
+                "what Skwir holds below a folder a step moves was not let go of in time"
+            );
+        }
+        Some(SteppedAway { away, watches })
+    }
+
+    /// Watch again what it let go of once its step landed (`change`), each
+    /// where its folder is now: where it was while it is there still (the
+    /// step moved only what was beside it, or failed partway); where the
+    /// step put it once gone from there, told that its folder went where
+    /// the step removed it or put it in a trash. A swap puts another
+    /// folder where each was: each is where the swap put it. A step that
+    /// did not land takes them up where they were, as this is dropped.
+    /// Before the listings it let go of read again ([`read_again`]), and
+    /// before the step is told to the folders listed
+    /// ([`told_moved`]): a listing that follows its folder there watches it
+    /// where it is, never below a folder let go of still (where the watch
+    /// it makes would wait, and be moved with them). One look at each
+    /// folder let go of, on the run's thread.
+    fn watch_again(
+        &mut self,
+        change: &crate::op::Change,
+        resolve: impl Fn(&Path) -> Option<PathBuf>,
+    ) {
+        let Some(watches) = self.watches.take() else {
+            return;
+        };
+        let swapped = matches!(change, crate::op::Change::Swap { .. });
+        let moved = Moved::of(
+            std::slice::from_ref(change),
+            crate::os_path::as_compared,
+            resolve,
+        );
+        watch::take_up_below(watches, |dir| {
+            if !swapped && is_folder(dir) {
+                return Some(dir.to_path_buf());
+            }
+            match moved.said_of(&[dir.to_path_buf()], crate::os_path::as_compared) {
+                Some(PlanSaid::At(now) | PlanSaid::Moved(now)) => Some(now),
+                Some(PlanSaid::Trashed) => None,
+                // Removed, or not there by the name it was watched by (a
+                // link into what moved): gone, for its owner to ask where.
+                None if !is_folder(dir) => None,
+                None => Some(dir.to_path_buf()),
+            }
+        });
+    }
+
+    /// Its mark taken out ([`AWAY`]): the listings it let go of may read
+    /// again, before what the step said of where it went is applied
+    /// ([`told_moved`]).
+    fn end(&self) {
+        let mut marked = AWAY.lock();
+        marked.retain(|(id, _)| *id != self.away);
+        AWAY_NOW.store(marked.len(), Ordering::Release);
+    }
+}
+
+impl Drop for SteppedAway {
+    /// Whatever ends it (its step landed, failed, was cancelled, or its
+    /// run went): its watches not taken up yet are taken up where they
+    /// were, its mark taken out, and its listings read again
+    /// ([`read_again`]).
+    fn drop(&mut self) {
+        if let Some(watches) = self.watches.take() {
+            watch::take_up_below(watches, |dir| Some(dir.to_path_buf()));
+        }
+        self.end();
+        read_again();
+    }
+}
+
+/// The listings a step of Skwir's let go of ([`SteppedAway`]), or opened
+/// below a folder one let go of, read again once no step lets go of them
+/// any more: each told a rescan, as what changed meanwhile was not read,
+/// and held again where it was held once it is read where it is now
+/// (`Shared::hold_again`). Linear in the folders listed.
+fn read_again() {
+    for shared in listed_now() {
+        if shared.to_read_again.load(Ordering::Acquire)
+            && !shared.letting_go()
+            && shared.to_read_again.swap(false, Ordering::AcqRel)
+        {
+            shared.changed(watch::Changes {
+                rescan: true,
+                ..watch::Changes::default()
+            });
+        }
+    }
 }
 
 /// The executors [`follow_plans_of`] was given, still there.
@@ -1126,6 +1495,7 @@ fn open_folder(
     } else {
         Folder::ByPath
     };
+    let counted = Counted::new(dir, &at);
     let shared = Arc::new(Shared {
         dir: RwLock::new(dir.to_path_buf()),
         at: RwLock::new(at),
@@ -1158,11 +1528,21 @@ fn open_folder(
         between_looks: Mutex::new(None),
         lost: std::sync::atomic::AtomicU8::new(LISTED),
         plan_said: Mutex::new(None),
+        rehold: std::sync::atomic::AtomicBool::new(false),
+        to_read_again: std::sync::atomic::AtomicBool::new(false),
+        counted,
     });
     {
         let mut listed = LISTED_NOW.lock();
         listed.retain(|shared| shared.strong_count() > 0);
         listed.push(Arc::downgrade(&shared));
+    }
+    // Below a folder a step of Skwir's lets go of (Windows): held by
+    // nothing until it is taken up again. Looked at once it is listed, as a
+    // step marks what it lets go of, then looks at the folders listed: one
+    // of the two sees the other.
+    if shared.counted.stepped_away() {
+        shared.let_go_for_a_step();
     }
     // Watched before it is listed, so nothing changed
     // meanwhile is missed; the folders above it too, for their moves.
@@ -1393,33 +1773,33 @@ impl PathLocation {
 
 /// The folders held open by their listings, each by where it was opened
 /// and where the system says it is (a link on the way followed: `~/Music`
-/// into a drive): a listing closed lets go of its folder a moment later,
+/// into a drive), as its system compares names, counted at each and every
+/// folder above it: a listing closed lets go of its folder a moment later,
 /// on a worker (`OpenLocation::close`), and what unmounts a volume waits
-/// for that ([`wait_let_go`]).
-static HELD: parking_lot::Mutex<Vec<[PathBuf; 2]>> = parking_lot::Mutex::new(Vec::new());
+/// for that ([`wait_let_go`]), one look a folder.
+static HELD: std::sync::LazyLock<parking_lot::Mutex<Beneath>> =
+    std::sync::LazyLock::new(parking_lot::Mutex::default);
 static LET_GO: parking_lot::Condvar = parking_lot::Condvar::new();
 
-/// A folder counted in [`HELD`] while it lives.
-struct Held([PathBuf; 2]);
+/// A folder counted in [`HELD`] while it lives, by its spellings.
+struct Held(Vec<PathBuf>);
 
 impl Held {
     fn new(opened: &Path, at: &Path) -> Self {
-        let paths = [opened.to_path_buf(), at.to_path_buf()];
-        HELD.lock().push(paths.clone());
-        Held(paths)
+        let spellings = spellings(opened, at);
+        let mut held = HELD.lock();
+        for spelling in &spellings {
+            held.add(spelling);
+        }
+        Held(spellings)
     }
-}
-
-/// Whether a folder held by `paths` is at or below `path`.
-fn held_under(paths: &[PathBuf; 2], path: &Path) -> bool {
-    paths.iter().any(|p| p.starts_with(path))
 }
 
 impl Drop for Held {
     fn drop(&mut self) {
         let mut held = HELD.lock();
-        if let Some(at) = held.iter().position(|p| *p == self.0) {
-            held.swap_remove(at);
+        for spelling in &self.0 {
+            held.remove(spelling);
         }
         LET_GO.notify_all();
     }
@@ -1430,14 +1810,30 @@ impl Drop for Held {
 /// after leaving the folders shown there (`App::release`): until their
 /// descriptors are closed, the system refuses to unmount it as busy.
 pub fn wait_let_go(path: &Path, at_most: Duration) -> bool {
-    let deadline = std::time::Instant::now() + at_most;
+    let folders = [crate::os_path::as_compared(path).into_owned()];
+    wait_let_go_below(&folders, std::time::Instant::now() + at_most)
+}
+
+/// Wait until no listing holds a folder at or below one of `folders` (as
+/// its system compares names, compared so already) open, until
+/// `deadline` at most; whether none does. What a step of Skwir's moves is
+/// waited for so (`SteppedAway`).
+fn wait_let_go_below(folders: &[PathBuf], deadline: std::time::Instant) -> bool {
     let mut held = HELD.lock();
-    while held.iter().any(|paths| held_under(paths, path)) {
+    while folders.iter().any(|folder| held.holds(folder)) {
         if LET_GO.wait_until(&mut held, deadline).timed_out() {
-            return !held.iter().any(|paths| held_under(paths, path));
+            return !folders.iter().any(|folder| held.holds(folder));
         }
     }
     true
+}
+
+/// How many spellings of folders listings hold open are at or below
+/// `folder` (one a folder held where it is shown as its system resolves
+/// it): what a test of letting go counts.
+#[cfg(test)]
+fn held_below(folder: &Path) -> usize {
+    HELD.lock().count(&crate::os_path::as_compared(folder))
 }
 
 impl Shared {
@@ -1503,11 +1899,16 @@ impl Shared {
     }
 
     /// Whether its folder is on a drive whose watches are let go of now
-    /// (`watch::letting_go`: Windows' Eject asked, never on Linux), by its
-    /// path or where the system resolved it: nothing of it is read
-    /// meanwhile. From memory.
+    /// (`watch::letting_go`: Windows' Eject asked, never on Linux), or at
+    /// or below a folder a step of Skwir's lets go of
+    /// ([`SteppedAway`]), by its path or where the system resolved it:
+    /// nothing of it is read meanwhile, which would hold it. From memory.
     fn letting_go(&self) -> bool {
-        watch::letting_go(&self.dir()) || watch::letting_go(&self.at())
+        if self.counted.stepped_away() {
+            return true;
+        }
+        let (dir, at) = (self.dir(), self.at());
+        watch::letting_go(&dir) || watch::letting_go(&at)
     }
 
     /// The next stat's ticket, taken just before it reads: after what was
@@ -2060,6 +2461,7 @@ impl Shared {
             self.dir.write().clone_from(&now);
             let at = self.resolved(&now);
             self.watch_above(&at);
+            self.counted.moved(&now, &at);
             *self.at.write() = at;
         }
         #[cfg(not(target_os = "linux"))]
@@ -2529,6 +2931,8 @@ impl Shared {
     /// Hold nothing of it from now on: its volume is about to be let go
     /// of (ADR-149, amended). What it held closes in the shared lane.
     fn hold_nothing(&self) {
+        // Held by nothing for good, whatever a step let go of.
+        self.rehold.store(false, Ordering::Release);
         let before = std::mem::replace(&mut *self.folder.write(), Folder::ByPath);
         if let Folder::Held(held) = before {
             self.ctx.scheduler.spawn_in(
@@ -2538,6 +2942,54 @@ impl Shared {
                 CancelToken::new(),
                 move || drop(held),
             );
+        }
+    }
+
+    /// A step of Skwir's is about to move or remove it, or a folder above
+    /// it ([`SteppedAway`]): what it holds is let go of, here, and it is
+    /// read again once the step is done with it ([`read_again`]), held
+    /// again where it held its folder ([`Shared::hold_again`]). A read
+    /// under way holds the folder until it ends, which the step waits for
+    /// ([`wait_let_go_below`]).
+    fn let_go_for_a_step(&self) {
+        self.to_read_again.store(true, Ordering::Release);
+        let before = std::mem::replace(&mut *self.folder.write(), Folder::ByPath);
+        if let Folder::Held(held) = before {
+            self.rehold.store(true, Ordering::Release);
+            drop(held);
+        }
+    }
+
+    /// Held again where it is now, if it held its folder before a step of
+    /// Skwir's let go of it ([`Shared::let_go_for_a_step`]): read where it
+    /// is first (`apply_changes`, after where it went is asked), on its
+    /// worker. Not while a step lets go of it still, nor once its volume
+    /// is about to be let go of (`hold_nothing`); where its path names
+    /// another folder now, or none, it is left read by its path, for what
+    /// reads it next to say so.
+    fn hold_again(&self) {
+        if !self.rehold.load(Ordering::Acquire) || self.letting_go() {
+            return;
+        }
+        let dir = self.dir();
+        let Ok(folder) = Dir::open(&dir) else {
+            return;
+        };
+        if folder.identity().ok() != Some(self.id) {
+            return;
+        }
+        let at = folder.path_now().unwrap_or_else(|| dir.clone());
+        {
+            let mut held = self.folder.write();
+            if !matches!(*held, Folder::ByPath) || !self.rehold.swap(false, Ordering::AcqRel) {
+                return;
+            }
+            *held = Folder::Held(Arc::new((folder, Held::new(&dir, &at))));
+        }
+        // A step that began to let go of it meanwhile looked at the folder
+        // before it was held: let go of again.
+        if self.counted.stepped_away() {
+            self.let_go_for_a_step();
         }
     }
 
@@ -2876,6 +3328,8 @@ impl Shared {
                 }
             }
         }
+        // Let go of for a step of Skwir's: held again where it is now.
+        self.hold_again();
         // Opened once for what follows: read by its path, the folder there
         // now tells whether this one went.
         let folder = match self.opened() {
@@ -3556,7 +4010,6 @@ mod tests {
     /// A step that holds its plan's run, touching the tree `at` alone (its
     /// footprint), until it is let go: then it does `then` and says it
     /// made `change`, or fails having changed nothing.
-    #[cfg(target_os = "linux")]
     #[derive(Clone)]
     struct Gated {
         at: PathBuf,
@@ -3566,14 +4019,12 @@ mod tests {
         then: Arc<dyn Fn() + Send + Sync>,
     }
 
-    #[cfg(target_os = "linux")]
     impl std::fmt::Debug for Gated {
         fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
             f.write_str("Gated")
         }
     }
 
-    #[cfg(target_os = "linux")]
     impl Gated {
         fn new(
             at: &Path,
@@ -3608,7 +4059,6 @@ mod tests {
         }
     }
 
-    #[cfg(target_os = "linux")]
     impl crate::op::Operation for Gated {
         fn kind(&self) -> &'static str {
             "gated"
@@ -3649,6 +4099,195 @@ mod tests {
         ) -> Option<crate::op::footprint::Footprint> {
             Some(crate::op::footprint::Footprint::default().made(&self.at))
         }
+    }
+
+    /// Wait until `done`, 20 s at most, saying `what` otherwise.
+    fn held_until(what: &str, done: impl Fn() -> bool) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        while !done() {
+            assert!(std::time::Instant::now() < deadline, "{what}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// Whether `shared` holds its folder open.
+    fn holds(shared: &Shared) -> bool {
+        matches!(*shared.folder.read(), Folder::Held(_))
+    }
+
+    /// Write a file named `name` into `dir`, and wait for `rx`'s listing to
+    /// list it: what shows its folder is watched there.
+    fn appears(rx: &Receiver<ListingEvent>, dir: &Path, name: &str) {
+        std::fs::write(dir.join(name), b"1").unwrap();
+        let told = events_until(
+            rx,
+            |e| matches!(e, ListingEvent::Added(batch) if batch.iter().any(|e| e.name == name)),
+        );
+        assert!(
+            matches!(told.last(), Some(ListingEvent::Added(_))),
+            "{name} listed: {told:?}"
+        );
+    }
+
+    /// The folder shown, and one kept above it (as the columns view keeps
+    /// it), both held, below a folder a step of Skwir's renames (ADR-149,
+    /// amended 2026-12-15): as the step applies, no listing holds a folder
+    /// at or below it, nor does a watch watch one, which Windows would
+    /// refuse the rename for (Linux's watches hold nothing, and are not
+    /// counted; Windows' are, under Wine). Once it landed, the folder shown
+    /// is shown where it went, held again there, and watched there.
+    #[test]
+    fn what_is_held_below_a_folder_a_step_moves_is_let_go_of_first() {
+        use crate::op::Change;
+        super::let_go_before_steps();
+        let tmp = tempfile::tempdir().unwrap();
+        let above = tmp.path().join("it's above, été");
+        let dir = above.join("shown");
+        let renamed = tmp.path().join("renamed, été");
+        std::fs::create_dir_all(&dir).unwrap();
+        let app = crate::App::new(crate::app::AppConfig::ephemeral(tmp.path())).unwrap();
+        let open = opened_here(&app, &dir, Needs::Nothing);
+        let kept = opened_here(&app, &above, Needs::Nothing);
+        events_until(&open.rx, |e| matches!(e, ListingEvent::Complete));
+        events_until(&kept.rx, |e| matches!(e, ListingEvent::Complete));
+        let shared = open.shared.lock().clone().expect("listed");
+        assert!(holds(&shared));
+        assert_eq!(held_below(&above), 2);
+        // Off Linux, its watches hold what they watch.
+        if cfg!(not(target_os = "linux")) {
+            assert!(watch::live_below(&above) >= 2, "watched");
+        }
+
+        let (from, to) = (above.clone(), renamed.clone());
+        let step = Gated::new(
+            &above,
+            Change::Rename {
+                from: above.clone(),
+                to: renamed.clone(),
+            },
+            move || std::fs::rename(&from, &to).unwrap(),
+        );
+        step.run(&app);
+        // As it applies.
+        assert_eq!(held_below(&above), 0, "no folder held below it");
+        assert_eq!(watch::live_below(&above), 0, "no folder watched below it");
+        assert!(!holds(&shared));
+        step.let_go(true);
+
+        let now = renamed.join("shown");
+        let told = events_until(&open.rx, |e| {
+            matches!(e, ListingEvent::Moved(_) | ListingEvent::Error(_))
+        });
+        assert!(
+            matches!(told.last(), Some(ListingEvent::Moved(at)) if *at == now),
+            "{told:?}"
+        );
+        held_until("held again where it went", || holds(&shared));
+        held_until("both held again", || held_below(&renamed) == 2);
+        assert_eq!(held_below(&above), 0);
+        if cfg!(not(target_os = "linux")) {
+            assert!(watch::live_below(&now) > 0, "watched where it went");
+        }
+        appears(&open.rx, &now, "new, été");
+        open.close();
+        kept.close();
+    }
+
+    /// A step that fails having let go of what is held below the folder it
+    /// moves takes it up again where it was: the folder shown is read
+    /// again, held again, and watched there.
+    #[test]
+    fn what_a_step_that_failed_let_go_of_is_taken_up_where_it_was() {
+        use crate::op::Change;
+        super::let_go_before_steps();
+        let tmp = tempfile::tempdir().unwrap();
+        let above = tmp.path().join("it's above, été");
+        let dir = above.join("shown");
+        std::fs::create_dir_all(&dir).unwrap();
+        let app = crate::App::new(crate::app::AppConfig::ephemeral(tmp.path())).unwrap();
+        let open = opened_here(&app, &dir, Needs::Nothing);
+        events_until(&open.rx, |e| matches!(e, ListingEvent::Complete));
+        let shared = open.shared.lock().clone().expect("listed");
+        assert!(holds(&shared));
+        if cfg!(not(target_os = "linux")) {
+            assert!(watch::live_below(&above) > 0, "watched");
+        }
+
+        let step = Gated::new(
+            &above,
+            Change::Rename {
+                from: above.clone(),
+                to: tmp.path().join("never, été"),
+            },
+            || {},
+        );
+        step.run(&app);
+        assert_eq!(held_below(&above), 0, "no folder held below it");
+        assert_eq!(watch::live_below(&above), 0, "no folder watched below it");
+        step.let_go(false);
+
+        held_until("held again where it was", || holds(&shared));
+        assert_eq!(shared.dir(), dir);
+        if cfg!(not(target_os = "linux")) {
+            assert!(watch::live_below(&dir) > 0, "watched where it was");
+        }
+        appears(&open.rx, &dir, "new, été");
+        open.close();
+    }
+
+    /// A plan of many files in a folder nothing of Skwir's lists, holds or
+    /// watches lets go of nothing, marks nothing and reads nothing again: a
+    /// look a step. A step renaming a folder above one shown still lets go
+    /// of it.
+    #[test]
+    fn a_plan_of_files_in_a_folder_not_shown_lets_go_of_nothing() {
+        use crate::op::{EntryRef, Plan, Rename};
+        super::let_go_before_steps();
+        let tmp = tempfile::tempdir().unwrap();
+        let quiet = tmp.path().join("it's quiet, été");
+        let top = tmp.path().join("top, été");
+        let dir = top.join("shown");
+        std::fs::create_dir_all(&quiet).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut plan = Plan::new(crate::words::Words::as_written("rename"));
+        for n in 0..2000 {
+            let file = quiet.join(format!("{n}, été"));
+            std::fs::write(&file, b"").unwrap();
+            plan.push(Rename {
+                entry: EntryRef::from_path(file).unwrap(),
+                new_name: format!("{n}, renamed").into(),
+            });
+        }
+        let app = crate::App::new(crate::app::AppConfig::ephemeral(tmp.path())).unwrap();
+        let open = opened_here(&app, &dir, Needs::Nothing);
+        events_until(&open.rx, |e| matches!(e, ListingEvent::Complete));
+
+        let done = app.executor.execute_blocking(&plan, app.lifetime());
+        assert!(
+            done.error.is_none() && done.applied == 2000,
+            "{:?}",
+            done.error
+        );
+        assert_eq!(LET_GO_OF.load(Ordering::Relaxed), 0, "nothing let go of");
+        assert_eq!(AWAY_NOW.load(Ordering::Acquire), 0, "nothing marked");
+
+        let mut plan = Plan::new(crate::words::Words::as_written("rename"));
+        plan.push(Rename {
+            entry: EntryRef::from_path(top.clone()).unwrap(),
+            new_name: "renamed, été".into(),
+        });
+        let done = app.executor.execute_blocking(&plan, app.lifetime());
+        assert!(
+            done.error.is_none() && done.applied == 1,
+            "{:?}",
+            done.error
+        );
+        assert_eq!(
+            LET_GO_OF.load(Ordering::Relaxed),
+            1,
+            "what is shown below it let go of"
+        );
+        open.close();
     }
 
     /// The error a listing tells next, within `within`; `None` for none.

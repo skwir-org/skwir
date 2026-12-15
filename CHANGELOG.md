@@ -19,8 +19,9 @@ files have no Cut any more, as in Finder.
   for it (#43).
 - **A folder shown follows a folder above it that moves**, by Skwir or
   another program; one put in the trash says so, and comes back with
-  Undo or Restore. Windows still refuses to move a folder above one
-  Skwir shows.
+  Undo or Restore. On Windows, Skwir now lets go of what it shows below
+  a folder it moves, so its own moves go through there; Windows still
+  refuses another program's while Skwir shows a folder below.
 - **Files on the system's clipboard go between Skwir and Finder or
   Explorer**, and a cut pasted in another application is a move.
 - **A Mac's Trash place lists, restores and empties**, Recent lists
@@ -127,8 +128,17 @@ happens](docs/HELP-WANTED.md).
   Linux, its tests run on GitHub's runners; a folder above it moving is
   tried under Wine on Windows, compiled only on a Mac. Windows refuses
   to rename or move a folder while a folder below it is open, as it did
-  in 0.9.3: the watch of the folder shown holds it, so while it is
-  shown no one moves a folder above it there, Skwir included.
+  in 0.9.3, and the folder shown is held open by its watch and its
+  listing ([ADR-149](docs/adr/149-a-folder-comes-back-with-its-volume.md),
+  amended): before a step of Skwir's renames, moves, trashes or deletes a
+  folder, Skwir now lets go of what it holds at or below it, 2 s at
+  most, as Eject does, and takes it up again where the step put it, so
+  Skwir's own moves go through (tried under Wine, not yet on Windows
+  itself). What plugins watch (Git's folders, the trashes, the places,
+  Usage) is let go of alike, by these moves and by Eject, and a file
+  playing is let go of before a plan takes it however the plan spells
+  its folder's case. Another program's move of a folder above one Skwir
+  shows is still refused.
 - **Files on the clipboard of a Mac and Windows**
   ([ADR-062](docs/adr/062-files-on-the-system-clipboard.md), amended):
   Copy and Cut put files on the system's clipboard on Linux alone, and

@@ -387,6 +387,9 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   of: a merge leaves the others): there a file open for reading cannot
   be, as GStreamer opens it; through an sshfs mount one removed while
   open stays on the server (`TakenAway`).
+  A file kept open is found under what the plan names as the system
+  compares names (`os_path::as_compared`, both sides: `C:\Music` is
+  `c:\music` on Windows and a Mac), a look a folder above it.
   It waits for each to be closed (`LET_GO_WITHIN`, 2 s), and is looked
   at only while something is kept open. What keeps a file open
   registers it (`keep_open`) with how to close it, on the plan's thread
@@ -396,6 +399,54 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   they always get), so the holder takes it up again. What it let go of
   stays taken until it has told them (`Taking`, dropped last): a holder
   opens it again only then (`wait_while_taken`).
+- **What holds a folder a step moves, the step lets go of first, on
+  Windows** (ADR-149, amended 2026-12-15). Windows refuses to rename,
+  move or remove a folder while anything below it is open, whatever the
+  handle shares, and Skwir keeps each folder it shows open twice: its
+  listing's (`Folder::Held`) and its watch (`ReadDirectoryChangesW`,
+  `fs::watch::kept`; those of the folders above it too), and what plugins
+  follow is watched too. So each step whose check finds it to do tells
+  the run's follower first (`Stepped::Applying`), on the run's thread.
+  What it renames, moves, swaps, puts in a trash or removes, as the plan
+  spells it and as its system resolves the folder holding it (asked once
+  a folder a run), is looked up, a look a spelling, in what counts the
+  listings, the folders held and the watches at each folder and every
+  folder above it (`fs::beneath::Beneath`: `path_provider::LISTINGS`,
+  `HELD`, `Kept`'s; kept as each comes, moves and goes, a step a folder
+  on its way), as the system compares names (`os_path::as_compared`,
+  kept with each). Where none is (a plan of many files in a folder not
+  shown), the step lets go of nothing, marks nothing and reads nothing
+  again: never a walk of the listings or the watches a step. Where one
+  is, it is let go of below (`path_provider::SteppedAway`): every watch
+  at or below it ends (`watch::let_go_below`; one made there meanwhile
+  waits), every listing there holds nothing and reads nothing
+  (`Shared::letting_go`, an open meanwhile too), and the step waits until
+  the system closed them all (`wait_let_go_below`), `LET_GO_WITHIN` at
+  most, then applies, failing as it would where one is slower. Once it
+  landed (`Landed`), each watch is watched again where the step put its
+  folder, or told its folder went (removed, in a trash), before the step
+  is told to the listings (`told_moved`); ended without landing, where it
+  was. Each listing let go of is then read again (a rescan), and held
+  again where it is now if it was held (`Shared::hold_again`). A folder
+  first opened below what a step moves just as its look found nothing (a
+  listing begun, a watch started) may hold it as the step applies, which
+  then fails as it did before: a race accepted, which a look waiting for
+  every opening would close at a cost to every step. Never off Windows,
+  where watches hold nothing and a folder held blocks nothing (`LETS_GO`;
+  a test turns it on anywhere, `fs::let_go_before_steps`). What plays, a
+  document's or an archive's helper is the rule above's (`kept_open`).
+  Not covered: a terminal's shell, another program.
+- **Every folder Skwir watches is kept** (`fs::watch::kept`): a folder
+  shown's watch (`watch::watch`, `watch_above`) and what a plugin follows
+  (`fs::Settled`: Git's folders, the trashes, the places, a remote's
+  sources, the platform's settings files; `fs::KeptWatcher`, a watcher of
+  notify's: Usage's tree), each by its volume and folder, so what lets go
+  of a drive about to be removed (ADR-149, 16) and a step's look above
+  let go of every one, and watch it again after: a `Settled` runs its
+  `then`, a `KeptWatcher` tells a rescan (`Flag::Rescan`), or its folder
+  gone, by the path each watch was asked for, wherever a step put it.
+  notify's watchers are made in `fs::watch` alone: clippy refuses their
+  constructors elsewhere (`clippy.toml`).
 - A plan is told finished (`ExecEvent::Finished`) once it let go of
   what it held: its staging folders removed (its context dropped, a
   round trip a name on a server) before, while its card still says it

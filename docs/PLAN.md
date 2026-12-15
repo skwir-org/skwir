@@ -1766,20 +1766,30 @@ closes an item removes its line; work that leaves one adds it here.
 
 **Found by 0.9.4's rehearsals** (2026-12-15; STATUS-LOG, that night):
 
-- **Windows refuses to move a folder above one shown.** Windows refuses
-  to rename or move a folder while a folder below it is open, whatever
-  the handle shares, and the watch of a folder shown holds it open (as
-  in 0.9.3): while a folder is shown, no one moves a folder above it,
-  Skwir's plans included, and a columns view keeps the folders above
-  open too. Two ways out, the user's call: Skwir lets go of its watches
-  (and folders held) below a folder its plan moves and watches them
-  again where they went, which lifts it for Skwir's own moves alone; or
-  a drive is watched from its root (one recursive
-  `ReadDirectoryChangesW`, the root never moved), which lifts it for
-  every program, at the cost of reading every change of the drive.
-- **Index Now's pace on a Mac.** `index.build` lowers its thread as the
-  background pace does (`lower_this_thread`: a Mac's background QoS,
-  which slows its reads too), though the user asked for it.
+- **What Windows still refuses below a folder shown.** Windows refuses
+  to rename, move or remove a folder while anything below it is open,
+  whatever the handle shares. Skwir's own steps now let go first of what
+  Skwir lists, holds and watches there, and take it up again where the
+  step put it (ADR-149, amended 2026-12-15, the user's choice of the
+  two ways out): compiled and run under Wine, not yet seen on GitHub's
+  Windows runner, which a check branch would show. Still refused:
+  another program's move of a folder above one Skwir shows (watching a
+  drive from its root, one recursive `ReadDirectoryChangesW`, would lift
+  it, at the cost of reading every change of the drive); a step meeting
+  the terminal panel's shell in its working folder, or a read Skwir
+  makes below at that instant (a walk, a thumbnail or a preview being
+  made); a Restore whose source in a trash is held (a listing inside a
+  trashed folder, a file there playing): `Change::Restore` names only
+  where the item comes back to, so neither the step's let-go nor
+  ADR-136's sees its source. A remote's steps run ahead (`batch_ahead`
+  copies only; `remove_ahead` removes on the server, which this
+  machine's handles do not stop) need nothing.
+- **Two tests failed once under load, then passed** (2026-12-15):
+  `skwir-platform`'s `tree_sitter::tests::compiled_grammars_are_kept_in_the_cache`
+  (Linux, seven crates' tests at once) and `skwir-core`'s
+  `places::an_agent_counts_no_file_whose_path_is_unknown` (under Wine,
+  4 s, a stand-in location). Their messages were not kept; each passed
+  alone and in a full run again. Not looked into yet.
 - **A build server in the terminal's shell (Windows).** Every program
   the shell started counts as running, one left on a console of its own
   too (a build server), which stops the terminal following the pane

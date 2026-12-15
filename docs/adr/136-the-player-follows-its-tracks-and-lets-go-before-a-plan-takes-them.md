@@ -6,7 +6,12 @@ remote; they chose the recommendation below, the next track following
 one deleted where Continue says one does). Built on Linux; the Windows
 part compiled, not tried there. Amended the same day, the user asking
 to close the two gaps left: a queued track found gone is passed (7),
-and the other holders of a file shown let go too (8).
+and the other holders of a file shown let go too (8). Amended
+2026-12-15: what a plan takes is found as the system compares names
+(`os_path::as_compared`, the plan's paths and the files kept open alike):
+a file kept open as `C:\Music\x.ogg` is let go of before a plan that
+names `c:\music` takes it, on Windows and a Mac (found by its bytes alone
+before, and refused by Windows as the step applied).
 
 ## Context
 

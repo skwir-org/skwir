@@ -1375,6 +1375,21 @@ fn a_folder_shown_put_in_a_trash_is_said_moved_to_the_trash() {
 /// again as its Undo brings it back: an Undo undoes.
 #[test]
 fn a_folder_shown_put_in_the_trash_is_shown_again_by_its_undo() {
+    trashed_and_undone();
+}
+
+/// As [`a_folder_shown_put_in_the_trash_is_shown_again_by_its_undo`], what
+/// Skwir holds of the folder let go of before each step moves it, and
+/// taken up again after, as on Windows (ADR-149, amended 2026-12-15).
+#[test]
+fn a_folder_shown_put_in_the_trash_after_letting_go_is_shown_again_by_its_undo() {
+    skwir_core::fs::let_go_before_steps();
+    trashed_and_undone();
+}
+
+/// A folder shown put in the trash by a plan of Skwir's, then brought
+/// back by its Undo: said so, then shown again.
+fn trashed_and_undone() {
     use skwir_core::op::{EntryRef, Plan, Trash};
     let tmp = home_tempdir();
     let dir = tmp.path().join("it's trashed, été");
@@ -1494,26 +1509,71 @@ fn a_folder_shown_moves_with_a_folder_above_it_moved_by_skwir() {
         dest_dir: into.clone(),
         new_name: None,
     });
+    // Windows refuses to move a folder while anything below it is open
+    // (`renamed_above`): what Skwir holds there is let go of first, and
+    // taken up again where it went (ADR-149, amended 2026-12-15).
     let done = app.executor.execute_blocking(&plan, app.lifetime());
-    // Windows refuses it (`renamed_above`): the plan fails, saying so,
-    // nothing moved, and the pane stays where it was.
-    if cfg!(windows) && done.applied == 0 && done.error.is_some() && dir.is_dir() {
-        eprintln!(
-            "Windows refuses to move a folder above one shown: {:?}",
-            done.error
-        );
-        assert_eq!(location(&app, pane), Some(Location::from_path(&dir)));
-        return;
-    }
     assert!(
         done.error.is_none() && done.applied == 1,
         "{:?}",
         done.error
     );
-    if skwir_core::system::under_wine("a held folder's path once a folder above it is renamed") {
-        return;
-    }
     let now = into.join("it's above, été").join("shown");
+    wait_pane(&app, pane, |p| {
+        p.location() == Some(&Location::from_path(&now))
+    });
+    std::fs::write(now.join("new"), b"2").unwrap();
+    wait(&app, pane, |l| l.find_by_name("new".as_ref()).is_some());
+}
+
+/// The columns view (ADR-160) keeps the folders above the one shown
+/// listed (`App::keep_locations`), each held, and Skwir renames the one in
+/// the middle: Windows refuses that while anything below it is open, so
+/// what Skwir holds there is let go of first, and taken up again where it
+/// went (ADR-149, amended 2026-12-15; here on every system, as on
+/// Windows). The rename goes through, and the pane shows the folder shown
+/// where it went, watched there.
+#[test]
+fn the_columns_view_renames_a_folder_above_the_one_shown() {
+    use skwir_core::op::{EntryRef, Plan, Rename};
+    skwir_core::fs::let_go_before_steps();
+    let tmp = home_tempdir();
+    let top = tmp.path().join("top, été");
+    let middle = top.join("it's in the middle");
+    let dir = middle.join("shown");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("f"), b"1").unwrap();
+    let app = app(tmp.path());
+    let pane = active(&app);
+    navigate(&app, &dir);
+    let columns = [Location::from_path(&top), Location::from_path(&middle)];
+    app.keep_locations(pane, &columns);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !columns.iter().all(|column| {
+        app.workspace
+            .read()
+            .pane(pane)
+            .unwrap()
+            .kept(column)
+            .is_some_and(skwir_core::Listing::is_complete)
+    }) {
+        assert!(Instant::now() < deadline, "the columns are listed");
+        app.pump();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    let mut plan = Plan::new(skwir_core::words::Words::as_written("rename"));
+    plan.push(Rename {
+        entry: EntryRef::from_path(middle.clone()).unwrap(),
+        new_name: "renamed, été".into(),
+    });
+    let done = app.executor.execute_blocking(&plan, app.lifetime());
+    assert!(
+        done.error.is_none() && done.applied == 1,
+        "{:?}",
+        done.error
+    );
+    let now = top.join("renamed, été").join("shown");
     wait_pane(&app, pane, |p| {
         p.location() == Some(&Location::from_path(&now))
     });

@@ -29,6 +29,16 @@ doc-valid-idents = ["GVfs", "WebDAV", "BitLocker", "LXQt", "JetBrains", "RaTeX",
 # from gpui's platform: a window's appearance is gpui's copy of it, taken
 # again a moment later on a task each window, and the look recorded from
 # two sources would turn back and forth (ADR-071, amended 2026-12-07).
+#
+# A folder is watched through skwir_core::fs::watch alone (`watch`,
+# `Settled`, `KeptWatcher`), which keeps each watch by its volume and
+# folder: Windows' watch holds its folder open, and what lets go of a
+# drive being removed, or of a folder a step of Skwir's moves, lets go of
+# every watch there, then watches again (ADR-149, amended 2026-12-15). A
+# watcher of notify's made elsewhere holds its folders where nothing lets
+# go of them. `notify::Watcher::new` is every one of notify's watchers'
+# (`RecommendedWatcher::new`, `ReadDirectoryChangesWatcher::new`, ...), but
+# for the polling watcher's own constructors, named apart.
 disallowed-methods = [
     { path = "std::process::Command::new", reason = "make it with skwir_platform::process::command: on Windows a program started otherwise opens a console window" },
     { path = "open::that", reason = "open it with skwir_platform::open: the crate starts the opener with what skwir set for itself alone (ADR-002)" },
@@ -43,5 +53,9 @@ disallowed-methods = [
     { path = "jiff::tz::TimeZone::system", reason = "read the user's zone with skwir_core::locale::zone, which a test sets with locale::set_zone" },
     { path = "jiff::tz::TimeZone::try_system", reason = "read the user's zone with skwir_core::locale::zone, which a test sets with locale::set_zone" },
     { path = "jiff::ZonedDateTime::now", reason = "take now in the user's zone with skwir_core::locale::now: this is the system's whatever a test set with locale::set_zone" },
+    { path = "notify::recommended_watcher", reason = "watch through skwir_core::fs::watch (`Settled`, `KeptWatcher`): a watch made otherwise holds its folder on Windows where nothing lets go of it (ADR-149)" },
+    { path = "notify::Watcher::new", reason = "watch through skwir_core::fs::watch (`Settled`, `KeptWatcher`): a watch made otherwise holds its folder on Windows where nothing lets go of it (ADR-149)" },
+    { path = "notify::PollWatcher::new", reason = "watch through skwir_core::fs::watch (`Settled`, `KeptWatcher`): a watch made otherwise holds its folder where nothing lets go of it (ADR-149)" },
+    { path = "notify::PollWatcher::with_initial_scan", reason = "watch through skwir_core::fs::watch (`Settled`, `KeptWatcher`): a watch made otherwise holds its folder where nothing lets go of it (ADR-149)" },
     { path = "gpui::Window::appearance", reason = "take the look with desktop_style::appearance(cx), from gpui's platform: a window's is a copy taken again later (ADR-071)" },
 ]

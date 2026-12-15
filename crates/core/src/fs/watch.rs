@@ -8,7 +8,9 @@
 //! wait for a sleeping drive. Elsewhere the `notify` crate is used, each
 //! watch kept by its volume (`kept`): Windows' holds the folder it watches
 //! open, so what hears that a drive is about to be removed lets go of the
-//! watches on it ([`let_go_on`], ADR-149, 16).
+//! watches on it ([`let_go_on`], ADR-149, 16), and a step of Skwir's that
+//! moves or removes a folder lets go of those at or below it first
+//! ([`let_go_below`], ADR-149 amended 2026-12-15).
 
 use std::collections::HashSet;
 use std::ffi::OsString;
@@ -173,6 +175,10 @@ pub fn watch_above(
 #[cfg(any(not(target_os = "linux"), test))]
 mod kept;
 
+// A watcher of notify's, its watches kept: what plugins follow.
+mod watcher;
+pub use watcher::KeptWatcher;
+
 // Windows' watch of the folders above a folder (`watch_above`).
 #[cfg(windows)]
 mod above;
@@ -200,16 +206,88 @@ pub fn let_go_on(volume: &Path, at_most: Duration) -> bool {
 /// from [`let_go_on`] until [`watch_again_on`] or [`gone_on`], which end it
 /// before they tell each watch its rescan or its folder gone. What reads
 /// there meanwhile would hold the drive Windows is to remove. From memory,
-/// nothing of `path` read. Never on Linux, whose watches hold nothing.
+/// nothing of `path` read. Never on Linux, whose watches hold nothing. (A
+/// folder a step of Skwir's lets go of, the listings there ask of the
+/// step's own mark, `path_provider`'s.)
 pub fn letting_go(path: &Path) -> bool {
     #[cfg(not(target_os = "linux"))]
     {
-        crate::fs::reach::volume_of(path).is_some_and(|volume| imp::kept().letting_go(&volume))
+        let kept = imp::kept();
+        crate::fs::reach::volume_of(path).is_some_and(|volume| kept.letting_go(&volume))
     }
     #[cfg(target_os = "linux")]
     {
         let _ = path;
         false
+    }
+}
+
+/// Whether a folder watch, of any kind ([`watch`], [`watch_above`],
+/// [`Settled`], [`KeptWatcher`]), is at or below `folder`, as its system
+/// compares names (`os_path::as_compared`, given so): one look, from
+/// memory. Never on Linux, whose watches hold nothing.
+pub(crate) fn any_below(folder: &Path) -> bool {
+    #[cfg(not(target_os = "linux"))]
+    {
+        imp::kept().any_below(folder)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let _ = folder;
+        false
+    }
+}
+
+/// Let go of every folder watch at or below one of `folders` (each as its
+/// system compares names, given so), waiting until `deadline` at most for the system
+/// to let go of their folders: a step of a plan of Skwir's is about to
+/// rename, move, swap, put in a trash or remove them, which Windows refuses
+/// while anything below them is open, and its watch holds the folder it
+/// watches (ADR-149, amended 2026-12-15). A watch made there from now on
+/// waits, holding nothing, until [`take_up_below`]. What takes them up
+/// again (`None` where nothing was to: Linux's hold nothing), and whether
+/// every one was let go of.
+pub(crate) fn let_go_below(
+    folders: &[std::path::PathBuf],
+    deadline: std::time::Instant,
+) -> (Option<u64>, bool) {
+    #[cfg(not(target_os = "linux"))]
+    {
+        let (away, all) = imp::kept().let_go_below(folders, deadline);
+        (Some(away), all)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let _ = (folders, deadline);
+        (None, true)
+    }
+}
+
+/// Watch again what [`let_go_below`] let go of (`away`), each where `now`
+/// says its folder is now, given where it was (where the step put it, or
+/// where it was), told a rescan; or, where it says none (removed, put in a
+/// trash), or it cannot be watched there, that its folder went. Starts each
+/// watch on the calling thread.
+pub(crate) fn take_up_below(away: u64, now: impl Fn(&Path) -> Option<std::path::PathBuf>) {
+    #[cfg(not(target_os = "linux"))]
+    imp::kept().take_up_below(away, now);
+    #[cfg(target_os = "linux")]
+    let _ = (away, now);
+}
+
+/// How many folder watches at or below `folder` watch now, holding their
+/// folder: what a test of letting go counts. None on Linux, whose watches
+/// hold nothing.
+#[cfg(test)]
+pub(crate) fn live_below(folder: &Path) -> usize {
+    #[cfg(not(target_os = "linux"))]
+    {
+        imp::kept().live_below(folder)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let _ = folder;
+        0
     }
 }
 
@@ -972,7 +1050,7 @@ mod imp {
                     }
                 });
                 kept()
-                    .watch_with(super::above::start, folder, window, cancel, told)
+                    .watch_with(Arc::new(super::above::start), folder, window, cancel, told)
                     .ok()
             })
             .collect();
@@ -998,6 +1076,9 @@ mod imp {
         let (raw_tx, raw_rx) = unbounded::<notify::Result<notify::Event>>();
         #[cfg(windows)]
         let folder = super::holding::Watched::of(dir);
+        // A folder shown's own watch, kept (`kept`): notify's watchers are
+        // made in this module alone (`clippy.toml`).
+        #[allow(clippy::disallowed_methods)]
         let mut watcher = notify::recommended_watcher(move |res| {
             #[cfg(windows)]
             let Some(res) = super::holding::told(res, &folder) else {
@@ -1682,8 +1763,11 @@ pub(crate) const SETTLED_WITHIN: Duration = Duration::from_secs(2);
 /// once, on a thread of the watcher's own that ends when it is dropped, so
 /// no shared worker waits. A burst (a disk bringing several partitions)
 /// makes one call, one at least every [`SETTLED_WITHIN`] while it lasts.
+/// Its watches are kept ([`KeptWatcher`]): let go of where a drive is to be
+/// removed or a step of Skwir's moves a folder above one, then watched
+/// again, which runs `then` too, as what changed meanwhile was not told.
 pub struct Settled {
-    watcher: notify::RecommendedWatcher,
+    watcher: KeptWatcher,
 }
 
 impl Settled {
@@ -1698,14 +1782,16 @@ impl Settled {
     ) -> Option<Self> {
         let (tx, rx) = crossbeam_channel::unbounded::<()>();
         let handler = move |event: notify::Result<notify::Event>| {
+            // What was not told (a watch let go of, watched again; the
+            // system's queue overflowed) may be anything.
             if event.is_ok_and(|event| {
                 !matches!(event.kind, notify::EventKind::Access(_))
-                    && event.paths.iter().any(|path| relevant(path))
+                    && (event.need_rescan() || event.paths.iter().any(|path| relevant(path)))
             }) {
                 let _ = tx.send(());
             }
         };
-        let watcher = notify::recommended_watcher(handler).ok()?;
+        let watcher = KeptWatcher::new(handler, notify::Config::default()).ok()?;
         std::thread::Builder::new()
             .name(name.to_owned())
             .spawn(move || {

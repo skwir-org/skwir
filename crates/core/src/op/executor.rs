@@ -502,15 +502,21 @@ pub type EndObserver = Arc<dyn Fn() + Send + Sync>;
 
 /// What a run tells, of each of its steps, whoever follows the folders
 /// plans move (the path provider alone, `fs::follow_plans_of`): what the
-/// step changed as it landed (`Landed`: applied, or found done, as a
-/// [`ChangeObserver`] is told them all once the run ends), told while the
-/// step is among those under way ([`Executor::steps_under_way`]); then
-/// that it is no more (`Ended`), whatever it did. So a folder a step moves
-/// is told so as the step lands, not once every other item of its plan
-/// was moved (minutes, onto another drive), and what waits for a step to
-/// say where it moved a folder sees it under way until it said so, and
-/// looks again once it ended.
+/// step is about to change (`Applying`: its check found it to do), just
+/// before it applies, on the run's thread, which waits for what it is told
+/// to end; what the step changed as it landed (`Landed`: applied, or found
+/// done, as a [`ChangeObserver`] is told them all once the run ends), told
+/// while the step is among those under way
+/// ([`Executor::steps_under_way`]); then that it is no more (`Ended`),
+/// whatever it did. So what holds a folder the step moves or removes lets
+/// go of it first, which Windows refuses otherwise, and takes it up again
+/// where the step put it, or where it was (ADR-149, amended 2026-12-15); a
+/// folder a step moves is told so as the step lands, not once every other
+/// item of its plan was moved (minutes, onto another drive), and what
+/// waits for a step to say where it moved a folder sees it under way until
+/// it said so, and looks again once it ended.
 pub(crate) enum Stepped<'a> {
+    Applying(&'a Change),
     Landed(&'a Change),
     Ended,
 }
@@ -518,7 +524,8 @@ pub(crate) enum Stepped<'a> {
 /// Made as each run begins ([`Executor::follow_steps`]), and told of its
 /// steps ([`Stepped`]) on the run's thread: what it learns stays the
 /// run's (what it asked the system, once a run). Keep it brief, and never
-/// wait for the executor.
+/// wait for the executor: told a step is applying, it may wait a moment
+/// (2 s at most) for what holds a folder the step moves to let go of it.
 pub(crate) type StepFollower = Arc<dyn Fn() -> Box<dyn Fn(Stepped<'_>)> + Send + Sync>;
 
 /// A step of a run under way ([`Executor::steps_under_way`]) while it
@@ -5447,6 +5454,12 @@ impl Executor {
                 // it would do nothing, and fail nothing.
                 StepStatus::LeftOut { .. } => {}
                 StepStatus::Pending { .. } => match super::guarded(|| {
+                    // What holds what it moves or removes lets go of it
+                    // first (Windows), and takes it up again as it lands or
+                    // ends.
+                    if let Some(follow) = &follow {
+                        follow(Stepped::Applying(&change));
+                    }
                     // What its review saw stands unless this step began
                     // its removal in the run this one continues, or a step
                     // of the plan applied before touched what it acts on.
@@ -5747,8 +5760,10 @@ impl Executor {
 /// before it takes it (`fs::kept_open`): a player's helper ends within
 /// milliseconds; one slower is left to it, its step failing as it would.
 /// A staging folder's lock let go of with its volume is waited for as
-/// long before it is taken again (`staging::Released`).
-pub(super) const LET_GO_WITHIN: Duration = Duration::from_secs(2);
+/// long before it is taken again (`staging::Released`), and, on Windows,
+/// what holds a folder a step moves or removes (`fs::path_provider`'s
+/// follower of the steps, ADR-149 amended 2026-12-15).
+pub(crate) const LET_GO_WITHIN: Duration = Duration::from_secs(2);
 
 /// Let go of the files this process keeps open that `steps` take away
 /// (ADR-136), telling their holders `plan`: taken until the plan drops
@@ -5762,7 +5777,7 @@ fn let_go_of_kept(
         return None;
     }
     let changes: Vec<Change> = steps.iter().map(|step| step.describe()).collect();
-    let taken = TakenAway::of(&changes);
+    let taken = TakenAway::of(&changes, crate::os_path::as_compared);
     if taken.is_empty() {
         return None;
     }
@@ -5781,20 +5796,27 @@ fn let_go_of_kept(
 /// for a file open without the sharing that allows it: the C runtime's
 /// `open`, through which the media helper's reader opens its file.
 /// Elsewhere a file moved on its volume, or replaced, stays open where it
-/// went.
-#[derive(Default)]
-struct TakenAway<'a> {
-    /// Taken with all below them.
-    trees: HashSet<&'a Path>,
-    /// Where another file is put (on Windows), and where it comes from: a
-    /// folder copied there takes only what it replaces below it, the files
-    /// its own tree has a counterpart of (a merge leaves the others).
-    placed: std::collections::HashMap<&'a Path, Option<&'a Path>>,
+/// went. Each path as its system compares names (`key`,
+/// `os_path::as_compared`): a file kept open as `C:\Music\x.ogg` is taken
+/// by a plan that names `c:\music`, on Windows and a Mac.
+struct TakenAway<'a, K> {
+    /// Taken with all below them, by `key`.
+    trees: HashSet<PathBuf>,
+    /// Where another file is put (on Windows), by `key`, and where it
+    /// comes from: a folder copied there takes only what it replaces below
+    /// it, the files its own tree has a counterpart of (a merge leaves the
+    /// others).
+    placed: std::collections::HashMap<PathBuf, Option<&'a Path>>,
+    key: K,
 }
 
-impl<'a> TakenAway<'a> {
-    fn of(changes: &'a [Change]) -> Self {
-        let mut taken = TakenAway::default();
+impl<'a, K: Fn(&Path) -> std::borrow::Cow<'_, Path>> TakenAway<'a, K> {
+    fn of(changes: &'a [Change], key: K) -> Self {
+        let mut taken = TakenAway {
+            trees: HashSet::new(),
+            placed: std::collections::HashMap::new(),
+            key,
+        };
         // Which volume a folder is on, from the mount table in memory, once
         // a folder: never asked of the disk, which may not answer.
         #[cfg(not(windows))]
@@ -5814,31 +5836,36 @@ impl<'a> TakenAway<'a> {
         for change in changes {
             match change {
                 Change::Trash { path } | Change::Delete { path } | Change::Remove { path } => {
-                    taken.trees.insert(path);
+                    taken.tree(path);
                 }
                 #[cfg(windows)]
                 Change::Move { from, to } => {
-                    taken.trees.extend([from.as_path(), to.as_path()]);
+                    taken.tree(from);
+                    taken.tree(to);
                 }
                 // Copied, then removed where it was.
                 #[cfg(not(windows))]
                 Change::Move { from, to } if across(from, to) => {
-                    taken.trees.insert(from);
+                    taken.tree(from);
                 }
                 #[cfg(windows)]
                 Change::Rename { from, to } => {
-                    taken.trees.extend([from.as_path(), to.as_path()]);
+                    taken.tree(from);
+                    taken.tree(to);
                 }
                 #[cfg(windows)]
                 Change::Swap { a, b } => {
-                    taken.trees.extend([a.as_path(), b.as_path()]);
+                    taken.tree(a);
+                    taken.tree(b);
                 }
                 #[cfg(windows)]
                 Change::Copy { from, to } => {
+                    let to = (taken.key)(to).into_owned();
                     taken.placed.insert(to, Some(from));
                 }
                 #[cfg(windows)]
                 Change::Link { to, .. } => {
+                    let to = (taken.key)(to).into_owned();
                     taken.placed.entry(to).or_insert(None);
                 }
                 _ => {}
@@ -5847,22 +5874,32 @@ impl<'a> TakenAway<'a> {
         taken
     }
 
+    /// `path` taken with all below it.
+    fn tree(&mut self, path: &Path) {
+        let path = (self.key)(path).into_owned();
+        self.trees.insert(path);
+    }
+
     fn is_empty(&self) -> bool {
         self.trees.is_empty() && self.placed.is_empty()
     }
 
     /// Whether `kept`, a file kept open, is taken: at or below a tree
-    /// taken, or where another is put. Below a folder copied there, only
-    /// where its own has a counterpart (one look at the source, for a file
-    /// kept open there, on the plan's thread).
+    /// taken, or where another is put, compared as its system compares
+    /// names. Below a folder copied there, only where its own has a
+    /// counterpart (one look at the source, for a file kept open there, on
+    /// the plan's thread): what is below the folder, as `kept` spells it.
     fn takes(&self, kept: &Path) -> bool {
-        kept.ancestors().any(|above| {
+        let compared = (self.key)(kept);
+        let depth = compared.components().count();
+        compared.ancestors().any(|above| {
             self.trees.contains(above)
                 || self.placed.get(above).is_some_and(|from| {
-                    above == kept
+                    above == compared.as_ref()
                         || from.is_some_and(|from| {
-                            kept.strip_prefix(above)
-                                .is_ok_and(|below| from.join(below).symlink_metadata().is_ok())
+                            let skip = above.components().count();
+                            let below: PathBuf = kept.components().skip(skip).collect();
+                            skip < depth && from.join(below).symlink_metadata().is_ok()
                         })
                 })
         })
@@ -9129,7 +9166,7 @@ mod tests {
                 to: p("/made up/another/song.ogg"),
             },
         ];
-        let taken = TakenAway::of(&changes);
+        let taken = TakenAway::of(&changes, crate::os_path::as_compared);
         assert!(taken.takes(Path::new("/made up/an album/it's a song.ogg")));
         assert!(!taken.takes(Path::new("/made up/an album's/song.ogg")));
         assert_eq!(
@@ -9143,7 +9180,8 @@ mod tests {
                 from: p("/proc/made up/song.ogg"),
                 to: p("/made up/song.ogg"),
             }];
-            assert!(TakenAway::of(&across).takes(Path::new("/proc/made up/song.ogg")));
+            let taken = TakenAway::of(&across, crate::os_path::as_compared);
+            assert!(taken.takes(Path::new("/proc/made up/song.ogg")));
         }
 
         let base = dirs::home_dir().unwrap().join(".cache/skwir-tests");
@@ -9152,16 +9190,48 @@ mod tests {
         let (from, to) = (tmp.path().join("new album"), tmp.path().join("album"));
         std::fs::create_dir_all(from.join("disc 1")).unwrap();
         std::fs::write(from.join("disc 1/it's a song.ogg"), b"").unwrap();
-        let mut placed = TakenAway::default();
-        placed.placed.insert(&to, Some(&from));
+        let mut placed = TakenAway::of(&[], crate::os_path::as_compared);
+        let compared = |path: &Path| crate::os_path::as_compared(path).into_owned();
+        placed.placed.insert(compared(&to), Some(&from));
         let link = to.join("a link.ogg");
-        placed.placed.insert(&link, None);
+        placed.placed.insert(compared(&link), None);
         assert!(placed.takes(&to.join("disc 1/it's a song.ogg")), "replaced");
         assert!(
             !placed.takes(&to.join("disc 1/another.ogg")),
             "left by a merge"
         );
         assert!(placed.takes(&link) && !placed.takes(&to.join("a link.ogg/x")));
+    }
+
+    /// What a plan takes from under a file kept open is found however the
+    /// plan and the holder spell it, as the system compares names: on
+    /// Windows and a Mac in any case (here by the key Windows uses, on
+    /// every system), byte for byte elsewhere.
+    #[test]
+    fn what_a_plan_takes_is_found_as_the_system_compares_names() {
+        let p = PathBuf::from;
+        let changes = vec![
+            Change::Delete {
+                path: p("/Music/It's Here, ÉTÉ"),
+            },
+            Change::Trash {
+                path: p("/made up/Song.ogg"),
+            },
+        ];
+        let taken = TakenAway::of(&changes, |path: &Path| {
+            std::borrow::Cow::Owned(crate::os_path::folded(path, false))
+        });
+        assert!(taken.takes(Path::new("/music/it's here, été/a.ogg")));
+        assert!(taken.takes(Path::new("/MUSIC/IT'S HERE, ÉTÉ")));
+        assert!(taken.takes(Path::new("/made up/song.OGG")));
+        assert!(!taken.takes(Path::new("/music/it's here")), "above it");
+        assert!(
+            !taken.takes(Path::new("/made up/song.ogg, too")),
+            "beside it"
+        );
+        let taken = TakenAway::of(&changes, |path: &Path| std::borrow::Cow::Borrowed(path));
+        assert!(!taken.takes(Path::new("/music/it's here, été/a.ogg")));
+        assert!(taken.takes(Path::new("/Music/It's Here, ÉTÉ/a.ogg")));
     }
 
     /// What this process keeps open that a plan removes is let go of

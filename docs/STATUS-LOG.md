@@ -32169,3 +32169,50 @@ file's formatting fixed, 77d6ec64; the guide's "Skwir 0.9.3's", which
   never used. The user held the release back for more commits and had
   the three rewritten, which gave them and every commit after them
   other hashes. The tag was let go of; nothing was pushed or uploaded.
+
+## 2026-12-15: a step of Skwir's lets go below the folder it moves (Windows)
+
+The user chose the first of the two ways out of Windows' refusal that
+0.9.4's rehearsals found (ADR-149, amended 2026-12-15, decision 17):
+before a step renames, moves, swaps, puts in a trash or removes a folder,
+Skwir lets go of what it lists, holds and watches at or below it, and
+takes it up again where the step put it.
+
+- **Built.** The executor tells its follower of the steps before each
+  step applies (`Stepped::Applying`). The path provider's follower
+  (`SteppedAway`) looks up what the step moves, as the plan spells it
+  and as its system resolves the folder holding it, in counts of the
+  listings, the folders held and the watches kept at each folder and
+  every folder above it (`fs::beneath::Beneath`, as the system compares
+  names); where something is there, it marks the folders, the listings
+  below let go of their folder and read nothing, the watches below end
+  (`watch::let_go_below`), and the step waits until all are closed,
+  2 s at most. Once the step lands, each watch is watched again where
+  the step put its folder (or told it went), each listing is read again
+  there and held again; a failed or cancelled step takes everything up
+  where it was. Every watch is kept so: `fs::Settled` (Git's folders,
+  the trashes, the places, a remote's sources) is built on a new
+  `fs::KeptWatcher`, which Usage uses too, and clippy refuses notify's
+  watchers made outside `fs::watch`. What ADR-136 lets go of before a
+  plan (a file playing) is now found as the system compares names.
+  Windows alone; a test turns it on anywhere (`fs::let_go_before_steps`).
+- **Cost.** A step asks one look a spelling, from memory, and the folder
+  holding what it moves is resolved once a run; where nothing is below,
+  nothing is marked or read again. A plan of 2,000 renames in a folder
+  not shown let go of nothing (a test counts it), and a rename of the
+  folder above one shown let go once.
+- **Checked here.** Format and clippy of core and the six crates whose
+  watches changed; their tests on Linux, 2,466 passed (one test of
+  `skwir-platform`'s grammar cache failed once among them, then passed
+  alone and in a second full run: PLAN); `check-cross` for Windows and
+  a Mac; the same crates' tests under Wine, 1,154 of 1,155 (a test of
+  a stand-in location failed once, 4 s, then passed three times alone:
+  PLAN). Under Wine and on Linux with it turned on, as a step applies
+  nothing is held or watched below the folder it renames; the folder
+  shown is then shown, held and watched where it went; after a failed
+  step, where it was; the columns view's middle folder renamed; a trash
+  and its Undo. Wine lets a folder with handles below it be renamed, so
+  the refusal itself shows on GitHub's Windows runner alone, where this
+  has not run yet.
+- **Left** (PLAN): another program's move, the terminal's shell, a read
+  under way at that instant, a Restore whose source in a trash is held.

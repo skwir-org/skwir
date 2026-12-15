@@ -605,6 +605,12 @@ working in an area, also read that area's rules (see
   refresh, `on_next_frame`), on Wayland where gpui asks the compositor
   for a frame only then. X11 still polls at the display's rate. Each wake costs a draw: a source that wakes the core with nothing
   new is an idle redraw loop.
+- **A folder is watched through `fs::watch` alone** (`watch`,
+  `watch_above`, `Settled`, `KeptWatcher`): Windows' watch holds its
+  folder open, and each is kept (`watch::kept`) so that Eject and a step
+  of Skwir's that moves a folder above it let go of it first (ADR-149,
+  amended 2026-12-15). clippy refuses notify's watchers made elsewhere
+  (`clippy.toml`).
 - **Watchers act on changes, never access.** notify reports a file
   opened (`IN_OPEN`), so a watcher that rescans on any event rescans
   forever on its own reads. Drop `EventKind::Access`, as `fs/watch.rs`

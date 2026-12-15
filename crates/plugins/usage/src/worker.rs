@@ -2382,7 +2382,9 @@ pub(super) fn run(
 ) {
     let changes = Arc::new(Mutex::new(Changes::default()));
     let watcher_changes = Arc::clone(&changes);
-    let watcher = notify::RecommendedWatcher::new(
+    // Kept by core: let go of where a drive is to be removed, or below a
+    // folder a step of Skwir's moves (ADR-149, amended 2026-12-15).
+    let watcher = skwir_core::fs::KeptWatcher::new(
         move |event| {
             if watcher_changes.lock().push(event) {
                 let _ = tx.send(Message::Changed);
@@ -3717,7 +3719,7 @@ mod tests {
         // a folder it cannot read included, which Linux's refuses.
         let any_path = Recording::default();
         let mut watchers = vec![("one watching any path", recording(&any_path))];
-        match notify::RecommendedWatcher::new(|_| {}, notify::Config::default()) {
+        match skwir_core::fs::KeptWatcher::new(|_| {}, notify::Config::default()) {
             Ok(native) => watchers.push(("the system's", Box::new(native) as Box<dyn Watcher>)),
             Err(_) => eprintln!("no native watcher here: the stand-in alone"),
         }

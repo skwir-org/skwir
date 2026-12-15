@@ -1,5 +1,6 @@
 //! The built-in filesystem provider: streamed listing, lazy stat, watching.
 
+mod beneath;
 pub mod count;
 pub mod dir;
 pub mod file;
@@ -27,9 +28,9 @@ pub use hydrate::{
 };
 pub use newest::{Newest, Reading, Tickets};
 pub(crate) use path_provider::follow_plans_of;
-pub use path_provider::{PathProvider, wait_let_go};
+pub use path_provider::{PathProvider, let_go_before_steps, wait_let_go};
 pub use stat::{Statter, content_path, stat_entry, stat_path, typed_by_name, typed_path};
-pub use watch::Settled;
+pub use watch::{KeptWatcher, Settled};
 pub use whereabouts::Whereabouts;
 
 /// The setting of how sizes are counted ([`SizeUnits`]).
