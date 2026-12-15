@@ -890,6 +890,24 @@ impl Shell {
         cx.notify();
     }
 
+    /// Set a password asked aside unanswered, first of those waiting,
+    /// asked again once no dialog holds the keyboard (`ask_secrets`):
+    /// Quit's question stands alone (`Shell::quit`). Another prompt is the
+    /// user's own, which Quit closes as Escape does.
+    pub(crate) fn set_secret_aside(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(PromptKind::Secret { id }) = self.prompt.as_ref().map(|p| p.kind) else {
+            return;
+        };
+        if self.secret_shown.as_ref().is_none_or(|q| q.id != id) {
+            return;
+        }
+        if let (Some(prompt), Some(question)) = (self.prompt.take(), self.secret_shown.take()) {
+            prompt.back.restore(window, &self.ui().focus, cx);
+            self.secrets.push_front(question);
+            cx.notify();
+        }
+    }
+
     /// A step's question closed unanswered: it hears none (nothing, when
     /// it was answered already).
     pub(crate) fn give_up_secret(&self, kind: PromptKind) {

@@ -609,6 +609,17 @@ impl Shell {
         }
     }
 
+    /// Set the proposal or question shown aside unanswered, as it stands
+    /// (its steps marked), to take the keyboard again once no dialog holds
+    /// it (`sync_review_focus`): Quit's question stands alone
+    /// (`Shell::quit`).
+    pub(crate) fn set_review_aside(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(review) = self.review_focus.take() {
+            review.back.restore(window, &self.ui().focus, cx);
+            cx.notify();
+        }
+    }
+
     /// The front proposal, answered: the next one is read from its top.
     fn take_review(&mut self) -> Option<Review> {
         if let Some(focus) = &mut self.review_focus {

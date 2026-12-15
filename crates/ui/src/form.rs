@@ -1893,6 +1893,18 @@ impl Shell {
         self.ask_forms(window, cx);
     }
 
+    /// Set the form open aside unanswered, first of those waiting, asked
+    /// again from the start once no dialog holds the keyboard
+    /// (`ask_forms`): Quit's question stands alone (`Shell::quit`).
+    pub(crate) fn set_form_aside(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(mut form) = self.form.take() {
+            let back = std::mem::replace(&mut form.give_back, FocusReturn::none());
+            self.forms.push_front(form.into_asked());
+            back.restore(window, &self.ui().focus, cx);
+            cx.notify();
+        }
+    }
+
     fn form_toggle(&mut self, at: usize, cx: &mut Context<Self>) {
         if let Some(Control::Toggle { on, .. }) =
             self.form.as_mut().and_then(|f| f.controls.get_mut(at))

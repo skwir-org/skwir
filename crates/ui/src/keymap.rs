@@ -4428,6 +4428,66 @@ mod tests {
         }
     }
 
+    /// A viewer's Escape and Ctrl+W close it as a tab closes (ADR-151, 4):
+    /// they are its card's keys, and a dialog over it (a question, a plan
+    /// to look over, F1's overview in its filter's field), drawn outside
+    /// the card, takes the keyboard as it opens, so they never reach the
+    /// viewer from there, as Ctrl+W never closes a tab; Close Window's own
+    /// key closes it from anywhere, as Quit does (`Shell::dialog_takes`).
+    #[test]
+    fn a_dialog_over_a_viewer_holds_its_ctrl_w() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = skwir_core::App::new(skwir_core::app::AppConfig::ephemeral(tmp.path())).unwrap();
+        crate::commands::declare_all(&app);
+        let keymap = gpui::Keymap::new(super::gpui_bindings(&super::bindings(&app, &[])));
+        let run = |keys: &str, places: &[&str]| -> Option<String> {
+            let stack: Vec<gpui::KeyContext> = places
+                .iter()
+                .map(|place| gpui::KeyContext::parse(place).unwrap())
+                .collect();
+            let stroke = super::parse_keystroke(keys).unwrap();
+            let (found, _) = keymap.bindings_for_input(&[stroke], &stack);
+            found.first().and_then(|binding| {
+                let run = binding
+                    .action()
+                    .as_any()
+                    .downcast_ref::<super::RunCommand>();
+                run.map(|run| run.name.clone())
+            })
+        };
+        let card = [super::ROOT, super::VIEWER];
+        for keys in ["secondary-w", "escape", "secondary-shift-w"] {
+            assert_eq!(
+                run(keys, &card).as_deref(),
+                Some("ui.close_window"),
+                "{keys}"
+            );
+        }
+        for dialog in [
+            [super::ROOT, super::MODAL, super::CONFIRM],
+            [super::ROOT, super::MODAL, super::REVIEW],
+            [super::ROOT, "Shortcuts", crate::input::KEY_CONTEXT],
+        ] {
+            for keys in ["secondary-w", "escape"] {
+                assert_ne!(
+                    run(keys, &dialog).as_deref(),
+                    Some("ui.close_window"),
+                    "{keys} in {dialog:?}"
+                );
+            }
+            assert_eq!(
+                run("secondary-shift-w", &dialog).as_deref(),
+                Some("ui.close_window"),
+                "{dialog:?}"
+            );
+            assert_eq!(
+                run("secondary-q", &dialog).as_deref(),
+                Some("ui.quit"),
+                "{dialog:?}"
+            );
+        }
+    }
+
     /// In a dialog's window Ctrl+Q is the dialog's Cancel wherever the
     /// keyboard is, the files, the address or the sidebar, as GPUI reads
     /// the bindings `install` makes; in a window of the user's own it is

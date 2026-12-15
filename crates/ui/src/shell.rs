@@ -4189,10 +4189,41 @@ impl Shell {
         {
             self.confirm_accept(window, cx);
         } else if crate::finishing::under_way(&self.app) {
+            self.give_way_to_quit(window, cx);
             let question = self.quit_question();
             self.open_confirm(question, Confirmed::Quit, window, cx);
         } else {
             self.stop_and_quit(window, cx);
+        }
+    }
+
+    /// What is open gives way to Quit's question, which stands alone with
+    /// the keyboard, one dialog at a time, never under another that its
+    /// Enter would seem to answer: what others asked of the user (a plan
+    /// or a question to look over, a form, a password) is set aside
+    /// unanswered, asked again if the window is kept, as the window
+    /// closing hands it on (`take_held`); what the user opened closes as
+    /// Escape closes it (a popup or menu, the F1 overview, About, the
+    /// palette, a picker, the tag editor, the bulk rename, a name asked, a
+    /// question of theirs). Settings stays, Quit's asked above it as what
+    /// a plugin's work waits for is (`takes_now`).
+    fn give_way_to_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_review_aside(window, cx);
+        self.set_form_aside(window, cx);
+        self.set_secret_aside(window, cx);
+        self.close_prompt(window, cx);
+        self.confirm_dismiss(window, cx);
+        self.close_palette(window, cx);
+        self.close_choose(window, cx);
+        self.close_tag_editor(window, cx);
+        self.close_bulk(window, cx);
+        self.close_context_menu(window, cx);
+        self.close_popups_for_dialog(window, cx);
+        if self.shortcuts.is_some() {
+            self.toggle_shortcuts(window, cx);
+        }
+        if self.about.is_some() {
+            self.toggle_about(window, cx);
         }
     }
 
