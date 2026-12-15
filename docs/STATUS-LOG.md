@@ -32216,3 +32216,23 @@ takes it up again where the step put it.
   has not run yet.
 - **Left** (PLAN): another program's move, the terminal's shell, a read
   under way at that instant, a Restore whose source in a trash is held.
+
+## 2026-12-15: a repository is followed while a pane shows it
+
+The Git plugin followed each repository it was asked of, 32 at most,
+shown or not: a pane coming back asks again anyway, so that bought
+nothing, and on Windows its watches held the git folders against
+another program's move or removal until 32 others pushed it out. On
+the user's call (ADR-134, amended 2026-12-15): a provider's answer
+carries what it keeps going while shown (`vcs::Hold`), the pane keeps
+it beside what it was told and lets go of it with the answer, and once
+the last is let go of, the plugin stops watching on a worker (the pane
+lets go under the workspace's lock, and an unwatch waits for the
+system). One shown again before its worker ran stays followed.
+
+- **Checked:** a test of the plugin (followed while an answer is held,
+  one key meanwhile, let go of after the last, followed anew under
+  another key, kept when shown again before its worker ran); a test of
+  core (the pane keeps the hold while it shows the answer, and lets go
+  of it once it shows another); the Git plugin's tests, core's Git-state
+  and clash tests, `plugins_toggle`; format and clippy.

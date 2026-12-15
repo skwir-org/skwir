@@ -3,7 +3,9 @@
 Status: accepted, 2026-11-13, on the user's answers (asked in the session
 that built it: a mark on the picture and a Git column in the list, a
 folder summing what is below it, what is ignored not marked, on by
-default with a setting). Built on Linux.
+default with a setting). Built on Linux. Amended 2026-12-15, on the
+user's call: a repository is followed while a pane shows an answer of
+it, no longer 32 at most, shown or not (decision 3).
 
 ## Context
 
@@ -103,10 +105,18 @@ default with a setting). Built on Linux.
    - Gone with the provider (its plugin off, its setting off): every
      entry known before is not known any more (`vcs::UNKNOWN`).
 3. **The Git plugin answers** (`state.rs`), for a folder in a
-   repository's checked-out files, and follows each repository it was
-   asked of, 32 at most, by its git folder, its `logs` and its common
-   folder (`fs::Settled`, 300 ms): the index, `HEAD`, the packed
-   references, a merge or a pick under way. What changes below a folder
+   repository's checked-out files, and follows each repository while a
+   pane shows an answer of it, by its git folder, its `logs` and its
+   common folder (`fs::Settled`, 300 ms): the index, `HEAD`, the packed
+   references, a merge or a pick under way. (Amended 2026-12-15: an
+   answer carries what its provider keeps going while it is shown,
+   `vcs::Hold`, which the pane keeps beside what it was told and lets go
+   of with it, as it is told another answer or none, or closes; once the
+   last is let go of, the plugin stops watching the repository, on a
+   worker. Until then the plugin followed each repository it was asked
+   of, 32 at most, shown or not: a pane coming back asks again whether
+   followed or not, so that bought nothing, and on Windows the watches
+   held the git folders against another program's move or removal.) What changes below a folder
    shown has no watch: it is asked again when a window comes to the front
    (`Plugin::on_looked_at`), and by F5. The setting `git.states` (Folders
    and views › Git, on by default).
@@ -139,6 +149,9 @@ default with a setting). Built on Linux.
   filter it before hashing. A file not stat-ed yet when it is written (a
   row not drawn yet in a large folder) is told when a window comes to
   the front.
+- A repository is watched only while it is shown (amended 2026-12-15):
+  one let go of and shown again is followed anew under another key, and
+  its answer asked again, as a pane coming back to it asks anyway.
 - A submodule's own state is not said; a copy, not a move, is not
   followed (ADR-133).
 - `core.excludesFile` and the settings above are read from the user's

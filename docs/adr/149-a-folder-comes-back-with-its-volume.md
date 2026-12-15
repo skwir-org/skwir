@@ -284,9 +284,9 @@ what Skwir holds below it, as Eject does.
     and by Eject alike, and watched again after, told to read again, by
     the path each was asked for. notify's watchers are made in `fs::watch`
     alone: clippy refuses their constructors elsewhere. The Git plugin
-    follows up to 32 repositories it was asked of, shown or not: on
-    Windows their git folders are held against another program's move
-    while it follows them (Skwir's own steps let go of them).
+    follows a repository only while a pane shows it (ADR-134, amended
+    the same day): its git folders are held against another program's
+    move only meanwhile, as the folder shown is.
 
 ## Considered
 

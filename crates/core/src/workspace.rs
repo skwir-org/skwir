@@ -1246,7 +1246,10 @@ pub struct Pane {
     states_held: Option<StatesHeld>,
     states_reading: Option<CancelToken>,
     states_asking: u64,
-    states_said: Option<(&'static str, u64)>,
+    /// The provider that said what the entries are, its answer's key, and
+    /// what it keeps going while the answer is shown (`vcs::Hold`): let go
+    /// of with the answer.
+    states_said: Option<(&'static str, u64, crate::vcs::Hold)>,
     /// What its view shows that is read on demand (a column of when each
     /// picture was taken, `show_fields`): read as what its sort reads is.
     fields_shown: Vec<&'static str>,
@@ -5919,7 +5922,8 @@ impl Pane {
             .collect();
         let generation = self
             .states_said
-            .map_or(0, |(id, key)| providers.generation(id, key));
+            .as_ref()
+            .map_or(0, |(id, key, _)| providers.generation(id, *key));
         let at = (
             self.listing.id(),
             names,
@@ -6015,7 +6019,7 @@ impl Pane {
         let Some((id, states)) = said else {
             return self.forget_states();
         };
-        self.states_said = Some((id, states.key()));
+        self.states_said = Some((id, states.key(), states.hold()));
         let level_of = |path: &Path| -> Option<String> {
             let parts: Option<Vec<&str>> = path
                 .strip_prefix(states.root())

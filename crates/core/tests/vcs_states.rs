@@ -87,6 +87,47 @@ fn pump_until(app: &App, done: impl Fn(&App) -> bool) -> bool {
     false
 }
 
+/// What a provider keeps going for an answer (`vcs::Hold`: the Git
+/// plugin's watch of its repository) is kept while the pane shows the
+/// answer, and let go of once the pane goes where another answer is said
+/// (ADR-134, amended 2026-12-15).
+#[test]
+fn what_an_answer_holds_is_kept_while_the_pane_shows_it() {
+    let tmp = common::home_tempdir();
+    let dir = tmp.path().join("l'été repo");
+    let other = tmp.path().join("another, été");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(dir.join("a.txt"), b"x").unwrap();
+    let app = common::app(&tmp.path().join("state"));
+    let held: Arc<dyn std::any::Any + Send + Sync> = Arc::new("the repository's watch");
+    let kept = Arc::downgrade(&held);
+    let fake = Fake::new(Answer {
+        states: vec![("a.txt".into(), State::Changed)],
+        whole: true,
+        key: 3,
+        hold: skwir_core::vcs::Hold::new(held),
+        ..Answer::default()
+    });
+    app.vcs.register("fake", Arc::clone(&fake) as _);
+    common::navigate(&app, &dir);
+    assert!(
+        pump_until(&app, |app| state_of(app, "a.txt") == Some(State::Changed)),
+        "said"
+    );
+    // The provider holds it no more: the pane alone does.
+    fake.answer.lock().unwrap().hold = skwir_core::vcs::Hold::default();
+    for _ in 0..5 {
+        app.pump();
+    }
+    assert!(kept.upgrade().is_some(), "kept while shown");
+    common::navigate(&app, &other);
+    assert!(
+        pump_until(&app, |_| kept.upgrade().is_none()),
+        "let go of once the pane shows another answer"
+    );
+}
+
 #[test]
 fn a_folder_s_entries_take_what_its_version_control_says() {
     let tmp = common::home_tempdir();

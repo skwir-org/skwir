@@ -138,7 +138,11 @@ happens](docs/HELP-WANTED.md).
   Usage) is let go of alike, by these moves and by Eject, and a file
   playing is let go of before a plan takes it however the plan spells
   its folder's case. Another program's move of a folder above one Skwir
-  shows is still refused.
+  shows is still refused. The Git plugin follows a repository only
+  while a pane shows it, no longer the last 32 it was asked of
+  ([ADR-134](docs/adr/134-a-folder-s-files-marked-with-their-git-state.md),
+  amended): on Windows, a repository browsed earlier no longer stops
+  another program from moving or deleting it.
 - **Files on the clipboard of a Mac and Windows**
   ([ADR-062](docs/adr/062-files-on-the-system-clipboard.md), amended):
   Copy and Cut put files on the system's clipboard on Linux alone, and

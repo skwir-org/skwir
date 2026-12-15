@@ -192,7 +192,46 @@ pub struct Answer {
     pub whole: bool,
     /// What tells this answer changed: the provider's `generation(key)`.
     pub key: u64,
+    /// What the provider keeps going while the answer is shown (`Hold`).
+    pub hold: Hold,
 }
+
+/// What a provider keeps going for an answer while a pane shows it, such
+/// as the watch of its repository's git folder (ADR-134, amended
+/// 2026-12-15): the pane keeps it beside what it was told, and lets go of
+/// it once it is told another answer or none, or closes. Once no pane
+/// keeps it, its provider lets go of what it kept: following a repository
+/// no pane shows buys nothing (a pane coming back asks again), and on
+/// Windows its watch holds its folders against another program's move.
+/// No part of what an answer says: two answers alike are alike whatever
+/// each holds.
+#[derive(Clone, Default)]
+pub struct Hold(Option<Arc<dyn std::any::Any + Send + Sync>>);
+
+impl Hold {
+    /// Holding `held` until the last pane that keeps it lets go of it.
+    pub fn new(held: Arc<dyn std::any::Any + Send + Sync>) -> Self {
+        Hold(Some(held))
+    }
+}
+
+impl std::fmt::Debug for Hold {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.0.is_some() {
+            "Hold"
+        } else {
+            "Hold(none)"
+        })
+    }
+}
+
+impl PartialEq for Hold {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for Hold {}
 
 /// An answer, ready to say what any entry under its root is: its own
 /// state, else for a folder the strongest below it (`Ignored` not summed),
@@ -211,6 +250,7 @@ pub struct States {
     named: HashMap<String, Vec<String>>,
     whole: bool,
     key: u64,
+    hold: Hold,
 }
 
 impl States {
@@ -260,6 +300,7 @@ impl States {
                 .collect(),
             whole: answer.whole,
             key: answer.key,
+            hold: answer.hold,
         }
     }
 
@@ -271,6 +312,11 @@ impl States {
     /// What tells it changed (`Answer::key`).
     pub fn key(&self) -> u64 {
         self.key
+    }
+
+    /// What its provider keeps going while it is shown (`Answer::hold`).
+    pub fn hold(&self) -> Hold {
+        self.hold.clone()
     }
 
     /// Whether every path was looked at (`Answer::whole`): an entry it
