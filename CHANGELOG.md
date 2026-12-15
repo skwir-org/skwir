@@ -1,5 +1,326 @@
 # Changes
 
+## 0.9.4 (2026-12-15)
+
+Skwir 0.9.4 opens sooner on Linux, follows a folder shown wherever it
+moves, and builds for macOS and Windows, each its own way, much of
+what Linux alone had: files on the system's clipboard, the Trash and
+Recent places, the system's bookmarks and a Mac's menu bar. It fixes
+the slow starts, the GTK accent and the .deb you reported, and on a Mac
+files have no Cut any more, as in Finder.
+
+[Installation instructions](README.md#installing)
+
+- **Skwir opens sooner after a boot where many fonts are installed**:
+  it reads the fonts it draws as they are needed, no longer all of them
+  first: thanks to @tstmax67 for it (#43).
+- **Skwir no longer loads the driver of a laptop's sleeping GPU** as
+  it starts, which held a start for two seconds: thanks to @bulatwhu
+  for it (#43).
+- **A folder shown follows a folder above it that moves**, by Skwir or
+  another program; one put in the trash says so, and comes back with
+  Undo or Restore.
+- **Files on the system's clipboard go between Skwir and Finder or
+  Explorer**, and a cut pasted in another application is a move.
+- **A Mac's Trash place lists, restores and empties**, Recent lists
+  what a Mac or Windows used lately, and a Mac has a menu bar in
+  Finder's layout.
+- **Bookmarks are Quick Access on Windows**, and Finder's favorites
+  show in a Mac's sidebar.
+- **Folders show by the names Explorer or Finder gives them**, in your
+  language (Settings › General).
+- **An accent your GTK sheet names is kept** over the portal's blue:
+  thanks to @benabraham for it (#42, #44).
+- **A .deb opens with Linux Mint's installer**, and an application that
+  fails as it opens a file says so: thanks to @bulatwhu for it (#43).
+- **Copies through a link into a network folder go as fast as in it**,
+  by rsync, rclone, GVfs or KIO.
+- **Requests go through the proxy you set**: the update check, map
+  tiles and the model of meaning.
+- **The terminal panel follows PowerShell**, and follows the pane on
+  Windows too.
+
+**Changed from 0.9.3**: on a Mac, files have no Cut any more, as in
+Finder: Cmd+X and `clipboard_cut` are gone there; Cmd+C, then
+Option+Cmd+V (Move Item Here) moves what was copied, in Skwir and in
+Finder, and agents and scripts pass `move` to `clipboard_paste`. A
+Mac's drop takes Finder's keys: Option copies, Command moves, both
+link. On a Mac and Windows, plugins from outside, model packs and the
+map's places are moved as Skwir starts from `~/.local/share/skwir` to
+the system's folder, as are Windows' bookmarks and built grammars;
+Skwir's bookmarks on Windows are Quick Access's pins; the folders
+Explorer or Finder names in your language are shown so; Share
+generated thumbnails and KDE's lists of servers are Linux's alone (add
+servers kept there to Skwir's list again). On Windows a USB hard disk
+is written through, as a USB stick was. A folder shown that is put in
+the trash says so, where it was shown inside the trash. The AppImage
+needs the system's fontconfig and FreeType.
+
+**Windows and macOS builds to try** come with this release too, made on
+Linux and never run there: please [try them and tell us what
+happens](docs/HELP-WANTED.md).
+
+### All changes
+
+- **Fonts read as needed**
+  ([ADR-002](docs/adr/002-ui-budgets-revisited.md) and
+  [ADR-120](docs/adr/120-a-folder-appears-whole.md), amended; #43): on
+  Linux the window read every font installed before it opened, which
+  took seconds after a boot where thousands are installed. It now asks
+  fontconfig: a family's files are read once it is asked for, and a
+  character no font read draws is looked up once a language, as Pango
+  does. What Skwir draws itself (drawings, books, print jobs) reads them
+  as needed too. On the machine measured, a cold start read 5 font
+  files (13.7 MiB) where it read 375 (124 MiB), and its first frame
+  came in 127 to 160 ms where it came in 304 to 352. The fonts a
+  folder's names and details need in other scripts are made ready on a
+  worker as the folder is read, before it is shown, several languages at
+  once on a machine of several cores, and a preview's text likewise: on
+  a folder named in eight scripts, the window's thread worked 27 to
+  35 ms where it worked 41 to 52, its longest draw 8 to 12 ms where it
+  was 25 to 35; a file in a new script added to the folder shown holds
+  up nothing. Where
+  fontconfig cannot be loaded, every font is read as before. The
+  AppImage and the tarball read fonts through the system's fontconfig
+  and FreeType, as every program there does
+  ([ADR-052](docs/adr/052-portable-appimage.md), amended), and no
+  longer carry their own. Thanks to @tstmax67 for it.
+- **A sleeping GPU's driver left out** (ADR-002, amended; #43): on a
+  laptop with two GPUs on Linux, the second runtime-suspended, its
+  Vulkan driver woke it as Skwir listed the GPUs, 1.94 s on a reporter's
+  RTX 2060, for gpui to draw on the GPU the screen is on anyway. A
+  vendor whose every card sleeps with no screen connected, read without
+  waking it, now has its driver left out, unless every card sleeps, a
+  variable asks for a GPU (`DRI_PRIME`, `__NV_PRIME_RENDER_OFFLOAD`,
+  `MESA_VK_DEVICE_SELECT`, `__VK_LAYER_NV_optimus`, `ZED_DEVICE_ID`) or
+  Skwir draws in software. Not yet tried on such a laptop. Thanks to
+  @bulatwhu for it.
+- **Opening with an application on Linux** (#43): Linux Mint's package
+  installer, given the `file://` address Skwir passed, said "File not
+  found" and quit, so a .deb opened from Skwir did nothing. An
+  application's `%u` and `%U` are now given paths wherever a file has
+  one, as GLib gives them, and an address only where its entry asks for
+  one (`X-GIO-NoFuse=true`); a line you typed and another file manager's
+  actions keep their addresses. An application started to open files
+  that ends in failure, at once or later, now says so ("… failed: it
+  ended with status 1"), where it said nothing; so does a Mac's. Not
+  yet tried on Mint. Thanks to @bulatwhu for it.
+- **A GTK sheet's accent**
+  ([ADR-071](docs/adr/071-the-desktop-s-colors-and-font-skwir-s-own-controls.md),
+  amended; #42, #44): on niri with a Stylix `gtk.css`, the portal's
+  stock blue replaced the accent the user's GTK 3 sheet names, which
+  every GTK application there wears. An accent the sheet names, itself
+  or through another definition, is now kept with its selection over
+  the system's, under Automatic and GTK alike. GTK 4's sheet names none
+  that can be read. Thanks to @benabraham for the report and the fix.
+- **A folder shown, wherever it goes**: a folder above the one shown
+  that moves is now followed. Skwir's own plans tell the folders below
+  what they moved as each step lands, on every system and volume, a move
+  to another drive included; another program's move is told by the
+  system's watches wherever they can tell it. Where the system cannot
+  tell where it went, the folder is said gone. Put in a trash, by Skwir
+  or another program, a folder shown was shown inside the trash: its
+  pane now says "This folder was moved to the trash.", and shows it
+  again once it is brought back (Undo, Restore).
+  On a Mac and Windows, a folder shown that moves is followed as on
+  Linux, its tests run on GitHub's runners; a folder above it moving is
+  tried under Wine on Windows, compiled only on a Mac.
+- **Files on the clipboard of a Mac and Windows**
+  ([ADR-062](docs/adr/062-files-on-the-system-clipboard.md), amended):
+  Copy and Cut put files on the system's clipboard on Linux alone, and
+  a paste of what Finder or Explorer copied found nothing. Windows now
+  reads and writes Explorer's formats, and a Mac Finder's items, its
+  references followed to their paths away from the window, names kept
+  as on disk. On Windows a cut ends both ways: Explorer pasting Skwir's
+  cut ends it, and Skwir pasting Explorer's tells Explorer. An
+  application that pastes Skwir's cut by copying the files (a zip
+  folder, a phone) asks for the originals to be deleted: Skwir now
+  removes them for good, at once, with no review and no Undo, but only
+  what the cut held as it was made, read as it was cut; what was
+  written, added or moved in since stays, and is named. Activity says
+  the move. Only Skwir's own cut is so ended, once, and no agent or
+  script can ask it. Skwir's files stay on the clipboard after it
+  quits. On a Mac, files have no Cut, as in Finder: Cmd+C, then
+  Option+Cmd+V (Move Item Here, in the context menu and the menu bar)
+  moves what was copied, Skwir's or Finder's, and Finder moves Skwir's
+  copy likewise; Cmd+V copies. Files Skwir copied that it then moves or
+  renames are written on the pasteboard where they went.
+  `clipboard_paste` takes `move` on every system. gpui's clipboard
+  tests ran on GitHub's Mac and Windows runners; pasting in Finder or
+  Explorer is not yet tried, and a Mac's keys and menus are compiled
+  only.
+- **The clipboard on Linux** (ADR-062): another application's cut that
+  Skwir pasted is emptied from the clipboard once moved, while it still
+  holds just those files, as on Windows. A paste in a window no longer
+  moves the cut of a window closed since, once other files were copied
+  elsewhere.
+- **A Mac's Trash place**
+  ([ADR-165](docs/adr/165-a-macs-trash-is-read-from-skwirs-mark-and-finders-records.md)):
+  it listed nothing. It now lists Finder's trashes (`~/.Trash`, each
+  volume's, iCloud Drive's), each item from where Skwir's mark or
+  Finder's own records say it came, an item neither speaks of by its
+  name alone. Restore puts an item back, making its folder again, and
+  says why for one whose origin is not known; a restore and its Undo
+  act on the item itself, never another of its name. Empty Trash
+  unlocks locked items once a lock refuses, and leaves to Finder only
+  what an administrator must remove. Where macOS refuses the trash, the
+  place asks for Full Disk Access, with Open Privacy Settings. Skwir
+  never writes nor removes Finder's records. Listing, restoring and
+  emptying ran on GitHub's Mac runner, in a trash a test makes;
+  `~/.Trash` itself is not yet tried.
+- **Recent on a Mac and Windows**: the place and Jump's recent files
+  read the desktop's list, which nothing writes there, so they were
+  empty. A Mac now lists what Spotlight says was used in the last 30
+  days, as Finder's Recents (its query checked on GitHub's Mac runner);
+  Windows the files of its Recent folder's shortcuts, as Explorer's
+  Recent files, none where you or an administrator turned the list off
+  (tried under Wine). On every system, a list that cannot be read keeps
+  the files shown, and says why.
+- **Bookmarks with the system's**: on Windows Quick Access is Skwir's
+  bookmarks: its pinned folders listed in its order with Explorer's
+  names, a folder bookmarked is pinned and one removed unpinned, with
+  Undo. A Mac's sidebar shows Finder's favorites,
+  read-only, beside Skwir's own: removing one says Finder's sidebar
+  keeps it. Each is read on a thread of its own, never waited for.
+  Compiled only.
+- **A Mac's menu bar**: a Mac's window had only gpui's Window menu. It
+  now has Finder's: Skwir, File, Edit, View, Go, Window and Help, each
+  item one of the window's commands with its key, dimmed where it
+  cannot act now, and Services in Skwir's menu; ⌘Q, ⌘W and the rest work
+  while the terminal panel has the keyboard. Compiled only. On every
+  system, Quit and Close Window now act while a dialog, the palette or
+  Settings is open, as the window's close button does.
+- **Folders by the names your system shows**
+  ([ADR-139](docs/adr/139-words-are-data-said-in-the-reader-s-language.md),
+  amended): Explorer and Finder show the folders they make in your
+  language (`Desktop` as "Bureau"); Skwir showed their names on disk.
+  Rows, tiles, columns, the trail, titles and the sidebar now show and
+  order them by the system's name, and a search or a filter finds
+  either; paths, copies, renames and Properties keep the name on disk.
+  Settings › General › Show folders by the names your system shows, on
+  by default, takes effect at the next start; on Linux it does nothing,
+  your folders being made in your language on disk. Compiled only: no
+  Mac, and no Windows in another language, tried.
+- **Searches by name ask the system's index**: off Linux a search by
+  name walked every folder below its root, the system's index unasked.
+  Windows Search and Spotlight are now asked beside the walk, on a
+  thread of their own and cancelled with the search; what they name is
+  taken as they answer, and the walk goes on for what they miss.
+  Compiled only.
+- **The terminal panel**
+  ([ADR-019](docs/adr/019-terminal-panel.md)): PowerShell keeps its
+  location apart from its process's folder, so the pane never followed
+  it, on any system. Started from the panel, it now says where it is by
+  a report of Skwir's own, keyed for the session, which nothing printed
+  can forge (tried with PowerShell 7.6 on Linux). On Windows the panel
+  and the pane now follow each other: cmd's folder is read from its
+  memory, PowerShell's from its report, and a `cd` is typed only while
+  the shell runs no program. Not yet tried on Windows.
+- **Links into a network folder**
+  ([ADR-083](docs/adr/083-a-copy-onto-a-camera-is-written-in-place.md),
+  [ADR-077](docs/adr/077-a-remote-folder-is-a-mount-skwir-knows-is-remote.md),
+  [ADR-086](docs/adr/086-servers-configured-in-the-tools-own-configurations.md),
+  amended): a link in your home into a tablet's or a server's folder
+  (`~/tablet`) was taken for this machine's. Copies to and from it now
+  go by the tools they go by in the folder itself (rsync, rclone, GVfs,
+  KIO), in batches; a move there is a copy to another volume; Move to
+  Trash there, from the folder, a search or a script, asks to delete
+  for good, as in the folder itself, where it failed; Replace deletes
+  there only as its question said; a stopped plan waits for its server.
+  Work reading through such a link runs in its server's lane, so a
+  server that stops answering holds no other, and what a copy brings
+  from two servers is read from each on its own. A link inside a
+  server's folder that leads back to this machine is no longer said
+  kept in the server's trash, where Move to Trash deleted it for good.
+  Copies on the server of an rclone mount made again with other options
+  no longer name the remote mounted before, and a user folder on a
+  server that stops answering no longer holds the sidebar. Tried
+  against servers run on this machine.
+- **Proxies and metered connections**
+  ([ADR-142](docs/adr/142-a-new-version-is-told-where-nothing-else-tells-it.md),
+  amended): the update check, map tiles and the model of meaning went
+  through no proxy, so each failed on a network that lets requests out
+  only through one. Each connection now takes the proxy the
+  `https_proxy` variables name, else the system's settings (the
+  desktop's portal on Linux, a Mac's and Windows' own), HTTP or SOCKS,
+  TLS kept end to end. The variables were tried through a local proxy
+  on Linux and under Wine; no system's settings with a real proxy. A
+  metered connection is now told on a Mac and Windows too (compiled
+  only).
+- **Drives plugged in by hand**: one rule on every system says which
+  drives a copy writes through, file by file, and the sidebar draws
+  removable: a disk on USB, FireWire or a card's slot, or a medium that
+  comes out; never a drive inside the computer, a Thunderbolt one or a
+  laptop's eMMC. On Windows a USB hard disk is now one, as a USB stick
+  was, and a drive's label and BitLocker lock are asked away from the
+  window, where a sleeping disk or a disc held it. A Mac now writes such
+  a drive through, the volume written out whole at a copy's end, keeps a
+  sparse file's holes, copies a compressed file whole, and lets go of a
+  drive another program ejects rather than keep it "in use". Compiled
+  only on a Mac; Windows' rule tried under Wine.
+- **Where Skwir keeps what is installed, on a Mac and Windows**
+  ([ADR-035](docs/adr/035-phase-5-built-on-linux.md),
+  [ADR-045](docs/adr/045-plugins-from-outside-as-programs.md) and
+  [ADR-093](docs/adr/093-models-from-providers-the-system-s-own-first.md),
+  amended): plugins from outside, model packs and the map's places are
+  kept in the system's folder (`~/Library/Application Support/skwir`,
+  `%LOCALAPPDATA%\skwir`), no longer in `~/.local/share/skwir`. Each
+  start moves what 0.9.3 kept there, name by name, nothing removed and
+  nothing replaced; Windows' bookmarks go to `%APPDATA%\skwir`, merged
+  with any there, and built grammars to `%LOCALAPPDATA%\skwir`. What
+  stays is named in a notice, whose Show opens its folder, or on
+  standard error for `skwir cmd` and `skwir index`; what is in use moves
+  at the next start. Tested under Wine; not yet tried on a Mac.
+- **Linux's own settings** (ADR-035 and ADR-086, amended): Share
+  generated thumbnails wrote into `~/.cache/thumbnails` on a Mac and
+  Windows too, a folder nothing else reads there, never trimmed.
+  There Skwir now keeps the thumbnails it draws in its own cache, within
+  512 MiB, cleared with it, and a preview's first picture is one kept;
+  the setting is Linux's. Where servers are kept no longer offers KDE's
+  network folders on a Mac and Windows: servers kept there are to be
+  added to Skwir's list again.
+- **On a Mac, too**: owners and groups are named by Directory Services,
+  where they showed as numbers (checked on GitHub's Mac runner). A drop
+  takes Finder's keys, Option to copy, Command to move, both to link,
+  and its menu shows them. Properties show a file's access list;
+  Settings' font lists, empty there, list the system's fonts; a film or
+  a slideshow keeps the display on; indexing gives way to the machine's
+  load, battery and memory pressure, at the system's lowest priority;
+  Usage marks `~/Library/Caches` and your trashes as freeable. The rest
+  is compiled only.
+- **On Windows, too**: files drag out to other programs. Properties say
+  where a download came from, and show a file's access list. Copy paths
+  quotes them as PowerShell and cmd read them. The shares other
+  programs connected appear among the servers, and copies within one
+  rclone mount are made on the server. Settings' font lists, empty
+  there, list the system's fonts. Indexing gives way to how busy the
+  processors are, the power line and low memory, at the background
+  priority. The display kept on for a film or a slideshow says why
+  (`powercfg /requests`). Vim's `g c` goes to `%APPDATA%`, and Edit as
+  text says it is not available on Windows yet, where it failed. Access
+  lists, Copy paths, the fonts, `g c` and Edit as text ran under Wine or
+  on GitHub's Windows runner; the rest is compiled only.
+- **The channel for agents and scripts on Windows**
+  ([ADR-043](docs/adr/043-agents-and-scripts-drive-the-window.md)): its
+  pipe could be opened by any account, and one another account made
+  first was taken for your Skwir. It is now yours alone, named by your
+  account, and a script checks who serves it; another account's is said
+  so. A busy channel no longer has `skwir cmd` run a command without
+  the window. Tried under Wine, which keeps no accounts apart.
+- **Windows Skwir opens keep the last order**
+  ([ADR-130](docs/adr/130-groups-and-the-sort-from-one-list-of-criteria.md),
+  amended): the switch, under Settings › Folders and views, was "New
+  windows keep the last order"; it rules the window Skwir starts with
+  and one it opens for another program, while New Window and Open in
+  New Window take their pane's order either way. A folder that
+  remembers its own order, a search by meaning and the Folders pane no
+  longer set the order the next window takes.
+- **Usage** marks a volume's trash as freeable only where it is yours,
+  at the volume's top: a copy of a drive kept in a folder holds a trash
+  that nothing empties.
+- **Translations**: the release's new messages drafted in French,
+  Italian, Simplified Chinese and Portuguese.
+
 ## 0.9.3 (2026-12-10)
 
 Skwir 0.9.3 finds pictures that look alike for you to review, shows a
