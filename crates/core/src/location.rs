@@ -450,8 +450,16 @@ fn key_names(event: &mut ListingEvent) {
         entry.name_key.0 = Some(keyed);
     };
     match event {
-        ListingEvent::Added(batch) => batch.iter_mut().for_each(key),
-        ListingEvent::Renamed(pairs) => pairs.iter_mut().for_each(|(_, entry)| key(entry)),
+        ListingEvent::Added(batch) => {
+            for entry in batch {
+                key(entry);
+            }
+        }
+        ListingEvent::Renamed(pairs) => {
+            for (_, entry) in pairs {
+                key(entry);
+            }
+        }
         _ => {}
     }
 }
