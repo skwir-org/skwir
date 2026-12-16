@@ -617,6 +617,22 @@ fn picture_box(
             .child(block.alt.clone()),
         None => frame.bg(style.placeholder),
     };
+    // A screen reader hears a picture as one, by what the page says of it
+    // (a diagram by its title, or as a diagram).
+    let frame = frame.when(style.listener == Listener::ScreenReader, |frame| {
+        let name = match &block.picture {
+            _ if !block.alt.is_empty() => block.alt.clone(),
+            Some(skwir_core::inspection::Picture::Vector(_)) => skwir_core::words!(
+                markdown_diagram_said = "Diagram",
+                note = "What a screen reader names a diagram drawn in a document preview, where its source gives it no title or description of its own."
+            )
+            .say(),
+            _ => String::new(),
+        };
+        frame
+            .role(gpui::Role::Image)
+            .when(!name.is_empty(), |frame| frame.aria_label(name))
+    });
     // Looked at alone in the picture viewer, as a picture file is
     // (ADR-167): Escape gives the page back where it was.
     let frame = match block.opens.clone() {

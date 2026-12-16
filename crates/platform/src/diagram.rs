@@ -572,6 +572,68 @@ fn id_of(svg: &[u8], ground: Option<[u8; 3]>) -> u64 {
     hasher.finish()
 }
 
+/// What a screen reader names a diagram by, as its source says it
+/// (Mermaid's `accTitle`, else its `accDescr`, on one line or in braces):
+/// empty where it says neither, the UI then naming it a diagram.
+pub fn named(source: &str) -> String {
+    let mut description = None;
+    let mut lines = source.lines();
+    while let Some(line) = lines.next() {
+        let line = line.trim();
+        if let Some(title) = after(line, "accTitle")
+            .and_then(|rest| rest.strip_prefix(':'))
+            .map(str::trim)
+            .filter(|title| !title.is_empty())
+        {
+            return title.to_owned();
+        }
+        let Some(rest) = after(line, "accDescr") else {
+            continue;
+        };
+        if description.is_some() {
+            continue;
+        }
+        if let Some(one) = rest.strip_prefix(':') {
+            description = Some(one.trim().to_owned());
+        } else if let Some(open) = rest.strip_prefix('{') {
+            let mut said: Vec<&str> = Vec::new();
+            let mut rest = Some(open);
+            while let Some(part) = rest {
+                if let Some((before, _)) = part.split_once('}') {
+                    said.push(before.trim());
+                    break;
+                }
+                said.push(part.trim());
+                rest = lines.next();
+            }
+            description = Some(
+                said.into_iter()
+                    .filter(|part| !part.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            );
+        }
+    }
+    description.unwrap_or_default()
+}
+
+/// What follows `key` at the start of `line`, its spaces left out.
+fn after<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    line.strip_prefix(key).map(str::trim_start)
+}
+
+/// Whether `path` is named as a file holding one Mermaid diagram: `.mmd`
+/// or `.mermaid`, as Mermaid's own tools and GitHub name them. The type
+/// database has no type for either (shared-mime-info 2.4), so the name is
+/// all there is to go by, as for G-code (the models plugin).
+pub fn is_named(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            extension.eq_ignore_ascii_case("mmd") || extension.eq_ignore_ascii_case("mermaid")
+        })
+}
+
 /// Whether `block` is a diagram's source: code in a block that names it.
 pub fn is_diagram(block: &Block) -> bool {
     block.code && block.picture.is_none() && block.language.as_deref() == Some(LANGUAGE)
@@ -616,6 +678,7 @@ pub fn draw(blocks: &mut [Block], look: &DiagramLook, cancel: &CancelToken) {
         block.runs.clear();
         block.code = false;
         block.language = None;
+        let named = named(&written);
         let vector = Vector {
             id: id_of(&svg, ground),
             svg,
@@ -624,7 +687,7 @@ pub fn draw(blocks: &mut [Block], look: &DiagramLook, cancel: &CancelToken) {
             ground,
             written,
         };
-        block.set_picture(Some(Picture::Vector(vector)), "");
+        block.set_picture(Some(Picture::Vector(vector)), &named);
         // Looked at alone, the provider drawing it again (ADR-167).
         block.opens = Some(target(n));
     }
@@ -634,6 +697,29 @@ pub fn draw(blocks: &mut [Block], look: &DiagramLook, cancel: &CancelToken) {
 mod tests {
     use super::*;
     use skwir_core::inspection::DiagramColors;
+
+    /// A diagram is named by its title, else its description, as its
+    /// source says them; one saying neither is named by the UI.
+    #[test]
+    fn a_diagram_is_named_as_its_source_says() {
+        assert_eq!(
+            named("flowchart LR\n  accTitle: Opening a folder\n  accDescr: How\n  A --> B"),
+            "Opening a folder"
+        );
+        assert_eq!(
+            named("pie\n accDescr: Where the space goes\n \"a\": 1"),
+            "Where the space goes"
+        );
+        assert_eq!(
+            named("flowchart LR\naccDescr {\n  What a listing\n  goes through\n}\nA --> B"),
+            "What a listing goes through"
+        );
+        assert_eq!(
+            named("flowchart LR\naccDescr { On one line }\nA --> B"),
+            "On one line"
+        );
+        assert_eq!(named("flowchart LR\n  A --> B"), "");
+    }
 
     fn own(dark: bool) -> DiagramLook {
         let gray = |v: u8| [v, v, v];
@@ -659,8 +745,6 @@ mod tests {
         }
     }
 
-    /// A light theme's ground is white, a dark one's the page while the
-    /// window is dark: the site's, or the one the diagram names.
     /// A ground covers the picture where its view box is, which need not
     /// start at the origin (a title above, a history's labels at its left).
     #[test]
@@ -690,6 +774,8 @@ mod tests {
         assert_eq!(grounded(svg.to_owned(), None), svg);
     }
 
+    /// A light theme's ground is white, a dark one's the page while the
+    /// window is dark: the site's, or the one the diagram names.
     #[test]
     fn a_diagram_is_drawn_on_the_ground_of_its_theme() {
         let mermaid = |dark| DiagramLook { dark, own: None };

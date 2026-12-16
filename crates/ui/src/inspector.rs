@@ -808,6 +808,11 @@ pub struct State {
     /// The diagrams shown as the code they are written in (Show Source),
     /// by block.
     pub(crate) as_source: Rc<std::collections::HashSet<usize>>,
+    /// Where each diagram drawn last stood in the window, by block, as its
+    /// prepaint laid it out: its menu opened from the keyboard hangs there
+    /// (`picture_menu` without a place).
+    pub(crate) diagrams_at:
+        Rc<std::cell::RefCell<std::collections::HashMap<usize, gpui::Point<gpui::Pixels>>>>,
     /// A text read where it is shown (ADR-051), drawn instead of the list.
     pub(crate) text: Option<crate::text_view::TextView>,
     /// A file's bytes read where they are shown, drawn instead of the list.
@@ -925,6 +930,7 @@ impl Default for State {
         Self {
             request: InspectRequest::default(),
             as_source: Rc::default(),
+            diagrams_at: Rc::default(),
             focus: None,
             list: ListState::new(0, ListAlignment::Top, px(crate::inspector_pages::OVERDRAW)),
             visible: Arc::new(Vec::new()),
@@ -1966,10 +1972,20 @@ impl Shell {
                     let Some(Picture::Vector(vector)) = &block.picture else {
                         return;
                     };
-                    let at = gpui::point(
-                        px(args["x"].as_f64().unwrap_or(0.) as f32),
-                        px(args["y"].as_f64().unwrap_or(0.) as f32),
-                    );
+                    // From the keyboard (a picture's label with Shift), at
+                    // the diagram's corner as last laid out.
+                    let at = match (args["x"].as_f64(), args["y"].as_f64()) {
+                        (Some(x), Some(y)) => gpui::point(px(x as f32), px(y as f32)),
+                        _ => self
+                            .preview
+                            .inspection
+                            .diagrams_at
+                            .borrow()
+                            .get(&index)
+                            .map_or_else(gpui::Point::default, |at| {
+                                *at + gpui::point(px(8.), px(8.))
+                            }),
+                    };
                     let inspect = |args: serde_json::Value| {
                         skwir_core::command::Invocation::with_args("ui.inspect", &args)
                     };
@@ -2018,8 +2034,9 @@ impl Shell {
                         ),
                     ));
                     // Saved beside the document, where it is a file of a
-                    // folder (not a member of another).
-                    if self.preview.nested.is_empty() {
+                    // folder (not a member of another; a README standing
+                    // for its folder is one).
+                    if self.preview.nested.len() <= usize::from(self.preview.stand_in().is_some()) {
                         for (order, format, title) in [
                             (
                                 300,
@@ -2068,7 +2085,13 @@ impl Shell {
                         400,
                         inspect(serde_json::json!({"action": "picture_source", "index": index})),
                     ));
-                    self.open_menu(at, items, window, cx);
+                    // From the keyboard, its first item ready for Enter.
+                    let keyboard = args["x"].is_null();
+                    if let Some(menu) = self.open_menu(at, items, window, cx)
+                        && keyboard
+                    {
+                        menu.highlighted = Some(0);
+                    }
                     return;
                 }
                 "picture_source" => {
@@ -2089,14 +2112,24 @@ impl Shell {
                     else {
                         return;
                     };
-                    let number = display.data.blocks[..index]
-                        .iter()
-                        .filter(|block| {
-                            matches!(block.picture, Some(Picture::Vector(_)))
-                                || skwir_platform::diagram::is_diagram(block)
-                        })
-                        .count()
-                        + 1;
+                    // Its number is the one it opens alone as: a block
+                    // split in pieces counts once.
+                    let number = display.data.blocks[index]
+                        .opens
+                        .as_deref()
+                        .and_then(skwir_platform::diagram::numbered)
+                        .map_or(1, |n| n + 1);
+                    // Copied or saved on the paper it is shown on, where
+                    // its own theme gives it none: it leaves the window,
+                    // to a page of any color.
+                    let mut vector = vector;
+                    if vector.ground.is_none() {
+                        vector.ground = cx
+                            .global::<crate::theme::Theme>()
+                            .diagram_look(true)
+                            .own
+                            .map(|own| own.ground);
+                    }
                     if action == "picture_copy" {
                         return self.copy_diagram(vector, window, cx);
                     }
@@ -2108,6 +2141,12 @@ impl Shell {
                     return cx.notify();
                 }
                 "label_key" => {
+                    let diagram = |block: usize| {
+                        matches!(
+                            display.data.blocks.get(block).map(|block| &block.picture),
+                            Some(Some(Picture::Vector(_)))
+                        )
+                    };
                     let Some(labels) = self.preview.inspection.labels.as_mut() else {
                         return;
                     };
@@ -2130,6 +2169,14 @@ impl Shell {
                         .iter()
                         .find(|link| link.label == labels.typed)
                         .map(|link| {
+                            // A diagram's label with Shift opens its menu,
+                            // as a right-click does.
+                            if link.at == crate::links::PICTURE && tab && diagram(link.block) {
+                                return serde_json::json!({
+                                    "action": "picture_menu",
+                                    "index": link.block,
+                                });
+                            }
                             if link.at == crate::links::PICTURE {
                                 return serde_json::json!({
                                     "action": "picture",
@@ -2511,13 +2558,14 @@ impl Shell {
                 };
                 self.preview.descend = Some(target.to_owned());
                 let state = std::mem::take(&mut self.preview.inspection);
+                let diagrams = crate::members::drawn_look(&display);
                 self.preview.container_asked = Some(crate::members::Parked {
                     display,
                     state,
                     depth: self.preview.nested.len(),
                     focus: cx.focus_handle(),
                     aside: true,
-                    diagrams: self.preview.asked.diagrams.clone(),
+                    diagrams,
                 });
                 let member = self
                     .preview
@@ -2542,13 +2590,14 @@ impl Shell {
                 {
                     let mut state = std::mem::take(&mut self.preview.inspection);
                     state.highlight_target(&display.data, &target);
+                    let diagrams = crate::members::drawn_look(&display);
                     self.preview.container_asked = Some(crate::members::Parked {
                         display,
                         state,
                         depth: self.preview.nested.len(),
                         focus: cx.focus_handle(),
                         aside: false,
-                        diagrams: self.preview.asked.diagrams.clone(),
+                        diagrams,
                     });
                     self.preview
                         .member_focus
@@ -4317,6 +4366,7 @@ pub fn content(
     let loaded = Rc::clone(&state.pictures.loaded);
     let failed = Rc::clone(&state.pictures.failed);
     let as_source = Rc::clone(&state.as_source);
+    let diagrams_at = Rc::clone(&state.diagrams_at);
     let drawn = Rc::new(RefCell::new(Vec::new()));
     let seen = Rc::clone(&drawn);
     // A container's view kept above a member decodes nothing more: what it
@@ -4593,10 +4643,24 @@ pub fn content(
             }
             // A diagram's menu: copied, saved, its source (`picture_menu`).
             let menu = entity.clone();
+            let at = Rc::clone(&diagrams_at);
             return div()
                 .id(("inspect-diagram", i))
+                .relative()
                 .w_full()
                 .child(drawn)
+                .child(
+                    gpui::canvas(
+                        move |bounds, _, _| {
+                            at.borrow_mut().insert(i, bounds.origin);
+                        },
+                        |_, (), _, _| {},
+                    )
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
+                )
                 .on_mouse_down(gpui::MouseButton::Right, move |event, window, cx| {
                     cx.stop_propagation();
                     let at = event.position;

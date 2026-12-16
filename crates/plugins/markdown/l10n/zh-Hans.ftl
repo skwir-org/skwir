@@ -53,3 +53,6 @@ markdown_member_missing = 文档中已没有这张图片
 
 # draft
 markdown_picture_name = 图片
+
+# draft
+markdown_title_diagram = Mermaid 图表

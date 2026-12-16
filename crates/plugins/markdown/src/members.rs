@@ -67,7 +67,10 @@ pub fn extract(
     // Found within Full preview's bounds, as far as the page may have
     // been shown (`previews.md`, "A member is found as it was shown").
     let bounds = Bounds::WHOLE;
-    let sources = if format == Format::Notebook {
+    let sources = if format == Format::Diagram {
+        let (source, _) = skwir_platform::inspection::read_text(held, bounds, cancel)?;
+        vec![source.trim_end().to_owned()]
+    } else if format == Format::Notebook {
         let read = notebook::read(held, bounds, cancel)?;
         markdown::sources(notebook::page(&read, bounds, None, cancel, |_| None)?.page)
     } else {

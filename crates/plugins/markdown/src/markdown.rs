@@ -1318,6 +1318,66 @@ mod tests {
         assert!(blocks[0].not_drawn.is_none());
     }
 
+    /// A file holding one diagram (`.mmd`, `.mermaid`) is previewed as a
+    /// page of it, named for a screen reader by its title, and given a
+    /// thumbnail; one the helper refuses is its code, with why.
+    #[test]
+    fn a_mermaid_file_is_previewed_and_thumbnailed() {
+        use skwir_core::preview::PreviewProvider;
+        use skwir_core::thumbs::ThumbnailProvider;
+        if !with_mermaid_worker() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("flow chart.MMD");
+        let source = "flowchart TB\n  accTitle: Reading a folder\n  A[Read] --> B[Show]\n";
+        std::fs::write(&path, source).unwrap();
+        let request =
+            skwir_core::preview::PreviewRequest::holding(path.clone(), source.as_bytes(), None);
+        assert!(crate::Provider.accepts(&request));
+        let data = crate::Provider
+            .inspect(
+                &request,
+                &skwir_core::inspection::InspectRequest::default(),
+                &CancelToken::new(),
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(data.blocks.len(), 1);
+        assert!(matches!(data.blocks[0].picture, Some(Picture::Vector(_))));
+        assert_eq!(data.blocks[0].alt, "Reading a folder");
+        assert_eq!(data.blocks[0].opens.as_deref(), Some("diagram:0"));
+        assert!(data.source_available);
+        let thumbnail = crate::DiagramThumbnails
+            .thumbnail(
+                &skwir_core::thumbs::ThumbRequest {
+                    entry: skwir_core::op::EntryRef::from_path(&path).unwrap(),
+                    mime: None,
+                    mtime: None,
+                    size: skwir_core::thumbs::ThumbSize::Normal,
+                },
+                &CancelToken::new(),
+            )
+            .unwrap()
+            .expect("a thumbnail");
+        assert_eq!(thumbnail.width.max(thumbnail.height), 128);
+        let broken = b"flowchart LR\n  A --> \n";
+        let request = skwir_core::preview::PreviewRequest::holding(
+            dir.path().join("gone").join("b.mermaid"),
+            &broken[..],
+            None,
+        );
+        let data = crate::Provider
+            .inspect(
+                &request,
+                &skwir_core::inspection::InspectRequest::default(),
+                &CancelToken::new(),
+            )
+            .unwrap()
+            .unwrap();
+        assert!(data.blocks[0].code && data.blocks[0].not_drawn.is_some());
+    }
+
     /// A diagram looked at alone (ADR-167) is the one its page numbered,
     /// drawn again as an SVG file on the ground the page shows it on.
     #[test]

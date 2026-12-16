@@ -46,6 +46,8 @@ const MAX_ZOOM: f32 = 4.0;
 /// known (the content's area never laid out within `Area::WAIT`), and what
 /// a provider is asked to draw (`PreviewRequest::max_side`).
 const IMAGE_MAX_SIDE: u32 = 2048;
+/// What the diagrams saved keep in the cache at most (`Shell::save_diagram`).
+const DIAGRAMS_KEPT: u64 = 64 * 1024 * 1024;
 
 /// The room a picture is fitted in: the content's area as laid out for its
 /// preview (`watch_area`, `Area::room_for`), its width and height in device
@@ -2415,7 +2417,7 @@ impl PreviewState {
 
     /// The file standing for the folder shown (its README, its cover), if
     /// one does.
-    fn stand_in(&self) -> Option<&Nested> {
+    pub(crate) fn stand_in(&self) -> Option<&Nested> {
         self.nested
             .first()
             .map(AsRef::as_ref)
@@ -3436,11 +3438,8 @@ impl Shell {
             .say_plain(),
             if svg { "svg" } else { "png" }
         );
-        let kept = self
-            .app
-            .cache
-            .namespace("diagrams")
-            .folder(&format!("{:016x}", vector.id));
+        let cache = self.app.cache.namespace("diagrams");
+        let kept = cache.folder(&format!("{:016x}", vector.id));
         self.off_thread(
             skwir_core::fs::reach::Reads::path(&folder),
             "diagram-save",
@@ -3452,7 +3451,10 @@ impl Shell {
                 };
                 std::fs::create_dir_all(&kept)?;
                 let written = kept.join(&name);
-                std::fs::write(&written, bytes)?;
+                std::fs::write(&written, &bytes)?;
+                // What was copied from is kept only as long as the cache
+                // has room: Undo needs none of it, Redo after a trim fails.
+                cache.trim_soon(bytes.len() as u64, DIAGRAMS_KEPT);
                 let name = std::ffi::OsString::from(name);
                 let free = if folder.join(&name).symlink_metadata().is_ok() {
                     skwir_core::op::clash::copy_name(&name, false, |name| {
@@ -7732,7 +7734,7 @@ impl Shell {
         }
         // Its diagrams' colors changed while it was kept (ADR-167): read
         // again, its place kept, as a change of them reads a page shown.
-        if diagrams != cx.global::<crate::theme::Theme>().diagrams {
+        if diagrams.is_some_and(|drawn| drawn != cx.global::<crate::theme::Theme>().diagrams) {
             self.preview.refresh = true;
             self.preview.phase = PreviewPhase::Queued;
         }

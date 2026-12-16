@@ -1,8 +1,9 @@
 # ADR-167: A document's picture is looked at alone
 
 Status: accepted 2026-12-16; built 2026-12-16 for Markdown, HTML and
-notebooks, on Linux, checked on Xvfb; amended the same day (5 to 7: a
-diagram's menu, why one is not drawn, colors changed while one is open).
+notebooks, on Linux, checked on Xvfb; amended the same day (5 to 9: a
+diagram's menu, why one is not drawn, colors changed while one is open,
+Mermaid files, what a screen reader hears).
 
 ## Context
 
@@ -57,8 +58,19 @@ diagram's menu, why one is not drawn, colors changed while one is open).
    first line its helper wrote of it (`Block::not_drawn`).
 7. **Colors changed while a picture is looked at alone** draw it again
    from the page kept (`sibling`, asked again); the page, kept in the
-   colors it was read in (`Parked::diagrams`), is read again as it is
-   given back.
+   colors it was read in (`Parked::diagrams`, its own request's), is
+   read again as it is given back, where it holds a diagram.
+8. **A diagram's menu has a key**: Shift with its label (Ctrl+Shift+O)
+   opens it at the diagram, its first item ready. A diagram copied or
+   saved where its theme gives it no ground is put on the paper it was
+   shown on: it leaves the window for a page of any color.
+9. **A file holding one diagram** (`.mmd`, `.mermaid`: the type database
+   has no type for them, so the name is what it goes by) is previewed as
+   a page of it alone, with all a page's diagram has, and given a
+   thumbnail in Mermaid's colors on white where nothing installed makes
+   one. A screen reader hears a document's picture as an image named by
+   its alt text, a diagram by its `accTitle`, else its `accDescr`, else
+   "Diagram".
 
 ## Consequences
 

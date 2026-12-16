@@ -69,9 +69,31 @@ pub struct Parked {
     /// while one of its pictures is looked at (ADR-167), given back as it
     /// was on Escape, the ×, or the trail.
     pub aside: bool,
-    /// The colors its diagrams were drawn in: given back after they
-    /// changed, it is read again (ADR-167).
-    pub diagrams: skwir_core::inspection::DiagramLook,
+    /// The colors its diagrams were drawn in, where it holds one
+    /// (`drawn_look`): given back after they changed, it is read again
+    /// (ADR-167). An archive's listing holds none, and is not listed again
+    /// for a color.
+    pub diagrams: Option<skwir_core::inspection::DiagramLook>,
+}
+
+/// The colors `display` was read with, as its own request says (not the
+/// one on its way, which a change of them already asks anew), where it
+/// holds a diagram, drawn or left as its source.
+pub fn drawn_look(
+    display: &crate::inspector::Display,
+) -> Option<skwir_core::inspection::DiagramLook> {
+    let (_, asked) = display.origin.as_deref()?;
+    display
+        .data
+        .blocks
+        .iter()
+        .any(|block| {
+            matches!(
+                block.picture,
+                Some(skwir_core::inspection::Picture::Vector(_))
+            ) || skwir_platform::diagram::is_diagram(block)
+        })
+        .then(|| asked.diagrams.clone())
 }
 
 /// The container's view drawn over the member shown, if any.

@@ -54,6 +54,46 @@ impl Plugin for PreviewPlugin {
     }
     fn register(&self, app: &App) {
         app.previews.register(self.id(), Arc::new(Provider));
+        app.thumbnails
+            .register(self.id(), Arc::new(DiagramThumbnails));
+    }
+}
+
+/// A Mermaid file's thumbnail: its diagram drawn in Mermaid's classic
+/// colors, on white, as a file's picture looks the same in every window.
+/// Only where nothing installed makes one.
+struct DiagramThumbnails;
+impl skwir_core::thumbs::ThumbnailProvider for DiagramThumbnails {
+    fn id(&self) -> &'static str {
+        "mermaid-files"
+    }
+    fn stage(&self) -> skwir_core::thumbs::Stage {
+        skwir_core::thumbs::Stage::Fallback
+    }
+    fn accepts(&self, req: &skwir_core::thumbs::ThumbRequest) -> bool {
+        skwir_platform::diagram::is_named(&req.entry.path)
+            && skwir_platform::diagram::worker_path().is_some()
+    }
+    fn thumbnail(
+        &self,
+        req: &skwir_core::thumbs::ThumbRequest,
+        cancel: &CancelToken,
+    ) -> anyhow::Result<Option<skwir_core::thumbs::Image>> {
+        let path = req.entry.resolve()?;
+        skwir_platform::thumb_providers::ensure_file(&path)?;
+        let (source, _) = inspection::read_text(path.as_path(), Bounds::QUICK, cancel)?;
+        let svg = skwir_platform::diagram::standalone(
+            source.trim_end(),
+            &skwir_core::inspection::DiagramLook::default(),
+            cancel,
+        )?;
+        inspection::check(cancel)?;
+        let drawn = inspection::drawing(&svg, Some(req.size.pixels()))?;
+        Ok(Some(skwir_core::thumbs::Image {
+            width: drawn.width,
+            height: drawn.height,
+            rgba: drawn.rgba.into(),
+        }))
     }
 }
 /// What reading a document tells us for free: how long it is. What was left
@@ -107,6 +147,8 @@ enum Format {
     Html,
     Xhtml,
     Notebook,
+    /// A file holding one Mermaid diagram (`diagram::is_named`).
+    Diagram,
 }
 
 static MARKDOWN: Types = Types::new(&["text/markdown"]);
@@ -116,6 +158,9 @@ static NOTEBOOK: Types = Types::new(&["application/x-ipynb+json"]);
 
 fn format_of(req: &PreviewRequest) -> Option<Format> {
     let (path, mime) = (&req.entry.path, req.mime.as_deref());
+    if skwir_platform::diagram::is_named(path) {
+        return Some(Format::Diagram);
+    }
     [
         (&MARKDOWN, Format::Markdown),
         (&HTML, Format::Html),
@@ -184,6 +229,15 @@ impl PreviewProvider for Provider {
             return notebook(&held, bounds, &view.diagrams, cancel).map(Some);
         }
         let (source, encoding) = inspection::read_text(&held, bounds, cancel)?;
+        if format == Format::Diagram {
+            return Ok(Some(diagram_file(
+                &source,
+                encoding,
+                bounds,
+                &view.diagrams,
+                cancel,
+            )));
+        }
         let path = held.path();
         let base = path.parent().unwrap_or(std::path::Path::new("."));
         let image = |href: &str| rich_preview::local_picture(base, href, cancel);
@@ -234,6 +288,43 @@ impl PreviewProvider for Provider {
             bounds,
         )))
     }
+}
+
+/// A file holding one Mermaid diagram, drawn as a page holding it alone:
+/// its menu, its picture opened alone and why it is not drawn are a
+/// page's; its source is one toggle away.
+fn diagram_file(
+    source: &str,
+    encoding: inspection::Encoding,
+    bounds: Bounds,
+    look: &skwir_core::inspection::DiagramLook,
+    cancel: &CancelToken,
+) -> Inspection {
+    let mut blocks = vec![skwir_core::inspection::Block {
+        text: source.trim_end().to_owned(),
+        code: true,
+        language: Some(skwir_platform::diagram::LANGUAGE.into()),
+        ..skwir_core::inspection::Block::default()
+    }];
+    skwir_platform::diagram::draw(&mut blocks, look, cancel);
+    measured(
+        Inspection {
+            kind: InspectionKind::Markdown,
+            title: words!(
+                markdown_title_diagram = "Mermaid diagram",
+                note = "The title of the preview of a file holding a Mermaid diagram (.mmd, .mermaid)."
+            ),
+            source_available: true,
+            ..Inspection::default()
+        },
+        encoding,
+        rich_preview::Page {
+            blocks,
+            truncated: false,
+            direction: None,
+        },
+        bounds,
+    )
 }
 
 /// A notebook read as a document: its Markdown, its code and outputs, and

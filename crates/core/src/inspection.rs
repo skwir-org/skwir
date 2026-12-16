@@ -1087,7 +1087,8 @@ pub fn split_blocks(blocks: Vec<Block>) -> Vec<Block> {
                     None
                 },
                 opens: if start == 0 { block.opens.take() } else { None },
-                not_drawn: if start == 0 {
+                // Why it is not drawn, under the last piece of its code.
+                not_drawn: if end == block.text.len() {
                     block.not_drawn.take()
                 } else {
                     None
@@ -1283,6 +1284,23 @@ mod tests {
             blocks.iter().map(|b| b.flow).collect::<Vec<_>>(),
             [Flow::Paragraph, Flow::Rest]
         );
+    }
+
+    /// A diagram's code too long for one block says why it is not drawn
+    /// under its end, never between its pieces.
+    #[test]
+    fn why_a_diagram_is_not_drawn_ends_its_code() {
+        let text = "A --> B\n".repeat(LINE_BYTES / 8 + 100);
+        let blocks = split_blocks(vec![Block {
+            code: true,
+            not_drawn: Some("why".into()),
+            text,
+            ..Block::default()
+        }]);
+        assert!(blocks.len() > 1);
+        let reasons: Vec<_> = blocks.iter().map(|b| b.not_drawn.as_deref()).collect();
+        assert_eq!(reasons.last(), Some(&Some("why")));
+        assert!(reasons[..reasons.len() - 1].iter().all(Option::is_none));
     }
 
     #[test]

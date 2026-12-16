@@ -10423,3 +10423,6 @@ preview_diagram_name = Diagramme { $number }
 
 # draft
 preview_save_diagram = Enregistrer le diagramme
+
+# draft
+markdown_diagram_said = Diagramme

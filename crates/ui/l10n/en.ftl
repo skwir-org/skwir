@@ -4502,6 +4502,9 @@ map_view_subfolders = Subfolders
 # Pointing at the Map view's Subfolders button.
 map_view_subfolders_tip = Show the pictures and tracks of the subfolders too
 
+# What a screen reader names a diagram drawn in a document preview, where its source gives it no title or description of its own.
+markdown_diagram_said = Diagram
+
 # The title of a film's sound tracks, among which one is chosen (its languages).
 media_audio_tracks = Audio
 

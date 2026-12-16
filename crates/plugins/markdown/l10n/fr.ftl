@@ -56,3 +56,6 @@ markdown_member_missing = Cette image n’est plus dans le document
 
 # draft
 markdown_picture_name = Image
+
+# draft
+markdown_title_diagram = Diagramme Mermaid

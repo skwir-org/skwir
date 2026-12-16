@@ -52,5 +52,8 @@ markdown_requirement_math = Formulas typeset in Markdown, notebooks and HTML
 # What stops working without the Mermaid helper, in the settings' list of what a plugin needs.
 markdown_requirement_mermaid = Mermaid diagrams drawn in Markdown
 
+# The title of the preview of a file holding a Mermaid diagram (.mmd, .mermaid).
+markdown_title_diagram = Mermaid diagram
+
 # The title of a Jupyter notebook's preview.
 markdown_title_notebook = Notebook

@@ -9951,3 +9951,6 @@ preview_diagram_name = 图表 { $number }
 
 # draft
 preview_save_diagram = 保存图表
+
+# draft
+markdown_diagram_said = 图表

@@ -172,7 +172,10 @@ is binding, like `AGENTS.md`.
   while it is open draw it again, and the page kept is read again once
   given back (`Parked::diagrams`). A diagram's menu works on what the
   page holds (`Picture::Vector`): copied and saved from its SVG, saved by
-  a plan, never written in place by the UI.
+  a plan, never written in place by the UI, on the paper it was shown
+  on where its theme gives it none. A Mermaid file (`.mmd`,
+  `.mermaid`, `diagram::is_named`) is a page of its one diagram, not a
+  second way of drawing one.
 - **A member is found as it was shown.** `extract`'s `view` is the
   member's: it bounds what is written out. Where the member is listed
   (an archive's listing kept by its bounds, `archive::member`; a
