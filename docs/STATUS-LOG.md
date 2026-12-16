@@ -32355,3 +32355,46 @@ meaning not searched again (ADR-166, Built).
   to the search kept in one frame, two with slow workers).
 - **Not run:** `release-check` (Wine, the cross builds, `bench-check`'s
   budgets, `idle-pss`).
+
+## 2026-12-16: the development cycle, measured
+
+The user asked to spend no more than needed on builds, tests and
+commits. What cost most that day was the way of working: a finished
+batch split into three commits afterwards (each tree between rebuilt
+and checked, a file of core swapped rebuilding every crate), and a
+release built twice for an A/B. AGENTS.md now says to check each step
+by what it reaches and the whole once, and to commit as one goes
+(`just test-changed`, `just lint-changed`: `tools/build/changed.py`
+lists the crates a change touched and the members depending on them;
+a change to the query plugin reaches three crates of 63, the UI two,
+core nearly all).
+
+Measured on the UI crate's tests (`cargo nextest run -p skwir-ui
+--no-run`) in target folders of their own, in a scope of their own,
+the machine loaded by others' builds (load 13 to 21), so the CPU time
+counts more than the wall's:
+
+- **Line tables only for dependencies' debug info**
+  (`profile.dev.package."*".debug = "line-tables-only"`): fresh, 595 s
+  and 10.5 GB as is, 568 s and 9.1 GB with it; the test binary 613 and
+  573 MB. Dependencies' debug info is already out of the link
+  (`split-debuginfo = "unpacked"`): 13 % of the disk, no time. Not
+  adopted: a debugger stepping into a dependency would lose it.
+- **One UI file changed**: 37 s. Cargo builds the crate twice at once,
+  its tests and its library, the library for doctests (nextest runs
+  none). `doctest = false` halves it, 21 s of CPU against 44 to 78, but
+  only where the UI's tests are built alone: `skwir`'s tests need the
+  library anyway, and `test-changed` and `just test` build them with
+  it. Not adopted. The crate is 223 000 lines: its rebuild is its size.
+- **Cranelift for dev builds**: the pinned 1.99.1 offers it for no
+  Linux target (`rustc-codegen-cranelift-preview` is nightly's). Not
+  possible without leaving the pinned toolchain.
+- **sccache 0.18** (nixpkgs): a fresh build with its cache warm took
+  517 s and 2,535 s of CPU, cold 821 s and 2,911 s: all 540 crates it
+  can cache hit (559 MB), but the costly ones, the vendored gpui and the
+  workspace's own, are local paths Cargo builds incrementally, which it
+  cannot cache. 13 % of the CPU of a fresh folder. Not adopted.
+
+What is left of a build's cost is the size of core and the UI, each
+rebuilt whole by a change to one of its files, and everything after
+core: splitting them would be the structural answer, not looked into.
