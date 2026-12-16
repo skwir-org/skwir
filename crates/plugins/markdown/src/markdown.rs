@@ -16,7 +16,7 @@ use skwir_core::{
     inspection::{Align, Block, BlockKind, Flow, Picture, Run},
 };
 use skwir_platform::{
-    inspection::{check, limits, limits::Bounds},
+    inspection::{check, limits::Bounds},
     math, rich_preview,
 };
 
@@ -471,12 +471,11 @@ pub fn parse(
 /// A page read in parts, each a document of its own: a notebook's cells,
 /// which Jupyter draws apart, so a list or a fence one leaves open never
 /// takes the next, and what a cell printed is never read as Markdown. The
-/// parts share the page's heading targets, its diagrams and its bound on
-/// the blocks.
+/// parts share the page's heading targets, its formulas and diagrams,
+/// drawn together once it is read, and its bound on the blocks.
 pub struct Document {
     blocks: Vec<Block>,
     anchors: Anchors,
-    diagrams: usize,
     formulas: math::Pending,
     bounds: Bounds,
     truncated: bool,
@@ -497,7 +496,6 @@ impl Document {
         Self {
             blocks: Vec::new(),
             anchors: Anchors::default(),
-            diagrams: 0,
             formulas: math::Pending::default(),
             bounds,
             truncated: false,
@@ -576,11 +574,14 @@ impl Document {
         }
     }
 
-    /// The page read, its formulas typeset.
+    /// The page read, its formulas typeset and its diagrams drawn, those
+    /// it keeps alone: a diagram is a code block naming Mermaid, drawn
+    /// with the page, or left as the code it is written in.
     pub fn finish(self, cancel: &CancelToken) -> rich_preview::Page {
         let truncated = self.truncated || self.blocks.len() > self.bounds.blocks();
         let mut blocks = cut(self.blocks, self.bounds);
         self.formulas.typeset(&mut blocks, cancel);
+        crate::diagram::draw(&mut blocks, cancel);
         rich_preview::Page {
             blocks,
             truncated,
@@ -601,7 +602,6 @@ fn read(
     let Document {
         blocks,
         anchors,
-        diagrams,
         formulas,
         bounds,
         truncated,
@@ -828,24 +828,6 @@ fn read(
                 if current.text.ends_with('\n') {
                     current.text.pop();
                 }
-                // A diagram is part of the page, like a drawing in HTML:
-                // drawn with it, a few per page; past them, or when it
-                // cannot be drawn, it stays the code it is written in.
-                // Every one tried counts, drawn or not: a page of diagrams
-                // that fail ran the helper for each, its deadline each time.
-                if current.language.as_deref() == Some("mermaid")
-                    && *diagrams < limits::EMBEDDED_IMAGES
-                    && let Some(image) = {
-                        *diagrams += 1;
-                        crate::diagram::mermaid(&current.text, cancel)
-                    }
-                {
-                    current.text.clear();
-                    current.runs.clear();
-                    current.code = false;
-                    current.language = None;
-                    current.picture = Some(Picture::Ready(image));
-                }
                 if github
                     && current.language.as_deref() == Some("math")
                     && let Some(drawing) = {
@@ -970,6 +952,7 @@ fn cut(mut blocks: Vec<Block>, bounds: Bounds) -> Vec<Block> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use skwir_platform::inspection::limits;
 
     fn parse(source: &str) -> Vec<Block> {
         super::parse(source, Bounds::QUICK, &CancelToken::new(), |_| None, None)
@@ -1275,18 +1258,47 @@ mod tests {
             return;
         }
         let blocks = parse(DIAGRAMS);
-        let Some(Picture::Ready(image)) = &blocks[0].picture else {
+        let Some(Picture::Vector(vector)) = &blocks[0].picture else {
             panic!("the diagram is a picture: {:?}", blocks[0].text);
         };
         assert!(!blocks[0].code);
-        assert!(image.width > image.height, "laid out left to right");
-        // On white, and something drawn on it.
-        assert_eq!(&image.rgba[..4], &[255, 255, 255, 255]);
-        assert!(image.rgba.chunks(4).any(|pixel| pixel[0] < 128));
+        assert!(vector.width > vector.height, "laid out left to right");
+        // Kept as its SVG, on white, its words as outlines wherever the
+        // helper found Skwir's font (or the system's), with what it was
+        // written as.
+        assert_eq!(vector.ground, Some([255, 255, 255]));
+        let svg = std::str::from_utf8(&vector.svg).unwrap();
+        assert!(svg.starts_with("<svg"), "{}", &svg[..svg.len().min(80)]);
+        assert_eq!(&*vector.written, "flowchart LR\n  A[Read] --> B[Show]");
+        let drawn = skwir_platform::inspection::vector(vector, 2.).unwrap();
+        assert_eq!(drawn.width, (vector.width * 2.).ceil() as u32);
+        assert_eq!(&drawn.rgba[..4], &[255, 255, 255, 255]);
+        assert!(drawn.rgba.chunks(4).any(|pixel| pixel[0] < 128));
         assert!(blocks[1].picture.is_none());
         assert!(blocks[1].code);
         assert_eq!(blocks[1].language.as_deref(), Some("mermaid"));
         assert_eq!(blocks[1].text, "not a diagram at all");
+    }
+
+    /// A page's diagrams are drawn together, as many as it holds: not the
+    /// few pictures a page decodes with it.
+    #[test]
+    fn every_diagram_of_a_page_is_drawn() {
+        if !with_mermaid_worker() {
+            return;
+        }
+        let mut source = String::new();
+        for i in 0..limits::EMBEDDED_IMAGES + 4 {
+            use std::fmt::Write as _;
+            writeln!(source, "```mermaid\nflowchart LR\n  A{i} --> B{i}\n```\n").unwrap();
+        }
+        let blocks = parse(&source);
+        assert_eq!(blocks.len(), limits::EMBEDDED_IMAGES + 4);
+        assert!(
+            blocks
+                .iter()
+                .all(|block| matches!(block.picture, Some(Picture::Vector(_))))
+        );
     }
 
     #[test]

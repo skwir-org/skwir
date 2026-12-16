@@ -6320,6 +6320,7 @@ dependencies = [
  "merman-ascii",
  "merman-core",
  "merman-editor-core",
+ "merman-export",
  "merman-markup",
  "merman-model",
  "merman-render",
@@ -6390,6 +6391,22 @@ dependencies = [
  "merman-core",
  "merman-model",
  "serde",
+]
+
+[[package]]
+name = "merman-export"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "def530641e563f93a49f8d4067c28c56b72fa1fad1968fc209e9200f9663bc0c"
+dependencies = [
+ "merman-model",
+ "merman-render",
+ "rustybuzz",
+ "sha2 0.11.3",
+ "thiserror 2.0.21",
+ "ttf-parser",
+ "unicase",
+ "usvg 0.47.0",
 ]
 
 [[package]]
@@ -9839,6 +9856,9 @@ name = "skwir-mermaid-worker"
 version = "0.9.4"
 dependencies = [
  "merman",
+ "serde",
+ "serde_json",
+ "usvg 0.47.0",
 ]
 
 [[package]]

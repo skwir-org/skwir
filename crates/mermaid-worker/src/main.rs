@@ -1,16 +1,78 @@
 //! Mermaid diagrams laid out as SVG, in a process of its own: the layout
 //! engine is large, and skwir pays for it on disk only where this helper
-//! is installed. Reads a diagram's source on standard input and writes the
-//! SVG on standard output, made for resvg (labels as SVG text, nothing
-//! that could read a file or a URL). Anything else is an exit status of 1
-//! and a reason on standard error. Pure Rust: no browser, nothing written.
+//! is installed. Reads a page's diagrams as JSON on standard input, with
+//! the font their words are set in, by its files:
+//!
+//! ```json
+//! {"family": "Inter", "fonts": ["/…/Inter-Regular.ttf"], "diagrams": [{"source": "flowchart LR\n A --> B"}]}
+//! ```
+//!
+//! and writes, for each in order, its drawing or why there is none:
+//!
+//! ```json
+//! {"diagrams": [{"width": 120.5, "height": 40.0, "svg": "<svg…"}, {"error": "…"}]}
+//! ```
+//!
+//! Sizes are in CSS pixels. Each word is measured in the font it is drawn
+//! in, then drawn as its outlines: the boxes hold their words whatever
+//! fonts the machine drawing it has. Without fonts (none named, none
+//! read), words are measured as Mermaid guesses and left as SVG text.
+//! What is drawn is made for resvg: nothing that could read a file or a
+//! URL. The answer holds `OUTPUT` at most: a drawing that would take it
+//! past is refused, as one past the batch's `DEADLINE` is. A batch it
+//! cannot read is an exit status of 1 and a reason on standard error.
+//! Pure Rust: no browser, nothing written.
+use merman::{OperationControl, RenderOutput, RenderRequest, Renderer, SvgRequest};
+use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
-use std::time::Duration;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
-/// A diagram's source read at most: a diagram is a few lines.
-const SOURCE: u64 = 64 * 1024;
-/// How long one layout may take; the caller has a deadline of its own.
-const DEADLINE: Duration = Duration::from_secs(5);
+/// A batch read at most: a page's diagrams.
+const INPUT: u64 = 4 * 1024 * 1024;
+/// Diagrams drawn at most in a batch; the caller asks no more.
+const DIAGRAMS: usize = 512;
+/// A diagram's source at most: a diagram is a few lines.
+const SOURCE: usize = 64 * 1024;
+/// Font files read at most: a family's styles and the fallbacks a page's
+/// words need.
+const FONTS: usize = 64;
+/// How long a batch may take; what is left is refused, and the caller has
+/// a deadline of its own.
+const DEADLINE: Duration = Duration::from_secs(10);
+/// What a batch's answer holds at most, its drawings' JSON together: each
+/// that would take it past is refused, the others kept. Well within what
+/// the caller reads of a helper's answer (`limits::HELPER_OUTPUT`, 33 MiB).
+const OUTPUT: usize = 24 * 1024 * 1024;
+
+#[derive(Deserialize)]
+struct Batch {
+    /// The family the words are set in, which `fonts` hold.
+    #[serde(default)]
+    family: Option<String>,
+    /// Its files, and those of the fonts drawing what it does not.
+    #[serde(default)]
+    fonts: Vec<PathBuf>,
+    diagrams: Vec<Diagram>,
+}
+
+#[derive(Deserialize)]
+struct Diagram {
+    source: String,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Drawn {
+    Drawing {
+        width: f32,
+        height: f32,
+        svg: String,
+    },
+    Refused {
+        error: String,
+    },
+}
 
 fn main() {
     // `--build`, skwir asking which build of it this helper is, when a
@@ -38,26 +100,159 @@ fn main() {
 }
 
 fn run() -> Result<(), String> {
-    use merman::{OperationControl, RenderOutput, RenderRequest, Renderer, SvgRequest};
-    let mut source = String::new();
+    let mut input = Vec::new();
     std::io::stdin()
-        .take(SOURCE + 1)
-        .read_to_string(&mut source)
-        .map_err(|error| format!("reading the diagram: {error}"))?;
-    if source.len() as u64 > SOURCE {
+        .take(INPUT + 1)
+        .read_to_end(&mut input)
+        .map_err(|error| format!("reading the diagrams: {error}"))?;
+    if input.len() as u64 > INPUT {
+        return Err(format!("the diagrams are longer than {INPUT} bytes"));
+    }
+    let batch: Batch =
+        serde_json::from_slice(&input).map_err(|error| format!("reading the diagrams: {error}"))?;
+    if batch.diagrams.len() > DIAGRAMS {
+        return Err(format!("more than {DIAGRAMS} diagrams"));
+    }
+    if batch.fonts.len() > FONTS {
+        return Err(format!("more than {FONTS} font files"));
+    }
+    // A diagram the engine fails on is refused alone, the others kept.
+    std::panic::set_hook(Box::new(|_| {}));
+    let started = Instant::now();
+    let fonts = Fonts::read(&batch);
+    let mut out = b"{\"diagrams\":[".to_vec();
+    for (n, diagram) in batch.diagrams.iter().enumerate() {
+        let drawn = if started.elapsed() > DEADLINE {
+            Err("the page's diagrams took too long".to_owned())
+        } else {
+            let left = DEADLINE.saturating_sub(started.elapsed());
+            // What a panic leaves of the fonts is a cache of measures, and
+            // the next diagram measures again what it lacks.
+            let fonts = std::panic::AssertUnwindSafe(&fonts);
+            std::panic::catch_unwind(move || draw(&diagram.source, n, *fonts, left))
+                .unwrap_or_else(|_| Err("the diagram could not be drawn".to_owned()))
+        };
+        let drawn = drawn.unwrap_or_else(|error| Drawn::Refused { error });
+        let mut item = json(&drawn)?;
+        if out.len() + item.len() + 2 > OUTPUT {
+            item = json(&Drawn::Refused {
+                error: "the page's diagrams are too large to answer".to_owned(),
+            })?;
+        }
+        if n > 0 {
+            out.push(b',');
+        }
+        out.extend_from_slice(&item);
+    }
+    out.extend_from_slice(b"]}");
+    std::io::stdout()
+        .lock()
+        .write_all(&out)
+        .map_err(|error| format!("writing the diagrams: {error}"))
+}
+
+fn json(value: &impl Serialize) -> Result<Vec<u8>, String> {
+    serde_json::to_vec(value).map_err(|error| error.to_string())
+}
+
+/// The fonts a batch's words are measured and drawn in, read once for all
+/// its diagrams.
+struct Fonts {
+    family: Option<String>,
+    /// `None` where none could be read: words are measured as Mermaid
+    /// guesses, and left as text.
+    context: Option<merman::svg::export::NativeFontContext>,
+}
+
+impl Fonts {
+    fn read(batch: &Batch) -> Fonts {
+        let context = (!batch.fonts.is_empty())
+            .then(|| {
+                let options = batch.fonts.iter().fold(
+                    merman::svg::export::NativeFontOptions::default(),
+                    merman::svg::export::NativeFontOptions::with_font_file,
+                );
+                options
+                    .load(&OperationControl::new())
+                    .inspect_err(|error| eprintln!("the fonts are not read: {error}"))
+                    .ok()
+            })
+            .flatten();
+        Fonts {
+            family: batch.family.clone(),
+            context,
+        }
+    }
+}
+
+/// The drawing of `source`, the `n`th of its page, within `left`.
+fn draw(source: &str, n: usize, fonts: &Fonts, left: Duration) -> Result<Drawn, String> {
+    if source.len() > SOURCE {
         return Err(format!("the diagram is longer than {SOURCE} bytes"));
     }
+    let mut config = serde_json::json!({
+        // Labels as SVG text that wraps, which the raster-safe pipeline
+        // makes of Mermaid's HTML labels.
+        "htmlLabels": true,
+        "flowchart": { "htmlLabels": true },
+    });
+    if let Some(family) = fonts.family.as_deref().filter(|_| fonts.context.is_some()) {
+        config["fontFamily"] = family.into();
+        config["themeVariables"] = serde_json::json!({ "fontFamily": family });
+    }
+    let renderer = Renderer::new().with_presentation_engine(
+        merman::MermaidEngine::new()
+            .with_site_config(merman::SourcePresentationConfig::from_value(config)),
+    );
+    let mut environment = merman::svg::SvgEnvironment::deterministic();
+    if let Some(context) = &fonts.context {
+        environment = environment
+            .with_native_font_context(context.clone())
+            .map_err(|error| error.to_string())?;
+    }
     let request = SvgRequest {
+        environment,
         pipeline: Some(merman::svg::SvgPipeline::resvg_safe()),
+        options: merman::svg::SvgRenderOptions {
+            // Each of a page's diagrams has its own ids.
+            diagram_id: Some(format!("skwir-diagram-{n}")),
+            ..Default::default()
+        },
         ..SvgRequest::default()
     };
-    let control = OperationControl::new().with_deadline(DEADLINE);
-    match Renderer::new().render(RenderRequest::svg(&source, control, request)) {
-        Ok(RenderOutput::Svg(Some(svg))) => std::io::stdout()
-            .lock()
-            .write_all(svg.svg().as_bytes())
-            .map_err(|error| format!("writing the drawing: {error}")),
-        Ok(_) => Err("no Mermaid diagram found".into()),
-        Err(error) => Err(error.to_string()),
-    }
+    let control = OperationControl::new().with_deadline(left);
+    let svg = match renderer.render(RenderRequest::svg(source, control, request)) {
+        Ok(RenderOutput::Svg(Some(svg))) => svg.svg().to_owned(),
+        Ok(_) => return Err("no Mermaid diagram found".into()),
+        Err(error) => return Err(error.to_string()),
+    };
+    outlined(&svg, fonts.context.as_ref())
+}
+
+/// `svg` read as resvg reads it, its words drawn as their outlines in the
+/// fonts they were measured in, and its size.
+fn outlined(
+    svg: &str,
+    fonts: Option<&merman::svg::export::NativeFontContext>,
+) -> Result<Drawn, String> {
+    let mut options = usvg::Options::default();
+    options.image_href_resolver.resolve_string = Box::new(|_, _| None);
+    options.image_href_resolver.resolve_data = Box::new(|_, _, _| None);
+    let Some(fonts) = fonts else {
+        let tree = usvg::Tree::from_str(svg, &options).map_err(|error| error.to_string())?;
+        let size = tree.size();
+        return Ok(Drawn::Drawing {
+            width: size.width(),
+            height: size.height(),
+            svg: svg.to_owned(),
+        });
+    };
+    fonts.apply_to_usvg_options(&mut options);
+    let tree = usvg::Tree::from_str(svg, &options).map_err(|error| error.to_string())?;
+    let size = tree.size();
+    Ok(Drawn::Drawing {
+        width: size.width(),
+        height: size.height(),
+        svg: tree.to_string(&usvg::WriteOptions::default()),
+    })
 }

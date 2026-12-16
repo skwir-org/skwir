@@ -794,6 +794,11 @@ fn source(
                     .picture(&request, &view, key, cancel)
                     .ok()
                     .flatten()?,
+                // On paper as sharp as on screen: a pixel of the page is
+                // 1/96 inch, drawn here at 300 dots to the inch.
+                Picture::Vector(vector) => {
+                    skwir_platform::inspection::vector(vector, 300. / 96.).ok()?
+                }
             };
             written += 1;
             let png = work.join(format!("picture-{written}.png"));

@@ -542,9 +542,19 @@ A name that says nothing is not a binary file.
   picture is held, never the moves. Segments under a pixel are merged.
 - A Mermaid diagram's source goes to `skwir-mermaid-worker`
   (`skwir_platform::diagram`), never to a layout engine linked into
-  Skwir. Its SVG is decoded with the page like an HTML drawing, within
-  `EMBEDDED_IMAGES`. What cannot be drawn, the helper missing included,
-  stays code.
+  Skwir, and a page's diagrams go to it in one batch once the page is
+  read and cut to its bound (`diagram::draw`), as its formulas do. With
+  them go the files of the font their words are set in (Skwir's own
+  Inter, else the system's sans-serif, and the fonts drawing what it does
+  not), which the isolated helper reads at their real paths: each word
+  is measured in that font and drawn as its outlines, so a box holds its
+  words whatever fonts draw the page. A diagram drawn is kept as its SVG
+  (`Picture::Vector`, with the color it is drawn on and what it was
+  written as), never as pixels made with the page: the view draws it
+  when it comes into view at the screen's density
+  (`inspector_pictures`), printing at 300 dots to the inch, both through
+  `inspection::vector`. What cannot be drawn, the helper missing
+  included, stays code.
 - **A formula is typeset by `skwir-math-worker`** (`skwir_platform::math`,
   ADR-129), never by a typesetter linked into Skwir, and a page's
   formulas go to it in one batch: each waits in the page as a drawing to

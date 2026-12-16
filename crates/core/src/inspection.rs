@@ -762,6 +762,10 @@ pub enum Picture {
         width: u32,
         height: u32,
     },
+    /// Kept as what draws it, and drawn at the scale it is shown at: as
+    /// sharp at a zoom, on a dense screen or on paper as at 100 %. A
+    /// diagram.
+    Vector(Vector),
 }
 impl Picture {
     /// The size the picture is shown at.
@@ -769,7 +773,34 @@ impl Picture {
         match self {
             Self::Ready(image) => (image.width, image.height),
             Self::Later { width, height, .. } => (*width, *height),
+            Self::Vector(vector) => vector.size(),
         }
+    }
+}
+/// A picture kept as an SVG (`Picture::Vector`), drawn where it is shown
+/// at the scale it is shown at.
+#[derive(Clone, Debug)]
+pub struct Vector {
+    /// An SVG of outlines, nothing it could fetch.
+    pub svg: std::sync::Arc<[u8]>,
+    /// What tells this SVG from another (a hash of it): what a view keeps
+    /// its raster by.
+    pub id: u64,
+    /// Its size at 100 %, in pixels of the page.
+    pub width: f32,
+    pub height: f32,
+    /// The color it is drawn on (RGB), where it lets what is behind it
+    /// through: the ground its colors were chosen for.
+    pub ground: Option<[u8; 3]>,
+    /// What it was written as (a diagram's source): what is copied of it,
+    /// and shown where its picture is not.
+    pub written: std::sync::Arc<str>,
+}
+impl Vector {
+    /// The size it is shown at, in whole pixels of the page.
+    pub fn size(&self) -> (u32, u32) {
+        let whole = |length: f32| length.ceil().max(1.) as u32;
+        (whole(self.width), whole(self.height))
     }
 }
 /// A drawing set in a line of text, in place of one character of it

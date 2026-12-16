@@ -4334,6 +4334,18 @@ pub fn content(
                         failed: failed.contains(key),
                     })
                 }
+                // Drawn at the screen's density as it comes into view, in
+                // the box of its size at 100 % (`inspector_pictures`).
+                (None, Some(Picture::Vector(vector))) => {
+                    let key = crate::inspector_pictures::vector_key(vector);
+                    let decoded = loaded.get(&key).map(|decoded| &decoded.picture);
+                    Some(crate::markdown::Shown {
+                        image: decoded.map(|picture| &picture.image),
+                        backdrop: None,
+                        size: vector.size(),
+                        failed: failed.contains(&key),
+                    })
+                }
                 _ => None,
             };
             let edges = crate::markdown::Edges::of(

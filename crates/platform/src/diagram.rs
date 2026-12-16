@@ -1,15 +1,36 @@
 //! Mermaid diagrams, laid out by `skwir-mermaid-worker` in a process of its
 //! own: the layout engine is large, and skwir carries it only where the
-//! helper is installed. What comes back is SVG made for resvg, drawn like
-//! any drawing in a document (`inspection::image`).
+//! helper is installed. A page's diagrams go in one batch, with the font
+//! their words are set in: each word is measured in it and comes back as
+//! its outlines, so a box holds its words whatever fonts draw the page.
+//! Each comes back as SVG made for resvg, kept as such in its block
+//! (`inspection::Picture::Vector`) and drawn at the scale it is shown at.
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use skwir_core::CancelToken;
+use serde::{Deserialize, Serialize};
+use skwir_core::{
+    CancelToken,
+    inspection::{Block, Picture, Vector},
+};
 
 use crate::inspection::limits;
 
 /// A diagram's source handed over at most; the helper refuses more.
 pub const SOURCE: usize = 64 * 1024;
+/// Diagrams a page draws at most; past them each stays its source.
+pub const DIAGRAMS: usize = 512;
+/// What the helper reads of a batch at most (`skwir-mermaid-worker`'s
+/// `INPUT`): its JSON, as it is handed over.
+const INPUT: usize = 4 * 1024 * 1024;
+/// Font files handed over at most (the helper's `FONTS`).
+const FONTS: usize = 64;
+/// The family a diagram's words are set in: Skwir's own (ADR-118), which
+/// its packages carry, so a diagram looks alike everywhere.
+const FAMILY: &str = "Inter";
+/// The language a code block names for a diagram.
+pub const LANGUAGE: &str = "mermaid";
 
 /// The helper. Plugins that require it name this, not the literals.
 pub const WORKER: crate::process::Worker = crate::process::Worker {
@@ -22,16 +43,47 @@ pub fn worker_path() -> Option<PathBuf> {
     WORKER.find()
 }
 
-/// The SVG of the diagram `source` describes. An error when the helper is
-/// missing, or says `source` is not a diagram it can draw.
-pub fn mermaid(source: &str, cancel: &CancelToken) -> anyhow::Result<String> {
-    anyhow::ensure!(
-        source.len() <= SOURCE,
-        skwir_core::words!(
-            diagram_too_long = "The diagram is too long to draw",
-            note = "Why a Mermaid diagram in a document is shown as its text: it is longer than is drawn."
-        )
-    );
+/// A diagram drawn: an SVG of outlines, and its size in CSS pixels.
+#[derive(Clone, Debug)]
+pub struct Drawn {
+    pub svg: String,
+    pub width: f32,
+    pub height: f32,
+}
+
+#[derive(Serialize)]
+struct Asked<'a> {
+    source: &'a str,
+}
+
+#[derive(Deserialize)]
+struct Answer {
+    diagrams: Vec<Answered>,
+}
+
+#[derive(Deserialize)]
+struct Answered {
+    svg: Option<String>,
+    width: Option<f32>,
+    height: Option<f32>,
+    error: Option<String>,
+}
+
+/// Each of `sources` drawn, in order, or why it is not: too long, past the
+/// batch's bounds, or what the helper says of it (often the diagram's
+/// mistake). An error when the helper is missing or fails as a whole.
+pub fn mermaid(
+    sources: &[&str],
+    cancel: &CancelToken,
+) -> anyhow::Result<Vec<Result<Drawn, String>>> {
+    let mut drawn: Vec<Result<Drawn, String>> = sources
+        .iter()
+        .map(|_| Err(too_long().to_string()))
+        .collect();
+    let asked = batch(sources)?;
+    if asked.is_empty() {
+        return Ok(drawn);
+    }
     let worker = WORKER.require(match crate::packaged::install(WORKER.executable) {
         crate::packaged::Install::NixFlag(flag) => skwir_core::words!(
             diagram_install_nix = "Turn on { $flag } in Skwir's Nix package to draw diagrams",
@@ -46,22 +98,125 @@ pub fn mermaid(source: &str, cancel: &CancelToken) -> anyhow::Result<String> {
             )
         }
     })?;
-    drawn(&worker, source, cancel).map_err(|error| crate::process::explain(&worker, cancel, error))
+    let batch: Vec<&str> = asked.iter().map(|&k| sources[k]).collect();
+    let answer = drawn_by(&worker, &batch, cancel)
+        .map_err(|error| crate::process::explain(&worker, cancel, error))?;
+    anyhow::ensure!(
+        answer.diagrams.len() == asked.len(),
+        "The diagrams came back {} for {}",
+        answer.diagrams.len(),
+        asked.len()
+    );
+    for (answered, k) in answer.diagrams.into_iter().zip(asked) {
+        drawn[k] = match answered {
+            Answered {
+                svg: Some(svg),
+                width: Some(width),
+                height: Some(height),
+                ..
+            } if width > 0. && height > 0. => Ok(Drawn { svg, width, height }),
+            Answered { error, .. } => Err(error.unwrap_or_default()),
+        };
+    }
+    Ok(drawn)
 }
 
-/// [`mermaid`], drawn by the helper at `worker`.
-fn drawn(worker: &Path, source: &str, cancel: &CancelToken) -> anyhow::Result<String> {
+fn too_long() -> skwir_core::words::Words {
+    skwir_core::words!(
+        diagram_too_long = "The diagram is too long to draw",
+        note =
+            "Why a Mermaid diagram in a document is shown as its text: it is longer than is drawn."
+    )
+}
+
+/// Which of `sources` a batch asks for, within its bounds: measured as the
+/// helper reads it, each diagram's JSON and a comma between, within its
+/// input. One that does not fit is left out, and those after it still
+/// asked.
+fn batch(sources: &[&str]) -> anyhow::Result<Vec<usize>> {
+    let mut asked = Vec::new();
+    let mut size = r#"{"diagrams":[]}"#.len();
+    for (k, source) in sources.iter().enumerate().take(DIAGRAMS) {
+        if source.len() > SOURCE {
+            continue;
+        }
+        let json = serde_json::to_string(&Asked { source })?.len() + 1;
+        if size + json <= INPUT {
+            size += json;
+            asked.push(k);
+        }
+    }
+    Ok(asked)
+}
+
+/// The font files a batch's words are set in: Skwir's own family, as its
+/// package carries it, else as the system has it, else the system's
+/// sans-serif; and those drawing what it does not, of the characters
+/// `sources` write. Their real paths: the helper reads no link, and reads
+/// them where it runs isolated at those paths.
+fn fonts(sources: &[&str]) -> (String, Vec<PathBuf>) {
+    let fonts = crate::system_fonts::system();
+    let paths = |read: &crate::system_fonts::Read| -> Vec<PathBuf> {
+        read.faces
+            .iter()
+            .filter_map(|&id| match &read.db.face(id)?.source {
+                resvg::usvg::fontdb::Source::File(path)
+                | resvg::usvg::fontdb::Source::SharedFile(path, _) => Some(path.clone()),
+                resvg::usvg::fontdb::Source::Binary(_) => None,
+            })
+            .collect()
+    };
+    let mut family = FAMILY.to_owned();
+    let mut files = crate::fonts::bundled_files(&[FAMILY]);
+    if files.is_empty() {
+        files = paths(&fonts.families(&[FAMILY]));
+    }
+    if files.is_empty() {
+        family = crate::fonts::unalias("sans-serif");
+        files = paths(&fonts.families(&[&family]));
+    }
+    let others: BTreeSet<char> = sources
+        .iter()
+        .flat_map(|source| source.chars())
+        .filter(|c| !c.is_ascii())
+        .collect();
+    if !others.is_empty() {
+        let others: Vec<char> = others.into_iter().collect();
+        files.extend(paths(&fonts.covering(&others)));
+    }
+    let mut seen = BTreeSet::new();
+    let files = files
+        .into_iter()
+        .filter_map(|path| std::fs::canonicalize(path).ok())
+        .filter(|path| seen.insert(path.clone()))
+        .take(FONTS)
+        .collect();
+    (family, files)
+}
+
+/// [`mermaid`], by the helper at `worker`.
+fn drawn_by(worker: &Path, sources: &[&str], cancel: &CancelToken) -> anyhow::Result<Answer> {
+    let (family, fonts) = fonts(sources);
+    let diagrams: Vec<Asked<'_>> = sources.iter().map(|source| Asked { source }).collect();
+    let input = serde_json::to_vec(&serde_json::json!({
+        "family": family,
+        "fonts": fonts,
+        "diagrams": diagrams,
+    }))?;
     // Isolated as the other helpers reading what a file holds are: the
-    // diagram, a page's text, comes on its standard input, and is the
-    // input it may read too.
+    // diagrams, a page's text, come on its standard input, and it reads
+    // nothing else but the fonts named.
     let work = tempfile::tempdir()?;
-    let input = work.path().join("diagram.mmd");
-    std::fs::write(&input, source)?;
-    let mut run =
-        crate::sandbox::untrusted(worker, &input, work.path(), crate::sandbox::Otherwise::Run)?;
+    let readable: Vec<&Path> = fonts.iter().map(PathBuf::as_path).collect();
+    let mut run = crate::sandbox::fed_reading(
+        worker,
+        work.path(),
+        crate::sandbox::Otherwise::Run,
+        &readable,
+    )?;
     let finished = crate::process::run_to_exit(
         &mut run.command,
-        Some(source.as_bytes()),
+        Some(&input),
         cancel,
         limits::HELPER_TIMEOUT,
     )?;
@@ -73,5 +228,67 @@ fn drawn(worker: &Path, source: &str, cancel: &CancelToken) -> anyhow::Result<St
             note = "said: what the diagram helper wrote of why (often the diagram's mistake), as it wrote it."
         )
     );
-    Ok(String::from_utf8(finished.stdout)?)
+    Ok(serde_json::from_slice(&finished.stdout)?)
+}
+
+/// What tells one SVG from another, for a view to keep its raster by.
+fn id_of(svg: &[u8]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    svg.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// Whether `block` is a diagram's source: code in a block that names it.
+pub fn is_diagram(block: &Block) -> bool {
+    block.code && block.picture.is_none() && block.language.as_deref() == Some(LANGUAGE)
+}
+
+/// Draw the diagrams `blocks` hold (`is_diagram`), those of the page kept,
+/// in one batch: each drawn becomes its picture, kept as it is drawn
+/// (`Picture::Vector`), on `ground`; one that cannot be drawn stays the
+/// code it is written in.
+pub fn draw(blocks: &mut [Block], ground: Option<[u8; 3]>, cancel: &CancelToken) {
+    let at: Vec<usize> = blocks
+        .iter()
+        .enumerate()
+        .filter(|(_, block)| is_diagram(block))
+        .map(|(k, _)| k)
+        .take(DIAGRAMS)
+        .collect();
+    if at.is_empty() || worker_path().is_none() {
+        return;
+    }
+    let sources: Vec<&str> = at.iter().map(|&k| blocks[k].text.as_str()).collect();
+    let drawn = match mermaid(&sources, cancel) {
+        Ok(drawn) => drawn,
+        Err(error) => {
+            tracing::debug!("diagrams left as code: {error:#}");
+            return;
+        }
+    };
+    for (k, drawn) in at.into_iter().zip(drawn) {
+        let drawn = match drawn {
+            Ok(drawn) => drawn,
+            Err(error) => {
+                tracing::debug!("a diagram left as code: {error}");
+                continue;
+            }
+        };
+        let block = &mut blocks[k];
+        let svg: Arc<[u8]> = Arc::from(drawn.svg.into_bytes());
+        let written: Arc<str> = Arc::from(std::mem::take(&mut block.text));
+        block.runs.clear();
+        block.code = false;
+        block.language = None;
+        let vector = Vector {
+            id: id_of(&svg),
+            svg,
+            width: drawn.width,
+            height: drawn.height,
+            ground,
+            written,
+        };
+        block.set_picture(Some(Picture::Vector(vector)), "");
+    }
 }

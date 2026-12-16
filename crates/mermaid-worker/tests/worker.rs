@@ -3,35 +3,97 @@
 use std::io::Write;
 use std::process::{Command, Stdio};
 
-fn draw(source: &str) -> std::process::Output {
+fn run(input: &[u8]) -> std::process::Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_skwir-mermaid-worker"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    // A worker that refuses a long diagram stops reading it: the rest of
-    // the write meets a closed pipe, which is its answer, not a failure.
-    let _ = child.stdin.take().unwrap().write_all(source.as_bytes());
+    // A worker that refuses a long batch stops reading it: the rest of the
+    // write meets a closed pipe, which is its answer, not a failure.
+    let _ = child.stdin.take().unwrap().write_all(input);
     child.wait_with_output().unwrap()
 }
 
-#[test]
-fn a_diagram_is_drawn_as_svg_resvg_can_read() {
-    let output = draw("flowchart LR\n  A[Read the file] --> B[Show it]\n");
-    assert!(output.status.success());
-    let svg = String::from_utf8(output.stdout).unwrap();
-    assert!(svg.starts_with("<svg"), "{}", &svg[..svg.len().min(80)]);
-    assert!(svg.contains("Read the file"), "labels are SVG text");
-    assert!(!svg.contains("<foreignObject"));
+/// Each of `sources` drawn, with `fonts` of `family`, as the helper
+/// answers.
+fn draw(sources: &[&str], family: &str, fonts: &[std::path::PathBuf]) -> Vec<serde_json::Value> {
+    let diagrams: Vec<_> = sources
+        .iter()
+        .map(|source| serde_json::json!({ "source": source }))
+        .collect();
+    let input = serde_json::json!({ "family": family, "fonts": fonts, "diagrams": diagrams });
+    let output = run(&serde_json::to_vec(&input).unwrap());
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let answer: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    answer["diagrams"].as_array().unwrap().clone()
+}
+
+/// A font file of the system's sans-serif, as fontconfig names it, where
+/// it does.
+fn a_font() -> Option<(String, std::path::PathBuf)> {
+    let output = Command::new("fc-match")
+        .args(["-f", "%{family[0]}\n%{file}", "sans-serif"])
+        .output()
+        .ok()?;
+    let said = String::from_utf8(output.stdout).ok()?;
+    let (family, file) = said.split_once('\n')?;
+    let file = std::fs::canonicalize(file).ok()?;
+    Some((family.to_owned(), file))
 }
 
 #[test]
-fn what_is_not_a_diagram_is_refused_with_a_reason() {
-    let output = draw("not a diagram at all");
+fn a_page_s_diagrams_are_drawn_each_or_refused_alone() {
+    let drawn = draw(
+        &[
+            "flowchart LR\n  A[Read the file] --> B[Show it]\n",
+            "not a diagram at all",
+            "sequenceDiagram\n  A->>B: Hello\n",
+        ],
+        "sans-serif",
+        &[],
+    );
+    assert_eq!(drawn.len(), 3);
+    let svg = drawn[0]["svg"].as_str().unwrap();
+    assert!(svg.starts_with("<svg"), "{}", &svg[..svg.len().min(80)]);
+    // Without fonts, its words are SVG text, which resvg reads.
+    assert!(svg.contains("Read the file"), "labels are SVG text");
+    assert!(!svg.contains("<foreignObject"));
+    assert!(drawn[0]["width"].as_f64().unwrap() > drawn[0]["height"].as_f64().unwrap());
+    assert!(!drawn[1]["error"].as_str().unwrap().is_empty());
+    assert!(drawn[2]["svg"].is_string());
+}
+
+/// With a font, each word is measured in it and drawn as its outlines:
+/// a box holds its words whatever fonts draw the page.
+#[test]
+fn with_a_font_its_words_are_outlines() {
+    let Some((family, file)) = a_font() else {
+        eprintln!("skipped: no font named by fontconfig");
+        return;
+    };
+    let drawn = draw(
+        &["classDiagram\n  class Listing {\n    +String name\n  }\n"],
+        &family,
+        &[file],
+    );
+    let svg = drawn[0]["svg"].as_str().unwrap();
+    assert!(!svg.contains("<text"), "its words are outlines: {svg}");
+    assert!(svg.contains("<path"));
+}
+
+#[test]
+fn what_it_cannot_read_is_refused_with_a_reason() {
+    let output = run(b"not a batch");
     assert!(!output.status.success());
     assert!(output.stdout.is_empty());
     assert!(!output.stderr.is_empty());
-    let long = draw(&"%% a comment\n".repeat(10_000));
-    assert!(!long.status.success());
+    let long = "%% a comment\n".repeat(10_000);
+    let drawn = draw(&[&long], "sans-serif", &[]);
+    assert!(drawn[0]["error"].as_str().unwrap().contains("longer"));
 }

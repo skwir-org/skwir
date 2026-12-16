@@ -1211,6 +1211,42 @@ pub fn drawing_at(
     };
     render_svg(&tree, own, drawn)
 }
+/// A picture kept as its SVG (`Picture::Vector`) drawn `scale` times its
+/// size at 100 % (the screen's pixels to the page's, a zoom, a printer's
+/// resolution), within `limits::PICTURE_HELD` pixels, laid on its ground
+/// where it has one.
+pub fn vector(vector: &skwir_core::inspection::Vector, scale: f32) -> anyhow::Result<Image> {
+    let tree = svg_tree(&vector.svg)?;
+    let own = own_size(&tree);
+    let asked = |length: f32| (f64::from(length * scale.max(0.01))).ceil().max(1.);
+    let (width, height) = (asked(vector.width), asked(vector.height));
+    let most = f64::from(crate::picture::side_within(
+        width as u32,
+        height as u32,
+        limits::PICTURE_HELD,
+    ));
+    let fit = (most / width.max(height)).min(1.);
+    let drawn = (
+        ((width * fit).round() as u32).max(1),
+        ((height * fit).round() as u32).max(1),
+    );
+    let mut decoded = render_svg(&tree, own, drawn)?;
+    if let Some(ground) = vector.ground {
+        for pixel in decoded.rgba.as_chunks_mut::<4>().0 {
+            let alpha = u32::from(pixel[3]);
+            for (channel, under) in pixel[..3].iter_mut().zip(ground) {
+                *channel =
+                    ((u32::from(*channel) * alpha + u32::from(under) * (255 - alpha)) / 255) as u8;
+            }
+            pixel[3] = 255;
+        }
+    }
+    Ok(Image {
+        width: decoded.width,
+        height: decoded.height,
+        rgba: decoded.rgba.into(),
+    })
+}
 /// A drawing (`read_drawing`) fitted within `side` pixels on its longer
 /// side, however small: an icon, drawn at the size it is shown (`drawing`
 /// keeps a preview's least). At most `limits::PICTURE_SIDE`.

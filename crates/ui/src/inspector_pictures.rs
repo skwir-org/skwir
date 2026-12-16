@@ -1,5 +1,7 @@
 //! Pictures a document names for later (`Picture::Later`), decoded as they
-//! come into view.
+//! come into view, and those it keeps as what draws them
+//! (`Picture::Vector`, a diagram), drawn here at the screen's density as
+//! they come into view, with no provider asked.
 //!
 //! A book's chapter can name a hundred illustrations; decoding them all with
 //! the chapter would cost their pixels before a single one is seen. The
@@ -17,7 +19,7 @@
 use crate::{latest::Latest, preview::PreviewContent, shell::Shell};
 use gpui::{Context, RenderImage, Window};
 use skwir_core::{
-    inspection::{Block, Picture},
+    inspection::{Block, Picture, Vector},
     scheduler::Priority,
 };
 use std::{
@@ -50,19 +52,36 @@ pub(crate) struct Later {
     /// The blocks naming each key, in order: how far a picture is from the
     /// view is how far the nearest of them is.
     at: HashMap<Arc<str>, Vec<usize>>,
+    /// What draws each picture kept as an SVG, by its key (`vector_key`).
+    vectors: HashMap<Arc<str>, Vector>,
+}
+
+/// What a picture kept as an SVG is kept under once drawn: its SVG's.
+pub(crate) fn vector_key(vector: &Vector) -> String {
+    format!("skwir-vector-{:x}", vector.id)
 }
 
 impl Later {
     pub(crate) fn of(blocks: &[Block]) -> Later {
-        Later::named(
-            blocks
-                .iter()
-                .enumerate()
-                .filter_map(|(index, block)| match &block.picture {
-                    Some(Picture::Later { key, .. }) => Some((index, key.as_str())),
-                    _ => None,
-                }),
-        )
+        let mut vectors = HashMap::new();
+        let keys: Vec<(usize, std::borrow::Cow<'_, str>)> = blocks
+            .iter()
+            .enumerate()
+            .filter_map(|(index, block)| match &block.picture {
+                Some(Picture::Later { key, .. }) => Some((index, key.as_str().into())),
+                Some(Picture::Vector(vector)) => {
+                    let key = vector_key(vector);
+                    vectors
+                        .entry(Arc::from(key.as_str()))
+                        .or_insert_with(|| vector.clone());
+                    Some((index, key.into()))
+                }
+                _ => None,
+            })
+            .collect();
+        let mut later = Later::named(keys.iter().map(|(index, key)| (*index, key.as_ref())));
+        later.vectors = vectors;
+        later
     }
 
     /// From (block, key) in block order.
@@ -114,6 +133,9 @@ pub struct Pictures {
     /// how far each picture is from the view, for eviction.
     later: Arc<Later>,
     middle: usize,
+    /// The window's pixels to a pixel of the page, which a picture kept
+    /// as an SVG is drawn at.
+    scale: f32,
     /// The picture on its way, one at a time.
     asking: Option<String>,
     asked: Latest<Reply>,
@@ -232,6 +254,7 @@ impl Shell {
             .zip(seen.iter().max())
             .map_or(0, |(first, last)| usize::midpoint(*first, *last));
         let pictures = &mut self.preview.inspection.pictures;
+        pictures.scale = window.scale_factor();
         pictures.seen = seen;
         pictures.later = later;
         pictures.middle = middle;
@@ -274,6 +297,21 @@ impl Shell {
             return;
         };
         pictures.asking = Some(key.clone());
+        if let Some(vector) = pictures.later.vectors.get(key.as_str()).cloned() {
+            let scale = pictures.scale.max(1.);
+            pictures.asked.ask(
+                &self.app,
+                skwir_core::fs::reach::Reads::Nothing,
+                self.app.lifetime(),
+                Priority::Visible,
+                "preview-vector",
+                move |_| {
+                    let result = vector_drawn(&vector, scale).map_err(|error| format!("{error:#}"));
+                    Reply { key, result }
+                },
+            );
+            return;
+        }
         let previews = Arc::clone(&self.app.previews);
         pictures.asked.ask(
             &self.app,
@@ -322,6 +360,16 @@ impl Shell {
             cx.notify();
         }
     }
+}
+
+/// `vector` drawn at `scale` window pixels to one of the page, on its
+/// ground: the pixels its box covers on the screen.
+fn vector_drawn(vector: &Vector, scale: f32) -> anyhow::Result<Decoded> {
+    let image = skwir_platform::inspection::vector(vector, scale)?;
+    let bytes = image.bytes();
+    let picture =
+        crate::backdrop::Picture::of(&image).ok_or_else(|| anyhow::anyhow!("invalid picture"))?;
+    Ok(Decoded { picture, bytes })
 }
 
 #[cfg(test)]

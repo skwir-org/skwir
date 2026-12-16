@@ -1,31 +1,17 @@
 //! Mermaid diagrams in fenced code blocks (```` ```mermaid ````), drawn as
 //! the pictures they describe, when `skwir-mermaid-worker` is installed
-//! (`skwir_platform::diagram`). Its SVG is drawn like any drawing in a
-//! document (`inspection::image`), on white: Mermaid's default theme is
-//! dark text on nothing, which a dark panel would swallow.
-use skwir_core::{CancelToken, thumbs::Image};
-use skwir_platform::{diagram, inspection};
+//! (`skwir_platform::diagram`): a page's diagrams together, once it is
+//! read, each kept as its SVG and drawn at the scale it is shown at. On
+//! white: Mermaid's default theme is dark text on nothing, which a dark
+//! panel would swallow.
+use skwir_core::{CancelToken, inspection::Block};
+use skwir_platform::diagram;
 
-/// The diagram `source` describes, or `None` when it cannot be drawn (no
-/// helper, a kind merman does not know, a mistake): the block stays code.
-pub fn mermaid(source: &str, cancel: &CancelToken) -> Option<Image> {
-    let svg = diagram::mermaid(source, cancel)
-        .inspect_err(|error| tracing::debug!("mermaid diagram left as code: {error:#}"))
-        .ok()?;
-    let mut image = inspection::image(svg.as_bytes()).ok()?;
-    on_white(&mut image);
-    Some(image)
-}
+/// What a diagram is drawn on.
+const GROUND: [u8; 3] = [255, 255, 255];
 
-/// `image`'s pixels laid over white.
-fn on_white(image: &mut Image) {
-    let mut rgba = image.rgba.to_vec();
-    for pixel in rgba.as_chunks_mut::<4>().0 {
-        let alpha = u32::from(pixel[3]);
-        for channel in &mut pixel[..3] {
-            *channel = ((u32::from(*channel) * alpha + 255 * (255 - alpha)) / 255) as u8;
-        }
-        pixel[3] = 255;
-    }
-    image.rgba = rgba.into();
+/// Draw the diagrams of `blocks`; one that cannot be drawn (no helper, a
+/// kind merman does not know, a mistake) stays code.
+pub fn draw(blocks: &mut [Block], cancel: &CancelToken) {
+    diagram::draw(blocks, Some(GROUND), cancel);
 }
