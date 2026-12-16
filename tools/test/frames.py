@@ -1007,6 +1007,16 @@ def run_steps(w, f1, f2, far, kinds, quick):
     steps.append(act(w, "a search, nothing selected",
                      lambda: w.cmd("query.search", {"expr": "*.md", "root": str(f1)}))
                  .check({"rows": 4, "file": None}, streams=True, at_once=True))
+    # The search left for a folder it found is kept (ADR-166): Back draws
+    # it whole in the step's first frame, as it was left, nothing between,
+    # and its search in place takes no row out to put it back.
+    # Entered as a setup: from a search with nothing selected, the folder's
+    # preview is drawn loading a frame before it is ready (PLAN, What is
+    # left, 2026-12-16), a step of its own once fixed.
+    w.cmd("navigate", {"location": str(f2)})
+    w.settled()
+    steps.append(act(w, "back to the search kept", lambda: w.cmd("back"))
+                 .check({"rows": 4, "file": None}, at_once=True))
     go(files / "empty")
     steps.append(act(w, "leaving an empty folder",
                      lambda: w.cmd("navigate", {"location": str(files / "after")}))

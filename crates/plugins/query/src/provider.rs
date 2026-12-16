@@ -565,6 +565,13 @@ struct Results {
     /// read and keep that id. Read again as asked once told
     /// (`Results::followed`).
     moving: HashMap<EntryId, u64>,
+    /// Whether a run is under way: from its start until it says its answer
+    /// whole. A search shown again while one runs lets it go on (ADR-166).
+    walking: bool,
+    /// The results told since the run that searches again in place began
+    /// (`Shared::search_again`, ADR-166), by a walk or a recheck: those it
+    /// did not tell go once it is whole. `None` in any other run.
+    again: Option<skwir_core::hashing::Set<EntryId>>,
     /// A search by meaning's ranking (ADR-094, 5): each file ranked, by
     /// the path the walk would find it at, with its score, held as the run
     /// that asked the index begins to read (`Results::hold_ranking`), then
@@ -825,6 +832,9 @@ impl Results {
         let path: Arc<Path> = Arc::from(path);
         self.by_path.add(id, &path);
         self.by_id.insert(id, path);
+        if let Some(again) = &mut self.again {
+            again.insert(id);
+        }
         if filled || kept {
             self.filled.insert(id);
         }
@@ -1104,6 +1114,7 @@ impl Results {
     /// asked, their reads (the old walk's) ended: told again by the walk
     /// after, they are read again.
     fn clear(&mut self) -> Vec<EntryId> {
+        self.again = None;
         self.by_path.clear();
         self.filled.clear();
         // Asked again by the run after.
@@ -1247,6 +1258,25 @@ impl Results {
         }
         self.moving.remove(&id);
         self.told(id, floor)
+    }
+
+    /// The run that searched again in place is whole (ADR-166): what it
+    /// did not tell is no result any more, taken out. None in any other run.
+    #[must_use]
+    fn not_found_again(&mut self) -> Vec<EntryId> {
+        let Some(again) = self.again.take() else {
+            return Vec::new();
+        };
+        let gone: Vec<EntryId> = self
+            .by_id
+            .keys()
+            .filter(|id| !again.contains(*id))
+            .copied()
+            .collect();
+        for id in &gone {
+            self.remove(*id);
+        }
+        gone
     }
 
     /// A walk ended: what it did not find is no longer asked for. A search
@@ -1817,7 +1847,11 @@ impl Shared {
     /// Walk for `query`, and list again when its periods move on
     /// (`modified:today` at midnight).
     fn start(this: &Arc<Self>, location: &Location, query: Query) {
-        let cancel = this.walk.lock().clone();
+        let cancel = {
+            let walk = this.walk.lock();
+            this.results.lock().walking = true;
+            walk.clone()
+        };
         if let Some(when) = query.next_change() {
             Shared::roll_over_at(this, location, when, cancel.clone());
         }
@@ -1914,6 +1948,32 @@ impl Shared {
             if !old.is_empty() {
                 this.tx.send(ListingEvent::Removed(old));
             }
+        }
+        Shared::start(this, location, query);
+    }
+
+    /// Shown again after the pane kept it (ADR-166): searched again with
+    /// what it found standing, each result told again as found (an id
+    /// already listed replaced in place), and what the run does not find
+    /// taken out once it is whole, never the list emptied first. A run
+    /// still under way goes on, its answer to come. A search by meaning's
+    /// ranking stands as its index gave it: F5 asks again.
+    fn search_again(this: &Arc<Self>, location: &Location) {
+        let Ok(query) = lang::parse(&location.rest) else {
+            return;
+        };
+        if query.ranking().is_some() {
+            return;
+        }
+        {
+            let mut walk = this.walk.lock();
+            let mut results = this.results.lock();
+            if results.walking || this.lifetime.is_cancelled() {
+                return;
+            }
+            walk.cancel();
+            *walk = this.lifetime.child();
+            results.again = Some(skwir_core::hashing::Set::default());
         }
         Shared::start(this, location, query);
     }
@@ -2592,6 +2652,11 @@ impl Shared {
                 }
             }
             if complete {
+                let gone = results.not_found_again();
+                if !gone.is_empty() {
+                    self.tx.send(ListingEvent::Removed(gone));
+                }
+                results.walking = false;
                 let_go = results.walked();
                 self.tx.send(ListingEvent::Complete);
             }
@@ -4059,6 +4124,10 @@ impl OpenLocation for QueryLocation {
         Shared::rewalk(&self.shared, &self.location);
     }
 
+    fn shown_again(&self) {
+        Shared::search_again(&self.shared, &self.location);
+    }
+
     fn close(&self) {
         self.shared.walk.lock().cancel();
     }
@@ -4900,6 +4969,63 @@ mod tests {
                 return;
             }
         }
+    }
+
+    /// A search shown again (ADR-166) is searched again in place: what
+    /// it found stands meanwhile, what another program made since is
+    /// found, and what it took away goes, nothing else taken out.
+    #[test]
+    fn a_search_shown_again_is_found_again_in_place() {
+        let tmp = home_tempdir();
+        let root = tmp.path().join("root d'été");
+        std::fs::create_dir_all(root.join("sub ü")).unwrap();
+        let kept = root.join("sub ü").join("kept 'a'.txt");
+        let gone = root.join("gone é.txt");
+        std::fs::write(&kept, "x").unwrap();
+        std::fs::write(&gone, "x").unwrap();
+        let (open, _) = open_with(&root, "ext:txt", Arc::default());
+        let mut listing = skwir_core::location::Listing::default();
+        apply_until(&open, &mut listing, |e| matches!(e, ListingEvent::Complete));
+        let (kept_id, gone_id) = (result_at(&open, &kept), result_at(&open, &gone));
+
+        std::fs::remove_file(&gone).unwrap();
+        let new = root.join("sub ü").join("new  ü.txt");
+        std::fs::write(&new, "x").unwrap();
+        open.shown_again();
+        let mut removed = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let event = open.rx.recv_deadline(deadline).expect("the event comes");
+            if let ListingEvent::Removed(ids) = &event {
+                removed.extend(ids.iter().copied());
+            }
+            let done = matches!(event, ListingEvent::Complete);
+            listing.apply(event);
+            if done {
+                break;
+            }
+        }
+        assert_eq!(removed, vec![gone_id], "only what is gone is taken out");
+        assert!(listing.get(kept_id).is_some(), "what stands is kept");
+        assert!(
+            listing.get(result_at(&open, &new)).is_some(),
+            "what is new is found"
+        );
+        assert_eq!(listing.len(), 2);
+
+        // Shown again while its run goes on: the run goes on, alone.
+        open.shown_again();
+        open.shown_again();
+        apply_until(&open, &mut listing, |e| matches!(e, ListingEvent::Complete));
+        assert!(open.shared.ctx.scheduler.wait_idle(Duration::from_secs(10)));
+        let late: Vec<ListingEvent> = open.rx.try_iter().collect();
+        assert!(
+            !late
+                .iter()
+                .any(|e| matches!(e, ListingEvent::Complete | ListingEvent::Removed(_))),
+            "one run: {late:?}"
+        );
+        assert_eq!(listing.len(), 2);
     }
 
     /// A hydration held across a refresh tells nothing of what it read,

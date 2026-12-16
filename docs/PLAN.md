@@ -1757,6 +1757,25 @@ user's configuration chooses. Before, the first of them read every
 font. macOS, Windows, and a Linux without fontconfig's library read
 every font the first time one is asked, as before.
 
+## A search left is kept for Back (ADR-166, 2026-12-16)
+
+Back to a search walked it again, as slow as the search itself. A pane
+now keeps the nearest search on each side of its history, open with
+what it found, its walk going on; shown again (Back, Forward, the same
+search typed or picked again) it is drawn whole at once, then searched
+again in place: what another program made since is found, what it took
+away goes, nothing else moves. Let go of when its step leaves the
+history, the pane closes or sleeps, the query plugin is turned off, or
+after ten minutes unseen. Before it, the cost of many hits, which made
+the first walk slow too: a search of 100 000 hits takes about 40 % less
+(`deep1m.name_search_many_us`, new in `bench-check`, no budget yet),
+the grid's measure of their names a fifth of what it took. Not as
+decided: the footer says nothing while a search is searched again, and
+a search by meaning is not searched again in place. A kept search weighs
+what it held while shown, 157 MiB for 100 000 hits; what all panes keep
+is bound to 200 000 hits, the search left last always kept.
+Measured and checked: STATUS-LOG, 2026-12-16.
+
 ## What is left
 
 Gathered on 2026-10-20 from the notes of this plan and of
@@ -1766,6 +1785,15 @@ closes an item removes its line; work that leaves one adds it here.
 
 **Found by 0.9.4's rehearsals** (2026-12-15; STATUS-LOG, that night):
 
+- **A folder entered from a search with nothing selected flashes its
+  preview** (found 2026-12-16 by the `frames-check` step ADR-166 added):
+  the files change in one frame, the folder's preview is drawn
+  "loading" there and its inspection the next, instead of the two
+  together (ADR-163). Entering it is a setup in `frames.py` until fixed,
+  then a step of its own.
+- **A hit's weight**: about 1.5 KiB of PSS a search result (157 MiB for
+  100 000 hits, 14 MiB for 10 000), shown or kept for Back (ADR-166, 7
+  bounds what is kept to 200 000 hits in all). Being looked at.
 - **What Windows still refuses below a folder shown.** Windows refuses
   to rename, move or remove a folder while anything below it is open,
   whatever the handle shares. Skwir's own steps now let go first of what

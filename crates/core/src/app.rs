@@ -2353,15 +2353,21 @@ impl App {
             if !how.stands(p) {
                 return Ok(());
             }
+            // A search left shown again (ADR-166), else a location kept.
+            let kept = match p.take_search_left(&location) {
+                Some(kept) => Some((kept, true)),
+                None => p.take_kept(&location).map(|kept| (kept, false)),
+            };
             (
-                p.take_kept(&location),
+                kept,
                 p.sort.show_hidden,
                 p.sort_with(order).needs(),
                 p.is_folders(),
             )
         };
+        let again = kept.as_ref().is_some_and(|(_, again)| *again);
         let (open, listing) = match kept {
-            Some(kept) => kept,
+            Some((kept, _)) => kept,
             None => (
                 self.open_waking_with(
                     &location,
@@ -2383,6 +2389,7 @@ impl App {
         }
         // What filtered the step left, for Back to show it with (ADR-109).
         p.leave_step();
+        let shown_again = again.then(|| Arc::clone(&open));
         if how.waking {
             p.reopen(open, listing, lensed);
         } else {
@@ -2396,6 +2403,10 @@ impl App {
         p.set_listed_hidden(follows_hidden.then_some(hidden_shown));
         then(p, &location);
         drop(ws);
+        // Found again in place, with no lock held: shown as it stands.
+        if let Some(open) = shown_again {
+            open.shown_again();
+        }
         self.roll_filters_over();
         self.wake();
         Ok(())
@@ -2415,13 +2426,25 @@ impl App {
     /// folders above). The location just left stays if wanted. Opening only
     /// enqueues, like `open_location`.
     pub fn keep_locations(&self, pane: PaneId, wanted: &[Location]) {
-        let missing = {
-            let mut ws = self.workspace.write();
-            let Some(p) = ws.pane_mut(pane) else { return };
+        let history = {
+            let ws = self.workspace.read();
+            let Some(p) = ws.pane(pane) else { return };
             if wanted.is_empty() && !p.keeps_any() {
                 return;
             }
-            p.keep_only(wanted)
+            (p.history.clone(), p.history_pos)
+        };
+        let searches = self.searches_to_keep(&history.0, history.1);
+        let missing = {
+            let mut ws = self.workspace.write();
+            let Some(p) = ws.pane_mut(pane) else { return };
+            // Stepped since: what it keeps is asked again at the next sync.
+            if (&p.history, p.history_pos) != (&history.0, history.1) {
+                return;
+            }
+            let missing = p.keep_only(wanted, &searches);
+            ws.bound_searches_left();
+            missing
         };
         for location in missing {
             match self.open_for(pane, &location) {
@@ -2437,6 +2460,24 @@ impl App {
                 Err(error) => tracing::warn!(%location, "cannot keep: {error:#}"),
             }
         }
+    }
+
+    /// The searches a pane at step `pos` of `history` keeps when it leaves
+    /// them (ADR-166): the nearest step on each side that is a search,
+    /// asked of their providers with no lock held.
+    fn searches_to_keep(&self, history: &[Location], pos: usize) -> Vec<Location> {
+        let before = history
+            .get(..pos)
+            .into_iter()
+            .flatten()
+            .rev()
+            .find(|step| self.is_search(step));
+        let after = history
+            .get(pos + 1..)
+            .into_iter()
+            .flatten()
+            .find(|step| self.is_search(step));
+        before.into_iter().chain(after).cloned().collect()
     }
 
     /// Apply pending listing events on every pane. Returns the number applied.

@@ -32280,3 +32280,56 @@ pane was told where it went. Two faults, both fixed:
   among them); a Mac's, 4,829 (the link's new test and `notes_stores`
   among them). A Mac's two jobs, which no runner took in 15 minutes
   (GitHub's capacity), were run again alone.
+
+## 2026-12-16: many hits made quicker, and a search left kept for Back (ADR-166)
+
+A report: Back to a search was as slow as the search. It was walked
+again: the pane let go of the search it left. Profiled first (`perf`,
+the release build, `bench-data/deep1m`, 100 000 hits for `f00`): no cliff
+past 70 000 hits as ADR-166 first said (the load), but three costs a
+hit, each fixed:
+
+- **The search's publishing under its locks.** `fs::Newest` kept its
+  tickets in an ordered set of keys (paths compared component by
+  component); it keeps a set of keys a ticket now. The search's results
+  under a folder were found through a `BTreeMap` of paths; they are now
+  an ordered index of their components' bytes (`provider::ByPath`),
+  beside foldhash maps by path and id. `entry::interned` asks a cache of
+  its thread's before the lock every walker thread took.
+- **The grid's measure** counted every name's lines again at each batch
+  (quadratic while a search streams): a name's count is kept by its id.
+- **A metric**: `deep1m.name_search_many_us`, a search of 100 000 hits
+  (no budget yet, as `name_search_us` has none).
+
+Measured back to back, release builds before (a41b89d1, a worktree)
+and after, the machine loaded (16 to 21): `name_search_many_us` 688
+and 699 ms before, 392 and 414 ms after; `name_search_us` (10 000 hits)
+205 to 243 ms before, 202 to 207 after. In the window (Xvfb, lavapipe,
+load 22 to 38), 100 000 hits shown whole: list 2.8 s before, 1.96 s
+after; grid 2.35 s before, 1.80 s after, its measure 683 ms in all
+before (85 ms at most a call), 142 ms after (16 ms).
+
+Then ADR-166 built: the nearest search each side of a pane's history is
+kept, its walk going on; shown again (Back, Forward, opened again) it is
+drawn as it stands and searched again in place (`OpenLocation::
+shown_again`, the query plugin's `Shared::search_again`); let go of with
+its step, the pane, its tab asleep, the plugin off, or ten minutes
+unseen. Not as decided: no footer while it searches again; a search by
+meaning not searched again (ADR-166, Built).
+
+- **Its weight** (ADR-166, 5): a kept search of 100 000 hits 157 MiB of
+  PSS, of 10 000, 14 MiB: what it held while shown. Bound, by the user's
+  choice, to 200 000 hits across every pane, the search left last kept
+  whatever its size (ADR-166, 7), tested in core.
+- **Checked:** `just lint`; the tests of core, the query plugin, the UI
+  and the bench (2,677), and `skwir`'s new `search_kept` (3: shown at
+  once then found again, the nearest each side kept and let go of with
+  the plugin, a search opened again is the one kept); the query plugin's
+  `a_search_shown_again_is_found_again_in_place`; `just frames-check`,
+  whose new step (Back to the search kept) draws it in one frame, two
+  with slow workers. That step's setup, a folder entered from the search
+  with nothing selected, flashed the folder's preview (one frame
+  loading), in code this change does not touch (not tried on the build
+  before): PLAN, What is left.
+- **Not run:** `release-check` (Wine, the cross builds, `bench-check`'s
+  budgets, `idle-pss`).

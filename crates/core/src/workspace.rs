@@ -707,6 +707,25 @@ impl Drop for Kept {
     }
 }
 
+/// How long a search the pane left is kept unseen (ADR-166, the user's
+/// choice): let go of at the first sync after.
+pub const SEARCH_KEPT: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// How many results the searches left may hold in all, every pane's
+/// (ADR-166, 7): past it, the one left longest ago is let go of first,
+/// but the one left last is kept whatever its size.
+pub const SEARCHES_KEPT_HITS: usize = 200_000;
+
+/// A search the pane left, kept open with what it found while Back,
+/// Forward or its words typed again may show it (ADR-166): its walk goes
+/// on to its end, and shown again it is drawn as it stands, then found
+/// again in place (`OpenLocation::shown_again`).
+struct SearchLeft {
+    kept: Kept,
+    /// When the pane left it.
+    since: std::time::Instant,
+}
+
 /// A folder, or a place (a tag's), opened in place under the one shown
 /// (ADR-025): where it leads, the entry it opens at, and the one opened
 /// whose listing has that entry (`None`: the shown listing's).
@@ -1169,6 +1188,9 @@ pub struct Pane {
     pub history: Vec<Location>,
     /// Index into `history` of the current location.
     pub history_pos: usize,
+    /// The searches left that Back and Forward may show again, at most the
+    /// nearest each side of the step shown (ADR-166, `keep_only`).
+    searches_left: Vec<SearchLeft>,
     /// By step of `history`, what the pane had there when it left it: the
     /// entry the cursor was on, which Back and Forward select again
     /// (`go_to`), and what filtered it, which they show it with (ADR-109).
@@ -2368,6 +2390,7 @@ impl Pane {
             keys_for: None,
             history: Vec::new(),
             history_pos: 0,
+            searches_left: Vec::new(),
             left_at: Vec::new(),
             reveal: None,
             reveal_looked: None,
@@ -3692,6 +3715,7 @@ impl Pane {
         self.found.reset();
         // Each closes as it drops.
         self.kept.clear();
+        self.searches_left.clear();
         self.opened_moved();
         self.left = None;
         self.drawn_left = None;
@@ -3797,7 +3821,11 @@ impl Pane {
     /// one just left stays if it is wanted, the others go. Returns the
     /// wanted ones that are not open yet, for the caller to open.
     /// The folders opened in place are always wanted.
-    pub(crate) fn keep_only(&mut self, wanted: &[Location]) -> Vec<Location> {
+    pub(crate) fn keep_only(
+        &mut self,
+        wanted: &[Location],
+        searches: &[Location],
+    ) -> Vec<Location> {
         let wanted: Vec<Location> = wanted
             .iter()
             .cloned()
@@ -3805,9 +3833,17 @@ impl Pane {
             .collect();
         // Asked of each folder kept: a set, however many are opened in place.
         let wanted_set: crate::hashing::Set<&Location> = wanted.iter().collect();
+        self.keep_searches(searches);
         let before = self.kept.len();
         match self.left.take() {
             Some(left) if wanted_set.contains(&left.location) => self.kept.push(left),
+            // A search left that Back or Forward reaches (ADR-166).
+            Some(left) if searches.contains(&left.location) => {
+                self.searches_left.push(SearchLeft {
+                    kept: left,
+                    since: std::time::Instant::now(),
+                });
+            }
             // While the window gets the folder gone to ready (ADR-120,
             // ADR-163: filled, the preview with it), the view may draw the
             // files of the one left (`Pane::drawn_entry`): its listing
@@ -3905,6 +3941,64 @@ impl Pane {
         self.retain_shown();
     }
 
+    /// Keep of the searches left those `searches` names (the nearest each
+    /// side of the step shown, `App::searches_to_keep`), each while it was
+    /// not unseen longer than [`SEARCH_KEPT`]: the others close as they
+    /// drop, but one the window still draws, kept for it (`let_go_of`).
+    fn keep_searches(&mut self, searches: &[Location]) {
+        if self.searches_left.is_empty() {
+            return;
+        }
+        let (kept, gone): (Vec<SearchLeft>, Vec<SearchLeft>) =
+            std::mem::take(&mut self.searches_left)
+                .into_iter()
+                .partition(|s| {
+                    searches.contains(&s.kept.location) && s.since.elapsed() < SEARCH_KEPT
+                });
+        self.searches_left = kept;
+        for search in gone {
+            self.let_go_of(search.kept);
+        }
+    }
+
+    /// The search left at `location`, taken out to be shown again
+    /// (ADR-166), as `take_kept` takes a kept location: what it was told
+    /// since it was last pumped seen, one that failed closed and not shown.
+    pub(crate) fn take_search_left(
+        &mut self,
+        location: &Location,
+    ) -> Option<(Arc<dyn OpenLocation>, Listing)> {
+        let i = self
+            .searches_left
+            .iter()
+            .position(|s| &s.kept.location == location)?;
+        let (open, mut listing) = self.searches_left.remove(i).kept.into_shown();
+        listing.drain(open.events(), PUMP_BUDGET);
+        if listing.failure().is_some() {
+            open.close();
+            return None;
+        }
+        Some((open, listing))
+    }
+
+    /// Let go of the search left at `location`, kept for the window where
+    /// it draws it (`let_go_of`).
+    fn let_go_of_search(&mut self, location: &Location) {
+        if let Some(i) = self
+            .searches_left
+            .iter()
+            .position(|s| &s.kept.location == location)
+        {
+            let search = self.searches_left.remove(i);
+            self.let_go_of(search.kept);
+        }
+    }
+
+    /// The searches the pane keeps left (ADR-166): what the tests look at.
+    pub fn searches_left(&self) -> impl Iterator<Item = &Location> {
+        self.searches_left.iter().map(|s| &s.kept.location)
+    }
+
     pub(crate) fn add_kept(
         &mut self,
         open: Arc<dyn OpenLocation>,
@@ -3950,6 +4044,7 @@ impl Pane {
         self.left
             .iter()
             .chain(&self.kept)
+            .chain(self.searches_left.iter().map(|s| &s.kept))
             .map(|kept| &kept.listing)
             .find(|listing| listing.id() == drawn)
     }
@@ -4003,6 +4098,7 @@ impl Pane {
     /// Whether anything is kept or waiting to be: `keep_only` has work.
     pub fn keeps_any(&self) -> bool {
         !self.kept.is_empty()
+            || !self.searches_left.is_empty()
             || self.left.is_some()
             || self.drawn_left.is_some()
             || !self.expanded.is_empty()
@@ -4323,6 +4419,15 @@ impl Pane {
                 members |= before != (kept.listing.names_version(), kept.listing.shown_version());
             }
             moves.extend(kept.follow_moved());
+        }
+        // The searches left take what their walks send, so that one shown
+        // again is as found (ADR-166).
+        for search in &mut self.searches_left {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            search.kept.pump(left);
         }
         if opened > 0 {
             self.tree_version += 1;
@@ -5319,6 +5424,7 @@ impl Pane {
         }
         self.drawn_left = None;
         self.kept.retain(|k| !gone(&k.location));
+        self.searches_left.retain(|s| !gone(&s.kept.location));
         self.opened_moved();
     }
 
@@ -7571,6 +7677,39 @@ impl Workspace {
         &self.panes
     }
 
+    /// Hold the searches every pane keeps left to [`SEARCHES_KEPT_HITS`]
+    /// results in all (ADR-166, 7): newest left first, each kept while the
+    /// total stays within, the newest whatever its size; the others let
+    /// go of. A few searches a pane: sorted whole.
+    pub(crate) fn bound_searches_left(&mut self) {
+        self.bound_searches_left_to(SEARCHES_KEPT_HITS);
+    }
+
+    fn bound_searches_left_to(&mut self, bound: usize) {
+        let mut left: Vec<(std::time::Instant, usize, usize, Location)> = self
+            .panes
+            .iter()
+            .enumerate()
+            .flat_map(|(i, p)| {
+                p.searches_left
+                    .iter()
+                    .map(move |s| (s.since, i, s.kept.listing.len(), s.kept.location.clone()))
+            })
+            .collect();
+        if left.len() < 2 {
+            return;
+        }
+        left.sort_by_key(|l| std::cmp::Reverse(l.0));
+        let mut total = 0usize;
+        for (n, (_, pane, hits, location)) in left.into_iter().enumerate() {
+            total = total.saturating_add(hits);
+            if n > 0 && total > bound {
+                total -= hits;
+                self.panes[pane].let_go_of_search(&location);
+            }
+        }
+    }
+
     /// Each pane, to change: one by one, never the list, whose order the
     /// index of panes keeps (`at`).
     pub fn panes_mut(&mut self) -> impl Iterator<Item = &mut Pane> {
@@ -8370,6 +8509,84 @@ mod tests {
         fn close(&self) {}
     }
 
+    /// The searches every pane keeps left hold so many results in all
+    /// (ADR-166, 7): the one left longest ago goes first, the one left
+    /// last stays whatever its size, a smaller older one that fits stays.
+    #[test]
+    fn the_searches_left_are_bound_across_panes_newest_kept() {
+        let search = |name: &str, hits: u64, ago: u64| {
+            let (_tx, events) = crossbeam_channel::unbounded();
+            let location = Location::new("query", name);
+            let mut listing = Listing::default();
+            listing.apply(crate::location::ListingEvent::Added(
+                (0..hits)
+                    .map(|i| {
+                        let id = EntryId {
+                            file: crate::FileId::new(1, i),
+                            at: i,
+                        };
+                        Entry::new(id, format!("e{i}"), crate::entry::EntryKind::File)
+                    })
+                    .collect(),
+            ));
+            listing.apply(crate::location::ListingEvent::Complete);
+            SearchLeft {
+                kept: Kept::new(
+                    Arc::new(Searched {
+                        location,
+                        events,
+                        paths: crate::hashing::Map::default(),
+                    }),
+                    listing,
+                    None,
+                ),
+                since: std::time::Instant::now()
+                    .checked_sub(std::time::Duration::from_secs(ago))
+                    .expect("a monotonic clock older than a minute"),
+            }
+        };
+        let mut ws = Workspace::default();
+        let (a, b) = (ws.add_pane(), ws.add_pane());
+        // Newest first: huge (alone past the bound), big, small, oldest.
+        ws.pane_mut(a).unwrap().searches_left =
+            vec![search("huge", 30, 1), search("small 'é'", 3, 30)];
+        ws.pane_mut(b).unwrap().searches_left = vec![search("big", 8, 20), search("oldest", 2, 40)];
+        ws.bound_searches_left_to(10);
+        let kept = |p: PaneId| -> Vec<String> {
+            ws.pane(p)
+                .unwrap()
+                .searches_left()
+                .map(|l| l.rest.clone())
+                .collect()
+        };
+        assert_eq!(
+            kept(a),
+            ["huge"],
+            "the newest whatever its size; small past the bound"
+        );
+        assert_eq!(kept(b), Vec::<String>::new(), "past the bound");
+
+        let mut ws = Workspace::default();
+        let p = ws.add_pane();
+        ws.pane_mut(p).unwrap().searches_left = vec![
+            search("old big", 8, 30),
+            search("new", 3, 1),
+            search("older small", 5, 40),
+        ];
+        ws.bound_searches_left_to(10);
+        let kept: Vec<String> = ws
+            .pane(p)
+            .unwrap()
+            .searches_left()
+            .map(|l| l.rest.clone())
+            .collect();
+        assert_eq!(
+            kept,
+            ["new", "older small"],
+            "the older big one goes, the smaller fits"
+        );
+    }
+
     /// Each entry of a selection of a whole listing is found at its path by
     /// its name and file, half of them under one name as a search lists
     /// `README.md` from every folder: never by a walk of the listing for
@@ -9098,7 +9315,7 @@ mod tests {
         assert_ne!(p.tree_version(), tree, "what it shows changed");
         assert_eq!(p.tree_members_version(), members, "not which entries");
         assert!(p.entry(file(5).id).is_some());
-        assert!(p.keep_only(&[]).is_empty());
+        assert!(p.keep_only(&[], &[]).is_empty());
         assert!(p.entry(file(6).id).is_some());
         assert_eq!(built(), before + 1, "neither made it again");
 

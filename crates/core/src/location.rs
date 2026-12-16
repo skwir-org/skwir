@@ -640,6 +640,13 @@ pub trait OpenLocation: Send + Sync {
     /// Re-list from scratch (emits `Removed` for gone entries, `Added` for new).
     fn refresh(&self);
 
+    /// Shown again after the pane kept it while it showed another (a
+    /// search left, ADR-166): what it lists stands, and what no watch told
+    /// meanwhile may be looked for, its rows changed in place (`Added` for
+    /// new or changed, `Removed` for gone), never emptied first. Nothing
+    /// by default: a watched location is current already.
+    fn shown_again(&self) {}
+
     /// The volume or server holding what it lists was let go of
     /// (`App::volumes_changed`, ADR-149): it lets go of what it holds
     /// open there (a folder's descriptor, which would keep a filesystem
