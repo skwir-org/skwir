@@ -32440,4 +32440,13 @@ check clean, the five languages whole (drafts). New tests: the three
 places in a sort by name and by date, both directions, folders first
 on and off; an order recorded whole and one recorded before; a folder
 remembering keeps its arrangement while another follows the settings.
-Not yet run: `check-cross`, the window checks.
+`just check-cross` clean. In a window on Xvfb (the debug build, list
+and grid): hidden entries first, then last, within folders and within
+files; their pictures dimmed, names whole; a cut file and a cut hidden
+file faded whole, the latter once, not twice; a selected hidden file
+drawn exactly as a selected visible one (same pixels); the View menu's
+rows in the agreed order, the fly-out writing `core.hidden_place`;
+in a folder remembering its order, the fly-out changing its record
+(`hidden_place = "among"`) and leaving the settings at "last"; Marked
+putting the eye on every hidden entry, none dimmed. Not run: the
+Mac's and Windows' windows (compiled only), `just test` whole.
