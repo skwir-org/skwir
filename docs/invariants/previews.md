@@ -168,6 +168,11 @@ is binding, like `AGENTS.md`.
   A diagram's member is drawn alone (`diagram::standalone`), in the
   view's colors, numbered by its place among the page's diagram sources
   (`diagram::target`), which `draw` and a page read again count alike.
+  Its ground covers its view box, wherever that starts. Colors changed
+  while it is open draw it again, and the page kept is read again once
+  given back (`Parked::diagrams`). A diagram's menu works on what the
+  page holds (`Picture::Vector`): copied and saved from its SVG, saved by
+  a plan, never written in place by the UI.
 - **A member is found as it was shown.** `extract`'s `view` is the
   member's: it bounds what is written out. Where the member is listed
   (an archive's listing kept by its bounds, `archive::member`; a

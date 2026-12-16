@@ -1591,7 +1591,7 @@ pub struct PreviewState {
     pub picture_source: Option<String>,
     /// How the request on its way asked to look at the file
     /// (`preview_request`): what the content it brings answers.
-    asked: skwir_core::inspection::InspectRequest,
+    pub(crate) asked: skwir_core::inspection::InspectRequest,
     /// How the panel's content was asked to be looked at: `asked` as it
     /// was when the content came (`replace_preview_content`). The bars
     /// light by it (Full preview), never by a request still on its way,
@@ -3373,6 +3373,119 @@ impl Shell {
         }
     }
 
+    /// A document's diagram copied as a picture, a PNG at twice its size
+    /// on the ground it is shown on (ADR-167): made on a worker.
+    pub(crate) fn copy_diagram(
+        &mut self,
+        vector: skwir_core::inspection::Vector,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.off_thread(
+            skwir_core::fs::reach::Reads::Nothing,
+            "diagram-copy",
+            move || skwir_platform::diagram::as_png(&vector, 2.),
+            |this, png, _, cx| match png {
+                Ok(png) => {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_image(&gpui::Image::from_bytes(
+                        gpui::ImageFormat::Png,
+                        png,
+                    )));
+                    this.set_status(
+                        words!(
+                            preview_copied_diagram = "Copied the diagram as a picture",
+                            note = "Said as a document's diagram was copied to the clipboard as a picture."
+                        ),
+                        false,
+                        cx,
+                    );
+                }
+                Err(error) => this.set_status(skwir_core::words::Words::of_error(error), true, cx),
+            },
+            window,
+            cx,
+        );
+    }
+
+    /// A document's diagram saved beside it, as a PNG or an SVG named after
+    /// its place among the page's diagrams (ADR-167): written into the
+    /// cache on a worker, then copied into the document's folder by a plan,
+    /// undone as any copy is.
+    pub(crate) fn save_diagram(
+        &mut self,
+        vector: skwir_core::inspection::Vector,
+        number: usize,
+        svg: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(folder) = self
+            .preview
+            .about()
+            .and_then(|(entry, _)| entry.path.parent().map(Path::to_path_buf))
+        else {
+            return;
+        };
+        let name = format!(
+            "{}.{}",
+            words!(
+                preview_diagram_name = "Diagram { $number }",
+                number = number,
+                note = "The name a document's Mermaid diagram is saved under beside the document, before its extension. number: its place among the page's diagrams, from 1."
+            )
+            .say_plain(),
+            if svg { "svg" } else { "png" }
+        );
+        let kept = self
+            .app
+            .cache
+            .namespace("diagrams")
+            .folder(&format!("{:016x}", vector.id));
+        self.off_thread(
+            skwir_core::fs::reach::Reads::path(&folder),
+            "diagram-save",
+            move || -> anyhow::Result<skwir_core::op::Plan> {
+                let bytes = if svg {
+                    skwir_platform::diagram::as_svg(&vector)?
+                } else {
+                    skwir_platform::diagram::as_png(&vector, 2.)?
+                };
+                std::fs::create_dir_all(&kept)?;
+                let written = kept.join(&name);
+                std::fs::write(&written, bytes)?;
+                let name = std::ffi::OsString::from(name);
+                let free = if folder.join(&name).symlink_metadata().is_ok() {
+                    skwir_core::op::clash::copy_name(&name, false, |name| {
+                        folder.join(name).symlink_metadata().is_ok()
+                    })
+                } else {
+                    name
+                };
+                let entry = skwir_core::op::EntryRef::from_path(&written)
+                    .ok_or_else(|| anyhow::anyhow!("{} cannot be read", written.display()))?;
+                let copy = skwir_core::op::Copy {
+                    entry,
+                    dest_dir: folder,
+                    new_name: Some(free),
+                    preserve_attributes: false,
+                };
+                Ok(skwir_core::op::Plan::with_steps(
+                    words!(
+                        preview_save_diagram = "Save the diagram",
+                        note = "The title of the step saving a document's diagram as a picture beside it (Undo's, the activity's)."
+                    ),
+                    vec![Box::new(copy)],
+                ))
+            },
+            |this, plan, window, cx| match plan {
+                Ok(plan) => this.apply_user_plan(plan, window, cx),
+                Err(error) => this.set_status(skwir_core::words::Words::of_error(error), true, cx),
+            },
+            window,
+            cx,
+        );
+    }
+
     /// `ui.preview_select_all`: select all the text shown.
     pub fn preview_select_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.preview_inspects() {
@@ -4874,6 +4987,27 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         if self.preview.media.session.is_some() {
+            return;
+        }
+        // A document's picture looked at alone, its colors changed: drawn
+        // again from the page kept (ADR-167), which is read again once
+        // given back (`restore_container`).
+        if before
+            .as_ref()
+            .is_some_and(|before| before.diagrams != now.diagrams)
+            && self.preview.set_aside()
+            && self.preview.descend.is_none()
+            && let Some(target) = self
+                .preview
+                .nested
+                .last()
+                .map(|shown| shown.target().to_owned())
+        {
+            self.inspect_command(
+                &serde_json::json!({"action": "sibling", "target": target, "again": true}),
+                window,
+                cx,
+            );
             return;
         }
         let content = before.is_some_and(|before| before.rewritten(now));
@@ -7584,12 +7718,23 @@ impl Shell {
         }
         self.replace_preview_content(None, window, cx);
         self.preview.autoplay = None;
-        let crate::members::Parked { display, state, .. } = parked;
+        let crate::members::Parked {
+            display,
+            state,
+            diagrams,
+            ..
+        } = parked;
         self.preview.inspection = state;
         self.preview.content = Some(PreviewContent::Inspection(display));
         self.preview.phase = PreviewPhase::Idle;
         if keyboard && let Some(focus) = &self.preview.inspection.focus {
             window.focus(focus, cx);
+        }
+        // Its diagrams' colors changed while it was kept (ADR-167): read
+        // again, its place kept, as a change of them reads a page shown.
+        if diagrams != cx.global::<crate::theme::Theme>().diagrams {
+            self.preview.refresh = true;
+            self.preview.phase = PreviewPhase::Queued;
         }
         cx.notify();
     }
@@ -7607,6 +7752,7 @@ impl Shell {
             depth,
             focus,
             aside,
+            diagrams,
         } = self.preview.take_parked()?;
         let member = self
             .preview
@@ -7624,6 +7770,7 @@ impl Shell {
                 depth,
                 focus,
                 aside,
+                diagrams,
             });
         } else {
             tracing::error!("a container's view was replaced while acted on");

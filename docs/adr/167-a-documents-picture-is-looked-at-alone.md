@@ -1,7 +1,8 @@
 # ADR-167: A document's picture is looked at alone
 
 Status: accepted 2026-12-16; built 2026-12-16 for Markdown, HTML and
-notebooks, on Linux, checked on Xvfb.
+notebooks, on Linux, checked on Xvfb; amended the same day (5 to 7: a
+diagram's menu, why one is not drawn, colors changed while one is open).
 
 ## Context
 
@@ -44,6 +45,20 @@ notebooks, on Linux, checked on Xvfb.
    (`diagram::target`, from 0; "Diagram 3" from 1), a picture by its
    key: what a page read again finds whatever the page's bounds
    (`Bounds::WHOLE`, as members are found).
+
+5. **A diagram has a menu** (right-click): Open Alone; Copy Picture,
+   a PNG at twice its size on its ground (gpui's 0109 offers an image on
+   Linux's clipboards); Copy Source; Save as PNG or SVG, written into the
+   cache, then copied beside the document by a plan of one step, under
+   "Diagram N" or a free name, undone as any copy; Show Source and Show
+   Diagram, the drawing and its code swapped in place for as long as
+   the file is shown.
+6. **A diagram not drawn says why**, under its code, on one line: the
+   first line its helper wrote of it (`Block::not_drawn`).
+7. **Colors changed while a picture is looked at alone** draw it again
+   from the page kept (`sibling`, asked again); the page, kept in the
+   colors it was read in (`Parked::diagrams`), is read again as it is
+   given back.
 
 ## Consequences
 

@@ -3956,3 +3956,15 @@ settings_hidden_look_description_more = Esmaecidos desenha o ícone ou a miniatu
 
 # draft
 settings_hidden_look_plain = Como os outros ficheiros
+
+# draft
+inspector_picture_save_png = Guardar como PNG
+
+# draft
+inspector_picture_save_svg = Guardar como SVG
+
+# draft
+preview_save_diagram = Guardar o diagrama
+
+# draft
+inspector_picture_open = Abrir isoladamente

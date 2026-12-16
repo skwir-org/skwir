@@ -183,6 +183,7 @@ How the cells were read:
 | Audio and video | built | compiled only | built | `media-worker`; ADR-076 | Windows: package check plays under Wine; Mac: bundle never run |
 | Text, code, Markdown, tables, books, email, comics, fonts, math, hex | built | built | built | preview plugins, `tree-sitter-worker`, `math-worker` | portable |
 | Mermaid diagrams | built | not yet | not yet | `mermaid-worker` | pure Rust, but in neither package; once carried there, its words need the system's fonts as fallbacks, which only fontconfig names today (`diagram::Faces::of`) |
+| A diagram copied as a picture | built | compiled only | compiled only | gpui's clipboard | Linux through gpui's 0109 (Wayland's offer compiled only, X11 checked); macOS's pasteboard and Windows' clipboard write an image in gpui as it is; the diagrams themselves wait for the helper there |
 | 3D models turned in the window | built | compiled only | compiled only | gpui patch 0033; ADR-067 | Windows: its Direct3D pass ran under Wine outside gpui's renderer |
 | Git state | built | built | built | `git-worker`, `plugins/git` | |
 | Maps and geotags | built | built | built | `plugins/geo`, `map-tiles` | portable |

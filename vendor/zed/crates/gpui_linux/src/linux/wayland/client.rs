@@ -1785,8 +1785,15 @@ impl WaylandConnection {
             };
             let data_source = data_device_manager
                 .create_data_source(&state.globals.qh, DataSourceKind::Clipboard);
-            for mime_type in TEXT_MIME_TYPES {
-                data_source.offer(mime_type.to_string());
+            // SKWIR: an image alone is offered as the image it is, for the
+            // clients that paste a picture; anything else as its text.
+            match state.clipboard.image_mime() {
+                Some(mime_type) => data_source.offer(mime_type.to_string()),
+                None => {
+                    for mime_type in TEXT_MIME_TYPES {
+                        data_source.offer(mime_type.to_string());
+                    }
+                }
             }
             data_source.offer(state.clipboard.self_mime());
             data_device.set_selection(Some(&data_source), serial.as_raw());

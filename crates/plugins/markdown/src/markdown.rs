@@ -604,14 +604,16 @@ impl Document {
         }
     }
 
-    /// The page read, its formulas typeset and its diagrams drawn, colored
-    /// as `look` says (none, left as their sources), those it keeps alone: a diagram is a code block naming Mermaid, drawn
-    /// with the page, or left as the code it is written in.
+    /// The page read, those blocks it keeps; shown (`look`), its formulas
+    /// typeset and its diagrams drawn, colored as `look` says. A diagram is
+    /// a code block naming Mermaid, drawn with the page, or left as the
+    /// code it is written in. Without a look, the page is its sources: what
+    /// finds a diagram by its place (`diagrams`) typesets nothing.
     pub fn finish(self, look: Option<&DiagramLook>, cancel: &CancelToken) -> rich_preview::Page {
         let truncated = self.truncated || self.blocks.len() > self.bounds.blocks();
         let mut blocks = cut(self.blocks, self.bounds);
-        self.formulas.typeset(&mut blocks, cancel);
         if let Some(look) = look {
+            self.formulas.typeset(&mut blocks, cancel);
             crate::diagram::draw(&mut blocks, look, cancel);
         }
         rich_preview::Page {
@@ -1310,6 +1312,10 @@ mod tests {
         assert!(blocks[1].code);
         assert_eq!(blocks[1].language.as_deref(), Some("mermaid"));
         assert_eq!(blocks[1].text, "not a diagram at all");
+        // Why, on one line, as the helper said it.
+        let why = blocks[1].not_drawn.as_deref().expect("a reason");
+        assert!(!why.is_empty() && !why.contains('\n'), "{why:?}");
+        assert!(blocks[0].not_drawn.is_none());
     }
 
     /// A diagram looked at alone (ADR-167) is the one its page numbered,
@@ -1354,10 +1360,15 @@ mod tests {
         assert_eq!(member.name, "Diagram 3.svg");
         let svg = std::fs::read_to_string(&member.path).unwrap();
         assert!(svg.starts_with("<svg"), "{}", &svg[..svg.len().min(80)]);
-        assert!(svg.contains(r##"fill="#ffffff""##), "on Mermaid's white");
+        let root = svg.find('>').unwrap() + 1;
+        assert!(
+            svg[root..].starts_with("<rect x=") && svg[root..].contains(r##"fill="#ffffff"/>"##),
+            "on Mermaid's white, where its view box is"
+        );
         // In a dark window the page is the ground, as the viewer's is.
         let svg = std::fs::read_to_string(alone(true).path).unwrap();
-        assert!(!svg.contains(r#"<rect width="100%""#));
+        let root = svg.find('>').unwrap() + 1;
+        assert!(!svg[root..].starts_with("<rect"), "no ground of its own");
         let drawn = skwir_platform::inspection::image(svg.as_bytes()).unwrap();
         assert!(drawn.height > drawn.width, "the third, top to bottom");
     }

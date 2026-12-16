@@ -302,6 +302,14 @@ impl Clipboard {
         self.self_mime.clone()
     }
 
+    /// SKWIR: the type an image alone on the clipboard is offered as.
+    pub fn image_mime(&self) -> Option<&'static str> {
+        match self.contents.as_ref()?.entries() {
+            [ClipboardEntry::Image(image)] => Some(image.format.mime_type()),
+            _ => None,
+        }
+    }
+
     pub fn send(&self, mime_type: String, fd: OwnedFd) {
         if let Some(bytes) = self
             .files
@@ -309,6 +317,17 @@ impl Clipboard {
             .and_then(|files| clipboard_files::bytes_for(files, &mime_type))
         {
             self.send_bytes(fd, bytes);
+        } else if let Some(image) =
+            self.contents
+                .as_ref()
+                .and_then(|contents| match contents.entries() {
+                    [ClipboardEntry::Image(image)] if image.format.mime_type() == mime_type => {
+                        Some(image)
+                    }
+                    _ => None,
+                })
+        {
+            self.send_bytes(fd, image.bytes.clone());
         } else if let Some(text) = self.contents.as_ref().and_then(|contents| contents.text()) {
             self.send_bytes(fd, text.as_bytes().to_owned());
         }

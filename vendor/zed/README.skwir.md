@@ -147,6 +147,7 @@ carry: the script takes it from the Inter release Skwir's packages pin
 | `0106-menu-by-key-macos` | macOS: whether the menu action being run was chosen by its key equivalent (`App::menu_action_by_key`), a press of the item's key, not a click nor the key that chose it in an open menu; `false` elsewhere | — |
 | `0107-clipboard-cut-pasted-emptied` | Once the application moved another's cut (`clipboard_files_moved`), the clipboard is emptied while it holds those files still, cut, and nothing else: a cut pasted is over, whoever cut and whoever pasted. X11 dated by the owner's `TIMESTAMP`, Wayland while the offer read is the clipboard's, at the next keyboard focus where no window had it, Windows after "Paste Succeeded", whatever that application did | — |
 | `0108-menu-validation` | The application decides whether the actions of its menus are enabled where the platform asks (`App::on_validate_menu_action`; macOS, as a menu of the bar opens and before an item's key runs): `Some` decides, `None` leaves it to whether the focused path handles the action | — |
+| `0109-clipboard-image-linux` | Linux: an image alone written to the clipboard is offered as the image it is, under its own type (Wayland's offer and send; X11's `set_image`, which named every image PNG), for the clients that paste a picture | — |
 
 The numbers are those of the gpui 0.2.2 series where a patch came from it.
 
@@ -2925,3 +2926,20 @@ item enabled whatever it could do.
 Tested: `platform::app_menu`'s
 `the_application_decides_whether_a_menu_action_is_enabled` (`check.py
 gpui`). Only macOS asks: there, compiled only.
+
+### 0109: An image is copied as an image on Linux
+
+`ClipboardItem::new_image` reached macOS's pasteboard and Windows'
+clipboard as a picture, and Linux's as its text, which an image has none
+of: nothing was pasted. Skwir copies a document's diagram as a picture
+(ADR-167's members).
+
+- **Wayland:** an item holding one image alone is offered under its
+  type (`Clipboard::image_mime`, `ImageFormat::mime_type`) in place of
+  the text types, and sent as its bytes when that type is asked.
+- **X11:** the same item is written through `set_image`, unused until
+  now, which offered every image as PNG: it is offered under its own.
+
+Anything else is written as before. Checked on Xvfb (X11): a picture
+copied in Skwir read back by `xclip -t image/png`. Wayland's is compiled
+only: its clipboard needs a compositor.

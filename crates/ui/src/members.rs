@@ -69,6 +69,9 @@ pub struct Parked {
     /// while one of its pictures is looked at (ADR-167), given back as it
     /// was on Escape, the ×, or the trail.
     pub aside: bool,
+    /// The colors its diagrams were drawn in: given back after they
+    /// changed, it is read again (ADR-167).
+    pub diagrams: skwir_core::inspection::DiagramLook,
 }
 
 /// The container's view drawn over the member shown, if any.

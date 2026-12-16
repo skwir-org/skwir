@@ -420,7 +420,7 @@ mod tests {
         ),
         ("markdown.rs", "px(style.body_size)", 3, READ),
         ("markdown.rs", "px(size)", 2, READ),
-        ("markdown.rs", "px(style.code_size)", 1, READ),
+        ("markdown.rs", "px(style.code_size)", 2, READ),
         ("markdown.rs", "px((style.body_size-4.).max(8.))", 1, READ),
         ("note_popover.rs", "px(size)", 1, READ),
         (

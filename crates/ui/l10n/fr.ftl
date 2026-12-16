@@ -10390,3 +10390,36 @@ work_why_actions = { $count ->
 
 # draft
 work_why_under_way = Opérations en cours
+
+# draft
+inspector_picture_copy = Copier l’image
+
+# draft
+inspector_picture_copy_source = Copier la source
+
+# draft
+inspector_picture_open = Ouvrir seul
+
+# draft
+inspector_picture_save_png = Enregistrer en PNG
+
+# draft
+inspector_picture_save_svg = Enregistrer en SVG
+
+# draft
+inspector_picture_show_diagram = Afficher le diagramme
+
+# draft
+inspector_picture_show_source = Afficher la source
+
+# draft
+inspector_the_source = la source du diagramme
+
+# draft
+preview_copied_diagram = Diagramme copié en image
+
+# draft
+preview_diagram_name = Diagramme { $number }
+
+# draft
+preview_save_diagram = Enregistrer le diagramme

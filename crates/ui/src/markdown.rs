@@ -485,7 +485,28 @@ pub fn block(
         BlockKind::TableRow { cells, header } => {
             table_row(block, index, cells, *header, selection, style, pane, entity)
         }
-        _ if block.code => code_box(block, index, selection, style, mono, pane, entity),
+        _ if block.code => {
+            let code = code_box(block, index, selection, style, mono, pane, entity);
+            // Why the code is not drawn as what it describes (a diagram
+            // refused), on one line under it, read after it.
+            match &block.not_drawn {
+                Some(reason) => div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(code)
+                    .child(
+                        div()
+                            .text_color(style.text_muted)
+                            .text_size(px(style.code_size))
+                            .child(skwir_platform::diagram::failed(reason).say()),
+                    )
+                    .into_any_element(),
+                None => code,
+            }
+        }
         BlockKind::Text => match picture {
             None => text_body(block, index, selection, style, pane, entity),
             // A picture is the block's middle, in its item's column; its

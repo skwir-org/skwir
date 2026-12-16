@@ -1,0 +1,115 @@
+0109 clipboard-image-linux: Linux: an image alone written to the clipboard is offered as the image it is, under its own type (Wayland's offer and send, X11's set_image, which named every image PNG), for the clients that paste a picture; anything else as its text, as before
+
+diff --git a/crates/gpui_linux/src/linux/wayland/client.rs b/crates/gpui_linux/src/linux/wayland/client.rs
+index edb619c..ffedee5 100644
+--- a/crates/gpui_linux/src/linux/wayland/client.rs
++++ b/crates/gpui_linux/src/linux/wayland/client.rs
+@@ -1785,8 +1785,15 @@ impl WaylandConnection {
+             };
+             let data_source = data_device_manager
+                 .create_data_source(&state.globals.qh, DataSourceKind::Clipboard);
+-            for mime_type in TEXT_MIME_TYPES {
+-                data_source.offer(mime_type.to_string());
++            // SKWIR: an image alone is offered as the image it is, for the
++            // clients that paste a picture; anything else as its text.
++            match state.clipboard.image_mime() {
++                Some(mime_type) => data_source.offer(mime_type.to_string()),
++                None => {
++                    for mime_type in TEXT_MIME_TYPES {
++                        data_source.offer(mime_type.to_string());
++                    }
++                }
+             }
+             data_source.offer(state.clipboard.self_mime());
+             data_device.set_selection(Some(&data_source), serial.as_raw());
+diff --git a/crates/gpui_linux/src/linux/wayland/clipboard.rs b/crates/gpui_linux/src/linux/wayland/clipboard.rs
+index 35aff8c..1effc6d 100644
+--- a/crates/gpui_linux/src/linux/wayland/clipboard.rs
++++ b/crates/gpui_linux/src/linux/wayland/clipboard.rs
+@@ -302,6 +302,14 @@ impl Clipboard {
+         self.self_mime.clone()
+     }
+ 
++    /// SKWIR: the type an image alone on the clipboard is offered as.
++    pub fn image_mime(&self) -> Option<&'static str> {
++        match self.contents.as_ref()?.entries() {
++            [ClipboardEntry::Image(image)] => Some(image.format.mime_type()),
++            _ => None,
++        }
++    }
++
+     pub fn send(&self, mime_type: String, fd: OwnedFd) {
+         if let Some(bytes) = self
+             .files
+@@ -309,6 +317,17 @@ impl Clipboard {
+             .and_then(|files| clipboard_files::bytes_for(files, &mime_type))
+         {
+             self.send_bytes(fd, bytes);
++        } else if let Some(image) =
++            self.contents
++                .as_ref()
++                .and_then(|contents| match contents.entries() {
++                    [ClipboardEntry::Image(image)] if image.format.mime_type() == mime_type => {
++                        Some(image)
++                    }
++                    _ => None,
++                })
++        {
++            self.send_bytes(fd, image.bytes.clone());
+         } else if let Some(text) = self.contents.as_ref().and_then(|contents| contents.text()) {
+             self.send_bytes(fd, text.as_bytes().to_owned());
+         }
+diff --git a/crates/gpui_linux/src/linux/x11/client.rs b/crates/gpui_linux/src/linux/x11/client.rs
+index 9f59740..dfcca1d 100644
+--- a/crates/gpui_linux/src/linux/x11/client.rs
++++ b/crates/gpui_linux/src/linux/x11/client.rs
+@@ -2294,13 +2294,21 @@ impl X11Client {
+ 
+     pub(crate) fn write_to_clipboard(&self, item: gpui::ClipboardItem) {
+         let mut state = self.0.borrow_mut();
+-        state
+-            .clipboard
+-            .set_text(
++        // SKWIR: an image alone is written as the image it is, for the
++        // clients that paste a picture; anything else as its text.
++        let written = match item.entries() {
++            [gpui::ClipboardEntry::Image(image)] => state.clipboard.set_image(
++                image.clone(),
++                clipboard::ClipboardKind::Clipboard,
++                clipboard::WaitConfig::None,
++            ),
++            _ => state.clipboard.set_text(
+                 std::borrow::Cow::Owned(item.text().unwrap_or_default()),
+                 clipboard::ClipboardKind::Clipboard,
+                 clipboard::WaitConfig::None,
+-            )
++            ),
++        };
++        written
+             .context("X11: Failed to write to clipboard (clipboard)")
+             .log_with_level(log::Level::Debug);
+         state.clipboard_item.replace(item);
+diff --git a/crates/gpui_linux/src/linux/x11/clipboard.rs b/crates/gpui_linux/src/linux/x11/clipboard.rs
+index 6f5cf1c..2da3b6d 100644
+--- a/crates/gpui_linux/src/linux/x11/clipboard.rs
++++ b/crates/gpui_linux/src/linux/x11/clipboard.rs
+@@ -1158,17 +1158,17 @@ impl Clipboard {
+         }
+     }
+ 
+-    #[allow(unused)]
+     pub(crate) fn set_image(
+         &self,
+         image: Image,
+         selection: ClipboardKind,
+         wait: WaitConfig,
+     ) -> Result<()> {
++        // SKWIR: offered under its own type, which a client asks by.
+         let format = self.image_format_atom(image.format);
+         let data = vec![ClipboardData {
+             bytes: image.bytes,
+-            format: self.inner.atoms.PNG__MIME,
++            format,
+         }];
+         self.inner.write(data, selection, wait)
+     }

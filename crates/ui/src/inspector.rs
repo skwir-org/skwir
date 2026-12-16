@@ -805,6 +805,9 @@ pub struct State {
     /// The links in view labelled (Ctrl+Shift+O): typing a label follows
     /// its link.
     pub(crate) labels: Option<crate::links::Labels>,
+    /// The diagrams shown as the code they are written in (Show Source),
+    /// by block.
+    pub(crate) as_source: Rc<std::collections::HashSet<usize>>,
     /// A text read where it is shown (ADR-051), drawn instead of the list.
     pub(crate) text: Option<crate::text_view::TextView>,
     /// A file's bytes read where they are shown, drawn instead of the list.
@@ -921,6 +924,7 @@ impl Default for State {
     fn default() -> Self {
         Self {
             request: InspectRequest::default(),
+            as_source: Rc::default(),
             focus: None,
             list: ListState::new(0, ListAlignment::Top, px(crate::inspector_pages::OVERDRAW)),
             visible: Arc::new(Vec::new()),
@@ -1952,6 +1956,153 @@ impl Shell {
                     }
                     return cx.notify();
                 }
+                // A diagram's menu (ADR-167): looked at alone, copied as a
+                // picture, saved beside its document, its source.
+                "picture_menu" => {
+                    let index = args["index"].as_u64().unwrap_or(0) as usize;
+                    let Some(block) = display.data.blocks.get(index) else {
+                        return;
+                    };
+                    let Some(Picture::Vector(vector)) = &block.picture else {
+                        return;
+                    };
+                    let at = gpui::point(
+                        px(args["x"].as_f64().unwrap_or(0.) as f32),
+                        px(args["y"].as_f64().unwrap_or(0.) as f32),
+                    );
+                    let inspect = |args: serde_json::Value| {
+                        skwir_core::command::Invocation::with_args("ui.inspect", &args)
+                    };
+                    let shown = self.preview.inspection.as_source.contains(&index);
+                    let mut items = Vec::new();
+                    if let Some(target) = block.opens.clone().filter(|_| !shown) {
+                        items.push(skwir_core::registry::MenuItem::new(
+                            "preview",
+                            words!(
+                                inspector_picture_open = "Open Alone",
+                                note = "A menu item of a document's diagram or picture: look at it alone in the preview, where it zooms; Escape gives the page back."
+                            ),
+                            "image",
+                            0,
+                            inspect(serde_json::json!({"action": "picture", "target": target})),
+                        ));
+                    }
+                    items.push(skwir_core::registry::MenuItem::new(
+                        "preview",
+                        words!(
+                            inspector_picture_copy = "Copy Picture",
+                            note = "A menu item of a document's diagram: copy it to the clipboard as a picture (PNG), to paste into another application."
+                        ),
+                        "copy",
+                        100,
+                        inspect(serde_json::json!({"action": "picture_copy", "index": index})),
+                    ));
+                    items.push(skwir_core::registry::MenuItem::new(
+                        "preview",
+                        words!(
+                            inspector_picture_copy_source = "Copy Source",
+                            note = "A menu item of a document's diagram: copy the text it is written in (its Mermaid code)."
+                        ),
+                        "copy",
+                        101,
+                        skwir_core::command::Invocation::with_args(
+                            "ui.copy_text",
+                            &serde_json::json!({
+                                "text": &*vector.written,
+                                "what": words!(
+                                    inspector_the_source = "the diagram's source",
+                                    note = "What was copied, said after Copied (Copied the diagram's source)."
+                                )
+                                .to_data(),
+                            }),
+                        ),
+                    ));
+                    // Saved beside the document, where it is a file of a
+                    // folder (not a member of another).
+                    if self.preview.nested.is_empty() {
+                        for (order, format, title) in [
+                            (
+                                300,
+                                "png",
+                                words!(
+                                    inspector_picture_save_png = "Save as PNG",
+                                    note = "A menu item of a document's diagram: save it as a PNG picture in the document's folder, named after the diagram (undoable)."
+                                ),
+                            ),
+                            (
+                                301,
+                                "svg",
+                                words!(
+                                    inspector_picture_save_svg = "Save as SVG",
+                                    note = "A menu item of a document's diagram: save it as an SVG drawing in the document's folder, named after the diagram (undoable)."
+                                ),
+                            ),
+                        ] {
+                            items.push(skwir_core::registry::MenuItem::new(
+                                "preview",
+                                title,
+                                "",
+                                order,
+                                inspect(serde_json::json!({
+                                    "action": "picture_save",
+                                    "index": index,
+                                    "format": format,
+                                })),
+                            ));
+                        }
+                    }
+                    items.push(skwir_core::registry::MenuItem::new(
+                        "preview",
+                        if shown {
+                            words!(
+                                inspector_picture_show_diagram = "Show Diagram",
+                                note = "A menu item of a document's diagram shown as its source: draw it again."
+                            )
+                        } else {
+                            words!(
+                                inspector_picture_show_source = "Show Source",
+                                note = "A menu item of a document's diagram: show the code it is written in, in its place, instead of the drawing."
+                            )
+                        },
+                        "code",
+                        400,
+                        inspect(serde_json::json!({"action": "picture_source", "index": index})),
+                    ));
+                    self.open_menu(at, items, window, cx);
+                    return;
+                }
+                "picture_source" => {
+                    let index = args["index"].as_u64().unwrap_or(0) as usize;
+                    let shown = Rc::make_mut(&mut self.preview.inspection.as_source);
+                    if !shown.remove(&index) {
+                        shown.insert(index);
+                    }
+                    return cx.notify();
+                }
+                "picture_copy" | "picture_save" => {
+                    let index = args["index"].as_u64().unwrap_or(0) as usize;
+                    let Some(Picture::Vector(vector)) = display
+                        .data
+                        .blocks
+                        .get(index)
+                        .and_then(|block| block.picture.clone())
+                    else {
+                        return;
+                    };
+                    let number = display.data.blocks[..index]
+                        .iter()
+                        .filter(|block| {
+                            matches!(block.picture, Some(Picture::Vector(_)))
+                                || skwir_platform::diagram::is_diagram(block)
+                        })
+                        .count()
+                        + 1;
+                    if action == "picture_copy" {
+                        return self.copy_diagram(vector, window, cx);
+                    }
+                    let svg = args["format"].as_str() == Some("svg");
+                    return self.save_diagram(vector, number, svg, window, cx);
+                }
                 "links_close" => {
                     self.preview.inspection.labels = None;
                     return cx.notify();
@@ -2347,7 +2498,12 @@ impl Shell {
                 let Some(target) = args["target"].as_str() else {
                     return;
                 };
+                // Only from a page shown: nothing else is set aside.
+                if !matches!(self.preview.content, Some(PreviewContent::Inspection(_))) {
+                    return;
+                }
                 if self.preview.nested.len() >= crate::preview::NESTING {
+                    self.set_status(too_deep(), false, cx);
                     return;
                 }
                 let Some(PreviewContent::Inspection(display)) = self.preview.content.take() else {
@@ -2361,6 +2517,7 @@ impl Shell {
                     depth: self.preview.nested.len(),
                     focus: cx.focus_handle(),
                     aside: true,
+                    diagrams: self.preview.asked.diagrams.clone(),
                 });
                 let member = self
                     .preview
@@ -2373,14 +2530,7 @@ impl Shell {
             }
             "target" if container => {
                 if self.preview.nested.len() >= crate::preview::NESTING {
-                    self.set_status(
-                        words!(
-                            inspector_too_deep = "Open that file itself to look deeper",
-                            note = "Said where a file inside a file inside a file is asked to be shown: the preview goes no deeper."
-                        ),
-                        false,
-                        cx,
-                    );
+                    self.set_status(too_deep(), false, cx);
                     return;
                 }
                 self.preview.descend = args["target"].as_str().map(str::to_owned);
@@ -2398,6 +2548,7 @@ impl Shell {
                         depth: self.preview.nested.len(),
                         focus: cx.focus_handle(),
                         aside: false,
+                        diagrams: self.preview.asked.diagrams.clone(),
                     });
                     self.preview
                         .member_focus
@@ -2440,8 +2591,10 @@ impl Shell {
                     return;
                 };
                 // The member shown already (a click on its own row): not
-                // written out and opened again, its place in it kept.
-                if self.preview.descend.is_none()
+                // written out and opened again, its place in it kept;
+                // unless asked `again` (its colors changed).
+                if args["again"].as_bool() != Some(true)
+                    && self.preview.descend.is_none()
                     && self
                         .preview
                         .nested
@@ -4163,6 +4316,7 @@ pub fn content(
     // show can be asked for (`inspector_pictures`).
     let loaded = Rc::clone(&state.pictures.loaded);
     let failed = Rc::clone(&state.pictures.failed);
+    let as_source = Rc::clone(&state.as_source);
     let drawn = Rc::new(RefCell::new(Vec::new()));
     let seen = Rc::clone(&drawn);
     // A container's view kept above a member decodes nothing more: what it
@@ -4371,6 +4525,25 @@ pub fn content(
         }
         if let Some(block) = data.blocks.get(i) {
             seen.borrow_mut().push(i);
+            // A diagram asked to show its source is drawn as the code it
+            // was written in, as it would be undrawn.
+            let diagram = matches!(block.picture, Some(Picture::Vector(_)));
+            let source;
+            let block = match &block.picture {
+                Some(Picture::Vector(vector)) if as_source.contains(&i) => {
+                    source = skwir_core::inspection::Block {
+                        text: vector.written.to_string(),
+                        code: true,
+                        language: Some(skwir_platform::diagram::LANGUAGE.into()),
+                        picture: None,
+                        opens: None,
+                        runs: Vec::new(),
+                        ..block.clone()
+                    };
+                    &source
+                }
+                _ => block,
+            };
             let picture = match (images[i + 1].as_ref(), &block.picture) {
                 (Some(picture), _) => Some(crate::markdown::Shown::ready(picture, theme)),
                 (None, Some(Picture::Later { key, width, height })) => {
@@ -4404,7 +4577,7 @@ pub fn content(
                 data.blocks.get(i + 1),
                 list_style.reading,
             );
-            return crate::markdown::block(
+            let drawn = crate::markdown::block(
                 block,
                 i,
                 edges,
@@ -4415,6 +4588,35 @@ pub fn content(
                 pane,
                 entity.clone(),
             );
+            if !diagram {
+                return drawn;
+            }
+            // A diagram's menu: copied, saved, its source (`picture_menu`).
+            let menu = entity.clone();
+            return div()
+                .id(("inspect-diagram", i))
+                .w_full()
+                .child(drawn)
+                .on_mouse_down(gpui::MouseButton::Right, move |event, window, cx| {
+                    cx.stop_propagation();
+                    let at = event.position;
+                    let _ = menu.update(cx, |shell, cx| {
+                        shell.with_pane(pane, |shell| {
+                            shell.run(
+                                "ui.inspect",
+                                serde_json::json!({
+                                    "action": "picture_menu",
+                                    "index": i,
+                                    "x": f32::from(at.x),
+                                    "y": f32::from(at.y),
+                                }),
+                                window,
+                                cx,
+                            );
+                        });
+                    });
+                })
+                .into_any_element();
         }
         if data.kind == InspectionKind::Hex {
             let ri = visible[i - data.blocks.len()];
@@ -5117,6 +5319,14 @@ fn hex_cell(text: &str, column: usize, selected: bool, theme: &Theme) -> AnyElem
     gpui::StyledText::new(text.to_owned())
         .with_highlights(highlights)
         .into_any_element()
+}
+
+/// Said where a member deeper than the preview goes is asked to be shown.
+fn too_deep() -> skwir_core::words::Words {
+    words!(
+        inspector_too_deep = "Open that file itself to look deeper",
+        note = "Said where a file inside a file inside a file is asked to be shown: the preview goes no deeper."
+    )
 }
 
 #[cfg(test)]

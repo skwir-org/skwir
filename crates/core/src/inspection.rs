@@ -609,6 +609,10 @@ pub struct Block {
     /// provider's `extract` writes out, or names the file of, for the
     /// picture viewer. `None`: it opens nothing.
     pub opens: Option<String>,
+    /// Why the code this block holds is not drawn as what it describes (a
+    /// diagram its helper refused), as the helper said it, on one line:
+    /// said under the code.
+    pub not_drawn: Option<String>,
 }
 impl Block {
     /// The character a drawing stands in for in a block's text (`Drawing`):
@@ -1083,6 +1087,11 @@ pub fn split_blocks(blocks: Vec<Block>) -> Vec<Block> {
                     None
                 },
                 opens: if start == 0 { block.opens.take() } else { None },
+                not_drawn: if start == 0 {
+                    block.not_drawn.take()
+                } else {
+                    None
+                },
                 alt: if start == 0 {
                     std::mem::take(&mut block.alt)
                 } else {

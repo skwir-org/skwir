@@ -9918,3 +9918,36 @@ work_why_actions = { $count } 个操作正在进行
 
 # draft
 work_why_under_way = 操作正在进行
+
+# draft
+inspector_picture_copy = 复制图片
+
+# draft
+inspector_picture_copy_source = 复制源代码
+
+# draft
+inspector_picture_open = 单独打开
+
+# draft
+inspector_picture_save_png = 另存为 PNG
+
+# draft
+inspector_picture_save_svg = 另存为 SVG
+
+# draft
+inspector_picture_show_diagram = 显示图表
+
+# draft
+inspector_picture_show_source = 显示源代码
+
+# draft
+inspector_the_source = 图表的源代码
+
+# draft
+preview_copied_diagram = 已将图表复制为图片
+
+# draft
+preview_diagram_name = 图表 { $number }
+
+# draft
+preview_save_diagram = 保存图表

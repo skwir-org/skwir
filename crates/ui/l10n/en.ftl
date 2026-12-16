@@ -3671,6 +3671,27 @@ inspector_no_match = No match in this section
 # Said where a page typed is none of the book's printed pages. first, last: its first and last printed page numbers.
 inspector_page_printed_refused = Enter a page number printed in the book, from { $first } to { $last }
 
+# A menu item of a document's diagram: copy it to the clipboard as a picture (PNG), to paste into another application.
+inspector_picture_copy = Copy Picture
+
+# A menu item of a document's diagram: copy the text it is written in (its Mermaid code).
+inspector_picture_copy_source = Copy Source
+
+# A menu item of a document's diagram or picture: look at it alone in the preview, where it zooms; Escape gives the page back.
+inspector_picture_open = Open Alone
+
+# A menu item of a document's diagram: save it as a PNG picture in the document's folder, named after the diagram (undoable).
+inspector_picture_save_png = Save as PNG
+
+# A menu item of a document's diagram: save it as an SVG drawing in the document's folder, named after the diagram (undoable).
+inspector_picture_save_svg = Save as SVG
+
+# A menu item of a document's diagram shown as its source: draw it again.
+inspector_picture_show_diagram = Show Diagram
+
+# A menu item of a document's diagram: show the code it is written in, in its place, instead of the drawing.
+inspector_picture_show_source = Show Source
+
 # Pointing at a book's previous button, counted by printed pages. [ is the key that does it too.
 inspector_previous_page = Previous page · [
 
@@ -3688,6 +3709,9 @@ inspector_text_size = Text size
 
 # A choice of a preview's text size: the size Settings gives this kind of text.
 inspector_text_size_default = As in Settings
+
+# What was copied, said after Copied (Copied the diagram's source).
+inspector_the_source = the diagram's source
 
 # Said where a file inside a file inside a file is asked to be shown: the preview goes no deeper.
 inspector_too_deep = Open that file itself to look deeper
@@ -5318,6 +5342,9 @@ preview_continuous = Continuous scrolling
 # Why a preview shows nothing: the file made of it to show it (a document converted) was removed.
 preview_converted_gone = The converted file is gone
 
+# Said as a document's diagram was copied to the clipboard as a picture.
+preview_copied_diagram = Copied the diagram as a picture
+
 # Said as the path of the file shown was copied.
 preview_copied_path = Copied the path
 
@@ -5326,6 +5353,9 @@ preview_copy_path = Copy path
 
 # Pointing at the count of a document's pages or a book's chapters, which chooses how they are counted: in order, or by the numbers printed on them.
 preview_count_by = Count by
+
+# The name a document's Mermaid diagram is saved under beside the document, before its extension. number: its place among the page's diagrams, from 1.
+preview_diagram_name = Diagram { $number }
 
 # A document reader's button, lit while on: dragging across a page's text moves the page, as a hand would, rather than selecting the text.
 preview_drag_moves = Drag to move the page
@@ -5470,6 +5500,9 @@ preview_results = { $count ->
         [one] { $count } result
        *[other] { $count } results
     }
+
+# The title of the step saving a document's diagram as a picture beside it (Undo's, the activity's).
+preview_save_diagram = Save the diagram
 
 # Over a file shown as its own text where it could not be presented (an SVG not drawn). error: why.
 preview_shown_as_written = Shown as written: { $error }

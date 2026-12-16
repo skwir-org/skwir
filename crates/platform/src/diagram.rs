@@ -296,22 +296,101 @@ pub fn standalone(
         .pop()
         .unwrap_or_else(|| Err(String::new()))
         .map_err(|error| anyhow::Error::from(failed(&error)))?;
-    let mut svg = drawn.svg;
-    if let Some([r, g, b]) = ground(look, drawn.dark)
-        && let Some(open) = svg
-            .find("<svg")
-            .and_then(|at| Some(at + svg[at..].find('>')? + 1))
-    {
-        svg.insert_str(
-            open,
-            &format!(r##"<rect width="100%" height="100%" fill="#{r:02x}{g:02x}{b:02x}"/>"##),
-        );
+    Ok(grounded(drawn.svg, ground(look, drawn.dark)).into_bytes())
+}
+
+/// `svg` painted on `ground` first, where it has one: a file of its own
+/// holds the ground the page drew it on.
+fn grounded(mut svg: String, ground: Option<[u8; 3]>) -> String {
+    let Some([r, g, b]) = ground else {
+        return svg;
+    };
+    let Some((start, open)) = svg
+        .find("<svg")
+        .and_then(|at| Some((at, at + svg[at..].find('>')? + 1)))
+    else {
+        return svg;
+    };
+    // Where the picture is: its view box, which need not start at the
+    // origin (a title above it, a history's labels left of it).
+    let (x, y, width, height) = view_box(&svg[start..open]).map_or_else(
+        || ("0".into(), "0".into(), "100%".into(), "100%".into()),
+        |[x, y, width, height]| {
+            (
+                x.to_string(),
+                y.to_string(),
+                width.to_string(),
+                height.to_string(),
+            )
+        },
+    );
+    svg.insert_str(
+        open,
+        &format!(
+            r##"<rect x="{x}" y="{y}" width="{width}" height="{height}" fill="#{r:02x}{g:02x}{b:02x}"/>"##
+        ),
+    );
+    svg
+}
+
+/// The `viewBox` an SVG's root tag names, if it names four numbers.
+fn view_box(root: &str) -> Option<[f64; 4]> {
+    let at = root.find("viewBox=")? + "viewBox=".len();
+    let quote = root[at..]
+        .chars()
+        .next()
+        .filter(|c| matches!(c, '"' | '\''))?;
+    let value = &root[at + 1..];
+    let value = &value[..value.find(quote)?];
+    let mut numbers = value
+        .split(|c: char| c.is_ascii_whitespace() || c == ',')
+        .filter(|part| !part.is_empty())
+        .map(str::parse::<f64>);
+    let mut four = [0.; 4];
+    for slot in &mut four {
+        *slot = numbers.next()?.ok()?;
     }
-    Ok(svg.into_bytes())
+    (numbers.next().is_none() && four.iter().all(|n| n.is_finite())).then_some(four)
+}
+
+/// A diagram drawn, as an SVG file holds it: on the ground it is shown on.
+pub fn as_svg(vector: &Vector) -> anyhow::Result<Vec<u8>> {
+    let svg = std::str::from_utf8(&vector.svg)?.to_owned();
+    Ok(grounded(svg, vector.ground).into_bytes())
+}
+
+/// A diagram drawn, as a PNG file holds it: `scale` pixels to its point,
+/// on the ground it is shown on (clear where it has none).
+pub fn as_png(vector: &Vector, scale: f32) -> anyhow::Result<Vec<u8>> {
+    let image = crate::inspection::vector(vector, scale)?;
+    let mut bytes = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut bytes, image.width, image.height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.write_header()?.write_image_data(&image.rgba)?;
+    }
+    Ok(bytes)
+}
+
+/// Why a diagram is not drawn, as one line under its code: the first line
+/// the helper wrote of it (Mermaid's parser says where, then quotes the
+/// line), cut at a length a line holds.
+fn reason(said: &str) -> String {
+    const LONGEST: usize = 200;
+    let line = said
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or("");
+    match line.char_indices().nth(LONGEST) {
+        Some((at, _)) => format!("{}…", &line[..at]),
+        None => line.to_owned(),
+    }
 }
 
 /// Why a diagram is not drawn, as the helper `said` it.
-fn failed(said: &str) -> skwir_core::words::Words {
+pub fn failed(said: &str) -> skwir_core::words::Words {
     skwir_core::words!(
         diagram_failed = "The diagram cannot be drawn: { $said }",
         said = said,
@@ -526,6 +605,7 @@ pub fn draw(blocks: &mut [Block], look: &DiagramLook, cancel: &CancelToken) {
             Ok(drawn) => drawn,
             Err(error) => {
                 tracing::debug!("a diagram left as code: {error}");
+                blocks[k].not_drawn = Some(reason(&error));
                 continue;
             }
         };
@@ -581,6 +661,35 @@ mod tests {
 
     /// A light theme's ground is white, a dark one's the page while the
     /// window is dark: the site's, or the one the diagram names.
+    /// A ground covers the picture where its view box is, which need not
+    /// start at the origin (a title above, a history's labels at its left).
+    #[test]
+    fn a_ground_covers_the_view_box() {
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="-91.72 -21.5 299.72 260.8"><g/></svg>"#;
+        let drawn = grounded(svg.to_owned(), Some([0x33, 0x33, 0x33]));
+        assert!(
+            drawn.contains(
+                r##"<rect x="-91.72" y="-21.5" width="299.72" height="260.8" fill="#333333"/>"##
+            ),
+            "{drawn}"
+        );
+        // Without a view box, the whole viewport.
+        let drawn = grounded(
+            r#"<svg width="10" height="10"><g/></svg>"#.to_owned(),
+            Some([255, 255, 255]),
+        );
+        assert!(
+            drawn.contains(r#"x="0" y="0" width="100%" height="100%""#),
+            "{drawn}"
+        );
+        assert_eq!(
+            view_box(r"<svg viewBox='0 -50 399.6 114'>"),
+            Some([0., -50., 399.6, 114.])
+        );
+        assert_eq!(view_box(r#"<svg viewBox="0 0 1">"#), None);
+        assert_eq!(grounded(svg.to_owned(), None), svg);
+    }
+
     #[test]
     fn a_diagram_is_drawn_on_the_ground_of_its_theme() {
         let mermaid = |dark| DiagramLook { dark, own: None };
