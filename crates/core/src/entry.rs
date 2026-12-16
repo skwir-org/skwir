@@ -569,9 +569,26 @@ pub mod keys {
 
 /// `key` as one shared `Arc`: the same few keys are set on every entry
 /// hydrated, and allocating each anew cost a few hundred bytes an entry.
-/// Read-locked once a key was seen.
+/// Each thread keeps those it asked for (a few dozen at most): a search's
+/// walkers set them on every match at once, and the one lock they all read
+/// was a cache line handed between them for each key of each entry.
 fn interned(key: &str) -> Arc<str> {
-    static KEYS: std::sync::LazyLock<parking_lot::RwLock<std::collections::HashSet<Arc<str>>>> =
+    thread_local! {
+        static SEEN: std::cell::RefCell<crate::hashing::Set<Arc<str>>> =
+            std::cell::RefCell::default();
+    }
+    if let Some(known) = SEEN.with_borrow(|seen| seen.get(key).cloned()) {
+        return known;
+    }
+    let known = interned_by_all(key);
+    SEEN.with_borrow_mut(|seen| seen.insert(Arc::clone(&known)));
+    known
+}
+
+/// `key` as the one `Arc` every thread shares: read-locked once a key was
+/// seen.
+fn interned_by_all(key: &str) -> Arc<str> {
+    static KEYS: std::sync::LazyLock<parking_lot::RwLock<crate::hashing::Set<Arc<str>>>> =
         std::sync::LazyLock::new(Default::default);
     if let Some(known) = KEYS.read().get(key) {
         return Arc::clone(known);

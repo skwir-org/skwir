@@ -533,12 +533,12 @@ const SENT_EVERY: usize = 256;
 /// taken of the search's `Shared::tickets`.
 #[derive(Default)]
 struct Results {
-    by_id: HashMap<EntryId, Arc<Path>>,
-    by_path: BTreeMap<Arc<Path>, Ids>,
+    by_id: skwir_core::hashing::Map<EntryId, Arc<Path>>,
+    by_path: ByPath,
     /// The results whose rows the metadata providers filled: what a stat
     /// alone told since leaves filled (`Listing::upsert` keeps their
     /// fields).
-    filled: HashSet<EntryId>,
+    filled: skwir_core::hashing::Set<EntryId>,
     /// The rows a pane asked to be read (`OpenLocation::hydrate`): each is
     /// answered by a read begun after what told it last. Told again bare
     /// (a walk again, a stat alone), or its answer left out behind such a
@@ -715,6 +715,92 @@ impl Ids {
     }
 }
 
+/// The results by path: found by its hash, the paths of a walk's results
+/// long and alike (a lookup in order compared them component by component,
+/// under the lock every walker waits on, the most of a search's time once
+/// it found tens of thousands), and kept in order apart, by a key of their
+/// bytes, for what asks which are at or below a path (`under`: a plan's
+/// changes, a few paths each).
+#[derive(Default)]
+struct ByPath {
+    at: skwir_core::hashing::Map<Arc<Path>, Ids>,
+    /// Each path's key in order ([`ordered_key`]): those below a folder
+    /// follow it, together.
+    ordered: BTreeMap<Box<[u8]>, Arc<Path>>,
+}
+
+impl ByPath {
+    fn get(&self, path: &Path) -> Option<&Ids> {
+        self.at.get(path)
+    }
+
+    #[cfg(test)]
+    fn contains_key(&self, path: &Path) -> bool {
+        self.at.contains_key(path)
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.at.len()
+    }
+
+    /// Every path held, in no order.
+    fn keys(&self) -> impl Iterator<Item = &Arc<Path>> {
+        self.at.keys()
+    }
+
+    fn clear(&mut self) {
+        self.at.clear();
+        self.ordered.clear();
+    }
+
+    /// `id` a result at `path`.
+    fn add(&mut self, id: EntryId, path: &Arc<Path>) {
+        if let Some(ids) = self.at.get_mut(&**path) {
+            ids.push(id);
+            return;
+        }
+        self.at.insert(Arc::clone(path), Ids::One(id));
+        self.ordered
+            .insert(ordered_key(path).into_boxed_slice(), Arc::clone(path));
+    }
+
+    /// `id` no longer a result at `path`.
+    fn take(&mut self, id: EntryId, path: &Path) {
+        if self.at.get_mut(path).is_some_and(|ids| ids.remove(id)) {
+            self.at.remove(path);
+            self.ordered.remove(ordered_key(path).as_slice());
+        }
+    }
+
+    /// The results at `path` or below it, from the folder on: its key
+    /// begins theirs, at a component's end.
+    fn under<'a>(&'a self, path: &Path) -> impl Iterator<Item = (EntryId, &'a Arc<Path>)> {
+        let key = ordered_key(path);
+        let from = key.clone();
+        self.ordered
+            .range::<[u8], _>((Bound::Included(from.as_slice()), Bound::Unbounded))
+            .take_while(move |(at, _)| {
+                at.starts_with(&key) && at.get(key.len()).is_none_or(|next| *next == 0)
+            })
+            .filter_map(|(_, at)| Some((self.at.get(&**at)?, at)))
+            .flat_map(|(ids, at)| ids.as_slice().iter().map(move |id| (*id, at)))
+    }
+}
+
+/// `path` as a key whose bytes are in the order of its components: each
+/// component's bytes after a 0, which no name holds and every byte is
+/// above, so a folder's key begins every key below it and they follow it
+/// together, as `Path`'s order of components has them.
+fn ordered_key(path: &Path) -> Vec<u8> {
+    let mut key = Vec::with_capacity(path.as_os_str().len() + 8);
+    for component in path.components() {
+        key.push(0);
+        key.extend_from_slice(component.as_os_str().as_encoded_bytes());
+    }
+    key
+}
+
 impl Results {
     fn get(&self, id: EntryId) -> Option<&Arc<Path>> {
         self.by_id.get(&id)
@@ -737,12 +823,7 @@ impl Results {
             self.scores.insert(id, score);
         }
         let path: Arc<Path> = Arc::from(path);
-        match self.by_path.get_mut(&*path) {
-            Some(ids) => ids.push(id),
-            None => {
-                self.by_path.insert(Arc::clone(&path), Ids::One(id));
-            }
-        }
+        self.by_path.add(id, &path);
         self.by_id.insert(id, path);
         if filled || kept {
             self.filled.insert(id);
@@ -751,13 +832,7 @@ impl Results {
 
     fn remove(&mut self, id: EntryId) -> Option<Arc<Path>> {
         let path = self.by_id.remove(&id)?;
-        if self
-            .by_path
-            .get_mut(&*path)
-            .is_some_and(|ids| ids.remove(id))
-        {
-            self.by_path.remove(&*path);
-        }
+        self.by_path.take(id, &path);
         self.filled.remove(&id);
         self.moving.remove(&id);
         self.scores.remove(&id);
@@ -1265,13 +1340,9 @@ impl Results {
         }
     }
 
-    /// The results at `path` or below it: paths in order keep those below
-    /// a folder together, from the folder on.
+    /// The results at `path` or below it (`ByPath::under`).
     fn under<'a>(&'a self, path: &'a Path) -> impl Iterator<Item = (EntryId, &'a Arc<Path>)> {
-        self.by_path
-            .range::<Path, _>((Bound::Included(path), Bound::Unbounded))
-            .take_while(move |(at, _)| at.starts_with(path))
-            .flat_map(|(at, ids)| ids.as_slice().iter().map(move |id| (*id, at)))
+        self.by_path.under(path)
     }
 }
 

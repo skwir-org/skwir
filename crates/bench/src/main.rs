@@ -263,6 +263,9 @@ fn measure_all(
         if only.wants("name_search_us") {
             r.name_search = measure::name_search(root, *p, runs);
         }
+        if only.wants("name_search_many_us") {
+            r.name_search_many = measure::name_search_many(root, *p, runs);
+        }
         if only.wants("tags_check_us") {
             r.tags_check = measure::tags_check(root, *p, runs);
         }

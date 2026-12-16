@@ -16,7 +16,7 @@
 //! newer one, whatever each found, gone included.
 
 use std::borrow::Borrow;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::hash::Hash;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -53,8 +53,11 @@ pub struct Newest<K> {
     /// way may hold one begun before it: empty while one reads alone.
     applied: crate::hashing::Map<K, u64>,
     /// `applied` by ticket, oldest first: what is forgotten next. One entry
-    /// a key, as in `applied` (the entries of one read share its ticket).
-    by_ticket: BTreeSet<(u64, K)>,
+    /// a key, as in `applied`. The entries of one read share its ticket
+    /// (a walk's, a listing's): they are a set under it, found by their
+    /// hash, never compared with each other (a search's paths, ordered,
+    /// cost a long comparison each of their thousands).
+    by_ticket: BTreeMap<u64, crate::hashing::Set<K>>,
 }
 
 impl<K> Default for Newest<K> {
@@ -62,12 +65,12 @@ impl<K> Default for Newest<K> {
         Newest {
             reading: BTreeMap::new(),
             applied: crate::hashing::Map::default(),
-            by_ticket: BTreeSet::new(),
+            by_ticket: BTreeMap::new(),
         }
     }
 }
 
-impl<K: Clone + Eq + Hash + Ord> Newest<K> {
+impl<K: Clone + Eq + Hash> Newest<K> {
     /// A read begins, every ticket it takes `floor` at least
     /// ([`Tickets::floor`], read under the same lock as this).
     pub fn read_begins(&mut self, floor: u64) {
@@ -97,16 +100,15 @@ impl<K: Clone + Eq + Hash + Ord> Newest<K> {
             self.by_ticket.clear();
             return;
         };
-        while self
-            .by_ticket
-            .first()
-            .is_some_and(|(ticket, _)| *ticket <= oldest)
-        {
-            let Some((ticket, key)) = self.by_ticket.pop_first() else {
+        while let Some(entry) = self.by_ticket.first_entry() {
+            if *entry.key() > oldest {
                 break;
-            };
-            if self.applied.get(&key) == Some(&ticket) {
-                self.applied.remove(&key);
+            }
+            let ticket = *entry.key();
+            for key in entry.remove() {
+                if self.applied.get(&key) == Some(&ticket) {
+                    self.applied.remove(&key);
+                }
             }
         }
     }
@@ -131,17 +133,27 @@ impl<K: Clone + Eq + Hash + Ord> Newest<K> {
             let key = key.to_owned();
             if let Some(older) = self.applied.insert(key.clone(), ticket)
                 && older != ticket
+                && let Some(keys) = self.by_ticket.get_mut(&older)
             {
-                self.by_ticket.remove(&(older, key.clone()));
+                keys.remove::<K>(&key);
+                if keys.is_empty() {
+                    self.by_ticket.remove(&older);
+                }
             }
-            self.by_ticket.insert((ticket, key));
+            self.by_ticket.entry(ticket).or_default().insert(key);
         }
         true
     }
 
     /// How many entries are noted: what the tests count.
     pub fn noted(&self) -> usize {
-        debug_assert_eq!(self.applied.len(), self.by_ticket.len());
+        debug_assert_eq!(
+            self.applied.len(),
+            self.by_ticket
+                .values()
+                .map(crate::hashing::Set::len)
+                .sum::<usize>()
+        );
         self.applied.len()
     }
 
@@ -165,13 +177,13 @@ impl<K: Clone + Eq + Hash + Ord> Newest<K> {
 /// early (cancelled, failed) is not counted for good. `of` finds the
 /// [`Newest`] in what `lock` holds, the location's own state. Dropped with
 /// `lock` free: it takes it.
-pub struct Reading<'a, S, K: Clone + Eq + Hash + Ord> {
+pub struct Reading<'a, S, K: Clone + Eq + Hash> {
     lock: &'a parking_lot::Mutex<S>,
     of: fn(&mut S) -> &mut Newest<K>,
     floor: u64,
 }
 
-impl<'a, S, K: Clone + Eq + Hash + Ord> Reading<'a, S, K> {
+impl<'a, S, K: Clone + Eq + Hash> Reading<'a, S, K> {
     /// A read begins now, under `lock`, its tickets taken of `tickets`.
     pub fn begin(
         lock: &'a parking_lot::Mutex<S>,
@@ -183,7 +195,7 @@ impl<'a, S, K: Clone + Eq + Hash + Ord> Reading<'a, S, K> {
     }
 }
 
-impl<S, K: Clone + Eq + Hash + Ord> Drop for Reading<'_, S, K> {
+impl<S, K: Clone + Eq + Hash> Drop for Reading<'_, S, K> {
     fn drop(&mut self) {
         (self.of)(&mut self.lock.lock()).read_ended(self.floor);
     }

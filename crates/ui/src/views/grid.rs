@@ -28,7 +28,7 @@
 
 use crate::sides::Sides;
 use crate::sizes::TextSizes;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::rc::Rc;
@@ -346,10 +346,13 @@ pub struct GridView {
     scroll: UniformGridScrollHandle,
     /// Lines each name needs, in sorted order.
     lines: Rc<[u8]>,
-    /// Lines per entry, with a hash of the name they were counted for, at
-    /// `wrapped_at` (zoom, font and text size). A listing streaming in, or
-    /// re-sorted, wraps only the names it has not seen.
-    wrapped: HashMap<EntryId, (u64, u8)>,
+    /// Lines per entry at `wrapped_at` (zoom, font and text size). A
+    /// listing streaming in, or re-sorted, wraps only the names it has not
+    /// seen, and looks up the others by their id alone: an id is its name
+    /// in its folder (`EntryId::in_folder`, `at_path`), so one counted is
+    /// counted for good. Hashing each name again at each order was a tenth
+    /// of a second for 100,000 results, at each quarter more of them.
+    wrapped: skwir_core::hashing::Map<EntryId, u8>,
     wrapped_at: Option<(u32, gpui::SharedString, u32)>,
     /// What `lines` was counted for: the order drawn and the zoom. Not the
     /// listing's versions: hydration advances one with every batch, and
@@ -597,19 +600,12 @@ impl GridView {
             .sorted
             .iter()
             .map(|id| {
+                if let Some(lines) = counted.get(id) {
+                    return *lines;
+                }
                 let Some(entry) = pane.and_then(|pane| pane.drawn_entry(*id)) else {
                     return 1;
                 };
-                let hash = {
-                    let mut hasher = std::hash::DefaultHasher::new();
-                    entry.name.hash(&mut hasher);
-                    hasher.finish()
-                };
-                if let Some((seen, lines)) = counted.get(id)
-                    && *seen == hash
-                {
-                    return *lines;
-                }
                 wrapped_now += 1;
                 // As the tile draws it, its controls shown.
                 let lines = crate::name_lines::count(
@@ -618,13 +614,13 @@ impl GridView {
                     usize::from(MAX_LINES),
                     &mut wrapper,
                 ) as u8;
-                counted.insert(*id, (hash, lines));
+                counted.insert(*id, lines);
                 lines
             })
             .collect();
         // Entries that left keep no memory: bounded by the listing.
         if self.wrapped.len() > 2 * self.lines.len() + 1024 {
-            let ids: HashSet<EntryId> = list.sorted.iter().copied().collect();
+            let ids: skwir_core::hashing::Set<EntryId> = list.sorted.iter().copied().collect();
             self.wrapped.retain(|id, _| ids.contains(id));
         }
         self.lines_for = Some((list.sorted.clone(), shell.zoom));
