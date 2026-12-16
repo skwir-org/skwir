@@ -26,6 +26,9 @@ pub const DIAGRAMS: usize = 512;
 const INPUT: usize = 4 * 1024 * 1024;
 /// Font files handed over at most (the helper's `FONTS`).
 const FONTS: usize = 64;
+/// Their bytes together at most: merman's own bound
+/// (`NativeFontLimits::max_bytes`), past which it reads none of them.
+const FONT_BYTES: u64 = 64 * 1024 * 1024;
 /// The family a diagram's words are set in: Skwir's own (ADR-118), which
 /// its packages carry, so a diagram looks alike everywhere.
 const FAMILY: &str = "Inter";
@@ -80,7 +83,8 @@ pub fn mermaid(
         .iter()
         .map(|_| Err(too_long().to_string()))
         .collect();
-    let asked = batch(sources)?;
+    let fonts = Faces::of(sources);
+    let asked = batch(sources, fonts.json_len()?)?;
     if asked.is_empty() {
         return Ok(drawn);
     }
@@ -99,7 +103,7 @@ pub fn mermaid(
         }
     })?;
     let batch: Vec<&str> = asked.iter().map(|&k| sources[k]).collect();
-    let answer = drawn_by(&worker, &batch, cancel)
+    let answer = drawn_by(&worker, &fonts, &batch, cancel)
         .map_err(|error| crate::process::explain(&worker, cancel, error))?;
     anyhow::ensure!(
         answer.diagrams.len() == asked.len(),
@@ -130,12 +134,12 @@ fn too_long() -> skwir_core::words::Words {
 }
 
 /// Which of `sources` a batch asks for, within its bounds: measured as the
-/// helper reads it, each diagram's JSON and a comma between, within its
-/// input. One that does not fit is left out, and those after it still
-/// asked.
-fn batch(sources: &[&str]) -> anyhow::Result<Vec<usize>> {
+/// helper reads it, its fonts' JSON (`fonts`, in bytes), each diagram's
+/// and a comma between, within its input. One that does not fit is left
+/// out, and those after it still asked.
+fn batch(sources: &[&str], fonts: usize) -> anyhow::Result<Vec<usize>> {
     let mut asked = Vec::new();
-    let mut size = r#"{"diagrams":[]}"#.len();
+    let mut size = r#"{"diagrams":[]}"#.len() + fonts;
     for (k, source) in sources.iter().enumerate().take(DIAGRAMS) {
         if source.len() > SOURCE {
             continue;
@@ -149,65 +153,124 @@ fn batch(sources: &[&str]) -> anyhow::Result<Vec<usize>> {
     Ok(asked)
 }
 
-/// The font files a batch's words are set in: Skwir's own family, as its
-/// package carries it, else as the system has it, else the system's
-/// sans-serif; and those drawing what it does not, of the characters
-/// `sources` write. Their real paths: the helper reads no link, and reads
-/// them where it runs isolated at those paths.
-fn fonts(sources: &[&str]) -> (String, Vec<PathBuf>) {
-    let fonts = crate::system_fonts::system();
-    let paths = |read: &crate::system_fonts::Read| -> Vec<PathBuf> {
-        read.faces
+/// The fonts a batch's words are set in, by their files: the family's,
+/// and those drawing what it does not. Their real paths: the helper reads
+/// no link, and reads them where it runs isolated at those paths.
+#[derive(Debug, Default, Serialize)]
+struct Faces {
+    family: String,
+    fonts: Vec<PathBuf>,
+    fallbacks: Vec<PathBuf>,
+}
+
+impl Faces {
+    /// Skwir's own family, as its package carries it, else as the system
+    /// has it, else the system's sans-serif; then the fonts drawing the
+    /// characters `sources` write that are not ASCII, within `FONTS` files
+    /// and `FONT_BYTES` (merman's own bound, past which it reads none):
+    /// the family's files first, then the fallbacks smallest first, one
+    /// that would cross it left out: the words of its script are drawn as
+    /// boxes. A path not in UTF-8 is left out, as the helper is named its
+    /// fonts in JSON. Without fontconfig (macOS,
+    /// Windows) no fallback is named: what the family does not draw is
+    /// left out of the outlines there, until the helper ships there
+    /// (`docs/PORTING.md`).
+    fn of(sources: &[&str]) -> Faces {
+        let system = crate::system_fonts::system();
+        let paths = |read: &crate::system_fonts::Read| -> Vec<PathBuf> {
+            read.faces
+                .iter()
+                .filter_map(|&id| match &read.db.face(id)?.source {
+                    resvg::usvg::fontdb::Source::File(path)
+                    | resvg::usvg::fontdb::Source::SharedFile(path, _) => Some(path.clone()),
+                    resvg::usvg::fontdb::Source::Binary(_) => None,
+                })
+                .collect()
+        };
+        let mut family = FAMILY.to_owned();
+        let mut files = crate::fonts::bundled_files(&[FAMILY]);
+        if files.is_empty() {
+            files = paths(&system.families(&[FAMILY]));
+        }
+        if files.is_empty() {
+            family = crate::fonts::unalias("sans-serif");
+            files = paths(&system.families(&[&family]));
+        }
+        let others: BTreeSet<char> = sources
             .iter()
-            .filter_map(|&id| match &read.db.face(id)?.source {
-                resvg::usvg::fontdb::Source::File(path)
-                | resvg::usvg::fontdb::Source::SharedFile(path, _) => Some(path.clone()),
-                resvg::usvg::fontdb::Source::Binary(_) => None,
-            })
-            .collect()
-    };
-    let mut family = FAMILY.to_owned();
-    let mut files = crate::fonts::bundled_files(&[FAMILY]);
-    if files.is_empty() {
-        files = paths(&fonts.families(&[FAMILY]));
+            .flat_map(|source| source.chars())
+            .filter(|c| !c.is_ascii())
+            .collect();
+        let mut fallbacks = if others.is_empty() {
+            Vec::new()
+        } else {
+            let others: Vec<char> = others.into_iter().collect();
+            paths(&system.covering(&others))
+        };
+        // Smallest first: as many scripts as fit the budget.
+        fallbacks.sort_by_cached_key(|path| std::fs::metadata(path).map_or(u64::MAX, |m| m.len()));
+        let mut seen = BTreeSet::new();
+        let mut bytes = 0u64;
+        let mut within = |paths: Vec<PathBuf>| -> Vec<PathBuf> {
+            paths
+                .into_iter()
+                .filter_map(|path| std::fs::canonicalize(path).ok())
+                // The helper is named its fonts in JSON, in UTF-8.
+                .filter(|path| path.to_str().is_some())
+                .filter(|path| {
+                    let size = std::fs::metadata(path).map_or(u64::MAX, |m| m.len());
+                    let fits = seen.len() < FONTS
+                        && bytes.saturating_add(size) <= FONT_BYTES
+                        && seen.insert(path.clone());
+                    if fits {
+                        bytes += size;
+                    }
+                    fits
+                })
+                .collect()
+        };
+        let fonts = within(files);
+        let fallbacks = within(fallbacks);
+        Faces {
+            family,
+            fonts,
+            fallbacks,
+        }
     }
-    if files.is_empty() {
-        family = crate::fonts::unalias("sans-serif");
-        files = paths(&fonts.families(&[&family]));
+
+    /// What its JSON adds to a batch's.
+    fn json_len(&self) -> anyhow::Result<usize> {
+        Ok(serde_json::to_string(self)?.len())
     }
-    let others: BTreeSet<char> = sources
-        .iter()
-        .flat_map(|source| source.chars())
-        .filter(|c| !c.is_ascii())
-        .collect();
-    if !others.is_empty() {
-        let others: Vec<char> = others.into_iter().collect();
-        files.extend(paths(&fonts.covering(&others)));
-    }
-    let mut seen = BTreeSet::new();
-    let files = files
-        .into_iter()
-        .filter_map(|path| std::fs::canonicalize(path).ok())
-        .filter(|path| seen.insert(path.clone()))
-        .take(FONTS)
-        .collect();
-    (family, files)
 }
 
 /// [`mermaid`], by the helper at `worker`.
-fn drawn_by(worker: &Path, sources: &[&str], cancel: &CancelToken) -> anyhow::Result<Answer> {
-    let (family, fonts) = fonts(sources);
-    let diagrams: Vec<Asked<'_>> = sources.iter().map(|source| Asked { source }).collect();
-    let input = serde_json::to_vec(&serde_json::json!({
-        "family": family,
-        "fonts": fonts,
-        "diagrams": diagrams,
-    }))?;
+fn drawn_by(
+    worker: &Path,
+    fonts: &Faces,
+    sources: &[&str],
+    cancel: &CancelToken,
+) -> anyhow::Result<Answer> {
+    #[derive(Serialize)]
+    struct Input<'a> {
+        #[serde(flatten)]
+        fonts: &'a Faces,
+        diagrams: Vec<Asked<'a>>,
+    }
+    let input = serde_json::to_vec(&Input {
+        fonts,
+        diagrams: sources.iter().map(|source| Asked { source }).collect(),
+    })?;
     // Isolated as the other helpers reading what a file holds are: the
     // diagrams, a page's text, come on its standard input, and it reads
     // nothing else but the fonts named.
     let work = tempfile::tempdir()?;
-    let readable: Vec<&Path> = fonts.iter().map(PathBuf::as_path).collect();
+    let readable: Vec<&Path> = fonts
+        .fonts
+        .iter()
+        .chain(&fonts.fallbacks)
+        .map(PathBuf::as_path)
+        .collect();
     let mut run = crate::sandbox::fed_reading(
         worker,
         work.path(),

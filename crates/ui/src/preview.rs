@@ -2221,6 +2221,17 @@ impl PreviewState {
             Some(PreviewContent::Inspection(display)) => {
                 let data = &display.data;
                 let text: usize = data.blocks.iter().map(|block| block.text.len()).sum();
+                // A diagram kept as its SVG, and what it was written as.
+                let vectors: usize = data
+                    .blocks
+                    .iter()
+                    .filter_map(|block| match &block.picture {
+                        Some(skwir_core::inspection::Picture::Vector(vector)) => {
+                            Some(vector.svg.len() + vector.written.len())
+                        }
+                        _ => None,
+                    })
+                    .sum();
                 // An archive's members, a table's rows, a history's commits:
                 // as many as the file holds.
                 let rows: usize = data
@@ -2241,7 +2252,7 @@ impl PreviewState {
                 let mesh = display.model.as_ref().map_or(0, |model| {
                     usize::try_from(model.mesh.size_in_bytes()).unwrap_or(usize::MAX)
                 });
-                text + rows + picture + pictures + mesh
+                text + vectors + rows + picture + pictures + mesh
             }
             _ => 0,
         };

@@ -182,7 +182,7 @@ How the cells were read:
 | Pandoc documents | built | compiled only | compiled only | `documents/pandoc.rs` | own `--sandbox`; runs alone on Windows |
 | Audio and video | built | compiled only | built | `media-worker`; ADR-076 | Windows: package check plays under Wine; Mac: bundle never run |
 | Text, code, Markdown, tables, books, email, comics, fonts, math, hex | built | built | built | preview plugins, `tree-sitter-worker`, `math-worker` | portable |
-| Mermaid diagrams | built | not yet | not yet | `mermaid-worker` | pure Rust, but in neither package |
+| Mermaid diagrams | built | not yet | not yet | `mermaid-worker` | pure Rust, but in neither package; once carried there, its words need the system's fonts as fallbacks, which only fontconfig names today (`diagram::Faces::of`) |
 | 3D models turned in the window | built | compiled only | compiled only | gpui patch 0033; ADR-067 | Windows: its Direct3D pass ran under Wine outside gpui's renderer |
 | Git state | built | built | built | `git-worker`, `plugins/git` | |
 | Maps and geotags | built | built | built | `plugins/geo`, `map-tiles` | portable |

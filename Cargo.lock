@@ -9858,6 +9858,7 @@ dependencies = [
  "merman",
  "serde",
  "serde_json",
+ "tempfile",
  "usvg 0.47.0",
 ]
 

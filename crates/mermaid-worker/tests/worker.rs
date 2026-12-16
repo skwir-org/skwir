@@ -19,11 +19,26 @@ fn run(input: &[u8]) -> std::process::Output {
 /// Each of `sources` drawn, with `fonts` of `family`, as the helper
 /// answers.
 fn draw(sources: &[&str], family: &str, fonts: &[std::path::PathBuf]) -> Vec<serde_json::Value> {
+    draw_with(sources, family, fonts, &[])
+}
+
+/// `draw`, with `fallbacks` beside the family's fonts.
+fn draw_with(
+    sources: &[&str],
+    family: &str,
+    fonts: &[std::path::PathBuf],
+    fallbacks: &[std::path::PathBuf],
+) -> Vec<serde_json::Value> {
     let diagrams: Vec<_> = sources
         .iter()
         .map(|source| serde_json::json!({ "source": source }))
         .collect();
-    let input = serde_json::json!({ "family": family, "fonts": fonts, "diagrams": diagrams });
+    let input = serde_json::json!({
+        "family": family,
+        "fonts": fonts,
+        "fallbacks": fallbacks,
+        "diagrams": diagrams,
+    });
     let output = run(&serde_json::to_vec(&input).unwrap());
     assert!(
         output.status.success(),
@@ -85,6 +100,37 @@ fn with_a_font_its_words_are_outlines() {
     let svg = drawn[0]["svg"].as_str().unwrap();
     assert!(!svg.contains("<text"), "its words are outlines: {svg}");
     assert!(svg.contains("<path"));
+}
+
+/// A fallback merman refuses (one refused fails every font it is handed
+/// with) costs only itself: the other fonts are read again without it.
+#[test]
+fn a_fallback_refused_leaves_the_family_s_fonts() {
+    let Some((family, file)) = a_font() else {
+        eprintln!("skipped: no font named by fontconfig");
+        return;
+    };
+    let folder = tempfile::tempdir().unwrap();
+    let broken = folder.path().join("broken.ttf");
+    std::fs::write(&broken, b"not a font at all").unwrap();
+    let drawn = draw_with(
+        &["flowchart LR\n  A[Read the file] --> B[Show it]\n"],
+        &family,
+        std::slice::from_ref(&file),
+        &[broken.clone(), folder.path().join("gone.ttf")],
+    );
+    let svg = drawn[0]["svg"].as_str().unwrap();
+    assert!(!svg.contains("<text"), "its words are outlines: {svg}");
+    // A fallback read beside the refused one stays: the family itself
+    // named again as one draws as much.
+    let drawn = draw_with(
+        &["flowchart LR\n  A[Read the file] --> B[Show it]\n"],
+        &family,
+        &[],
+        &[broken, file],
+    );
+    let svg = drawn[0]["svg"].as_str().unwrap();
+    assert!(!svg.contains("<text"), "the fallback kept: {svg}");
 }
 
 #[test]

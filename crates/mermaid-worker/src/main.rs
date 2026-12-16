@@ -4,7 +4,7 @@
 //! the font their words are set in, by its files:
 //!
 //! ```json
-//! {"family": "Inter", "fonts": ["/…/Inter-Regular.ttf"], "diagrams": [{"source": "flowchart LR\n A --> B"}]}
+//! {"family": "Inter", "fonts": ["/…/Inter-Regular.ttf"], "fallbacks": ["/…/NotoSansCJK.ttc"], "diagrams": [{"source": "flowchart LR\n A --> B"}]}
 //! ```
 //!
 //! and writes, for each in order, its drawing or why there is none:
@@ -15,8 +15,10 @@
 //!
 //! Sizes are in CSS pixels. Each word is measured in the font it is drawn
 //! in, then drawn as its outlines: the boxes hold their words whatever
-//! fonts the machine drawing it has. Without fonts (none named, none
-//! read), words are measured as Mermaid guesses and left as SVG text.
+//! fonts the machine drawing it has. `fallbacks` draw what the family
+//! does not; a font merman refuses is left out and the others read
+//! again. Without fonts (none named, none read), words
+//! are measured as Mermaid guesses and left as SVG text.
 //! What is drawn is made for resvg: nothing that could read a file or a
 //! URL. The answer holds `OUTPUT` at most: a drawing that would take it
 //! past is refused, as one past the batch's `DEADLINE` is. A batch it
@@ -50,9 +52,12 @@ struct Batch {
     /// The family the words are set in, which `fonts` hold.
     #[serde(default)]
     family: Option<String>,
-    /// Its files, and those of the fonts drawing what it does not.
+    /// Its files.
     #[serde(default)]
     fonts: Vec<PathBuf>,
+    /// The files of the fonts drawing what it does not.
+    #[serde(default)]
+    fallbacks: Vec<PathBuf>,
     diagrams: Vec<Diagram>,
 }
 
@@ -113,7 +118,7 @@ fn run() -> Result<(), String> {
     if batch.diagrams.len() > DIAGRAMS {
         return Err(format!("more than {DIAGRAMS} diagrams"));
     }
-    if batch.fonts.len() > FONTS {
+    if batch.fonts.len() + batch.fallbacks.len() > FONTS {
         return Err(format!("more than {FONTS} font files"));
     }
     // A diagram the engine fails on is refused alone, the others kept.
@@ -128,9 +133,10 @@ fn run() -> Result<(), String> {
             let left = DEADLINE.saturating_sub(started.elapsed());
             // What a panic leaves of the fonts is a cache of measures, and
             // the next diagram measures again what it lacks.
-            let fonts = std::panic::AssertUnwindSafe(&fonts);
-            std::panic::catch_unwind(move || draw(&diagram.source, n, *fonts, left))
-                .unwrap_or_else(|_| Err("the diagram could not be drawn".to_owned()))
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                draw(&diagram.source, n, &fonts, left)
+            }))
+            .unwrap_or_else(|_| Err("the diagram could not be drawn".to_owned()))
         };
         let drawn = drawn.unwrap_or_else(|error| Drawn::Refused { error });
         let mut item = json(&drawn)?;
@@ -165,19 +171,55 @@ struct Fonts {
 }
 
 impl Fonts {
+    /// The family's fonts and the fallbacks, read together. merman reads a
+    /// set whole or not at all: a file it refuses (its error names it) is
+    /// left out and the rest read again, once a file, so a refused
+    /// fallback costs only the words of its own script (drawn as boxes);
+    /// a refusal naming no file leaves the family's alone.
     fn read(batch: &Batch) -> Fonts {
-        let context = (!batch.fonts.is_empty())
-            .then(|| {
-                let options = batch.fonts.iter().fold(
+        let load = |paths: &[&PathBuf]| {
+            paths
+                .iter()
+                .copied()
+                .fold(
                     merman::svg::export::NativeFontOptions::default(),
                     merman::svg::export::NativeFontOptions::with_font_file,
-                );
-                options
-                    .load(&OperationControl::new())
-                    .inspect_err(|error| eprintln!("the fonts are not read: {error}"))
-                    .ok()
-            })
-            .flatten();
+                )
+                .load(&OperationControl::new())
+        };
+        let mut paths: Vec<&PathBuf> = batch.fonts.iter().chain(&batch.fallbacks).collect();
+        let mut context = None;
+        while !paths.is_empty() {
+            match load(&paths) {
+                Ok(read) => {
+                    context = Some(read);
+                    break;
+                }
+                Err(error) => {
+                    eprintln!("the fonts are not read: {error}");
+                    let refused = match &error {
+                        merman::svg::export::NativeFontError::Source { path, .. } => {
+                            paths.iter().position(|named| *named == path)
+                        }
+                        _ => None,
+                    };
+                    if let Some(at) = refused {
+                        paths.remove(at);
+                    } else {
+                        // The family's files not refused already.
+                        let own: Vec<&PathBuf> = batch
+                            .fonts
+                            .iter()
+                            .filter(|font| paths.contains(font))
+                            .collect();
+                        if own.len() < paths.len() && !own.is_empty() {
+                            context = load(&own).ok();
+                        }
+                        break;
+                    }
+                }
+            }
+        }
         Fonts {
             family: batch.family.clone(),
             context,
