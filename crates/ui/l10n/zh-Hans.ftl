@@ -7421,6 +7421,21 @@ settings_dates_friendly = 友好
 settings_dates_iso = ISO 8601
 
 # draft
+settings_diagram_colors = 图表配色
+
+# draft
+settings_diagram_colors_description = 用 Mermaid 的配色或 Skwir 的配色绘制文档中的 Mermaid 图表。
+
+# draft
+settings_diagram_colors_description_more = Mermaid 的配色是其浅色主题（与 GitHub 显示的一致），Skwir 为深色时则是其深色主题。图表自身指定的颜色在两种情况下都会保留。
+
+# draft
+settings_diagram_colors_mermaid = Mermaid 的
+
+# draft
+settings_diagram_colors_skwir = Skwir 的
+
+# draft
 settings_dialog = 设置
 
 # draft

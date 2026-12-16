@@ -6911,6 +6911,19 @@ settings_dates_friendly = Friendly
 # A choice of how dates are written: as the standard ISO 8601 writes them, 2026-03-12 14:02.
 settings_dates_iso = ISO 8601
 
+settings_diagram_colors = Diagram colors
+
+settings_diagram_colors_description = Draw a document's Mermaid diagrams in Mermaid's colors, or in Skwir's.
+
+# What a setting's description says after its first sentence, in its tooltip. Mermaid is a name, kept as written.
+settings_diagram_colors_description_more = Mermaid's are its light theme as GitHub shows it, or its dark one when Skwir is dark. Colors a diagram gives itself are kept either way.
+
+# A choice of the Diagram colors setting: the colors Mermaid itself draws diagrams in. Mermaid is a name, kept as written.
+settings_diagram_colors_mermaid = Mermaid's
+
+# A choice of the Diagram colors setting: the colors Skwir itself is drawn in. Skwir is a name, kept as written.
+settings_diagram_colors_skwir = Skwir's
+
 # What the settings dialog is named to a screen reader.
 settings_dialog = Settings
 

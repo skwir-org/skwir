@@ -1204,6 +1204,8 @@ struct Version {
     size: Option<u64>,
     /// The colors its code is drawn in.
     code: crate::code_preview::CodeTheme,
+    /// The colors its diagrams are drawn in (`Theme::diagrams`).
+    diagrams: skwir_core::inspection::DiagramLook,
     /// The grammars code is colored with, as last picked
     /// (`grammars::generation`): a file shown before they were found, or
     /// with others, is colored again with those now used.
@@ -1218,6 +1220,7 @@ fn shown_entry(
     id: EntryId,
     providers: u64,
     code: &crate::code_preview::CodeTheme,
+    diagrams: &skwir_core::inspection::DiagramLook,
 ) -> Option<(PreviewKey, Version, skwir_core::Entry)> {
     let entry = pane.entry(id)?;
     let path = pane.path_of(id)?;
@@ -1243,6 +1246,7 @@ fn shown_entry(
                 .and_then(skwir_core::Value::as_u64)
                 .filter(|_| !entry.is_dir()),
             code: code.clone(),
+            diagrams: diagrams.clone(),
             grammars: if entry.is_dir() {
                 0
             } else {
@@ -4055,7 +4059,14 @@ impl Shell {
             let ws = self.app.workspace.read();
             ws.pane(self.pane).map_or(Target::Nothing, |pane| {
                 let Some((key, version, e)) =
-                    shown_entry(pane, self.pane, id, self.app.previews.revision(), &code)
+                    shown_entry(
+                        pane,
+                        self.pane,
+                        id,
+                        self.app.previews.revision(),
+                        &code,
+                        &cx.global::<Theme>().diagrams,
+                    )
                 else {
                     // The listing fills: the entry may come (Back, its
                     // folder listed again).
@@ -4770,6 +4781,8 @@ impl Shell {
                     .and_then(skwir_core::Value::as_time),
                 size: None,
                 code,
+                // Its README's.
+                diagrams: cx.global::<Theme>().diagrams.clone(),
                 // A folder's preview colors no code.
                 grammars: 0,
             },
@@ -5399,6 +5412,7 @@ impl Shell {
         let mut inspection = self.preview.inspection.request.clone();
         // A window that draws meshes turns a model (ADR-067).
         inspection.meshes = self.draws_meshes;
+        inspection.diagrams = version.diagrams.clone();
         self.preview.asked.clone_from(&inspection);
         let source_types = self.preview.source_types.clone();
         let turned_types = self.preview.turned_types.clone();
@@ -6147,10 +6161,11 @@ impl Shell {
             return;
         };
         let code = cx.global::<Theme>().code.clone();
+        let diagrams = cx.global::<Theme>().diagrams.clone();
         let shown = {
             let ws = self.app.workspace.read();
             ws.pane(pane).and_then(|p| {
-                shown_entry(p, pane, id, self.app.previews.revision(), &code)
+                shown_entry(p, pane, id, self.app.previews.revision(), &code, &diagrams)
                     .map(|shown| (shown, p.location_lifetime()))
             })
         };
@@ -11711,6 +11726,7 @@ mod tests {
             modified: Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(modified)),
             size: Some(9),
             code: crate::code_preview::CodeTheme::own(false),
+            diagrams: skwir_core::inspection::DiagramLook::default(),
             grammars: 0,
         };
         let back = Back {
@@ -11745,6 +11761,7 @@ mod tests {
             modified: Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(modified)),
             size: Some(9),
             code: crate::code_preview::CodeTheme::own(false),
+            diagrams: skwir_core::inspection::DiagramLook::default(),
             grammars: 0,
         };
         let back = Back {
@@ -11777,6 +11794,20 @@ mod tests {
                 None
             ),
             "its code drawn in other colors"
+        );
+        assert!(
+            !back.current(
+                &Version {
+                    diagrams: skwir_core::inspection::DiagramLook {
+                        dark: true,
+                        own: None,
+                    },
+                    ..at(5)
+                },
+                true,
+                None
+            ),
+            "its diagrams drawn in other colors"
         );
         assert!(
             !back.current(
@@ -12657,6 +12688,7 @@ mod tests {
             modified: modified.map(|s| std::time::UNIX_EPOCH + std::time::Duration::from_secs(s)),
             size,
             code: crate::code_preview::CodeTheme::own(dark),
+            diagrams: skwir_core::inspection::DiagramLook::default(),
             grammars: 0,
         };
         assert!(!at(None, None, false).rewritten(&at(Some(5), Some(9), false)));

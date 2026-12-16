@@ -7707,6 +7707,21 @@ settings_dates_friendly = Descrittive
 settings_dates_iso = ISO 8601
 
 # draft
+settings_diagram_colors = Colori dei diagrammi
+
+# draft
+settings_diagram_colors_description = Disegna i diagrammi Mermaid di un documento nei colori di Mermaid o in quelli di Skwir.
+
+# draft
+settings_diagram_colors_description_more = Quelli di Mermaid sono il suo tema chiaro, come lo mostra GitHub, o quello scuro quando Skwir è scuro. I colori che un diagramma si dà da sé vengono mantenuti in entrambi i casi.
+
+# draft
+settings_diagram_colors_mermaid = Quelli di Mermaid
+
+# draft
+settings_diagram_colors_skwir = Quelli di Skwir
+
+# draft
 settings_dialog = Impostazioni
 
 # draft

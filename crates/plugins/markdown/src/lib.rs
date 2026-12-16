@@ -165,7 +165,7 @@ impl PreviewProvider for Provider {
         let held = req.held()?;
         let bounds = Bounds::of(view);
         if format == Format::Notebook {
-            return notebook(&held, bounds, cancel).map(Some);
+            return notebook(&held, bounds, &view.diagrams, cancel).map(Some);
         }
         let (source, encoding) = inspection::read_text(&held, bounds, cancel)?;
         let path = held.path();
@@ -174,7 +174,14 @@ impl PreviewProvider for Provider {
         // A format's name is its title, the same in every language.
         let (title, page, notices) = if format == Format::Markdown {
             let mut wiki = markdown::Wiki::new(path);
-            let page = markdown::parse(&source, bounds, cancel, image, wiki.as_mut())?;
+            let page = markdown::parse_in(
+                &source,
+                bounds,
+                &view.diagrams,
+                cancel,
+                image,
+                wiki.as_mut(),
+            )?;
             ("Markdown", page, Vec::new())
         } else {
             let markup = if format == Format::Xhtml {
@@ -215,10 +222,15 @@ impl PreviewProvider for Provider {
 
 /// A notebook read as a document: its Markdown, its code and outputs, and
 /// its pictures beside it, pasted into its cells or drawn by its outputs.
-fn notebook(held: &Arc<Held>, bounds: Bounds, cancel: &CancelToken) -> anyhow::Result<Inspection> {
+fn notebook(
+    held: &Arc<Held>,
+    bounds: Bounds,
+    look: &skwir_core::inspection::DiagramLook,
+    cancel: &CancelToken,
+) -> anyhow::Result<Inspection> {
     let value = notebook::read(held, bounds, cancel)?;
     let base = held.path().parent().unwrap_or(std::path::Path::new("."));
-    let read = notebook::page(&value, bounds, cancel, |href| {
+    let read = notebook::page(&value, bounds, look, cancel, |href| {
         rich_preview::local_picture(base, href, cancel)
     })?;
     let mut data = measured(
@@ -277,6 +289,7 @@ fn notebook(held: &Arc<Held>, bounds: Bounds, cancel: &CancelToken) -> anyhow::R
 #[cfg(test)]
 mod tests {
     use super::*;
+    use skwir_core::inspection::DiagramLook;
 
     // Types from the free desktops' database (step E, ADR-035).
     #[cfg(target_os = "linux")]
@@ -388,7 +401,13 @@ mod tests {
             document.to_string().into_bytes(),
             Some("application/x-ipynb+json"),
         );
-        let data = notebook(&request.held().unwrap(), Bounds::QUICK, &CancelToken::new()).unwrap();
+        let data = notebook(
+            &request.held().unwrap(),
+            Bounds::QUICK,
+            &DiagramLook::default(),
+            &CancelToken::new(),
+        )
+        .unwrap();
         assert_eq!(data.blocks[0].heading, 1);
         assert_eq!(data.blocks[0].text, "Café results");
         let code: Vec<_> = data
@@ -468,7 +487,13 @@ mod tests {
             document.to_string().into_bytes(),
             Some("application/x-ipynb+json"),
         );
-        let data = notebook(&request.held().unwrap(), Bounds::QUICK, &CancelToken::new()).unwrap();
+        let data = notebook(
+            &request.held().unwrap(),
+            Bounds::QUICK,
+            &DiagramLook::default(),
+            &CancelToken::new(),
+        )
+        .unwrap();
         assert!(
             data.blocks
                 .iter()
@@ -536,7 +561,13 @@ mod tests {
             document.to_string().into_bytes(),
             Some("application/x-ipynb+json"),
         );
-        let data = notebook(&request.held().unwrap(), Bounds::QUICK, &CancelToken::new()).unwrap();
+        let data = notebook(
+            &request.held().unwrap(),
+            Bounds::QUICK,
+            &DiagramLook::default(),
+            &CancelToken::new(),
+        )
+        .unwrap();
         let shown: Vec<(String, usize)> = data
             .blocks
             .iter()
@@ -583,8 +614,15 @@ mod tests {
             document.to_string().into_bytes(),
             Some("application/x-ipynb+json"),
         );
-        let read =
-            || notebook(&request.held().unwrap(), Bounds::QUICK, &CancelToken::new()).unwrap();
+        let read = || {
+            notebook(
+                &request.held().unwrap(),
+                Bounds::QUICK,
+                &DiagramLook::default(),
+                &CancelToken::new(),
+            )
+            .unwrap()
+        };
         let said = |data: &Inspection| -> Vec<String> {
             data.blocks
                 .iter()
@@ -671,7 +709,13 @@ mod tests {
             document.to_string().into_bytes(),
             Some("application/x-ipynb+json"),
         );
-        let data = notebook(&request.held().unwrap(), Bounds::QUICK, &CancelToken::new()).unwrap();
+        let data = notebook(
+            &request.held().unwrap(),
+            Bounds::QUICK,
+            &DiagramLook::default(),
+            &CancelToken::new(),
+        )
+        .unwrap();
         let headings: Vec<_> = data
             .blocks
             .iter()

@@ -211,6 +211,9 @@ pub const PRINTED_PAGES_KEY: &str = "reading.printed_pages";
 pub const CONTENTS_PINNED_KEY: &str = "reading.contents_pinned";
 /// Whether a text's long lines wrap to the panel (`ui.wrap_lines`).
 pub const WRAP_LINES_KEY: &str = "reading.wrap_lines";
+/// What a document's diagrams are colored with: Mermaid's own themes
+/// (`mermaid`) or Skwir's colors (`skwir`), `Theme::diagram_look`.
+pub const DIAGRAM_COLORS_KEY: &str = "reading.diagram_colors";
 /// Whether a 3D model is drawn in perspective (`ui.model_perspective`).
 pub const MODEL_PERSPECTIVE_KEY: &str = "reading.model_perspective";
 /// Whether a 3D model is shaded smoothly (`ui.model_smooth`).
@@ -2636,6 +2639,39 @@ pub fn declare(app: &App) {
                 ),
             ),
             true,
+        )
+        .section(section::TEXT),
+    );
+    app.settings.declare(
+        SettingSpec::choice_words(
+            DIAGRAM_COLORS_KEY,
+            words!(settings_diagram_colors = "Diagram colors"),
+            (
+                words!(
+                    settings_diagram_colors_description = "Draw a document's Mermaid diagrams in Mermaid's colors, or in Skwir's."
+                ),
+                words!(
+                    settings_diagram_colors_description_more = "Mermaid's are its light theme as GitHub shows it, or its dark one when Skwir is dark. Colors a diagram gives itself are kept either way.",
+                    note = "What a setting's description says after its first sentence, in its tooltip. Mermaid is a name, kept as written."
+                ),
+            ),
+            "mermaid",
+            vec![
+                (
+                    "mermaid",
+                    words!(
+                        settings_diagram_colors_mermaid = "Mermaid's",
+                        note = "A choice of the Diagram colors setting: the colors Mermaid itself draws diagrams in. Mermaid is a name, kept as written."
+                    ),
+                ),
+                (
+                    "skwir",
+                    words!(
+                        settings_diagram_colors_skwir = "Skwir's",
+                        note = "A choice of the Diagram colors setting: the colors Skwir itself is drawn in. Skwir is a name, kept as written."
+                    ),
+                ),
+            ],
         )
         .section(section::TEXT),
     );

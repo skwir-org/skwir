@@ -555,6 +555,16 @@ A name that says nothing is not a binary file.
   (`inspector_pictures`), printing at 300 dots to the inch, both through
   `inspection::vector`. What cannot be drawn, the helper missing
   included, stays code.
+- **A diagram's colors are the reader's choice, after its author's**
+  (`reading.diagram_colors`, `InspectRequest::diagrams`): Mermaid's
+  classic light theme on white, as GitHub shows it, or its dark one on
+  the page while the window is dark; or the window's tokens through
+  Mermaid's `base` theme (`Theme::diagram_look`), mapped in one place
+  (`diagram::config`). They go as a site's configuration, so what the
+  diagram asks (`%%{init}%%`, front matter, `classDef`, `style`) comes
+  first, and a diagram naming a theme is drawn in it alone: Mermaid would
+  keep a site's variables over it. The look is part of the preview's
+  `Version`: another look or choice reads the page again.
 - **A formula is typeset by `skwir-math-worker`** (`skwir_platform::math`,
   ADR-129), never by a typesetter linked into Skwir, and a page's
   formulas go to it in one batch: each waits in the page as a drawing to

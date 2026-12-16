@@ -183,6 +183,7 @@ fn spend(read: &mut usize, text: &str, bounds: Bounds) -> anyhow::Result<()> {
 pub fn page(
     notebook: &Value,
     bounds: Bounds,
+    look: &skwir_core::inspection::DiagramLook,
     cancel: &CancelToken,
     mut beside: impl FnMut(&str) -> Option<Picture>,
 ) -> anyhow::Result<Notebook> {
@@ -313,7 +314,7 @@ pub fn page(
         }
     }
     Ok(Notebook {
-        page: document.finish(cancel),
+        page: document.finish(look, cancel),
         cells: cells(notebook).count(),
         language,
         kernel,

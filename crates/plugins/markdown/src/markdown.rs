@@ -13,7 +13,7 @@ use pulldown_cmark::{
 };
 use skwir_core::{
     CancelToken,
-    inspection::{Align, Block, BlockKind, Flow, Picture, Run},
+    inspection::{Align, Block, BlockKind, DiagramLook, Flow, Picture, Run},
 };
 use skwir_platform::{
     inspection::{check, limits::Bounds},
@@ -456,6 +456,7 @@ fn emit_html(
 /// The document's blocks, up to `bounds`' `blocks`: a longer one (a
 /// changelog is a list item per line) is cut there and says so
 /// (`Page::truncated`), its source one toggle away.
+#[cfg(test)]
 pub fn parse(
     source: &str,
     bounds: Bounds,
@@ -463,9 +464,21 @@ pub fn parse(
     load: impl FnMut(&str) -> Option<Picture>,
     wiki: Option<&mut Wiki>,
 ) -> anyhow::Result<rich_preview::Page> {
+    parse_in(source, bounds, &DiagramLook::default(), cancel, load, wiki)
+}
+
+/// [`parse`], its diagrams colored as `look` says.
+pub fn parse_in(
+    source: &str,
+    bounds: Bounds,
+    look: &DiagramLook,
+    cancel: &CancelToken,
+    load: impl FnMut(&str) -> Option<Picture>,
+    wiki: Option<&mut Wiki>,
+) -> anyhow::Result<rich_preview::Page> {
     let mut document = Document::new(bounds);
     document.markdown(source, cancel, load, wiki)?;
-    Ok(document.finish(cancel))
+    Ok(document.finish(look, cancel))
 }
 
 /// A page read in parts, each a document of its own: a notebook's cells,
@@ -574,14 +587,14 @@ impl Document {
         }
     }
 
-    /// The page read, its formulas typeset and its diagrams drawn, those
-    /// it keeps alone: a diagram is a code block naming Mermaid, drawn
+    /// The page read, its formulas typeset and its diagrams drawn, colored
+    /// as `look` says, those it keeps alone: a diagram is a code block naming Mermaid, drawn
     /// with the page, or left as the code it is written in.
-    pub fn finish(self, cancel: &CancelToken) -> rich_preview::Page {
+    pub fn finish(self, look: &DiagramLook, cancel: &CancelToken) -> rich_preview::Page {
         let truncated = self.truncated || self.blocks.len() > self.bounds.blocks();
         let mut blocks = cut(self.blocks, self.bounds);
         self.formulas.typeset(&mut blocks, cancel);
-        crate::diagram::draw(&mut blocks, cancel);
+        crate::diagram::draw(&mut blocks, look, cancel);
         rich_preview::Page {
             blocks,
             truncated,

@@ -5,6 +5,9 @@
 //! its outlines, so a box holds its words whatever fonts draw the page.
 //! Each comes back as SVG made for resvg, kept as such in its block
 //! (`inspection::Picture::Vector`) and drawn at the scale it is shown at.
+//! Colored as the reader chose (`inspection::DiagramLook`): Mermaid's
+//! theme for the window's look, the light one on white as GitHub shows
+//! it, or the window's own colors; what the author asks comes first.
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -12,7 +15,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use skwir_core::{
     CancelToken,
-    inspection::{Block, Picture, Vector},
+    inspection::{Block, DiagramColors, DiagramLook, Picture, Vector},
 };
 
 use crate::inspection::limits;
@@ -77,6 +80,7 @@ struct Answered {
 /// mistake). An error when the helper is missing or fails as a whole.
 pub fn mermaid(
     sources: &[&str],
+    look: &DiagramLook,
     cancel: &CancelToken,
 ) -> anyhow::Result<Vec<Result<Drawn, String>>> {
     let mut drawn: Vec<Result<Drawn, String>> = sources
@@ -84,7 +88,8 @@ pub fn mermaid(
         .map(|_| Err(too_long().to_string()))
         .collect();
     let fonts = Faces::of(sources);
-    let asked = batch(sources, fonts.json_len()?)?;
+    let config = config(look);
+    let asked = batch(sources, fonts.json_len()? + config.to_string().len())?;
     if asked.is_empty() {
         return Ok(drawn);
     }
@@ -103,7 +108,7 @@ pub fn mermaid(
         }
     })?;
     let batch: Vec<&str> = asked.iter().map(|&k| sources[k]).collect();
-    let answer = drawn_by(&worker, &fonts, &batch, cancel)
+    let answer = drawn_by(&worker, &fonts, &config, &batch, cancel)
         .map_err(|error| crate::process::explain(&worker, cancel, error))?;
     anyhow::ensure!(
         answer.diagrams.len() == asked.len(),
@@ -123,6 +128,108 @@ pub fn mermaid(
         };
     }
     Ok(drawn)
+}
+
+/// What a diagram is drawn on: white under Mermaid's light theme, whose
+/// dark words a dark page would swallow, as GitHub shows it; the page
+/// itself under its dark theme and the window's colors, made for it.
+fn ground(look: &DiagramLook) -> Option<[u8; 3]> {
+    (look.own.is_none() && !look.dark).then_some([255, 255, 255])
+}
+
+/// Mermaid's configuration for `look`, as a site gives it: its classic
+/// light theme (the one GitHub draws), its dark one, or its `base` theme
+/// with the window's colors.
+fn config(look: &DiagramLook) -> serde_json::Value {
+    let Some(colors) = &look.own else {
+        return serde_json::json!({ "theme": if look.dark { "dark" } else { "default" } });
+    };
+    let hex = |[r, g, b]: [u8; 3]| format!("#{r:02x}{g:02x}{b:02x}");
+    let DiagramColors {
+        ground,
+        surface,
+        fill,
+        line,
+        text,
+        muted,
+        accent,
+        note,
+    } = colors.clone();
+    let (ground, surface, fill, line, text, muted, accent, note) = (
+        hex(ground),
+        hex(surface),
+        hex(fill),
+        hex(line),
+        hex(text),
+        hex(muted),
+        hex(accent),
+        hex(note),
+    );
+    // Mermaid's names for each, as its `base` theme takes them.
+    let variables: serde_json::Map<String, serde_json::Value> = [
+        ("background", &ground),
+        ("primaryColor", &surface),
+        ("primaryTextColor", &text),
+        ("primaryBorderColor", &line),
+        ("secondaryColor", &fill),
+        ("secondaryTextColor", &text),
+        ("secondaryBorderColor", &line),
+        ("tertiaryColor", &fill),
+        ("tertiaryTextColor", &text),
+        ("tertiaryBorderColor", &line),
+        ("lineColor", &line),
+        ("textColor", &text),
+        ("mainBkg", &surface),
+        ("nodeBorder", &line),
+        ("nodeTextColor", &text),
+        ("clusterBkg", &fill),
+        ("clusterBorder", &line),
+        ("titleColor", &text),
+        ("edgeLabelBackground", &ground),
+        ("noteBkgColor", &note),
+        ("noteBorderColor", &line),
+        ("noteTextColor", &text),
+        ("actorBkg", &surface),
+        ("actorBorder", &line),
+        ("actorTextColor", &text),
+        ("actorLineColor", &muted),
+        ("labelBoxBkgColor", &surface),
+        ("labelBoxBorderColor", &line),
+        ("labelTextColor", &text),
+        ("loopTextColor", &text),
+        ("signalColor", &text),
+        ("signalTextColor", &text),
+        ("activationBkgColor", &fill),
+        ("activationBorderColor", &line),
+        ("sequenceNumberColor", &ground),
+        ("labelColor", &text),
+        ("attributeBackgroundColorOdd", &surface),
+        ("attributeBackgroundColorEven", &fill),
+        ("pie1", &accent),
+        ("pieTitleTextColor", &text),
+        ("pieSectionTextColor", &text),
+        ("pieLegendTextColor", &text),
+        ("pieStrokeColor", &line),
+        ("pieOuterStrokeColor", &line),
+        ("git0", &accent),
+        ("commitLabelColor", &text),
+        ("commitLabelBackground", &surface),
+        ("taskBkgColor", &surface),
+        ("taskBorderColor", &line),
+        ("taskTextColor", &text),
+        ("taskTextOutsideColor", &text),
+        ("activeTaskBkgColor", &accent),
+        ("activeTaskBorderColor", &line),
+        ("gridColor", &muted),
+        ("sectionBkgColor", &fill),
+        ("altSectionBkgColor", &ground),
+        ("todayLineColor", &accent),
+    ]
+    .into_iter()
+    .map(|(name, color)| (name.to_owned(), serde_json::Value::from(color.as_str())))
+    .chain([("darkMode".to_owned(), serde_json::Value::from(look.dark))])
+    .collect();
+    serde_json::json!({ "theme": "base", "themeVariables": variables })
 }
 
 fn too_long() -> skwir_core::words::Words {
@@ -248,6 +355,7 @@ impl Faces {
 fn drawn_by(
     worker: &Path,
     fonts: &Faces,
+    config: &serde_json::Value,
     sources: &[&str],
     cancel: &CancelToken,
 ) -> anyhow::Result<Answer> {
@@ -255,10 +363,12 @@ fn drawn_by(
     struct Input<'a> {
         #[serde(flatten)]
         fonts: &'a Faces,
+        config: &'a serde_json::Value,
         diagrams: Vec<Asked<'a>>,
     }
     let input = serde_json::to_vec(&Input {
         fonts,
+        config,
         diagrams: sources.iter().map(|source| Asked { source }).collect(),
     })?;
     // Isolated as the other helpers reading what a file holds are: the
@@ -311,7 +421,7 @@ pub fn is_diagram(block: &Block) -> bool {
 /// in one batch: each drawn becomes its picture, kept as it is drawn
 /// (`Picture::Vector`), on `ground`; one that cannot be drawn stays the
 /// code it is written in.
-pub fn draw(blocks: &mut [Block], ground: Option<[u8; 3]>, cancel: &CancelToken) {
+pub fn draw(blocks: &mut [Block], look: &DiagramLook, cancel: &CancelToken) {
     let at: Vec<usize> = blocks
         .iter()
         .enumerate()
@@ -323,7 +433,8 @@ pub fn draw(blocks: &mut [Block], ground: Option<[u8; 3]>, cancel: &CancelToken)
         return;
     }
     let sources: Vec<&str> = at.iter().map(|&k| blocks[k].text.as_str()).collect();
-    let drawn = match mermaid(&sources, cancel) {
+    let ground = ground(look);
+    let drawn = match mermaid(&sources, look, cancel) {
         Ok(drawn) => drawn,
         Err(error) => {
             tracing::debug!("diagrams left as code: {error:#}");

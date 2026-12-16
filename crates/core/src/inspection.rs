@@ -30,6 +30,39 @@ pub struct InspectRequest {
     /// for the file shown, never for the next.
     #[serde(default)]
     pub whole: bool,
+    /// How a document's diagrams are colored (`reading.diagram_colors`).
+    #[serde(default)]
+    pub diagrams: DiagramLook,
+}
+
+/// How a document's diagrams are colored: Mermaid's own themes, light or
+/// dark as the window is, or the window's own colors. What the diagram's
+/// author asks (`%%{init}%%`, `classDef`, `style`) comes before either.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct DiagramLook {
+    /// Whether the window is dark.
+    pub dark: bool,
+    /// The window's colors, `None` for Mermaid's themes.
+    pub own: Option<DiagramColors>,
+}
+
+/// The window's colors a diagram is drawn in, as `#rrggbb`, each the
+/// token of its name.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct DiagramColors {
+    /// What the page is drawn on.
+    pub ground: [u8; 3],
+    /// A shape's fill.
+    pub surface: [u8; 3],
+    /// A second fill: a cluster, a note's, the alternate rows.
+    pub fill: [u8; 3],
+    /// Shapes' edges, lines and arrows.
+    pub line: [u8; 3],
+    pub text: [u8; 3],
+    pub muted: [u8; 3],
+    pub accent: [u8; 3],
+    /// A note.
+    pub note: [u8; 3],
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum InspectionKind {

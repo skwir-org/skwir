@@ -29,6 +29,17 @@ fn draw_with(
     fonts: &[std::path::PathBuf],
     fallbacks: &[std::path::PathBuf],
 ) -> Vec<serde_json::Value> {
+    draw_in(sources, family, fonts, fallbacks, &serde_json::json!({}))
+}
+
+/// `draw_with`, in Mermaid's configuration `config`.
+fn draw_in(
+    sources: &[&str],
+    family: &str,
+    fonts: &[std::path::PathBuf],
+    fallbacks: &[std::path::PathBuf],
+    config: &serde_json::Value,
+) -> Vec<serde_json::Value> {
     let diagrams: Vec<_> = sources
         .iter()
         .map(|source| serde_json::json!({ "source": source }))
@@ -37,6 +48,7 @@ fn draw_with(
         "family": family,
         "fonts": fonts,
         "fallbacks": fallbacks,
+        "config": config,
         "diagrams": diagrams,
     });
     let output = run(&serde_json::to_vec(&input).unwrap());
@@ -131,6 +143,30 @@ fn a_fallback_refused_leaves_the_family_s_fonts() {
     );
     let svg = drawn[0]["svg"].as_str().unwrap();
     assert!(!svg.contains("<text"), "the fallback kept: {svg}");
+}
+
+/// The site's theme colors a diagram, and what its author asks comes
+/// first: a theme of its own, a class's colors.
+#[test]
+fn the_author_s_colors_come_before_the_site_s() {
+    let fill = |source: &str, config: serde_json::Value| -> String {
+        let drawn = draw_in(&[source], "", &[], &[], &config);
+        drawn[0]["svg"].as_str().unwrap().to_ascii_lowercase()
+    };
+    let plain = "flowchart LR\n  A[One] --> B[Two]\n";
+    let site = serde_json::json!({
+        "theme": "base",
+        "themeVariables": { "primaryColor": "#123456", "mainBkg": "#123456" },
+    });
+    assert!(fill(plain, site.clone()).contains("#123456"), "the site's");
+    let own = format!("%%{{init: {{'theme': 'forest'}}}}%%\n{plain}");
+    let drawn = fill(&own, site.clone());
+    assert!(!drawn.contains("#123456"), "the author's theme: {drawn}");
+    let classed = format!("{plain}  classDef warm fill:#fedcba\n  class A warm\n");
+    assert!(
+        fill(&classed, site).contains("#fedcba"),
+        "the author's class"
+    );
 }
 
 #[test]

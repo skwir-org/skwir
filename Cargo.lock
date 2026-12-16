@@ -9856,6 +9856,7 @@ name = "skwir-mermaid-worker"
 version = "0.9.4"
 dependencies = [
  "merman",
+ "merman-core",
  "serde",
  "serde_json",
  "tempfile",

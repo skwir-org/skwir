@@ -2767,6 +2767,9 @@ settings_dates_description_more = ISO mostra 2026-03-12 14:02 em todo o lado.
 settings_dialog = Definições
 
 # draft
+settings_diagram_colors_description_more = As do Mermaid são o seu tema claro, tal como o GitHub o mostra, ou o seu tema escuro quando o Skwir está escuro. As cores que um diagrama dá a si próprio mantêm-se em qualquer caso.
+
+# draft
 settings_dialog_follows = Os diálogos seguem as suas janelas
 
 # draft

@@ -12,6 +12,7 @@ rust-version.workspace = true
 # diagram is asked for (merman draws only those its features name), and
 # the force-directed layout an architecture diagram needs.
 merman = { version = "0.11.0", default-features = false, features = ["svg", "all-diagrams", "layout-cytoscape", "native-fonts"] }
+merman-core = { version = "0.11.0", default-features = false, features = ["presentation"] }
 serde.workspace = true
 serde_json.workspace = true
 # What merman's fonts read, a diagram's words drawn as their outlines: the

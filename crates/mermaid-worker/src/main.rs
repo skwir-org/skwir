@@ -4,8 +4,13 @@
 //! the font their words are set in, by its files:
 //!
 //! ```json
-//! {"family": "Inter", "fonts": ["/…/Inter-Regular.ttf"], "fallbacks": ["/…/NotoSansCJK.ttc"], "diagrams": [{"source": "flowchart LR\n A --> B"}]}
+//! {"family": "Inter", "fonts": ["/…/Inter-Regular.ttf"], "fallbacks": ["/…/NotoSansCJK.ttc"],
+//!  "config": {"theme": "dark"}, "diagrams": [{"source": "flowchart LR\n A --> B"}]}
 //! ```
+//!
+//! `config` is Mermaid's configuration as a site gives it (its theme, its
+//! theme's variables): what a diagram's author asks in it
+//! (`%%{init}%%`, `classDef`, `style`) comes first.
 //!
 //! and writes, for each in order, its drawing or why there is none:
 //!
@@ -58,6 +63,9 @@ struct Batch {
     /// The files of the fonts drawing what it does not.
     #[serde(default)]
     fallbacks: Vec<PathBuf>,
+    /// Mermaid's configuration, as a site gives it.
+    #[serde(default)]
+    config: serde_json::Map<String, serde_json::Value>,
     diagrams: Vec<Diagram>,
 }
 
@@ -134,7 +142,7 @@ fn run() -> Result<(), String> {
             // What a panic leaves of the fonts is a cache of measures, and
             // the next diagram measures again what it lacks.
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                draw(&diagram.source, n, &fonts, left)
+                draw(&diagram.source, n, &batch.config, &fonts, left)
             }))
             .unwrap_or_else(|_| Err("the diagram could not be drawn".to_owned()))
         };
@@ -227,8 +235,27 @@ impl Fonts {
     }
 }
 
-/// The drawing of `source`, the `n`th of its page, within `left`.
-fn draw(source: &str, n: usize, fonts: &Fonts, left: Duration) -> Result<Drawn, String> {
+/// `with` laid over `config`, object by object.
+fn merge(config: &mut serde_json::Value, with: &serde_json::Map<String, serde_json::Value>) {
+    for (key, value) in with {
+        match (&mut config[key.as_str()], value) {
+            (serde_json::Value::Object(_), serde_json::Value::Object(inner)) => {
+                merge(&mut config[key.as_str()], inner);
+            }
+            (slot, value) => *slot = value.clone(),
+        }
+    }
+}
+
+/// The drawing of `source`, the `n`th of its page, within `left`, in
+/// `site`'s configuration.
+fn draw(
+    source: &str,
+    n: usize,
+    site: &serde_json::Map<String, serde_json::Value>,
+    fonts: &Fonts,
+    left: Duration,
+) -> Result<Drawn, String> {
     if source.len() > SOURCE {
         return Err(format!("the diagram is longer than {SOURCE} bytes"));
     }
@@ -238,9 +265,22 @@ fn draw(source: &str, n: usize, fonts: &Fonts, left: Duration) -> Result<Drawn, 
         "htmlLabels": true,
         "flowchart": { "htmlLabels": true },
     });
+    // A diagram naming its own theme is drawn in it alone: Mermaid keeps
+    // a site's theme variables over any theme, which would color the
+    // author's choice with the reader's.
+    let own_theme = merman_core::preprocess_diagram(source, &merman::DetectorRegistry::default())
+        .is_ok_and(|read| read.config.as_value().get("theme").is_some());
+    if own_theme {
+        let mut site = site.clone();
+        site.remove("theme");
+        site.remove("themeVariables");
+        merge(&mut config, &site);
+    } else {
+        merge(&mut config, site);
+    }
     if let Some(family) = fonts.family.as_deref().filter(|_| fonts.context.is_some()) {
         config["fontFamily"] = family.into();
-        config["themeVariables"] = serde_json::json!({ "fontFamily": family });
+        config["themeVariables"]["fontFamily"] = family.into();
     }
     let renderer = Renderer::new().with_presentation_engine(
         merman::MermaidEngine::new()

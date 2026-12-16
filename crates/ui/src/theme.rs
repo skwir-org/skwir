@@ -313,6 +313,10 @@ pub struct Theme {
     /// The colors code is drawn in and their look: skwir's own colors and
     /// look unless the Reading page chooses (`code_preview::CodeTheme`).
     pub code: crate::code_preview::CodeTheme,
+    /// The colors a document's diagrams are drawn in
+    /// (`reading.diagram_colors`): Mermaid's theme for the look, or these
+    /// tokens (`Theme::diagram_look`).
+    pub diagrams: skwir_core::inspection::DiagramLook,
     /// The families skwir writes in, by role (`fonts.rs`, ADR-073): the
     /// interface's, the running text of what is read, what is read a
     /// character at a time. Read where it is drawn, never copied.
@@ -1163,6 +1167,10 @@ impl Theme {
                 ..Desktop::default()
             },
             code: crate::code_preview::CodeTheme::own(base.dark),
+            diagrams: skwir_core::inspection::DiagramLook {
+                dark: base.dark,
+                own: None,
+            },
             font: crate::fonts::Families::default().ui,
             reading_font: crate::fonts::Families::default().reading,
             code_font: crate::fonts::Families::default().code,
@@ -1490,7 +1498,36 @@ impl Theme {
         {
             theme.as_cards();
         }
+        theme.diagrams = theme.diagram_look(
+            app.settings
+                .get::<String>(crate::settings::DIAGRAM_COLORS_KEY)
+                .as_deref()
+                == Some("skwir"),
+        );
         theme
+    }
+
+    /// How a document's diagrams are colored in this look: Mermaid's own
+    /// theme for it, or (`own`) these tokens, a shape `code_bg` on `bg` as
+    /// a code block is, lines `text_muted`, a note the `highlight`.
+    pub fn diagram_look(&self, own: bool) -> skwir_core::inspection::DiagramLook {
+        let bytes = |color: Hsla| {
+            let [_, r, g, b] = crate::color::hex(color).to_be_bytes();
+            [r, g, b]
+        };
+        skwir_core::inspection::DiagramLook {
+            dark: self.is_dark,
+            own: own.then(|| skwir_core::inspection::DiagramColors {
+                ground: bytes(self.bg),
+                surface: bytes(self.code_bg),
+                fill: bytes(self.zebra),
+                line: bytes(self.text_muted),
+                text: bytes(self.text),
+                muted: bytes(self.border),
+                accent: bytes(self.accent),
+                note: bytes(self.bg.blend(self.highlight)),
+            }),
+        }
     }
 
     /// The look drawn as cards on the window's frame (`ui.cards`,
