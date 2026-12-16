@@ -721,7 +721,7 @@ app_relative_nowhere = { $path } è relativo e non c’è alcuna cartella mostra
 app_remember_order = Ricorda l’ordinamento di questa cartella
 
 # draft
-app_remember_order_description = Ricorda come è ordinata e raggruppata la cartella mostrata da un riquadro (ADR-132), e la vista in cui è mostrata (`view`: elenco o griglia), oppure la dimentica (`on`; alternato se omesso): una cartella che ricorda viene mostrata così in ogni riquadro delle finestre dell’utente (se ricordata in una finestra che risponde alla finestra di dialogo di un altro programma, viene mostrata così in ogni riquadro di tali finestre: ciò che ricordano le finestre di dialogo è tenuto a parte, ADR-145), e una modifica del suo ordinamento, dei gruppi o della vista fatta lì cambia ciò che ricorda, mentre l’ordinamento e la vista propri del riquadro vengono messi da parte finché la mostra e tornano quando ne mostra un’altra; dimenticata, tornano quelli propri del riquadro. La sua vista viene mostrata solo finché il riquadro mostra una vista che una cartella può ricordare, mai al posto delle colonne o dell’albero; ogni colonna delle colonne segue l’ordinamento della propria cartella. Vale per qualsiasi posizione tranne una ricerca, i cui termini sono ciò che essa è (il cestino, la posizione di un’etichetta); i file nascosti restano quelli del riquadro, mentre cartelle per prime è l’impostazione dell’utente (quella propria delle finestre di dialogo nelle finestre di dialogo)
+app_remember_order_description = Ricorda come è ordinata, raggruppata e disposta la cartella mostrata da un riquadro (cartelle per prime, dove vanno i file nascosti; ADR-132), e la vista in cui è mostrata (`view`: elenco o griglia), oppure la dimentica (`on`; alternato se omesso): una cartella che ricorda viene mostrata così in ogni riquadro delle finestre dell’utente (se ricordata in una finestra che risponde alla finestra di dialogo di un altro programma, viene mostrata così in ogni riquadro di tali finestre: ciò che ricordano le finestre di dialogo è tenuto a parte, ADR-145), e una modifica del suo ordinamento, dei gruppi, della disposizione o della vista fatta lì cambia ciò che ricorda, mentre l’ordinamento e la vista propri del riquadro vengono messi da parte finché la mostra e tornano quando ne mostra un’altra; dimenticata, tornano quelli propri del riquadro. La sua vista viene mostrata solo finché il riquadro mostra una vista che una cartella può ricordare, mai al posto delle colonne o dell’albero; ogni colonna delle colonne segue l’ordinamento della propria cartella. Vale per qualsiasi posizione tranne una ricerca, i cui termini sono ciò che essa è (il cestino, la posizione di un’etichetta); se i file nascosti sono mostrati resta del riquadro; una cartella ricordata prima che ne tenesse la disposizione prende le impostazioni dell’utente (quelle proprie delle finestre di dialogo nelle finestre di dialogo)
 
 # draft
 app_rename = Rinomina
@@ -847,7 +847,7 @@ app_sort_by_way = Ordina per { $key }, { $way }
 app_sort_descending = Ordine decrescente
 
 # draft
-app_sort_description = Imposta la chiave di ordinamento, la direzione e la visibilità dei file nascosti di un riquadro, e se le cartelle vengono per prime (`folders_first`: quella propria della finestra di dialogo in una finestra che risponde alla finestra di dialogo di un altro programma, altrimenti l’impostazione dell’utente in tutte le sue finestre, che la chiamata di un agente chiede prima all’utente)
+app_sort_description = Imposta la chiave di ordinamento, la direzione e la visibilità dei file nascosti di un riquadro, se le cartelle vengono per prime (`folders_first`) e dove vanno gli elementi nascosti (`hidden_place`: tra gli altri, per primi o per ultimi, tra le cartelle e tra i file finché le cartelle vengono per prime). Queste due sono ciò che ricorda la cartella mostrata, se ricorda il suo ordinamento (ADR-132); altrimenti quelle proprie della finestra di dialogo in una finestra che risponde alla finestra di dialogo di un altro programma, altrimenti le impostazioni dell’utente in tutte le sue finestre, che la chiamata di un agente chiede prima all’utente
 
 # draft
 app_take_out = Togli da qui
@@ -2698,6 +2698,24 @@ settings_folders_first_description = Elenca le cartelle prima dei file, ordinand
 settings_folders_first_description_more = Se disattivato, li ordina insieme: per data di modifica, il più recente viene per primo, cartella o file. Per dimensione, le cartelle, che non vengono pesate, si ordinano come se non ne avessero.
 
 # draft
+settings_hidden_place = Dove vanno i file nascosti
+
+# draft
+settings_hidden_place_description = Elenca i file e le cartelle nascosti tra gli altri, prima o dopo di essi, qualunque sia l’ordinamento.
+
+# draft
+settings_hidden_place_description_more = Con Cartelle per prime, le cartelle nascoste vanno prima o dopo le altre cartelle, e i file nascosti prima o dopo gli altri file. Una cartella che ricorda il suo ordinamento mantiene il proprio.
+
+# draft
+hidden_place_among = Tra gli altri
+
+# draft
+hidden_place_first = Per primi
+
+# draft
+hidden_place_last = Per ultimi
+
+# draft
 settings_group_table = attesa una tabella: enabled = true o false
 
 # draft
@@ -2913,6 +2931,9 @@ settings_section_sizes = Dimensioni
 
 # draft
 settings_section_sorting = Ordinamento
+
+# draft
+settings_section_hidden = File nascosti
 
 # draft
 settings_section_split = Vista divisa

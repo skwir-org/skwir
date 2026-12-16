@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::app::{App, NotifyLevel};
 use crate::grouping::GroupBy;
-use crate::location::{Location, SortKey, SortSpec};
+use crate::location::{HiddenPlace, Location, SortKey, SortSpec};
 use crate::op::Change;
 use crate::scheduler::Priority;
 use crate::settings::SettingSpec;
@@ -53,9 +53,12 @@ pub fn key(dialogs: bool) -> &'static str {
 }
 
 /// What a place remembers of how it is shown: the sort and the groups,
-/// each with its direction. Hidden files stay the pane's, and folders
-/// first is never remembered by a folder: the same in every folder, the
-/// user's in their windows and the dialogs' own in theirs (ADR-145).
+/// each with its direction, and how its entries are arranged beside them,
+/// folders first and where hidden entries stand (ADR-132, amended
+/// 2026-12-16: the View menu's order, all of it). Hidden files shown stay
+/// the pane's. A record written before says nothing of the arrangement
+/// (`None`): the user's settings arrange it, in their windows, and the
+/// dialogs' own in theirs (ADR-145).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Order {
     pub key: SortKey,
@@ -64,6 +67,10 @@ pub struct Order {
     pub group: GroupBy,
     #[serde(default = "going_up")]
     pub group_ascending: bool,
+    #[serde(default)]
+    pub folders_first: Option<bool>,
+    #[serde(default)]
+    pub hidden_place: Option<HiddenPlace>,
 }
 
 fn going_up() -> bool {
@@ -71,18 +78,33 @@ fn going_up() -> bool {
 }
 
 impl Order {
-    /// The order `sort` shows.
+    /// The order `sort` shows, its arrangement included: what a place
+    /// remembers.
     pub fn of(sort: SortSpec) -> Self {
+        Self {
+            folders_first: Some(sort.folders_first),
+            hidden_place: Some(sort.hidden_place),
+            ..Self::sorted(sort)
+        }
+    }
+
+    /// The sort and the groups of `sort` alone, its arrangement left to
+    /// whatever `applied` is given: a pane's own, set aside while a place
+    /// shows its order, which takes the arrangement the pane is given when
+    /// it comes back.
+    pub fn sorted(sort: SortSpec) -> Self {
         Self {
             key: sort.key,
             ascending: sort.ascending,
             group: sort.group,
             group_ascending: sort.group_ascending,
+            folders_first: None,
+            hidden_place: None,
         }
     }
 
-    /// `sort` in this order, what is not of it (hidden files, folders
-    /// first) left as it was.
+    /// `sort` in this order, what is not of it (hidden files, and the
+    /// arrangement it does not say) left as it was.
     #[must_use]
     pub fn applied(self, sort: SortSpec) -> SortSpec {
         SortSpec {
@@ -90,6 +112,8 @@ impl Order {
             ascending: self.ascending,
             group: self.group,
             group_ascending: self.group_ascending,
+            folders_first: self.folders_first.unwrap_or(sort.folders_first),
+            hidden_place: self.hidden_place.unwrap_or(sort.hidden_place),
             ..sort
         }
     }
@@ -120,6 +144,10 @@ struct Record {
     group: GroupBy,
     #[serde(default = "going_up")]
     group_ascending: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    folders_first: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    hidden_place: Option<HiddenPlace>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     view: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -166,6 +194,8 @@ impl Orders {
                         ascending: read.ascending,
                         group: read.group,
                         group_ascending: read.group_ascending,
+                        folders_first: read.folders_first,
+                        hidden_place: read.hidden_place,
                     };
                     let view = read.view.filter(|view| !view.is_empty()).map(Arc::from);
                     orders.put(
@@ -207,6 +237,8 @@ impl Orders {
                     ascending: order.ascending,
                     group: order.group,
                     group_ascending: order.group_ascending,
+                    folders_first: order.folders_first,
+                    hidden_place: order.hidden_place,
                     view: kept.view.as_deref().map(str::to_owned),
                     trashed: kept.trashed,
                 })
@@ -428,7 +460,7 @@ pub(crate) fn register(app: &App) {
         ORDERS,
         crate::words!(
             orders_kept = "The orders places remember (ADR-132), each { $fields }: shown so in every pane",
-            fields = "{ at, key, ascending, group, group_ascending }",
+            fields = "{ at, key, ascending, group, group_ascending, folders_first, hidden_place }",
             note = "What a setting holds, read in the settings file and by agents: the fields of each record, as written."
         ),
         toml::Value::Array(Vec::new()),
@@ -437,7 +469,7 @@ pub(crate) fn register(app: &App) {
         DIALOG_ORDERS,
         crate::words!(
             orders_kept_dialogs = "The orders places remember in the windows answering other programs' dialogs (ADR-145), each { $fields }: apart from those the user's windows remember",
-            fields = "{ at, key, ascending, group, group_ascending }",
+            fields = "{ at, key, ascending, group, group_ascending, folders_first, hidden_place }",
             note = "What a setting holds, read in the settings file and by agents: the fields of each record, as written."
         ),
         toml::Value::Array(Vec::new()),
@@ -446,7 +478,7 @@ pub(crate) fn register(app: &App) {
         DIALOG_ORDER,
         crate::words!(
             orders_dialog_order_state = "The order the windows answering other programs' dialogs list files in, the last left (ADR-145): { $fields }",
-            fields = "{ key, ascending, show_hidden, folders_first, group, group_ascending }",
+            fields = "{ key, ascending, show_hidden, folders_first, hidden_place, group, group_ascending }",
             note = "What the window keeps, for agents and scripts: the fields, as written."
         ),
         toml::Value::Table(toml::Table::new()),
@@ -455,7 +487,7 @@ pub(crate) fn register(app: &App) {
         WINDOW_ORDER,
         crate::words!(
             orders_window_order_state = "The order the windows Skwir opens itself list files in, the last the user chose in one of theirs (ADR-130): { $fields }",
-            fields = "{ key, ascending, show_hidden, folders_first, group, group_ascending }",
+            fields = "{ key, ascending, show_hidden, folders_first, hidden_place, group, group_ascending }",
             note = "What the window keeps, for agents and scripts: the fields, as written."
         ),
         toml::Value::Table(toml::Table::new()),
@@ -668,6 +700,8 @@ mod tests {
             ascending: false,
             group: GroupBy::Key(SortKey::Kind),
             group_ascending: true,
+            folders_first: Some(false),
+            hidden_place: Some(HiddenPlace::Last),
         }
     }
 
@@ -682,16 +716,46 @@ mod tests {
     }
 
     #[test]
-    fn an_order_is_the_sort_and_the_groups_hidden_files_and_folders_first_left_as_they_are() {
+    fn an_order_is_the_sort_the_groups_and_the_arrangement_hidden_files_left_as_they_are() {
         let pane = SortSpec {
             show_hidden: true,
-            folders_first: false,
             ..SortSpec::default()
         };
         let shown = by_date().applied(pane);
         assert_eq!(Order::of(shown), by_date());
         assert!(shown.show_hidden);
         assert!(!shown.folders_first);
+        assert_eq!(shown.hidden_place, HiddenPlace::Last);
+    }
+
+    #[test]
+    fn an_order_remembered_before_arrangements_were_takes_the_one_given() {
+        let earlier = Order {
+            folders_first: None,
+            hidden_place: None,
+            ..by_date()
+        };
+        let given = SortSpec {
+            folders_first: false,
+            hidden_place: HiddenPlace::First,
+            ..SortSpec::default()
+        };
+        let shown = earlier.applied(given);
+        assert!(!shown.folders_first);
+        assert_eq!(shown.hidden_place, HiddenPlace::First);
+        // A pane's own, set aside, says nothing of it either.
+        assert_eq!(Order::sorted(shown), earlier);
+        // As the data file holds it: read back as written, without them.
+        let mut orders = Orders::default();
+        orders.set(&at("/files/older"), Some(earlier));
+        let written = orders.to_value().unwrap();
+        let record = &written.as_array().unwrap()[0];
+        assert!(record.get("folders_first").is_none());
+        assert!(record.get("hidden_place").is_none());
+        assert_eq!(
+            Orders::read(Some(written)).of(&at("/files/older")),
+            Some(earlier)
+        );
     }
 
     #[test]
@@ -862,6 +926,8 @@ mod tests {
             ascending: true,
             group: GroupBy::None,
             group_ascending: true,
+            folders_first: None,
+            hidden_place: None,
         };
         let mut orders = Orders::default();
         orders.set(&at("/files/a"), Some(by_date()));

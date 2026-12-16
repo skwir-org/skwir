@@ -51,7 +51,11 @@ first, by what its arguments make it do (ADR-044 amended).
    sets the one of the window it is run in; the user's setting changed
    so, an agent's call asks the user first, as one of `settings.apply`
    does (`Declared::effect_by`, ADR-044; amended after review,
-   2026-11-21).
+   2026-11-21). (Superseded 2026-12-16 by ADR-132, 10: a folder that
+   remembers its order keeps folders first and where hidden files go
+   too, in the dialogs' memory as in the user's windows'; elsewhere the
+   dialogs' own in a dialog's, and the user's settings in their windows,
+   as said here.)
 4. **Text sizes stay one**: how large the user reads, not how a folder is
    listed.
 

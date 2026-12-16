@@ -972,23 +972,14 @@ fn each_pane_comes_back_sorted_and_grouped_as_it_was() {
     };
     let pane = active(&app);
     assert_eq!(app.workspace.read().pane(pane).unwrap().sort, left);
-    // Folders first is the user's: a pane's own is never what comes back.
-    app.workspace
-        .write()
-        .pane_mut(pane)
-        .unwrap()
-        .sort
-        .folders_first = false;
-    let saved = app.saved_windows();
+    let mut saved = app.saved_windows();
     let tabs = &saved.windows[0].tabs;
-    assert_eq!(
-        tabs[0].sorts,
-        vec![SortSpec {
-            folders_first: false,
-            ..left
-        }]
-    );
+    assert_eq!(tabs[0].sorts, vec![left]);
     assert!(tabs[1].sorts.is_empty(), "sorted as a new pane: none kept");
+    // How entries are arranged is the user's: what a tab kept of it (an
+    // earlier Skwir's, a hand edit) is never what comes back.
+    saved.windows[0].tabs[0].sorts[0].folders_first = false;
+    saved.windows[0].tabs[0].sorts[0].hidden_place = skwir_core::location::HiddenPlace::Last;
     let kept = toml::Value::try_from(&saved).unwrap();
     assert_eq!(kept.clone().try_into::<SavedWindows>().unwrap(), saved);
 

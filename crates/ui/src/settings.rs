@@ -130,6 +130,9 @@ pub const ICON_THEME_AUTO: &str = "auto";
 pub const DATES_KEY: &str = "ui.date_format";
 /// Whether the grid crops thumbnails to fill their box.
 pub const GRID_FILL_KEY: &str = "ui.grid_fill";
+/// How hidden files are drawn while shown (`views::entry::HiddenLook`,
+/// issue #46): dimmed by default.
+pub const HIDDEN_LOOK_KEY: &str = "ui.hidden_look";
 /// How a drag of several files is drawn (`dragicon::Layout`).
 pub const DRAG_IMAGE_KEY: &str = "ui.drag_image";
 /// The dialog's pages unfolded to show all their settings (ADR-072), by
@@ -2403,6 +2406,51 @@ pub fn declare(app: &App) {
         .section(section::FOLDERS),
     );
     app.settings.declare(
+        SettingSpec::choice_words(
+            HIDDEN_LOOK_KEY,
+            words!(
+                settings_hidden_look = "How hidden files look",
+                note = "A setting's title: how hidden files and folders are drawn when they are shown."
+            ),
+            (
+                words!(
+                    settings_hidden_look_description = "How hidden files and folders are drawn when they are shown.",
+                    note = "Hidden files are those whose name starts with a dot, or that the system marks hidden."
+                ),
+                words!(
+                    settings_hidden_look_description_more = "Dimmed draws their icon or thumbnail paler but not their name, so they look different from a cut file, which fades whole; one the system hides, its name not starting with a dot, also has a crossed eye. Marked puts a crossed eye on every one instead. Like other files puts it only on those whose name does not start with a dot.",
+                    note = "What a setting's description says after its first sentence, in its tooltip. Dimmed, Marked and Like other files are its choices."
+                ),
+            ),
+            crate::views::entry::HiddenLook::Dimmed.as_str(),
+            vec![
+                (
+                    crate::views::entry::HiddenLook::Dimmed.as_str(),
+                    words!(
+                        settings_hidden_look_dimmed = "Dimmed",
+                        note = "A choice of How hidden files look: their icon or thumbnail paler."
+                    ),
+                ),
+                (
+                    crate::views::entry::HiddenLook::Marked.as_str(),
+                    words!(
+                        settings_hidden_look_marked = "Marked",
+                        note = "A choice of How hidden files look: a crossed eye on every one's icon."
+                    ),
+                ),
+                (
+                    crate::views::entry::HiddenLook::Plain.as_str(),
+                    words!(
+                        settings_hidden_look_plain = "Like other files",
+                        note = "A choice of How hidden files look: drawn as any other file."
+                    ),
+                ),
+            ],
+        )
+        .page(page::VIEWS)
+        .section(section::HIDDEN),
+    );
+    app.settings.declare(
         SettingSpec::toggle(
             GRID_FILL_KEY,
             words!(settings_grid_fill = "Fill thumbnails"),
@@ -3340,13 +3388,14 @@ static BUILTIN: [Builtin; 16] = [
         icon: "grid",
         intro: || {
             words!(
-                settings_intro_views = "How a folder shows its files: their order, how their sizes are counted, the grid, the list's columns, the thumbnails drawn for them, what its preview shows, and what Git says of them.",
+                settings_intro_views = "How a folder shows its files: their order, where hidden files go and how they look, how their sizes are counted, the grid, the list's columns, the thumbnails drawn for them, what its preview shows, and what Git says of them.",
                 note = "What a page of the settings window says under its title."
             )
         },
         when_used: true,
         sections: &[
             section::SORTING,
+            section::HIDDEN,
             section::SIZES,
             section::GRID,
             section::LIST_COLUMNS,
@@ -6112,12 +6161,23 @@ mod tests {
             sections(&specs, &Page::Views),
             [
                 "Sorting",
+                "Hidden files",
                 "Sizes",
                 "Grid",
                 "List columns",
                 "Folders",
                 "Previews"
             ]
+        );
+        // Where hidden files go, the core's, then how they look, the
+        // shell's: one subject.
+        assert_eq!(
+            page(&specs, &Page::Views)
+                .into_iter()
+                .filter(|(section, _)| section == skwir_core::settings::section::HIDDEN.id)
+                .map(|(_, key)| key)
+                .collect::<Vec<_>>(),
+            [skwir_core::location::HIDDEN_PLACE, super::HIDDEN_LOOK_KEY]
         );
         // The core's order of folders heads the page of how folders show.
         assert_eq!(

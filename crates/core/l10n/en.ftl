@@ -650,7 +650,7 @@ app_relative_nowhere = { $path } is relative, and no folder is shown for it to b
 # The name of an action, in the palette, menus and F1's list.
 app_remember_order = Remember this folder's order
 
-app_remember_order_description = Remember how the folder a pane shows is sorted and grouped (ADR-132), and the view it is shown in (`view`: list or grid), or forget it (`on`; toggled when omitted): a folder that remembers is shown so in every pane of the user's windows (remembered in a window answering another program's dialog, it is shown so in every pane of such windows: what the dialogs remember is kept apart, ADR-145), a change of its sort, groups or view made there changing what it remembers, the pane's own order and view set aside while it shows it and back once it shows another; forgotten, the pane's own come back. Its view is shown only while the pane shows a view a folder may remember, never in place of the columns or the tree; each column of the columns is in its own folder's order. Any place but a search, whose terms are what it is (the trash, a tag's place); hidden files stay the pane's, folders first is the user's setting (the dialogs' own in theirs)
+app_remember_order_description = Remember how the folder a pane shows is sorted, grouped and arranged (folders first, where hidden files go; ADR-132), and the view it is shown in (`view`: list or grid), or forget it (`on`; toggled when omitted): a folder that remembers is shown so in every pane of the user's windows (remembered in a window answering another program's dialog, it is shown so in every pane of such windows: what the dialogs remember is kept apart, ADR-145), a change of its sort, groups, arrangement or view made there changing what it remembers, the pane's own order and view set aside while it shows it and back once it shows another; forgotten, the pane's own come back. Its view is shown only while the pane shows a view a folder may remember, never in place of the columns or the tree; each column of the columns is in its own folder's order. Any place but a search, whose terms are what it is (the trash, a tag's place); whether hidden files are shown stays the pane's; a folder remembered before it kept its arrangement takes the user's settings (the dialogs' own in theirs)
 
 # The name of an action, in the palette, menus and F1's list.
 app_rename = Rename
@@ -759,7 +759,7 @@ app_sort_by_way = Sort by { $key }, { $way }
 
 app_sort_descending = Sort descending
 
-app_sort_description = Set the sort key, direction, and hidden-file visibility of a pane, and whether folders come first (`folders_first`: a dialog's own in a window answering another program's dialog, else the user's setting in all of their windows, which an agent's call asks the user for first)
+app_sort_description = Set the sort key, direction, and hidden-file visibility of a pane, whether folders come first (`folders_first`) and where hidden entries stand (`hidden_place`: among the others, first or last, within folders and within files while folders come first). Those two are what the folder shown remembers where it remembers its order (ADR-132); else a dialog's own in a window answering another program's dialog, else the user's settings in all of their windows, which an agent's call asks the user for first
 
 # An action's name: take files out of a tag's or the shelf's list, the files left where they are.
 app_take_out = Take out of here
@@ -1302,6 +1302,15 @@ fs_too_large = file too large
 
 # Why a file could not be marked hidden: its drive's filesystem has no such mark. Begins in lower case: said after other words.
 fs_volume_no_hidden = its volume keeps no hidden mark
+
+# A choice of Where hidden files go: hidden files and folders are sorted with the others.
+hidden_place_among = Among the others
+
+# A choice of Where hidden files go: before the other files (and folders before the other folders).
+hidden_place_first = First
+
+# A choice of Where hidden files go: after the other files (and folders after the other folders).
+hidden_place_last = Last
 
 # Why a 3D model cannot be shown: its colours and its points are not as many.
 inspection_mesh_colours = the mesh has { $colours ->
@@ -2535,6 +2544,15 @@ settings_folders_first_description_more = Off sorts them together: by date modif
 # A group of plugins' entry in a settings file; enabled, true and false are as the file writes them.
 settings_group_table = expected a table: enabled = true or false
 
+# A setting's title: whether hidden files and folders are listed among the others, before them or after them.
+settings_hidden_place = Where hidden files go
+
+# Hidden files are those whose name starts with a dot, or that the system marks hidden.
+settings_hidden_place_description = List hidden files and folders among the others, before them or after them, whatever the sort.
+
+# What a setting's description says after its first sentence, in its tooltip. Folders first is a setting's title.
+settings_hidden_place_description_more = With Folders first, hidden folders go before or after the other folders, and hidden files before or after the other files. A folder that remembers its order keeps its own.
+
 # A setting's key with an empty part (a.b..c).
 settings_invalid_key = invalid setting key
 
@@ -2700,6 +2718,9 @@ settings_section_grammars = Grammars
 
 # A heading of a section of the settings.
 settings_section_grid = Grid
+
+# A heading of a section of the settings: how hidden files and folders are shown, when they are.
+settings_section_hidden = Hidden files
 
 # A heading of a section of the settings.
 settings_section_language = Language

@@ -91,6 +91,67 @@ impl From<DrawnName> for SharedString {
     }
 }
 
+/// How hidden entries are drawn while shown (`settings::HIDDEN_LOOK_KEY`,
+/// issue #46): what the file is, said on its picture (docs/invariants/
+/// views.md), never by fading the entry whole, which says what it is to
+/// the view (cut, only the way to what a filter keeps).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HiddenLook {
+    /// Its picture paler (`HIDDEN_OPACITY`), its name as any: as most file
+    /// managers draw them, apart from a cut file, which fades whole. One
+    /// whose name does not say it is also marked.
+    #[default]
+    Dimmed,
+    /// A crossed eye on every one's picture, a dot at its name's start or
+    /// not.
+    Marked,
+    /// As any other, marked only where its name does not say it.
+    Plain,
+}
+
+impl HiddenLook {
+    pub const ALL: [HiddenLook; 3] = [HiddenLook::Dimmed, HiddenLook::Marked, HiddenLook::Plain];
+
+    /// Its name, as the setting writes it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            HiddenLook::Dimmed => "dimmed",
+            HiddenLook::Marked => "marked",
+            HiddenLook::Plain => "plain",
+        }
+    }
+
+    /// The look `name` names; the default for none or another.
+    pub fn named(name: Option<&str>) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|look| Some(look.as_str()) == name)
+            .unwrap_or_default()
+    }
+
+    /// Whether `e`'s picture is marked hidden (`icons::Marks::hidden`).
+    pub fn marks(self, e: &skwir_core::Entry) -> bool {
+        match self {
+            HiddenLook::Marked => e.is_hidden(),
+            HiddenLook::Dimmed | HiddenLook::Plain => e.hidden_unsaid(),
+        }
+    }
+
+    /// Whether `e`'s picture is drawn paler, unless what the view says of
+    /// it comes first (`Look::mark`).
+    pub fn dims(self, e: &skwir_core::Entry) -> bool {
+        self == HiddenLook::Dimmed && e.is_hidden()
+    }
+}
+
+/// What a screen reader hears of an entry drawn hidden (marked or dimmed).
+pub(crate) fn hidden_said() -> skwir_core::words::Words {
+    skwir_core::words!(
+        views_entry_hidden = "hidden",
+        note = "What a screen reader hears after a file's name: it is a hidden file, drawn so (marked with a crossed eye, or dimmed)."
+    )
+}
+
 /// What every view knows of an entry it draws.
 #[allow(clippy::struct_excessive_bools)]
 pub struct Look {
@@ -113,9 +174,12 @@ pub struct Look {
     /// What a dialog choosing folders does not take (`Pane::untaken`,
     /// ADR-144, 9): drawn dimmed as such a folder, said apart.
     pub untaken: bool,
-    /// Hidden though its name does not say so (`Entry::hidden_unsaid`):
-    /// marked, never dimmed, as what a file is.
+    /// Its picture marked hidden (`HiddenLook::marks`): hidden though its
+    /// name does not say so, or any hidden one where the user chose so.
     pub hidden: bool,
+    /// Its picture drawn paler as hidden (`HiddenLook::dims`), its name as
+    /// any: unless it is cut, which fades it whole, or selected.
+    pub dimmed: bool,
     /// Its icon, the theme's or the system's, at the size asked.
     pub icon: icons::Found,
     pub link: icons::Link,
@@ -151,6 +215,7 @@ impl Look {
         icons::Marks {
             mark: icons::Mark::of(self.link, self.place.as_ref().and_then(|(_, tag)| *tag)),
             hidden: self.hidden,
+            dimmed: self.dimmed && !self.cut && !self.selected,
             plays: self.plays,
             vcs: self.vcs,
         }
@@ -221,7 +286,8 @@ impl Shell {
             cut: self.pending.cut && self.pending.holds(e.file(), &e.name),
             only_leads: pane.only_leads(id),
             untaken: pane.untaken(id),
-            hidden: e.hidden_unsaid(),
+            hidden: self.prefs.hidden_look.marks(e),
+            dimmed: self.prefs.hidden_look.dims(e),
             icon: self.icons.entry_icon(
                 e,
                 || {
@@ -371,7 +437,7 @@ fn expose(el: Stateful<Div>, look: &Look, seat: Seat) -> Stateful<Div> {
 }
 
 /// What is said of an entry beside its name: whether it plays, what dims
-/// or marks it (cut, hidden though its name does not say so, only the way
+/// or marks it (cut, hidden where it is marked or dimmed so, only the way
 /// to what a filter keeps, not to be chosen in a dialog), its tags and
 /// stars; what is drawn is heard.
 fn said(look: &Look) -> Option<String> {
@@ -383,12 +449,7 @@ fn said(look: &Look) -> Option<String> {
                 note = "What a screen reader hears after a file's name: it was cut, to be moved where it is pasted."
             )
         }),
-        look.hidden.then(|| {
-            skwir_core::words!(
-                views_entry_hidden = "hidden",
-                note = "What a screen reader hears after a file's name: it is a hidden file, though its name does not begin with a dot."
-            )
-        }),
+        (look.hidden || look.dimmed).then(hidden_said),
         look.only_leads.then(|| {
             skwir_core::words!(
                 views_entry_only_leads = "leads to what the filter keeps",
@@ -531,6 +592,7 @@ mod tests {
             only_leads: false,
             untaken: false,
             hidden: false,
+            dimmed: false,
             icon: crate::icons::Found::Lacks,
             link: crate::icons::Link::None,
             tags: Vec::new(),
@@ -561,6 +623,34 @@ mod tests {
             ..look()
         };
         assert_eq!(said(&hidden).as_deref(), Some("hidden and tagged work"));
+        // Dimmed, it is heard so, and its picture is dimmed unless what
+        // cut or chosen says comes first.
+        let dimmed = Look {
+            dimmed: true,
+            ..look()
+        };
+        assert_eq!(said(&dimmed).as_deref(), Some("hidden"));
+        assert!(dimmed.mark().dimmed);
+        assert!(
+            !Look {
+                dimmed: true,
+                cut: true,
+                ..look()
+            }
+            .mark()
+            .dimmed,
+            "a cut one fades whole, its picture not dimmed again"
+        );
+        assert!(
+            !Look {
+                dimmed: true,
+                selected: true,
+                ..look()
+            }
+            .mark()
+            .dimmed,
+            "a chosen one is drawn whole"
+        );
         let leads = Look {
             is_dir: true,
             only_leads: true,
@@ -624,6 +714,7 @@ mod tests {
             crate::icons::Marks {
                 mark: crate::icons::Mark::Link(crate::icons::Link::Leads),
                 hidden: true,
+                dimmed: false,
                 plays: None,
                 vcs: None,
             }

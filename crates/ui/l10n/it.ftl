@@ -406,7 +406,10 @@ address_folders_above = Cartelle sopra { FORM($folder, case: "definite") }
 address_folders_first = Cartelle per prime
 
 # draft
-address_folders_first_tip = Elenca le cartelle prima dei file, in ogni cartella; se disattivato, le ordina insieme
+address_folders_first_tip = Elenca le cartelle prima dei file: in questa cartella se ricorda il suo ordinamento, altrimenti in ogni cartella; se disattivato, le ordina insieme
+
+# draft
+address_hidden_go_tip = Dove vengono elencati i file e le cartelle nascosti, qualunque sia l’ordinamento: in questa cartella se ricorda il suo ordinamento, altrimenti in ogni cartella
 
 # draft
 address_forward_tip = Avanti · tieni premuto o clic destro per la cronologia
@@ -422,6 +425,9 @@ address_group_by = Raggruppa per { $key }
 
 # draft
 address_group_by_menu = Raggruppa per
+
+# draft
+address_hidden_go_menu = Dove vanno i file nascosti
 
 # draft
 address_group_none = Nessuno
@@ -578,19 +584,19 @@ address_redo_plan = Ripeti { $plan }
 address_remember_folder = Ricorda per questa cartella
 
 # draft
-address_remember_folder_dialog_tip = Mostra questa cartella ordinata e raggruppata come ora ovunque la mostri una finestra che risponde alla finestra di dialogo di un altro programma, qualunque cosa ricordino le tue finestre, in questa vista in cui il riquadro mostra l’elenco o la griglia, a prescindere da quella del riquadro; se disattivato, prende quella del riquadro
+address_remember_folder_dialog_tip = Mostra questa cartella nell’ordine impostato sopra ovunque la mostri una finestra che risponde alla finestra di dialogo di un altro programma, qualunque cosa ricordino le tue finestre, in questa vista in cui il riquadro mostra l’elenco o la griglia, a prescindere da quella del riquadro; se disattivato, prende quella del riquadro
 
 # draft
-address_remember_folder_tip = Mostra questa cartella ordinata e raggruppata come ora ovunque la mostrino le tue finestre, in questa vista in cui il riquadro mostra l’elenco o la griglia, a prescindere da quella del riquadro; se disattivato, prende quella del riquadro
+address_remember_folder_tip = Mostra questa cartella nell’ordine impostato sopra ovunque la mostrino le tue finestre, in questa vista in cui il riquadro mostra l’elenco o la griglia, a prescindere da quella del riquadro; se disattivato, prende quella del riquadro
 
 # draft
 address_remember_place = Ricorda per questa posizione
 
 # draft
-address_remember_place_dialog_tip = Mostra questa posizione ordinata e raggruppata come ora ovunque la mostri una finestra che risponde alla finestra di dialogo di un altro programma, qualunque cosa ricordino le tue finestre, in questa vista in cui il riquadro mostra l’elenco o la griglia, a prescindere da quella del riquadro; se disattivato, prende quella del riquadro
+address_remember_place_dialog_tip = Mostra questa posizione nell’ordine impostato sopra ovunque la mostri una finestra che risponde alla finestra di dialogo di un altro programma, qualunque cosa ricordino le tue finestre, in questa vista in cui il riquadro mostra l’elenco o la griglia, a prescindere da quella del riquadro; se disattivato, prende quella del riquadro
 
 # draft
-address_remember_place_tip = Mostra questa posizione ordinata e raggruppata come ora ovunque la mostrino le tue finestre, in questa vista in cui il riquadro mostra l’elenco o la griglia, a prescindere da quella del riquadro; se disattivato, prende quella del riquadro
+address_remember_place_tip = Mostra questa posizione nell’ordine impostato sopra ovunque la mostrino le tue finestre, in questa vista in cui il riquadro mostra l’elenco o la griglia, a prescindere da quella del riquadro; se disattivato, prende quella del riquadro
 
 # draft
 address_remember_search_tip = L’ordine di una ricerca non viene ricordato: i suoi termini sono ciò che la definisce
@@ -8074,6 +8080,24 @@ settings_grid_fill_description = Ritaglia ogni miniatura della griglia in un qua
 settings_grid_fill_description_more = Se disattivato, mostra ogni immagine per intero.
 
 # draft
+settings_hidden_look = Aspetto dei file nascosti
+
+# draft
+settings_hidden_look_description = Come vengono disegnati i file e le cartelle nascosti quando sono mostrati.
+
+# draft
+settings_hidden_look_description_more = Attenuati disegna la loro icona o miniatura più chiara ma non il loro nome, così si distinguono da un file tagliato, che sbiadisce per intero; uno nascosto dal sistema, il cui nome non inizia con un punto, ha anche un occhio barrato. Contrassegnati mette invece un occhio barrato su ognuno. Come gli altri file lo mette solo su quelli il cui nome non inizia con un punto.
+
+# draft
+settings_hidden_look_dimmed = Attenuati
+
+# draft
+settings_hidden_look_marked = Contrassegnati
+
+# draft
+settings_hidden_look_plain = Come gli altri file
+
+# draft
 settings_hints_state = I comandi di cui il suggerimento della scorciatoia è già stato mostrato
 
 # draft
@@ -8140,7 +8164,7 @@ settings_intro_reading = Come si leggono nell’anteprima documenti, libri, fume
 settings_intro_terminal = Il pannello del terminale, e la shell che esegue un comando sulla selezione.
 
 # draft
-settings_intro_views = Come una cartella mostra i suoi file: il loro ordine, come si contano le dimensioni, la griglia, le colonne dell’elenco, le miniature disegnate per loro, ciò che mostra la sua anteprima e ciò che Git dice di loro.
+settings_intro_views = Come una cartella mostra i suoi file: il loro ordine, dove vanno i file nascosti e il loro aspetto, come si contano le dimensioni, la griglia, le colonne dell’elenco, le miniature disegnate per loro, ciò che mostra la sua anteprima e ciò che Git dice di loro.
 
 # draft
 settings_keep_awake = Tieni attivo il computer mentre un’operazione è in corso

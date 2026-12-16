@@ -721,7 +721,7 @@ app_relative_nowhere = { $path } é relativo, e nenhuma pasta é mostrada para e
 app_remember_order = Lembrar a ordem desta pasta
 
 # draft
-app_remember_order_description = Lembrar como a pasta que um painel mostra é ordenada e agrupada (ADR-132), e a visualização em que é mostrada (`view`: list ou grid), ou esquecê-lo (`on`; alternado quando omitido): uma pasta que lembra é mostrada assim em todo painel das janelas do usuário (lembrada em uma janela que responde ao diálogo de outro programa, ela é mostrada assim em todo painel dessas janelas: o que os diálogos lembram é mantido à parte, ADR-145), uma mudança de sua ordenação, grupos ou visualização feita lá muda o que ela lembra, a ordem e a visualização próprias do painel postas de lado enquanto ele a mostra e de volta assim que mostra outra; esquecida, as próprias do painel voltam. Sua visualização é mostrada só enquanto o painel mostra uma visualização que uma pasta pode lembrar, nunca no lugar das colunas ou da árvore; cada coluna das colunas está na ordem de sua própria pasta. Qualquer local menos uma pesquisa, cujos termos são o que ela é (a Lixeira, o local de uma etiqueta); arquivos ocultos continuam sendo do painel, pastas primeiro é a configuração do usuário (a própria dos diálogos nas deles)
+app_remember_order_description = Lembrar como a pasta que um painel mostra é ordenada, agrupada e disposta (pastas primeiro, onde ficam os arquivos ocultos; ADR-132), e a visualização em que é mostrada (`view`: list ou grid), ou esquecê-lo (`on`; alternado quando omitido): uma pasta que lembra é mostrada assim em todo painel das janelas do usuário (lembrada em uma janela que responde ao diálogo de outro programa, ela é mostrada assim em todo painel dessas janelas: o que os diálogos lembram é mantido à parte, ADR-145), uma mudança de sua ordenação, grupos, disposição ou visualização feita lá muda o que ela lembra, a ordem e a visualização próprias do painel postas de lado enquanto ele a mostra e de volta assim que mostra outra; esquecida, as próprias do painel voltam. Sua visualização é mostrada só enquanto o painel mostra uma visualização que uma pasta pode lembrar, nunca no lugar das colunas ou da árvore; cada coluna das colunas está na ordem de sua própria pasta. Qualquer local menos uma pesquisa, cujos termos são o que ela é (a Lixeira, o local de uma etiqueta); se os arquivos ocultos são mostrados continua sendo do painel; uma pasta lembrada antes de guardar sua disposição toma as configurações do usuário (as próprias dos diálogos nas deles)
 
 # draft
 app_rename = Renomear
@@ -847,7 +847,7 @@ app_sort_by_way = Ordenar por { $key }, { $way }
 app_sort_descending = Ordenar em ordem decrescente
 
 # draft
-app_sort_description = Definir a chave de ordenação, a direção e a visibilidade de arquivos ocultos de um painel, e se as pastas vêm primeiro (`folders_first`: a própria de um diálogo em uma janela que responde ao diálogo de outro programa, senão a configuração do usuário em todas as suas janelas, que uma chamada de agente pede ao usuário primeiro)
+app_sort_description = Definir a chave de ordenação, a direção e a visibilidade de arquivos ocultos de um painel, se as pastas vêm primeiro (`folders_first`) e onde ficam os itens ocultos (`hidden_place`: entre os demais, primeiro ou por último, entre as pastas e entre os arquivos enquanto as pastas vêm primeiro). Essas duas são o que a pasta mostrada lembra, se ela lembra sua ordem (ADR-132); senão as próprias de um diálogo em uma janela que responde ao diálogo de outro programa, senão as configurações do usuário em todas as suas janelas, que uma chamada de agente pede ao usuário primeiro
 
 # draft
 app_take_out = Tirar daqui
@@ -2698,6 +2698,24 @@ settings_folders_first_description = Listar pastas antes dos arquivos, cada grup
 settings_folders_first_description_more = Desligado, eles são ordenados juntos: por data de modificação, o mais novo vem primeiro, pasta ou arquivo. Por tamanho, pastas, que não são pesadas, contam como se não tivessem nenhum.
 
 # draft
+settings_hidden_place = Onde ficam os arquivos ocultos
+
+# draft
+settings_hidden_place_description = Listar os arquivos e pastas ocultos entre os demais, antes ou depois deles, qualquer que seja a ordenação.
+
+# draft
+settings_hidden_place_description_more = Com Pastas primeiro, as pastas ocultas ficam antes ou depois das outras pastas, e os arquivos ocultos antes ou depois dos outros arquivos. Uma pasta que lembra sua ordem mantém a sua.
+
+# draft
+hidden_place_among = Entre os demais
+
+# draft
+hidden_place_first = Primeiro
+
+# draft
+hidden_place_last = Por último
+
+# draft
 settings_group_table = esperada uma tabela: enabled = true ou false
 
 # draft
@@ -2913,6 +2931,9 @@ settings_section_sizes = Tamanhos
 
 # draft
 settings_section_sorting = Ordenação
+
+# draft
+settings_section_hidden = Arquivos ocultos
 
 # draft
 settings_section_split = Divisão

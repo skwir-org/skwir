@@ -246,6 +246,8 @@ impl LocationProvider for QueryProvider {
                 ascending: false,
                 group: skwir_core::grouping::GroupBy::None,
                 group_ascending: true,
+                folders_first: None,
+                hidden_place: None,
             })
     }
 

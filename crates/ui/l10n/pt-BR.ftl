@@ -415,7 +415,10 @@ address_folders_above = Pastas acima { GENDER($folder) ->
 address_folders_first = Pastas primeiro
 
 # draft
-address_folders_first_tip = Listar as pastas antes dos arquivos, em todas as pastas; desligado, ordenar tudo junto
+address_folders_first_tip = Listar as pastas antes dos arquivos: nesta pasta, se ela lembra sua ordem, senão em todas as pastas; desligado, ordenar tudo junto
+
+# draft
+address_hidden_go_tip = Onde os arquivos e pastas ocultos são listados, qualquer que seja a ordenação: nesta pasta, se ela lembra sua ordem, senão em todas as pastas
 
 # draft
 address_forward_tip = Avançar · mantenha pressionado ou clique com o botão direito para o histórico
@@ -431,6 +434,9 @@ address_group_by = Agrupar por { $key }
 
 # draft
 address_group_by_menu = Agrupar por
+
+# draft
+address_hidden_go_menu = Onde ficam os arquivos ocultos
 
 # draft
 address_group_none = Nenhum
@@ -587,19 +593,19 @@ address_redo_plan = Refazer { $plan }
 address_remember_folder = Lembrar para esta pasta
 
 # draft
-address_remember_folder_dialog_tip = Mostrar esta pasta ordenada e agrupada como agora onde quer que uma janela que responde ao diálogo de outro programa a mostre, seja o que for que suas próprias janelas lembrem, nesta visualização em que o painel mostra a lista ou a grade, à parte a do próprio painel; desligado, ela toma a do painel
+address_remember_folder_dialog_tip = Mostrar esta pasta na ordem definida acima onde quer que uma janela que responde ao diálogo de outro programa a mostre, seja o que for que suas próprias janelas lembrem, nesta visualização em que o painel mostra a lista ou a grade, à parte a do próprio painel; desligado, ela toma a do painel
 
 # draft
-address_remember_folder_tip = Mostrar esta pasta ordenada e agrupada como agora onde quer que suas janelas a mostrem, nesta visualização em que o painel mostra a lista ou a grade, à parte a do próprio painel; desligado, ela toma a do painel
+address_remember_folder_tip = Mostrar esta pasta na ordem definida acima onde quer que suas janelas a mostrem, nesta visualização em que o painel mostra a lista ou a grade, à parte a do próprio painel; desligado, ela toma a do painel
 
 # draft
 address_remember_place = Lembrar para este local
 
 # draft
-address_remember_place_dialog_tip = Mostrar este local ordenado e agrupado como agora onde quer que uma janela que responde ao diálogo de outro programa o mostre, seja o que for que suas próprias janelas lembrem, nesta visualização em que o painel mostra a lista ou a grade, à parte a do próprio painel; desligado, ele toma a do painel
+address_remember_place_dialog_tip = Mostrar este local na ordem definida acima onde quer que uma janela que responde ao diálogo de outro programa o mostre, seja o que for que suas próprias janelas lembrem, nesta visualização em que o painel mostra a lista ou a grade, à parte a do próprio painel; desligado, ele toma a do painel
 
 # draft
-address_remember_place_tip = Mostrar este local ordenado e agrupado como agora onde quer que suas janelas o mostrem, nesta visualização em que o painel mostra a lista ou a grade, à parte a do próprio painel; desligado, ele toma a do painel
+address_remember_place_tip = Mostrar este local na ordem definida acima onde quer que suas janelas o mostrem, nesta visualização em que o painel mostra a lista ou a grade, à parte a do próprio painel; desligado, ele toma a do painel
 
 # draft
 address_remember_search_tip = A ordem de uma pesquisa não é lembrada: os termos dela são o que ela é
@@ -8079,6 +8085,24 @@ settings_grid_fill_description = Recortar cada miniatura na grade em um quadrado
 settings_grid_fill_description_more = Desligado mostra cada imagem inteira.
 
 # draft
+settings_hidden_look = Aparência dos arquivos ocultos
+
+# draft
+settings_hidden_look_description = Como os arquivos e pastas ocultos são desenhados quando são mostrados.
+
+# draft
+settings_hidden_look_description_more = Esmaecidos desenha o ícone ou a miniatura deles mais claro, mas não o nome, para que se distingam de um arquivo recortado, que esmaece por inteiro; um que o sistema oculta, cujo nome não começa com um ponto, também tem um olho riscado. Marcados põe um olho riscado em cada um, em vez disso. Como os outros arquivos o põe só naqueles cujo nome não começa com um ponto.
+
+# draft
+settings_hidden_look_dimmed = Esmaecidos
+
+# draft
+settings_hidden_look_marked = Marcados
+
+# draft
+settings_hidden_look_plain = Como os outros arquivos
+
+# draft
 settings_hints_state = Comandos cuja dica de atalho já foi mostrada
 
 # draft
@@ -8145,7 +8169,7 @@ settings_intro_reading = Como documentos, livros, quadrinhos, Markdown, texto e 
 settings_intro_terminal = O painel do terminal, e o shell que roda um comando sobre a seleção.
 
 # draft
-settings_intro_views = Como uma pasta mostra seus arquivos: sua ordem, como seus tamanhos são contados, a grade, as colunas da lista, as miniaturas desenhadas para eles, o que sua pré-visualização mostra, e o que o Git diz deles.
+settings_intro_views = Como uma pasta mostra seus arquivos: sua ordem, onde ficam os arquivos ocultos e sua aparência, como seus tamanhos são contados, a grade, as colunas da lista, as miniaturas desenhadas para eles, o que sua pré-visualização mostra, e o que o Git diz deles.
 
 # draft
 settings_keep_awake = Manter o computador acordado enquanto uma operação roda

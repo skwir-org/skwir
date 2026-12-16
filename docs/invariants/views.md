@@ -99,6 +99,13 @@ around the views is in [shell.md](shell.md).
     dot for a change, a check for what is staged, a plus for what is
     new), a folder the strongest below it, what is ignored unmarked.
     Marks never fade.
+    A hidden entry is also drawn as the user chose (`entry::HiddenLook`,
+    `ui.hidden_look`, issue #46): by default its picture is dimmed under
+    its marks (`Marks::dimmed`, `icons::HIDDEN_OPACITY`), its name and
+    marks whole, so it never reads as faded whole; or every hidden one
+    marked with the eye; or as before, the eye only where its name does
+    not say it. What cut or chosen says comes first: a cut one fades
+    whole and a selected one is drawn whole, neither dimmed as hidden.
   - *What it is to the view* is said by fading it whole, by `behave`:
     shown, but not wholly part of what the view holds. A cut entry, on
     its way out, at `CUT_OPACITY`; a folder shown only as the way to what
@@ -106,7 +113,8 @@ around the views is in [shell.md](shell.md).
     on the way, ADR-127) at `ONLY_LEADS_OPACITY`, as a file a dialog
     choosing folders cannot take (`Look::untaken`, ADR-144, 9), each said
     apart, unless it is cut or selected: what those say comes first. A
-    hidden file shown is wholly shown: never faded.
+    hidden file shown is never faded whole: what it is, it says on its
+    picture.
   - *What plays* (the program's `playing::NowPlaying`, whichever
     window plays it) is a round badge in the middle of its picture
     (`icons::Marks::plays`, `playing_badge`): a speaker while it plays,
@@ -717,15 +725,25 @@ around the views is in [shell.md](shell.md).
   goes there with the file selected.
 - Columns are chosen in the header's menu (`Shell::open_column_menu`),
   through `settings.apply`, so it never disagrees with Settings.
-- **Folders first** is never a folder's own, nor a pane's: the user's
-  setting (`location::FOLDERS_FIRST`) in their windows, the dialogs' own
-  in the windows answering other programs' dialogs (ADR-145). It is a
-  field of `SortSpec`, so every order, cache and sort job keys on it, and
-  the workspace gives the user's to each pane of theirs as the pane is
-  made (`Workspace::push_pane`) and to all of them when it changes; the
-  View menu's row runs `sort` with `folders_first`, which sets the
-  setting (`settings.apply`) in a window of the user's and the dialogs'
-  own in a dialog's. Off, folders and
+- **Folders first and where hidden files go** (`location::Arranged`:
+  `SortSpec::folders_first`, `SortSpec::hidden_place`, issue #45) are a
+  folder's where it remembers its order (ADR-132, 10), else never a
+  pane's: the user's settings (`location::FOLDERS_FIRST`,
+  `location::HIDDEN_PLACE`) in their windows, the dialogs' own in the
+  windows answering other programs' dialogs (ADR-145). They are fields
+  of `SortSpec`, so every order, cache and sort job keys on them; the
+  workspace gives each pane the arrangement it is given
+  (`Pane::set_arranged`, from `Workspace::push_pane` and
+  `set_arranged`), which the pane shows unless the folder shown says
+  otherwise (`Pane::sort_with`). The View menu's rows run `sort` with
+  `folders_first` or `hidden_place`, which sets what the folder
+  remembers where it remembers its order, else the settings
+  (`settings.apply`) in a window of the user's and the dialogs' own in
+  a dialog's. Where hidden files go is compared before the value, after
+  whether it is a folder (`SortKeyOf::tier`): first or last whatever the
+  sort and its direction, within folders and within files while folders
+  come first, a name the system hides with the dot names
+  (`Entry::is_hidden`). Off, folders and
   files are sorted together. A key a folder has none of
   (`SortKey::applies_to`: its size, which is not its files') sorts it as
   none, below every value, and nothing waits for it to be read. Orders
@@ -764,7 +782,9 @@ around the views is in [shell.md](shell.md).
   pane: `Pane::sort` is what is shown, the pane's own set aside in
   `Pane::own` meanwhile (`show_order`, from `App::open_in` alone), and
   what is kept of a pane (its tab, a tab opened from it) is
-  `Pane::own_sort`, never `sort`. A change of the sort or the groups
+  `Pane::own_sort`, never `sort`; the pane's own keeps no arrangement
+  (`Order::sorted`), which it takes as given when it comes back. A
+  change of the sort, the groups, folders first or where hidden files go
   made where it remembers is the folder's (`Workspace::remember_order`,
   every pane showing it told). Its record is looked up in memory before
   the folder opens, so it is read for that order from the first listing.

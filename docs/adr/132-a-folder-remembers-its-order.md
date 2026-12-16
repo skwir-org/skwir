@@ -5,7 +5,8 @@ that built it). Built the same day and run on Linux. Settles what
 ADR-130 left "for an ADR of its own" (decision 11). Amended the same day
 (see Amendments: the view too, each column its own order), and by
 ADR-145 (2026-11-21: what a folder remembers in a dialog's window is the
-dialogs', apart from the user's windows').
+dialogs', apart from the user's windows'), and on 2026-12-16 (issue #45:
+folders first and where hidden files go are remembered too, 10).
 
 ## Context
 
@@ -33,7 +34,8 @@ dialogs', apart from the user's windows').
    omitted; `pane`). It remembers the sort and the groups, each with its
    direction (`orders::Order`); hidden files stay the pane's, and
    folders first is never a folder's own (the user's in their windows,
-   the dialogs' own in theirs, ADR-145).
+   the dialogs' own in theirs, ADR-145). (Amended 2026-12-16: the row
+   is the last of the order's, and folders first is remembered too, 10.)
 2. **Shown so wherever it is shown**: every pane that shows it, in
    every window of the user's own (a dialog's window shows the dialogs'
    own, ADR-145, 2). A change of its sort or groups made there (a
@@ -114,6 +116,39 @@ would not change under the pointer in the columns:
    in its own. A column whose order wants keys the pane's do not answer
    (by kind, type, owner, tags) has its own, made with the pane's
    (`Pane::column_keys_wanted`). The tree keeps one order, its root's.
+
+2026-12-16, the user's answers (issue #45, where hidden files go):
+
+10. **A folder remembers the View menu's order whole**: the sort, the
+    groups, folders first and where hidden files go
+    (`location::HiddenPlace`: among the others, first or last, within
+    folders and within files while folders come first). The menu's
+    order part is Sort by, Group by, Folders first, Where hidden files
+    go (while hidden files are shown), then Remember for this folder,
+    last, as it keeps all of those above it. Whether hidden files are
+    shown is what is listed, not the order, and stays the pane's.
+    - The user's settings (`core.folders_first`, `core.hidden_place`)
+      arrange every pane of their windows where the folder shown says
+      nothing of it, the dialogs' own in theirs (`location::Arranged`,
+      `Pane::arranged`, given by `Workspace::set_arranged`). A record
+      written before says nothing of them (`Order::folders_first`,
+      `hidden_place` are `None`), so such a folder follows the settings
+      until a change made there records them, as one remembered from now
+      on records them at once (`Order::of`).
+    - Changed in a folder that remembers its order (the View menu, the
+      `sort` command's `folders_first` and `hidden_place`), they are the
+      folder's, the settings untouched; elsewhere they change the
+      settings, in every pane without its own, as before. A pane's own
+      order, set aside while such a folder shows, keeps no arrangement
+      (`Order::sorted`): it takes the settings as they are when it comes
+      back.
+    - Why: the menu reads "Remember for this folder" as keeping the order
+      above it, and Folders first stood among those rows unremembered.
+      What other programs do is split (Dolphin remembers folders first
+      and hidden files last per folder; Finder's "Keep folders on top" is
+      one setting), so the menu decided it. The cost: a folder that
+      remembers its order keeps its own after the setting is changed, as
+      it keeps its sort; Forget takes the settings back.
 
 ## Consequences
 

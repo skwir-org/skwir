@@ -374,6 +374,9 @@ pub struct Preferences {
     pub friendly_dates: bool,
     /// `ui.grid_fill`: thumbnails cropped to their box.
     pub grid_fill: bool,
+    /// `ui.hidden_look`: how hidden files are drawn while shown (issue
+    /// #46).
+    pub hidden_look: crate::views::entry::HiddenLook,
     /// `ui.single_tab`: the tab of a window that has only one is drawn.
     pub single_tab: bool,
     /// `ui.tabs_at`: the tabs are listed in the sidebar, not the strip.
@@ -432,6 +435,7 @@ impl Default for Preferences {
         Self {
             friendly_dates: true,
             grid_fill: false,
+            hidden_look: crate::views::entry::HiddenLook::default(),
             single_tab: false,
             tabs_in_sidebar: false,
             full_path: false,
@@ -5575,6 +5579,12 @@ impl Shell {
             // What the window saves itself is read as it stands, a change
             // still waiting its turn included (`settings::remember`).
             self.prefs.grid_fill = self.switch(crate::settings::GRID_FILL_KEY, false);
+            self.prefs.hidden_look = crate::views::entry::HiddenLook::named(
+                self.app
+                    .settings
+                    .get::<String>(crate::settings::HIDDEN_LOOK_KEY)
+                    .as_deref(),
+            );
             self.prefs.view_buttons_shown =
                 self.switch(crate::settings::VIEW_BUTTONS_SHOWN_KEY, true);
             self.prefs.up_button = self.switch(crate::settings::UP_BUTTON_KEY, false);

@@ -78,6 +78,8 @@ fn a_folder_that_remembers_is_shown_so_and_the_pane_s_own_order_comes_back() {
         ascending: false,
         group: GroupBy::Key(SortKey::Kind),
         group_ascending: true,
+        folders_first: Some(true),
+        hidden_place: Some(skwir_core::location::HiddenPlace::Among),
     };
     assert_eq!(remembered(&app, &sorted), Some(folder));
     assert_eq!(Order::of(sort_of(&app, pane)), folder);
@@ -117,6 +119,73 @@ fn a_folder_that_remembers_is_shown_so_and_the_pane_s_own_order_comes_back() {
     );
     let kept = app.settings.get::<toml::Value>(ORDERS).unwrap();
     assert_eq!(kept.as_array().map(Vec::len), Some(0));
+}
+
+/// Folders first and where hidden entries go are the folder's where it
+/// remembers its order (ADR-132, amended 2026-12-16): changed there, the
+/// folder keeps them and the user's settings stay; elsewhere, the
+/// settings, which a folder that remembers its own does not follow.
+#[test]
+fn a_folder_that_remembers_keeps_its_arrangement_and_the_settings_rule_elsewhere() {
+    use skwir_core::location::{FOLDERS_FIRST, HIDDEN_PLACE, HiddenPlace};
+    let dir = home_tempdir();
+    tree(dir.path());
+    let (sorted, plain) = (
+        dir.path().join("it's sorted"),
+        dir.path().join("plain folder"),
+    );
+    let app = app(dir.path());
+    navigate(&app, &sorted);
+    let pane = active(&app);
+    run(&app, "remember_order", serde_json::json!({ "on": true }));
+    run(
+        &app,
+        "sort",
+        serde_json::json!({ "folders_first": false, "hidden_place": "first" }),
+    );
+    let shown = sort_of(&app, pane);
+    assert!(!shown.folders_first);
+    assert_eq!(shown.hidden_place, HiddenPlace::First);
+    let kept = remembered(&app, &sorted).unwrap();
+    assert_eq!(kept.folders_first, Some(false));
+    assert_eq!(kept.hidden_place, Some(HiddenPlace::First));
+    assert_eq!(
+        app.settings.get::<bool>(FOLDERS_FIRST),
+        Some(true),
+        "the setting stays"
+    );
+    assert_eq!(
+        app.settings.get::<String>(HIDDEN_PLACE).as_deref(),
+        Some("among")
+    );
+
+    // Elsewhere, the settings.
+    navigate(&app, &plain);
+    let own = sort_of(&app, pane);
+    assert!(own.folders_first);
+    assert_eq!(own.hidden_place, HiddenPlace::Among);
+    // Changed there, the settings change, and every folder without its own
+    // follows; the one that remembers keeps its own.
+    run(&app, "sort", serde_json::json!({ "hidden_place": "last" }));
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while sort_of(&app, pane).hidden_place != HiddenPlace::Last {
+        assert!(std::time::Instant::now() < deadline, "the setting applied");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(
+        app.settings.get::<String>(HIDDEN_PLACE).as_deref(),
+        Some("last")
+    );
+    navigate(&app, &sorted);
+    let shown = sort_of(&app, pane);
+    assert!(!shown.folders_first);
+    assert_eq!(shown.hidden_place, HiddenPlace::First);
+
+    // Forgotten: the settings at once.
+    run(&app, "remember_order", serde_json::json!({ "on": false }));
+    let own = sort_of(&app, pane);
+    assert!(own.folders_first);
+    assert_eq!(own.hidden_place, HiddenPlace::Last);
 }
 
 /// Another pane showing the folder shows it so, and hears of a change made
@@ -676,6 +745,8 @@ fn best_first() -> Order {
         ascending: false,
         group: GroupBy::None,
         group_ascending: true,
+        folders_first: None,
+        hidden_place: None,
     }
 }
 
@@ -706,7 +777,7 @@ fn a_location_that_asks_an_order_opens_in_it_and_remembers_none() {
     let ranked = "ranked:l'été \"bills\"";
 
     show(&app, ranked);
-    assert_eq!(Order::of(sort_of(&app, pane)), best_first());
+    assert_eq!(Order::sorted(sort_of(&app, pane)), best_first());
     {
         let ws = app.workspace.read();
         let p = ws.pane(pane).unwrap();
@@ -741,6 +812,6 @@ fn a_location_that_asks_an_order_opens_in_it_and_remembers_none() {
         app.workspace.read().pane(pane).unwrap().location(),
         Some(&Location::parse(ranked))
     );
-    assert_eq!(Order::of(sort_of(&app, pane)), best_first());
+    assert_eq!(Order::sorted(sort_of(&app, pane)), best_first());
     assert_eq!(app.workspace.read().pane(pane).unwrap().own_sort(), own);
 }

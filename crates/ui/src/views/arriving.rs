@@ -303,7 +303,9 @@ impl Shell {
             cut: false,
             only_leads: false,
             untaken: false,
-            hidden: e.hidden_unsaid(),
+            // Faded whole as it arrives: what that says comes first.
+            hidden: self.prefs.hidden_look.marks(e),
+            dimmed: false,
             icon: self.icons.entry_icon(e, || Some(path), icon_px),
             link: crate::icons::Link::of(e),
             tags: Vec::new(),

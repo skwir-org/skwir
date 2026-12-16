@@ -554,6 +554,10 @@ enum Side {
 
 /// One row of a column beside the pane's, read from its listing as it is
 /// drawn.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each says one thing of the entry, as `entry::Look`'s do"
+)]
 struct SideRow {
     id: EntryId,
     name: std::ffi::OsString,
@@ -561,8 +565,10 @@ struct SideRow {
     is_dir: bool,
     icon: icons::Found,
     link: icons::Link,
-    /// Hidden though its name does not say so: marked, as in the pane.
+    /// Marked hidden, and drawn paler as hidden, as in the pane
+    /// (`entry::HiddenLook`).
     hidden: bool,
+    dimmed: bool,
     /// Where it leads, for a place (a tag's), and its tag's color.
     place: Option<(Location, Option<usize>)>,
     /// Its tags, with their colors, as every view draws them
@@ -584,6 +590,7 @@ fn said(row: &SideRow) -> Option<String> {
         .writing
         .then(crate::views::entry::writing_said)
         .into_iter()
+        .chain((row.hidden || row.dimmed).then(crate::views::entry::hidden_said))
         .chain(crate::tags::said_words(&row.tags, row.rating))
         .collect();
     // Its first mark headed: the words joining them begin with them, an
@@ -705,7 +712,8 @@ fn side_column(
                                 icon_px,
                             ),
                             link: icons::Link::of(e),
-                            hidden: e.hidden_unsaid(),
+                            hidden: this.prefs.hidden_look.marks(e),
+                            dimmed: this.prefs.hidden_look.dims(e),
                             place: p.and_then(|p| p.kept_location_of(&at, e.id)).map(|leads| {
                                 let tag = e
                                     .metadata
@@ -816,12 +824,15 @@ fn side_column(
                 // row's own colors (`keys_shown`, issue #36).
                 let quiet = chosen && this.chosen_quietly(pane);
                 let on_selection = chosen && !quiet;
+                let cut = this.pending.cut && this.pending.holds(row.id.file, &row.name);
                 let mark = icons::Marks {
                     mark: icons::Mark::of(
                         row.link,
                         row.place.as_ref().and_then(|(_, color)| *color),
                     ),
                     hidden: row.hidden,
+                    // What cut and chosen say comes first, as in the pane.
+                    dimmed: row.dimmed && !cut && !chosen,
                     plays: this.plays(&row.name, || target.clone()),
                     vcs: row.vcs,
                 };
@@ -879,10 +890,7 @@ fn side_column(
                     .when(quiet, |d| d.bg(theme.highlight))
                     .when(!chosen, |d| d.hover(|s| s.bg(theme.hover)))
                     // Cut, it is dimmed here as in the pane's own column.
-                    .when(
-                        this.pending.cut && this.pending.holds(row.id.file, &row.name),
-                        |d| d.opacity(crate::views::list::CUT_OPACITY),
-                    )
+                    .when(cut, |d| d.opacity(crate::views::list::CUT_OPACITY))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _, window, cx| {
@@ -1531,6 +1539,7 @@ mod tests {
             icon: icons::Found::Lacks,
             link: icons::Link::None,
             hidden: false,
+            dimmed: false,
             place: None,
             tags,
             rating: None,

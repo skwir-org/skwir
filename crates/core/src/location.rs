@@ -1151,8 +1151,115 @@ pub struct QuickFilters {
 
 /// The setting that puts folders before files, whatever the sort
 /// (`SortSpec::folders_first`): on by default; off, they are sorted
-/// together.
+/// together. Where no folder remembers its own (ADR-132, amended
+/// 2026-12-16).
 pub const FOLDERS_FIRST: &str = "core.folders_first";
+
+/// The setting that says where hidden entries stand among the others,
+/// whatever the sort (`SortSpec::hidden_place`, [`HiddenPlace`]): among
+/// them by default. Where no folder remembers its own (ADR-132, amended
+/// 2026-12-16).
+pub const HIDDEN_PLACE: &str = "core.hidden_place";
+
+/// Where hidden entries (`Entry::is_hidden`: a name starting with a dot,
+/// the system's mark, a hidden folder they were found in) stand among the
+/// others: sorted with them, before them or after them, whatever the sort
+/// and its direction. While folders come first, within folders and within
+/// files: hidden folders, folders, hidden files, files.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum HiddenPlace {
+    /// Sorted with the others: a name starting with a dot happens to come
+    /// before letters and digits by name, A to Z.
+    #[default]
+    Among,
+    First,
+    Last,
+}
+
+impl HiddenPlace {
+    pub const ALL: [HiddenPlace; 3] = [HiddenPlace::Among, HiddenPlace::First, HiddenPlace::Last];
+
+    /// Its name, as the setting and the `sort` command write it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            HiddenPlace::Among => "among",
+            HiddenPlace::First => "first",
+            HiddenPlace::Last => "last",
+        }
+    }
+
+    /// What it is called, as the setting and the View menu offer it.
+    pub fn words(self) -> Words {
+        match self {
+            HiddenPlace::Among => crate::words!(
+                hidden_place_among = "Among the others",
+                note = "A choice of Where hidden files go: hidden files and folders are sorted with the others."
+            ),
+            HiddenPlace::First => crate::words!(
+                hidden_place_first = "First",
+                note = "A choice of Where hidden files go: before the other files (and folders before the other folders)."
+            ),
+            HiddenPlace::Last => crate::words!(
+                hidden_place_last = "Last",
+                note = "A choice of Where hidden files go: after the other files (and folders after the other folders)."
+            ),
+        }
+    }
+
+    /// The place `name` names ([`HiddenPlace::as_str`]).
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|place| place.as_str() == name)
+    }
+
+    /// Where an entry stands for it, hidden or not: the lower first.
+    fn tier(self, hidden: bool) -> u8 {
+        match self {
+            HiddenPlace::Among => 0,
+            HiddenPlace::First => u8::from(!hidden),
+            HiddenPlace::Last => u8::from(hidden),
+        }
+    }
+}
+
+/// How entries are arranged beside what they are sorted by: folders
+/// first, and where hidden entries stand. The user's settings in their
+/// windows, the dialogs' own in theirs (ADR-145), given every pane, which
+/// shows them unless the folder shown remembers its own (ADR-132, amended
+/// 2026-12-16).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Arranged {
+    pub folders_first: bool,
+    pub hidden_place: HiddenPlace,
+}
+
+impl Default for Arranged {
+    fn default() -> Self {
+        Arranged::of(SortSpec::default())
+    }
+}
+
+impl Arranged {
+    /// How `sort` arranges its entries.
+    pub fn of(sort: SortSpec) -> Self {
+        Arranged {
+            folders_first: sort.folders_first,
+            hidden_place: sort.hidden_place,
+        }
+    }
+
+    /// `sort` arranged so.
+    #[must_use]
+    pub fn on(self, sort: SortSpec) -> SortSpec {
+        SortSpec {
+            folders_first: self.folders_first,
+            hidden_place: self.hidden_place,
+            ..sort
+        }
+    }
+}
 
 /// How much of an entry an order reads beyond what its listing says
 /// (ADR-121, amended 2026-11-24): of a criterion (`SortKey::needs`), of
@@ -1748,12 +1855,18 @@ pub struct SortSpec {
     /// Include dot-prefixed entries.
     pub show_hidden: bool,
     /// Folders before files, each sorted by `key` among themselves; else
-    /// sorted together. The same in every folder, never remembered by one
-    /// (ADR-132): the user's setting ([`FOLDERS_FIRST`]), which the
+    /// sorted together. The user's setting ([`FOLDERS_FIRST`]), which the
     /// workspace gives every pane of their windows, and the dialogs' own
-    /// in theirs (ADR-145). While grouped, within each group (ADR-130, 5).
+    /// in theirs (ADR-145), unless the folder shown remembers its own
+    /// (ADR-132, amended 2026-12-16). While grouped, within each group
+    /// (ADR-130, 5).
     #[serde(default = "folders_first")]
     pub folders_first: bool,
+    /// Where hidden entries stand among the others ([`HiddenPlace`]),
+    /// within folders and within files while folders come first: as
+    /// `folders_first` is given ([`HIDDEN_PLACE`]).
+    #[serde(default)]
+    pub hidden_place: HiddenPlace,
     /// What the entries are grouped by: the group comes first in the
     /// order, so each is one run of it (ADR-130).
     #[serde(default)]
@@ -1782,6 +1895,7 @@ impl Default for SortSpec {
             ascending: true,
             show_hidden: false,
             folders_first: folders_first(),
+            hidden_place: HiddenPlace::Among,
             group: crate::grouping::GroupBy::None,
             group_ascending: true,
         }
@@ -1945,8 +2059,10 @@ struct Rank {
     later: bool,
     /// Its group and words, in its order's `Extras`.
     extra: u32,
-    /// A file while folders come first: after every folder.
-    file: bool,
+    /// Where it stands before its value (`SortKeyOf::tier`): a file after
+    /// every folder while folders come first, a hidden entry where the
+    /// order puts it.
+    tier: u8,
     unknown: bool,
     num: u64,
     prefix: u128,
@@ -1968,7 +2084,7 @@ impl Rank {
         Rank {
             later: key.later,
             extra,
-            file: key.file,
+            tier: key.tier,
             unknown: key.unknown,
             num: key.num,
             prefix: u128::from_be_bytes(prefix),
@@ -2010,13 +2126,13 @@ impl Moved {
         }
     }
 
-    /// Its key as it was placed, its name and whether it is a file
-    /// `now`'s, which no move changes.
+    /// Its key as it was placed, its name and its tier (a file, hidden)
+    /// `now`'s, which no move changes: a change of either orders anew.
     fn placed<'a>(self, now: &SortKeyOf<'a>) -> SortKeyOf<'a> {
         SortKeyOf {
             later: self.later,
             extra: self.extra,
-            file: now.file,
+            tier: now.tier,
             unknown: self.unknown,
             num: self.num,
             name: now.name,
@@ -2530,8 +2646,10 @@ struct SortKeyOf<'a> {
     later: bool,
     /// Its group, and its value in words after `num` (none the lowest).
     extra: Option<Arc<Extra>>,
-    /// A file while folders come first.
-    file: bool,
+    /// Where it stands before its value is looked at: a file after the
+    /// folders while folders come first, then a hidden entry where
+    /// `SortSpec::hidden_place` puts it, the lower first.
+    tier: u8,
     /// What it is sorted by is not read yet: after the rest, either
     /// direction.
     unknown: bool,
@@ -2589,7 +2707,7 @@ pub struct Keyed {
     stamp: SortStamp,
     later: bool,
     extra: Option<Arc<Extra>>,
-    file: bool,
+    tier: u8,
     unknown: bool,
     num: u64,
     name: Box<[u8]>,
@@ -2603,7 +2721,7 @@ impl Keyed {
         let SortKeyOf {
             later,
             extra,
-            file,
+            tier,
             unknown,
             num,
             id,
@@ -2613,7 +2731,7 @@ impl Keyed {
             stamp: sort.stamp(),
             later,
             extra,
-            file,
+            tier,
             unknown,
             num,
             name: slot.key,
@@ -2625,7 +2743,7 @@ impl Keyed {
         SortKeyOf {
             later: self.later,
             extra: self.extra.clone(),
-            file: self.file,
+            tier: self.tier,
             unknown: self.unknown,
             num: self.num,
             name: &self.name,
@@ -4667,7 +4785,8 @@ impl Listing {
         SortKeyOf {
             later,
             extra: (group.is_some() || words.is_some()).then(|| Arc::new(Extra { group, words })),
-            file: spec.folders_first && !e.is_dir(),
+            tier: (u8::from(spec.folders_first && !e.is_dir()) << 1)
+                | spec.hidden_place.tier(e.is_hidden()),
             unknown: unread(spec.key, e),
             num,
             name: &slot.key,
@@ -4698,7 +4817,7 @@ impl Listing {
                 return o;
             }
         }
-        let o = a.file.cmp(&b.file).then(a.unknown.cmp(&b.unknown));
+        let o = a.tier.cmp(&b.tier).then(a.unknown.cmp(&b.unknown));
         if o.is_ne() {
             return o;
         }
@@ -4807,8 +4926,8 @@ impl Listing {
             }
         }
         let o = placed
-            .file
-            .cmp(&rank.file)
+            .tier
+            .cmp(&rank.tier)
             .then(placed.unknown.cmp(&rank.unknown));
         if o.is_ne() {
             return o;
@@ -6453,6 +6572,80 @@ mod tests {
         assert!(SortKey::Modified.applies_to(folder));
     }
 
+    /// Hidden entries go among the others, first or last whatever the sort
+    /// and its direction, within folders and within files while folders
+    /// come first; a name without a dot the system marks hidden goes with
+    /// them (issue #45).
+    #[test]
+    fn hidden_entries_go_among_the_others_first_or_last() {
+        use crate::entry::{Provenance, Value, keys};
+        use HiddenPlace::{Among, First, Last};
+        let entry = |ino, name: &str, kind, secs: u64| {
+            let mut e = stat(
+                Entry::new(
+                    EntryId {
+                        file: crate::FileId::new(1, ino),
+                        at: 0,
+                    },
+                    name,
+                    kind,
+                ),
+                1,
+            );
+            e.metadata.set(
+                keys::MODIFIED,
+                Value::Time(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs)),
+                Provenance::Filesystem,
+            );
+            e
+        };
+        let mut marked = entry(6, "marked", EntryKind::File, 60);
+        marked.hidden = true;
+        let mut listing = Listing::default();
+        listing.apply(ListingEvent::Added(vec![
+            entry(1, "Documents", EntryKind::Directory, 10),
+            entry(2, ".config", EntryKind::Directory, 20),
+            entry(3, "notes.txt", EntryKind::File, 30),
+            entry(4, ".bashrc", EntryKind::File, 40),
+            entry(5, "zebra.txt", EntryKind::File, 50),
+            marked,
+        ]));
+        listing.apply(ListingEvent::Complete);
+        let order = |key, ascending, folders_first, hidden_place| -> Vec<u64> {
+            let spec = SortSpec {
+                key,
+                ascending,
+                show_hidden: true,
+                folders_first,
+                hidden_place,
+                ..SortSpec::default()
+            };
+            listing.sorted(spec).iter().map(|id| id.file.ino).collect()
+        };
+        // Among: by name A to Z, a dot happens to come first; a name the
+        // system hides stands where its name does.
+        assert_eq!(order(SortKey::Name, true, true, Among), [2, 1, 4, 6, 3, 5]);
+        assert_eq!(order(SortKey::Name, true, true, First), [2, 1, 4, 6, 3, 5]);
+        assert_eq!(order(SortKey::Name, true, true, Last), [1, 2, 3, 5, 4, 6]);
+        // Z to A: first stays first.
+        assert_eq!(order(SortKey::Name, false, true, Among), [1, 2, 5, 3, 6, 4]);
+        assert_eq!(order(SortKey::Name, false, true, First), [2, 1, 6, 4, 5, 3]);
+        assert_eq!(order(SortKey::Name, false, true, Last), [1, 2, 5, 3, 6, 4]);
+        // The newest first, the hidden ones before or after the others.
+        assert_eq!(
+            order(SortKey::Modified, false, true, First),
+            [2, 1, 6, 4, 5, 3]
+        );
+        assert_eq!(
+            order(SortKey::Modified, false, false, First),
+            [6, 4, 2, 5, 3, 1]
+        );
+        assert_eq!(
+            order(SortKey::Modified, false, false, Last),
+            [5, 3, 1, 6, 4, 2]
+        );
+    }
+
     #[test]
     fn a_rating_changed_on_disk_sorts_the_listing_again() {
         use crate::entry::{Provenance, Value, keys};
@@ -7003,7 +7196,7 @@ mod tests {
         let rank = |n: u64| Rank {
             later: false,
             extra: 0,
-            file: false,
+            tier: 0,
             unknown: false,
             num: n,
             prefix: 0,

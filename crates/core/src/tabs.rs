@@ -146,16 +146,13 @@ fn filters_none(filters: &[String]) -> bool {
     filters.iter().all(String::is_empty)
 }
 
-/// Whether every pane sorts as a new one does, folders first aside: the
-/// user's, never a pane's.
+/// Whether every pane sorts as a new one does, its arrangement aside
+/// (folders first, where hidden entries stand): the user's, never a
+/// pane's.
 fn sorts_none(sorts: &[SortSpec]) -> bool {
-    sorts.iter().all(|sort| {
-        *sort
-            == SortSpec {
-                folders_first: sort.folders_first,
-                ..SortSpec::default()
-            }
-    })
+    sorts
+        .iter()
+        .all(|sort| *sort == crate::location::Arranged::of(*sort).on(SortSpec::default()))
 }
 
 /// The panes' sorts as kept, each one that cannot be read a new pane's,
@@ -903,7 +900,7 @@ impl App {
             ws.set_kind(window, crate::workspace::WindowKind::Chooser);
             // Made as the user's panes are (`push_pane`): the dialogs' own.
             if let Some(pane) = ws.pane_mut(panes[0]) {
-                pane.sort.folders_first = sort.folders_first;
+                pane.set_arranged(crate::location::Arranged::of(sort));
             }
             ws.set_active_window(window);
             (window, tab, panes[0])

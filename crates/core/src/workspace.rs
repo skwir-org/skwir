@@ -1168,6 +1168,15 @@ pub struct Pane {
     /// shows a place that remembers none (`show_order`). None while it
     /// shows its own.
     own: Option<Order>,
+    /// How its entries are arranged where the place shown says nothing of
+    /// it (folders first, where hidden entries stand): the user's settings
+    /// in their windows, the dialogs' own in theirs (ADR-145), given by
+    /// the workspace (`Workspace::set_arranged`, `push_pane`).
+    arranged: crate::location::Arranged,
+    /// The order the place shown remembers, or asks (`located`), shown in
+    /// `sort`: what it says of the arrangement stands over `arranged`
+    /// (ADR-132, amended 2026-12-16).
+    kept_order: Option<Order>,
     /// Whether `sort` shows the order the location shown asks
     /// (`LocationProvider::order`: a search by meaning's), which nothing
     /// remembers: set aside in `own` as a remembered order sets the pane's
@@ -2384,6 +2393,8 @@ impl Pane {
             selection: Selection::default(),
             sort: SortSpec::default(),
             own: None,
+            arranged: crate::location::Arranged::default(),
+            kept_order: None,
             located: false,
             place_view: None,
             keys: None,
@@ -3538,10 +3549,28 @@ impl Pane {
     }
 
     /// What it shows with `kept`, the order of a place that remembers
-    /// one, else its own.
+    /// one, else its own: arranged as `kept` says, else as it is given.
     pub(crate) fn sort_with(&self, kept: Option<Order>) -> SortSpec {
+        let given = self.arranged.on(self.sort);
         kept.or(self.own)
-            .map_or(self.sort, |order| order.applied(self.sort))
+            .map_or(given, |order| order.applied(given))
+    }
+
+    /// How it arranges its entries where the place shown says nothing of
+    /// it: the user's settings, or the dialogs' own.
+    pub fn arranged(&self) -> crate::location::Arranged {
+        self.arranged
+    }
+
+    /// Arrange its entries as `arranged` where the place shown says
+    /// nothing of it: shown at once where it says nothing, the order made
+    /// again on a worker (ADR-121).
+    pub(crate) fn set_arranged(&mut self, arranged: crate::location::Arranged) {
+        self.arranged = arranged;
+        self.sort = match self.kept_order {
+            Some(order) => order.applied(arranged.on(self.sort)),
+            None => arranged.on(self.sort),
+        };
     }
 
     /// Show the order of the place it shows: `kept`, the one that place
@@ -3549,7 +3578,8 @@ impl Pane {
     /// remembers; none, its own again.
     pub(crate) fn show_order(&mut self, kept: Option<Order>, view: Option<Arc<str>>) {
         let sort = self.sort_with(kept);
-        self.own = kept.map(|_| self.own.unwrap_or_else(|| Order::of(self.sort)));
+        self.own = kept.map(|_| self.own.unwrap_or_else(|| Order::sorted(self.sort)));
+        self.kept_order = kept;
         self.place_view = view.filter(|_| kept.is_some());
         self.sort = sort;
         self.located = false;
@@ -3583,8 +3613,10 @@ impl Pane {
         if self.expanded.iter().any(|o| o.location == kept.location) {
             return self.sort;
         }
-        kept.order
-            .map_or_else(|| self.own_sort(), |order| order.applied(self.sort))
+        kept.order.map_or_else(
+            || self.own_sort(),
+            |order| order.applied(self.arranged.on(self.sort)),
+        )
     }
 
     /// How a location kept beside the pane is sorted (`column_spec`), with
@@ -6606,12 +6638,13 @@ pub struct Workspace {
     revision: u64,
     /// Counts the times a tab was left for another (`Tab::left`).
     tabs_left: u64,
-    /// Whether folders come before files (`location::FOLDERS_FIRST`),
-    /// in the sort of every pane of the user's own windows: given each
-    /// pane as it is made (`push_pane`) and to all of them when it changes
-    /// (`set_folders_first`). A dialog's pane has the dialogs' own
+    /// How entries are arranged (`location::FOLDERS_FIRST`,
+    /// `location::HIDDEN_PLACE`) in every pane of the user's own windows
+    /// where the place shown says nothing of it: given each pane as it is
+    /// made (`push_pane`) and to all of them when it changes
+    /// (`set_arranged`). A dialog's pane has the dialogs' own
     /// (`dialog_order`, ADR-145).
-    folders_first: bool,
+    arranged: crate::location::Arranged,
     /// The orders places remember (ADR-132), as the data file holds them:
     /// a pane of the user's own windows showing one of them shows it so
     /// (`Pane::show_order`).
@@ -6795,7 +6828,7 @@ impl Default for Workspace {
             holding: false,
             revision: 0,
             tabs_left: 0,
-            folders_first: SortSpec::default().folders_first,
+            arranged: crate::location::Arranged::default(),
             orders: Orders::default(),
             dialog_orders: Orders::default(),
             dialog_order: None,
@@ -6847,7 +6880,7 @@ impl Workspace {
     /// way in of every pane made, so none keeps a sort of folders that
     /// is no longer the user's (a closed tab's, reopened).
     fn push_pane(&mut self, mut pane: Pane) {
-        pane.sort.folders_first = self.folders_first;
+        pane.set_arranged(self.arranged);
         self.at.insert(pane.id, self.panes.len());
         self.panes.push(pane);
     }
@@ -6862,21 +6895,28 @@ impl Workspace {
         pane
     }
 
-    /// Whether folders come before files in every pane's sort.
+    /// Whether folders come before files where no folder says otherwise.
     pub fn folders_first(&self) -> bool {
-        self.folders_first
+        self.arranged.folders_first
     }
 
-    /// Put folders before files, or sort them together, in every pane of
-    /// the user's own windows (`location::FOLDERS_FIRST` changed): each
-    /// one's order is made again on a worker (ADR-121), the one before
-    /// shown until it is back. A dialog's keeps its own (ADR-145).
-    pub(crate) fn set_folders_first(&mut self, first: bool) {
-        self.folders_first = first;
+    /// How entries are arranged where no folder says otherwise: the
+    /// user's settings.
+    pub fn arranged(&self) -> crate::location::Arranged {
+        self.arranged
+    }
+
+    /// Arrange entries as `arranged` (`location::FOLDERS_FIRST` or
+    /// `location::HIDDEN_PLACE` changed) in every pane of the user's own
+    /// windows, where the place shown says nothing of it: each one's order
+    /// is made again on a worker (ADR-121), the one before shown until it
+    /// is back. A dialog's keeps its own (ADR-145).
+    pub(crate) fn set_arranged(&mut self, arranged: crate::location::Arranged) {
+        self.arranged = arranged;
         let dialogs = self.dialog_panes();
         for pane in &mut self.panes {
             if !dialogs.contains(&pane.id) {
-                pane.sort.folders_first = first;
+                pane.set_arranged(arranged);
             }
         }
     }
@@ -6912,10 +6952,7 @@ impl Workspace {
                 .and_then(|w| self.pane(w.active_pane()))
                 .map(Pane::own_sort)
                 .unwrap_or_default();
-            SortSpec {
-                folders_first: self.folders_first,
-                ..own
-            }
+            self.arranged.on(own)
         })
     }
 
@@ -6946,10 +6983,7 @@ impl Workspace {
     /// folders first the user's either way.
     pub fn window_order(&self, keep: bool) -> SortSpec {
         let left = self.window_order.filter(|_| keep).unwrap_or_default();
-        SortSpec {
-            folders_first: self.folders_first,
-            ..left
-        }
+        self.arranged.on(left)
     }
 
     /// Take `sort` as the order the next window Skwir opens itself starts

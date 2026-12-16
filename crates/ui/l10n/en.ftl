@@ -387,7 +387,7 @@ address_folders_above = Folders above { $folder }
 # A switch of the View menu: folders are listed before files.
 address_folders_first = Folders first
 
-address_folders_first_tip = List folders before files, in every folder; off, sort them together
+address_folders_first_tip = List folders before files: in this folder where it remembers its order, else in every folder; off, sort them together
 
 # The tooltip of the Forward button.
 address_forward_tip = Forward · hold or right-click for the history
@@ -415,6 +415,11 @@ address_group_same_tip = Group by what the files are sorted by, in its direction
 
 # A switch of the View menu: whether hidden files (their names begin with a dot) are listed.
 address_hidden = Hidden files
+
+# A row of the View menu opening beside it the choices of where hidden files and folders are listed: among the others, first or last; what it is set to follows.
+address_hidden_go_menu = Where hidden files go
+
+address_hidden_go_tip = Where hidden files and folders are listed, whatever the sort: in this folder where it remembers its order, else in every folder
 
 address_hidden_tip = Show hidden files
 
@@ -535,16 +540,16 @@ address_redo_plan = Redo { $plan }
 # A switch of the View menu: this folder keeps its order and groups wherever the user's windows show it (in a window answering another program's dialog, wherever such a window shows it).
 address_remember_folder = Remember for this folder
 
-address_remember_folder_dialog_tip = Show this folder sorted and grouped as now wherever a window answering another program's dialog shows it, whatever your own windows remember, in this view where the pane shows the list or the grid, apart from the pane's own; off, it takes the pane's
+address_remember_folder_dialog_tip = Show this folder in the order set above wherever a window answering another program's dialog shows it, whatever your own windows remember, in this view where the pane shows the list or the grid, apart from the pane's own; off, it takes the pane's
 
-address_remember_folder_tip = Show this folder sorted and grouped as now wherever your windows show it, in this view where the pane shows the list or the grid, apart from the pane's own; off, it takes the pane's
+address_remember_folder_tip = Show this folder in the order set above wherever your windows show it, in this view where the pane shows the list or the grid, apart from the pane's own; off, it takes the pane's
 
 # A switch of the View menu: this place (a tag, a search) keeps its order and groups wherever the user's windows show it (in a window answering another program's dialog, wherever such a window shows it).
 address_remember_place = Remember for this place
 
-address_remember_place_dialog_tip = Show this place sorted and grouped as now wherever a window answering another program's dialog shows it, whatever your own windows remember, in this view where the pane shows the list or the grid, apart from the pane's own; off, it takes the pane's
+address_remember_place_dialog_tip = Show this place in the order set above wherever a window answering another program's dialog shows it, whatever your own windows remember, in this view where the pane shows the list or the grid, apart from the pane's own; off, it takes the pane's
 
-address_remember_place_tip = Show this place sorted and grouped as now wherever your windows show it, in this view where the pane shows the list or the grid, apart from the pane's own; off, it takes the pane's
+address_remember_place_tip = Show this place in the order set above wherever your windows show it, in this view where the pane shows the list or the grid, apart from the pane's own; off, it takes the pane's
 
 address_remember_search_tip = A search's order is not remembered: its terms are what it is
 
@@ -7253,6 +7258,24 @@ settings_grid_fill_description = Crop each thumbnail in the grid to a square, so
 # What a setting's description says after its first sentence, in its tooltip.
 settings_grid_fill_description_more = Off shows every picture whole.
 
+# A setting's title: how hidden files and folders are drawn when they are shown.
+settings_hidden_look = How hidden files look
+
+# Hidden files are those whose name starts with a dot, or that the system marks hidden.
+settings_hidden_look_description = How hidden files and folders are drawn when they are shown.
+
+# What a setting's description says after its first sentence, in its tooltip. Dimmed, Marked and Like other files are its choices.
+settings_hidden_look_description_more = Dimmed draws their icon or thumbnail paler but not their name, so they look different from a cut file, which fades whole; one the system hides, its name not starting with a dot, also has a crossed eye. Marked puts a crossed eye on every one instead. Like other files puts it only on those whose name does not start with a dot.
+
+# A choice of How hidden files look: their icon or thumbnail paler.
+settings_hidden_look_dimmed = Dimmed
+
+# A choice of How hidden files look: a crossed eye on every one's icon.
+settings_hidden_look_marked = Marked
+
+# A choice of How hidden files look: drawn as any other file.
+settings_hidden_look_plain = Like other files
+
 # What the window keeps, for agents and scripts.
 settings_hints_state = Commands whose shortcut hint was already shown
 
@@ -7318,7 +7341,7 @@ settings_intro_reading = How documents, books, comics, Markdown, text and code r
 settings_intro_terminal = The terminal panel, and the shell that runs a command on the selection.
 
 # What a page of the settings window says under its title.
-settings_intro_views = How a folder shows its files: their order, how their sizes are counted, the grid, the list's columns, the thumbnails drawn for them, what its preview shows, and what Git says of them.
+settings_intro_views = How a folder shows its files: their order, where hidden files go and how they look, how their sizes are counted, the grid, the list's columns, the thumbnails drawn for them, what its preview shows, and what Git says of them.
 
 settings_keep_awake = Keep the computer awake while an operation runs
 
@@ -9344,7 +9367,7 @@ views_entry_cut = cut
 # What a screen reader hears after the name of the first file of a group: the group (Today, 3 items), then what marks the file (cut, hidden, its tags).
 views_entry_described = { $group }; { $said }
 
-# What a screen reader hears after a file's name: it is a hidden file, though its name does not begin with a dot.
+# What a screen reader hears after a file's name: it is a hidden file, drawn so (marked with a crossed eye, or dimmed).
 views_entry_hidden = hidden
 
 # What a screen reader hears after a file's name: what marks it, joined (cut, hidden and tagged print).

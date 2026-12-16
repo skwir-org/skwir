@@ -3406,15 +3406,14 @@ impl App {
         let privacy = crate::permissions::agent_call();
         let mut check = privacy.as_ref().map(crate::permissions::Privacy::checker);
         // Folders where the user's panes put them.
-        let folders_first = self.workspace.read().folders_first();
+        let arranged = self.workspace.read().arranged();
         let order: Vec<EntryId> = listing
-            .sorted(SortSpec {
+            .sorted(arranged.on(SortSpec {
                 key: SortKey::Name,
                 ascending: true,
                 show_hidden: hidden,
-                folders_first,
                 ..SortSpec::default()
-            })
+            }))
             .iter()
             .copied()
             .filter(|&id| match &mut check {
@@ -5041,11 +5040,16 @@ pub struct SortArgs {
     pub ascending: Option<bool>,
     #[serde(default)]
     pub show_hidden: Option<bool>,
-    /// Folders before files (true) or sorted with them: in a dialog's
-    /// pane, the dialogs' own; elsewhere the user's setting, in all of
-    /// their windows (ADR-145).
+    /// Folders before files (true) or sorted with them: what the folder
+    /// shown remembers where it remembers its order (ADR-132); else in a
+    /// dialog's pane, the dialogs' own; elsewhere the user's setting, in
+    /// all of their windows (ADR-145).
     #[serde(default)]
     pub folders_first: Option<bool>,
+    /// Where hidden entries stand among the others (`among`, `first`,
+    /// `last`): kept as `folders_first` is.
+    #[serde(default)]
+    pub hidden_place: Option<crate::location::HiddenPlace>,
     #[serde(default)]
     pub pane: Option<PaneId>,
 }
@@ -6176,12 +6180,13 @@ mod builtin {
             ),
             words!(
                 app_sort_description =
-                    "Set the sort key, direction, and hidden-file visibility of a pane, and whether folders come first (`folders_first`: a dialog's own in a window answering another program's dialog, else the user's setting in all of their windows, which an agent's call asks the user for first)"
+                    "Set the sort key, direction, and hidden-file visibility of a pane, whether folders come first (`folders_first`) and where hidden entries stand (`hidden_place`: among the others, first or last, within folders and within files while folders come first). Those two are what the folder shown remembers where it remembers its order (ADR-132); else a dialog's own in a window answering another program's dialog, else the user's settings in all of their windows, which an agent's call asks the user for first"
             ),
             |a, app| {
                 let pane = app.pane_or_active(a.pane);
                 let mut ws = app.workspace.write();
                 let own = own_order(&ws, pane);
+                let dialogs = ws.is_dialogs(pane);
                 let p = ws.pane_mut(pane).ok_or_else(no_pane)?;
                 let before = p.sort;
                 if let Some(k) = a.key {
@@ -6202,16 +6207,37 @@ mod builtin {
                     p.set_show_hidden(h);
                 }
                 let keyed = p.sort.key != before.key;
-                // Folders first: a dialog's own (ADR-145); in a window of
-                // the user's, the user's setting, in all of theirs.
-                let mut setting = None;
-                if let Some(first) = a.folders_first {
-                    if ws.is_dialogs(pane) {
-                        if let Some(p) = ws.pane_mut(pane) {
-                            p.sort.folders_first = first;
-                        }
+                // Folders first and where hidden entries stand: what the
+                // folder shown remembers where it remembers its order
+                // (ADR-132, amended 2026-12-16), else a dialog's own
+                // (ADR-145), else the user's settings, in all of their
+                // windows.
+                let mut settings = serde_json::Map::new();
+                if a.folders_first.is_some() || a.hidden_place.is_some() {
+                    let mut arranged = if p.keeps_order() {
+                        crate::location::Arranged::of(p.sort)
                     } else {
-                        setting = Some(first);
+                        p.arranged()
+                    };
+                    arranged.folders_first = a.folders_first.unwrap_or(arranged.folders_first);
+                    arranged.hidden_place = a.hidden_place.unwrap_or(arranged.hidden_place);
+                    if p.keeps_order() {
+                        p.sort = arranged.on(p.sort);
+                    } else if dialogs {
+                        p.set_arranged(arranged);
+                    } else {
+                        if let Some(first) = a.folders_first {
+                            settings.insert(
+                                crate::location::FOLDERS_FIRST.into(),
+                                first.to_string().into(),
+                            );
+                        }
+                        if let Some(place) = a.hidden_place {
+                            settings.insert(
+                                crate::location::HIDDEN_PLACE.into(),
+                                place.as_str().into(),
+                            );
+                        }
                     }
                 }
                 let remembered = remembered_anew(&mut ws, pane);
@@ -6223,13 +6249,11 @@ mod builtin {
                 if started {
                     crate::orders::save_start_orders(app);
                 }
-                if let Some(first) = setting {
-                    // As Settings changes it, saved, said where it cannot be.
+                if !settings.is_empty() {
+                    // As Settings changes them, saved, said where it cannot be.
                     app.dispatch(&Invocation::with_args(
                         "settings.apply",
-                        &serde_json::json!({
-                            "changes": { crate::location::FOLDERS_FIRST: first.to_string() }
-                        }),
+                        &serde_json::json!({ "changes": settings }),
                     ))?;
                 }
                 if keyed {
@@ -6303,7 +6327,7 @@ mod builtin {
                 note = "The name of an action, in the palette, menus and F1's list."
             ),
             words!(
-                app_remember_order_description = "Remember how the folder a pane shows is sorted and grouped (ADR-132), and the view it is shown in (`view`: list or grid), or forget it (`on`; toggled when omitted): a folder that remembers is shown so in every pane of the user's windows (remembered in a window answering another program's dialog, it is shown so in every pane of such windows: what the dialogs remember is kept apart, ADR-145), a change of its sort, groups or view made there changing what it remembers, the pane's own order and view set aside while it shows it and back once it shows another; forgotten, the pane's own come back. Its view is shown only while the pane shows a view a folder may remember, never in place of the columns or the tree; each column of the columns is in its own folder's order. Any place but a search, whose terms are what it is (the trash, a tag's place); hidden files stay the pane's, folders first is the user's setting (the dialogs' own in theirs)"
+                app_remember_order_description = "Remember how the folder a pane shows is sorted, grouped and arranged (folders first, where hidden files go; ADR-132), and the view it is shown in (`view`: list or grid), or forget it (`on`; toggled when omitted): a folder that remembers is shown so in every pane of the user's windows (remembered in a window answering another program's dialog, it is shown so in every pane of such windows: what the dialogs remember is kept apart, ADR-145), a change of its sort, groups, arrangement or view made there changing what it remembers, the pane's own order and view set aside while it shows it and back once it shows another; forgotten, the pane's own come back. Its view is shown only while the pane shows a view a folder may remember, never in place of the columns or the tree; each column of the columns is in its own folder's order. Any place but a search, whose terms are what it is (the trash, a tag's place); whether hidden files are shown stays the pane's; a folder remembered before it kept its arrangement takes the user's settings (the dialogs' own in theirs)"
             ),
             |a, app| {
                 let pane = app.pane_or_active(a.pane);
@@ -7573,13 +7597,15 @@ mod builtin {
 }
 
 /// What `sort`'s `args` make it do beyond showing (ADR-044): given
-/// `folders_first`, it keeps the user's preference, in all of their windows
-/// (ADR-145, 3), which an agent's call asks the user for first, as one of
+/// `folders_first` or `hidden_place`, it keeps the user's preference, in
+/// all of their windows (ADR-145, 3), or what a folder remembers
+/// (ADR-132), which an agent's call asks the user for first, as one of
 /// `settings.apply` does. The dialogs' own, which it sets in a dialog's
 /// pane, no call from elsewhere reaches (ADR-141, 8).
 fn sort_effect(args: &serde_json::Value) -> Option<crate::command::Effect> {
-    args.get("folders_first")
-        .is_some_and(|first| !first.is_null())
+    ["folders_first", "hidden_place"]
+        .iter()
+        .any(|key| args.get(key).is_some_and(|value| !value.is_null()))
         .then_some(crate::command::Effect::Keeps)
 }
 

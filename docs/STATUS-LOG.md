@@ -32398,3 +32398,46 @@ counts more than the wall's:
 What is left of a build's cost is the size of core and the UI, each
 rebuilt whole by a change to one of its files, and everything after
 core: splitting them would be the structural answer, not looked into.
+
+## 2026-12-16: where hidden files go, and how they look (issues #45, #46)
+
+Two requests from one reporter, settled with the user:
+
+- **Where hidden files go** (#45): a setting, `core.hidden_place`
+  (Views, Hidden files): among the others (the default, as before),
+  first or last, whatever the sort and its direction, within folders
+  and within files while folders come first. Hidden is
+  `Entry::is_hidden`: a dot name, or the system's mark (a Mac's
+  `UF_HIDDEN`, Windows' attribute), so it holds where names have no
+  dot. The View menu has it as a fly-out, "Where hidden files go",
+  shown while hidden files are. The sort compares a tier before the
+  value (`SortKeyOf::tier`: a file after folders, then the hidden
+  place), so the cached orders, the ranks kept while a listing streams
+  and the moves of one entry keep it with no pass of their own.
+- **Remembered with the order** (ADR-132 amended, 10): a folder that
+  remembers its order now keeps folders first and where hidden files
+  go too; elsewhere they are the settings', as before. "Remember for
+  this folder" moved to the end of the order's rows. A record written
+  before says nothing of them and follows the settings until changed
+  there. The pane holds the arrangement it is given
+  (`Pane::arranged`) apart from what a folder says (`Pane::sort_with`),
+  so a folder let go of takes the settings back.
+- **How hidden files look** (#46): a setting, `ui.hidden_look`: dimmed
+  (the default, as Dolphin, Nautilus and Finder do: the picture at half
+  opacity under its marks, the name whole), marked (the eye on every
+  hidden entry), or like other files (the eye only where the name does
+  not say it, as before). Cut comes first (the entry fades whole), a
+  selected entry is drawn whole, and a screen reader hears "hidden"
+  wherever it is dimmed or marked. Every view draws it through
+  `icons::marked` (`Marks::dimmed`); the columns' side rows too.
+
+Checked on Linux: core's library and the orders, commands, windows,
+tabs and listing suites (1,174 tests), the UI's library (1,021), the
+query and control plugins (238), the binary's grouping, settings,
+plugins_toggle, search_hidden and keymap_titles (34), all passing;
+`just lint-changed` clean (63 crates); the words' check and release
+check clean, the five languages whole (drafts). New tests: the three
+places in a sort by name and by date, both directions, folders first
+on and off; an order recorded whole and one recorded before; a folder
+remembering keeps its arrangement while another follows the settings.
+Not yet run: `check-cross`, the window checks.

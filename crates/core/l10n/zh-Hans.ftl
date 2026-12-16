@@ -721,7 +721,7 @@ app_relative_nowhere = { $path } 是相对路径，但没有显示可作为其�
 app_remember_order = 记住此文件夹的顺序
 
 # draft
-app_remember_order_description = 记住窗格所示文件夹的排序和分组方式（ADR-132）以及显示它的视图（`view`：list 或 grid），或忘记这些（`on`；省略时切换）：记住顺序的文件夹在用户窗口的每个窗格中都如此显示（若是在应答其他程序对话框的窗口中记住的，则在每个这样的窗口的每个窗格中如此显示：对话框记住的内容另行保存，ADR-145），在其中对排序、分组或视图所做的更改会更新所记住的内容，窗格自己的顺序和视图在显示它时暂且搁置，显示其他位置时恢复；忘记后，窗格自己的设置随即恢复。其视图仅在窗格显示的是文件夹可记住的视图时才显示，绝不取代分栏或树状视图；分栏中的每一栏按其自身文件夹的顺序排列。除搜索（其条件即其本身）外，任何位置均可（回收站、标签的位置）；隐藏文件仍由窗格决定，文件夹优先是用户的设置（在对话框中是对话框自己的设置）
+app_remember_order_description = 记住窗格所示文件夹的排序、分组和排列方式（文件夹优先、隐藏文件的位置；ADR-132）以及显示它的视图（`view`：list 或 grid），或忘记这些（`on`；省略时切换）：记住顺序的文件夹在用户窗口的每个窗格中都如此显示（若是在应答其他程序对话框的窗口中记住的，则在每个这样的窗口的每个窗格中如此显示：对话框记住的内容另行保存，ADR-145），在其中对排序、分组、排列或视图所做的更改会更新所记住的内容，窗格自己的顺序和视图在显示它时暂且搁置，显示其他位置时恢复；忘记后，窗格自己的设置随即恢复。其视图仅在窗格显示的是文件夹可记住的视图时才显示，绝不取代分栏或树状视图；分栏中的每一栏按其自身文件夹的顺序排列。除搜索（其条件即其本身）外，任何位置均可（回收站、标签的位置）；是否显示隐藏文件仍由窗格决定；在保存排列方式之前记住的文件夹沿用用户的设置（在对话框中是对话框自己的设置）
 
 # draft
 app_rename = 重命名
@@ -847,7 +847,7 @@ app_sort_by_way = 按{ $key }排序，{ $way }
 app_sort_descending = 降序排列
 
 # draft
-app_sort_description = 设置窗格的排序键、方向以及是否显示隐藏文件，并设置文件夹是否排在前面（`folders_first`：在应答其他程序对话框的窗口中是对话框自己的设置，否则是用户在其所有窗口中的设置，智能体的调用会先征得用户同意）
+app_sort_description = 设置窗格的排序键、方向以及是否显示隐藏文件，设置文件夹是否排在前面（`folders_first`）以及隐藏项的位置（`hidden_place`：与其他项混排、最前或最后；文件夹优先时分别在文件夹和文件之内）。所示文件夹记住了顺序时，这两项由该文件夹记住（ADR-132）；否则在应答其他程序对话框的窗口中是对话框自己的设置，否则是用户在其所有窗口中的设置，智能体的调用会先征得用户同意
 
 # draft
 app_take_out = 从此处移出
@@ -2656,6 +2656,24 @@ settings_folders_first_description = 将文件夹列在文件之前，两者各�
 settings_folders_first_description_more = 关闭后两者一起排序：按修改时间排序时，最新的排在最前，不论是文件夹还是文件。按大小排序时，文件夹不计算大小，视为大小为零。
 
 # draft
+settings_hidden_place = 隐藏文件的位置
+
+# draft
+settings_hidden_place_description = 无论按什么排序，都将隐藏的文件和文件夹与其他项混排、排在前面或排在后面。
+
+# draft
+settings_hidden_place_description_more = 启用文件夹优先时，隐藏文件夹排在其他文件夹之前或之后，隐藏文件排在其他文件之前或之后。记住了自身顺序的文件夹保留自己的设置。
+
+# draft
+hidden_place_among = 与其他项混排
+
+# draft
+hidden_place_first = 最前
+
+# draft
+hidden_place_last = 最后
+
+# draft
 settings_group_table = 应为表：enabled = true 或 false
 
 # draft
@@ -2871,6 +2889,9 @@ settings_section_sizes = 大小
 
 # draft
 settings_section_sorting = 排序
+
+# draft
+settings_section_hidden = 隐藏文件
 
 # draft
 settings_section_split = 分屏

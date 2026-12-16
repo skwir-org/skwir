@@ -381,7 +381,10 @@ address_folders_above = { $folder } 的上级文件夹
 address_folders_first = 文件夹优先
 
 # draft
-address_folders_first_tip = 在每个文件夹中将文件夹列在文件之前；关闭时一起排序
+address_folders_first_tip = 将文件夹列在文件之前：此文件夹记住了顺序时仅在此文件夹，否则在每个文件夹；关闭时一起排序
+
+# draft
+address_hidden_go_tip = 隐藏的文件和文件夹列在何处，无论按什么排序：此文件夹记住了顺序时仅在此文件夹，否则在每个文件夹
 
 # draft
 address_forward_tip = 前进 · 按住或右键单击可查看历史记录
@@ -397,6 +400,9 @@ address_group_by = 按{ $key }分组
 
 # draft
 address_group_by_menu = 分组方式
+
+# draft
+address_hidden_go_menu = 隐藏文件的位置
 
 # draft
 address_group_none = 无
@@ -549,19 +555,19 @@ address_redo_plan = 重做：{ $plan }
 address_remember_folder = 为此文件夹记住
 
 # draft
-address_remember_folder_dialog_tip = 无论在应答其他程序对话框的窗口中何处显示，此文件夹都按现在的方式排序和分组，与您自己的窗口所记住的无关，窗格显示列表或网格时也使用此视图，不受窗格自身设置影响；关闭时沿用窗格的设置
+address_remember_folder_dialog_tip = 无论在应答其他程序对话框的窗口中何处显示，此文件夹都按上方设定的顺序显示，与您自己的窗口所记住的无关，窗格显示列表或网格时也使用此视图，不受窗格自身设置影响；关闭时沿用窗格的设置
 
 # draft
-address_remember_folder_tip = 无论在您的窗口中何处显示，此文件夹都按现在的方式排序和分组，窗格显示列表或网格时也使用此视图，不受窗格自身设置影响；关闭时沿用窗格的设置
+address_remember_folder_tip = 无论在您的窗口中何处显示，此文件夹都按上方设定的顺序显示，窗格显示列表或网格时也使用此视图，不受窗格自身设置影响；关闭时沿用窗格的设置
 
 # draft
 address_remember_place = 为此位置记住
 
 # draft
-address_remember_place_dialog_tip = 无论在应答其他程序对话框的窗口中何处显示，此位置都按现在的方式排序和分组，与您自己的窗口所记住的无关，窗格显示列表或网格时也使用此视图，不受窗格自身设置影响；关闭时沿用窗格的设置
+address_remember_place_dialog_tip = 无论在应答其他程序对话框的窗口中何处显示，此位置都按上方设定的顺序显示，与您自己的窗口所记住的无关，窗格显示列表或网格时也使用此视图，不受窗格自身设置影响；关闭时沿用窗格的设置
 
 # draft
-address_remember_place_tip = 无论在您的窗口中何处显示，此位置都按现在的方式排序和分组，窗格显示列表或网格时也使用此视图，不受窗格自身设置影响；关闭时沿用窗格的设置
+address_remember_place_tip = 无论在您的窗口中何处显示，此位置都按上方设定的顺序显示，窗格显示列表或网格时也使用此视图，不受窗格自身设置影响；关闭时沿用窗格的设置
 
 # draft
 address_remember_search_tip = 不会记住搜索的顺序：搜索由其条件定义
@@ -7776,6 +7782,24 @@ settings_grid_fill_description = 将网格中的每个缩略图裁剪为正方�
 settings_grid_fill_description_more = 关闭后显示每张图片的全貌。
 
 # draft
+settings_hidden_look = 隐藏文件的外观
+
+# draft
+settings_hidden_look_description = 显示隐藏的文件和文件夹时如何绘制它们。
+
+# draft
+settings_hidden_look_description_more = 淡化会让其图标或缩略图变淡，但名称不变，以便与整体变淡的剪切文件区分；由系统隐藏、名称不以点开头的文件还会带有划掉的眼睛。标记则改为在每个隐藏项上加划掉的眼睛。与其他文件相同仅在名称不以点开头的项上加此标记。
+
+# draft
+settings_hidden_look_dimmed = 淡化
+
+# draft
+settings_hidden_look_marked = 标记
+
+# draft
+settings_hidden_look_plain = 与其他文件相同
+
+# draft
 settings_hints_state = 已显示过快捷键提示的命令
 
 # draft
@@ -7842,7 +7866,7 @@ settings_intro_reading = 文档、书籍、漫画、Markdown、文本和代码�
 settings_intro_terminal = 终端面板，以及对所选内容运行命令的 shell。
 
 # draft
-settings_intro_views = 文件夹如何显示其文件：它们的顺序、大小如何计算、网格、列表的列、为它们绘制的缩略图、预览显示的内容，以及 Git 对它们的状态。
+settings_intro_views = 文件夹如何显示其文件：它们的顺序、隐藏文件的位置和外观、大小如何计算、网格、列表的列、为它们绘制的缩略图、预览显示的内容，以及 Git 对它们的状态。
 
 # draft
 settings_keep_awake = 操作运行时保持计算机唤醒

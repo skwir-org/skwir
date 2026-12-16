@@ -400,7 +400,10 @@ address_folders_above = Dossiers au-dessus { GENDER($folder) ->
 address_folders_first = Dossiers en premier
 
 # draft
-address_folders_first_tip = Lister les dossiers avant les fichiers, dans chaque dossier ; désactivé, les trier ensemble
+address_folders_first_tip = Lister les dossiers avant les fichiers : dans ce dossier là où il mémorise son ordre, sinon dans chaque dossier ; désactivé, les trier ensemble
+
+# draft
+address_hidden_go_tip = Où sont listés les fichiers et dossiers cachés, quel que soit le tri : dans ce dossier là où il mémorise son ordre, sinon dans chaque dossier
 
 # draft
 address_forward_tip = Suivant · maintenez ou faites un clic droit pour l’historique
@@ -416,6 +419,9 @@ address_group_by = Regrouper par { $key }
 
 # draft
 address_group_by_menu = Regrouper par
+
+# draft
+address_hidden_go_menu = Place des fichiers cachés
 
 # draft
 address_group_none = Aucun
@@ -568,19 +574,19 @@ address_redo_plan = Rétablir : { $plan }
 address_remember_folder = Mémoriser pour ce dossier
 
 # draft
-address_remember_folder_dialog_tip = Afficher ce dossier trié et regroupé comme maintenant partout où une fenêtre qui répond à la boîte de dialogue d’un autre programme l’affiche, quoi que retiennent vos propres fenêtres (dans cette vue là où le panneau affiche la liste ou la grille), indépendamment du tri du panneau ; désactivé, il suit celui du panneau
+address_remember_folder_dialog_tip = Afficher ce dossier dans l’ordre réglé ci-dessus partout où une fenêtre qui répond à la boîte de dialogue d’un autre programme l’affiche, quoi que retiennent vos propres fenêtres (dans cette vue là où le panneau affiche la liste ou la grille), indépendamment du tri du panneau ; désactivé, il suit celui du panneau
 
 # draft
-address_remember_folder_tip = Afficher ce dossier trié et regroupé comme maintenant partout où vos fenêtres l’affichent (dans cette vue là où le panneau affiche la liste ou la grille), indépendamment du tri du panneau ; désactivé, il suit celui du panneau
+address_remember_folder_tip = Afficher ce dossier dans l’ordre réglé ci-dessus partout où vos fenêtres l’affichent (dans cette vue là où le panneau affiche la liste ou la grille), indépendamment du tri du panneau ; désactivé, il suit celui du panneau
 
 # draft
 address_remember_place = Mémoriser pour cet emplacement
 
 # draft
-address_remember_place_dialog_tip = Afficher cet emplacement trié et regroupé comme maintenant partout où une fenêtre qui répond à la boîte de dialogue d’un autre programme l’affiche, quoi que retiennent vos propres fenêtres (dans cette vue là où le panneau affiche la liste ou la grille), indépendamment du tri du panneau ; désactivé, il suit celui du panneau
+address_remember_place_dialog_tip = Afficher cet emplacement dans l’ordre réglé ci-dessus partout où une fenêtre qui répond à la boîte de dialogue d’un autre programme l’affiche, quoi que retiennent vos propres fenêtres (dans cette vue là où le panneau affiche la liste ou la grille), indépendamment du tri du panneau ; désactivé, il suit celui du panneau
 
 # draft
-address_remember_place_tip = Afficher cet emplacement trié et regroupé comme maintenant partout où vos fenêtres l’affichent (dans cette vue là où le panneau affiche la liste ou la grille), indépendamment du tri du panneau ; désactivé, il suit celui du panneau
+address_remember_place_tip = Afficher cet emplacement dans l’ordre réglé ci-dessus partout où vos fenêtres l’affichent (dans cette vue là où le panneau affiche la liste ou la grille), indépendamment du tri du panneau ; désactivé, il suit celui du panneau
 
 # draft
 address_remember_search_tip = L’ordre d’une recherche n’est pas mémorisé : une recherche, ce sont ses termes
@@ -8064,6 +8070,24 @@ settings_grid_fill_description = Recadrer chaque vignette de la grille en carré
 settings_grid_fill_description_more = Désactivé, chaque image s’affiche en entier.
 
 # draft
+settings_hidden_look = Apparence des fichiers cachés
+
+# draft
+settings_hidden_look_description = Comment les fichiers et dossiers cachés sont dessinés quand ils sont affichés.
+
+# draft
+settings_hidden_look_description_more = Estompés dessine leur icône ou leur vignette plus pâle, mais pas leur nom, pour qu’ils se distinguent d’un fichier coupé, qui s’estompe tout entier ; celui que le système cache, dont le nom ne commence pas par un point, porte aussi un œil barré. Marqués met un œil barré sur chacun à la place. Comme les autres fichiers ne le met que sur ceux dont le nom ne commence pas par un point.
+
+# draft
+settings_hidden_look_dimmed = Estompés
+
+# draft
+settings_hidden_look_marked = Marqués
+
+# draft
+settings_hidden_look_plain = Comme les autres fichiers
+
+# draft
 settings_hints_state = Commandes dont l’indication de raccourci a déjà été affichée
 
 # draft
@@ -8130,7 +8154,7 @@ settings_intro_reading = Comment se lisent dans l’aperçu les documents, les l
 settings_intro_terminal = Le volet du terminal, et le shell qui exécute une commande sur la sélection.
 
 # draft
-settings_intro_views = Comment un dossier montre ses fichiers : leur ordre, la façon dont leur taille est comptée, la grille, les colonnes de la liste, les vignettes dessinées pour eux, ce que montre son aperçu, et ce que Git en dit.
+settings_intro_views = Comment un dossier montre ses fichiers : leur ordre, la place et l’apparence des fichiers cachés, la façon dont leur taille est comptée, la grille, les colonnes de la liste, les vignettes dessinées pour eux, ce que montre son aperçu, et ce que Git en dit.
 
 # draft
 settings_keep_awake = Empêcher la mise en veille pendant une opération

@@ -170,6 +170,12 @@ pub mod section {
             note = "A heading of a section of the settings."
         )
     });
+    pub const HIDDEN: Section = Section::new("hidden", || {
+        crate::words!(
+            settings_section_hidden = "Hidden files",
+            note = "A heading of a section of the settings: how hidden files and folders are shown, when they are."
+        )
+    });
     pub const SIZES: Section = Section::new("sizes", || {
         crate::words!(
             settings_section_sizes = "Sizes",
@@ -2541,7 +2547,30 @@ pub(crate) fn register(app: &crate::App) {
         .section(section::SORTING)
         .essential(),
     );
-    apply_folders_first(app);
+    app.settings.declare(
+        SettingSpec::choice_words(
+            crate::location::HIDDEN_PLACE,
+            crate::words!(
+                settings_hidden_place = "Where hidden files go",
+                note = "A setting's title: whether hidden files and folders are listed among the others, before them or after them."
+            ),
+            (
+                crate::words!(
+                    settings_hidden_place_description = "List hidden files and folders among the others, before them or after them, whatever the sort.",
+                    note = "Hidden files are those whose name starts with a dot, or that the system marks hidden."
+                ),
+                crate::words!(
+                    settings_hidden_place_description_more = "With Folders first, hidden folders go before or after the other folders, and hidden files before or after the other files. A folder that remembers its order keeps its own.",
+                    note = "What a setting's description says after its first sentence, in its tooltip. Folders first is a setting's title."
+                ),
+            ),
+            crate::location::HiddenPlace::Among.as_str(),
+            hidden_place_choices(),
+        )
+        .page(page::VIEWS)
+        .section(section::HIDDEN),
+    );
+    apply_arranged(app);
     app.settings.declare(
         SettingSpec::toggle(
             crate::orders::NEW_WINDOWS_KEEP,
@@ -2908,14 +2937,36 @@ fn apply_size_units(app: &crate::App) {
     crate::fs::set_size_units(crate::fs::SizeUnits::of_key(&units));
 }
 
+/// Where hidden entries go, each choice with its words: as the setting
+/// and the View menu offer them.
+pub fn hidden_place_choices() -> Vec<(&'static str, Words)> {
+    use crate::location::HiddenPlace;
+    HiddenPlace::ALL
+        .into_iter()
+        .map(|place| (place.as_str(), place.words()))
+        .collect()
+}
+
 /// Give every pane, and every pane made from now, the user's choice of
-/// folders before files (`location::FOLDERS_FIRST`).
-fn apply_folders_first(app: &crate::App) {
+/// folders before files and of where hidden entries go
+/// (`location::FOLDERS_FIRST`, `location::HIDDEN_PLACE`), where the folder
+/// it shows remembers none (ADR-132).
+fn apply_arranged(app: &crate::App) {
     let first = app
         .settings
         .get(crate::location::FOLDERS_FIRST)
         .unwrap_or(true);
-    app.workspace.write().set_folders_first(first);
+    let place = app
+        .settings
+        .get::<String>(crate::location::HIDDEN_PLACE)
+        .and_then(|name| crate::location::HiddenPlace::named(&name))
+        .unwrap_or_default();
+    app.workspace
+        .write()
+        .set_arranged(crate::location::Arranged {
+            folders_first: first,
+            hidden_place: place,
+        });
 }
 
 /// What follows a change of `keys`, made in the dialog or found in the
@@ -2940,8 +2991,11 @@ pub(crate) fn changed(app: &crate::App, keys: &[String]) {
         }
         app.wake();
     }
-    if keys.iter().any(|key| key == crate::location::FOLDERS_FIRST) {
-        apply_folders_first(app);
+    if keys
+        .iter()
+        .any(|key| key == crate::location::FOLDERS_FIRST || key == crate::location::HIDDEN_PLACE)
+    {
+        apply_arranged(app);
         app.wake();
     }
     // What reads the languages reads them anew (`locale::revision`).

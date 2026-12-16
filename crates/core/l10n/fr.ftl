@@ -725,7 +725,7 @@ app_relative_nowhere = { $path } est un chemin relatif, et aucun dossier affich�
 app_remember_order = Mémoriser l’ordre de ce dossier
 
 # draft
-app_remember_order_description = Mémoriser comment est trié et regroupé le dossier qu’affiche un panneau (ADR-132), et la vue dans laquelle il est affiché (`view` : list ou grid), ou l’oublier (`on` ; basculé quand il est omis) : un dossier qui mémorise est affiché ainsi dans chaque panneau des fenêtres de l’utilisateur (mémorisé dans une fenêtre qui répond à la boîte de dialogue d’un autre programme, il est affiché ainsi dans chaque panneau de ces fenêtres : ce que mémorisent les boîtes de dialogue est gardé à part, ADR-145), un changement de son tri, de ses groupes ou de sa vue fait là changeant ce qu’il mémorise, l’ordre et la vue propres au panneau mis de côté tant qu’il l’affiche et rétablis dès qu’il en affiche un autre ; oublié, ceux du panneau reviennent. Sa vue n’est montrée que tant que le panneau affiche une vue qu’un dossier peut mémoriser, jamais à la place des colonnes ou de l’arborescence ; chaque colonne de la vue en colonnes suit l’ordre de son propre dossier. Vaut pour tout emplacement (la corbeille, l’emplacement d’une étiquette) sauf une recherche, dont les termes sont ce qu’elle est ; les fichiers cachés restent ceux du panneau, les dossiers en premier sont le réglage de l’utilisateur (celui des boîtes de dialogue dans leurs fenêtres)
+app_remember_order_description = Mémoriser comment est trié, regroupé et arrangé le dossier qu’affiche un panneau (dossiers en premier, place des fichiers cachés ; ADR-132), et la vue dans laquelle il est affiché (`view` : list ou grid), ou l’oublier (`on` ; basculé quand il est omis) : un dossier qui mémorise est affiché ainsi dans chaque panneau des fenêtres de l’utilisateur (mémorisé dans une fenêtre qui répond à la boîte de dialogue d’un autre programme, il est affiché ainsi dans chaque panneau de ces fenêtres : ce que mémorisent les boîtes de dialogue est gardé à part, ADR-145), un changement de son tri, de ses groupes, de son arrangement ou de sa vue fait là changeant ce qu’il mémorise, l’ordre et la vue propres au panneau mis de côté tant qu’il l’affiche et rétablis dès qu’il en affiche un autre ; oublié, ceux du panneau reviennent. Sa vue n’est montrée que tant que le panneau affiche une vue qu’un dossier peut mémoriser, jamais à la place des colonnes ou de l’arborescence ; chaque colonne de la vue en colonnes suit l’ordre de son propre dossier. Vaut pour tout emplacement (la corbeille, l’emplacement d’une étiquette) sauf une recherche, dont les termes sont ce qu’elle est ; l’affichage des fichiers cachés reste celui du panneau ; un dossier mémorisé avant qu’il garde son arrangement prend les réglages de l’utilisateur (ceux des boîtes de dialogue dans leurs fenêtres)
 
 # draft
 app_rename = Renommer
@@ -851,7 +851,7 @@ app_sort_by_way = Trier par { $key }, { $way }
 app_sort_descending = Trier par ordre décroissant
 
 # draft
-app_sort_description = Régler la clé de tri, le sens et l’affichage des fichiers cachés d’un panneau, et si les dossiers viennent en premier (`folders_first` : ce que garde une fenêtre qui répond à la boîte de dialogue d’un autre programme, sinon le réglage de l’utilisateur, dans toutes ses fenêtres, que l’appel d’un agent ne change qu’une fois l’utilisateur d’accord)
+app_sort_description = Régler la clé de tri, le sens et l’affichage des fichiers cachés d’un panneau, si les dossiers viennent en premier (`folders_first`) et où vont les éléments cachés (`hidden_place` : parmi les autres, en premier ou en dernier, parmi les dossiers et parmi les fichiers tant que les dossiers viennent en premier). Ces deux réglages sont ce que mémorise le dossier affiché là où il mémorise son ordre (ADR-132) ; sinon ceux d’une fenêtre qui répond à la boîte de dialogue d’un autre programme, sinon les réglages de l’utilisateur, dans toutes ses fenêtres, que l’appel d’un agent ne change qu’une fois l’utilisateur d’accord
 
 # draft
 app_take_out = Retirer d’ici
@@ -2714,6 +2714,24 @@ settings_folders_first_description = Lister les dossiers avant les fichiers, cha
 settings_folders_first_description_more = Désactivé, tout est trié ensemble : par date de modification, le plus récent vient en premier, dossier ou fichier. Par taille, les dossiers, qui ne sont pas pesés, sont triés comme s’ils n’avaient pas de taille.
 
 # draft
+settings_hidden_place = Place des fichiers cachés
+
+# draft
+settings_hidden_place_description = Lister les fichiers et dossiers cachés parmi les autres, avant eux ou après eux, quel que soit le tri.
+
+# draft
+settings_hidden_place_description_more = Avec Dossiers en premier, les dossiers cachés vont avant ou après les autres dossiers, et les fichiers cachés avant ou après les autres fichiers. Un dossier qui mémorise son ordre garde le sien.
+
+# draft
+hidden_place_among = Parmi les autres
+
+# draft
+hidden_place_first = En premier
+
+# draft
+hidden_place_last = En dernier
+
+# draft
 settings_group_table = une table attendue : enabled = true ou false
 
 # draft
@@ -2929,6 +2947,9 @@ settings_section_sizes = Tailles
 
 # draft
 settings_section_sorting = Tri
+
+# draft
+settings_section_hidden = Fichiers cachés
 
 # draft
 settings_section_split = Vue divisée

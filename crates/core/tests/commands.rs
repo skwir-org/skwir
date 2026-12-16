@@ -678,6 +678,8 @@ fn what_arguments_make_a_command_do_never_lowers_what_it_declares() {
         (json!({ "key": "size" }), Effect::Shows),
         (json!({ "folders_first": null }), Effect::Shows),
         (json!({ "folders_first": false }), Effect::Keeps),
+        (json!({ "hidden_place": null }), Effect::Shows),
+        (json!({ "hidden_place": "first" }), Effect::Keeps),
     ] {
         assert_eq!(spec("sort").effect_with(&args), effect, "{args}");
     }

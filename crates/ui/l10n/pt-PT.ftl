@@ -151,7 +151,10 @@ address_default_levels = Níveis predefinidos
 address_default_size = Tamanho predefinido
 
 # draft
-address_folders_first_tip = Listar as pastas antes dos ficheiros, em todas as pastas; desligado, ordenar tudo junto
+address_folders_first_tip = Listar as pastas antes dos ficheiros: nesta pasta, se ela se lembra da sua ordem, senão em todas as pastas; desligado, ordenar tudo junto
+
+# draft
+address_hidden_go_tip = Onde os ficheiros e pastas ocultos são listados, seja qual for a ordenação: nesta pasta, se ela se lembra da sua ordem, senão em todas as pastas
 
 # draft
 address_forward_tip = Avançar · mantenha premido ou clique com o botão direito para o histórico
@@ -184,16 +187,16 @@ address_preview_auto = Automático: em baixo quando a janela é mais alta do que
 address_quick_filters_tip = Oferecer as categorias, os anos e as etiquetas dos ficheiros deste painel acima deles, cada um com quantos ficheiros, para mostrar só esses até serem retirados
 
 # draft
-address_remember_folder_dialog_tip = Mostrar esta pasta ordenada e agrupada como agora onde quer que uma janela que responde ao diálogo de outro programa a mostre, seja o que for que as suas próprias janelas recordem, nesta vista em que o painel mostra a lista ou a grelha, à parte a do próprio painel; desligado, toma a do painel
+address_remember_folder_dialog_tip = Mostrar esta pasta na ordem definida acima onde quer que uma janela que responde ao diálogo de outro programa a mostre, seja o que for que as suas próprias janelas recordem, nesta vista em que o painel mostra a lista ou a grelha, à parte a do próprio painel; desligado, toma a do painel
 
 # draft
-address_remember_folder_tip = Mostrar esta pasta ordenada e agrupada como agora onde quer que as suas janelas a mostrem, nesta vista em que o painel mostra a lista ou a grelha, à parte a do próprio painel; desligado, toma a do painel
+address_remember_folder_tip = Mostrar esta pasta na ordem definida acima onde quer que as suas janelas a mostrem, nesta vista em que o painel mostra a lista ou a grelha, à parte a do próprio painel; desligado, toma a do painel
 
 # draft
-address_remember_place_dialog_tip = Mostrar este local ordenado e agrupado como agora onde quer que uma janela que responde ao diálogo de outro programa o mostre, seja o que for que as suas próprias janelas recordem, nesta vista em que o painel mostra a lista ou a grelha, à parte a do próprio painel; desligado, toma a do painel
+address_remember_place_dialog_tip = Mostrar este local na ordem definida acima onde quer que uma janela que responde ao diálogo de outro programa o mostre, seja o que for que as suas próprias janelas recordem, nesta vista em que o painel mostra a lista ou a grelha, à parte a do próprio painel; desligado, toma a do painel
 
 # draft
-address_remember_place_tip = Mostrar este local ordenado e agrupado como agora onde quer que as suas janelas o mostrem, nesta vista em que o painel mostra a lista ou a grelha, à parte a do próprio painel; desligado, toma a do painel
+address_remember_place_tip = Mostrar este local na ordem definida acima onde quer que as suas janelas o mostrem, nesta vista em que o painel mostra a lista ou a grelha, à parte a do próprio painel; desligado, toma a do painel
 
 # draft
 address_settings = Definições…
@@ -3036,7 +3039,7 @@ settings_intro_reading = Como documentos, livros, banda desenhada, Markdown, tex
 settings_intro_terminal = O painel do terminal, e o shell que executa um comando sobre a seleção.
 
 # draft
-settings_intro_views = Como uma pasta mostra os seus ficheiros: a sua ordem, como os seus tamanhos são contados, a grelha, as colunas da lista, as miniaturas desenhadas para eles, o que a sua pré-visualização mostra, e o que o Git diz deles.
+settings_intro_views = Como uma pasta mostra os seus ficheiros: a sua ordem, onde ficam os ficheiros ocultos e a sua aparência, como os seus tamanhos são contados, a grelha, as colunas da lista, as miniaturas desenhadas para eles, o que a sua pré-visualização mostra, e o que o Git diz deles.
 
 # draft
 settings_keep_awake = Manter o computador acordado enquanto uma operação corre
@@ -3935,3 +3938,18 @@ work_why_actions = { $count ->
 
 # draft
 work_why_under_way = Operações em curso
+
+# draft
+address_hidden_go_menu = Onde ficam os ficheiros ocultos
+
+# draft
+settings_hidden_look = Aparência dos ficheiros ocultos
+
+# draft
+settings_hidden_look_description = Como os ficheiros e pastas ocultos são desenhados quando são mostrados.
+
+# draft
+settings_hidden_look_description_more = Esmaecidos desenha o ícone ou a miniatura deles mais claro, mas não o nome, para que se distingam de um ficheiro cortado, que esmaece por inteiro; um que o sistema oculta, cujo nome não começa por um ponto, também tem um olho riscado. Marcados põe um olho riscado em cada um, em vez disso. Como os outros ficheiros põe-no só naqueles cujo nome não começa por um ponto.
+
+# draft
+settings_hidden_look_plain = Como os outros ficheiros

@@ -50,7 +50,7 @@ impl Shell {
             if kind == VIEW_OPTIONS {
                 // The focus of the rows whose submenus open beside them, in
                 // the popup's tab order as its other rows.
-                popup.sub.parents = [SORT_BY, GROUP_BY, UNDER_NAMES]
+                popup.sub.parents = [SORT_BY, GROUP_BY, HIDDEN_GO, UNDER_NAMES]
                     .into_iter()
                     .map(|name| (name.into(), cx.focus_handle().tab_stop(true).tab_index(0)))
                     .collect();
@@ -70,6 +70,9 @@ pub(crate) const VIEW_OPTIONS: &str = "view_options";
 /// (`submenu_label`).
 const SORT_BY: &str = "Sort by";
 const GROUP_BY: &str = "Group by";
+/// Where hidden files go among the others (issue #45), while they are
+/// shown: a submenu as the sort's.
+const HIDDEN_GO: &str = "Where hidden files go";
 /// What the grid's tiles say under their names, a submenu as the sort's.
 const UNDER_NAMES: &str = "Under names";
 
@@ -83,6 +86,10 @@ fn submenu_label(name: &str) -> gpui::SharedString {
         GROUP_BY => words!(
             address_group_by_menu = "Group by",
             note = "A row of the View menu opening the choices of how the files are grouped beside it."
+        ),
+        HIDDEN_GO => words!(
+            address_hidden_go_menu = "Where hidden files go",
+            note = "A row of the View menu opening beside it the choices of where hidden files and folders are listed: among the others, first or last; what it is set to follows."
         ),
         _ => words!(
             address_under_names_menu = "Under names",
@@ -701,6 +708,26 @@ pub(crate) fn view_submenu(shell: &Shell, name: &str) -> Vec<toolbar::FlyRow> {
                 )
             });
         }
+        // Each place checked while chosen, as Settings offers them.
+        HIDDEN_GO => {
+            for place in skwir_core::location::HiddenPlace::ALL {
+                let current = spec.hidden_place == place;
+                rows.push(FlyRow::Row(menu_item(
+                    Button::new(
+                        format!("hidden-go-{}", place.as_str()),
+                        if current { "check" } else { "" },
+                        words!(
+                            address_hidden_go_tip = "Where hidden files and folders are listed, whatever the sort: in this folder where it remembers its order, else in every folder"
+                        ),
+                        "sort",
+                    )
+                    .args(serde_json::json!({ "hidden_place": place }))
+                    .active(current)
+                    .keeps_open(),
+                    place.words(),
+                )));
+            }
+        }
         // Each caption checked while chosen, in the sort's order and
         // groups; a row keeps the submenu open, for the next.
         UNDER_NAMES => {
@@ -831,10 +858,12 @@ fn view_options(shell: &Shell) -> Vec<MenuPart> {
             Some(value.say().into()),
         ));
     }
-    // Whether the place shown is sorted and grouped so wherever it is
-    // shown, apart from the pane's order (ADR-132): under what it
-    // remembers, above folders first, which is every pane's. Greyed over a
-    // search, whose terms are what it is, so no row moves between them.
+    // Whether the place shown is sorted, grouped and arranged so wherever
+    // it is shown, apart from the pane's order (ADR-132, amended
+    // 2026-12-16): the last of the order's rows, as it keeps all of those
+    // above it. Greyed over a search, whose terms are what it is, so no
+    // row moves between them.
+    let mut remember = None;
     let shown = {
         let ws = shell.app.workspace.read();
         ws.pane(shell.pane)
@@ -867,11 +896,11 @@ fn view_options(shell: &Shell) -> Vec<MenuPart> {
                 ),
                 if dialog {
                     words!(
-                        address_remember_folder_dialog_tip = "Show this folder sorted and grouped as now wherever a window answering another program's dialog shows it, whatever your own windows remember, in this view where the pane shows the list or the grid, apart from the pane's own; off, it takes the pane's"
+                        address_remember_folder_dialog_tip = "Show this folder in the order set above wherever a window answering another program's dialog shows it, whatever your own windows remember, in this view where the pane shows the list or the grid, apart from the pane's own; off, it takes the pane's"
                     )
                 } else {
                     words!(
-                        address_remember_folder_tip = "Show this folder sorted and grouped as now wherever your windows show it, in this view where the pane shows the list or the grid, apart from the pane's own; off, it takes the pane's"
+                        address_remember_folder_tip = "Show this folder in the order set above wherever your windows show it, in this view where the pane shows the list or the grid, apart from the pane's own; off, it takes the pane's"
                     )
                 },
             )
@@ -880,11 +909,11 @@ fn view_options(shell: &Shell) -> Vec<MenuPart> {
                 remember_place(),
                 if dialog {
                     words!(
-                        address_remember_place_dialog_tip = "Show this place sorted and grouped as now wherever a window answering another program's dialog shows it, whatever your own windows remember, in this view where the pane shows the list or the grid, apart from the pane's own; off, it takes the pane's"
+                        address_remember_place_dialog_tip = "Show this place in the order set above wherever a window answering another program's dialog shows it, whatever your own windows remember, in this view where the pane shows the list or the grid, apart from the pane's own; off, it takes the pane's"
                     )
                 } else {
                     words!(
-                        address_remember_place_tip = "Show this place sorted and grouped as now wherever your windows show it, in this view where the pane shows the list or the grid, apart from the pane's own; off, it takes the pane's"
+                        address_remember_place_tip = "Show this place in the order set above wherever your windows show it, in this view where the pane shows the list or the grid, apart from the pane's own; off, it takes the pane's"
                     )
                 },
             )
@@ -896,7 +925,7 @@ fn view_options(shell: &Shell) -> Vec<MenuPart> {
         if shell.app.remembered_view(view) {
             args["view"] = serde_json::json!(view);
         }
-        order.push(MenuPart::Row(menu_item(
+        remember = Some(MenuPart::Row(menu_item(
             Button::new("menu-remember-order", "", tooltip, "remember_order")
                 .args(args)
                 .active(remembers)
@@ -906,16 +935,16 @@ fn view_options(shell: &Shell) -> Vec<MenuPart> {
     }
     // Folders before files, or sorted with them, within each group: the
     // order's too, under the sort and the groups (their criteria are in
-    // their submenus, so a check here reads as none of them). Never a
-    // folder's own: the user's setting in their windows (Settings' row),
-    // the dialogs' own in a dialog's (`sort`'s `folders_first`, ADR-145).
+    // their submenus, so a check here reads as none of them). The
+    // folder's where it remembers its order, else the user's setting in
+    // their windows (Settings' row), the dialogs' own in a dialog's
+    // (`sort`'s `folders_first`, ADR-132, ADR-145).
     order.push(MenuPart::Row(menu_item(
         Button::new(
             "menu-folders-first",
             "",
             words!(
-                address_folders_first_tip =
-                    "List folders before files, in every folder; off, sort them together"
+                address_folders_first_tip = "List folders before files: in this folder where it remembers its order, else in every folder; off, sort them together"
             ),
             "sort",
         )
@@ -926,6 +955,16 @@ fn view_options(shell: &Shell) -> Vec<MenuPart> {
             note = "A switch of the View menu: folders are listed before files."
         ),
     )));
+    // Where hidden files go, kept as folders first is: only while they
+    // are shown, where it changes what is seen.
+    if spec.show_hidden {
+        order.push(MenuPart::Sub(
+            HIDDEN_GO.into(),
+            submenu_label(HIDDEN_GO),
+            Some(spec.hidden_place.words().say().into()),
+        ));
+    }
+    order.extend(remember);
     // What is listed.
     let mut show = vec![menu_item(
         Button::new(

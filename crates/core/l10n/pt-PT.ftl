@@ -229,7 +229,7 @@ app_password = Palavra-passe
 app_redo_description = Refazer o plano desfeito mais recentemente, ou a entrada do histórico desfeita nomeada quando nada desfeito depois dela tocou o que ela fez; perguntado de fora da janela, diz o que aplicou de novo; da janela, responde o id pelo qual a sua execução corre (runs), como Desfazer faz
 
 # draft
-app_remember_order_description = Lembrar como a pasta que um painel mostra é ordenada e agrupada (ADR-132), e a vista em que é mostrada (`view`: list ou grid), ou esquecê-lo (`on`; alternado quando omitido): uma pasta que lembra é mostrada assim em todos os painéis das janelas do utilizador (lembrada numa janela que responde ao diálogo de outro programa, é mostrada assim em todos os painéis dessas janelas: o que os diálogos lembram é mantido à parte, ADR-145), uma mudança da sua ordenação, grupos ou vista feita lá muda o que ela lembra, com a ordem e a vista próprias do painel postas de lado enquanto ele a mostra e de volta assim que mostra outra; esquecida, as próprias do painel voltam. A sua vista é mostrada só enquanto o painel mostra uma vista que uma pasta pode lembrar, nunca no lugar das colunas ou da árvore; cada coluna das colunas está na ordem da sua própria pasta. Qualquer local menos uma pesquisa, cujos termos são o que ela é (o Lixo, o local de uma etiqueta); os ficheiros ocultos continuam a ser do painel, pastas primeiro é a definição do utilizador (a própria dos diálogos nas deles)
+app_remember_order_description = Lembrar como a pasta que um painel mostra é ordenada, agrupada e disposta (pastas primeiro, onde ficam os ficheiros ocultos; ADR-132), e a vista em que é mostrada (`view`: list ou grid), ou esquecê-lo (`on`; alternado quando omitido): uma pasta que lembra é mostrada assim em todos os painéis das janelas do utilizador (lembrada numa janela que responde ao diálogo de outro programa, é mostrada assim em todos os painéis dessas janelas: o que os diálogos lembram é mantido à parte, ADR-145), uma mudança da sua ordenação, grupos, disposição ou vista feita lá muda o que ela lembra, com a ordem e a vista próprias do painel postas de lado enquanto ele a mostra e de volta assim que mostra outra; esquecida, as próprias do painel voltam. A sua vista é mostrada só enquanto o painel mostra uma vista que uma pasta pode lembrar, nunca no lugar das colunas ou da árvore; cada coluna das colunas está na ordem da sua própria pasta. Qualquer local menos uma pesquisa, cujos termos são o que ela é (o Lixo, o local de uma etiqueta); se os ficheiros ocultos são mostrados continua a ser do painel; uma pasta lembrada antes de guardar a sua disposição toma as definições do utilizador (as próprias dos diálogos nas deles)
 
 # draft
 app_rename = Mudar o nome
@@ -274,7 +274,7 @@ app_show_in_folder_description = Abrir a pasta em que o ficheiro selecionado est
 app_show_in_folder_one = selecione um ficheiro para mostrar na sua pasta
 
 # draft
-app_sort_description = Definir a chave de ordenação, a direção e a visibilidade de ficheiros ocultos de um painel, e se as pastas vêm primeiro (`folders_first`: a própria de um diálogo numa janela que responde ao diálogo de outro programa, senão a definição do utilizador em todas as suas janelas, que uma chamada de agente pede primeiro ao utilizador)
+app_sort_description = Definir a chave de ordenação, a direção e a visibilidade de ficheiros ocultos de um painel, se as pastas vêm primeiro (`folders_first`) e onde ficam os itens ocultos (`hidden_place`: entre os demais, primeiro ou por último, entre as pastas e entre os ficheiros enquanto as pastas vêm primeiro). Essas duas são o que a pasta mostrada lembra, se ela se lembra da sua ordem (ADR-132); senão as próprias de um diálogo numa janela que responde ao diálogo de outro programa, senão as definições do utilizador em todas as suas janelas, que uma chamada de agente pede primeiro ao utilizador
 
 # draft
 app_take_out_description = Tirar a seleção de um local que lista ficheiros guardados noutro lugar, como ele diz (o de uma etiqueta tira-lhes a etiqueta, o da Prateleira tira-os dela): os ficheiros ficam onde estão. O que a tecla Delete faz lá
@@ -946,6 +946,15 @@ settings_folders_first_description = Listar pastas antes dos ficheiros, cada gru
 settings_folders_first_description_more = Desligado, são ordenados juntos: por data de modificação, o mais novo vem primeiro, pasta ou ficheiro. Por tamanho, as pastas, que não são pesadas, contam como se não tivessem nenhum.
 
 # draft
+settings_hidden_place = Onde ficam os ficheiros ocultos
+
+# draft
+settings_hidden_place_description = Listar os ficheiros e pastas ocultos entre os demais, antes ou depois deles, seja qual for a ordenação.
+
+# draft
+settings_hidden_place_description_more = Com Pastas primeiro, as pastas ocultas ficam antes ou depois das outras pastas, e os ficheiros ocultos antes ou depois dos outros ficheiros. Uma pasta que se lembra da sua ordem mantém a sua.
+
+# draft
 settings_invalid_key = chave de definição inválida
 
 # draft
@@ -1323,3 +1332,6 @@ op_end_move_left = { $count ->
         [one] Um item em { $name } mudou depois de ser cortado: fica lá
        *[other] { $count } itens em { $name } mudaram depois de serem cortados: ficam lá
     }
+
+# draft
+settings_section_hidden = Ficheiros ocultos

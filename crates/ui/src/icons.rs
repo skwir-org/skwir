@@ -2396,6 +2396,9 @@ pub enum Mark {
 pub struct Marks {
     pub mark: Mark,
     pub hidden: bool,
+    /// Hidden, drawn paler (`entry::HiddenLook::Dimmed`): the picture
+    /// under the marks, never the marks nor the name.
+    pub dimmed: bool,
     pub plays: Option<Plays>,
     /// What its repository says of it (ADR-134): a mark on its top-right
     /// corner (`vcs_mark`), none for what is ignored.
@@ -2465,14 +2468,22 @@ pub fn vcs_mark(
     }
 }
 
+/// How opaque a hidden entry's picture is drawn while hidden files are
+/// dimmed (`entry::HiddenLook::Dimmed`, issue #46): its name left whole,
+/// where a cut entry fades whole (`list::CUT_OPACITY`), so the two read
+/// apart.
+pub const HIDDEN_OPACITY: f32 = 0.5;
+
 /// `picture` (an icon or a thumbnail about `size` px) with its marks on
 /// badges: on its bottom-right corner a bent arrow for a link (in the error
 /// color for one that leads nowhere), the tag's mark in its color for a
-/// tag's place; on its bottom-left, a crossed eye for an entry hidden
-/// though its name does not say so; on its top-right, what its repository
-/// says of it (`vcs_mark`); in its middle, round, a speaker while it plays
-/// and the pause bars while it is paused (`playing_badge`). Unmarked, it is
-/// returned as it is.
+/// tag's place; on its bottom-left, a crossed eye for a hidden entry
+/// (`Marks::hidden`: one whose name does not say so, or every one where
+/// the user chose so); on its top-right, what its repository says of it
+/// (`vcs_mark`); in its middle, round, a speaker while it plays and the
+/// pause bars while it is paused (`playing_badge`). A hidden one dimmed
+/// (`Marks::dimmed`) is drawn paler under its marks, which stay whole.
+/// Unmarked, it is returned as it is.
 pub fn marked(
     picture: AnyElement,
     size: f32,
@@ -2487,6 +2498,15 @@ pub fn marked(
         Mark::Tag(color) => Some(("tag", theme.tag(color))),
     };
     let vcs = marks.vcs.and_then(|state| vcs_mark(state, theme));
+    let picture = if marks.dimmed {
+        div()
+            .flex_none()
+            .opacity(HIDDEN_OPACITY)
+            .child(picture)
+            .into_any_element()
+    } else {
+        picture
+    };
     if corner.is_none() && !marks.hidden && marks.plays.is_none() && vcs.is_none() {
         return picture;
     }
