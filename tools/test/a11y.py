@@ -1099,6 +1099,50 @@ def long_name_answer(w):
           not ran_out or print("  said:", ran_out[0][-300:]))
 
 
+def diagram_menu(w):
+    """A document's diagrams are images, named by their title, else as
+    diagrams (ADR-167), and the right button's menu has a key: the Menu
+    key in the preview labels them, a label typed opening its diagram's
+    menu, its first item said as focused. It needs the Mermaid helper
+    beside the window's program (`just workers`): without one, said and
+    passed over."""
+    worker = pathlib.Path(w.args.skwir).with_name("skwir-mermaid-worker")
+    if not worker.exists():
+        print(f"skipped: the diagrams (no {worker.name} beside the program; `just workers`)")
+        return
+    folder = w.home / "diagrams"
+    folder.mkdir()
+    (folder / "flow.md").write_text(
+        "# Flow\n\n```mermaid\nflowchart LR\n  accTitle: Reading a folder\n  A[Read] --> B[Show]\n```\n\n"
+        "```mermaid\nflowchart LR\n  C[Kept] --> D[Shown]\n```\n"
+    )
+    w.cmd("navigate", {"location": str(folder)})
+    w.cmd("ui.focus_pane")
+    check("a folder of one document, listed",
+          until(lambda: options_of(w, "diagrams") == ["flow.md"])
+          or print("  options:", options_of(w, "diagrams")))
+    w.keys("Home")
+
+    def images():
+        return sorted(n.get_name() for n in nodes_of(w, "image"))
+
+    named = ["Diagram", "Reading a folder"]
+    if not until(lambda: images() == named, 5):
+        # The preview closed by an earlier step: opened.
+        w.keys("F11")
+    check("its diagrams are images, one named by its title, the other as a diagram",
+          until(lambda: images() == named) or print("  images:", images()))
+    w.cmd("ui.focus_preview")
+    check("the preview has the keyboard", hears(w, "document frame 'flow.md' focused"))
+    w.keys("Menu", "a")
+    check("Menu, then the first label: the diagram's menu, its first item said as focused",
+          until(lambda: w.focused().get_role_name() == "menu item"
+                and w.focused().get_name() == "Open Alone")
+          or print("  heard:", said(w.focused())))
+    w.keys("Escape")
+    check("Escape: the preview again", hears(w, "document frame 'flow.md' focused"))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--xvfb", required=True, help="the Xvfb program")
@@ -1118,6 +1162,7 @@ def main():
         pinned_player(w)
         activity_part(w)
         long_name_answer(w)
+        diagram_menu(w)
         print("a11y: passed")
     finally:
         if args.keep:

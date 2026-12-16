@@ -1680,7 +1680,11 @@ asks the direction.
   Shift adds a tab.
 - Addresses open only through `ui.open_url`; files and folders only
   through `ui.reveal` (with `line`, the preview shows it), never opened.
-- Ctrl+Shift+O labels the links in view (`links.rs`).
+- Ctrl+Shift+O labels the links in view (`links.rs`); Shift with a
+  label is a tab, as on every link, and nothing else. What has a menu in
+  a preview (a diagram) is labelled by the Menu key and Shift+F10
+  (`Labels::menus`), a label typed opening its menu; a history's chosen
+  commit's opens at once (`MenuHost::Preview`).
 - A terminal path resolves against the folder its line was printed in,
   stamped into the grid by the plugin (`plugins/terminal/src/links.rs`).
   Stamp new kinds of found links there too, never resolve them at click.

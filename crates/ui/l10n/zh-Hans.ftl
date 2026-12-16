@@ -9954,3 +9954,12 @@ preview_save_diagram = 保存图表
 
 # draft
 preview_diagram_said = 图表
+
+# draft
+inspector_no_menu = 视图中没有带菜单的内容
+
+# draft
+commands_key_inspect_menus = 打开所显示内容的菜单
+
+# draft
+palette_inspect_menus = 预览：打开菜单…

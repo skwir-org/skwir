@@ -298,6 +298,11 @@ fn ui_command_table() -> Vec<(&'static str, &'static str, Words)> {
             words!(palette_inspect_links = "Preview: follow a link…"),
         ),
         (
+            "ui.inspect",
+            r#"{"action":"menus"}"#,
+            words!(palette_inspect_menus = "Preview: open a menu…"),
+        ),
+        (
             "ui.preview_page",
             r#"{"delta":-1}"#,
             words!(palette_preview_page_previous = "Preview: previous page"),

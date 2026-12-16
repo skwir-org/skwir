@@ -1302,6 +1302,12 @@ const KEY_FORMS: &[(&str, &str, fn() -> Words)] = &[
     ("ui.inspect", r#"{"action":"links_close"}"#, || {
         words!(commands_key_inspect_links_close = "Stop labelling the links")
     }),
+    ("ui.inspect", r#"{"action":"menus"}"#, || {
+        words!(
+            commands_key_inspect_menus = "Open a menu of what is shown",
+            note = "What the Menu key and Shift+F10 do in a structured preview: a history's chosen commit's menu, else label what has a menu in view (a diagram's) to open one by its label."
+        )
+    }),
     ("ui.inspect", r#"{"action":"larger"}"#, || {
         words!(commands_key_inspect_larger = "Preview: larger text")
     }),

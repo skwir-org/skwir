@@ -60,8 +60,12 @@ Mermaid files, what a screen reader hears).
    from the page kept (`sibling`, asked again); the page, kept in the
    colors it was read in (`Parked::diagrams`, its own request's), is
    read again as it is given back, where it holds a diagram.
-8. **A diagram's menu has a key**: Shift with its label (Ctrl+Shift+O)
-   opens it at the diagram, its first item ready. A diagram copied or
+8. **A diagram's menu has a key**, the right button's: the Menu key or
+   Shift+F10 in the preview labels what has a menu in view, and a label
+   typed opens it under its diagram, its first item ready; in a history,
+   they open the chosen commit's menu under its row. Shift with a label
+   means what it means on every link (in a tab), never the menu: one
+   meaning a key (the user's choice, 2026-12-16). A diagram copied or
    saved where its theme gives it no ground is put on the paper it was
    shown on: it leaves the window for a page of any color.
 9. **A file holding one diagram** (`.mmd`, `.mermaid`: the type database

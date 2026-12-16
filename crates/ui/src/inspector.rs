@@ -1307,20 +1307,37 @@ impl State {
     /// Label the links of the blocks in view, as last drawn: what the
     /// keyboard can reach of what the pointer can. Whether there are any.
     pub(crate) fn label_links(&mut self, data: &Inspection) -> bool {
+        self.label_in_view(data, false)
+    }
+
+    /// Label what has a menu among the blocks in view (a diagram's, ADR-167),
+    /// the Menu key's and Shift+F10's: a label typed opens its menu, as
+    /// the right button does. Whether there is any.
+    pub(crate) fn label_menus(&mut self, data: &Inspection) -> bool {
+        self.label_in_view(data, true)
+    }
+
+    /// The links of the blocks in view labelled, or (`menus`) what has a
+    /// menu there.
+    fn label_in_view(&mut self, data: &Inspection, menus: bool) -> bool {
         let mut found = Vec::new();
         // Each link as (block, where, target, note); a picture that opens
-        // alone is one, on the picture (ADR-167).
+        // alone is one, on the picture (ADR-167). A diagram's menu is on
+        // the diagram, drawn or shown as its source.
         let links = |index: usize, block: &skwir_core::inspection::Block| {
-            crate::inspector_text::links_in(block, 0..block.text.len())
-                .into_iter()
-                .map(move |link| (index, link.block.start, link.target, link.note))
-                .chain(
-                    block
-                        .opens
-                        .clone()
-                        .filter(|_| block.picture.is_some())
-                        .map(|opens| (index, crate::links::PICTURE, opens, false)),
+            let diagram = matches!(block.picture, Some(Picture::Vector(_)));
+            let (text, opens) = if menus {
+                (None, diagram.then(String::new))
+            } else {
+                (
+                    Some(crate::inspector_text::links_in(block, 0..block.text.len())),
+                    block.opens.clone().filter(|_| block.picture.is_some()),
                 )
+            };
+            text.into_iter()
+                .flatten()
+                .map(move |link| (index, link.block.start, link.target, link.note))
+                .chain(opens.map(|opens| (index, crate::links::PICTURE, opens, false)))
         };
         if let Some(text) = &self.text {
             // The rows wholly on screen.
@@ -1364,6 +1381,7 @@ impl State {
                 )
                 .collect(),
             typed: String::new(),
+            menus,
         });
         self.labels.is_some()
     }
@@ -1956,6 +1974,41 @@ impl Shell {
                     }
                     return cx.notify();
                 }
+                // The Menu key, Shift+F10: a history's chosen commit's
+                // menu, else what has a menu in view labelled (a diagram's),
+                // a label typed opening it.
+                "menus" => {
+                    let chosen = self
+                        .preview
+                        .inspection
+                        .selected
+                        .filter(|index| *index >= display.data.blocks.len());
+                    if display.data.kind == InspectionKind::History
+                        && let Some(index) = chosen
+                    {
+                        let pane = self.pane;
+                        self.open_commit_menu(false, index, gpui::Point::default(), window, cx);
+                        if let Some(menu) = &mut self.menu {
+                            menu.highlighted = Some(0);
+                            menu.keyboard = Some(crate::menu::KeyboardAnchor::new(
+                                crate::menu::MenuHost::Preview(pane, index),
+                            ));
+                        }
+                        return;
+                    }
+                    let state = &mut self.preview.inspection;
+                    if state.labels.take().is_none() && !state.label_menus(&display.data) {
+                        self.set_status(
+                            words!(
+                                inspector_no_menu = "Nothing in view has a menu",
+                                note = "Said where the Menu key or Shift+F10 asks for the menus of what a preview shows (a diagram's) and nothing in view has one."
+                            ),
+                            false,
+                            cx,
+                        );
+                    }
+                    return cx.notify();
+                }
                 // A diagram's menu (ADR-167): looked at alone, copied as a
                 // picture, saved beside its document, its source.
                 "picture_menu" => {
@@ -2130,12 +2183,6 @@ impl Shell {
                     return cx.notify();
                 }
                 "label_key" => {
-                    let diagram = |block: usize| {
-                        matches!(
-                            display.data.blocks.get(block).map(|block| &block.picture),
-                            Some(Some(Picture::Vector(_)))
-                        )
-                    };
                     let Some(labels) = self.preview.inspection.labels.as_mut() else {
                         return;
                     };
@@ -2158,9 +2205,9 @@ impl Shell {
                         .iter()
                         .find(|link| link.label == labels.typed)
                         .map(|link| {
-                            // A diagram's label with Shift opens its menu,
-                            // as a right-click does.
-                            if link.at == crate::links::PICTURE && tab && diagram(link.block) {
+                            // What has a menu labelled: its menu, as the
+                            // right button opens it.
+                            if labels.menus {
                                 return serde_json::json!({
                                     "action": "picture_menu",
                                     "index": link.block,
@@ -4715,6 +4762,13 @@ pub fn content(
                 let (menu, index) = (entity.clone(), data.blocks.len() + ri);
                 crate::history_view::row(r, history_lanes, selected == Some(index), theme)
                     .id(("inspect-row", ri))
+                    .relative()
+                    .children(
+                        keyed
+                            .as_ref()
+                            .filter(|(block, ..)| *block == index)
+                            .map(|(_, row, _)| row.marker()),
+                    )
                     .when(selected != Some(index), |d| d.hover(|d| d.bg(theme.hover)))
                     .on_mouse_down(gpui::MouseButton::Right, move |event, window, cx| {
                         cx.stop_propagation();

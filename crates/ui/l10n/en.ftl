@@ -1399,6 +1399,9 @@ commands_key_inspect_larger = Preview: larger text
 
 commands_key_inspect_links_close = Stop labelling the links
 
+# What the Menu key and Shift+F10 do in a structured preview: a history's chosen commit's menu, else label what has a menu in view (a diagram's) to open one by its label.
+commands_key_inspect_menus = Open a menu of what is shown
+
 commands_key_inspect_next = Next file
 
 commands_key_inspect_page_down = Scroll a page down
@@ -3668,6 +3671,9 @@ inspector_no_link = No link in view
 # In a preview's find field: the words looked for are nowhere in what is shown (a sheet, a page of rows).
 inspector_no_match = No match in this section
 
+# Said where the Menu key or Shift+F10 asks for the menus of what a preview shows (a diagram's) and nothing in view has one.
+inspector_no_menu = Nothing in view has a menu
+
 # Said where a page typed is none of the book's printed pages. first, last: its first and last printed page numbers.
 inspector_page_printed_refused = Enter a page number printed in the book, from { $first } to { $last }
 
@@ -4977,6 +4983,8 @@ palette_inspect_auto = Preview: default presentation
 palette_inspect_hex = Preview: hexadecimal
 
 palette_inspect_links = Preview: follow a link…
+
+palette_inspect_menus = Preview: open a menu…
 
 palette_inspect_source = Preview: source / rendered
 

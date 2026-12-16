@@ -1655,6 +1655,20 @@ const BUILTIN_ARGS: &[(&str, &str, &str, Option<&str>)] = &[
         r#"{"action":"links_close"}"#,
         Some("inspector labelling"),
     ),
+    // The right button's menu from the keyboard: a history's chosen
+    // commit's, else what has one in view labelled (a diagram's).
+    (
+        "menu",
+        "ui.inspect",
+        r#"{"action":"menus"}"#,
+        Some("inspector"),
+    ),
+    (
+        "shift-f10",
+        "ui.inspect",
+        r#"{"action":"menus"}"#,
+        Some("inspector"),
+    ),
     (
         "shift-pageup",
         "ui.terminal_page",

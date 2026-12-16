@@ -10438,3 +10438,12 @@ preview_save_diagram = Salva il diagramma
 
 # draft
 preview_diagram_said = Diagramma
+
+# draft
+inspector_no_menu = Nulla di visibile ha un menu
+
+# draft
+commands_key_inspect_menus = Apri un menu di ciò che è mostrato
+
+# draft
+palette_inspect_menus = Anteprima: apri un menu…

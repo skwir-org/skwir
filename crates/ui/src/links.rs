@@ -127,6 +127,9 @@ pub(crate) const PICTURE: usize = usize::MAX;
 pub(crate) struct Labels {
     pub links: Vec<Labelled>,
     pub typed: String,
+    /// What has a menu labelled (the Menu key, Shift+F10), a label typed
+    /// opening its menu, rather than the links (Ctrl+Shift+O).
+    pub menus: bool,
 }
 
 impl Labels {
