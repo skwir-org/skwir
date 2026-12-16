@@ -1792,6 +1792,13 @@ closes an item removes its line; work that leaves one adds it here.
   Markdown's, HTML's and notebooks' do; an EPUB's, a Word file's or
   ODF's, an email's inline pictures need their providers to say the
   member each opens as (`Block::opens`) and write it out.
+- **What a screen reader hears of a diagram was not heard**: pictures
+  are images named by their alt text, a diagram by its `accTitle` or
+  `accDescr`, while one listens; `just a11y-check` has no fixture with
+  a diagram yet.
+- **Copy Picture on Wayland is compiled only** (gpui's 0109): X11's was
+  read back; macOS and Windows copy an image through gpui as it is, and
+  their diagrams wait for the helper to be carried there.
 
 **Found by 0.9.4's rehearsals** (2026-12-15; STATUS-LOG, that night):
 

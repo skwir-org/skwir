@@ -32450,3 +32450,46 @@ in a folder remembering its order, the fly-out changing its record
 (`hidden_place = "among"`) and leaving the settings at "last"; Marked
 putting the eye on every hidden entry, none dimmed. Not run: the
 Mac's and Windows' windows (compiled only), `just test` whole.
+
+## 2026-12-16: diagrams drawn as Mermaid draws them, and a document's pictures looked at alone (ADR-167)
+
+Eight commits, d2a9252b..36a7f2a0, from the user's ask that Mermaid
+diagrams look as they do on GitHub, zoom as pictures do, and do more.
+
+- **Correct and sharp**: words set in the font they show in (Skwir's
+  Inter, the system's behind it), measured by the helper; a diagram's
+  fonts kept when one is refused; kept as an SVG and drawn at the
+  screen's density as it comes into view.
+- **Colors** (`reading.diagram_colors`): Mermaid's themes by default
+  (default, or dark in a dark window; a diagram naming its theme keeps
+  it), or Skwir's (its tokens: shapes as code blocks, lines muted,
+  tags' and lanes' colors). Each diagram is on its theme's ground, its
+  parts apart; a history's branch names in their color's ink.
+- **Looked at alone** (ADR-167): a click, or a picture's label
+  (Ctrl+Shift+O), opens a document's picture or diagram in the picture
+  viewer (zoom, pan, sharp for an SVG); Escape, the × or the trail give
+  the page back where it was. Markdown, HTML and notebooks.
+- **A diagram's menu**: Open Alone, Copy Picture (a PNG at twice its
+  size; gpui's 0109 offers an image on Linux's clipboards), Copy
+  Source, Save as PNG or SVG (by a plan, undoable), Show Source; Shift
+  with its label opens it from the keyboard. A copy or a save is on the
+  paper it was shown on. A diagram not drawn says why under its code.
+- **Mermaid files** (`.mmd`, `.mermaid`) previewed as a page of their
+  diagram and given thumbnails; pictures named for a screen reader.
+- All 26 kinds Mermaid 11 draws were asked of the helper (flowchart to
+  ishikawa): all drawn.
+
+Checked on Linux: `just lint-changed` and `just test-changed` at each
+commit (the last 5,443 tests, all passing; once
+`scheduler::tests::a_held_lane_holds_only_its_own_jobs` failed under
+load and passed alone five times and in the next run); the markdown
+plugin's tests with the helper built (`SKWIR_REQUIRE_WORKERS=1`). In a
+window on Xvfb (X11, the debug build): each step as its commit says,
+among them Copy Picture read back by `xclip` as a PNG, Save as PNG
+beside the document and Ctrl+Z taking it away, colors changed in the
+settings file while a diagram was open alone, a `.mmd` file's preview
+and thumbnail, its menu reached from the keyboard. Two pieces of the
+work were reviewed by another session, and its findings fixed in the
+following commit. Not run: `just test` whole, `release-check`,
+`a11y-check`, `gpui-check`; Wayland's clipboard offer and the Mac's
+and Windows' builds are compiled only.
