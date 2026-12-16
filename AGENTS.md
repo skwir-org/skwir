@@ -845,6 +845,8 @@ with the commit that moves the pin and fixes them.
 ```
 just build / test / lint   default members (no native workers); tests via nextest;
                            lint is rustfmt --check + clippy -D warnings
+just test-changed / lint-changed [base]   the same for the crates a change reaches
+                           since base (HEAD) and those depending on them
 just workers               build the Poppler, MuPDF, DjVuLibre, libheif, GStreamer and libarchive workers
 just test-all / lint-all   every crate, workers included; lint-all adds check-cross
 just check-cross           clippy for Windows and macOS from Linux (ADR-035)
@@ -874,6 +876,17 @@ just release-build/upload <tag>   verified Linux bundle / GitHub draft (docs/REL
 just run [dir] / dist / flame [dir]   run the release build; build for packaging; profile
 ```
 
+- **Check what a change reaches while working, the whole once.** Each
+  step is checked by `just lint-changed` and `just test-changed`, which
+  build the crates it touched and those depending on them alone (a
+  change to a plugin or the UI: two or three crates; to core: nearly
+  all); `just test`, `frames-check` and the other window checks run on
+  the finished tree. Commit a step once its checks pass, where commits
+  were asked for: a finished batch split into commits afterwards rebuilds
+  and checks every tree between (a file of core swapped rebuilds every
+  crate), the most costly way to reach the same history. Measure a
+  speed against a build before only where the change is on a hot path,
+  and keep the binary built before rather than build it again.
 - **Done means the full checks are green:** `just release-check` runs,
   the likeliest to stop first (ADR-053): `lint-text`, `deny`,
   `notices-check`, `release-tools-check`; the release build, `smoke`,

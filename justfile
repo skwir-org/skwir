@@ -83,6 +83,19 @@ test:
     tools/build/prune.py record test --quiet
     tools/build/prune.py --if-below 40G --quiet
 
+# Since BASE (HEAD: the working tree, new files included), the crates a
+# change touched and the members depending on them (tools/build/changed.py),
+# their tests built and run alone, args to nextest; nothing recorded for
+# prune, `just test` staying the whole run and the gate.
+# Run the tests of the crates a change reaches (narrower than `test`).
+test-changed base="HEAD" *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    crates=$(tools/build/changed.py {{base}})
+    if [ -z "$crates" ]; then echo "test-changed: no crate reached since {{base}}"; exit 0; fi
+    echo "test-changed: $(echo $crates | wc -w) crates"
+    cargo nextest run --no-tests=pass $(printf -- '-p %s ' $crates) {{args}}
+
 # Run every test, native workers included (full release gate and manual CI);
 # args go to nextest (`--no-fail-fast`). The terminal's PowerShell test runs
 # with pwsh from the flake's nixpkgs, for this run alone, and fails without it.
@@ -301,6 +314,19 @@ lint:
     cargo clippy --all-targets -- -D warnings
     tools/build/prune.py record clippy --quiet
     tools/build/prune.py --if-below 40G --quiet
+
+# Formatting and the catalogs whole (quick), clippy for the crates a change
+# reaches since BASE (HEAD), as `test-changed` finds them.
+# Lint what a change reaches (narrower than `lint`).
+lint-changed base="HEAD":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cargo fmt --all -- --check
+    tools/words/extract.py --check
+    crates=$(tools/build/changed.py {{base}})
+    if [ -z "$crates" ]; then echo "lint-changed: no crate reached since {{base}}"; exit 0; fi
+    echo "lint-changed: $(echo $crates | wc -w) crates"
+    cargo clippy $(printf -- '-p %s ' $crates) --all-targets -- -D warnings
 
 # Each crate's English catalog (l10n/en.ftl), made from its words! calls, and
 # the catalogs shipped with how much of each language they say (ADR-139,
