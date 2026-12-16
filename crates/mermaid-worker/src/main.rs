@@ -281,9 +281,12 @@ fn draw(
         .and_then(|read| {
             let asked = read.config.as_value();
             let theme = asked.get("theme")?;
+            // `darkMode` turns only `base` dark; the other light themes
+            // stay light whatever it says.
             Some(
                 theme.as_str() == Some("dark")
-                    || asked.pointer("/themeVariables/darkMode") == Some(&true.into()),
+                    || (theme.as_str() == Some("base")
+                        && asked.pointer("/themeVariables/darkMode") == Some(&true.into())),
             )
         });
     if own_theme.is_some() {

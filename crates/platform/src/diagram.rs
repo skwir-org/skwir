@@ -263,7 +263,9 @@ fn config(look: &DiagramLook) -> serde_json::Value {
         set(format!("fillType{k}"), palette(k));
         set(format!("venn{}", k + 1), palette(k));
         set(format!("git{k}"), c.lanes[k]);
-        set(format!("gitBranchLabel{k}"), c.text);
+        // A branch's name is drawn on its color: in that color's ink, the
+        // lanes being the tags' colors (`Theme::lanes`).
+        set(format!("gitBranchLabel{k}"), c.on_palette[k]);
     }
     variables.insert("darkMode".to_owned(), look.dark.into());
     serde_json::json!({ "theme": "base", "themeVariables": variables })
@@ -560,6 +562,8 @@ mod tests {
         assert_ne!(named("git0"), named("git1"));
         assert_ne!(named("cScale1"), named("cScale2"));
         assert_eq!(named("arrowheadColor"), named("lineColor"));
+        // A branch's name in the ink of the color it is drawn on.
+        assert_eq!(named("gitBranchLabel2"), "#ffffff");
         assert_eq!(config["themeVariables"]["darkMode"], true);
         let mermaid = |dark| super::config(&DiagramLook { dark, own: None });
         assert_eq!(mermaid(false)["theme"], "default");
