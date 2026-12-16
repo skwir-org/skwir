@@ -564,6 +564,33 @@ pub fn block(
         .into_any_element()
 }
 
+/// The label of block `index`'s picture while the links in view are
+/// labelled (Ctrl+Shift+O), at its corner: on the picture, or on a
+/// diagram shown as its source.
+pub fn picture_label(index: usize, style: &MarkdownStyle) -> Option<AnyElement> {
+    let label = style
+        .labels
+        .as_ref()?
+        .get(&index)?
+        .iter()
+        .find(|(at, _)| *at == crate::links::PICTURE)
+        .map(|(_, label)| label.clone())?;
+    Some(
+        div()
+            .absolute()
+            .top_1()
+            .left_1()
+            .px_1()
+            .rounded_sm()
+            .bg(style.label_fill)
+            .text_color(style.label_text)
+            .font_weight(FontWeight::BOLD)
+            .text_size(px(style.body_size))
+            .child(label)
+            .into_any_element(),
+    )
+}
+
 /// A block's picture, where its text would be. One the page centred (a
 /// cover, a logo) stays in the middle of its column. Its box is the size it
 /// is shown at before it is decoded too, so nothing moves when it arrives,
@@ -579,16 +606,7 @@ fn picture_box(
 ) -> impl IntoElement {
     let (width, height) = picture.size;
     // Its label while the links in view are labelled (Ctrl+Shift+O).
-    let label = style
-        .labels
-        .as_ref()
-        .and_then(|labels| labels.get(&index))
-        .and_then(|labels| {
-            labels
-                .iter()
-                .find(|(at, _)| *at == crate::links::PICTURE)
-                .map(|(_, label)| label.clone())
-        });
+    let label = picture_label(index, style);
     let frame = div()
         .id(("inspect-picture", index))
         .relative()
@@ -623,7 +641,7 @@ fn picture_box(
         let name = match &block.picture {
             _ if !block.alt.is_empty() => block.alt.clone(),
             Some(skwir_core::inspection::Picture::Vector(_)) => skwir_core::words!(
-                markdown_diagram_said = "Diagram",
+                preview_diagram_said = "Diagram",
                 note = "What a screen reader names a diagram drawn in a document preview, where its source gives it no title or description of its own."
             )
             .say(),
@@ -651,21 +669,7 @@ fn picture_box(
                     });
                 });
             })
-            .when_some(label, |frame, label| {
-                frame.child(
-                    div()
-                        .absolute()
-                        .top_1()
-                        .left_1()
-                        .px_1()
-                        .rounded_sm()
-                        .bg(style.label_fill)
-                        .text_color(style.label_text)
-                        .font_weight(FontWeight::BOLD)
-                        .text_size(px(style.body_size))
-                        .child(label),
-                )
-            }),
+            .children(label),
         None => frame,
     };
     div()

@@ -10437,4 +10437,4 @@ preview_diagram_name = Diagramma { $number }
 preview_save_diagram = Salva il diagramma
 
 # draft
-markdown_diagram_said = Diagramma
+preview_diagram_said = Diagramma

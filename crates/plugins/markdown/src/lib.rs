@@ -70,15 +70,19 @@ impl skwir_core::thumbs::ThumbnailProvider for DiagramThumbnails {
     fn stage(&self) -> skwir_core::thumbs::Stage {
         skwir_core::thumbs::Stage::Fallback
     }
+    /// By its name alone: asked on the window's thread, which looks for
+    /// no helper (`thumbnail` does, on a worker).
     fn accepts(&self, req: &skwir_core::thumbs::ThumbRequest) -> bool {
         skwir_platform::diagram::is_named(&req.entry.path)
-            && skwir_platform::diagram::worker_path().is_some()
     }
     fn thumbnail(
         &self,
         req: &skwir_core::thumbs::ThumbRequest,
         cancel: &CancelToken,
     ) -> anyhow::Result<Option<skwir_core::thumbs::Image>> {
+        if skwir_platform::diagram::worker_path().is_none() {
+            return Ok(None);
+        }
         let path = req.entry.resolve()?;
         skwir_platform::thumb_providers::ensure_file(&path)?;
         let (source, _) = inspection::read_text(path.as_path(), Bounds::QUICK, cancel)?;

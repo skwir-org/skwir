@@ -68,9 +68,13 @@ Mermaid files, what a screen reader hears).
    has no type for them, so the name is what it goes by) is previewed as
    a page of it alone, with all a page's diagram has, and given a
    thumbnail in Mermaid's colors on white where nothing installed makes
-   one. A screen reader hears a document's picture as an image named by
-   its alt text, a diagram by its `accTitle`, else its `accDescr`, else
-   "Diagram".
+   one. `.mmd` is also MultiMarkdown's name: such a file is shown as
+   code with why it is not a diagram, as GitHub's own type list gives
+   `.mmd` to Mermaid. A screen reader hears a document's picture as an
+   image named by its alt text, a diagram by its `accTitle`, else its
+   `accDescr`, else its front matter's title, else "Diagram".
+   A diagram's menu opened from the keyboard hangs from it as other
+   keyboard menus hang from their row (`MenuHost::Preview`).
 
 ## Consequences
 

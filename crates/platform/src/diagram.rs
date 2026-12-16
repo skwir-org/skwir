@@ -573,11 +573,30 @@ fn id_of(svg: &[u8], ground: Option<[u8; 3]>) -> u64 {
 }
 
 /// What a screen reader names a diagram by, as its source says it
-/// (Mermaid's `accTitle`, else its `accDescr`, on one line or in braces):
-/// empty where it says neither, the UI then naming it a diagram.
+/// (Mermaid's `accTitle`, else its `accDescr`, on one line or in braces,
+/// else the title its front matter gives, which Mermaid draws): empty
+/// where it says none, the UI then naming it a diagram.
 pub fn named(source: &str) -> String {
     let mut description = None;
     let mut lines = source.lines();
+    let mut title = None;
+    if lines
+        .clone()
+        .next()
+        .is_some_and(|line| line.trim() == "---")
+    {
+        lines.next();
+        for line in lines.by_ref() {
+            let line = line.trim();
+            if line == "---" {
+                break;
+            }
+            if let Some(said) = line.strip_prefix("title:") {
+                let said = said.trim().trim_matches(['"', '\'']).trim();
+                title = (!said.is_empty()).then(|| said.to_owned());
+            }
+        }
+    }
     while let Some(line) = lines.next() {
         let line = line.trim();
         if let Some(title) = after(line, "accTitle")
@@ -614,7 +633,7 @@ pub fn named(source: &str) -> String {
             );
         }
     }
-    description.unwrap_or_default()
+    description.or(title).unwrap_or_default()
 }
 
 /// What follows `key` at the start of `line`, its spaces left out.
@@ -719,6 +738,12 @@ mod tests {
             "On one line"
         );
         assert_eq!(named("flowchart LR\n  A --> B"), "");
+        let titled = "---\ntitle: \"Where it goes\"\n---\nflowchart LR\n  A --> B";
+        assert_eq!(named(titled), "Where it goes");
+        assert_eq!(
+            named("---\ntitle: T\n---\nflowchart LR\naccTitle: Own\nA --> B"),
+            "Own"
+        );
     }
 
     fn own(dark: bool) -> DiagramLook {

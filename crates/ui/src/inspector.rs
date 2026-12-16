@@ -808,11 +808,6 @@ pub struct State {
     /// The diagrams shown as the code they are written in (Show Source),
     /// by block.
     pub(crate) as_source: Rc<std::collections::HashSet<usize>>,
-    /// Where each diagram drawn last stood in the window, by block, as its
-    /// prepaint laid it out: its menu opened from the keyboard hangs there
-    /// (`picture_menu` without a place).
-    pub(crate) diagrams_at:
-        Rc<std::cell::RefCell<std::collections::HashMap<usize, gpui::Point<gpui::Pixels>>>>,
     /// A text read where it is shown (ADR-051), drawn instead of the list.
     pub(crate) text: Option<crate::text_view::TextView>,
     /// A file's bytes read where they are shown, drawn instead of the list.
@@ -930,7 +925,6 @@ impl Default for State {
         Self {
             request: InspectRequest::default(),
             as_source: Rc::default(),
-            diagrams_at: Rc::default(),
             focus: None,
             list: ListState::new(0, ListAlignment::Top, px(crate::inspector_pages::OVERDRAW)),
             visible: Arc::new(Vec::new()),
@@ -1972,19 +1966,11 @@ impl Shell {
                     let Some(Picture::Vector(vector)) = &block.picture else {
                         return;
                     };
-                    // From the keyboard (a picture's label with Shift), at
-                    // the diagram's corner as last laid out.
+                    // From the keyboard (a picture's label with Shift), it
+                    // hangs from the diagram as next drawn.
                     let at = match (args["x"].as_f64(), args["y"].as_f64()) {
-                        (Some(x), Some(y)) => gpui::point(px(x as f32), px(y as f32)),
-                        _ => self
-                            .preview
-                            .inspection
-                            .diagrams_at
-                            .borrow()
-                            .get(&index)
-                            .map_or_else(gpui::Point::default, |at| {
-                                *at + gpui::point(px(8.), px(8.))
-                            }),
+                        (Some(x), Some(y)) => Some(gpui::point(px(x as f32), px(y as f32))),
+                        _ => None,
                     };
                     let inspect = |args: serde_json::Value| {
                         skwir_core::command::Invocation::with_args("ui.inspect", &args)
@@ -2086,11 +2072,14 @@ impl Shell {
                         inspect(serde_json::json!({"action": "picture_source", "index": index})),
                     ));
                     // From the keyboard, its first item ready for Enter.
-                    let keyboard = args["x"].is_null();
-                    if let Some(menu) = self.open_menu(at, items, window, cx)
-                        && keyboard
+                    let pane = self.pane;
+                    if let Some(menu) = self.open_menu(at.unwrap_or_default(), items, window, cx)
+                        && at.is_none()
                     {
                         menu.highlighted = Some(0);
+                        menu.keyboard = Some(crate::menu::KeyboardAnchor::new(
+                            crate::menu::MenuHost::Preview(pane, index),
+                        ));
                     }
                     return;
                 }
@@ -4366,7 +4355,10 @@ pub fn content(
     let loaded = Rc::clone(&state.pictures.loaded);
     let failed = Rc::clone(&state.pictures.failed);
     let as_source = Rc::clone(&state.as_source);
-    let diagrams_at = Rc::clone(&state.diagrams_at);
+    // A diagram's menu opened from the keyboard hangs from it, or from
+    // the preview where it is out of view (`MenuHost::Preview`).
+    let keyed = shell.preview_menu_anchor(shell.pane);
+    let keyed_area = keyed.as_ref().map(|(_, _, area)| area.clone());
     let drawn = Rc::new(RefCell::new(Vec::new()));
     let seen = Rc::clone(&drawn);
     // A container's view kept above a member decodes nothing more: what it
@@ -4643,23 +4635,23 @@ pub fn content(
             }
             // A diagram's menu: copied, saved, its source (`picture_menu`).
             let menu = entity.clone();
-            let at = Rc::clone(&diagrams_at);
+            // Shown as its source, it keeps its label (Ctrl+Shift+O),
+            // which `picture_box` draws only on a picture.
+            let label = as_source
+                .contains(&i)
+                .then(|| crate::markdown::picture_label(i, &list_style))
+                .flatten();
             return div()
                 .id(("inspect-diagram", i))
                 .relative()
                 .w_full()
                 .child(drawn)
-                .child(
-                    gpui::canvas(
-                        move |bounds, _, _| {
-                            at.borrow_mut().insert(i, bounds.origin);
-                        },
-                        |_, (), _, _| {},
-                    )
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full(),
+                .children(label)
+                .children(
+                    keyed
+                        .as_ref()
+                        .filter(|(block, ..)| *block == i)
+                        .map(|(_, row, _)| row.marker()),
                 )
                 .on_mouse_down(gpui::MouseButton::Right, move |event, window, cx| {
                     cx.stop_propagation();
@@ -5011,6 +5003,7 @@ pub fn content(
     // column stops at a comfortable measure and sits in the middle of the
     // pane. This is a maximum, not a measurement: a narrow pane keeps all of
     // its width.
+    let body = body.children(keyed_area.map(|area| area.marker()));
     let body = body.child(
         div()
             .relative()

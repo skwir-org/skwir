@@ -358,6 +358,9 @@ pub enum MenuHost {
     /// A row of the Settings dialog (the Exclusions page's): its row and area
     /// are the dialog's own anchors, which it draws (`SettingsMenu`).
     Settings,
+    /// A block of a pane's preview (a diagram's menu): its row is the
+    /// block, its area the preview's content.
+    Preview(skwir_core::workspace::PaneId, usize),
 }
 
 impl MenuHost {
@@ -1371,6 +1374,21 @@ impl Shell {
     pub fn host_area_marker(&self, host: MenuHost) -> Option<AnyElement> {
         let anchor = self.menu.as_ref()?.keyboard.as_ref()?;
         (anchor.host == host).then(|| anchor.area.marker())
+    }
+
+    /// The block of `pane`'s preview a menu opened from the keyboard hangs
+    /// from, with its row's anchor and the preview's (`MenuHost::Preview`).
+    pub fn preview_menu_anchor(
+        &self,
+        pane: skwir_core::workspace::PaneId,
+    ) -> Option<(usize, PopoverAnchor, PopoverAnchor)> {
+        let anchor = self.menu.as_ref()?.keyboard.as_ref()?;
+        match anchor.host {
+            MenuHost::Preview(on, block) if on == pane => {
+                Some((block, anchor.row.clone(), anchor.area.clone()))
+            }
+            _ => None,
+        }
     }
 
     /// The anchor of the keyboard's menu's row in `host`, for an element

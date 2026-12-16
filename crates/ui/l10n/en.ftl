@@ -4502,9 +4502,6 @@ map_view_subfolders = Subfolders
 # Pointing at the Map view's Subfolders button.
 map_view_subfolders_tip = Show the pictures and tracks of the subfolders too
 
-# What a screen reader names a diagram drawn in a document preview, where its source gives it no title or description of its own.
-markdown_diagram_said = Diagram
-
 # The title of a film's sound tracks, among which one is chosen (its languages).
 media_audio_tracks = Audio
 
@@ -5359,6 +5356,9 @@ preview_count_by = Count by
 
 # The name a document's Mermaid diagram is saved under beside the document, before its extension. number: its place among the page's diagrams, from 1.
 preview_diagram_name = Diagram { $number }
+
+# What a screen reader names a diagram drawn in a document preview, where its source gives it no title or description of its own.
+preview_diagram_said = Diagram
 
 # A document reader's button, lit while on: dragging across a page's text moves the page, as a hand would, rather than selecting the text.
 preview_drag_moves = Drag to move the page

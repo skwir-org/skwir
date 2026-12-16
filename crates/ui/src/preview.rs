@@ -5005,11 +5005,15 @@ impl Shell {
                 .last()
                 .map(|shown| shown.target().to_owned())
         {
-            self.inspect_command(
-                &serde_json::json!({"action": "sibling", "target": target, "again": true}),
-                window,
-                cx,
-            );
+            // A photo looked at alone keeps its zoom: only a diagram
+            // changes with the colors.
+            if skwir_platform::diagram::numbered(&target).is_some() {
+                self.inspect_command(
+                    &serde_json::json!({"action": "sibling", "target": target, "again": true}),
+                    window,
+                    cx,
+                );
+            }
             return;
         }
         let content = before.is_some_and(|before| before.rewritten(now));
