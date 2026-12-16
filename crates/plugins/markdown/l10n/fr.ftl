@@ -47,3 +47,12 @@ markdown_requirement_mermaid = Diagrammes Mermaid dessinés dans Markdown
 
 # draft
 markdown_title_notebook = Notebook
+
+# draft
+markdown_diagram_name = Diagramme { $number }
+
+# draft
+markdown_member_missing = Cette image n’est plus dans le document
+
+# draft
+markdown_picture_name = Image

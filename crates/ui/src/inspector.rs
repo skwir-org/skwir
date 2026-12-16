@@ -1304,10 +1304,19 @@ impl State {
     /// keyboard can reach of what the pointer can. Whether there are any.
     pub(crate) fn label_links(&mut self, data: &Inspection) -> bool {
         let mut found = Vec::new();
+        // Each link as (block, where, target, note); a picture that opens
+        // alone is one, on the picture (ADR-167).
         let links = |index: usize, block: &skwir_core::inspection::Block| {
             crate::inspector_text::links_in(block, 0..block.text.len())
                 .into_iter()
-                .map(move |link| (index, link))
+                .map(move |link| (index, link.block.start, link.target, link.note))
+                .chain(
+                    block
+                        .opens
+                        .clone()
+                        .filter(|_| block.picture.is_some())
+                        .map(|opens| (index, crate::links::PICTURE, opens, false)),
+                )
         };
         if let Some(text) = &self.text {
             // The rows wholly on screen.
@@ -1340,13 +1349,15 @@ impl State {
             links: found
                 .into_iter()
                 .zip(labels)
-                .map(|((block, link), label)| crate::links::Labelled {
-                    block,
-                    at: link.block.start,
-                    label,
-                    target: link.target,
-                    note: link.note,
-                })
+                .map(
+                    |((block, at, target, note), label)| crate::links::Labelled {
+                        block,
+                        at,
+                        label,
+                        target,
+                        note,
+                    },
+                )
                 .collect(),
             typed: String::new(),
         });
@@ -1968,6 +1979,12 @@ impl Shell {
                         .iter()
                         .find(|link| link.label == labels.typed)
                         .map(|link| {
+                            if link.at == crate::links::PICTURE {
+                                return serde_json::json!({
+                                    "action": "picture",
+                                    "target": link.target,
+                                });
+                            }
                             serde_json::json!({
                                 "action": "link",
                                 "target": link.target,
@@ -2323,6 +2340,37 @@ impl Shell {
             )
         );
         match action {
+            // A document's picture, looked at as a picture (ADR-167): the
+            // provider writes it out, or names its file, and the page is
+            // set aside whole, given back as it was on Escape.
+            "picture" => {
+                let Some(target) = args["target"].as_str() else {
+                    return;
+                };
+                if self.preview.nested.len() >= crate::preview::NESTING {
+                    return;
+                }
+                let Some(PreviewContent::Inspection(display)) = self.preview.content.take() else {
+                    return;
+                };
+                self.preview.descend = Some(target.to_owned());
+                let state = std::mem::take(&mut self.preview.inspection);
+                self.preview.container_asked = Some(crate::members::Parked {
+                    display,
+                    state,
+                    depth: self.preview.nested.len(),
+                    focus: cx.focus_handle(),
+                    aside: true,
+                });
+                let member = self
+                    .preview
+                    .member_focus
+                    .get_or_insert_with(|| cx.focus_handle())
+                    .clone();
+                // The picture takes the keyboard, clicked or picked by its
+                // label: its Escape gives the page back.
+                window.focus(&member, cx);
+            }
             "target" if container => {
                 if self.preview.nested.len() >= crate::preview::NESTING {
                     self.set_status(
@@ -2349,6 +2397,7 @@ impl Shell {
                         state,
                         depth: self.preview.nested.len(),
                         focus: cx.focus_handle(),
+                        aside: false,
                     });
                     self.preview
                         .member_focus
@@ -2434,6 +2483,7 @@ impl Shell {
             _ => {}
         }
         let nested = (action == "target" && container)
+            || action == "picture"
             || action == "sibling"
             || action == "ascend"
             || action == "member"

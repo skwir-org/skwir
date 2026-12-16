@@ -44,3 +44,12 @@ markdown_requirement_mermaid = 在 Markdown 中绘制 Mermaid 图表
 
 # draft
 markdown_title_notebook = 笔记本
+
+# draft
+markdown_diagram_name = 图表 { $number }
+
+# draft
+markdown_member_missing = 文档中已没有这张图片
+
+# draft
+markdown_picture_name = 图片

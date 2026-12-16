@@ -160,6 +160,14 @@ is binding, like `AGENTS.md`.
   never in a type's memory (`SourceTypes`, `TurnedTypes`) nor the
   session. Thumbnails, an agent's preview and reading ahead use
   `Bounds::QUICK`.
+- **A document's picture is a member of it (ADR-167).** A picture a
+  page shows says what it opens as (`Block::opens`), which the
+  provider that showed the page writes out (`extract`) for the picture
+  viewer: never a path the UI makes, never decoded again in the UI. The
+  page is set aside whole (`Parked::aside`) and given back as it was.
+  A diagram's member is drawn alone (`diagram::standalone`), in the
+  view's colors, numbered by its place among the page's diagram sources
+  (`diagram::target`), which `draw` and a page read again count alike.
 - **A member is found as it was shown.** `extract`'s `view` is the
   member's: it bounds what is written out. Where the member is listed
   (an archive's listing kept by its bounds, `archive::member`; a

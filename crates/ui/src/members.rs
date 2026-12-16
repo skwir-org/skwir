@@ -65,6 +65,10 @@ pub struct Parked {
     pub depth: usize,
     /// Held by the container's side, whatever inside it has the keyboard.
     pub focus: FocusHandle,
+    /// Set aside rather than shown above the member: a document's page
+    /// while one of its pictures is looked at (ADR-167), given back as it
+    /// was on Escape, the ×, or the trail.
+    pub aside: bool,
 }
 
 /// The container's view drawn over the member shown, if any.
@@ -100,6 +104,23 @@ pub fn split(
     cx: &mut Context<Shell>,
 ) -> AnyElement {
     let Some(parked) = shown(shell) else {
+        // A page set aside: the member alone, Escape giving the page back.
+        if shell.preview.set_aside() {
+            return div()
+                .id("preview-member")
+                .key_context(keymap::MEMBER)
+                .when_some(shell.preview.member_focus.as_ref(), |d, focus| {
+                    d.track_focus(focus)
+                })
+                .flex_1()
+                .min_h_0()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .children(top)
+                .child(body)
+                .into_any_element();
+        }
         return body;
     };
     let cards = cx.global::<Theme>().cards;

@@ -605,6 +605,10 @@ pub struct Block {
     /// writes for screen readers alone (a visually hidden label), at the
     /// byte of `text` before which they are said (`Block::said`).
     pub unseen: Vec<(usize, String)>,
+    /// The member `picture` is looked at as, alone (ADR-167): what its
+    /// provider's `extract` writes out, or names the file of, for the
+    /// picture viewer. `None`: it opens nothing.
+    pub opens: Option<String>,
 }
 impl Block {
     /// The character a drawing stands in for in a block's text (`Drawing`):
@@ -1078,6 +1082,7 @@ pub fn split_blocks(blocks: Vec<Block>) -> Vec<Block> {
                 } else {
                     None
                 },
+                opens: if start == 0 { block.opens.take() } else { None },
                 alt: if start == 0 {
                     std::mem::take(&mut block.alt)
                 } else {

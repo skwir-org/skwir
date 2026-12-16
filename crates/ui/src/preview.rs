@@ -2467,10 +2467,22 @@ impl PreviewState {
     /// The view of the container kept above the member shown or asked for,
     /// if any.
     pub fn parked(&self) -> Option<&crate::members::Parked> {
+        self.kept_container().filter(|parked| !parked.aside)
+    }
+
+    /// The view of the container kept for the member shown or asked for,
+    /// shown above it or set aside (`Parked::aside`).
+    fn kept_container(&self) -> Option<&crate::members::Parked> {
         match &self.container_asked {
             Some(asked) => Some(asked),
             None => self.containers.last()?.as_ref(),
         }
+    }
+
+    /// Whether a document's page is set aside for one of its pictures
+    /// (ADR-167).
+    pub(crate) fn set_aside(&self) -> bool {
+        self.kept_container().is_some_and(|parked| parked.aside)
     }
 
     /// Whether the panel shows something inside the entry: a member gone
@@ -4058,16 +4070,14 @@ impl Shell {
         let current = if let Some(id) = cursor {
             let ws = self.app.workspace.read();
             ws.pane(self.pane).map_or(Target::Nothing, |pane| {
-                let Some((key, version, e)) =
-                    shown_entry(
-                        pane,
-                        self.pane,
-                        id,
-                        self.app.previews.revision(),
-                        &code,
-                        &cx.global::<Theme>().diagrams,
-                    )
-                else {
+                let Some((key, version, e)) = shown_entry(
+                    pane,
+                    self.pane,
+                    id,
+                    self.app.previews.revision(),
+                    &code,
+                    &cx.global::<Theme>().diagrams,
+                ) else {
                     // The listing fills: the entry may come (Back, its
                     // folder listed again).
                     return if pane.listing.is_complete() {
@@ -5406,7 +5416,7 @@ impl Shell {
         // a way of looking is chosen by name, never by the file's type.
         let container_provider = self
             .preview
-            .parked()
+            .kept_container()
             .and_then(|parked| parked.display.origin.as_ref())
             .and_then(|origin| origin.1.provider.clone());
         let mut inspection = self.preview.inspection.request.clone();
@@ -7596,6 +7606,7 @@ impl Shell {
             mut state,
             depth,
             focus,
+            aside,
         } = self.preview.take_parked()?;
         let member = self
             .preview
@@ -7612,6 +7623,7 @@ impl Shell {
                 state,
                 depth,
                 focus,
+                aside,
             });
         } else {
             tracing::error!("a container's view was replaced while acted on");
@@ -8851,7 +8863,8 @@ fn under_card(
         wide,
         headed,
     } = under;
-    let kept = interactive && shell.preview.parked().is_some();
+    // A page set aside (ADR-167) keeps the member's side too: its keys.
+    let kept = interactive && (shell.preview.parked().is_some() || shell.preview.set_aside());
     // Properties, while its switch is on: over the preview or above kept
     // rows; with nothing to preview (a folder, an unknown file, an error)
     // as tall as it says, the toolbar and what the content says (why the
@@ -8938,7 +8951,7 @@ fn cards_under(
     cx: &mut Context<Shell>,
 ) -> AnyElement {
     use crate::properties::Room;
-    let kept = interactive && shell.preview.parked().is_some();
+    let kept = interactive && (shell.preview.parked().is_some() || shell.preview.set_aside());
     let room = crate::properties::room(shell, previews, wide);
     // Properties fills its card, which takes the room's size.
     let inner = match room {

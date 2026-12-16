@@ -15,8 +15,14 @@ markdown_detail_language = Language
 # A label in the preview's Properties: how many words the document holds.
 markdown_detail_words = Words
 
+# The name a document's Mermaid diagram is shown under when it is looked at alone, as a picture: the preview's trail and the file written. number: its place among the page's diagrams, from 1.
+markdown_diagram_name = Diagram { $number }
+
 # A note under an HTML file's preview: it is read as a document, inert.
 markdown_html_reading_mode = Reading mode · scripts, fonts and remote content are not loaded
+
+# An error: a picture of a Markdown file or notebook was asked to be shown alone, and the file no longer holds it (it changed since it was shown).
+markdown_member_missing = This picture is no longer in the document
 
 # Why a notebook is not previewed: the file is larger than the preview reads. size: that bound (16 MB).
 markdown_notebook_file_too_large = The notebook exceeds the { $size } preview limit
@@ -32,6 +38,9 @@ markdown_outputs_shortened = { $count ->
         [one] { $count } output
        *[other] { $count } outputs
     } shortened to their first lines
+
+# The name a picture a Jupyter notebook holds is shown under when it is looked at alone: the preview's trail and the file written, before its extension.
+markdown_picture_name = Picture
 
 markdown_plugin_description = Read Markdown and HTML files and Jupyter notebooks as documents, with headings, tables, code, formulas, Mermaid diagrams and local images; switch to the source at any time. HTML is inert: no scripts, fonts or remote content
 

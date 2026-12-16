@@ -1372,6 +1372,12 @@ fn below(named: &std::path::Path) -> Option<std::path::PathBuf> {
     }
     Some(parts.iter().collect())
 }
+/// The file a document's picture `href` names beside it, as `local_image`
+/// reads it: looked at alone, as the file it is (ADR-167).
+pub fn local_file(base: &std::path::Path, href: &str) -> Option<std::path::PathBuf> {
+    local_path(base, href)
+}
+
 /// Resolve only local descendants of the document directory, including symlinks.
 pub fn local_image(base: &std::path::Path, href: &str, cancel: &CancelToken) -> Option<Image> {
     let path = local_path(base, href)?;

@@ -271,6 +271,54 @@ fn config(look: &DiagramLook) -> serde_json::Value {
     serde_json::json!({ "theme": "base", "themeVariables": variables })
 }
 
+/// What a page's `n`th diagram opens as (`Block::opens`, ADR-167): the
+/// member its provider writes out by drawing it alone (`standalone`).
+pub fn target(n: usize) -> String {
+    format!("{TARGET}{n}")
+}
+
+/// Which of a page's diagrams `target` names, if it names one.
+pub fn numbered(target: &str) -> Option<usize> {
+    target.strip_prefix(TARGET)?.parse().ok()
+}
+
+const TARGET: &str = "diagram:";
+
+/// `source` drawn alone, colored as `look` says, as a file of its own
+/// holds it: on the ground it is shown on in its page, so a viewer shows
+/// it as the page does.
+pub fn standalone(
+    source: &str,
+    look: &DiagramLook,
+    cancel: &CancelToken,
+) -> anyhow::Result<Vec<u8>> {
+    let drawn = mermaid(&[source], look, cancel)?
+        .pop()
+        .unwrap_or_else(|| Err(String::new()))
+        .map_err(|error| anyhow::Error::from(failed(&error)))?;
+    let mut svg = drawn.svg;
+    if let Some([r, g, b]) = ground(look, drawn.dark)
+        && let Some(open) = svg
+            .find("<svg")
+            .and_then(|at| Some(at + svg[at..].find('>')? + 1))
+    {
+        svg.insert_str(
+            open,
+            &format!(r##"<rect width="100%" height="100%" fill="#{r:02x}{g:02x}{b:02x}"/>"##),
+        );
+    }
+    Ok(svg.into_bytes())
+}
+
+/// Why a diagram is not drawn, as the helper `said` it.
+fn failed(said: &str) -> skwir_core::words::Words {
+    skwir_core::words!(
+        diagram_failed = "The diagram cannot be drawn: { $said }",
+        said = said,
+        note = "said: what the diagram helper wrote of why (often the diagram's mistake), as it wrote it."
+    )
+}
+
 fn too_long() -> skwir_core::words::Words {
     skwir_core::words!(
         diagram_too_long = "The diagram is too long to draw",
@@ -432,14 +480,7 @@ fn drawn_by(
         cancel,
         limits::HELPER_TIMEOUT,
     )?;
-    anyhow::ensure!(
-        finished.status.success(),
-        skwir_core::words!(
-            diagram_failed = "The diagram cannot be drawn: { $said }",
-            said = finished.stderr.trim(),
-            note = "said: what the diagram helper wrote of why (often the diagram's mistake), as it wrote it."
-        )
-    );
+    anyhow::ensure!(finished.status.success(), failed(finished.stderr.trim()));
     Ok(serde_json::from_slice(&finished.stdout)?)
 }
 
@@ -480,7 +521,7 @@ pub fn draw(blocks: &mut [Block], look: &DiagramLook, cancel: &CancelToken) {
             return;
         }
     };
-    for (k, drawn) in at.into_iter().zip(drawn) {
+    for (n, (k, drawn)) in at.into_iter().zip(drawn).enumerate() {
         let drawn = match drawn {
             Ok(drawn) => drawn,
             Err(error) => {
@@ -504,6 +545,8 @@ pub fn draw(blocks: &mut [Block], look: &DiagramLook, cancel: &CancelToken) {
             written,
         };
         block.set_picture(Some(Picture::Vector(vector)), "");
+        // Looked at alone, the provider drawing it again (ADR-167).
+        block.opens = Some(target(n));
     }
 }
 

@@ -496,9 +496,16 @@ pub fn block(
                 .flex()
                 .flex_col()
                 .when(!block.text.is_empty(), |d| {
-                    d.child(text_body(block, index, selection, style, pane, entity))
+                    d.child(text_body(
+                        block,
+                        index,
+                        selection,
+                        style,
+                        pane,
+                        entity.clone(),
+                    ))
                 })
-                .child(picture_box(block, &picture, style))
+                .child(picture_box(block, index, &picture, style, pane, entity))
                 .into_any_element(),
         },
     };
@@ -541,9 +548,29 @@ pub fn block(
 /// is shown at before it is decoded too, so nothing moves when it arrives,
 /// or fails to: the width, no wider than the column, and the height its
 /// proportions give.
-fn picture_box(block: &Block, picture: &Shown<'_>, style: &MarkdownStyle) -> impl IntoElement {
+fn picture_box(
+    block: &Block,
+    index: usize,
+    picture: &Shown<'_>,
+    style: &MarkdownStyle,
+    pane: PaneId,
+    entity: WeakEntity<crate::shell::Shell>,
+) -> impl IntoElement {
     let (width, height) = picture.size;
+    // Its label while the links in view are labelled (Ctrl+Shift+O).
+    let label = style
+        .labels
+        .as_ref()
+        .and_then(|labels| labels.get(&index))
+        .and_then(|labels| {
+            labels
+                .iter()
+                .find(|(at, _)| *at == crate::links::PICTURE)
+                .map(|(_, label)| label.clone())
+        });
     let frame = div()
+        .id(("inspect-picture", index))
+        .relative()
         .flex_none()
         .w(px(width.max(1) as f32))
         .max_w_full()
@@ -568,6 +595,41 @@ fn picture_box(block: &Block, picture: &Shown<'_>, style: &MarkdownStyle) -> imp
             .line_height(px(style.body_size * style.line_height))
             .child(block.alt.clone()),
         None => frame.bg(style.placeholder),
+    };
+    // Looked at alone in the picture viewer, as a picture file is
+    // (ADR-167): Escape gives the page back where it was.
+    let frame = match block.opens.clone() {
+        Some(target) => frame
+            .cursor_pointer()
+            .on_click(move |_, window, cx| {
+                let target = target.clone();
+                let _ = entity.update(cx, |shell, cx| {
+                    shell.with_pane(pane, |shell| {
+                        shell.run(
+                            "ui.inspect",
+                            serde_json::json!({ "action": "picture", "target": target }),
+                            window,
+                            cx,
+                        );
+                    });
+                });
+            })
+            .when_some(label, |frame, label| {
+                frame.child(
+                    div()
+                        .absolute()
+                        .top_1()
+                        .left_1()
+                        .px_1()
+                        .rounded_sm()
+                        .bg(style.label_fill)
+                        .text_color(style.label_text)
+                        .font_weight(FontWeight::BOLD)
+                        .text_size(px(style.body_size))
+                        .child(label),
+                )
+            }),
+        None => frame,
     };
     div()
         .w_full()

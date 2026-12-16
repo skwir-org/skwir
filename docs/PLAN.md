@@ -1786,6 +1786,13 @@ Gathered on 2026-10-20 from the notes of this plan and of
 may have covered one: check the source before starting it. Work that
 closes an item removes its line; work that leaves one adds it here.
 
+**Diagrams and a document's pictures** (2026-12-16):
+
+- **Pictures of other documents do not open alone yet** (ADR-167):
+  Markdown's, HTML's and notebooks' do; an EPUB's, a Word file's or
+  ODF's, an email's inline pictures need their providers to say the
+  member each opens as (`Block::opens`) and write it out.
+
 **Found by 0.9.4's rehearsals** (2026-12-15; STATUS-LOG, that night):
 
 - **A folder entered from a search with nothing selected flashes its

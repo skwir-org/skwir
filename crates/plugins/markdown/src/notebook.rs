@@ -178,12 +178,13 @@ fn spend(read: &mut usize, text: &str, bounds: Bounds) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The notebook as one page, within `bounds`. `beside` names a picture a
+/// The notebook as one page, within `bounds`, its diagrams drawn as
+/// `look` says (none: left as their sources). `beside` names a picture a
 /// cell finds beside the notebook.
 pub fn page(
     notebook: &Value,
     bounds: Bounds,
-    look: &skwir_core::inspection::DiagramLook,
+    look: Option<&skwir_core::inspection::DiagramLook>,
     cancel: &CancelToken,
     mut beside: impl FnMut(&str) -> Option<Picture>,
 ) -> anyhow::Result<Notebook> {
@@ -365,6 +366,31 @@ fn rich(
     }
 }
 
+/// The picture `key` names, as the notebook holds it, and the extension
+/// its type is written with.
+pub fn original(notebook: &Value, key: &str) -> Option<(&'static str, Vec<u8>)> {
+    let bundle = bundle(notebook, key)?;
+    let extension = match *PICTURES.iter().find(|mime| bundle.get(**mime).is_some())? {
+        "image/png" => "png",
+        "image/jpeg" => "jpg",
+        _ => "svg",
+    };
+    Some((extension, picture_bytes(bundle)?))
+}
+
+/// The output or attachment `key` names, holding its picture.
+fn bundle<'a>(notebook: &'a Value, key: &str) -> Option<&'a Value> {
+    if let Some(number) = key.strip_prefix(OUTPUT) {
+        pictures(notebook).nth(number.parse().ok()?)
+    } else {
+        let (cell, name) = key.strip_prefix(ATTACHMENT)?.split_once('/')?;
+        cells(notebook)
+            .nth(cell.parse().ok()?)?
+            .get("attachments")?
+            .get(name)
+    }
+}
+
 /// Whether `key` names a picture the notebook holds.
 pub fn holds(key: &str) -> bool {
     key.starts_with(OUTPUT) || key.starts_with(ATTACHMENT)
@@ -372,14 +398,6 @@ pub fn holds(key: &str) -> bool {
 
 /// The picture `key` names, decoded.
 pub fn decoded(notebook: &Value, key: &str) -> Option<Image> {
-    let bundle = if let Some(number) = key.strip_prefix(OUTPUT) {
-        pictures(notebook).nth(number.parse().ok()?)?
-    } else {
-        let (cell, name) = key.strip_prefix(ATTACHMENT)?.split_once('/')?;
-        cells(notebook)
-            .nth(cell.parse().ok()?)?
-            .get("attachments")?
-            .get(name)?
-    };
+    let bundle = bundle(notebook, key)?;
     inspection::image(&picture_bytes(bundle)?).ok()
 }

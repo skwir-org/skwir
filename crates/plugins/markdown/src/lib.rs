@@ -4,6 +4,7 @@
 //! toggle away.
 mod diagram;
 mod markdown;
+mod members;
 mod notebook;
 use skwir_core::{
     App, CancelToken,
@@ -60,9 +61,11 @@ impl Plugin for PreviewPlugin {
 fn measured(
     mut data: Inspection,
     encoding: inspection::Encoding,
-    page: rich_preview::Page,
+    mut page: rich_preview::Page,
     bounds: Bounds,
 ) -> Inspection {
+    // Each picture says what it opens as, alone (ADR-167).
+    members::mark(&mut page.blocks);
     let words: usize = page
         .blocks
         .iter()
@@ -149,6 +152,19 @@ impl PreviewProvider for Provider {
         let base = held.path().parent().unwrap_or(std::path::Path::new("."));
         Ok(rich_preview::local_image(base, key, cancel))
     }
+    fn extract(
+        &self,
+        req: &PreviewRequest,
+        view: &InspectRequest,
+        target: &str,
+        into: &std::path::Path,
+        cancel: &CancelToken,
+    ) -> anyhow::Result<Option<skwir_core::preview::Member>> {
+        let Some(format) = format_of(req) else {
+            return Ok(None);
+        };
+        members::extract(&req.held()?, format, view, target, into, cancel)
+    }
     fn inspect(
         &self,
         req: &PreviewRequest,
@@ -230,7 +246,7 @@ fn notebook(
 ) -> anyhow::Result<Inspection> {
     let value = notebook::read(held, bounds, cancel)?;
     let base = held.path().parent().unwrap_or(std::path::Path::new("."));
-    let read = notebook::page(&value, bounds, look, cancel, |href| {
+    let read = notebook::page(&value, bounds, Some(look), cancel, |href| {
         rich_preview::local_picture(base, href, cancel)
     })?;
     let mut data = measured(

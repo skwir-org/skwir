@@ -478,7 +478,24 @@ pub fn parse_in(
 ) -> anyhow::Result<rich_preview::Page> {
     let mut document = Document::new(bounds);
     document.markdown(source, cancel, load, wiki)?;
-    Ok(document.finish(look, cancel))
+    Ok(document.finish(Some(look), cancel))
+}
+
+/// The sources of the diagrams `source` holds, in the order its page
+/// draws them, within `bounds`: what `diagram:` members name (ADR-167).
+pub fn diagrams(source: &str, bounds: Bounds, cancel: &CancelToken) -> anyhow::Result<Vec<String>> {
+    let mut document = Document::new(bounds);
+    document.markdown(source, cancel, |_| None, None)?;
+    Ok(sources(document.finish(None, cancel)))
+}
+
+/// The diagrams' sources of a page read without drawing them.
+pub fn sources(page: rich_preview::Page) -> Vec<String> {
+    page.blocks
+        .into_iter()
+        .filter(skwir_platform::diagram::is_diagram)
+        .map(|block| block.text)
+        .collect()
 }
 
 /// A page read in parts, each a document of its own: a notebook's cells,
@@ -588,13 +605,15 @@ impl Document {
     }
 
     /// The page read, its formulas typeset and its diagrams drawn, colored
-    /// as `look` says, those it keeps alone: a diagram is a code block naming Mermaid, drawn
+    /// as `look` says (none, left as their sources), those it keeps alone: a diagram is a code block naming Mermaid, drawn
     /// with the page, or left as the code it is written in.
-    pub fn finish(self, look: &DiagramLook, cancel: &CancelToken) -> rich_preview::Page {
+    pub fn finish(self, look: Option<&DiagramLook>, cancel: &CancelToken) -> rich_preview::Page {
         let truncated = self.truncated || self.blocks.len() > self.bounds.blocks();
         let mut blocks = cut(self.blocks, self.bounds);
         self.formulas.typeset(&mut blocks, cancel);
-        crate::diagram::draw(&mut blocks, look, cancel);
+        if let Some(look) = look {
+            crate::diagram::draw(&mut blocks, look, cancel);
+        }
         rich_preview::Page {
             blocks,
             truncated,
@@ -1291,6 +1310,56 @@ mod tests {
         assert!(blocks[1].code);
         assert_eq!(blocks[1].language.as_deref(), Some("mermaid"));
         assert_eq!(blocks[1].text, "not a diagram at all");
+    }
+
+    /// A diagram looked at alone (ADR-167) is the one its page numbered,
+    /// drawn again as an SVG file on the ground the page shows it on.
+    #[test]
+    fn a_diagram_opens_alone_on_its_ground() {
+        if !with_mermaid_worker() {
+            return;
+        }
+        let page = format!(
+            "# Two\n\n{DIAGRAMS}\n```mermaid\nflowchart TB\n  C[Down] --> D[More] --> E[End]\n```\n"
+        );
+        let blocks = parse(&page);
+        let opens: Vec<_> = blocks.iter().filter_map(|b| b.opens.clone()).collect();
+        // The broken one between is the second diagram of the page: drawn
+        // or not, the numbering is its sources'.
+        assert_eq!(opens, ["diagram:0", "diagram:2"]);
+        let dir = tempfile::tempdir().unwrap();
+        let request = skwir_core::preview::PreviewRequest::holding(
+            dir.path().join("two.md"),
+            page.into_bytes(),
+            Some("text/markdown"),
+        );
+        let held = request.held().unwrap();
+        let alone = |dark: bool| {
+            let view = skwir_core::inspection::InspectRequest {
+                diagrams: DiagramLook { dark, own: None },
+                ..Default::default()
+            };
+            crate::members::extract(
+                &held,
+                crate::Format::Markdown,
+                &view,
+                &opens[1],
+                dir.path(),
+                &CancelToken::new(),
+            )
+            .unwrap()
+            .unwrap()
+        };
+        let member = alone(false);
+        assert_eq!(member.name, "Diagram 3.svg");
+        let svg = std::fs::read_to_string(&member.path).unwrap();
+        assert!(svg.starts_with("<svg"), "{}", &svg[..svg.len().min(80)]);
+        assert!(svg.contains(r##"fill="#ffffff""##), "on Mermaid's white");
+        // In a dark window the page is the ground, as the viewer's is.
+        let svg = std::fs::read_to_string(alone(true).path).unwrap();
+        assert!(!svg.contains(r#"<rect width="100%""#));
+        let drawn = skwir_platform::inspection::image(svg.as_bytes()).unwrap();
+        assert!(drawn.height > drawn.width, "the third, top to bottom");
     }
 
     /// A page's diagrams are drawn together, as many as it holds: not the

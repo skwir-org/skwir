@@ -110,11 +110,17 @@ pub enum Mark {
 /// there, its label, and where it leads.
 pub(crate) struct Labelled {
     pub block: usize,
+    /// Where in its block's text; `PICTURE` for the block's picture, which
+    /// opens alone (`Block::opens`, ADR-167).
     pub at: usize,
     pub label: String,
     pub target: String,
     pub note: bool,
 }
+
+/// Where a picture's label stands in `Labelled::at`: on the picture, never
+/// in the text.
+pub(crate) const PICTURE: usize = usize::MAX;
 
 /// A preview's links in view, labelled (Ctrl+Shift+O), and what was typed
 /// of a label so far.
