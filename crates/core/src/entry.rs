@@ -602,50 +602,248 @@ fn interned_by_all(key: &str) -> Arc<str> {
     key
 }
 
+/// The keys a metadata bag holds, sorted: one for every bag holding the
+/// same keys, never freed. A folder's entries hold the same few keys, and a
+/// map of its own for each (its keys beside its fields, a node with room
+/// for eleven) was most of what an entry weighed (ADR-166, Built): each
+/// keeps its values alone, in the order of its shape's keys. The shapes
+/// are as few as the sets of keys entries hold together, kept for good as
+/// the keys are (`interned`).
+#[derive(PartialEq, Eq, Hash)]
+struct Shape {
+    keys: &'static [Arc<str>],
+}
+
+static NO_KEYS: Shape = Shape { keys: &[] };
+
+impl Shape {
+    /// Where `key` is, or would be.
+    fn find(&self, key: &str) -> Result<usize, usize> {
+        self.keys.binary_search_by(|k| k.as_ref().cmp(key))
+    }
+
+    /// This shape with `key` (interned) at `at`, which `find` gave.
+    fn with(&'static self, at: usize, key: &Arc<str>) -> &'static Shape {
+        thread_local! {
+            // Each thread's steps from a shape by a key: hydrating an
+            // entry takes the same steps as the one before it.
+            static STEPS: std::cell::RefCell<crate::hashing::Map<(usize, usize), &'static Shape>> =
+                std::cell::RefCell::default();
+        }
+        let step = (
+            std::ptr::from_ref(self) as usize,
+            Arc::as_ptr(key).cast::<u8>() as usize,
+        );
+        if let Some(known) = STEPS.with_borrow(|steps| steps.get(&step).copied()) {
+            return known;
+        }
+        let mut keys = Vec::with_capacity(self.keys.len() + 1);
+        keys.extend_from_slice(&self.keys[..at]);
+        keys.push(Arc::clone(key));
+        keys.extend_from_slice(&self.keys[at..]);
+        let shape = Shape::of(keys);
+        STEPS.with_borrow_mut(|steps| steps.insert(step, shape));
+        shape
+    }
+
+    /// This shape without its key at `at`.
+    fn without(&'static self, at: usize) -> &'static Shape {
+        let mut keys = self.keys.to_vec();
+        keys.remove(at);
+        Shape::of(keys)
+    }
+
+    /// The one shape of these keys, sorted and interned: made the first
+    /// time they are asked for.
+    fn of(keys: Vec<Arc<str>>) -> &'static Shape {
+        static SHAPES: std::sync::LazyLock<
+            parking_lot::RwLock<crate::hashing::Map<&'static [Arc<str>], &'static Shape>>,
+        > = std::sync::LazyLock::new(Default::default);
+        if keys.is_empty() {
+            return &NO_KEYS;
+        }
+        if let Some(known) = SHAPES.read().get(keys.as_slice()) {
+            return known;
+        }
+        let mut shapes = SHAPES.write();
+        if let Some(known) = shapes.get(keys.as_slice()) {
+            return known;
+        }
+        let keys: &'static [Arc<str>] = Box::leak(keys.into_boxed_slice());
+        let shape: &'static Shape = Box::leak(Box::new(Shape { keys }));
+        shapes.insert(keys, shape);
+        shape
+    }
+}
+
 /// The metadata bag. Keys are sorted for deterministic serialization.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Clone)]
 pub struct Metadata {
-    fields: BTreeMap<Arc<str>, Field>,
+    /// Its keys, shared with every bag holding the same.
+    shape: &'static Shape,
+    /// Its fields, one for each of its shape's keys, in their order.
+    values: Box<[Field]>,
     /// The metadata providers ran over it (`MetadataProviders::fill`): what
     /// its row needs beyond a stat is known (its tags, its rating, what is
     /// beside it). A stat alone, as a search's walk makes, leaves it unset
     /// (`is_filled`). This process's reading of it: never said.
-    #[serde(skip)]
     filled: bool,
+}
+
+impl Default for Metadata {
+    fn default() -> Self {
+        Metadata {
+            shape: &NO_KEYS,
+            values: Box::default(),
+            filled: false,
+        }
+    }
+}
+
+impl PartialEq for Metadata {
+    fn eq(&self, other: &Self) -> bool {
+        // A shape is the one of its keys: the same keys, the same shape.
+        std::ptr::eq(self.shape, other.shape)
+            && self.values == other.values
+            && self.filled == other.filled
+    }
+}
+
+impl std::fmt::Debug for Metadata {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        struct Fields<'a>(&'a Metadata);
+        impl std::fmt::Debug for Fields<'_> {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.debug_map().entries(self.0.iter()).finish()
+            }
+        }
+        f.debug_struct("Metadata")
+            .field("fields", &Fields(self))
+            .field("filled", &self.filled)
+            .finish_non_exhaustive()
+    }
+}
+
+/// How a metadata bag is said: its fields by key, as a map of them said it
+/// before bags shared their keys.
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(rename = "Metadata")]
+#[schemars(rename = "Metadata")]
+struct MetadataSaid {
+    fields: BTreeMap<Arc<str>, Field>,
+}
+
+impl Serialize for Metadata {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        struct Fields<'a>(&'a Metadata);
+        impl Serialize for Fields<'_> {
+            fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                serializer.collect_map(self.0.iter())
+            }
+        }
+        let mut said = serializer.serialize_struct("Metadata", 1)?;
+        said.serialize_field("fields", &Fields(self))?;
+        said.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for Metadata {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let said = MetadataSaid::deserialize(deserializer)?;
+        let mut metadata = Metadata::default();
+        for (key, field) in said.fields {
+            metadata.put(&interned(&key), field);
+        }
+        Ok(metadata)
+    }
+}
+
+impl schemars::JsonSchema for Metadata {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        MetadataSaid::schema_name()
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        MetadataSaid::json_schema(generator)
+    }
 }
 
 impl Metadata {
     pub fn get(&self, key: &str) -> Option<&Field> {
-        self.fields.get(key)
+        let at = self.shape.find(key).ok()?;
+        Some(&self.values[at])
     }
 
     pub fn value(&self, key: &str) -> Option<&Value> {
-        self.fields.get(key).map(|f| &f.value)
+        self.get(key).map(|f| &f.value)
+    }
+
+    fn contains_key(&self, key: &str) -> bool {
+        self.shape.find(key).is_ok()
     }
 
     /// Set `key`'s field. The key is interned (`interned`): every entry of
-    /// a folder of 100 000 holds its keys without a copy of each name.
+    /// a folder of 100 000 holds its keys without a copy of each name, in
+    /// the shape it shares with the others.
     pub fn set(&mut self, key: impl AsRef<str>, value: Value, provenance: Provenance) {
-        self.fields
-            .insert(interned(key.as_ref()), Field { value, provenance });
+        let key = key.as_ref();
+        match self.shape.find(key) {
+            Ok(at) => self.values[at] = Field { value, provenance },
+            Err(at) => self.insert(at, &interned(key), Field { value, provenance }),
+        }
+    }
+
+    /// Set the field of `key`, interned.
+    fn put(&mut self, key: &Arc<str>, field: Field) {
+        match self.shape.find(key) {
+            Ok(at) => self.values[at] = field,
+            Err(at) => self.insert(at, key, field),
+        }
+    }
+
+    /// Add `key`, interned, at `at` (where `find` would put it): its values
+    /// grow by one, exactly, as an entry hydrated is never given more.
+    fn insert(&mut self, at: usize, key: &Arc<str>, field: Field) {
+        self.shape = self.shape.with(at, key);
+        let mut values = std::mem::take(&mut self.values).into_vec();
+        values.reserve_exact(1);
+        values.insert(at, field);
+        self.values = values.into_boxed_slice();
     }
 
     pub fn remove(&mut self, key: &str) -> Option<Field> {
-        self.fields.remove(key)
+        let at = self.shape.find(key).ok()?;
+        self.shape = self.shape.without(at);
+        let mut values = std::mem::take(&mut self.values).into_vec();
+        let field = values.remove(at);
+        self.values = values.into_boxed_slice();
+        Some(field)
     }
 
     /// Merge `other` into `self`, overwriting fields present in both.
     pub fn merge(&mut self, other: Metadata) {
-        self.fields.extend(other.fields);
+        if self.values.is_empty() {
+            self.shape = other.shape;
+            self.values = other.values;
+        } else {
+            for (key, field) in other.shape.keys.iter().zip(other.values) {
+                self.put(key, field);
+            }
+        }
         self.filled |= other.filled;
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (&str, &Field)> {
-        self.fields.iter().map(|(k, v)| (k.as_ref(), v))
+        self.shape
+            .keys
+            .iter()
+            .map(AsRef::as_ref)
+            .zip(self.values.iter())
     }
 
     pub fn is_empty(&self) -> bool {
-        self.fields.is_empty()
+        self.values.is_empty()
     }
 
     /// Whether its size and dates are known: a stat populated it (size is
@@ -654,9 +852,7 @@ impl Metadata {
     /// dates a file asks this; what needs its tags, its rating or what is
     /// beside it asks `is_filled`, which a stat alone does not make.
     pub fn is_hydrated(&self) -> bool {
-        self.fields.contains_key(keys::SIZE)
-            || self.fields.contains_key(keys::FILES)
-            || self.is_unread()
+        self.contains_key(keys::SIZE) || self.contains_key(keys::FILES) || self.is_unread()
     }
 
     /// Whether everything its row says is known: the metadata providers
@@ -666,7 +862,7 @@ impl Metadata {
     /// test of its tags) asks this: a search's hit, stat-ed by its walk,
     /// is hydrated and not yet filled, and is asked for like any other.
     pub fn is_filled(&self) -> bool {
-        self.filled || self.fields.contains_key(keys::FILES) || self.is_unread()
+        self.filled || self.contains_key(keys::FILES) || self.is_unread()
     }
 
     /// The metadata providers ran over it.
@@ -678,7 +874,7 @@ impl Metadata {
     /// hydrated, yet nothing is known of the file: what a test of its
     /// size, dates or tags asks stays unknown.
     pub fn is_unread(&self) -> bool {
-        self.fields.contains_key(keys::UNREAD)
+        self.contains_key(keys::UNREAD)
     }
 }
 

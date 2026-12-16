@@ -157,6 +157,19 @@ stays beyond the window's hold).
   for ten minutes. Bounded in all, not each (7): `Workspace::
   bound_searches_left`, after each pane's `keep_only`; tested by
   `the_searches_left_are_bound_across_panes_newest_kept`.
+- **A hit made lighter** (2026-12-16), counted by the allocator, headless,
+  the same 100 000 hits: 1,550 bytes a hit before, 1,226 after. An
+  entry's fields were a map of their own (its keys beside its fields, a
+  node with room for eleven), 752 bytes for a stat's nine; their keys are
+  now one shape every entry holding the same keys shares
+  (`entry::Shape`, interned and kept as the keys are), each entry its
+  values alone, 464 bytes. The query plugin kept each path twice (a map
+  by path beside the ordered index): the ordered index alone now, the
+  paths `by_id`'s, 36 bytes less. Every listing gains the first, a
+  folder's too. Left as they were: a field of 48 bytes (40 at best, its
+  provenance's type changed where plugins match it: 72 bytes), and the
+  listing's room to grow (mimalloc keeps a block shrunk by less than
+  half, and the room never written holds no page).
 - `frames-check`'s step: Back to the search kept draws it whole in one
   frame (two with slow workers), nothing between. Entering a folder
   from a search with nothing selected flashed the folder's preview

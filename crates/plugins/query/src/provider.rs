@@ -722,67 +722,63 @@ impl Ids {
     }
 }
 
-/// The results by path: found by its hash, the paths of a walk's results
-/// long and alike (a lookup in order compared them component by component,
+/// The results by path, in the order of their keys ([`ordered_key`]):
+/// those below a folder follow it, together, for what asks which are at or
+/// below a path (`under`: a plan's changes, a few paths each). A key is
+/// compared as bytes: the paths of a walk's results are long and alike,
+/// and a lookup in `Path`'s order compared them component by component,
 /// under the lock every walker waits on, the most of a search's time once
-/// it found tens of thousands), and kept in order apart, by a key of their
-/// bytes, for what asks which are at or below a path (`under`: a plan's
-/// changes, a few paths each).
+/// it found tens of thousands. Its paths are `Results::by_id`'s: kept once
+/// (ADR-166, Built: a map by path beside it weighed more than it saved).
 #[derive(Default)]
 struct ByPath {
-    at: skwir_core::hashing::Map<Arc<Path>, Ids>,
-    /// Each path's key in order ([`ordered_key`]): those below a folder
-    /// follow it, together.
-    ordered: BTreeMap<Box<[u8]>, Arc<Path>>,
+    ordered: BTreeMap<Box<[u8]>, Ids>,
 }
 
 impl ByPath {
     fn get(&self, path: &Path) -> Option<&Ids> {
-        self.at.get(path)
+        self.ordered.get(ordered_key(path).as_slice())
     }
 
     #[cfg(test)]
     fn contains_key(&self, path: &Path) -> bool {
-        self.at.contains_key(path)
+        self.get(path).is_some()
     }
 
     #[cfg(test)]
     fn len(&self) -> usize {
-        self.at.len()
-    }
-
-    /// Every path held, in no order.
-    fn keys(&self) -> impl Iterator<Item = &Arc<Path>> {
-        self.at.keys()
+        self.ordered.len()
     }
 
     fn clear(&mut self) {
-        self.at.clear();
         self.ordered.clear();
     }
 
     /// `id` a result at `path`.
-    fn add(&mut self, id: EntryId, path: &Arc<Path>) {
-        if let Some(ids) = self.at.get_mut(&**path) {
-            ids.push(id);
-            return;
+    fn add(&mut self, id: EntryId, path: &Path) {
+        match self.ordered.entry(ordered_key(path).into_boxed_slice()) {
+            std::collections::btree_map::Entry::Occupied(mut ids) => ids.get_mut().push(id),
+            std::collections::btree_map::Entry::Vacant(at) => {
+                at.insert(Ids::One(id));
+            }
         }
-        self.at.insert(Arc::clone(path), Ids::One(id));
-        self.ordered
-            .insert(ordered_key(path).into_boxed_slice(), Arc::clone(path));
     }
 
     /// `id` no longer a result at `path`.
     fn take(&mut self, id: EntryId, path: &Path) {
-        if self.at.get_mut(path).is_some_and(|ids| ids.remove(id)) {
-            self.at.remove(path);
-            self.ordered.remove(ordered_key(path).as_slice());
+        let key = ordered_key(path);
+        if self
+            .ordered
+            .get_mut(key.as_slice())
+            .is_some_and(|ids| ids.remove(id))
+        {
+            self.ordered.remove(key.as_slice());
         }
     }
 
     /// The results at `path` or below it, from the folder on: its key
     /// begins theirs, at a component's end.
-    fn under<'a>(&'a self, path: &Path) -> impl Iterator<Item = (EntryId, &'a Arc<Path>)> {
+    fn under(&self, path: &Path) -> impl Iterator<Item = EntryId> + '_ {
         let key = ordered_key(path);
         let from = key.clone();
         self.ordered
@@ -790,8 +786,7 @@ impl ByPath {
             .take_while(move |(at, _)| {
                 at.starts_with(&key) && at.get(key.len()).is_none_or(|next| *next == 0)
             })
-            .filter_map(|(_, at)| Some((self.at.get(&**at)?, at)))
-            .flat_map(|(ids, at)| ids.as_slice().iter().map(move |id| (*id, at)))
+            .flat_map(|(_, ids)| ids.as_slice().iter().copied())
     }
 }
 
@@ -961,9 +956,10 @@ impl Results {
     /// let go of as the run ends, after the lock (`Results::walked`).
     fn rank_up_to(&mut self, rank: usize) -> Vec<EntryId> {
         self.cut = Some(rank);
-        let past: Vec<Arc<Path>> = self
-            .by_path
-            .keys()
+        // Each path once, though several results be at one.
+        let past: skwir_core::hashing::Set<Arc<Path>> = self
+            .by_id
+            .values()
             .filter(|path| {
                 self.ranking
                     .get(&***path)
@@ -1309,8 +1305,8 @@ impl Results {
         // last file (`cut`): none of the room the ranking took is kept for
         // more.
         let kept = self
-            .by_path
-            .keys()
+            .by_id
+            .values()
             .map(|path| path.to_path_buf())
             .chain(taken_out)
             .chain(self.rereading.keys().cloned())
@@ -1370,9 +1366,12 @@ impl Results {
         }
     }
 
-    /// The results at `path` or below it (`ByPath::under`).
+    /// The results at `path` or below it (`ByPath::under`), with their
+    /// paths.
     fn under<'a>(&'a self, path: &'a Path) -> impl Iterator<Item = (EntryId, &'a Arc<Path>)> {
-        self.by_path.under(path)
+        self.by_path
+            .under(path)
+            .filter_map(|id| Some((id, self.by_id.get(&id)?)))
     }
 }
 
@@ -7191,7 +7190,7 @@ mod tests {
         let held: std::collections::BTreeSet<&Path> =
             results.ranking.keys().map(PathBuf::as_path).collect();
         let shown: std::collections::BTreeSet<&Path> =
-            results.by_path.keys().map(|path| &**path).collect();
+            results.by_id.values().map(|path| &**path).collect();
         assert_eq!(held, shown, "once complete, the ranks of what it shows");
         assert_eq!(held.len(), MEANING_LIMIT);
         drop(results);
@@ -7706,7 +7705,7 @@ mod tests {
         scored(&open, &root);
         let results = open.shared.results.lock();
         let kept: BTreeSet<PathBuf> = results.ranking.keys().cloned().collect();
-        let shown: BTreeSet<PathBuf> = results.by_path.keys().map(|p| p.to_path_buf()).collect();
+        let shown: BTreeSet<PathBuf> = results.by_id.values().map(|p| p.to_path_buf()).collect();
         assert_eq!(shown.len(), 48, "the moved two and the 46 beside");
         let expected: BTreeSet<PathBuf> = shown
             .iter()

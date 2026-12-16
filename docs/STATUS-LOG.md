@@ -32331,5 +32331,27 @@ meaning not searched again (ADR-166, Built).
   with nothing selected, flashed the folder's preview (one frame
   loading), in code this change does not touch (not tried on the build
   before): PLAN, What is left.
+- **A hit made lighter** (the user asked to look into it): counted by a
+  throwaway allocator probe, headless, 100 000 hits of `deep1m`, 1,550
+  bytes a hit: the listing 1,198 (the fields 752, a map of nine with
+  room for eleven), the query plugin and the pane 351. Now 1,226:
+  - the fields share their keys, one `entry::Shape` for every entry
+    holding the same keys, each entry its values alone (464 bytes; the
+    format said, Serialize and the schema, unchanged): −288;
+  - the query plugin's paths kept once, its ordered index alone
+    (`ByPath`), the paths `by_id`'s: −36.
+  Left: a field's 48 bytes (40 at best, a public type changed where
+  plugins match it), and shrinking the listing (mimalloc keeps a block
+  shrunk by less than half; the room never written holds no page).
+  Release benches alternated, before (these two undone) and after, load
+  2 to 7: `name_search_many_us` 406 to 430 ms before, 361 to 386 after;
+  `walk_parallel_us` (deep1m) 29 to 32 ms, 27 to 28; the rest of
+  flat100k, deep1m and images10k's stat, walk, stream, sort, folder and
+  search metrics alike within their noise; `flat100k.tags_fill_us` 3 %
+  slower (medians 300 and 310 ms of 550): adding a field to an entry
+  now finds its next shape and grows its values by one.
+- **Checked after it:** `just lint`; every default member's tests
+  (5,515, `search_kept` among them); `just frames-check` (78 steps, Back
+  to the search kept in one frame, two with slow workers).
 - **Not run:** `release-check` (Wine, the cross builds, `bench-check`'s
   budgets, `idle-pss`).

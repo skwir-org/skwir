@@ -1773,7 +1773,10 @@ the grid's measure of their names a fifth of what it took. Not as
 decided: the footer says nothing while a search is searched again, and
 a search by meaning is not searched again in place. A kept search weighs
 what it held while shown, 157 MiB for 100 000 hits; what all panes keep
-is bound to 200 000 hits, the search left last always kept.
+is bound to 200 000 hits, the search left last always kept. Then a hit
+made a fifth lighter, every entry of every listing with it: an entry's
+fields share their keys with the others' (1,550 bytes a hit counted
+before, 1,226 after).
 Measured and checked: STATUS-LOG, 2026-12-16.
 
 ## What is left
@@ -1791,9 +1794,9 @@ closes an item removes its line; work that leaves one adds it here.
   "loading" there and its inspection the next, instead of the two
   together (ADR-163). Entering it is a setup in `frames.py` until fixed,
   then a step of its own.
-- **A hit's weight**: about 1.5 KiB of PSS a search result (157 MiB for
-  100 000 hits, 14 MiB for 10 000), shown or kept for Back (ADR-166, 7
-  bounds what is kept to 200 000 hits in all). Being looked at.
+- **A hit's weight in the window**: made a fifth lighter on 2026-12-16
+  (ADR-166, Built), counted headless; the window's PSS for 100 000 hits
+  (157 MiB before) not measured again.
 - **What Windows still refuses below a folder shown.** Windows refuses
   to rename, move or remove a folder while anything below it is open,
   whatever the handle shares. Skwir's own steps now let go first of what
