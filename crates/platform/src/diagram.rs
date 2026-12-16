@@ -15,7 +15,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use skwir_core::{
     CancelToken,
-    inspection::{Block, DiagramColors, DiagramLook, Picture, Vector},
+    inspection::{Block, DiagramLook, Picture, Vector},
 };
 
 use crate::inspection::limits;
@@ -55,6 +55,9 @@ pub struct Drawn {
     pub svg: String,
     pub width: f32,
     pub height: f32,
+    /// Set where the diagram names its own theme, drawn in it alone:
+    /// whether that theme is dark.
+    pub dark: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -72,6 +75,7 @@ struct Answered {
     svg: Option<String>,
     width: Option<f32>,
     height: Option<f32>,
+    dark: Option<bool>,
     error: Option<String>,
 }
 
@@ -122,20 +126,39 @@ pub fn mermaid(
                 svg: Some(svg),
                 width: Some(width),
                 height: Some(height),
+                dark,
                 ..
-            } if width > 0. && height > 0. => Ok(Drawn { svg, width, height }),
+            } if width > 0. && height > 0. => Ok(Drawn {
+                svg,
+                width,
+                height,
+                dark,
+            }),
             Answered { error, .. } => Err(error.unwrap_or_default()),
         };
     }
     Ok(drawn)
 }
 
-/// What a diagram is drawn on: white under Mermaid's light theme, whose
-/// dark words a dark page would swallow, as GitHub shows it; the page
-/// itself under its dark theme and the window's colors, made for it.
-fn ground(look: &DiagramLook) -> Option<[u8; 3]> {
-    (look.own.is_none() && !look.dark).then_some([255, 255, 255])
+/// What a diagram is drawn on: white under a light theme of Mermaid's,
+/// whose dark words a dark page would swallow, as GitHub shows it; the
+/// page itself under its dark theme while the window is dark, and under
+/// the window's colors, made for it. A diagram naming its own theme
+/// (`dark`, as the helper read it) is drawn on that theme's ground.
+fn ground(look: &DiagramLook, dark: Option<bool>) -> Option<[u8; 3]> {
+    match dark {
+        Some(true) if look.dark => None,
+        Some(true) => Some(DARK_GROUND),
+        Some(false) => Some(LIGHT_GROUND),
+        None if look.own.is_none() && !look.dark => Some(LIGHT_GROUND),
+        None => None,
+    }
 }
+
+/// Mermaid's grounds: its light themes' white, its dark theme's
+/// `background`.
+const LIGHT_GROUND: [u8; 3] = [0xff, 0xff, 0xff];
+const DARK_GROUND: [u8; 3] = [0x33, 0x33, 0x33];
 
 /// Mermaid's configuration for `look`, as a site gives it: its classic
 /// light theme (the one GitHub draws), its dark one, or its `base` theme
@@ -144,91 +167,105 @@ fn config(look: &DiagramLook) -> serde_json::Value {
     let Some(colors) = &look.own else {
         return serde_json::json!({ "theme": if look.dark { "dark" } else { "default" } });
     };
-    let hex = |[r, g, b]: [u8; 3]| format!("#{r:02x}{g:02x}{b:02x}");
-    let DiagramColors {
-        ground,
-        surface,
-        fill,
-        line,
-        text,
-        muted,
-        accent,
-        note,
-    } = colors.clone();
-    let (ground, surface, fill, line, text, muted, accent, note) = (
-        hex(ground),
-        hex(surface),
-        hex(fill),
-        hex(line),
-        hex(text),
-        hex(muted),
-        hex(accent),
-        hex(note),
-    );
-    // Mermaid's names for each, as its `base` theme takes them.
-    let variables: serde_json::Map<String, serde_json::Value> = [
-        ("background", &ground),
-        ("primaryColor", &surface),
-        ("primaryTextColor", &text),
-        ("primaryBorderColor", &line),
-        ("secondaryColor", &fill),
-        ("secondaryTextColor", &text),
-        ("secondaryBorderColor", &line),
-        ("tertiaryColor", &fill),
-        ("tertiaryTextColor", &text),
-        ("tertiaryBorderColor", &line),
-        ("lineColor", &line),
-        ("textColor", &text),
-        ("mainBkg", &surface),
-        ("nodeBorder", &line),
-        ("nodeTextColor", &text),
-        ("clusterBkg", &fill),
-        ("clusterBorder", &line),
-        ("titleColor", &text),
-        ("edgeLabelBackground", &ground),
-        ("noteBkgColor", &note),
-        ("noteBorderColor", &line),
-        ("noteTextColor", &text),
-        ("actorBkg", &surface),
-        ("actorBorder", &line),
-        ("actorTextColor", &text),
-        ("actorLineColor", &muted),
-        ("labelBoxBkgColor", &surface),
-        ("labelBoxBorderColor", &line),
-        ("labelTextColor", &text),
-        ("loopTextColor", &text),
-        ("signalColor", &text),
-        ("signalTextColor", &text),
-        ("activationBkgColor", &fill),
-        ("activationBorderColor", &line),
-        ("sequenceNumberColor", &ground),
-        ("labelColor", &text),
-        ("attributeBackgroundColorOdd", &surface),
-        ("attributeBackgroundColorEven", &fill),
-        ("pie1", &accent),
-        ("pieTitleTextColor", &text),
-        ("pieSectionTextColor", &text),
-        ("pieLegendTextColor", &text),
-        ("pieStrokeColor", &line),
-        ("pieOuterStrokeColor", &line),
-        ("git0", &accent),
-        ("commitLabelColor", &text),
-        ("commitLabelBackground", &surface),
-        ("taskBkgColor", &surface),
-        ("taskBorderColor", &line),
-        ("taskTextColor", &text),
-        ("taskTextOutsideColor", &text),
-        ("activeTaskBkgColor", &accent),
-        ("activeTaskBorderColor", &line),
-        ("gridColor", &muted),
-        ("sectionBkgColor", &fill),
-        ("altSectionBkgColor", &ground),
-        ("todayLineColor", &accent),
-    ]
-    .into_iter()
-    .map(|(name, color)| (name.to_owned(), serde_json::Value::from(color.as_str())))
-    .chain([("darkMode".to_owned(), serde_json::Value::from(look.dark))])
-    .collect();
+    let mut variables = serde_json::Map::new();
+    let mut set = |name: String, color: [u8; 3]| {
+        let [r, g, b] = color;
+        variables.insert(name, format!("#{r:02x}{g:02x}{b:02x}").into());
+    };
+    let c = colors;
+    // Mermaid's names for each, as its `base` theme takes them. What
+    // `base` would derive from them, and what it holds fixed for a light
+    // page, is named too.
+    for (name, color) in [
+        ("background", c.ground),
+        ("primaryColor", c.surface),
+        ("primaryTextColor", c.text),
+        ("primaryBorderColor", c.line),
+        ("secondaryColor", c.fill),
+        ("secondaryTextColor", c.text),
+        ("secondaryBorderColor", c.line),
+        ("tertiaryColor", c.fill),
+        ("tertiaryTextColor", c.text),
+        ("tertiaryBorderColor", c.line),
+        ("lineColor", c.line),
+        ("arrowheadColor", c.line),
+        ("textColor", c.text),
+        ("mainBkg", c.surface),
+        ("nodeBorder", c.line),
+        ("nodeTextColor", c.text),
+        ("clusterBkg", c.fill),
+        ("clusterBorder", c.line),
+        ("titleColor", c.text),
+        ("edgeLabelBackground", c.ground),
+        ("noteBkgColor", c.note),
+        ("noteBorderColor", c.line),
+        ("noteTextColor", c.text),
+        ("actorBkg", c.surface),
+        ("actorBorder", c.line),
+        ("actorTextColor", c.text),
+        ("actorLineColor", c.muted),
+        ("labelBoxBkgColor", c.surface),
+        ("labelBoxBorderColor", c.line),
+        ("labelTextColor", c.text),
+        ("loopTextColor", c.text),
+        ("signalColor", c.line),
+        ("signalTextColor", c.text),
+        ("activationBkgColor", c.fill),
+        ("activationBorderColor", c.line),
+        ("sequenceNumberColor", c.ground),
+        ("labelColor", c.text),
+        ("attributeBackgroundColorOdd", c.surface),
+        ("attributeBackgroundColorEven", c.fill),
+        ("pieTitleTextColor", c.text),
+        ("pieSectionTextColor", c.text),
+        ("pieLegendTextColor", c.text),
+        ("pieStrokeColor", c.line),
+        ("pieOuterStrokeColor", c.line),
+        ("commitLabelColor", c.text),
+        ("commitLabelBackground", c.surface),
+        ("taskBkgColor", c.surface),
+        ("taskBorderColor", c.line),
+        ("taskTextColor", c.text),
+        ("taskTextOutsideColor", c.text),
+        ("taskTextLightColor", c.text),
+        ("taskTextDarkColor", c.text),
+        ("taskTextClickableColor", c.link),
+        ("activeTaskBkgColor", c.active),
+        ("activeTaskBorderColor", c.accent),
+        ("doneTaskBkgColor", c.fill),
+        ("doneTaskBorderColor", c.line),
+        ("critBkgColor", c.critical),
+        ("critBorderColor", c.critical_line),
+        ("excludeBkgColor", c.fill),
+        ("gridColor", c.muted),
+        ("sectionBkgColor", c.fill),
+        ("sectionBkgColor2", c.surface),
+        ("altSectionBkgColor", c.ground),
+        ("todayLineColor", c.accent),
+        ("vertLineColor", c.accent),
+        ("archEdgeColor", c.line),
+        ("archGroupBorderColor", c.line),
+    ] {
+        set(name.to_owned(), color);
+    }
+    // What tells parts apart by color is named one by one: `base` would
+    // turn `primaryColor`'s hue, which a gray has none of.
+    let palette = |k: usize| c.palette[k % c.palette.len()];
+    for k in 0..12 {
+        set(format!("pie{}", k + 1), palette(k));
+        set(format!("cScale{k}"), palette(k));
+        set(
+            format!("cScaleLabel{k}"),
+            c.on_palette[k % c.on_palette.len()],
+        );
+    }
+    for k in 0..8 {
+        set(format!("fillType{k}"), palette(k));
+        set(format!("venn{}", k + 1), palette(k));
+        set(format!("git{k}"), c.lanes[k]);
+        set(format!("gitBranchLabel{k}"), c.text);
+    }
+    variables.insert("darkMode".to_owned(), look.dark.into());
     serde_json::json!({ "theme": "base", "themeVariables": variables })
 }
 
@@ -405,10 +442,11 @@ fn drawn_by(
 }
 
 /// What tells one SVG from another, for a view to keep its raster by.
-fn id_of(svg: &[u8]) -> u64 {
+fn id_of(svg: &[u8], ground: Option<[u8; 3]>) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     svg.hash(&mut hasher);
+    ground.hash(&mut hasher);
     hasher.finish()
 }
 
@@ -433,7 +471,6 @@ pub fn draw(blocks: &mut [Block], look: &DiagramLook, cancel: &CancelToken) {
         return;
     }
     let sources: Vec<&str> = at.iter().map(|&k| blocks[k].text.as_str()).collect();
-    let ground = ground(look);
     let drawn = match mermaid(&sources, look, cancel) {
         Ok(drawn) => drawn,
         Err(error) => {
@@ -450,13 +487,14 @@ pub fn draw(blocks: &mut [Block], look: &DiagramLook, cancel: &CancelToken) {
             }
         };
         let block = &mut blocks[k];
+        let ground = ground(look, drawn.dark);
         let svg: Arc<[u8]> = Arc::from(drawn.svg.into_bytes());
         let written: Arc<str> = Arc::from(std::mem::take(&mut block.text));
         block.runs.clear();
         block.code = false;
         block.language = None;
         let vector = Vector {
-            id: id_of(&svg),
+            id: id_of(&svg, ground),
             svg,
             width: drawn.width,
             height: drawn.height,
@@ -464,5 +502,67 @@ pub fn draw(blocks: &mut [Block], look: &DiagramLook, cancel: &CancelToken) {
             written,
         };
         block.set_picture(Some(Picture::Vector(vector)), "");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use skwir_core::inspection::DiagramColors;
+
+    fn own(dark: bool) -> DiagramLook {
+        let gray = |v: u8| [v, v, v];
+        DiagramLook {
+            dark,
+            own: Some(DiagramColors {
+                ground: gray(30),
+                surface: gray(40),
+                fill: gray(36),
+                line: gray(150),
+                text: gray(230),
+                muted: gray(80),
+                accent: [0x4c, 0x8d, 0xff],
+                link: [0x80, 0xb0, 0xff],
+                note: [60, 55, 30],
+                active: [40, 55, 85],
+                critical: [80, 35, 35],
+                critical_line: [220, 60, 60],
+                palette: std::array::from_fn(|k| [20 * k as u8, 100, 200 - 20 * k as u8]),
+                on_palette: [gray(255); 8],
+                lanes: std::array::from_fn(|k| [200 - 20 * k as u8, 20 * k as u8, 120]),
+            }),
+        }
+    }
+
+    /// A light theme's ground is white, a dark one's the page while the
+    /// window is dark: the site's, or the one the diagram names.
+    #[test]
+    fn a_diagram_is_drawn_on_the_ground_of_its_theme() {
+        let mermaid = |dark| DiagramLook { dark, own: None };
+        assert_eq!(ground(&mermaid(false), None), Some(LIGHT_GROUND));
+        assert_eq!(ground(&mermaid(true), None), None);
+        assert_eq!(ground(&own(true), None), None);
+        // A theme of the author's, whatever the reader chose.
+        assert_eq!(ground(&mermaid(true), Some(false)), Some(LIGHT_GROUND));
+        assert_eq!(ground(&own(true), Some(false)), Some(LIGHT_GROUND));
+        assert_eq!(ground(&mermaid(false), Some(true)), Some(DARK_GROUND));
+        assert_eq!(ground(&mermaid(true), Some(true)), None);
+    }
+
+    /// Parts told apart by color are apart in the window's colors: `base`
+    /// would turn a gray's hue, which changes nothing.
+    #[test]
+    fn the_window_s_colors_tell_parts_apart() {
+        let config = config(&own(true));
+        let named = |name: &str| config["themeVariables"][name].as_str().unwrap().to_owned();
+        assert_eq!(config["theme"], "base");
+        assert_ne!(named("pie2"), named("pie3"));
+        assert_ne!(named("git0"), named("git1"));
+        assert_ne!(named("cScale1"), named("cScale2"));
+        assert_eq!(named("arrowheadColor"), named("lineColor"));
+        assert_eq!(config["themeVariables"]["darkMode"], true);
+        let mermaid = |dark| super::config(&DiagramLook { dark, own: None });
+        assert_eq!(mermaid(false)["theme"], "default");
+        assert_eq!(mermaid(true)["theme"], "dark");
     }
 }

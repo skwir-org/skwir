@@ -18,6 +18,9 @@
 //! {"diagrams": [{"width": 120.5, "height": 40.0, "svg": "<svg…"}, {"error": "…"}]}
 //! ```
 //!
+//! A diagram naming its own theme says whether it is dark (`"dark":
+//! true`), which what it is drawn on follows.
+//!
 //! Sizes are in CSS pixels. Each word is measured in the font it is drawn
 //! in, then drawn as its outlines: the boxes hold their words whatever
 //! fonts the machine drawing it has. `fallbacks` draw what the family
@@ -81,6 +84,11 @@ enum Drawn {
         width: f32,
         height: f32,
         svg: String,
+        /// Set where the diagram names its own theme, drawn in it alone:
+        /// whether that theme is dark, which the ground it is drawn on
+        /// follows rather than the site's.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        dark: Option<bool>,
     },
     Refused {
         error: String,
@@ -269,8 +277,16 @@ fn draw(
     // a site's theme variables over any theme, which would color the
     // author's choice with the reader's.
     let own_theme = merman_core::preprocess_diagram(source, &merman::DetectorRegistry::default())
-        .is_ok_and(|read| read.config.as_value().get("theme").is_some());
-    if own_theme {
+        .ok()
+        .and_then(|read| {
+            let asked = read.config.as_value();
+            let theme = asked.get("theme")?;
+            Some(
+                theme.as_str() == Some("dark")
+                    || asked.pointer("/themeVariables/darkMode") == Some(&true.into()),
+            )
+        });
+    if own_theme.is_some() {
         let mut site = site.clone();
         site.remove("theme");
         site.remove("themeVariables");
@@ -308,7 +324,17 @@ fn draw(
         Ok(_) => return Err("no Mermaid diagram found".into()),
         Err(error) => return Err(error.to_string()),
     };
-    outlined(&svg, fonts.context.as_ref())
+    outlined(&svg, fonts.context.as_ref()).map(|drawn| match drawn {
+        Drawn::Drawing {
+            width, height, svg, ..
+        } => Drawn::Drawing {
+            width,
+            height,
+            svg,
+            dark: own_theme,
+        },
+        refused @ Drawn::Refused { .. } => refused,
+    })
 }
 
 /// `svg` read as resvg reads it, its words drawn as their outlines in the
@@ -327,6 +353,7 @@ fn outlined(
             width: size.width(),
             height: size.height(),
             svg: svg.to_owned(),
+            dark: None,
         });
     };
     fonts.apply_to_usvg_options(&mut options);
@@ -336,5 +363,6 @@ fn outlined(
         width: size.width(),
         height: size.height(),
         svg: tree.to_string(&usvg::WriteOptions::default()),
+        dark: None,
     })
 }

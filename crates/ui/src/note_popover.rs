@@ -185,6 +185,7 @@ impl Shell {
                 let chapter = InspectRequest {
                     provider: view.provider,
                     target: Some(target.clone()),
+                    diagrams: view.diagrams,
                     ..InspectRequest::default()
                 };
                 let blocks = previews

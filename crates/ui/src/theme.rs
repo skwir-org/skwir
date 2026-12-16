@@ -1509,8 +1509,13 @@ impl Theme {
 
     /// How a document's diagrams are colored in this look: Mermaid's own
     /// theme for it, or (`own`) these tokens, a shape `code_bg` on `bg` as
-    /// a code block is, lines `text_muted`, a note the `highlight`.
+    /// a code block is, lines `text_muted`, a note a tint of `warning`,
+    /// what is under way or critical tints of `accent` and `error`, parts
+    /// told apart by color the tags', branches the lanes'.
     pub fn diagram_look(&self, own: bool) -> skwir_core::inspection::DiagramLook {
+        // A note's tint of `warning`, and a fill's of a mark, under `text`.
+        const NOTE: f32 = 0.22;
+        const TINT: f32 = 0.3;
         let bytes = |color: Hsla| {
             let [_, r, g, b] = crate::color::hex(color).to_be_bytes();
             [r, g, b]
@@ -1525,7 +1530,14 @@ impl Theme {
                 text: bytes(self.text),
                 muted: bytes(self.border),
                 accent: bytes(self.accent),
-                note: bytes(self.bg.blend(self.highlight)),
+                link: bytes(self.accent_text),
+                note: bytes(self.bg.blend(self.warning.opacity(NOTE))),
+                active: bytes(self.bg.blend(self.accent.opacity(TINT))),
+                critical: bytes(self.bg.blend(self.error.opacity(TINT))),
+                critical_line: bytes(self.error),
+                palette: self.tags.map(bytes),
+                on_palette: self.on_tags.map(bytes),
+                lanes: self.lanes.map(bytes),
             }),
         }
     }

@@ -563,8 +563,14 @@ A name that says nothing is not a binary file.
   (`diagram::config`). They go as a site's configuration, so what the
   diagram asks (`%%{init}%%`, front matter, `classDef`, `style`) comes
   first, and a diagram naming a theme is drawn in it alone: Mermaid would
-  keep a site's variables over it. The look is part of the preview's
-  `Version`: another look or choice reads the page again.
+  keep a site's variables over it. What a diagram is drawn on follows the
+  theme it is drawn in, never the window alone (`diagram::ground`: white
+  under a light one, the page or Mermaid's dark ground under a dark one).
+  The window's colors name what `base` would derive or hold fixed for a
+  light page: parts told apart by color are the tags' colors, branches
+  the lanes', a task under way or critical a tint of the accent or the
+  error. The look is part of the preview's `Version`: another look or
+  choice reads the page again.
 - **A formula is typeset by `skwir-math-worker`** (`skwir_platform::math`,
   ADR-129), never by a typesetter linked into Skwir, and a page's
   formulas go to it in one batch: each waits in the page as a drawing to

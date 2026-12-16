@@ -162,6 +162,18 @@ fn the_author_s_colors_come_before_the_site_s() {
     let own = format!("%%{{init: {{'theme': 'forest'}}}}%%\n{plain}");
     let drawn = fill(&own, site.clone());
     assert!(!drawn.contains("#123456"), "the author's theme: {drawn}");
+    assert_eq!(
+        draw_in(&[&own], "", &[], &[], &site)[0]["dark"],
+        false,
+        "says its theme is light"
+    );
+    let dark = format!("%%{{init: {{'theme': 'dark'}}}}%%\n{plain}");
+    assert_eq!(draw_in(&[&dark], "", &[], &[], &site)[0]["dark"], true);
+    assert!(
+        draw_in(&[plain], "", &[], &[], &site)[0]
+            .get("dark")
+            .is_none()
+    );
     let classed = format!("{plain}  classDef warm fill:#fedcba\n  class A warm\n");
     assert!(
         fill(&classed, site).contains("#fedcba"),

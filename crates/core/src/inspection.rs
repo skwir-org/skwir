@@ -61,8 +61,23 @@ pub struct DiagramColors {
     pub text: [u8; 3],
     pub muted: [u8; 3],
     pub accent: [u8; 3],
+    /// The accent written as text: a link.
+    pub link: [u8; 3],
     /// A note.
     pub note: [u8; 3],
+    /// What is under way (a task begun), a tint of the accent that the
+    /// text reads on.
+    pub active: [u8; 3],
+    /// What is critical, its fill and its edge: the error's tint and the
+    /// error.
+    pub critical: [u8; 3],
+    pub critical_line: [u8; 3],
+    /// What tells parts apart by color (a pie's slices, a mind map's
+    /// branches, sections): the tags' colors, and what is written on each.
+    pub palette: [[u8; 3]; 8],
+    pub on_palette: [[u8; 3]; 8],
+    /// A history's branches: the lanes of a history's graph.
+    pub lanes: [[u8; 3]; 8],
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum InspectionKind {
