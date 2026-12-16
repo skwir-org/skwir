@@ -162,18 +162,33 @@ fn the_author_s_colors_come_before_the_site_s() {
     let own = format!("%%{{init: {{'theme': 'forest'}}}}%%\n{plain}");
     let drawn = fill(&own, site.clone());
     assert!(!drawn.contains("#123456"), "the author's theme: {drawn}");
-    assert_eq!(
-        draw_in(&[&own], "", &[], &[], &site)[0]["dark"],
-        false,
-        "says its theme is light"
-    );
+    // Each says what it is drawn on: its own theme's ground where that
+    // theme is of the other kind than the window, else the page.
+    let on = |source: &str, page: Option<[u8; 3]>, dark: bool| {
+        let mut input = serde_json::json!({
+            "config": site,
+            "dark": dark,
+            "diagrams": [{ "source": source }],
+        });
+        if let Some(page) = page {
+            input["page"] = serde_json::json!(page);
+        }
+        let output = run(&serde_json::to_vec(&input).unwrap());
+        let answer: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        answer["diagrams"][0]["ground"].clone()
+    };
     let dark = format!("%%{{init: {{'theme': 'dark'}}}}%%\n{plain}");
-    assert_eq!(draw_in(&[&dark], "", &[], &[], &site)[0]["dark"], true);
-    assert!(
-        draw_in(&[plain], "", &[], &[], &site)[0]
-            .get("dark")
-            .is_none()
-    );
+    let (light_page, dark_page) = ([250, 250, 250], [38, 38, 38]);
+    let json = |color: [u8; 3]| serde_json::json!(color);
+    assert_eq!(on(&own, Some(dark_page), true), json([255, 255, 255]));
+    assert_eq!(on(&own, Some(light_page), false), json(light_page));
+    assert_eq!(on(&dark, Some(light_page), false), json([51, 51, 51]));
+    assert_eq!(on(&dark, Some(dark_page), true), json(dark_page));
+    assert_eq!(on(plain, Some(dark_page), true), json(dark_page));
+    // Without a page, a theme of its own on its ground, the others on
+    // nothing said.
+    assert_eq!(on(&own, None, false), json([255, 255, 255]));
+    assert!(on(plain, None, false).is_null());
     let classed = format!("{plain}  classDef warm fill:#fedcba\n  class A warm\n");
     assert!(
         fill(&classed, site).contains("#fedcba"),
@@ -190,4 +205,177 @@ fn what_it_cannot_read_is_refused_with_a_reason() {
     let long = "%% a comment\n".repeat(10_000);
     let drawn = draw(&[&long], "sans-serif", &[]);
     assert!(drawn[0]["error"].as_str().unwrap().contains("longer"));
+}
+
+/// A diagram of each kind a page is likely to hold, with words on shapes,
+/// on lines and on the page.
+const KINDS: [&str; 12] = [
+    "flowchart LR\n  A[Start] -->|label| B{Choice}\n  B -- yes --> C[One]\n  B -- no --> D((Two))\n  classDef pale fill:#f4f4f4,color:#dddddd\n  class D pale\n",
+    "sequenceDiagram\n  Ann->>Ben: Hello\n  loop Every minute\n    Ben->>Ben: Think\n  end\n  Note right of Ben: A note\n  Ben-->>Ann: Fine\n",
+    "classDiagram\n  Animal <|-- Duck : is\n  class Duck {\n    +String beak\n    +swim()\n  }\n",
+    "stateDiagram-v2\n  [*] --> Still\n  Still --> Moving : push\n  Moving --> [*]\n",
+    "gantt\n  dateFormat YYYY-MM-DD\n  section Work\n  Done task :done, a1, 2024-01-01, 2d\n  Active task :active, a2, after a1, 3d\n  Critical :crit, a3, after a2, 2d\n  Later :a4, after a3, 2d\n",
+    "pie title Pets\n  \"Dogs\" : 60\n  \"Cats\" : 30\n  \"Fish\" : 10\n",
+    "gitGraph\n  commit\n  branch develop\n  checkout develop\n  commit\n  checkout main\n  merge develop\n",
+    "journey\n  title A day\n  section Morning\n    Wake up: 3: Me\n    Coffee: 5: Me, Cat\n",
+    "C4Context\n  title A system\n  Person(user, \"User\", \"Someone\")\n  System(sys, \"System\", \"Does things\")\n  System_Ext(mail, \"Mail\", \"Sends mail\")\n  Rel(user, sys, \"Uses\")\n  Rel(sys, mail, \"Sends\", \"SMTP\")\n",
+    "erDiagram\n  CUSTOMER ||--o{ ORDER : places\n  ORDER ||--|{ LINE : contains\n",
+    "mindmap\n  root((Root))\n    One\n      Leaf\n    Two\n",
+    "timeline\n  title History\n  2020 : First\n  2021 : Second : Third\n",
+];
+
+/// What every word of a diagram is drawn in, read against the pixels
+/// behind it once its words are taken out: at least 4.5:1, whatever the
+/// theme, the page, or the author's colors (one flowchart's node asks for
+/// pale words on a pale fill).
+#[test]
+fn every_word_reads_on_the_page_whatever_colors_it() {
+    let Some((family, file)) = a_font() else {
+        eprintln!("no font found: what words are drawn on is not read");
+        return;
+    };
+    let looks = [
+        (
+            "light",
+            serde_json::json!({ "theme": "default" }),
+            [250, 250, 250],
+            false,
+        ),
+        (
+            "dark",
+            serde_json::json!({ "theme": "dark" }),
+            [38, 38, 38],
+            true,
+        ),
+        (
+            "faint",
+            // A site's colors that read poorly: words and lines near the
+            // page they are drawn on.
+            serde_json::json!({ "theme": "base", "themeVariables": {
+                "darkMode": true, "background": "#262626", "primaryColor": "#303030",
+                "primaryTextColor": "#4a4a4a", "textColor": "#454545",
+                "lineColor": "#363636", "secondaryColor": "#2b2b2b", "tertiaryColor": "#2e2e2e",
+            }}),
+            [38, 38, 38],
+            true,
+        ),
+    ];
+    let mut faint = Vec::new();
+    let mut words = 0;
+    for (look, config, page, dark) in looks {
+        let input = serde_json::json!({
+            "family": family, "fonts": [file], "config": config,
+            "page": page, "dark": dark,
+            "diagrams": KINDS.iter().map(|source| serde_json::json!({ "source": source })).collect::<Vec<_>>(),
+        });
+        let output = run(&serde_json::to_vec(&input).unwrap());
+        let answer: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        for (kind, drawn) in KINDS.iter().zip(answer["diagrams"].as_array().unwrap()) {
+            let kind = kind.split_whitespace().next().unwrap();
+            let svg = drawn["svg"]
+                .as_str()
+                .unwrap_or_else(|| panic!("{look} {kind}: {drawn}"));
+            for (id, ratio) in read_against_what_is_behind(svg, page) {
+                words += 1;
+                if ratio < 4.45 {
+                    faint.push(format!("{look} {kind} {id}: {ratio:.2}"));
+                }
+            }
+        }
+    }
+    assert!(words > 100, "only {words} words read");
+    assert!(faint.is_empty(), "{faint:#?}");
+}
+
+/// Each word of `svg` (a group of outlines a text became, named by the
+/// helper), and its color's contrast against the pixels behind it on
+/// `page`.
+fn read_against_what_is_behind(svg: &str, page: [u8; 3]) -> Vec<(String, f64)> {
+    let document = resvg::usvg::roxmltree::Document::parse(svg).unwrap();
+    let words: Vec<_> = document
+        .descendants()
+        .filter(|node| {
+            node.has_tag_name("g")
+                && node
+                    .attribute("id")
+                    .is_some_and(|id| id.starts_with("skwir-legible-"))
+        })
+        .collect();
+    // The diagram without its words: what they are drawn on.
+    let mut under = svg.to_owned();
+    for word in words.iter().rev() {
+        under.replace_range(word.range(), "");
+    }
+    let options = resvg::usvg::Options::default();
+    let tree = resvg::usvg::Tree::from_str(svg, &options).unwrap();
+    let behind = resvg::usvg::Tree::from_str(&under, &options).unwrap();
+    let size = tree.size().to_int_size();
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(size.width(), size.height()).unwrap();
+    pixmap.fill(resvg::tiny_skia::Color::from_rgba8(
+        page[0], page[1], page[2], 255,
+    ));
+    resvg::render(
+        &behind,
+        resvg::tiny_skia::Transform::default(),
+        &mut pixmap.as_mut(),
+    );
+    words
+        .iter()
+        .filter_map(|word| {
+            let id = word.attribute("id")?;
+            let color = word
+                .descendants()
+                .find_map(|part| painted(part.attribute("style"), part.attribute("fill")))?;
+            let bounds = tree.node_by_id(id)?.abs_bounding_box();
+            let mut lightness: Vec<f64> = Vec::new();
+            for y in
+                (bounds.top().max(0.) as u32)..(bounds.bottom().min(size.height() as f32) as u32)
+            {
+                for x in
+                    (bounds.left().max(0.) as u32)..(bounds.right().min(size.width() as f32) as u32)
+                {
+                    let pixel = pixmap.pixel(x, y)?;
+                    lightness.push(luminance([pixel.red(), pixel.green(), pixel.blue()]));
+                }
+            }
+            if lightness.is_empty() {
+                return None;
+            }
+            lightness.sort_by(f64::total_cmp);
+            let under = lightness[lightness.len() / 2];
+            let over = luminance(color);
+            Some((
+                id.to_owned(),
+                (over.max(under) + 0.05) / (over.min(under) + 0.05),
+            ))
+        })
+        .collect()
+}
+
+/// The fill a part's `style`, else its `fill`, names.
+fn painted(style: Option<&str>, fill: Option<&str>) -> Option<[u8; 3]> {
+    let named = style
+        .and_then(|style| {
+            style
+                .split(';')
+                .rev()
+                .find_map(|said| said.trim().strip_prefix("fill:"))
+        })
+        .or(fill)?
+        .trim()
+        .strip_prefix('#')?;
+    let value = u32::from_str_radix(named, 16).ok()?.to_be_bytes();
+    Some([value[1], value[2], value[3]])
+}
+
+fn luminance(color: [u8; 3]) -> f64 {
+    let linear = |c: u8| {
+        let c = f64::from(c) / 255.;
+        if c <= 0.040_45 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * linear(color[0]) + 0.7152 * linear(color[1]) + 0.0722 * linear(color[2])
 }

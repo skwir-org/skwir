@@ -1167,9 +1167,10 @@ impl Theme {
                 ..Desktop::default()
             },
             code: crate::code_preview::CodeTheme::own(base.dark),
+            // Made again once the look's colors are known (`diagram_look`).
             diagrams: skwir_core::inspection::DiagramLook {
                 dark: base.dark,
-                own: None,
+                ..Default::default()
             },
             font: crate::fonts::Families::default().ui,
             reading_font: crate::fonts::Families::default().reading,
@@ -1522,6 +1523,7 @@ impl Theme {
         };
         skwir_core::inspection::DiagramLook {
             dark: self.is_dark,
+            page: bytes(self.bg),
             own: own.then(|| skwir_core::inspection::DiagramColors {
                 ground: bytes(self.bg),
                 surface: bytes(self.code_bg),

@@ -1400,9 +1400,13 @@ mod tests {
             Some("text/markdown"),
         );
         let held = request.held().unwrap();
-        let alone = |dark: bool| {
+        let alone = |dark: bool, page: [u8; 3]| {
             let view = skwir_core::inspection::InspectRequest {
-                diagrams: DiagramLook { dark, own: None },
+                diagrams: DiagramLook {
+                    dark,
+                    page,
+                    ..Default::default()
+                },
                 ..Default::default()
             };
             crate::members::extract(
@@ -1416,19 +1420,23 @@ mod tests {
             .unwrap()
             .unwrap()
         };
-        let member = alone(false);
+        // Alone, on the page it was shown on, light or dark: the viewer
+        // shows it as the page did.
+        let member = alone(false, [250, 250, 250]);
         assert_eq!(member.name, "Diagram 3.svg");
         let svg = std::fs::read_to_string(&member.path).unwrap();
         assert!(svg.starts_with("<svg"), "{}", &svg[..svg.len().min(80)]);
         let root = svg.find('>').unwrap() + 1;
         assert!(
-            svg[root..].starts_with("<rect x=") && svg[root..].contains(r##"fill="#ffffff"/>"##),
-            "on Mermaid's white, where its view box is"
+            svg[root..].starts_with("<rect x=") && svg[root..].contains(r##"fill="#fafafa"/>"##),
+            "on the light page, where its view box is"
         );
-        // In a dark window the page is the ground, as the viewer's is.
-        let svg = std::fs::read_to_string(alone(true).path).unwrap();
+        let svg = std::fs::read_to_string(alone(true, [38, 38, 38]).path).unwrap();
         let root = svg.find('>').unwrap() + 1;
-        assert!(!svg[root..].starts_with("<rect"), "no ground of its own");
+        assert!(
+            svg[root..].starts_with("<rect x=") && svg[root..].contains(r##"fill="#262626"/>"##),
+            "on the dark page"
+        );
         let drawn = skwir_platform::inspection::image(svg.as_bytes()).unwrap();
         assert!(drawn.height > drawn.width, "the third, top to bottom");
     }

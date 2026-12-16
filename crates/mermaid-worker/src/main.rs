@@ -18,8 +18,12 @@
 //! {"diagrams": [{"width": 120.5, "height": 40.0, "svg": "<svg…"}, {"error": "…"}]}
 //! ```
 //!
-//! A diagram naming its own theme says whether it is dark (`"dark":
-//! true`), which what it is drawn on follows.
+//! `page` is the color the diagrams are shown on, and `dark` whether the
+//! window is: each is drawn on the page, or on the ground of a theme it
+//! names where that theme is of the other kind (a light one in a dark
+//! window), which it says (`"ground": [255, 255, 255]`). What reads too
+//! faintly there, a word, a line, an arrow, is made to read
+//! (`legible`).
 //!
 //! Sizes are in CSS pixels. Each word is measured in the font it is drawn
 //! in, then drawn as its outlines: the boxes hold their words whatever
@@ -37,6 +41,8 @@ use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
+
+mod legible;
 
 /// A batch read at most: a page's diagrams.
 const INPUT: u64 = 4 * 1024 * 1024;
@@ -69,6 +75,13 @@ struct Batch {
     /// Mermaid's configuration, as a site gives it.
     #[serde(default)]
     config: serde_json::Map<String, serde_json::Value>,
+    /// The color the diagrams are shown on; without it, they are left as
+    /// their theme draws them.
+    #[serde(default)]
+    page: Option<[u8; 3]>,
+    /// Whether the window is dark.
+    #[serde(default)]
+    dark: bool,
     diagrams: Vec<Diagram>,
 }
 
@@ -84,11 +97,9 @@ enum Drawn {
         width: f32,
         height: f32,
         svg: String,
-        /// Set where the diagram names its own theme, drawn in it alone:
-        /// whether that theme is dark, which the ground it is drawn on
-        /// follows rather than the site's.
+        /// What it is drawn on: the page, or its own theme's ground.
         #[serde(skip_serializing_if = "Option::is_none")]
-        dark: Option<bool>,
+        ground: Option<[u8; 3]>,
     },
     Refused {
         error: String,
@@ -150,7 +161,7 @@ fn run() -> Result<(), String> {
             // What a panic leaves of the fonts is a cache of measures, and
             // the next diagram measures again what it lacks.
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                draw(&diagram.source, n, &batch.config, &fonts, left)
+                draw(&diagram.source, n, &batch, &fonts, left)
             }))
             .unwrap_or_else(|_| Err("the diagram could not be drawn".to_owned()))
         };
@@ -260,10 +271,11 @@ fn merge(config: &mut serde_json::Value, with: &serde_json::Map<String, serde_js
 fn draw(
     source: &str,
     n: usize,
-    site: &serde_json::Map<String, serde_json::Value>,
+    batch: &Batch,
     fonts: &Fonts,
     left: Duration,
 ) -> Result<Drawn, String> {
+    let site = &batch.config;
     if source.len() > SOURCE {
         return Err(format!("the diagram is longer than {SOURCE} bytes"));
     }
@@ -327,45 +339,78 @@ fn draw(
         Ok(_) => return Err("no Mermaid diagram found".into()),
         Err(error) => return Err(error.to_string()),
     };
-    outlined(&svg, fonts.context.as_ref()).map(|drawn| match drawn {
+    let ground = ground(own_theme, batch);
+    let options = options(fonts.context.as_ref());
+    outlined(&svg, &options, fonts.context.is_some(), ground).map(|drawn| match drawn {
         Drawn::Drawing {
             width, height, svg, ..
         } => Drawn::Drawing {
             width,
             height,
             svg,
-            dark: own_theme,
+            ground,
         },
         refused @ Drawn::Refused { .. } => refused,
     })
 }
 
-/// `svg` read as resvg reads it, its words drawn as their outlines in the
-/// fonts they were measured in, and its size.
-fn outlined(
-    svg: &str,
-    fonts: Option<&merman::svg::export::NativeFontContext>,
-) -> Result<Drawn, String> {
+/// Mermaid's grounds for a theme a diagram names: its light themes'
+/// white, its dark theme's `background`.
+const LIGHT_GROUND: [u8; 3] = [0xff, 0xff, 0xff];
+const DARK_GROUND: [u8; 3] = [0x33, 0x33, 0x33];
+
+/// What a diagram is drawn on: the page, unless it names a theme of the
+/// other kind than the window (`own_theme`, whether it is dark), whose
+/// colors were chosen for a ground of their own: it is drawn on that, as
+/// a card on the page.
+fn ground(own_theme: Option<bool>, batch: &Batch) -> Option<[u8; 3]> {
+    match own_theme {
+        Some(dark) if dark != batch.dark || batch.page.is_none() => {
+            Some(if dark { DARK_GROUND } else { LIGHT_GROUND })
+        }
+        _ => batch.page,
+    }
+}
+
+/// How resvg reads a diagram: nothing fetched, its words in `fonts`.
+fn options(fonts: Option<&merman::svg::export::NativeFontContext>) -> usvg::Options<'static> {
     let mut options = usvg::Options::default();
     options.image_href_resolver.resolve_string = Box::new(|_, _| None);
     options.image_href_resolver.resolve_data = Box::new(|_, _, _| None);
-    let Some(fonts) = fonts else {
-        let tree = usvg::Tree::from_str(svg, &options).map_err(|error| error.to_string())?;
-        let size = tree.size();
-        return Ok(Drawn::Drawing {
-            width: size.width(),
-            height: size.height(),
-            svg: svg.to_owned(),
-            dark: None,
-        });
-    };
-    fonts.apply_to_usvg_options(&mut options);
-    let tree = usvg::Tree::from_str(svg, &options).map_err(|error| error.to_string())?;
+    if let Some(fonts) = fonts {
+        fonts.apply_to_usvg_options(&mut options);
+    }
+    options
+}
+
+/// `svg` read as resvg reads it (`options`), its words drawn as their
+/// outlines in the fonts they were measured in where it has `fonts`, and
+/// its size; what reads too faintly on `ground` made to read where it is
+/// known (`legible`), which only words laid out in their fonts let it
+/// tell.
+fn outlined(
+    svg: &str,
+    options: &usvg::Options,
+    fonts: bool,
+    ground: Option<[u8; 3]>,
+) -> Result<Drawn, String> {
+    let marked = ground.filter(|_| fonts).and_then(|_| legible::mark(svg));
+    let read = marked.as_ref().map_or(svg, |marked| marked.svg.as_str());
+    let tree = usvg::Tree::from_str(read, options).map_err(|error| error.to_string())?;
     let size = tree.size();
+    let svg = if fonts {
+        let written = tree.to_string(&usvg::WriteOptions::default());
+        match (ground, &marked) {
+            (Some(ground), Some(marked)) => legible::legible(&tree, marked, ground, &written),
+            _ => written,
+        }
+    } else {
+        svg.to_owned()
+    };
     Ok(Drawn::Drawing {
         width: size.width(),
         height: size.height(),
-        svg: tree.to_string(&usvg::WriteOptions::default()),
-        dark: None,
+        svg,
+        ground: None,
     })
 }

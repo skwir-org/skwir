@@ -9857,6 +9857,7 @@ version = "0.9.4"
 dependencies = [
  "merman",
  "merman-core",
+ "resvg 0.46.0",
  "serde",
  "serde_json",
  "tempfile",

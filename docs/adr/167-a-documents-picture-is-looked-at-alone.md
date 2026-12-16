@@ -39,9 +39,8 @@ Mermaid files, what a screen reader hears).
    found it (`rich_preview::local_file`: never above the document's
    folder); a notebook's is written out as the notebook holds it; a
    diagram is drawn again alone (`diagram::standalone`), as an SVG in
-   the colors the view asks, on the ground the page showed it on where
-   that is not the page (a dark window's page is the viewer's ground
-   too). It is drawn sharp at every zoom, as any SVG.
+   the colors the view asks, on the ground the page showed it on
+   (ADR-168). It is drawn sharp at every zoom, as any SVG.
 4. **Diagrams are named by their place** among the page's diagrams
    (`diagram::target`, from 0; "Diagram 3" from 1), a picture by its
    key: what a page read again finds whatever the page's bounds
@@ -66,8 +65,8 @@ Mermaid files, what a screen reader hears).
    they open the chosen commit's menu under its row. Shift with a label
    means what it means on every link (in a tab), never the menu: one
    meaning a key (the user's choice, 2026-12-16). A diagram copied or
-   saved where its theme gives it no ground is put on the paper it was
-   shown on: it leaves the window for a page of any color.
+   saved is on the ground it was shown on (ADR-168): it leaves the
+   window for a page of any color.
 9. **A file holding one diagram** (`.mmd`, `.mermaid`: the type database
    has no type for them, so the name is what it goes by) is previewed as
    a page of it alone, with all a page's diagram has, and given a

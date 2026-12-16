@@ -11966,7 +11966,7 @@ mod tests {
                 &Version {
                     diagrams: skwir_core::inspection::DiagramLook {
                         dark: true,
-                        own: None,
+                        ..Default::default()
                     },
                     ..at(5)
                 },

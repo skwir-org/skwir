@@ -32493,3 +32493,46 @@ work were reviewed by another session, and its findings fixed in the
 following commit. Not run: `just test` whole, `release-check`,
 `a11y-check`, `gpui-check`; Wayland's clipboard offer and the Mac's
 and Windows' builds are compiled only.
+
+## 2026-12-17: a diagram drawn on its page and made to read there (ADR-168)
+
+Asked after the user's screenshots: a white box under a light window's
+diagrams, a dark window's diagram opened alone on the viewer's light
+backdrop, and words a theme leaves faint (C4's relations, a pie's
+percentages on mid-tone slices, a Gantt's done task).
+
+- **On the page**: the helper is told the page's color and whether the
+  window is dark, and chooses what each diagram is drawn on, the page,
+  or a theme it names of the other kind on that theme's ground; it says
+  so, and a diagram opened alone, copied or saved keeps it. The default
+  look (a `.mmd` thumbnail) is Mermaid's light theme on white.
+- **Made to read** (`crates/mermaid-worker/src/legible.rs`): each word,
+  line, arrow and outline read against what is painted behind it, its
+  lightness moved toward black or white until 4.5:1 (words) or 3:1
+  (lines), aimed 5 % above for drop shadows; set in the SVG resvg writes
+  out, as Mermaid marks a Gantt's colors `!important`.
+- **Review of the Menu key's commit**: `just a11y-check` and
+  `build-release` build the Mermaid helper, and a release build without
+  it fails the check; Menu over the links' labels shows the menus'; a
+  wrong label among them says "Nothing has that label"; Menu in a
+  history with no commit chosen says to choose one.
+
+Measured on the user's sample (ten diagrams of Mermaid's README) through
+the helper and resvg, before and after: in the dark theme C4's relation
+words went from #444444 on #262626 (1.5:1) to readable, its lines and
+boundaries visible, the pie given an edge; in the light theme a yellow
+branch drawn olive, nothing else moved. A test draws twelve kinds in
+Mermaid's light and dark themes and in a site's deliberately faint
+colors and reads every word against the pixels resvg draws behind it
+with the words taken out: all at 4.5:1 or more (four sequence actors
+were at 4.39 under their drop shadow before the 5 % aim).
+
+Checked on Linux: `just lint-changed`; `just test-changed` (5,535
+tests, all passing but
+`skwir::meaning_index::about_without_a_model_says_its_folder_is_not_read`,
+which failed once under the run's load and passed alone three times);
+`just words` (100 %). In a window on Xvfb (X11, the debug build): light
+mode, a diagram on the page with no box, and opened alone on the page's
+color; dark mode, the sequence diagram opened alone on the dark page.
+Not run: `just test` whole, `release-check`, `a11y-check` on the release
+build.

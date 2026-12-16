@@ -1795,6 +1795,11 @@ closes an item removes its line; work that leaves one adds it here.
 - **Copy Picture on Wayland is compiled only** (gpui's 0109): X11's was
   read back; macOS and Windows copy an image through gpui as it is, and
   their diagrams wait for the helper to be carried there.
+- **A diagram's legibility pass needs its words laid out** (ADR-168):
+  where no font is found the helper draws them as Mermaid guesses, and
+  nothing is made to read. Gradients and patterns are read as nothing
+  behind a word; a drop shadow is allowed for only by aiming 5 % above
+  the floor.
 
 **Found by 0.9.4's rehearsals** (2026-12-15; STATUS-LOG, that night):
 

@@ -573,15 +573,19 @@ A name that says nothing is not a binary file.
   included, stays code.
 - **A diagram's colors are the reader's choice, after its author's**
   (`reading.diagram_colors`, `InspectRequest::diagrams`): Mermaid's
-  classic light theme on white, as GitHub shows it, or its dark one on
-  the page while the window is dark; or the window's tokens through
+  classic light theme or its dark one, as the window is; or the
+  window's tokens through
   Mermaid's `base` theme (`Theme::diagram_look`), mapped in one place
   (`diagram::config`). They go as a site's configuration, so what the
   diagram asks (`%%{init}%%`, front matter, `classDef`, `style`) comes
   first, and a diagram naming a theme is drawn in it alone: Mermaid would
-  keep a site's variables over it. What a diagram is drawn on follows the
-  theme it is drawn in, never the window alone (`diagram::ground`: white
-  under a light one, the page or Mermaid's dark ground under a dark one).
+  keep a site's variables over it. A diagram is drawn on the page
+  (`DiagramLook::page`), unless it names a theme of the other kind than
+  the window, drawn on that theme's ground; the helper chooses and says
+  so (`Drawn::ground`, ADR-168). What reads too faintly there is made to
+  read by the helper (`legible`: words at 4.5:1, lines at 3:1, lightness
+  moved, hue kept), in the SVG resvg writes out, where no `!important`
+  outranks it: never by mending a theme's variables kind by kind.
   The window's colors name what `base` would derive or hold fixed for a
   light page: parts told apart by color are the tags' colors, branches
   the lanes', a task under way or critical a tint of the accent or the

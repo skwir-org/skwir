@@ -6,8 +6,9 @@
 //! Each comes back as SVG made for resvg, kept as such in its block
 //! (`inspection::Picture::Vector`) and drawn at the scale it is shown at.
 //! Colored as the reader chose (`inspection::DiagramLook`): Mermaid's
-//! theme for the window's look, the light one on white as GitHub shows
-//! it, or the window's own colors; what the author asks comes first.
+//! theme for the window's look, or the window's own colors; what the
+//! author asks comes first. Each is drawn on the page, and the helper
+//! makes its words and lines read there (`DiagramLook::page`).
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -55,9 +56,10 @@ pub struct Drawn {
     pub svg: String,
     pub width: f32,
     pub height: f32,
-    /// Set where the diagram names its own theme, drawn in it alone:
-    /// whether that theme is dark.
-    pub dark: Option<bool>,
+    /// What it is drawn on, as the helper chose: the page, or the ground
+    /// of a theme the diagram names, where that theme is of the other
+    /// kind (a light one in a dark window).
+    pub ground: [u8; 3],
 }
 
 #[derive(Serialize)]
@@ -75,7 +77,7 @@ struct Answered {
     svg: Option<String>,
     width: Option<f32>,
     height: Option<f32>,
-    dark: Option<bool>,
+    ground: Option<[u8; 3]>,
     error: Option<String>,
 }
 
@@ -112,7 +114,7 @@ pub fn mermaid(
         }
     })?;
     let batch: Vec<&str> = asked.iter().map(|&k| sources[k]).collect();
-    let answer = drawn_by(&worker, &fonts, &config, &batch, cancel)
+    let answer = drawn_by(&worker, &fonts, &config, look, &batch, cancel)
         .map_err(|error| crate::process::explain(&worker, cancel, error))?;
     anyhow::ensure!(
         answer.diagrams.len() == asked.len(),
@@ -126,39 +128,19 @@ pub fn mermaid(
                 svg: Some(svg),
                 width: Some(width),
                 height: Some(height),
-                dark,
+                ground,
                 ..
             } if width > 0. && height > 0. => Ok(Drawn {
                 svg,
                 width,
                 height,
-                dark,
+                ground: ground.unwrap_or(look.page),
             }),
             Answered { error, .. } => Err(error.unwrap_or_default()),
         };
     }
     Ok(drawn)
 }
-
-/// What a diagram is drawn on: white under a light theme of Mermaid's,
-/// whose dark words a dark page would swallow, as GitHub shows it; the
-/// page itself under its dark theme while the window is dark, and under
-/// the window's colors, made for it. A diagram naming its own theme
-/// (`dark`, as the helper read it) is drawn on that theme's ground.
-fn ground(look: &DiagramLook, dark: Option<bool>) -> Option<[u8; 3]> {
-    match dark {
-        Some(true) if look.dark => None,
-        Some(true) => Some(DARK_GROUND),
-        Some(false) => Some(LIGHT_GROUND),
-        None if look.own.is_none() && !look.dark => Some(LIGHT_GROUND),
-        None => None,
-    }
-}
-
-/// Mermaid's grounds: its light themes' white, its dark theme's
-/// `background`.
-const LIGHT_GROUND: [u8; 3] = [0xff, 0xff, 0xff];
-const DARK_GROUND: [u8; 3] = [0x33, 0x33, 0x33];
 
 /// Mermaid's configuration for `look`, as a site gives it: its classic
 /// light theme (the one GitHub draws), its dark one, or its `base` theme
@@ -296,7 +278,7 @@ pub fn standalone(
         .pop()
         .unwrap_or_else(|| Err(String::new()))
         .map_err(|error| anyhow::Error::from(failed(&error)))?;
-    Ok(grounded(drawn.svg, ground(look, drawn.dark)).into_bytes())
+    Ok(grounded(drawn.svg, Some(drawn.ground)).into_bytes())
 }
 
 /// `svg` painted on `ground` first, where it has one: a file of its own
@@ -522,6 +504,7 @@ fn drawn_by(
     worker: &Path,
     fonts: &Faces,
     config: &serde_json::Value,
+    look: &DiagramLook,
     sources: &[&str],
     cancel: &CancelToken,
 ) -> anyhow::Result<Answer> {
@@ -530,11 +513,15 @@ fn drawn_by(
         #[serde(flatten)]
         fonts: &'a Faces,
         config: &'a serde_json::Value,
+        page: [u8; 3],
+        dark: bool,
         diagrams: Vec<Asked<'a>>,
     }
     let input = serde_json::to_vec(&Input {
         fonts,
         config,
+        page: look.page,
+        dark: look.dark,
         diagrams: sources.iter().map(|source| Asked { source }).collect(),
     })?;
     // Isolated as the other helpers reading what a file holds are: the
@@ -691,7 +678,7 @@ pub fn draw(blocks: &mut [Block], look: &DiagramLook, cancel: &CancelToken) {
             }
         };
         let block = &mut blocks[k];
-        let ground = ground(look, drawn.dark);
+        let ground = Some(drawn.ground);
         let svg: Arc<[u8]> = Arc::from(drawn.svg.into_bytes());
         let written: Arc<str> = Arc::from(std::mem::take(&mut block.text));
         block.runs.clear();
@@ -750,6 +737,7 @@ mod tests {
         let gray = |v: u8| [v, v, v];
         DiagramLook {
             dark,
+            page: gray(30),
             own: Some(DiagramColors {
                 ground: gray(30),
                 surface: gray(40),
@@ -799,21 +787,6 @@ mod tests {
         assert_eq!(grounded(svg.to_owned(), None), svg);
     }
 
-    /// A light theme's ground is white, a dark one's the page while the
-    /// window is dark: the site's, or the one the diagram names.
-    #[test]
-    fn a_diagram_is_drawn_on_the_ground_of_its_theme() {
-        let mermaid = |dark| DiagramLook { dark, own: None };
-        assert_eq!(ground(&mermaid(false), None), Some(LIGHT_GROUND));
-        assert_eq!(ground(&mermaid(true), None), None);
-        assert_eq!(ground(&own(true), None), None);
-        // A theme of the author's, whatever the reader chose.
-        assert_eq!(ground(&mermaid(true), Some(false)), Some(LIGHT_GROUND));
-        assert_eq!(ground(&own(true), Some(false)), Some(LIGHT_GROUND));
-        assert_eq!(ground(&mermaid(false), Some(true)), Some(DARK_GROUND));
-        assert_eq!(ground(&mermaid(true), Some(true)), None);
-    }
-
     /// Parts told apart by color are apart in the window's colors: `base`
     /// would turn a gray's hue, which changes nothing.
     #[test]
@@ -828,7 +801,12 @@ mod tests {
         // A branch's name in the ink of the color it is drawn on.
         assert_eq!(named("gitBranchLabel2"), "#ffffff");
         assert_eq!(config["themeVariables"]["darkMode"], true);
-        let mermaid = |dark| super::config(&DiagramLook { dark, own: None });
+        let mermaid = |dark| {
+            super::config(&DiagramLook {
+                dark,
+                ..DiagramLook::default()
+            })
+        };
         assert_eq!(mermaid(false)["theme"], "default");
         assert_eq!(mermaid(true)["theme"], "dark");
     }

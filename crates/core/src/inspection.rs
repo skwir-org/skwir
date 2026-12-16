@@ -38,12 +38,32 @@ pub struct InspectRequest {
 /// How a document's diagrams are colored: Mermaid's own themes, light or
 /// dark as the window is, or the window's own colors. What the diagram's
 /// author asks (`%%{init}%%`, `classDef`, `style`) comes before either.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+/// By default, Mermaid's light theme on white, as GitHub shows it: what a
+/// file's thumbnail is drawn in, the same in every window.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct DiagramLook {
     /// Whether the window is dark.
     pub dark: bool,
+    /// The page a diagram is shown on (RGB): what it is drawn on, and
+    /// what its words and lines are made to read against.
+    #[serde(default = "white")]
+    pub page: [u8; 3],
     /// The window's colors, `None` for Mermaid's themes.
     pub own: Option<DiagramColors>,
+}
+
+impl Default for DiagramLook {
+    fn default() -> Self {
+        DiagramLook {
+            dark: false,
+            page: white(),
+            own: None,
+        }
+    }
+}
+
+fn white() -> [u8; 3] {
+    [0xff; 3]
 }
 
 /// The window's colors a diagram is drawn in, as `#rrggbb`, each the

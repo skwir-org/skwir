@@ -1,0 +1,756 @@
+//! A diagram made to read where it is shown, whatever colored it:
+//! Mermaid's themes, the window's colors, a theme the diagram names, or
+//! its author's `style` and `classDef`. Laid out, each of its words is
+//! read against what is painted behind it (the shapes beneath, the
+//! ground the diagram is shown on), and each line, arrow and outline
+//! that tells a part from what is around it likewise; what reads too
+//! faintly has its lightness moved toward black or white, its hue and
+//! saturation kept, until it reads: words at WCAG's 4.5:1 (1.4.3),
+//! lines at 3:1 (1.4.11). Nothing else changes: what reads already is
+//! left as its theme drew it.
+//!
+//! The SVG is read as resvg will draw it (`usvg`: its styles resolved,
+//! its words laid out in the fonts they are drawn in), each part given an
+//! id where it had none (`mark`), and its colors set where resvg writes
+//! it out again: there each part holds its colors as attributes, no
+//! style sheet left to outrank its own `style` (Mermaid marks some of its
+//! colors `!important`).
+use std::collections::HashMap;
+use std::fmt::Write as _;
+
+use usvg::roxmltree;
+use usvg::tiny_skia_path::{PathSegment, Point, Rect, Transform};
+
+/// Words against what is behind them, at least.
+const TEXT: f64 = 4.5;
+/// Lines, arrows and outlines, at least.
+const MARK: f64 = 3.0;
+/// A shape's fill that tells it from what is around it, at least: a
+/// broad area is seen at less than a line is, and its outline then need
+/// not read.
+const FILL: f64 = 2.0;
+/// The ids given where a part had none.
+const MARKED: &str = "skwir-legible-";
+/// What SVG paints: what may be changed.
+const PAINTED: [&str; 8] = [
+    "text", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon",
+];
+/// How far above its floor a color moved is aimed: what is drawn moves a
+/// little from what is read here (a drop shadow under a box, colors
+/// blended at an edge), and a color moved should not fall back under.
+const AIM: f64 = 1.05;
+/// Points read along a line.
+const ALONG: usize = 9;
+/// Below this opacity a part is not meant to be seen, and stays so.
+const UNSEEN: f64 = 0.05;
+
+/// `written`, `tree` as resvg writes it out, with what reads too faintly
+/// on `ground` made to read: the same text where all of it reads. `tree`
+/// is `marked` read as it is drawn, in the fonts its words are drawn in.
+pub fn legible(tree: &usvg::Tree, marked: &Marked, ground: [u8; 3], written: &str) -> String {
+    let mut survey = Survey {
+        ground: unit(ground),
+        roles: &marked.roles,
+        shapes: Vec::new(),
+        changes: HashMap::new(),
+    };
+    survey.group(tree.root(), 1.);
+    if survey.changes.is_empty() {
+        return written.to_owned();
+    }
+    apply(written, &survey.changes).unwrap_or_else(|| written.to_owned())
+}
+
+/// What a part is for, beyond its colors: read from where it is.
+#[derive(Clone, Copy, Default)]
+struct Role {
+    /// Drawn in a `marker`: an arrow's head, a line's end.
+    marker: bool,
+    /// Drawn in a grid (a class named so): lines to read values by, meant
+    /// to stay faint behind what is read.
+    grid: bool,
+}
+
+/// An SVG with an id on each part it paints, and what each is for.
+pub struct Marked {
+    pub svg: String,
+    roles: HashMap<String, Role>,
+}
+
+/// `svg` with an id on each painted part lacking one, and what each is
+/// for. `None` where it is no XML.
+pub fn mark(svg: &str) -> Option<Marked> {
+    let document = parse(svg)?;
+    let mut svg_out = String::with_capacity(svg.len() + svg.len() / 8);
+    let mut roles = HashMap::new();
+    let mut copied = 0;
+    let mut given = 0usize;
+    for node in document.descendants().filter(roxmltree::Node::is_element) {
+        if !PAINTED.contains(&node.tag_name().name()) {
+            continue;
+        }
+        let role = Role {
+            marker: node
+                .ancestors()
+                .any(|above| above.has_tag_name(svg_tag("marker"))),
+            grid: node.ancestors().any(|above| {
+                above
+                    .attribute("class")
+                    .is_some_and(|class| class.split_whitespace().any(|name| name.contains("grid")))
+            }),
+        };
+        if let Some(id) = node.attribute("id") {
+            roles.insert(id.to_owned(), role);
+            continue;
+        }
+        let at = node.range().start + 1 + tag_length(&svg[node.range().start + 1..]);
+        let id = format!("{MARKED}{given}");
+        given += 1;
+        svg_out.push_str(&svg[copied..at]);
+        let _ = write!(svg_out, " id=\"{id}\"");
+        copied = at;
+        roles.insert(id, role);
+    }
+    svg_out.push_str(&svg[copied..]);
+    Some(Marked {
+        svg: svg_out,
+        roles,
+    })
+}
+
+fn parse(svg: &str) -> Option<roxmltree::Document<'_>> {
+    roxmltree::Document::parse_with_options(
+        svg,
+        roxmltree::ParsingOptions {
+            allow_dtd: true,
+            ..roxmltree::ParsingOptions::default()
+        },
+    )
+    .ok()
+}
+
+fn svg_tag(name: &str) -> (&'static str, &str) {
+    ("http://www.w3.org/2000/svg", name)
+}
+
+/// The length of the tag name `after` (what follows a `<`) begins with.
+fn tag_length(after: &str) -> usize {
+    after
+        .find(|c: char| c.is_ascii_whitespace() || c == '/' || c == '>')
+        .unwrap_or(after.len())
+}
+
+/// The colors a part is given.
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+struct Change {
+    fill: Option<[u8; 3]>,
+    stroke: Option<[u8; 3]>,
+}
+
+impl Change {
+    fn declarations(self) -> String {
+        let mut said = String::new();
+        if let Some([r, g, b]) = self.fill {
+            let _ = write!(said, "fill:#{r:02x}{g:02x}{b:02x};fill-opacity:1;");
+        }
+        if let Some([r, g, b]) = self.stroke {
+            let _ = write!(said, "stroke:#{r:02x}{g:02x}{b:02x};stroke-opacity:1;");
+        }
+        said
+    }
+}
+
+/// A shape painted, what later parts may be painted on.
+struct Shape {
+    outlines: Vec<Vec<Point>>,
+    even_odd: bool,
+    bounds: Rect,
+    color: [f64; 3],
+    alpha: f64,
+}
+
+struct Survey<'a> {
+    ground: [f64; 3],
+    roles: &'a HashMap<String, Role>,
+    /// What is painted so far, in the order it is.
+    shapes: Vec<Shape>,
+    changes: HashMap<String, Change>,
+}
+
+impl Survey<'_> {
+    fn group(&mut self, group: &usvg::Group, opacity: f64) {
+        for node in group.children() {
+            match node {
+                usvg::Node::Group(inner) => {
+                    self.group(inner, opacity * f64::from(inner.opacity().get()));
+                }
+                usvg::Node::Path(path) => self.path(path, opacity),
+                usvg::Node::Text(text) => self.text(text, opacity),
+                usvg::Node::Image(_) => {}
+            }
+        }
+    }
+
+    fn path(&mut self, path: &usvg::Path, opacity: f64) {
+        if !path.is_visible() {
+            return;
+        }
+        let role = self.roles.get(path.id()).copied().unwrap_or_default();
+        let outlines = flattened(path.data(), path.abs_transform());
+        let fill = path.fill().and_then(|fill| {
+            Some((
+                solid(fill.paint())?,
+                f64::from(fill.opacity().get()) * opacity,
+                fill.rule() == usvg::FillRule::EvenOdd,
+            ))
+        });
+        let stroke = path.stroke().and_then(|stroke| {
+            Some((
+                solid(stroke.paint())?,
+                f64::from(stroke.opacity().get()) * opacity,
+            ))
+        });
+        let points = along(&outlines, ALONG);
+        let behind: Vec<[f64; 3]> = points.iter().map(|&point| self.behind(point)).collect();
+        let mut change = Change::default();
+        let mut fill = fill;
+        if let Some((color, alpha, even_odd)) = fill
+            && role.marker
+            && stroke.is_none()
+        {
+            // An arrow's head, which only its fill draws.
+            if let Some(new) = needed(color, alpha, &behind, MARK) {
+                change.fill = Some(new);
+                fill = Some((unit(new), 1., even_odd));
+            }
+        }
+        if let Some((color, alpha)) = stroke
+            && !role.grid
+        {
+            // An outline matters where the fill does not already tell the
+            // shape from what is around it; a line, everywhere it runs.
+            let told =
+                fill.is_some_and(|(fill, fill_alpha, _)| worst(fill, fill_alpha, &behind) >= FILL);
+            let around = mostly(&behind);
+            if !told && let Some(new) = needed(color, alpha, &around, MARK) {
+                change.stroke = Some(new);
+            }
+        }
+        if change != Change::default() {
+            self.change(path.id(), change);
+        }
+        if let Some((color, alpha, even_odd)) = fill
+            && alpha >= UNSEEN
+            && !outlines.is_empty()
+        {
+            self.shapes.push(Shape {
+                outlines,
+                even_odd,
+                bounds: path.abs_bounding_box(),
+                color,
+                alpha,
+            });
+        }
+    }
+
+    fn text(&mut self, text: &usvg::Text, opacity: f64) {
+        let bounds = text.abs_bounding_box();
+        if bounds.width() <= 0. || bounds.height() <= 0. {
+            return;
+        }
+        let y = bounds.top() + bounds.height() / 2.;
+        let behind: Vec<[f64; 3]> = [0.1, 0.5, 0.9]
+            .iter()
+            .map(|&at| self.behind(Point::from_xy(bounds.left() + bounds.width() * at, y)))
+            .collect();
+        let new = text
+            .chunks()
+            .iter()
+            .flat_map(usvg::TextChunk::spans)
+            .filter_map(|span| {
+                let fill = span.fill()?;
+                Some((
+                    solid(fill.paint())?,
+                    f64::from(fill.opacity().get()) * opacity,
+                ))
+            })
+            .find_map(|(color, alpha)| needed(color, alpha, &behind, TEXT));
+        if let Some(new) = new {
+            self.change(
+                text.id(),
+                Change {
+                    fill: Some(new),
+                    stroke: None,
+                },
+            );
+        }
+    }
+
+    /// Changes `id` as `change` says; a part drawn more than once (a
+    /// marker at each end of each line) keeps the first change asked.
+    fn change(&mut self, id: &str, change: Change) {
+        if id.is_empty() {
+            return;
+        }
+        let kept = self.changes.entry(id.to_owned()).or_default();
+        kept.fill = kept.fill.or(change.fill);
+        kept.stroke = kept.stroke.or(change.stroke);
+    }
+
+    /// The color painted at `point` so far, over the ground.
+    fn behind(&self, point: Point) -> [f64; 3] {
+        self.shapes
+            .iter()
+            .filter(|shape| contains(shape.bounds, point) && inside(shape, point))
+            .fold(self.ground, |under, shape| {
+                over(shape.color, shape.alpha, under)
+            })
+    }
+}
+
+/// A paint's color, where it is one (not a gradient or a pattern).
+fn solid(paint: &usvg::Paint) -> Option<[f64; 3]> {
+    match paint {
+        usvg::Paint::Color(color) => Some(unit([color.red, color.green, color.blue])),
+        _ => None,
+    }
+}
+
+fn unit([r, g, b]: [u8; 3]) -> [f64; 3] {
+    [
+        f64::from(r) / 255.,
+        f64::from(g) / 255.,
+        f64::from(b) / 255.,
+    ]
+}
+
+fn bytes(color: [f64; 3]) -> [u8; 3] {
+    // In 0..=255 once clamped: the cast loses nothing.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    color.map(|c| (c.clamp(0., 1.) * 255.).round() as u8)
+}
+
+/// `color` at `alpha` over `under`, as resvg blends them.
+fn over(color: [f64; 3], alpha: f64, under: [f64; 3]) -> [f64; 3] {
+    let alpha = alpha.clamp(0., 1.);
+    std::array::from_fn(|k| color[k] * alpha + under[k] * (1. - alpha))
+}
+
+/// WCAG's relative luminance.
+fn luminance(color: [f64; 3]) -> f64 {
+    let linear = |c: f64| {
+        if c <= 0.040_45 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * linear(color[0]) + 0.7152 * linear(color[1]) + 0.0722 * linear(color[2])
+}
+
+/// WCAG's contrast ratio of two colors.
+fn ratio(a: [f64; 3], b: [f64; 3]) -> f64 {
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// The least contrast of `color` at `alpha` against each of `behind`.
+fn worst(color: [f64; 3], alpha: f64, behind: &[[f64; 3]]) -> f64 {
+    behind
+        .iter()
+        .map(|&under| ratio(over(color, alpha, under), under))
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// The color `behind` holds most often: what a line runs over, though it
+/// crosses a shape on its way.
+fn mostly(behind: &[[f64; 3]]) -> Vec<[f64; 3]> {
+    let mut counted: Vec<([u8; 3], usize, [f64; 3])> = Vec::new();
+    for &color in behind {
+        let key = bytes(color);
+        match counted.iter_mut().find(|(seen, ..)| *seen == key) {
+            Some((_, count, _)) => *count += 1,
+            None => counted.push((key, 1, color)),
+        }
+    }
+    counted
+        .into_iter()
+        .max_by_key(|&(_, count, _)| count)
+        .map(|(.., color)| vec![color])
+        .unwrap_or_default()
+}
+
+/// The color `color` (at `alpha`) is drawn in instead to read at `least`
+/// against each of `behind`, opaque; `None` where it reads already, or is
+/// not meant to be seen.
+fn needed(color: [f64; 3], alpha: f64, behind: &[[f64; 3]], least: f64) -> Option<[u8; 3]> {
+    if behind.is_empty() || alpha < UNSEEN || worst(color, alpha, behind) >= least {
+        return None;
+    }
+    Some(moved(color, behind, least * AIM))
+}
+
+/// `color` with its lightness moved the least toward black or white that
+/// makes it read at `least` against each of `behind`; where neither
+/// reaches it, black or white, whichever reads better.
+fn moved(color: [f64; 3], behind: &[[f64; 3]], least: f64) -> [u8; 3] {
+    const STEPS: u32 = 256;
+    let (hue, saturation, lightness) = hsl(color);
+    let at = |l: f64| bytes(rgb(hue, saturation, l));
+    let reads = |l: f64| worst(unit(at(l)), 1., behind) >= least;
+    let step = |k: u32| f64::from(k) / f64::from(STEPS);
+    let lighter = (0..=STEPS)
+        .map(|k| lightness + (1. - lightness) * step(k))
+        .find(|&l| reads(l));
+    let darker = (0..=STEPS)
+        .map(|k| lightness * (1. - step(k)))
+        .find(|&l| reads(l));
+    match (lighter, darker) {
+        (Some(up), Some(down)) if up - lightness <= lightness - down => at(up),
+        (_, Some(down)) => at(down),
+        (Some(up), None) => at(up),
+        (None, None) => {
+            let (white, black) = ([1.; 3], [0.; 3]);
+            if worst(white, 1., behind) >= worst(black, 1., behind) {
+                bytes(white)
+            } else {
+                bytes(black)
+            }
+        }
+    }
+}
+
+fn hsl([r, g, b]: [f64; 3]) -> (f64, f64, f64) {
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let lightness = f64::midpoint(max, min);
+    let chroma = max - min;
+    if chroma <= f64::EPSILON {
+        return (0., 0., lightness);
+    }
+    let saturation = chroma / (1. - (2. * lightness - 1.).abs());
+    let hue = if (max - r).abs() <= f64::EPSILON {
+        ((g - b) / chroma).rem_euclid(6.)
+    } else if (max - g).abs() <= f64::EPSILON {
+        (b - r) / chroma + 2.
+    } else {
+        (r - g) / chroma + 4.
+    };
+    (hue * 60., saturation, lightness)
+}
+
+fn rgb(hue: f64, saturation: f64, lightness: f64) -> [f64; 3] {
+    let chroma = (1. - (2. * lightness - 1.).abs()) * saturation;
+    let h = hue / 60.;
+    let x = chroma * (1. - (h.rem_euclid(2.) - 1.).abs());
+    let (r, g, b) = match h {
+        h if h < 1. => (chroma, x, 0.),
+        h if h < 2. => (x, chroma, 0.),
+        h if h < 3. => (0., chroma, x),
+        h if h < 4. => (0., x, chroma),
+        h if h < 5. => (x, 0., chroma),
+        _ => (chroma, 0., x),
+    };
+    let m = lightness - chroma / 2.;
+    [r + m, g + m, b + m]
+}
+
+/// `path`'s outlines as polygons where it is drawn: its curves in short
+/// lines.
+fn flattened(path: &usvg::tiny_skia_path::Path, at: Transform) -> Vec<Vec<Point>> {
+    const PIECES: u16 = 8;
+    let place = |point: Point| {
+        Point::from_xy(
+            at.sx * point.x + at.kx * point.y + at.tx,
+            at.ky * point.x + at.sy * point.y + at.ty,
+        )
+    };
+    let mut outlines: Vec<Vec<Point>> = Vec::new();
+    let mut last = Point::zero();
+    for segment in path.segments() {
+        match segment {
+            PathSegment::MoveTo(to) => {
+                outlines.push(vec![place(to)]);
+                last = to;
+            }
+            PathSegment::LineTo(to) => {
+                push(&mut outlines, place(to));
+                last = to;
+            }
+            PathSegment::QuadTo(control, to) => {
+                for k in 1..=PIECES {
+                    let t = f32::from(k) / f32::from(PIECES);
+                    let u = 1. - t;
+                    push(
+                        &mut outlines,
+                        place(Point::from_xy(
+                            u * u * last.x + 2. * u * t * control.x + t * t * to.x,
+                            u * u * last.y + 2. * u * t * control.y + t * t * to.y,
+                        )),
+                    );
+                }
+                last = to;
+            }
+            PathSegment::CubicTo(first, second, to) => {
+                for k in 1..=PIECES {
+                    let t = f32::from(k) / f32::from(PIECES);
+                    let u = 1. - t;
+                    let (a, b, c, d) = (u * u * u, 3. * u * u * t, 3. * u * t * t, t * t * t);
+                    push(
+                        &mut outlines,
+                        place(Point::from_xy(
+                            a * last.x + b * first.x + c * second.x + d * to.x,
+                            a * last.y + b * first.y + c * second.y + d * to.y,
+                        )),
+                    );
+                }
+                last = to;
+            }
+            PathSegment::Close => {
+                if let Some(start) = outlines.last().and_then(|outline| outline.first()) {
+                    // Where the next part starts, without a move.
+                    let start = *start;
+                    let inverse = at.invert().unwrap_or_default();
+                    last = Point::from_xy(
+                        inverse.sx * start.x + inverse.kx * start.y + inverse.tx,
+                        inverse.ky * start.x + inverse.sy * start.y + inverse.ty,
+                    );
+                }
+            }
+        }
+    }
+    outlines.retain(|outline| outline.len() > 1);
+    outlines
+}
+
+fn push(outlines: &mut Vec<Vec<Point>>, point: Point) {
+    match outlines.last_mut() {
+        Some(outline) => outline.push(point),
+        None => outlines.push(vec![point]),
+    }
+}
+
+/// `count` points spread evenly along `outlines`.
+fn along(outlines: &[Vec<Point>], count: usize) -> Vec<Point> {
+    let pieces: Vec<(Point, Point)> = outlines
+        .iter()
+        .flat_map(|outline| outline.windows(2).map(|pair| (pair[0], pair[1])))
+        .collect();
+    let length = |(a, b): (Point, Point)| a.distance(b);
+    let total: f32 = pieces.iter().copied().map(length).sum();
+    if total <= 0. {
+        return outlines
+            .iter()
+            .filter_map(|outline| outline.first().copied())
+            .take(1)
+            .collect();
+    }
+    let mut points = Vec::with_capacity(count);
+    let mut walked = 0.;
+    let mut pieces = pieces.into_iter().peekable();
+    for k in 0..count {
+        #[allow(clippy::cast_precision_loss)] // a handful of points
+        let wanted = total * (k as f32 + 0.5) / count as f32;
+        while let Some(&piece) = pieces.peek() {
+            let long = length(piece);
+            if walked + long >= wanted {
+                let t = if long > 0. {
+                    (wanted - walked) / long
+                } else {
+                    0.
+                };
+                let (a, b) = piece;
+                points.push(Point::from_xy(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t));
+                break;
+            }
+            walked += long;
+            pieces.next();
+        }
+    }
+    points
+}
+
+fn contains(bounds: Rect, point: Point) -> bool {
+    point.x >= bounds.left()
+        && point.x <= bounds.right()
+        && point.y >= bounds.top()
+        && point.y <= bounds.bottom()
+}
+
+/// Whether `point` is within `shape`, by its fill rule.
+fn inside(shape: &Shape, point: Point) -> bool {
+    let mut winding = 0i32;
+    for outline in &shape.outlines {
+        let closing = [outline[outline.len() - 1], outline[0]];
+        for pair in outline.windows(2).chain(std::iter::once(&closing[..])) {
+            let (a, b) = (pair[0], pair[1]);
+            let side = (b.x - a.x) * (point.y - a.y) - (point.x - a.x) * (b.y - a.y);
+            if a.y <= point.y {
+                if b.y > point.y && side > 0. {
+                    winding += 1;
+                }
+            } else if b.y <= point.y && side < 0. {
+                winding -= 1;
+            }
+        }
+    }
+    if shape.even_odd {
+        winding % 2 != 0
+    } else {
+        winding != 0
+    }
+}
+
+/// `written` with each part `changes` names given its colors, in its own
+/// `style`, and what it holds too (a text's words, a group of outlines
+/// once written, each holding its own colors). `None` where it is no XML.
+fn apply(written: &str, changes: &HashMap<String, Change>) -> Option<String> {
+    let document = parse(written)?;
+    let mut edits: Vec<(usize, String)> = Vec::new();
+    for node in document.descendants().filter(roxmltree::Node::is_element) {
+        let Some(change) = node.attribute("id").and_then(|id| changes.get(id)) else {
+            continue;
+        };
+        let said = change.declarations();
+        for part in node.descendants().filter(roxmltree::Node::is_element) {
+            edits.push(styled(written, part.range().start, &said));
+        }
+    }
+    edits.sort_by_key(|(at, _)| *at);
+    let mut out = String::with_capacity(written.len() + edits.len() * 48);
+    let mut copied = 0;
+    for (at, insert) in edits {
+        out.push_str(&written[copied..at]);
+        out.push_str(&insert);
+        copied = at;
+    }
+    out.push_str(&written[copied..]);
+    Some(out)
+}
+
+/// Where to insert `said` in the start tag at `start`, and what: at the
+/// end of its `style`, which then comes last, or a `style` of its own.
+fn styled(written: &str, start: usize, said: &str) -> (usize, String) {
+    let tag = &written[start..];
+    let name_end = 1 + tag_length(&tag[1..]);
+    let mut at = name_end;
+    let bytes = tag.as_bytes();
+    loop {
+        while at < bytes.len() && bytes[at].is_ascii_whitespace() {
+            at += 1;
+        }
+        if at >= bytes.len() || bytes[at] == b'>' || bytes[at] == b'/' {
+            break;
+        }
+        let name_start = at;
+        while at < bytes.len() && bytes[at] != b'=' && !bytes[at].is_ascii_whitespace() {
+            at += 1;
+        }
+        let name = &tag[name_start..at];
+        while at < bytes.len() && bytes[at] != b'"' && bytes[at] != b'\'' {
+            at += 1;
+        }
+        let Some(&quote) = bytes.get(at) else { break };
+        let value_start = at + 1;
+        let Some(length) = tag[value_start..].find(char::from(quote)) else {
+            break;
+        };
+        let value_end = value_start + length;
+        if name == "style" {
+            let value = tag[value_start..value_end].trim_end();
+            let joint = if value.is_empty() || value.ends_with(';') {
+                ""
+            } else {
+                ";"
+            };
+            return (start + value_end, format!("{joint}{said}"));
+        }
+        at = value_end + 1;
+    }
+    (start + name_end, format!(" style=\"{said}\""))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `svg` drawn on `ground` as the helper draws it: read, written out
+    /// again, made legible.
+    fn made(svg: &str, ground: [u8; 3]) -> String {
+        let marked = mark(svg).unwrap();
+        let tree = usvg::Tree::from_str(&marked.svg, &usvg::Options::default()).unwrap();
+        let written = tree.to_string(&usvg::WriteOptions::default());
+        legible(&tree, &marked, ground, &written)
+    }
+
+    /// The start tag of the part named `id` in `svg`.
+    fn tag<'a>(svg: &'a str, id: &str) -> &'a str {
+        let at = svg.find(&format!("id=\"{id}\"")).unwrap();
+        let start = svg[..at].rfind('<').unwrap();
+        &svg[start..start + svg[start..].find('>').unwrap()]
+    }
+
+    #[test]
+    fn a_faint_line_is_made_to_read_and_one_that_reads_is_left() {
+        // Mermaid's way: a class's color, marked `!important`.
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+<style>.edge { stroke: #333333 !important }</style>
+<path id="edge" class="edge" d="M 0 50 L 100 50" fill="none"/>
+<path id="white" d="M 0 20 L 100 20" stroke="#ffffff" fill="none"/>
+<g class="grid"><path id="grid" d="M 0 80 L 100 80" stroke="#303030" fill="none"/></g>
+</svg>"##;
+        let made = made(svg, [0x26; 3]);
+        // The edge, its class's color too dark on a dark page.
+        let edge = tag(&made, "edge");
+        let stroke = edge.split("stroke:#").nth(1).expect(&made);
+        let color = u32::from_str_radix(&stroke[..6], 16).unwrap().to_be_bytes();
+        let color = unit([color[1], color[2], color[3]]);
+        assert!(ratio(color, unit([0x26; 3])) >= MARK, "{made}");
+        // White reads, and a grid stays faint.
+        assert!(!tag(&made, "white").contains("style"), "{made}");
+        assert!(!tag(&made, "grid").contains("style"), "{made}");
+    }
+
+    #[test]
+    fn an_outline_is_left_where_the_fill_tells_the_shape() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+<rect id="blue" x="10" y="10" width="30" height="30" fill="#1060c0" stroke="#1060c0"/>
+<rect id="dark" x="60" y="10" width="30" height="30" fill="#262626" stroke="#303030"/>
+</svg>"##;
+        let made = made(svg, [0x26; 3]);
+        assert!(!tag(&made, "blue").contains("style"), "{made}");
+        assert!(tag(&made, "dark").contains("style=\"stroke:#"), "{made}");
+    }
+
+    #[test]
+    fn a_style_is_added_to_or_made() {
+        let tag = r#"<rect id="a" style="fill: red" x="1"/>"#;
+        let (at, said) = styled(tag, 0, "fill:#000000;");
+        let mut out = tag.to_owned();
+        out.insert_str(at, &said);
+        assert_eq!(
+            out,
+            r#"<rect id="a" style="fill: red;fill:#000000;" x="1"/>"#
+        );
+        let tag = r"<path d='M 0 0'/>";
+        let (at, said) = styled(tag, 0, "stroke:#ffffff;");
+        let mut out = tag.to_owned();
+        out.insert_str(at, &said);
+        assert_eq!(out, r#"<path style="stroke:#ffffff;" d='M 0 0'/>"#);
+    }
+
+    #[test]
+    fn lightness_moves_the_least_toward_what_reads() {
+        // Gray words on a dark page lighten; white on a mid-tone slice
+        // darkens, there being no lighter.
+        let dark = [unit([0x26; 3])];
+        let new = unit(moved(unit([0x55; 3]), &dark, TEXT));
+        assert!(ratio(new, dark[0]) >= TEXT && new[0] > 0.33);
+        let slice = [unit([0xbd, 0x62, 0x5a])];
+        let new = unit(moved([1.; 3], &slice, TEXT));
+        assert!(ratio(new, slice[0]) >= TEXT && new[0] < 0.5);
+        // Hue kept: a red line stays red.
+        let (hue, ..) = hsl(unit(moved(unit([0x60, 0x10, 0x10]), &dark, MARK)));
+        assert!(hue < 1. || hue > 359., "{hue}");
+    }
+}
