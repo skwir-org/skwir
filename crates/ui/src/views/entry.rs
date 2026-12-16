@@ -131,16 +131,28 @@ impl HiddenLook {
 
     /// Whether `e`'s picture is marked hidden (`icons::Marks::hidden`).
     pub fn marks(self, e: &skwir_core::Entry) -> bool {
+        self.marks_of(e.is_hidden(), e.hidden_unsaid())
+    }
+
+    /// `marks` of what is known of an entry kept without it (a dialog's
+    /// `icons::Pictured`): whether it is hidden, and whether its name
+    /// does not say so.
+    pub fn marks_of(self, hidden: bool, unsaid: bool) -> bool {
         match self {
-            HiddenLook::Marked => e.is_hidden(),
-            HiddenLook::Dimmed | HiddenLook::Plain => e.hidden_unsaid(),
+            HiddenLook::Marked => hidden,
+            HiddenLook::Dimmed | HiddenLook::Plain => unsaid,
         }
     }
 
     /// Whether `e`'s picture is drawn paler, unless what the view says of
     /// it comes first (`Look::mark`).
     pub fn dims(self, e: &skwir_core::Entry) -> bool {
-        self == HiddenLook::Dimmed && e.is_hidden()
+        self.dims_of(e.is_hidden())
+    }
+
+    /// `dims` of an entry known to be `hidden` or not.
+    pub fn dims_of(self, hidden: bool) -> bool {
+        self == HiddenLook::Dimmed && hidden
     }
 }
 

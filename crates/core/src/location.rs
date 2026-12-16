@@ -1921,12 +1921,29 @@ impl SortSpec {
 
     /// How much of each entry its order reads (`SortKey::needs`): the most
     /// of what it is sorted by and what it is grouped by.
+    /// Hidden files placed apart need a stat where only a stat says what
+    /// is hidden (`hidden_needs_stat`).
     pub fn needs(&self) -> Needs {
-        std::iter::once(self.key)
+        let needs = std::iter::once(self.key)
             .chain(self.group_key())
             .map(SortKey::needs)
             .max()
-            .unwrap_or_default()
+            .unwrap_or_default();
+        if self.hidden_needs_stat() {
+            needs.max(Needs::Stat)
+        } else {
+            needs
+        }
+    }
+
+    /// Whether where hidden files go reads a stat of every entry: on a Mac,
+    /// while they are shown first or last, a name the system hides there
+    /// (`UF_HIDDEN`, `~/Library`) being known hidden only from it, so the
+    /// folder appears whole, each in its place (ADR-120), never moving once
+    /// read. Linux names a hidden file by its dot, and Windows' listing
+    /// reads its attribute.
+    pub fn hidden_needs_stat(&self) -> bool {
+        cfg!(target_os = "macos") && self.show_hidden && self.hidden_place != HiddenPlace::Among
     }
 
     /// Whether its order reads what a stat or the metadata providers say
@@ -3629,6 +3646,8 @@ struct Reads {
     key: Option<SortKey>,
     group: Option<SortKey>,
     show_hidden: bool,
+    /// A stat, for where hidden files go (`SortSpec::hidden_needs_stat`).
+    stat: bool,
 }
 
 impl Reads {
@@ -3638,19 +3657,22 @@ impl Reads {
             key: reads(spec.key),
             group: spec.group_key().and_then(reads),
             show_hidden: spec.show_hidden,
+            stat: spec.hidden_needs_stat(),
         }
     }
 
     /// Whether `e` lacks what it reads (`SortKey::has_read`: a size or a
     /// date from a stat, tags or a rating from the providers), where it
     /// applies (`SortKey::applies_to`: a folder has no size); a place
-    /// counts its files from the start.
+    /// counts its files from the start. Where hidden files go reads a
+    /// stat of every entry (`stat`).
     fn lacks(self, e: &Entry) -> bool {
         !e.is_place()
-            && [self.key, self.group]
-                .into_iter()
-                .flatten()
-                .any(|key| key.applies_to(e) && !key.has_read(&e.metadata))
+            && ((self.stat && !e.metadata.is_hydrated())
+                || [self.key, self.group]
+                    .into_iter()
+                    .flatten()
+                    .any(|key| key.applies_to(e) && !key.has_read(&e.metadata)))
     }
 }
 
@@ -4796,7 +4818,9 @@ impl Listing {
 
     /// Where `a` stands against `b` under `spec`: by group in the groups'
     /// direction (a group of folders first while folders come first),
-    /// then folders before files, then by value in the sort's direction,
+    /// then folders before files, then where hidden files go
+    /// (`HiddenPlace`, the two as one tier), then by value in the sort's
+    /// direction,
     /// then by name A to Z whichever the direction (ADR-130, 4), but for a
     /// sort by name, whose value it is.
     ///

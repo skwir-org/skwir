@@ -2705,7 +2705,11 @@ pub struct Pictured {
     folder: Option<(PathBuf, Option<PathBuf>)>,
     is_dir: bool,
     link: Link,
+    /// Hidden (`Entry::is_hidden`), and whether its name does not say so
+    /// (`Entry::hidden_unsaid`): what the user's look draws of it
+    /// (`HiddenLook`), as the views do.
     hidden: bool,
+    unsaid: bool,
 }
 
 impl Pictured {
@@ -2721,7 +2725,8 @@ impl Pictured {
             want,
             is_dir: e.is_dir(),
             link: Link::of(e),
-            hidden: e.hidden_unsaid(),
+            hidden: e.is_hidden(),
+            unsaid: e.hidden_unsaid(),
         }
     }
 
@@ -2769,6 +2774,7 @@ impl Pictured {
             is_dir: folder,
             link: Link::None,
             hidden: false,
+            unsaid: false,
         }
     }
 
@@ -2783,11 +2789,13 @@ impl Pictured {
     }
 
     /// Drawn `size` px, its icon looked up in `icons` (asked for on a
-    /// worker when not known yet: `IconCache::request` after drawing).
+    /// worker when not known yet: `IconCache::request` after drawing), a
+    /// hidden one as `look` draws it in the views.
     pub fn picture(
         &self,
         icons: &mut IconCache,
         size: u16,
+        look: crate::views::entry::HiddenLook,
         theme: &crate::theme::Theme,
     ) -> AnyElement {
         let place = self.folder.as_ref().and_then(|(own, leads_to)| {
@@ -2798,7 +2806,8 @@ impl Pictured {
         let icon = icons.answer(place.map_or_else(|| self.want.clone(), Want::Place), size);
         let marks = Marks {
             mark: Mark::Link(self.link),
-            hidden: self.hidden,
+            hidden: look.marks_of(self.hidden, self.unsaid),
+            dimmed: look.dims_of(self.hidden),
             ..Marks::default()
         };
         entry_picture(&icon, self.is_dir, f32::from(size), marks, false, theme)

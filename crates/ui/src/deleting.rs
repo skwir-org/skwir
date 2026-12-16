@@ -877,6 +877,7 @@ fn rows(shell: &mut Shell, range: Range<usize>, cx: &mut Context<Shell>) -> Vec<
         return Vec::new();
     };
     let icons = &mut shell.icons;
+    let look = shell.prefs.hidden_look;
     let theme = cx.global::<Theme>();
     let built = range
         .filter_map(|at| {
@@ -885,7 +886,7 @@ fn rows(shell: &mut Shell, range: Range<usize>, cx: &mut Context<Shell>) -> Vec<
             let picture = row
                 .picture
                 .as_ref()
-                .map(|picture| picture.picture(icons, PICTURE, theme));
+                .map(|picture| picture.picture(icons, PICTURE, look, theme));
             let folder = row.folder.clone().filter(|_| listed.folders);
             let said = shell.a11y.then(|| {
                 let with = (!row.companions.is_empty()).then(|| {

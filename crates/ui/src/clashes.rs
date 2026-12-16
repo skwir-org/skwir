@@ -621,6 +621,7 @@ fn clash_rows(shell: &mut Shell, range: Range<usize>, cx: &mut Context<Shell>) -
         return Vec::new();
     };
     let icons = &mut shell.icons;
+    let look = shell.prefs.hidden_look;
     let theme = cx.global::<Theme>().clone();
     let now = skwir_core::locale::now();
     let shown = clashes.shown();
@@ -702,13 +703,11 @@ fn clash_rows(shell: &mut Shell, range: Range<usize>, cx: &mut Context<Shell>) -
                                 .min_w_0()
                                 .text_body()
                                 .line_height(sized(20.))
-                                .child(
-                                    div().size(px(f32::from(PICTURE))).flex_none().children(
-                                        clashes.pictures[i]
-                                            .as_ref()
-                                            .map(|picture| picture.picture(icons, PICTURE, &theme)),
-                                    ),
-                                )
+                                .child(div().size(px(f32::from(PICTURE))).flex_none().children(
+                                    clashes.pictures[i].as_ref().map(|picture| {
+                                        picture.picture(icons, PICTURE, look, &theme)
+                                    }),
+                                ))
                                 .child(div().min_w_0().truncate().child(name)),
                         )
                         .child(
