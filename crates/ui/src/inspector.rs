@@ -1983,9 +1983,19 @@ impl Shell {
                         .inspection
                         .selected
                         .filter(|index| *index >= display.data.blocks.len());
-                    if display.data.kind == InspectionKind::History
-                        && let Some(index) = chosen
-                    {
+                    if display.data.kind == InspectionKind::History {
+                        // Each commit has a menu: the chosen one's, as the
+                        // files' pane opens the chosen file's.
+                        let Some(index) = chosen else {
+                            return self.set_status(
+                                words!(
+                                    inspector_choose_commit = "Choose a commit to open its menu",
+                                    note = "Said where the Menu key or Shift+F10 asks for a menu in a history of commits and none is chosen."
+                                ),
+                                false,
+                                cx,
+                            );
+                        };
                         let pane = self.pane;
                         self.open_commit_menu(false, index, gpui::Point::default(), window, cx);
                         if let Some(menu) = &mut self.menu {
@@ -1996,8 +2006,11 @@ impl Shell {
                         }
                         return;
                     }
+                    // Pressed again, the menus' labels go; over the links'
+                    // labels, the menus' take their place.
                     let state = &mut self.preview.inspection;
-                    if state.labels.take().is_none() && !state.label_menus(&display.data) {
+                    let shown = state.labels.take().is_some_and(|labels| labels.menus);
+                    if !shown && !state.label_menus(&display.data) {
                         self.set_status(
                             words!(
                                 inspector_no_menu = "Nothing in view has a menu",
@@ -2161,17 +2174,9 @@ impl Shell {
                         .as_deref()
                         .and_then(skwir_platform::diagram::numbered)
                         .map_or(1, |n| n + 1);
-                    // Copied or saved on the paper it is shown on, where
-                    // its own theme gives it none: it leaves the window,
-                    // to a page of any color.
-                    let mut vector = vector;
-                    if vector.ground.is_none() {
-                        vector.ground = cx
-                            .global::<crate::theme::Theme>()
-                            .diagram_look(true)
-                            .own
-                            .map(|own| own.ground);
-                    }
+                    // Copied or saved on what it is shown on
+                    // (`Vector::ground`): it leaves the window, to a page
+                    // of any color.
                     if action == "picture_copy" {
                         return self.copy_diagram(vector, window, cx);
                     }
@@ -2231,6 +2236,7 @@ impl Shell {
                         .links
                         .iter()
                         .any(|link| link.label.starts_with(labels.typed.as_str()));
+                    let menus = labels.menus;
                     if picked.is_some() || !matches {
                         self.preview.inspection.labels = None;
                     }
@@ -2238,14 +2244,18 @@ impl Shell {
                     match picked {
                         Some(link) => return self.inspect_here(&link, window, cx),
                         None if !matches => {
-                            return self.set_status(
+                            let said = if menus {
+                                words!(
+                                    inspector_no_menu_label = "Nothing has that label",
+                                    note = "Said where what was typed to pick something whose menu opens (a labelled diagram) names none."
+                                )
+                            } else {
                                 words!(
                                     inspector_no_label = "No link has that label",
                                     note = "Said where what was typed to pick a labelled link names none."
-                                ),
-                                false,
-                                cx,
-                            );
+                                )
+                            };
+                            return self.set_status(said, false, cx);
                         }
                         None => return,
                     }

@@ -105,9 +105,10 @@ test-all *args:
 
 # What smoke, a11y-check and frames-check run, a step of its own in
 # release-check, timed apart.
-# The release build of skwir.
+# The release build of skwir, and of the helper whose diagrams a11y-check
+# hears.
 build-release:
-    cargo build --release -p skwir
+    cargo build --release -p skwir -p skwir-mermaid-worker
 
 # The real window on an X display of its own, driven by a script and checked
 # on disk (tools/test/smoke.py): Xvfb and Mesa's software Vulkan come from
@@ -121,12 +122,13 @@ smoke:
 # What a screen reader hears of the real window (tools/test/a11y.py): a
 # display, a session bus and the AT-SPI registry of its own, keys pressed,
 # the window's accessibility tree read back. Every tool from the flake's
-# nixpkgs. `just a11y-check --skwir target/debug/skwir` checks a debug build.
+# nixpkgs. `just a11y-check --skwir target/debug/skwir` checks a debug build,
+# its diagrams heard where the Mermaid helper was built beside it.
 a11y-check *args:
     #!/usr/bin/env bash
     set -euo pipefail
     nixpkgs() { nix build --no-link --print-out-paths --inputs-from 'git+file://{{justfile_directory()}}' "nixpkgs#$1"; }
-    case " {{args}} " in *" --skwir "*) ;; *) cargo build --release -p skwir ;; esac
+    case " {{args}} " in *" --skwir "*) ;; *) cargo build --release -p skwir -p skwir-mermaid-worker ;; esac
     atspi=$(nixpkgs at-spi2-core)
     python=$(python3 -c 'import sys; print(f"python{sys.version_info[0]}.{sys.version_info[1]}")')
     export PYTHONPATH="$(nixpkgs python3Packages.pygobject3)/lib/$python/site-packages"

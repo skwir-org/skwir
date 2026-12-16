@@ -9959,6 +9959,12 @@ preview_diagram_said = 图表
 inspector_no_menu = 视图中没有带菜单的内容
 
 # draft
+inspector_choose_commit = 选择一个提交以打开其菜单
+
+# draft
+inspector_no_menu_label = 没有内容带有该标签
+
+# draft
 commands_key_inspect_menus = 打开所显示内容的菜单
 
 # draft

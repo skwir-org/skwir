@@ -3602,6 +3602,9 @@ inspector_cell_said = { $column }: { $cell }
 # Said where a chapter typed is none of the book's. last: its last chapter's number.
 inspector_chapter_refused = Enter a chapter number from 1 to { $last }
 
+# Said where the Menu key or Shift+F10 asks for a menu in a history of commits and none is chosen.
+inspector_choose_commit = Choose a commit to open its menu
+
 # A preview's button: fold every part that folds.
 inspector_collapse_all = Collapse all
 
@@ -3673,6 +3676,9 @@ inspector_no_match = No match in this section
 
 # Said where the Menu key or Shift+F10 asks for the menus of what a preview shows (a diagram's) and nothing in view has one.
 inspector_no_menu = Nothing in view has a menu
+
+# Said where what was typed to pick something whose menu opens (a labelled diagram) names none.
+inspector_no_menu_label = Nothing has that label
 
 # Said where a page typed is none of the book's printed pages. first, last: its first and last printed page numbers.
 inspector_page_printed_refused = Enter a page number printed in the book, from { $first } to { $last }

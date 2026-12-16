@@ -10431,6 +10431,12 @@ preview_diagram_said = Diagramme
 inspector_no_menu = Rien de visible n’a de menu
 
 # draft
+inspector_choose_commit = Choisissez un commit pour ouvrir son menu
+
+# draft
+inspector_no_menu_label = Rien ne porte cette étiquette
+
+# draft
 commands_key_inspect_menus = Ouvrir un menu de ce qui est affiché
 
 # draft

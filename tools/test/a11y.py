@@ -34,6 +34,7 @@ gi.require_version("Gio", "2.0")
 from gi.repository import Atspi, Gio, GLib  # noqa: E402
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
+DEFAULT_SKWIR = str(REPO / "target/release/skwir")
 
 # libatspi refuses the signature of AccessKit's RemoveAccessible signal, once
 # per node removed (docs/invariants/accessibility.md, known gaps).
@@ -1104,10 +1105,13 @@ def diagram_menu(w):
     diagrams (ADR-167), and the right button's menu has a key: the Menu
     key in the preview labels them, a label typed opening its diagram's
     menu, its first item said as focused. It needs the Mermaid helper
-    beside the window's program (`just workers`): without one, said and
-    passed over."""
+    beside the window's program, which `just a11y-check` builds: a build
+    named by `--skwir` without one is said and passed over, the release
+    build's is a failure."""
     worker = pathlib.Path(w.args.skwir).with_name("skwir-mermaid-worker")
     if not worker.exists():
+        if w.args.skwir == DEFAULT_SKWIR:
+            fail(f"no {worker.name} beside the release build: `just a11y-check` builds it")
         print(f"skipped: the diagrams (no {worker.name} beside the program; `just workers`)")
         return
     folder = w.home / "diagrams"
@@ -1150,7 +1154,7 @@ def main():
     parser.add_argument("--atspi", required=True, help="at-spi2-core's store path")
     parser.add_argument("--dbus", required=True, help="dbus's store path")
     parser.add_argument("--xdotool", required=True, help="the xdotool program")
-    parser.add_argument("--skwir", default=str(REPO / "target/release/skwir"))
+    parser.add_argument("--skwir", default=DEFAULT_SKWIR)
     parser.add_argument("--keep", action="store_true", help="leave the window running")
     args = parser.parse_args()
     if not pathlib.Path(args.skwir).exists():
