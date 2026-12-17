@@ -33,9 +33,9 @@ pure Rust), checked on Linux, on Xvfb.
    (`Vector::ground`): on the page the page shows through, a see-through
    one too (ADR-119). Once it leaves the window, opened alone, copied or
    saved, it is put on what it was shown on (`Vector::paper`), whatever
-   the viewer's backdrop or the page it lands on. A thumbnail of a `.mmd` file is
-   Mermaid's light theme on white (`DiagramLook::default`), the same in
-   every window.
+   the viewer's backdrop or the page it lands on. A thumbnail of a
+   `.mmd` file is Mermaid's light theme on white
+   (`DiagramLook::default`), the same in every window.
 2. **What reads too faintly is made to read** (`skwir-mermaid-worker`,
    `legible`), once the diagram is laid out, in the fonts its words are
    drawn in: each word is read against what is painted behind it (the
