@@ -313,6 +313,8 @@ pub fn add(app: &App, name: &str, address: &Address) -> anyhow::Result<Kept> {
         Kept::Skwir | Kept::Tool(_) => {
             let mut all = own(app);
             all.push(Entry::new(name, address));
+            let at = all.len() - 1;
+            key_apart(&mut all, at);
             keep_own(app, &all)?;
         }
     }
@@ -339,6 +341,11 @@ pub fn change(app: &App, old: &Address, name: &str, new: &Address) -> anyhow::Re
         let key = entry.kept_key();
         *entry = Entry::new(name, new);
         entry.key = (key != entry.address).then_some(key);
+        let at = all
+            .iter()
+            .position(|e| e.address == new.to_string())
+            .unwrap_or_default();
+        key_apart(&mut all, at);
         return keep_own(app, &all);
     }
     let file = kde_file_of(old).ok_or_else(|| anyhow::anyhow!(none_kept(old)))?;
@@ -375,6 +382,29 @@ fn none_kept(address: &Address) -> Words {
         address = address.to_string(),
         note = "address: a server's address (sftp://me@example.com)."
     )
+}
+
+/// The entry at `at` given a key of its own where another place's key is
+/// its own (a server kept since at the address another was kept at
+/// before): `kept:n:address`, never an address, which begins with its
+/// scheme. Two places of one key would share how the user arranged them.
+fn key_apart(all: &mut [Entry], at: usize) {
+    let taken: std::collections::HashSet<String> = all
+        .iter()
+        .enumerate()
+        .filter(|&(i, _)| i != at)
+        .map(|(_, e)| e.kept_key())
+        .collect();
+    if !taken.contains(&all[at].kept_key()) {
+        return;
+    }
+    let address = all[at].address.clone();
+    // One of as many numbers as there are keys is free.
+    let key = (2..=taken.len() + 2)
+        .map(|n| format!("kept:{n}:{address}"))
+        .find(|key| !taken.contains(key))
+        .unwrap_or_default();
+    all[at].key = Some(key);
 }
 
 fn own(app: &App) -> Vec<Entry> {
@@ -632,6 +662,15 @@ mod tests {
         server.place_key()
     }
 
+    /// Kept in Skwir's list, whatever the desktop.
+    fn add_own(app: &App, name: &str, address: &Address) {
+        let mut all = own(app);
+        all.push(Entry::new(name, address));
+        let at = all.len() - 1;
+        key_apart(&mut all, at);
+        keep_own(app, &all).unwrap();
+    }
+
     /// An SFTP server kept at its top before an address with no path
     /// meant where a login starts is kept there once upgraded, as the
     /// form meant it; one kept since at its top, or elsewhere, or of
@@ -703,6 +742,16 @@ mod tests {
         change(&app, &moved, "top", &other).unwrap();
         assert_eq!(keys(&app)[3], "remote:sftp://me@other/");
         assert_eq!(own(&app)[3].key, None, "back at its address, no key");
+        // The top kept since, where the home was kept before: a key of
+        // its own, so each is arranged apart.
+        let top = Address::parse("sftp://me@host/").unwrap();
+        add_own(&app, "top of host", &top);
+        let all = keys(&app);
+        assert_eq!(all[4], "remote:kept:2:sftp://me@host/");
+        assert_eq!(
+            all.iter().collect::<std::collections::HashSet<_>>().len(),
+            all.len()
+        );
     }
 
     /// KDE's network folders, each a desktop entry linking to its address,
