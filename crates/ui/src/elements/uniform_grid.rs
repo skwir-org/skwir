@@ -927,14 +927,14 @@ impl UniformGridScrollHandle {
         });
     }
 
-    /// The first item of the row at the top of the last prepaint, and how
-    /// many pixels into that row the view began: what `scroll_to_anchor`
-    /// puts back, exactly.
     /// How far it is scrolled: zero at the top, negative below it.
     pub fn offset_y(&self) -> f32 {
         f32::from(self.0.borrow().base_handle.offset().y)
     }
 
+    /// The first item of the row at the top of the last prepaint, and how
+    /// many pixels into that row the view began: what `scroll_to_anchor`
+    /// puts back, exactly.
     pub fn anchor(&self) -> (usize, f32) {
         let state = self.0.borrow();
         state
@@ -1632,6 +1632,8 @@ mod tests {
         assert_eq!(y, Some(now.offset_for_anchor(before.anchor(-212.))));
         assert!(y.is_some_and(|y| y < 0.), "not taken to the top");
         assert_eq!(now.offset_after(None, 0., None, 500.), None);
+        // A tab left at its very top comes back there, headings shown.
+        assert_eq!(now.offset_for_anchor(crate::view::VERY_TOP), 0.);
     }
 
     #[test]

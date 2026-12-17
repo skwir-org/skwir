@@ -1090,7 +1090,9 @@ around the views is in [shell.md](shell.md).
   (`elements::kept`): a split opened or closed, a panel beside or under
   the files, the window resized. The cursor, or, where it is not in
   view, the first entry selected that is, stays as far down the view as
-  it was (along it, for a board's row of columns), wholly in view; a view
+  it was (along it, for a board's row of columns), wholly in view, but
+  for a view at its very top, which stays there where it is wholly in
+  view all the same (below); a view
   scrolled away from both keeps what was at its top. Where it had to
   move to be wholly in view, how far it was meant to be is remembered
   while the view stays where it was put (`kept::Memory`), so a split

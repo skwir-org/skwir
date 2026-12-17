@@ -439,7 +439,7 @@ impl Shell {
             let len = ui.list.sorted.len();
             let anchor = ui.anchor.filter(|_| len > 0).map(|left| match left {
                 // Its very top, headings and all: what arrived above shown.
-                crate::shell::LeftAt::Top => (0, f32::MIN),
+                crate::shell::LeftAt::Top => crate::view::VERY_TOP,
                 crate::shell::LeftAt::Entry(id, ix, within) => match ui.list.index_of(id) {
                     Some(now) => (now, within),
                     None => (ix.min(len - 1), 0.),

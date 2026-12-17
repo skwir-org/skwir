@@ -1550,6 +1550,7 @@ mod tests {
             assert!((back(offset) - offset).abs() < 1e-3, "{offset}");
         }
         assert_eq!(rows.anchor(0., h), Some((0, -3. * h)));
+        assert_eq!(rows.offset_of(crate::view::VERY_TOP, h), 0., "the very top");
         assert_eq!(rows.anchor(5. * h, h), Some((1, h)), "after the last");
         // A distance past what is told from the entry is cut there.
         assert!(rows.offset_of((0, -9. * h), h).abs() < 1e-3);

@@ -140,6 +140,11 @@ impl std::fmt::Debug for Then {
     }
 }
 
+/// The anchor of a view's very top, its first headings shown
+/// (`PaneView::restore_anchor`): the first entry, as far above it as its
+/// headings reach, which each view's anchor clamps it to.
+pub const VERY_TOP: (usize, f32) = (0, f32::MIN);
+
 /// A way to render the active pane's listing.
 pub trait PaneView {
     fn id(&self) -> &'static str;
@@ -191,6 +196,8 @@ pub trait PaneView {
     }
     /// Scroll back to an anchor `scroll_anchor` gave, as exactly as the
     /// rows as they are now allow: how a tab shown again looks the same.
+    /// A `within` above its row's headings is taken at them:
+    /// [`VERY_TOP`] is the very top.
     fn restore_anchor(&mut self, anchor: (usize, f32)) {
         self.scroll_to(anchor.0);
     }
