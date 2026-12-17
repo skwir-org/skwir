@@ -93,6 +93,23 @@ impl Kept {
 struct Entry {
     name: String,
     address: String,
+    /// Written knowing that an SFTP address with no path means where a
+    /// login starts (`Address::login`), as every entry is since it does.
+    /// Before, the form wrote `sftp://host/` for an empty folder, which
+    /// its help said was the home: such an entry is read as that
+    /// ([`upgrade_own`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    login_known: bool,
+}
+
+impl Entry {
+    fn new(name: &str, address: &Address) -> Entry {
+        Entry {
+            name: name.to_owned(),
+            address: address.to_string(),
+            login_known: true,
+        }
+    }
 }
 
 pub fn declare(app: &App) {
@@ -106,6 +123,35 @@ pub fn declare(app: &App) {
         ),
         toml::Value::Array(Vec::new()),
     ));
+    if let Err(error) = upgrade_own(app) {
+        tracing::warn!("Skwir's list of servers was not upgraded: {error:#}");
+    }
+}
+
+/// Skwir's list as kept before an SFTP address with no path meant where a
+/// login starts: each SFTP server kept at its top, which the form wrote
+/// for an empty folder (its help: "your home"), kept with no path, where
+/// a login starts, as the form meant it; each entry marked as written
+/// knowing it, so this is done once. Another list's servers (KDE's
+/// network folders, rclone's), tabs and bookmarks say what they say.
+fn upgrade_own(app: &App) -> anyhow::Result<()> {
+    let mut all = own(app);
+    if all.iter().all(|e| e.login_known) {
+        return Ok(());
+    }
+    for entry in all.iter_mut().filter(|e| !e.login_known) {
+        if let Ok(address) = Address::parse(&entry.address)
+            && address.scheme == Scheme::Sftp
+            && address.path == b"/"
+            && !address.login
+        {
+            let mut login = address;
+            login.login = true;
+            entry.address = login.to_string();
+        }
+        entry.login_known = true;
+    }
+    keep_own(app, &all)
 }
 
 /// Offer where servers are kept, Skwir's list or KDE's network folders
@@ -249,10 +295,7 @@ pub fn add(app: &App, name: &str, address: &Address) -> anyhow::Result<Kept> {
         }
         Kept::Skwir | Kept::Tool(_) => {
             let mut all = own(app);
-            all.push(Entry {
-                name: name.to_owned(),
-                address: address.to_string(),
-            });
+            all.push(Entry::new(name, address));
             keep_own(app, &all)?;
         }
     }
@@ -276,8 +319,7 @@ pub fn change(app: &App, old: &Address, name: &str, new: &Address) -> anyhow::Re
         .iter_mut()
         .find(|e| Address::parse(&e.address).is_ok_and(|a| a == *old))
     {
-        name.clone_into(&mut entry.name);
-        entry.address = new.to_string();
+        *entry = Entry::new(name, new);
         return keep_own(app, &all);
     }
     let file = kde_file_of(old).ok_or_else(|| anyhow::anyhow!(none_kept(old)))?;
@@ -565,6 +607,55 @@ fn unescaped(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An SFTP server kept at its top before an address with no path
+    /// meant where a login starts is kept there once upgraded, as the
+    /// form meant it; one kept since at its top, or elsewhere, or of
+    /// another kind, stays; upgraded again, nothing changes.
+    #[test]
+    fn sftp_servers_kept_at_their_top_before_are_kept_where_a_login_starts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = App::new(skwir_core::app::AppConfig::ephemeral(
+            tmp.path().join("app"),
+        ))
+        .unwrap();
+        declare(&app);
+        let old = |name: &str, address: &str| Entry {
+            name: name.to_owned(),
+            address: address.to_owned(),
+            login_known: false,
+        };
+        keep_own(
+            &app,
+            &[
+                old("home", "sftp://me@host/"),
+                old("deeper", "sftp://me@host/srv/photos"),
+                old("share", "smb://nas/photos/"),
+                Entry::new("top", &Address::parse("sftp://me@other/").unwrap()),
+            ],
+        )
+        .unwrap();
+        upgrade_own(&app).unwrap();
+        let addresses = |app: &App| {
+            own(app)
+                .into_iter()
+                .map(|e| (e.address, e.login_known))
+                .collect::<Vec<_>>()
+        };
+        let upgraded = addresses(&app);
+        assert_eq!(
+            upgraded,
+            [
+                ("sftp://me@host".to_owned(), true),
+                ("sftp://me@host/srv/photos".to_owned(), true),
+                ("smb://nas/photos/".to_owned(), true),
+                ("sftp://me@other/".to_owned(), true),
+            ]
+        );
+        assert!(Address::parse(&upgraded[0].0).unwrap().login);
+        upgrade_own(&app).unwrap();
+        assert_eq!(addresses(&app), upgraded, "done once");
+    }
 
     /// KDE's network folders, each a desktop entry linking to its address,
     /// are servers named as the entries name them.

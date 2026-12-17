@@ -479,7 +479,12 @@ ADR-077 (which revises ADR-021).
   answered without a second), opened where the mount shows it as a
   folder, else the top. The answer is kept for that mount (its point,
   device and server, `Logins`) until it is let go of: through rclone the
-  question is a login of its own. Every connector mounts an SFTP server from its
+  question is a login of its own. An SFTP server Skwir's own list kept
+  at its top before (the form wrote `sftp://host/` for no folder, which
+  its help called the home) is kept with no path once, as it was meant
+  (`servers::upgrade_own`, each entry marked as written knowing it);
+  KDE's network folders, rclone's remotes, tabs and bookmarks say what
+  they say. Every connector mounts an SFTP server from its
   top: rclone is given `:sftp:/`, as a path without `/` is from the
   login folder there.
 - A remote folder is named by its address where the user reads or keeps
