@@ -184,3 +184,29 @@ other.
 - A heading becomes the slug Skwir's headings carry; a block's `^id`
   stays as written and is said missing. Embeds (`![[…]]`) are pictures
   beside the note only, as Markdown's are; a note embedded is not shown.
+
+### 2026-12-17: Obsidian's embeds, found through the vault
+
+An embed (`![[picture.png]]`) showed only a picture beside the note, and
+an embed of anything else showed nothing at all. Obsidian keeps
+attachments in a folder of the vault (its top by default), so most
+embedded pictures were missing.
+
+- A file embedded is looked for beside the note, then in the folder the
+  vault's settings put attachments in (`attachmentFolderPath` in
+  `.obsidian/app.json`: `/` the top, `./` the note's folder, `./name`
+  below the note, another name below the top), then from the vault's
+  top: on the conversion worker, each name looked up once, and only on
+  this machine (`Here`). A name that climbs or is absolute is looked up
+  nowhere, and a file is read only below the vault's top.
+- A picture is what the type database calls one by its name. One found
+  below the vault's top, not beside the note, is named for later as
+  such (`markdown::IN_VAULT` and its path from the top) and decoded
+  from the top when it is seen. Its size follows the words after its
+  name (`|300` its width, `|300x200` both, a description before them).
+- Anything else embedded (a film, a sound, a note) is a line of its own
+  leading to it, its words as written, as Obsidian's player or the note
+  written out in place would be: a note is not written out in another.
+  A file found nowhere is said as written.
+- Obsidian finds an attachment anywhere in the vault by its name. As for
+  notes above, that search waits for an index of names.

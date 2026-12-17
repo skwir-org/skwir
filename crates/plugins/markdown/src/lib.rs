@@ -15,6 +15,7 @@ use skwir_core::{
 };
 use skwir_platform::mime::Types;
 use skwir_platform::{inspection, inspection::limits::Bounds, rich_preview};
+use std::path::Path;
 use std::sync::Arc;
 pub struct PreviewPlugin;
 impl Plugin for PreviewPlugin {
@@ -199,6 +200,11 @@ impl PreviewProvider for Provider {
             return Ok(notebook::decoded(&notebook, key));
         }
         let base = held.path().parent().unwrap_or(std::path::Path::new("."));
+        // One a note embeds from its vault, from the vault's top.
+        if let Some(below) = key.strip_prefix(markdown::IN_VAULT) {
+            let top = markdown::Wiki::new(held.path()).and_then(|w| w.top().map(Path::to_owned));
+            return Ok(top.and_then(|top| rich_preview::local_image(&top, below, cancel)));
+        }
         Ok(rich_preview::local_image(base, key, cancel))
     }
     fn extract(
@@ -244,10 +250,25 @@ impl PreviewProvider for Provider {
         }
         let path = held.path();
         let base = path.parent().unwrap_or(std::path::Path::new("."));
-        let image = |href: &str| rich_preview::local_picture(base, href, cancel);
         // A format's name is its title, the same in every language.
         let (title, page, notices) = if format == Format::Markdown {
             let mut wiki = markdown::Wiki::new(path);
+            let top = wiki.as_ref().and_then(|w| w.top().map(Path::to_owned));
+            // A picture a note embeds from its vault is read from the
+            // vault's top, and named as such for `picture`.
+            let image = |href: &str| match href.strip_prefix(markdown::IN_VAULT) {
+                Some(below) => match rich_preview::local_picture(top.as_deref()?, below, cancel)? {
+                    skwir_core::inspection::Picture::Later { width, height, .. } => {
+                        Some(skwir_core::inspection::Picture::Later {
+                            key: href.to_owned(),
+                            width,
+                            height,
+                        })
+                    }
+                    other => Some(other),
+                },
+                None => rich_preview::local_picture(base, href, cancel),
+            };
             let page = markdown::parse_in(
                 &source,
                 bounds,
@@ -438,6 +459,51 @@ mod tests {
     }
     fn read(name: &str, bytes: &[u8]) -> Inspection {
         read_as(name, bytes, &InspectRequest::default()).unwrap()
+    }
+
+    /// A picture a note embeds from its vault's top (`![[name]]`) is
+    /// named for later from there, and decoded from there when seen: never
+    /// read as beside the note, where it is not.
+    #[test]
+    fn a_picture_embedded_from_the_vault_is_decoded_from_its_top() {
+        let png = [
+            0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48,
+            0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00,
+            0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78,
+            0xda, 0x63, 0xfc, 0xcf, 0xc0, 0x50, 0x0f, 0x00, 0x04, 0x85, 0x01, 0x80, 0x84, 0xa9,
+            0x8c, 0x21, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+        ];
+        let vault = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(vault.path().join(".obsidian")).unwrap();
+        std::fs::create_dir_all(vault.path().join("Notes")).unwrap();
+        std::fs::write(vault.path().join("a dot's picture.png"), png).unwrap();
+        let note = vault.path().join("Notes/a note.md");
+        let request = PreviewRequest::holding(
+            note,
+            b"![[a dot's picture.png|8]]\n".to_vec(),
+            Some("text/markdown"),
+        );
+        let data = Provider
+            .inspect(&request, &InspectRequest::default(), &CancelToken::new())
+            .unwrap()
+            .unwrap();
+        let Some(skwir_core::inspection::Picture::Later { key, width, height }) =
+            &data.blocks[0].picture
+        else {
+            panic!("named for later: {:?}", data.blocks[0]);
+        };
+        assert_eq!((*width, *height), (8, 8), "at the width asked");
+        assert_eq!(key, "obsidian-vault:a dot's picture.png");
+        let image = Provider
+            .picture(
+                &request,
+                &InspectRequest::default(),
+                key,
+                &CancelToken::new(),
+            )
+            .unwrap()
+            .expect("decoded from the vault's top");
+        assert_eq!((image.width, image.height), (1, 1));
     }
 
     #[test]

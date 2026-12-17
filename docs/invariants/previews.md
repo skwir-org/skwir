@@ -1011,6 +1011,13 @@ A text document is read as its structure, or laid out as pages.
   beside the note. The heading is the slug the headings get; a block's
   `^id` stays as written. No search of the vault: that waits for an
   index of names that makes it free.
+- Obsidian's embeds (`![[name|…]]`, ADR-029, 2026-12-17): a file
+  embedded is found beside the note, in the vault's attachment folder
+  (`.obsidian/app.json`), then from its top, with the same lookups. A
+  picture (by its name's type) is drawn at the size the words after its
+  name ask; one from the vault, not beside the note, is named for later
+  by `markdown::IN_VAULT` and decoded from the vault's top, never read
+  above it. Anything else is a line leading to it.
 - Front matter is parsed as a metadata block and skipped, never read as
   a rule and a heading.
 - A list marker belongs to its item's first block: the block that takes

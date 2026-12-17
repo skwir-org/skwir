@@ -34,7 +34,26 @@ pub struct Wiki {
     here: skwir_core::fs::volume::Here,
     /// What each name was found as, from the note's folder.
     known: std::collections::HashMap<String, Option<String>>,
+    /// What each file embedded (`![[name]]`) was found as.
+    embedded: std::collections::HashMap<String, Option<Found>>,
+    /// The folder the vault's settings put new attachments in
+    /// (`attachmentFolderPath` in `.obsidian/app.json`), read once asked.
+    attachments: std::cell::OnceCell<Option<std::path::PathBuf>>,
 }
+
+/// Where a file a note embeds was found: its name beside the note, or
+/// below the vault's top.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Found {
+    Beside(String),
+    InVault(String),
+}
+
+/// What names a picture below the vault's top, not beside the note: the
+/// key a picture embedded from there is named by (`Wiki::picture_key`),
+/// decoded from the vault's top. No address of a picture beside a document
+/// holds a `:`, so none is read so.
+pub const IN_VAULT: &str = "obsidian-vault:";
 
 impl Wiki {
     /// For the note at `note`. Looks for the vault's top in the folders
@@ -57,7 +76,88 @@ impl Wiki {
             top,
             here,
             known: std::collections::HashMap::new(),
+            embedded: std::collections::HashMap::new(),
+            attachments: std::cell::OnceCell::new(),
         })
+    }
+
+    /// The vault's top, when the note is in one.
+    pub fn top(&self) -> Option<&std::path::Path> {
+        self.top.as_ref().map(|(top, _)| top.as_path())
+    }
+
+    /// The folder the vault's settings put attachments in, where it says
+    /// one: `/` the top, `./` the note's folder, `./name` below it, another
+    /// name below the top. Read once, as `find` looks (`Here`).
+    fn attachments(&self) -> Option<std::path::PathBuf> {
+        let found = || {
+            self.top.as_ref().and_then(|(top, _)| {
+                let settings = top.join(".obsidian/app.json");
+                if !self.here.holds(&settings, &self.dir) {
+                    return None;
+                }
+                let file = skwir_core::fs::file::read_regular(&settings, 1 << 20).ok()?;
+                let value: serde_json::Value = serde_json::from_slice(&file).ok()?;
+                let folder = value.get("attachmentFolderPath")?.as_str()?.trim();
+                let (from, folder) = match folder.strip_prefix("./") {
+                    Some(below) => (&self.dir, below),
+                    None => (top, folder.trim_start_matches('/')),
+                };
+                plain(folder.trim_end_matches('/')).then(|| from.join(folder))
+            })
+        };
+        self.attachments.get_or_init(found).clone()
+    }
+
+    /// Where the file embedded as `name` (`![[name]]`, its extension
+    /// written) is: beside the note, in the vault's attachment folder,
+    /// then from the vault's top, as `find` looks for a note. A name that
+    /// climbs or is absolute is looked up nowhere.
+    pub fn find_file(&mut self, name: &str) -> Option<Found> {
+        if let Some(known) = self.embedded.get(name) {
+            return known.clone();
+        }
+        let found = plain(name)
+            .then(|| {
+                if self.here.holds(&self.dir.join(name), &self.dir) && self.dir.join(name).is_file()
+                {
+                    return Some(Found::Beside(name.to_owned()));
+                }
+                let top = self.top.clone()?.0;
+                let attachments = self.attachments();
+                [attachments, Some(top.clone())]
+                    .into_iter()
+                    .flatten()
+                    .find_map(|folder| {
+                        let path = folder.join(name);
+                        let below = path.strip_prefix(&top).ok()?;
+                        (self.here.holds(&path, &self.dir) && path.is_file())
+                            .then(|| Found::InVault(below.to_string_lossy().replace('\\', "/")))
+                    })
+            })
+            .flatten();
+        self.embedded.insert(name.to_owned(), found.clone());
+        found
+    }
+
+    /// The relative link that leads from the note to `found`.
+    pub fn href(&self, found: &Found) -> String {
+        match found {
+            Found::Beside(name) => name.clone(),
+            Found::InVault(below) => {
+                let up = self.top.as_ref().map_or("", |(_, up)| up.as_str());
+                format!("{up}{below}")
+            }
+        }
+    }
+
+    /// The key a picture found so is named by: its link beside the note,
+    /// [`IN_VAULT`] and its path from the top below it.
+    pub fn picture_key(found: &Found) -> String {
+        match found {
+            Found::Beside(name) => name.clone(),
+            Found::InVault(below) => format!("{IN_VAULT}{below}"),
+        }
     }
 
     /// Where the note named `name` is, from the note's folder, if it is
@@ -67,9 +167,7 @@ impl Wiki {
         if let Some(known) = self.known.get(name) {
             return known.clone();
         }
-        let plain = !name.starts_with('/')
-            && !name.contains('\\')
-            && name.split('/').all(|part| part != ".." && part != ".");
+        let plain = plain(name);
         let names = [
             (!name.to_lowercase().ends_with(".md")).then(|| format!("{name}.md")),
             Some(name.to_owned()),
@@ -88,6 +186,99 @@ impl Wiki {
             .flatten();
         self.known.insert(name.to_owned(), found.clone());
         found
+    }
+}
+
+/// Whether `name` names something below a folder: neither absolute nor
+/// climbing (`..`, `.`), nor written with Windows' separator.
+fn plain(name: &str) -> bool {
+    !name.starts_with('/')
+        && !name.contains('\\')
+        && name.split('/').all(|part| part != ".." && part != ".")
+}
+
+/// What an Obsidian embed (`![[name|…]]`) asks of its picture: the words
+/// after its name, a size last (`300`, `300x200`), the rest its
+/// description. The width and height asked, and the description.
+fn embed_size(text: &str) -> (Option<(u32, Option<u32>)>, &str) {
+    let (rest, last) = text.rsplit_once('|').unwrap_or(("", text));
+    let number = |n: &str| n.trim().parse::<u32>().ok().filter(|n| *n > 0);
+    let size = match last.split_once('x') {
+        Some((w, h)) => number(w).zip(number(h).map(Some)),
+        None => number(last).map(|w| (w, None)),
+    };
+    match size {
+        Some(size) => (Some(size), rest),
+        None => (None, text),
+    }
+}
+
+/// `picture` at the size an embed asks: its width, its height where
+/// given, else in proportion. A picture of no size known keeps it.
+fn sized(picture: Picture, (width, height): (u32, Option<u32>)) -> Picture {
+    match picture {
+        Picture::Later {
+            key,
+            width: w,
+            height: h,
+        } if w > 0 && h > 0 => Picture::Later {
+            key,
+            width,
+            height: height.unwrap_or_else(|| {
+                u32::try_from(u64::from(h) * u64::from(width) / u64::from(w))
+                    .unwrap_or(u32::MAX)
+                    .max(1)
+            }),
+        },
+        other => other,
+    }
+}
+
+/// What an Obsidian embed (`![[name]]`) shows: a picture, named for the
+/// loader where it was found, or a line leading to what it names (a film,
+/// a sound, a note: what Obsidian plays or writes out in place).
+enum Embed {
+    Picture { key: Option<String>, name: String },
+    Link { href: String, name: String },
+}
+
+/// What `![[target]]` shows, of the file found (`Wiki::find_file`): a
+/// picture where its name says it is one, else a link, to the note
+/// `[[target]]` leads to where it names no file found.
+fn embedded(target: &str, wiki: Option<&mut Wiki>) -> Embed {
+    let (file, _) = target.split_once('#').unwrap_or((target, ""));
+    let name = file.rsplit('/').next().unwrap_or(file).to_owned();
+    let picture = skwir_platform::mime::by_name(std::ffi::OsStr::new(file)).is_some_and(|mime| {
+        skwir_platform::mime::is_kind(&mime, skwir_platform::mime::Kind::Image)
+    });
+    let Some(wiki) = wiki else {
+        let embed = if picture {
+            Embed::Picture {
+                key: Some(file.to_owned()),
+                name,
+            }
+        } else {
+            Embed::Link {
+                href: wiki_href(target, |_| None),
+                name: target.to_owned(),
+            }
+        };
+        return embed;
+    };
+    let found = wiki.find_file(file.trim());
+    match (&found, picture) {
+        (found, true) => Embed::Picture {
+            key: found.as_ref().map(Wiki::picture_key),
+            name,
+        },
+        (Some(found), false) => Embed::Link {
+            href: wiki.href(found),
+            name,
+        },
+        (None, false) => Embed::Link {
+            href: wiki_href(target, |name| wiki.find(name)),
+            name: target.to_owned(),
+        },
     }
 }
 
@@ -669,6 +860,8 @@ fn read(
     let mut marker: Option<String> = None;
     let mut alt = String::new();
     let mut pending: Option<Picture> = None;
+    // The Obsidian embed being read (`![[name]]`), where the image is one.
+    let mut embed: Option<Embed> = None;
     // Images open inside the one being read: its description may hold one.
     let mut images = 0u32;
     let mut in_table = false;
@@ -888,18 +1081,67 @@ fn read(
                 flush(blocks, &mut current, &mut marker);
                 in_metadata = true;
             }
+            Event::Start(Tag::Image {
+                link_type: LinkType::WikiLink { .. },
+                dest_url,
+                ..
+            }) => {
+                flush(blocks, &mut current, &mut marker);
+                images = 1;
+                alt.clear();
+                let chosen = embedded(dest_url.trim(), wiki.as_deref_mut());
+                pending = match &chosen {
+                    Embed::Picture { key, .. } => key.as_deref().and_then(&mut load),
+                    Embed::Link { .. } => None,
+                };
+                embed = Some(chosen);
+            }
             Event::Start(Tag::Image { dest_url, .. }) => {
                 flush(blocks, &mut current, &mut marker);
                 images = 1;
                 alt.clear();
                 pending = load(dest_url.as_ref());
             }
+            // An embed of a file shown as no picture (a film, a note) is a
+            // line of its own leading to it, its words what was written.
+            Event::End(TagEnd::Image) if matches!(embed, Some(Embed::Link { .. })) => {
+                let Some(Embed::Link { href, name }) = embed.take() else {
+                    unreachable!()
+                };
+                let written = std::mem::take(&mut alt);
+                let words = if written.trim().is_empty() {
+                    name
+                } else {
+                    written.trim().to_owned()
+                };
+                begin(&mut current, quote_depth, &lists, marker.as_deref());
+                let link = Inline {
+                    link: Some(href),
+                    ..Inline::default()
+                };
+                push(&mut current, &words, &link);
+                flush(blocks, &mut current, &mut marker);
+                begin(&mut current, quote_depth, &lists, marker.as_deref());
+            }
             // An image is a block of its own, so the paragraph around it is
             // cut in two; both halves stay in the quote or list item they
             // were written in.
             Event::End(TagEnd::Image) => {
-                let picture = pending.take();
-                let text = std::mem::take(&mut alt);
+                let mut picture = pending.take();
+                let mut text = std::mem::take(&mut alt);
+                // An embed's words are its size and description, its name
+                // where it says none.
+                if let Some(Embed::Picture { name, .. }) = embed.take() {
+                    let (size, said) = embed_size(&text);
+                    if let Some(size) = size {
+                        picture = picture.map(|picture| sized(picture, size));
+                    }
+                    text = if said.trim().is_empty() {
+                        name
+                    } else {
+                        said.to_owned()
+                    };
+                }
                 begin(&mut current, quote_depth, &lists, marker.as_deref());
                 if picture.is_some() || !text.trim().is_empty() {
                     current.set_picture(picture, &text);
@@ -1834,5 +2076,98 @@ mod tests {
                 ("100% sure?", "100%25 sure%3F.md"),
             ]
         );
+    }
+
+    /// An Obsidian embed: a picture beside the note, in the vault's
+    /// attachment folder or at its top, at the width asked; a film, a
+    /// note or a file found nowhere a line leading to it.
+    #[test]
+    fn obsidian_embeds_show_pictures_and_lead_to_the_rest() {
+        let vault = tempfile::tempdir().unwrap();
+        let projects = vault.path().join("Projects");
+        std::fs::create_dir_all(vault.path().join(".obsidian")).unwrap();
+        std::fs::create_dir_all(vault.path().join("files")).unwrap();
+        std::fs::create_dir_all(&projects).unwrap();
+        std::fs::write(
+            vault.path().join(".obsidian/app.json"),
+            r#"{"attachmentFolderPath": "files"}"#,
+        )
+        .unwrap();
+        for file in [
+            "Projects/beside it.png",
+            "files/l'été 2.png",
+            "at the top.png",
+            "files/a film.mp4",
+            "Inbox.md",
+        ] {
+            std::fs::write(vault.path().join(file), "").unwrap();
+        }
+        let source = "![[beside it.png|300]]\n\n![[l'été 2.png|A summer|40x20]]\n\n\
+                      ![[at the top.png]]\n\n![[a film.mp4]]\n\n![[Inbox]]\n\n\
+                      ![[nowhere.png]]\n\n![[../out.png]]\n";
+        let mut wiki = Wiki::new(&projects.join("plan.md")).unwrap();
+        let mut asked = Vec::new();
+        let page = super::parse(
+            source,
+            Bounds::QUICK,
+            &CancelToken::new(),
+            |key| {
+                asked.push(key.to_owned());
+                Some(Picture::Later {
+                    key: key.to_owned(),
+                    width: 600,
+                    height: 400,
+                })
+            },
+            Some(&mut wiki),
+        )
+        .unwrap();
+        assert_eq!(
+            asked,
+            [
+                "beside it.png",
+                "obsidian-vault:files/l'été 2.png",
+                "obsidian-vault:at the top.png",
+            ],
+            "only pictures found are asked for"
+        );
+        let shown: Vec<_> = page
+            .blocks
+            .iter()
+            .map(|b| {
+                let size = match &b.picture {
+                    Some(Picture::Later { width, height, .. }) => Some((*width, *height)),
+                    _ => None,
+                };
+                let link = b.runs.first().and_then(|r| r.link.clone());
+                (size, b.alt.as_str(), b.text.as_str(), link)
+            })
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                (Some((300, 200)), "beside it.png", "", None),
+                (Some((40, 20)), "A summer", "", None),
+                (Some((600, 400)), "at the top.png", "", None),
+                (
+                    None,
+                    "",
+                    "a film.mp4",
+                    Some("../files/a film.mp4".to_owned())
+                ),
+                (None, "", "Inbox", Some("../Inbox.md".to_owned())),
+                (None, "", "nowhere.png", None),
+                (None, "", "../out.png", None),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_embed_s_words_say_its_size_last() {
+        assert_eq!(embed_size("300"), (Some((300, None)), ""));
+        assert_eq!(embed_size("300x200"), (Some((300, Some(200))), ""));
+        assert_eq!(embed_size("A view|300"), (Some((300, None)), "A view"));
+        assert_eq!(embed_size("A view"), (None, "A view"));
+        assert_eq!(embed_size("0"), (None, "0"));
     }
 }
