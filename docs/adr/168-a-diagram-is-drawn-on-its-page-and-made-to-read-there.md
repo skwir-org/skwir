@@ -76,13 +76,18 @@ pure Rust), checked on Linux, on Xvfb.
    names (`diagram::config`) and a diagram's own configuration may
    change. merman draws a dark theme's classes in its newer look, whose
    borders fade along a gradient and whose dividers, a gradient on a
-   line of no height, are not drawn at all. And at the time it is
-   drawn: merman's fixed clock, at the start of 1970, put a Gantt
-   chart's today marker at its left edge, or across a chart counted in
-   seconds; the helper gives it the time now, the rest still drawn
-   alike each time. What then differs from mermaid.js is layout and
-   what the pass changes: white words on Mermaid's Gantt bars (3:1)
-   are drawn dark, a light theme's yellow branch darker.
+   line of no height, are not drawn at all. And at the user's time, in
+   the user's zone (ADR-017): merman's fixed clock, at the start of
+   1970 in UTC, put a Gantt chart's today marker at its left edge, or
+   across a chart counted in seconds. Skwir names the time now and its
+   zone's offset then (`locale::now`), the helper reading no clock of
+   its own, the rest still drawn alike each time. A fixed offset
+   differs from Mermaid's zone only on a chart spanning a clock change,
+   by an hour; a `.mmd` file's thumbnail, kept by the file's time,
+   keeps the today of the day it was made. What then differs from
+   mermaid.js is layout and what the pass changes: white words on
+   Mermaid's Gantt bars (3:1) are drawn dark, a light theme's yellow
+   branch darker.
 
 ## Consequences
 

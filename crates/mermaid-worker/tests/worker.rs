@@ -405,3 +405,31 @@ fn a_site_s_classic_look_gives_way_to_a_diagram_s_own() {
     assert!(!svg(0).contains("linearGradient"), "{}", svg(0));
     assert!(svg(1).contains("linearGradient"), "the diagram's own look");
 }
+
+/// A Gantt chart's today is the time and zone Skwir names (ADR-017), not
+/// the helper's: its marker where that instant falls among the dates as
+/// the user's zone reads them.
+#[test]
+fn a_gantt_chart_s_today_is_the_user_s() {
+    let source = "gantt\n  dateFormat YYYY-MM-DD\n  section A\n  First :a, 2026-01-10, 2d\n";
+    // 2026-01-10 at 23:30 UTC: already the 11th, half past one, two hours east.
+    let now: i64 = 1_768_087_800_000;
+    let today = |offset: i32| -> f64 {
+        let input = serde_json::json!({
+            "config": { "theme": "default" },
+            "now": now, "offset": offset,
+            "diagrams": [{ "source": source }],
+        });
+        let output = run(&serde_json::to_vec(&input).unwrap());
+        let answer: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let svg = answer["diagrams"][0]["svg"].as_str().unwrap().to_owned();
+        let at = svg.find(r#"class="today""#).expect(&svg);
+        let line = &svg[svg[..at].rfind("<line").unwrap()..];
+        let x1 = line.split("x1=\"").nth(1).unwrap();
+        x1[..x1.find('"').unwrap()].parse().unwrap()
+    };
+    let (utc, east) = (today(0), today(120));
+    // The chart's days begin two hours earlier east of UTC: the same
+    // instant falls two hours later into them.
+    assert!(east > utc, "{utc} {east}");
+}

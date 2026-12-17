@@ -82,6 +82,14 @@ struct Batch {
     /// Whether the window is dark.
     #[serde(default)]
     dark: bool,
+    /// The time the diagrams are drawn at, in milliseconds since 1970,
+    /// and the user's zone's offset from UTC then, in minutes: what a
+    /// Gantt chart's today is (its marker, a task with no start). Without
+    /// them, the start of 1970 in UTC, as merman's fixed clock has it.
+    #[serde(default)]
+    now: Option<i64>,
+    #[serde(default)]
+    offset: Option<i32>,
     diagrams: Vec<Diagram>,
 }
 
@@ -313,23 +321,26 @@ fn draw(
         config["fontFamily"] = family.into();
         config["themeVariables"]["fontFamily"] = family.into();
     }
-    // Drawn alike each time, but at the time it is drawn: a Gantt chart's
-    // today marker is where today is, as Mermaid draws it, not at the
-    // start of 1970 (left of every chart, or across one counted in
-    // seconds from then).
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| {
-            i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
-        });
+    // Drawn alike each time, but at the time and in the zone Skwir says:
+    // a Gantt chart's today is the user's, as Mermaid draws it in the
+    // reader's, not the start of 1970 in UTC (its marker left of every
+    // chart, or across one counted in seconds from then).
+    let mut runtime = merman::model::runtime::RuntimePolicy::deterministic();
+    if let Some(now) = batch.now {
+        runtime = runtime.with_fixed_unix_millis(now);
+    }
+    if let Some(offset) = batch.offset {
+        runtime = runtime
+            .clone()
+            .try_with_fixed_local_offset_minutes(offset)
+            .unwrap_or(runtime);
+    }
     let renderer = Renderer::new()
         .with_presentation_engine(
             merman::MermaidEngine::new()
                 .with_site_config(merman::SourcePresentationConfig::from_value(config)),
         )
-        .with_runtime_policy(
-            merman::model::runtime::RuntimePolicy::deterministic().with_fixed_unix_millis(now),
-        );
+        .with_runtime_policy(runtime);
     let mut environment = merman::svg::SvgEnvironment::deterministic();
     if let Some(context) = &fonts.context {
         environment = environment

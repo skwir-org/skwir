@@ -526,13 +526,19 @@ fn drawn_by(
         config: &'a serde_json::Value,
         page: [u8; 3],
         dark: bool,
+        now: i64,
+        offset: i32,
         diagrams: Vec<Asked<'a>>,
     }
+    // The user's time and zone (ADR-017): a Gantt chart's today.
+    let now = skwir_core::locale::now();
     let input = serde_json::to_vec(&Input {
         fonts,
         config,
         page: look.page,
         dark: look.dark,
+        now: now.timestamp().as_millisecond(),
+        offset: now.offset().seconds() / 60,
         diagrams: sources.iter().map(|source| Asked { source }).collect(),
     })?;
     // Isolated as the other helpers reading what a file holds are: the
