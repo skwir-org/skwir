@@ -477,7 +477,9 @@ ADR-077 (which revises ADR-021).
   user's own ssh asking nothing; GVfs's daemon, which kept it mounting,
   says it as the mount's default location, so a login by password is
   answered without a second), opened where the mount shows it as a
-  folder, else the top. Every connector mounts an SFTP server from its
+  folder, else the top. The answer is kept for that mount (its point,
+  device and server, `Logins`) until it is let go of: through rclone the
+  question is a login of its own. Every connector mounts an SFTP server from its
   top: rclone is given `:sftp:/`, as a path without `/` is from the
   login folder there.
 - A remote folder is named by its address where the user reads or keeps

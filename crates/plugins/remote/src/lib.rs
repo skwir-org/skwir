@@ -434,6 +434,11 @@ pub struct Remotes {
     /// tabs restored on one server) waits for the first, then finds its
     /// mount, rather than asking the password twice and mounting twice.
     connecting: Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>,
+    /// Where each mounted server starts a login, as it said it
+    /// ([`Remotes::at_login`]), by its mount: asked once a mount, as it
+    /// cannot change while mounted (through rclone or GVfs the question
+    /// may be a login of its own), forgotten once let go of.
+    logins: Arc<Logins>,
     /// Where servers' passwords are kept, when asked (ADR-082).
     keyring: Arc<dyn passwords::Keyring>,
     /// One publish at a time, each of the state as it then is: the last
@@ -456,6 +461,42 @@ pub struct Remotes {
     /// The service manager that connects remotes at login (ADR-087): the
     /// user's own, or a test's.
     login: Option<login::Manager>,
+}
+
+/// A mount, as where its server starts a login is remembered: its point,
+/// its device (another mount there is another device), and its server's
+/// address, a user's.
+type LoginOf = (PathBuf, Option<u64>, String);
+
+/// Where each mounted server starts a login, by its mount.
+#[derive(Default)]
+struct Logins(Mutex<HashMap<LoginOf, Vec<u8>>>);
+
+impl Logins {
+    /// Where the server of `address` mounted at `point` starts a login:
+    /// as remembered, else as `ask` answers, remembered while `mount`
+    /// (the mount table: a mount point's device) says it mounted. What
+    /// is no longer mounted is forgotten as another is learnt; an answer
+    /// not had is asked again next time.
+    fn asked(
+        &self,
+        point: &Path,
+        address: &Address,
+        mount: impl Fn(&Path) -> Option<Option<u64>>,
+        ask: impl FnOnce() -> Option<Vec<u8>>,
+    ) -> Option<Vec<u8>> {
+        let key = mount(point).map(|device| (point.to_owned(), device, address.top().to_string()));
+        if let Some(known) = key.as_ref().and_then(|key| self.0.lock().get(key).cloned()) {
+            return Some(known);
+        }
+        let folder = ask()?;
+        if let Some(key) = key {
+            let mut logins = self.0.lock();
+            logins.retain(|(point, device, _), _| mount(point) == Some(*device));
+            logins.insert(key, folder.clone());
+        }
+        Some(folder)
+    }
 }
 
 /// ssh as key login is set up (`keys`): its options, the folder of the
@@ -521,6 +562,7 @@ impl Remotes {
             connectors: Arc::new(connectors),
             state: Arc::default(),
             connecting: Arc::default(),
+            logins: Arc::default(),
             keyring: Arc::new(passwords::Desktop),
             publishing: Arc::default(),
             #[cfg(target_os = "linux")]
@@ -1015,6 +1057,7 @@ impl Remotes {
     /// What the server says is a folder of its own, never above the mount
     /// (`..`, which no path from `pwd` holds, is refused all the same).
     fn at_login(
+        &self,
         connector: Option<&Arc<dyn Connector>>,
         point: &Path,
         address: &Address,
@@ -1024,7 +1067,16 @@ impl Remotes {
         if !address.login {
             return path;
         }
-        let Some(folder) = connector.and_then(|c| c.login_folder(point, address, cancel)) else {
+        // A mount is its point and its device (another mount there is
+        // another device), of a server as one user.
+        let mount = |point: &Path| {
+            reach::of(point)
+                .filter(|r| r.point == point)
+                .map(|r| r.device)
+        };
+        let Some(folder) = self.logins.asked(point, address, mount, || {
+            connector.and_then(|c| c.login_folder(point, address, cancel))
+        }) else {
             return path;
         };
         let below = folder.strip_prefix(b"/").unwrap_or(&folder);
@@ -1118,7 +1170,7 @@ impl Remotes {
                     }
                     _ => {
                         let path = join(&mounted.remote.point, below);
-                        return Ok(Self::at_login(
+                        return Ok(self.at_login(
                             mounted.connector.as_ref(),
                             &mounted.remote.point,
                             address,
@@ -1167,13 +1219,7 @@ impl Remotes {
             let below = connected.address.below(address).unwrap_or_default();
             let path = join(&connected.point, below);
             self.refresh(app);
-            return Ok(Self::at_login(
-                Some(&connector),
-                &connected.point,
-                address,
-                path,
-                cancel,
-            ));
+            return Ok(self.at_login(Some(&connector), &connected.point, address, path, cancel));
         }
         if failed.len() == 1 {
             return Err(failed.remove(0).1);
@@ -3555,6 +3601,60 @@ mod tests {
             !listed("sftp://me@example.com/")
         });
         assert_eq!(remotes.refreshes(), before, "no refresh was asked");
+    }
+
+    /// Where a server starts a login is asked once a mount: asked again of
+    /// another mount there, or another user's, or after no answer; what
+    /// is let go of is forgotten.
+    #[test]
+    fn a_login_folder_is_asked_once_a_mount() {
+        let logins = Logins::default();
+        let asks = std::cell::Cell::new(0);
+        let point = Path::new("/run/user/1000/skwir/mounts/me@host");
+        let me = Address::parse("sftp://me@host").unwrap();
+        let other = Address::parse("sftp://other@host").unwrap();
+        let ask = |answer: Option<&str>| {
+            asks.set(asks.get() + 1);
+            answer.map(|a| a.as_bytes().to_vec())
+        };
+        let device = std::cell::Cell::new(Some(Some(7)));
+        let mount = |_: &Path| device.get();
+        let home = Some(b"/home/me".to_vec());
+        assert_eq!(
+            logins.asked(point, &me, mount, || ask(Some("/home/me"))),
+            home
+        );
+        assert_eq!(logins.asked(point, &me, mount, || ask(Some("/else"))), home);
+        assert_eq!(asks.get(), 1, "remembered while mounted");
+        assert_eq!(
+            logins.asked(point, &other, mount, || ask(Some("/home/other"))),
+            Some(b"/home/other".to_vec())
+        );
+        assert_eq!(asks.get(), 2, "another user's asked");
+        device.set(Some(Some(8)));
+        assert_eq!(
+            logins.asked(point, &me, mount, || ask(Some("/home/me2"))),
+            Some(b"/home/me2".to_vec())
+        );
+        assert_eq!(asks.get(), 3, "another mount there asked");
+        assert_eq!(logins.0.lock().len(), 1, "what was let go of forgotten");
+        let away = Address::parse("sftp://me@away").unwrap();
+        assert_eq!(logins.asked(point, &away, mount, || ask(None)), None);
+        assert_eq!(
+            logins.asked(point, &away, mount, || ask(Some("/home/me"))),
+            home,
+            "no answer is asked again"
+        );
+        device.set(None);
+        assert_eq!(
+            logins.asked(point, &me, mount, || ask(Some("/x"))),
+            Some(b"/x".to_vec())
+        );
+        assert_eq!(
+            logins.asked(point, &me, mount, || ask(Some("/y"))),
+            Some(b"/y".to_vec())
+        );
+        assert_eq!(asks.get(), 7, "not mounted, never remembered");
     }
 
     /// [`Configured`], counting how often its servers are read.
