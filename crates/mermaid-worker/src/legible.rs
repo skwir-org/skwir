@@ -106,6 +106,11 @@ pub fn mark(svg: &str) -> Option<Marked> {
     let mut roles = HashMap::new();
     let mut copied = 0;
     let mut given = 0usize;
+    let markers: std::collections::HashSet<&str> = document
+        .descendants()
+        .filter(|node| node.has_tag_name(svg_tag("marker")))
+        .filter_map(|node| node.attribute("id"))
+        .collect();
     for node in document.descendants().filter(roxmltree::Node::is_element) {
         if !PAINTED.contains(&node.tag_name().name()) {
             continue;
@@ -119,12 +124,7 @@ pub fn mark(svg: &str) -> Option<Marked> {
                     .attribute("class")
                     .is_some_and(|class| class.split_whitespace().any(|name| name.contains("grid")))
             }),
-            marked: ["marker-start", "marker-mid", "marker-end"]
-                .iter()
-                .any(|name| node.attribute(*name).is_some())
-                || node
-                    .attribute("style")
-                    .is_some_and(|style| style.contains("marker")),
+            marked: names_a_marker(node, &markers),
         };
         if let Some(id) = node.attribute("id") {
             roles.insert(id.to_owned(), role);
@@ -143,6 +143,34 @@ pub fn mark(svg: &str) -> Option<Marked> {
         svg: svg_out,
         roles,
     })
+}
+
+/// Whether `node` ends in a marker of its own: one of its marker
+/// attributes, or its style's, names a `marker` of the document, which
+/// resvg then draws as a group just after it. `none`, or a link to
+/// nothing, draws none.
+fn names_a_marker(node: roxmltree::Node, markers: &std::collections::HashSet<&str>) -> bool {
+    const NAMES: [&str; 3] = ["marker-start", "marker-mid", "marker-end"];
+    let names = |value: &str| {
+        value
+            .trim()
+            .strip_prefix("url(")
+            .and_then(|rest| rest.split(')').next())
+            .map(|link| link.trim().trim_matches(['"', '\'']))
+            .and_then(|link| link.strip_prefix('#'))
+            .is_some_and(|id| markers.contains(id))
+    };
+    NAMES
+        .iter()
+        .filter_map(|name| node.attribute(*name))
+        .any(names)
+        || node.attribute("style").is_some_and(|style| {
+            style.split(';').any(|declaration| {
+                declaration
+                    .split_once(':')
+                    .is_some_and(|(name, value)| NAMES.contains(&name.trim()) && names(value))
+            })
+        })
 }
 
 fn parse(svg: &str) -> Option<roxmltree::Document<'_>> {
@@ -987,5 +1015,28 @@ mod tests {
         let at = made.find(r##"fill="#e8e8e8""##).unwrap();
         let start = made[..at].rfind('<').unwrap();
         assert!(!made[start..at].contains("style"), "{made}");
+    }
+
+    #[test]
+    fn a_line_without_markers_lends_none_to_what_follows() {
+        // `none`, or a link to nothing: resvg draws no markers, and the
+        // label drawn next is no arrow's head.
+        for end in [
+            r#"marker-end="none""#,
+            r#"marker-end="url(#gone)""#,
+            r#"style="marker-end:none""#,
+        ] {
+            let svg = format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+<defs><g id="label"><rect x="0" y="0" width="40" height="24" fill="#e8e8e8" fill-opacity="0.8"/></g></defs>
+<path d="M 0 50 L 90 50" stroke="#333333" fill="none" {end}/>
+<use href="#label" x="20" y="38"/>
+</svg>"##
+            );
+            let made = made(&svg, [0xfa; 3]);
+            let at = made.find(r##"fill="#e8e8e8""##).expect(&made);
+            let start = made[..at].rfind('<').unwrap();
+            assert!(!made[start..at].contains("style"), "{end}: {made}");
+        }
     }
 }
