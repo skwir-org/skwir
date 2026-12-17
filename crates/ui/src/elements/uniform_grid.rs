@@ -386,6 +386,35 @@ pub mod math {
             Some((ix, share, -start))
         }
 
+        /// The offset these lines take where the last frame's were
+        /// `before`, the view at `y_before`: the tile `kept` kept as the
+        /// grid changed size (its index and offset), else the item that
+        /// was at the top. A view at its very top stays there
+        /// (`kept::at_top`), what arrived above shown (a day's new group),
+        /// where the tile kept is wholly in view all the same. `None`
+        /// where nothing was drawn before.
+        pub fn offset_after(
+            &self,
+            before: Option<&Slots>,
+            y_before: f32,
+            kept: Option<(usize, f32)>,
+            viewport_h: f32,
+        ) -> Option<f32> {
+            let at_top = crate::elements::kept::at_top(-y_before);
+            if let Some((ix, at)) = kept {
+                let shown = self
+                    .extent(ix)
+                    .is_some_and(|(top, len)| top + len <= viewport_h);
+                return Some(if at_top && shown { 0. } else { at });
+            }
+            let before = before?;
+            Some(if at_top {
+                0.
+            } else {
+                self.offset_for_anchor(before.anchor(y_before))
+            })
+        }
+
         /// Where a tile's picture begins, from the content's start (its
         /// left, its right where the columns run from the right): where a
         /// heading's words begin, in line with the first column.
@@ -901,6 +930,11 @@ impl UniformGridScrollHandle {
     /// The first item of the row at the top of the last prepaint, and how
     /// many pixels into that row the view began: what `scroll_to_anchor`
     /// puts back, exactly.
+    /// How far it is scrolled: zero at the top, negative below it.
+    pub fn offset_y(&self) -> f32 {
+        f32::from(self.0.borrow().base_handle.offset().y)
+    }
+
     pub fn anchor(&self) -> (usize, f32) {
         let state = self.0.borrow();
         state
@@ -1179,10 +1213,13 @@ impl Element for UniformGrid {
             cx,
             |_style, mut scroll_offset, hitbox, window, cx| {
                 let mut y = f32::from(scroll_offset.y);
-                if let Some((_, _, kept)) = kept {
-                    y = kept;
-                } else if let Some(before) = &before {
-                    y = slots.offset_for_anchor(before.anchor(y_before));
+                if let Some(at) = slots.offset_after(
+                    before.as_ref(),
+                    y_before,
+                    kept.map(|(ix, _, at)| (ix, at)),
+                    viewport_h,
+                ) {
+                    y = at;
                 }
                 // A scroll asked meanwhile moves what was kept.
                 let kept = kept.filter(|_| deferred.is_none());
@@ -1568,6 +1605,33 @@ mod tests {
         Slots::grouped(Columns::fit(600., 100., 12., 40.), 8., &[3, 7], 30., |_| {
             140.
         })
+    }
+
+    /// A view at its very top stays there as a group arrives above the
+    /// first (a new day's), whether the lines were only rebuilt or the
+    /// grid changed size too, keeping the cursor's tile; scrolled down, it
+    /// keeps its place as before.
+    #[test]
+    fn a_view_at_its_very_top_shows_a_group_arriving_above() {
+        let columns = || Columns::fit(600., 100., 12., 40.);
+        let before = grouped();
+        let now = Slots::grouped(columns(), 8., &[1, 3, 7], 30., |_| 140.);
+        assert_eq!(now.offset_after(Some(&before), 0., None, 500.), Some(0.));
+        // Resized meanwhile, the cursor on what was first, now second.
+        let memory = crate::elements::kept::Memory::default();
+        let kept = now
+            .offset_keeping((&before, 500.), &[(0, 1)], 0., 480., &memory)
+            .map(|(ix, _, at)| (ix, at));
+        assert!(
+            kept.is_some_and(|(_, at)| at < 0.),
+            "kept alone, it would scroll"
+        );
+        assert_eq!(now.offset_after(Some(&before), 0., kept, 480.), Some(0.));
+        // Scrolled down, what was at the top stays there.
+        let y = now.offset_after(Some(&before), -212., None, 500.);
+        assert_eq!(y, Some(now.offset_for_anchor(before.anchor(-212.))));
+        assert!(y.is_some_and(|y| y < 0.), "not taken to the top");
+        assert_eq!(now.offset_after(None, 0., None, 500.), None);
     }
 
     #[test]

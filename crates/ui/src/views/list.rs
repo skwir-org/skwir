@@ -956,6 +956,12 @@ impl PaneRows {
         self.asked = Some(Asked::Anchor(anchor));
     }
 
+    /// Whether it is scrolled to its very top (`kept::at_top`).
+    pub(crate) fn at_very_top(&self) -> bool {
+        let offset = -f32::from(self.scroll.0.borrow().base_handle.offset().y);
+        crate::elements::kept::at_top(offset)
+    }
+
     /// What was asked into view since last taken, by position: whether it
     /// goes into the middle (`PaneView::take_asked`).
     pub(crate) fn take_asked(&mut self) -> Option<(usize, bool)> {
@@ -2174,6 +2180,10 @@ impl PaneView for ListView {
 
     fn scroll_anchor(&self) -> Option<(usize, f32)> {
         self.rows.scroll_anchor()
+    }
+
+    fn at_very_top(&self) -> bool {
+        self.rows.at_very_top()
     }
 
     fn restore_anchor(&mut self, anchor: (usize, f32)) {

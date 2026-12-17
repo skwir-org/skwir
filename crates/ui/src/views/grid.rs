@@ -1481,6 +1481,10 @@ impl PaneView for GridView {
         Some((entry, within))
     }
 
+    fn at_very_top(&self) -> bool {
+        crate::elements::kept::at_top(-self.scroll.offset_y())
+    }
+
     fn restore_anchor(&mut self, (ix, within): (usize, f32)) {
         self.scroll
             .scroll_to_anchor((self.drawn.tile_of(ix), within));

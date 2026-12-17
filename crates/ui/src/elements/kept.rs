@@ -131,6 +131,14 @@ impl Memory {
     }
 }
 
+/// Whether a view scrolled `from` its content's start is at the very top:
+/// there it stays as what it shows changes (a group arriving above, the
+/// view changing size), never kept on the row that was first, which would
+/// hide what arrived.
+pub fn at_top(from: f32) -> bool {
+    from < 0.5
+}
+
 /// Drawn before a `uniform_list` of `count` rows `height` tall, over the
 /// list's bounds: as the list's height changes, the first of `rows` (the
 /// cursor's, then those selected, each its row as the last frame drew it
@@ -167,6 +175,11 @@ pub fn rows(
             let Some((row, share)) = memory.keep(&rows, extent, from, before, drawn_pinned) else {
                 return;
             };
+            // At the very top it stays there, what arrived above shown (a
+            // day's new group), where the row kept is in view all the same.
+            if at_top(from) && (row + 1) as f32 * height <= now {
+                return;
+            }
             let most = (count as f32 * height - now).max(0.);
             let start = start(row as f32 * height, height, share, now, pinned).clamp(0., most);
             base.set_offset(point(offset.x, px(-start)));

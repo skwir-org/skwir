@@ -437,13 +437,14 @@ impl Shell {
             // The entry that was at the top, where it is now; if it went,
             // the place it had.
             let len = ui.list.sorted.len();
-            let anchor =
-                ui.anchor
-                    .filter(|_| len > 0)
-                    .map(|(id, ix, within)| match ui.list.index_of(id) {
-                        Some(now) => (now, within),
-                        None => (ix.min(len - 1), 0.),
-                    });
+            let anchor = ui.anchor.filter(|_| len > 0).map(|left| match left {
+                // Its very top, headings and all: what arrived above shown.
+                crate::shell::LeftAt::Top => (0, f32::MIN),
+                crate::shell::LeftAt::Entry(id, ix, within) => match ui.list.index_of(id) {
+                    Some(now) => (now, within),
+                    None => (ix.min(len - 1), 0.),
+                },
+            });
             let items = ui.list.visible_items.max(ui.list.visible_rows).max(1);
             let (lo, hi) = match (anchor, self.cursor_index()) {
                 (Some((ix, within)), _) => {

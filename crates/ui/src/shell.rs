@@ -112,9 +112,8 @@ pub struct PaneUi {
     /// Its pane came back (or is new) and has not been put in place yet
     /// (`Shell::place_pane`).
     pub(crate) returning: bool,
-    /// Where it was scrolled when its tab was left: the entry at the top,
-    /// its index then, and how many pixels into its row the view began.
-    pub(crate) anchor: Option<(skwir_core::EntryId, usize, f32)>,
+    /// Where it was scrolled when its tab was left.
+    pub(crate) anchor: Option<LeftAt>,
     /// What it will show first, still waiting for metadata.
     pub(crate) warm: Vec<skwir_core::EntryId>,
     /// The address field's events, its hint taken, the start of its text,
@@ -190,11 +189,15 @@ impl PaneUi {
     /// kept. The views start over when the listing comes back, as after a
     /// navigation.
     pub(crate) fn let_go(&mut self) {
-        self.anchor = self
-            .views
-            .get(self.view_id)
-            .and_then(|view| view.scroll_anchor())
-            .and_then(|(ix, within)| Some((*self.list.sorted.get(ix)?, ix, within)));
+        let view = self.views.get(self.view_id);
+        self.anchor = if view.is_some_and(|view| view.at_very_top()) {
+            Some(LeftAt::Top)
+        } else {
+            view.and_then(|view| view.scroll_anchor())
+                .and_then(|(ix, within)| {
+                    Some(LeftAt::Entry(*self.list.sorted.get(ix)?, ix, within))
+                })
+        };
         let (rows, items) = (self.list.visible_rows, self.list.visible_items);
         self.list = ListState::default();
         self.list.visible_rows = rows;
@@ -209,6 +212,17 @@ impl PaneUi {
         // Its strip counts again when it is shown again, as it was asked.
         self.timeline = self.timeline.like();
     }
+}
+
+/// Where a pane's view was scrolled when its tab was left.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum LeftAt {
+    /// Its very top: it comes back there, what arrived meanwhile above
+    /// the entry that was first shown (`kept::at_top`).
+    Top,
+    /// The entry at the top, its index then, and how many pixels into its
+    /// row the view began.
+    Entry(skwir_core::EntryId, usize, f32),
 }
 
 /// A pending "show me these": the pane they belong to, the names to look

@@ -1111,6 +1111,13 @@ around the views is in [shell.md](shell.md).
   scroll asked in the same frame wins: a key's, and a place the view sets
   itself as it renders (a tab come back, the top row a zoom keeps,
   `kept::Memory::placed_by_view`). A zoom keeps what it says above.
+- **A view at its very top stays there** (`kept::at_top`): what
+  arrives above what was first (a day's new group in a folder grouped by
+  date, a file sorted first) is shown, never pushed out of view by
+  keeping the first row in place. The grid's lines rebuilt, a view
+  changing size (unless what the keys are on would leave the view), a
+  tab shown again (`LeftAt::Top`, `PaneView::at_very_top`): each
+  keeps the top where the view was at it.
 - **What a rename moved** (`PaneView::reveal_among`) is placed as the
   view draws, its entries found in the order as it is then
   (`Among::placed`: entries, never indices taken before), and decided in

@@ -184,6 +184,11 @@ pub trait PaneView {
     fn scroll_anchor(&self) -> Option<(usize, f32)> {
         None
     }
+    /// Whether the view is scrolled to its very top: there it stays as
+    /// what it shows changes, what arrived above shown (`kept::at_top`).
+    fn at_very_top(&self) -> bool {
+        false
+    }
     /// Scroll back to an anchor `scroll_anchor` gave, as exactly as the
     /// rows as they are now allow: how a tab shown again looks the same.
     fn restore_anchor(&mut self, anchor: (usize, f32)) {
