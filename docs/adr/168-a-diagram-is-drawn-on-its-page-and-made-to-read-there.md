@@ -106,6 +106,13 @@ pure Rust), checked on Linux, on Xvfb.
    GitHub, GitLab and Obsidian place one; a picture stays where the
    document puts it, and a diagram shown as its source reads from the
    start of its lines.
+8. **More contrast, higher floors** (2026-12-17). Where the desktop
+   asks for more contrast (GNOME's high contrast, macOS's "Increase
+   contrast"), as the window's own colors rise from 4.5:1 to 7:1, a
+   diagram's words are made to read at Lc 75, APCA's level for body
+   text, and its lines at 4.5:1 (`DiagramLook::more_contrast`). A
+   shape's fill keeps 2:1: it tells a shape apart and is read by no
+   one.
 
 ## Consequences
 

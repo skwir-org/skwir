@@ -586,7 +586,8 @@ A name that says nothing is not a binary file.
   shown (`Vector::ground`), the page showing through elsewhere, a
   see-through one too; what leaves the window is put on what it was
   shown on (`Vector::paper`). What reads too faintly there is made to
-  read by the helper (`legible`: words at APCA's Lc 60, lines at 3:1,
+  read by the helper (`legible`: words at APCA's Lc 60, lines at 3:1;
+  Lc 75 and 4.5:1 where the desktop asks for more contrast;
   lightness moved in OKLCH, hue and chroma kept), in the SVG resvg
   writes out, where no `!important` outranks it: never by mending a
   theme's variables kind by kind.

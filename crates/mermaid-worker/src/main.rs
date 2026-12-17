@@ -82,6 +82,10 @@ struct Batch {
     /// Whether the window is dark.
     #[serde(default)]
     dark: bool,
+    /// Whether the desktop asks for more contrast: words and lines are
+    /// made to read at higher floors (`legible::Floors::MORE`).
+    #[serde(default)]
+    more: bool,
     /// The time the diagrams are drawn at, in milliseconds since 1970,
     /// and the user's zone's offset from UTC then, in minutes: what a
     /// Gantt chart's today is (its marker, a task with no start). Without
@@ -365,7 +369,12 @@ fn draw(
     };
     let ground = ground(own_theme, batch);
     let options = options(fonts.context.as_ref());
-    outlined(&svg, &options, fonts.context.is_some(), ground).map(|drawn| match drawn {
+    let floors = if batch.more {
+        legible::Floors::MORE
+    } else {
+        legible::Floors::NORMAL
+    };
+    outlined(&svg, &options, fonts.context.is_some(), ground, floors).map(|drawn| match drawn {
         Drawn::Drawing {
             width, height, svg, ..
         } => Drawn::Drawing {
@@ -417,6 +426,7 @@ fn outlined(
     options: &usvg::Options,
     fonts: bool,
     ground: Option<[u8; 3]>,
+    floors: legible::Floors,
 ) -> Result<Drawn, String> {
     let marked = ground.filter(|_| fonts).and_then(|_| legible::mark(svg));
     let read = marked.as_ref().map_or(svg, |marked| marked.svg.as_str());
@@ -425,7 +435,9 @@ fn outlined(
     let svg = if fonts {
         let written = tree.to_string(&usvg::WriteOptions::default());
         match (ground, &marked) {
-            (Some(ground), Some(marked)) => legible::legible(&tree, marked, ground, &written),
+            (Some(ground), Some(marked)) => {
+                legible::legible(&tree, marked, ground, floors, &written)
+            }
             _ => written,
         }
     } else {

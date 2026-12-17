@@ -50,6 +50,11 @@ pub struct DiagramLook {
     pub page: [u8; 3],
     /// The window's colors, `None` for Mermaid's themes.
     pub own: Option<DiagramColors>,
+    /// Whether the desktop asks for more contrast (GNOME's high contrast,
+    /// macOS's "Increase contrast"): words and lines are then made to read
+    /// at higher floors (ADR-168).
+    #[serde(default)]
+    pub more_contrast: bool,
 }
 
 impl Default for DiagramLook {
@@ -58,6 +63,7 @@ impl Default for DiagramLook {
             dark: false,
             page: white(),
             own: None,
+            more_contrast: false,
         }
     }
 }

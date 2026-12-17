@@ -1523,6 +1523,7 @@ impl Theme {
         };
         skwir_core::inspection::DiagramLook {
             dark: self.is_dark,
+            more_contrast: self.desktop.contrast == Contrast::More,
             page: bytes(self.bg),
             own: own.then(|| skwir_core::inspection::DiagramColors {
                 ground: bytes(self.bg),

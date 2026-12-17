@@ -36,6 +36,37 @@ const MARK: Floor = Floor {
     least: 3.,
     measure: Measure::Ratio,
 };
+/// Where the desktop asks for more contrast: words at APCA's level for
+/// body text (Lc 75), lines at what WCAG asks of text (4.5:1), as the
+/// window's own colors rise from 4.5:1 to 7:1 then (`theme::Contrast`).
+const MORE_TEXT: Floor = Floor {
+    least: 75.,
+    measure: Measure::Apca,
+};
+const MORE_MARK: Floor = Floor {
+    least: 4.5,
+    measure: Measure::Ratio,
+};
+
+/// What words and lines are made to read at.
+#[derive(Clone, Copy)]
+pub struct Floors {
+    text: Floor,
+    mark: Floor,
+}
+
+impl Floors {
+    pub const NORMAL: Floors = Floors {
+        text: TEXT,
+        mark: MARK,
+    };
+    /// Where the desktop asks for more contrast.
+    pub const MORE: Floors = Floors {
+        text: MORE_TEXT,
+        mark: MORE_MARK,
+    };
+}
+
 /// A shape's fill that tells it from what is around it, at least: a
 /// broad area is seen at less than a line is, and its outline then need
 /// not read.
@@ -96,9 +127,16 @@ const UNSEEN: f64 = 0.05;
 /// `written`, `tree` as resvg writes it out, with what reads too faintly
 /// on `ground` made to read: the same text where all of it reads. `tree`
 /// is `marked` read as it is drawn, in the fonts its words are drawn in.
-pub fn legible(tree: &usvg::Tree, marked: &Marked, ground: [u8; 3], written: &str) -> String {
+pub fn legible(
+    tree: &usvg::Tree,
+    marked: &Marked,
+    ground: [u8; 3],
+    floors: Floors,
+    written: &str,
+) -> String {
     let mut survey = Survey {
         ground: unit(ground),
+        floors,
         roles: &marked.roles,
         shapes: Vec::new(),
         changes: HashMap::new(),
@@ -288,6 +326,8 @@ struct Survey<'a> {
     placed: HashMap<usize, Change>,
     /// Within the markers resvg draws after a line.
     in_marker: bool,
+    /// What words and lines are made to read at.
+    floors: Floors,
     /// What the filters of the groups around change of a color as it is
     /// drawn (Mermaid's timeline lightens its boxes, `brightness(120%)`).
     tint: Tint,
@@ -429,14 +469,16 @@ impl Survey<'_> {
         if role.marker {
             match (fill, stroke) {
                 (Some((color, alpha, even_odd)), _) if alpha >= UNSEEN => {
-                    if let Some(new) = needed(color, alpha, &behind, MARK, opacity, &tint) {
+                    if let Some(new) =
+                        needed(color, alpha, &behind, self.floors.mark, opacity, &tint)
+                    {
                         change.fill = Some(new);
                         change.stroke = stroke.map(|_| new);
                         fill = Some((unit(new), opacity, even_odd));
                     }
                 }
                 (_, Some((color, alpha))) => {
-                    change.stroke = needed(color, alpha, &behind, MARK, opacity, &tint);
+                    change.stroke = needed(color, alpha, &behind, self.floors.mark, opacity, &tint);
                 }
                 _ => {}
             }
@@ -451,7 +493,9 @@ impl Survey<'_> {
                 worst(fill, fill_alpha, &behind, FILL, &tint) >= FILL.least
             });
             let around = held(&behind);
-            if !told && let Some(new) = needed(color, alpha, &around, MARK, opacity, &tint) {
+            if !told
+                && let Some(new) = needed(color, alpha, &around, self.floors.mark, opacity, &tint)
+            {
                 change.stroke = Some(new);
             }
         }
@@ -493,7 +537,9 @@ impl Survey<'_> {
                     f64::from(fill.opacity().get()) * opacity,
                 ))
             })
-            .find_map(|(color, alpha)| needed(color, alpha, &behind, TEXT, opacity, &self.tint));
+            .find_map(|(color, alpha)| {
+                needed(color, alpha, &behind, self.floors.text, opacity, &self.tint)
+            });
         if let Some(new) = new {
             self.change(
                 text.id(),
@@ -1007,7 +1053,7 @@ mod tests {
         let marked = mark(svg).unwrap();
         let tree = usvg::Tree::from_str(&marked.svg, &usvg::Options::default()).unwrap();
         let written = tree.to_string(&usvg::WriteOptions::default());
-        legible(&tree, &marked, ground, &written)
+        legible(&tree, &marked, ground, Floors::NORMAL, &written)
     }
 
     /// The start tag of the part named `id` in `svg`.
@@ -1082,6 +1128,24 @@ mod tests {
             needed([1.; 3], 1., &[unit([0xbd, 0x62, 0x5a])], TEXT, 1., &none),
             None
         );
+        // Where the desktop asks for more contrast, a light gray on a
+        // dark page that reads (Lc 66) lightens to Lc 75; where no color
+        // reaches it (a mid-tone bar), the better of black and white.
+        let none = Tint::default();
+        let dark = [unit([0x26; 3])];
+        let gray = unit([0xc0; 3]);
+        assert_eq!(
+            needed(gray, 1., &dark, Floors::NORMAL.text, 1., &none),
+            None
+        );
+        let more = unit(needed(gray, 1., &dark, Floors::MORE.text, 1., &none).unwrap());
+        assert!(
+            apca(more, dark[0]).abs() >= Floors::MORE.text.least,
+            "{more:?}"
+        );
+        let bar = [unit([0x8a, 0x90, 0xdd])];
+        let more = needed(unit([0x33; 3]), 1., &bar, Floors::MORE.text, 1., &none);
+        assert_eq!(more, Some([0xff; 3]));
         // White words on a mid-tone read better than dark ones, as APCA
         // weighs them (WCAG 2's ratio says the reverse): Mermaid's white
         // on its Gantt bars stays white, and dark words there lighten.

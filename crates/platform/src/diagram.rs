@@ -526,6 +526,7 @@ fn drawn_by(
         config: &'a serde_json::Value,
         page: [u8; 3],
         dark: bool,
+        more: bool,
         now: i64,
         offset: i32,
         diagrams: Vec<Asked<'a>>,
@@ -537,6 +538,7 @@ fn drawn_by(
         config,
         page: look.page,
         dark: look.dark,
+        more: look.more_contrast,
         now: now.timestamp().as_millisecond(),
         offset: now.offset().seconds() / 60,
         diagrams: sources.iter().map(|source| Asked { source }).collect(),
@@ -760,6 +762,7 @@ mod tests {
         let gray = |v: u8| [v, v, v];
         DiagramLook {
             dark,
+            more_contrast: false,
             page: gray(30),
             own: Some(DiagramColors {
                 ground: gray(30),
