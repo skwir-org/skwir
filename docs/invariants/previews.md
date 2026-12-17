@@ -582,7 +582,10 @@ A name that says nothing is not a binary file.
   keep a site's variables over it. A diagram is drawn on the page
   (`DiagramLook::page`), unless it names a theme of the other kind than
   the window, drawn on that theme's ground; the helper chooses and says
-  so (`Drawn::ground`, ADR-168). What reads too faintly there is made to
+  so (`Drawn::ground`, ADR-168). Only a card is painted where it is
+  shown (`Vector::ground`), the page showing through elsewhere, a
+  see-through one too; what leaves the window is put on what it was
+  shown on (`Vector::paper`). What reads too faintly there is made to
   read by the helper (`legible`: words at 4.5:1, lines at 3:1, lightness
   moved, hue kept), in the SVG resvg writes out, where no `!important`
   outranks it: never by mending a theme's variables kind by kind.

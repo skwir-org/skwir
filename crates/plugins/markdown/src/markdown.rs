@@ -1297,16 +1297,21 @@ mod tests {
         };
         assert!(!blocks[0].code);
         assert!(vector.width > vector.height, "laid out left to right");
-        // Kept as its SVG, on white, its words as outlines wherever the
-        // helper found Skwir's font (or the system's), with what it was
-        // written as.
-        assert_eq!(vector.ground, Some([255, 255, 255]));
+        // Kept as its SVG, its words as outlines wherever the helper found
+        // Skwir's font (or the system's), with what it was written as. On
+        // the page, it lets the page through, a see-through one too, and
+        // is put on the page's white once it leaves the window.
+        assert_eq!(vector.ground, None);
+        assert_eq!(vector.paper, Some([255, 255, 255]));
         let svg = std::str::from_utf8(&vector.svg).unwrap();
         assert!(svg.starts_with("<svg"), "{}", &svg[..svg.len().min(80)]);
         assert_eq!(&*vector.written, "flowchart LR\n  A[Read] --> B[Show]");
         let drawn = skwir_platform::inspection::vector(vector, 2.).unwrap();
         assert_eq!(drawn.width, (vector.width * 2.).ceil() as u32);
-        assert_eq!(&drawn.rgba[..4], &[255, 255, 255, 255]);
+        assert_eq!(drawn.rgba[3], 0, "the page shows through its corner");
+        let png = skwir_platform::diagram::as_png(vector, 1.).unwrap();
+        let on_paper = skwir_platform::inspection::image(&png).unwrap();
+        assert_eq!(&on_paper.rgba[..4], &[255, 255, 255, 255], "on paper");
         assert!(drawn.rgba.chunks(4).any(|pixel| pixel[0] < 128));
         assert!(blocks[1].picture.is_none());
         assert!(blocks[1].code);

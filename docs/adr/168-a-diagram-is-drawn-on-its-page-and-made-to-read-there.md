@@ -29,8 +29,11 @@ pure Rust), checked on Linux, on Xvfb.
    than the window (a light one in a dark window) is drawn on that
    theme's own ground, a card on the page. The helper chooses, as it
    alone reads the theme a diagram names, and says what it chose
-   (`Drawn::ground`): a diagram opened alone, copied or saved is on it,
-   whatever the viewer's backdrop. A thumbnail of a `.mmd` file is
+   (`Drawn::ground`). Where it is shown, only a card is painted
+   (`Vector::ground`): on the page the page shows through, a see-through
+   one too (ADR-119). Once it leaves the window, opened alone, copied or
+   saved, it is put on what it was shown on (`Vector::paper`), whatever
+   the viewer's backdrop or the page it lands on. A thumbnail of a `.mmd` file is
    Mermaid's light theme on white (`DiagramLook::default`), the same in
    every window.
 2. **What reads too faintly is made to read** (`skwir-mermaid-worker`,
@@ -42,12 +45,18 @@ pure Rust), checked on Linux, on Xvfb.
    4.5:1 for words (1.4.3) and 3:1 for lines (1.4.11), has its
    lightness moved the least toward black or white that reaches the
    floor (aimed 5 % above it, for a drop shadow or a blended edge), its
-   hue and saturation kept. What reads already is left as its theme or
+   hue and saturation kept, read as it is drawn: its paint made opaque,
+   the groups above it still fading it. A line split between two grounds
+   reads on each that a third of it runs over; one it only crosses is
+   left out. An arrow's head reads as its line, its edge in its fill's
+   color. What reads already is left as its theme or
    its author drew it.
 3. **The colors are set where nothing outranks them**: in the SVG as
    resvg writes it out, each part holding its colors as attributes, the
    change in its own `style`. Mermaid's `!important` would outrank a
-   change made in its own SVG.
+   change made in its own SVG. A part is found there by the id given it,
+   and a marker's copy, which resvg names none of, by its place among
+   the paths painted. What would not read as XML is not handed on.
 4. **A grid stays faint** (a part under a class naming a grid): lines
    to read values by, meant to stay behind what is read. Nothing else
    is told apart by kind of diagram.

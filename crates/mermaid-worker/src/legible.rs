@@ -53,12 +53,28 @@ pub fn legible(tree: &usvg::Tree, marked: &Marked, ground: [u8; 3], written: &st
         roles: &marked.roles,
         shapes: Vec::new(),
         changes: HashMap::new(),
+        painted: 0,
+        placed: HashMap::new(),
     };
     survey.group(tree.root(), 1.);
-    if survey.changes.is_empty() {
+    if survey.changes.is_empty() && survey.placed.is_empty() {
         return written.to_owned();
     }
-    apply(written, &survey.changes).unwrap_or_else(|| written.to_owned())
+    apply(written, &survey.changes, &survey.placed).unwrap_or_else(|| written.to_owned())
+}
+
+/// The paths `group` holds, however deep: what resvg writes of it.
+fn paths_in(group: &usvg::Group) -> usize {
+    group
+        .children()
+        .iter()
+        .map(|node| match node {
+            usvg::Node::Group(inner) => paths_in(inner),
+            usvg::Node::Path(_) => 1,
+            usvg::Node::Text(text) => paths_in(text.flattened()),
+            usvg::Node::Image(_) => 0,
+        })
+        .sum()
 }
 
 /// What a part is for, beyond its colors: read from where it is.
@@ -175,6 +191,12 @@ struct Survey<'a> {
     /// What is painted so far, in the order it is.
     shapes: Vec<Shape>,
     changes: HashMap<String, Change>,
+    /// The paths painted so far, words' outlines included: where the next
+    /// is in what resvg writes out, outside its `defs`.
+    painted: usize,
+    /// The changes of parts without an id, by that place: a marker's
+    /// copies, which resvg names none of.
+    placed: HashMap<usize, Change>,
 }
 
 impl Survey<'_> {
@@ -184,8 +206,14 @@ impl Survey<'_> {
                 usvg::Node::Group(inner) => {
                     self.group(inner, opacity * f64::from(inner.opacity().get()));
                 }
-                usvg::Node::Path(path) => self.path(path, opacity),
-                usvg::Node::Text(text) => self.text(text, opacity),
+                usvg::Node::Path(path) => {
+                    self.path(path, opacity);
+                    self.painted += 1;
+                }
+                usvg::Node::Text(text) => {
+                    self.text(text, opacity);
+                    self.painted += paths_in(text.flattened());
+                }
                 usvg::Node::Image(_) => {}
             }
         }
@@ -195,7 +223,16 @@ impl Survey<'_> {
         if !path.is_visible() {
             return;
         }
-        let role = self.roles.get(path.id()).copied().unwrap_or_default();
+        // Every part painted was given an id (`mark`); one without is a
+        // marker's copy, which resvg names none of.
+        let role = if path.id().is_empty() {
+            Role {
+                marker: true,
+                grid: false,
+            }
+        } else {
+            self.roles.get(path.id()).copied().unwrap_or_default()
+        };
         let outlines = flattened(path.data(), path.abs_transform());
         let fill = path.fill().and_then(|fill| {
             Some((
@@ -216,23 +253,25 @@ impl Survey<'_> {
         let mut fill = fill;
         if let Some((color, alpha, even_odd)) = fill
             && role.marker
-            && stroke.is_none()
         {
-            // An arrow's head, which only its fill draws.
-            if let Some(new) = needed(color, alpha, &behind, MARK) {
+            // An arrow's head reads as its line does, its edge in its fill's
+            // color (Mermaid colors both alike).
+            if let Some(new) = needed(color, alpha, &behind, MARK, opacity) {
                 change.fill = Some(new);
-                fill = Some((unit(new), 1., even_odd));
+                change.stroke = stroke.map(|_| new);
+                fill = Some((unit(new), opacity, even_odd));
             }
         }
         if let Some((color, alpha)) = stroke
             && !role.grid
+            && !role.marker
         {
             // An outline matters where the fill does not already tell the
             // shape from what is around it; a line, everywhere it runs.
             let told =
                 fill.is_some_and(|(fill, fill_alpha, _)| worst(fill, fill_alpha, &behind) >= FILL);
-            let around = mostly(&behind);
-            if !told && let Some(new) = needed(color, alpha, &around, MARK) {
+            let around = held(&behind);
+            if !told && let Some(new) = needed(color, alpha, &around, MARK, opacity) {
                 change.stroke = Some(new);
             }
         }
@@ -274,7 +313,7 @@ impl Survey<'_> {
                     f64::from(fill.opacity().get()) * opacity,
                 ))
             })
-            .find_map(|(color, alpha)| needed(color, alpha, &behind, TEXT));
+            .find_map(|(color, alpha)| needed(color, alpha, &behind, TEXT, opacity));
         if let Some(new) = new {
             self.change(
                 text.id(),
@@ -289,10 +328,11 @@ impl Survey<'_> {
     /// Changes `id` as `change` says; a part drawn more than once (a
     /// marker at each end of each line) keeps the first change asked.
     fn change(&mut self, id: &str, change: Change) {
-        if id.is_empty() {
-            return;
-        }
-        let kept = self.changes.entry(id.to_owned()).or_default();
+        let kept = if id.is_empty() {
+            self.placed.entry(self.painted).or_default()
+        } else {
+            self.changes.entry(id.to_owned()).or_default()
+        };
         kept.fill = kept.fill.or(change.fill);
         kept.stroke = kept.stroke.or(change.stroke);
     }
@@ -362,9 +402,11 @@ fn worst(color: [f64; 3], alpha: f64, behind: &[[f64; 3]]) -> f64 {
         .fold(f64::INFINITY, f64::min)
 }
 
-/// The color `behind` holds most often: what a line runs over, though it
-/// crosses a shape on its way.
-fn mostly(behind: &[[f64; 3]]) -> Vec<[f64; 3]> {
+/// The colors a line runs over: each that a third of `behind` at least
+/// holds (a line split between two grounds, a message across a loop's
+/// tint), never one it only crosses on its way (a shape passed, its ends
+/// at the shapes it joins); where none holds a third, the most held.
+fn held(behind: &[[f64; 3]]) -> Vec<[f64; 3]> {
     let mut counted: Vec<([u8; 3], usize, [f64; 3])> = Vec::new();
     for &color in behind {
         let key = bytes(color);
@@ -372,6 +414,15 @@ fn mostly(behind: &[[f64; 3]]) -> Vec<[f64; 3]> {
             Some((_, count, _)) => *count += 1,
             None => counted.push((key, 1, color)),
         }
+    }
+    let third = behind.len().div_ceil(3);
+    let held: Vec<[f64; 3]> = counted
+        .iter()
+        .filter(|&&(_, count, _)| count >= third)
+        .map(|&(.., color)| color)
+        .collect();
+    if !held.is_empty() {
+        return held;
     }
     counted
         .into_iter()
@@ -381,23 +432,31 @@ fn mostly(behind: &[[f64; 3]]) -> Vec<[f64; 3]> {
 }
 
 /// The color `color` (at `alpha`) is drawn in instead to read at `least`
-/// against each of `behind`, opaque; `None` where it reads already, or is
+/// against each of `behind`, its paint made opaque: what still lets
+/// `behind` through is `kept`, the groups' opacity above it, which resvg
+/// applies whatever its paint says. `None` where it reads already, or is
 /// not meant to be seen.
-fn needed(color: [f64; 3], alpha: f64, behind: &[[f64; 3]], least: f64) -> Option<[u8; 3]> {
+fn needed(
+    color: [f64; 3],
+    alpha: f64,
+    behind: &[[f64; 3]],
+    least: f64,
+    kept: f64,
+) -> Option<[u8; 3]> {
     if behind.is_empty() || alpha < UNSEEN || worst(color, alpha, behind) >= least {
         return None;
     }
-    Some(moved(color, behind, least * AIM))
+    Some(moved(color, behind, least * AIM, kept))
 }
 
 /// `color` with its lightness moved the least toward black or white that
-/// makes it read at `least` against each of `behind`; where neither
-/// reaches it, black or white, whichever reads better.
-fn moved(color: [f64; 3], behind: &[[f64; 3]], least: f64) -> [u8; 3] {
+/// makes it read at `least` against each of `behind`, drawn at `kept`;
+/// where neither reaches it, black or white, whichever reads better.
+fn moved(color: [f64; 3], behind: &[[f64; 3]], least: f64, kept: f64) -> [u8; 3] {
     const STEPS: u32 = 256;
     let (hue, saturation, lightness) = hsl(color);
     let at = |l: f64| bytes(rgb(hue, saturation, l));
-    let reads = |l: f64| worst(unit(at(l)), 1., behind) >= least;
+    let reads = |l: f64| worst(unit(at(l)), kept, behind) >= least;
     let step = |k: u32| f64::from(k) / f64::from(STEPS);
     let lighter = (0..=STEPS)
         .map(|k| lightness + (1. - lightness) * step(k))
@@ -411,7 +470,7 @@ fn moved(color: [f64; 3], behind: &[[f64; 3]], least: f64) -> [u8; 3] {
         (Some(up), None) => at(up),
         (None, None) => {
             let (white, black) = ([1.; 3], [0.; 3]);
-            if worst(white, 1., behind) >= worst(black, 1., behind) {
+            if worst(white, kept, behind) >= worst(black, kept, behind) {
                 bytes(white)
             } else {
                 bytes(black)
@@ -604,18 +663,44 @@ fn inside(shape: &Shape, point: Point) -> bool {
 /// `written` with each part `changes` names given its colors, in its own
 /// `style`, and what it holds too (a text's words, a group of outlines
 /// once written, each holding its own colors). `None` where it is no XML.
-fn apply(written: &str, changes: &HashMap<String, Change>) -> Option<String> {
+fn apply(
+    written: &str,
+    changes: &HashMap<String, Change>,
+    placed: &HashMap<usize, Change>,
+) -> Option<String> {
     let document = parse(written)?;
-    let mut edits: Vec<(usize, String)> = Vec::new();
+    // Each element's colors, once: two parts named may meet in one (a
+    // part within another, an id given twice), and a later name's come
+    // last, outranking the earlier's.
+    let mut said: std::collections::BTreeMap<usize, String> = std::collections::BTreeMap::new();
     for node in document.descendants().filter(roxmltree::Node::is_element) {
         let Some(change) = node.attribute("id").and_then(|id| changes.get(id)) else {
             continue;
         };
-        let said = change.declarations();
         for part in node.descendants().filter(roxmltree::Node::is_element) {
-            edits.push(styled(written, part.range().start, &said));
+            said.entry(part.range().start)
+                .or_default()
+                .push_str(&change.declarations());
         }
     }
+    // A part without an id, by its place among the paths painted.
+    let painted = document.descendants().filter(|node| {
+        node.has_tag_name(svg_tag("path"))
+            && !node
+                .ancestors()
+                .any(|above| above.has_tag_name(svg_tag("defs")))
+    });
+    for (place, node) in painted.enumerate() {
+        if let Some(change) = placed.get(&place) {
+            said.entry(node.range().start)
+                .or_default()
+                .push_str(&change.declarations());
+        }
+    }
+    let mut edits: Vec<(usize, String)> = said
+        .iter()
+        .map(|(&start, said)| styled(written, start, said))
+        .collect();
     edits.sort_by_key(|(at, _)| *at);
     let mut out = String::with_capacity(written.len() + edits.len() * 48);
     let mut copied = 0;
@@ -625,6 +710,8 @@ fn apply(written: &str, changes: &HashMap<String, Change>) -> Option<String> {
         copied = at;
     }
     out.push_str(&written[copied..]);
+    // What resvg would refuse is not handed on: the diagram as written.
+    parse(&out)?;
     Some(out)
 }
 
@@ -744,13 +831,75 @@ mod tests {
         // Gray words on a dark page lighten; white on a mid-tone slice
         // darkens, there being no lighter.
         let dark = [unit([0x26; 3])];
-        let new = unit(moved(unit([0x55; 3]), &dark, TEXT));
+        let new = unit(moved(unit([0x55; 3]), &dark, TEXT, 1.));
         assert!(ratio(new, dark[0]) >= TEXT && new[0] > 0.33);
         let slice = [unit([0xbd, 0x62, 0x5a])];
-        let new = unit(moved([1.; 3], &slice, TEXT));
+        let new = unit(moved([1.; 3], &slice, TEXT, 1.));
         assert!(ratio(new, slice[0]) >= TEXT && new[0] < 0.5);
         // Hue kept: a red line stays red.
-        let (hue, ..) = hsl(unit(moved(unit([0x60, 0x10, 0x10]), &dark, MARK)));
+        let (hue, ..) = hsl(unit(moved(unit([0x60, 0x10, 0x10]), &dark, MARK, 1.)));
         assert!(hue < 1. || hue > 359., "{hue}");
+    }
+
+    /// The color written in `tag`'s style for `what` (`fill`, `stroke`).
+    fn styled_color(tag: &str, what: &str) -> [f64; 3] {
+        let said = tag.split(&format!("{what}:#")).nth(1).expect(tag);
+        let value = u32::from_str_radix(&said[..6], 16).unwrap().to_be_bytes();
+        unit([value[1], value[2], value[3]])
+    }
+
+    #[test]
+    fn what_a_group_fades_is_made_to_read_as_drawn() {
+        // A line in a group at half opacity: its paint made opaque, the
+        // group still fades it, and it must read so.
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+<g opacity="0.5"><path id="faded" d="M 0 50 L 100 50" stroke="#404040" fill="none"/></g>
+</svg>"##;
+        let made = made(svg, [0x26; 3]);
+        let color = styled_color(tag(&made, "faded"), "stroke");
+        let ground = unit([0x26; 3]);
+        assert!(ratio(over(color, 0.5, ground), ground) >= MARK, "{made}");
+    }
+
+    #[test]
+    fn an_arrow_s_head_reads_as_its_line_whatever_its_edge() {
+        // Mermaid's marker: fill and stroke alike, at 2.5:1 on the page.
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+<defs><marker id="head" markerWidth="10" markerHeight="10" refX="5" refY="5" orient="auto">
+<path id="tip" d="M 0 0 L 10 5 L 0 10 Z" fill="#666666" stroke="#666666"/></marker></defs>
+<path id="line" d="M 0 50 L 90 50" stroke="#666666" fill="none" marker-end="url(#head)"/>
+</svg>"##;
+        let made = made(svg, [0x26; 3]);
+        // Its copy has no id: found by its outline.
+        let at = made.find(r#"d="M 0 0 L 10 5 L 0 10 Z""#).expect(&made);
+        let start = made[..at].rfind('<').unwrap();
+        let tip = &made[start..at];
+        assert_eq!(
+            styled_color(tip, "fill"),
+            styled_color(tip, "stroke"),
+            "{made}"
+        );
+        assert!(
+            ratio(styled_color(tip, "fill"), unit([0x26; 3])) >= MARK,
+            "{made}"
+        );
+    }
+
+    #[test]
+    fn a_line_split_between_two_grounds_reads_on_both() {
+        // Half on the page, half over a light band: what reads on one
+        // alone is not enough.
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+<rect x="50" y="0" width="50" height="100" fill="#d0d0d0"/>
+<path id="split" d="M 0 50 L 100 50" stroke="#e0e0e0" fill="none"/>
+</svg>"##;
+        let made = made(svg, [0x26; 3]);
+        let color = styled_color(tag(&made, "split"), "stroke");
+        let page = unit([0x26; 3]);
+        let band = unit([0xd0; 3]);
+        // Both cannot reach 3:1 here; it reads on the page and is no
+        // fainter on the band than it was.
+        assert!(ratio(color, page) >= MARK, "{made}");
+        assert!(ratio(color, band) >= ratio(unit([0xe0; 3]), band), "{made}");
     }
 }

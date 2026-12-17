@@ -338,13 +338,17 @@ fn view_box(root: &str) -> Option<[f64; 4]> {
 /// A diagram drawn, as an SVG file holds it: on the ground it is shown on.
 pub fn as_svg(vector: &Vector) -> anyhow::Result<Vec<u8>> {
     let svg = std::str::from_utf8(&vector.svg)?.to_owned();
-    Ok(grounded(svg, vector.ground).into_bytes())
+    Ok(grounded(svg, vector.paper.or(vector.ground)).into_bytes())
 }
 
 /// A diagram drawn, as a PNG file holds it: `scale` pixels to its point,
 /// on the ground it is shown on (clear where it has none).
 pub fn as_png(vector: &Vector, scale: f32) -> anyhow::Result<Vec<u8>> {
-    let image = crate::inspection::vector(vector, scale)?;
+    let on_paper = Vector {
+        ground: vector.paper.or(vector.ground),
+        ..vector.clone()
+    };
+    let image = crate::inspection::vector(&on_paper, scale)?;
     let mut bytes = Vec::new();
     {
         let mut encoder = png::Encoder::new(&mut bytes, image.width, image.height);
@@ -678,7 +682,9 @@ pub fn draw(blocks: &mut [Block], look: &DiagramLook, cancel: &CancelToken) {
             }
         };
         let block = &mut blocks[k];
-        let ground = Some(drawn.ground);
+        // On the page, the page shows through (a see-through one too);
+        // only a card is painted.
+        let ground = (drawn.ground != look.page).then_some(drawn.ground);
         let svg: Arc<[u8]> = Arc::from(drawn.svg.into_bytes());
         let written: Arc<str> = Arc::from(std::mem::take(&mut block.text));
         block.runs.clear();
@@ -691,6 +697,7 @@ pub fn draw(blocks: &mut [Block], look: &DiagramLook, cancel: &CancelToken) {
             width: drawn.width,
             height: drawn.height,
             ground,
+            paper: Some(drawn.ground),
             written,
         };
         block.set_picture(Some(Picture::Vector(vector)), &named);

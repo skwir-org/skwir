@@ -865,9 +865,14 @@ pub struct Vector {
     /// Its size at 100 %, in pixels of the page.
     pub width: f32,
     pub height: f32,
-    /// The color it is drawn on (RGB), where it lets what is behind it
-    /// through: the ground its colors were chosen for.
+    /// The color it is drawn on where it is shown (RGB), where it lets
+    /// what is behind it through: a ground of its own, its colors chosen
+    /// for another than the page (a card). `None` lets the page through,
+    /// a see-through one included.
     pub ground: Option<[u8; 3]>,
+    /// What it is put on once it leaves the window (copied, saved): the
+    /// ground it was shown on, its own or the page's (ADR-168).
+    pub paper: Option<[u8; 3]>,
     /// What it was written as (a diagram's source): what is copied of it,
     /// and shown where its picture is not.
     pub written: std::sync::Arc<str>,
