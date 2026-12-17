@@ -60,7 +60,8 @@ pub fn legible(tree: &usvg::Tree, marked: &Marked, ground: [u8; 3], written: &st
     if survey.changes.is_empty() && survey.placed.is_empty() {
         return written.to_owned();
     }
-    apply(written, &survey.changes, &survey.placed).unwrap_or_else(|| written.to_owned())
+    apply(written, &survey.changes, &survey.placed, survey.painted)
+        .unwrap_or_else(|| written.to_owned())
 }
 
 /// The paths `group` holds, however deep: what resvg writes of it.
@@ -251,15 +252,23 @@ impl Survey<'_> {
         let behind: Vec<[f64; 3]> = points.iter().map(|&point| self.behind(point)).collect();
         let mut change = Change::default();
         let mut fill = fill;
-        if let Some((color, alpha, even_odd)) = fill
-            && role.marker
-        {
-            // An arrow's head reads as its line does, its edge in its fill's
-            // color (Mermaid colors both alike).
-            if let Some(new) = needed(color, alpha, &behind, MARK, opacity) {
-                change.fill = Some(new);
-                change.stroke = stroke.map(|_| new);
-                fill = Some((unit(new), opacity, even_odd));
+        // An arrow's head reads as its line does, judged by what draws
+        // it: its fill where seen, its edge then in the fill's color
+        // (Mermaid colors both alike); its edge alone where it is hollow
+        // (a class diagram's inheritance, an aggregation's diamond).
+        if role.marker {
+            match (fill, stroke) {
+                (Some((color, alpha, even_odd)), _) if alpha >= UNSEEN => {
+                    if let Some(new) = needed(color, alpha, &behind, MARK, opacity) {
+                        change.fill = Some(new);
+                        change.stroke = stroke.map(|_| new);
+                        fill = Some((unit(new), opacity, even_odd));
+                    }
+                }
+                (_, Some((color, alpha))) => {
+                    change.stroke = needed(color, alpha, &behind, MARK, opacity);
+                }
+                _ => {}
             }
         }
         if let Some((color, alpha)) = stroke
@@ -667,6 +676,7 @@ fn apply(
     written: &str,
     changes: &HashMap<String, Change>,
     placed: &HashMap<usize, Change>,
+    painted: usize,
 ) -> Option<String> {
     let document = parse(written)?;
     // Each element's colors, once: two parts named may meet in one (a
@@ -683,15 +693,22 @@ fn apply(
                 .push_str(&change.declarations());
         }
     }
-    // A part without an id, by its place among the paths painted.
-    let painted = document.descendants().filter(|node| {
-        node.has_tag_name(svg_tag("path"))
-            && !node
-                .ancestors()
-                .any(|above| above.has_tag_name(svg_tag("defs")))
-    });
-    for (place, node) in painted.enumerate() {
-        if let Some(change) = placed.get(&place) {
+    // A part without an id, by its place among the paths painted: as
+    // resvg writes them, one `path` outside `defs` for each. Where the
+    // count differs, its writer changed, and none is colored rather than
+    // the wrong one.
+    let written_paths: Vec<roxmltree::Node> = document
+        .descendants()
+        .filter(|node| {
+            node.has_tag_name(svg_tag("path"))
+                && !node
+                    .ancestors()
+                    .any(|above| above.has_tag_name(svg_tag("defs")))
+        })
+        .collect();
+    let counted = written_paths.len() == painted;
+    for (place, node) in written_paths.into_iter().enumerate() {
+        if let Some(change) = placed.get(&place).filter(|_| counted) {
             said.entry(node.range().start)
                 .or_default()
                 .push_str(&change.declarations());
@@ -901,5 +918,42 @@ mod tests {
         // fainter on the band than it was.
         assert!(ratio(color, page) >= MARK, "{made}");
         assert!(ratio(color, band) >= ratio(unit([0xe0; 3]), band), "{made}");
+    }
+
+    #[test]
+    fn a_hollow_arrow_s_head_reads_as_its_line() {
+        // A class diagram's inheritance: a head drawn by its edge alone,
+        // its fill clear, faint on a dark page.
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+<defs><marker id="head" markerWidth="10" markerHeight="10" refX="5" refY="5" orient="auto">
+<path d="M 0 0 L 10 5 L 0 10 Z" fill="transparent" stroke="#444444"/></marker></defs>
+<path d="M 0 50 L 90 50" stroke="#444444" fill="none" marker-end="url(#head)"/>
+</svg>"##;
+        let made = made(svg, [0x26; 3]);
+        let at = made.find(r#"d="M 0 0 L 10 5 L 0 10 Z""#).expect(&made);
+        let start = made[..at].rfind('<').unwrap();
+        let head = &made[start..at];
+        assert!(
+            ratio(styled_color(head, "stroke"), unit([0x26; 3])) >= MARK,
+            "{made}"
+        );
+    }
+
+    #[test]
+    fn no_part_is_colored_by_a_count_that_does_not_hold() {
+        // Where the paths written are not those painted, nothing is
+        // colored by its place.
+        let written = r#"<svg xmlns="http://www.w3.org/2000/svg"><path d="M 0 0 L 1 1"/></svg>"#;
+        let placed = HashMap::from([(
+            0,
+            Change {
+                stroke: Some([0, 0, 0]),
+                ..Change::default()
+            },
+        )]);
+        let out = apply(written, &HashMap::new(), &placed, 2);
+        assert!(out.is_none_or(|out| !out.contains("style")));
+        let out = apply(written, &HashMap::new(), &placed, 1).unwrap();
+        assert!(out.contains("stroke:#000000"), "{out}");
     }
 }

@@ -48,15 +48,17 @@ pure Rust), checked on Linux, on Xvfb.
    hue and saturation kept, read as it is drawn: its paint made opaque,
    the groups above it still fading it. A line split between two grounds
    reads on each that a third of it runs over; one it only crosses is
-   left out. An arrow's head reads as its line, its edge in its fill's
-   color. What reads already is left as its theme or
+   left out. An arrow's head reads as its line, judged by what draws it:
+   its fill where seen, its edge then in the fill's color; its edge
+   alone where it is hollow. What reads already is left as its theme or
    its author drew it.
 3. **The colors are set where nothing outranks them**: in the SVG as
    resvg writes it out, each part holding its colors as attributes, the
    change in its own `style`. Mermaid's `!important` would outrank a
    change made in its own SVG. A part is found there by the id given it,
    and a marker's copy, which resvg names none of, by its place among
-   the paths painted. What would not read as XML is not handed on.
+   the paths painted, and only while the paths written are as many as
+   those painted. What would not read as XML is not handed on.
 4. **A grid stays faint** (a part under a class naming a grid): lines
    to read values by, meant to stay behind what is read. Nothing else
    is told apart by kind of diagram.
