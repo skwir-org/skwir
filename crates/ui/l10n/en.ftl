@@ -819,8 +819,14 @@ clashes_for_good = { $folder } is in a network folder, which keeps no trash: wha
 # A choice for a name already taken where something goes: keep what is there and what comes, the one coming under a name of its own.
 clashes_keep_both = Keep both
 
-# The keys of the dialog asking what becomes of the names taken, at its foot.
-clashes_keys = ↑↓ a row, ←→ its choice · Enter goes on, Escape cancels
+# Beside a name taken, chosen Keep Both: the name what comes is kept under. F2 or a click types another.
+clashes_kept_as = → { $name }
+
+# Before the field where the name is typed for what is kept beside a name taken, as in “→ { $name }”.
+clashes_kept_as_field = →
+
+# The keys of the dialog asking what becomes of the names taken, at its foot: F2 types the name what is kept both is kept under.
+clashes_keys_naming = ↑↓ a row, ←→ its choice, F2 its kept name · Enter goes on, Escape cancels
 
 # The button making the links asked, once the names taken are answered.
 clashes_link = Link
@@ -836,6 +842,12 @@ clashes_more_waiting = { $count ->
 
 # The button moving what was asked, once the names taken are answered.
 clashes_move = Move
+
+# What a screen reader calls the field where the name is typed for what is kept beside a name taken.
+clashes_name_label = Kept as
+
+# Under a name typed for what is kept beside a name taken: another item there, or kept there, has that name.
+clashes_name_taken = { $name } is taken there
 
 # What the dialog asking what becomes of the names already taken is named to a screen reader.
 clashes_named = Names already taken
@@ -1970,6 +1982,11 @@ commands_review_cancel_description = Discard the plan being reviewed
 commands_review_choose = Next choice
 
 commands_review_choose_description = In the names a copy, a move or a link found taken: the next choice of the row the keyboard is on, or the previous with a negative delta
+
+# A window command's title (F2): in the names a copy, a move or a link found taken, type the name what comes is kept under beside what is there.
+commands_review_name = Name what is kept
+
+commands_review_name_description = In the names a copy, a move or a link found taken: type the name the row the keyboard is on keeps what comes under, beside what is there
 
 # A window command's title: in a plan's review whose steps say how sure their maker is, check or uncheck the step the keyboard is on.
 commands_review_toggle = Keep or leave out the step

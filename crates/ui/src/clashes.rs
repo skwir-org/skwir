@@ -80,6 +80,20 @@ pub struct Clashes {
     /// The rows above the list ([`Clashes::head_rows`]), said of the whole
     /// question once: every row drawn and every key asks.
     heads: Vec<Row>,
+    /// The names typed for what is kept beside, by clash: where none is,
+    /// the one the plan found free (`Clash::kept_as`).
+    names: HashMap<usize, OsString>,
+    /// The name being typed, where one is (F2).
+    editing: Option<Editing>,
+}
+
+/// A clash's kept name being typed: its field, and why what was typed
+/// last is refused.
+struct Editing {
+    clash: usize,
+    input: gpui::Entity<crate::input::TextInput>,
+    refused: Option<Words>,
+    _typed: gpui::Subscription,
 }
 
 /// Cancels its token when it goes.
@@ -161,7 +175,49 @@ impl Clashes {
             cursor: 0,
             scroll: UniformListScrollHandle::new(),
             reading: Stops(CancelToken::new()),
+            names: HashMap::new(),
+            editing: None,
         }
+    }
+
+    /// The name what clash `i` brings is kept under beside what is there:
+    /// typed, else the one found free.
+    fn kept_as(&self, i: usize) -> &std::ffi::OsStr {
+        self.names
+            .get(&i)
+            .unwrap_or(&self.question.clashes[i].kept_as)
+    }
+
+    /// Why `name` cannot be what clash `i` brings is kept under, as far
+    /// as the question knows without reading the disk: no name at all, the
+    /// name taken there, or another clash's in the same folder, kept or
+    /// typed. What else is there is the plan's to find as it is settled,
+    /// which keeps the name found free in its place.
+    fn refusal(&self, i: usize, name: &std::ffi::OsStr) -> Option<Words> {
+        if let Err(why) = skwir_core::op::valid_file_name(name) {
+            return Some(Words::of_error(why));
+        }
+        let clash = &self.question.clashes[i];
+        let folder = clash.there.path.parent();
+        let same = |a: &std::ffi::OsStr, b: &std::ffi::OsStr| {
+            skwir_core::os_path::same_name_any_case(a, b)
+        };
+        let taken = self.question.clashes.iter().enumerate().any(|(n, other)| {
+            other.there.path.parent() == folder
+                && (other
+                    .there
+                    .path
+                    .file_name()
+                    .is_some_and(|there| same(there, name))
+                    || n != i && self.outcome(n) == Choice::KeepBoth && same(self.kept_as(n), name))
+        });
+        taken.then(|| {
+            words!(
+                clashes_name_taken = "{ $name } is taken there",
+                name = Name(name.to_string_lossy().into_owned()),
+                note = "Under a name typed for what is kept beside a name taken: another item there, or kept there, has that name."
+            )
+        })
     }
 
     /// The rows above the list, the choices for all, of each kind the
@@ -313,7 +369,18 @@ impl Clashes {
                 .iter()
                 .map(|(&i, &choice)| (self.question.clashes[i].key(), choice))
                 .collect(),
+            names: self
+                .names
+                .iter()
+                .map(|(&i, name)| (self.question.clashes[i].key(), name.clone()))
+                .collect(),
         }
+    }
+
+    /// The clash of the row the keyboard is on, where it is one.
+    fn at_cursor(&self) -> Option<usize> {
+        let row = self.cursor.checked_sub(self.heads())?;
+        self.shown().get(row).copied()
     }
 
     /// What the plan does, as its button says it, and that nothing is
@@ -371,7 +438,10 @@ impl Shell {
         let Some(clashes) = self.clashes_mut() else {
             return false;
         };
-        clashes.move_cursor(mv);
+        // A name being typed keeps the keyboard until Enter or Escape.
+        if clashes.editing.is_none() {
+            clashes.move_cursor(mv);
+        }
         cx.notify();
         true
     }
@@ -381,6 +451,105 @@ impl Shell {
             clashes.step_choice(delta);
             cx.notify();
         }
+    }
+
+    /// F2 in the dialog: the name what the row the keyboard is on keeps
+    /// beside what is there typed, its stem chosen, as a rename's is. The
+    /// row is kept both, if it was not.
+    pub fn clashes_name(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
+        let Some(clashes) = self.clashes_mut() else {
+            return;
+        };
+        let Some(i) = clashes.at_cursor() else {
+            return;
+        };
+        self.clashes_edit(i, window, cx);
+    }
+
+    fn clashes_edit(&mut self, i: usize, window: &mut gpui::Window, cx: &mut Context<Self>) {
+        let Some(clashes) = self.clashes_mut() else {
+            return;
+        };
+        if clashes.editing.as_ref().is_some_and(|e| e.clash == i) {
+            return;
+        }
+        if clashes.outcome(i) != Choice::KeepBoth {
+            clashes.each.insert(i, Choice::KeepBoth);
+        }
+        let name = clashes.kept_as(i).to_string_lossy().into_owned();
+        let folder = clashes.question.clashes[i].source.folder;
+        let stem = if folder {
+            name.len()
+        } else {
+            skwir_core::op::clash::stem_len(std::ffi::OsStr::new(&name))
+        };
+        let input = cx.new(|cx| {
+            let mut input = crate::input::TextInput::new(Words::default(), cx);
+            input.set_label(words!(
+                clashes_name_label = "Kept as",
+                note = "What a screen reader calls the field where the name is typed for what is kept beside a name taken."
+            ));
+            input.set_text(name, cx);
+            input.select_range(0..stem, cx);
+            input
+        });
+        let typed = cx.subscribe_in(
+            &input,
+            window,
+            move |this, _, ev: &crate::input::InputEvent, window, cx| match ev {
+                crate::input::InputEvent::Submit => this.clashes_name_done(true, window, cx),
+                crate::input::InputEvent::Cancel => this.clashes_name_done(false, window, cx),
+                crate::input::InputEvent::Changed => {
+                    if let Some(editing) = this.clashes_mut().and_then(|c| c.editing.as_mut()) {
+                        editing.refused = None;
+                    }
+                    cx.notify();
+                }
+            },
+        );
+        input.update(cx, |i, cx| i.focus(window, cx));
+        let Some(clashes) = self.clashes_mut() else {
+            return;
+        };
+        clashes.editing = Some(Editing {
+            clash: i,
+            input,
+            refused: None,
+            _typed: typed,
+        });
+        cx.notify();
+    }
+
+    /// The name typed taken (`keep`) where it can be, else said why not
+    /// and left to type; or let go; the keyboard back to the dialog.
+    fn clashes_name_done(&mut self, keep: bool, window: &mut gpui::Window, cx: &mut Context<Self>) {
+        let Some(clashes) = self.clashes_mut() else {
+            return;
+        };
+        let Some(editing) = clashes.editing.as_ref() else {
+            return;
+        };
+        let i = editing.clash;
+        if keep {
+            let typed = OsString::from(editing.input.read(cx).text().trim());
+            if let Some(why) = clashes.refusal(i, &typed) {
+                if let Some(editing) = clashes.editing.as_mut() {
+                    editing.refused = Some(why);
+                }
+                cx.notify();
+                return;
+            }
+            if typed == clashes.question.clashes[i].kept_as {
+                clashes.names.remove(&i);
+            } else {
+                clashes.names.insert(i, typed);
+            }
+        }
+        clashes.editing = None;
+        if let Some(focus) = &self.review_focus {
+            window.focus(&focus.focus, cx);
+        }
+        cx.notify();
     }
 
     /// A click on a choice: for one clash, or for all of a kind.
@@ -675,6 +844,21 @@ fn clash_rows(shell: &mut Shell, range: Range<usize>, cx: &mut Context<Shell>) -
             )
         }
         .say();
+        // What a kept item is named, typed where F2 or a click asks.
+        let editing = clashes.editing.as_ref().filter(|e| e.clash == i);
+        let kept = (clashes.outcome(i) == Choice::KeepBoth).then(|| {
+            words!(
+                clashes_kept_as = "→ { $name }",
+                name = Name(clashes.kept_as(i).to_string_lossy().into_owned()),
+                note = "Beside a name taken, chosen Keep Both: the name what comes is kept under. F2 or a click types another."
+            )
+            .say()
+        });
+        let detail = match editing.and_then(|e| e.refused.as_ref()) {
+            Some(why) => why.say(),
+            None => detail,
+        };
+        let refused = editing.is_some_and(|e| e.refused.is_some());
         let options: &[Choice] = if clash.folders() { &FOLDERS } else { &FILE };
         rows.push(
             div()
@@ -708,13 +892,55 @@ fn clash_rows(shell: &mut Shell, range: Range<usize>, cx: &mut Context<Shell>) -
                                         picture.picture(icons, PICTURE, look, &theme)
                                     }),
                                 ))
-                                .child(div().min_w_0().truncate().child(name)),
+                                .child(div().min_w_0().truncate().child(name))
+                                .when_some(editing, |d, editing| {
+                                    d.child(div().flex_none().text_color(theme.text_muted).child(
+                                        words!(
+                                            clashes_kept_as_field = "→",
+                                            note = "Before the field where the name is typed for what is kept beside a name taken, as in “→ { $name }”."
+                                        )
+                                        .say(),
+                                    ))
+                                        .child(
+                                            div()
+                                                .flex_1()
+                                                .min_w(sized(120.))
+                                                .px_1()
+                                                .rounded_sm()
+                                                .border_1()
+                                                .border_color(if refused {
+                                                    theme.error
+                                                } else {
+                                                    theme.accent
+                                                })
+                                                .bg(theme.bg)
+                                                .child(editing.input.clone()),
+                                        )
+                                })
+                                .when_some(kept.filter(|_| editing.is_none()), |d, kept| {
+                                    d.child(
+                                        div()
+                                            .id(("clash-kept-as", i))
+                                            .min_w_0()
+                                            .truncate()
+                                            .text_color(theme.text_muted)
+                                            .cursor_pointer()
+                                            .child(kept)
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                this.clashes_edit(i, window, cx);
+                                            })),
+                                    )
+                                }),
                         )
                         .child(
                             div()
                                 .text_small()
                                 .line_height(sized(16.))
-                                .text_color(theme.text_muted)
+                                .text_color(if refused {
+                                    theme.error
+                                } else {
+                                    theme.text_muted
+                                })
                                 .truncate()
                                 .child(detail),
                         ),
@@ -867,8 +1093,8 @@ pub fn render(
         .child(list)
         .child(modal::footer(
             words!(
-                clashes_keys = "↑↓ a row, ←→ its choice · Enter goes on, Escape cancels",
-                note = "The keys of the dialog asking what becomes of the names taken, at its foot."
+                clashes_keys_naming = "↑↓ a row, ←→ its choice, F2 its kept name · Enter goes on, Escape cancels",
+                note = "The keys of the dialog asking what becomes of the names taken, at its foot: F2 types the name what is kept both is kept under."
             )
             .say(),
             [
@@ -931,6 +1157,12 @@ mod tests {
         }
     }
 
+    /// The name Keep Both gives `there`'s, none other taken.
+    fn copy_of(there: &str) -> OsString {
+        let name = std::path::Path::new(there).file_name().unwrap_or_default();
+        skwir_core::op::clash::copy_name(name, false, |_| false)
+    }
+
     fn clash(there: &str, folder: bool, inside: Option<usize>, newer: bool) -> Clash {
         Clash {
             step: 0,
@@ -939,6 +1171,7 @@ mod tests {
             source: side("/example/src/x", folder, if newer { 2 } else { 1 }),
             there: side(there, folder, if newer { 1 } else { 2 }),
             for_good: false,
+            kept_as: copy_of(there),
         }
     }
 
@@ -983,6 +1216,7 @@ mod tests {
             },
             there: side(&format!("/example/dest/{name}"), folder, 1),
             for_good: false,
+            kept_as: copy_of(name),
         };
         let clashes = [
             comes(Act::Copy, &photo, "it's a photo.jpg", false),
@@ -1171,6 +1405,33 @@ mod tests {
             d.choice(999),
             Choice::Replace,
             "the last one chosen for itself"
+        );
+    }
+
+    /// A row kept both names what it keeps by the plan's free name until
+    /// one is typed; a name refused is said why, one taken there among
+    /// the question's names included; the answer carries what was typed.
+    #[test]
+    fn a_kept_name_is_typed_and_answered() {
+        let mut d = dialog();
+        let i = 0;
+        assert_eq!(d.kept_as(i), d.question.clashes[i].kept_as.as_os_str());
+        assert!(d.refusal(i, std::ffi::OsStr::new("")).is_some(), "no name");
+        assert!(
+            d.refusal(i, std::ffi::OsStr::new("a/b")).is_some(),
+            "a separator"
+        );
+        let there = d.question.clashes[i].there.path.clone();
+        let taken = there.file_name().unwrap();
+        assert!(d.refusal(i, taken).is_some(), "the name taken there");
+        let free = std::ffi::OsStr::new("l'été, kept.txt");
+        assert!(d.refusal(i, free).is_none());
+        d.names.insert(i, free.to_owned());
+        assert_eq!(d.kept_as(i), free);
+        let answer = d.answer();
+        assert_eq!(
+            answer.names.get(&(0, there)).map(OsString::as_os_str),
+            Some(free)
         );
     }
 

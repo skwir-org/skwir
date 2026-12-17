@@ -695,6 +695,29 @@ fn dest_of(app: &App, pane: Option<PaneId>, entries: &[EntryRef]) -> anyhow::Res
     app.work_dir(app.pane_or_active(pane))
 }
 
+/// `name`, or where the folder `dest` is shown in the pane and holds it
+/// already, the first name free beside it (`photos (2).zip`), as Keep Both
+/// would name the archive: what the question offers, so that it is not
+/// asked again. Asked of the listing the pane holds, never of the disk:
+/// this runs on the window's thread. A folder not shown keeps `name`.
+fn free_name(app: &App, pane: Option<PaneId>, dest: &Path, name: OsString) -> OsString {
+    let pane = app.pane_or_active(pane);
+    let shown = app.pane_location(pane).and_then(|l| l.path());
+    if shown.is_none_or(|shown| {
+        skwir_core::os_path::as_compared(&shown) != skwir_core::os_path::as_compared(dest)
+    }) {
+        return name;
+    }
+    let ws = app.workspace.read();
+    let Some(listing) = ws.pane(pane).map(|p| &p.listing) else {
+        return name;
+    };
+    if !listing.is_named(&name) {
+        return name;
+    }
+    clash::kept_name(&name, "", false, |n| listing.is_named(n))
+}
+
 /// The name an archive of `entries` gets in `format` unless told: one
 /// entry's own name (`photos.zip`; `report.pdf.zip`, which extracts as
 /// the file itself), else that of the folder holding them all
@@ -874,7 +897,7 @@ pub fn register(app: &App, owner: &str) {
                 Some(dest) => absolute(dest)?,
                 None => dest_of(app, a.pane, &entries)?,
             };
-            let name = default_name(&entries, Format::Zip);
+            let name = free_name(app, a.pane, &dest, default_name(&entries, Format::Zip));
             let text = name.to_string_lossy().into_owned();
             let stem = text.len() - Format::Zip.extension().len();
             // As data: the window says the question's words.

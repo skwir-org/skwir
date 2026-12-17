@@ -514,6 +514,8 @@ const BUILTIN: &[(&str, &str, Option<&str>)] = &[
     // out the step the arrows are on; a footer's button keeps Space. Alt+U
     // leaves out the unsure, or keeps them once none of them is kept.
     ("space", "ui.review_toggle", Some("review")),
+    // The names a plan found taken: the name the row keeps beside.
+    ("f2", "ui.review_name", Some("review")),
     ("alt-u", "ui.review_unsure", Some("review")),
     ("alt-a", "ui.choose_option", Some("choose")),
     ("secondary-enter", "ui.tag_editor_apply", Some("tag_editor")),

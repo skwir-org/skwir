@@ -4143,6 +4143,7 @@ impl Shell {
                     | "ui.review_apply"
                     | "ui.review_cancel"
                     | "ui.review_choose"
+                    | "ui.review_name"
                     | "ui.review_toggle"
                     | "ui.review_unsure"
             )
@@ -4907,6 +4908,7 @@ impl Shell {
             }
             "review_cancel" => self.review_cancel(cx),
             "review_toggle" => self.review_toggle(cx),
+            "review_name" => self.clashes_name(window, cx),
             "review_unsure" => self.review_unsure(cx),
             "usage_refresh" => self.refresh_usage(cx),
             "usage_mode" => {

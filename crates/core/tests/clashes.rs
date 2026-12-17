@@ -569,6 +569,7 @@ fn the_window_is_asked_once_and_its_answer_is_the_plan() {
     let answer = Answer {
         policy: Policy::default(),
         each: HashMap::from([(key(1), Choice::Replace), (key(3), Choice::Skip)]),
+        names: HashMap::new(),
     };
     assert!(app.answer_clashes(question.id, Some(answer)));
     assert!(matches!(
@@ -581,6 +582,54 @@ fn the_window_is_asked_once_and_its_answer_is_the_plan() {
     assert_eq!(read(&dest.join("d/x.txt")), "x, theirs", "skipped");
     assert_eq!(read(&dest.join("d/sub/y.txt")), "y, mine", "merged");
 
+    undo(&app);
+    assert_eq!(snapshot(&root), before, "all of it taken back");
+}
+
+/// What is kept both is kept under the name typed for it where that name
+/// is one and is free there as the plan is settled; else under the name
+/// the question said it would take (`Clash::kept_as`), free then too.
+#[test]
+fn a_name_typed_for_what_is_kept_both_is_taken_where_it_can_be() {
+    // A copy undone goes to the trash.
+    if under_wine("trashing through the shell") {
+        return;
+    }
+    let tmp = Scratch::new();
+    let root = tmp.path().join("tree");
+    let (src, dest) = (root.join("src"), root.join("dest"));
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        write(&src.join(name), &format!("{name}, mine"));
+        write(&dest.join(name), &format!("{name}, theirs"));
+    }
+    let before = snapshot(&root);
+    let app = app(tmp.path());
+    app.set_window_shown();
+    let entries = ["a.txt", "b.txt", "c.txt"].map(|n| src.join(n));
+    app.apply_whole(transfer(&app, "copy", &entries, &dest));
+    let question = asked(&app);
+    let kept: Vec<_> = question.clashes.iter().map(|c| c.kept_as.clone()).collect();
+    assert_eq!(kept, ["a (copy).txt", "b (copy).txt", "c (copy).txt"]);
+    let key = |i: usize| question.clashes[i].key();
+    let answer = Answer {
+        policy: Policy::default(),
+        each: HashMap::new(),
+        names: HashMap::from([
+            (key(0), "l'été, kept.txt".into()),
+            // Taken there, and no name: the names the question said.
+            (key(1), "c.txt".into()),
+            (key(2), "a/b.txt".into()),
+        ]),
+    };
+    assert!(app.answer_clashes(question.id, Some(answer)));
+    assert!(matches!(
+        finished(&app),
+        ExecEvent::Finished { error: None, .. }
+    ));
+    assert_eq!(read(&dest.join("l'été, kept.txt")), "a.txt, mine");
+    assert_eq!(read(&dest.join("b (copy).txt")), "b.txt, mine");
+    assert_eq!(read(&dest.join("c (copy).txt")), "c.txt, mine");
+    assert_eq!(read(&dest.join("c.txt")), "c.txt, theirs");
     undo(&app);
     assert_eq!(snapshot(&root), before, "all of it taken back");
 }
@@ -1480,6 +1529,7 @@ fn a_link_onto_a_name_taken_is_asked_about() {
     let answer = Answer {
         policy: Policy::default(),
         each: HashMap::from([(key(1), Choice::Replace), (key(2), Choice::Skip)]),
+        names: HashMap::new(),
     };
     assert!(app.answer_clashes(question.id, Some(answer)));
     assert!(matches!(

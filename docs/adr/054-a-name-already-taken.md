@@ -91,3 +91,20 @@ Status: accepted, 2026-10-12. Links ask too (decision 9), the same day.
   (PORTING.md).
 - A link kept beside a name taken is named apart from a copy, so that
   what it is shows in its name.
+
+## Amended 2026-12-17: the kept name shown and typed
+
+Keep Both named what comes `name (copy).ext` without saying so before
+it was done, and the name could not be chosen.
+
+- Each clash carries the name Keep Both gives it (`Clash::kept_as`), the
+  first free as the plan's dry run met it; the dialog shows it on its
+  row (`→ “name (copy).ext”`).
+- F2 or a click on it types another, its stem chosen as a rename's is.
+  The dialog refuses what it knows taken without reading the disk (no
+  name, what is there, another row's kept name in that folder); the
+  answer carries the names typed (`Answer::names`), and the plan takes
+  each where it is a name and free as it is settled, else the name the
+  question showed.
+- Compress… offers a name free in the folder the pane shows (its
+  listing, not the disk), so its name is not asked about again.

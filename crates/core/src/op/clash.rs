@@ -137,6 +137,12 @@ pub struct Policy {
 pub struct Answer {
     pub policy: Policy,
     pub each: HashMap<(usize, PathBuf), Choice>,
+    /// The names typed for what is kept beside what is there, by their
+    /// clash's key: taken where Keep Both is chosen, the name a person can
+    /// use (`valid_file_name`) and free there as the plan is settled
+    /// (what an earlier step makes too, in any case where the folder tells
+    /// none apart), else [`Clash::kept_as`] as it is then.
+    pub names: HashMap<(usize, PathBuf), OsString>,
 }
 
 impl Answer {
@@ -145,7 +151,17 @@ impl Answer {
         Answer {
             policy,
             each: HashMap::new(),
+            names: HashMap::new(),
         }
+    }
+
+    /// The name typed for `key`'s clash, where it is one a person can use
+    /// and `free` says no other has it.
+    fn typed(&self, key: &(usize, PathBuf), free: impl Fn(&OsStr) -> bool) -> Option<OsString> {
+        self.names
+            .get(key)
+            .filter(|name| super::valid_file_name(name).is_ok() && free(name))
+            .cloned()
     }
 
     /// What becomes of `clash`: its own choice, else its kind's.
@@ -220,6 +236,11 @@ pub struct Clash {
     /// trash (`StepContext::keeps_no_trash`), as the plan found it where
     /// the clash was met.
     pub for_good: bool,
+    /// The name what comes is kept under beside what is there, chosen
+    /// Keep Both and given no name of its own ([`Answer::names`]): the
+    /// first free (`name (copy).ext`, `name (2).ext`), as the clash was
+    /// met.
+    pub kept_as: OsString,
 }
 
 impl Clash {
@@ -565,6 +586,7 @@ impl Walk<'_> {
             }
             return self.keep(transfer, child);
         }
+        let kept_as = self.kept_as(&transfer, &src, &target);
         let clash = Clash {
             step,
             inside,
@@ -572,12 +594,18 @@ impl Walk<'_> {
             source: Side::of(&src),
             there: Side::of(&target),
             for_good: goes_for_good(&target, self.ctx),
+            kept_as,
         };
         let choice = self.answer.choice(&clash);
         let index = self.clashes.len();
         let newer = matches!((clash.source.modified, clash.there.modified),
             (Some(source), Some(there)) if source > there);
         let folders = clash.folders();
+        let dir = target.parent().unwrap_or(Path::new("/"));
+        let kept_as = self
+            .answer
+            .typed(&clash.key(), |n| !self.ctx.exists(&dir.join(n)))
+            .unwrap_or_else(|| clash.kept_as.clone());
         self.clashes.push(clash);
         self.changed = true;
         match choice {
@@ -585,11 +613,18 @@ impl Walk<'_> {
             Choice::ReplaceIfNewer if !newer => {}
             Choice::Replace | Choice::ReplaceIfNewer => self.replace(transfer, &src, &target),
             Choice::Merge if folders => self.merge(step, &transfer, &src, &target, index),
-            Choice::Merge | Choice::KeepBoth => self.keep_both(transfer, &src, &target),
+            Choice::Merge | Choice::KeepBoth => self.keep(transfer.named(kept_as), true),
         }
     }
 
     fn keep_both(&mut self, transfer: Transfer, src: &Path, target: &Path) {
+        let name = self.kept_as(&transfer, src, target);
+        self.keep(transfer.named(name), true);
+    }
+
+    /// The first name free beside `target` for what `transfer` brings
+    /// from `src`: `name (copy).ext`, a link's `name (link).ext`.
+    fn kept_as(&self, transfer: &Transfer, src: &Path, target: &Path) -> OsString {
         let dir = target.parent().unwrap_or(Path::new("/"));
         let folder = std::fs::symlink_metadata(src).is_ok_and(|m| m.is_dir());
         let word = if transfer.act() == Act::Link {
@@ -597,10 +632,9 @@ impl Walk<'_> {
         } else {
             "copy"
         };
-        let name = kept_name(target.file_name().unwrap_or_default(), word, folder, |n| {
+        kept_name(target.file_name().unwrap_or_default(), word, folder, |n| {
             self.ctx.exists(&dir.join(n))
-        });
-        self.keep(transfer.named(name), true);
+        })
     }
 
     /// What `op` makes ([`Made`]), its name settled: fixed in the step
@@ -655,12 +689,18 @@ impl Walk<'_> {
             },
             for_good: goes_for_good(&there.path, self.ctx),
             there,
+            kept_as: self.beside_name(made),
         };
         let choice = self.answer.choice(&clash);
         let newer = matches!((clash.source.modified, clash.there.modified),
             (Some(source), Some(there)) if source > there);
         let folders = clash.folders();
         let index = self.clashes.len();
+        let dir = target.parent().unwrap_or(Path::new("/"));
+        let kept_as = self
+            .answer
+            .typed(&clash.key(), |n| !self.ctx.exists(&dir.join(n)))
+            .unwrap_or_else(|| clash.kept_as.clone());
         self.clashes.push(clash);
         self.changed = true;
         match choice {
@@ -676,9 +716,9 @@ impl Walk<'_> {
             // A folder's choices are a folder's that says what it holds.
             Choice::Merge if folders => match &tree {
                 Some(tree) => self.merge_made(step, op, made, tree, index),
-                None => self.make_beside(op, made),
+                None => self.make_named(op, kept_as),
             },
-            Choice::Merge | Choice::KeepBoth => self.make_beside(op, made),
+            Choice::Merge | Choice::KeepBoth => self.make_named(op, kept_as),
         }
     }
 
@@ -741,6 +781,17 @@ impl Walk<'_> {
                 Some(MadeItem::File { size, modified }) => (*size, *modified),
                 _ => (None, None),
             };
+            // Never a name the archive brings there (`a (2).jpg` beside
+            // `a.jpg`): placed now or later, or skipped.
+            let free = |n: &OsStr| {
+                let beside = path.with_file_name(n);
+                !(taken.contains(&beside)
+                    || tree.get(&beside).is_some()
+                    || self.ctx.exists(&target.join(&beside)))
+            };
+            let kept_as = kept_name(path.file_name().unwrap_or_default(), "", folder, |n| {
+                !free(n)
+            });
             let clash = Clash {
                 step,
                 inside: Some(inside),
@@ -756,8 +807,13 @@ impl Walk<'_> {
                 },
                 there: Side::of(&there),
                 for_good: goes_for_good(&there, self.ctx),
+                kept_as,
             };
             let choice = self.answer.choice(&clash);
+            let name = self
+                .answer
+                .typed(&clash.key(), free)
+                .unwrap_or_else(|| clash.kept_as.clone());
             let newer = matches!((clash.source.modified, clash.there.modified),
                 (Some(source), Some(there)) if source > there);
             let folders = clash.folders();
@@ -776,14 +832,6 @@ impl Walk<'_> {
                 }
                 Choice::Merge if folders => walk.push((at, items(path))),
                 Choice::Merge | Choice::KeepBoth => {
-                    // Never a name the archive brings there (`a (2).jpg`
-                    // beside `a.jpg`): placed now or later, or skipped.
-                    let name = kept_name(path.file_name().unwrap_or_default(), "", folder, |n| {
-                        let beside = path.with_file_name(n);
-                        taken.contains(&beside)
-                            || tree.get(&beside).is_some()
-                            || self.ctx.exists(&target.join(&beside))
-                    });
                     let to = path.with_file_name(name);
                     taken.insert(to.clone());
                     placing.push(Placing {
@@ -805,13 +853,23 @@ impl Walk<'_> {
     /// What `op` makes, under the first name free beside its own:
     /// `photos (2).zip`.
     fn make_beside(&mut self, op: &dyn Operation, made: &Made) {
+        let name = self.beside_name(made);
+        self.make_named(op, name);
+    }
+
+    /// The first name free beside what `made` names: `photos (2).zip`.
+    fn beside_name(&self, made: &Made) -> OsString {
         let dir = made.target.parent().unwrap_or(Path::new("/"));
-        let name = kept_name(
+        kept_name(
             made.target.file_name().unwrap_or_default(),
             "",
             made.folder,
             |n| self.ctx.exists(&dir.join(n)),
-        );
+        )
+    }
+
+    /// What `op` makes, under `name`.
+    fn make_named(&mut self, op: &dyn Operation, name: OsString) {
         self.changed = true;
         self.push(op.made_as(name).unwrap_or_else(|| op.clone_box()));
     }
@@ -946,6 +1004,12 @@ pub fn kept_name(
 const SQUEEZED: [&[u8]; 9] = [
     b".gz", b".bz2", b".xz", b".zst", b".Z", b".lz", b".lzma", b".lz4", b".br",
 ];
+
+/// How long a file's name is before its extension, in bytes: what a
+/// rename chooses first, as Keep Both's name is.
+pub fn stem_len(name: &OsStr) -> usize {
+    extension_at(name.as_encoded_bytes())
+}
 
 /// Where the extension of a file's name begins: its length when it has
 /// none.

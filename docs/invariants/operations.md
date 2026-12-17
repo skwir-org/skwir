@@ -884,6 +884,16 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   `Move::new_name`, `Link::new_name`), a `Trash` before what replaces, a
   merge's steps, an `Rmdir` for each folder a move-merge emptied. No step overwrites: a name
   taken in between still fails its step (`rename_noreplace`, staging).
+- What is kept both is named as the question says it will be
+  (`Clash::kept_as`, the first name free as the clash was met), shown on
+  its row, or as typed there (F2, `Answer::names`): a typed name is
+  taken where it is a name (`valid_file_name`) and free as the plan is
+  settled (`StepContext::exists`: what is there, what an earlier step
+  makes, another case of it where the folder tells none apart), else the
+  name the question said. The dialog refuses, without reading the disk,
+  what it already knows taken: no name, the name of what is there, or
+  another row's kept name in that folder. Compress… offers a name free
+  in the folder shown, from the pane's listing, as Keep Both would.
 - Never asked: a copy or a link into its own folder and two items of one
   name keep both (`clash::copy_name`, GNOME's `name (copy).ext`; a link's
   `name (link).ext`, `clash::kept_name`; two names one case apart are one

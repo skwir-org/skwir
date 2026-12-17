@@ -2656,6 +2656,17 @@ pub fn declare_all(app: &App) {
     );
     none(
         Topic::Window,
+        "ui.review_name",
+        words!(
+            commands_review_name = "Name what is kept",
+            note = "A window command's title (F2): in the names a copy, a move or a link found taken, type the name what comes is kept under beside what is there."
+        ),
+        words!(
+            commands_review_name_description = "In the names a copy, a move or a link found taken: type the name the row the keyboard is on keeps what comes under, beside what is there"
+        ),
+    );
+    none(
+        Topic::Window,
         "ui.review_toggle",
         words!(
             commands_review_toggle = "Keep or leave out the step",

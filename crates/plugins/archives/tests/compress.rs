@@ -1142,6 +1142,45 @@ fn replace_never_puts_in_the_trash_what_it_reads() {
     );
 }
 
+/// Compress… offers a name free in the folder shown, as Keep Both would
+/// name the archive, its stem chosen: never one asked about again.
+#[test]
+fn compress_asking_its_name_offers_one_free_there() {
+    let tmp = scratch();
+    let root = tmp.path().join("shown");
+    std::fs::create_dir_all(&root).unwrap();
+    let photos = root.join("l'été");
+    std::fs::create_dir_all(&photos).unwrap();
+    for taken in ["l'été.zip", "l'été (2).zip"] {
+        std::fs::write(root.join(taken), "").unwrap();
+    }
+    let app = app(tmp.path());
+    let pane = app.workspace.read().active_id();
+    app.navigate(pane, &skwir_core::location::Location::from_path(&root))
+        .unwrap();
+    assert!(app.pump_until_complete(pane, Duration::from_secs(10)));
+    let asked = |app: &App| {
+        app.dispatch(&Invocation::with_args(
+            "archive.compress_ask",
+            &json!({ "entries": [photos.clone()] }),
+        ))
+        .unwrap();
+        let ask = app.take_front_requests().pop().expect("the question");
+        (
+            ask.args["text"].as_str().unwrap().to_owned(),
+            ask.args["select"].clone(),
+        )
+    };
+    let (text, select) = asked(&app);
+    assert_eq!(text, "l'été (3).zip");
+    assert_eq!(select, json!([0, "l'été (3)".len()]));
+    // Shown elsewhere, its own name: the disk is not asked.
+    app.navigate(pane, &skwir_core::location::Location::from_path(tmp.path()))
+        .unwrap();
+    assert!(app.pump_until_complete(pane, Duration::from_secs(10)));
+    assert_eq!(asked(&app).0, "l'été.zip");
+}
+
 #[test]
 fn compress_asking_its_name_is_the_users_alone() {
     use skwir_core::command::Effect;
