@@ -251,6 +251,9 @@ pub struct Shown<'a> {
     pub backdrop: Option<gpui::Hsla>,
     pub size: (u32, u32),
     pub failed: bool,
+    /// What marks it for the keyboard's menu (the Menu key), which hangs
+    /// from the picture itself wherever the block places it.
+    pub marker: Option<AnyElement>,
 }
 impl<'a> Shown<'a> {
     /// One decoded with the page, on the page's `bg`.
@@ -264,6 +267,7 @@ impl<'a> Shown<'a> {
                 u32::try_from(size.height.0).unwrap_or(1),
             ),
             failed: false,
+            marker: None,
         }
     }
 }
@@ -526,7 +530,7 @@ pub fn block(
                         entity.clone(),
                     ))
                 })
-                .child(picture_box(block, index, &picture, style, pane, entity))
+                .child(picture_box(block, index, picture, style, pane, entity))
                 .into_any_element(),
         },
     };
@@ -599,7 +603,7 @@ pub fn picture_label(index: usize, style: &MarkdownStyle) -> Option<AnyElement> 
 fn picture_box(
     block: &Block,
     index: usize,
-    picture: &Shown<'_>,
+    picture: Shown<'_>,
     style: &MarkdownStyle,
     pane: PaneId,
     entity: WeakEntity<crate::shell::Shell>,
@@ -672,6 +676,7 @@ fn picture_box(
             .children(label),
         None => frame,
     };
+    let frame = frame.children(picture.marker);
     div()
         .w_full()
         .flex()

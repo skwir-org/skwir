@@ -4656,6 +4656,7 @@ pub fn content(
                         }),
                         size: (*width, *height),
                         failed: failed.contains(key),
+                        marker: None,
                     })
                 }
                 // Drawn at the screen's density as it comes into view, in
@@ -4668,10 +4669,21 @@ pub fn content(
                         backdrop: None,
                         size: vector.size(),
                         failed: failed.contains(&key),
+                        marker: None,
                     })
                 }
                 _ => None,
             };
+            // The keyboard's menu hangs from the diagram where it is drawn
+            // (centred), from the block's start where it shows its source.
+            let mut marker = keyed
+                .as_ref()
+                .filter(|(block, ..)| diagram && *block == i)
+                .map(|(_, row, _)| row.marker());
+            let picture = picture.map(|mut picture| {
+                picture.marker = marker.take();
+                picture
+            });
             let edges = crate::markdown::Edges::of(
                 i.checked_sub(1).and_then(|before| data.blocks.get(before)),
                 block,
@@ -4706,12 +4718,7 @@ pub fn content(
                 .w_full()
                 .child(drawn)
                 .children(label)
-                .children(
-                    keyed
-                        .as_ref()
-                        .filter(|(block, ..)| *block == i)
-                        .map(|(_, row, _)| row.marker()),
-                )
+                .children(marker)
                 .on_mouse_down(gpui::MouseButton::Right, move |event, window, cx| {
                     cx.stop_propagation();
                     let at = event.position;
