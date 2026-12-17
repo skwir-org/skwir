@@ -1304,6 +1304,13 @@ fn an_sftp_address_with_no_path_opens_the_login_folder() {
             .and_then(|l| l.path())
             .is_some_and(|p| p == point)
     });
+    // Asked again, its server mounted: the login folder again.
+    app.navigate(pane, &home.location()).unwrap();
+    until(&app, 30, "the login folder, mounted already", || {
+        app.pane_location(pane)
+            .and_then(|l| l.path())
+            .is_some_and(|p| p == folder)
+    });
 
     app.dispatch(&Invocation::with_args(
         "remote.disconnect",

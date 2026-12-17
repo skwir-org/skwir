@@ -267,6 +267,19 @@ fn add_title(scheme: Scheme) -> Words {
     }
 }
 
+/// The folder field of a server kept at `address`, as `address_of` reads
+/// it back to the same address: empty for its top, or for an SFTP
+/// server's login folder, where its top is written `/`, so that a server
+/// edited for its name or port opens where it did.
+fn folder_field(address: &Address) -> String {
+    if address.scheme == Scheme::Sftp && !address.login && address.path == b"/" {
+        return "/".to_owned();
+    }
+    String::from_utf8_lossy(&address.path)
+        .trim_start_matches('/')
+        .to_owned()
+}
+
 /// The address the form's `values` make for `scheme`, or why none.
 ///
 /// # Errors
@@ -415,14 +428,13 @@ pub fn edit(
         kept = server.kept.words(),
         note = "kept: where the server is kept (in Skwir's list, in KDE's network folders, in rclone's configuration)."
     );
-    let path = String::from_utf8_lossy(&old.path);
     // The name the user gave it, as written: none where it goes by its
     // address's, whose words are no name to edit.
     let named =
         (server.label != old.label() && !server.label.is_message()).then(|| server.label.english());
     for (key, value) in [
         ("host", Some(old.host.clone())),
-        ("path", Some(path.trim_start_matches('/').to_owned())),
+        ("path", Some(folder_field(old))),
         ("user", old.user.clone()),
         ("domain", old.domain.clone()),
         ("port", old.port.map(|p| p.to_string())),
@@ -491,6 +503,22 @@ mod tests {
         assert!(sftp.login && sftp.path == b"/");
         let top = address_of(Scheme::Sftp, &values(&[("host", "h"), ("path", "/")])).unwrap();
         assert!(!top.login, "the server's top, asked");
+        // Edited, each is read back as it was kept.
+        for kept in [
+            "sftp://h",
+            "sftp://h/",
+            "sftp://h/srv",
+            "smb://nas/photos",
+            "smb://nas",
+        ] {
+            let kept = Address::parse(kept).unwrap();
+            let field = folder_field(&kept);
+            let back = address_of(
+                kept.scheme,
+                &values(&[("host", &kept.host), ("path", &field)]),
+            );
+            assert_eq!(back.unwrap(), kept, "{kept} through {field:?}");
+        }
         assert!(address_of(Scheme::Sftp, &values(&[("host", "a b")])).is_err());
         assert!(address_of(Scheme::Sftp, &values(&[("host", "h"), ("port", "99999")])).is_err());
         // A path is read as any address's: `..` and `.` taken out.
