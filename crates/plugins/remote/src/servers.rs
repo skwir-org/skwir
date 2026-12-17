@@ -334,17 +334,14 @@ pub fn change(app: &App, old: &Address, name: &str, new: &Address) -> anyhow::Re
         ));
     }
     let mut all = own(app);
-    if let Some(entry) = all
-        .iter_mut()
-        .find(|e| Address::parse(&e.address).is_ok_and(|a| a == *old))
+    if let Some(at) = all
+        .iter()
+        .position(|e| Address::parse(&e.address).is_ok_and(|a| a == *old))
     {
-        let key = entry.kept_key();
-        *entry = Entry::new(name, new);
+        let key = all[at].kept_key();
+        let mut entry = Entry::new(name, new);
         entry.key = (key != entry.address).then_some(key);
-        let at = all
-            .iter()
-            .position(|e| e.address == new.to_string())
-            .unwrap_or_default();
+        all[at] = entry;
         key_apart(&mut all, at);
         return keep_own(app, &all);
     }
