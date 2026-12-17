@@ -50,13 +50,16 @@ pure Rust), checked on Linux, on Xvfb.
    reads on each that a third of it runs over; one it only crosses is
    left out. An arrow's head reads as its line, judged by what draws it:
    its fill where seen, its edge then in the fill's color; its edge
-   alone where it is hollow. What reads already is left as its theme or
+   alone where it is hollow. A part is a marker's where it is drawn
+   among the markers resvg draws after a line that has them, never
+   because it has no id: a label's box, a `use`'s copy, is none. What reads already is left as its theme or
    its author drew it.
 3. **The colors are set where nothing outranks them**: in the SVG as
    resvg writes it out, each part holding its colors as attributes, the
    change in its own `style`. Mermaid's `!important` would outrank a
    change made in its own SVG. A part is found there by the id given it,
-   and a marker's copy, which resvg names none of, by its place among
+   and a copy resvg makes, which it names none of (a marker's, a `use`'s:
+   Mermaid draws its labels so), by its place among
    the paths painted, and only while the paths written are as many as
    those painted. What would not read as XML is not handed on.
 4. **A grid stays faint** (a part under a class naming a grid): lines

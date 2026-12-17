@@ -55,6 +55,7 @@ pub fn legible(tree: &usvg::Tree, marked: &Marked, ground: [u8; 3], written: &st
         changes: HashMap::new(),
         painted: 0,
         placed: HashMap::new(),
+        in_marker: false,
     };
     survey.group(tree.root(), 1.);
     if survey.changes.is_empty() && survey.placed.is_empty() {
@@ -86,6 +87,9 @@ struct Role {
     /// Drawn in a grid (a class named so): lines to read values by, meant
     /// to stay faint behind what is read.
     grid: bool,
+    /// Ends in markers (`marker-start`, `-mid`, `-end`): resvg draws them
+    /// as a group of their own just after it.
+    marked: bool,
 }
 
 /// An SVG with an id on each part it paints, and what each is for.
@@ -115,6 +119,12 @@ pub fn mark(svg: &str) -> Option<Marked> {
                     .attribute("class")
                     .is_some_and(|class| class.split_whitespace().any(|name| name.contains("grid")))
             }),
+            marked: ["marker-start", "marker-mid", "marker-end"]
+                .iter()
+                .any(|name| node.attribute(*name).is_some())
+                || node
+                    .attribute("style")
+                    .is_some_and(|style| style.contains("marker")),
         };
         if let Some(id) = node.attribute("id") {
             roles.insert(id.to_owned(), role);
@@ -195,19 +205,29 @@ struct Survey<'a> {
     /// The paths painted so far, words' outlines included: where the next
     /// is in what resvg writes out, outside its `defs`.
     painted: usize,
-    /// The changes of parts without an id, by that place: a marker's
-    /// copies, which resvg names none of.
+    /// The changes of parts without an id, by that place: the copies
+    /// resvg makes (a marker's, a `use`'s), which it names none of.
     placed: HashMap<usize, Change>,
+    /// Within the markers resvg draws after a line.
+    in_marker: bool,
 }
 
 impl Survey<'_> {
     fn group(&mut self, group: &usvg::Group, opacity: f64) {
+        let mut after_marked = false;
         for node in group.children() {
+            let follows_marked = std::mem::take(&mut after_marked);
             match node {
                 usvg::Node::Group(inner) => {
+                    // The group just after a line with markers is its
+                    // markers, drawn by resvg; within, every part is one.
+                    let was = self.in_marker;
+                    self.in_marker |= follows_marked;
                     self.group(inner, opacity * f64::from(inner.opacity().get()));
+                    self.in_marker = was;
                 }
                 usvg::Node::Path(path) => {
+                    after_marked = self.roles.get(path.id()).is_some_and(|role| role.marked);
                     self.path(path, opacity);
                     self.painted += 1;
                 }
@@ -224,16 +244,11 @@ impl Survey<'_> {
         if !path.is_visible() {
             return;
         }
-        // Every part painted was given an id (`mark`); one without is a
-        // marker's copy, which resvg names none of.
-        let role = if path.id().is_empty() {
-            Role {
-                marker: true,
-                grid: false,
-            }
-        } else {
-            self.roles.get(path.id()).copied().unwrap_or_default()
-        };
+        // A part without an id is a copy resvg made (a marker's, a
+        // `use`'s), which it names none of: a marker's where it is drawn
+        // among a line's markers, nothing more known otherwise.
+        let mut role = self.roles.get(path.id()).copied().unwrap_or_default();
+        role.marker |= self.in_marker;
         let outlines = flattened(path.data(), path.abs_transform());
         let fill = path.fill().and_then(|fill| {
             Some((
@@ -955,5 +970,22 @@ mod tests {
         assert!(out.is_none_or(|out| !out.contains("style")));
         let out = apply(written, &HashMap::new(), &placed, 1).unwrap();
         assert!(out.contains("stroke:#000000"), "{out}");
+    }
+
+    #[test]
+    fn a_label_drawn_through_use_keeps_its_box() {
+        // Mermaid draws a label through `use`, whose copies resvg names
+        // none of: its pale box is no arrow's head, and stays as it is;
+        // its word still reads.
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="100" height="100">
+<defs><g id="label"><rect x="0" y="0" width="40" height="24" fill="#e8e8e8" fill-opacity="0.8"/></g></defs>
+<path d="M 0 50 L 90 50" stroke="#333333" fill="none"/>
+<use href="#label" x="20" y="38"/>
+</svg>"##;
+        let made = made(svg, [0xfa; 3]);
+        assert!(made.contains(r##"fill="#e8e8e8""##), "{made}");
+        let at = made.find(r##"fill="#e8e8e8""##).unwrap();
+        let start = made[..at].rfind('<').unwrap();
+        assert!(!made[start..at].contains("style"), "{made}");
     }
 }
