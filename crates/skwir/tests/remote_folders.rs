@@ -1247,6 +1247,77 @@ fn a_server_kept_with_a_folder_opens_it_mounted_or_not() {
     std::fs::remove_dir_all(&base).unwrap();
 }
 
+/// An SFTP address written with no path opens the folder the server
+/// starts a login in, as FileZilla does, not the server's top (which an
+/// account may not read): the server's `-d` folder here, as an SFTP-only
+/// account's is. One written with `/` opens the top.
+#[test]
+fn an_sftp_address_with_no_path_opens_the_login_folder() {
+    let sshfs = Sshfs::default();
+    if let Some(why) = sshfs.unavailable() {
+        eprintln!("skipped: {why}");
+        return;
+    }
+    let base = fixture("login-folder");
+    let start = base.join("start here");
+    std::fs::create_dir_all(&start).unwrap();
+    std::fs::write(start.join("in the login folder.txt"), "here").unwrap();
+    let forced = format!("ForceCommand internal-sftp -d \"{}\"\n", start.display());
+    let Some(sshd) = OwnSshd::start_with(&base, &forced) else {
+        std::fs::remove_dir_all(&base).unwrap();
+        return;
+    };
+    let sshfs = Arc::new(Sshfs {
+        ssh_options: sshd.options.clone(),
+        ssh_config: Some(PathBuf::from("/dev/null")),
+        ..sshfs
+    });
+    let app = App::new(AppConfig::ephemeral(base.join("app"))).unwrap();
+    let remotes = Remotes::with(vec![sshfs.clone() as Arc<dyn Connector>]);
+    app.plugins.add(Arc::new(RemotePlugin::with(remotes)), &app);
+    let user = std::env::var("USER").expect("the user's name");
+    let home = Address::parse(&format!("sftp://{user}@127.0.0.1:{}", sshd.port)).unwrap();
+    assert!(home.login);
+
+    let pane = app.workspace.read().active_id();
+    app.navigate(pane, &home.location()).unwrap();
+    until(&app, 60, "the server led to a folder", || {
+        app.pane_location(pane).is_some_and(|l| l.is_path())
+    });
+    let folder = app.pane_location(pane).unwrap().path().unwrap();
+    let point = skwir_core::fs::reach::of(&folder).unwrap().point.clone();
+    let left = Unmounted(point.clone());
+    let below = start.strip_prefix("/").unwrap();
+    assert_eq!(
+        folder,
+        point.join(below),
+        "the login folder, in the mount of the top"
+    );
+    assert!(app.pump_until_complete(pane, Duration::from_secs(20)));
+    assert_eq!(names_shown(&app, pane), ["in the login folder.txt"]);
+
+    // Written with `/`, the server's top: the mount's point.
+    let top = Address::parse(&format!("sftp://{user}@127.0.0.1:{}/", sshd.port)).unwrap();
+    app.navigate(pane, &top.location()).unwrap();
+    until(&app, 30, "the server's top", || {
+        app.pane_location(pane)
+            .and_then(|l| l.path())
+            .is_some_and(|p| p == point)
+    });
+
+    app.dispatch(&Invocation::with_args(
+        "remote.disconnect",
+        &serde_json::json!({ "path": point }),
+    ))
+    .unwrap();
+    until(&app, 30, "it was let go of", || {
+        skwir_core::fs::reach::of(&point).is_none_or(|r| r.point != point)
+    });
+    drop(left);
+    drop(sshd);
+    std::fs::remove_dir_all(&base).unwrap();
+}
+
 /// A server that stops under its mount, which sshfs keeps (its
 /// `reconnect` failing at each call): the folder shown, read again, fails,
 /// and its remote is asked at once whether it answers, which says the

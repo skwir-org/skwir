@@ -105,6 +105,7 @@ impl Spec {
             host: host.to_owned(),
             port,
             path: path.into_bytes(),
+            login: false,
         };
         Address::parse(&built.to_string()).ok()
     }

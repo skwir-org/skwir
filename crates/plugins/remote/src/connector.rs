@@ -238,6 +238,20 @@ pub trait Connector: Send + Sync {
     ) -> anyhow::Result<()> {
         crate::mounter::force_unmount(&remote.point)
     }
+    /// The folder an SFTP server starts a login in, on the server (the
+    /// user's home), for its mount at `point` of `address`'s server: what
+    /// an address with no path opens (`Address::login`). Asked of the
+    /// server by sftp as `FileZilla` asks it (`pwd`, SFTP's realpath of
+    /// `.`), on the user's own ssh, asking nothing: `None` where it does
+    /// not answer so.
+    fn login_folder(
+        &self,
+        point: &std::path::Path,
+        address: &Address,
+        cancel: &CancelToken,
+    ) -> Option<Vec<u8>> {
+        crate::sftp::Sftp::with(Vec::new(), None).login_folder(point, address, cancel)
+    }
     /// The program holding a device it opens through (`kiod6`, which holds
     /// the phones KDE's kmtpd keeps, ADR-097), as that program was started:
     /// a device that program holds is said to be openable by this tool.

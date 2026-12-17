@@ -74,6 +74,16 @@ impl Connector for Sshfs {
         "sshfs"
     }
 
+    /// Asked over the connection its mount holds, with its ssh options.
+    fn login_folder(
+        &self,
+        point: &std::path::Path,
+        address: &Address,
+        cancel: &skwir_core::cancel::CancelToken,
+    ) -> Option<Vec<u8>> {
+        self.sftp().login_folder(point, address, cancel)
+    }
+
     fn title(&self) -> Words {
         Words::as_written("sshfs")
     }

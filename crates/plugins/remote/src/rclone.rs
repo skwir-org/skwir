@@ -982,9 +982,12 @@ pub(crate) fn remote_of(top: &Address) -> anyhow::Result<String> {
         remote.push(',');
         remote.push_str(&part);
     }
-    // WebDAV's path is the server's after its address.
+    // WebDAV's path is the server's after its address. SFTP's is from
+    // the server's top, as every other tool mounts it: rclone reads one
+    // without a `/` from the login folder.
     let path = match top.scheme {
         Scheme::Dav | Scheme::Davs => String::from_utf8_lossy(&top.path).into_owned(),
+        Scheme::Sftp => format!("/{path}"),
         _ => path,
     };
     Ok(format!("{remote}:{path}"))
@@ -1588,7 +1591,7 @@ mod tests {
             remote_of(&top("davs://cloud.example.com:8443/remote.php/webdav")).unwrap(),
             ":webdav,url='https://cloud.example.com:8443':/remote.php/webdav/"
         );
-        assert_eq!(remote_of(&top("sftp://me@h:2222/x")).unwrap(), ":sftp:");
+        assert_eq!(remote_of(&top("sftp://me@h:2222/x")).unwrap(), ":sftp:/");
         assert_eq!(
             ssh_command(&top("sftp://me@h:2222/x")),
             "ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -p 2222 me@h"

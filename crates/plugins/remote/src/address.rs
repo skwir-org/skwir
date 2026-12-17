@@ -139,8 +139,13 @@ pub struct Address {
     pub host: String,
     pub port: Option<u16>,
     /// The path on the server, decoded, always starting with `/` (`/` for
-    /// the server's top, or a user's home for SFTP as ssh starts there).
+    /// the server's top).
     pub path: Vec<u8>,
+    /// An SFTP address written with no path (`sftp://me@host`): the
+    /// folder the server starts a login in (the user's home) is meant, as
+    /// `FileZilla` and ssh take it, found once connected; `path` is `/`
+    /// meanwhile, and the server's top where it cannot be told.
+    pub login: bool,
 }
 
 /// Why text is no address, in words.
@@ -192,6 +197,7 @@ impl Address {
             Some(at) => (&rest[..at], &rest[at..]),
             None => (rest, "/"),
         };
+        let login = scheme == Scheme::Sftp && !rest.contains('/');
         // An rclone remote is its name alone, which may hold a space, an
         // `@` or another alphabet: written escaped (`rclone://my%20drive/`).
         if scheme == Scheme::Rclone {
@@ -252,6 +258,7 @@ impl Address {
             path.push(b'/');
         }
         Ok(Address {
+            login,
             scheme,
             user,
             domain,
@@ -279,6 +286,7 @@ impl Address {
             path.push(b'/');
         }
         Ok(Address {
+            login: false,
             scheme: Scheme::Rclone,
             user: None,
             domain: None,
@@ -315,6 +323,7 @@ impl Address {
             path.push(b'/');
         }
         Ok(Address {
+            login: false,
             scheme,
             user: None,
             domain: None,
@@ -356,6 +365,7 @@ impl Address {
     /// share ([`Connected::address`](crate::connector::Connected)).
     pub fn top(&self) -> Address {
         let mut top = self.clone();
+        top.login = false;
         top.path = match self.scheme {
             Scheme::Smb | Scheme::Afp => {
                 let share = self.first_part();
@@ -527,6 +537,10 @@ impl fmt::Display for Address {
         }
         if let Some(port) = self.port {
             write!(f, ":{port}")?;
+        }
+        // Written as it was: no path, the login folder meant.
+        if self.login {
+            return Ok(());
         }
         f.write_str(&skwir_core::location::escape(&self.path))
     }
@@ -776,6 +790,24 @@ fn encoded(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An SFTP address written with no path means the login folder,
+    /// and is written back so; one with `/` the server's top. Its top,
+    /// what a mount holds, is the server's whatever it meant.
+    #[test]
+    fn an_sftp_address_with_no_path_means_the_login_folder() {
+        let home = Address::parse("sftp://me@h").unwrap();
+        assert!(home.login);
+        assert_eq!(home.path, b"/");
+        assert_eq!(home.to_string(), "sftp://me@h");
+        assert_eq!(Address::parse(&home.to_string()).unwrap(), home);
+        assert!(!home.top().login);
+        assert_eq!(home.top().to_string(), "sftp://me@h/");
+        assert!(!Address::parse("sftp://me@h/").unwrap().login);
+        assert!(!Address::parse("sftp://me@h/srv").unwrap().login);
+        // Other protocols have no login folder.
+        assert!(!Address::parse("smb://nas").unwrap().login);
+    }
 
     #[test]
     fn an_address_is_read_and_written_back() {

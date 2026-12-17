@@ -290,6 +290,8 @@ pub fn address_of(scheme: Scheme, values: &Values) -> anyhow::Result<Address> {
         None => None,
     };
     let path = text("path").unwrap_or_default();
+    // No folder given: an SFTP server's login folder, as typed so.
+    let login = scheme == Scheme::Sftp && path.is_empty();
     let path = format!("/{}", path.trim_start_matches('/'));
     let address = Address {
         scheme,
@@ -298,6 +300,7 @@ pub fn address_of(scheme: Scheme, values: &Values) -> anyhow::Result<Address> {
         host,
         port,
         path: path.into_bytes(),
+        login,
     };
     // Read back as any address is: its server's name checked, `..` and
     // `.` refused.
@@ -483,7 +486,11 @@ mod tests {
         );
         assert_eq!(address.first_part(), b"photos");
         let sftp = address_of(Scheme::Sftp, &values(&[("host", "h"), ("port", "2222")])).unwrap();
-        assert_eq!(sftp.to_string(), "sftp://h:2222/");
+        // No folder given: the login folder, written with no path.
+        assert_eq!(sftp.to_string(), "sftp://h:2222");
+        assert!(sftp.login && sftp.path == b"/");
+        let top = address_of(Scheme::Sftp, &values(&[("host", "h"), ("path", "/")])).unwrap();
+        assert!(!top.login, "the server's top, asked");
         assert!(address_of(Scheme::Sftp, &values(&[("host", "a b")])).is_err());
         assert!(address_of(Scheme::Sftp, &values(&[("host", "h"), ("port", "99999")])).is_err());
         // A path is read as any address's: `..` and `.` taken out.

@@ -51,6 +51,7 @@ use skwir_core::op::transfer::{Aside, Control, Layout, NotServed, Told, Transfer
 use skwir_core::words;
 use skwir_core::words::Words;
 
+use crate::address::Address;
 use crate::ssh_mount::Mount;
 
 /// How many sessions run at once.
@@ -160,6 +161,42 @@ impl Sftp {
 }
 
 impl Sftp {
+    /// The folder the server of `address` starts a login in (the user's
+    /// home), as it says it (`pwd`: SFTP's realpath of `.`): over the
+    /// connection of Skwir's sshfs mount at `point` where it is one, else
+    /// a login of the user's own ssh asking nothing. `None` where it does
+    /// not answer so, or answers no folder.
+    pub fn login_folder(
+        &self,
+        point: &Path,
+        address: &Address,
+        cancel: &skwir_core::cancel::CancelToken,
+    ) -> Option<Vec<u8>> {
+        let sftp = program()?;
+        let mount = Mount::of(point)
+            .filter(|mount| mount.control.is_some())
+            .unwrap_or_else(|| Mount {
+                point: point.to_owned(),
+                login: match &address.user {
+                    Some(user) => format!("{user}@{}", address.host),
+                    None => address.host.clone(),
+                },
+                port: address.port,
+                root: "/".to_owned(),
+                control: None,
+                links_shown: true,
+            });
+        let finished = skwir_platform::process::run_to_exit(
+            &mut self.session(sftp, &mount),
+            Some(b"pwd\n"),
+            cancel,
+            std::time::Duration::from_secs(20),
+        )
+        .ok()
+        .filter(|finished| finished.status.success())?;
+        said_folder(&finished.stdout)
+    }
+
     /// Whether the server of `mount` opens a session asking nothing: one
     /// that only says where it is (`pwd`), once a mount.
     fn opens(&self, sftp: &Path, mount: &Mount, cancel: &skwir_core::cancel::CancelToken) -> bool {
@@ -220,6 +257,17 @@ fn unsaid(path: &Path) -> Words {
 }
 
 /// The local sftp, found once.
+/// The folder sftp's `pwd` says, in its words (the session's are
+/// English, `LC_ALL=C`): `Remote working directory: /home/me`.
+fn said_folder(out: &[u8]) -> Option<Vec<u8>> {
+    const SAID: &[u8] = b"Remote working directory: ";
+    out.split(|b| *b == b'\n').find_map(|line| {
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        let folder = line.strip_prefix(SAID)?;
+        folder.starts_with(b"/").then(|| folder.to_vec())
+    })
+}
+
 fn program() -> Option<&'static PathBuf> {
     static FOUND: OnceLock<Option<PathBuf>> = OnceLock::new();
     FOUND
@@ -596,6 +644,18 @@ impl Transfer for Sftp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What `pwd` says, read; nothing from a session that said no folder.
+    #[test]
+    fn the_login_folder_is_read_from_what_pwd_says() {
+        let out = b"sftp> pwd\nRemote working directory: /home/me lin\r\n";
+        assert_eq!(
+            said_folder(out).as_deref(),
+            Some(b"/home/me lin".as_slice())
+        );
+        assert_eq!(said_folder(b"Remote working directory: relative\n"), None);
+        assert_eq!(said_folder(b"Connection closed\n"), None);
+    }
 
     #[test]
     fn a_path_is_said_in_quotes_and_a_line_break_not_at_all() {

@@ -468,6 +468,16 @@ ADR-077 (which revises ADR-021).
   collection the server serves the path in). An address's path holds no
   `.` or `..` (`Address::parse`), and what it names below a mount is
   joined to its point name by name, never above it.
+- An SFTP address written with no path (`sftp://me@host`) means the
+  folder the server starts a login in, the user's home, as FileZilla
+  and ssh take it (`Address::login`); `sftp://me@host/` the server's
+  top. Its mount is the server's top all the same, and once connected
+  the server is asked where a login starts (`Connector::login_folder`:
+  sftp's `pwd`, over the connection of Skwir's sshfs mount, else the
+  user's own ssh asking nothing), opened where the mount shows it as a
+  folder, else the top. Every connector mounts an SFTP server from its
+  top: rclone is given `:sftp:/`, as a path without `/` is from the
+  login folder there.
 - A remote folder is named by its address where the user reads or keeps
   it: its Network place roots its trail; a path said to the user is
   written as its address (`remotes::address_below`, the deletion's

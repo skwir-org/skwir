@@ -1009,6 +1009,37 @@ impl Remotes {
         })
     }
 
+    /// Where an address written with no path opens (`Address::login`): the
+    /// folder its server starts a login in, in its mount at `point`, as
+    /// the server says it once connected; else `path`, the server's top.
+    /// What the server says is a folder of its own, never above the mount
+    /// (`..`, which no path from `pwd` holds, is refused all the same).
+    fn at_login(
+        connector: Option<&Arc<dyn Connector>>,
+        point: &Path,
+        address: &Address,
+        path: PathBuf,
+        cancel: &CancelToken,
+    ) -> PathBuf {
+        if !address.login {
+            return path;
+        }
+        let Some(folder) = connector.and_then(|c| c.login_folder(point, address, cancel)) else {
+            return path;
+        };
+        let below = folder.strip_prefix(b"/").unwrap_or(&folder);
+        if below.split(|b| *b == b'/').any(|part| part == b"..") {
+            return path;
+        }
+        let home = join(point, below);
+        // Seen through the mount as a folder, else the top.
+        if std::fs::metadata(&home).is_ok_and(|m| m.is_dir()) {
+            home
+        } else {
+            path
+        }
+    }
+
     /// [`Remotes::reach`], what failed as each tool said it.
     fn reach_or_mount(
         &self,
@@ -1085,7 +1116,16 @@ impl Remotes {
                         }
                         return Ok(path);
                     }
-                    _ => return Ok(join(&mounted.remote.point, below)),
+                    _ => {
+                        let path = join(&mounted.remote.point, below);
+                        return Ok(Self::at_login(
+                            mounted.connector.as_ref(),
+                            &mounted.remote.point,
+                            address,
+                            path,
+                            cancel,
+                        ));
+                    }
                 }
             }
         }
@@ -1127,7 +1167,13 @@ impl Remotes {
             let below = connected.address.below(address).unwrap_or_default();
             let path = join(&connected.point, below);
             self.refresh(app);
-            return Ok(path);
+            return Ok(Self::at_login(
+                Some(&connector),
+                &connected.point,
+                address,
+                path,
+                cancel,
+            ));
         }
         if failed.len() == 1 {
             return Err(failed.remove(0).1);

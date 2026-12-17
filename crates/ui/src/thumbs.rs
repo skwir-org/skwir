@@ -412,7 +412,6 @@ mod tests {
         assert_eq!(retired, 8, "what was evicted goes back to the atlas");
     }
 
-    /// A drag shows what its view drew of a file, whatever size it drew.
     /// A file changed in place keeps its picture drawn until the new one
     /// is made (ADR-163): the earlier is found by the new key, never by its
     /// own, and only while a picture of it is kept.
@@ -434,14 +433,13 @@ mod tests {
             c.earlier(&key(FileId::new(1, 8), Some(now))).is_none(),
             "another file's"
         );
-        c.insert(key(id, Some(now)), img(4), 64);
+        c.insert(key(id, Some(now)), img(8), 256);
         let later = now + std::time::Duration::from_secs(5);
-        assert!(
-            c.earlier(&key(id, Some(later))).is_some(),
-            "the newest made"
-        );
+        let newest = c.earlier(&key(id, Some(later))).unwrap();
+        assert_eq!(newest.image.size(0).width.0, 8, "the newest made");
     }
 
+    /// A drag shows what its view drew of a file, whatever size it drew.
     #[test]
     fn a_kept_picture_is_found_at_the_size_its_view_drew() {
         let mut c = ThumbCache::default();
