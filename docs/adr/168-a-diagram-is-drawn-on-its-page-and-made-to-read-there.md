@@ -42,20 +42,22 @@ pure Rust), checked on Linux, on Xvfb.
    shapes beneath, the page), each line and arrow against what it runs
    over most, and each outline where its shape's fill does not tell the
    shape from what is around it (2:1). What falls under WCAG's floor,
-   4.5:1 for words (1.4.3) and 3:1 for lines (1.4.11), has its
-   lightness moved the least toward black or white that reaches the
-   floor (aimed 5 % above it, for a drop shadow or a blended edge), its
-   hue and saturation kept, read as it is drawn: its paint made opaque,
-   the groups above it still fading it. A line split between two grounds
-   reads on each that a third of it runs over; one it only crosses is
-   left out. An arrow's head reads as its line, judged by what draws it:
-   its fill where seen, its edge then in the fill's color; its edge
-   alone where it is hollow. A part is a marker's where it is drawn
-   among the markers resvg draws just after a line that names a
-   `marker` itself (an attribute or its style), never because it has no
-   id: a label's box, a `use`'s copy, is none. Markers a line takes
-   from a group or a style sheet, drawn before it (`paint-order`), or
-   splitting it, are not found, and their heads left as drawn. What
+   4.5:1 for words (1.4.3) and 3:1 for lines (1.4.11), has its lightness
+   moved the least toward black or white that reaches the floor (aimed
+   5 % above it, for a drop shadow or a blended edge), as the eye sees
+   it (OKLCH), its hue and chroma kept as far as the screen's colors
+   reach: a near black lightens to a gray, never to the vivid color its
+   hue would name in HSL. It is read as it is drawn: its paint made
+   opaque, the groups above it still fading it. A line split between two
+   grounds reads on each that a third of it runs over; one it only
+   crosses is left out. An arrow's head reads as its line, judged by
+   what draws it: its fill where seen, its edge then in the fill's
+   color; its edge alone where it is hollow. A part is a marker's where
+   it is drawn among the markers resvg draws just after a line that
+   names a `marker` itself (an attribute or its style), never because it
+   has no id: a label's box, a `use`'s copy, is none. Markers a line
+   takes from a group or a style sheet, drawn before it (`paint-order`),
+   or splitting it, are not found, and their heads left as drawn. What
    reads already is left as its theme or its author drew it.
 3. **The colors are set where nothing outranks them**: in the SVG as
    resvg writes it out, each part holding its colors as attributes, the
@@ -68,6 +70,19 @@ pure Rust), checked on Linux, on Xvfb.
 4. **A grid stays faint** (a part under a class naming a grid): lines
    to read values by, meant to stay behind what is read. Nothing else
    is told apart by kind of diagram.
+5. **Drawn as Mermaid draws it by default** (amended 2026-12-17, after
+   comparing the README of Mermaid's repository drawn by mermaid.js in
+   its light and dark themes): in Mermaid's classic look, which a site
+   names (`diagram::config`) and a diagram's own configuration may
+   change. merman draws a dark theme's classes in its newer look, whose
+   borders fade along a gradient and whose dividers, a gradient on a
+   line of no height, are not drawn at all. And at the time it is
+   drawn: merman's fixed clock, at the start of 1970, put a Gantt
+   chart's today marker at its left edge, or across a chart counted in
+   seconds; the helper gives it the time now, the rest still drawn
+   alike each time. What then differs from mermaid.js is layout and
+   what the pass changes: white words on Mermaid's Gantt bars (3:1)
+   are drawn dark, a light theme's yellow branch darker.
 
 ## Consequences
 

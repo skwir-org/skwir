@@ -587,7 +587,7 @@ A name that says nothing is not a binary file.
   see-through one too; what leaves the window is put on what it was
   shown on (`Vector::paper`). What reads too faintly there is made to
   read by the helper (`legible`: words at 4.5:1, lines at 3:1, lightness
-  moved, hue kept), in the SVG resvg writes out, where no `!important`
+  moved in OKLCH, hue and chroma kept), in the SVG resvg writes out, where no `!important`
   outranks it: never by mending a theme's variables kind by kind.
   The window's colors name what `base` would derive or hold fixed for a
   light page: parts told apart by color are the tags' colors, branches

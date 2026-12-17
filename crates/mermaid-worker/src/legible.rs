@@ -430,14 +430,8 @@ fn over(color: [f64; 3], alpha: f64, under: [f64; 3]) -> [f64; 3] {
 
 /// WCAG's relative luminance.
 fn luminance(color: [f64; 3]) -> f64 {
-    let linear = |c: f64| {
-        if c <= 0.040_45 {
-            c / 12.92
-        } else {
-            ((c + 0.055) / 1.055).powf(2.4)
-        }
-    };
-    0.2126 * linear(color[0]) + 0.7152 * linear(color[1]) + 0.0722 * linear(color[2])
+    let [r, g, b] = color.map(to_linear);
+    0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
 /// WCAG's contrast ratio of two colors.
@@ -504,10 +498,13 @@ fn needed(
 /// `color` with its lightness moved the least toward black or white that
 /// makes it read at `least` against each of `behind`, drawn at `kept`;
 /// where neither reaches it, black or white, whichever reads better.
+/// Lightness is moved as the eye sees it (OKLCH), its hue and chroma
+/// kept as far as the screen's colors reach: a near black stays a gray
+/// as it lightens, never a vivid color its hue would name.
 fn moved(color: [f64; 3], behind: &[[f64; 3]], least: f64, kept: f64) -> [u8; 3] {
     const STEPS: u32 = 256;
-    let (hue, saturation, lightness) = hsl(color);
-    let at = |l: f64| bytes(rgb(hue, saturation, l));
+    let [lightness, chroma, hue] = oklch(color);
+    let at = |l: f64| bytes(from_oklch(l, chroma, hue));
     let reads = |l: f64| worst(unit(at(l)), kept, behind) >= least;
     let step = |k: u32| f64::from(k) / f64::from(STEPS);
     let lighter = (0..=STEPS)
@@ -531,39 +528,63 @@ fn moved(color: [f64; 3], behind: &[[f64; 3]], least: f64, kept: f64) -> [u8; 3]
     }
 }
 
-fn hsl([r, g, b]: [f64; 3]) -> (f64, f64, f64) {
-    let max = r.max(g).max(b);
-    let min = r.min(g).min(b);
-    let lightness = f64::midpoint(max, min);
-    let chroma = max - min;
-    if chroma <= f64::EPSILON {
-        return (0., 0., lightness);
-    }
-    let saturation = chroma / (1. - (2. * lightness - 1.).abs());
-    let hue = if (max - r).abs() <= f64::EPSILON {
-        ((g - b) / chroma).rem_euclid(6.)
-    } else if (max - g).abs() <= f64::EPSILON {
-        (b - r) / chroma + 2.
+/// sRGB's transfer: from what is written to light, and back.
+fn to_linear(c: f64) -> f64 {
+    if c <= 0.040_45 {
+        c / 12.92
     } else {
-        (r - g) / chroma + 4.
-    };
-    (hue * 60., saturation, lightness)
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
 }
 
-fn rgb(hue: f64, saturation: f64, lightness: f64) -> [f64; 3] {
-    let chroma = (1. - (2. * lightness - 1.).abs()) * saturation;
-    let h = hue / 60.;
-    let x = chroma * (1. - (h.rem_euclid(2.) - 1.).abs());
-    let (r, g, b) = match h {
-        h if h < 1. => (chroma, x, 0.),
-        h if h < 2. => (x, chroma, 0.),
-        h if h < 3. => (0., chroma, x),
-        h if h < 4. => (0., x, chroma),
-        h if h < 5. => (x, 0., chroma),
-        _ => (chroma, 0., x),
+fn from_linear(c: f64) -> f64 {
+    if c <= 0.003_130_8 {
+        c * 12.92
+    } else {
+        1.055 * c.powf(1. / 2.4) - 0.055
+    }
+}
+
+/// `color` (sRGB) as OKLCH: lightness, chroma, hue in radians.
+fn oklch(color: [f64; 3]) -> [f64; 3] {
+    let [r, g, b] = color.map(to_linear);
+    let l = (0.412_221_470_8 * r + 0.536_332_536_3 * g + 0.051_445_992_9 * b).cbrt();
+    let m = (0.211_903_498_2 * r + 0.680_699_545_1 * g + 0.107_396_956_6 * b).cbrt();
+    let s = (0.088_302_461_9 * r + 0.281_718_837_6 * g + 0.629_978_700_5 * b).cbrt();
+    let lightness = 0.210_454_255_3 * l + 0.793_617_785 * m - 0.004_072_046_8 * s;
+    let a = 1.977_998_495_1 * l - 2.428_592_205 * m + 0.450_593_709_9 * s;
+    let b = 0.025_904_037_1 * l + 0.782_771_766_2 * m - 0.808_675_766 * s;
+    [lightness, a.hypot(b), b.atan2(a)]
+}
+
+/// The sRGB color of `lightness`, `chroma` and `hue` (OKLCH), its chroma
+/// lessened until the screen can show it.
+fn from_oklch(lightness: f64, chroma: f64, hue: f64) -> [f64; 3] {
+    let shown = |chroma: f64| {
+        let (a, b) = (chroma * hue.cos(), chroma * hue.sin());
+        let l = (lightness + 0.396_337_777_4 * a + 0.215_803_757_3 * b).powi(3);
+        let m = (lightness - 0.105_561_345_8 * a - 0.063_854_172_8 * b).powi(3);
+        let s = (lightness - 0.089_484_177_5 * a - 1.291_485_548 * b).powi(3);
+        [
+            4.076_741_662_1 * l - 3.307_711_591_3 * m + 0.230_969_929_2 * s,
+            -1.268_438_004_6 * l + 2.609_757_401_1 * m - 0.341_319_396_5 * s,
+            -0.004_196_086_3 * l - 0.703_418_614_7 * m + 1.707_614_701 * s,
+        ]
     };
-    let m = lightness - chroma / 2.;
-    [r + m, g + m, b + m]
+    let within = |linear: [f64; 3]| linear.iter().all(|c| (-1e-6..=1. + 1e-6).contains(c));
+    let (mut low, mut high) = (0., chroma);
+    if !within(shown(high)) {
+        for _ in 0..24 {
+            let middle = f64::midpoint(low, high);
+            if within(shown(middle)) {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        high = low;
+    }
+    shown(high).map(|c| from_linear(c.clamp(0., 1.)))
 }
 
 /// `path`'s outlines as polygons where it is drawn: its curves in short
@@ -897,8 +918,12 @@ mod tests {
         let new = unit(moved([1.; 3], &slice, TEXT, 1.));
         assert!(ratio(new, slice[0]) >= TEXT && new[0] < 0.5);
         // Hue kept: a red line stays red.
-        let (hue, ..) = hsl(unit(moved(unit([0x60, 0x10, 0x10]), &dark, MARK, 1.)));
-        assert!(hue < 1. || hue > 359., "{hue}");
+        let [r, g, b] = unit(moved(unit([0x60, 0x10, 0x10]), &dark, MARK, 1.));
+        assert!(r > 1.8 * g && r > 1.8 * b, "{r} {g} {b}");
+        // A near black with a tint lightens to a gray, not to its hue
+        // made vivid (a pie's darkest slice edged in red).
+        let [r, g, b] = unit(moved(unit([0x1a, 0x0b, 0x0b]), &dark, MARK, 1.));
+        assert!(r - g.min(b) < 0.12, "{r} {g} {b}");
     }
 
     /// The color written in `tag`'s style for `what` (`fill`, `stroke`).
