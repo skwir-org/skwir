@@ -117,7 +117,9 @@ impl Wiki {
         if let Some(known) = self.embedded.get(name) {
             return known.clone();
         }
-        let found = plain(name)
+        // No name of Obsidian's holds a `:`, nor any read beside a
+        // document: one would be read as a vault's key (`IN_VAULT`).
+        let found = (plain(name) && !name.contains(':'))
             .then(|| {
                 if self.here.holds(&self.dir.join(name), &self.dir) && self.dir.join(name).is_file()
                 {
@@ -238,8 +240,17 @@ fn sized(picture: Picture, (width, height): (u32, Option<u32>)) -> Picture {
 /// loader where it was found, or a line leading to what it names (a film,
 /// a sound, a note: what Obsidian plays or writes out in place).
 enum Embed {
-    Picture { key: Option<String>, name: String },
-    Link { href: String, name: String },
+    Picture {
+        key: Option<String>,
+        name: String,
+        /// The target as written: the embed's words where it says none of
+        /// its own.
+        written: String,
+    },
+    Link {
+        href: String,
+        name: String,
+    },
 }
 
 /// What `![[target]]` shows, of the file found (`Wiki::find_file`): a
@@ -256,6 +267,7 @@ fn embedded(target: &str, wiki: Option<&mut Wiki>) -> Embed {
             Embed::Picture {
                 key: Some(file.to_owned()),
                 name,
+                written: target.to_owned(),
             }
         } else {
             Embed::Link {
@@ -270,6 +282,7 @@ fn embedded(target: &str, wiki: Option<&mut Wiki>) -> Embed {
         (found, true) => Embed::Picture {
             key: found.as_ref().map(Wiki::picture_key),
             name,
+            written: target.to_owned(),
         },
         (Some(found), false) => Embed::Link {
             href: wiki.href(found),
@@ -1096,11 +1109,15 @@ fn read(
                 };
                 embed = Some(chosen);
             }
+            // Only an embed names a picture in the vault: a picture
+            // Markdown names so is no picture beside the note.
             Event::Start(Tag::Image { dest_url, .. }) => {
                 flush(blocks, &mut current, &mut marker);
                 images = 1;
                 alt.clear();
-                pending = load(dest_url.as_ref());
+                pending = (!dest_url.starts_with(IN_VAULT))
+                    .then(|| load(dest_url.as_ref()))
+                    .flatten();
             }
             // An embed of a file shown as no picture (a film, a note) is a
             // line of its own leading to it, its words what was written.
@@ -1131,12 +1148,13 @@ fn read(
                 let mut text = std::mem::take(&mut alt);
                 // An embed's words are its size and description, its name
                 // where it says none.
-                if let Some(Embed::Picture { name, .. }) = embed.take() {
+                if let Some(Embed::Picture { name, written, .. }) = embed.take() {
                     let (size, said) = embed_size(&text);
                     if let Some(size) = size {
                         picture = picture.map(|picture| sized(picture, size));
                     }
-                    text = if said.trim().is_empty() {
+                    // Said as written (the whole target), its file's name.
+                    text = if said.trim().is_empty() || said.trim() == written {
                         name
                     } else {
                         said.to_owned()
@@ -2104,7 +2122,9 @@ mod tests {
         }
         let source = "![[beside it.png|300]]\n\n![[l'été 2.png|A summer|40x20]]\n\n\
                       ![[at the top.png]]\n\n![[a film.mp4]]\n\n![[Inbox]]\n\n\
-                      ![[nowhere.png]]\n\n![[../out.png]]\n";
+                      ![[nowhere.png]]\n\n![[../out.png]]\n\n![[files/a film.mp4]]\n\n\
+                      ![a key](<obsidian-vault:at the top.png>)\n\n![[obsidian-vault:at the top.png]]\n\n\
+                      ![[Projects/beside it.png]]\n";
         let mut wiki = Wiki::new(&projects.join("plan.md")).unwrap();
         let mut asked = Vec::new();
         let page = super::parse(
@@ -2128,6 +2148,7 @@ mod tests {
                 "beside it.png",
                 "obsidian-vault:files/l'été 2.png",
                 "obsidian-vault:at the top.png",
+                "obsidian-vault:Projects/beside it.png",
             ],
             "only pictures found are asked for"
         );
@@ -2157,7 +2178,19 @@ mod tests {
                 ),
                 (None, "", "Inbox", Some("../Inbox.md".to_owned())),
                 (None, "", "nowhere.png", None),
-                (None, "", "../out.png", None),
+                (None, "", "out.png", None),
+                (
+                    None,
+                    "",
+                    "files/a film.mp4",
+                    Some("../files/a film.mp4".to_owned())
+                ),
+                // A vault's key written is no picture: Markdown's says its
+                // description, an embed's names no file.
+                (None, "", "a key", None),
+                (None, "", "obsidian-vault:at the top.png", None),
+                // Named by its path from the top, said by its name.
+                (Some((600, 400)), "beside it.png", "", None),
             ]
         );
     }
