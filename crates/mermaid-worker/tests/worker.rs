@@ -379,3 +379,29 @@ fn luminance(color: [u8; 3]) -> f64 {
     };
     0.2126 * linear(color[0]) + 0.7152 * linear(color[1]) + 0.0722 * linear(color[2])
 }
+
+/// A dark theme's classes drawn in Mermaid's classic look, as Skwir asks
+/// (`diagram::config`): borders of one color, dividers drawn, where
+/// merman's newer look paints both along a gradient that a divider, a
+/// line of no height, cannot be painted with. A diagram asking for that
+/// look in its own configuration still has it.
+#[test]
+fn a_site_s_classic_look_gives_way_to_a_diagram_s_own() {
+    let Some((family, file)) = a_font() else {
+        eprintln!("no font found: what is drawn is not written out");
+        return;
+    };
+    let class = "classDiagram\n  class Listing {\n    +String name\n    +read()\n  }\n";
+    let own = format!("---\nconfig:\n  look: neo\n---\n{class}");
+    let input = serde_json::json!({
+        "family": family, "fonts": [file],
+        "config": { "theme": "dark", "look": "classic" },
+        "page": [38, 38, 38], "dark": true,
+        "diagrams": [{ "source": class }, { "source": own }],
+    });
+    let output = run(&serde_json::to_vec(&input).unwrap());
+    let answer: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let svg = |k: usize| answer["diagrams"][k]["svg"].as_str().unwrap().to_owned();
+    assert!(!svg(0).contains("linearGradient"), "{}", svg(0));
+    assert!(svg(1).contains("linearGradient"), "the diagram's own look");
+}

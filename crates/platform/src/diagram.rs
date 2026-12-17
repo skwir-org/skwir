@@ -144,10 +144,17 @@ pub fn mermaid(
 
 /// Mermaid's configuration for `look`, as a site gives it: its classic
 /// light theme (the one GitHub draws), its dark one, or its `base` theme
-/// with the window's colors.
+/// with the window's colors. Always in Mermaid's classic look, as Mermaid
+/// draws by default: merman draws a dark theme's classes in its newer
+/// one, whose borders fade out along a gradient and whose dividers, a
+/// gradient on a line of no height, are not drawn at all. A diagram
+/// asking for another look in its own configuration still has it.
 fn config(look: &DiagramLook) -> serde_json::Value {
     let Some(colors) = &look.own else {
-        return serde_json::json!({ "theme": if look.dark { "dark" } else { "default" } });
+        return serde_json::json!({
+            "theme": if look.dark { "dark" } else { "default" },
+            "look": "classic",
+        });
     };
     let mut variables = serde_json::Map::new();
     let mut set = |name: String, color: [u8; 3]| {
@@ -250,7 +257,7 @@ fn config(look: &DiagramLook) -> serde_json::Value {
         set(format!("gitBranchLabel{k}"), c.on_palette[k]);
     }
     variables.insert("darkMode".to_owned(), look.dark.into());
-    serde_json::json!({ "theme": "base", "themeVariables": variables })
+    serde_json::json!({ "theme": "base", "look": "classic", "themeVariables": variables })
 }
 
 /// What a page's `n`th diagram opens as (`Block::opens`, ADR-167): the
