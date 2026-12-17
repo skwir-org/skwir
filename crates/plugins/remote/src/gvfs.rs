@@ -261,6 +261,26 @@ impl Connector for Gvfs {
         })
     }
 
+    /// GVfs's own answer: its SFTP backend asks the server where a login
+    /// starts as it mounts (realpath of `.`) and keeps it as the mount's
+    /// default location, which `gio mount -li` says. Asked of the daemon,
+    /// never of the server again: a login by password, which no second
+    /// session could make asking nothing, is answered too.
+    fn login_folder(
+        &self,
+        _point: &Path,
+        address: &Address,
+        cancel: &CancelToken,
+    ) -> Option<Vec<u8>> {
+        let gio = skwir_core::os_path::find_program("gio")?;
+        let mut command = self.gio(&gio);
+        command.args(["mount", "-li"]);
+        let finished = skwir_platform::process::run_to_exit(&mut command, None, cancel, PATIENCE)
+            .ok()
+            .filter(|finished| finished.status.success())?;
+        default_location(&String::from_utf8_lossy(&finished.stdout), &address.top())
+    }
+
     fn disconnect(
         &self,
         remote: &Remote,
@@ -813,6 +833,28 @@ fn answer(
     }
 }
 
+/// The default location `gio mount -li` says of the mount of `top`'s
+/// server, its path on the server: each mount is a line
+/// `Mount(n): name -> uri`, what is known of it indented below it, its
+/// default location `default_location=uri` where GVfs keeps one. `None`
+/// where the mount says none, or one on another server.
+fn default_location(listed: &str, top: &Address) -> Option<Vec<u8>> {
+    let mut ours = false;
+    for line in listed.lines() {
+        let line = line.trim();
+        if line.starts_with("Mount(") {
+            ours = line
+                .rsplit_once(" -> ")
+                .and_then(|(_, uri)| Address::parse(uri).ok())
+                .is_some_and(|mounted| mounted.top() == *top);
+        } else if ours && let Some(uri) = line.strip_prefix("default_location=") {
+            let location = Address::parse(uri).ok()?;
+            return top.same_server(&location).then_some(location.path);
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -820,6 +862,30 @@ mod tests {
     /// A GVfs mount of another runtime folder than the session's (another
     /// user's, or the user's while a test window runs) is not this
     /// session's: neither used, nor let go of, nor connected through.
+    #[test]
+    fn a_mount_s_default_location_is_read_from_what_gio_lists() {
+        let listed = "Drive(0): Disk\n  Type: GProxyDrive (GProxyVolumeMonitorUDisks2)\n\
+            Mount(0): other@127.0.0.1 -> sftp://other@127.0.0.1:2022/\n\
+            \x20 Type: GDaemonMount\n\
+            \x20 default_location=sftp://other@127.0.0.1:2022/home/other\n\
+            Mount(1): me@127.0.0.1 -> sftp://me@127.0.0.1:2022/\n\
+            \x20 Type: GDaemonMount\n\
+            \x20 default_location=sftp://me@127.0.0.1:2022/home/me/a%20folder\n\
+            Mount(2): none -> sftp://none@127.0.0.1:2022/\n\
+            \x20 Type: GDaemonMount\n";
+        let top = |user: &str| {
+            Address::parse(&format!("sftp://{user}@127.0.0.1:2022"))
+                .unwrap()
+                .top()
+        };
+        assert_eq!(
+            default_location(listed, &top("me")).as_deref(),
+            Some(b"/home/me/a folder".as_slice())
+        );
+        assert_eq!(default_location(listed, &top("none")), None, "none said");
+        assert_eq!(default_location(listed, &top("away")), None, "not mounted");
+    }
+
     #[test]
     fn another_sessions_bridge_is_not_this_ones() {
         let gvfs = Gvfs {

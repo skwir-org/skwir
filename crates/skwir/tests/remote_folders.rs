@@ -4283,6 +4283,102 @@ fn gvfs_asks_a_key_s_passphrase_as_one_never_kept() {
     std::fs::remove_dir_all(&base).unwrap();
 }
 
+/// An SFTP address with no path, connected through GVfs, opens where the
+/// server starts a login (OpenSSH's, an SFTP-only account's `-d` folder),
+/// as GVfs's daemon kept it mounting. GVfs's ssh finds the test's key in
+/// the home the user database says (`nss_wrapper`), and the server in its
+/// known hosts. `SKWIR_TEST_GVFS` and `SKWIR_TEST_SAMBA` (for
+/// `nss_wrapper`) name the packages (`just remote-check`); without them,
+/// or OpenSSH's server, the test is skipped.
+#[test]
+fn gvfs_opens_an_sftp_address_with_no_path_in_the_login_folder() {
+    let Some(package) = std::env::var_os("SKWIR_TEST_GVFS").map(PathBuf::from) else {
+        eprintln!("skipped: SKWIR_TEST_GVFS names no GVfs package");
+        return;
+    };
+    let Some(nss_wrapper) = std::env::var_os("SKWIR_TEST_SAMBA")
+        .and_then(|packages| std::env::split_paths(&packages).nth(2))
+    else {
+        eprintln!("skipped: SKWIR_TEST_SAMBA names no nss_wrapper");
+        return;
+    };
+    let base = fixture("gvfs-login");
+    let start = base.join("start here");
+    std::fs::create_dir_all(&start).unwrap();
+    std::fs::write(start.join("in the login folder.txt"), "here").unwrap();
+    let forced = format!("ForceCommand internal-sftp -d \"{}\"\n", start.display());
+    let Some(sshd) = OwnSshd::start_with(&base, &forced) else {
+        std::fs::remove_dir_all(&base).unwrap();
+        return;
+    };
+    // The test's home, holding the server's key and known host.
+    let home = base.join("home");
+    let ssh = home.join(".ssh");
+    std::fs::create_dir_all(&ssh).unwrap();
+    std::fs::copy(base.join("key"), ssh.join("id_ed25519")).unwrap();
+    std::fs::copy(base.join("key.pub"), ssh.join("id_ed25519.pub")).unwrap();
+    let host_key = std::fs::read_to_string(base.join("hostkey.pub")).unwrap();
+    std::fs::write(
+        ssh.join("known_hosts"),
+        format!("[127.0.0.1]:{} {host_key}", sshd.port),
+    )
+    .unwrap();
+    let user = std::env::var("USER").expect("the user's name");
+    let (uid, gid) = {
+        use std::os::unix::fs::MetadataExt;
+        let meta = std::fs::metadata(&base).unwrap();
+        (meta.uid(), meta.gid())
+    };
+    std::fs::write(
+        base.join("passwd"),
+        format!("{user}:x:{uid}:{gid}:{user}:{}:/bin/sh\n", home.display()),
+    )
+    .unwrap();
+    std::fs::write(base.join("group"), format!("{user}:x:{gid}:\n")).unwrap();
+    let private = PrivateGvfs::start_with(
+        &package,
+        &base,
+        &[
+            (
+                "LD_PRELOAD",
+                nss_wrapper.join("lib/libnss_wrapper.so").into(),
+            ),
+            ("NSS_WRAPPER_PASSWD", base.join("passwd").into()),
+            ("NSS_WRAPPER_GROUP", base.join("group").into()),
+        ],
+    );
+    let gvfs = skwir_plugin_remote::gvfs::Gvfs {
+        env: private.env.clone(),
+        runtime: Some(private.runtime.clone()),
+        ..Default::default()
+    };
+    let answers = Arc::new(Answers::default());
+    let ask: Arc<dyn Ask> = answers.clone();
+    let address = Address::parse(&format!("sftp://{user}@127.0.0.1:{}", sshd.port)).unwrap();
+    assert!(address.login);
+    let connected = gvfs
+        .connect(&address.top(), &ask, &CancelToken::new())
+        .expect("connect with the key");
+    let said = gvfs.login_folder(&connected.point, &address, &CancelToken::new());
+    assert_eq!(
+        said.as_deref(),
+        Some(start.as_os_str().as_encoded_bytes()),
+        "the server's start, as GVfs kept it"
+    );
+    let below = start.strip_prefix("/").unwrap();
+    assert_eq!(
+        names_in(&connected.point.join(below)),
+        ["in the login folder.txt"]
+    );
+    let remote = skwir_core::fs::reach::of(&connected.point).unwrap();
+    let recognised = gvfs.recognises(&remote).expect("GVfs's");
+    gvfs.disconnect(&remote, &recognised, &CancelToken::new())
+        .expect("disconnect");
+    drop(private);
+    drop(sshd);
+    std::fs::remove_dir_all(&base).unwrap();
+}
+
 #[test]
 fn gvfs_mounts_through_gio_its_questions_answered_by_the_window() {
     let Some(package) = std::env::var_os("SKWIR_TEST_GVFS").map(PathBuf::from) else {
@@ -4366,6 +4462,14 @@ fn gvfs_mounts_through_gio_its_questions_answered_by_the_window() {
     assert_eq!(
         recognised.label.english(),
         format!("tester@127.0.0.1:{}", served.port)
+    );
+    // Where a login by password starts, as GVfs's daemon kept it
+    // mounting (rclone's server starts each at its top): asked of no
+    // second session, which would need the password again.
+    let login = Address::parse(&format!("sftp://tester@127.0.0.1:{}", served.port)).unwrap();
+    assert_eq!(
+        gvfs.login_folder(&connected.point, &login, &CancelToken::new()),
+        Some(b"/".to_vec())
     );
 
     // Copies to and from it in batches by `gio` (ADR-078): the folder
