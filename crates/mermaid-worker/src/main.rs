@@ -313,10 +313,23 @@ fn draw(
         config["fontFamily"] = family.into();
         config["themeVariables"]["fontFamily"] = family.into();
     }
-    let renderer = Renderer::new().with_presentation_engine(
-        merman::MermaidEngine::new()
-            .with_site_config(merman::SourcePresentationConfig::from_value(config)),
-    );
+    // Drawn alike each time, but at the time it is drawn: a Gantt chart's
+    // today marker is where today is, as Mermaid draws it, not at the
+    // start of 1970 (left of every chart, or across one counted in
+    // seconds from then).
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| {
+            i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+        });
+    let renderer = Renderer::new()
+        .with_presentation_engine(
+            merman::MermaidEngine::new()
+                .with_site_config(merman::SourcePresentationConfig::from_value(config)),
+        )
+        .with_runtime_policy(
+            merman::model::runtime::RuntimePolicy::deterministic().with_fixed_unix_millis(now),
+        );
     let mut environment = merman::svg::SvgEnvironment::deterministic();
     if let Some(context) = &fonts.context {
         environment = environment
