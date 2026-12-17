@@ -41,24 +41,25 @@ pure Rust), checked on Linux, on Xvfb.
    drawn in: each word is read against what is painted behind it (the
    shapes beneath, the page), each line and arrow against what it runs
    over most, and each outline where its shape's fill does not tell the
-   shape from what is around it (2:1). What falls under WCAG's floor,
-   4.5:1 for words (1.4.3) and 3:1 for lines (1.4.11), has its lightness
-   moved the least toward black or white that reaches the floor (aimed
-   5 % above it, for a drop shadow or a blended edge), as the eye sees
-   it (OKLCH), its hue and chroma kept as far as the screen's colors
-   reach: a near black lightens to a gray, never to the vivid color its
-   hue would name in HSL. It is read as it is drawn: its paint made
-   opaque, the groups above it still fading it. A line split between two
-   grounds reads on each that a third of it runs over; one it only
-   crosses is left out. An arrow's head reads as its line, judged by
-   what draws it: its fill where seen, its edge then in the fill's
-   color; its edge alone where it is hollow. A part is a marker's where
-   it is drawn among the markers resvg draws just after a line that
-   names a `marker` itself (an attribute or its style), never because it
-   has no id: a label's box, a `use`'s copy, is none. Markers a line
-   takes from a group or a style sheet, drawn before it (`paint-order`),
-   or splitting it, are not found, and their heads left as drawn. What
-   reads already is left as its theme or its author drew it.
+   shape from what is around it (2:1). What falls under its floor,
+   APCA's Lc 60 for words and WCAG's 3:1 for lines (1.4.11), has its
+   lightness moved the least toward black or white that reaches the
+   floor (aimed 5 % above it, for a drop shadow or a blended edge), as
+   the eye sees it (OKLCH), its hue and chroma kept as far as the
+   screen's colors reach: a near black lightens to a gray, never to the
+   vivid color its hue would name in HSL. It is read as it is drawn: its
+   paint made opaque, the groups above it still fading it. A line split
+   between two grounds reads on each that a third of it runs over; one
+   it only crosses is left out. An arrow's head reads as its line,
+   judged by what draws it: its fill where seen, its edge then in the
+   fill's color; its edge alone where it is hollow. A part is a marker's
+   where it is drawn among the markers resvg draws just after a line
+   that names a `marker` itself (an attribute or its style), never
+   because it has no id: a label's box, a `use`'s copy, is none. Markers
+   a line takes from a group or a style sheet, drawn before it
+   (`paint-order`), or splitting it, are not found, and their heads left
+   as drawn. What reads already is left as its theme or its author drew
+   it.
 3. **The colors are set where nothing outranks them**: in the SVG as
    resvg writes it out, each part holding its colors as attributes, the
    change in its own `style`. Mermaid's `!important` would outrank a
@@ -85,9 +86,20 @@ pure Rust), checked on Linux, on Xvfb.
    differs from Mermaid's zone only on a chart spanning a clock change,
    by an hour; a `.mmd` file's thumbnail, kept by the file's time,
    keeps the today of the day it was made. What then differs from
-   mermaid.js is layout and what the pass changes: white words on
-   Mermaid's Gantt bars (3:1) are drawn dark, a light theme's yellow
-   branch darker.
+   mermaid.js is layout and what the pass changes: a light theme's
+   yellow branch darker, and words where no color reaches the floor.
+6. **Words are weighed as the eye reads them** (amended 2026-12-17):
+   by APCA's lightness contrast (its draft 0.0.98G-4g), at Lc 60, the
+   level it gives text read, not by WCAG 2's ratio, which takes dark
+   words on a mid-tone for more legible than white ones: Mermaid's
+   white on its Gantt bars (WCAG 2.95, Lc 61) read better than the dark
+   the ratio asked for (WCAG 4.28, Lc 41). Lines stay at WCAG's 3:1,
+   which no polarity misleads. Where neither black nor white reaches Lc
+   60 on a ground, the word takes the better. A color is judged as it
+   is drawn through the filters around it that change colors alone
+   (`feComponentTransfer`, linear: Mermaid's timeline lightens its
+   boxes and their words by a fifth); a blur or a shadow is not
+   modelled.
 
 ## Consequences
 

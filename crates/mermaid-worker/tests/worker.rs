@@ -225,8 +225,10 @@ const KINDS: [&str; 12] = [
 ];
 
 /// What every word of a diagram is drawn in, read against the pixels
-/// behind it once its words are taken out: at least 4.5:1, whatever the
-/// theme, the page, or the author's colors (one flowchart's node asks for
+/// behind it once its words are taken out: at least APCA's Lc 60, as the
+/// helper aims (a little less here, for the pixels a word's edge blends),
+/// or the best black or white reach where neither reaches it,
+/// whatever the theme, the page, or the author's colors (one flowchart's node asks for
 /// pale words on a pale fill).
 #[test]
 fn every_word_reads_on_the_page_whatever_colors_it() {
@@ -275,10 +277,10 @@ fn every_word_reads_on_the_page_whatever_colors_it() {
             let svg = drawn["svg"]
                 .as_str()
                 .unwrap_or_else(|| panic!("{look} {kind}: {drawn}"));
-            for (id, ratio) in read_against_what_is_behind(svg, page) {
+            for (id, contrast) in read_against_what_is_behind(svg, page) {
                 words += 1;
-                if ratio < 4.45 {
-                    faint.push(format!("{look} {kind} {id}: {ratio:.2}"));
+                if contrast < 58. {
+                    faint.push(format!("{look} {kind} {id}: Lc {contrast:.1}"));
                 }
             }
         }
@@ -291,6 +293,9 @@ fn every_word_reads_on_the_page_whatever_colors_it() {
 /// helper), and its color's contrast against the pixels behind it on
 /// `page`.
 fn read_against_what_is_behind(svg: &str, page: [u8; 3]) -> Vec<(String, f64)> {
+    // Drawn three times larger, so that a letter's stem has pixels its
+    // color covers whole.
+    const SCALE: f32 = 3.;
     let document = resvg::usvg::roxmltree::Document::parse(svg).unwrap();
     let words: Vec<_> = document
         .descendants()
@@ -308,64 +313,85 @@ fn read_against_what_is_behind(svg: &str, page: [u8; 3]) -> Vec<(String, f64)> {
     }
     let options = resvg::usvg::Options::default();
     let tree = resvg::usvg::Tree::from_str(svg, &options).unwrap();
-    let behind = resvg::usvg::Tree::from_str(&under, &options).unwrap();
-    let size = tree.size().to_int_size();
-    let mut pixmap = resvg::tiny_skia::Pixmap::new(size.width(), size.height()).unwrap();
-    pixmap.fill(resvg::tiny_skia::Color::from_rgba8(
-        page[0], page[1], page[2], 255,
-    ));
-    resvg::render(
-        &behind,
-        resvg::tiny_skia::Transform::default(),
-        &mut pixmap.as_mut(),
-    );
+    let size = tree.size().to_int_size().scale_by(SCALE).unwrap();
+    let draw = |tree: &resvg::usvg::Tree| {
+        let mut pixmap = resvg::tiny_skia::Pixmap::new(size.width(), size.height()).unwrap();
+        pixmap.fill(resvg::tiny_skia::Color::from_rgba8(
+            page[0], page[1], page[2], 255,
+        ));
+        resvg::render(
+            tree,
+            resvg::tiny_skia::Transform::from_scale(SCALE, SCALE),
+            &mut pixmap.as_mut(),
+        );
+        pixmap
+    };
+    let behind = draw(&resvg::usvg::Tree::from_str(&under, &options).unwrap());
+    // With its words: their colors as drawn, whatever filters the groups
+    // around them apply.
+    let whole = draw(&tree);
+    let rgb =
+        |pixel: resvg::tiny_skia::PremultipliedColorU8| [pixel.red(), pixel.green(), pixel.blue()];
     words
         .iter()
         .filter_map(|word| {
             let id = word.attribute("id")?;
-            let color = word
-                .descendants()
-                .find_map(|part| painted(part.attribute("style"), part.attribute("fill")))?;
             let bounds = tree.node_by_id(id)?.abs_bounding_box();
-            let mut lightness: Vec<f64> = Vec::new();
-            for y in
-                (bounds.top().max(0.) as u32)..(bounds.bottom().min(size.height() as f32) as u32)
-            {
-                for x in
-                    (bounds.left().max(0.) as u32)..(bounds.right().min(size.width() as f32) as u32)
-                {
-                    let pixel = pixmap.pixel(x, y)?;
-                    lightness.push(luminance([pixel.red(), pixel.green(), pixel.blue()]));
+            let (left, top) = (bounds.left() * SCALE, bounds.top() * SCALE);
+            let (right, bottom) = (bounds.right() * SCALE, bounds.bottom() * SCALE);
+            let mut grounds: Vec<(f64, [u8; 3])> = Vec::new();
+            let mut drawn: Vec<[u8; 3]> = Vec::new();
+            for y in (top.max(0.) as u32)..(bottom.min(size.height() as f32) as u32) {
+                for x in (left.max(0.) as u32)..(right.min(size.width() as f32) as u32) {
+                    let ground = rgb(behind.pixel(x, y)?);
+                    grounds.push((luminance(ground), ground));
+                    drawn.push(rgb(whole.pixel(x, y)?));
                 }
             }
-            if lightness.is_empty() {
+            if grounds.is_empty() {
                 return None;
             }
-            lightness.sort_by(f64::total_cmp);
-            let under = lightness[lightness.len() / 2];
-            let over = luminance(color);
+            grounds.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let ground = grounds[grounds.len() / 2].1;
+            // The word's color: the drawn pixel farthest from its ground.
+            let color = drawn.into_iter().max_by(|a, b| {
+                (luminance(*a) - luminance(ground))
+                    .abs()
+                    .total_cmp(&(luminance(*b) - luminance(ground)).abs())
+            })?;
+            // Where no color reaches the floor on that ground (a mid-tone),
+            // the best one does.
+            let best = apca([0; 3], ground).abs().max(apca([255; 3], ground).abs());
             Some((
                 id.to_owned(),
-                (over.max(under) + 0.05) / (over.min(under) + 0.05),
+                apca(color, ground).abs() - (best - 60.).min(0.),
             ))
         })
         .collect()
 }
 
-/// The fill a part's `style`, else its `fill`, names.
-fn painted(style: Option<&str>, fill: Option<&str>) -> Option<[u8; 3]> {
-    let named = style
-        .and_then(|style| {
-            style
-                .split(';')
-                .rev()
-                .find_map(|said| said.trim().strip_prefix("fill:"))
-        })
-        .or(fill)?
-        .trim()
-        .strip_prefix('#')?;
-    let value = u32::from_str_radix(named, 16).ok()?.to_be_bytes();
-    Some([value[1], value[2], value[3]])
+/// APCA's lightness contrast of `text` on `ground` (draft 0.0.98G-4g).
+fn apca(text: [u8; 3], ground: [u8; 3]) -> f64 {
+    let screen = |color: [u8; 3]| {
+        let [r, g, b] = color.map(|c| (f64::from(c) / 255.).powf(2.4));
+        let y = 0.212_672_9 * r + 0.715_152_2 * g + 0.072_175 * b;
+        if y < 0.022 {
+            y + (0.022 - y).powf(1.414)
+        } else {
+            y
+        }
+    };
+    let (t, g) = (screen(text), screen(ground));
+    if (g - t).abs() < 0.000_5 {
+        return 0.;
+    }
+    if g > t {
+        let s = (g.powf(0.56) - t.powf(0.57)) * 1.14;
+        if s < 0.1 { 0. } else { (s - 0.027) * 100. }
+    } else {
+        let s = (g.powf(0.65) - t.powf(0.62)) * 1.14;
+        if s > -0.1 { 0. } else { (s + 0.027) * 100. }
+    }
 }
 
 fn luminance(color: [u8; 3]) -> f64 {

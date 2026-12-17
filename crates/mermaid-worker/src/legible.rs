@@ -21,14 +21,63 @@ use std::fmt::Write as _;
 use usvg::roxmltree;
 use usvg::tiny_skia_path::{PathSegment, Point, Rect, Transform};
 
-/// Words against what is behind them, at least.
-const TEXT: f64 = 4.5;
-/// Lines, arrows and outlines, at least.
-const MARK: f64 = 3.0;
+/// Words against what is behind them, at least: APCA's lightness
+/// contrast for text read (Lc 60), which weighs light words on a dark
+/// ground and dark on a light one as the eye does, where WCAG 2's ratio
+/// takes dark words on a mid-tone (a Gantt chart's bar) for more legible
+/// than white ones.
+const TEXT: Floor = Floor {
+    least: 60.,
+    measure: Measure::Apca,
+};
+/// Lines, arrows and outlines, at least: WCAG 2.1's for what is not
+/// text (1.4.11), 3:1.
+const MARK: Floor = Floor {
+    least: 3.,
+    measure: Measure::Ratio,
+};
 /// A shape's fill that tells it from what is around it, at least: a
 /// broad area is seen at less than a line is, and its outline then need
 /// not read.
-const FILL: f64 = 2.0;
+const FILL: Floor = Floor {
+    least: 2.,
+    measure: Measure::Ratio,
+};
+
+/// How a contrast is measured.
+#[derive(Clone, Copy)]
+enum Measure {
+    /// WCAG 2's ratio of luminances, the same either way round.
+    Ratio,
+    /// APCA's lightness contrast of a text on its ground (its draft
+    /// 0.0.98G-4g constants), its size alone, either polarity.
+    Apca,
+}
+
+/// A contrast to reach, as `measure` counts it.
+#[derive(Clone, Copy)]
+struct Floor {
+    least: f64,
+    measure: Measure,
+}
+
+impl Floor {
+    /// The contrast of `color` drawn on `under`.
+    fn of(self, color: [f64; 3], under: [f64; 3]) -> f64 {
+        match self.measure {
+            Measure::Ratio => ratio(color, under),
+            Measure::Apca => apca(color, under).abs(),
+        }
+    }
+
+    /// This floor aimed `by` above itself.
+    fn aimed(self, by: f64) -> Floor {
+        Floor {
+            least: self.least * by,
+            ..self
+        }
+    }
+}
 /// The ids given where a part had none.
 const MARKED: &str = "skwir-legible-";
 /// What SVG paints: what may be changed.
@@ -56,6 +105,7 @@ pub fn legible(tree: &usvg::Tree, marked: &Marked, ground: [u8; 3], written: &st
         painted: 0,
         placed: HashMap::new(),
         in_marker: false,
+        tint: Tint::default(),
     };
     survey.group(tree.root(), 1.);
     if survey.changes.is_empty() && survey.placed.is_empty() {
@@ -238,6 +288,79 @@ struct Survey<'a> {
     placed: HashMap<usize, Change>,
     /// Within the markers resvg draws after a line.
     in_marker: bool,
+    /// What the filters of the groups around change of a color as it is
+    /// drawn (Mermaid's timeline lightens its boxes, `brightness(120%)`).
+    tint: Tint,
+}
+
+/// What filters change of a color as it is drawn: their component
+/// transfers, in the order they apply. What else a filter does (a blur, a
+/// shadow) leaves a color as it is here.
+#[derive(Clone, Default)]
+struct Tint(Vec<Transfer>);
+
+/// One `feComponentTransfer` of linear functions: each channel times
+/// `slope`, plus `intercept`, in sRGB or in linear light.
+#[derive(Clone, Copy)]
+struct Transfer {
+    slope: [f64; 3],
+    intercept: [f64; 3],
+    linear: bool,
+}
+
+impl Tint {
+    /// `color` as drawn.
+    fn of(&self, color: [f64; 3]) -> [f64; 3] {
+        self.0.iter().fold(color, |color, step| {
+            let color = if step.linear {
+                color.map(to_linear)
+            } else {
+                color
+            };
+            let moved: [f64; 3] = std::array::from_fn(|k| {
+                (color[k] * step.slope[k] + step.intercept[k]).clamp(0., 1.)
+            });
+            if step.linear {
+                moved.map(from_linear)
+            } else {
+                moved
+            }
+        })
+    }
+
+    /// This tint, under `group`'s filters: they apply first, then this.
+    fn within(&self, group: &usvg::Group) -> Tint {
+        let mut steps: Vec<Transfer> = Vec::new();
+        for filter in group.filters() {
+            for primitive in filter.primitives() {
+                let usvg::filter::Kind::ComponentTransfer(transfer) = primitive.kind() else {
+                    continue;
+                };
+                let channel = |function: &usvg::filter::TransferFunction| match function {
+                    usvg::filter::TransferFunction::Linear { slope, intercept } => {
+                        Some((f64::from(*slope), f64::from(*intercept)))
+                    }
+                    usvg::filter::TransferFunction::Identity => Some((1., 0.)),
+                    _ => None,
+                };
+                let (Some(r), Some(g), Some(b)) = (
+                    channel(transfer.func_r()),
+                    channel(transfer.func_g()),
+                    channel(transfer.func_b()),
+                ) else {
+                    continue;
+                };
+                steps.push(Transfer {
+                    slope: [r.0, g.0, b.0],
+                    intercept: [r.1, g.1, b.1],
+                    linear: primitive.color_interpolation()
+                        == usvg::filter::ColorInterpolation::LinearRGB,
+                });
+            }
+        }
+        steps.extend(self.0.iter().copied());
+        Tint(steps)
+    }
 }
 
 impl Survey<'_> {
@@ -251,7 +374,10 @@ impl Survey<'_> {
                     // markers, drawn by resvg; within, every part is one.
                     let was = self.in_marker;
                     self.in_marker |= follows_marked;
+                    let tint = self.tint.within(inner);
+                    let outer = std::mem::replace(&mut self.tint, tint);
                     self.group(inner, opacity * f64::from(inner.opacity().get()));
+                    self.tint = outer;
                     self.in_marker = was;
                 }
                 usvg::Node::Path(path) => {
@@ -293,6 +419,7 @@ impl Survey<'_> {
         });
         let points = along(&outlines, ALONG);
         let behind: Vec<[f64; 3]> = points.iter().map(|&point| self.behind(point)).collect();
+        let tint = self.tint.clone();
         let mut change = Change::default();
         let mut fill = fill;
         // An arrow's head reads as its line does, judged by what draws
@@ -302,14 +429,14 @@ impl Survey<'_> {
         if role.marker {
             match (fill, stroke) {
                 (Some((color, alpha, even_odd)), _) if alpha >= UNSEEN => {
-                    if let Some(new) = needed(color, alpha, &behind, MARK, opacity) {
+                    if let Some(new) = needed(color, alpha, &behind, MARK, opacity, &tint) {
                         change.fill = Some(new);
                         change.stroke = stroke.map(|_| new);
                         fill = Some((unit(new), opacity, even_odd));
                     }
                 }
                 (_, Some((color, alpha))) => {
-                    change.stroke = needed(color, alpha, &behind, MARK, opacity);
+                    change.stroke = needed(color, alpha, &behind, MARK, opacity, &tint);
                 }
                 _ => {}
             }
@@ -320,10 +447,11 @@ impl Survey<'_> {
         {
             // An outline matters where the fill does not already tell the
             // shape from what is around it; a line, everywhere it runs.
-            let told =
-                fill.is_some_and(|(fill, fill_alpha, _)| worst(fill, fill_alpha, &behind) >= FILL);
+            let told = fill.is_some_and(|(fill, fill_alpha, _)| {
+                worst(fill, fill_alpha, &behind, FILL, &tint) >= FILL.least
+            });
             let around = held(&behind);
-            if !told && let Some(new) = needed(color, alpha, &around, MARK, opacity) {
+            if !told && let Some(new) = needed(color, alpha, &around, MARK, opacity, &tint) {
                 change.stroke = Some(new);
             }
         }
@@ -338,7 +466,7 @@ impl Survey<'_> {
                 outlines,
                 even_odd,
                 bounds: path.abs_bounding_box(),
-                color,
+                color: tint.of(color),
                 alpha,
             });
         }
@@ -365,7 +493,7 @@ impl Survey<'_> {
                     f64::from(fill.opacity().get()) * opacity,
                 ))
             })
-            .find_map(|(color, alpha)| needed(color, alpha, &behind, TEXT, opacity));
+            .find_map(|(color, alpha)| needed(color, alpha, &behind, TEXT, opacity, &self.tint));
         if let Some(new) = new {
             self.change(
                 text.id(),
@@ -441,11 +569,38 @@ fn ratio(a: [f64; 3], b: [f64; 3]) -> f64 {
 }
 
 /// The least contrast of `color` at `alpha` against each of `behind`.
-fn worst(color: [f64; 3], alpha: f64, behind: &[[f64; 3]]) -> f64 {
+fn worst(color: [f64; 3], alpha: f64, behind: &[[f64; 3]], floor: Floor, tint: &Tint) -> f64 {
+    let color = tint.of(color);
     behind
         .iter()
-        .map(|&under| ratio(over(color, alpha, under), under))
+        .map(|&under| floor.of(over(color, alpha, under), under))
         .fold(f64::INFINITY, f64::min)
+}
+
+/// APCA's lightness contrast (Lc) of a text `text` on `ground`, from its
+/// published draft (0.0.98G-4g): positive for dark words on a light
+/// ground, negative for light on dark, about 0 to 106.
+fn apca(text: [f64; 3], ground: [f64; 3]) -> f64 {
+    let screen = |[r, g, b]: [f64; 3]| {
+        let y = 0.212_672_9 * r.powf(2.4) + 0.715_152_2 * g.powf(2.4) + 0.072_175 * b.powf(2.4);
+        // Near black, the screen's flare.
+        if y < 0.022 {
+            y + (0.022 - y).powf(1.414)
+        } else {
+            y
+        }
+    };
+    let (t, g) = (screen(text), screen(ground));
+    if (g - t).abs() < 0.000_5 {
+        return 0.;
+    }
+    if g > t {
+        let s = (g.powf(0.56) - t.powf(0.57)) * 1.14;
+        if s < 0.1 { 0. } else { (s - 0.027) * 100. }
+    } else {
+        let s = (g.powf(0.65) - t.powf(0.62)) * 1.14;
+        if s > -0.1 { 0. } else { (s + 0.027) * 100. }
+    }
 }
 
 /// The colors a line runs over: each that a third of `behind` at least
@@ -486,13 +641,17 @@ fn needed(
     color: [f64; 3],
     alpha: f64,
     behind: &[[f64; 3]],
-    least: f64,
+    floor: Floor,
     kept: f64,
+    tint: &Tint,
 ) -> Option<[u8; 3]> {
-    if behind.is_empty() || alpha < UNSEEN || worst(color, alpha, behind) >= least {
+    if behind.is_empty()
+        || alpha < UNSEEN
+        || worst(color, alpha, behind, floor, tint) >= floor.least
+    {
         return None;
     }
-    Some(moved(color, behind, least * AIM, kept))
+    Some(moved(color, behind, floor.aimed(AIM), kept, tint))
 }
 
 /// `color` with its lightness moved the least toward black or white that
@@ -501,11 +660,11 @@ fn needed(
 /// Lightness is moved as the eye sees it (OKLCH), its hue and chroma
 /// kept as far as the screen's colors reach: a near black stays a gray
 /// as it lightens, never a vivid color its hue would name.
-fn moved(color: [f64; 3], behind: &[[f64; 3]], least: f64, kept: f64) -> [u8; 3] {
+fn moved(color: [f64; 3], behind: &[[f64; 3]], floor: Floor, kept: f64, tint: &Tint) -> [u8; 3] {
     const STEPS: u32 = 256;
     let [lightness, chroma, hue] = oklch(color);
     let at = |l: f64| bytes(from_oklch(l, chroma, hue));
-    let reads = |l: f64| worst(unit(at(l)), kept, behind) >= least;
+    let reads = |l: f64| worst(unit(at(l)), kept, behind, floor, tint) >= floor.least;
     let step = |k: u32| f64::from(k) / f64::from(STEPS);
     let lighter = (0..=STEPS)
         .map(|k| lightness + (1. - lightness) * step(k))
@@ -519,7 +678,7 @@ fn moved(color: [f64; 3], behind: &[[f64; 3]], least: f64, kept: f64) -> [u8; 3]
         (Some(up), None) => at(up),
         (None, None) => {
             let (white, black) = ([1.; 3], [0.; 3]);
-            if worst(white, kept, behind) >= worst(black, kept, behind) {
+            if worst(white, kept, behind, floor, tint) >= worst(black, kept, behind, floor, tint) {
                 bytes(white)
             } else {
                 bytes(black)
@@ -873,7 +1032,7 @@ mod tests {
         let stroke = edge.split("stroke:#").nth(1).expect(&made);
         let color = u32::from_str_radix(&stroke[..6], 16).unwrap().to_be_bytes();
         let color = unit([color[1], color[2], color[3]]);
-        assert!(ratio(color, unit([0x26; 3])) >= MARK, "{made}");
+        assert!(ratio(color, unit([0x26; 3])) >= MARK.least, "{made}");
         // White reads, and a grid stays faint.
         assert!(!tag(&made, "white").contains("style"), "{made}");
         assert!(!tag(&made, "grid").contains("style"), "{made}");
@@ -909,20 +1068,45 @@ mod tests {
 
     #[test]
     fn lightness_moves_the_least_toward_what_reads() {
-        // Gray words on a dark page lighten; white on a mid-tone slice
-        // darkens, there being no lighter.
+        // Gray words on a dark page lighten; white on a pale slice
+        // darkens, there being no lighter; white on a mid-tone one (a
+        // pie's salmon) reads already, as APCA weighs it.
+        let none = Tint::default();
         let dark = [unit([0x26; 3])];
-        let new = unit(moved(unit([0x55; 3]), &dark, TEXT, 1.));
-        assert!(ratio(new, dark[0]) >= TEXT && new[0] > 0.33);
-        let slice = [unit([0xbd, 0x62, 0x5a])];
-        let new = unit(moved([1.; 3], &slice, TEXT, 1.));
-        assert!(ratio(new, slice[0]) >= TEXT && new[0] < 0.5);
+        let new = unit(moved(unit([0x55; 3]), &dark, TEXT, 1., &none));
+        assert!(apca(new, dark[0]).abs() >= TEXT.least && new[0] > 0.33);
+        let pale = [unit([0xf0, 0xb0, 0xa8])];
+        let new = unit(moved([1.; 3], &pale, TEXT, 1., &none));
+        assert!(apca(new, pale[0]).abs() >= TEXT.least && new[0] < 0.5);
+        assert_eq!(
+            needed([1.; 3], 1., &[unit([0xbd, 0x62, 0x5a])], TEXT, 1., &none),
+            None
+        );
+        // White words on a mid-tone read better than dark ones, as APCA
+        // weighs them (WCAG 2's ratio says the reverse): Mermaid's white
+        // on its Gantt bars stays white, and dark words there lighten.
+        let bar = [unit([0x8a, 0x90, 0xdd])];
+        assert_eq!(needed([1.; 3], 1., &bar, TEXT, 1., &Tint::default()), None);
+        let new = unit(needed(unit([0x33; 3]), 1., &bar, TEXT, 1., &Tint::default()).unwrap());
+        assert!(new[0] > 0.9, "{new:?}");
         // Hue kept: a red line stays red.
-        let [r, g, b] = unit(moved(unit([0x60, 0x10, 0x10]), &dark, MARK, 1.));
+        let [r, g, b] = unit(moved(
+            unit([0x60, 0x10, 0x10]),
+            &dark,
+            MARK,
+            1.,
+            &Tint::default(),
+        ));
         assert!(r > 1.8 * g && r > 1.8 * b, "{r} {g} {b}");
         // A near black with a tint lightens to a gray, not to its hue
         // made vivid (a pie's darkest slice edged in red).
-        let [r, g, b] = unit(moved(unit([0x1a, 0x0b, 0x0b]), &dark, MARK, 1.));
+        let [r, g, b] = unit(moved(
+            unit([0x1a, 0x0b, 0x0b]),
+            &dark,
+            MARK,
+            1.,
+            &Tint::default(),
+        ));
         assert!(r - g.min(b) < 0.12, "{r} {g} {b}");
     }
 
@@ -943,7 +1127,10 @@ mod tests {
         let made = made(svg, [0x26; 3]);
         let color = styled_color(tag(&made, "faded"), "stroke");
         let ground = unit([0x26; 3]);
-        assert!(ratio(over(color, 0.5, ground), ground) >= MARK, "{made}");
+        assert!(
+            ratio(over(color, 0.5, ground), ground) >= MARK.least,
+            "{made}"
+        );
     }
 
     #[test]
@@ -965,7 +1152,7 @@ mod tests {
             "{made}"
         );
         assert!(
-            ratio(styled_color(tip, "fill"), unit([0x26; 3])) >= MARK,
+            ratio(styled_color(tip, "fill"), unit([0x26; 3])) >= MARK.least,
             "{made}"
         );
     }
@@ -984,7 +1171,7 @@ mod tests {
         let band = unit([0xd0; 3]);
         // Both cannot reach 3:1 here; it reads on the page and is no
         // fainter on the band than it was.
-        assert!(ratio(color, page) >= MARK, "{made}");
+        assert!(ratio(color, page) >= MARK.least, "{made}");
         assert!(ratio(color, band) >= ratio(unit([0xe0; 3]), band), "{made}");
     }
 
@@ -1002,7 +1189,7 @@ mod tests {
         let start = made[..at].rfind('<').unwrap();
         let head = &made[start..at];
         assert!(
-            ratio(styled_color(head, "stroke"), unit([0x26; 3])) >= MARK,
+            ratio(styled_color(head, "stroke"), unit([0x26; 3])) >= MARK.least,
             "{made}"
         );
     }
