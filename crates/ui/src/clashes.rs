@@ -93,6 +93,14 @@ struct Editing {
     clash: usize,
     input: gpui::Entity<crate::input::TextInput>,
     refused: Option<Words>,
+    /// The row's own choice before F2 made it Keep Both: given back on
+    /// Escape, as a rename's F2 then Escape changes nothing.
+    prior: Option<Choice>,
+    /// The name being looked for there, on a worker: Enter waits for it.
+    checking: Option<OsString>,
+    /// The dialog was answered while the field was open: answered once
+    /// what was typed is taken.
+    then_apply: bool,
     _typed: gpui::Subscription,
 }
 
@@ -103,6 +111,16 @@ impl Drop for Stops {
     fn drop(&mut self) {
         self.0.cancel();
     }
+}
+
+/// Why a name typed for what is kept beside cannot be: something there
+/// has it.
+fn taken_there(name: &std::ffi::OsStr) -> Words {
+    words!(
+        clashes_name_taken = "{ $name } is taken there",
+        name = Name(name.to_string_lossy().into_owned()),
+        note = "Under a name typed for what is kept beside a name taken: another item there, or kept there, has that name."
+    )
 }
 
 fn label(choice: Choice) -> Words {
@@ -211,13 +229,7 @@ impl Clashes {
                     .is_some_and(|there| same(there, name))
                     || n != i && self.outcome(n) == Choice::KeepBoth && same(self.kept_as(n), name))
         });
-        taken.then(|| {
-            words!(
-                clashes_name_taken = "{ $name } is taken there",
-                name = Name(name.to_string_lossy().into_owned()),
-                note = "Under a name typed for what is kept beside a name taken: another item there, or kept there, has that name."
-            )
-        })
+        taken.then(|| taken_there(name))
     }
 
     /// The rows above the list, the choices for all, of each kind the
@@ -473,6 +485,7 @@ impl Shell {
         if clashes.editing.as_ref().is_some_and(|e| e.clash == i) {
             return;
         }
+        let prior = clashes.each.get(&i).copied();
         if clashes.outcome(i) != Choice::KeepBoth {
             clashes.each.insert(i, Choice::KeepBoth);
         }
@@ -515,41 +528,132 @@ impl Shell {
             clash: i,
             input,
             refused: None,
+            prior,
+            checking: None,
+            then_apply: false,
             _typed: typed,
         });
         cx.notify();
     }
 
     /// The name typed taken (`keep`) where it can be, else said why not
-    /// and left to type; or let go; the keyboard back to the dialog.
+    /// and left to type; or let go, the row's choice as it was; the
+    /// keyboard back to the dialog. A name the question does not know
+    /// taken is looked for where it would go, on a worker in its lane:
+    /// the field waits, and says so where something is there.
     fn clashes_name_done(&mut self, keep: bool, window: &mut gpui::Window, cx: &mut Context<Self>) {
         let Some(clashes) = self.clashes_mut() else {
             return;
         };
-        let Some(editing) = clashes.editing.as_ref() else {
+        let Some(editing) = clashes.editing.as_mut() else {
             return;
         };
         let i = editing.clash;
-        if keep {
-            let typed = OsString::from(editing.input.read(cx).text().trim());
-            if let Some(why) = clashes.refusal(i, &typed) {
-                if let Some(editing) = clashes.editing.as_mut() {
+        if !keep {
+            match editing.prior {
+                Some(choice) => clashes.each.insert(i, choice),
+                None => clashes.each.remove(&i),
+            };
+            return self.clashes_name_closed(window, cx);
+        }
+        if editing.checking.is_some() {
+            return;
+        }
+        let typed = OsString::from(editing.input.read(cx).text().trim());
+        if let Some(why) = clashes.refusal(i, &typed) {
+            if let Some(editing) = clashes.editing.as_mut() {
+                editing.refused = Some(why);
+                editing.then_apply = false;
+            }
+            cx.notify();
+            return;
+        }
+        let clash = &clashes.question.clashes[i];
+        if typed == clash.kept_as {
+            clashes.names.remove(&i);
+            return self.clashes_name_closed(window, cx);
+        }
+        let at = clash
+            .there
+            .path
+            .parent()
+            .unwrap_or(&clash.there.path)
+            .join(&typed);
+        if let Some(editing) = clashes.editing.as_mut() {
+            editing.checking = Some(typed.clone());
+        }
+        let reads = skwir_core::fs::reach::Reads::path(at.clone());
+        self.off_thread(
+            reads,
+            "clash-name",
+            move || std::fs::symlink_metadata(&at).is_ok(),
+            move |this, there, window, cx| {
+                let Some(clashes) = this.clashes_mut() else {
+                    return;
+                };
+                let Some(editing) = clashes
+                    .editing
+                    .as_mut()
+                    .filter(|e| e.clash == i && e.checking.as_ref() == Some(&typed))
+                else {
+                    return;
+                };
+                editing.checking = None;
+                if there {
+                    editing.then_apply = false;
+                    editing.refused = Some(taken_there(&typed));
+                    cx.notify();
+                    return;
+                }
+                let apply = editing.then_apply;
+                clashes.names.insert(i, typed);
+                this.clashes_name_closed(window, cx);
+                if apply {
+                    this.clashes_apply(window, cx);
+                }
+            },
+            window,
+            cx,
+        );
+        cx.notify();
+    }
+
+    /// The field let go of, the keyboard back to the dialog.
+    fn clashes_name_closed(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
+        if let Some(clashes) = self.clashes_mut() {
+            clashes.editing = None;
+        }
+        if let Some(focus) = &self.review_focus {
+            window.focus(&focus.focus, cx);
+        }
+        cx.notify();
+    }
+
+    /// The dialog answered (Enter, its button): a name still being typed
+    /// is taken first, the dialog answered once it is, or left open saying
+    /// why not; a name typed that another row's choice since made taken
+    /// is opened again, saying so. Else as any review is answered.
+    pub fn clashes_apply(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
+        if let Some(clashes) = self.clashes_mut() {
+            if let Some(editing) = clashes.editing.as_mut() {
+                editing.then_apply = true;
+                return self.clashes_name_done(true, window, cx);
+            }
+            let refused = clashes
+                .names
+                .iter()
+                .filter(|&(&i, _)| clashes.outcome(i) == Choice::KeepBoth)
+                .find_map(|(&i, name)| Some((i, clashes.refusal(i, name)?)));
+            if let Some((i, why)) = refused {
+                self.clashes_edit(i, window, cx);
+                if let Some(editing) = self.clashes_mut().and_then(|c| c.editing.as_mut()) {
                     editing.refused = Some(why);
                 }
                 cx.notify();
                 return;
             }
-            if typed == clashes.question.clashes[i].kept_as {
-                clashes.names.remove(&i);
-            } else {
-                clashes.names.insert(i, typed);
-            }
         }
-        clashes.editing = None;
-        if let Some(focus) = &self.review_focus {
-            window.focus(&focus.focus, cx);
-        }
-        cx.notify();
+        self.review_apply(cx);
     }
 
     /// A click on a choice: for one clash, or for all of a kind.
@@ -1123,7 +1227,7 @@ pub fn render(
                         &handles.apply,
                         &theme,
                     ),
-                    |this, _, cx| this.review_apply(cx),
+                    Shell::clashes_apply,
                     cx,
                 ),
             ],

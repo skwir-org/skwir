@@ -890,9 +890,13 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   taken where it is a name (`valid_file_name`) and free as the plan is
   settled (`StepContext::exists`: what is there, what an earlier step
   makes, another case of it where the folder tells none apart), else the
-  name the question said. The dialog refuses, without reading the disk,
-  what it already knows taken: no name, the name of what is there, or
-  another row's kept name in that folder. Compress… offers a name free
+  first name free then, by `kept_as`'s rule. The dialog says a name taken
+  before the plan meets it: no name, the name of what is there or
+  another row's kept name in that folder (from what it holds), something
+  else there (one stat on a worker, in the path's lane, the field
+  waiting), and, as the dialog is answered, a typed name another row's
+  choice has since taken. Escape gives the row its choice back; a field
+  still open as the dialog is answered is taken first. Compress… offers a name free
   in the folder shown, from the pane's listing, as Keep Both would.
 - Never asked: a copy or a link into its own folder and two items of one
   name keep both (`clash::copy_name`, GNOME's `name (copy).ext`; a link's

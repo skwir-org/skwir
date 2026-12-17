@@ -141,7 +141,10 @@ pub struct Answer {
     /// clash's key: taken where Keep Both is chosen, the name a person can
     /// use (`valid_file_name`) and free there as the plan is settled
     /// (what an earlier step makes too, in any case where the folder tells
-    /// none apart), else [`Clash::kept_as`] as it is then.
+    /// none apart). The dialog looked for each where it goes; one taken
+    /// since (another program's file, another row's choice changed) is
+    /// kept under the first name free as the plan is settled, worked out
+    /// again then ([`Clash::kept_as`]'s rule).
     pub names: HashMap<(usize, PathBuf), OsString>,
 }
 
@@ -586,12 +589,14 @@ impl Walk<'_> {
             }
             return self.keep(transfer, child);
         }
-        let kept_as = self.kept_as(&transfer, &src, &target);
+        // What comes is read once: its kind names what is kept beside.
+        let source = Side::of(&src);
+        let kept_as = self.kept_as(&transfer, source.folder, &target);
         let clash = Clash {
             step,
             inside,
             act: transfer.act(),
-            source: Side::of(&src),
+            source,
             there: Side::of(&target),
             for_good: goes_for_good(&target, self.ctx),
             kept_as,
@@ -618,15 +623,15 @@ impl Walk<'_> {
     }
 
     fn keep_both(&mut self, transfer: Transfer, src: &Path, target: &Path) {
-        let name = self.kept_as(&transfer, src, target);
+        let folder = std::fs::symlink_metadata(src).is_ok_and(|m| m.is_dir());
+        let name = self.kept_as(&transfer, folder, target);
         self.keep(transfer.named(name), true);
     }
 
-    /// The first name free beside `target` for what `transfer` brings
-    /// from `src`: `name (copy).ext`, a link's `name (link).ext`.
-    fn kept_as(&self, transfer: &Transfer, src: &Path, target: &Path) -> OsString {
+    /// The first name free beside `target` for what `transfer` brings, a
+    /// `folder` or not: `name (copy).ext`, a link's `name (link).ext`.
+    fn kept_as(&self, transfer: &Transfer, folder: bool, target: &Path) -> OsString {
         let dir = target.parent().unwrap_or(Path::new("/"));
-        let folder = std::fs::symlink_metadata(src).is_ok_and(|m| m.is_dir());
         let word = if transfer.act() == Act::Link {
             "link"
         } else {

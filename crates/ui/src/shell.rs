@@ -4897,7 +4897,7 @@ impl Shell {
                     .and_then(|d| isize::try_from(d).ok());
                 self.bulk_case(delta, window, cx);
             }
-            "review_apply" => self.review_apply(cx),
+            "review_apply" => self.clashes_apply(window, cx),
             "review_choose" => {
                 let delta = args
                     .get("delta")

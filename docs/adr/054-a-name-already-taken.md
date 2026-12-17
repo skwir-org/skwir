@@ -101,10 +101,11 @@ it was done, and the name could not be chosen.
   first free as the plan's dry run met it; the dialog shows it on its
   row (`→ “name (copy).ext”`).
 - F2 or a click on it types another, its stem chosen as a rename's is.
-  The dialog refuses what it knows taken without reading the disk (no
-  name, what is there, another row's kept name in that folder); the
-  answer carries the names typed (`Answer::names`), and the plan takes
-  each where it is a name and free as it is settled, else the name the
-  question showed.
+  The dialog refuses what it knows taken (no name, what is there,
+  another row's kept name in that folder) and looks for the name where
+  it goes on a worker, the field waiting; Escape gives the row its
+  choice back. The answer carries the names typed (`Answer::names`),
+  and the plan takes each where it is a name and free as it is settled;
+  one taken since is kept under the first name free then.
 - Compress… offers a name free in the folder the pane shows (its
   listing, not the disk), so its name is not asked about again.
