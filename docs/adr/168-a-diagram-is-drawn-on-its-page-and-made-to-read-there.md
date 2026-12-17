@@ -99,7 +99,13 @@ pure Rust), checked on Linux, on Xvfb.
    is drawn through the filters around it that change colors alone
    (`feComponentTransfer`, linear: Mermaid's timeline lightens its
    boxes and their words by a fifth); a blur or a shadow is not
-   modelled.
+   modelled. The window's own colors keep WCAG 2's ratios (`theme.rs`):
+   there Skwir picks both colors, away from the mid-tones where the
+   ratio misleads; a diagram's colors are its theme's or its author's.
+7. **A diagram is centred in its column** (2026-12-17), a figure as
+   GitHub, GitLab and Obsidian place one; a picture stays where the
+   document puts it, and a diagram shown as its source reads from the
+   start of its lines.
 
 ## Consequences
 

@@ -16,7 +16,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use skwir_core::{
     CancelToken,
-    inspection::{Block, DiagramLook, Picture, Vector},
+    inspection::{Align, Block, DiagramLook, Picture, Vector},
 };
 
 use crate::inspection::limits;
@@ -714,6 +714,9 @@ pub fn draw(blocks: &mut [Block], look: &DiagramLook, cancel: &CancelToken) {
             written,
         };
         block.set_picture(Some(Picture::Vector(vector)), &named);
+        // A figure, centred in its column as GitHub, GitLab and Obsidian
+        // place one; a picture stays where the document puts it.
+        block.align = Align::Center;
         // Looked at alone, the provider drawing it again (ADR-167).
         block.opens = Some(target(n));
     }

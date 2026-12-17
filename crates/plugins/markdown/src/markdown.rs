@@ -1350,6 +1350,8 @@ mod tests {
             .unwrap();
         assert_eq!(data.blocks.len(), 1);
         assert!(matches!(data.blocks[0].picture, Some(Picture::Vector(_))));
+        // A figure, centred in its column.
+        assert_eq!(data.blocks[0].align, Align::Center);
         assert_eq!(data.blocks[0].alt, "Reading a folder");
         assert_eq!(data.blocks[0].opens.as_deref(), Some("diagram:0"));
         assert!(data.source_available);

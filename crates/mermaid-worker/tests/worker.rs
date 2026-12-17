@@ -345,7 +345,13 @@ fn read_against_what_is_behind(svg: &str, page: [u8; 3]) -> Vec<(String, f64)> {
                 for x in (left.max(0.) as u32)..(right.min(size.width() as f32) as u32) {
                     let ground = rgb(behind.pixel(x, y)?);
                     grounds.push((luminance(ground), ground));
-                    drawn.push(rgb(whole.pixel(x, y)?));
+                    // The word alone, its blended edge included: what
+                    // else crosses its box (a border, a grid line) is
+                    // the same in both drawings.
+                    let pixel = rgb(whole.pixel(x, y)?);
+                    if pixel != ground {
+                        drawn.push(pixel);
+                    }
                 }
             }
             if grounds.is_empty() {
@@ -353,12 +359,15 @@ fn read_against_what_is_behind(svg: &str, page: [u8; 3]) -> Vec<(String, f64)> {
             }
             grounds.sort_by(|a, b| a.0.total_cmp(&b.0));
             let ground = grounds[grounds.len() / 2].1;
-            // The word's color: the drawn pixel farthest from its ground.
-            let color = drawn.into_iter().max_by(|a, b| {
+            // The word's color: its pixel farthest from its ground; one
+            // drawn nowhere reads not at all.
+            let Some(color) = drawn.into_iter().max_by(|a, b| {
                 (luminance(*a) - luminance(ground))
                     .abs()
                     .total_cmp(&(luminance(*b) - luminance(ground)).abs())
-            })?;
+            }) else {
+                return Some((id.to_owned(), 0.));
+            };
             // Where no color reaches the floor on that ground (a mid-tone),
             // the best one does.
             let best = apca([0; 3], ground).abs().max(apca([255; 3], ground).abs());

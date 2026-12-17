@@ -4637,6 +4637,8 @@ pub fn content(
                         picture: None,
                         opens: None,
                         runs: Vec::new(),
+                        // Code reads from the start of its lines.
+                        align: skwir_core::inspection::Align::Start,
                         ..block.clone()
                     };
                     &source
