@@ -429,7 +429,10 @@ fn a_gantt_chart_s_today_is_the_user_s() {
         x1[..x1.find('"').unwrap()].parse().unwrap()
     };
     let (utc, east) = (today(0), today(120));
-    // The chart's days begin two hours earlier east of UTC: the same
-    // instant falls two hours later into them.
-    assert!(east > utc, "{utc} {east}");
+    // The task's bar spans its two days, from x 75 to 725: the instant
+    // falls 23.5 hours into them in UTC, and 25.5 two hours east, whose
+    // days begin two hours earlier.
+    let at = |hours: f64| 75. + 650. * hours / 48.;
+    assert!((utc - at(23.5)).abs() < 2., "{utc}");
+    assert!((east - at(25.5)).abs() < 2., "{east}");
 }
