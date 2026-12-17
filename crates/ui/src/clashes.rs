@@ -113,6 +113,12 @@ impl Drop for Stops {
     }
 }
 
+/// Whether the dialog waits to be answered once the name being typed is
+/// taken.
+fn editing_applies(clashes: &Clashes) -> bool {
+    clashes.editing.as_ref().is_some_and(|e| e.then_apply)
+}
+
 /// Why a name typed for what is kept beside cannot be: something there
 /// has it.
 fn taken_there(name: &std::ffi::OsStr) -> Words {
@@ -513,8 +519,12 @@ impl Shell {
                 crate::input::InputEvent::Submit => this.clashes_name_done(true, window, cx),
                 crate::input::InputEvent::Cancel => this.clashes_name_done(false, window, cx),
                 crate::input::InputEvent::Changed => {
+                    // What was looked for is no longer what is typed: its
+                    // answer is let go, and Enter asks again.
                     if let Some(editing) = this.clashes_mut().and_then(|c| c.editing.as_mut()) {
                         editing.refused = None;
+                        editing.checking = None;
+                        editing.then_apply = false;
                     }
                     cx.notify();
                 }
@@ -570,8 +580,13 @@ impl Shell {
         }
         let clash = &clashes.question.clashes[i];
         if typed == clash.kept_as {
+            let apply = editing_applies(clashes);
             clashes.names.remove(&i);
-            return self.clashes_name_closed(window, cx);
+            self.clashes_name_closed(window, cx);
+            if apply {
+                self.clashes_apply(window, cx);
+            }
+            return;
         }
         let at = clash
             .there
