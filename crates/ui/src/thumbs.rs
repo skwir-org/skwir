@@ -32,6 +32,13 @@ pub enum ThumbView {
 /// of it that says that type, and every link to it, shows the same one.
 type Key = skwir_core::thumbs::Key;
 
+/// A key without its time: one file, as one type, at one size.
+type Slot = (skwir_core::FileId, u64, ThumbSize);
+
+fn slot(k: &Key) -> Slot {
+    (k.0, k.1, k.2)
+}
+
 /// Converted pictures, bounded by bytes: the memory the thumbnails setting
 /// gives (`Thumbnails::budget`). What this frame and the one before drew is
 /// never evicted, the budget held again once it no longer is: evicted
@@ -41,6 +48,11 @@ type Key = skwir_core::thumbs::Key;
 /// lays out.
 pub struct ThumbCache {
     lru: ByteLru<Key, Picture>,
+    /// The newest picture made of each file as a type at a size (`slot`),
+    /// whatever its time: what is drawn while a newer one is made, or
+    /// while the file is still being written (ADR-163: the old is kept
+    /// drawn while the new gets ready).
+    latest: std::collections::HashMap<Slot, Key>,
     retired: Vec<Picture>,
     /// The recency clock when this frame and the one before began.
     frame: u64,
@@ -51,6 +63,7 @@ impl Default for ThumbCache {
     fn default() -> Self {
         ThumbCache {
             lru: ByteLru::new(64 << 20),
+            latest: std::collections::HashMap::new(),
             retired: Vec::new(),
             frame: 0,
             before: 0,
@@ -66,8 +79,16 @@ impl ThumbCache {
     /// Insert a converted image; what it evicts, and the one it replaced,
     /// go back to the atlas when the next frame begins.
     fn insert(&mut self, k: Key, img: Picture, bytes: usize) {
+        self.latest.insert(slot(&k), k);
         let evicted = self.lru.insert_keeping(k, img, bytes, self.before.max(1));
         self.retired.extend(evicted);
+    }
+
+    /// The picture made last of `k`'s file at its size, of another time
+    /// than `k`'s: what stays drawn until `k`'s is ready.
+    fn earlier(&mut self, k: &Key) -> Option<Picture> {
+        let made = *self.latest.get(&slot(k)).filter(|made| *made != k)?;
+        self.get(&made)
     }
 
     /// A frame begins: the images to give back to the atlas, and from now
@@ -78,6 +99,12 @@ impl ThumbCache {
         }
         self.before = self.frame;
         self.frame = self.lru.now() + 1;
+        // Forget what no picture is kept of any more, once there is much
+        // of it: a key's slot is a few words, its picture long gone.
+        if self.latest.len() > 2 * self.lru.len() + 1024 {
+            let lru = &self.lru;
+            self.latest.retain(|_, made| lru.contains(made));
+        }
         self.retired
             .drain(..)
             .map(|picture| picture.image)
@@ -207,6 +234,16 @@ impl Shell {
             if let Some(img) = self.thumbs.get(&key) {
                 return ThumbView::Ready(img);
             }
+            // Written still (a download): each write moves its time, and a
+            // picture of half a file is none. What was drawn of it stays,
+            // else its icon, and one is asked for once it is written no
+            // more (the watcher tells it again then, unmarked).
+            if crate::views::entry::writing(e) {
+                return self
+                    .thumbs
+                    .earlier(&key)
+                    .map_or(ThumbView::Unavailable, ThumbView::Ready);
+            }
             let Some(path) = pane.path_of(id) else {
                 return ThumbView::Unavailable;
             };
@@ -246,7 +283,14 @@ impl Shell {
                 ThumbView::Unavailable
             };
         }
-        self.thumb_asked(key, req)
+        match self.thumb_asked(key, req) {
+            // Changed in place: its earlier picture until the new is made.
+            ThumbView::Pending => self
+                .thumbs
+                .earlier(&key)
+                .map_or(ThumbView::Pending, ThumbView::Ready),
+            view => view,
+        }
     }
 
     /// The thumbnail of a file no listing holds (a picture on a place's
@@ -369,6 +413,35 @@ mod tests {
     }
 
     /// A drag shows what its view drew of a file, whatever size it drew.
+    /// A file changed in place keeps its picture drawn until the new one
+    /// is made (ADR-163): the earlier is found by the new key, never by its
+    /// own, and only while a picture of it is kept.
+    #[test]
+    fn a_file_changed_keeps_its_earlier_picture_until_the_new_is_made() {
+        let mut c = ThumbCache::default();
+        c.begin_frame(1 << 20);
+        let id = FileId::new(1, 7);
+        let then = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(10);
+        let now = then + std::time::Duration::from_secs(5);
+        assert!(c.earlier(&key(id, Some(now))).is_none(), "nothing made yet");
+        c.insert(key(id, Some(then)), img(4), 64);
+        assert!(c.earlier(&key(id, Some(now))).is_some());
+        assert!(
+            c.earlier(&key(id, Some(then))).is_none(),
+            "it is the one asked"
+        );
+        assert!(
+            c.earlier(&key(FileId::new(1, 8), Some(now))).is_none(),
+            "another file's"
+        );
+        c.insert(key(id, Some(now)), img(4), 64);
+        let later = now + std::time::Duration::from_secs(5);
+        assert!(
+            c.earlier(&key(id, Some(later))).is_some(),
+            "the newest made"
+        );
+    }
+
     #[test]
     fn a_kept_picture_is_found_at_the_size_its_view_drew() {
         let mut c = ThumbCache::default();

@@ -156,6 +156,12 @@ around the views is in [shell.md](shell.md).
   and sixty counts per row at each frame. Only a strip that asks for
   the width of every chip whole (`ChipStrip::natural`, the preview's
   header) builds them all.
+- A file changed in place keeps its picture drawn until the new one is
+  made (`ThumbCache::earlier`, ADR-163), never a placeholder between
+  the two. One still being written (`keys::WRITING`, a download) is
+  asked for no picture: each write moves its time, and a picture of
+  half a file is none. It keeps what was drawn of it, else its icon,
+  and is asked for once the watcher tells it written no more.
 - A thumbnail is drawn by `backdrop::Picture::img`, sized and fitted by
   the view. One that lets its background through, whose ink (its
   luminance, weighted by opacity, read once when converted) would not
