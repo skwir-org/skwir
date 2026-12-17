@@ -227,9 +227,9 @@ const KINDS: [&str; 12] = [
 /// What every word of a diagram is drawn in, read against the pixels
 /// behind it once its words are taken out: at least APCA's Lc 60, as the
 /// helper aims (a little less here, for the pixels a word's edge blends),
-/// or the best black or white reach where neither reaches it,
-/// whatever the theme, the page, or the author's colors (one flowchart's node asks for
-/// pale words on a pale fill).
+/// or the best black or white reach where neither reaches it, whatever
+/// the theme, the page, or the author's colors (one flowchart's node
+/// asks for pale words on a pale fill).
 #[test]
 fn every_word_reads_on_the_page_whatever_colors_it() {
     let Some((family, file)) = a_font() else {
@@ -265,34 +265,84 @@ fn every_word_reads_on_the_page_whatever_colors_it() {
     let mut faint = Vec::new();
     let mut words = 0;
     for (look, config, page, dark) in looks {
-        let input = serde_json::json!({
-            "family": family, "fonts": [file], "config": config,
-            "page": page, "dark": dark,
-            "diagrams": KINDS.iter().map(|source| serde_json::json!({ "source": source })).collect::<Vec<_>>(),
-        });
-        let output = run(&serde_json::to_vec(&input).unwrap());
-        let answer: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-        for (kind, drawn) in KINDS.iter().zip(answer["diagrams"].as_array().unwrap()) {
-            let kind = kind.split_whitespace().next().unwrap();
-            let svg = drawn["svg"]
-                .as_str()
-                .unwrap_or_else(|| panic!("{look} {kind}: {drawn}"));
-            for (id, contrast) in read_against_what_is_behind(svg, page) {
-                words += 1;
-                if contrast < 58. {
-                    faint.push(format!("{look} {kind} {id}: Lc {contrast:.1}"));
-                }
-            }
-        }
+        let (read, below) = words_below(&family, &file, look, &config, page, dark, false, 60.);
+        words += read;
+        faint.extend(below);
     }
     assert!(words > 100, "only {words} words read");
     assert!(faint.is_empty(), "{faint:#?}");
 }
 
+/// Where the desktop asks for more contrast (`more`), the helper makes
+/// words read at Lc 75: a site's faint colors on a dark page, which
+/// reach Lc 60 without it, reach 75 with it.
+#[test]
+fn more_contrast_raises_what_words_read_at() {
+    let Some((family, file)) = a_font() else {
+        eprintln!("no font found: what words are drawn on is not read");
+        return;
+    };
+    let config = serde_json::json!({ "theme": "base", "themeVariables": {
+        "darkMode": true, "background": "#262626", "primaryColor": "#303030",
+        "primaryTextColor": "#4a4a4a", "textColor": "#454545", "lineColor": "#363636",
+    }});
+    let page = [38, 38, 38];
+    let (_, usual) = words_below(&family, &file, "usual", &config, page, true, false, 75.);
+    assert!(!usual.is_empty(), "every word already read at Lc 75");
+    let (read, below) = words_below(&family, &file, "more", &config, page, true, true, 75.);
+    assert!(read > 10, "only {read} words read");
+    assert!(below.is_empty(), "{below:#?}");
+}
+
+/// The words of `KINDS` drawn in `config` on `page` that read below
+/// `floor` (a little less, for the pixels a word's edge blends, or the
+/// best black or white reach where neither reaches it), and how many
+/// were read. Each kind is a batch of its own: the helper gives a batch
+/// its time (`DEADLINE`), which a test of colors run under load must
+/// not share among twelve diagrams.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a look's parts, named at the call"
+)]
+fn words_below(
+    family: &str,
+    file: &std::path::Path,
+    look: &str,
+    config: &serde_json::Value,
+    page: [u8; 3],
+    dark: bool,
+    more: bool,
+    floor: f64,
+) -> (usize, Vec<String>) {
+    let mut faint = Vec::new();
+    let mut words = 0;
+    for source in KINDS {
+        let input = serde_json::json!({
+            "family": family, "fonts": [file], "config": config,
+            "page": page, "dark": dark, "more": more,
+            "diagrams": [{ "source": source }],
+        });
+        let output = run(&serde_json::to_vec(&input).unwrap());
+        let answer: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let drawn = &answer["diagrams"][0];
+        let kind = source.split_whitespace().next().unwrap();
+        let svg = drawn["svg"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{look} {kind}: {drawn}"));
+        for (id, contrast, best) in read_against_what_is_behind(svg, page) {
+            words += 1;
+            if contrast < floor.min(best) - 2. {
+                faint.push(format!("{look} {kind} {id}: Lc {contrast:.1}"));
+            }
+        }
+    }
+    (words, faint)
+}
+
 /// Each word of `svg` (a group of outlines a text became, named by the
-/// helper), and its color's contrast against the pixels behind it on
-/// `page`.
-fn read_against_what_is_behind(svg: &str, page: [u8; 3]) -> Vec<(String, f64)> {
+/// helper), its color's APCA contrast against the pixels behind it on
+/// `page`, and the best black or white would reach there.
+fn read_against_what_is_behind(svg: &str, page: [u8; 3]) -> Vec<(String, f64, f64)> {
     // Drawn three times larger, so that a letter's stem has pixels its
     // color covers whole.
     const SCALE: f32 = 3.;
@@ -366,15 +416,10 @@ fn read_against_what_is_behind(svg: &str, page: [u8; 3]) -> Vec<(String, f64)> {
                     .abs()
                     .total_cmp(&(luminance(*b) - luminance(ground)).abs())
             }) else {
-                return Some((id.to_owned(), 0.));
+                return Some((id.to_owned(), 0., 100.));
             };
-            // Where no color reaches the floor on that ground (a mid-tone),
-            // the best one does.
             let best = apca([0; 3], ground).abs().max(apca([255; 3], ground).abs());
-            Some((
-                id.to_owned(),
-                apca(color, ground).abs() - (best - 60.).min(0.),
-            ))
+            Some((id.to_owned(), apca(color, ground).abs(), best))
         })
         .collect()
 }
