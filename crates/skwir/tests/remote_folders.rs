@@ -1248,7 +1248,7 @@ fn a_server_kept_with_a_folder_opens_it_mounted_or_not() {
 }
 
 /// An SFTP address written with no path opens the folder the server
-/// starts a login in, as FileZilla does, not the server's top (which an
+/// starts a login in, as `FileZilla` does, not the server's top (which an
 /// account may not read): the server's `-d` folder here, as an SFTP-only
 /// account's is. One written with `/` opens the top.
 #[test]
