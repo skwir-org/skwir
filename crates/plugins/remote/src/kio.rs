@@ -555,6 +555,7 @@ fn kde_places(xml: &str) -> Vec<Server> {
                 label,
                 kind: String::new(),
                 kept: crate::servers::Kept::Tool(crate::servers::Keeper::Dolphin),
+                key: None,
             })
         })
         .collect()

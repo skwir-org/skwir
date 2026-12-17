@@ -100,6 +100,12 @@ struct Entry {
     /// ([`upgrade_own`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     login_known: bool,
+    /// What names its place in the sidebar, where not its address: the
+    /// address it was kept at before its address changed (the user's
+    /// edit, [`upgrade_own`]), so that where the user moved, hid or
+    /// renamed it stays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    key: Option<String>,
 }
 
 impl Entry {
@@ -108,7 +114,13 @@ impl Entry {
             name: name.to_owned(),
             address: address.to_string(),
             login_known: true,
+            key: None,
         }
+    }
+
+    /// Its place's key as it stands, kept while its address changes.
+    fn kept_key(&self) -> String {
+        self.key.clone().unwrap_or_else(|| self.address.clone())
     }
 }
 
@@ -124,7 +136,9 @@ pub fn declare(app: &App) {
         toml::Value::Array(Vec::new()),
     ));
     if let Err(error) = upgrade_own(app) {
-        tracing::warn!("Skwir's list of servers was not upgraded: {error:#}");
+        tracing::warn!(
+            "Skwir's list of servers was not upgraded (tried again at the next start): {error:#}"
+        );
     }
 }
 
@@ -147,6 +161,7 @@ fn upgrade_own(app: &App) -> anyhow::Result<()> {
         {
             let mut login = address;
             login.login = true;
+            entry.key = Some(entry.kept_key());
             entry.address = login.to_string();
         }
         entry.login_known = true;
@@ -234,11 +249,13 @@ pub fn listed(app: &App) -> Vec<Server> {
     let mut servers: Vec<Server> = own(app)
         .into_iter()
         .filter_map(|entry| {
-            Some(server(
+            let mut server = server(
                 &entry.name,
                 Address::parse(&entry.address).ok()?,
                 Kept::Skwir,
-            ))
+            );
+            server.key = entry.key;
+            Some(server)
         })
         .collect();
     for (_, kde) in kde_folder()
@@ -319,7 +336,9 @@ pub fn change(app: &App, old: &Address, name: &str, new: &Address) -> anyhow::Re
         .iter_mut()
         .find(|e| Address::parse(&e.address).is_ok_and(|a| a == *old))
     {
+        let key = entry.kept_key();
         *entry = Entry::new(name, new);
+        entry.key = (key != entry.address).then_some(key);
         return keep_own(app, &all);
     }
     let file = kde_file_of(old).ok_or_else(|| anyhow::anyhow!(none_kept(old)))?;
@@ -383,6 +402,7 @@ fn server(label: &str, address: Address, kept: Kept) -> Server {
         address,
         kind: String::new(),
         kept,
+        key: None,
     }
 }
 
@@ -608,6 +628,10 @@ fn unescaped(value: &str) -> String {
 mod tests {
     use super::*;
 
+    fn connector_key(server: &Server) -> String {
+        server.place_key()
+    }
+
     /// An SFTP server kept at its top before an address with no path
     /// meant where a login starts is kept there once upgraded, as the
     /// form meant it; one kept since at its top, or elsewhere, or of
@@ -624,6 +648,7 @@ mod tests {
             name: name.to_owned(),
             address: address.to_owned(),
             login_known: false,
+            key: None,
         };
         keep_own(
             &app,
@@ -653,8 +678,31 @@ mod tests {
             ]
         );
         assert!(Address::parse(&upgraded[0].0).unwrap().login);
+        // Its place keeps its key: where the user moved, hid or renamed it.
+        let keys = |app: &App| listed(app).iter().map(connector_key).collect::<Vec<_>>();
+        assert_eq!(
+            keys(&app),
+            [
+                "remote:sftp://me@host/",
+                "remote:sftp://me@host/srv/photos",
+                "remote:smb://nas/photos/",
+                "remote:sftp://me@other/",
+            ]
+        );
         upgrade_own(&app).unwrap();
         assert_eq!(addresses(&app), upgraded, "done once");
+        // Changed, again and back, it keeps the key it first had.
+        let home = Address::parse("sftp://me@host").unwrap();
+        let elsewhere = Address::parse("sftp://me@host/srv").unwrap();
+        change(&app, &home, "home", &elsewhere).unwrap();
+        assert_eq!(keys(&app)[0], "remote:sftp://me@host/");
+        let other = Address::parse("sftp://me@other/").unwrap();
+        let moved = Address::parse("sftp://me@other/srv").unwrap();
+        change(&app, &other, "top", &moved).unwrap();
+        assert_eq!(keys(&app)[3], "remote:sftp://me@other/", "an edit too");
+        change(&app, &moved, "top", &other).unwrap();
+        assert_eq!(keys(&app)[3], "remote:sftp://me@other/");
+        assert_eq!(own(&app)[3].key, None, "back at its address, no key");
     }
 
     /// KDE's network folders, each a desktop entry linking to its address,

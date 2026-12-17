@@ -484,7 +484,10 @@ ADR-077 (which revises ADR-021).
   its help called the home) is kept with no path once, as it was meant
   (`servers::upgrade_own`, each entry marked as written knowing it);
   KDE's network folders, rclone's remotes, tabs and bookmarks say what
-  they say. Every connector mounts an SFTP server from its
+  they say. A server of Skwir's list keeps its place's key (where the
+  user moved, hid or renamed it in the sidebar) when its address
+  changes, by that upgrade or an edit: the address it was kept at
+  before (`Server::place_key`). Every connector mounts an SFTP server from its
   top: rclone is given `:sftp:/`, as a path without `/` is from the
   login folder there.
 - A remote folder is named by its address where the user reads or keeps

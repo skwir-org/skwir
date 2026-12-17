@@ -251,6 +251,7 @@ impl Connector for Fstab {
                     address: e.address?,
                     kind: String::new(),
                     kept: crate::servers::Kept::Tool(crate::servers::Keeper::Fstab),
+                    key: None,
                 })
             })
             .collect();

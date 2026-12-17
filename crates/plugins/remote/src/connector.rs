@@ -150,6 +150,21 @@ pub struct Server {
     pub kind: String,
     /// Who keeps it, and changes it.
     pub kept: crate::servers::Kept,
+    /// What names its place where the user arranges the sidebar (moved,
+    /// hidden, renamed), where it is not its address: the address it was
+    /// first kept at, which a change of it does not move.
+    pub key: Option<String>,
+}
+
+impl Server {
+    /// The key of its place in the sidebar: what the user's arrangement
+    /// of it is kept by, whatever its address since.
+    pub fn place_key(&self) -> String {
+        format!(
+            "remote:{}",
+            self.key.clone().unwrap_or_else(|| self.address.to_string())
+        )
+    }
 }
 
 /// Where servers were read: what the plugin follows while it is enabled,

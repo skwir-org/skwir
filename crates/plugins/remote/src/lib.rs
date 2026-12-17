@@ -1984,7 +1984,7 @@ impl Remotes {
             }
             let location = server.address.location();
             let mut place = Place::new(GROUP, server.label.clone(), "network-server", location);
-            place.key = Some(format!("remote:{}", server.address));
+            place.key = Some(server.place_key());
             place.menu.extend(forget_item(&server.address, &remembered));
             place.menu.extend(options_item(&server.address));
             place
@@ -2097,7 +2097,7 @@ fn as_mounted(
     unfinished: &[String],
 ) -> Place {
     place.title = server.label.clone();
-    place.key = Some(format!("remote:{}", server.address));
+    place.key = Some(server.place_key());
     if m.recognised.device.is_some() {
         GROUP.clone_into(&mut place.group);
         place.icon = Some("folder-remote".to_owned());
@@ -3539,6 +3539,7 @@ mod tests {
                     address,
                     kind: String::new(),
                     kept: servers::Kept::Tool(servers::Keeper::Fstab),
+                    key: None,
                 })
                 .collect();
             connector::Named {
@@ -4001,6 +4002,7 @@ mod tests {
             label: Words::as_written(label.to_owned()),
             kind: String::new(),
             kept: servers::Kept::Skwir,
+            key: None,
         }
     }
 

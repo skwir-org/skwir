@@ -906,6 +906,7 @@ fn remotes(listed: &str) -> Vec<Server> {
                 address,
                 kind: kind.to_owned(),
                 kept: crate::servers::Kept::Tool(crate::servers::Keeper::Rclone),
+                key: None,
             })
         })
         .collect()
