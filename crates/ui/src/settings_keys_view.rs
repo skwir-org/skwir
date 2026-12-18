@@ -1533,7 +1533,7 @@ impl SettingsView {
                 .border_color(if recording {
                     theme.accent
                 } else {
-                    theme.border
+                    theme.control_edge
                 })
                 .bg(theme.bg)
                 .cursor_pointer()

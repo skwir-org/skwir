@@ -896,7 +896,9 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
             .text_body()
             .text_color(theme.text)
             .when_some(tone, |d, tone| d.bg(theme.tag_fill(tone)))
-            .when(tone.is_none(), |d| d.border_1().border_color(theme.border))
+            .when(tone.is_none(), |d| {
+                d.border_1().border_color(theme.control_edge)
+            })
             .cursor_pointer()
             .hover(|s| s.border_color(theme.accent))
             .tooltip(move |_, cx| crate::toolbar::tooltip(tip.clone(), cx))

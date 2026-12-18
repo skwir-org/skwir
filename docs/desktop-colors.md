@@ -139,7 +139,8 @@ Skwir reads the file under Colors from's Automatic (ADR-071, amended
   its cards' edges are faint (near 1.4:1). It draws them in the file's
   `border` brought towards `background` until they stand as far from it
   as its own lines do, so the desktop's hue is worn at Skwir's weight;
-  under more contrast they stand at 3:1.
+  under more contrast they stand at 3:1. Its controls' edges (a field,
+  a button's frame, a switch's track) are drawn in `border` as written.
 - **Contrast guarded** as for every scheme: a `chrome` too close to
   `background` is moved apart from it (1.08:1 at least). Missing colors
   are derived (`chrome` stepped from `background`, `text_muted` and

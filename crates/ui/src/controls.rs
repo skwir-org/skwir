@@ -80,7 +80,7 @@ pub fn mark(color: gpui::Hsla) -> gpui::Canvas<()> {
 pub fn pill(on: bool, theme: &Theme) -> Div {
     let (accent, off, ground, on_accent) = (
         theme.accent,
-        theme.border,
+        theme.control_edge,
         theme.selection_bg,
         theme.on_accent,
     );
@@ -208,7 +208,7 @@ pub fn segmented(id: impl Into<SharedString>, focus: &FocusHandle, theme: &Theme
         .rounded_md()
         .bg(theme.bg)
         .border_1()
-        .border_color(theme.border)
+        .border_color(theme.control_edge)
         .focus(move |s| s.border_color(accent))
 }
 
@@ -341,7 +341,7 @@ fn button_frame(
         .gap(sized(6.))
         .rounded_md()
         .border_1()
-        .border_color(theme.border)
+        .border_color(theme.control_edge)
         .bg(theme.bg)
         .text_body()
         .whitespace_nowrap()
@@ -418,7 +418,7 @@ pub fn field_starting(
         } else if focused {
             theme.accent
         } else {
-            theme.border
+            theme.control_edge
         })
         .children(start)
         .child(
@@ -509,7 +509,7 @@ pub fn dropdown_aside(
         .gap_2()
         .rounded_md()
         .border_1()
-        .border_color(theme.border)
+        .border_color(theme.control_edge)
         .bg(theme.bg)
         .text_body()
         // One line, as a button's and a segment's label: a text narrows to
@@ -724,7 +724,7 @@ fn slider_on(
     let measured = bounds.clone();
     let accent = theme.accent;
     // The track and its fill, the knob at `at` on them.
-    let track = div().relative().rounded_full().bg(theme.border);
+    let track = div().relative().rounded_full().bg(theme.control_edge);
     let fill = div().absolute().rounded_full().bg(theme.accent);
     let knob = div()
         .absolute()

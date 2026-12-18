@@ -69,6 +69,7 @@ impl Look {
             text_muted: self.muted.map(color),
             zebra: None,
             border: None,
+            outline: None,
             accent: color(self.accent),
             accent_ink: None,
             selection: self.selection.map(|(bg, text)| (color(bg), color(text))),

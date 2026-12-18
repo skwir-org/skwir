@@ -32855,3 +32855,16 @@ Checked: `a_line_drawn_to_be_seen_makes_lines_as_faint_as_skwir_s` and
 the desktop, theme and palette tests of `skwir-platform` and `skwir-ui`
 (152 passed). Not checked: the window under Mandara (the user's
 session, after the next build).
+
+By skwir-9d's review: Skwir's controls drew their edges in the same
+token, and went faint with the lines (a field's edge and an off switch
+under Mandara from 3.2:1 to 1.4:1). They have their own token,
+`control_edge`, the desktop's outline where it names one, else `border`
+(Skwir's own look unchanged); the sites that draw a control's edge
+(`controls.rs`' fields, buttons, segments, dropdowns, switch and slider;
+the view buttons, the search's chips, Quick filters, the omnibox's
+pieces, the menu's icon choices, the clashes' choices, Rename's fields,
+the key recorder) draw in it, and containers, popups and dividers stay
+in `border`. Checked: the desktop, theme, palette and controls tests
+(164 passed), the contrast table checking both tokens at 3:1 under more
+contrast; clippy.

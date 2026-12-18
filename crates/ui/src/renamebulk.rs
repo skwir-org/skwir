@@ -774,7 +774,11 @@ pub fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) -> Option
             .gap_1()
             .rounded_md()
             .border_1()
-            .border_color(if focused { theme.accent } else { theme.border })
+            .border_color(if focused {
+                theme.accent
+            } else {
+                theme.control_edge
+            })
             .bg(theme.bg)
             .child(div().flex_1().min_w_0().child(b.inputs[i].clone()));
         // A field that says what it takes (ADR-137): its `?`, F1, and the

@@ -1057,3 +1057,13 @@ Mandara, issue #47; built that night).
     and Obsidian's border, 1.48 to 5.22:1 on the ground in its 24 own
     themes (median near 2.3) where Skwir's lines stand 1.24 to 1.52:1.
     It is read as an outline too, and its lines made from it alike.
+    By skwir-9d's review the same day, the outline also stays what it
+    was given for: Skwir drew its controls' edges (fields, buttons'
+    frames, segments, chips, dropdowns, a switch's track when off, a
+    slider's track) in `border` too, and they had gone faint with the
+    lines, a field's edge and an off switch from 3.2:1 to 1.4:1. They
+    are drawn in a token of their own, `control_edge`: the desktop's
+    outline (`Base::outline`) where it names one, else `border`, so
+    Skwir's own look is unchanged. The lines are made from the outline
+    in `Theme::derive`, and more contrast wears the outline itself,
+    guarded to 3:1, for both.

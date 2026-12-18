@@ -347,18 +347,8 @@ fn base(scheme: &Scheme) -> Base {
         text: hsla(scheme.text),
         text_muted: scheme.text_muted.map(hsla),
         zebra: scheme.zebra.map(hsla),
-        // A line drawn to be seen (a desktop colors file's `border`) makes
-        // the lines between areas, as faint as Skwir's own.
-        border: scheme.border.map(hsla).or_else(|| {
-            let outline = scheme.outline.map(hsla)?;
-            let (bg, text) = (hsla(scheme.bg), hsla(scheme.text));
-            Some(crate::theme::lines_from(
-                outline,
-                bg,
-                text,
-                scheme.is_dark(),
-            ))
-        }),
+        border: scheme.border.map(hsla),
+        outline: scheme.outline.map(hsla),
         accent: scheme.accent.map_or(own.accent, hsla),
         accent_ink,
         selection: scheme.selection.map(|(bg, text)| (hsla(bg), hsla(text))),
@@ -709,9 +699,17 @@ mod tests {
         theme.as_cards();
         let edge = theme.card_edge.expect("outlined as cards");
         assert!(ratio(edge, theme.frame) < 1.6, "a card's edge faint too");
-        // More contrast asks for lines that are seen: 3:1.
+        // A control's edge is the outline as the desktop drew it, to be
+        // seen; Skwir's own look draws its controls' edges in its lines.
+        assert_eq!(theme.control_edge, outline);
+        assert_eq!(own.control_edge, own.border);
+        // More contrast asks for lines that are seen: the outline, guarded.
         let more = Theme::derive(&base(&scheme), Contrast::More);
         assert!(ratio(more.border, more.bg) >= 3.);
+        assert!(ratio(more.control_edge, more.bg) >= 3.);
+        // From the outline, moved as little as needed to read on the
+        // chrome too.
+        assert!(ratio(more.border, more.surface) >= 3. && ratio(more.border, more.bg) < 4.);
         // A dark look's alike: Omarchy's Tokyo Night, its `muted` 1.91:1.
         let night = Scheme {
             bg: channels(0x1a1b26),

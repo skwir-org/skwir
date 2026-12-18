@@ -671,7 +671,7 @@ fn pill_row(
             .render(shell, cx)
             .h(sized(22.))
             .rounded_full()
-            .when(chip.is_scope(), |d| d.border_color(theme.border))
+            .when(chip.is_scope(), |d| d.border_color(theme.control_edge))
             .when(crossed, |d| d.pad_end(sized(2.)))
             // The last fit: cut short rather than gone, its label keeping
             // both ends; the later a pill, the sooner it gives way, so the
@@ -741,7 +741,7 @@ fn pill_row(
                 .render(shell, cx)
                 .h(sized(22.))
                 .rounded_full()
-                .border_color(theme.border)
+                .border_color(theme.control_edge)
                 .into_any_element(),
         );
     }

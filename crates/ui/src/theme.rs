@@ -86,6 +86,11 @@
 //!   `tags` are the colors a tag can wear, `rating` a rating's stars.
 //!   `terminal` is the sixteen ANSI colours a terminal's programs name; its
 //!   default text and background are `text` and `bg`.
+//!   `border` is the lines between areas and what is drawn over the
+//!   window's edge (a menu, a popup); `control_edge` the edge of what is
+//!   acted on (a field, a button's frame, segments, a chip, a switch's or
+//!   a slider's track): the desktop's outline where it names one, which
+//!   stands to be seen, else `border`.
 //!   Do not derive a hover from `border` or `surface` locally.
 //! - radius: `rounded_sm` inside controls (segments, menu rows, key caps),
 //!   `rounded_md` for controls and rows, `rounded_lg` for panels (menus,
@@ -191,7 +196,14 @@ pub struct Theme {
     /// buttons), and what is drawn on it: Windows' own, whatever the look.
     pub caption_close: Hsla,
     pub on_caption_close: Hsla,
+    /// The lines between areas, a card's edge (`card_edge`), the edge of
+    /// what is drawn over the window (a menu, a popup, a dialog).
     pub border: Hsla,
+    /// The edge of a control, what is acted on: a field, a button's frame,
+    /// a group of segments, a chip, a dropdown, a switch's track when off,
+    /// a slider's track. The desktop's outline where it names one (3:1, as
+    /// a field's edge is), else `border`.
+    pub control_edge: Hsla,
     pub text: Hsla,
     pub text_muted: Hsla,
     pub accent: Hsla,
@@ -600,7 +612,13 @@ pub struct Base {
     pub text: Hsla,
     pub text_muted: Option<Hsla>,
     pub zebra: Option<Hsla>,
+    /// The lines between areas, as faint as the desktop draws them.
     pub border: Option<Hsla>,
+    /// A line the desktop draws to be seen, near 3:1 on `bg` (a field's
+    /// edge: a desktop colors file's `border`, Omarchy's `muted`): its
+    /// controls' edges (`control_edge`), and where `border` is `None`
+    /// the lines, made as faint as Skwir's own (`lines_from`).
+    pub outline: Option<Hsla>,
     pub accent: Hsla,
     /// The ink the desktop draws on its accent, where it names one: its
     /// selection's text where its selection is its accent (GTK's
@@ -662,10 +680,10 @@ impl Step {
 }
 
 /// The lines between areas of a look made from a line the desktop draws
-/// to be seen (`Scheme::outline`, 3:1 on `bg`): its color, as near `bg` as
+/// to be seen (`Base::outline`, 3:1 on `bg`): its color, as near `bg` as
 /// the look's own lines stand (`Steps::border`), so a desktop's hue is worn
 /// at Skwir's weight. One nearer `bg` already is kept.
-pub fn lines_from(outline: Hsla, bg: Hsla, text: Hsla, dark: bool) -> Hsla {
+fn lines_from(outline: Hsla, bg: Hsla, text: Hsla, dark: bool) -> Hsla {
     let steps = if dark { &DARK } else { &LIGHT };
     let own = steps
         .border
@@ -1059,10 +1077,26 @@ impl Theme {
         let control = color::overlay(bg, step(steps.control));
         let control_hover = color::overlay(bg, step(steps.control_hover));
         let term = accent.opacity(0.18);
-        let border = base.border.unwrap_or_else(|| step(steps.border));
+        // The lines: the desktop's own, else made from its outline as
+        // faint as Skwir's, else Skwir's step. More contrast wears the
+        // outline the desktop drew at 3:1 where it names one.
+        let border = base
+            .border
+            .or_else(|| {
+                let outline = base.outline?;
+                Some(lines_from(outline, bg, base.text, base.dark))
+            })
+            .unwrap_or_else(|| step(steps.border));
         let border = match contrast {
             Contrast::Normal => border,
-            Contrast::More => guarded("border", border, &[bg, surface], 3.),
+            Contrast::More => guarded("border", base.outline.unwrap_or(border), &[bg, surface], 3.),
+        };
+        // A control's edge: the outline as the desktop drew it, else the
+        // lines' color (Skwir's own look unchanged).
+        let control_edge = match (base.outline, contrast) {
+            (None, _) => border,
+            (Some(outline), Contrast::Normal) => outline,
+            (Some(outline), Contrast::More) => guarded("control_edge", outline, &[bg, surface], 3.),
         };
         // The selection's text stays on its side: a desktop's white on its
         // blue, which reads at 3:1 (Mint's) or 2.5:1 (Breeze's), deepens the
@@ -1125,6 +1159,7 @@ impl Theme {
             control,
             control_hover,
             border,
+            control_edge,
             text,
             text_muted,
             accent,
@@ -1819,6 +1854,13 @@ mod tests {
         ));
         if contrast == Contrast::More {
             groups.push(on("border", t.border, &[t.bg, t.surface], 3., false));
+            groups.push(on(
+                "control_edge",
+                t.control_edge,
+                &[t.bg, t.surface],
+                3.,
+                false,
+            ));
         }
         for (fg, tag) in t.on_tags.iter().zip(t.tags) {
             groups.push(on("on_tag", *fg, &[tag], mark, false));
@@ -1883,6 +1925,7 @@ mod tests {
                 text_muted: (case % 3 == 0).then(|| gray(0, 255)),
                 zebra: None,
                 border: (case % 5 == 0).then(|| gray(0, 255)),
+                outline: None,
                 accent,
                 accent_ink,
                 selection,
@@ -2309,6 +2352,7 @@ mod tests {
                 text_muted: some(muted),
                 zebra: some(zebra),
                 border: some(border),
+                outline: None,
                 accent: color(accent),
                 // Each one's selection is its accent: the ink it names for
                 // both (`desktop_style::base`).
@@ -2423,6 +2467,7 @@ mod tests {
             surface: color(0x2e2e33),
             text: color(0xdadada),
             border: Some(color(0x202023)),
+            outline: None,
             accent: color(0x1f9ede),
             accent_ink: Some(white),
             selection: Some((color(0x1f9ede), white)),
