@@ -2,5 +2,5 @@
 # sign each release's SHA256SUMS, `<name> <hex>`. SHA256SUMS.sig is
 # Ed25519's, SHA256SUMS.slh-dsa-sha2-128s.sig SLH-DSA's (FIPS 205, pure,
 # no context), each in hex. A release is genuine where both verify.
-ed25519 50be87dc698439497108335f28eb59616cbf5d729a326b2c4dc75cda49ebbac0
-slh-dsa-sha2-128s 115b015ea62cb5fb1a841215ddead2e4b099509bca2bd53103fc454f3a68333b
+ed25519 8fb1cc4d3961351377a5a3d04bb7101cefa9492ae83b55a652ae11aea7e950c4
+slh-dsa-sha2-128s 8d651ddebc7f45879ed9243ce7622922164f1bdd892ff02e490689ca0be493b7
