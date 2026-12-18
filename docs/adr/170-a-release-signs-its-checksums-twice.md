@@ -19,9 +19,13 @@ proves `update.json`).
 - **Ed25519 falls to a quantum computer** large enough to derive a
   private key from its public key, which could then sign a release.
   None exists: the largest elliptic-curve key recovered on quantum
-  hardware is 15 bits (December 2026). But the estimates keep falling
-  (under 1,200 logical qubits for a 256-bit curve, Google, March 2026),
-  NIST means to deprecate EdDSA after 2030, and a signature's verifiers
+  hardware is 15 bits (Project Eleven's Q-Day Prize, April 2026,
+  <https://www.coindesk.com/tech/2026/04/24/researcher-wins-1-bitcoin-bounty-for-largest-quantum-attack-on-underlying-tech>;
+  none larger reported by December 2026). But the estimates keep
+  falling (under 1,200 logical qubits for a 256-bit curve, Google
+  Quantum AI, March 30, 2026,
+  <https://research.google/blog/safeguarding-cryptocurrency-by-disclosing-quantum-vulnerabilities-responsibly/>),
+  NIST deprecates EdDSA after 2030 (IR 8547, final in October 2026), and a signature's verifiers
   must trust a post-quantum key before such a machine exists: the slow
   part is reaching them (keys compiled into an updater), not signing.
 - **What OpenSSL 3.5 signs**, measured on a 27 KB `SHA256SUMS`:
@@ -87,3 +91,9 @@ proves `update.json`).
 - Left: `update-patches` checks the earlier releases it downloads against
   `SHA256SUMS` and GitHub's digest; from 0.11.0, whose earlier releases
   are signed, it checks their signatures too.
+- Amended 2026-12-18, by skwir-9d's review: the private keys are
+  encrypted by scrypt (N 2^14, r 8, p 16: 16 MiB and 0.4 s a guess;
+  OpenSSL refuses more than 32 MiB), no longer by `genpkey`'s PBKDF2 at
+  2,048 iterations (5 ms a guess), should their folder leak. Keys made
+  before are encrypted again by `just release-keys --encrypt-again`.
+  Both keys are made beside their folder before either is put in it.

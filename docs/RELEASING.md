@@ -211,6 +211,12 @@ or later signs (the dev shell's).
   password manager, a backup offline): a key lost cannot sign again, and
   whoever verifies skwir (Mandara compiles the keys in) would have to be
   told of another.
+- **Encrypted to be slow to guess:** each key is encrypted by scrypt,
+  16 MiB and 0.4 s a guess (`SCRYPT` in `release.py`), where `openssl
+  genpkey`'s own encryption costs 5 ms. Keys made before 2026-12-18's
+  are encrypted again, same passphrase, by `just release-keys
+  --encrypt-again`, which proves them after. Both keys are made beside
+  the folder before either is put in it, so one that fails leaves none.
 - **From a password manager:** `SKWIR_RELEASE_KEYS_ASK` names a command
   that prints the passphrase, which `release-build` runs instead of
   asking (its input and errors the terminal's, so it may ask there). The
@@ -227,6 +233,7 @@ or later signs (the dev shell's).
   that signs), in the folder of the downloads:
 
   ```sh
+  set -e
   hex() { tr -d '\n' | tr a-f A-F | basenc -d --base16; }
   key() { { printf %s "$2"; grep "^$1 " release-keys.txt | tail -1 | cut -d' ' -f2; } | hex > "$1.der"; }
   key ed25519 302a300506032b6570032100
@@ -234,10 +241,14 @@ or later signs (the dev shell's).
   hex < SHA256SUMS.sig > ed25519.sig
   hex < SHA256SUMS.slh-dsa-sha2-128s.sig > slh-dsa-sha2-128s.sig
   for k in ed25519 slh-dsa-sha2-128s; do
-    openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey $k.der -in SHA256SUMS -sigfile $k.sig
+    openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey $k.der -in SHA256SUMS -sigfile $k.sig || exit 1
   done
   sha256sum -c --ignore-missing SHA256SUMS
   ```
+
+  Each verify must say `Signature Verified Successfully`: the block
+  stops at the first that does not, and a script running it gets that
+  failure, never the sums' check alone.
 
 Then:
 

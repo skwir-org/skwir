@@ -570,6 +570,31 @@ def openssl(*args, secret, capture=True):
                           capture_output=capture).stdout
 
 
+# The cost of guessing a release key's passphrase: scrypt (memory-hard),
+# 16 MiB a guess (N, r: OpenSSL refuses more than 32 MiB), p raising its
+# time to 0.4 s (2026-12-18, OpenSSL 3.5.9). `genpkey`'s own encryption is
+# PBKDF2 at 2,048 iterations: 5 ms a guess.
+SCRYPT = ("-scrypt", "-scrypt_N", "16384", "-scrypt_r", "8", "-scrypt_p", "16")
+
+
+def encrypted(pem, secret, out):
+    """The private key `pem` (bytes, never written in the clear) written to
+    `out`, encrypted by `secret` under `SCRYPT`. The key goes on openssl's
+    input, the passphrase through a pipe of its own."""
+    read, write = os.pipe()
+    try:
+        os.write(write, (secret + "\n").encode())
+    finally:
+        os.close(write)
+    old = os.umask(0o077)
+    try:
+        subprocess.run(["openssl", "pkcs8", "-topk8", *SCRYPT, "-passout", f"fd:{read}", "-out", str(out)],
+                       input=pem, pass_fds=(read,), check=True, capture_output=True)
+    finally:
+        os.umask(old)
+        os.close(read)
+
+
 def check_openssl():
     """OpenSSL 3.5 or later: the first to sign with SLH-DSA."""
     listed = subprocess.run(["openssl", "list", "-signature-algorithms"], check=True,
@@ -631,9 +656,11 @@ def signing(secret=None):
 
 def make_keys():
     """The release keys made (`just release-keys`): their private halves
-    encrypted by a passphrase asked twice, in a folder of the user's alone,
-    and their public halves added to `release-keys.txt`. Refused where the
-    folder holds one already."""
+    encrypted by a passphrase asked twice (`SCRYPT`), in a folder of the
+    user's alone, and their public halves added to `release-keys.txt`.
+    Refused where the folder holds one already. Both are made in a folder
+    beside them before either is put in place: one that fails leaves
+    none."""
     check_openssl()
     folder = private_keys()
     for name, *_ in SIGNATURES:
@@ -644,18 +671,19 @@ def make_keys():
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
     folder.chmod(0o700)
     lines = []
-    for name, algorithm, _, prefix in SIGNATURES:
-        key = folder / f"{name}.pem"
-        old = os.umask(0o077)
-        try:
-            openssl("genpkey", "-algorithm", algorithm, "-aes-256-cbc", "-pass", "stdin", "-out", str(key),
-                    secret=secret)
-        finally:
-            os.umask(old)
-        der = openssl("pkey", "-in", str(key), "-passin", "stdin", "-pubout", "-outform", "DER", secret=secret)
-        require(der.startswith(bytes.fromhex(prefix)) and len(der) == len(prefix) // 2 + 32,
-                f"openssl made a {name} key of another form")
-        lines.append(f"{name} {der[len(prefix) // 2:].hex()}\n")
+    with tempfile.TemporaryDirectory(prefix=".making-", dir=folder) as making:
+        making = Path(making)
+        for name, algorithm, _, prefix in SIGNATURES:
+            pem = subprocess.run(["openssl", "genpkey", "-algorithm", algorithm], check=True,
+                                 capture_output=True).stdout
+            encrypted(pem, secret, making / f"{name}.pem")
+            der = openssl("pkey", "-in", str(making / f"{name}.pem"), "-passin", "stdin", "-pubout",
+                          "-outform", "DER", secret=secret)
+            require(der.startswith(bytes.fromhex(prefix)) and len(der) == len(prefix) // 2 + 32,
+                    f"openssl made a {name} key of another form")
+            lines.append(f"{name} {der[len(prefix) // 2:].hex()}\n")
+        for name, *_ in SIGNATURES:
+            (making / f"{name}.pem").rename(folder / f"{name}.pem")
     path = release_keys_file()
     head = path.read_text() if path.is_file() else (
         "# skwir's release keys (ADR-170): the public halves of the keys that\n"
@@ -665,6 +693,30 @@ def make_keys():
     path.write_text(head + "".join(lines))
     print(f"Release keys made in {folder}: keep a copy of that folder and its passphrase apart.")
     print(f"Their public halves are added to {path.relative_to(ROOT)}: commit it.")
+
+
+def encrypt_keys_again():
+    """The release keys there encrypted again under `SCRYPT`, by the same
+    passphrase (`just release-keys --encrypt-again`): keys made before
+    their encryption was. Each is written beside itself, then put in its
+    place; neither is changed unless both open."""
+    check_openssl()
+    folder = private_keys()
+    secret = passphrase()
+    with tempfile.TemporaryDirectory(prefix=".encrypting-", dir=folder) as work:
+        work = Path(work)
+        for name, *_ in SIGNATURES:
+            key = folder / f"{name}.pem"
+            require(key.is_file(), f"No {name} release key in {folder}")
+            try:
+                pem = openssl("pkey", "-in", str(key), "-passin", "stdin", secret=secret)
+            except subprocess.CalledProcessError:
+                raise ValueError(f"The {name} release key did not open (a wrong passphrase?)") from None
+            encrypted(pem, secret, work / f"{name}.pem")
+        for name, *_ in SIGNATURES:
+            (work / f"{name}.pem").replace(folder / f"{name}.pem")
+    signing(secret)
+    print(f"Release keys in {folder} encrypted again, and proven.")
 
 
 def patterns(version):
@@ -1259,9 +1311,13 @@ def main():
     parser.add_argument("--list", action="store_true",
                         help="check: the gate's order, and whether a stamp counts for HEAD")
     parser.add_argument("--local", action="store_true", help="rehearse: without GitHub's full checks")
+    parser.add_argument("--encrypt-again", action="store_true",
+                        help="keys: encrypt the keys there again, as keys are made now")
     args = parser.parse_args()
     if (args.first or args.list) and args.command != "check" or args.local and args.command != "rehearse":
         parser.error("--first and --list go with check, --local with rehearse")
+    if args.encrypt_again and args.command != "keys":
+        parser.error("--encrypt-again goes with keys")
     if args.list and (args.first or args.tag):
         parser.error("--list takes nothing more")
     try:
@@ -1276,7 +1332,10 @@ def main():
             return
         if args.command == "keys":
             require(not args.tag, "keys takes nothing more")
-            make_keys()
+            if args.encrypt_again:
+                encrypt_keys_again()
+            else:
+                make_keys()
             return
         require(args.tag, "This command needs a release tag")
         if args.command in ("metadata", "build"):

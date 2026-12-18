@@ -1814,12 +1814,13 @@ closes an item removes its line; work that leaves one adds it here.
 
 **Signed releases** (2026-12-18, ADR-170):
 
-- **The release keys are not made yet:** the publisher runs `just
-  release-keys` once before 0.10.0's build, commits
-  `tools/release/release-keys.txt`, and keeps the folder and its
-  passphrase apart; until then `release-build` stops before its checks.
-  Signing and checking were run with keys of the tests' own, and the
-  hand check of `docs/RELEASING.md` on a sums file signed so.
+- **The release keys are made** (2026-12-18, committed in 4f7f815a's
+  `tools/release/release-keys.txt`), their private halves kept apart
+  with their passphrase. Made before the keys were encrypted by scrypt:
+  the publisher runs `just release-keys --encrypt-again` once before
+  0.10.0's build. Signing and checking were run with keys of the tests'
+  own, and the hand check of `docs/RELEASING.md` on a sums file signed
+  so.
 - **The earlier releases' signatures:** `update-patches` checks what it
   downloads against `SHA256SUMS` and GitHub's digest; from 0.11.0, whose
   earlier releases are signed, it checks their signatures too.

@@ -278,6 +278,17 @@ def release_keys(folder, names=("ed25519", "slh-dsa-sha2-128s"), algorithms=("ED
     return "# Synthetic release keys\n" + "".join(lines)
 
 
+def scrypt_of(key):
+    """The scrypt parameters encrypting `key` (N, r and p in hex), as
+    openssl parses it; none where something else encrypts it."""
+    parsed = subprocess.run(["openssl", "asn1parse", "-in", str(key)], check=True, capture_output=True,
+                            text=True).stdout
+    if ":scrypt" not in parsed:
+        return []
+    after = parsed.split(":scrypt", 1)[1]
+    return re.findall(r"prim: INTEGER\s+:([0-9A-F]+)", after)[:3]
+
+
 class ReleaseTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -855,11 +866,32 @@ sys.exit(subprocess.call([service, os.path.join(os.environ['AUR_TEST_REMOTES'], 
         for name in ("ed25519", "slh-dsa-sha2-128s"):
             self.assertEqual((folder / f"{name}.pem").stat().st_mode & 0o777, 0o600)
             self.assertIn("ENCRYPTED PRIVATE KEY", (folder / f"{name}.pem").read_text())
+            self.assertEqual(scrypt_of(folder / f"{name}.pem"), ["4000", "08", "10"])
+        # Made beside, then put in place: nothing else left there.
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), ["ed25519.pem", "slh-dsa-sha2-128s.pem"])
         # Added after the keys listed before, never over them.
         added = listed.read_text().removeprefix(before).splitlines()
         self.assertEqual([line.split()[0] for line in added], ["ed25519", "slh-dsa-sha2-128s"])
         self.assertIn("never made over another", self.cli("keys", ok=False, tag=None, **env))
         self.assertEqual(len(listed.read_text().splitlines()), len(before.splitlines()) + 2)
+
+    def test_keys_made_before_are_encrypted_again_by_the_same_passphrase(self):
+        # Keys as `genpkey` encrypts them (PBKDF2, 2,048 iterations).
+        folder = Path(self.temp.name) / "older"
+        shutil.copytree(self.keys, folder)
+        before = {name: (folder / f"{name}.pem").read_bytes() for name in ("ed25519", "slh-dsa-sha2-128s")}
+        self.assertEqual(scrypt_of(folder / "ed25519.pem"), [])
+        env = {"SKWIR_RELEASE_KEYS": str(folder)}
+        self.assertIn("did not open", self.cli("keys", ok=False, tag=None, args=("--encrypt-again",),
+                                               SKWIR_RELEASE_KEYS_PASSPHRASE="not theirs at all", **env))
+        self.assertEqual({name: (folder / f"{name}.pem").read_bytes() for name in before}, before)
+        self.assertIn("proven", self.cli("keys", tag=None, args=("--encrypt-again",), **env))
+        for name in before:
+            key = folder / f"{name}.pem"
+            self.assertEqual(scrypt_of(key), ["4000", "08", "10"])
+            self.assertEqual(key.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), ["ed25519.pem", "slh-dsa-sha2-128s.pem"])
+        self.assertIn("goes with keys", self.cli("verify", ok=False, args=("--encrypt-again",)))
 
     def test_dirty_source_and_wrong_tag_stop_before_checks(self):
         (self.root / "untracked").write_text("synthetic")
