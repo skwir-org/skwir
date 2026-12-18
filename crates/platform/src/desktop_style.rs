@@ -296,12 +296,21 @@ pub struct Scheme {
     /// 2026-11-08; ADR-123). The chrome stays `surface`.
     #[serde(default)]
     pub sidebar: Option<Rgb>,
-    /// Whether the user named its accent themselves, in a sheet of their
-    /// own over the theme (GTK 3's `gtk.css`, `gtk_theme::UserSheet`): kept
-    /// over the accent the system names, as GTK's applications keep it
-    /// (ADR-071, point 4, amended 2026-12-10).
+    /// Whether its accent is kept over the accent the system names: one
+    /// the user named themselves, in a sheet of their own over the theme
+    /// (GTK 3's `gtk.css`, `gtk_theme::UserSheet`), as GTK's applications
+    /// keep it (ADR-071, point 4, amended 2026-12-10), or one the desktop
+    /// wrote for its applications (`desktop_colors`, amended 2026-12-18).
+    #[serde(default, alias = "accent_is_users")]
+    pub accent_kept: bool,
+    /// The ink drawn on its accent, where the scheme names it apart from
+    /// a selection (`desktop_colors`' `accent_text`).
     #[serde(default)]
-    pub accent_is_users: bool,
+    pub accent_ink: Option<Rgb>,
+    /// The sixteen colors a terminal's programs name, where the scheme
+    /// names them (`desktop_colors`' `terminal`).
+    #[serde(default)]
+    pub terminal: Option<[Rgb; 16]>,
 }
 
 impl Scheme {
@@ -411,7 +420,9 @@ fn system_scheme(colors: &SystemColors) -> Scheme {
         warning: Some(on(colors.orange)),
         success: Some(on(colors.green)),
         sidebar: None,
-        accent_is_users: false,
+        accent_kept: false,
+        accent_ink: None,
+        terminal: None,
     }
 }
 
@@ -446,7 +457,9 @@ fn contrast_scheme(
         warning: None,
         success: None,
         sidebar: None,
-        accent_is_users: false,
+        accent_kept: false,
+        accent_ink: None,
+        terminal: None,
     }
 }
 
@@ -783,6 +796,12 @@ mod imp {
         fn window_dpi(&self) -> Option<f64> {
             None
         }
+        /// The colors the desktop wrote for its applications
+        /// (`desktop_colors`): read first under Automatic, whatever the
+        /// desktop the session names (Mandara runs over Plasma's window manager too).
+        fn desktop_colors(&self) -> Painted {
+            Painted::default()
+        }
         /// The colors its own settings name: Plasma's scheme, LXQt's
         /// palette, the GTK3 theme GNOME's, MATE's, Cinnamon's or Xfce's
         /// settings name, read by `theme`, or Omarchy's theme.
@@ -885,6 +904,15 @@ mod imp {
             qt_fonts()
         }
 
+        fn desktop_colors(&self) -> Painted {
+            crate::desktop_colors::read()
+                .map(|written| Painted {
+                    from: Some(written.read()),
+                    schemes: written.schemes,
+                })
+                .unwrap_or_default()
+        }
+
         fn own_colors(&self, theme: &dyn Fn(&str) -> Schemes) -> Painted {
             own_colors(theme)
         }
@@ -971,6 +999,10 @@ mod imp {
             if let Some(sheet) = crate::gtk_theme::UserSheet::this_user() {
                 files.extend(sheet.files());
             }
+            // The colors the desktop writes for its applications, put in
+            // place whole in the session's runtime folder: the folder's
+            // other names (sockets) wake the watcher, never a reading.
+            files.extend(crate::desktop_colors::path());
             // Omarchy's theme, which it puts in place whole.
             if crate::omarchy::is_session()
                 && let Some(home) = &home
@@ -1168,8 +1200,13 @@ mod imp {
         } else {
             own.qt_colors()
         };
-        // The desktop's own, then GTK's, then Qt's, as the fonts.
-        let colors = own_colors.or(gtk_colors.clone()).or(qt_colors.clone());
+        // What the desktop wrote for its applications, then its own
+        // settings', then GTK's, then Qt's, as the fonts.
+        let colors = own
+            .desktop_colors()
+            .or(own_colors)
+            .or(gtk_colors.clone())
+            .or(qt_colors.clone());
         (colors, gtk_colors, qt_colors)
     }
 
@@ -2756,7 +2793,9 @@ mod tests {
                     warning: None,
                     success: None,
                     sidebar: None,
-                    accent_is_users: false,
+                    accent_kept: false,
+                    accent_ink: None,
+                    terminal: None,
                 });
                 schemes
             }
@@ -3655,6 +3694,107 @@ general=@Variant(\0\0\0@\0\0\0\x12\0N\0o\0t\0o\0 \0S\0\x61\0n\0s@$\0\0\0\0\0\0\x
             std::fs::rename(&next_theme, &current).unwrap();
             let changed = next();
             assert!(changed.schemes.dark.is_some() && changed.schemes.light.is_none());
+            stop.cancel();
+            following.join().unwrap();
+        }
+
+        /// A desktop of the test's own whose settings name a light scheme,
+        /// the colors file written for its applications in a folder of the
+        /// test's own.
+        struct WritesColors(PathBuf);
+
+        impl imp::Own for WritesColors {
+            fn fonts(&self) -> imp::Named {
+                imp::Named::default()
+            }
+
+            fn desktop_colors(&self) -> imp::Painted {
+                crate::desktop_colors::read_at(&self.0)
+                    .map(|written| {
+                        let from = written.read();
+                        imp::Painted::one(written.schemes.dark, from)
+                    })
+                    .unwrap_or_default()
+            }
+
+            fn own_colors(&self, _: &dyn Fn(&str) -> Schemes) -> imp::Painted {
+                imp::Painted::one(
+                    Some(super::super::Scheme {
+                        bg: [1.; 3],
+                        surface: [0.95; 3],
+                        text: [0.1; 3],
+                        text_muted: None,
+                        zebra: None,
+                        border: None,
+                        accent: None,
+                        selection: None,
+                        error: None,
+                        warning: None,
+                        success: None,
+                        sidebar: None,
+                        accent_kept: false,
+                        accent_ink: None,
+                        terminal: None,
+                    }),
+                    Read::desktop("Plasma"),
+                )
+            }
+
+            fn followed(&self) -> Vec<PathBuf> {
+                vec![self.0.clone()]
+            }
+        }
+
+        #[test]
+        fn the_colors_a_desktop_writes_come_first_and_are_followed() {
+            let runtime = tempfile::tempdir().unwrap();
+            let file = runtime.path().join("desktop-colors.toml");
+            // As the desktop writes it: beside it, then put in its place.
+            let write = |background: &str| {
+                let staged = runtime.path().join(".desktop-colors.toml.new");
+                std::fs::write(
+                    &staged,
+                    format!(
+                        "version = 1\nname = \"Mandara\"\n[dark]\n\
+                         background = \"{background}\"\ntext = \"#e8e1ea\"\n\
+                         accent = \"#d4bbff\"\n"
+                    ),
+                )
+                .unwrap();
+                std::fs::rename(&staged, &file).unwrap();
+            };
+            let (sent, got) = mpsc::channel();
+            let stop = CancelToken::new();
+            let following = {
+                let stop = stop.clone();
+                let desktop = Arc::new(WritesColors(file.clone()));
+                std::thread::spawn(move || {
+                    imp::follow_on(
+                        handed(Vec::new()),
+                        desktop,
+                        move |style| sent.send(style).unwrap(),
+                        &stop,
+                    );
+                })
+            };
+            let next = || got.recv_timeout(Duration::from_secs(10)).unwrap();
+            // Nothing written: the desktop's own settings.
+            let first = next();
+            assert_eq!(first.colors_from, Some(Read::desktop("Plasma")));
+            // Written: its colors over every other source.
+            write("#16131a");
+            let written = next();
+            assert_eq!(written.colors_from, Some(Read::Desktop("Mandara".into())));
+            let dark = written.schemes.dark.expect("its look");
+            assert!(written.schemes.light.is_none(), "the file's alone");
+            assert!(dark.accent_kept);
+            // Written again: followed.
+            write("#201a26");
+            let again = next();
+            assert_ne!(again.schemes.dark.unwrap().bg, dark.bg);
+            // Removed as the desktop quits: its own settings again.
+            std::fs::remove_file(&file).unwrap();
+            assert_eq!(next().colors_from, Some(Read::desktop("Plasma")));
             stop.cancel();
             following.join().unwrap();
         }

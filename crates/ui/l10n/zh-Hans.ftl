@@ -7379,7 +7379,7 @@ settings_colors_from = 颜色来源
 settings_colors_from_description = Skwir 的颜色来源：您的桌面，或 Skwir 的某个调色板。
 
 # draft
-settings_colors_from_description_more = “自动”读取您桌面自身的颜色（Plasma 的配色方案、LXQt 的调色板、Omarchy 的主题，或 GNOME、MATE、Cinnamon、Xfce 指定的 GTK 主题），否则读取 GTK 的颜色（其主题，以及覆盖在其上的您自己的 GTK 样式表，Noctalia、Caelestia 或 Dux Shell 等桌面外壳会在其中写入颜色），否则读取 qt6ct、qt5ct、qtengine 或 hyprqt6engine 的配色方案；“GTK”或“Qt”仅读取该工具包的颜色。调色板保留自己的强调色，并带有代码和终端的颜色，各有浅色和深色两种外观。当您的桌面要求更高对比度时，无论选择哪项都会遵循。
+settings_colors_from_description_more = “自动”先读取您的桌面为其应用程序写入的颜色（Mandara 的），否则读取您桌面自身的颜色（Plasma 的配色方案、LXQt 的调色板、Omarchy 的主题，或 GNOME、MATE、Cinnamon、Xfce 指定的 GTK 主题），否则读取 GTK 的颜色（其主题，以及覆盖在其上的您自己的 GTK 样式表，Noctalia、Caelestia 或 Dux Shell 等桌面外壳会在其中写入颜色），否则读取 qt6ct、qt5ct、qtengine 或 hyprqt6engine 的配色方案；“GTK”或“Qt”仅读取该工具包的颜色。调色板保留自己的强调色，并带有代码和终端的颜色，各有浅色和深色两种外观。当您的桌面要求更高对比度时，无论选择哪项都会遵循。
 
 # draft
 settings_colors_from_macos = Skwir 的颜色来源：macOS 的颜色，或 Skwir 的某个调色板。

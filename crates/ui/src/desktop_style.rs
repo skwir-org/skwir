@@ -167,9 +167,10 @@ pub fn revision() -> u64 {
 /// whenever it asks for it, which is a need, not a style. An accent the
 /// system names (the portal's) replaces a scheme's, whose selection is
 /// then derived from it, unless it is the scheme's own said again
-/// (Plasma's portal), or one the user named in a sheet of their own over
-/// the theme (`Scheme::accent_is_users`, GTK 3's `gtk.css`), as GTK's
-/// applications keep it; a look without a scheme wears the system's
+/// (Plasma's portal), or one kept (`Scheme::accent_kept`): the user's,
+/// named in a sheet of their own over the theme (GTK 3's `gtk.css`), as
+/// GTK's applications keep it, or the one a desktop wrote for its
+/// applications (its colors file); a look without a scheme wears the system's
 /// accent, else the scheme's (ADR-071, point 4). A palette keeps its own
 /// accent.
 pub fn colors(settings: &Settings) -> Desktop {
@@ -217,8 +218,9 @@ pub fn colors_of(source: ColorSource, said: Option<&DesktopStyle>) -> Desktop {
         let scheme = scheme?;
         let mut base = base(scheme);
         let its_own = scheme.accent.map(eight_bit);
-        // An accent the user named in a sheet of their own is kept.
-        let system = said.accent.filter(|_| !scheme.accent_is_users);
+        // An accent the user named in a sheet of their own, or the desktop
+        // wrote for its applications, is kept.
+        let system = said.accent.filter(|_| !scheme.accent_kept);
         if let Some(accent) = system.filter(|a| Some(eight_bit(*a)) != its_own) {
             base.accent = hsla(accent);
             base.accent_ink = None;
@@ -230,11 +232,11 @@ pub fn colors_of(source: ColorSource, said: Option<&DesktopStyle>) -> Desktop {
         light: scheme(chosen.light.as_ref()),
         dark: scheme(chosen.dark.as_ref()),
     };
-    let schemes_accent = |users_only: bool| {
+    let schemes_accent = |kept_only: bool| {
         [&chosen.light, &chosen.dark]
             .into_iter()
             .flatten()
-            .filter(|scheme| scheme.accent_is_users || !users_only)
+            .filter(|scheme| scheme.accent_kept || !kept_only)
             .find_map(|scheme| scheme.accent)
     };
     let accent = schemes_accent(true)
@@ -325,16 +327,19 @@ fn eight_bit(color: [f32; 3]) -> [f32; 3] {
 }
 
 /// A desktop's scheme as the base of a look; skwir's own outcomes where it
-/// names none. Where its selection is its accent (GTK's accent is its
+/// names none. The ink on its accent is what it names apart (a desktop's
+/// colors file's `accent_text`), else, where its selection is its accent (GTK's accent is its
 /// `theme_selected_bg_color`, Plasma's its selection's ground unless it
 /// names one, the same color at eight bits a channel), the desktop has said
 /// which ink goes on its accent: its selection's text (`Base::accent_ink`).
 fn base(scheme: &Scheme) -> Base {
     let own = Base::own(scheme.is_dark());
-    let accent_ink = scheme
-        .selection
-        .filter(|(ground, _)| Some(eight_bit(*ground)) == scheme.accent.map(eight_bit))
-        .map(|(_, ink)| hsla(ink));
+    let accent_ink = scheme.accent_ink.map(hsla).or_else(|| {
+        scheme
+            .selection
+            .filter(|(ground, _)| Some(eight_bit(*ground)) == scheme.accent.map(eight_bit))
+            .map(|(_, ink)| hsla(ink))
+    });
     Base {
         dark: scheme.is_dark(),
         bg: hsla(scheme.bg),
@@ -349,7 +354,7 @@ fn base(scheme: &Scheme) -> Base {
         error: scheme.error.map_or(own.error, hsla),
         warning: scheme.warning.map_or(own.warning, hsla),
         success: scheme.success.map_or(own.success, hsla),
-        terminal: None,
+        terminal: scheme.terminal.map(|colors| colors.map(hsla)),
         sidebar: scheme.sidebar.map(hsla),
     }
 }
@@ -648,7 +653,9 @@ mod tests {
             warning: Some(channels(0xf67400)),
             success: Some(channels(0x27ae60)),
             sidebar: None,
-            accent_is_users: false,
+            accent_kept: false,
+            accent_ink: None,
+            terminal: None,
         }
     }
 
@@ -923,7 +930,7 @@ mod tests {
         use skwir_platform::desktop_style::{Colors, Schemes};
         let sheet = Scheme {
             accent: Some(channels(0x739fc9)),
-            accent_is_users: true,
+            accent_kept: true,
             ..breeze()
         };
         let system = [0.9, 0.3, 0.1];
@@ -950,6 +957,38 @@ mod tests {
         // Qt names none here: Skwir's colors wear the system's accent.
         let qt = colors_of(ColorSource::Qt, Some(&style));
         assert_eq!(qt.accent, Some(hsla(system)));
+    }
+
+    /// The colors a desktop writes for its applications (ADR-071, amended
+    /// 2026-12-18) keep their accent over the system's, and the ink and
+    /// terminal colors they name reach the look.
+    #[test]
+    fn a_desktop_s_colors_file_keeps_its_accent_ink_and_terminal() {
+        let mut terminal = [channels(0x101010); 16];
+        terminal[1] = channels(0xff8a80);
+        let written = Scheme {
+            accent: Some(channels(0xd4bbff)),
+            accent_kept: true,
+            accent_ink: Some(channels(0x3b2463)),
+            terminal: Some(terminal),
+            selection: None,
+            ..breeze()
+        };
+        let style = DesktopStyle {
+            accent: Some([0.9, 0.3, 0.1]),
+            colors_from: Some(Read::desktop("Mandara")),
+            ..with_scheme(Some(written), None)
+        };
+        let desktop = colors_of(ColorSource::Automatic, Some(&style));
+        assert_eq!(desktop.accent, Some(hsla(channels(0xd4bbff))));
+        let base = desktop.schemes.light.unwrap();
+        assert_eq!(base.accent, hsla(channels(0xd4bbff)));
+        assert_eq!(base.accent_ink, Some(hsla(channels(0x3b2463))));
+        assert_eq!(
+            base.terminal.map(|colors| colors[1]),
+            Some(hsla(channels(0xff8a80)))
+        );
+        assert_eq!(base.selection, None, "derived from the accent");
     }
 
     /// Where a scheme's selection is its accent (Breeze's), the ink it

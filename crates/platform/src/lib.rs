@@ -46,6 +46,8 @@ pub mod channel;
 pub mod chooser;
 pub mod desktop;
 #[cfg(target_os = "linux")]
+mod desktop_colors;
+#[cfg(target_os = "linux")]
 mod desktop_settings;
 pub mod desktop_style;
 // What Windows says of removing a drive a folder watch is on (ADR-149,

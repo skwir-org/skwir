@@ -332,7 +332,9 @@ impl Sheet {
             warning: on_bg(&["warning_color"]),
             success: on_bg(&["success_color"]),
             sidebar: on_bg(&["sidebar_bg_color"]),
-            accent_is_users: accent.is_some_and(|(_, users)| users),
+            accent_kept: accent.is_some_and(|(_, users)| users),
+            accent_ink: None,
+            terminal: None,
         })
     }
 }
@@ -1014,7 +1016,7 @@ mod tests {
         assert!(near(light.bg, 0xfaf9f9) && near(light.surface, 0xeeeeed));
         assert!(near(light.text, 0x1a1c1c));
         assert!(near(light.accent.unwrap(), 0x416165));
-        assert!(light.accent_is_users, "the accent is the user's");
+        assert!(light.accent_kept, "the accent is the user's");
         let (ground, text) = light.selection.unwrap();
         assert!(near(ground, 0x416165) && near(text, 0xffffff));
         // Over the dark sheet too it is one look: the light one's, alone.
@@ -1032,17 +1034,12 @@ mod tests {
         let both = schemes("Adw", &folders, Some(&accent));
         for scheme in [both.light.unwrap(), both.dark.unwrap()] {
             assert!(near(scheme.accent.unwrap(), 0xe01b24));
-            assert!(scheme.accent_is_users);
+            assert!(scheme.accent_kept);
         }
         // The theme's own accent is not the user's, nor is it where their
         // sheet names a selection only: the accent is read by
         // libadwaita's name first, which the theme defines.
-        assert!(
-            !schemes("Adw", &folders, None)
-                .light
-                .unwrap()
-                .accent_is_users
-        );
+        assert!(!schemes("Adw", &folders, None).light.unwrap().accent_kept);
         let selection = user(
             &dir.path().join("selection"),
             &[(
@@ -1051,7 +1048,7 @@ mod tests {
             )],
         );
         let worn = schemes("Adw", &folders, Some(&selection)).light.unwrap();
-        assert!(near(worn.accent.unwrap(), 0x3584e4) && !worn.accent_is_users);
+        assert!(near(worn.accent.unwrap(), 0x3584e4) && !worn.accent_kept);
         // One Skwir cannot read is not theirs, and the theme's selection,
         // which names it, reads none: the system's accent is worn.
         let unread = user(
@@ -1062,7 +1059,7 @@ mod tests {
             )],
         );
         let worn = schemes("Adw", &folders, Some(&unread)).light.unwrap();
-        assert!(worn.accent.is_none() && !worn.accent_is_users);
+        assert!(worn.accent.is_none() && !worn.accent_kept);
         // GTK 4's sheet alone is read, its accent not the user's own:
         // libadwaita's applications wear the system's over it.
         let four = user(
@@ -1070,7 +1067,7 @@ mod tests {
             &[("gtk-4.0/gtk.css", "@define-color accent_bg_color #e01b24;")],
         );
         let worn = schemes("Adw", &folders, Some(&four)).light.unwrap();
-        assert!(near(worn.accent.unwrap(), 0xe01b24) && !worn.accent_is_users);
+        assert!(near(worn.accent.unwrap(), 0xe01b24) && !worn.accent_kept);
     }
 
     /// The accent is the user's where a definition of theirs gives it, by
@@ -1090,12 +1087,7 @@ mod tests {
                 "@define-color theme_selected_bg_color #3584e4;",
             );
         theme(&folders[0], "Ref", &[("gtk-3.0/gtk.css", &referring)]);
-        assert!(
-            !schemes("Ref", &folders, None)
-                .light
-                .unwrap()
-                .accent_is_users
-        );
+        assert!(!schemes("Ref", &folders, None).light.unwrap().accent_kept);
         let selection = user(
             &dir.path().join("home"),
             &[(
@@ -1104,7 +1096,7 @@ mod tests {
             )],
         );
         let worn = schemes("Ref", &folders, Some(&selection)).light.unwrap();
-        assert!(near(worn.accent.unwrap(), 0xbf616a) && worn.accent_is_users);
+        assert!(near(worn.accent.unwrap(), 0xbf616a) && worn.accent_kept);
         // Theirs naming the theme's alone gives the theme's: not theirs.
         for (folder, sheet) in [
             ("itself", "@define-color accent_bg_color @accent_bg_color;"),
@@ -1116,7 +1108,7 @@ mod tests {
             let sheet = user(&dir.path().join(folder), &[("gtk-3.0/gtk.css", sheet)]);
             let worn = schemes("Ref", &folders, Some(&sheet)).light.unwrap();
             assert!(near(worn.accent.unwrap(), 0x3584e4), "{folder}");
-            assert!(!worn.accent_is_users, "{folder}");
+            assert!(!worn.accent_kept, "{folder}");
         }
         // The theme's accent mixing a color of theirs is the theme's;
         // theirs mixing the theme's is theirs.
@@ -1133,7 +1125,7 @@ mod tests {
             !schemes("Mix", &folders, Some(&window))
                 .light
                 .unwrap()
-                .accent_is_users
+                .accent_kept
         );
         let shaded = user(
             &dir.path().join("shaded"),
@@ -1146,7 +1138,7 @@ mod tests {
             schemes("Ref", &folders, Some(&shaded))
                 .light
                 .unwrap()
-                .accent_is_users
+                .accent_kept
         );
     }
 

@@ -7670,7 +7670,7 @@ settings_colors_from = Cores de
 settings_colors_from_description = De onde o Skwir tira suas cores: do seu ambiente, ou de uma das paletas do Skwir.
 
 # draft
-settings_colors_from_description_more = Automático lê as do seu ambiente (o esquema de cores do Plasma, a paleta do LXQt, o tema do Omarchy, o tema GTK que GNOME, MATE, Cinnamon ou Xfce informam), senão as cores do GTK (seu tema, com sua própria folha de estilo GTK por cima, onde um shell de ambiente como Noctalia, Caelestia ou Dux Shell escreve suas cores), senão o esquema de cores do qt6ct, qt5ct, qtengine ou hyprqt6engine; GTK ou Qt lê só as desse kit. Uma paleta mantém seu próprio destaque e traz suas cores de código e de terminal, cada uma em uma aparência clara e uma escura. Mais contraste, quando seu ambiente pede, é seguido seja o que for escolhido.
+settings_colors_from_description_more = Automático lê as cores que seu ambiente escreve para seus aplicativos (as do Mandara), senão as do seu ambiente (o esquema de cores do Plasma, a paleta do LXQt, o tema do Omarchy, o tema GTK que GNOME, MATE, Cinnamon ou Xfce informam), senão as cores do GTK (seu tema, com sua própria folha de estilo GTK por cima, onde um shell de ambiente como Noctalia, Caelestia ou Dux Shell escreve suas cores), senão o esquema de cores do qt6ct, qt5ct, qtengine ou hyprqt6engine; GTK ou Qt lê só as desse kit. Uma paleta mantém seu próprio destaque e traz suas cores de código e de terminal, cada uma em uma aparência clara e uma escura. Mais contraste, quando seu ambiente pede, é seguido seja o que for escolhido.
 
 # draft
 settings_colors_from_macos = De onde o Skwir tira suas cores: do macOS, ou de uma das paletas do Skwir.

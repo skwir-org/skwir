@@ -70,7 +70,9 @@ pub(crate) fn scheme_of(kdeglobals: &[String], data: &[PathBuf]) -> Option<Schem
         warning: on_bg("Colors:View", "ForegroundNeutral"),
         success: on_bg("Colors:View", "ForegroundPositive"),
         sidebar: None,
-        accent_is_users: false,
+        accent_kept: false,
+        accent_ink: None,
+        terminal: None,
     })
 }
 
