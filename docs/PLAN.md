@@ -1797,19 +1797,21 @@ closes an item removes its line; work that leaves one adds it here.
 `vendor/gpui*`, Apache-2.0, read against ours):
 
 - **Taken:** its smaller memory blocks (0110) and path textures as
-  large as the paths (0111). Metal (`gpui_apple`) and Direct3D 11
-  (`gpui_windows`) still make their path textures at the window's size.
-- **Worth taking, not yet:** on Wayland, a clipboard or drag send that
-  writes into a pipe left blocking (a reader that stops reading holds
-  the window), a drop finished though the compositor chose no action
-  (`invalid_finish` ends the connection), `read_bytes` unwrapping a
-  flush; a protocol error the event loop never ends on (calloop-wayland-
-  source 0.4.1: the window gone, the process at 100 % CPU), and windows
-  dropped after it panicking (`drop_window`); the GPU's recovery
-  sleeping 350 ms on the window's thread at each frame while the device
-  is lost; render pipelines shared between windows (about 1.3 MiB of
-  heap each and a faster first frame); `.hover()` without `.id()`
-  redrawn as the pointer enters and leaves.
+  large as the paths (0111); then (0112 to 0117) its Wayland sends
+  written as the reader reads, drops finished only once an action was
+  chosen, windows closed after their connection, calloop-wayland-source
+  0.4.2 (a protocol error ends the loop), the GPU's recovery paced
+  without sleeping, pipelines shared between windows and hovers without
+  an id. Metal (`gpui_apple`) and Direct3D 11 (`gpui_windows`) still
+  make their path textures at the window's size.
+- **Not seen for real:** a lost GPU device (the recovery's pacing is
+  unit-tested), a protocol error, a source offering only `move`. Shared
+  pipelines saved no memory on Intel (16 ms a window, release); AMD
+  not measured.
+- **Worth a look later:** its failed draws backed off (a surface that
+  never presents retries at 60 Hz; its Wayland patch 7) and whole-pixel
+  surface sizes under an integer scale (`invalid_size` on wlroots
+  without fractional scaling; its patch 3).
 - **Left out:** its smaller first atlas (256 px): Skwir's icons fill it
   at once and it would grow through 512 to 1024, more textures and
   batches than one.

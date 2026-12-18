@@ -32627,3 +32627,37 @@ every vendored crate look changed. It now writes what changed with the
 time of the export and leaves the rest's times as they were: exported
 unchanged, no file's time moved; a file changed in the series under a
 time of January came out with the export's.
+
+## 2026-12-18: Mandara's other gpui patches (gpui 0112 to 0117; issue #47)
+
+Six more of Mandara's gpui patches (Apache-2.0), ported against ours,
+with calloop-wayland-source 0.4.1 to 0.4.2 (only that package moved in
+the lock; its notices line follows).
+
+- **Sends that never hold the loop (0112).** Live, on a headless sway
+  (Intel, Vulkan), 5000 files with 200-character names copied (1.23 MB
+  of URIs) and pasted with `wl-paste | sleep 20`: the build before kept
+  its main thread in `anon_pipe_write` for the reader's 20 s (sampled at
+  2, 4 and 6 s), the window frozen; with 0112 it stayed in
+  `do_epoll_wait`. The list arrived whole, 1,230,000 bytes and 5000
+  URIs, read at once and read 5 s late. 3000 shorter names (342 KB) did
+  not show it: the reader's `cat` and two pipes held them all.
+- **Windows closed after their connection, drops finished only when
+  allowed (0113, 0114).** Unit-tested (which actions let a drop
+  finish); a protocol error and a source offering only `move` were not
+  caused for real.
+- **Recovery without sleeping (0115).** The pacing is unit-tested (350
+  ms, then doubled to 10 s); a lost device was not caused.
+- **Shared pipelines (0116).** Release build of the check's copy, Intel
+  Iris Xe: a renderer's pipelines built again in 15.8 to 16.5 ms with
+  Mesa's cache warm (207 ms for the first), 0.03 ms shared; debug: 150
+  ms against 0.1 ms, lavapipe alike. A second window cost 8.3 MB of PSS
+  and the same GPU memory before and after (two runs each).
+- **Hover without an id (0117).** Mandara's test, which fails without
+  it. No element of Skwir's is concerned today: a scan of the 86 hover
+  styles found every one on an element with an id.
+
+Checked: `just gpui-check gpui gpui_wgpu gpui_linux` (208, 69, 40 and 20
+tests, each new one included), `cargo metadata --locked`, rustfmt; a
+debug build of the binary, run as above. Not run: the workspace's tests
+and `frames-check` (the disk had 28 GB).
