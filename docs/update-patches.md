@@ -132,7 +132,10 @@ member is `set.json`:
 ## Updating a copy
 
 1. Read the release's `update.json` from its listing, check it against
-   the release's `SHA256SUMS` (or GitHub's digest), and take the patch
+   the release's `SHA256SUMS`, whose two signatures (from 0.10.0,
+   ADR-170: `SHA256SUMS.sig`, Ed25519, and
+   `SHA256SUMS.slh-dsa-sha2-128s.sig`, SLH-DSA; each in hex, by a key of
+   `tools/release/release-keys.txt`) say it is skwir's, and take the patch
    whose `from` is the installed version. None, or a `from_sha256` that
    is not the installed `usr/bin/skwir`'s: download the tarball instead.
 2. Download the set; check its `sha256` and `size`.

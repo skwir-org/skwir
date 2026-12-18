@@ -32805,3 +32805,29 @@ set as `docs/RELEASING.md` says (the workspace, the PKGBUILDs and their
 numeric, so 0.10.0 follows 0.9.3. The move of what 0.9.3 kept elsewhere
 (`folders::move_earlier`), said to go at the next major release, goes
 from 0.11.0 (the user's word).
+
+## 2026-12-18: releases signed, Ed25519 and SLH-DSA (ADR-170)
+
+The user chose to sign releases from 0.10.0, post-quantum from the
+start. `SHA256SUMS` is signed with Ed25519 (`SHA256SUMS.sig`, hex:
+Mandara's format, read from its v0.56.0 source, `signing.rs`) and with
+SLH-DSA-SHA2-128s (`SHA256SUMS.slh-dsa-sha2-128s.sig`), by OpenSSL 3.5.9
+(the dev shell's): `just release-keys` makes the keys, encrypted, outside
+the source; `release-build` proves them before its checks and signs at
+its end; `verify` and `upload` check both against
+`tools/release/release-keys.txt`; the manifest's schema is 4.
+
+Measured on a 27 KB sums file: Ed25519 64 B in 6 ms, ML-DSA-65 3,309 B in
+9 ms, SLH-DSA-SHA2-128s 7,856 B in 225 ms, each public key 32 B but
+ML-DSA's (1,952 B). Interop, a scratch probe outside the tree: `ring`
+0.17.14 (Mandara's verifier) and RustCrypto's `slh-dsa` 0.0.3 verify
+OpenSSL's signatures and refuse the file changed by a bit. The hand check
+of `docs/RELEASING.md` (OpenSSL and coreutils' `basenc`) verified both on
+a sums file signed so.
+
+Checked: the release tools' tests (a release's two signatures in hex, none
+listed in what it signs; another key's, a cut, a non-hex or a missing
+signature refusing upload; a key changed verifying while both are listed;
+keys missing, refused or unpublished stopping the build before its
+checks; keys made once, the user's alone, encrypted, added after those
+listed).

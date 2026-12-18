@@ -1793,8 +1793,9 @@ closes an item removes its line; work that leaves one adds it here.
 
 - **Not seen in a real Mandara session** (ADR-071, amended
   2026-12-18; `docs/desktop-colors.md`): the reader is built and
-  checked on Xvfb, Mandara's side (theHamdiz/mandara#397) is not merged
-  yet. Once it is, check Skwir under Mandara (issue #47).
+  checked on Xvfb, and against the file Mandara 0.56.0 writes (its
+  source read on GitHub, a fixture of its layout). Check Skwir under
+  Mandara (issue #47).
 
 **Patches for copies others update** (2026-12-18, ADR-169,
 `docs/update-patches.md`):
@@ -1810,6 +1811,25 @@ closes an item removes its line; work that leaves one adds it here.
   profile's update is not seen (its program's path never changes); a
   return to an earlier version is said "updated" too; macOS (read from the
   app's `Info.plist`) and Windows are compiled only.
+
+**Signed releases** (2026-12-18, ADR-170):
+
+- **The release keys are not made yet:** the publisher runs `just
+  release-keys` once before 0.10.0's build, commits
+  `tools/release/release-keys.txt`, and keeps the folder and its
+  passphrase apart; until then `release-build` stops before its checks.
+  Signing and checking were run with keys of the tests' own, and the
+  hand check of `docs/RELEASING.md` on a sums file signed so.
+- **The earlier releases' signatures:** `update-patches` checks what it
+  downloads against `SHA256SUMS` and GitHub's digest; from 0.11.0, whose
+  earlier releases are signed, it checks their signatures too.
+- **Mandara** verifies Ed25519 today (`ring`); its SLH-DSA check waits
+  for its side (RustCrypto's `slh-dsa` verified ours).
+- **aarch64 Linux,** considered for 0.11.0 (the user's word, 2026-12-18,
+  asked by Mandara): the release is built on x86-64, its tarball and
+  AppImage carry native helpers built for it, its packages are tried in
+  x86-64 roots, and skwird would need its own; GitHub's arm64 runners
+  would try it. An ADR first.
 - **Mandara's updater reads no set yet:** its `update.json` schema 1
   names one file a release; a set (`kind: "tree"`) needs its updater to
   apply the entries to the folder (issue #47).

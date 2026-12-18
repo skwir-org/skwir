@@ -254,7 +254,42 @@ POSTED = ("Synthetic release: [help](https://github.com/example/skwir/blob/v1.2.
           "\n[ref]: https://github.com/example/skwir/blob/v1.2.3/docs/HELP.md\n")
 
 
+# The release keys' passphrase in these tests (ADR-170).
+PASSPHRASE = "synthetic passphrase"
+# The signatures a release carries, as release.py names them.
+SIGNED = ["SHA256SUMS.sig", "SHA256SUMS.slh-dsa-sha2-128s.sig"]
+
+
+def release_keys(folder, names=("ed25519", "slh-dsa-sha2-128s"), algorithms=("ED25519", "SLH-DSA-SHA2-128s")):
+    """Release keys made by openssl in `folder`, encrypted by PASSPHRASE,
+    and their public halves as `release-keys.txt` lists them."""
+    folder.mkdir(parents=True, exist_ok=True)
+    lines = []
+    for name, algorithm in zip(names, algorithms):
+        key = folder / f"{name}.pem"
+        subprocess.run(["openssl", "genpkey", "-algorithm", algorithm, "-aes-256-cbc", "-pass", "stdin",
+                        "-out", str(key)], input=(PASSPHRASE + "\n").encode(), check=True, capture_output=True)
+        der = subprocess.run(["openssl", "pkey", "-in", str(key), "-passin", "stdin", "-pubout", "-outform", "DER"],
+                             input=(PASSPHRASE + "\n").encode(), check=True, capture_output=True).stdout
+        lines.append(f"{name} {der[-32:].hex()}\n")
+    return "# Synthetic release keys\n" + "".join(lines)
+
+
 class ReleaseTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # The release keys, made once (SLH-DSA's in a fraction of a
+        # second), and another pair that is no release's.
+        cls.keys_temp = tempfile.TemporaryDirectory(prefix="skwir-release-keys-")
+        cls.keys = Path(cls.keys_temp.name) / "keys"
+        cls.published_keys = release_keys(cls.keys)
+        cls.other_keys = Path(cls.keys_temp.name) / "other"
+        cls.other_published = release_keys(cls.other_keys)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.keys_temp.cleanup()
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="skwir-release-test-")
         self.addCleanup(self.temp.cleanup)
@@ -300,13 +335,14 @@ name = "skwir-media"
             "tools/package/linux/org.skwir.skwir.metainfo.xml": '<component><releases><release version="1.2.3" date="2026-10-11"/></releases></component>',
             # A package renamed in this release, made again empty (ADR-041).
             "tools/package/packages": "skwir skwir -\nmerged skwir-old skwir 1.2.3 deb rpm arch\n",
+            "tools/release/release-keys.txt": self.published_keys,
         }
         for name, content in files.items():
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content)
         script = self.root / "tools/release/release.py"
-        script.parent.mkdir(parents=True)
+        script.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(SCRIPT, script)
         shutil.copyfile(AUR_SCRIPT, script.with_name("aur.py"))
         shutil.copyfile(REPOSITORY_SCRIPT, self.root / "tools/package/repository.py")
@@ -329,7 +365,8 @@ name = "skwir-media"
         outer = {k: v for k, v in os.environ.items() if k != "SKWIR_RELEASE_SKIP"}
         self.env = {**outer, "PATH": f"{self.bin}:{os.environ['PATH']}",
                     "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
-                    "XDG_DATA_HOME": str(data)}
+                    "XDG_DATA_HOME": str(data),
+                    "SKWIR_RELEASE_KEYS": str(self.keys), "SKWIR_RELEASE_KEYS_PASSPHRASE": PASSPHRASE}
         self.git("init", "-q")
         self.git("config", "user.name", "Release Test")
         self.git("config", "user.email", "test@example.invalid")
@@ -674,7 +711,7 @@ sys.exit(subprocess.call([service, os.path.join(os.environ['AUR_TEST_REMOTES'], 
         nor the zstd tarball, update.json and its sets (ADR-169)."""
         for made in list(self.bundle.iterdir()):
             if made.name in ("skwir-1.2.3-linux-x86_64.tar.zst", "skwir-1.2.3-linux-x86_64.tar.zst.sha256",
-                             "update.json") or made.name.endswith(".patch.tar"):
+                             "update.json", *SIGNED) or made.name.endswith(".patch.tar"):
                 made.unlink()
         data = {k: v for k, v in self.manifest().items() if k not in ("gate", "durations")}
         data["assets"] = {k: v for k, v in data["assets"].items() if (self.bundle / k).exists()}
@@ -700,7 +737,7 @@ sys.exit(subprocess.call([service, os.path.join(os.environ['AUR_TEST_REMOTES'], 
         self.made_before_the_gate_record(checks=[c for c in GATE_BEFORE if c != "bench-check"],
                                          skipped=["bench-check"])
         self.assertIn("Left out of its checks", self.cli("verify"))
-        self.made_before_the_gate_record(schema=4)
+        self.made_before_the_gate_record(schema=5)
         self.assertIn("no schema", self.cli("verify", ok=False))
 
     def test_build_and_verify_isolated_bundle(self):
@@ -711,8 +748,9 @@ sys.exit(subprocess.call([service, os.path.join(os.environ['AUR_TEST_REMOTES'], 
         self.cli("verify")
         # Linux's 18 (the AppImage's zsync file among them, ADR-142; the
         # tarball by zstd too, ADR-169), then Windows' and macOS's builds to
-        # try with their sums, then update.json and a set from 1.2.2.
-        self.assertEqual(len(list(self.bundle.iterdir())), 28)
+        # try with their sums, then update.json and a set from 1.2.2, and
+        # SHA256SUMS's two signatures (ADR-170).
+        self.assertEqual(len(list(self.bundle.iterdir())), 30)
         self.assertTrue((self.bundle / "skwir-1.2.2-to-1.2.3-linux-x86_64.patch.tar").is_file())
         self.assertTrue((self.bundle / "skwir-x86_64.AppImage.zsync").is_file())
         for name in ["skwir-1.2.3-windows-x86_64.msi", "skwir-1.2.3-macos-arm64.dmg"]:
@@ -723,7 +761,13 @@ sys.exit(subprocess.call([service, os.path.join(os.environ['AUR_TEST_REMOTES'], 
         # Its own gate, timed, each package too, and its commit stamped.
         head = self.git("rev-parse", "HEAD")
         manifest = self.manifest()
-        self.assertEqual((manifest["schema"], manifest["checks"]), (3, GATE))
+        self.assertEqual((manifest["schema"], manifest["checks"]), (4, GATE))
+        # Signed in hex, as Mandara signs its own (ADR-170): Ed25519's 64
+        # bytes, SLH-DSA-SHA2-128s's 7,856; neither listed in what it signs.
+        self.assertEqual([len((self.bundle / n).read_text()) for n in SIGNED], [129, 15713])
+        sums = (self.bundle / "SHA256SUMS").read_text()
+        self.assertFalse(any(n in sums for n in SIGNED))
+        self.assertFalse(any(n in manifest["assets"] for n in SIGNED))
         self.assertEqual((manifest["gate"]["commit"], manifest["gate"]["stamp"]), (head, False))
         self.assertEqual(list(manifest["gate"]["durations"]), GATE)
         self.assertEqual(list(manifest["durations"]), GATE + PACKAGED)
@@ -731,6 +775,70 @@ sys.exit(subprocess.call([service, os.path.join(os.environ['AUR_TEST_REMOTES'], 
         self.assertIn("Its checks passed on this commit", self.cli("verify"))
         self.cli("build", ok=False)
         self.cli("verify")
+
+    def test_a_signature_no_release_key_made_or_missing_refuses_upload(self):
+        self.cli("build")
+        genuine = {n: (self.bundle / n).read_text() for n in SIGNED}
+        sums = self.bundle / "SHA256SUMS"
+        # Each signature in turn: another key's, cut short, not hex, gone.
+        with tempfile.TemporaryDirectory() as work:
+            other = Path(work) / "SHA256SUMS"
+            other.write_bytes(sums.read_bytes())
+            for name, key in zip(SIGNED, ("ed25519", "slh-dsa-sha2-128s")):
+                signed = subprocess.run(["openssl", "pkeyutl", "-sign", "-rawin", "-inkey",
+                                         str(self.other_keys / f"{key}.pem"), "-passin", "stdin", "-in", str(other)],
+                                        input=(PASSPHRASE + "\n").encode(), check=True, capture_output=True).stdout
+                for wrong, said in ((signed.hex() + "\n", "no release key's signature"),
+                                    (genuine[name][:64] + "\n", "no release key's signature"),
+                                    ("not hex\n", "not a signature in hex"), (None, "Expected exactly one asset")):
+                    with self.subTest(name=name, said=said):
+                        if wrong is None:
+                            (self.bundle / name).unlink()
+                        else:
+                            (self.bundle / name).write_text(wrong)
+                        self.assertIn(said, self.cli("upload", ok=False))
+                        (self.bundle / name).write_text(genuine[name])
+        self.assertEqual(self.calls("gh"), [])
+        self.cli("verify")
+
+    def test_a_key_changed_verifies_while_both_are_listed(self):
+        # The keys that sign listed after another pair, as while a key
+        # changes (ADR-170): any key listed of each algorithm.
+        (self.root / "tools/release/release-keys.txt").write_text(self.other_published + self.published_keys)
+        self.retag("A key added")
+        self.cli("build")
+        self.cli("verify")
+
+    def test_release_keys_not_there_or_not_published_stop_before_the_checks(self):
+        for env, said in (({"SKWIR_RELEASE_KEYS": str(Path(self.temp.name) / "none")}, "just release-keys"),
+                          ({"SKWIR_RELEASE_KEYS_PASSPHRASE": "wrong"}, "a wrong passphrase"),
+                          ({"SKWIR_RELEASE_KEYS": str(self.other_keys)}, "no release key's signature")):
+            with self.subTest(said=said):
+                self.forget_calls()
+                self.assertIn(said, self.cli("build", ok=False, **env))
+                self.assertEqual(self.calls("just"), [])
+                self.assertFalse(self.bundle.exists())
+        (self.root / "tools/release/release-keys.txt").write_text("# none yet\n")
+        self.retag("No keys")
+        self.assertIn("names no ed25519 key", self.cli("build", ok=False))
+        self.assertEqual(self.calls("just"), [])
+
+    def test_release_keys_are_made_once_theirs_alone_and_listed(self):
+        folder = Path(self.temp.name) / "made"
+        listed = self.root / "tools/release/release-keys.txt"
+        before = listed.read_text()
+        env = {"SKWIR_RELEASE_KEYS": str(folder)}
+        self.assertIn("12 characters", self.cli("keys", ok=False, tag=None, SKWIR_RELEASE_KEYS_PASSPHRASE="short", **env))
+        self.assertIn("commit it", self.cli("keys", tag=None, **env))
+        self.assertEqual(folder.stat().st_mode & 0o777, 0o700)
+        for name in ("ed25519", "slh-dsa-sha2-128s"):
+            self.assertEqual((folder / f"{name}.pem").stat().st_mode & 0o777, 0o600)
+            self.assertIn("ENCRYPTED PRIVATE KEY", (folder / f"{name}.pem").read_text())
+        # Added after the keys listed before, never over them.
+        added = listed.read_text().removeprefix(before).splitlines()
+        self.assertEqual([line.split()[0] for line in added], ["ed25519", "slh-dsa-sha2-128s"])
+        self.assertIn("never made over another", self.cli("keys", ok=False, tag=None, **env))
+        self.assertEqual(len(listed.read_text().splitlines()), len(before.splitlines()) + 2)
 
     def test_dirty_source_and_wrong_tag_stop_before_checks(self):
         (self.root / "untracked").write_text("synthetic")

@@ -190,7 +190,49 @@ systems hold it. gpg asks for its passphrase then, and again once Fedora's
 packages are built, past the hour of checks, unless gpg-agent still holds
 it (by default for 10 minutes after its last use, gpg-agent's
 `default-cache-ttl`): a prompt cancelled or a passphrase refused there
-stops the run, and the next starts with the checks again. Then:
+stops the run, and the next starts with the checks again.
+
+**The release keys** (ADR-170) sign `SHA256SUMS`, which lists every
+other asset: Ed25519, as `SHA256SUMS.sig`, and SLH-DSA-SHA2-128s (FIPS
+205, hash-based, which a quantum computer does not forge), as
+`SHA256SUMS.slh-dsa-sha2-128s.sig`, each in hex. Their public halves are
+`tools/release/release-keys.txt`; their private halves, encrypted by one
+passphrase, are in `~/.local/share/skwir-build/release-keys/` (or the
+folder `SKWIR_RELEASE_KEYS` names), never in the source. `release-build`
+asks for that passphrase first, with gpg's, and checks that the keys
+sign as the published ones: a passphrase refused, a key missing or one
+`release-keys.txt` does not list stops it before the checks. OpenSSL 3.5
+or later signs (the dev shell's).
+
+- **Made once:** `just release-keys` makes both keys, asks for a
+  passphrase twice (12 characters at least), keeps them in a folder that
+  is yours alone, and adds their public halves to `release-keys.txt`:
+  commit it. Keep a copy of the folder and of the passphrase apart (a
+  password manager, a backup offline): a key lost cannot sign again, and
+  whoever verifies skwir (Mandara compiles the keys in) would have to be
+  told of another.
+- **A new release key** (a key lost or exposed): move the old folder
+  aside, `just release-keys` adds the new keys after the old ones, and
+  the next releases are signed by them. Tell those who verify, then,
+  after a release or two, remove the old lines (a key exposed: at once).
+- **Checked by hand**, with `release-keys.txt` from the source at the
+  release's tag (while a key changes, the newest line of each is the one
+  that signs), in the folder of the downloads:
+
+  ```sh
+  hex() { tr -d '\n' | tr a-f A-F | basenc -d --base16; }
+  key() { { printf %s "$2"; grep "^$1 " release-keys.txt | tail -1 | cut -d' ' -f2; } | hex > "$1.der"; }
+  key ed25519 302a300506032b6570032100
+  key slh-dsa-sha2-128s 3030300b0609608648016503040314032100
+  hex < SHA256SUMS.sig > ed25519.sig
+  hex < SHA256SUMS.slh-dsa-sha2-128s.sig > slh-dsa-sha2-128s.sig
+  for k in ed25519 slh-dsa-sha2-128s; do
+    openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey $k.der -in SHA256SUMS -sigfile $k.sig
+  done
+  sha256sum -c --ignore-missing SHA256SUMS
+  ```
+
+Then:
 
 ```sh
 just release-build v0.1.0
@@ -301,11 +343,14 @@ without a version, so its updaters find the latest by its name; it holds
 the image's own checksums, and has no companion), `update.json` and a
 set of patches from each of the five newest earlier releases
 (`skwir-<from>-to-0.1.0-linux-x86_64.patch.tar`), `notes.md`,
-`manifest.json` and `SHA256SUMS`. The
+`manifest.json`, `SHA256SUMS` and its two signatures (`SHA256SUMS.sig`,
+`SHA256SUMS.slh-dsa-sha2-128s.sig`), which `verify` checks against
+`release-keys.txt`. The
 package manifests supply the expected split package names. Missing,
 duplicate, unexpected or old-version assets fail the build. The manifest
 records the source commit, platform, checks and each asset's size and SHA256.
-It is a local build record, not signed CI provenance.
+It is a local build record, not CI provenance: the signatures say the
+release keys' holder published these files, not how they were built.
 
 **The patches** (ADR-169, `docs/update-patches.md`) are the step after the
 packages, `just update-patches`: it downloads the earlier releases'

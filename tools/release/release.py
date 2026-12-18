@@ -5,6 +5,7 @@ import argparse
 import contextlib
 import datetime
 import fcntl
+import getpass
 import hashlib
 import json
 import os
@@ -486,6 +487,170 @@ def rpm_key():
     return public
 
 
+# The signatures of a release's SHA256SUMS (ADR-170), each in hex, as
+# Mandara signs its own: the name its key has in `release-keys.txt` and its
+# private file, OpenSSL's name, the file published, and the DER that makes
+# its raw public key OpenSSL's to read. Ed25519 for what verifies releases
+# today; SLH-DSA (FIPS 205, its pure form, no context), hash-based, for a
+# quantum computer that would forge Ed25519's.
+SIGNATURES = [
+    ("ed25519", "ED25519", "SHA256SUMS.sig", "302a300506032b6570032100"),
+    ("slh-dsa-sha2-128s", "SLH-DSA-SHA2-128s", "SHA256SUMS.slh-dsa-sha2-128s.sig",
+     "3030300b0609608648016503040314032100"),
+]
+SIGNED = [name for _, _, name, _ in SIGNATURES]
+
+
+def release_keys_file():
+    """The release keys' public halves, in the tree the release is read
+    from: a line each, `<name> <hex>`, `#` beginning a comment. A key
+    changed is added before the one it replaces is let go of, so a
+    release signed with either verifies meanwhile."""
+    return TREE / "tools/release/release-keys.txt"
+
+
+def public_keys():
+    """The release keys' public halves, raw, by name; each algorithm one at
+    least."""
+    path = release_keys_file()
+    require(path.is_file(), f"No release keys ({path.relative_to(TREE)}): run `just release-keys` (docs/RELEASING.md)")
+    keys = {name: [] for name, *_ in SIGNATURES}
+    for line in path.read_text().splitlines():
+        line = line.split("#", 1)[0].split()
+        if not line:
+            continue
+        require(len(line) == 2 and line[0] in keys and re.fullmatch(r"[0-9a-f]{64}", line[1]),
+                f"{path.relative_to(TREE)} holds a line that names no release key: {' '.join(line)}")
+        keys[line[0]].append(bytes.fromhex(line[1]))
+    for name, found in keys.items():
+        require(found, f"{path.relative_to(TREE)} names no {name} key")
+    return keys
+
+
+def private_keys():
+    """Where the release keys' private halves are kept, outside the
+    source: `SKWIR_RELEASE_KEYS`, else beside the macOS SDK, in the user's
+    data folder. Each encrypted by the one passphrase."""
+    asked = os.environ.get("SKWIR_RELEASE_KEYS")
+    return Path(asked) if asked else macos_sdk().parent / "release-keys"
+
+
+def passphrase(again=False):
+    """The release keys' passphrase: `SKWIR_RELEASE_KEYS_PASSPHRASE` where
+    set (the tests), else asked."""
+    given = os.environ.get("SKWIR_RELEASE_KEYS_PASSPHRASE")
+    if given is not None:
+        return given
+    said = getpass.getpass("Passphrase of the release keys: ")
+    if again:
+        require(getpass.getpass("The same passphrase again: ") == said, "The two passphrases differ")
+    return said
+
+
+def openssl(*args, secret, capture=True):
+    """openssl, the passphrase given on its input, never on its command
+    line."""
+    return subprocess.run(["openssl", *args], input=(secret + "\n").encode(), check=True,
+                          capture_output=capture).stdout
+
+
+def check_openssl():
+    """OpenSSL 3.5 or later: the first to sign with SLH-DSA."""
+    listed = subprocess.run(["openssl", "list", "-signature-algorithms"], check=True,
+                            capture_output=True, text=True).stdout
+    for _, algorithm, _, _ in SIGNATURES:
+        require(algorithm.lower() in listed.lower(), f"This openssl cannot sign with {algorithm}: 3.5 or later is needed")
+
+
+def sign(data_path, secret, folder):
+    """Each signature of the file at `data_path`, in hex, by name."""
+    signed = {}
+    for name, _, published, _ in SIGNATURES:
+        key = folder / f"{name}.pem"
+        require(key.is_file(), f"No {name} release key in {folder}: run `just release-keys` (docs/RELEASING.md)")
+        try:
+            raw = openssl("pkeyutl", "-sign", "-rawin", "-inkey", str(key), "-passin", "stdin",
+                          "-in", str(data_path), secret=secret)
+        except subprocess.CalledProcessError as error:
+            raise ValueError(f"The {name} release key did not sign (a wrong passphrase?): "
+                             f"{error.stderr.decode(errors='replace').strip()}") from None
+        signed[published] = raw.hex() + "\n"
+    return signed
+
+
+def check_signatures(data_path, signatures):
+    """Whether each signature (hex, by its file's name) is one of a release
+    key's over the file at `data_path`; none missing."""
+    keys = public_keys()
+    with tempfile.TemporaryDirectory(prefix="skwir-signature-") as work:
+        work = Path(work)
+        for name, _, published, prefix in SIGNATURES:
+            text = signatures.get(published)
+            require(text is not None, f"No {published}: the release is not signed")
+            require(re.fullmatch(r"(?:[0-9a-f]{2})+\n?", text) is not None, f"{published} is not a signature in hex")
+            (work / "signature").write_bytes(bytes.fromhex(text.strip()))
+            good = False
+            for key in keys[name]:
+                (work / "key.der").write_bytes(bytes.fromhex(prefix) + key)
+                result = subprocess.run(["openssl", "pkeyutl", "-verify", "-rawin", "-pubin", "-keyform", "DER",
+                                         "-inkey", str(work / "key.der"), "-in", str(data_path),
+                                         "-sigfile", str(work / "signature")], capture_output=True)
+                good = good or result.returncode == 0
+            require(good, f"{published} is no release key's signature of {data_path.name}")
+
+
+def signing(secret=None):
+    """The release keys, proven now as the `.rpm`'s is: OpenSSL able, the
+    keys there, the passphrase theirs, what they sign checked against the
+    keys published. Their folder and the passphrase."""
+    check_openssl()
+    folder = private_keys()
+    secret = passphrase() if secret is None else secret
+    with tempfile.TemporaryDirectory(prefix="skwir-signature-") as work:
+        probe = Path(work) / "probe"
+        probe.write_text("skwir's release keys, proven\n")
+        check_signatures(probe, sign(probe, secret, folder))
+    return folder, secret
+
+
+def make_keys():
+    """The release keys made (`just release-keys`): their private halves
+    encrypted by a passphrase asked twice, in a folder of the user's alone,
+    and their public halves added to `release-keys.txt`. Refused where the
+    folder holds one already."""
+    check_openssl()
+    folder = private_keys()
+    for name, *_ in SIGNATURES:
+        require(not (folder / f"{name}.pem").exists(),
+                f"{folder / (name + '.pem')} exists: a key is never made over another (docs/RELEASING.md, A new release key)")
+    secret = passphrase(again=True)
+    require(len(secret) >= 12, "A passphrase of 12 characters at least")
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    folder.chmod(0o700)
+    lines = []
+    for name, algorithm, _, prefix in SIGNATURES:
+        key = folder / f"{name}.pem"
+        old = os.umask(0o077)
+        try:
+            openssl("genpkey", "-algorithm", algorithm, "-aes-256-cbc", "-pass", "stdin", "-out", str(key),
+                    secret=secret)
+        finally:
+            os.umask(old)
+        der = openssl("pkey", "-in", str(key), "-passin", "stdin", "-pubout", "-outform", "DER", secret=secret)
+        require(der.startswith(bytes.fromhex(prefix)) and len(der) == len(prefix) // 2 + 32,
+                f"openssl made a {name} key of another form")
+        lines.append(f"{name} {der[len(prefix) // 2:].hex()}\n")
+    path = release_keys_file()
+    head = path.read_text() if path.is_file() else (
+        "# skwir's release keys (ADR-170): the public halves of the keys that\n"
+        "# sign each release's SHA256SUMS, `<name> <hex>`. SHA256SUMS.sig is\n"
+        "# Ed25519's, SHA256SUMS.slh-dsa-sha2-128s.sig SLH-DSA's (FIPS 205, pure,\n"
+        "# no context), each in hex. A release is genuine where both verify.\n")
+    path.write_text(head + "".join(lines))
+    print(f"Release keys made in {folder}: keep a copy of that folder and its passphrase apart.")
+    print(f"Their public halves are added to {path.relative_to(ROOT)}: commit it.")
+
+
 def patterns(version):
     """Derive split package names from their owning manifests, not a second list."""
     package = tomllib.loads((TREE / "crates/skwir/Cargo.toml").read_text())["package"]
@@ -708,13 +873,13 @@ def gate(tag=None, first=False):
 
 def checksums(directory):
     return "".join(f"{digest(p)}  {p.name}\n" for p in sorted(directory.iterdir())
-                   if p.name != "SHA256SUMS")
+                   if p.name not in ("SHA256SUMS", *SIGNED))
 
 
 def verify(directory, tag, commit, version, notes):
     require(directory.is_dir() and not directory.is_symlink(), "No release bundle; run release-build first")
     manifest = json.loads((directory / "manifest.json").read_text())
-    require(manifest.get("schema") in (1, 2, 3), "Bundle's manifest is of no schema this release knows")
+    require(manifest.get("schema") in (1, 2, 3, 4), "Bundle's manifest is of no schema this release knows")
     before = manifest["schema"] == 1
     checks = CHECKS_BEFORE if before else CHECKS
     left_out = manifest.get("skipped", [])
@@ -738,12 +903,19 @@ def verify(directory, tag, commit, version, notes):
     else:
         expressions += [re.escape(n) for n in patched(version, directory)]
     expressions += [re.escape(n) for n in ("notes.md", "manifest.json", "SHA256SUMS")]
+    # From schema 4, SHA256SUMS signed (ADR-170).
+    signed = manifest["schema"] >= 4
+    if signed:
+        expressions += [re.escape(n) for n in SIGNED]
     files = select(directory, expressions)
     assets = {p.name: {"sha256": digest(p), "bytes": p.stat().st_size} for p in files
-              if p.name not in ("manifest.json", "SHA256SUMS")}
+              if p.name not in ("manifest.json", "SHA256SUMS", *SIGNED)}
     require(assets == manifest["assets"], "An asset changed since the release build")
     require((directory / "notes.md").read_text() == notes, "Bundle notes disagree with the changelog")
     require((directory / "SHA256SUMS").read_text() == checksums(directory), "SHA256SUMS does not match")
+    if signed:
+        check_signatures(directory / "SHA256SUMS",
+                         {n: (directory / n).read_text() for n in SIGNED if (directory / n).is_file()})
     for name in companioned(version):
         if manifest["schema"] < 3 and name == portable(version)[2]:
             continue
@@ -791,6 +963,9 @@ def build(tag, destination, commit, version, date, notes):
     # What is left out of the checks, refused now if it may not be.
     left_out = skipped()
     key = rpm_key()
+    # And the keys that sign SHA256SUMS: their passphrase asked now, kept
+    # for the end (ADR-170).
+    keys, secret = signing()
     # The gate once a commit: a stamp release-check left on this commit (a
     # rehearsal's), or on one before it whose difference is documents alone,
     # spares the hour of checks, deny alone running again (`AGAIN`).
@@ -834,9 +1009,10 @@ def build(tag, destination, commit, version, date, notes):
         # What the gate that counts left out, which a stamp may not have
         # where this build was asked to (it ran the budgets then).
         left_out = record.get("skipped", [])
-        # Schema 3: with the zstd tarball, update.json and its sets
-        # (ADR-169); 2, before them; 1, before `gate` and `durations`.
-        manifest = {"schema": 3, "tag": tag, "version": version, "date": date,
+        # Schema 4: SHA256SUMS signed (ADR-170); 3, with the zstd tarball,
+        # update.json and its sets (ADR-169); 2, before them; 1, before
+        # `gate` and `durations`.
+        manifest = {"schema": 4, "tag": tag, "version": version, "date": date,
                     "commit": commit, "platform": "linux-x86_64",
                     "checks": [c for c in CHECKS if c not in left_out],
                     **({"skipped": left_out} if left_out else {}),
@@ -849,6 +1025,8 @@ def build(tag, destination, commit, version, date, notes):
                                for p in sorted(bundle.iterdir())}}
         (bundle / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
         (bundle / "SHA256SUMS").write_text(checksums(bundle))
+        for name, text in sign(bundle / "SHA256SUMS", secret, keys).items():
+            (bundle / name).write_text(text)
         verify(bundle, tag, commit, version, notes)
         bundle.rename(destination)
     print(f"Verified release bundle: {destination}")
@@ -1058,7 +1236,7 @@ def release_step(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("check", "rehearse", "metadata", "build", "verify", "upload"))
+    parser.add_argument("command", choices=("check", "rehearse", "metadata", "build", "verify", "upload", "keys"))
     parser.add_argument("tag", nargs="?")
     parser.add_argument("--first", action="store_true",
                         help="check: the first group alone, minutes, stamping nothing (release-preflight)")
@@ -1079,6 +1257,10 @@ def main():
             return
         if args.command == "rehearse":
             rehearse(args.tag, args.local)
+            return
+        if args.command == "keys":
+            require(not args.tag, "keys takes nothing more")
+            make_keys()
             return
         require(args.tag, "This command needs a release tag")
         if args.command in ("metadata", "build"):

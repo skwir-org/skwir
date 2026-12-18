@@ -42,6 +42,12 @@ release-tools-check:
 release-metadata tag:
     python3 tools/release/release.py metadata {{quote(tag)}}
 
+# Make the keys that sign each release's SHA256SUMS (ADR-170), once: their
+# private halves, encrypted, outside the source; their public halves added
+# to tools/release/release-keys.txt, to commit.
+release-keys:
+    python3 tools/release/release.py keys
+
 # Check a clean tagged source, build/install-test Linux packages, stage one bundle.
 release-build tag:
     python3 tools/release/release.py build {{quote(tag)}}
