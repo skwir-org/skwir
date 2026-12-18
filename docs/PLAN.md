@@ -1832,7 +1832,9 @@ closes an item removes its line; work that leaves one adds it here.
   asked by Mandara): the release is built on x86-64, its tarball and
   AppImage carry native helpers built for it, its packages are tried in
   x86-64 roots, and skwird would need its own; GitHub's arm64 runners
-  would try it. An ADR first.
+  would try it. Proposed in ADR-171 (2026-12-18), with a lighter musl
+  tarball explored and measured before it is published; its choices
+  wait for the user.
 - **Mandara's updater reads no set yet:** its `update.json` schema 1
   names one file a release; a set (`kind: "tree"`) needs its updater to
   apply the entries to the folder (issue #47).
