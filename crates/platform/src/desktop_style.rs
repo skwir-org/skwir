@@ -2168,6 +2168,23 @@ mod tests {
         }
     }
 
+    // Made by the desktop's colors reader, read on Linux alone.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_scheme_kept_under_the_accent_s_old_name_keeps_its_accent() {
+        let written = crate::desktop_colors::parse(
+            "version = 1\nname = \"Shell\"\n[dark]\n\
+             background = \"#000000\"\ntext = \"#ffffff\"\naccent = \"#8ab4f8\"\n",
+        )
+        .unwrap();
+        let mut kept = serde_json::to_value(written.schemes.dark.unwrap()).unwrap();
+        let object = kept.as_object_mut().unwrap();
+        object.remove("accent_kept").unwrap();
+        object.insert("accent_is_users".into(), true.into());
+        let read: Scheme = serde_json::from_value(kept).unwrap();
+        assert!(read.accent_kept);
+    }
+
     #[test]
     fn a_style_kept_before_the_hours_reads_none_of_them() {
         let mut kept = serde_json::to_value(DesktopStyle::default()).unwrap();

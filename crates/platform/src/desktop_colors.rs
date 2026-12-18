@@ -71,14 +71,16 @@ pub(crate) fn parse(text: &str) -> Option<Written> {
         return None;
     }
     let name = table.get("name")?.as_str()?.trim();
-    if name.is_empty() || name.chars().count() > LONGEST_NAME || name.chars().any(char::is_control)
-    {
+    if name.is_empty() || name.chars().count() > LONGEST_NAME || name.chars().any(unseen) {
         return None;
     }
+    // A look is the one its table names, and read only where its colors
+    // are that look's: a dark palette written as the light one would be
+    // worn as a light look with a dark ground.
     let look = |key: &str| table.get(key)?.as_table().and_then(scheme);
     let schemes = Schemes {
-        light: look("light"),
-        dark: look("dark"),
+        light: look("light").filter(|scheme| !scheme.is_dark()),
+        dark: look("dark").filter(Scheme::is_dark),
     };
     if schemes.is_empty() {
         return None;
@@ -87,6 +89,28 @@ pub(crate) fn parse(text: &str) -> Option<Written> {
         name: name.to_owned(),
         schemes,
     })
+}
+
+/// Whether `c` is not drawn as itself: a control character, or a format
+/// character (Unicode's Cf), which would turn the text said around it
+/// ("Automatic (name)") right to left, or hide in it.
+fn unseen(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{ad}'
+                | '\u{600}'..='\u{605}'
+                | '\u{61c}'
+                | '\u{6dd}'
+                | '\u{70f}'
+                | '\u{180e}'
+                | '\u{200b}'..='\u{200f}'
+                | '\u{202a}'..='\u{202e}'
+                | '\u{2060}'..='\u{2064}'
+                | '\u{2066}'..='\u{206f}'
+                | '\u{feff}'
+                | '\u{fff9}'..='\u{fffb}'
+        )
 }
 
 /// A look's colors as a scheme, if it names its ground, its text and its
@@ -283,6 +307,22 @@ mod tests {
     }
 
     #[test]
+    fn a_look_whose_colors_are_the_other_s_is_not_read() {
+        let swapped = "version = 1\nname = \"Shell\"\n\
+            [light]\nbackground = \"#16131a\"\ntext = \"#e8e1ea\"\naccent = \"#d4bbff\"\n";
+        assert!(
+            parse(swapped).is_none(),
+            "a dark palette written as the light"
+        );
+        let both = format!(
+            "{DARK}\n[light]\nbackground = \"#101010\"\ntext = \"#f0f0f0\"\naccent = \"#6b4fa0\"\n"
+        );
+        let written = parse(&both).expect("the dark look read");
+        assert!(written.schemes.light.is_none());
+        assert!(written.schemes.dark.is_some());
+    }
+
+    #[test]
     fn a_file_the_format_does_not_say_is_not_read() {
         let body = "[dark]\nbackground = \"#000000\"\ntext = \"#ffffff\"\naccent = \"#8ab4f8\"\n";
         let file = |head: &str| format!("{head}\n{body}");
@@ -310,6 +350,12 @@ mod tests {
             .is_some()
         );
         assert!(parse(&file("version = 1\nname = \"Shell\\u001b[31m\"")).is_none());
+        for unseen in ["\\u202e", "\\u2067", "\\u200f", "\\ufeff"] {
+            assert!(
+                parse(&file(&format!("version = 1\nname = \"Shell{unseen}\""))).is_none(),
+                "{unseen}: a format character"
+            );
+        }
         assert!(
             parse("version = 1\nname = \"Shell\"\n").is_none(),
             "no look"

@@ -78,7 +78,9 @@ is in: the desktop's light or dark preference (the portal's
 `color-scheme`), or the look its user chose in it. With one table, that
 look is the desktop's now; a desktop that computes one look at a time
 writes that one, and writes the file again when the look changes. The
-desktop should keep the portal's preference in step with the file.
+desktop should keep the portal's preference in step with the file. A
+table's name is the look: a table whose `background` is lighter than its
+`text` under `dark`, or darker under `light`, is not read.
 
 ### Colors
 
@@ -128,8 +130,8 @@ Skwir reads the file under Colors from's Automatic (ADR-071, amended
   (Plasma's scheme, the GTK sheet, Qt's), and Settings says
   "Automatic (name)". Choosing GTK, Qt or one of Skwir's palettes still
   wears that instead.
-- **Followed live:** written again, it is worn in the window's next
-  frame.
+- **Followed live:** written again, it is worn a moment later (Skwir
+  lets a burst of writes settle for a fifth of a second, then reads it).
 - **Its accent is kept** over the one the portal answers: the desktop
   wrote it for its applications.
 - **Contrast guarded** as for every scheme: a `chrome` too close to
@@ -158,6 +160,7 @@ key:
 | `border` | `outline` |
 | `accent` | `primary` |
 | `accent_text` | `on_primary` |
+| `terminal` | its terminal's sixteen (`ansi`) |
 | `error` | `urgent_coral` |
 | `warning` | `warning_amber` |
 | `success` | `success_emerald` |

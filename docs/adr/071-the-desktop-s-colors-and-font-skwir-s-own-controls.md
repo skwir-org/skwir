@@ -908,7 +908,8 @@ Mandara, issue #47; built that night).
   accent the system names included, so an accent a definition of the
   user's GTK 3 sheet gives is now kept over the system's, its
   selection with it, whether Automatic or GTK chose the scheme
-  (`Scheme::accent_is_users`, set by `Sheet::scheme`). GTK 4's sheet,
+  (`Scheme::accent_is_users`, set by `Sheet::scheme`; `accent_kept`
+  since 2026-12-18). GTK 4's sheet,
   read where GTK 3's names no color, gives no accent of the user's own:
   libadwaita draws with its CSS variables, which its `@define-color`
   leaves as they are, so its applications wear the system's accent. A
@@ -987,7 +988,7 @@ Mandara, issue #47; built that night).
        Skwir's palettes, chosen, are worn as before. Mandara runs over
        KWin too, where Plasma's scheme would otherwise be read.
     4. **Its accent kept** over the portal's, as an accent the user's
-       GTK sheet names is (`Scheme::accent_is_users`, the amendment of
+       GTK sheet names is (`Scheme::accent_kept`, the amendment of
        2026-12-10): the shell names it for its applications. The
        look and more contrast are the portal's still; with one look
        written, that look is the desktop's (`Schemes::one_look`).
@@ -1012,7 +1013,10 @@ Mandara, issue #47; built that night).
     `Scheme::accent_kept`, read under its old name in a style kept
     before. A sidebar color is the frame only where it lies under the
     files (ADR-123): a dark look's lighter one is stepped down from the
-    files' ground, as a GTK sheet's is.
+    files' ground, as a GTK sheet's is. A table's name is its look: one
+    whose colors are the other look's is not read, and a name holding a
+    character drawn as no character (a control, a format character that
+    would turn "Automatic (name)" around) is refused.
   - **Checked:** `desktop_colors`' tests (each required key missing, a
     color either case or with an alpha, a wrong one, a terminal of
     fifteen, one look or both, a later version, a name too long or with
