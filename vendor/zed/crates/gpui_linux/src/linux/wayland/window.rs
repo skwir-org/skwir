@@ -4,7 +4,7 @@ use std::{
     ptr::NonNull,
     rc::Rc,
     sync::Arc,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use calloop::ping::Ping;
@@ -46,7 +46,7 @@ use gpui::{
     popup::PopupOptions,
     px, size,
 };
-use gpui_wgpu::{CompositorGpuHint, WgpuRenderer, WgpuSurfaceConfig, wgpu};
+use gpui_wgpu::{CompositorGpuHint, Recovery, WgpuRenderer, WgpuSurfaceConfig, wgpu};
 
 #[derive(Default)]
 pub(crate) struct Callbacks {
@@ -141,6 +141,9 @@ pub struct WaylandWindowState {
     active: bool,
     hovered: bool,
     redraw_requested: bool,
+    /// SKWIR: how long the GPU's recovery asked to wait before it is tried
+    /// again, taken by the next frame retry.
+    gpu_retry_in: Option<Duration>,
     presentation: PresentationState,
     pending_frame_callback: Option<wl_callback::WlCallback>,
     in_progress_configure: Option<InProgressConfigure>,
@@ -683,6 +686,7 @@ impl WaylandWindowState {
             active: false,
             hovered: false,
             redraw_requested: false,
+            gpu_retry_in: None,
             presentation: PresentationState::Unpresented,
             pending_frame_callback: None,
             in_progress_window_controls: None,
@@ -1041,8 +1045,9 @@ impl WaylandWindowStatePtr {
             self.frame_loop.set(FrameLoop::RetryScheduled);
             let surface_id = state.surface.id();
             let client = state.client.clone();
+            let delay = state.gpu_retry_in.take();
             drop(state);
-            client.schedule_frame_retry(&surface_id);
+            client.schedule_frame_retry(&surface_id, delay);
             return;
         }
 
@@ -1050,8 +1055,9 @@ impl WaylandWindowStatePtr {
             self.frame_loop.set(FrameLoop::RetryScheduled);
             let surface_id = state.surface.id();
             let client = state.client.clone();
+            let delay = state.gpu_retry_in.take();
             drop(state);
-            client.schedule_frame_retry(&surface_id);
+            client.schedule_frame_retry(&surface_id, delay);
             return;
         }
 
@@ -2134,11 +2140,10 @@ impl PlatformWindow for WaylandWindow {
                     .display_ptr()
                     .cast::<std::ffi::c_void>(),
             };
-            match renderer.recover(&raw_window) {
-                Ok(()) => {}
-                Err(err) => {
-                    log::warn!("GPU recovery failed, will retry on next frame: {err}");
-                }
+            // SKWIR: a recovery not done says when to try again, and the
+            // frame retry waits that long, where it slept on this thread.
+            if let Recovery::RetryIn(delay) = renderer.recover(&raw_window) {
+                state.gpu_retry_in = Some(delay);
             }
 
             state.redraw_requested = true;

@@ -153,6 +153,7 @@ carry: the script takes it from the Inter release Skwir's packages pin
 | `0112-data-sends-never-block` | What is sent another program through a pipe (a copy, a drag's files) is written as it reads, the pipe made non-blocking: a large payload no longer holds the event loop; a paste's flush failing is logged, not a panic (from Mandara's gpui) | — |
 | `0113-windows-closed-after-connection` | A window dropped, or a frame retry armed, once the connection is gone does nothing, where it panicked while shutting down (from Mandara's gpui) | — |
 | `0114-drops-finished-when-allowed` | A dropped offer is finished only once the compositor chose an action for it, where finishing ended the connection (from Mandara's gpui) | — |
+| `0115-recovery-never-sleeps` | A recovery from a lost GPU never sleeps on the window's thread: it gives the driver 350 ms, then doubles its wait at each failure up to 10 s, and says how long is left for the window to wait on a timer (from Mandara's gpui) | — |
 
 The numbers are those of the gpui 0.2.2 series where a patch came from it.
 
@@ -3048,4 +3049,25 @@ compositor tells (`wl_data_offer.action`) is kept as the offer's data
 otherwise its offer is only destroyed. Tested:
 `a_drop_is_finished_only_once_an_action_was_chosen`. From Mandara's gpui
 (its patch 5, Apache-2.0).
+
+### 0115: A GPU's recovery that never sleeps
+
+A window whose GPU device was lost (a driver reset, a GPU that slept
+through a resume) recovers by making a new context. `recover` slept
+350 ms on the window's thread before each try, and a try that failed
+was tried again at the next frame: on Wayland, a frame retry every
+16.7 ms, so the window's thread slept 350 ms of every 367 for as long
+as the GPU stayed away, the event loop with it.
+
+It now never sleeps (`RecoveryPacing`): the first call after a loss
+gives the driver 350 ms to settle, each failure doubles the wait up to
+10 s, and until a try is due `recover` returns at once with how long is
+left (`Recovery::RetryIn`). Wayland's frame retry waits that long
+(`gpu_retry_in`, `schedule_frame_retry`'s delay); X11, which asks for
+frames at the display's rate, tries again at the next frame, which
+returns at once until the try is due. A window adopting a context
+another already recovered is not delayed. Tested:
+`recovery_waits_for_the_driver_then_backs_off_to_a_cap`; a device lost
+for real was not caused. From Mandara's gpui (`vendor/gpui_wgpu`, its
+patch 19, Apache-2.0).
 

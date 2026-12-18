@@ -333,6 +333,55 @@ enum RendererState {
     Released,
 }
 
+/// SKWIR: when a recovery from a lost device is tried. The driver is given
+/// a while to settle after the loss, then each failure doubles the wait, up
+/// to a cap: a GPU that stays away costs a try every 10 s, and one back after
+/// a resume is still taken. Nothing sleeps: the window waits on a timer.
+/// From Mandara's gpui (Apache-2.0).
+#[derive(Default)]
+struct RecoveryPacing {
+    failures: u32,
+    not_before: Option<std::time::Instant>,
+}
+
+impl RecoveryPacing {
+    /// How long the driver is given to settle after a loss.
+    const SETTLE: std::time::Duration = std::time::Duration::from_millis(350);
+    const MAX_DELAY: std::time::Duration = std::time::Duration::from_secs(10);
+
+    /// How long until the next try, `None` once it is due. The first call
+    /// after a loss starts the settling.
+    fn wait(&mut self, now: std::time::Instant) -> Option<std::time::Duration> {
+        match self.not_before {
+            None => {
+                self.not_before = Some(now + Self::SETTLE);
+                Some(Self::SETTLE)
+            }
+            Some(at) if now < at => Some(at - now),
+            Some(_) => None,
+        }
+    }
+
+    /// A try failed: how long until the next.
+    fn failed(&mut self, now: std::time::Instant) -> std::time::Duration {
+        self.failures = self.failures.saturating_add(1);
+        let delay = Self::SETTLE
+            .saturating_mul(1u32 << self.failures.min(8))
+            .min(Self::MAX_DELAY);
+        self.not_before = Some(now + delay);
+        delay
+    }
+}
+
+/// SKWIR: what a call of [`WgpuRenderer::recover`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Recovery {
+    /// The renderer draws again.
+    Recovered,
+    /// Not yet: call `recover` again after this long.
+    RetryIn(std::time::Duration),
+}
+
 pub struct WgpuRenderer {
     /// Shared GPU context for device recovery coordination (unused on WASM).
     #[allow(dead_code)]
@@ -356,6 +405,8 @@ pub struct WgpuRenderer {
     /// kept while a recovery that failed left it `Released`, so the next
     /// try still recovers on the CPU.
     drew_on_the_cpu: bool,
+    /// SKWIR: when the next recovery from a lost device is tried.
+    recovery: RecoveryPacing,
 }
 
 impl WgpuRenderer {
@@ -568,6 +619,7 @@ impl WgpuRenderer {
             last_surface_error: None,
             needs_redraw: false,
             drew_on_the_cpu: context.adapter.get_info().device_type == wgpu::DeviceType::Cpu,
+            recovery: RecoveryPacing::default(),
         })
     }
 }
@@ -2342,8 +2394,16 @@ impl WgpuRenderer {
     /// This method coordinates recovery across multiple windows:
     /// - The first window to call this will recreate the shared context
     /// - Subsequent windows will adopt the already-recovered context
+    ///
+    /// SKWIR: it never waits. Where a new context is needed, the first call
+    /// gives the driver a while to settle and every failure a longer wait
+    /// (`RecoveryPacing`): until a try is due, it returns at once with how
+    /// long is left, for the caller to call again then (a timer, or the
+    /// next frame where frames come anyway). It slept 350 ms on the
+    /// window's thread at every try. A window adopting a context another
+    /// already recovered is not delayed.
     #[cfg(not(target_family = "wasm"))]
-    pub fn recover<W>(&mut self, window: &W) -> anyhow::Result<()>
+    pub fn recover<W>(&mut self, window: &W) -> Recovery
     where
         W: HasWindowHandle + HasDisplayHandle + std::fmt::Debug + Send + Sync + Clone + 'static,
     {
@@ -2354,6 +2414,27 @@ impl WgpuRenderer {
             .borrow()
             .as_ref()
             .is_none_or(|ctx| ctx.device_lost());
+
+        let now = std::time::Instant::now();
+        if needs_new_context && let Some(wait) = self.recovery.wait(now) {
+            return Recovery::RetryIn(wait);
+        }
+        match self.try_recover(window, needs_new_context) {
+            Ok(()) => Recovery::Recovered,
+            Err(err) => {
+                let delay = self.recovery.failed(now);
+                log::warn!("GPU recovery failed, trying again in {delay:?}: {err:#}");
+                Recovery::RetryIn(delay)
+            }
+        }
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    fn try_recover<W>(&mut self, window: &W, needs_new_context: bool) -> anyhow::Result<()>
+    where
+        W: HasWindowHandle + HasDisplayHandle + std::fmt::Debug + Send + Sync + Clone + 'static,
+    {
+        let gpu_context = self.context.as_ref().expect("recover requires gpu_context");
 
         let surface = if needs_new_context {
             log::warn!("GPU device lost, recreating context...");
@@ -2368,12 +2449,10 @@ impl WgpuRenderer {
             self.state = RendererState::Released;
             *gpu_context.borrow_mut() = None;
 
-            // Wait briefly for the GPU driver to stabilize, then try to
-            // recreate the context without software renderers. If this fails
-            // the caller should request another frame and retry — the real GPU
-            // may need more time to come back (e.g. after suspend/resume).
-            std::thread::sleep(std::time::Duration::from_millis(350));
-
+            // Recreate the context, without software renderers where a GPU
+            // drew. If this fails the caller tries again after the pacing's
+            // wait: the real GPU may need more time to come back (after a
+            // resume); the driver already had its time to settle.
             let (new_context, surface) =
                 first_context(window, self.compositor_gpu, !drew_on_the_cpu)?;
             *gpu_context.borrow_mut() = Some(new_context);
@@ -2879,6 +2958,32 @@ mod tests {
     const BLACK: [u8; 4] = [0, 0, 0, 255];
 
     #[cfg(target_os = "linux")]
+    /// A recovery waits for the driver to settle, then each failure doubles
+    /// the wait up to the cap, and no try is due before it.
+    #[test]
+    fn recovery_waits_for_the_driver_then_backs_off_to_a_cap() {
+        use std::time::{Duration, Instant};
+        let start = Instant::now();
+        let mut pacing = RecoveryPacing::default();
+        assert_eq!(pacing.wait(start), Some(RecoveryPacing::SETTLE));
+        assert_eq!(
+            pacing.wait(start + Duration::from_millis(100)),
+            Some(Duration::from_millis(250))
+        );
+        assert_eq!(pacing.wait(start + RecoveryPacing::SETTLE), None);
+        let mut now = start + RecoveryPacing::SETTLE;
+        let mut previous = RecoveryPacing::SETTLE;
+        for _ in 0..12 {
+            let delay = pacing.failed(now);
+            assert!(delay >= previous && delay <= RecoveryPacing::MAX_DELAY);
+            assert_eq!(pacing.wait(now), Some(delay));
+            assert_eq!(pacing.wait(now + delay), None);
+            previous = delay;
+            now += delay;
+        }
+        assert_eq!(previous, RecoveryPacing::MAX_DELAY);
+    }
+
     #[test]
     fn headless_renderer_draws_quads_with_distinct_colors() -> anyhow::Result<()> {
         let mut renderer = WgpuHeadlessRenderer::new()?;

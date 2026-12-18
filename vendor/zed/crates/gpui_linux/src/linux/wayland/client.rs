@@ -889,7 +889,9 @@ impl WaylandClientStatePtr {
     /// Queue a retry tick for `surface_id` one refresh interval from now. An immediate
     /// retry would spin against the frame-rate throttle that deferred the draw in the
     /// first place.
-    pub fn schedule_frame_retry(&self, surface_id: &ObjectId) {
+    ///
+    /// SKWIR: or after `delay`, where the GPU's recovery asked for a wait.
+    pub fn schedule_frame_retry(&self, surface_id: &ObjectId, delay: Option<Duration>) {
         // SKWIR: no client, no event loop to arm (see `drop_window`).
         let Some(client) = self.try_get_client() else {
             return;
@@ -898,7 +900,7 @@ impl WaylandClientStatePtr {
         let surface_id = surface_id.clone();
         let this = self.clone();
         if let Err(err) = state.loop_handle.insert_source(
-            Timer::from_duration(FRAME_RETRY_INTERVAL),
+            Timer::from_duration(delay.unwrap_or(FRAME_RETRY_INTERVAL)),
             move |deadline, _, _| {
                 let Some(client) = this.0.upgrade() else {
                     return TimeoutAction::Drop;

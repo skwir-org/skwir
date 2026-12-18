@@ -1927,12 +1927,10 @@ impl PlatformWindow for X11Window {
                 window_id: self.0.x_window,
                 visual_id: inner.visual_id,
             };
-            match renderer.recover(&raw_window) {
-                Ok(()) => {}
-                Err(err) => {
-                    log::warn!("GPU recovery failed, will retry on next frame: {err}");
-                }
-            }
+            // SKWIR: a recovery paces itself, returning at once until its
+            // next try is due, and X11 asks for frames at the display's
+            // rate: the next frame tries again.
+            renderer.recover(&raw_window);
 
             inner.force_render_after_recovery = true;
             return;
