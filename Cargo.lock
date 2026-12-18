@@ -9968,6 +9968,7 @@ dependencies = [
  "hyper-rustls",
  "hyper-util",
  "icu_locale_core",
+ "icu_properties",
  "image",
  "imagesize 0.15.0",
  "jiff",

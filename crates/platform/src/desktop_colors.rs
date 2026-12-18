@@ -10,6 +10,8 @@
 //! lacking `background`, `text` or `accent` is not read, nor a file with
 //! no look left or no name.
 
+use icu_properties::CodePointMapData;
+use icu_properties::props::GeneralCategory;
 use std::path::{Path, PathBuf};
 
 use crate::desktop_style::{Read, Rgb, Scheme, Schemes};
@@ -91,26 +93,14 @@ pub(crate) fn parse(text: &str) -> Option<Written> {
     })
 }
 
-/// Whether `c` is not drawn as itself: a control character, or a format
-/// character (Unicode's Cf), which would turn the text said around it
-/// ("Automatic (name)") right to left, or hide in it.
+/// Whether `c` is not drawn as itself: a control character (Unicode's
+/// Cc), or a format character (Cf), which would turn the text said around
+/// it ("Automatic (name)") right to left, or hide in it.
 fn unseen(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{ad}'
-                | '\u{600}'..='\u{605}'
-                | '\u{61c}'
-                | '\u{6dd}'
-                | '\u{70f}'
-                | '\u{180e}'
-                | '\u{200b}'..='\u{200f}'
-                | '\u{202a}'..='\u{202e}'
-                | '\u{2060}'..='\u{2064}'
-                | '\u{2066}'..='\u{206f}'
-                | '\u{feff}'
-                | '\u{fff9}'..='\u{fffb}'
-        )
+    matches!(
+        CodePointMapData::<GeneralCategory>::new().get(c),
+        GeneralCategory::Control | GeneralCategory::Format
+    )
 }
 
 /// A look's colors as a scheme, if it names its ground, its text and its
@@ -350,7 +340,7 @@ mod tests {
             .is_some()
         );
         assert!(parse(&file("version = 1\nname = \"Shell\\u001b[31m\"")).is_none());
-        for unseen in ["\\u202e", "\\u2067", "\\u200f", "\\ufeff"] {
+        for unseen in ["\\u202e", "\\u2067", "\\u200f", "\\ufeff", "\\U000E0041"] {
             assert!(
                 parse(&file(&format!("version = 1\nname = \"Shell{unseen}\""))).is_none(),
                 "{unseen}: a format character"
