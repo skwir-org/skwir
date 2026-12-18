@@ -1,0 +1,38 @@
+0110 smaller-memory-blocks: the device memory blocks small resources are suballocated from grow from 4 to 16 MiB (host-visible 4 to 8), not wgpu's MemoryUsage 8 to 64 MiB, so the empty block the allocator keeps holds 16 MiB at most; a larger resource is allocated alone and given back as it is dropped (Mandara's gpui patch, Apache-2.0)
+
+diff --git a/crates/gpui_wgpu/src/wgpu_context.rs b/crates/gpui_wgpu/src/wgpu_context.rs
+index e7a731f..9eca936 100644
+--- a/crates/gpui_wgpu/src/wgpu_context.rs
++++ b/crates/gpui_wgpu/src/wgpu_context.rs
+@@ -7,6 +7,13 @@ use std::sync::Arc;
+ use std::sync::atomic::{AtomicBool, Ordering};
+ use wgpu::TextureFormat;
+ 
++/// SKWIR: the device memory blocks small resources are suballocated from: 4 MiB,
++/// doubling with each block to 16 MiB (wgpu's `MemoryUsage` grows them from 8
++/// to 64 MiB; wgpu-hal takes 4 MiB at least). Host-visible blocks are half as
++/// large, 4 to 8 MiB. From Mandara's gpui (Apache-2.0).
++const MIN_DEVICE_MEMORY_BLOCK_BYTES: u64 = 4 * 1024 * 1024;
++const MAX_DEVICE_MEMORY_BLOCK_BYTES: u64 = 16 * 1024 * 1024;
++
+ /// SKWIR: what [`WgpuContext::start_vulkan`] started, until the first window
+ /// takes it.
+ #[cfg(not(target_family = "wasm"))]
+@@ -460,7 +467,16 @@ impl WgpuContext {
+                 label: Some("gpui_device"),
+                 required_features,
+                 required_limits,
+-                memory_hints: wgpu::MemoryHints::MemoryUsage,
++                // SKWIR: `MemoryUsage` suballocates from blocks growing to
++                // 64 MiB, and the allocator keeps its last block of a memory
++                // type even empty: a window that once needed a large texture
++                // kept up to 64 MiB for good. Blocks of 4 to 16 MiB cap what
++                // stays; a larger resource gets an allocation of its own,
++                // given back as it is dropped.
++                memory_hints: wgpu::MemoryHints::Manual {
++                    suballocated_device_memory_block_size: MIN_DEVICE_MEMORY_BLOCK_BYTES
++                        ..MAX_DEVICE_MEMORY_BLOCK_BYTES,
++                },
+                 trace: wgpu::Trace::Off,
+                 experimental_features: wgpu::ExperimentalFeatures::disabled(),
+                 default_queue: wgpu::QueueDescriptor::default(),

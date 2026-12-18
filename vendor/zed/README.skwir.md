@@ -148,6 +148,7 @@ carry: the script takes it from the Inter release Skwir's packages pin
 | `0107-clipboard-cut-pasted-emptied` | Once the application moved another's cut (`clipboard_files_moved`), the clipboard is emptied while it holds those files still, cut, and nothing else: a cut pasted is over, whoever cut and whoever pasted. X11 dated by the owner's `TIMESTAMP`, Wayland while the offer read is the clipboard's, at the next keyboard focus where no window had it, Windows after "Paste Succeeded", whatever that application did | — |
 | `0108-menu-validation` | The application decides whether the actions of its menus are enabled where the platform asks (`App::on_validate_menu_action`; macOS, as a menu of the bar opens and before an item's key runs): `Some` decides, `None` leaves it to whether the focused path handles the action | — |
 | `0109-clipboard-image-linux` | Linux: an image alone written to the clipboard is offered as the image it is, under its own type (Wayland's offer and send; X11's `set_image`, which named every image PNG), for the clients that paste a picture | — |
+| `0110-smaller-memory-blocks` | The device memory blocks wgpu suballocates from grow from 4 to 16 MiB, not 8 to 64: the empty block its allocator keeps holds 16 MiB at most (from Mandara's gpui) | — |
 
 The numbers are those of the gpui 0.2.2 series where a patch came from it.
 
@@ -2943,3 +2944,22 @@ of: nothing was pasted. Skwir copies a document's diagram as a picture
 Anything else is written as before. Checked on Xvfb (X11): a picture
 copied in Skwir read back by `xclip -t image/png`. Wayland's is compiled
 only: its clipboard needs a compositor.
+
+### 0110: Smaller blocks of GPU memory
+
+gpui asked wgpu for `MemoryHints::MemoryUsage`: small resources are
+suballocated from device memory blocks of 8 MiB, doubling with each block
+to 64 MiB (host-visible 4 to 32), and gpu-allocator keeps the last block
+of a memory type even empty. A window that once needed a large texture
+kept up to 64 MiB for good.
+
+- **`MemoryHints::Manual`**, 4 to 16 MiB (host-visible 4 to 8): what stays
+  is 16 MiB at most; a larger resource gets an allocation of its own, given
+  back as it is dropped. Vulkan and Direct3D 12 read it; Metal and GL do
+  not.
+
+From Mandara's gpui (theHamdiz/mandara, `vendor/gpui_wgpu`, its patch 5,
+Apache-2.0). Measured on the Intel GPU (Iris Xe, Vulkan) under a headless
+sway, the process's GPU memory from DRM's fdinfo (`drm-total-system0`), a
+window of 1280 x 860 showing a folder: 111,960 KiB before, 101,696 after,
+the same on two starts.
