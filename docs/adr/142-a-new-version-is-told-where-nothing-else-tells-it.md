@@ -765,12 +765,16 @@ portal's list taken badly:
   in the palette): the user's windows and tabs are written for the start
   after alone (`tabs::RESTART_WINDOWS`, taken once by the next start
   naming no folder, whatever `core.startup` says), the program ends as
-  Stop and quit ends it, and once it takes no launch over it starts the
+  Stop and quit ends it, and once it has let go of later launches (its
+  bus name and marker, or its pipe: `LetGo::wait`, three seconds at
+  most, as a restart of the same build would otherwise be refused by
+  them and take none over, ADR-122) it starts the
   program it was started from again (`process::started_program`: the
   file an update replaced, an `AppImage`'s image), through
   `process::command`, so the new start gets the environment this one was
   given. Refused, and said, while a plan runs (a restart would stop it),
-  while a window answers another program's dialog, or where the system
+  while a window answers another program's dialog or a viewer's window
+  is up (ADR-151: the program stays for it), or where the system
   did not say which file the program is. No signal restarts Skwir: a
   restart is asked in the window, whose state it keeps. The tabs'
   question (ADR-122) is not asked: the windows come back either way.

@@ -32915,8 +32915,13 @@ no folder takes those windows first and forgets them
 (`tabs::restarted_windows`), whatever `core.startup` says, so the
 default (a folder) still opens a folder at the start after that. It is
 refused, said in the status, while a plan runs, while a window answers
-another program's dialog, and where the system did not say the
-program's file. The tabs' question is not asked. Its words are drafted
+another program's dialog, while a viewer's window is up (the program
+stays for it, so the restart would come when it closes), and where the
+system did not say the program's file. The new program is started once
+the old has let go of later launches (`handover::LetGo::wait`, three
+seconds at most): of the same build, it would otherwise be refused by
+the old one's bus name or pipe and take no launch over (found by
+skwir-9d's review). The tabs' question is not asked. Its words are drafted
 in French, Italian, Portuguese (Brazil, Portugal) and Simplified
 Chinese.
 

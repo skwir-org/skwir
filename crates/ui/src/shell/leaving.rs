@@ -222,8 +222,9 @@ impl Shell {
     /// (`tabs::keep_for_restart`), the program ended as Stop and quit ends
     /// it, and started again from where it was started once it takes no
     /// launch over (`finishing::restart_at_end`). After an update, what
-    /// finishes it (ADR-142). Refused while what runs would be stopped, and
-    /// while another program waits for a dialog's answer.
+    /// finishes it (ADR-142). Refused while what runs would be stopped,
+    /// while another program waits for a dialog's answer, and while a
+    /// viewer's window is up (ADR-151), which the program stays for.
     pub(crate) fn restart(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let refused = if crate::finishing::under_way(&self.app) {
             Some(skwir_core::words!(
@@ -235,6 +236,14 @@ impl Shell {
             Some(skwir_core::words!(
                 restart_dialog = "Skwir cannot restart while another program waits for its Open or Save dialog: answer it first",
                 note = "Why Restart did nothing: a window of Skwir's answers another program's Open or Save dialog."
+            ))
+        } else if crate::finishing::views_files(&self.app) {
+            // Quit leaves a viewer's window up and ends the program as it
+            // closes: the restart would come long after, unasked.
+            Some(skwir_core::words!(
+                restart_viewer =
+                    "Skwir cannot restart while a viewer's window is open: close it first",
+                note = "Why Restart did nothing: a window shows files opened with skwir view, which a terminal may be waiting on."
             ))
         } else {
             None

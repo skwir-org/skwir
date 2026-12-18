@@ -7326,6 +7326,9 @@ restart_not_kept = O Skwir não pode guardar as suas janelas para uma reiniciali
 restart_under_way = O Skwir não pode reiniciar enquanto houver operações em andamento: reinicie-o quando terminarem
 
 # draft
+restart_viewer = O Skwir não pode reiniciar enquanto uma janela do visualizador estiver aberta: feche-a primeiro
+
+# draft
 review_agent_asks = Age sem um plano para revisar: permita desta vez, ou recuse e o agente será avisado.
 
 # draft

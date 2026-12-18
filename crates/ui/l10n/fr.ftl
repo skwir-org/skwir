@@ -7311,6 +7311,9 @@ restart_not_kept = Skwir ne peut pas garder ses fenêtres pour un redémarrage 
 restart_under_way = Skwir ne peut pas redémarrer pendant que des opérations sont en cours : redémarrez-le une fois qu’elles sont terminées
 
 # draft
+restart_viewer = Skwir ne peut pas redémarrer tant qu’une fenêtre de visionneuse est ouverte : fermez-la d’abord
+
+# draft
 review_agent_asks = Cette commande agit sans plan à examiner : autorisez-la cette fois, ou refusez-la, et l’agent en sera informé.
 
 # draft

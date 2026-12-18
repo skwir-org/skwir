@@ -2251,15 +2251,13 @@ fn end_unless_handed(cx: &mut App) {
 /// here; one handed just before waits in `openings`. What served them is
 /// taken down on a thread of its own: the bus or the pipe is not waited
 /// for here.
-fn stop_taking_over(state: &Takers) {
+fn stop_taking_over(state: &Takers) -> Option<skwir_platform::handover::LetGo> {
     state.round.fetch_add(1, Ordering::AcqRel);
     // What follows the choice first: it answers no more once taking over
     // stops, and asks nothing of what is let go.
     *state.following.lock() = None;
     let taking = state.taking.lock().take();
-    if let Some(taking) = taking {
-        taking.stop_aside();
-    }
+    taking.map(skwir_platform::handover::TakingOver::stop_aside)
 }
 
 /// No window is up: take in what the core sent, tell the desktop, show
@@ -3079,6 +3077,10 @@ pub(crate) fn may_quit(cx: &mut App) -> bool {
     false
 }
 
+/// How long a restart waits for the program to let go of later launches
+/// (`LetGo::wait`): beyond what the pipe's end takes on Windows.
+const RESTART_LET_GO: Duration = Duration::from_secs(3);
+
 /// Start `program` again as this one ends (`ui.restart`).
 pub(crate) fn restart_at_end(cx: &mut App, program: std::path::PathBuf) {
     if cx.has_global::<Finishing>() {
@@ -3095,6 +3097,16 @@ pub(crate) fn answers_a_dialog(app: &skwir_core::App) -> bool {
         .any(skwir_core::workspace::WindowTabs::chooses)
 }
 
+/// Whether a window views files for another program's launch (ADR-151):
+/// it stays while the launch waits for it, so the program would too.
+pub(crate) fn views_files(app: &skwir_core::App) -> bool {
+    app.workspace
+        .read()
+        .windows()
+        .iter()
+        .any(skwir_core::workspace::WindowTabs::views)
+}
+
 /// End the program: what the desktop shows of it taken back and the last
 /// notice told, then gpui's quit, whose handler stops what still runs
 /// (`lib.rs`, `wind_down`).
@@ -3103,11 +3115,16 @@ fn quit(cx: &mut App) {
     state.quitting = true;
     // Aside as well: the thread lets go of the marker as the plans stop,
     // and a bus that does not answer cannot hold the program's end.
-    stop_taking_over(&state.takers);
-    // A restart's program, once this one takes no launch over: it is a
-    // program of its own, of another build after an update, else found
-    // answering nothing (`skwir_platform::handover`).
+    let let_go = stop_taking_over(&state.takers);
+    // A restart's program, once this one takes no launch over: it takes
+    // launches over itself. Of the same build (a restart asked with no
+    // update), it would otherwise find this one's name or marker still
+    // there, be refused, and stay a program of its own that takes none
+    // (ADR-122); the window is gone already, the wait no one's.
     if let Some(program) = state.restart.take() {
+        if !let_go.is_none_or(|let_go| let_go.wait(RESTART_LET_GO)) {
+            tracing::warn!("restarting before the program let go of later launches");
+        }
         let mut command = skwir_platform::process::command(&program);
         if let Err(error) = skwir_platform::process::spawn_detached(&mut command) {
             tracing::warn!("the restart did not start Skwir again: {error}");

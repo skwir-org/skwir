@@ -873,24 +873,46 @@ impl TakingOver {
     /// Stop as a drop does, what serves launches taken down on a thread of
     /// its own (the name, the object and our marker on Linux, a call on
     /// the bus; the pipe on Windows, up to [`PATIENCE`]): the window's
-    /// thread does not wait for it. Once this returns, `taken` is not
+    /// thread does not wait for it, unless it waits on what this returns
+    /// ([`LetGo::wait`], a restart). Once this returns, `taken` is not
     /// called again, and a launch meanwhile goes on as a process of its
     /// own.
-    pub fn stop_aside(self) {
+    pub fn stop_aside(self) -> LetGo {
         self.gate.close();
         #[cfg(any(target_os = "linux", windows))]
         {
             let mut this = self;
             if let Some(held) = this.held.take() {
+                let (gone, waited) = std::sync::mpsc::sync_channel(1);
                 // Without a thread, taken down here (the closure dropped).
                 let spawned = std::thread::Builder::new()
                     .name("skwir-let-go".into())
-                    .spawn(move || drop(held));
-                if let Err(error) = spawned {
-                    tracing::debug!("what took launches over is let go here: {error}");
+                    .spawn(move || {
+                        drop(held);
+                        let _ = gone.send(());
+                    });
+                match spawned {
+                    Ok(_) => return LetGo(Some(waited)),
+                    Err(error) => {
+                        tracing::debug!("what took launches over is let go here: {error}");
+                    }
                 }
             }
         }
+        LetGo(None)
+    }
+}
+
+/// What served launches, being taken down after
+/// [`TakingOver::stop_aside`].
+pub struct LetGo(Option<std::sync::mpsc::Receiver<()>>);
+
+impl LetGo {
+    /// Wait, `within` at most, until what served launches is taken down,
+    /// so that a launch after finds none and takes them over itself (a
+    /// restart, `ui.restart`): whether it was.
+    pub fn wait(self, within: std::time::Duration) -> bool {
+        self.0.is_none_or(|gone| gone.recv_timeout(within).is_ok())
     }
 }
 

@@ -351,7 +351,8 @@ happens](docs/HELP-WANTED.md).
   amended): what Skwir says when it was updated while open has a Restart
   button, also in the command palette. Skwir quits and starts again, its
   windows and tabs as they were, whatever opens at startup; it does not
-  while a copy, a move or a deletion runs, and says so.
+  while a copy, a move or a deletion runs, nor while a viewer's window
+  is open, and says so.
 - **Translations**: the release's new messages drafted in French,
   Italian, Simplified Chinese and Portuguese.
 

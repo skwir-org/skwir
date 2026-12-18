@@ -7053,6 +7053,9 @@ restart_not_kept = Skwir 无法为重新启动保留其窗口：{ $error }
 restart_under_way = 操作进行中时 Skwir 无法重新启动：请在操作结束后再重新启动
 
 # draft
+restart_viewer = 查看器窗口打开时 Skwir 无法重新启动：请先关闭它
+
+# draft
 review_agent_asks = 它会直接执行，没有可供审阅的计划：可允许这一次，或者拒绝并告知智能体。
 
 # draft

@@ -6601,6 +6601,9 @@ restart_not_kept = Skwir cannot keep its windows for a restart: { $error }
 # Why Restart did nothing: a restart would stop what is being copied, moved or deleted.
 restart_under_way = Skwir cannot restart while operations run: restart once they end
 
+# Why Restart did nothing: a window shows files opened with skwir view, which a terminal may be waiting on.
+restart_viewer = Skwir cannot restart while a viewer's window is open: close it first
+
 # Under what an agent asks to run: a command that acts at once.
 review_agent_asks = It acts without a plan to review: allow it this once, or refuse and the agent is told.
 

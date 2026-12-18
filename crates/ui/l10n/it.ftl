@@ -7321,6 +7321,9 @@ restart_not_kept = Skwir non può conservare le sue finestre per un riavvio: { $
 restart_under_way = Skwir non può riavviarsi mentre sono in corso operazioni: riavvialo quando saranno terminate
 
 # draft
+restart_viewer = Skwir non può riavviarsi mentre è aperta una finestra del visualizzatore: chiudila prima
+
+# draft
 review_agent_asks = Agisce senza un piano da esaminare: consentilo solo questa volta, oppure rifiuta e l’agente ne sarà informato.
 
 # draft
