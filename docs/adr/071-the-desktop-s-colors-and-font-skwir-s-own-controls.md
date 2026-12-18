@@ -22,7 +22,9 @@ frame the cards lie on, ADR-123; the files followed before they are
 read); 2026-12-06 (the look the desktop prefers kept with the rest,
 issue #35); 2026-12-07 (text keeps its side of a fill; by its review,
 the accent and the selection one, a silent portal unread, the look kept
-a guess the newest answer ends).
+a guess the newest answer ends); 2026-12-18 (a file of the desktop's
+colors for every application, `docs/desktop-colors.md`, designed for Mandara,
+issue #47; not built).
 
 ## Context
 
@@ -927,3 +929,78 @@ a guess the newest answer ends).
     `an_accent_is_the_user_s_through_a_reference_to_theirs`;
     `gtk_theme`'s tests of the user's sheet (their accent, the theme's,
     a sheet naming a selection only, one Skwir cannot read, GTK 4's).
+- 2026-12-18, **a file of the desktop's colors** (issue #47,
+  designed, not built). Mandara, a shell drawn with gpui over Hyprland,
+  niri, Sway, KWin and others, asked to ship Skwir as its file manager
+  and to match Skwir to its own components' colors. Its palette
+  (`MandaraPalette`: surfaces, the text on them, an outline, a primary
+  and its ink, the outcomes) is made in its own process, from a theme
+  or from the wallpaper, and reaches others only through the templates
+  its Studio turns on, each off by default. With the defaults Skwir
+  reads its look alone, from the portal (the amendment of 2026-11-23).
+  Its author offered to write the palette in a file, in the format
+  Skwir chooses.
+  - **Weighed:**
+    - *Reading Mandara's own palette, as Omarchy's `colors.toml`* (the
+      amendment of 2026-11-07, point 3): there is no file to read, and
+      a format each shell keeps for itself is what that amendment kept
+      out (three formats, each moving).
+    - *Asking Mandara to turn its GTK template on where it ships
+      Skwir:* every GTK application would wear Mandara's colors, the
+      user's choice that Mandara's Studio keeps apart, not a file
+      manager's.
+    - *A file named for Mandara, or for Skwir:* Mandara's would be
+      written by Mandara alone, so Skwir would keep a reader for each
+      shell; Skwir's would be read by Skwir alone, so a shell would
+      write one for each application.
+    - *A file of the desktop's, in a format neither names:* the roles
+      every application has (a ground, its text, an accent, borders,
+      outcomes), documented and versioned, written once by any shell
+      for every application that draws its own controls; nothing else
+      on the system changed. Taken, its draft kept in Skwir's tree
+      until another project takes it up.
+  - **Decided** (the format in `docs/desktop-colors.md`, version 1):
+    1. **Where:** `$XDG_RUNTIME_DIR/desktop-colors.toml`, the
+       session's, named for no application: the shell writes it as
+       it starts and as its colors change, whole (written beside it,
+       renamed in place), so a file of a shell no longer run is gone
+       at the next login and never worn under another desktop.
+       No runtime folder, no file.
+    2. **What:** TOML, `version`, the desktop's `name`, a `light`
+       table, a `dark` one or both, colors as `"#rrggbb"`. Each look
+       names `background`, `text` and `accent`, and may name `chrome`,
+       `sidebar`, `text_muted`, `border`, `accent_text`, `selection`
+       with `selection_text`, `error`, `warning`, `success` and the
+       terminal's sixteen: `Base`'s fields, read as a scheme is
+       (`Scheme`), what is missing derived (`Theme::derive`) or
+       Skwir's own (`Kept`). Unknown keys ignored; a change of meaning
+       is a new version, not read by an older Skwir.
+    3. **First under Automatic:** where the file is there and read,
+       Automatic wears it ahead of the desktop the session names
+       (Plasma's scheme, LXQt's palette, a GTK theme, Omarchy's) and
+       of the user's GTK sheet and Qt's platform theme, and Colors
+       from says "Automatic (name)", the name as written. GTK, Qt and
+       Skwir's palettes, chosen, are worn as before. Mandara runs over
+       KWin too, where Plasma's scheme would otherwise be read.
+    4. **Its accent kept** over the portal's, as an accent the user's
+       GTK sheet names is (`Scheme::accent_is_users`, the amendment of
+       2026-12-10): the shell names it for its applications. The
+       look and more contrast are the portal's still; with one look
+       written, that look is the desktop's (`Schemes::one_look`).
+    5. **Followed** as the shells' files are (`Own::followed`): the
+       runtime folder is watched, and only this name read again, each
+       time a file is put in place.
+    6. **Guarded:** its pairs held to the contrast every scheme is;
+       fonts and sizes not carried (ADR-117 reads them where they are).
+  - **Consequences:** a shell that gives Skwir its colors needs no GTK
+    or Qt template, and other applications may read the same file;
+    Skwir keeps one more reader (`desktop_colors`, beside `omarchy`)
+    and a draft format, whose changes are now another project's too.
+    The runtime folder holds sockets that come and go: the watch
+    there wakes the desktop style's thread for names it ignores, to
+    be measured when built.
+  - **To build:** the reader and its place in Automatic
+    (`desktop_style`), the follow, Settings' "Automatic (name)",
+    tests on fixtures (each key missing, a bad color, both looks, one,
+    a second version, a file put in place again), then a real Mandara
+    session writing it.

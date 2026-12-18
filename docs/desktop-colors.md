@@ -1,0 +1,159 @@
+# Desktop colors
+
+Status: draft, version 1, 2026-12-18. Designed with Mandara (issue #47);
+Skwir's reader designed, not built yet (ADR-071, amended that day).
+
+A desktop shell that computes its own colors (from a theme, from the
+wallpaper) can hand them to every application by writing one small file.
+An application that reads it wears the desktop's colors, follows the file
+as it is written again, and changes nothing else on the system: no
+toolkit's settings, no other application's look.
+
+The file is the desktop's, not any one application's. It names roles
+every application has (a ground, the text on it, an accent, borders,
+outcomes), never one application's parts, so a shell writes it once for
+all its readers, and an application reads one file whatever the desktop.
+Toolkits' own files (a GTK sheet, a Qt color scheme) stay as they are:
+this file is for colors a shell computes itself, read by applications
+that draw their own controls.
+
+The words below are the format's. "Must", "should" and "may" are said
+of the writer (the desktop) and the reader (an application).
+
+## Where
+
+```
+$XDG_RUNTIME_DIR/desktop-colors.toml
+```
+
+- **In the session's runtime folder**, so the file lasts as long as the
+  session. The desktop writes it when it starts and whenever its colors
+  change. A file left by a desktop the user no longer runs is gone at
+  the next login, and is never read under another desktop.
+- Where `XDG_RUNTIME_DIR` is not set, the desktop writes nothing and
+  readers read nothing.
+- **Written whole:** the desktop writes a temporary file in the same
+  folder, then renames it over this one, so a reader never sees half a
+  file. Readers should read it again each time it is put in place.
+- The desktop may remove it when it quits. Readers then go back to what
+  they read before.
+
+## The file
+
+TOML, UTF-8, at most 64 KiB.
+
+```toml
+version = 1
+name = "Mandara"
+
+[dark]
+background = "#16131a"
+chrome = "#1d1a22"
+text = "#e8e1ea"
+text_muted = "#cbc3cf"
+border = "#4a4450"
+accent = "#d4bbff"
+accent_text = "#3b2463"
+error = "#ff8a80"
+warning = "#ffc66d"
+success = "#7bd88f"
+
+[light]
+background = "#fdf8fd"
+chrome = "#f3edf5"
+text = "#1d1a20"
+accent = "#6b4fa0"
+```
+
+### Top level
+
+| Key | | |
+|---|---|---|
+| `version` | required | `1`. A reader does not read a version it does not know. |
+| `name` | required | The desktop's name, at most 40 characters, for a reader to say where its colors come from ("Automatic (Mandara)"). A name, not translated. |
+| `light`, `dark` | one at least | The colors of each look. |
+
+**The looks.** With both tables, a reader wears the one of the look it
+is in: the desktop's light or dark preference (the portal's
+`color-scheme`), or the look its user chose in it. With one table, that
+look is the desktop's now; a desktop that computes one look at a time
+writes that one, and writes the file again when the look changes. The
+desktop should keep the portal's preference in step with the file.
+
+### Colors
+
+Each color is a string `"#rrggbb"`, hexadecimal, either case, opaque.
+
+| Key | | Role |
+|---|---|---|
+| `background` | required | The ground of what is read and worked on: a document, a list of files, a terminal. |
+| `text` | required | Text on `background`. |
+| `accent` | required | The desktop's accent: what is chosen, focused or active, links. |
+| `chrome` | | The window's chrome: its bars, the frame around its content. |
+| `sidebar` | | A sidebar's ground, where it differs from `chrome`. |
+| `text_muted` | | Text that matters less: captions, counts, hints. |
+| `border` | | Lines that set parts apart. |
+| `accent_text` | | Text and marks drawn on `accent`. |
+| `selection`, `selection_text` | both or neither | Selected items' ground and their text, where the desktop does not select with its accent. |
+| `error`, `warning`, `success` | | What failed, what needs a look, what went well. |
+| `terminal` | | An array of 16 colors: the ANSI palette (black, red, green, yellow, blue, magenta, cyan, white, then their bright forms). |
+
+A reader derives what is missing, and what it needs beyond these (hover,
+controls, alternating rows), from `background`, `text` and `accent`, or
+takes its own.
+
+**Contrast.** A desktop should give pairs that read well: 4.5:1 for
+text on its ground (`text` on `background`, `accent_text` on `accent`),
+3:1 for borders and marks. A reader may move a color that falls short,
+as little as needed, rather than draw what cannot be read.
+
+### Reading
+
+- A key a reader does not know is ignored, so later additions are
+  optional keys within version 1. A change of meaning makes version 2.
+- A color that is not `"#rrggbb"` is as if it were missing. A look that
+  lacks a required color is not read; a file with no look left, no
+  `name`, or that is not TOML is not read.
+
+## In Skwir
+
+Skwir reads the file under Colors from's Automatic (ADR-071, amended
+2026-12-18; designed, not built):
+
+- **First under Automatic,** ahead of the desktop's toolkit settings
+  (Plasma's scheme, the GTK sheet, Qt's), and Settings says
+  "Automatic (name)". Choosing GTK, Qt or one of Skwir's palettes still
+  wears that instead.
+- **Followed live:** written again, it is worn in the window's next
+  frame.
+- **Its accent is kept** over the one the portal answers: the desktop
+  wrote it for its applications.
+- **Contrast guarded** as for every scheme. Missing colors are derived
+  (`chrome` stepped from `background`, `text_muted` and `border`
+  between `text` and `background`) or Skwir's own (the outcomes, the
+  terminal's).
+- **Only colors:** fonts and text sizes come from where they come from
+  now (ADR-117); the look and more contrast from the portal.
+
+## Example: Mandara
+
+Mandara's palette (`MandaraPalette`) maps onto the file nearly key for
+key:
+
+| File | Mandara |
+|---|---|
+| `background` | `surface_base` |
+| `chrome` | `surface_container` |
+| `sidebar` | `surface_container_low` |
+| `text` | `on_surface` |
+| `text_muted` | `on_surface_variant` |
+| `border` | `outline` |
+| `accent` | `primary` |
+| `accent_text` | `on_primary` |
+| `error` | `urgent_coral` |
+| `warning` | `warning_amber` |
+| `success` | `success_emerald` |
+
+`selection` is left out, so readers derive it from the accent; Mandara
+may give its own. Its glass tint and rim lights are drawing effects of
+its own, outside the file.

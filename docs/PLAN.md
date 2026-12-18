@@ -1786,6 +1786,14 @@ Gathered on 2026-10-20 from the notes of this plan and of
 may have covered one: check the source before starting it. Work that
 closes an item removes its line; work that leaves one adds it here.
 
+**A file of the desktop's colors** (2026-12-18):
+
+- **The file is designed, not built** (ADR-071, amended 2026-12-18;
+  `docs/desktop-colors.md`): Mandara's palette in
+  `$XDG_RUNTIME_DIR/desktop-colors.toml`, first under Automatic,
+  followed. Left: the reader, its follow, Settings' name, tests, then a
+  real Mandara session (issue #47).
+
 **Diagrams and a document's pictures** (2026-12-16):
 
 - **Pictures of other documents do not open alone yet** (ADR-167):
