@@ -286,6 +286,38 @@ mod tests {
         assert_eq!(parse(&wrong).unwrap().schemes.dark.unwrap().terminal, None);
     }
 
+    /// The file as Mandara 0.56.0 writes it (`mandara_theme::
+    /// desktop_colors::render`), byte for byte in its layout: one look, a
+    /// line left after the header, every role, the terminal over two lines
+    /// with a comma after its last color. Its colors are made up.
+    #[test]
+    fn the_file_as_mandara_writes_it_is_read_whole() {
+        let written = parse(
+            "version = 1\nname = \"Mandara\"\n\n[light]\n\
+             background = \"#fdf8fd\"\nchrome = \"#f3edf5\"\nsidebar = \"#f8f2fa\"\n\
+             text = \"#1d1a20\"\ntext_muted = \"#4a4550\"\nborder = \"#7b7580\"\n\
+             accent = \"#6b4fa0\"\naccent_text = \"#ffffff\"\nerror = \"#b3261e\"\n\
+             warning = \"#8a5a00\"\nsuccess = \"#1e6b3a\"\n\
+             terminal = [\n    \"#1d1a20\", \"#b3261e\", \"#1e6b3a\", \"#8a5a00\", \
+             \"#3a5ba0\", \"#6b4fa0\", \"#1f6f6a\", \"#e6e0e9\",\n    \"#4a4550\", \
+             \"#d0453b\", \"#2f8a50\", \"#a87400\", \"#5276c4\", \"#8a6cc2\", \"#2f8f88\", \
+             \"#fdf8fd\",\n]\n",
+        )
+        .expect("read");
+        assert_eq!(written.name, "Mandara");
+        assert!(written.schemes.dark.is_none());
+        let light = written.schemes.light.expect("its look");
+        assert_eq!((light.bg, light.surface), (rgb(0xfdf8fd), rgb(0xf3edf5)));
+        assert_eq!(light.sidebar, Some(rgb(0xf8f2fa)));
+        assert_eq!(light.accent_ink, Some(rgb(0xffffff)));
+        assert_eq!(
+            (light.error, light.success),
+            (Some(rgb(0xb3261e)), Some(rgb(0x1e6b3a)))
+        );
+        let terminal = light.terminal.expect("sixteen");
+        assert_eq!((terminal[0], terminal[15]), (rgb(0x1d1a20), rgb(0xfdf8fd)));
+    }
+
     #[test]
     fn both_looks_are_read_each_in_its_place() {
         let both = format!(
