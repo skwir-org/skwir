@@ -1967,6 +1967,10 @@ commands_rename_prompt = Rename…
 
 commands_rename_prompt_description = Rename the selected item, or a place of the sidebar in the way its location renames it
 
+commands_restart = Restart
+
+commands_restart_description = Quit and start Skwir again, its windows and tabs as they are: after an update, what finishes it. Not while operations run
+
 commands_reveal = Show in folder
 
 commands_reveal_description = Show a file in its folder, at a line of its preview
@@ -5169,6 +5173,8 @@ palette_rename_bulk_prompt = Rename several…
 
 palette_rename_prompt = Rename…
 
+palette_restart = Restart Skwir
+
 palette_search = Search…
 
 # A command of the palette opening a setting; page: the settings page it is on; setting: its title.
@@ -6582,6 +6588,18 @@ renamebulk_title = { $count ->
         [one] Rename 1 item
        *[other] Rename { $count } items
     }
+
+# Why Restart did nothing: a window of Skwir's answers another program's Open or Save dialog.
+restart_dialog = Skwir cannot restart while another program waits for its Open or Save dialog: answer it first
+
+# Why Restart did nothing: the system did not say which file Skwir was started from.
+restart_no_program = Skwir cannot tell where its program is: quit and start it yourself
+
+# Why Restart did nothing: its windows and tabs could not be written for the start after. error: the system's reason.
+restart_not_kept = Skwir cannot keep its windows for a restart: { $error }
+
+# Why Restart did nothing: a restart would stop what is being copied, moved or deleted.
+restart_under_way = Skwir cannot restart while operations run: restart once they end
 
 # Under what an agent asks to run: a command that acts at once.
 review_agent_asks = It acts without a plan to review: allow it this once, or refuse and the agent is told.

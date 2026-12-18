@@ -26,6 +26,10 @@ use crate::workspace::{Pane, PaneId, Selection, StepLeft, TabId, WindowId, Windo
 /// last (ADR-122).
 pub const LAST_WINDOWS: &str = "core.last_windows";
 
+/// Application data: the windows a restart (`ui.restart`) left, for the
+/// start after it alone, whatever the startup preference: taken once.
+pub const RESTART_WINDOWS: &str = "core.restart_windows";
+
 /// Application data before there were windows: the tabs the window showed
 /// when it closed. Read when `LAST_WINDOWS` is not there yet, removed once
 /// it is written.
@@ -1418,6 +1422,32 @@ pub fn last_windows(settings: &crate::settings::Settings) -> Option<SavedWindows
         })
 }
 
+/// Keep the user's windows, as they are, for the start after a restart
+/// (`ui.restart`): written now, as the program is about to end. Taken by
+/// the next start that names no folder ([`restarted_windows`]), whatever
+/// the startup preference, so a restart whose new program fails to start
+/// loses them to no start after.
+pub fn keep_for_restart(app: &App) -> anyhow::Result<()> {
+    let saved = app.saved_windows();
+    app.settings
+        .set(RESTART_WINDOWS, toml::Value::try_from(&saved)?);
+    app.settings.save()
+}
+
+/// The windows a restart kept ([`keep_for_restart`]), taken: forgotten
+/// once read, so only the start after the restart opens them. `None`
+/// where no restart kept any.
+pub fn restarted_windows(settings: &crate::settings::Settings) -> Option<SavedWindows> {
+    let saved = settings.stored::<SavedWindows>(RESTART_WINDOWS);
+    if settings.stored::<toml::Value>(RESTART_WINDOWS).is_some() {
+        settings.unset(RESTART_WINDOWS);
+        if let Err(error) = settings.save() {
+            tracing::warn!("cannot forget the windows a restart kept: {error:#}");
+        }
+    }
+    saved.filter(|saved| saved.windows.iter().any(|w| !w.tabs.is_empty()))
+}
+
 /// Record where the windows are, for the next start: the active pane's
 /// folder and every window's tabs and shape. Only sets the values: whether
 /// any changed, for the caller to save (`remember` saves at once).
@@ -1604,6 +1634,11 @@ pub(crate) fn register(app: &App) {
     app.settings.declare(SettingSpec::state(
         LAST_WINDOWS,
         crate::words!(tabs_last_windows = "The windows shown last and their tabs"),
+        toml::Value::Table(toml::map::Map::new()),
+    ));
+    app.settings.declare(SettingSpec::state(
+        RESTART_WINDOWS,
+        crate::words!(tabs_restart_windows = "The windows a restart keeps for the start after it"),
         toml::Value::Table(toml::map::Map::new()),
     ));
     app.settings.declare(SettingSpec::state(

@@ -218,6 +218,58 @@ impl Shell {
         }
     }
 
+    /// Restart (`ui.restart`): the user's windows kept for the start after
+    /// (`tabs::keep_for_restart`), the program ended as Stop and quit ends
+    /// it, and started again from where it was started once it takes no
+    /// launch over (`finishing::restart_at_end`). After an update, what
+    /// finishes it (ADR-142). Refused while what runs would be stopped, and
+    /// while another program waits for a dialog's answer.
+    pub(crate) fn restart(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let refused = if crate::finishing::under_way(&self.app) {
+            Some(skwir_core::words!(
+                restart_under_way =
+                    "Skwir cannot restart while operations run: restart once they end",
+                note = "Why Restart did nothing: a restart would stop what is being copied, moved or deleted."
+            ))
+        } else if crate::finishing::answers_a_dialog(&self.app) {
+            Some(skwir_core::words!(
+                restart_dialog = "Skwir cannot restart while another program waits for its Open or Save dialog: answer it first",
+                note = "Why Restart did nothing: a window of Skwir's answers another program's Open or Save dialog."
+            ))
+        } else {
+            None
+        };
+        if let Some(refused) = refused {
+            self.set_status(refused, true, cx);
+            return;
+        }
+        let Some(program) = skwir_platform::process::started_program() else {
+            self.set_status(
+                skwir_core::words!(
+                    restart_no_program = "Skwir cannot tell where its program is: quit and start it yourself",
+                    note = "Why Restart did nothing: the system did not say which file Skwir was started from."
+                ),
+                true,
+                cx,
+            );
+            return;
+        };
+        if let Err(error) = skwir_core::tabs::keep_for_restart(&self.app) {
+            self.set_status(
+                skwir_core::words!(
+                    restart_not_kept = "Skwir cannot keep its windows for a restart: { $error }",
+                    error = format!("{error:#}"),
+                    note = "Why Restart did nothing: its windows and tabs could not be written for the start after. error: the system's reason."
+                ),
+                true,
+                cx,
+            );
+            return;
+        }
+        crate::finishing::restart_at_end(cx, program);
+        self.stop_and_quit(window, cx);
+    }
+
     /// Close the window as its close button does, the last of the user's
     /// own asking first whether its tabs are kept (above): whether it goes
     /// now. It stays while the question is asked, and goes with its answer.

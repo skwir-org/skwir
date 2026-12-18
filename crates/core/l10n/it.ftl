@@ -3479,6 +3479,9 @@ tabs_reopen = Riapri scheda chiusa
 tabs_reopen_description = Riapre la scheda o la finestra chiusa per ultima, o quella indicata da una chiusura, con la sua cronologia
 
 # draft
+tabs_restart_windows = Le finestre che un riavvio conserva per l’avvio successivo
+
+# draft
 tabs_select = Mostra scheda
 
 # draft

@@ -3265,6 +3265,8 @@ tabs_reopen = Reopen closed tab
 
 tabs_reopen_description = Open again the tab or window closed last, or the one a close reported, with its history
 
+tabs_restart_windows = The windows a restart keeps for the start after it
+
 tabs_select = Show tab
 
 tabs_select_description = Show a tab: by id, or among the active window's tabs by position (negative from the right) or by steps from the one shown

@@ -615,6 +615,11 @@ fn ui_command_table() -> Vec<(&'static str, &'static str, Words)> {
             "{}",
             words!(palette_focus_other_pane = "Focus other pane"),
         ),
+        (
+            "ui.restart",
+            "{}",
+            words!(palette_restart = "Restart Skwir"),
+        ),
         ("ui.quit", "{}", words!(palette_quit = "Quit")),
     ]
 }

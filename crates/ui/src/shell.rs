@@ -5378,6 +5378,7 @@ impl Shell {
                 window.remove_window();
             }
             "quit" => self.quit(window, cx),
+            "restart" => self.restart(window, cx),
             "close_window" => {
                 if self.close_asking(window, cx) {
                     window.remove_window();

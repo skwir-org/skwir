@@ -32900,3 +32900,32 @@ and the next Quit asks nothing. Not checked: the close button (no
 window manager on Xvfb, and Skwir's own buttons are not drawn there),
 whose path is the panel above with Close's words; an agent's Quit.
 
+
+## 2026-12-18: Restart, after an update or asked
+
+What Skwir says when it was updated while open (ADR-142, amended) has
+a Restart button, `ui.restart`, offered in the palette too ("Restart
+Skwir"). It writes the user's windows and tabs to
+`core.restart_windows` in the state (`tabs::keep_for_restart`), ends the
+program as Stop and quit does, and once the program takes no launch
+over (`finishing::quit`, after `stop_taking_over`) starts the file it
+was started from again (`process::started_program`, an `AppImage`'s
+image where one runs) through `process::command`. The next start naming
+no folder takes those windows first and forgets them
+(`tabs::restarted_windows`), whatever `core.startup` says, so the
+default (a folder) still opens a folder at the start after that. It is
+refused, said in the status, while a plan runs, while a window answers
+another program's dialog, and where the system did not say the
+program's file. The tabs' question is not asked. Its words are drafted
+in French, Italian, Portuguese (Brazil, Portugal) and Simplified
+Chinese.
+
+Checked: core's `a_restart_s_windows_come_back_once_whatever_the_startup`
+(two tabs kept with the startup a folder, taken once); the updates
+plugin's notice carries the button and the command; on Xvfb with a
+debug build, in French, the startup left a folder: two tabs, the second
+in a folder below, Restart from the palette, and a new process showed
+both, the second shown, `core.restart_windows` gone from the state.
+Not checked: the refusals in the window (the plan check is Quit's own,
+`finishing::under_way`), the button pressed on the notice (no update
+made on Xvfb), macOS and Windows (compiled only).

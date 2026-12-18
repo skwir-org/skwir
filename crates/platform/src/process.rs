@@ -274,6 +274,13 @@ pub fn set_build(build: &'static str) {
 static STARTED: std::sync::OnceLock<Option<(PathBuf, skwir_core::entry::FileId)>> =
     std::sync::OnceLock::new();
 
+/// The program as it started ([`set_build`]), its links followed: what a
+/// restart starts again (`ui.restart`), an `AppImage`'s image where it
+/// came as one. `None` where the system did not say, or untold (a test).
+pub fn started_program() -> Option<PathBuf> {
+    STARTED.get()?.as_ref().map(|(path, _)| path.clone())
+}
+
 fn program_file() -> Option<(PathBuf, skwir_core::entry::FileId)> {
     let started = match crate::channel::own_appimage() {
         Some(image) => image,

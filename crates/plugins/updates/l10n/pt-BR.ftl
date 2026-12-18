@@ -70,6 +70,9 @@ updates_plugin_title = Atualizações
 updates_restart = O Skwir foi atualizado para { $version } enquanto estava aberto: reinicie-o para concluir a atualização
 
 # draft
+updates_restart_button = Reiniciar
+
+# draft
 updates_section = Atualizações
 
 # draft

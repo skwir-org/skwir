@@ -733,7 +733,9 @@ impl Inner {
             }
             run.told_updated = true;
         }
-        say(
+        // Its button restarts it (`ui.restart`, the window's), its windows
+        // and tabs brought back.
+        say_with(
             app,
             NotifyLevel::Info,
             words!(
@@ -741,6 +743,11 @@ impl Inner {
                 version = version,
                 note = "Said once, when Skwir was updated by its package manager or installer while it ran: what it starts now is the new version's. version: the new version's number (0.9.4)."
             ),
+            words!(
+                updates_restart_button = "Restart",
+                note = "The button of what is said when Skwir was updated while it ran: quit and start it again, its windows and tabs brought back."
+            ),
+            Invocation::new("ui.restart"),
         );
     }
 

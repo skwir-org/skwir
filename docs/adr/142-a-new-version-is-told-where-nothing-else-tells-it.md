@@ -761,3 +761,19 @@ portal's list taken badly:
   copies a desktop's installer updates (Mandara's, issue #47), which
   should not stop Skwir itself: `SIGTERM` stops a copy under way.
 
+- 2026-12-18: **what says so has a Restart button** (`ui.restart`, also
+  in the palette): the user's windows and tabs are written for the start
+  after alone (`tabs::RESTART_WINDOWS`, taken once by the next start
+  naming no folder, whatever `core.startup` says), the program ends as
+  Stop and quit ends it, and once it takes no launch over it starts the
+  program it was started from again (`process::started_program`: the
+  file an update replaced, an `AppImage`'s image), through
+  `process::command`, so the new start gets the environment this one was
+  given. Refused, and said, while a plan runs (a restart would stop it),
+  while a window answers another program's dialog, or where the system
+  did not say which file the program is. No signal restarts Skwir: a
+  restart is asked in the window, whose state it keeps. The tabs'
+  question (ADR-122) is not asked: the windows come back either way.
+  Tried on Xvfb: two tabs, the second in a folder below, came back in a
+  new process, the kept windows then gone from the state.
+

@@ -919,6 +919,7 @@ const ACTS: &[&str] = &[
     "ui.activity_cancel_all",
     "ui.activity_pause_all",
     "ui.quit",
+    "ui.restart",
     "ui.close_window",
 ];
 
@@ -3494,6 +3495,14 @@ pub fn declare_all(app: &App) {
         "ui.settings_adjust",
         words!(commands_settings_adjust = "Change the value"),
         key_in_settings(),
+    );
+    none(
+        Topic::Skwir,
+        "ui.restart",
+        words!(commands_restart = "Restart"),
+        words!(
+            commands_restart_description = "Quit and start Skwir again, its windows and tabs as they are: after an update, what finishes it. Not while operations run"
+        ),
     );
     none(
         Topic::Skwir,

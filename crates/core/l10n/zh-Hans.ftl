@@ -3437,6 +3437,9 @@ tabs_reopen = 重新打开关闭的标签页
 tabs_reopen_description = 重新打开最后关闭的标签页或窗口，或某次关闭所报告的那个，连同其历史记录
 
 # draft
+tabs_restart_windows = 重新启动时为下次启动保留的窗口
+
+# draft
 tabs_select = 显示标签页
 
 # draft

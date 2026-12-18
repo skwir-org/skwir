@@ -2384,6 +2384,12 @@ commands_rename_prompt = Renommer…
 commands_rename_prompt_description = Renommer l’élément sélectionné, ou un emplacement de la barre latérale, de la façon que prévoit ce qu’il ouvre
 
 # draft
+commands_restart = Redémarrer
+
+# draft
+commands_restart_description = Quitter et relancer Skwir, ses fenêtres et ses onglets tels qu’ils sont : après une mise à jour, ce qui la termine. Pas pendant que des opérations sont en cours
+
+# draft
 commands_reveal = Afficher dans le dossier
 
 # draft
@@ -5836,6 +5842,9 @@ palette_rename_bulk_prompt = Renommer en lot…
 palette_rename_prompt = Renommer…
 
 # draft
+palette_restart = Redémarrer Skwir
+
+# draft
 palette_search = Rechercher…
 
 # draft
@@ -7288,6 +7297,18 @@ renamebulk_title = { $count ->
         [one] Renommer { $count } élément
        *[other] Renommer { $count } éléments
     }
+
+# draft
+restart_dialog = Skwir ne peut pas redémarrer pendant qu’un autre programme attend la réponse à sa boîte de dialogue Ouvrir ou Enregistrer : répondez-y d’abord
+
+# draft
+restart_no_program = Skwir ne sait pas où se trouve son programme : quittez-le et relancez-le vous-même
+
+# draft
+restart_not_kept = Skwir ne peut pas garder ses fenêtres pour un redémarrage : { $error }
+
+# draft
+restart_under_way = Skwir ne peut pas redémarrer pendant que des opérations sont en cours : redémarrez-le une fois qu’elles sont terminées
 
 # draft
 review_agent_asks = Cette commande agit sans plan à examiner : autorisez-la cette fois, ou refusez-la, et l’agent en sera informé.

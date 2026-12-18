@@ -924,6 +924,9 @@ commands_rename_prompt = Mudar o nome…
 commands_rename_prompt_description = Mudar o nome do item selecionado, ou de um local da barra lateral, como a sua localização o faz
 
 # draft
+commands_restart_description = Sair e iniciar o Skwir de novo, com as suas janelas e separadores como estão: depois de uma atualização, o que a conclui. Não enquanto houver operações a decorrer
+
+# draft
 commands_reveal_description = Mostrar um ficheiro na sua pasta, numa linha da sua pré-visualização
 
 # draft
@@ -2594,6 +2597,12 @@ renamebulk_title = { $count ->
         [one] Mudar o nome de 1 item
        *[other] Mudar o nome de { $count } itens
     }
+
+# draft
+restart_dialog = O Skwir não pode reiniciar enquanto outro programa espera a resposta à sua caixa de diálogo Abrir ou Guardar: responda-lhe primeiro
+
+# draft
+restart_under_way = O Skwir não pode reiniciar enquanto houver operações a decorrer: reinicie-o quando terminarem
 
 # draft
 review_agent_asks = Age sem um plano para rever: permita desta vez, ou recuse e o agente será avisado.

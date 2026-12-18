@@ -3479,6 +3479,9 @@ tabs_reopen = Reabrir aba fechada
 tabs_reopen_description = Abrir de novo a aba ou janela fechada por último, ou a que um fechamento relatou, com seu histórico
 
 # draft
+tabs_restart_windows = As janelas que uma reinicialização guarda para a inicialização seguinte
+
+# draft
 tabs_select = Mostrar aba
 
 # draft

@@ -347,6 +347,11 @@ happens](docs/HELP-WANTED.md).
   Startup; Quit leaves as before; it is not asked again either way, nor
   where you chose what opens at startup yourself, nor for an agent's or
   a script's Quit.
+- **Restart** ([ADR-142](docs/adr/142-a-new-version-is-told-where-nothing-else-tells-it.md),
+  amended): what Skwir says when it was updated while open has a Restart
+  button, also in the command palette. Skwir quits and starts again, its
+  windows and tabs as they were, whatever opens at startup; it does not
+  while a copy, a move or a deletion runs, and says so.
 - **Translations**: the release's new messages drafted in French,
   Italian, Simplified Chinese and Portuguese.
 

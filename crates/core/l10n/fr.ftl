@@ -3495,6 +3495,9 @@ tabs_reopen = Rouvrir l’onglet fermé
 tabs_reopen_description = Rouvrir l’onglet ou la fenêtre fermés en dernier, ou celui qu’une fermeture a signalé, avec son historique
 
 # draft
+tabs_restart_windows = Les fenêtres qu’un redémarrage garde pour le démarrage suivant
+
+# draft
 tabs_select = Afficher l’onglet
 
 # draft

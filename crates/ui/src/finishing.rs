@@ -73,6 +73,9 @@ pub(crate) struct Finishing {
     /// The window each plan it ran was asked from: what the plan says
     /// goes there (its toast, what it made), else to the active window.
     plans: HashMap<PlanId, WindowId>,
+    /// The program a restart starts again as this one ends (`ui.restart`,
+    /// `restart_at_end`).
+    restart: Option<std::path::PathBuf>,
     /// The window that started playing last, while it is up: one plays at
     /// a time, what another played paused (`claim_player`).
     pub(crate) player: Option<WindowId>,
@@ -384,6 +387,7 @@ pub(crate) fn start(
         work,
         stopping: false,
         quitting: false,
+        restart: None,
         takers,
         asleep: HashSet::new(),
         handed: Inbox::default(),
@@ -828,7 +832,9 @@ fn show_asked(
 /// workspace's untouched one, where the startup preference comes back to
 /// them, else the startup folder (`startup_location`).
 fn start_choice(app: &skwir_core::App) -> Option<Location> {
-    if let Some(saved) = skwir_core::tabs::last_windows(&app.settings)
+    // A restart's windows first, whatever the preference (`ui.restart`).
+    if let Some(saved) = skwir_core::tabs::restarted_windows(&app.settings)
+        .or_else(|| skwir_core::tabs::last_windows(&app.settings))
         && app.restore_windows(&saved)
     {
         return None;
@@ -3073,6 +3079,22 @@ pub(crate) fn may_quit(cx: &mut App) -> bool {
     false
 }
 
+/// Start `program` again as this one ends (`ui.restart`).
+pub(crate) fn restart_at_end(cx: &mut App, program: std::path::PathBuf) {
+    if cx.has_global::<Finishing>() {
+        cx.global_mut::<Finishing>().restart = Some(program);
+    }
+}
+
+/// Whether a window answers another program's dialog (ADR-141).
+pub(crate) fn answers_a_dialog(app: &skwir_core::App) -> bool {
+    app.workspace
+        .read()
+        .windows()
+        .iter()
+        .any(skwir_core::workspace::WindowTabs::chooses)
+}
+
 /// End the program: what the desktop shows of it taken back and the last
 /// notice told, then gpui's quit, whose handler stops what still runs
 /// (`lib.rs`, `wind_down`).
@@ -3082,6 +3104,15 @@ fn quit(cx: &mut App) {
     // Aside as well: the thread lets go of the marker as the plans stop,
     // and a bus that does not answer cannot hold the program's end.
     stop_taking_over(&state.takers);
+    // A restart's program, once this one takes no launch over: it is a
+    // program of its own, of another build after an update, else found
+    // answering nothing (`skwir_platform::handover`).
+    if let Some(program) = state.restart.take() {
+        let mut command = skwir_platform::process::command(&program);
+        if let Err(error) = skwir_platform::process::spawn_detached(&mut command) {
+            tracing::warn!("the restart did not start Skwir again: {error}");
+        }
+    }
     {
         let mut work = state.work.borrow_mut();
         if state.shown.take().is_some() {

@@ -2398,6 +2398,12 @@ commands_rename_prompt = Rinomina…
 commands_rename_prompt_description = Rinomina l’elemento selezionato, oppure una posizione della barra laterale nel modo in cui la sua posizione la rinomina
 
 # draft
+commands_restart = Riavvia
+
+# draft
+commands_restart_description = Esci e riavvia Skwir, con le sue finestre e schede come sono: dopo un aggiornamento, ciò che lo completa. Non mentre sono in corso operazioni
+
+# draft
 commands_reveal = Mostra nella cartella
 
 # draft
@@ -5844,6 +5850,9 @@ palette_rename_bulk_prompt = Rinomina più elementi…
 palette_rename_prompt = Rinomina…
 
 # draft
+palette_restart = Riavvia Skwir
+
+# draft
 palette_search = Cerca…
 
 # draft
@@ -7298,6 +7307,18 @@ renamebulk_title = { $count ->
         [one] Rinomina 1 elemento
        *[other] Rinomina { $count } elementi
     }
+
+# draft
+restart_dialog = Skwir non può riavviarsi mentre un altro programma attende la risposta alla sua finestra Apri o Salva: rispondi prima
+
+# draft
+restart_no_program = Skwir non sa dove si trova il suo programma: esci e avvialo tu
+
+# draft
+restart_not_kept = Skwir non può conservare le sue finestre per un riavvio: { $error }
+
+# draft
+restart_under_way = Skwir non può riavviarsi mentre sono in corso operazioni: riavvialo quando saranno terminate
 
 # draft
 review_agent_asks = Agisce senza un piano da esaminare: consentilo solo questa volta, oppure rifiuta e l’agente ne sarà informato.

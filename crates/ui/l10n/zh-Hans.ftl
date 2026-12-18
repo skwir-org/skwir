@@ -2331,6 +2331,12 @@ commands_rename_prompt = 重命名…
 commands_rename_prompt_description = 重命名所选项目，或按位置自身的方式重命名侧边栏中的位置
 
 # draft
+commands_restart = 重新启动
+
+# draft
+commands_restart_description = 退出并重新启动 Skwir，保留其窗口和标签页：更新后，用于完成更新。操作进行中时不可用
+
+# draft
 commands_reveal = 在文件夹中显示
 
 # draft
@@ -5631,6 +5637,9 @@ palette_rename_bulk_prompt = 批量重命名…
 palette_rename_prompt = 重命名…
 
 # draft
+palette_restart = 重新启动 Skwir
+
+# draft
 palette_search = 搜索…
 
 # draft
@@ -7030,6 +7039,18 @@ renamebulk_template = 模板
 
 # draft
 renamebulk_title = 重命名 { $count } 个项目
+
+# draft
+restart_dialog = 另一个程序正在等待其“打开”或“保存”对话框的回应，Skwir 无法重新启动：请先回应它
+
+# draft
+restart_no_program = Skwir 无法确定其程序所在位置：请退出后自行启动它
+
+# draft
+restart_not_kept = Skwir 无法为重新启动保留其窗口：{ $error }
+
+# draft
+restart_under_way = 操作进行中时 Skwir 无法重新启动：请在操作结束后再重新启动
 
 # draft
 review_agent_asks = 它会直接执行，没有可供审阅的计划：可允许这一次，或者拒绝并告知智能体。

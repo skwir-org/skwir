@@ -350,6 +350,26 @@ fn recording_the_windows_moves_no_setting() {
 }
 
 #[test]
+fn a_restart_s_windows_come_back_once_whatever_the_startup() {
+    let dir = home_tempdir();
+    tree(dir.path());
+    let app = app(dir.path());
+    navigate(&app, dir.path());
+    run(&app, "tab.new", serde_json::json!({}));
+    // The startup a folder, as by default: nothing of the windows kept.
+    assert!(skwir_core::tabs::last_windows(&app.settings).is_none());
+    skwir_core::tabs::keep_for_restart(&app).unwrap();
+    let kept = skwir_core::tabs::restarted_windows(&app.settings).expect("kept");
+    assert_eq!(kept.windows.len(), 1);
+    assert_eq!(kept.windows[0].tabs.len(), 2, "both tabs");
+    assert!(
+        skwir_core::tabs::restarted_windows(&app.settings).is_none(),
+        "taken once: the start after it alone"
+    );
+    assert!(skwir_core::tabs::last_windows(&app.settings).is_none());
+}
+
+#[test]
 fn closing_the_active_window_goes_to_the_one_used_before_it() {
     let dir = home_tempdir();
     tree(dir.path());

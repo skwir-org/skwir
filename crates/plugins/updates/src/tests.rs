@@ -1217,6 +1217,10 @@ fn an_update_while_running_says_once_to_restart() {
         ["Skwir was updated to 0.9.4 while it was open: restart it to finish the update"]
     );
     assert_eq!(said[0].owner.as_deref(), Some(crate::ID));
+    // Its button restarts, through the window's command.
+    let restart = &said[0].actions[0];
+    assert_eq!(restart.label.english(), "Restart");
+    assert_eq!(&*restart.command.name, "ui.restart");
     let asked = f.updated_asks.load(Ordering::SeqCst);
     f.look_on(20_000);
     f.look_on(20_001);

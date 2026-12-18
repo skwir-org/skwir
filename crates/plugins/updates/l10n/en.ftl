@@ -62,6 +62,9 @@ updates_plugin_title = Updates
 # Said once, when Skwir was updated by its package manager or installer while it ran: what it starts now is the new version's. version: the new version's number (0.9.4).
 updates_restart = Skwir was updated to { $version } while it was open: restart it to finish the update
 
+# The button of what is said when Skwir was updated while it ran: quit and start it again, its windows and tabs brought back.
+updates_restart_button = Restart
+
 # A heading of a section of the settings: being told of new versions of Skwir.
 updates_section = Updates
 
