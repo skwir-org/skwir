@@ -64,6 +64,7 @@ pub(crate) fn scheme_of(kdeglobals: &[String], data: &[PathBuf]) -> Option<Schem
         text_muted: on_bg("Colors:View", "ForegroundInactive"),
         zebra: on_bg("Colors:View", "BackgroundAlternate"),
         border: None,
+        outline: None,
         accent: on_bg("General", "AccentColor").or(selection_bg),
         selection,
         error: on_bg("Colors:View", "ForegroundNegative"),

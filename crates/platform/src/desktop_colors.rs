@@ -109,6 +109,9 @@ fn unseen(c: char) -> bool {
 fn scheme(look: &toml::Table) -> Option<Scheme> {
     let color = |key: &str| look.get(key)?.as_str().and_then(hex);
     let bg = color("background")?;
+    // The file's `border` is a line drawn to be seen (3:1, a field's
+    // edge), where a desktop's `border` elsewhere is as faint as the lines
+    // between its areas: Skwir makes those from it (`Scheme::outline`).
     let selection = color("selection").zip(color("selection_text"));
     let terminal = look.get("terminal").and_then(|colors| {
         let colors = colors.as_array()?;
@@ -124,7 +127,8 @@ fn scheme(look: &toml::Table) -> Option<Scheme> {
         text: color("text")?,
         text_muted: color("text_muted"),
         zebra: None,
-        border: color("border"),
+        border: None,
+        outline: color("border"),
         accent: Some(color("accent")?),
         selection,
         error: color("error"),
@@ -193,7 +197,11 @@ mod tests {
         assert_eq!(dark.sidebar, Some(rgb(0x1a171e)));
         assert_eq!(dark.text, rgb(0xe8e1ea));
         assert_eq!(dark.text_muted, Some(rgb(0xcbc3cf)));
-        assert_eq!(dark.border, Some(rgb(0x4a4450)));
+        assert_eq!(
+            (dark.border, dark.outline),
+            (None, Some(rgb(0x4a4450))),
+            "a line drawn to be seen: the lines between areas are made fainter from it"
+        );
         assert_eq!(dark.accent, Some(rgb(0xd4bbff)), "either case");
         assert_eq!(dark.accent_ink, Some(rgb(0x3b2463)));
         assert_eq!(dark.selection, None, "derived from the accent");
@@ -226,10 +234,11 @@ mod tests {
             (
                 light.text_muted,
                 light.border,
+                light.outline,
                 light.sidebar,
                 light.accent_ink
             ),
-            (None, None, None, None)
+            (None, None, None, None, None)
         );
         assert_eq!(light.selection, None, "its text missing, neither is read");
         assert_eq!((light.error, light.terminal), (None, None));
@@ -262,7 +271,7 @@ mod tests {
             "background = \"#000000\"\ntext = \"#ffffff\"\naccent = \"#8ab4f8\"\nborder = \"grey\"\n",
         ))
         .expect("read");
-        assert_eq!(border.schemes.dark.unwrap().border, None);
+        assert_eq!(border.schemes.dark.unwrap().outline, None);
         assert!(
             parse(&one(
                 "background = \"#000000\"\ntext = \"#ffffff\"\naccent = \"blue\"\n"
@@ -309,6 +318,7 @@ mod tests {
         let light = written.schemes.light.expect("its look");
         assert_eq!((light.bg, light.surface), (rgb(0xfdf8fd), rgb(0xf3edf5)));
         assert_eq!(light.sidebar, Some(rgb(0xf8f2fa)));
+        assert_eq!((light.border, light.outline), (None, Some(rgb(0x7b7580))));
         assert_eq!(light.accent_ink, Some(rgb(0xffffff)));
         assert_eq!(
             (light.error, light.success),

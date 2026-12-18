@@ -1033,3 +1033,21 @@ Mandara, issue #47; built that night).
     removed in the runtime folder cost the window 0.1 s of CPU (debug
     build) and no reading. Not checked: a real Mandara session writing
     it (its side, theHamdiz/mandara#397, not merged).
+  - **Its `border`, a line drawn to be seen** (2026-12-18, the same
+    day, seen under Mandara 0.56.0): the format asks 3:1 of a border,
+    the contrast of a field's edge, and Mandara writes its `outline`
+    there (`#7e8e92` on `#f3f8f8`, 3.17:1), a line its own cards never
+    draw whole (its rims lay it at 12 to 45 %). Skwir drew it as its
+    lines between areas and its cards' edges, which it draws near
+    1.4:1: every card, dialog and field was outlined twice as dark as
+    in Skwir's own look. The file's `border` is now `Scheme::outline`,
+    and Skwir's lines are made from it (`theme::lines_from`): its color,
+    as near the ground as Skwir's own lines (`Steps::border`); more
+    contrast still guards them to 3:1. A `border` other sources name
+    (GTK's `borders`, a Mac's separator) is as faint as their lines and
+    is worn as before. The format's meaning is unchanged, its words
+    clearer (`docs/desktop-colors.md`): still version 1, and Mandara
+    changes nothing. Checked:
+    `a_line_drawn_to_be_seen_makes_lines_as_faint_as_skwir_s` (the
+    lines and a card's edge on the frame under 1.6:1, at Skwir's own
+    ratio; 3:1 at more contrast; a faint `border` kept as named).

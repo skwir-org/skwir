@@ -661,6 +661,18 @@ impl Step {
     }
 }
 
+/// The lines between areas of a look made from a line the desktop draws
+/// to be seen (`Scheme::outline`, 3:1 on `bg`): its color, as near `bg` as
+/// the look's own lines stand (`Steps::border`), so a desktop's hue is worn
+/// at Skwir's weight. One nearer `bg` already is kept.
+pub fn lines_from(outline: Hsla, bg: Hsla, text: Hsla, dark: bool) -> Hsla {
+    let steps = if dark { &DARK } else { &LIGHT };
+    let own = steps
+        .border
+        .of(Oklab::of(bg), Oklab::of(text), Oklab::of(bg));
+    color::along(bg, outline, color::ratio(own, bg))
+}
+
 /// How far the chrome (`surface`) stands from what is read (`bg`) at
 /// least: skwir's own looks stand at 1.09:1, a notes app's sidebar from
 /// its page at 1.08:1 (Obsidian's, ADR-071's amendment of 2026-10-27).

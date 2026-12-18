@@ -324,6 +324,7 @@ impl Sheet {
             text_muted: None,
             zebra: None,
             border: on_bg(&["borders"]),
+            outline: None,
             // libadwaita's accent where the sheets name it (adw-gtk3's
             // selection is the same color), else the selection's ground.
             accent: accent.map(|(color, _)| over(color, bg)),

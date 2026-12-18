@@ -32831,3 +32831,20 @@ signature refusing upload; a key changed verifying while both are listed;
 keys missing, refused or unpublished stopping the build before its
 checks; keys made once, the user's alone, encrypted, added after those
 listed).
+
+## 2026-12-18: a desktop's outline worn as faint lines (ADR-071)
+
+Under Mandara 0.56.0 (its Corniche theme, light) Skwir outlined its cards,
+the settings dialog and its fields in `#7e8e92`, which Mandara writes as
+`border` (its `outline`, 3.17:1 on its `#f3f8f8`), where its own cards
+have no edge. The format asks 3:1 of a border, a field's edge; Skwir's
+lines between areas and cards' edges stand near 1.4:1. The file's
+`border` is now `Scheme::outline`, and Skwir makes its lines from it,
+its color brought towards the ground to Skwir's own step
+(`theme::lines_from`). `docs/desktop-colors.md` says what `border` is
+for, its meaning unchanged.
+
+Checked: `a_line_drawn_to_be_seen_makes_lines_as_faint_as_skwir_s` and
+the desktop, theme and palette tests of `skwir-platform` and `skwir-ui`
+(152 passed). Not checked: the window under Mandara (the user's
+session, after the next build).

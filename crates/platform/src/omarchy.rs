@@ -73,6 +73,7 @@ pub(crate) fn scheme_of(text: &str) -> Option<Scheme> {
         text_muted: color(&["dark_foreground", "dark_fg", "color8"]),
         zebra: None,
         border: color(&["muted", "color8"]),
+        outline: None,
         accent: color(&["accent", "blue", "color4"]),
         selection: None,
         error: color(&["red", "color1"]),

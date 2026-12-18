@@ -277,8 +277,16 @@ pub struct Scheme {
     pub text_muted: Option<Rgb>,
     #[serde(default)]
     pub zebra: Option<Rgb>,
+    /// The lines between areas, as faint as the desktop draws them (GTK's
+    /// `borders`, a Mac's separator).
     #[serde(default)]
     pub border: Option<Rgb>,
+    /// A line drawn to be seen, 3:1 on the ground (a field's edge): a
+    /// desktop colors file's `border`. Where `border` is `None`, the
+    /// lines between areas are made from it, its hue kept, as faint as
+    /// the look's own.
+    #[serde(default)]
+    pub outline: Option<Rgb>,
     #[serde(default)]
     pub accent: Option<Rgb>,
     /// The selection's background and its text.
@@ -414,6 +422,7 @@ fn system_scheme(colors: &SystemColors) -> Scheme {
         text_muted: Some(on(colors.secondary_text)),
         zebra: colors.alternate_row.map(on),
         border: Some(on(colors.separator)),
+        outline: None,
         accent: Some(on(colors.accent)),
         selection: Some((selection, over(colors.selection_text, selection))),
         error: Some(on(colors.red)),
@@ -451,6 +460,7 @@ fn contrast_scheme(
         text_muted: Some(rgb(gray_text)),
         zebra: None,
         border: Some(rgb(window_text)),
+        outline: None,
         accent: Some(rgb(highlight)),
         selection: Some((rgb(highlight), rgb(highlight_text))),
         error: None,
@@ -2804,6 +2814,7 @@ mod tests {
                     text_muted: None,
                     zebra: None,
                     border: None,
+                    outline: None,
                     accent: None,
                     selection: None,
                     error: None,
@@ -3743,6 +3754,7 @@ general=@Variant(\0\0\0@\0\0\0\x12\0N\0o\0t\0o\0 \0S\0\x61\0n\0s@$\0\0\0\0\0\0\x
                         text_muted: None,
                         zebra: None,
                         border: None,
+                        outline: None,
                         accent: None,
                         selection: None,
                         error: None,

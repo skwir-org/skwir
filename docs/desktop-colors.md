@@ -98,7 +98,7 @@ its user asks.
 | `chrome` | | The window's chrome: its bars, the frame around its content. |
 | `sidebar` | | A sidebar's ground, where it differs from `chrome`. |
 | `text_muted` | | Text that matters less: captions, counts, hints. |
-| `border` | | Lines that set parts apart. |
+| `border` | | A line drawn to be seen: a field's or a control's edge, 3:1 on `background`. A reader draws the lines between its areas and its cards' edges fainter, from this color. |
 | `accent_text` | | Text and marks drawn on `accent`. |
 | `selection`, `selection_text` | both or neither | Selected items' ground and their text, where the desktop does not select with its accent. |
 | `error`, `warning`, `success` | | What failed, what needs a look, what went well. |
@@ -135,6 +135,11 @@ Skwir reads the file under Colors from's Automatic (ADR-071, amended
   lets a burst of writes settle for a fifth of a second, then reads it).
 - **Its accent is kept** over the one the portal answers: the desktop
   wrote it for its applications.
+- **Its lines made from `border`:** Skwir's lines between areas and
+  its cards' edges are faint (near 1.4:1). It draws them in the file's
+  `border` brought towards `background` until they stand as far from it
+  as its own lines do, so the desktop's hue is worn at Skwir's weight;
+  under more contrast they stand at 3:1.
 - **Contrast guarded** as for every scheme: a `chrome` too close to
   `background` is moved apart from it (1.08:1 at least). Missing colors
   are derived (`chrome` stepped from `background`, `text_muted` and

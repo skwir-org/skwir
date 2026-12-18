@@ -347,7 +347,18 @@ fn base(scheme: &Scheme) -> Base {
         text: hsla(scheme.text),
         text_muted: scheme.text_muted.map(hsla),
         zebra: scheme.zebra.map(hsla),
-        border: scheme.border.map(hsla),
+        // A line drawn to be seen (a desktop colors file's `border`) makes
+        // the lines between areas, as faint as Skwir's own.
+        border: scheme.border.map(hsla).or_else(|| {
+            let outline = scheme.outline.map(hsla)?;
+            let (bg, text) = (hsla(scheme.bg), hsla(scheme.text));
+            Some(crate::theme::lines_from(
+                outline,
+                bg,
+                text,
+                scheme.is_dark(),
+            ))
+        }),
         accent: scheme.accent.map_or(own.accent, hsla),
         accent_ink,
         selection: scheme.selection.map(|(bg, text)| (hsla(bg), hsla(text))),
@@ -647,6 +658,7 @@ mod tests {
             text_muted: Some(channels(0x707d8a)),
             zebra: Some(channels(0xf7f7f7)),
             border: None,
+            outline: None,
             accent: Some(channels(0x3daee9)),
             selection: Some((channels(0x3daee9), channels(0xffffff))),
             error: Some(channels(0xda4453)),
@@ -665,6 +677,47 @@ mod tests {
             schemes: skwir_platform::desktop_style::Schemes { light, dark },
             ..teal()
         }
+    }
+
+    /// A desktop colors file's `border` is a line drawn to be seen, 3:1
+    /// (Mandara's `outline`): the lines between areas and a card's edge are
+    /// made from it, as faint as Skwir's own, not drawn in it.
+    #[test]
+    fn a_line_drawn_to_be_seen_makes_lines_as_faint_as_skwir_s() {
+        let ratio = crate::color::ratio;
+        let scheme = Scheme {
+            bg: channels(0xf3f8f8),
+            surface: channels(0xe1eded),
+            text: channels(0x0c2130),
+            sidebar: Some(channels(0xeaf2f2)),
+            border: None,
+            outline: Some(channels(0x7e8e92)),
+            ..breeze()
+        };
+        let own = Theme::derive(
+            &base(&Scheme {
+                outline: None,
+                ..scheme.clone()
+            }),
+            Contrast::Normal,
+        );
+        let mut theme = Theme::derive(&base(&scheme), Contrast::Normal);
+        let (outline, bg) = (hsla(channels(0x7e8e92)), theme.bg);
+        assert!(ratio(outline, bg) > 3.);
+        assert!((ratio(theme.border, bg) - ratio(own.border, bg)).abs() < 0.01);
+        assert!(ratio(theme.border, bg) < 1.6, "as faint as Skwir's own");
+        theme.as_cards();
+        let edge = theme.card_edge.expect("outlined as cards");
+        assert!(ratio(edge, theme.frame) < 1.6, "a card's edge faint too");
+        // More contrast asks for lines that are seen: 3:1.
+        let more = Theme::derive(&base(&scheme), Contrast::More);
+        assert!(ratio(more.border, more.bg) >= 3.);
+        // A faint line a desktop names as such stays as it is.
+        let faint = Scheme {
+            border: Some(channels(0xe4eaea)),
+            ..scheme
+        };
+        assert_eq!(base(&faint).border, Some(hsla(channels(0xe4eaea))));
     }
 
     #[test]
