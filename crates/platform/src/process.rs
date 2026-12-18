@@ -258,9 +258,50 @@ pub fn probe_saying(path: &Path, envs: &[(&str, &std::ffi::OsStr)]) -> Option<St
 /// commit. Untold (a test), no failure is explained (`explain`).
 static BUILD: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
 
-/// Say which build of skwir this program is: once, as it starts.
+/// Say which build of skwir this program is: once, as it starts. The
+/// program's file is noted then too, for [`updated_to`] to tell when
+/// another takes its place.
 pub fn set_build(build: &'static str) {
     let _ = BUILD.set(build);
+    STARTED.get_or_init(program_file);
+}
+
+/// The program as it started: the path it was started from (its links
+/// followed, as the system says it, `/proc/self/exe` on Linux) and its file
+/// there. `None` where the system did not say.
+static STARTED: std::sync::OnceLock<Option<(PathBuf, skwir_core::entry::FileId)>> =
+    std::sync::OnceLock::new();
+
+fn program_file() -> Option<(PathBuf, skwir_core::entry::FileId)> {
+    let path = std::env::current_exe().ok()?;
+    let file = skwir_core::fs::stat::id_of(&path)?;
+    Some((path, file))
+}
+
+/// The build of the program now where this one was started from, once
+/// another file of another build took its place (an update while it ran:
+/// a package manager's, an installer swapping its folder, a Mac's app
+/// replaced): the running program goes on as it was, while what it starts
+/// from now on is the new build's, so a restart finishes the update.
+/// `None` while its file is still there, where none is now, where the new
+/// one is of this build (reinstalled) or does not say (`--version`), and
+/// in a program that did not say its build (`set_build`). Stats, and asks
+/// a new file once: call from a worker.
+pub fn updated_to() -> Option<String> {
+    updated_from(build()?, STARTED.get()?.as_ref()?)
+}
+
+/// [`updated_to`], for the program of the build `ours` started as the file
+/// `file` at `path`.
+fn updated_from(ours: &str, (path, file): &(PathBuf, skwir_core::entry::FileId)) -> Option<String> {
+    let now = skwir_core::fs::stat::id_of(path)?;
+    if now == *file {
+        return None;
+    }
+    match said_of(path, Question::Version) {
+        Said::Build(theirs) if theirs != ours => Some(theirs),
+        _ => None,
+    }
 }
 
 /// Which build of skwir this program is, as it said (`set_build`): its
@@ -283,12 +324,14 @@ const BUILD_TIMEOUT: Duration = Duration::from_secs(5);
 /// that does not say its build (`set_build`) leave `error` as it is.
 /// Asks once per helper file (`build_of`): call from a worker.
 pub fn explain(helper: &Path, cancel: &CancelToken, error: anyhow::Error) -> anyhow::Error {
-    explain_as(BUILD.get().copied(), helper, cancel, error)
+    explain_as(BUILD.get().copied(), updated_to, helper, cancel, error)
 }
 
-/// [`explain`], this program being of the build `ours`.
+/// [`explain`], this program being of the build `ours`, and `updated`
+/// saying the build that took its place, if one did (`updated_to`).
 fn explain_as(
     ours: Option<&str>,
+    updated: impl FnOnce() -> Option<String>,
     helper: &Path,
     cancel: &CancelToken,
     error: anyhow::Error,
@@ -309,6 +352,14 @@ fn explain_as(
     let explained = match build_of(helper) {
         Said::Build(theirs) if theirs == ours => return error,
         Said::Unknown => return error,
+        // The helper is the new build's, and so is the program: updated
+        // while it ran (`updated_to`).
+        Said::Build(theirs) if updated().is_some_and(|new| new == theirs) => skwir_core::words!(
+            process_updated_build = "{ $error }. Skwir was updated to { $version } while it was open: restart it to finish the update",
+            error = error,
+            version = theirs,
+            note = "A helper program failed, and it is of the new version Skwir was updated to since it started, which may be why. error: why it failed; version: the new version's number (0.9.4)."
+        ),
         Said::Build(theirs) => skwir_core::words!(
             process_other_build = "{ $error }. { $program } is from another build of Skwir ({ $theirs }; Skwir is { $ours }), which may be why: rebuild or reinstall it",
             error = error,
@@ -340,14 +391,37 @@ enum Said {
     Unknown,
 }
 
+/// How a program says its build.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Question {
+    /// A helper: `--build`, answered with the build alone.
+    Helper,
+    /// skwir itself: `--version`, answered `skwir <build>` before anything
+    /// else starts (no window, no GPU). Asked `--build`, it would open a
+    /// window.
+    Version,
+}
+
 /// What the helper at `path` says to `--build`, asked once per file as it
 /// is: one built again is asked again.
 fn build_of(path: &Path) -> Said {
-    type Asked = Vec<(PathBuf, Option<std::time::SystemTime>, Said)>;
+    said_of(path, Question::Helper)
+}
+
+/// What the program at `path` says to `question`, asked once per file as
+/// it is: its file and its time, so that one built again, or another put
+/// in its place with the time its archive gave it, is asked again.
+fn said_of(path: &Path, question: Question) -> Said {
+    type Asked = Vec<(
+        PathBuf,
+        Option<(std::time::SystemTime, skwir_core::entry::FileId)>,
+        Said,
+    )>;
     static ASKED: parking_lot::Mutex<Asked> = parking_lot::const_mutex(Vec::new());
     let modified = std::fs::metadata(path)
         .and_then(|meta| meta.modified())
-        .ok();
+        .ok()
+        .zip(skwir_core::fs::stat::id_of(path));
     if let Some((.., said)) = ASKED
         .lock()
         .iter()
@@ -355,19 +429,22 @@ fn build_of(path: &Path) -> Said {
     {
         return said.clone();
     }
-    let said = ask_build(path);
+    let said = ask_build(path, question);
     let mut asked = ASKED.lock();
     asked.retain(|(asked, ..)| asked != path);
     asked.push((path.to_owned(), modified, said.clone()));
     said
 }
 
-/// [`build_of`], asked.
-fn ask_build(path: &Path) -> Said {
+/// [`said_of`], asked.
+fn ask_build(path: &Path, question: Question) -> Said {
     // Windows' STATUS_DLL_NOT_FOUND, 0xC0000135, as the exit code reads it.
     const DLL_NOT_FOUND: i32 = -1_073_741_515;
     let mut command = crate::process::command(path);
-    command.arg("--build");
+    command.arg(match question {
+        Question::Helper => "--build",
+        Question::Version => "--version",
+    });
     let Ok(finished) = run_to_exit(&mut command, None, &CancelToken::new(), BUILD_TIMEOUT) else {
         return Said::Unknown;
     };
@@ -375,7 +452,14 @@ fn ask_build(path: &Path) -> Said {
         return Said::Unknown;
     }
     let said = String::from_utf8_lossy(&finished.stdout);
-    let build = said.trim_end_matches(['\r', '\n']);
+    let said = said.trim_end_matches(['\r', '\n']);
+    let build = match question {
+        Question::Helper => Some(said),
+        Question::Version => said.strip_prefix("skwir "),
+    };
+    let Some(build) = build else {
+        return Said::Nothing;
+    };
     let is_build = (1..=64).contains(&build.len())
         && build
             .bytes()
@@ -3503,7 +3587,7 @@ mod tests {
         let says = |build: &str| format!(r#"[ "$1" = --build ] && echo {build} && exit 0; exit 1"#);
         let explained = |ours: Option<&str>, path: &Path, cancel: &CancelToken| {
             let failure = anyhow::anyhow!("invalid digit found in string").context("bwrap failed");
-            format!("{:#}", explain_as(ours, path, cancel, failure))
+            format!("{:#}", explain_as(ours, || None, path, cancel, failure))
         };
         let live = CancelToken::new();
         let same = helper("skwir-same-worker", &says("0.1.0+d264e57ab367"));
@@ -3564,6 +3648,73 @@ mod tests {
             .set_modified(later)
             .unwrap();
         assert_eq!(explained(Some("0.1.0+d264e57ab367"), &other, &live), alone);
+    }
+
+    /// Once another build took the program's place, a failing helper of
+    /// that build says Skwir was updated and a restart finishes it, rather
+    /// than to rebuild or reinstall it; a helper of a third build says so
+    /// as before.
+    #[cfg(unix)]
+    #[test]
+    fn a_failure_after_an_update_says_to_restart() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("skwir-updated-worker");
+        std::fs::write(
+            &path,
+            "#!/bin/sh\n[ \"$1\" = --build ] && echo 0.9.4 && exit 0; exit 1\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let live = CancelToken::new();
+        let explained = |updated: Option<&str>| {
+            let failure = anyhow::anyhow!("no such member");
+            let updated = updated.map(str::to_owned);
+            format!(
+                "{:#}",
+                explain_as(Some("0.9.3"), || updated, &path, &live, failure)
+            )
+        };
+        assert_eq!(
+            explained(Some("0.9.4")),
+            "no such member. Skwir was updated to 0.9.4 while it was open: restart it to \
+             finish the update"
+        );
+        assert!(explained(Some("0.9.5")).ends_with("rebuild or reinstall it"));
+        assert!(explained(None).ends_with("rebuild or reinstall it"));
+    }
+
+    /// The program's place taken by a file of another build is told, with
+    /// that build; still its own file, a file of its own build put in its
+    /// place, one that does not say its version, or none: nothing.
+    #[cfg(unix)]
+    #[test]
+    fn an_update_while_running_is_told_by_the_new_programs_version() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("skwir");
+        // Put in place as installers do: written beside, then renamed over.
+        let install = |body: &str| {
+            let beside = dir.path().join("skwir.new");
+            std::fs::write(&beside, format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(&beside, std::fs::Permissions::from_mode(0o755)).unwrap();
+            std::fs::rename(&beside, &path).unwrap();
+        };
+        let version = |build: &str| {
+            format!(r#"[ "$1" = --version ] && echo "skwir {build}" && exit 0; exit 1"#)
+        };
+        install(&version("0.9.3"));
+        let started = (path.clone(), skwir_core::fs::stat::id_of(&path).unwrap());
+        assert_eq!(updated_from("0.9.3", &started), None);
+        install(&version("0.9.3"));
+        assert_eq!(updated_from("0.9.3", &started), None, "reinstalled");
+        install(&version("0.9.4"));
+        assert_eq!(updated_from("0.9.3", &started).as_deref(), Some("0.9.4"));
+        // Asked `--build` (a helper's question), skwir would open a window.
+        install("[ \"$1\" = --build ] && echo 0.9.5 && exit 0; echo skwir 0.9.5x; exit 1");
+        assert_eq!(updated_from("0.9.3", &started), None, "says no version");
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(updated_from("0.9.3", &started), None, "gone");
     }
 
     #[test]

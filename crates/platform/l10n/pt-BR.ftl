@@ -968,6 +968,9 @@ process_too_much_input = { $program }: entrada grande demais
 process_too_much_output = { $program }: saída excessiva
 
 # draft
+process_updated_build = { $error }. O Skwir foi atualizado para { $version } enquanto estava aberto: reinicie-o para concluir a atualização
+
+# draft
 recent_read_only = A lista de arquivos usados recentemente é somente leitura; mude-a onde é gerenciada
 
 # draft

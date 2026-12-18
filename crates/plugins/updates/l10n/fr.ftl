@@ -68,6 +68,9 @@ updates_plugin_description = Dire quand une nouvelle version de Skwir paraît, p
 updates_plugin_title = Mises à jour
 
 # draft
+updates_restart = Skwir a été mis à jour en { $version } pendant qu’il était ouvert : redémarrez-le pour terminer la mise à jour
+
+# draft
 updates_section = Mises à jour
 
 # draft

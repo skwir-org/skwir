@@ -68,6 +68,9 @@ updates_plugin_description = 对于从网站下载、没有包管理器更新的
 updates_plugin_title = 更新
 
 # draft
+updates_restart = Skwir 在打开期间已更新到 { $version }：请重新启动它以完成更新
+
+# draft
 updates_section = 更新
 
 # draft

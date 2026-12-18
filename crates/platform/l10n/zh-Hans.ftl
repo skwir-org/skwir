@@ -952,6 +952,9 @@ process_too_much_input = { $program }：输入太大
 process_too_much_output = { $program }：输出过多
 
 # draft
+process_updated_build = { $error }。Skwir 在打开期间已更新到 { $version }：请重新启动它以完成更新
+
+# draft
 recent_read_only = 最近使用的文件列表是只读的；请在管理它的地方更改
 
 # draft

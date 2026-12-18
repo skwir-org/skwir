@@ -1801,6 +1801,11 @@ closes an item removes its line; work that leaves one adds it here.
   `release-build` has not run the step on a tag. Its parts were run
   for real: the step on GitHub's releases with 0.9.3 standing for the
   new one, and a set applied to an unpacked 0.9.2 by `skwir-delta apply`.
+- **A restart after an update is said, not offered** (ADR-142,
+  amended 2026-12-18): the notice has no Restart button, as a new
+  program started while this one ends would hand its launch to it. A Nix
+  profile's update is not seen (its program's path never changes); macOS
+  and Windows are compiled only.
 - **Mandara's updater reads no set yet:** its `update.json` schema 1
   names one file a release; a set (`kind: "tree"`) needs its updater to
   apply the entries to the folder (issue #47).

@@ -19,6 +19,12 @@
 //! What's new is said once after an update, on every channel, with no
 //! request: the running version against the highest one run before.
 //!
+//! Updated while it runs (a package manager's, a desktop's installer
+//! swapping its folder), on every channel too, skwir says once, at a look,
+//! that a restart finishes the update: the program goes on as it was,
+//! while the helpers it starts are the new version's
+//! (`skwir_platform::process::updated_to`).
+//!
 //! Nothing here reads or writes a file on the window's thread, nor under
 //! a lock another waits for: a look's work is a job of its own, outside
 //! the plugin host's lock, which reads the state file only where it may
@@ -194,6 +200,10 @@ pub struct Setup {
     /// The clock the hour after a check that got no answer is counted on
     /// (`Instant::now`).
     pub now: Arc<dyn Fn() -> Instant + Send + Sync>,
+    /// The version another file of skwir that took the running program's
+    /// place is, if one did (`process::updated_to`): a stat, and the new
+    /// program asked once.
+    pub updated: Arc<dyn Fn() -> Option<String> + Send + Sync>,
 }
 
 impl Default for Setup {
@@ -210,6 +220,7 @@ impl Default for Setup {
                 Family::of(channel, skwir_platform::os_release::OsRelease::read)
             }),
             now: Arc::new(Instant::now),
+            updated: Arc::new(skwir_platform::process::updated_to),
         }
     }
 }
@@ -254,6 +265,9 @@ struct Run {
     here: Option<Here>,
     /// Whether this run looked for what is new yet.
     looked_for_whats_new: bool,
+    /// Whether this run said that a restart finishes an update made while
+    /// it ran.
+    told_updated: bool,
     /// A check under way, and who asked it (the most of those who did);
     /// when the last that got no answer ended.
     checking: Option<Asked>,
@@ -661,7 +675,7 @@ impl Inner {
     /// dialog (ADR-141) it would be spent where the user is doing
     /// something else, or go unseen with a skwir started for that dialog.
     fn look_later(self: &Arc<Self>, app: &App) {
-        let lifetime = {
+        let (lifetime, whole) = {
             let run = self.run.lock();
             let Some(lifetime) = run.lifetime.clone() else {
                 return;
@@ -669,12 +683,13 @@ impl Inner {
             let follows = run.here.is_some_and(|here| {
                 here.downloaded().is_some() || here.channel.is_some_and(Channel::may_be_managed)
             });
-            if !app.looked_at_own() || run.looked_for_whats_new && !follows {
+            let whole = !run.looked_for_whats_new || follows;
+            if !app.looked_at_own() || !whole && run.told_updated {
                 drop(run);
                 self.look_ended();
                 return;
             }
-            lifetime
+            (lifetime, whole)
         };
         let (inner, weak) = (Arc::clone(self), app.weak());
         app.scheduler.spawn(
@@ -683,7 +698,12 @@ impl Inner {
             lifetime,
             move || {
                 if let Some(app) = weak.upgrade() {
-                    inner.looked_at(&app);
+                    inner.look_for_update_under(&app);
+                    if whole {
+                        inner.looked_at(&app);
+                    } else {
+                        inner.look_ended();
+                    }
                 }
             },
         );
@@ -695,6 +715,33 @@ impl Inner {
     fn looked_at(self: &Arc<Self>, app: &App) {
         self.look(app);
         self.look_ended();
+    }
+
+    /// Whether skwir was updated while it ran: said once a run, that a
+    /// restart finishes it. On a worker.
+    fn look_for_update_under(&self, app: &App) {
+        if self.run.lock().told_updated {
+            return;
+        }
+        let Some(version) = (self.setup.updated)() else {
+            return;
+        };
+        {
+            let mut run = self.run.lock();
+            if run.lifetime.is_none() || run.told_updated {
+                return;
+            }
+            run.told_updated = true;
+        }
+        say(
+            app,
+            NotifyLevel::Info,
+            words!(
+                updates_restart = "Skwir was updated to { $version } while it was open: restart it to finish the update",
+                version = version,
+                note = "Said once, when Skwir was updated by its package manager or installer while it ran: what it starts now is the new version's. version: the new version's number (0.9.4)."
+            ),
+        );
     }
 
     /// A look ended: counted, for a test to wait for it.

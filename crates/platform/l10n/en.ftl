@@ -964,6 +964,9 @@ process_too_much_input = { $program }: input too large
 # program: the name of a program Skwir ran, stopped as it wrote more than Skwir reads.
 process_too_much_output = { $program }: excessive output
 
+# A helper program failed, and it is of the new version Skwir was updated to since it started, which may be why. error: why it failed; version: the new version's number (0.9.4).
+process_updated_build = { $error }. Skwir was updated to { $version } while it was open: restart it to finish the update
+
 # Said in the Recent place where the desktop's list of the files used lately (recently-used.xbel) could not be read; what the place listed before stays. error: why, as the system says it.
 recent_list_unread = The desktop's list of recent files could not be read: { $error }
 

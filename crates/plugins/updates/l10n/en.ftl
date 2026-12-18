@@ -59,6 +59,9 @@ updates_plugin_description = Say when a new version of Skwir is out, for a copy 
 
 updates_plugin_title = Updates
 
+# Said once, when Skwir was updated by its package manager or installer while it ran: what it starts now is the new version's. version: the new version's number (0.9.4).
+updates_restart = Skwir was updated to { $version } while it was open: restart it to finish the update
+
 # A heading of a section of the settings: being told of new versions of Skwir.
 updates_section = Updates
 

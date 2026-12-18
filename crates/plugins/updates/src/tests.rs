@@ -103,6 +103,10 @@ struct Fixture {
     /// many times it was read.
     family: Arc<Mutex<Option<Family>>>,
     family_reads: Arc<AtomicU64>,
+    /// The version that took the running program's place, if one did.
+    updated: Arc<Mutex<Option<String>>>,
+    /// How many times that was asked.
+    updated_asks: Arc<AtomicU64>,
 }
 
 impl Fixture {
@@ -150,6 +154,9 @@ impl Fixture {
         let family = Arc::new(Mutex::new(None));
         let family_reads = Arc::new(AtomicU64::new(0));
         let (system, reads) = (Arc::clone(&family), Arc::clone(&family_reads));
+        let updated = Arc::new(Mutex::new(None));
+        let updated_asks = Arc::new(AtomicU64::new(0));
+        let (replaced, asks) = (Arc::clone(&updated), Arc::clone(&updated_asks));
         let plugin = Arc::new(UpdatesPlugin::with(Setup {
             site: site.into(),
             running: Some(running),
@@ -160,6 +167,10 @@ impl Fixture {
             family: Arc::new(move |_| {
                 reads.fetch_add(1, Ordering::SeqCst);
                 *system.lock()
+            }),
+            updated: Arc::new(move || {
+                asks.fetch_add(1, Ordering::SeqCst);
+                replaced.lock().clone()
             }),
         }));
         app.plugins
@@ -175,6 +186,8 @@ impl Fixture {
             metered,
             family,
             family_reads,
+            updated,
+            updated_asks,
         };
         fixture.started();
         fixture
@@ -1179,4 +1192,39 @@ fn two_copies_on_one_state_file_take_back_nothing_of_each_other() {
             .all(|text| !text.starts_with("Skwir was updated")),
         "What's new said once"
     );
+}
+
+/// Updated while it runs, on a copy no channel names (another program's
+/// installer updates it, as a desktop's does), skwir says once, at the
+/// next look, that a restart finishes the update, and asks no more once
+/// said.
+#[test]
+fn an_update_while_running_says_once_to_restart() {
+    let site = Site::new(&file("0.9.4"));
+    let installed = Here {
+        channel: None,
+        managed: false,
+    };
+    let f = Fixture::new(&site.address, Version(0, 9, 3), installed);
+    f.look_on(20_000);
+    f.look_on(20_000);
+    assert!(f.said().is_empty(), "not updated, nothing said");
+    *f.updated.lock() = Some("0.9.4".into());
+    f.look_on(20_000);
+    let said = f.said();
+    assert_eq!(
+        said.iter().map(|n| n.text.english()).collect::<Vec<_>>(),
+        ["Skwir was updated to 0.9.4 while it was open: restart it to finish the update"]
+    );
+    assert_eq!(said[0].owner.as_deref(), Some(crate::ID));
+    let asked = f.updated_asks.load(Ordering::SeqCst);
+    f.look_on(20_000);
+    f.look_on(20_001);
+    assert!(f.said().is_empty(), "once");
+    assert_eq!(
+        f.updated_asks.load(Ordering::SeqCst),
+        asked,
+        "asked no more"
+    );
+    assert!(site.heads().is_empty(), "no request");
 }

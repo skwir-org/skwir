@@ -748,3 +748,14 @@ portal's list taken badly:
   itself** (Mandara's updater) updates it by patches each release
   publishes, from each of the five newest earlier releases, applied to
   the unpacked folder. Skwir still replaces none of its own files.
+
+- 2026-12-18: **updated while it runs, Skwir says a restart finishes the
+  update**, once, at the next look of a window, on every channel: the
+  program goes on as it was, while what it starts from then on (its
+  helpers) is the new version's. The program's file is noted as it starts;
+  another file of another build in its place (`--version` asked of it,
+  once) is the update (`process::updated_to`). A helper that fails then
+  says the same, rather than to rebuild or reinstall it. Asked for
+  copies a desktop's installer updates (Mandara's, issue #47), which
+  should not stop Skwir itself: `SIGTERM` stops a copy under way.
+

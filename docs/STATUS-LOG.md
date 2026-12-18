@@ -32725,3 +32725,26 @@ chose patches of each file that changed, applied to the installed folder
   its sums or GitHub refused).
 - **Not run:** `release-build` on a tag; Mandara's updater reads no set
   yet.
+
+## 2026-12-18: a restart finishes an update made while Skwir ran (ADR-142 amended)
+
+Mandara's updater swaps Skwir's folder while Skwir may be open (issue
+#47), as apt, dnf and pacman replace `/usr/bin/skwir`. The running
+program goes on as it was, but the helpers it starts afterwards are the
+new version's, and one that failed said to "rebuild or reinstall it".
+
+- **Built:** the program's file noted as it starts
+  (`process::set_build`); `process::updated_to` tells another file of
+  another build at that path, asking it `--version` once (`skwir --version`
+  answers before any window or GPU work; `--build` would open one). The
+  updates plugin says once a run, at a look of a window, "Skwir was updated
+  to 0.9.5 while it was open: restart it to finish the update", on every
+  channel; a helper's failure says the same when the helper is that build.
+  Drafted in the five catalogs.
+- **Checked:** platform tests (a program put in place by rename, of
+  another build, of the same, saying no version, gone; a helper's failure
+  after an update), the plugin's test (said once, asked no more after),
+  37 plugin tests, clippy on Linux, Windows and macOS, `words --release`.
+  On Xvfb :93, a debug build started from a copy, its program replaced by
+  rename with a stand-in saying 0.9.5: no notice before, the notice at
+  the next window brought to the front, none at the following looks.
