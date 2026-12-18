@@ -32577,3 +32577,51 @@ updater (issue #47): from 0.9.2 to 0.9.3 the Linux tarball (238.6 MB,
 Skwir's programs, and as patches a file (`zstd -19 --patch-from`) they
 weigh 31.0 MB, 13 % of the download (the main program's 23.3 MB of
 176.8 MB). Mandara's own patches (bidiff) were not tried.
+
+## 2026-12-18: path textures as large as the paths, smaller memory blocks (gpui 0110, 0111; issue #47)
+
+Mandara's gpui patches (`vendor/gpui*`, Apache-2.0) were read against
+Skwir's vendored gpui, a commit of Zed's thirteen hours newer than
+theirs. Two of them lower what a window holds on the GPU, and were
+ported as patches of ours (`vendor/zed/README.skwir.md`):
+
+- **0110, smaller memory blocks:** wgpu suballocates from blocks of 4
+  to 16 MiB, not 8 to 64, so the empty block its allocator keeps holds
+  16 MiB at most.
+- **0111, path textures as large as the paths:** the two textures a path
+  is drawn through (20 bytes a device pixel) were made at the frame's
+  size for every window, which in Skwir mostly draws no path. They are
+  made for a frame that draws paths, as large as their box, and let go
+  of at the first frame without any; Mandara's timers were left out, a
+  window drawing only when what it shows changes.
+
+Measured on the Intel GPU (Iris Xe, Vulkan) under a headless sway, the
+process's GPU memory from DRM's fdinfo (`drm-total-system0`), a window
+showing a folder, each the same on two starts:
+
+| Build | 1280 x 860 | 2560 x 1720 (scale 2) |
+| --- | --- | --- |
+| before | 111,960 KiB | 237,624 KiB |
+| 0110 | 101,696 KiB | 226,280 KiB |
+| 0110 + 0111 | 83,232 KiB | 135,360 KiB |
+
+PSS moved within its noise between starts (250 to 269 MB): these are the
+driver's buffers, not mapped by the process (on the NVIDIA GPU, its
+memory). Captured before and after,
+pixel for pixel alike: the folder at both scales, a see-through window
+(whose frame is a path over the whole window), a repository's history
+graph (paths away from the frame's origin, in a box of their own).
+`just gpui-check gpui_wgpu` passes (67 tests), two new: the box's sizes,
+and paths drawn away from the origin with a gradient and a rounded mask,
+which fails with the shaders' shift taken out.
+
+What else Mandara's patches hold, and why its first atlas of 256 px was
+left out, is in PLAN's "What is left".
+
+`vendor.py export` wrote vendor/zed with the series' modification times:
+a file edited in the series while a build ran was taken by cargo for
+built (0111's first build linked none of it), and every export made
+every vendored crate look changed. It now writes what changed with the
+time of the export and leaves the rest's times as they were: exported
+unchanged, no file's time moved; a file changed in the series under a
+time of January came out with the export's.
