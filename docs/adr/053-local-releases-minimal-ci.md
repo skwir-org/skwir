@@ -124,3 +124,9 @@ The workflow and commands are described in [Releasing](../RELEASING.md).
   Packaging is unchanged: seven Rust builds from scratch, one a package
   (Arch's alone about 51 minutes). The next bundle's `durations` say
   where its hours go before anything is changed there.
+
+- 2026-12-18 (ADR-169): **`release-build` makes the patches** for copies
+  others update, after the packages (`just update-patches`, timed as
+  they are): the tarball by zstd, a set from each of the five newest
+  earlier releases and `update.json`, in the bundle (manifest schema 3),
+  which `verify` checks against `update.json`.

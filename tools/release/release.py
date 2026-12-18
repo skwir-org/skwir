@@ -361,8 +361,38 @@ def tagged(tag):
 
 
 def portable(version):
-    """The AppImage and the tarball of the same tree (ADR-052)."""
-    return [f"skwir-{version}-x86_64.AppImage", f"skwir-{version}-linux-x86_64.tar.gz"]
+    """The AppImage and the tarball of the same tree (ADR-052), the tarball
+    by gzip and by zstd (ADR-169)."""
+    return [f"skwir-{version}-x86_64.AppImage", f"skwir-{version}-linux-x86_64.tar.gz",
+            f"skwir-{version}-linux-x86_64.tar.zst"]
+
+
+# The step after the packages that makes the patches from earlier releases
+# and update.json (ADR-169), timed as they are.
+PATCHES = "update-patches"
+
+
+def patched(version, directory):
+    """What the patch step adds to a bundle: update.json, and the sets it
+    lists, each checked against it, as are the tarballs it names."""
+    manifest = json.loads((directory / "update.json").read_text())
+    require(manifest.get("schema") == 1 and manifest.get("name") == "skwir"
+            and manifest.get("version") == version and list(manifest.get("targets", {})) == ["linux-x86_64"],
+            "update.json is not this release's")
+    target = manifest["targets"]["linux-x86_64"]
+    gz, zst = portable(version)[1:]
+    refs = [target["archive"], *target["archives"], *target["patches"]]
+    require({a["file"] for a in target["archives"]} == {gz, zst} and target["archive"]["file"] == gz,
+            "update.json names other tarballs")
+    for ref in refs:
+        path = directory / ref["file"]
+        require(path.is_file() and digest(path) == ref["sha256"] and path.stat().st_size == ref["size"],
+                f"update.json disagrees with {ref['file']}")
+    names = [p["file"] for p in target["patches"]]
+    require(all(re.fullmatch(rf"skwir-[0-9]+\.[0-9]+\.[0-9]+-to-{re.escape(version)}-linux-x86_64\.patch\.tar", n)
+                for n in names) and len(set(names)) == len(names),
+            "update.json names sets of no earlier release")
+    return ["update.json", *names]
 
 
 def updating():
@@ -635,7 +665,7 @@ def checksums(directory):
 def verify(directory, tag, commit, version, notes):
     require(directory.is_dir() and not directory.is_symlink(), "No release bundle; run release-build first")
     manifest = json.loads((directory / "manifest.json").read_text())
-    require(manifest.get("schema") in (1, 2), "Bundle's manifest is of no schema this release knows")
+    require(manifest.get("schema") in (1, 2, 3), "Bundle's manifest is of no schema this release knows")
     before = manifest["schema"] == 1
     checks = CHECKS_BEFORE if before else CHECKS
     left_out = manifest.get("skipped", [])
@@ -653,6 +683,11 @@ def verify(directory, tag, commit, version, notes):
     if left_out:
         print(f"Left out of its checks, as its build was asked: {', '.join(left_out)}")
     expressions = [e for group in patterns(version).values() for e in group]
+    # Before schema 3, a release carried no zstd tarball and no patches.
+    if manifest["schema"] < 3:
+        expressions = [e for e in expressions if not e.startswith(re.escape(portable(version)[2]))]
+    else:
+        expressions += [re.escape(n) for n in patched(version, directory)]
     expressions += [re.escape(n) for n in ("notes.md", "manifest.json", "SHA256SUMS")]
     files = select(directory, expressions)
     assets = {p.name: {"sha256": digest(p), "bytes": p.stat().st_size} for p in files
@@ -661,6 +696,8 @@ def verify(directory, tag, commit, version, notes):
     require((directory / "notes.md").read_text() == notes, "Bundle notes disagree with the changelog")
     require((directory / "SHA256SUMS").read_text() == checksums(directory), "SHA256SUMS does not match")
     for name in companioned(version):
+        if manifest["schema"] < 3 and name == portable(version)[2]:
+            continue
         require((directory / (name + ".sha256")).read_text().strip() == f"{digest(directory / name)}  {name}",
                 f"{name}'s companion checksum does not match")
     return files
@@ -682,6 +719,8 @@ def record_of_gate(manifest, commit):
     # gate, then each package.
     spent_here = manifest.get("durations")
     ran = (AGAIN if passed["stamp"] else passed["checks"]) + [" ".join(c) for _, c in PACKAGES]
+    if manifest["schema"] >= 3:
+        ran.append(PATCHES)
     require(isinstance(spent_here, dict) and list(spent_here) == ran
             and all(isinstance(s, int) and s >= 0 for s in spent_here.values()),
             "Bundle's durations disagree with what its build ran")
@@ -733,13 +772,22 @@ def build(tag, destination, commit, version, date, notes):
                   env={**env, "SKWIR_PACKAGE_OUT": str(output)}, durations=durations)
             for asset in select(output, expected[distro]):
                 shutil.copy2(asset, bundle / asset.name)
+        # The patches from earlier releases and update.json, of the
+        # tarballs just made (ADR-169).
+        patches = work / "patches"
+        tarball, packed = portable(version)[1:]
+        timed("release-build", [(PATCHES, [PATCHES, str(bundle / tarball), str(bundle / packed), str(patches)])],
+              env=env, durations=durations)
+        for made in sorted(patches.iterdir()):
+            shutil.copy2(made, bundle / made.name)
         require(source(tag) == commit, "Source changed during packaging")
         (bundle / "notes.md").write_text(notes)
         # What the gate that counts left out, which a stamp may not have
         # where this build was asked to (it ran the budgets then).
         left_out = record.get("skipped", [])
-        # Schema 2: with `gate` and `durations` (schema 1, before them).
-        manifest = {"schema": 2, "tag": tag, "version": version, "date": date,
+        # Schema 3: with the zstd tarball, update.json and its sets
+        # (ADR-169); 2, before them; 1, before `gate` and `durations`.
+        manifest = {"schema": 3, "tag": tag, "version": version, "date": date,
                     "commit": commit, "platform": "linux-x86_64",
                     "checks": [c for c in CHECKS if c not in left_out],
                     **({"skipped": left_out} if left_out else {}),

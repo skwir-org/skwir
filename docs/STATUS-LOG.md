@@ -32681,3 +32681,47 @@ The two of Mandara's gpui patches left for later, taken the same day.
 
 Checked: `just gpui-check gpui_linux` (24 tests), rustfmt, a debug build
 run as above.
+
+## 2026-12-18: patches for copies others update (ADR-169; issue #47)
+
+Mandara keeps its copy of skwir's tarball current itself, unpacked, and
+asked for a `.tar.zst` and patches in its `update.json` format. The user
+chose patches of each file that changed, applied to the installed folder
+(its updater keeps no old tarball), made by a tool of Skwir's own, from
+0.9.4.
+
+- **Built:** `package-appimage` makes the `.tar.zst` of the `.tar.gz` it
+  checked, read back and compared by their tar's SHA-256;
+  `skwir-delta` (`crates/delta`, release tooling) makes the sets
+  (bidiff then zstd 19, Mandara's format), applies each to the earlier
+  release's files with bipatch and ruzstd before writing it, and writes
+  `update.json`; `just update-patches` (`tools/release/patches.py`)
+  takes the five newest earlier releases, downloads each tarball once
+  into the cache, checked against its `SHA256SUMS` and GitHub's digest;
+  `release-build` runs it after the packages (manifest schema 3), and
+  `verify` checks the sets and tarballs against `update.json`. The format
+  is `docs/update-patches.md`.
+- **Measured** (this machine, release build), 0.9.2 to 0.9.3 (36 of
+  2,010 entries changed): `.tar.gz` 227.5 MiB, `.tar.zst` 174 MiB (91 s),
+  the set 27.2 MiB; a zstd patch of the whole tar would be 36.4 MiB, of
+  each file 31.0 MiB. A set took 256 s with every file's level-19
+  compression; 146 s once a patch under half the file's fastest
+  compression is taken without it (the same bytes). Splitting bidiff's
+  suffix sort over cores was slower (147 s against 76 s for the program).
+- **Run for real:** the step against GitHub's releases with 0.9.3
+  standing for the new one: 0.9.2, 0.9.1, 0.9.0, 0.8.0 and 0.7.2
+  downloaded and checked, five sets of 27.2 to 37.8 MiB, each made and
+  checked in 168 to 240 s two at a time, 632 s in all, peak 2.4 GB a
+  set; `release.py`'s check of the bundle reads them. The 0.9.2 set,
+  applied by `skwir-delta apply` to an unpacked 0.9.2 whose channel file
+  was removed (as Mandara's copy is), made a folder equal to 0.9.3's in
+  every byte, kind, mode and link (2,010 entries), in 4 s.
+- **Checked:** `skwir-delta`'s tests (a set made and applied, renamed and
+  removed files, the channel always whole, a folder an installer changed
+  refused, a set changed on its way refused, what no release holds
+  refused, `update.json` written), clippy; the release tests (a bundle of
+  schema 3 and of 1, an `update.json` that disagrees leaves no bundle)
+  and the step's (which earlier releases, a download that disagrees with
+  its sums or GitHub refused).
+- **Not run:** `release-build` on a tag; Mandara's updater reads no set
+  yet.

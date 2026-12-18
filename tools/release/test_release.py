@@ -27,8 +27,11 @@ AGAIN = [["deny"]]
 GATE = FIRST + ["build-release", "smoke", "a11y-check", "frames-check",
                 "clippy-all", "check-cross", "test-all", "test-windows", "poppler-check",
                 "mupdf-check", "djvu-check", "bench-check"]
+# Then the patches from earlier releases and update.json (ADR-169), the
+# fake recording it without its paths.
 PACKAGES = [["package-appimage"], ["package-try", "debian"], ["package-try", "ubuntu"],
-            ["package-try", "fedora"], ["package-try", "arch"], ["package-windows"], ["package-macos"]]
+            ["package-try", "fedora"], ["package-try", "arch"], ["package-windows"], ["package-macos"],
+            ["update-patches"]]
 # What a build ran, as its manifest times it: its checks, then each package.
 PACKAGED = [" ".join(c) for c in PACKAGES]
 # What a build ran before the gate's record (manifest schema 1).
@@ -41,7 +44,27 @@ FAKE_JUST = r'''#!/usr/bin/env python3
 import hashlib, json, os, pathlib, sys
 args = sys.argv[1:]
 with open('target/just-calls', 'a') as stream:
-    stream.write(json.dumps(args) + '\n')
+    stream.write(json.dumps(args[:1] if args[:1] == ['update-patches'] else args) + '\n')
+# The patches from 1.2.2 and update.json, of the tarballs given, as
+# release.py checks them; BAD_UPDATE: an update.json that disagrees.
+if args[:1] == ['update-patches']:
+    gz, zst, out = (pathlib.Path(a) for a in args[1:])
+    assert (gz.name, zst.name) == ('skwir-1.2.3-linux-x86_64.tar.gz', 'skwir-1.2.3-linux-x86_64.tar.zst')
+    out.mkdir(parents=True)
+    set_name = 'skwir-1.2.2-to-1.2.3-linux-x86_64.patch.tar'
+    (out / set_name).write_bytes(b'synthetic set')
+    def ref(path):
+        return {'file': path.name, 'sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
+                'size': path.stat().st_size}
+    archives = sorted([ref(zst), ref(gz)], key=lambda a: a['size'])
+    patch = {**ref(out / set_name), 'from': '1.2.2', 'from_sha256': '1' * 64, 'kind': 'tree'}
+    if os.getenv('BAD_UPDATE'):
+        patch['size'] += 1
+    manifest = {'schema': 1, 'name': 'skwir', 'version': '1.2.3', 'targets': {'linux-x86_64': {
+        'archive': ref(gz), 'archives': archives,
+        'binary': {'path': 'usr/bin/skwir', 'sha256': '2' * 64, 'size': 1}, 'patches': [patch]}}}
+    (out / 'update.json').write_text(json.dumps(manifest))
+    sys.exit(0)
 # Wine's gate narrowed to a few crates is no gate.
 if args == ['test-windows'] and 'SKWIR_WINE_CRATES' in os.environ:
     sys.exit('test-windows: only ' + os.environ['SKWIR_WINE_CRATES'])
@@ -49,7 +72,8 @@ if len(args) == 1 and args[0] in @GATE@:
     sys.exit(1 if os.getenv('FAIL_RECIPE') == args[0] else 0)
 out = pathlib.Path(os.environ['SKWIR_PACKAGE_OUT'])
 if args == ['package-appimage']:
-    for name in ['skwir-1.2.3-x86_64.AppImage', 'skwir-1.2.3-linux-x86_64.tar.gz']:
+    for name in ['skwir-1.2.3-x86_64.AppImage', 'skwir-1.2.3-linux-x86_64.tar.gz',
+                 'skwir-1.2.3-linux-x86_64.tar.zst']:
         (out / name).write_bytes(b'synthetic ' + name.encode())
         sha = hashlib.sha256((out / name).read_bytes()).hexdigest()
         (out / (name + '.sha256')).write_text(f'{sha}  {name}\n')
@@ -621,8 +645,14 @@ sys.exit(subprocess.call([service, os.path.join(os.environ['AUR_TEST_REMOTES'], 
 
     def made_before_the_gate_record(self, **manifest):
         """The bundle as a build made it before the gate's record (0.9.2's):
-        schema 1, its checks in their order then, no `gate` nor `durations`."""
+        schema 1, its checks in their order then, no `gate` nor `durations`,
+        nor the zstd tarball, update.json and its sets (ADR-169)."""
+        for made in list(self.bundle.iterdir()):
+            if made.name in ("skwir-1.2.3-linux-x86_64.tar.zst", "skwir-1.2.3-linux-x86_64.tar.zst.sha256",
+                             "update.json") or made.name.endswith(".patch.tar"):
+                made.unlink()
         data = {k: v for k, v in self.manifest().items() if k not in ("gate", "durations")}
+        data["assets"] = {k: v for k, v in data["assets"].items() if (self.bundle / k).exists()}
         data.update({"schema": 1, "checks": GATE_BEFORE, **manifest})
         (self.bundle / "manifest.json").write_text(json.dumps(data, indent=2) + "\n")
         (self.bundle / "SHA256SUMS").write_text("".join(
@@ -645,7 +675,7 @@ sys.exit(subprocess.call([service, os.path.join(os.environ['AUR_TEST_REMOTES'], 
         self.made_before_the_gate_record(checks=[c for c in GATE_BEFORE if c != "bench-check"],
                                          skipped=["bench-check"])
         self.assertIn("Left out of its checks", self.cli("verify"))
-        self.made_before_the_gate_record(schema=3)
+        self.made_before_the_gate_record(schema=4)
         self.assertIn("no schema", self.cli("verify", ok=False))
 
     def test_build_and_verify_isolated_bundle(self):
@@ -654,9 +684,11 @@ sys.exit(subprocess.call([service, os.path.join(os.environ['AUR_TEST_REMOTES'], 
         stale.write_bytes(b"old release")
         self.cli("build")
         self.cli("verify")
-        # Linux's 16 (the AppImage's zsync file among them, ADR-142), then
-        # Windows' and macOS's builds to try with their sums.
-        self.assertEqual(len(list(self.bundle.iterdir())), 24)
+        # Linux's 18 (the AppImage's zsync file among them, ADR-142; the
+        # tarball by zstd too, ADR-169), then Windows' and macOS's builds to
+        # try with their sums, then update.json and a set from 1.2.2.
+        self.assertEqual(len(list(self.bundle.iterdir())), 28)
+        self.assertTrue((self.bundle / "skwir-1.2.2-to-1.2.3-linux-x86_64.patch.tar").is_file())
         self.assertTrue((self.bundle / "skwir-x86_64.AppImage.zsync").is_file())
         for name in ["skwir-1.2.3-windows-x86_64.msi", "skwir-1.2.3-macos-arm64.dmg"]:
             self.assertTrue((self.bundle / name).is_file() and (self.bundle / f"{name}.sha256").is_file())
@@ -666,7 +698,7 @@ sys.exit(subprocess.call([service, os.path.join(os.environ['AUR_TEST_REMOTES'], 
         # Its own gate, timed, each package too, and its commit stamped.
         head = self.git("rev-parse", "HEAD")
         manifest = self.manifest()
-        self.assertEqual((manifest["schema"], manifest["checks"]), (2, GATE))
+        self.assertEqual((manifest["schema"], manifest["checks"]), (3, GATE))
         self.assertEqual((manifest["gate"]["commit"], manifest["gate"]["stamp"]), (head, False))
         self.assertEqual(list(manifest["gate"]["durations"]), GATE)
         self.assertEqual(list(manifest["durations"]), GATE + PACKAGED)
@@ -1057,6 +1089,10 @@ sys.exit(subprocess.call([service, os.path.join(os.environ['AUR_TEST_REMOTES'], 
 
     def test_a_wrong_companion_checksum_leaves_no_bundle(self):
         self.assertIn("companion checksum", self.cli("build", ok=False, WRONG_COMPANION="1"))
+        self.assertFalse(self.bundle.exists())
+
+    def test_an_update_json_that_disagrees_leaves_no_bundle(self):
+        self.assertIn("update.json disagrees", self.cli("build", ok=False, BAD_UPDATE="1"))
         self.assertFalse(self.bundle.exists())
 
     def test_modified_assets_refuse_upload_before_gh(self):

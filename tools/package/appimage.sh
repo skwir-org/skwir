@@ -10,7 +10,7 @@ case "$(uname -sm)" in
 'Linux x86_64') ;;
 *) echo 'AppImage packaging is available on x86-64 Linux only' >&2; exit 1 ;;
 esac
-for program in bwrap python3 git tar flock; do
+for program in bwrap python3 git tar flock gzip zstd sha256sum; do
     command -v "$program" >/dev/null || { echo "$program is needed" >&2; exit 1; }
 done
 tree="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -90,6 +90,20 @@ for name in "$image" "$tarball"; do
     mv "$dist/$name.part" "$dist/$name"
     mv "$dist/$name.sha256.part" "$dist/$name.sha256"
 done
+# The same tar compressed by zstd, a quarter smaller (docs/update-patches.md,
+# ADR-169): made of the tarball checked above and read back whole, so it
+# holds that tarball's bytes. `--long=27` stays within the 128 MiB window
+# every decoder takes by default.
+packed="skwir-$version-linux-x86_64.tar.zst"
+gzip -dc "$dist/$tarball" | zstd -q -19 --long=27 -T0 -o "$out/$packed" -f
+gz_tar="$(gzip -dc "$dist/$tarball" | sha256sum | cut -d' ' -f1)"
+zst_tar="$(zstd -q -dc --long=27 "$out/$packed" | sha256sum | cut -d' ' -f1)"
+[ "$gz_tar" = "$zst_tar" ] || { echo "$packed does not hold $tarball's tar" >&2; exit 1; }
+(cd "$out" && sha256sum "$packed" > "$packed.sha256")
+install -m644 "$out/$packed" "$dist/$packed.part"
+install -m644 "$out/$packed.sha256" "$dist/$packed.sha256.part"
+mv "$dist/$packed.part" "$dist/$packed"
+mv "$dist/$packed.sha256.part" "$dist/$packed.sha256"
 # What AppImage's updaters read (ADR-142), checked with the image.
 install -m644 "$out/skwir-x86_64.AppImage.zsync" "$dist/skwir-x86_64.AppImage.zsync"
-echo "AppImage, tarball, their checksums and the zsync file: $dist"
+echo "AppImage, tarball (gzip and zstd), their checksums and the zsync file: $dist"

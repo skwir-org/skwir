@@ -46,6 +46,12 @@ release-metadata tag:
 release-build tag:
     python3 tools/release/release.py build {{quote(tag)}}
 
+# The patches from the last five releases' tarballs to this one's, and
+# update.json (docs/update-patches.md, ADR-169), into OUT: release-build's
+# step after the packages, which downloads those tarballs once.
+update-patches tarball packed out:
+    python3 tools/release/patches.py {{quote(tarball)}} {{quote(packed)}} {{quote(out)}}
+
 # Recheck an existing local bundle's identity, asset set and checksums.
 release-verify tag:
     python3 tools/release/release.py verify {{quote(tag)}}

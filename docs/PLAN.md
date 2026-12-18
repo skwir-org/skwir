@@ -1793,6 +1793,18 @@ closes an item removes its line; work that leaves one adds it here.
   checked on Xvfb, Mandara's side (theHamdiz/mandara#397) is not merged
   yet. Once it is, check Skwir under Mandara (issue #47).
 
+**Patches for copies others update** (2026-12-18, ADR-169,
+`docs/update-patches.md`):
+
+- **Not published yet:** 0.9.4 is the first release to carry the
+  `.tar.zst`, `update.json` and the sets (from 0.9.3 back to 0.7.2);
+  `release-build` has not run the step on a tag. Its parts were run
+  for real: the step on GitHub's releases with 0.9.3 standing for the
+  new one, and a set applied to an unpacked 0.9.2 by `skwir-delta apply`.
+- **Mandara's updater reads no set yet:** its `update.json` schema 1
+  names one file a release; a set (`kind: "tree"`) needs its updater to
+  apply the entries to the folder (issue #47).
+
 **Mandara's gpui patches** (2026-12-18, issue #47; its
 `vendor/gpui*`, Apache-2.0, read against ours):
 

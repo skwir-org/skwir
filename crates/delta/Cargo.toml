@@ -1,0 +1,36 @@
+[package]
+name = "skwir-delta"
+description = "skwir: the patches a release publishes from earlier releases' tarballs, for installers that update a copy (docs/update-patches.md, ADR-169)"
+version.workspace = true
+publish.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+# Release tooling alone: run by tools/release/release.py, never shipped.
+
+[[bin]]
+name = "skwir-delta"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+# The tarballs read and the sets written.
+tar = { version = "0.4", default-features = false }
+flate2 = "1.1"
+# The format Mandara's updater reads: bidiff's delta, compressed by zstd
+# (level 19), and read back by the decoders it uses (bipatch, ruzstd)
+# before a set is published.
+bidiff = "1"
+bipatch = "1"
+zstd = { version = "0.13", default-features = false }
+ruzstd = "0.9"
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

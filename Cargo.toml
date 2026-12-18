@@ -29,6 +29,7 @@ members = [
     "crates/print-worker",
     "crates/shrink",
     "crates/words-macros",
+    "crates/delta",
 ]
 # The native workers link Poppler, MuPDF, DjVuLibre, libheif, GStreamer and
 # libarchive. They are optional at runtime and stay out of the default build
@@ -58,6 +59,7 @@ default-members = [
     "crates/print-worker",
     "crates/shrink",
     "crates/words-macros",
+    "crates/delta",
 ]
 # Toolkit spikes live in their own workspace so their heavy dependency
 # trees never touch the main build. gpui and skwird's client are copies of

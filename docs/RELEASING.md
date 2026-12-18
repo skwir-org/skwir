@@ -292,18 +292,29 @@ of a helper it leaves out, and prints each closure's size; `full` is
 evaluated.
 
 The final bundle is `target/releases/v0.1.0/`. It contains the lowercase
-`skwir-0.1.0-x86_64.AppImage` and `skwir-0.1.0-linux-x86_64.tar.gz`, each
-with its companion checksum, all current-version Debian, Ubuntu, RPM and
+`skwir-0.1.0-x86_64.AppImage`, `skwir-0.1.0-linux-x86_64.tar.gz` and the
+same tar by zstd, `.tar.zst` (ADR-169), each with its companion checksum, all current-version Debian, Ubuntu, RPM and
 Arch split packages, Windows' `.msi` and `.zip` and macOS's `.dmg` and `.zip`
 (`skwir-0.1.0-windows-x86_64.*`, `skwir-0.1.0-macos-arm64.*`), each with its
 companion checksum, the AppImage's `skwir-x86_64.AppImage.zsync` (named
 without a version, so its updaters find the latest by its name; it holds
-the image's own checksums, and has no companion), `notes.md`,
+the image's own checksums, and has no companion), `update.json` and a
+set of patches from each of the five newest earlier releases
+(`skwir-<from>-to-0.1.0-linux-x86_64.patch.tar`), `notes.md`,
 `manifest.json` and `SHA256SUMS`. The
 package manifests supply the expected split package names. Missing,
 duplicate, unexpected or old-version assets fail the build. The manifest
 records the source commit, platform, checks and each asset's size and SHA256.
 It is a local build record, not signed CI provenance.
+
+**The patches** (ADR-169, `docs/update-patches.md`) are the step after the
+packages, `just update-patches`: it downloads the earlier releases'
+tarballs once into `~/.cache/skwir-release/previous` (`gh`, signed in),
+each checked against its `SHA256SUMS` and GitHub's digest, builds
+`skwir-delta` and has it make each set, apply it to the earlier release's
+files and check it makes this one's, then write `update.json`. Five sets
+take about ten minutes, two at a time, 2.4 GB of memory each. `verify`
+checks every set and both tarballs against `update.json`.
 
 A bundle appears only when all checks and packaging succeed. An existing
 bundle is never overwritten: move it aside explicitly before rebuilding.

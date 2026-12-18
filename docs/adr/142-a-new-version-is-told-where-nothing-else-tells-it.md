@@ -743,3 +743,8 @@ portal's list taken badly:
   Linux's tests (`windows_internet_settings_are_read_whole`); the
   portal's list with a TLS proxy first. Not tried: Windows' registry set
   for real, a Mac's settings.
+
+- 2026-12-18 (ADR-169): **a program that keeps a copy of the tarball
+  itself** (Mandara's updater) updates it by patches each release
+  publishes, from each of the five newest earlier releases, applied to
+  the unpacked folder. Skwir still replaces none of its own files.
