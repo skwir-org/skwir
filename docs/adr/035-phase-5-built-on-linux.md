@@ -70,7 +70,7 @@ targets):
    bookmarks on a Mac), and Skwir's own files kept there off Linux
    (`xdg::until_moved`: where 0.9.3 kept model packs, plugins from
    outside and the map's places, and Windows' bookmarks, moved from into
-   the system's folders as Skwir starts, until the next major release,
+   the system's folders as Skwir starts, until 0.11.0,
    `folders::move_earlier`; Windows' bookmarks are Skwir's own, kept with
    its settings, amended 2026-12-12; GTK's own where `XDG_CONFIG_HOME`
    names its folder, GIMP's and Inkscape's too, copied once and left to

@@ -167,7 +167,7 @@ pub mod tools {
 /// folders: model packs, plugins from outside and the map's places in
 /// `~/.local/share/skwir`; on Windows the bookmarks, in GTK's
 /// `~\.config\gtk-3.0`. Moved from there as Skwir starts
-/// (`folders::move_earlier`, until the next major release).
+/// (`folders::move_earlier`, until 0.11.0).
 #[cfg(not(target_os = "linux"))]
 pub mod until_moved {
     use std::path::PathBuf;

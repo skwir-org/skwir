@@ -219,7 +219,7 @@ fn earlier() -> Vec<Earlier> {
 /// moved, the old folders are gone, and each start asks no more than
 /// whether each is there. Nothing is replaced nor removed: what could not
 /// be moved is left where it was, and said ([`Left`]).
-/// To be let go of at the next major release.
+/// To be let go of at 0.11.0.
 #[cfg(not(target_os = "linux"))]
 pub fn move_earlier() -> Vec<Left> {
     earlier()

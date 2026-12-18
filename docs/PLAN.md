@@ -35,10 +35,13 @@ Binding, from ADR-000 (AGENTS.md has the working rules):
 ## Current status (2026-12-15)
 
 - **Where:** named Skwir (skwir.org, application id `org.skwir.skwir`),
-  version 0.9.4 not released yet: its checks passed and its packages
-  were built on 2026-12-15, after the reviews of 2026-12-12 and
-  2026-12-14 and the user's calls (a Mac's files with no Cut); the user
-  then held it back for more commits (STATUS-LOG, 2026-12-15);
+  version 0.10.0 not released yet: prepared as 0.9.4, its checks passed
+  and its packages were built on 2026-12-15, after the reviews of
+  2026-12-12 and 2026-12-14 and the user's calls (a Mac's files with no
+  Cut); the user then held it back for more commits (STATUS-LOG,
+  2026-12-15), and on 2026-12-18 named it 0.10.0, as it breaks a Mac's
+  Cut and brings much; the move of what 0.9.3 kept elsewhere
+  (`folders::move_earlier`) goes from 0.11.0;
   0.9.3 released 2026-12-11 on GitHub, the AUR and Homebrew's tap, its
   repositories with the site's next push, its search by meaning an
   unfinished preview, off by default; 0.9.2 2026-12-07; 0.9.1 2026-12-06; 0.9.0 2026-12-04; 0.8.0 2026-11-30, the first with the Linux packages split by
@@ -1796,7 +1799,7 @@ closes an item removes its line; work that leaves one adds it here.
 **Patches for copies others update** (2026-12-18, ADR-169,
 `docs/update-patches.md`):
 
-- **Not published yet:** 0.9.4 is the first release to carry the
+- **Not published yet:** 0.10.0 is the first release to carry the
   `.tar.zst`, `update.json` and the sets (from 0.9.3 back to 0.7.2);
   `release-build` has not run the step on a tag. Its parts were run
   for real: the step on GitHub's releases with 0.9.3 standing for the
@@ -1930,10 +1933,10 @@ to Skwir's settings (`folders::bookmarks`) and its built grammars to
 the local folder (`folders::grammars`) alike; what stays is named, with
 Show, and only the new folders are read (2026-12-12).
 Left, in the order the user approved:
-- at the next major release, let go of that move
+- from 0.11.0, let go of that move
   (`folders::move_earlier`, which every start asks through
   `skwir::at_start` and `viewer_at_start`, the user's word of
-  2026-12-12): a start until then asks whether the old folder is there;
+  2026-12-12, its release named 2026-12-18): a start until then asks whether the old folder is there;
 - the table's rows built 2026-12-12 (STATUS-LOG), most compiled only,
   to be tried on GitHub's runners once pushed (the user's call): the
   index's While idle pace and the harvest's lowest priority off Linux;

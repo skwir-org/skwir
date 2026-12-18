@@ -1,8 +1,8 @@
 # Changes
 
-## 0.9.4 (2026-12-15)
+## 0.10.0 (2026-12-15)
 
-Skwir 0.9.4 opens sooner on Linux, follows a folder shown wherever it
+Skwir 0.10.0 opens sooner on Linux, follows a folder shown wherever it
 moves, and builds for macOS and Windows, each its own way, much of
 what Linux alone had: files on the system's clipboard, the Trash and
 Recent places, the system's bookmarks and a Mac's menu bar. It fixes

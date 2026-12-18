@@ -188,7 +188,7 @@ impl Set {
     }
 }
 
-/// `skwir-0.9.3-to-0.9.4-linux-x86_64.patch.tar`.
+/// `skwir-0.9.3-to-0.10.0-linux-x86_64.patch.tar`.
 pub fn set_name(from: &str, to: &str) -> String {
     format!("skwir-{from}-to-{to}-{TARGET}.patch.tar")
 }

@@ -1,6 +1,6 @@
 # Updating a copy of skwir's Linux tarball by patches
 
-Status: version 1, published from skwir 0.9.4 (ADR-169), written with
+Status: version 1, published from skwir 0.10.0 (ADR-169), written with
 Mandara's updater in mind (skwir-org/skwir#47).
 
 skwir never replaces its own files (ADR-142). A program that installs
@@ -12,7 +12,7 @@ copy is updated from it.
 
 ## What a release publishes
 
-Beside the tarball it always published, each release from 0.9.4 on
+Beside the tarball it always published, each release from 0.10.0 on
 carries:
 
 | Asset | |
@@ -35,20 +35,20 @@ lists no set.
 {
   "schema": 1,
   "name": "skwir",
-  "version": "0.9.4",
+  "version": "0.10.0",
   "targets": {
     "linux-x86_64": {
-      "archive": { "file": "skwir-0.9.4-linux-x86_64.tar.gz", "sha256": "…", "size": 239000000 },
+      "archive": { "file": "skwir-0.10.0-linux-x86_64.tar.gz", "sha256": "…", "size": 239000000 },
       "archives": [
-        { "file": "skwir-0.9.4-linux-x86_64.tar.zst", "sha256": "…", "size": 182000000 },
-        { "file": "skwir-0.9.4-linux-x86_64.tar.gz", "sha256": "…", "size": 239000000 }
+        { "file": "skwir-0.10.0-linux-x86_64.tar.zst", "sha256": "…", "size": 182000000 },
+        { "file": "skwir-0.10.0-linux-x86_64.tar.gz", "sha256": "…", "size": 239000000 }
       ],
       "binary": { "path": "usr/bin/skwir", "sha256": "…", "size": 185000000 },
       "patches": [
         {
           "from": "0.9.3",
           "from_sha256": "…",
-          "file": "skwir-0.9.3-to-0.9.4-linux-x86_64.patch.tar",
+          "file": "skwir-0.9.3-to-0.10.0-linux-x86_64.patch.tar",
           "sha256": "…",
           "size": 28000000,
           "kind": "tree"
@@ -80,7 +80,7 @@ member is `set.json`:
   "name": "skwir",
   "target": "linux-x86_64",
   "from": "0.9.3",
-  "to": "0.9.4",
+  "to": "0.10.0",
   "entries": [
     { "kind": "dir", "path": "usr", "mode": "755" },
     { "kind": "link", "path": "skwir", "target": "usr/bin/skwir" },

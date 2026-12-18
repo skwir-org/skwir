@@ -1,7 +1,7 @@
 # Desktop colors
 
 Status: version 1, 2026-12-18, agreed with Mandara (issue #47), which
-writes it from its 0.56.0. Skwir reads it from 0.9.4 (ADR-071, amended
+writes it from its 0.56.0. Skwir reads it from 0.10.0 (ADR-071, amended
 that day).
 
 A desktop shell that computes its own colors (from a theme, from the

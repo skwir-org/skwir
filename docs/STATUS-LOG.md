@@ -32791,3 +32791,17 @@ from the mount the runtime names (`APPDIR`), and both places ask it. A
 folder of `555` is made writable again before a partly written tree is
 removed. Checked: platform, delta and index tests (795), clippy on three
 systems.
+
+## 2026-12-18: the next release is 0.10.0
+
+The user named the release prepared as 0.9.4 (held back 2026-12-15)
+0.10.0: it breaks a Mac's Cut (`feat(macos)!`), and brings 66 features
+since 0.9.3, with update patches others build on (ADR-169). Its version
+set as `docs/RELEASING.md` says (the workspace, the PKGBUILDs and their
+`.SRCINFO`s, AppStream, the README's file names, `packages.py pin`,
+`cargo update --workspace`); its date and its notes, which end at
+2026-12-15, are made again when it is tagged. Every ordering of versions
+(the updater's `Version`, `release.py`'s `numbers`, `patches.py`) is
+numeric, so 0.10.0 follows 0.9.3. The move of what 0.9.3 kept elsewhere
+(`folders::move_earlier`), said to go at the next major release, goes
+from 0.11.0 (the user's word).

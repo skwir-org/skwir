@@ -2,7 +2,7 @@
 
 Status: accepted 2026-12-18 (the user's choices: patches of each file
 that changed, applied to the installed folder; a tool of Skwir's own;
-from 0.9.4). Amends ADR-142 (another way a copy is kept current, by a
+from the release then called 0.9.4, named 0.10.0 the same day). Amends ADR-142 (another way a copy is kept current, by a
 program that is not Skwir) and ADR-053 (a step of `release-build`).
 
 ## Context

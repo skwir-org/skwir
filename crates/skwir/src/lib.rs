@@ -60,7 +60,7 @@ pub fn viewer_at_start(app: &skwir_core::App) -> Vec<Arc<dyn Plugin>> {
 /// folder it stayed in, a warning where the user must act and a note where
 /// the next start moves it (`Left::said`), or on standard error, that
 /// folder's path on the line after. Once moved, a start asks whether each old folder is there,
-/// no more. Nothing on Linux. To be let go of at the next major release.
+/// no more. Nothing on Linux. To be let go of at 0.11.0.
 fn move_earlier(app: &skwir_core::App, told: Told) {
     #[cfg(not(target_os = "linux"))]
     for left in skwir_core::folders::move_earlier() {
