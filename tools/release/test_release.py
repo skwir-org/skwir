@@ -41,28 +41,46 @@ GATE_BEFORE = ["lint-all", "deny", "notices-check", "test-all", "test-windows", 
 
 # Fakes execute in subprocesses, so tests cover arguments, environment and files.
 FAKE_JUST = r'''#!/usr/bin/env python3
-import hashlib, json, os, pathlib, sys
+import gzip, hashlib, io, json, os, pathlib, sys, tarfile
 args = sys.argv[1:]
+PROGRAM = b'synthetic skwir 1.2.3'
+def tar_of(files):
+    """A tar of `files` (name, bytes), in order, the same bytes each time."""
+    data = io.BytesIO()
+    with tarfile.open(fileobj=data, mode='w') as tar:
+        for name, bytes_ in files:
+            info = tarfile.TarInfo(name)
+            info.size = len(bytes_)
+            tar.addfile(info, io.BytesIO(bytes_))
+    return data.getvalue()
+# The tarball, the same bytes as the fake curl serves for it.
+TARBALL = gzip.compress(tar_of([('skwir-1.2.3-linux-x86_64/usr/bin/skwir', PROGRAM)]), mtime=0)
 with open('target/just-calls', 'a') as stream:
     stream.write(json.dumps(args[:1] if args[:1] == ['update-patches'] else args) + '\n')
 # The patches from 1.2.2 and update.json, of the tarballs given, as
-# release.py checks them; BAD_UPDATE: an update.json that disagrees.
+# release.py checks them; BAD_UPDATE: an update.json that disagrees with a
+# file's size (1), with the tarball's program (binary), or a set whose
+# set.json names another release (from).
 if args[:1] == ['update-patches']:
     gz, zst, out = (pathlib.Path(a) for a in args[1:])
     assert (gz.name, zst.name) == ('skwir-1.2.3-linux-x86_64.tar.gz', 'skwir-1.2.3-linux-x86_64.tar.zst')
     out.mkdir(parents=True)
     set_name = 'skwir-1.2.2-to-1.2.3-linux-x86_64.patch.tar'
-    (out / set_name).write_bytes(b'synthetic set')
+    said = {'schema': 1, 'name': 'skwir', 'target': 'linux-x86_64',
+            'from': '1.2.1' if os.getenv('BAD_UPDATE') == 'from' else '1.2.2', 'to': '1.2.3', 'entries': []}
+    (out / set_name).write_bytes(tar_of([('set.json', json.dumps(said).encode())]))
     def ref(path):
         return {'file': path.name, 'sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
                 'size': path.stat().st_size}
     archives = sorted([ref(zst), ref(gz)], key=lambda a: a['size'])
     patch = {**ref(out / set_name), 'from': '1.2.2', 'from_sha256': '1' * 64, 'kind': 'tree'}
-    if os.getenv('BAD_UPDATE'):
+    if os.getenv('BAD_UPDATE') == '1':
         patch['size'] += 1
+    program = PROGRAM + (b'!' if os.getenv('BAD_UPDATE') == 'binary' else b'')
     manifest = {'schema': 1, 'name': 'skwir', 'version': '1.2.3', 'targets': {'linux-x86_64': {
         'archive': ref(gz), 'archives': archives,
-        'binary': {'path': 'usr/bin/skwir', 'sha256': '2' * 64, 'size': 1}, 'patches': [patch]}}}
+        'binary': {'path': 'usr/bin/skwir', 'sha256': hashlib.sha256(program).hexdigest(),
+                   'size': len(program)}, 'patches': [patch]}}}
     (out / 'update.json').write_text(json.dumps(manifest))
     sys.exit(0)
 # Wine's gate narrowed to a few crates is no gate.
@@ -74,7 +92,8 @@ out = pathlib.Path(os.environ['SKWIR_PACKAGE_OUT'])
 if args == ['package-appimage']:
     for name in ['skwir-1.2.3-x86_64.AppImage', 'skwir-1.2.3-linux-x86_64.tar.gz',
                  'skwir-1.2.3-linux-x86_64.tar.zst']:
-        (out / name).write_bytes(b'synthetic ' + name.encode())
+        (out / name).write_bytes(
+            TARBALL if name.endswith('.tar.gz') else b'synthetic ' + name.encode())
         sha = hashlib.sha256((out / name).read_bytes()).hexdigest()
         (out / (name + '.sha256')).write_text(f'{sha}  {name}\n')
     (out / 'skwir-x86_64.AppImage.zsync').write_bytes(b'synthetic zsync')
@@ -388,7 +407,14 @@ for name in values('pkgname'):
         print(f'\tinstall = {install[1]}')
 ''',
             "curl": r'''#!/usr/bin/env python3
-import os, pathlib, sys
+import gzip, io, os, pathlib, sys, tarfile
+# The tarball package-appimage makes, the same bytes (see just's fake).
+data = io.BytesIO()
+with tarfile.open(fileobj=data, mode='w') as tar:
+    info = tarfile.TarInfo('skwir-1.2.3-linux-x86_64/usr/bin/skwir')
+    info.size = len(b'synthetic skwir 1.2.3')
+    tar.addfile(info, io.BytesIO(b'synthetic skwir 1.2.3'))
+TARBALL = gzip.compress(data.getvalue(), mtime=0)
 if os.getenv('FAIL_DOWNLOAD'):
     sys.exit(1)
 url = sys.argv[-1]
@@ -396,8 +422,7 @@ out = pathlib.Path(sys.argv[sys.argv.index('--output') + 1])
 if url == 'https://github.com/example/skwir/archive/v1.2.3.tar.gz':
     out.write_bytes(b'synthetic source archive')
 elif url == 'https://github.com/example/skwir/releases/download/v1.2.3/skwir-1.2.3-linux-x86_64.tar.gz':
-    out.write_bytes(b'not the release' if os.getenv('WRONG_ASSET')
-                    else b'synthetic skwir-1.2.3-linux-x86_64.tar.gz')
+    out.write_bytes(b'not the release' if os.getenv('WRONG_ASSET') else TARBALL)
 elif url == 'https://github.com/example/skwir/releases/download/v1.2.3/skwir-1.2.3-x86_64.AppImage':
     out.write_bytes(b'synthetic skwir-1.2.3-x86_64.AppImage')
 else:
@@ -1093,6 +1118,9 @@ sys.exit(subprocess.call([service, os.path.join(os.environ['AUR_TEST_REMOTES'], 
 
     def test_an_update_json_that_disagrees_leaves_no_bundle(self):
         self.assertIn("update.json disagrees", self.cli("build", ok=False, BAD_UPDATE="1"))
+        self.assertIn("update.json's program is not the tarball's",
+                      self.cli("build", ok=False, BAD_UPDATE="binary"))
+        self.assertIn("says it is another set", self.cli("build", ok=False, BAD_UPDATE="from"))
         self.assertFalse(self.bundle.exists())
 
     def test_modified_assets_refuse_upload_before_gh(self):

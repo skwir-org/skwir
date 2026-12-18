@@ -84,11 +84,7 @@ impl Tree {
             if rest.is_empty() {
                 continue;
             }
-            ensure!(
-                rest.split('/')
-                    .all(|part| !part.is_empty() && part != "." && part != ".."),
-                "{path}: not a plain path"
-            );
+            plain(rest)?;
             let mode = entry.header().mode()? & 0o7777;
             let node = match entry.header().entry_type() {
                 tar::EntryType::Directory => Node::Dir { mode },
@@ -101,7 +97,9 @@ impl Tree {
                         .to_owned(),
                 },
                 tar::EntryType::Regular => {
-                    let mut data = Vec::with_capacity(usize::try_from(entry.size())?);
+                    // What the header says, up to a bound: it is read, not
+                    // trusted, for the room it asks.
+                    let mut data = Vec::with_capacity(usize::try_from(entry.size().min(1 << 26))?);
                     entry.read_to_end(&mut data)?;
                     Node::File { mode, data }
                 }
@@ -347,12 +345,29 @@ impl Old for Tree {
     }
 }
 
-/// A folder an installer unpacked a release to.
+/// A folder an installer unpacked a release to. Its files are read with
+/// the standard library rather than core's readers: this is release
+/// tooling that depends on no crate of Skwir's, and a file is read only
+/// where it and every folder above it below the root is no link, a
+/// regular file.
 pub struct Folder<'a>(pub &'a Path);
 
 impl Old for Folder<'_> {
     fn file(&self, path: &str) -> Result<Option<Vec<u8>>> {
-        let at = self.0.join(path);
+        plain(path)?;
+        let mut at = self.0.to_path_buf();
+        let mut parts = path.split('/').peekable();
+        while let Some(part) = parts.next() {
+            at.push(part);
+            if parts.peek().is_some() {
+                match std::fs::symlink_metadata(&at) {
+                    Ok(meta) if meta.is_dir() => {}
+                    Ok(_) => return Ok(None),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                    Err(error) => return Err(error.into()),
+                }
+            }
+        }
         match std::fs::symlink_metadata(&at) {
             Ok(meta) if meta.is_file() => Ok(Some(std::fs::read(&at)?)),
             Ok(_) => Ok(None),
@@ -377,7 +392,10 @@ pub fn apply_set(old: &impl Old, set: &[u8]) -> Result<Tree> {
             .to_owned();
         let mut bytes = Vec::new();
         member.read_to_end(&mut bytes)?;
-        members.insert(name, bytes);
+        ensure!(
+            members.insert(name.clone(), bytes).is_none(),
+            "{name}: twice in the set"
+        );
     }
     let doc: SetDoc = serde_json::from_slice(members.get("set.json").context("no set.json")?)?;
     ensure!(doc.schema == SCHEMA, "a set of schema {}", doc.schema);
@@ -391,6 +409,16 @@ pub fn apply_set(old: &impl Old, set: &[u8]) -> Result<Tree> {
         nodes: BTreeMap::new(),
     };
     for entry in &doc.entries {
+        let path = match entry {
+            Entry::Dir { path, .. } | Entry::Link { path, .. } | Entry::File { path, .. } => path,
+        };
+        plain(path)?;
+        if let Some((above, _)) = path.rsplit_once('/') {
+            ensure!(
+                matches!(tree.nodes.get(above), Some(Node::Dir { .. })),
+                "{path}: not below a folder the set made before it"
+            );
+        }
         let (path, node) = match entry {
             Entry::Dir { path, mode } => (
                 path,
@@ -398,12 +426,18 @@ pub fn apply_set(old: &impl Old, set: &[u8]) -> Result<Tree> {
                     mode: mode_of(mode)?,
                 },
             ),
-            Entry::Link { path, target } => (
-                path,
-                Node::Link {
-                    target: target.clone(),
-                },
-            ),
+            Entry::Link { path, target } => {
+                ensure!(
+                    stays_inside(path, target),
+                    "{path}: a link leading out of the folder"
+                );
+                (
+                    path,
+                    Node::Link {
+                        target: target.clone(),
+                    },
+                )
+            }
             Entry::File {
                 path,
                 mode,
@@ -412,6 +446,7 @@ pub fn apply_set(old: &impl Old, set: &[u8]) -> Result<Tree> {
                 source,
             } => {
                 let from = |from: &str, from_sha256: &str| -> Result<Vec<u8>> {
+                    plain(from)?;
                     let data = old
                         .file(from)?
                         .with_context(|| format!("{from}: not held"))?;
@@ -455,26 +490,104 @@ pub fn apply_set(old: &impl Old, set: &[u8]) -> Result<Tree> {
     Ok(tree)
 }
 
-/// The new folder written below `out`, which must not exist yet.
+/// The new folder written below `out`, which must not exist yet: whole,
+/// each file on disk (synced), each folder given its mode once what it
+/// holds is written (as tar does: a folder of 555 holds what it was given).
+/// A folder only partly written is removed, `out` with it.
 #[cfg(unix)]
 pub fn write_tree(tree: &Tree, out: &Path) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
     std::fs::create_dir(out).with_context(|| format!("{}", out.display()))?;
+    let written = write_below(tree, out);
+    if written.is_err() {
+        // `out` is ours: made just above, and nothing else writes there.
+        let _ = std::fs::remove_dir_all(out);
+    }
+    written
+}
+
+#[cfg(unix)]
+fn write_below(tree: &Tree, out: &Path) -> Result<()> {
+    use std::io::Write as _;
+    use std::os::unix::fs::PermissionsExt;
+    let mut folders = Vec::new();
     for (path, node) in &tree.nodes {
+        plain(path)?;
+        if let Some((above, _)) = path.rsplit_once('/') {
+            ensure!(
+                matches!(tree.nodes.get(above), Some(Node::Dir { .. })),
+                "{path}: not below a folder"
+            );
+        }
         let at = out.join(path);
         match node {
             Node::Dir { mode } => {
                 std::fs::create_dir(&at)?;
-                std::fs::set_permissions(&at, std::fs::Permissions::from_mode(*mode))?;
+                folders.push((at, *mode));
             }
-            Node::Link { target } => std::os::unix::fs::symlink(target, &at)?,
+            Node::Link { target } => {
+                ensure!(
+                    stays_inside(path, target),
+                    "{path}: a link leading out of the folder"
+                );
+                std::os::unix::fs::symlink(target, &at)?;
+            }
             Node::File { mode, data } => {
-                std::fs::write(&at, data)?;
-                std::fs::set_permissions(&at, std::fs::Permissions::from_mode(*mode))?;
+                let mut file = std::fs::File::create_new(&at)?;
+                file.write_all(data)?;
+                file.set_permissions(std::fs::Permissions::from_mode(*mode))?;
+                file.sync_all()?;
             }
         }
     }
+    // The deepest first, so a folder's mode never stops what is below it.
+    for (at, mode) in folders.iter().rev() {
+        std::fs::set_permissions(at, std::fs::Permissions::from_mode(*mode))?;
+    }
+    for (at, _) in folders.iter().rev() {
+        std::fs::File::open(at)?.sync_all()?;
+    }
+    std::fs::File::open(out)?.sync_all()?;
     Ok(())
+}
+
+/// A path below the folder, of plain names: none empty, `.` or `..`, no
+/// leading `/`, no `\` or NUL. A set naming another is refused.
+fn plain(path: &str) -> Result<()> {
+    ensure!(
+        !path.is_empty()
+            && !path.contains(['\\', '\0'])
+            && path
+                .split('/')
+                .all(|part| !part.is_empty() && part != "." && part != ".."),
+        "{path}: not a plain path"
+    );
+    Ok(())
+}
+
+/// Whether the link at `path` leads to a place inside the folder:
+/// relative, its `..` all at its start and never above the folder's top.
+/// A `..` after a name is refused, as that name may be a link, which the
+/// system follows before it goes up (`d/x -> y/../..` where `d/y -> ../d`
+/// leaves the folder): going up through folders the set made, then down
+/// through names that are folders or links checked alike, it stays inside.
+fn stays_inside(path: &str, target: &str) -> bool {
+    if target.is_empty() || target.starts_with('/') || target.contains('\0') {
+        return false;
+    }
+    let mut depth = path.matches('/').count();
+    let mut descended = false;
+    for part in target.split('/') {
+        match part {
+            "" | "." => {}
+            ".." if descended => return false,
+            ".." => match depth.checked_sub(1) {
+                Some(up) => depth = up,
+                None => return false,
+            },
+            _ => descended = true,
+        }
+    }
+    true
 }
 
 /// A release asset, as `update.json` names it.

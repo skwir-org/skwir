@@ -352,3 +352,174 @@ fn a_release_writes_its_sets_and_update_json() {
     std::fs::create_dir(&again).unwrap();
     assert!(super::release(&new, &[&new], &[&new], &again).is_err());
 }
+
+/// A set made by hand of `entries`, its one member `data/0.zst` the
+/// byte `x` compressed.
+fn set_of(entries: Vec<Entry>) -> Vec<u8> {
+    let doc = SetDoc {
+        schema: SCHEMA,
+        name: "skwir".into(),
+        target: TARGET.into(),
+        from: "0.1.0".into(),
+        to: "0.1.1".into(),
+        entries,
+    };
+    let mut builder = tar::Builder::new(Vec::new());
+    append(&mut builder, "set.json", &serde_json::to_vec(&doc).unwrap()).unwrap();
+    append(&mut builder, "data/0.zst", &compress(b"x").unwrap()).unwrap();
+    builder.into_inner().unwrap()
+}
+
+fn dir_entry(path: &str) -> Entry {
+    Entry::Dir {
+        path: path.into(),
+        mode: "755".into(),
+    }
+}
+
+fn link_entry(path: &str, target: &str) -> Entry {
+    Entry::Link {
+        path: path.into(),
+        target: target.into(),
+    }
+}
+
+fn whole_entry(path: &str) -> Entry {
+    Entry::File {
+        path: path.into(),
+        mode: "644".into(),
+        size: 1,
+        sha256: hex(&sha256(b"x")),
+        source: Source::Whole {
+            data: "data/0.zst".into(),
+        },
+    }
+}
+
+/// A set naming a path out of the folder, a file below a link, a link
+/// leading out of the folder (or able to, through another link), an old
+/// file out of the folder, or a member twice, is refused, as an installer
+/// would refuse it; a plain one applies.
+#[test]
+fn a_set_naming_what_is_out_of_the_folder_is_refused() {
+    let (old, _) = releases();
+    let refused = |entries: Vec<Entry>, why: &str| {
+        let error = apply_set(&old, &set_of(entries)).expect_err("refused");
+        assert!(format!("{error:#}").contains(why), "{error:#}");
+    };
+    let applied = apply_set(
+        &old,
+        &set_of(vec![
+            dir_entry("usr"),
+            whole_entry("usr/x"),
+            link_entry("usr/l", "../usr/x"),
+        ]),
+    )
+    .unwrap();
+    assert_eq!(applied.nodes.len(), 3);
+    refused(vec![whole_entry("../x")], "not a plain path");
+    refused(vec![whole_entry("/etc/x")], "not a plain path");
+    refused(
+        vec![dir_entry("usr"), whole_entry("usr/./x")],
+        "not a plain path",
+    );
+    refused(vec![whole_entry("usr/x")], "not below a folder");
+    refused(
+        vec![
+            dir_entry("bin"),
+            link_entry("usr", "bin"),
+            whole_entry("usr/x"),
+        ],
+        "not below a folder",
+    );
+    refused(vec![link_entry("usr", "/home")], "leading out");
+    refused(vec![link_entry("l", "../x")], "leading out");
+    refused(
+        vec![
+            dir_entry("d"),
+            link_entry("d/y", "../d"),
+            link_entry("d/x", "y/../.."),
+        ],
+        "leading out",
+    );
+    let same_from = |from: &str| Entry::File {
+        path: "x".into(),
+        mode: "644".into(),
+        size: 1,
+        sha256: hex(&sha256(b"x")),
+        source: Source::Same {
+            from: from.into(),
+            from_sha256: hex(&sha256(b"x")),
+        },
+    };
+    refused(vec![same_from("/etc/passwd")], "not a plain path");
+    refused(vec![same_from("../x")], "not a plain path");
+    let mut twice = tar::Builder::new(Vec::new());
+    let doc = serde_json::to_vec(&SetDoc {
+        schema: SCHEMA,
+        name: "skwir".into(),
+        target: TARGET.into(),
+        from: "0.1.0".into(),
+        to: "0.1.1".into(),
+        entries: Vec::new(),
+    })
+    .unwrap();
+    append(&mut twice, "set.json", &doc).unwrap();
+    append(&mut twice, "set.json", &doc).unwrap();
+    let error = apply_set(&old, &twice.into_inner().unwrap()).expect_err("refused");
+    assert!(
+        format!("{error:#}").contains("twice in the set"),
+        "{error:#}"
+    );
+}
+
+/// An old file is read from the folder only through folders: one reached
+/// through a link of the folder's is not held.
+#[test]
+fn a_folder_is_read_through_no_link() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir(root.path().join("real")).unwrap();
+    std::fs::write(root.path().join("real/f"), b"x").unwrap();
+    std::os::unix::fs::symlink("real", root.path().join("usr")).unwrap();
+    let folder = Folder(root.path());
+    assert_eq!(folder.file("real/f").unwrap().as_deref(), Some(&b"x"[..]));
+    assert_eq!(folder.file("usr/f").unwrap(), None);
+    assert!(folder.file("/etc/passwd").is_err());
+}
+
+/// A folder of 555 is written with what it holds, given its mode after;
+/// a tree that cannot be written leaves no folder.
+#[test]
+fn a_read_only_folder_is_written_whole() {
+    let root = tempfile::tempdir().unwrap();
+    let mut tree = Tree::default();
+    tree.nodes.insert("ro".into(), Node::Dir { mode: 0o555 });
+    tree.nodes.insert(
+        "ro/f".into(),
+        Node::File {
+            mode: 0o644,
+            data: b"x".to_vec(),
+        },
+    );
+    let out = root.path().join("new");
+    write_tree(&tree, &out).unwrap();
+    let mode = std::fs::metadata(out.join("ro"))
+        .unwrap()
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(mode, 0o555);
+    assert_eq!(std::fs::read(out.join("ro/f")).unwrap(), b"x");
+    // Writable again, for the temporary folder to go.
+    std::fs::set_permissions(out.join("ro"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    tree.nodes.insert(
+        "l/f".into(),
+        Node::File {
+            mode: 0o644,
+            data: b"x".to_vec(),
+        },
+    );
+    let failed = root.path().join("failed");
+    assert!(write_tree(&tree, &failed).is_err());
+    assert!(!failed.exists(), "a folder partly written is removed");
+}

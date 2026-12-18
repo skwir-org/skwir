@@ -16,6 +16,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 import tomllib
@@ -374,7 +375,16 @@ PATCHES = "update-patches"
 
 def patched(version, directory):
     """What the patch step adds to a bundle: update.json, and the sets it
-    lists, each checked against it, as are the tarballs it names."""
+    lists, each checked against it, as are the tarballs it names, the
+    program it names against the tarball's, and each set's own set.json
+    against its entry."""
+    try:
+        return patched_checked(version, directory)
+    except (KeyError, TypeError, AttributeError, json.JSONDecodeError) as error:
+        raise ValueError(f"update.json lacks or misnames what it holds: {error!r}") from error
+
+
+def patched_checked(version, directory):
     manifest = json.loads((directory / "update.json").read_text())
     require(manifest.get("schema") == 1 and manifest.get("name") == "skwir"
             and manifest.get("version") == version and list(manifest.get("targets", {})) == ["linux-x86_64"],
@@ -388,11 +398,50 @@ def patched(version, directory):
         path = directory / ref["file"]
         require(path.is_file() and digest(path) == ref["sha256"] and path.stat().st_size == ref["size"],
                 f"update.json disagrees with {ref['file']}")
-    names = [p["file"] for p in target["patches"]]
-    require(all(re.fullmatch(rf"skwir-[0-9]+\.[0-9]+\.[0-9]+-to-{re.escape(version)}-linux-x86_64\.patch\.tar", n)
-                for n in names) and len(set(names)) == len(names),
-            "update.json names sets of no earlier release")
+    binary = target["binary"]
+    require(binary["path"] == "usr/bin/skwir", "update.json names another program")
+    program = tarball_file(directory / gz, f"skwir-{version}-linux-x86_64/usr/bin/skwir")
+    require(program is not None and hashlib.sha256(program).hexdigest() == binary["sha256"]
+            and len(program) == binary["size"], "update.json's program is not the tarball's")
+    hex64 = re.compile(r"[0-9a-f]{64}")
+    names = []
+    for patch in target["patches"]:
+        name = patch["file"]
+        named = re.fullmatch(rf"skwir-([0-9]+\.[0-9]+\.[0-9]+)-to-{re.escape(version)}-linux-x86_64\.patch\.tar", name)
+        require(named and named.group(1) == patch["from"] and patch["kind"] == "tree"
+                and hex64.fullmatch(patch["from_sha256"]),
+                f"update.json's entry for {name} names another set")
+        said = set_doc(directory / name)
+        require(said is not None and said.get("schema") == 1 and said.get("from") == patch["from"]
+                and said.get("to") == version and said.get("target") == "linux-x86_64",
+                f"{name} says it is another set")
+        names.append(name)
+    require(len(set(names)) == len(names), "update.json names a set twice")
     return ["update.json", *names]
+
+
+def tarball_file(path, member):
+    """The bytes of `member` of the gzip tarball at `path`, if it holds it
+    as a file."""
+    with tarfile.open(path, "r:gz") as tar:
+        try:
+            info = tar.getmember(member)
+        except KeyError:
+            return None
+        stream = tar.extractfile(info) if info.isfile() else None
+        return stream.read() if stream else None
+
+
+def set_doc(path):
+    """What a set's set.json, its first member, says; None where it has none."""
+    try:
+        with tarfile.open(path, "r:") as tar:
+            first = tar.next()
+            if first is None or first.name != "set.json" or not first.isfile():
+                return None
+            return json.loads(tar.extractfile(first).read())
+    except (tarfile.TarError, json.JSONDecodeError):
+        return None
 
 
 def updating():

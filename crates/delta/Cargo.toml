@@ -20,7 +20,7 @@ serde_json.workspace = true
 sha2.workspace = true
 # The tarballs read and the sets written.
 tar = { version = "0.4", default-features = false }
-flate2 = "1.1"
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 # The format Mandara's updater reads: bidiff's delta, compressed by zstd
 # (level 19), and read back by the decoders it uses (bipatch, ruzstd)
 # before a set is published.

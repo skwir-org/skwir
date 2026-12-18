@@ -21,7 +21,7 @@ program that is not Skwir) and ADR-053 (a step of `release-build`).
 - **Their suggested unit was the uncompressed tar.** A patch of it
   needs the earlier tar byte for byte, which their updater does not
   keep: it unpacks the download, removes it, and removes
-  `share/skwir/channel` from its copy. What both sides hold is the
+  `usr/share/skwir/channel` from its copy. What both sides hold is the
   unpacked folder.
 - Measured on 0.9.2 to 0.9.3 (36 of 2,010 entries changed): the
   `.tar.gz` 227.5 MiB; the `.tar.zst` 174 MiB; a zstd patch of the whole
@@ -40,7 +40,9 @@ program that is not Skwir) and ADR-053 (a step of `release-build`).
    copy as it is, patched (bidiff, then zstd 19: Mandara's format, which
    its decoders read), or whole, each checked by its SHA-256 and size
    (`docs/update-patches.md`, the format). A copy is updated from the
-   folder an installer holds, never from a tarball it no longer has.
+   folder an installer holds, never from a tarball it no longer has. An
+   applier refuses a path that is not plain names, an entry below a link,
+   a link leading out of the folder (amended as reviewed, 2026-12-18).
 3. **And `update.json`**, in the shape of Mandara's: the archives, the
    program (`usr/bin/skwir`), and each set with the SHA-256 of the
    earlier release's program (`from_sha256`) and `kind: "tree"`.
