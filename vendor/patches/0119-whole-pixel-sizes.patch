@@ -1,0 +1,83 @@
+0119 whole-pixel-sizes: a Wayland surface's size is rounded to whole logical pixels as it is made, set and resized, so its buffer at an integer scale is a multiple of it; a fractional size was the protocol error invalid_size, which ends the connection (Mandara's gpui patch, Apache-2.0)
+
+diff --git a/crates/gpui_linux/src/linux/wayland/window.rs b/crates/gpui_linux/src/linux/wayland/window.rs
+index 0ac733d..3cdef29 100644
+--- a/crates/gpui_linux/src/linux/wayland/window.rs
++++ b/crates/gpui_linux/src/linux/wayland/window.rs
+@@ -794,6 +794,20 @@ mod presentation_state_tests {
+     use super::{FAILED_DRAW_RETRY_MAX, PresentationState, frame_retry_delay};
+     use crate::linux::wayland::client::FRAME_RETRY_INTERVAL;
+ 
++    /// A surface's size is whole logical pixels, so its buffer is a
++    /// multiple of any integer scale.
++    #[test]
++    fn sizes_are_whole_pixels() {
++        use gpui::{px, size};
++        let whole = super::whole_pixels(size(px(275.), px(351.5)));
++        assert_eq!(whole, size(px(275.), px(352.)));
++        assert_eq!((f32::from(whole.height) * 2.) % 2., 0.);
++        assert_eq!(
++            super::whole_pixels(size(px(1706.67), px(959.4))),
++            size(px(1707.), px(959.))
++        );
++    }
++
+     /// A draw that keeps failing is tried again a frame later, then twice
+     /// as late at each failure, never more than a second apart.
+     #[test]
+@@ -930,12 +944,15 @@ impl WaylandWindow {
+         gpu_context: gpui_wgpu::GpuContext,
+         compositor_gpu: Option<CompositorGpuHint>,
+         client: WaylandClientStatePtr,
+-        params: WindowParams,
++        mut params: WindowParams,
+         appearance: WindowAppearance,
+         parent: Option<WaylandWindowStatePtr>,
+         popup_grab: Option<(u32, wl_seat::WlSeat)>,
+         target_output: Option<wl_output::WlOutput>,
+     ) -> anyhow::Result<(Self, ObjectId)> {
++        // SKWIR: the first size in whole pixels too, since a change of scale
++        // alone keeps it (see `whole_pixels`).
++        params.bounds.size = whole_pixels(params.bounds.size);
+         let surface = globals.compositor.create_surface(&globals.qh, ());
+         let surface_state = WaylandSurfaceState::new(
+             &surface,
+@@ -1624,6 +1641,8 @@ impl WaylandWindowStatePtr {
+     }
+ 
+     pub fn set_size_and_scale(&self, size: Option<Size<Pixels>>, scale: Option<f32>) {
++        // SKWIR: see `whole_pixels`.
++        let size = size.map(whole_pixels);
+         let (size, scale) = {
+             let mut state = self.state.borrow_mut();
+             if size.is_none_or(|size| size == state.bounds.size)
+@@ -1868,6 +1887,9 @@ impl PlatformWindow for WaylandWindow {
+     }
+ 
+     fn resize(&mut self, size: Size<Pixels>) {
++        // SKWIR: one size in whole pixels for the positioner, the window's
++        // geometry and its bounds, which the compositor and gpui agree on.
++        let size = whole_pixels(size);
+         let state = self.borrow();
+         let state_ptr = self.0.clone();
+ 
+@@ -2605,6 +2627,19 @@ fn compute_outer_size(
+     })
+ }
+ 
++/// SKWIR: a surface's size in whole logical pixels. Where the compositor
++/// offers no fractional scale, the buffer is drawn at an integer scale
++/// (`set_buffer_scale`): a size of 351.5 made a buffer of 703 pixels at 2,
++/// which is no multiple of the scale, the protocol error `invalid_size`
++/// that ends the connection (wlroots enforces it). From Mandara's gpui
++/// (Apache-2.0).
++fn whole_pixels(size: Size<Pixels>) -> Size<Pixels> {
++    Size::new(
++        px(f32::from(size.width).round()),
++        px(f32::from(size.height).round()),
++    )
++}
++
+ fn inset_by_tiling(mut bounds: Bounds<Pixels>, inset: Pixels, tiling: Tiling) -> Bounds<Pixels> {
+     if !tiling.top {
+         bounds.origin.y += inset;

@@ -200,7 +200,7 @@ fn set_ime_cursor_rectangle_after_done(
 
 /// Pacing for retry ticks: a fixed 60Hz interval. Retries only occur for throttled or
 /// failed-present frames, so matching the output's actual refresh rate wouldn't be observable.
-const FRAME_RETRY_INTERVAL: Duration = Duration::from_micros(16_667);
+pub(crate) const FRAME_RETRY_INTERVAL: Duration = Duration::from_micros(16_667);
 
 pub(crate) fn take_startup_activation_token_from_environment() -> Option<String> {
     let token = std::env::var(XDG_ACTIVATION_TOKEN_ENV_VAR)

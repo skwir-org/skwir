@@ -144,6 +144,8 @@ pub struct WaylandWindowState {
     /// SKWIR: how long the GPU's recovery asked to wait before it is tried
     /// again, taken by the next frame retry.
     gpu_retry_in: Option<Duration>,
+    /// SKWIR: draws failed in a row, which lengthen the wait for the next.
+    failed_draws: u32,
     presentation: PresentationState,
     pending_frame_callback: Option<wl_callback::WlCallback>,
     in_progress_configure: Option<InProgressConfigure>,
@@ -687,6 +689,7 @@ impl WaylandWindowState {
             hovered: false,
             redraw_requested: false,
             gpu_retry_in: None,
+            failed_draws: 0,
             presentation: PresentationState::Unpresented,
             pending_frame_callback: None,
             in_progress_window_controls: None,
@@ -743,6 +746,25 @@ impl WaylandWindowState {
     }
 }
 
+/// SKWIR: failed draws in a row after which the window says it retries
+/// slowly.
+const FAILED_DRAWS_BEFORE_WARNING: u32 = 8;
+/// SKWIR: the longest wait between two tries of a draw that keeps failing.
+const FAILED_DRAW_RETRY_MAX: Duration = Duration::from_secs(1);
+
+/// SKWIR: how long before a window tries to draw again: a frame, doubled at
+/// each draw failed in a row up to a second, so a draw that keeps failing
+/// (a surface that never presents) costs a wake a second, not sixty. From
+/// Mandara's gpui (Apache-2.0).
+fn frame_retry_delay(failed_draws: u32) -> Duration {
+    match failed_draws {
+        0 => super::client::FRAME_RETRY_INTERVAL,
+        n => super::client::FRAME_RETRY_INTERVAL
+            .saturating_mul(1 << (n - 1).min(6))
+            .min(FAILED_DRAW_RETRY_MAX),
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PresentationState {
     Unpresented,
@@ -769,7 +791,39 @@ impl PresentationState {
 
 #[cfg(test)]
 mod presentation_state_tests {
-    use super::PresentationState;
+    use super::{FAILED_DRAW_RETRY_MAX, PresentationState, frame_retry_delay};
+    use crate::linux::wayland::client::FRAME_RETRY_INTERVAL;
+
+    /// A surface's size is whole logical pixels, so its buffer is a
+    /// multiple of any integer scale.
+    #[test]
+    fn sizes_are_whole_pixels() {
+        use gpui::{px, size};
+        let whole = super::whole_pixels(size(px(275.), px(351.5)));
+        assert_eq!(whole, size(px(275.), px(352.)));
+        assert_eq!((f32::from(whole.height) * 2.) % 2., 0.);
+        assert_eq!(
+            super::whole_pixels(size(px(1706.67), px(959.4))),
+            size(px(1707.), px(959.))
+        );
+    }
+
+    /// A draw that keeps failing is tried again a frame later, then twice
+    /// as late at each failure, never more than a second apart.
+    #[test]
+    fn retries_back_off_with_failed_draws_up_to_a_cap() {
+        assert_eq!(frame_retry_delay(0), FRAME_RETRY_INTERVAL);
+        assert_eq!(frame_retry_delay(1), FRAME_RETRY_INTERVAL);
+        assert_eq!(frame_retry_delay(2), FRAME_RETRY_INTERVAL * 2);
+        assert_eq!(frame_retry_delay(4), FRAME_RETRY_INTERVAL * 8);
+        let mut previous = frame_retry_delay(0);
+        for failures in 1..20 {
+            let delay = frame_retry_delay(failures);
+            assert!(delay >= previous && delay <= FAILED_DRAW_RETRY_MAX);
+            previous = delay;
+        }
+        assert_eq!(frame_retry_delay(u32::MAX), FAILED_DRAW_RETRY_MAX);
+    }
 
     #[test]
     fn failure_tracks_whether_the_surface_has_presented() {
@@ -890,12 +944,15 @@ impl WaylandWindow {
         gpu_context: gpui_wgpu::GpuContext,
         compositor_gpu: Option<CompositorGpuHint>,
         client: WaylandClientStatePtr,
-        params: WindowParams,
+        mut params: WindowParams,
         appearance: WindowAppearance,
         parent: Option<WaylandWindowStatePtr>,
         popup_grab: Option<(u32, wl_seat::WlSeat)>,
         target_output: Option<wl_output::WlOutput>,
     ) -> anyhow::Result<(Self, ObjectId)> {
+        // SKWIR: the first size in whole pixels too, since a change of scale
+        // alone keeps it (see `whole_pixels`).
+        params.bounds.size = whole_pixels(params.bounds.size);
         let surface = globals.compositor.create_surface(&globals.qh, ());
         let surface_state = WaylandSurfaceState::new(
             &surface,
@@ -1045,7 +1102,9 @@ impl WaylandWindowStatePtr {
             self.frame_loop.set(FrameLoop::RetryScheduled);
             let surface_id = state.surface.id();
             let client = state.client.clone();
-            let delay = state.gpu_retry_in.take();
+            let delay = state.gpu_retry_in.take().or_else(|| {
+                (state.failed_draws > 0).then(|| frame_retry_delay(state.failed_draws))
+            });
             drop(state);
             client.schedule_frame_retry(&surface_id, delay);
             return;
@@ -1055,7 +1114,9 @@ impl WaylandWindowStatePtr {
             self.frame_loop.set(FrameLoop::RetryScheduled);
             let surface_id = state.surface.id();
             let client = state.client.clone();
-            let delay = state.gpu_retry_in.take();
+            let delay = state.gpu_retry_in.take().or_else(|| {
+                (state.failed_draws > 0).then(|| frame_retry_delay(state.failed_draws))
+            });
             drop(state);
             client.schedule_frame_retry(&surface_id, delay);
             return;
@@ -1580,6 +1641,8 @@ impl WaylandWindowStatePtr {
     }
 
     pub fn set_size_and_scale(&self, size: Option<Size<Pixels>>, scale: Option<f32>) {
+        // SKWIR: see `whole_pixels`.
+        let size = size.map(whole_pixels);
         let (size, scale) = {
             let mut state = self.state.borrow_mut();
             if size.is_none_or(|size| size == state.bounds.size)
@@ -1824,6 +1887,9 @@ impl PlatformWindow for WaylandWindow {
     }
 
     fn resize(&mut self, size: Size<Pixels>) {
+        // SKWIR: one size in whole pixels for the positioner, the window's
+        // geometry and its bounds, which the compositor and gpui agree on.
+        let size = whole_pixels(size);
         let state = self.borrow();
         let state_ptr = self.0.clone();
 
@@ -2157,9 +2223,25 @@ impl PlatformWindow for WaylandWindow {
             state.pending_frame_callback = Some(callback);
         }
         if renderer.draw(scene) {
+            if state.failed_draws >= FAILED_DRAWS_BEFORE_WARNING {
+                log::info!(
+                    "drawing works again after {} failed frames",
+                    state.failed_draws
+                );
+            }
+            state.failed_draws = 0;
             state.presentation = PresentationState::Presented;
             self.0.frame_loop.set(FrameLoop::AwaitingCallback);
         } else {
+            // SKWIR: each failure in a row waits longer for the next try
+            // (`frame_retry_delay`), said once it lasts.
+            state.failed_draws = state.failed_draws.saturating_add(1);
+            if state.failed_draws == FAILED_DRAWS_BEFORE_WARNING {
+                log::warn!(
+                    "{FAILED_DRAWS_BEFORE_WARNING} frames in a row failed to draw; \
+                     trying again at most once a second"
+                );
+            }
             state.presentation = state.presentation.failed();
             self.0.frame_loop.set(FrameLoop::PresentationFailed);
         }
@@ -2543,6 +2625,19 @@ fn compute_outer_size(
 
         new_size
     })
+}
+
+/// SKWIR: a surface's size in whole logical pixels. Where the compositor
+/// offers no fractional scale, the buffer is drawn at an integer scale
+/// (`set_buffer_scale`): a size of 351.5 made a buffer of 703 pixels at 2,
+/// which is no multiple of the scale, the protocol error `invalid_size`
+/// that ends the connection (wlroots enforces it). From Mandara's gpui
+/// (Apache-2.0).
+fn whole_pixels(size: Size<Pixels>) -> Size<Pixels> {
+    Size::new(
+        px(f32::from(size.width).round()),
+        px(f32::from(size.height).round()),
+    )
 }
 
 fn inset_by_tiling(mut bounds: Bounds<Pixels>, inset: Pixels, tiling: Tiling) -> Bounds<Pixels> {

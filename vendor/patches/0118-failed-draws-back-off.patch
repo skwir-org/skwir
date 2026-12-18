@@ -1,0 +1,137 @@
+0118 failed-draws-back-off: a window whose draws keep failing tries again a frame later, then twice as late at each failure up to a second, said once after eight, where it tried at every frame for as long as it failed (Mandara's gpui patch, Apache-2.0)
+
+diff --git a/crates/gpui_linux/src/linux/wayland/client.rs b/crates/gpui_linux/src/linux/wayland/client.rs
+index 60ee5a7..4be8f42 100644
+--- a/crates/gpui_linux/src/linux/wayland/client.rs
++++ b/crates/gpui_linux/src/linux/wayland/client.rs
+@@ -200,7 +200,7 @@ fn set_ime_cursor_rectangle_after_done(
+ 
+ /// Pacing for retry ticks: a fixed 60Hz interval. Retries only occur for throttled or
+ /// failed-present frames, so matching the output's actual refresh rate wouldn't be observable.
+-const FRAME_RETRY_INTERVAL: Duration = Duration::from_micros(16_667);
++pub(crate) const FRAME_RETRY_INTERVAL: Duration = Duration::from_micros(16_667);
+ 
+ pub(crate) fn take_startup_activation_token_from_environment() -> Option<String> {
+     let token = std::env::var(XDG_ACTIVATION_TOKEN_ENV_VAR)
+diff --git a/crates/gpui_linux/src/linux/wayland/window.rs b/crates/gpui_linux/src/linux/wayland/window.rs
+index f05d1e7..0ac733d 100644
+--- a/crates/gpui_linux/src/linux/wayland/window.rs
++++ b/crates/gpui_linux/src/linux/wayland/window.rs
+@@ -144,6 +144,8 @@ pub struct WaylandWindowState {
+     /// SKWIR: how long the GPU's recovery asked to wait before it is tried
+     /// again, taken by the next frame retry.
+     gpu_retry_in: Option<Duration>,
++    /// SKWIR: draws failed in a row, which lengthen the wait for the next.
++    failed_draws: u32,
+     presentation: PresentationState,
+     pending_frame_callback: Option<wl_callback::WlCallback>,
+     in_progress_configure: Option<InProgressConfigure>,
+@@ -687,6 +689,7 @@ impl WaylandWindowState {
+             hovered: false,
+             redraw_requested: false,
+             gpu_retry_in: None,
++            failed_draws: 0,
+             presentation: PresentationState::Unpresented,
+             pending_frame_callback: None,
+             in_progress_window_controls: None,
+@@ -743,6 +746,25 @@ impl WaylandWindowState {
+     }
+ }
+ 
++/// SKWIR: failed draws in a row after which the window says it retries
++/// slowly.
++const FAILED_DRAWS_BEFORE_WARNING: u32 = 8;
++/// SKWIR: the longest wait between two tries of a draw that keeps failing.
++const FAILED_DRAW_RETRY_MAX: Duration = Duration::from_secs(1);
++
++/// SKWIR: how long before a window tries to draw again: a frame, doubled at
++/// each draw failed in a row up to a second, so a draw that keeps failing
++/// (a surface that never presents) costs a wake a second, not sixty. From
++/// Mandara's gpui (Apache-2.0).
++fn frame_retry_delay(failed_draws: u32) -> Duration {
++    match failed_draws {
++        0 => super::client::FRAME_RETRY_INTERVAL,
++        n => super::client::FRAME_RETRY_INTERVAL
++            .saturating_mul(1 << (n - 1).min(6))
++            .min(FAILED_DRAW_RETRY_MAX),
++    }
++}
++
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+ enum PresentationState {
+     Unpresented,
+@@ -769,7 +791,25 @@ impl PresentationState {
+ 
+ #[cfg(test)]
+ mod presentation_state_tests {
+-    use super::PresentationState;
++    use super::{FAILED_DRAW_RETRY_MAX, PresentationState, frame_retry_delay};
++    use crate::linux::wayland::client::FRAME_RETRY_INTERVAL;
++
++    /// A draw that keeps failing is tried again a frame later, then twice
++    /// as late at each failure, never more than a second apart.
++    #[test]
++    fn retries_back_off_with_failed_draws_up_to_a_cap() {
++        assert_eq!(frame_retry_delay(0), FRAME_RETRY_INTERVAL);
++        assert_eq!(frame_retry_delay(1), FRAME_RETRY_INTERVAL);
++        assert_eq!(frame_retry_delay(2), FRAME_RETRY_INTERVAL * 2);
++        assert_eq!(frame_retry_delay(4), FRAME_RETRY_INTERVAL * 8);
++        let mut previous = frame_retry_delay(0);
++        for failures in 1..20 {
++            let delay = frame_retry_delay(failures);
++            assert!(delay >= previous && delay <= FAILED_DRAW_RETRY_MAX);
++            previous = delay;
++        }
++        assert_eq!(frame_retry_delay(u32::MAX), FAILED_DRAW_RETRY_MAX);
++    }
+ 
+     #[test]
+     fn failure_tracks_whether_the_surface_has_presented() {
+@@ -1045,7 +1085,9 @@ impl WaylandWindowStatePtr {
+             self.frame_loop.set(FrameLoop::RetryScheduled);
+             let surface_id = state.surface.id();
+             let client = state.client.clone();
+-            let delay = state.gpu_retry_in.take();
++            let delay = state.gpu_retry_in.take().or_else(|| {
++                (state.failed_draws > 0).then(|| frame_retry_delay(state.failed_draws))
++            });
+             drop(state);
+             client.schedule_frame_retry(&surface_id, delay);
+             return;
+@@ -1055,7 +1097,9 @@ impl WaylandWindowStatePtr {
+             self.frame_loop.set(FrameLoop::RetryScheduled);
+             let surface_id = state.surface.id();
+             let client = state.client.clone();
+-            let delay = state.gpu_retry_in.take();
++            let delay = state.gpu_retry_in.take().or_else(|| {
++                (state.failed_draws > 0).then(|| frame_retry_delay(state.failed_draws))
++            });
+             drop(state);
+             client.schedule_frame_retry(&surface_id, delay);
+             return;
+@@ -2157,9 +2201,25 @@ impl PlatformWindow for WaylandWindow {
+             state.pending_frame_callback = Some(callback);
+         }
+         if renderer.draw(scene) {
++            if state.failed_draws >= FAILED_DRAWS_BEFORE_WARNING {
++                log::info!(
++                    "drawing works again after {} failed frames",
++                    state.failed_draws
++                );
++            }
++            state.failed_draws = 0;
+             state.presentation = PresentationState::Presented;
+             self.0.frame_loop.set(FrameLoop::AwaitingCallback);
+         } else {
++            // SKWIR: each failure in a row waits longer for the next try
++            // (`frame_retry_delay`), said once it lasts.
++            state.failed_draws = state.failed_draws.saturating_add(1);
++            if state.failed_draws == FAILED_DRAWS_BEFORE_WARNING {
++                log::warn!(
++                    "{FAILED_DRAWS_BEFORE_WARNING} frames in a row failed to draw; \
++                     trying again at most once a second"
++                );
++            }
+             state.presentation = state.presentation.failed();
+             self.0.frame_loop.set(FrameLoop::PresentationFailed);
+         }

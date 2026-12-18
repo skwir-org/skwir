@@ -156,6 +156,8 @@ carry: the script takes it from the Inter release Skwir's packages pin
 | `0115-recovery-never-sleeps` | A recovery from a lost GPU never sleeps on the window's thread: it gives the driver 350 ms, then doubles its wait at each failure up to 10 s, and says how long is left for the window to wait on a timer (from Mandara's gpui) | — |
 | `0116-shared-pipelines` | The render pipelines are built once a device and kind of target and shared by every window, where each window built them again (from Mandara's gpui) | — |
 | `0117-hover-without-an-id` | An element styled when hovered but without an id draws its view again as the pointer enters and leaves it, where its hover showed only once something else drew the view (from Mandara's gpui) | — |
+| `0118-failed-draws-back-off` | A window whose draws keep failing tries again twice as late at each failure, up to a second, where it tried at every frame (from Mandara's gpui) | — |
+| `0119-whole-pixel-sizes` | A Wayland surface's size is whole logical pixels, so its buffer at an integer scale is a multiple of it, where a fractional size ended the connection (from Mandara's gpui) | — |
 
 The numbers are those of the gpui 0.2.2 series where a patch came from it.
 
@@ -3111,4 +3113,33 @@ one written otherwise from going stale. Tested:
 `hover_without_an_id_updates_its_cached_view` (Mandara's), which fails
 without it. From Mandara's gpui (`vendor/gpui`, its patch 2,
 Apache-2.0).
+
+### 0118: Failed draws backed off
+
+A draw that fails (no buffer to draw into, a surface lost or out of
+date) was tried again a frame later, at every frame for as long as it
+failed. Once a window has presented, a failure already waits for the
+compositor's next frame (`RetryAfterPresent`); one that never presented
+had no such pace. The wait now doubles at each failure in a row, from a
+frame up to a second (`frame_retry_delay`), and is said once after
+eight; the first draw that works starts again from a frame. A wait the
+GPU's recovery asks for (0115) comes first. Tested:
+`retries_back_off_with_failed_draws_up_to_a_cap`. Not caused for real: on
+a headless sway, a window opened on an output switched off drew and
+presented, and one opened with no output at all lost its compositor
+(sway's own failure). From Mandara's gpui (`vendor/gpui_linux`, its
+patch 7, Apache-2.0).
+
+### 0119: Sizes in whole pixels
+
+Where the compositor offers no fractional scale, a surface's buffer is
+drawn at an integer scale (`set_buffer_scale`), and a buffer that is no
+multiple of it is the protocol error `invalid_size`, which ends the
+connection (wlroots enforces it). A size asked in logical pixels with a
+fraction (351.5 makes 703 pixels at 2) did that. The size is rounded to
+whole logical pixels where a window is made, where its size and scale
+are set and where it is resized (`whole_pixels`); the compositor's own
+sizes are whole already. Tested: `sizes_are_whole_pixels`; a window
+captured before and after at scales 1, 2 and 1.5 drew the same pixels.
+From Mandara's gpui (its patch 3, Apache-2.0).
 

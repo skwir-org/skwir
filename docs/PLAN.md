@@ -1802,16 +1802,15 @@ closes an item removes its line; work that leaves one adds it here.
   chosen, windows closed after their connection, calloop-wayland-source
   0.4.2 (a protocol error ends the loop), the GPU's recovery paced
   without sleeping, pipelines shared between windows and hovers without
-  an id. Metal (`gpui_apple`) and Direct3D 11 (`gpui_windows`) still
+  an id; then (0118, 0119) failed draws backed off and sizes in whole
+  pixels. Metal (`gpui_apple`) and Direct3D 11 (`gpui_windows`) still
   make their path textures at the window's size.
 - **Not seen for real:** a lost GPU device (the recovery's pacing is
-  unit-tested), a protocol error, a source offering only `move`. Shared
+  unit-tested), a protocol error, a source offering only `move`, a draw
+  failing before a window's first frame, a compositor without fractional
+  scale given a size with a fraction. Shared
   pipelines saved no memory on Intel (16 ms a window, release); AMD
   not measured.
-- **Worth a look later:** its failed draws backed off (a surface that
-  never presents retries at 60 Hz; its Wayland patch 7) and whole-pixel
-  surface sizes under an integer scale (`invalid_size` on wlroots
-  without fractional scaling; its patch 3).
 - **Left out:** its smaller first atlas (256 px): Skwir's icons fill it
   at once and it would grow through 512 to 1024, more textures and
   batches than one.

@@ -32661,3 +32661,23 @@ Checked: `just gpui-check gpui gpui_wgpu gpui_linux` (208, 69, 40 and 20
 tests, each new one included), `cargo metadata --locked`, rustfmt; a
 debug build of the binary, run as above. Not run: the workspace's tests
 and `frames-check` (the disk had 28 GB).
+
+## 2026-12-18: failed draws backed off, sizes in whole pixels (gpui 0118, 0119; issue #47)
+
+The two of Mandara's gpui patches left for later, taken the same day.
+
+- **Failed draws backed off (0118).** Looked for first on a headless
+  sway (Intel, Vulkan): a window opened on an output switched off drew
+  and presented (0.01 s of CPU in 10 s), and one opened with no output at
+  all lost its compositor, which failed on its own ("Expected to find a
+  workspace"); a draw failing before a window's first frame was not
+  caused. After the first frame, ours already waited for the compositor.
+  The backoff is unit-tested.
+- **Sizes in whole pixels (0119).** No case of Skwir's found: the
+  compositor's sizes are whole, Skwir's own come out whole in practice,
+  and Hyprland, sway, KDE and recent GNOME offer fractional scale. Unit-tested; a window
+  captured with the build before and after at scales 1, 2 and 1.5 drew
+  the same pixels, no error logged.
+
+Checked: `just gpui-check gpui_linux` (24 tests), rustfmt, a debug build
+run as above.
