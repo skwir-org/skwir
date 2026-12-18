@@ -1,0 +1,262 @@
+//! Asked once, the first time the user leaves with tabs to lose (ADR-122,
+//! amended 2026-12-18; issue #48): keep them for next time?
+//!
+//! What opens at startup is a chosen folder by default (General › Startup),
+//! and the windows and tabs left open come back only once the user says
+//! so. Few find the setting before losing their tabs, so the first time
+//! they quit, or close the last of their own windows, with two tabs or more
+//! that would be kept, Skwir asks: "Keep and quit" chooses the windows and
+//! tabs left open and quits, "Quit" quits as before, Cancel keeps the
+//! window. Whichever is answered, it is never asked again; nor where the
+//! user chose what opens at startup themselves (`Settings::stored`).
+//!
+//! It is the user's question: never asked for what an agent or a script
+//! asked (`Shell::elsewhere`), in a window answering another program's
+//! dialog or a viewer's, nor where the system ends Skwir (a log out, a
+//! signal, a Mac's Dock: `finishing.rs`), which waits for no one.
+
+use gpui::{Context, Window};
+use skwir_core::settings::{STARTUP, SettingSpec};
+use skwir_core::words::Words;
+
+use super::Shell;
+use crate::prompts::Confirmed;
+
+/// Whether the question was asked: answered either way, or the startup
+/// chosen by the user.
+pub(crate) const ASKED_KEY: &str = "ui.keep_tabs_asked";
+
+/// What the question interrupted, which its answer carries on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Leaving {
+    /// Quit (`Shell::quit`).
+    Quit,
+    /// The last window of the user's own closed (its close button, Close
+    /// Window, its last tab closed).
+    Close,
+}
+
+pub(crate) fn declare(app: &skwir_core::App) {
+    app.settings.declare(SettingSpec::state(
+        ASKED_KEY,
+        skwir_core::words!(
+            keep_tabs_asked_setting = "Whether Skwir asked, as you first quit with several tabs open, to open them again next time",
+            note = "What a kept setting holds: whether the question was asked once, whatever \
+                    was answered."
+        ),
+        toml::Value::Boolean(false),
+    ));
+}
+
+/// What the question says, of `tabs` tabs and what it interrupts.
+pub(crate) fn question(tabs: usize) -> Words {
+    skwir_core::words!(
+        keep_tabs_question = "{ $count ->
+            [one] Keep your tab for next time?
+           *[other] Keep your { $count } tabs for next time?
+        }",
+        count = tabs,
+        note = "Asked once, the first time the user quits with several tabs open: whether \
+                Skwir opens them again when it next starts."
+    )
+}
+
+/// What it says under the question.
+pub(crate) fn detail() -> Words {
+    skwir_core::words!(
+        keep_tabs_detail = "Skwir will open the windows and tabs you leave open each time it starts. You can change this in Settings › General › Startup.",
+        note = "Under the question asked once as the user first quits with several tabs \
+                open; Settings › General › Startup is the place of the setting, its page and \
+                section as Settings names them."
+    )
+}
+
+/// The answer that keeps them, then leaves.
+pub(crate) fn keep(leaving: Leaving) -> Words {
+    match leaving {
+        Leaving::Quit => skwir_core::words!(
+            keep_tabs_keep_and_quit = "Keep and quit",
+            note = "A button of the question asked once as the user first quits with several \
+                    tabs open: open them again from now on, and quit."
+        ),
+        Leaving::Close => skwir_core::words!(
+            keep_tabs_keep_and_close = "Keep and close",
+            note = "A button of the question asked once as the user first closes their last \
+                    window with several tabs open: open them again from now on, and close it."
+        ),
+    }
+}
+
+/// The answer that leaves as before.
+pub(crate) fn leave(leaving: Leaving) -> Words {
+    match leaving {
+        Leaving::Quit => skwir_core::words!(
+            keep_tabs_quit = "Quit",
+            note = "A button of the question asked once as the user first quits with several \
+                    tabs open: quit, the tabs not kept."
+        ),
+        Leaving::Close => skwir_core::words!(
+            keep_tabs_close = "Close",
+            note = "A button of the question asked once as the user first closes their last \
+                    window with several tabs open: close it, the tabs not kept."
+        ),
+    }
+}
+
+/// What Enter answers, in the panel's footer.
+pub(crate) fn keys(leaving: Leaving) -> Words {
+    match leaving {
+        Leaving::Quit => skwir_core::words!(
+            keep_tabs_quit_keys = "Enter to keep and quit",
+            note = "The keys of the question asked once as the user first quits with several \
+                    tabs open."
+        ),
+        Leaving::Close => skwir_core::words!(
+            keep_tabs_close_keys = "Enter to keep and close",
+            note = "The keys of the question asked once as the user first closes their last \
+                    window with several tabs open."
+        ),
+    }
+}
+
+/// Whether the question is to be asked, of what the settings say and the
+/// tabs that would be kept: `tabs` when so.
+pub(crate) fn to_ask(app: &skwir_core::App) -> Option<usize> {
+    let settings = &app.settings;
+    if settings.stored::<String>(STARTUP).is_some() || settings.get::<bool>(ASKED_KEY) == Some(true)
+    {
+        return None;
+    }
+    let tabs: usize = app
+        .saved_windows()
+        .windows
+        .iter()
+        .map(|window| window.tabs.len())
+        .sum();
+    (tabs >= 2).then_some(tabs)
+}
+
+impl Shell {
+    /// Ask whether the tabs are kept, where it is to be asked (above):
+    /// whether it was. What is open gives way to it, as to Quit's
+    /// question.
+    pub(crate) fn ask_keep_tabs(
+        &mut self,
+        leaving: Leaving,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.asks_keep_tabs() {
+            // Asked already: the question stays as it is.
+            return true;
+        }
+        if self.elsewhere || self.chooser.is_some() || self.viewer.is_some() {
+            return false;
+        }
+        let Some(tabs) = to_ask(&self.app) else {
+            return false;
+        };
+        self.give_way_to_quit(window, cx);
+        self.open_confirm(question(tabs), Confirmed::KeepTabs(leaving), window, cx);
+        if let Some(confirm) = self.confirm.as_mut() {
+            confirm.detail = Some(detail());
+        }
+        true
+    }
+
+    /// Whether the question is shown.
+    fn asks_keep_tabs(&self) -> bool {
+        self.confirm
+            .as_ref()
+            .is_some_and(|c| matches!(c.then, Confirmed::KeepTabs(_)))
+    }
+
+    /// Its answer: the tabs kept (`keep`) or not, never asked again, and
+    /// what it interrupted carried on.
+    pub(crate) fn keep_tabs_answered(
+        &mut self,
+        keep: bool,
+        leaving: Leaving,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let settings = &self.app.settings;
+        settings.set(ASKED_KEY, toml::Value::Boolean(true));
+        if keep {
+            settings.set(STARTUP, toml::Value::String("last".into()));
+        }
+        if let Err(error) = settings.save() {
+            tracing::warn!("what was answered of the tabs is not saved: {error:#}");
+        }
+        match leaving {
+            Leaving::Quit => self.quit_asked(window, cx),
+            Leaving::Close => {
+                self.close_window(window, cx);
+                window.remove_window();
+            }
+        }
+    }
+
+    /// Close the window as its close button does, the last of the user's
+    /// own asking first whether its tabs are kept (above): whether it goes
+    /// now. It stays while the question is asked, and goes with its answer.
+    pub(crate) fn close_asking(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let last = self.chooser.is_none()
+            && self.viewer.is_none()
+            && crate::finishing::own_window_count(cx) <= 1;
+        if last && self.ask_keep_tabs(Leaving::Close, window, cx) {
+            return false;
+        }
+        self.close_window(window, cx);
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use skwir_core::App;
+    use skwir_core::location::Location;
+
+    use super::*;
+
+    /// An app showing `tabs` tabs of a folder of the test's own.
+    fn showing(tabs: usize) -> (tempfile::TempDir, Arc<App>) {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = App::new(skwir_core::app::AppConfig::ephemeral(tmp.path())).unwrap();
+        crate::settings::declare(&app);
+        crate::session::declare(&app);
+        let here = Location::from_path(tmp.path());
+        let pane = app.workspace.read().active_id();
+        app.navigate(pane, &here).unwrap();
+        for _ in 1..tabs {
+            app.new_tab(Some(pane), Some(here.clone()), true).unwrap();
+        }
+        (tmp, app)
+    }
+
+    #[test]
+    fn asked_once_with_tabs_to_lose_where_the_startup_was_never_chosen() {
+        let (_tmp, app) = showing(3);
+        assert_eq!(to_ask(&app), Some(3), "three tabs, never asked");
+        // Answered either way: never again.
+        app.settings.set(ASKED_KEY, toml::Value::Boolean(true));
+        assert_eq!(to_ask(&app), None);
+        // A startup the user chose, whichever: never asked.
+        let (_tmp, app) = showing(2);
+        app.settings
+            .set(STARTUP, toml::Value::String("folder".into()));
+        assert_eq!(to_ask(&app), None, "a chosen folder, chosen");
+        // One tab: nothing to lose.
+        let (_tmp, app) = showing(1);
+        assert_eq!(to_ask(&app), None);
+    }
+
+    #[test]
+    fn its_words_count_the_tabs() {
+        assert_eq!(question(4).say(), "Keep your 4 tabs for next time?");
+        assert_eq!(keep(Leaving::Quit).say(), "Keep and quit");
+        assert_eq!(leave(Leaving::Close).say(), "Close");
+    }
+}

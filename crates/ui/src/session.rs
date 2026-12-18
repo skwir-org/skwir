@@ -749,6 +749,8 @@ pub fn former_quick_filters(app: &skwir_core::App) -> Option<bool> {
 pub fn declare(app: &skwir_core::App) {
     // A viewer's size, in the state file every Skwir reads (ADR-151, 3).
     crate::viewer::declare(app);
+    // Whether the tabs' question was asked once (`shell::leaving`).
+    crate::shell::leaving::declare(app);
     app.settings
         .declare(skwir_core::settings::SettingSpec::state(
             SESSION_KEY,

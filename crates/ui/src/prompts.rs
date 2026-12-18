@@ -239,6 +239,8 @@ pub struct ConfirmState {
     pub then: Confirmed,
     /// What a plan deletes, listed under the question (`deleting.rs`).
     pub(crate) listed: Option<crate::deleting::Deleting>,
+    /// What is said under the question, where it says more.
+    pub(crate) detail: Option<Words>,
     pub focus: FocusHandle,
     cancel: FocusHandle,
     /// The second answer, between Cancel and the first: Quit's "Stop and
@@ -357,7 +359,7 @@ impl ConfirmState {
     /// one, then the first.
     pub(crate) fn walk(&self) -> (FocusHandle, Vec<FocusHandle>) {
         let mut stops = vec![self.cancel.clone()];
-        if matches!(self.then, Confirmed::Quit) {
+        if matches!(self.then, Confirmed::Quit | Confirmed::KeepTabs(_)) {
             stops.push(self.other.clone());
         }
         stops.push(self.accept.clone());
@@ -378,6 +380,10 @@ pub enum Confirmed {
     /// Another program saves over these files (ADR-141, 5): yes answers
     /// its dialog with them.
     Replace(Vec<std::path::PathBuf>),
+    /// Keep the tabs for next time, asked once as the user first leaves
+    /// with several (`shell::leaving`): yes keeps them, the second answer
+    /// does not; both then quit or close as asked.
+    KeepTabs(crate::shell::leaving::Leaving),
 }
 
 impl Shell {
@@ -958,6 +964,7 @@ impl Shell {
             message: message.into(),
             then,
             listed: None,
+            detail: None,
             focus,
             cancel: cx.focus_handle(),
             other: cx.focus_handle(),
@@ -979,17 +986,25 @@ impl Shell {
                 // Finished without the window (`finishing.rs`).
                 Confirmed::Quit => self.close_every_window(window, cx),
                 Confirmed::Replace(paths) => self.chooser_replace(paths, window, cx),
+                Confirmed::KeepTabs(leaving) => self.keep_tabs_answered(true, leaving, window, cx),
             }
             cx.notify();
         }
     }
 
-    /// The second answer: Quit's "Stop and quit".
+    /// The second answer: Quit's "Stop and quit", the tabs' question's
+    /// "Quit" or "Close".
     pub fn confirm_other(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(c) = self.confirm.take()
-            && matches!(c.then, Confirmed::Quit)
-        {
-            self.stop_and_quit(window, cx);
+        let Some(c) = self.confirm.take() else {
+            return;
+        };
+        match c.then {
+            Confirmed::Quit => self.stop_and_quit(window, cx),
+            Confirmed::KeepTabs(leaving) => {
+                c.back.restore(window, &self.ui().focus, cx);
+                self.keep_tabs_answered(false, leaving, window, cx);
+            }
+            Confirmed::Apply(_) | Confirmed::Replace(_) => self.confirm = Some(c),
         }
     }
 
@@ -1240,6 +1255,11 @@ pub fn render_confirm(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyEleme
             None,
             ButtonStyle::Danger,
         ),
+        Confirmed::KeepTabs(leaving) => (
+            crate::shell::leaving::keep(leaving),
+            None,
+            ButtonStyle::Plain,
+        ),
     };
     let (no, other) = match c.then {
         Confirmed::Apply(_) | Confirmed::Replace(_) => (cancel(), None),
@@ -1253,6 +1273,11 @@ pub fn render_confirm(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyEleme
                 note = "A button of what Quit asks while operations run: stop them now, then quit."
             )),
         ),
+        Confirmed::KeepTabs(leaving) => (cancel(), Some(crate::shell::leaving::leave(leaving))),
+    };
+    let other_style = match c.then {
+        Confirmed::KeepTabs(_) => ButtonStyle::Plain,
+        _ => ButtonStyle::Danger,
     };
     let message = c.message.say();
     // A question that asks before something is done says itself at once.
@@ -1265,6 +1290,12 @@ pub fn render_confirm(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyEleme
         .track_focus(&c.focus)
         .key_context(keymap::CONFIRM)
         .child(div().text_title().child(message))
+        .children(c.detail.as_ref().map(|detail| {
+            div()
+                .text_body()
+                .text_color(theme.text_muted)
+                .child(detail.say())
+        }))
         .children(
             c.listed
                 .as_ref()
@@ -1277,6 +1308,7 @@ pub fn render_confirm(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyEleme
                     prompt_quit_keys = "Enter to finish in the background",
                     note = "The keys of what Quit asks while operations run."
                 ),
+                Confirmed::KeepTabs(leaving) => crate::shell::leaving::keys(leaving),
             }
             .say(),
             [
@@ -1298,7 +1330,7 @@ pub fn render_confirm(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyEleme
                             "confirm-other",
                             other.say(),
                             None,
-                            ButtonStyle::Danger,
+                            other_style,
                             &c.other,
                             &theme,
                         ),

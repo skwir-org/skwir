@@ -4275,6 +4275,36 @@ inspector_unpacked = { $size } une fois décompressé
 inspector_wrap_lines = Retour à la ligne automatique
 
 # draft
+keep_tabs_asked_setting = Si Skwir a demandé, la première fois que vous avez quitté avec plusieurs onglets ouverts, de les rouvrir la fois suivante
+
+# draft
+keep_tabs_close = Fermer
+
+# draft
+keep_tabs_close_keys = Entrée pour garder et fermer
+
+# draft
+keep_tabs_detail = Skwir ouvrira les fenêtres et les onglets que vous laissez ouverts à chaque démarrage. Vous pouvez changer cela dans Paramètres › Général › Démarrage.
+
+# draft
+keep_tabs_keep_and_close = Garder et fermer
+
+# draft
+keep_tabs_keep_and_quit = Garder et quitter
+
+# draft
+keep_tabs_question = { $count ->
+        [one] Garder votre onglet pour la prochaine fois ?
+       *[other] Garder vos { $count } onglets pour la prochaine fois ?
+    }
+
+# draft
+keep_tabs_quit = Quitter
+
+# draft
+keep_tabs_quit_keys = Entrée pour garder et quitter
+
+# draft
 keymap_anywhere = Partout
 
 # draft

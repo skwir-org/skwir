@@ -1568,6 +1568,18 @@ inspector_too_deep = Abra o próprio ficheiro para olhar mais fundo
 inspector_unpacked = { $size } descomprimido
 
 # draft
+keep_tabs_asked_setting = Se o Skwir perguntou, da primeira vez que saiu com vários separadores abertos, se os devia reabrir da próxima vez
+
+# draft
+keep_tabs_detail = O Skwir vai abrir as janelas e os separadores que deixar abertos sempre que arrancar. Pode mudar isto em Definições › Geral › Inicialização.
+
+# draft
+keep_tabs_question = { $count ->
+        [one] Manter o seu separador para a próxima vez?
+       *[other] Manter os seus { $count } separadores para a próxima vez?
+    }
+
+# draft
 keymap_flag_completes = enquanto o que está escrito pode ser completado
 
 # draft

@@ -4284,6 +4284,36 @@ inspector_unpacked = { $size } estratti
 inspector_wrap_lines = A capo automatico
 
 # draft
+keep_tabs_asked_setting = Se Skwir ha chiesto, la prima volta che sei uscito con più schede aperte, di riaprirle la volta successiva
+
+# draft
+keep_tabs_close = Chiudi
+
+# draft
+keep_tabs_close_keys = Invio per mantenere e chiudere
+
+# draft
+keep_tabs_detail = Skwir aprirà le finestre e le schede che lasci aperte a ogni avvio. Puoi cambiarlo in Impostazioni › Generale › Avvio.
+
+# draft
+keep_tabs_keep_and_close = Mantieni e chiudi
+
+# draft
+keep_tabs_keep_and_quit = Mantieni ed esci
+
+# draft
+keep_tabs_question = { $count ->
+        [one] Mantenere la tua scheda per la prossima volta?
+       *[other] Mantenere le tue { $count } schede per la prossima volta?
+    }
+
+# draft
+keep_tabs_quit = Esci
+
+# draft
+keep_tabs_quit_keys = Invio per mantenere e uscire
+
+# draft
 keymap_anywhere = Ovunque
 
 # draft

@@ -4,6 +4,7 @@
 use crate::sizes::TextSizes;
 use std::collections::{HashMap, HashSet, VecDeque};
 
+pub mod leaving;
 mod planning;
 use std::sync::Arc;
 use std::time::Instant;
@@ -639,6 +640,10 @@ pub struct Shell {
     /// unasked (`permissions::for_agent_call`): it keeps no preference
     /// (`settings::keeps_here`).
     pub(crate) unasked_elsewhere: Option<String>,
+    /// Whether what the window carries out now was asked from elsewhere
+    /// (an agent, a script): no question of the user's is asked for it
+    /// (`leaving.rs`).
+    pub(crate) elsewhere: bool,
     /// How the user arranged the sidebar's groups (`ui.sidebar_section`).
     pub sidebar_sections: crate::sidebar::Sections,
     /// The places as the user arranged them, and the places' revision
@@ -993,16 +998,16 @@ impl Shell {
             });
         }));
 
-        // The window's close button closes it, asking nothing: with other
-        // windows up, it and its tabs go, Reopen closed tab bringing them
-        // back (ADR-122); the last one, what runs goes on without it
-        // (ADR-115, `finishing.rs`).
+        // The window's close button closes it: with other windows up, it
+        // and its tabs go, Reopen closed tab bringing them back (ADR-122);
+        // the last one, what runs goes on without it (ADR-115,
+        // `finishing.rs`), once asked whether its tabs are kept, the first
+        // time (`leaving.rs`).
         let shell = cx.weak_entity();
         window.on_window_should_close(cx, move |window, cx| {
             shell
-                .update(cx, |shell, cx| shell.close_window(window, cx))
-                .ok();
-            true
+                .update(cx, |shell, cx| shell.close_asking(window, cx))
+                .unwrap_or(true)
         });
 
         // Friendly dates say "Today" and "Yesterday": repaint once when the
@@ -1093,6 +1098,7 @@ impl Shell {
             prefs: Preferences::default(),
             unsaved: std::collections::BTreeMap::new(),
             unasked_elsewhere: None,
+            elsewhere: false,
             pumped: Vec::new(),
             sidebar_sections: crate::sidebar::Sections::default(),
             arranged_places: std::cell::RefCell::default(),
@@ -3989,8 +3995,9 @@ impl Shell {
         // its close button does (ADR-122): the core keeps a last tab, which
         // only the window lets go of (ADR-115).
         if name == "tab.close" && self.closes_last_window(&args, cx) {
-            self.close_window(window, cx);
-            window.remove_window();
+            if self.close_asking(window, cx) {
+                window.remove_window();
+            }
             return;
         }
         // Answering another program's dialog, `open` is its answer
@@ -4207,7 +4214,15 @@ impl Shell {
             .is_some_and(|c| matches!(c.then, Confirmed::Quit))
         {
             self.confirm_accept(window, cx);
-        } else if crate::finishing::under_way(&self.app) {
+        } else if !self.ask_keep_tabs(leaving::Leaving::Quit, window, cx) {
+            self.quit_asked(window, cx);
+        }
+    }
+
+    /// Quit, its tabs' question answered or not to be asked
+    /// (`leaving.rs`).
+    pub(crate) fn quit_asked(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if crate::finishing::under_way(&self.app) {
             self.give_way_to_quit(window, cx);
             let question = self.quit_question();
             self.open_confirm(question, Confirmed::Quit, window, cx);
@@ -5364,8 +5379,9 @@ impl Shell {
             }
             "quit" => self.quit(window, cx),
             "close_window" => {
-                self.close_window(window, cx);
-                window.remove_window();
+                if self.close_asking(window, cx) {
+                    window.remove_window();
+                }
             }
             "maximize_window" => window.zoom_window(),
             "minimize_window" => window.minimize_window(),
@@ -5757,7 +5773,9 @@ impl Shell {
                             == skwir_core::permissions::AgentGate::Runs
                     })
                     .map(|_| request.name.to_string());
+                self.elsewhere = true;
                 self.carry_out(&request.name, request.args, window, cx);
+                self.elsewhere = false;
                 self.unasked_elsewhere = None;
             }
         }

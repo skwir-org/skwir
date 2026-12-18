@@ -3754,6 +3754,36 @@ inspector_unpacked = { $size } unpacked
 # A text preview's menu row: break the lines too long for the panel.
 inspector_wrap_lines = Wrap lines
 
+# What a kept setting holds: whether the question was asked once, whatever was answered.
+keep_tabs_asked_setting = Whether Skwir asked, as you first quit with several tabs open, to open them again next time
+
+# A button of the question asked once as the user first closes their last window with several tabs open: close it, the tabs not kept.
+keep_tabs_close = Close
+
+# The keys of the question asked once as the user first closes their last window with several tabs open.
+keep_tabs_close_keys = Enter to keep and close
+
+# Under the question asked once as the user first quits with several tabs open; Settings › General › Startup is the place of the setting, its page and section as Settings names them.
+keep_tabs_detail = Skwir will open the windows and tabs you leave open each time it starts. You can change this in Settings › General › Startup.
+
+# A button of the question asked once as the user first closes their last window with several tabs open: open them again from now on, and close it.
+keep_tabs_keep_and_close = Keep and close
+
+# A button of the question asked once as the user first quits with several tabs open: open them again from now on, and quit.
+keep_tabs_keep_and_quit = Keep and quit
+
+# Asked once, the first time the user quits with several tabs open: whether Skwir opens them again when it next starts.
+keep_tabs_question = { $count ->
+        [one] Keep your tab for next time?
+       *[other] Keep your { $count } tabs for next time?
+    }
+
+# A button of the question asked once as the user first quits with several tabs open: quit, the tabs not kept.
+keep_tabs_quit = Quit
+
+# The keys of the question asked once as the user first quits with several tabs open.
+keep_tabs_quit_keys = Enter to keep and quit
+
 # Where keys work: anywhere in the window.
 keymap_anywhere = Anywhere
 

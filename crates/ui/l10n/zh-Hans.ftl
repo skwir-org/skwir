@@ -4114,6 +4114,36 @@ inspector_unpacked = 解压后 { $size }
 inspector_wrap_lines = 自动换行
 
 # draft
+keep_tabs_asked_setting = 首次在打开多个标签页时退出，Skwir 是否已询问下次是否重新打开它们
+
+# draft
+keep_tabs_close = 关闭
+
+# draft
+keep_tabs_close_keys = 按 Enter 保留并关闭
+
+# draft
+keep_tabs_detail = Skwir 每次启动时都会打开你未关闭的窗口和标签页。你可以在 设置 › 常规 › 启动 中更改。
+
+# draft
+keep_tabs_keep_and_close = 保留并关闭
+
+# draft
+keep_tabs_keep_and_quit = 保留并退出
+
+# draft
+keep_tabs_question = { $count ->
+        [one] 下次保留你的标签页吗？
+       *[other] 下次保留你的 { $count } 个标签页吗？
+    }
+
+# draft
+keep_tabs_quit = 退出
+
+# draft
+keep_tabs_quit_keys = 按 Enter 保留并退出
+
+# draft
 keymap_anywhere = 任意位置
 
 # draft

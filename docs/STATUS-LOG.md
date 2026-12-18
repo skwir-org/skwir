@@ -32868,3 +32868,35 @@ the key recorder) draw in it, and containers, popups and dividers stay
 in `border`. Checked: the desktop, theme, palette and controls tests
 (164 passed), the contrast table checking both tokens at 3:1 under more
 contrast; clippy.
+
+## 2026-12-18: keeping the tabs, asked once (ADR-122, amended; #48)
+
+Issue #48 asked for the tabs to come back after a close: the windows and
+tabs left open already come back where General › Startup says so, but
+it is not the default and is not found before the tabs are lost. The
+default stays a folder (Dolphin alone, among Linux's file managers and
+Explorer, brings its tabs back unasked; browsers asked "Save and Quit").
+Skwir now asks once (`crates/ui/src/shell/leaving.rs`): the first time
+the user quits, or closes the last of their own windows, with two tabs
+or more that would be kept and the startup never chosen, "Keep your N
+tabs for next time?", with "Keep and quit" (it sets `core.startup =
+last`, the windows then recorded as they close), "Quit" and Cancel;
+`ui.keep_tabs_asked`, in the state, is set whatever the answer. Not
+asked for what an agent or a script asks (`Shell::elsewhere`, set around
+the window's requests from elsewhere), in a chooser's or a viewer's
+window, nor for a Mac's system Quit (`finishing::may_quit` goes to
+`Shell::quit_asked`, compiled only); a close button on the last window
+returns false from `on_window_should_close` while it asks. Its words are
+drafted in French, Italian, Portuguese (Brazil, Portugal) and Simplified
+Chinese.
+
+Checked: `shell::leaving`'s tests (asked with three tabs, not once
+answered, not where the startup was chosen, not with one tab; its
+words); on Xvfb with a debug build, in French: Ctrl+Q with three tabs
+asks, Escape cancels, Enter keeps and quits (`startup = "last"`, three
+tabs written and back at the next start), Quit again asks nothing; from
+a fresh state, the Quit button quits keeping nothing, marking it asked,
+and the next Quit asks nothing. Not checked: the close button (no
+window manager on Xvfb, and Skwir's own buttons are not drawn there),
+whose path is the panel above with Close's words; an agent's Quit.
+

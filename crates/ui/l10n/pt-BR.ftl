@@ -4293,6 +4293,36 @@ inspector_unpacked = { $size } descompactado
 inspector_wrap_lines = Quebrar linhas
 
 # draft
+keep_tabs_asked_setting = Se o Skwir perguntou, na primeira vez que você saiu com várias abas abertas, se deveria reabri-las da próxima vez
+
+# draft
+keep_tabs_close = Fechar
+
+# draft
+keep_tabs_close_keys = Enter para manter e fechar
+
+# draft
+keep_tabs_detail = O Skwir abrirá as janelas e abas que você deixar abertas sempre que iniciar. Você pode mudar isso em Configurações › Geral › Inicialização.
+
+# draft
+keep_tabs_keep_and_close = Manter e fechar
+
+# draft
+keep_tabs_keep_and_quit = Manter e sair
+
+# draft
+keep_tabs_question = { $count ->
+        [one] Manter sua aba para a próxima vez?
+       *[other] Manter suas { $count } abas para a próxima vez?
+    }
+
+# draft
+keep_tabs_quit = Sair
+
+# draft
+keep_tabs_quit_keys = Enter para manter e sair
+
+# draft
 keymap_anywhere = Em qualquer lugar
 
 # draft

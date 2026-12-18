@@ -41,6 +41,8 @@ files have no Cut any more, as in Finder.
   tiles and the model of meaning.
 - **The terminal panel follows PowerShell**, and follows the pane on
   Windows too.
+- **Skwir asks, the first time you quit with several tabs, whether to
+  keep them for next time**: thanks to @Mak1319 for it (#48).
 
 **Changed from 0.9.3**: on a Mac, files have no Cut any more, as in
 Finder: Cmd+X and `clipboard_cut` are gone there; Cmd+C, then
@@ -336,6 +338,15 @@ happens](docs/HELP-WANTED.md).
 - **Usage** marks a volume's trash as freeable only where it is yours,
   at the volume's top: a copy of a drive kept in a folder holds a trash
   that nothing empties.
+- **Keeping your tabs, asked once**
+  ([ADR-122](docs/adr/122-windows-of-one-program.md), amended; #48):
+  what opens at startup stays a folder unless you choose otherwise, so
+  the first time you quit, or close your last window, with two tabs or
+  more, Skwir asks "Keep your 3 tabs for next time?". Keep and quit
+  chooses the windows and tabs left open under Settings › General ›
+  Startup; Quit leaves as before; it is not asked again either way, nor
+  where you chose what opens at startup yourself, nor for an agent's or
+  a script's Quit.
 - **Translations**: the release's new messages drafted in French,
   Italian, Simplified Chinese and Portuguese.
 

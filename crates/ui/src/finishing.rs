@@ -3063,9 +3063,11 @@ pub(crate) fn may_quit(cx: &mut App) -> bool {
     }
     // Asked in a window of the user's own, where one is up.
     if let Some(window) = ordinary_handle(cx).or_else(|| active_handle(cx)) {
+        // The system's Quit, not the user's: the tabs' question is not
+        // asked (`shell::leaving`), only what runs.
         let _ = window.update(cx, |shell, window, cx| {
             window.activate_window();
-            shell.quit(window, cx);
+            shell.quit_asked(window, cx);
         });
     }
     false

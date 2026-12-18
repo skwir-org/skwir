@@ -123,6 +123,24 @@ holds closing goes to the next one up, declined only with the last; two
 launches at once are one program, the one refused the name handing
 itself to the one that holds it.
 
+Amended 2026-12-18 (#48): what opens at startup stays a folder by
+default, as in most file managers (Dolphin alone brings its tabs back
+unasked; Thunar, Nautilus, Nemo and Explorer do not), so no one used to
+the folder is surprised by tabs. Few find the setting before losing
+their tabs, though, so Skwir asks once, as browsers asked: the first
+time the user quits, or closes the last of their own windows, with two
+tabs or more that would be kept, "Keep your N tabs for next time?",
+saying where the setting is. "Keep and quit" (or "Keep and close")
+chooses the windows and tabs left open and leaves, the windows then
+recorded; "Quit" (or "Close") leaves as before; Cancel or Escape keeps
+the window. It is asked once whatever is answered (`ui.keep_tabs_asked`,
+in the state), and never where the user chose what opens at startup,
+either choice. It is the user's question: never asked for an agent's or a
+script's Quit, in a dialog's or a viewer's window, nor where the system
+ends Skwir (a signal, a log out, a Mac's Dock), which waits for no one.
+Asked first, it is followed by Quit's own question where work runs
+(`shell/leaving.rs`).
+
 ## Rejected
 
 - **A process per window with a New Window that starts one** (Dolphin):
