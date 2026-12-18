@@ -32572,11 +32572,13 @@ removed in the runtime folder cost the window 0.1 s of CPU and no
 reading. Not checked: a real Mandara session writing the file.
 
 What an update of Mandara's copy would download, measured for its
-updater (issue #47): from 0.9.2 to 0.9.3 the Linux tarball (238.6 MB,
-1,069 files) kept 1,033 files as they were; the 36 that changed are
-Skwir's programs, and as patches a file (`zstd -19 --patch-from`) they
-weigh 31.0 MB, 13 % of the download (the main program's 23.3 MB of
-176.8 MB). Mandara's own patches (bidiff) were not tried.
+updater (issue #47): from 0.9.2 to 0.9.3 the Linux tarball (227.5 MiB,
+1,069 files) kept 1,033 files as they were. The 36 that changed are
+Skwir's seventeen programs, four libraries Ubuntu had updated
+(DjVuLibre, Expat, OpenJPEG, libsndfile), fourteen notices and the
+metainfo; as patches a file (`zstd -19 --patch-from`) they weigh 31.0
+MiB, 14 % of the download (the main program's 23.3 MiB of 176.8 MiB).
+Mandara's own patches (bidiff) were not tried.
 
 ## 2026-12-18: path textures as large as the paths, smaller memory blocks (gpui 0110, 0111; issue #47)
 
