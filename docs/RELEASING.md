@@ -233,6 +233,7 @@ or later signs (the dev shell's).
   that signs), in the folder of the downloads:
 
   ```sh
+  (
   set -e
   hex() { tr -d '\n' | tr a-f A-F | basenc -d --base16; }
   key() { { printf %s "$2"; grep "^$1 " release-keys.txt | tail -1 | cut -d' ' -f2; } | hex > "$1.der"; }
@@ -244,11 +245,13 @@ or later signs (the dev shell's).
     openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey $k.der -in SHA256SUMS -sigfile $k.sig || exit 1
   done
   sha256sum -c --ignore-missing SHA256SUMS
+  )
   ```
 
-  Each verify must say `Signature Verified Successfully`: the block
-  stops at the first that does not, and a script running it gets that
-  failure, never the sums' check alone.
+  Each verify must say `Signature Verified Successfully`: the block, a
+  subshell, stops at the first that does not (the terminal it is pasted
+  in stays open), and a script running it gets that failure, never the
+  sums' check alone.
 
 Then:
 
