@@ -22,6 +22,7 @@ profiles and its `[patch.crates-io]`, whose entries for the crates gpui
 reaches Skwir's root manifest repeats: this prints them, to compare.
 """
 from pathlib import Path
+import os
 import re
 import shutil
 import subprocess
@@ -224,6 +225,7 @@ def export(dir):
         out.write_text(text)
         print(f"wrote {out.relative_to(ROOT)}")
     readme = (VENDOR / README).read_text()
+    before = vendored_files()
     for entry in VENDOR.iterdir():
         if entry.name in KEPT:
             continue
@@ -231,9 +233,36 @@ def export(dir):
             shutil.rmtree(entry)
         else:
             entry.unlink()
-    shutil.copytree(dir, VENDOR, ignore=shutil.ignore_patterns(".git"), dirs_exist_ok=True)
+    # Written now, never with the series' times: cargo takes a file older
+    # than its last build for built, and a file edited in the series while
+    # a build ran would be. What the export leaves as it was keeps its own
+    # time, so a build makes again only what changed.
+    shutil.copytree(
+        dir,
+        VENDOR,
+        ignore=shutil.ignore_patterns(".git"),
+        copy_function=shutil.copy,
+        dirs_exist_ok=True,
+    )
     (VENDOR / README).write_text(readme)
+    for relative, (data, times) in before.items():
+        path = VENDOR / relative
+        if path.is_file() and not path.is_symlink() and path.read_bytes() == data:
+            os.utime(path, ns=times)
     print(f"replaced {VENDOR.relative_to(ROOT)}")
+
+
+def vendored_files():
+    """Each file of vendor/zed the export replaces: its bytes and its
+    access and modification times, by its path there."""
+    files = {}
+    for path in VENDOR.rglob("*"):
+        relative = path.relative_to(VENDOR)
+        if relative.parts[0] in KEPT or path.is_symlink() or not path.is_file():
+            continue
+        stat = path.stat()
+        files[relative] = (path.read_bytes(), (stat.st_atime_ns, stat.st_mtime_ns))
+    return files
 
 
 def main():
