@@ -885,8 +885,15 @@ clashes_for_good = { $folder } si trova in una cartella di rete, che non ha un c
 # draft
 clashes_keep_both = Mantieni entrambi
 
+
 # draft
-clashes_keys = ↑↓ una riga, ←→ la sua scelta · Invio prosegue, Esc annulla
+clashes_kept_as = → { $name }
+
+# draft
+clashes_kept_as_field = →
+
+# draft
+clashes_keys_naming = ↑↓ una riga, ←→ la sua scelta, F2 il nome mantenuto · Invio prosegue, Esc annulla
 
 # draft
 clashes_link = Collega
@@ -902,6 +909,12 @@ clashes_more_waiting = { $count ->
 
 # draft
 clashes_move = Sposta
+
+# draft
+clashes_name_label = Mantenuto come
+
+# draft
+clashes_name_taken = { $name } è già in uso lì
 
 # draft
 clashes_named = Nomi già in uso
@@ -2407,6 +2420,12 @@ commands_review_choose = Scelta successiva
 
 # draft
 commands_review_choose_description = Tra i nomi già in uso trovati da una copia, uno spostamento o un collegamento: la scelta successiva della riga su cui si trova la tastiera, o la precedente con un delta negativo
+
+# draft
+commands_review_name = Dai un nome a ciò che viene mantenuto
+
+# draft
+commands_review_name_description = Tra i nomi già in uso trovati da una copia, uno spostamento o un collegamento: digita il nome con cui la riga su cui si trova la tastiera mantiene ciò che arriva, accanto a ciò che c’è già
 
 # draft
 commands_review_toggle = Mantieni o tralascia il passaggio

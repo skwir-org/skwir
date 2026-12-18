@@ -871,8 +871,15 @@ clashes_for_good = { $folder } est dans un dossier réseau, qui n’a pas de cor
 # draft
 clashes_keep_both = Garder les deux
 
+
 # draft
-clashes_keys = ↑↓ une ligne, ←→ son choix · Entrée pour continuer, Échap pour annuler
+clashes_kept_as = → { $name }
+
+# draft
+clashes_kept_as_field = →
+
+# draft
+clashes_keys_naming = ↑↓ une ligne, ←→ son choix, F2 le nom gardé · Entrée pour continuer, Échap pour annuler
 
 # draft
 clashes_link = Créer les liens
@@ -888,6 +895,12 @@ clashes_more_waiting = { $count ->
 
 # draft
 clashes_move = Déplacer
+
+# draft
+clashes_name_label = Gardé sous le nom
+
+# draft
+clashes_name_taken = { $name } y est déjà pris
 
 # draft
 clashes_named = Noms déjà pris
@@ -2393,6 +2406,12 @@ commands_review_choose = Choix suivant
 
 # draft
 commands_review_choose_description = Parmi les noms qu’une copie, un déplacement ou un lien a trouvés déjà pris : le choix suivant de la ligne qui a le focus clavier, ou le précédent avec un delta négatif
+
+# draft
+commands_review_name = Nommer ce qui est gardé
+
+# draft
+commands_review_name_description = Parmi les noms qu’une copie, un déplacement ou un lien a trouvés déjà pris : saisir le nom sous lequel la ligne qui a le focus clavier garde ce qui arrive, à côté de ce qui est déjà là
 
 # draft
 commands_review_toggle = Garder ou laisser de côté l’étape

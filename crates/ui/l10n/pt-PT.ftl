@@ -930,6 +930,9 @@ commands_reveal_description = Mostrar um ficheiro na sua pasta, numa linha da su
 commands_review_choose_description = Nos nomes que uma cópia, uma movimentação ou uma ligação encontrou ocupados: a próxima escolha da linha em que o teclado está, ou a anterior com um delta negativo
 
 # draft
+commands_review_name_description = Nos nomes que uma cópia, uma movimentação ou uma ligação encontrou ocupados: escrever o nome sob o qual a linha em que o teclado está mantém o que chega, ao lado do que já lá está
+
+# draft
 commands_search_description = Pesquisar a pasta mostrada e as suas subpastas a partir do campo de endereço, começando em `text` quando dado; o que aí está escrito é procurado abaixo da pasta
 
 # draft

@@ -894,8 +894,15 @@ clashes_for_good = { $folder } está em uma pasta de rede, que não tem Lixeira:
 # draft
 clashes_keep_both = Manter ambos
 
+
 # draft
-clashes_keys = ↑↓ uma linha, ←→ a escolha dela · Enter continua, Escape cancela
+clashes_kept_as = → { $name }
+
+# draft
+clashes_kept_as_field = →
+
+# draft
+clashes_keys_naming = ↑↓ uma linha, ←→ a escolha dela, F2 o nome mantido · Enter continua, Escape cancela
 
 # draft
 clashes_link = Criar link
@@ -911,6 +918,12 @@ clashes_more_waiting = { $count ->
 
 # draft
 clashes_move = Mover
+
+# draft
+clashes_name_label = Mantido como
+
+# draft
+clashes_name_taken = { $name } já está em uso ali
 
 # draft
 clashes_named = Nomes já em uso
@@ -2416,6 +2429,12 @@ commands_review_choose = Próxima escolha
 
 # draft
 commands_review_choose_description = Nos nomes que uma cópia, uma movimentação ou um link encontrou ocupados: a próxima escolha da linha em que o teclado está, ou a anterior com um delta negativo
+
+# draft
+commands_review_name = Dar nome ao que é mantido
+
+# draft
+commands_review_name_description = Nos nomes que uma cópia, uma movimentação ou um link encontrou ocupados: digitar o nome sob o qual a linha em que o teclado está mantém o que chega, ao lado do que já está lá
 
 # draft
 commands_review_toggle = Manter ou deixar de fora a etapa

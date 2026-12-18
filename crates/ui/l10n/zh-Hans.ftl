@@ -836,8 +836,15 @@ clashes_for_good = { $folder }位于网络文件夹中，该处没有回收站�
 # draft
 clashes_keep_both = 保留两者
 
+
 # draft
-clashes_keys = ↑↓ 选择行，←→ 选择选项 · Enter 继续，Escape 取消
+clashes_kept_as = → { $name }
+
+# draft
+clashes_kept_as_field = →
+
+# draft
+clashes_keys_naming = ↑↓ 选择行，←→ 选择选项，F2 保留的名称 · Enter 继续，Escape 取消
 
 # draft
 clashes_link = 创建链接
@@ -850,6 +857,12 @@ clashes_more_waiting = 还有 { $count } 个在等待
 
 # draft
 clashes_move = 移动
+
+# draft
+clashes_name_label = 保留为
+
+# draft
+clashes_name_taken = { $name }在那里已被占用
 
 # draft
 clashes_named = 名称已被占用
@@ -2340,6 +2353,12 @@ commands_review_choose = 下一个选项
 
 # draft
 commands_review_choose_description = 在复制、移动或链接时发现已被占用的名称中：键盘所在行的下一个选项，delta 为负时为上一个
+
+# draft
+commands_review_name = 命名保留的项目
+
+# draft
+commands_review_name_description = 在复制、移动或链接时发现已被占用的名称中：输入键盘所在行将传入项目保留在现有项目旁边时使用的名称
 
 # draft
 commands_review_toggle = 保留或略过此步骤
