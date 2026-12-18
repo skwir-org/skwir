@@ -854,13 +854,22 @@ impl WgpuContext {
     pub(crate) fn shared_pipelines(
         &self,
         key: crate::wgpu_renderer::PipelineKey,
-        build: impl FnOnce() -> crate::wgpu_renderer::SharedPipelines,
+        build: impl FnOnce(
+            Option<crate::wgpu_renderer::WgpuBindGroupLayouts>,
+        ) -> crate::wgpu_renderer::SharedPipelines,
     ) -> crate::wgpu_renderer::SharedPipelines {
         let mut built = self.pipelines.lock();
         if let Some(shared) = built.iter().find(|shared| shared.key == key) {
             return shared.clone();
         }
-        let shared = build();
+        // Every set of one device that reads its instances alike is built
+        // against the same layouts, so a renderer can take another alpha
+        // mode's set and keep the bind groups it made.
+        let layouts = built
+            .iter()
+            .find(|shared| shared.key.uses_webgl_instance_data == key.uses_webgl_instance_data)
+            .map(|shared| shared.layouts.clone());
+        let shared = build(layouts);
         built.push(shared.clone());
         shared
     }

@@ -3083,8 +3083,11 @@ renderer draws to (`PipelineKey`: the target's format, the alpha mode,
 the paths' samples, dual-source blending, WebGL's instance data), so the
 context builds them once a key, the first time a renderer asks
 (`WgpuContext::shared_pipelines`), and hands every later renderer the
-same handles. A recovered device is a new context, its list empty.
-`update_transparency` still builds its own against the window's layouts.
+same handles. A recovered device is a new context, its list empty. Every
+set reading its instances alike is built against one set of layouts, so
+a window switching its transparency (`update_transparency`) takes the
+set kept for its new alpha mode and keeps the bind groups it made; where
+the layouts differ (no context kept, on the web) it builds its own.
 
 Measured on an Intel Iris Xe (Vulkan, Mesa 26.2), release build: a
 renderer's pipelines took 16 ms to build again once Mesa's own cache was
@@ -3094,7 +3097,8 @@ move: a second Skwir window cost 8.3 MB of PSS and the same GPU memory
 with it and without (two runs each, a headless sway), where Mandara
 measured 1.3 MiB a window on AMD's RADV. Tested:
 `renderers_on_a_device_share_their_pipelines` (the same handles for one
-key, others for another alpha mode). From Mandara's gpui
+key, other pipelines for another alpha mode, built against the same
+layouts). From Mandara's gpui
 (`vendor/gpui_wgpu`, its patch 10, Apache-2.0).
 
 ### 0117: A hover without an id

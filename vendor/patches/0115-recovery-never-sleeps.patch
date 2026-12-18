@@ -134,7 +134,7 @@ index 9803763..35e6564 100644
 -pub use wgpu_renderer::{GpuContext, WgpuRenderer, WgpuSurfaceConfig};
 +pub use wgpu_renderer::{GpuContext, Recovery, WgpuRenderer, WgpuSurfaceConfig};
 diff --git a/crates/gpui_wgpu/src/wgpu_renderer.rs b/crates/gpui_wgpu/src/wgpu_renderer.rs
-index aa3aedc..173c045 100644
+index aa3aedc..b067a34 100644
 --- a/crates/gpui_wgpu/src/wgpu_renderer.rs
 +++ b/crates/gpui_wgpu/src/wgpu_renderer.rs
 @@ -333,6 +333,55 @@ enum RendererState {
@@ -273,10 +273,10 @@ index aa3aedc..173c045 100644
              let (new_context, surface) =
                  first_context(window, self.compositor_gpu, !drew_on_the_cpu)?;
              *gpu_context.borrow_mut() = Some(new_context);
-@@ -2879,6 +2958,32 @@ mod tests {
+@@ -2878,6 +2957,32 @@ mod tests {
+     #[cfg(target_os = "linux")]
      const BLACK: [u8; 4] = [0, 0, 0, 255];
  
-     #[cfg(target_os = "linux")]
 +    /// A recovery waits for the driver to settle, then each failure doubles
 +    /// the wait up to the cap, and no try is due before it.
 +    #[test]
@@ -303,6 +303,6 @@ index aa3aedc..173c045 100644
 +        assert_eq!(previous, RecoveryPacing::MAX_DELAY);
 +    }
 +
+     #[cfg(target_os = "linux")]
      #[test]
      fn headless_renderer_draws_quads_with_distinct_colors() -> anyhow::Result<()> {
-         let mut renderer = WgpuHeadlessRenderer::new()?;

@@ -247,7 +247,7 @@ struct InstanceBindings {
 }
 
 #[derive(Clone)]
-struct WgpuBindGroupLayouts {
+pub(crate) struct WgpuBindGroupLayouts {
     globals: wgpu::BindGroupLayout,
     instances: wgpu::BindGroupLayout,
     texture: wgpu::BindGroupLayout,
@@ -261,7 +261,7 @@ pub(crate) struct PipelineKey {
     alpha_mode: wgpu::CompositeAlphaMode,
     path_sample_count: u32,
     dual_source_blending: bool,
-    uses_webgl_instance_data: bool,
+    pub(crate) uses_webgl_instance_data: bool,
 }
 
 /// SKWIR: one set of pipelines and the bind group layouts they were built
@@ -272,7 +272,7 @@ pub(crate) struct PipelineKey {
 #[derive(Clone)]
 pub(crate) struct SharedPipelines {
     pub(crate) key: PipelineKey,
-    layouts: WgpuBindGroupLayouts,
+    pub(crate) layouts: WgpuBindGroupLayouts,
     pipelines: WgpuPipelines,
 }
 
@@ -1221,20 +1221,49 @@ impl WgpuRenderer {
         }
         self.surface_config.alpha_mode = new_alpha_mode;
         let format = self.surface_config.format;
+        let context = self.context.clone();
 
         let Some(core) = self.core_mut() else {
             return;
         };
+        let key = PipelineKey {
+            target_format: format,
+            alpha_mode: new_alpha_mode,
+            path_sample_count: core.rendering_params.path_sample_count,
+            dual_source_blending: core.dual_source_blending,
+            uses_webgl_instance_data: core.uses_webgl_instance_data,
+        };
         let resources = &mut core.resources;
-        resources.pipelines = WgpuRendererCore::create_pipelines(
-            &resources.device,
-            &resources.bind_group_layouts,
-            format,
-            new_alpha_mode,
-            core.rendering_params.path_sample_count,
-            core.dual_source_blending,
-            core.uses_webgl_instance_data,
-        );
+        let build = |resources: &WgpuResources| {
+            WgpuRendererCore::create_pipelines(
+                &resources.device,
+                &resources.bind_group_layouts,
+                format,
+                new_alpha_mode,
+                key.path_sample_count,
+                key.dual_source_blending,
+                key.uses_webgl_instance_data,
+            )
+        };
+        // SKWIR: the set the context keeps for the new alpha mode, built
+        // against this renderer's layouts (0116), else one of its own.
+        let shared = context.as_ref().and_then(|context| {
+            let context = context.borrow();
+            let shared = context
+                .as_ref()?
+                .shared_pipelines(key, |_| SharedPipelines {
+                    key,
+                    layouts: resources.bind_group_layouts.clone(),
+                    pipelines: build(resources),
+                });
+            let layouts = &resources.bind_group_layouts;
+            (shared.layouts.globals == layouts.globals
+                && shared.layouts.instances == layouts.instances
+                && shared.layouts.texture == layouts.texture
+                && shared.layouts.surfaces == layouts.surfaces)
+                .then_some(shared.pipelines)
+        });
+        resources.pipelines = shared.unwrap_or_else(|| build(resources));
 
         if let RendererState::Ready { surface, core } = &self.state {
             surface.configure(&core.resources.device, &self.surface_config);
@@ -1399,8 +1428,10 @@ impl WgpuRendererCore {
             layouts: bind_group_layouts,
             pipelines,
             ..
-        } = context.shared_pipelines(key, || {
-            let layouts = Self::create_bind_group_layouts(&device, uses_webgl_instance_data);
+        } = context.shared_pipelines(key, |layouts| {
+            let layouts = layouts.unwrap_or_else(|| {
+                Self::create_bind_group_layouts(&device, uses_webgl_instance_data)
+            });
             let pipelines = Self::create_pipelines(
                 &device,
                 &layouts,
@@ -2999,9 +3030,9 @@ mod tests {
     #[cfg(target_os = "linux")]
     const BLACK: [u8; 4] = [0, 0, 0, 255];
 
-    #[cfg(target_os = "linux")]
     /// Renderers on one device drawing to the same kind of target share
-    /// their pipelines and layouts; another alpha mode has its own.
+    /// their pipelines and layouts; another alpha mode has its own
+    /// pipelines, built against the same layouts.
     #[cfg(target_os = "linux")]
     #[test]
     fn renderers_on_a_device_share_their_pipelines() {
@@ -3026,6 +3057,16 @@ mod tests {
         assert_ne!(
             first.resources.pipelines.quads,
             other.resources.pipelines.quads
+        );
+        // Built against the same layouts, so a window switching its
+        // transparency takes the other set and keeps its bind groups.
+        assert_eq!(
+            first.resources.bind_group_layouts.globals,
+            other.resources.bind_group_layouts.globals
+        );
+        assert_eq!(
+            first.resources.bind_group_layouts.instances,
+            other.resources.bind_group_layouts.instances
         );
     }
 
@@ -3055,6 +3096,7 @@ mod tests {
         assert_eq!(previous, RecoveryPacing::MAX_DELAY);
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn headless_renderer_draws_quads_with_distinct_colors() -> anyhow::Result<()> {
         let mut renderer = WgpuHeadlessRenderer::new()?;
