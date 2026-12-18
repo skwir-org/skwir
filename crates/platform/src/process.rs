@@ -275,13 +275,7 @@ static STARTED: std::sync::OnceLock<Option<(PathBuf, skwir_core::entry::FileId)>
     std::sync::OnceLock::new();
 
 fn program_file() -> Option<(PathBuf, skwir_core::entry::FileId)> {
-    #[cfg(target_os = "linux")]
-    let image = std::env::var_os("APPIMAGE")
-        .map(PathBuf::from)
-        .filter(|image| image.is_absolute());
-    #[cfg(not(target_os = "linux"))]
-    let image: Option<PathBuf> = None;
-    let started = match image {
+    let started = match crate::channel::own_appimage() {
         Some(image) => image,
         None => std::env::current_exe().ok()?,
     };

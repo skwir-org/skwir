@@ -32780,3 +32780,14 @@ skwir-a1 reviewed 40cc6414..118f2abf. Fixed:
 Checked: gpui-check gpui_wgpu (70), skwir-delta's tests (8) and clippy,
 the release tools' tests (86), the platform's process tests, clippy on
 Linux, Windows and macOS.
+
+skwir-a1's second look (d4658091..d98479ec) found that `APPIMAGE`, which
+everything an AppImage starts inherits, was taken as this program's own
+image wherever set: a skwir installed otherwise, run from another
+image's terminal, would be told that image's updates and start it to ask
+its version, and the drive index's timer (an older fault) would start it
+every hour. `channel::own_appimage` takes it only where the program runs
+from the mount the runtime names (`APPDIR`), and both places ask it. A
+folder of `555` is made writable again before a partly written tree is
+removed. Checked: platform, delta and index tests (795), clippy on three
+systems.

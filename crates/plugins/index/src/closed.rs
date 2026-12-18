@@ -145,12 +145,13 @@ fn entry(program: PathBuf) -> Entry {
     }
 }
 
-/// This program, as the manager is to start it: an `AppImage`'s image, not
-/// the folder it is mounted on while it runs; else the program beside
-/// which its package is (`folders::program`).
+/// This program, as the manager is to start it: its own `AppImage`'s
+/// image, not the folder it is mounted on while it runs, and never another
+/// image whose variables it inherited (`channel::own_appimage`); else the
+/// program beside which its package is (`folders::program`).
 fn program() -> anyhow::Result<PathBuf> {
-    if let Some(image) = std::env::var_os("APPIMAGE").filter(|image| !image.is_empty()) {
-        return Ok(PathBuf::from(image));
+    if let Some(image) = skwir_platform::channel::own_appimage() {
+        return Ok(image);
     }
     let name = if cfg!(windows) { "skwir.exe" } else { "skwir" };
     skwir_core::folders::program()

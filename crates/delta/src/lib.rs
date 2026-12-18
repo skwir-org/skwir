@@ -500,6 +500,15 @@ pub fn write_tree(tree: &Tree, out: &Path) -> Result<()> {
     let written = write_below(tree, out);
     if written.is_err() {
         // `out` is ours: made just above, and nothing else writes there.
+        // Its folders made writable again first, a mode given (`555`)
+        // keeping what they hold.
+        use std::os::unix::fs::PermissionsExt;
+        for path in tree.nodes.keys() {
+            let at = out.join(path);
+            if std::fs::symlink_metadata(&at).is_ok_and(|meta| meta.is_dir()) {
+                let _ = std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o700));
+            }
+        }
         let _ = std::fs::remove_dir_all(out);
     }
     written

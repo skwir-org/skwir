@@ -11,6 +11,44 @@
 
 use std::path::Path;
 
+/// This program's own `AppImage` (ADR-052): the image the runtime mounted
+/// it from (`APPIMAGE`), only where the program runs from that image's
+/// mount (`APPDIR`, which the runtime sets with it). Both are inherited by
+/// everything an `AppImage` starts, so a skwir installed otherwise and run
+/// from another image's terminal (an editor's, Skwir's own) would take
+/// that image for its own: told updated when it is, and starting it.
+/// `None` off Linux, which has no `AppImage`.
+pub fn own_appimage() -> Option<std::path::PathBuf> {
+    #[cfg(target_os = "linux")]
+    {
+        own_appimage_of(
+            std::env::var_os("APPIMAGE"),
+            std::env::var_os("APPDIR"),
+            &std::env::current_exe().ok()?,
+        )
+    }
+    #[cfg(not(target_os = "linux"))]
+    None
+}
+
+/// [`own_appimage`], of the image and mount the environment names, for the
+/// program at `program`.
+#[cfg(any(target_os = "linux", test))]
+fn own_appimage_of(
+    image: Option<std::ffi::OsString>,
+    mount: Option<std::ffi::OsString>,
+    program: &Path,
+) -> Option<std::path::PathBuf> {
+    let image = std::path::PathBuf::from(image?);
+    let mount = std::path::PathBuf::from(mount?);
+    if !image.is_absolute() || !mount.is_absolute() {
+        return None;
+    }
+    let mount = std::fs::canonicalize(&mount).unwrap_or(mount);
+    let program = std::fs::canonicalize(program).unwrap_or_else(|_| program.to_owned());
+    program.starts_with(&mount).then_some(image)
+}
+
 /// The file's name in the data folder.
 pub const FILE: &str = "channel";
 
@@ -146,6 +184,46 @@ fn cask_installed(caskrooms: &[&Path]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{Channel, cask_installed, of_program_in};
+
+    /// An image is this program's only where the program runs from the
+    /// mount the runtime made of it: a skwir run from another image's
+    /// terminal, which inherits both, takes none.
+    #[test]
+    fn an_appimage_is_its_own_only_where_it_runs_from_its_mount() {
+        let root = tempfile::tempdir().unwrap();
+        let mount = root.path().join(".mount_skwirAbC");
+        std::fs::create_dir_all(mount.join("usr/bin")).unwrap();
+        std::fs::write(mount.join("usr/bin/skwir"), b"").unwrap();
+        let installed = root.path().join("bin/skwir");
+        std::fs::create_dir_all(installed.parent().unwrap()).unwrap();
+        std::fs::write(&installed, b"").unwrap();
+        let image = Some(std::ffi::OsString::from("/home/u/Apps/skwir.AppImage"));
+        let dir = Some(mount.clone().into_os_string());
+        assert_eq!(
+            super::own_appimage_of(image.clone(), dir.clone(), &mount.join("usr/bin/skwir")),
+            Some(std::path::PathBuf::from("/home/u/Apps/skwir.AppImage"))
+        );
+        assert_eq!(
+            super::own_appimage_of(image.clone(), dir.clone(), &installed),
+            None
+        );
+        assert_eq!(
+            super::own_appimage_of(image.clone(), None, &mount.join("usr/bin/skwir")),
+            None
+        );
+        assert_eq!(
+            super::own_appimage_of(None, dir, &mount.join("usr/bin/skwir")),
+            None
+        );
+        assert_eq!(
+            super::own_appimage_of(
+                Some("rel.AppImage".into()),
+                Some(mount.into_os_string()),
+                &installed
+            ),
+            None
+        );
+    }
 
     #[test]
     fn each_word_names_its_channel_and_no_other_word_does() {
