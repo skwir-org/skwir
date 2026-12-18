@@ -463,9 +463,45 @@ trait FileDragDataOffer {
     fn destroy(&self);
 }
 
+/// SKWIR: the action the compositor chose for a dragged offer
+/// (`wl_data_offer.action`), kept as the offer's own data. Finishing an offer
+/// no action was chosen for is a protocol error (`invalid_finish`) that ends
+/// the whole connection: a drag whose source offers only `move` or `ask`,
+/// where Skwir asks for `copy`, or a drop the compositor never settled. From
+/// Mandara's gpui (Apache-2.0).
+#[derive(Default)]
+pub(crate) struct DataOfferState {
+    action: std::sync::atomic::AtomicU32,
+}
+
+impl DataOfferState {
+    fn set_action(&self, action: WEnum<DndAction>) {
+        let bits = match action {
+            WEnum::Value(action) => action.bits(),
+            WEnum::Unknown(bits) => bits,
+        };
+        self.action
+            .store(bits, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Whether the compositor chose an action, which `finish` needs.
+    fn can_finish(&self) -> bool {
+        self.action.load(std::sync::atomic::Ordering::Relaxed) != DndAction::None.bits()
+    }
+}
+
 impl FileDragDataOffer for wl_data_offer::WlDataOffer {
     fn finish(&self) {
-        wl_data_offer::WlDataOffer::finish(self);
+        // SKWIR: only what the protocol allows; otherwise the offer is only
+        // destroyed, as its drop is.
+        if self
+            .data::<DataOfferState>()
+            .is_some_and(DataOfferState::can_finish)
+        {
+            wl_data_offer::WlDataOffer::finish(self);
+        } else {
+            log::warn!("a drop not finished: the compositor chose no action for it");
+        }
     }
 
     fn destroy(&self) {
@@ -854,7 +890,10 @@ impl WaylandClientStatePtr {
     /// retry would spin against the frame-rate throttle that deferred the draw in the
     /// first place.
     pub fn schedule_frame_retry(&self, surface_id: &ObjectId) {
-        let client = self.get_client();
+        // SKWIR: no client, no event loop to arm (see `drop_window`).
+        let Some(client) = self.try_get_client() else {
+            return;
+        };
         let state = client.borrow();
         let surface_id = surface_id.clone();
         let this = self.clone();
@@ -1036,9 +1075,18 @@ impl WaylandClientStatePtr {
     }
 
     pub fn drop_window(&self, surface_id: &ObjectId) {
-        let client = self.get_client();
+        // SKWIR: a window can be dropped once its connection is gone (an
+        // error of the connection ends the event loop, and the client goes
+        // before the windows' owners): there is nothing left to take it out
+        // of, and a panic while dropping would abort the shutdown. From
+        // Mandara's gpui (Apache-2.0).
+        let Some(client) = self.try_get_client() else {
+            return;
+        };
         let mut state = client.borrow_mut();
-        let closed_window = state.windows.remove(surface_id).unwrap();
+        let Some(closed_window) = state.windows.remove(surface_id) else {
+            return;
+        };
         if let Some(window) = state.mouse_focused_window.take()
             && !window.ptr_eq(&closed_window)
         {
@@ -3504,19 +3552,25 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
     }
 
     event_created_child!(WaylandClientStatePtr, wl_data_device::WlDataDevice, [
-        wl_data_device::EVT_DATA_OFFER_OPCODE => (wl_data_offer::WlDataOffer, ()),
+        wl_data_device::EVT_DATA_OFFER_OPCODE => (wl_data_offer::WlDataOffer, DataOfferState::default()),
     ]);
 }
 
-impl Dispatch<wl_data_offer::WlDataOffer, ()> for WaylandClientStatePtr {
+impl Dispatch<wl_data_offer::WlDataOffer, DataOfferState> for WaylandClientStatePtr {
     fn event(
         this: &mut Self,
         data_offer: &wl_data_offer::WlDataOffer,
         event: wl_data_offer::Event,
-        _: &(),
+        offer_state: &DataOfferState,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
+        // SKWIR: the action the compositor chose, which finishing needs.
+        if let wl_data_offer::Event::Action { dnd_action } = event {
+            offer_state.set_action(dnd_action);
+            return;
+        }
+
         let client = this.get_client();
         let mut state = client.borrow_mut();
 
@@ -3714,6 +3768,23 @@ mod tests {
     use std::cell::Cell;
 
     use super::*;
+
+    /// An offer is finished only once the compositor chose an action: none,
+    /// `none`, or a `none` after a `copy` (the source's actions changed) do
+    /// not count, since finishing then ends the connection.
+    #[test]
+    fn a_drop_is_finished_only_once_an_action_was_chosen() {
+        let offer = DataOfferState::default();
+        assert!(!offer.can_finish());
+        offer.set_action(WEnum::Value(DndAction::None));
+        assert!(!offer.can_finish());
+        offer.set_action(WEnum::Value(DndAction::Copy));
+        assert!(offer.can_finish());
+        offer.set_action(WEnum::Value(DndAction::None));
+        assert!(!offer.can_finish());
+        offer.set_action(WEnum::Value(DndAction::Move));
+        assert!(offer.can_finish());
+    }
 
     #[test]
     fn rejects_required_globals_below_supported_versions() {

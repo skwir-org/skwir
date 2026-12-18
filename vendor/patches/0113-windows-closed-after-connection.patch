@@ -1,0 +1,39 @@
+0113 windows-closed-after-connection: a window dropped once its connection is gone (an error of the connection ended the event loop) and a frame retry armed then do nothing, where they panicked while the program shut down (Mandara's gpui patch, Apache-2.0)
+
+diff --git a/crates/gpui_linux/src/linux/wayland/client.rs b/crates/gpui_linux/src/linux/wayland/client.rs
+index ffedee5..835e5a1 100644
+--- a/crates/gpui_linux/src/linux/wayland/client.rs
++++ b/crates/gpui_linux/src/linux/wayland/client.rs
+@@ -854,7 +854,10 @@ impl WaylandClientStatePtr {
+     /// retry would spin against the frame-rate throttle that deferred the draw in the
+     /// first place.
+     pub fn schedule_frame_retry(&self, surface_id: &ObjectId) {
+-        let client = self.get_client();
++        // SKWIR: no client, no event loop to arm (see `drop_window`).
++        let Some(client) = self.try_get_client() else {
++            return;
++        };
+         let state = client.borrow();
+         let surface_id = surface_id.clone();
+         let this = self.clone();
+@@ -1036,9 +1039,18 @@ impl WaylandClientStatePtr {
+     }
+ 
+     pub fn drop_window(&self, surface_id: &ObjectId) {
+-        let client = self.get_client();
++        // SKWIR: a window can be dropped once its connection is gone (an
++        // error of the connection ends the event loop, and the client goes
++        // before the windows' owners): there is nothing left to take it out
++        // of, and a panic while dropping would abort the shutdown. From
++        // Mandara's gpui (Apache-2.0).
++        let Some(client) = self.try_get_client() else {
++            return;
++        };
+         let mut state = client.borrow_mut();
+-        let closed_window = state.windows.remove(surface_id).unwrap();
++        let Some(closed_window) = state.windows.remove(surface_id) else {
++            return;
++        };
+         if let Some(window) = state.mouse_focused_window.take()
+             && !window.ptr_eq(&closed_window)
+         {

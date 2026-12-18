@@ -150,6 +150,9 @@ carry: the script takes it from the Inter release Skwir's packages pin
 | `0109-clipboard-image-linux` | Linux: an image alone written to the clipboard is offered as the image it is, under its own type (Wayland's offer and send; X11's `set_image`, which named every image PNG), for the clients that paste a picture | — |
 | `0110-smaller-memory-blocks` | The device memory blocks wgpu suballocates from grow from 4 to 16 MiB, not 8 to 64: the empty block its allocator keeps holds 16 MiB at most (from Mandara's gpui) | — |
 | `0111-path-textures-fit-paths` | The path textures (20 bytes a device pixel) are made only for a frame that draws paths, as large as the box they draw in, and let go of at the first frame without any (from Mandara's gpui) | — |
+| `0112-data-sends-never-block` | What is sent another program through a pipe (a copy, a drag's files) is written as it reads, the pipe made non-blocking: a large payload no longer holds the event loop; a paste's flush failing is logged, not a panic (from Mandara's gpui) | — |
+| `0113-windows-closed-after-connection` | A window dropped, or a frame retry armed, once the connection is gone does nothing, where it panicked while shutting down (from Mandara's gpui) | — |
+| `0114-drops-finished-when-allowed` | A dropped offer is finished only once the compositor chose an action for it, where finishing ended the connection (from Mandara's gpui) | — |
 
 The numbers are those of the gpui 0.2.2 series where a patch came from it.
 
@@ -3006,3 +3009,43 @@ window showing a folder 101,696 KiB before, 83,232 after; at scale 2
 (2560 x 1720) 226,280 before, 135,360 after. The same window before and
 after, a see-through one and one showing a repository's history graph,
 captured pixel for pixel alike.
+### 0112: What is sent through a pipe never holds the loop
+
+A program pasting what Skwir copied, or taking the files it drags, hands
+it a pipe to write to (`wl_data_source.send`). gpui wrote to it from the
+event loop, waiting for room, but left it blocking: a payload larger than
+the pipe holds (64 KiB; thousands of files copied, a picture) held the
+loop, and with it the window, until the program had read it all, for good
+if it never did. `write_when_writable` makes the pipe non-blocking first,
+writes what it holds and waits for room in the loop; the clipboard's
+sends and a drag's go through it. A paste's own read flushed the
+connection with an `unwrap`: a full socket or a connection gone is now
+logged, and the read finds nothing. Tested:
+`a_large_payload_never_blocks_the_event_loop` (2 MiB nobody reads, then
+read whole). From Mandara's gpui (`vendor/gpui_linux`, its patch 5,
+Apache-2.0).
+
+### 0113: Windows closed after their connection
+
+An error of the connection (the compositor gone, a protocol error, which
+calloop-wayland-source reports since 0.4.2 where 0.4.1 woke the loop for
+ever with nothing to dispatch) ends the event loop, and the client goes
+before the windows' owners. `drop_window` and `schedule_frame_retry`
+asked for the client with `get_client`, which panics without one, and
+`drop_window` unwrapped the window: the shutdown panicked while dropping.
+They now do nothing once the client or the window is gone. From Mandara's
+gpui (its patch 6, Apache-2.0); its patch 4 (the loop told of a protocol
+error) is calloop-wayland-source 0.4.2's own fix, taken as the update.
+
+### 0114: A drop finished only when the protocol allows it
+
+`wl_data_offer.finish` is a protocol error (`invalid_finish`), which
+ends the whole connection, unless the compositor chose an action for the
+drag. Skwir asks for `copy`: a source offering only `move` or `ask`, or a
+drop the compositor never settled, closed every window. The action the
+compositor tells (`wl_data_offer.action`) is kept as the offer's data
+(`DataOfferState`), and a drop is finished only once one was chosen;
+otherwise its offer is only destroyed. Tested:
+`a_drop_is_finished_only_once_an_action_was_chosen`. From Mandara's gpui
+(its patch 5, Apache-2.0).
+
