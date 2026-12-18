@@ -649,6 +649,63 @@ impl WgpuRenderer {
 }
 
 impl WgpuRendererCore {
+    /// SKWIR: the pipelines for drawing to `format` in `alpha_mode`, taken
+    /// from what `context` keeps for every renderer on its device where it
+    /// is this one's (0116), else built for this renderer alone.
+    fn take_pipelines(
+        &mut self,
+        context: Option<&WgpuContext>,
+        format: wgpu::TextureFormat,
+        alpha_mode: wgpu::CompositeAlphaMode,
+    ) {
+        let key = PipelineKey {
+            target_format: format,
+            alpha_mode,
+            path_sample_count: self.rendering_params.path_sample_count,
+            dual_source_blending: self.dual_source_blending,
+            uses_webgl_instance_data: self.uses_webgl_instance_data,
+        };
+        let resources = &mut self.resources;
+        let build = |device: &wgpu::Device, layouts: &WgpuBindGroupLayouts| {
+            WgpuRendererCore::create_pipelines(
+                device,
+                layouts,
+                format,
+                alpha_mode,
+                key.path_sample_count,
+                key.dual_source_blending,
+                key.uses_webgl_instance_data,
+            )
+        };
+        // SKWIR: the set the context keeps for the new alpha mode, built
+        // against the layouts its sets share (0116), else one of its own.
+        // Only a renderer on the context's device asks: one whose device
+        // the context replaced since (another window recovered from a lost
+        // device, this one not drawn since) would put in its cache
+        // pipelines of another device.
+        let shared = context.and_then(|context| {
+            if !Arc::ptr_eq(&context.device, &resources.device) {
+                return None;
+            }
+            let shared = context.shared_pipelines(key, |layouts| {
+                let layouts = layouts.unwrap_or_else(|| resources.bind_group_layouts.clone());
+                SharedPipelines {
+                    key,
+                    pipelines: build(&resources.device, &layouts),
+                    layouts,
+                }
+            });
+            let layouts = &resources.bind_group_layouts;
+            (shared.layouts.globals == layouts.globals
+                && shared.layouts.instances == layouts.instances
+                && shared.layouts.texture == layouts.texture
+                && shared.layouts.surfaces == layouts.surfaces)
+                .then_some(shared.pipelines)
+        });
+        resources.pipelines =
+            shared.unwrap_or_else(|| build(&resources.device, &resources.bind_group_layouts));
+    }
+
     fn create_bind_group_layouts(
         device: &wgpu::Device,
         uses_webgl_instance_data: bool,
@@ -1226,44 +1283,13 @@ impl WgpuRenderer {
         let Some(core) = self.core_mut() else {
             return;
         };
-        let key = PipelineKey {
-            target_format: format,
-            alpha_mode: new_alpha_mode,
-            path_sample_count: core.rendering_params.path_sample_count,
-            dual_source_blending: core.dual_source_blending,
-            uses_webgl_instance_data: core.uses_webgl_instance_data,
-        };
-        let resources = &mut core.resources;
-        let build = |resources: &WgpuResources| {
-            WgpuRendererCore::create_pipelines(
-                &resources.device,
-                &resources.bind_group_layouts,
-                format,
-                new_alpha_mode,
-                key.path_sample_count,
-                key.dual_source_blending,
-                key.uses_webgl_instance_data,
-            )
-        };
-        // SKWIR: the set the context keeps for the new alpha mode, built
-        // against this renderer's layouts (0116), else one of its own.
-        let shared = context.as_ref().and_then(|context| {
-            let context = context.borrow();
-            let shared = context
-                .as_ref()?
-                .shared_pipelines(key, |_| SharedPipelines {
-                    key,
-                    layouts: resources.bind_group_layouts.clone(),
-                    pipelines: build(resources),
-                });
-            let layouts = &resources.bind_group_layouts;
-            (shared.layouts.globals == layouts.globals
-                && shared.layouts.instances == layouts.instances
-                && shared.layouts.texture == layouts.texture
-                && shared.layouts.surfaces == layouts.surfaces)
-                .then_some(shared.pipelines)
-        });
-        resources.pipelines = shared.unwrap_or_else(|| build(resources));
+        let context = context.as_ref().map(|context| context.borrow());
+        core.take_pipelines(
+            context.as_ref().and_then(|c| c.as_ref()),
+            format,
+            new_alpha_mode,
+        );
+        drop(context);
 
         if let RendererState::Ready { surface, core } = &self.state {
             surface.configure(&core.resources.device, &self.surface_config);
@@ -3067,6 +3093,44 @@ mod tests {
         assert_eq!(
             first.resources.bind_group_layouts.instances,
             other.resources.bind_group_layouts.instances
+        );
+    }
+
+    /// A renderer switching its transparency takes the set its context
+    /// keeps for the new mode, and adds it there when none is, only where
+    /// the context is of its own device: given a context of another device
+    /// (one that replaced its own after a lost device), it builds the set
+    /// for itself alone and puts nothing in that context's cache.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_renderer_shares_pipelines_only_on_its_contexts_device() {
+        // Two devices of the test's own: `new_headless` shares one with
+        // every test of the process.
+        let (own, format) = WgpuContext::create_headless().expect("a headless context");
+        let (other, _) = WgpuContext::create_headless().expect("another headless context");
+        let core = |context: &WgpuContext, alpha_mode| {
+            let atlas = Arc::new(WgpuAtlas::from_context(context));
+            WgpuRendererCore::new(context, atlas, format, alpha_mode)
+        };
+        let mut stale = core(&own, wgpu::CompositeAlphaMode::Opaque);
+        assert!(other.shared_keys().is_empty());
+        stale.take_pipelines(
+            Some(&other),
+            format,
+            wgpu::CompositeAlphaMode::PreMultiplied,
+        );
+        assert!(
+            other.shared_keys().is_empty(),
+            "another device's pipelines were put in the context's cache"
+        );
+        let kept = own.shared_keys().len();
+        let mut switched = core(&own, wgpu::CompositeAlphaMode::Opaque);
+        switched.take_pipelines(Some(&own), format, wgpu::CompositeAlphaMode::PreMultiplied);
+        assert_eq!(own.shared_keys().len(), kept + 1);
+        let alike = core(&own, wgpu::CompositeAlphaMode::PreMultiplied);
+        assert_eq!(
+            switched.resources.pipelines.quads,
+            alike.resources.pipelines.quads
         );
     }
 

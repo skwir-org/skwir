@@ -218,7 +218,7 @@ impl WgpuContext {
         not(target_family = "wasm"),
         any(test, feature = "bench-support", feature = "test-support")
     ))]
-    fn create_headless() -> anyhow::Result<(Self, wgpu::TextureFormat)> {
+    pub(crate) fn create_headless() -> anyhow::Result<(Self, wgpu::TextureFormat)> {
         let instance = Self::instance(None);
         let device_id_filter = Self::device_id_filter();
         let (adapter, device, queue, dual_source_blending, color_texture_format, target_format) =
@@ -872,6 +872,18 @@ impl WgpuContext {
         let shared = build(layouts);
         built.push(shared.clone());
         shared
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+impl WgpuContext {
+    /// SKWIR: the keys of the pipeline sets kept, for a test.
+    pub(crate) fn shared_keys(&self) -> Vec<crate::wgpu_renderer::PipelineKey> {
+        self.pipelines
+            .lock()
+            .iter()
+            .map(|shared| shared.key)
+            .collect()
     }
 }
 

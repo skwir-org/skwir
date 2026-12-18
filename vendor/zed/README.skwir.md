@@ -3087,7 +3087,12 @@ same handles. A recovered device is a new context, its list empty. Every
 set reading its instances alike is built against one set of layouts, so
 a window switching its transparency (`update_transparency`) takes the
 set kept for its new alpha mode and keeps the bind groups it made; where
-the layouts differ (no context kept, on the web) it builds its own.
+the layouts differ (no context kept, on the web) it builds its own. Only
+a renderer on the context's device takes or adds a set there: after
+another window recovered from a lost device, a window not drawn since
+still holds the old device, and a set it built would have stood in the
+new context's list for every later renderer, of another device; it
+builds for itself alone.
 
 Measured on an Intel Iris Xe (Vulkan, Mesa 26.2), release build: a
 renderer's pipelines took 16 ms to build again once Mesa's own cache was
@@ -3098,7 +3103,9 @@ with it and without (two runs each, a headless sway), where Mandara
 measured 1.3 MiB a window on AMD's RADV. Tested:
 `renderers_on_a_device_share_their_pipelines` (the same handles for one
 key, other pipelines for another alpha mode, built against the same
-layouts). From Mandara's gpui
+layouts), `a_renderer_shares_pipelines_only_on_its_contexts_device` (a
+switch on a context of another device adds nothing to its list). From
+Mandara's gpui
 (`vendor/gpui_wgpu`, its patch 10, Apache-2.0).
 
 ### 0117: A hover without an id
