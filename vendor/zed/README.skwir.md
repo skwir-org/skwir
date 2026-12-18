@@ -154,6 +154,7 @@ carry: the script takes it from the Inter release Skwir's packages pin
 | `0113-windows-closed-after-connection` | A window dropped, or a frame retry armed, once the connection is gone does nothing, where it panicked while shutting down (from Mandara's gpui) | — |
 | `0114-drops-finished-when-allowed` | A dropped offer is finished only once the compositor chose an action for it, where finishing ended the connection (from Mandara's gpui) | — |
 | `0115-recovery-never-sleeps` | A recovery from a lost GPU never sleeps on the window's thread: it gives the driver 350 ms, then doubles its wait at each failure up to 10 s, and says how long is left for the window to wait on a timer (from Mandara's gpui) | — |
+| `0116-shared-pipelines` | The render pipelines are built once a device and kind of target and shared by every window, where each window built them again (from Mandara's gpui) | — |
 
 The numbers are those of the gpui 0.2.2 series where a patch came from it.
 
@@ -3070,4 +3071,26 @@ another already recovered is not delayed. Tested:
 `recovery_waits_for_the_driver_then_backs_off_to_a_cap`; a device lost
 for real was not caused. From Mandara's gpui (`vendor/gpui_wgpu`, its
 patch 19, Apache-2.0).
+
+### 0116: Pipelines shared between windows
+
+Each window's renderer parsed the shaders and built every render pipeline
+and bind group layout again. They depend only on the device and on what a
+renderer draws to (`PipelineKey`: the target's format, the alpha mode,
+the paths' samples, dual-source blending, WebGL's instance data), so the
+context builds them once a key, the first time a renderer asks
+(`WgpuContext::shared_pipelines`), and hands every later renderer the
+same handles. A recovered device is a new context, its list empty.
+`update_transparency` still builds its own against the window's layouts.
+
+Measured on an Intel Iris Xe (Vulkan, Mesa 26.2), release build: a
+renderer's pipelines took 16 ms to build again once Mesa's own cache was
+warm (207 ms for the first), and 0.03 ms shared: a window opened after
+the first draws its first frame that much sooner. Its memory did not
+move: a second Skwir window cost 8.3 MB of PSS and the same GPU memory
+with it and without (two runs each, a headless sway), where Mandara
+measured 1.3 MiB a window on AMD's RADV. Tested:
+`renderers_on_a_device_share_their_pipelines` (the same handles for one
+key, others for another alpha mode). From Mandara's gpui
+(`vendor/gpui_wgpu`, its patch 10, Apache-2.0).
 

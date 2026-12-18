@@ -212,6 +212,7 @@ pub struct WgpuSurfaceConfig {
     pub preferred_present_mode: Option<wgpu::PresentMode>,
 }
 
+#[derive(Clone)]
 struct WgpuPipelines {
     quads: wgpu::RenderPipeline,
     shadows: wgpu::RenderPipeline,
@@ -245,11 +246,34 @@ struct InstanceBindings {
     polychrome_sprites: InstanceBinding,
 }
 
+#[derive(Clone)]
 struct WgpuBindGroupLayouts {
     globals: wgpu::BindGroupLayout,
     instances: wgpu::BindGroupLayout,
     texture: wgpu::BindGroupLayout,
     surfaces: wgpu::BindGroupLayout,
+}
+
+/// SKWIR: what a renderer's pipelines depend on, beside the device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PipelineKey {
+    target_format: wgpu::TextureFormat,
+    alpha_mode: wgpu::CompositeAlphaMode,
+    path_sample_count: u32,
+    dual_source_blending: bool,
+    uses_webgl_instance_data: bool,
+}
+
+/// SKWIR: one set of pipelines and the bind group layouts they were built
+/// against, shared by every renderer on a device drawing to the same kind of
+/// target (`WgpuContext::shared_pipelines`). Each window parsed the shaders
+/// and built every pipeline again: memory for each window open, and time
+/// before each new window's first frame. From Mandara's gpui (Apache-2.0).
+#[derive(Clone)]
+pub(crate) struct SharedPipelines {
+    pub(crate) key: PipelineKey,
+    layouts: WgpuBindGroupLayouts,
+    pipelines: WgpuPipelines,
 }
 
 /// Shared GPU context reference, used to coordinate device recovery across multiple windows.
@@ -1364,16 +1388,34 @@ impl WgpuRendererCore {
         let uses_webgl_instance_data = context.uses_webgl_instance_data();
         let dual_source_blending =
             context.supports_dual_source_blending() && !uses_webgl_instance_data;
-        let bind_group_layouts = Self::create_bind_group_layouts(&device, uses_webgl_instance_data);
-        let pipelines = Self::create_pipelines(
-            &device,
-            &bind_group_layouts,
+        let key = PipelineKey {
             target_format,
             alpha_mode,
-            rendering_params.path_sample_count,
+            path_sample_count: rendering_params.path_sample_count,
             dual_source_blending,
             uses_webgl_instance_data,
-        );
+        };
+        let SharedPipelines {
+            layouts: bind_group_layouts,
+            pipelines,
+            ..
+        } = context.shared_pipelines(key, || {
+            let layouts = Self::create_bind_group_layouts(&device, uses_webgl_instance_data);
+            let pipelines = Self::create_pipelines(
+                &device,
+                &layouts,
+                target_format,
+                alpha_mode,
+                rendering_params.path_sample_count,
+                dual_source_blending,
+                uses_webgl_instance_data,
+            );
+            SharedPipelines {
+                key,
+                layouts,
+                pipelines,
+            }
+        });
         let atlas_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("atlas_sampler"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -2958,6 +3000,35 @@ mod tests {
     const BLACK: [u8; 4] = [0, 0, 0, 255];
 
     #[cfg(target_os = "linux")]
+    /// Renderers on one device drawing to the same kind of target share
+    /// their pipelines and layouts; another alpha mode has its own.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn renderers_on_a_device_share_their_pipelines() {
+        let (context, format) = WgpuContext::new_headless().expect("a headless context");
+        let atlas = Arc::new(WgpuAtlas::from_context(&context));
+        let core = |alpha_mode| WgpuRendererCore::new(&context, atlas.clone(), format, alpha_mode);
+        let first = core(wgpu::CompositeAlphaMode::Opaque);
+        let second = core(wgpu::CompositeAlphaMode::Opaque);
+        assert_eq!(
+            first.resources.pipelines.quads,
+            second.resources.pipelines.quads
+        );
+        assert_eq!(
+            first.resources.pipelines.paths,
+            second.resources.pipelines.paths
+        );
+        assert_eq!(
+            first.resources.bind_group_layouts.globals,
+            second.resources.bind_group_layouts.globals
+        );
+        let other = core(wgpu::CompositeAlphaMode::PreMultiplied);
+        assert_ne!(
+            first.resources.pipelines.quads,
+            other.resources.pipelines.quads
+        );
+    }
+
     /// A recovery waits for the driver to settle, then each failure doubles
     /// the wait up to the cap, and no try is due before it.
     #[test]
