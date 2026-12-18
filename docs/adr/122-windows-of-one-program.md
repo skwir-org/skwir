@@ -136,8 +136,14 @@ recorded; "Quit" (or "Close") leaves as before; Cancel or Escape keeps
 the window. It is asked once whatever is answered (`ui.keep_tabs_asked`,
 in the state), and never where the user chose what opens at startup,
 either choice. It is the user's question: never asked for an agent's or a
-script's Quit, in a dialog's or a viewer's window, nor where the system
-ends Skwir (a signal, a log out, a Mac's Dock), which waits for no one.
+script's Quit or Close, which lets one shown go unanswered, in a
+dialog's or a viewer's window, nor where the system ends Skwir (a
+signal, a Mac's log out or Dock), which waits for no one. A desktop
+that ends the session by closing its windows (Plasma's log out on
+Wayland, a script's `wmctrl -c`) closes them as a close button does,
+which nothing tells apart: there it is asked, once, as for a close, as
+an application asks of unsaved work. Quit again on it is Enter's answer,
+as on Quit's own question, and Quit while a close asks makes it Quit's.
 Asked first, it is followed by Quit's own question where work runs
 (`shell/leaving.rs`).
 

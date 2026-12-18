@@ -11,9 +11,13 @@
 //! user chose what opens at startup themselves (`Settings::stored`).
 //!
 //! It is the user's question: never asked for what an agent or a script
-//! asked (`Shell::elsewhere`), in a window answering another program's
-//! dialog or a viewer's, nor where the system ends Skwir (a log out, a
-//! signal, a Mac's Dock: `finishing.rs`), which waits for no one.
+//! asked (`Shell::elsewhere`), which lets one shown go unanswered, in a
+//! window answering another program's dialog or a viewer's, nor where the
+//! system ends Skwir (a signal, a Mac's log out or Dock: `finishing.rs`),
+//! which waits for no one. A desktop that ends the session by closing its
+//! windows (Plasma's log out on Wayland, a script's `wmctrl -c`) closes
+//! them as their close buttons do, which nothing tells apart: it is asked
+//! there, once, as for a close, as an application asks of unsaved work.
 
 use gpui::{Context, Window};
 use skwir_core::settings::{STARTUP, SettingSpec};
@@ -146,12 +150,29 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.asks_keep_tabs() {
-            // Asked already: the question stays as it is.
-            return true;
-        }
         if self.elsewhere || self.chooser.is_some() || self.viewer.is_some() {
+            // An agent's or a script's Quit or Close goes through whatever
+            // is open (`ends_whatever_is_open`): the question shown goes
+            // unanswered, to be asked another time.
+            if self.asks_keep_tabs() {
+                self.confirm_dismiss(window, cx);
+            }
             return false;
+        }
+        if let Some(Confirmed::KeepTabs(asked)) = self.confirm.as_ref().map(|c| &c.then) {
+            // Asked already. Quit again on it is Enter's answer, as on
+            // Quit's own question; Quit while a close asks makes it Quit's.
+            match (*asked, leaving) {
+                (Leaving::Quit, Leaving::Quit) => self.confirm_accept(window, cx),
+                (Leaving::Close, Leaving::Quit) => {
+                    if let Some(c) = self.confirm.as_mut() {
+                        c.then = Confirmed::KeepTabs(Leaving::Quit);
+                    }
+                    cx.notify();
+                }
+                (_, Leaving::Close) => {}
+            }
+            return true;
         }
         let Some(tabs) = to_ask(&self.app) else {
             return false;

@@ -1285,6 +1285,9 @@ pub fn render_confirm(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyEleme
     let panel = modal::panel("confirm", width, &theme)
         .role(gpui::Role::AlertDialog)
         .when(shell.a11y, |d| d.aria_label(message.clone()))
+        .when_some(c.detail.as_ref().filter(|_| shell.a11y), |d, detail| {
+            d.aria_description(detail.say())
+        })
         .p_3()
         .gap_2()
         .track_focus(&c.focus)

@@ -2454,7 +2454,10 @@ listing them on a worker (`choose.rs`; `option` adds a flag such as
   Settings or by answering, once, the question asked the first time
   they leave with two tabs or more and never chose (ADR-122, amended
   2026-12-18, `shell/leaving.rs`): asked only of the user, never of an
-  agent's or a script's Quit nor where the system ends Skwir; only each
+  agent's or a script's Quit or Close (which lets one shown go
+  unanswered) nor where a signal or a Mac's system ends Skwir; a
+  desktop that closes the windows to end the session is a close, asked
+  once like any; only each
   window's shown tab
   opens at startup. Each pane comes back showing its location filtered
   as it was (`SavedTab::filters`, read again by the filter's reader,
