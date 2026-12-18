@@ -23,8 +23,8 @@ read); 2026-12-06 (the look the desktop prefers kept with the rest,
 issue #35); 2026-12-07 (text keeps its side of a fill; by its review,
 the accent and the selection one, a silent portal unread, the look kept
 a guess the newest answer ends); 2026-12-18 (a file of the desktop's
-colors for every application, `docs/desktop-colors.md`, designed for Mandara,
-issue #47; not built).
+colors for every application, `docs/desktop-colors.md`, designed with
+Mandara, issue #47; built that night).
 
 ## Context
 
@@ -929,8 +929,8 @@ issue #47; not built).
     `an_accent_is_the_user_s_through_a_reference_to_theirs`;
     `gtk_theme`'s tests of the user's sheet (their accent, the theme's,
     a sheet naming a selection only, one Skwir cannot read, GTK 4's).
-- 2026-12-18, **a file of the desktop's colors** (issue #47,
-  designed, not built). Mandara, a shell drawn with gpui over Hyprland,
+- 2026-12-18, **a file of the desktop's colors** (issue #47, built
+  that night). Mandara, a shell drawn with gpui over Hyprland,
   niri, Sway, KWin and others, asked to ship Skwir as its file manager
   and to match Skwir to its own components' colors. Its palette
   (`MandaraPalette`: surfaces, the text on them, an outline, a primary
@@ -939,7 +939,8 @@ issue #47; not built).
   its Studio turns on, each off by default. With the defaults Skwir
   reads its look alone, from the portal (the amendment of 2026-11-23).
   Its author offered to write the palette in a file, in the format
-  Skwir chooses.
+  Skwir chooses, and took the draft as it was (Mandara writes one look
+  at a time, its terminal's sixteen, no selection).
   - **Weighed:**
     - *Reading Mandara's own palette, as Omarchy's `colors.toml`* (the
       amendment of 2026-11-07, point 3): there is no file to read, and
@@ -1002,8 +1003,29 @@ issue #47; not built).
     The runtime folder holds sockets that come and go: the watch
     there wakes the desktop style's thread for names it ignores, to
     be measured when built.
-  - **To build:** the reader and its place in Automatic
-    (`desktop_style`), the follow, Settings' "Automatic (name)",
-    tests on fixtures (each key missing, a bad color, both looks, one,
-    a second version, a file put in place again), then a real Mandara
-    session writing it.
+  - **Built** (2026-12-18): `desktop_colors` reads it (`Written`: the
+    name, said "Automatic (Mandara)", and the looks), `Own::
+    desktop_colors` puts it first in `read_colors`, the desktop's
+    `followed` names it, and the UI takes the ink on the accent and the
+    terminal's sixteen a scheme names (`Scheme::accent_ink`,
+    `terminal`). The flag that keeps an accent over the system's is now
+    `Scheme::accent_kept`, read under its old name in a style kept
+    before. A sidebar color is the frame only where it lies under the
+    files (ADR-123): a dark look's lighter one is stepped down from the
+    files' ground, as a GTK sheet's is.
+  - **Checked:** `desktop_colors`' tests (each required key missing, a
+    color either case or with an alpha, a wrong one, a terminal of
+    fifteen, one look or both, a later version, a name too long or with
+    a control character, a file too large);
+    `the_colors_a_desktop_writes_come_first_and_are_followed` (first
+    over the desktop's own settings, written again, removed, through
+    `follow_on`); `a_desktop_s_colors_file_keeps_its_accent_ink_and_
+    terminal`. In a window on Xvfb (debug build, no portal, a runtime
+    folder of its own): the file written before the start worn (the
+    files' ground `#16131a` and the borders `#4a4450` as written, the
+    chrome `#1d1a22` moved to `#1e1b23` by `CHROME`), written again
+    worn within seconds (`#0f2a1e`), removed, Skwir's own light look;
+    Colors from said "Automatique (Mandara)". 2,000 names made and
+    removed in the runtime folder cost the window 0.1 s of CPU (debug
+    build) and no reading. Not checked: a real Mandara session writing
+    it (its side, theHamdiz/mandara#397, not merged).

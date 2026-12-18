@@ -32536,3 +32536,44 @@ mode, a diagram on the page with no box, and opened alone on the page's
 color; dark mode, the sequence diagram opened alone on the dark page.
 Not run: `just test` whole, `release-check`, `a11y-check` on the release
 build.
+
+## 2026-12-18: the colors a desktop writes for its applications (ADR-071, issue #47)
+
+Mandara, a desktop shell drawn with gpui, asked to ship Skwir as its
+file manager (issue #47). Its palette is computed inside the shell and,
+by its defaults, written for no toolkit, so Skwir wore its look alone.
+A file of the desktop's colors, by role and for every application, was
+drafted (`docs/desktop-colors.md`); Mandara took version 1 as it was
+(theHamdiz/mandara#397: one look at a time, its terminal's sixteen, no
+selection), and Skwir reads it.
+
+- **Read first under Automatic** (`crates/platform/src/desktop_colors.rs`):
+  `$XDG_RUNTIME_DIR/desktop-colors.toml`, ahead of the desktop's own
+  settings, GTK's and Qt's; followed as it is put in place again or
+  removed; Colors from says "Automatic (Mandara)". Its accent is kept
+  over the portal's (`Scheme::accent_kept`, which `accent_is_users`
+  became), and the ink on the accent and the terminal's sixteen it names
+  reach the look. Colors from's description names it, in its five
+  translations too.
+- **Seen on the user's session, read only:** Mandara writes no file
+  yet; the portal answers light and no accent; the GTK and Qt folders
+  still hold the colors Noctalia wrote before, which Skwir would wear
+  there today. A file that lasts as long as its session leaves none
+  behind.
+
+Checked on Linux: skwir-platform's colors and style tests (41) and
+skwir-ui's (42), clippy and the words check on both crates. In a window
+on Xvfb (X11, debug build, no portal, a runtime folder of its own): the
+file worn as written (files' ground `#16131a`, borders `#4a4450`; the
+chrome `#1d1a22` moved to `#1e1b23` by the chrome's guard), written
+again and worn within seconds (`#0f2a1e`), removed and Skwir's own light
+look back; Settings said "Automatique (Mandara)". 2,000 names made and
+removed in the runtime folder cost the window 0.1 s of CPU and no
+reading. Not checked: a real Mandara session writing the file.
+
+What an update of Mandara's copy would download, measured for its
+updater (issue #47): from 0.9.2 to 0.9.3 the Linux tarball (238.6 MB,
+1,069 files) kept 1,033 files as they were; the 36 that changed are
+Skwir's programs, and as patches a file (`zstd -19 --patch-from`) they
+weigh 31.0 MB, 13 % of the download (the main program's 23.3 MB of
+176.8 MB). Mandara's own patches (bidiff) were not tried.

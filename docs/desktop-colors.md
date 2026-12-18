@@ -1,7 +1,7 @@
 # Desktop colors
 
-Status: draft, version 1, 2026-12-18. Designed with Mandara (issue #47);
-Skwir's reader designed, not built yet (ADR-071, amended that day).
+Status: version 1, 2026-12-18, agreed with Mandara (issue #47), which
+is to write it. Skwir reads it since that day (ADR-071, amended then).
 
 A desktop shell that computes its own colors (from a theme, from the
 wallpaper) can hand them to every application by writing one small file.
@@ -122,7 +122,7 @@ as little as needed, rather than draw what cannot be read.
 ## In Skwir
 
 Skwir reads the file under Colors from's Automatic (ADR-071, amended
-2026-12-18; designed, not built):
+2026-12-18; `crates/platform/src/desktop_colors.rs`):
 
 - **First under Automatic,** ahead of the desktop's toolkit settings
   (Plasma's scheme, the GTK sheet, Qt's), and Settings says
@@ -132,10 +132,14 @@ Skwir reads the file under Colors from's Automatic (ADR-071, amended
   frame.
 - **Its accent is kept** over the one the portal answers: the desktop
   wrote it for its applications.
-- **Contrast guarded** as for every scheme. Missing colors are derived
-  (`chrome` stepped from `background`, `text_muted` and `border`
-  between `text` and `background`) or Skwir's own (the outcomes, the
-  terminal's).
+- **Contrast guarded** as for every scheme: a `chrome` too close to
+  `background` is moved apart from it (1.08:1 at least). Missing colors
+  are derived (`chrome` stepped from `background`, `text_muted` and
+  `border` between `text` and `background`) or Skwir's own (the
+  outcomes, the terminal's).
+- **The sidebar's ground** is the frame the panes lie on, a step under
+  the files: `sidebar` is worn there where it is darker than
+  `background`, else the frame is stepped down from the files' ground.
 - **Only colors:** fonts and text sizes come from where they come from
   now (ADR-117); the look and more contrast from the portal.
 
