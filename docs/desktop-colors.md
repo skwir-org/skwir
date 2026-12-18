@@ -82,7 +82,10 @@ desktop should keep the portal's preference in step with the file.
 
 ### Colors
 
-Each color is a string `"#rrggbb"`, hexadecimal, either case, opaque.
+Each color is a string `"#rrggbb"`, hexadecimal, either case. A color
+written `"#rrggbbaa"` is read too, its alpha ignored: the colors are
+opaque, and a reader lets what is behind its window through only where
+its user asks.
 
 | Key | | Role |
 |---|---|---|
@@ -111,7 +114,8 @@ as little as needed, rather than draw what cannot be read.
 
 - A key a reader does not know is ignored, so later additions are
   optional keys within version 1. A change of meaning makes version 2.
-- A color that is not `"#rrggbb"` is as if it were missing. A look that
+- A color that is neither `"#rrggbb"` nor `"#rrggbbaa"` is as if it
+  were missing. A look that
   lacks a required color is not read; a file with no look left, no
   `name`, or that is not TOML is not read.
 

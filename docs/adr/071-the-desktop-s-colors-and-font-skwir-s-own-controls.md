@@ -967,14 +967,17 @@ issue #47; not built).
        at the next login and never worn under another desktop.
        No runtime folder, no file.
     2. **What:** TOML, `version`, the desktop's `name`, a `light`
-       table, a `dark` one or both, colors as `"#rrggbb"`. Each look
-       names `background`, `text` and `accent`, and may name `chrome`,
-       `sidebar`, `text_muted`, `border`, `accent_text`, `selection`
-       with `selection_text`, `error`, `warning`, `success` and the
-       terminal's sixteen: `Base`'s fields, read as a scheme is
-       (`Scheme`), what is missing derived (`Theme::derive`) or
-       Skwir's own (`Kept`). Unknown keys ignored; a change of meaning
-       is a new version, not read by an older Skwir.
+       table, a `dark` one or both, colors as `"#rrggbb"` (or
+       `"#rrggbbaa"`, its alpha ignored: Mandara writes a color with
+       an alpha so, and a look missing its ground is not read). Each
+       look names `background`, `text` and `accent`, and may name
+       `chrome`, `sidebar`, `text_muted`, `border`, `accent_text`,
+       `selection` with `selection_text`, `error`, `warning`,
+       `success` and the terminal's sixteen: `Base`'s fields, read
+       as a scheme is (`Scheme`), what is missing derived
+       (`Theme::derive`) or Skwir's own (`Kept`). Unknown keys
+       ignored; a change of meaning is a new version, not read by an
+       older Skwir.
     3. **First under Automatic:** where the file is there and read,
        Automatic wears it ahead of the desktop the session names
        (Plasma's scheme, LXQt's palette, a GTK theme, Omarchy's) and
