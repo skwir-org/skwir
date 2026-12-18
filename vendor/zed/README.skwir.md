@@ -155,6 +155,7 @@ carry: the script takes it from the Inter release Skwir's packages pin
 | `0114-drops-finished-when-allowed` | A dropped offer is finished only once the compositor chose an action for it, where finishing ended the connection (from Mandara's gpui) | — |
 | `0115-recovery-never-sleeps` | A recovery from a lost GPU never sleeps on the window's thread: it gives the driver 350 ms, then doubles its wait at each failure up to 10 s, and says how long is left for the window to wait on a timer (from Mandara's gpui) | — |
 | `0116-shared-pipelines` | The render pipelines are built once a device and kind of target and shared by every window, where each window built them again (from Mandara's gpui) | — |
+| `0117-hover-without-an-id` | An element styled when hovered but without an id draws its view again as the pointer enters and leaves it, where its hover showed only once something else drew the view (from Mandara's gpui) | — |
 
 The numbers are those of the gpui 0.2.2 series where a patch came from it.
 
@@ -3093,4 +3094,21 @@ measured 1.3 MiB a window on AMD's RADV. Tested:
 `renderers_on_a_device_share_their_pipelines` (the same handles for one
 key, others for another alpha mode). From Mandara's gpui
 (`vendor/gpui_wgpu`, its patch 10, Apache-2.0).
+
+### 0117: A hover without an id
+
+An element's hover style is chosen as it is painted, from its hitbox,
+but its view is told to draw again only by the element's own state
+(`hover_state`), which an element without an `.id()` has none of: its
+hover showed only once something else drew the view, a cached view's not
+at all. The mouse-move listener now compares with what the element was
+painted with and tells the view when that changes, entering and leaving,
+not as the pointer moves within. Elements with an id keep their path.
+
+No element of Skwir's is concerned today: each styled when hovered also
+takes a click, which needs an id, and Skwir caches no view. This keeps
+one written otherwise from going stale. Tested:
+`hover_without_an_id_updates_its_cached_view` (Mandara's), which fails
+without it. From Mandara's gpui (`vendor/gpui`, its patch 2,
+Apache-2.0).
 

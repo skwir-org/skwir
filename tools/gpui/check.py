@@ -45,6 +45,9 @@ RUNS = [
         # and the first layout (0040), and an inferred list as tall as its
         # items where they are drawn (0052).
         "elements::list", "elements::div::scroll_axis_tests",
+        # An element styled when hovered, without an id, draws its view
+        # again as the pointer enters and leaves it (0117).
+        "hover_without_an_id",
         # A layout right to left, inherited, and a strip that scrolls
         # sideways starting at its right (0075; the strips are
         # scroll_axis_tests', start and end alignment style::tests').

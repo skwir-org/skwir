@@ -3035,6 +3035,15 @@ impl Interactivity {
                     .cloned()
             });
             let current_view = window.current_view();
+            // SKWIR: an element styled when hovered but without an `.id()`
+            // keeps no state, so there was no `hover_state` to compare with
+            // and its view was never told: its hover showed only once
+            // something else drew the view again (a cached view's not at
+            // all). What it was painted with is compared instead (the hit
+            // test is taken before painting), the view told when that
+            // changes. From Mandara's gpui (Apache-2.0).
+            let painted_hovered = (self.hover_style.is_some() && hover_state.is_none())
+                .then(|| hitbox.is_hovered(window));
 
             window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, cx| {
                 let hovered = hitbox.is_hovered(window);
@@ -3046,6 +3055,11 @@ impl Interactivity {
                         hover_state.borrow_mut().element = hovered;
                         cx.notify(current_view);
                     }
+                }
+                if phase == DispatchPhase::Capture
+                    && painted_hovered.is_some_and(|painted| painted != hovered)
+                {
+                    cx.notify(current_view);
                 }
             });
         }
@@ -4788,6 +4802,94 @@ mod tests {
         assert_eq!(render_count.get(), initial_render_count + 2);
         assert_eq!(anonymous_paint_count.get(), 1);
         assert_eq!(stateful_width.get(), px(10.));
+    }
+
+    /// A cached view whose one element styled when hovered has no `.id()`.
+    struct IdlessHoverRow {
+        render_count: Rc<Cell<usize>>,
+    }
+
+    impl Render for IdlessHoverRow {
+        fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+            self.render_count.set(self.render_count.get() + 1);
+            div().size_full().child(
+                div()
+                    .ml(px(20.))
+                    .mt(px(20.))
+                    .size(px(10.))
+                    .bg(crate::blue())
+                    .hover(|style| style.bg(crate::red())),
+            )
+        }
+    }
+
+    struct IdlessHoverRoot {
+        row: Entity<IdlessHoverRow>,
+    }
+
+    impl Render for IdlessHoverRoot {
+        fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(
+                self.row
+                    .clone()
+                    .cached(StyleRefinement::default().size(px(100.))),
+            )
+        }
+    }
+
+    /// SKWIR: the cached view is drawn again when its element's hover
+    /// changes, entering and leaving, not as the pointer moves within, and
+    /// the frame shows the hover then (Mandara's test).
+    #[gpui::test]
+    fn hover_without_an_id_updates_its_cached_view(cx: &mut TestAppContext) {
+        let row_renders = Rc::new(Cell::new(0));
+        let window = cx.add_window({
+            let row_renders = row_renders.clone();
+            move |_, cx| IdlessHoverRoot {
+                row: cx.new(|_| IdlessHoverRow {
+                    render_count: row_renders,
+                }),
+            }
+        });
+        let window = AnyWindowHandle::from(window);
+        cx.update_window(window, |_, window, cx| window.draw(cx).clear(cx))
+            .unwrap();
+        let move_mouse = |cx: &mut TestAppContext, position| {
+            cx.update_window(window, |_, window, cx| {
+                window.simulate_mouse_move(position, cx)
+            })
+            .unwrap();
+        };
+        let painted = |cx: &mut TestAppContext, color: crate::Hsla| {
+            cx.update_window(window, |_, window, _| {
+                window
+                    .painted_quads()
+                    .iter()
+                    .any(|quad| quad.background == color.into())
+            })
+            .unwrap()
+        };
+        // The element lies at 20..30 within the cached view.
+        let (outside, inside, inside_again) = (
+            point(px(5.), px(5.)),
+            point(px(25.), px(25.)),
+            point(px(26.), px(26.)),
+        );
+        move_mouse(cx, outside);
+        let rows = row_renders.get();
+        assert!(painted(cx, crate::blue()) && !painted(cx, crate::red()));
+
+        move_mouse(cx, inside);
+        assert_eq!(row_renders.get(), rows + 1);
+        assert!(painted(cx, crate::red()) && !painted(cx, crate::blue()));
+
+        move_mouse(cx, inside_again);
+        assert_eq!(row_renders.get(), rows + 1);
+        assert!(painted(cx, crate::red()));
+
+        move_mouse(cx, outside);
+        assert_eq!(row_renders.get(), rows + 2);
+        assert!(painted(cx, crate::blue()) && !painted(cx, crate::red()));
     }
 
     struct HoverListenerLayoutTestView {
