@@ -81,6 +81,10 @@ struct GlobalParams {
     viewport_size: vec2<f32>,
     premultiplied_alpha: u32,
     pad: u32,
+    // SKWIR: where the path textures lie in the frame, in device pixels, and
+    // how large they are: they cover only the box a frame's paths draw in.
+    path_texture_origin: vec2<f32>,
+    path_texture_size: vec2<f32>,
 }
 
 struct GammaParams {
@@ -1117,7 +1121,8 @@ fn vs_path_rasterization(@builtin(vertex_index) vertex_id: u32) -> PathRasteriza
     let v = load_path_vertex(vertex_id);
 
     var out = PathRasterizationVarying();
-    out.position = to_device_position_impl(v.xy_position);
+    // SKWIR: drawn into the path texture, whose viewport it is.
+    out.position = to_device_position_impl(v.xy_position - globals.path_texture_origin);
     out.st_position = v.st_position;
     out.vertex_id = vertex_id;
     out.clip_distances = distance_from_clip_rect_impl(v.xy_position, v.bounds);
@@ -1155,9 +1160,12 @@ fn fs_path_rasterization(input: PathRasterizationVarying) -> @location(0) vec4<f
         background.solid,
         background.colors,
     );
-    let color = gradient_color(background, input.position.xy, bounds,
+    // SKWIR: the fragment's place in the frame, where gradients and masks are
+    // laid out, from its place in the path texture.
+    let frame_position = input.position.xy + globals.path_texture_origin;
+    let color = gradient_color(background, frame_position, bounds,
         prepared_gradient.solid, prepared_gradient.color0, prepared_gradient.color1);
-    alpha *= rounded_mask_alpha(input.position.xy, input.mask_rounded_bounds, input.mask_corner_radii);
+    alpha *= rounded_mask_alpha(frame_position, input.mask_rounded_bounds, input.mask_corner_radii);
     return vec4<f32>(color.rgb * color.a * alpha, color.a * alpha);
 }
 
@@ -1181,7 +1189,8 @@ fn vs_path(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) insta
     let device_position = to_device_position(unit_vertex, sprite.bounds);
     // For screen-space intermediate texture, convert screen position to texture coordinates
     let screen_position = sprite.bounds.origin + unit_vertex * sprite.bounds.size;
-    let texture_coords = screen_position / globals.viewport_size;
+    // SKWIR: the path texture covers the paths' box alone.
+    let texture_coords = (screen_position - globals.path_texture_origin) / globals.path_texture_size;
 
     var out = PathVarying();
     out.position = device_position;

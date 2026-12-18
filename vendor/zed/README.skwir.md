@@ -149,6 +149,7 @@ carry: the script takes it from the Inter release Skwir's packages pin
 | `0108-menu-validation` | The application decides whether the actions of its menus are enabled where the platform asks (`App::on_validate_menu_action`; macOS, as a menu of the bar opens and before an item's key runs): `Some` decides, `None` leaves it to whether the focused path handles the action | — |
 | `0109-clipboard-image-linux` | Linux: an image alone written to the clipboard is offered as the image it is, under its own type (Wayland's offer and send; X11's `set_image`, which named every image PNG), for the clients that paste a picture | — |
 | `0110-smaller-memory-blocks` | The device memory blocks wgpu suballocates from grow from 4 to 16 MiB, not 8 to 64: the empty block its allocator keeps holds 16 MiB at most (from Mandara's gpui) | — |
+| `0111-path-textures-fit-paths` | The path textures (20 bytes a device pixel) are made only for a frame that draws paths, as large as the box they draw in, and let go of at the first frame without any (from Mandara's gpui) | — |
 
 The numbers are those of the gpui 0.2.2 series where a patch came from it.
 
@@ -2963,3 +2964,45 @@ Apache-2.0). Measured on the Intel GPU (Iris Xe, Vulkan) under a headless
 sway, the process's GPU memory from DRM's fdinfo (`drm-total-system0`), a
 window of 1280 x 860 showing a folder: 111,960 KiB before, 101,696 after,
 the same on two starts.
+
+### 0111: Path textures as large as the paths
+
+A path is drawn into an intermediate texture, through a multisampled one
+(four samples), then from it into the frame. gpui made both at the
+frame's size for every window as it drew its first frame, 20 bytes a
+device pixel, kept while the window lived: 21 MiB for 1280 x 860, 84 MiB
+at twice the scale. Skwir draws paths only in a few places (a history's
+graph, a map's route, an elevation profile, a see-through window's
+frame); most windows draw none.
+
+- **Made for a frame that draws paths** (`prepare_path_textures`), as
+  large as the box they draw in (`paths_box`: the union of their clipped
+  bounds, in whole device pixels within the frame), its sides rounded up
+  to 128 px (`PATH_TEXTURE_STEP`); kept while they hold the box, unless
+  four times larger (`path_texture_size`); widened or heightened on the
+  side too short only, so boxes wide and tall in turn do not make them
+  again.
+- **Let go of at the first frame without paths.** A window draws a frame
+  only when what it shows changes, so nothing waits for a timer; wgpu
+  frees them once the frame before is done with them.
+- **Drawn where they lie.** `GlobalParams` says where the textures lie in
+  the frame and how large they are (`path_texture_origin`,
+  `path_texture_size`). The rasterization draws into the texture, its
+  viewport, and lays out gradients and rounded masks at each fragment's
+  place in the frame; the composite reads the texture at the box's place.
+  At origin 0 and the frame's size, the shaders compute what they did.
+
+From Mandara's gpui (theHamdiz/mandara, `vendor/gpui_wgpu`, its patch 1,
+Apache-2.0), without its timers: Mandara keeps them 60 frames or 1.5 s.
+Metal (`gpui_apple`) and Direct3D 11 (`gpui_windows`) still make theirs at
+the window's size.
+
+Tested: `wgpu_renderer`'s `path_textures_fit_the_paths_box` and
+`headless_renderer_draws_paths_in_their_box_alone` (paths away from the
+frame's origin, a gradient, a rounded mask, the textures' sizes as boxes
+change, let go of without paths; it fails with the fragments' place left
+in the texture's space). Measured as 0110 was, with it: a 1280 x 860
+window showing a folder 101,696 KiB before, 83,232 after; at scale 2
+(2560 x 1720) 226,280 before, 135,360 after. The same window before and
+after, a see-through one and one showing a repository's history graph,
+captured pixel for pixel alike.

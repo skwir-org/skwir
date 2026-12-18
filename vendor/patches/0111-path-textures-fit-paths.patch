@@ -1,0 +1,454 @@
+0111 path-textures-fit-paths: the path textures (intermediate and multisampled, 20 bytes a device pixel) are made only for a frame that draws paths, as large as the box they draw in, rounded up to 128 px, and let go of at the first frame without any; the shaders draw paths in the texture's space and read it back at the box's place (Mandara's gpui patch, Apache-2.0)
+
+diff --git a/crates/gpui_wgpu/src/shaders.wgsl b/crates/gpui_wgpu/src/shaders.wgsl
+index 4d8d6d4..8aaacd1 100644
+--- a/crates/gpui_wgpu/src/shaders.wgsl
++++ b/crates/gpui_wgpu/src/shaders.wgsl
+@@ -81,6 +81,10 @@ struct GlobalParams {
+     viewport_size: vec2<f32>,
+     premultiplied_alpha: u32,
+     pad: u32,
++    // SKWIR: where the path textures lie in the frame, in device pixels, and
++    // how large they are: they cover only the box a frame's paths draw in.
++    path_texture_origin: vec2<f32>,
++    path_texture_size: vec2<f32>,
+ }
+ 
+ struct GammaParams {
+@@ -1117,7 +1121,8 @@ fn vs_path_rasterization(@builtin(vertex_index) vertex_id: u32) -> PathRasteriza
+     let v = load_path_vertex(vertex_id);
+ 
+     var out = PathRasterizationVarying();
+-    out.position = to_device_position_impl(v.xy_position);
++    // SKWIR: drawn into the path texture, whose viewport it is.
++    out.position = to_device_position_impl(v.xy_position - globals.path_texture_origin);
+     out.st_position = v.st_position;
+     out.vertex_id = vertex_id;
+     out.clip_distances = distance_from_clip_rect_impl(v.xy_position, v.bounds);
+@@ -1155,9 +1160,12 @@ fn fs_path_rasterization(input: PathRasterizationVarying) -> @location(0) vec4<f
+         background.solid,
+         background.colors,
+     );
+-    let color = gradient_color(background, input.position.xy, bounds,
++    // SKWIR: the fragment's place in the frame, where gradients and masks are
++    // laid out, from its place in the path texture.
++    let frame_position = input.position.xy + globals.path_texture_origin;
++    let color = gradient_color(background, frame_position, bounds,
+         prepared_gradient.solid, prepared_gradient.color0, prepared_gradient.color1);
+-    alpha *= rounded_mask_alpha(input.position.xy, input.mask_rounded_bounds, input.mask_corner_radii);
++    alpha *= rounded_mask_alpha(frame_position, input.mask_rounded_bounds, input.mask_corner_radii);
+     return vec4<f32>(color.rgb * color.a * alpha, color.a * alpha);
+ }
+ 
+@@ -1181,7 +1189,8 @@ fn vs_path(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) insta
+     let device_position = to_device_position(unit_vertex, sprite.bounds);
+     // For screen-space intermediate texture, convert screen position to texture coordinates
+     let screen_position = sprite.bounds.origin + unit_vertex * sprite.bounds.size;
+-    let texture_coords = screen_position / globals.viewport_size;
++    // SKWIR: the path texture covers the paths' box alone.
++    let texture_coords = (screen_position - globals.path_texture_origin) / globals.path_texture_size;
+ 
+     var out = PathVarying();
+     out.position = device_position;
+diff --git a/crates/gpui_wgpu/src/wgpu_renderer.rs b/crates/gpui_wgpu/src/wgpu_renderer.rs
+index c46cddd..aa3aedc 100644
+--- a/crates/gpui_wgpu/src/wgpu_renderer.rs
++++ b/crates/gpui_wgpu/src/wgpu_renderer.rs
+@@ -21,6 +21,15 @@ const MAX_INSTANCE_BUFFER_SIZE: u64 = 256 * 1024 * 1024;
+ 
+ const INSTANCE_TEXTURE_TEXEL_SIZE: u64 = 16;
+ 
++/// SKWIR: the path textures cover the box of a frame's paths, its sides
++/// rounded up to this many device pixels, so a box that moves or grows a
++/// little (a route dragged on a map) keeps them.
++const PATH_TEXTURE_STEP: u32 = 128;
++
++/// SKWIR: path textures larger than a frame's box by this factor in area are
++/// made again at its size.
++const PATH_TEXTURE_SHRINK: u64 = 4;
++
+ /// Shader variant for backends with storage buffer support: the shared shader
+ /// logic plus the storage-buffer instance transport.
+ const STORAGE_BUFFER_SHADERS: &str = concat!(
+@@ -62,6 +71,81 @@ struct GlobalParams {
+     viewport_size: [f32; 2],
+     premultiplied_alpha: u32,
+     pad: u32,
++    /// SKWIR: where the path textures lie in the frame, in device pixels,
++    /// and how large they are.
++    path_texture_origin: [f32; 2],
++    path_texture_size: [f32; 2],
++}
++
++/// SKWIR: where a frame's path textures lie in it, in device pixels.
++#[derive(Clone, Copy, Debug, PartialEq)]
++struct PathTextureRect {
++    origin: [f32; 2],
++    size: [f32; 2],
++}
++
++impl PathTextureRect {
++    /// A frame without paths, whose textures are never sampled.
++    const UNUSED: Self = Self {
++        origin: [0.0, 0.0],
++        size: [1.0, 1.0],
++    };
++}
++
++/// SKWIR: the box of what paths draw in a frame of `size`, in whole device
++/// pixels (its origin, its width and height), or `None` where they draw
++/// nothing in it.
++fn paths_box(
++    bounds: impl IntoIterator<Item = Bounds<ScaledPixels>>,
++    size: Size<DevicePixels>,
++) -> Option<((u32, u32), (u32, u32))> {
++    let union = bounds
++        .into_iter()
++        .reduce(|union, bounds| union.union(&bounds))?;
++    let clamp = |value: f32, limit: i32| value.clamp(0.0, limit.max(0) as f32);
++    let left = clamp(union.origin.x.0.floor(), size.width.0);
++    let top = clamp(union.origin.y.0.floor(), size.height.0);
++    let right = clamp((union.origin.x.0 + union.size.width.0).ceil(), size.width.0);
++    let bottom = clamp(
++        (union.origin.y.0 + union.size.height.0).ceil(),
++        size.height.0,
++    );
++    (right > left && bottom > top).then_some((
++        (left as u32, top as u32),
++        ((right - left) as u32, (bottom - top) as u32),
++    ))
++}
++
++/// SKWIR: the size path textures are made at for a box of `needed`, in a
++/// frame of `size`, when those there now (`current`) do not fit it: rounded
++/// up to [`PATH_TEXTURE_STEP`] within the frame, and on a side where they
++/// were larger, as large as they were, so frames whose box is wide and frames
++/// whose box is tall do not make them again in turn. `None` keeps them: they
++/// hold the box, and are not [`PATH_TEXTURE_SHRINK`] times larger.
++fn path_texture_size(
++    needed: (u32, u32),
++    size: Size<DevicePixels>,
++    current: Option<(u32, u32)>,
++) -> Option<(u32, u32)> {
++    let round_up = |extent: u32, limit: i32| {
++        extent
++            .next_multiple_of(PATH_TEXTURE_STEP)
++            .min(limit.max(1) as u32)
++            .max(extent)
++    };
++    let wanted = (
++        round_up(needed.0, size.width.0),
++        round_up(needed.1, size.height.0),
++    );
++    match current {
++        Some((width, height)) if width >= needed.0 && height >= needed.1 => {
++            let area = u64::from(width) * u64::from(height);
++            let wanted_area = u64::from(wanted.0) * u64::from(wanted.1);
++            (area > wanted_area * PATH_TEXTURE_SHRINK).then_some(wanted)
++        }
++        Some((width, height)) => Some((wanted.0.max(width), wanted.1.max(height))),
++        None => Some(wanted),
++    }
+ }
+ 
+ #[repr(C)]
+@@ -1386,40 +1470,62 @@ impl WgpuRendererCore {
+         &mut self.resources
+     }
+ 
+-    /// Path rendering goes through an intermediate texture that must match the frame
+-    /// target's dimensions, so the textures are keyed by size and rebuilt on mismatch.
+-    fn ensure_intermediate_textures(&mut self, size: Size<DevicePixels>) {
+-        let width = size.width.0 as u32;
+-        let height = size.height.0 as u32;
+-        if self
++    /// SKWIR: paths are drawn into an intermediate texture (through a
++    /// multisampled one where `path_sample_count` asks), then from it into
++    /// the frame. Zed's gpui made both at the frame's size for every window,
++    /// 20 bytes a device pixel where most draw no path. They are made for a
++    /// frame that draws paths, as large as the box they draw in
++    /// ([`path_texture_size`]), and let go of at the first frame without
++    /// any: a window draws a frame only when what it shows changes, so none
++    /// waits to be let go of (from Mandara's gpui, Apache-2.0).
++    fn prepare_path_textures(
++        &mut self,
++        scene: &Scene,
++        size: Size<DevicePixels>,
++    ) -> PathTextureRect {
++        let Some((origin, needed)) =
++            paths_box(scene.paths.iter().map(|path| path.clipped_bounds()), size)
++        else {
++            // Let go of, never destroyed: the frame before may still be
++            // drawing from them, and wgpu frees them once it is done.
++            self.resources.invalidate_intermediate_textures();
++            return PathTextureRect::UNUSED;
++        };
++        let current = self
+             .resources
+             .path_intermediate_texture
+             .as_ref()
+-            .is_some_and(|texture| texture.width() == width && texture.height() == height)
+-        {
+-            return;
++            .map(|texture| (texture.width(), texture.height()));
++        if let Some((width, height)) = path_texture_size(needed, size, current) {
++            let format = self.target_format;
++            let path_sample_count = self.rendering_params.path_sample_count;
++            let resources = &mut self.resources;
++            resources.invalidate_intermediate_textures();
++            let (texture, view) =
++                Self::create_path_intermediate(&resources.device, format, width, height);
++            resources.path_intermediate_texture = Some(texture);
++            resources.path_intermediate_view = Some(view);
++            let (path_msaa_texture, path_msaa_view) = Self::create_msaa_if_needed(
++                &resources.device,
++                format,
++                width,
++                height,
++                path_sample_count,
++            )
++            .map(|(texture, view)| (Some(texture), Some(view)))
++            .unwrap_or((None, None));
++            resources.path_msaa_texture = path_msaa_texture;
++            resources.path_msaa_view = path_msaa_view;
++        }
++        let (width, height) = self
++            .resources
++            .path_intermediate_texture
++            .as_ref()
++            .map_or(needed, |texture| (texture.width(), texture.height()));
++        PathTextureRect {
++            origin: [origin.0 as f32, origin.1 as f32],
++            size: [width as f32, height as f32],
+         }
+-
+-        let format = self.target_format;
+-        let path_sample_count = self.rendering_params.path_sample_count;
+-        let resources = &mut self.resources;
+-
+-        let (texture, view) =
+-            Self::create_path_intermediate(&resources.device, format, width, height);
+-        resources.path_intermediate_texture = Some(texture);
+-        resources.path_intermediate_view = Some(view);
+-
+-        let (path_msaa_texture, path_msaa_view) = Self::create_msaa_if_needed(
+-            &resources.device,
+-            format,
+-            width,
+-            height,
+-            path_sample_count,
+-        )
+-        .map(|(texture, view)| (Some(texture), Some(view)))
+-        .unwrap_or((None, None));
+-        resources.path_msaa_texture = path_msaa_texture;
+-        resources.path_msaa_view = path_msaa_view;
+     }
+ 
+     fn render_frame(
+@@ -1442,7 +1548,7 @@ impl WgpuRendererCore {
+         );
+ 
+         self.atlas.before_frame();
+-        self.ensure_intermediate_textures(size);
++        let path_texture = self.prepare_path_textures(scene, size);
+ 
+         let gamma_params = GammaParams {
+             gamma_ratios: self.rendering_params.gamma_ratios,
+@@ -1455,8 +1561,12 @@ impl WgpuRendererCore {
+             viewport_size: [size.width.0 as f32, size.height.0 as f32],
+             premultiplied_alpha: premultiplied_alpha as u32,
+             pad: 0,
++            path_texture_origin: path_texture.origin,
++            path_texture_size: path_texture.size,
+         };
++        // SKWIR: paths are drawn into their texture, their viewport.
+         let path_globals = GlobalParams {
++            viewport_size: path_texture.size,
+             premultiplied_alpha: 0,
+             ..globals
+         };
+@@ -2861,6 +2971,184 @@ mod tests {
+         Ok(())
+     }
+ 
++    /// SKWIR: a filled rectangle as a path, masked by the whole frame.
++    #[cfg(target_os = "linux")]
++    fn rectangle_path(
++        x: f32,
++        y: f32,
++        width: f32,
++        height: f32,
++        color: Background,
++        frame: Size<DevicePixels>,
++    ) -> Path<ScaledPixels> {
++        let corner = |x: f32, y: f32| gpui::point(gpui::px(x), gpui::px(y));
++        let mut path = Path::new(corner(x, y));
++        path.line_to(corner(x + width, y));
++        path.line_to(corner(x + width, y + height));
++        path.line_to(corner(x, y + height));
++        path.color = color;
++        path.content_mask.bounds = Bounds {
++            origin: corner(0.0, 0.0),
++            size: Size {
++                width: gpui::px(frame.width.0 as f32),
++                height: gpui::px(frame.height.0 as f32),
++            },
++        };
++        path.scale(1.0)
++    }
++
++    /// SKWIR: the path textures cover the box the frame's paths draw in, away
++    /// from the frame's origin, where they are drawn, their gradients laid
++    /// out and their masks rounded as in the frame; a frame without paths
++    /// lets go of them.
++    #[cfg(target_os = "linux")]
++    #[test]
++    fn headless_renderer_draws_paths_in_their_box_alone() -> anyhow::Result<()> {
++        let size = device_size(400, 300);
++        let texture_size = |renderer: &WgpuHeadlessRenderer| {
++            renderer
++                .core
++                .resources
++                .path_intermediate_texture
++                .as_ref()
++                .map(|texture| (texture.width(), texture.height()))
++        };
++        let mut renderer = WgpuHeadlessRenderer::new()?;
++
++        let mut scene = Scene::default();
++        let mut square = rectangle_path(200.0, 150.0, 40.0, 40.0, gpui::red().into(), size);
++        square.content_mask.rounded_bounds = square.bounds;
++        square.content_mask.corner_radii = Corners::all(ScaledPixels(12.0));
++        scene.insert_primitive(square);
++        let gradient = linear_gradient(
++            90.,
++            linear_color_stop(gpui::red(), 0.),
++            linear_color_stop(gpui::blue(), 1.),
++        );
++        scene.insert_primitive(rectangle_path(260.0, 20.0, 100.0, 40.0, gradient, size));
++        scene.finish();
++        let image = renderer.render_scene_to_image(&scene, size)?;
++        // The box from (200, 20) to (360, 190), its sides rounded up.
++        assert_eq!(texture_size(&renderer), Some((256, 256)));
++        assert_pixel(&image, 220, 170, RED);
++        for (x, y) in [(198, 170), (242, 170), (220, 148), (220, 192)] {
++            assert_pixel(&image, x, y, BLACK);
++        }
++        // Outside the mask's arc, at a corner; inside it along an edge.
++        assert_pixel(&image, 201, 151, BLACK);
++        assert_pixel(&image, 201, 170, RED);
++        // The gradient runs across the path's own bounds in the frame.
++        let [left_red, _, left_blue, _] = image.get_pixel(262, 40).0;
++        let [right_red, _, right_blue, _] = image.get_pixel(357, 40).0;
++        assert!(
++            left_red > 200 && left_blue < 50,
++            "left {left_red} {left_blue}"
++        );
++        assert!(
++            right_blue > 200 && right_red < 50,
++            "right {right_red} {right_blue}"
++        );
++
++        // A smaller box keeps them; a wider one widens them; one under a
++        // quarter of their size makes them again at its size.
++        let mut scene = Scene::default();
++        scene.insert_primitive(rectangle_path(
++            10.0,
++            10.0,
++            200.0,
++            100.0,
++            gpui::red().into(),
++            size,
++        ));
++        scene.finish();
++        renderer.render_scene(&scene, size)?;
++        assert_eq!(texture_size(&renderer), Some((256, 256)));
++        let mut scene = Scene::default();
++        scene.insert_primitive(rectangle_path(
++            10.0,
++            10.0,
++            300.0,
++            40.0,
++            gpui::red().into(),
++            size,
++        ));
++        scene.finish();
++        renderer.render_scene(&scene, size)?;
++        assert_eq!(texture_size(&renderer), Some((384, 256)));
++        let mut scene = Scene::default();
++        scene.insert_primitive(rectangle_path(
++            10.0,
++            10.0,
++            20.0,
++            20.0,
++            gpui::red().into(),
++            size,
++        ));
++        scene.finish();
++        let image = renderer.render_scene_to_image(&scene, size)?;
++        assert_eq!(texture_size(&renderer), Some((128, 128)));
++        assert_pixel(&image, 20, 20, RED);
++
++        let mut scene = Scene::default();
++        scene.insert_primitive(solid_quad(2.0, 2.0, 4.0, 3.0, gpui::red()));
++        scene.finish();
++        renderer.render_scene(&scene, size)?;
++        assert_eq!(texture_size(&renderer), None);
++        Ok(())
++    }
++
++    /// SKWIR: the size path textures are made at for a box.
++    #[test]
++    fn path_textures_fit_the_paths_box() {
++        let frame = Size {
++            width: DevicePixels(1000),
++            height: DevicePixels(700),
++        };
++        let bounds = |x: f32, y: f32, width: f32, height: f32| Bounds {
++            origin: gpui::point(ScaledPixels(x), ScaledPixels(y)),
++            size: Size {
++                width: ScaledPixels(width),
++                height: ScaledPixels(height),
++            },
++        };
++        assert_eq!(paths_box([], frame), None);
++        assert_eq!(
++            paths_box(
++                [
++                    bounds(10.5, 20.2, 30.0, 40.0),
++                    bounds(100.0, 5.0, 10.0, 10.0)
++                ],
++                frame
++            ),
++            Some(((10, 5), (100, 56)))
++        );
++        // Within the frame, and nothing where they draw outside it.
++        assert_eq!(
++            paths_box([bounds(-50.0, 650.0, 100.0, 100.0)], frame),
++            Some(((0, 650), (50, 50)))
++        );
++        assert_eq!(paths_box([bounds(1200.0, 10.0, 50.0, 50.0)], frame), None);
++
++        assert_eq!(path_texture_size((100, 56), frame, None), Some((128, 128)));
++        // The frame is all they ever cover.
++        assert_eq!(
++            path_texture_size((990, 690), frame, None),
++            Some((1000, 700))
++        );
++        // Held: kept.
++        assert_eq!(path_texture_size((100, 56), frame, Some((256, 128))), None);
++        // A side too short grows; the other stays as large as it was.
++        assert_eq!(
++            path_texture_size((300, 56), frame, Some((256, 512))),
++            Some((384, 512))
++        );
++        // Over four times the box: made again at its size.
++        assert_eq!(
++            path_texture_size((100, 56), frame, Some((512, 256))),
++            Some((128, 128))
++        );
++    }
++
+     #[cfg(target_os = "linux")]
+     #[test]
+     fn headless_renderer_captures_each_requested_size() -> anyhow::Result<()> {
