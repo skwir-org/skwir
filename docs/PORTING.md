@@ -301,7 +301,7 @@ How the cells were read:
 | Feature | Linux | macOS | Windows | Where | Note |
 | --- | --- | --- | --- | --- | --- |
 | Daily check for a new version, What's new | built | built | built | `plugins/updates`, `platform/channel.rs`; ADR-142 | none for a copy Homebrew or a Linux package manager updates |
-| Updated while it ran: a restart finishes it | built | compiled only | compiled only | `platform/process.rs` `updated_to`, `plugins/updates`; ADR-142 | the program's place taken by another build (a package manager, an installer, Homebrew replacing the app); tried on Xvfb. Windows' installer closes Skwir before it replaces it; a Nix profile's program never changes place, so its update is not seen |
+| Updated while it ran: a restart finishes it | built | compiled only | compiled only | `platform/process.rs` `updated_to`, `plugins/updates`; ADR-142 | the program's place taken by another build (a package manager, an installer, an `AppImage`'s image replaced, Homebrew replacing the app, its link followed); its version asked `--version`, a Mac's app's read from its `Info.plist` (a program just downloaded is not run unasked); tried on Xvfb. Windows' installer closes Skwir before it replaces it; a Nix profile's program never changes place, so its update is not seen |
 | Patches for copies others update | built | n/a | n/a | `crates/delta`, `tools/release/patches.py`; ADR-169 | Linux's tarball alone: the Mac app and Windows' installer are updated by their own means |
 | Linux packages (deb, rpm, AUR, AppImage, Nix) | built | n/a | n/a | `packages.yml`, `tools/package` | N16 |
 | Windows zip and installer | n/a | n/a | built | `tools/package/windows.sh`, `windows-check.sh`; ADR-074 | Wine: installs, answers, removes; never on Windows |

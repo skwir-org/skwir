@@ -754,7 +754,9 @@ portal's list taken badly:
   program goes on as it was, while what it starts from then on (its
   helpers) is the new version's. The program's file is noted as it starts;
   another file of another build in its place (`--version` asked of it,
-  once) is the update (`process::updated_to`). A helper that fails then
+  once; a Mac's app's `Info.plist` read, as a program just downloaded is
+  not run unasked) is the update (`process::updated_to`). The file is the
+  one an update replaces: links followed, an `AppImage`'s image. A helper that fails then
   says the same, rather than to rebuild or reinstall it. Asked for
   copies a desktop's installer updates (Mandara's, issue #47), which
   should not stop Skwir itself: `SIGTERM` stops a copy under way.

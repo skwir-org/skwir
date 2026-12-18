@@ -32748,3 +32748,35 @@ new version's, and one that failed said to "rebuild or reinstall it".
   On Xvfb :93, a debug build started from a copy, its program replaced by
   rename with a stand-in saying 0.9.5: no notice before, the notice at
   the next window brought to the front, none at the following looks.
+
+## 2026-12-18: the review of ADR-169 and the restart notice, fixed
+
+skwir-a1 reviewed 40cc6414..118f2abf. Fixed:
+
+- **gpui 0116:** a window not drawn since another recovered from a lost
+  device could, switching its transparency, put pipelines of the old
+  device in the new context's list for every later renderer. Only a
+  renderer on the context's device takes or adds a set there
+  (`WgpuRendererCore::take_pipelines`), built against the layouts the
+  context's sets share; tested with two devices of the test's own.
+- **skwir-delta:** applying a set refuses a path that is not plain names
+  (an entry's or an old file's), an entry not directly below a folder the
+  set made (so none below a link), a link absolute, climbing above the
+  top or with a `..` after a name, and a member twice; an old file is read
+  through no link. A folder's mode is given once what it holds is
+  written, files and folders synced, a folder partly written removed.
+  The format states these as rules an applier keeps. flate2 on zlib-rs
+  like the rest; a header's size no longer sizes a buffer unbounded.
+  The real 0.9.2 set still makes 0.9.3 exactly (2,010 entries, modes,
+  kinds and links), in 5.4 s with syncing.
+- **release.py:** `update.json`'s program is checked against the
+  tarball's, each set's entry against its name and its own `set.json`,
+  `kind` too; a missing key is said, not a traceback.
+- **The restart notice:** a Mac's app's version is read from its
+  `Info.plist`, never by running a program just downloaded (Gatekeeper);
+  the file noted is the one an update replaces (links followed, an
+  `AppImage`'s image); a program that could not answer is asked again.
+
+Checked: gpui-check gpui_wgpu (70), skwir-delta's tests (8) and clippy,
+the release tools' tests (86), the platform's process tests, clippy on
+Linux, Windows and macOS.

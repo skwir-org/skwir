@@ -266,14 +266,26 @@ pub fn set_build(build: &'static str) {
     STARTED.get_or_init(program_file);
 }
 
-/// The program as it started: the path it was started from (its links
-/// followed, as the system says it, `/proc/self/exe` on Linux) and its file
-/// there. `None` where the system did not say.
+/// The program as it started: the file an update replaces, its links
+/// followed (Homebrew's `bin/skwir` leads into the Mac's app), and its
+/// file there. An `AppImage`'s is the image, not the program in the folder
+/// it is mounted on, which an update of the image leaves as it was. `None`
+/// where the system did not say.
 static STARTED: std::sync::OnceLock<Option<(PathBuf, skwir_core::entry::FileId)>> =
     std::sync::OnceLock::new();
 
 fn program_file() -> Option<(PathBuf, skwir_core::entry::FileId)> {
-    let path = std::env::current_exe().ok()?;
+    #[cfg(target_os = "linux")]
+    let image = std::env::var_os("APPIMAGE")
+        .map(PathBuf::from)
+        .filter(|image| image.is_absolute());
+    #[cfg(not(target_os = "linux"))]
+    let image: Option<PathBuf> = None;
+    let started = match image {
+        Some(image) => image,
+        None => std::env::current_exe().ok()?,
+    };
+    let path = std::fs::canonicalize(&started).unwrap_or(started);
     let file = skwir_core::fs::stat::id_of(&path)?;
     Some((path, file))
 }
@@ -284,9 +296,11 @@ fn program_file() -> Option<(PathBuf, skwir_core::entry::FileId)> {
 /// replaced): the running program goes on as it was, while what it starts
 /// from now on is the new build's, so a restart finishes the update.
 /// `None` while its file is still there, where none is now, where the new
-/// one is of this build (reinstalled) or does not say (`--version`), and
-/// in a program that did not say its build (`set_build`). Stats, and asks
-/// a new file once: call from a worker.
+/// one is of this build (reinstalled, or of this version where it says no
+/// more, a Mac's app) or does not say, and in a program that did not say
+/// its build (`set_build`). Stats, and asks a new file once (`--version`;
+/// on a Mac its app's `Info.plist`, as a program just downloaded is not
+/// run unasked: Gatekeeper may stop it, and say so): call from a worker.
 pub fn updated_to() -> Option<String> {
     updated_from(build()?, STARTED.get()?.as_ref()?)
 }
@@ -298,10 +312,46 @@ fn updated_from(ours: &str, (path, file): &(PathBuf, skwir_core::entry::FileId))
     if now == *file {
         return None;
     }
+    let theirs = version_now(path)?;
+    let same_version = ours
+        .split_once('+')
+        .is_some_and(|(version, _)| version == theirs);
+    (theirs != ours && !same_version).then_some(theirs)
+}
+
+/// The version of the program now at `path`: what it says to
+/// `--version`, or on a Mac, inside an app, what the app's `Info.plist`
+/// says.
+fn version_now(path: &Path) -> Option<String> {
+    #[cfg(target_os = "macos")]
+    if path
+        .parent()
+        .is_some_and(|folder| folder.ends_with("Contents/MacOS"))
+    {
+        return app_version(path);
+    }
     match said_of(path, Question::Version) {
-        Said::Build(theirs) if theirs != ours => Some(theirs),
+        Said::Build(theirs) => Some(theirs),
         _ => None,
     }
+}
+
+/// The version a Mac's app says in its `Info.plist`
+/// (`CFBundleShortVersionString`), for its program at `program`
+/// (`<app>/Contents/MacOS/skwir`).
+#[cfg(any(target_os = "macos", test))]
+fn app_version(program: &Path) -> Option<String> {
+    let contents = program.parent()?.parent()?;
+    let info = plist::Value::from_file(contents.join("Info.plist")).ok()?;
+    let version = info
+        .as_dictionary()?
+        .get("CFBundleShortVersionString")?
+        .as_string()?;
+    let plain = (1..=64).contains(&version.len())
+        && version
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"+.-".contains(&byte));
+    plain.then(|| version.to_owned())
 }
 
 /// Which build of skwir this program is, as it said (`set_build`): its
@@ -430,6 +480,11 @@ fn said_of(path: &Path, question: Question) -> Said {
         return said.clone();
     }
     let said = ask_build(path, question);
+    // A program that could not answer may be one being put in place (a
+    // package manager midway): asked again at the next look.
+    if question == Question::Version && said == Said::Unknown {
+        return said;
+    }
     let mut asked = ASKED.lock();
     asked.retain(|(asked, ..)| asked != path);
     asked.push((path.to_owned(), modified, said.clone()));
@@ -3682,6 +3737,26 @@ mod tests {
         );
         assert!(explained(Some("0.9.5")).ends_with("rebuild or reinstall it"));
         assert!(explained(None).ends_with("rebuild or reinstall it"));
+    }
+
+    /// A Mac's app says its version in its `Info.plist`, read rather than
+    /// the new program run.
+    #[test]
+    fn a_macs_app_says_its_version_in_its_info_plist() {
+        let dir = tempfile::tempdir().unwrap();
+        let contents = dir.path().join("Skwir.app/Contents");
+        std::fs::create_dir_all(contents.join("MacOS")).unwrap();
+        let program = contents.join("MacOS/skwir");
+        assert_eq!(app_version(&program), None);
+        std::fs::write(
+            contents.join("Info.plist"),
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>\
+             <key>CFBundleExecutable</key><string>skwir</string>\
+             <key>CFBundleShortVersionString</key><string>0.9.5</string>\
+             </dict></plist>\n",
+        )
+        .unwrap();
+        assert_eq!(app_version(&program).as_deref(), Some("0.9.5"));
     }
 
     /// The program's place taken by a file of another build is told, with
