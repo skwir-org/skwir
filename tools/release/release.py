@@ -535,12 +535,28 @@ def private_keys():
     return Path(asked) if asked else macos_sdk().parent / "release-keys"
 
 
+# The release keys' passphrase where the tests give it, taken out of the
+# environment as this starts, so that nothing it starts inherits it.
+GIVEN_PASSPHRASE = os.environ.pop("SKWIR_RELEASE_KEYS_PASSPHRASE", None)
+
+
 def passphrase(again=False):
-    """The release keys' passphrase: `SKWIR_RELEASE_KEYS_PASSPHRASE` where
-    set (the tests), else asked."""
-    given = os.environ.get("SKWIR_RELEASE_KEYS_PASSPHRASE")
-    if given is not None:
-        return given
+    """The release keys' passphrase, never left in the environment where
+    the builds started after would inherit it:
+    `SKWIR_RELEASE_KEYS_PASSPHRASE` where set (the tests, taken out of
+    it as this starts); else what the command `SKWIR_RELEASE_KEYS_ASK`
+    prints (a password manager's, through the desktop's Secret Service:
+    `secret-tool lookup <attribute> <value>`); else asked here."""
+    if GIVEN_PASSPHRASE is not None:
+        return GIVEN_PASSPHRASE
+    command = os.environ.get("SKWIR_RELEASE_KEYS_ASK", "").strip()
+    if command:
+        # Its input and its errors the terminal's, for it to ask there.
+        result = subprocess.run(shlex.split(command), stdout=subprocess.PIPE, text=True)
+        said = result.stdout.removesuffix("\n")
+        require(result.returncode == 0 and said,
+                f"SKWIR_RELEASE_KEYS_ASK gave no passphrase (`{command}`: a database locked, an entry not found?)")
+        return said
     said = getpass.getpass("Passphrase of the release keys: ")
     if again:
         require(getpass.getpass("The same passphrase again: ") == said, "The two passphrases differ")

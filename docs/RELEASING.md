@@ -211,6 +211,13 @@ or later signs (the dev shell's).
   password manager, a backup offline): a key lost cannot sign again, and
   whoever verifies skwir (Mandara compiles the keys in) would have to be
   told of another.
+- **From a password manager:** `SKWIR_RELEASE_KEYS_ASK` names a command
+  that prints the passphrase, which `release-build` runs instead of
+  asking (its input and errors the terminal's, so it may ask there). The
+  passphrase is never put in the environment, where every build the
+  release starts would inherit it. A password manager that serves the
+  desktop's Secret Service answers `secret-tool lookup <attribute>
+  <value>` (libsecret) for an entry it exposes with that attribute.
 - **A new release key** (a key lost or exposed): move the old folder
   aside, `just release-keys` adds the new keys after the old ones, and
   the next releases are signed by them. Tell those who verify, then,

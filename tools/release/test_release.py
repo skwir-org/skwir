@@ -55,6 +55,9 @@ def tar_of(files):
     return data.getvalue()
 # The tarball, the same bytes as the fake curl serves for it.
 TARBALL = gzip.compress(tar_of([('skwir-1.2.3-linux-x86_64/usr/bin/skwir', PROGRAM)]), mtime=0)
+# The release keys' passphrase never reaches what a release starts.
+if 'SKWIR_RELEASE_KEYS_PASSPHRASE' in os.environ:
+    sys.exit('the release keys\' passphrase reached a build')
 with open('target/just-calls', 'a') as stream:
     stream.write(json.dumps(args[:1] if args[:1] == ['update-patches'] else args) + '\n')
 # The patches from 1.2.2 and update.json, of the tarballs given, as
@@ -823,6 +826,24 @@ sys.exit(subprocess.call([service, os.path.join(os.environ['AUR_TEST_REMOTES'], 
         self.assertIn("names no ed25519 key", self.cli("build", ok=False))
         self.assertEqual(self.calls("just"), [])
 
+    def test_a_password_manager_gives_the_passphrase(self):
+        ask = self.bin / "ask-passphrase"
+        ask.write_text("#!/bin/sh\n[ \"$1 $2\" = 'entry test' ] && printf '%s\\n' \"$PASS\"\n")
+        ask.chmod(0o755)
+        env = {k: v for k, v in self.env.items() if k != "SKWIR_RELEASE_KEYS_PASSPHRASE"}
+        env["SKWIR_RELEASE_KEYS_ASK"] = f"{ask} entry test"
+        def build(**more):
+            return subprocess.run([sys.executable, str(self.script), "build", "v1.2.3"], cwd=self.root,
+                                  env={**env, **more}, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        # A database locked or no entry: stopped before the checks.
+        refused = build(PASS="")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("gave no passphrase", refused.stdout + refused.stderr)
+        self.assertEqual(self.calls("just"), [])
+        made = build(PASS=PASSPHRASE)
+        self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
+        self.cli("verify")
+
     def test_release_keys_are_made_once_theirs_alone_and_listed(self):
         folder = Path(self.temp.name) / "made"
         listed = self.root / "tools/release/release-keys.txt"
@@ -996,7 +1017,10 @@ sys.exit(subprocess.call([service, os.path.join(os.environ['AUR_TEST_REMOTES'], 
 
     def test_the_gate_runs_every_crate_under_wine_whatever_the_shell_narrowed(self):
         (self.root / "target").mkdir()
-        narrowed = {**self.env, "SKWIR_WINE_CRATES": "skwir-plugin-remote"}
+        # (Run directly, not by release.py, which would take the release
+        # keys' passphrase out of what it starts.)
+        narrowed = {**{k: v for k, v in self.env.items() if k != "SKWIR_RELEASE_KEYS_PASSPHRASE"},
+                    "SKWIR_WINE_CRATES": "skwir-plugin-remote"}
         # The fake refuses a narrowed Wine gate...
         refused = subprocess.run([str(self.bin / "just"), "test-windows"], cwd=self.root, env=narrowed,
                                  capture_output=True, text=True)
