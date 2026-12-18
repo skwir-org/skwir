@@ -32844,6 +32844,13 @@ its color brought towards the ground to Skwir's own step
 (`theme::lines_from`). `docs/desktop-colors.md` says what `border` is
 for, its meaning unchanged.
 
+Omarchy's `muted`, worn as the lines too, is the same kind of color (its
+terminals' bright black, comments, btop's dividers, Obsidian's border):
+measured on its 24 own themes (`colors.toml` from its repository), it
+stands 1.48 to 5.22:1 on the ground, median near 2.3, where Skwir's own
+lines stand 1.24 to 1.52:1 (Starship 5.22, Vantablack 4.89, White 3.95).
+It is read as an outline as well.
+
 Checked: `a_line_drawn_to_be_seen_makes_lines_as_faint_as_skwir_s` and
 the desktop, theme and palette tests of `skwir-platform` and `skwir-ui`
 (152 passed). Not checked: the window under Mandara (the user's

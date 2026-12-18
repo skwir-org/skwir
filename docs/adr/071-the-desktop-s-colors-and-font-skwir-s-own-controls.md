@@ -608,7 +608,8 @@ Mandara, issue #47; built that night).
      terminal's `color0`… where the newer names are missing).
      `background` is `bg`, `dark_background` `surface` (else the
      ground, which the theme sets apart), `foreground` `text`,
-     `dark_foreground` `text_muted`, `muted` `border`, `accent`, `red`,
+     `dark_foreground` `text_muted`, `muted` the lines' color (made
+     faint, `Scheme::outline`, since 2026-12-18), `accent`, `red`,
      `yellow`, `green` the outcomes. Its `selection` is not read: it is
      what a terminal or an editor marks text with (Omarchy's own VS Code
      theme marks a list's chosen rows with the accent), so the selection
@@ -1051,3 +1052,8 @@ Mandara, issue #47; built that night).
     `a_line_drawn_to_be_seen_makes_lines_as_faint_as_skwir_s` (the
     lines and a card's edge on the frame under 1.6:1, at Skwir's own
     ratio; 3:1 at more contrast; a faint `border` kept as named).
+    Omarchy's `muted`, which Skwir wore as its lines, is the same kind
+    of color: its terminals' bright black, btop's dividers, comments,
+    and Obsidian's border, 1.48 to 5.22:1 on the ground in its 24 own
+    themes (median near 2.3) where Skwir's lines stand 1.24 to 1.52:1.
+    It is read as an outline too, and its lines made from it alike.

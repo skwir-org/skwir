@@ -712,6 +712,32 @@ mod tests {
         // More contrast asks for lines that are seen: 3:1.
         let more = Theme::derive(&base(&scheme), Contrast::More);
         assert!(ratio(more.border, more.bg) >= 3.);
+        // A dark look's alike: Omarchy's Tokyo Night, its `muted` 1.91:1.
+        let night = Scheme {
+            bg: channels(0x1a1b26),
+            surface: channels(0x13141c),
+            text: channels(0xa9b1d6),
+            sidebar: None,
+            border: None,
+            outline: Some(channels(0x414868)),
+            ..breeze()
+        };
+        let own_night = Theme::derive(
+            &base(&Scheme {
+                outline: None,
+                ..night.clone()
+            }),
+            Contrast::Normal,
+        );
+        let theme_night = Theme::derive(&base(&night), Contrast::Normal);
+        assert!(
+            (ratio(theme_night.border, theme_night.bg) - ratio(own_night.border, own_night.bg))
+                .abs()
+                < 0.01
+        );
+        assert!(
+            crate::color::luminance(theme_night.border) > crate::color::luminance(theme_night.bg)
+        );
         // A faint line a desktop names as such stays as it is.
         let faint = Scheme {
             border: Some(channels(0xe4eaea)),

@@ -72,8 +72,11 @@ pub(crate) fn scheme_of(text: &str) -> Option<Scheme> {
         text: color(&["foreground", "fg", "color7"])?,
         text_muted: color(&["dark_foreground", "dark_fg", "color8"]),
         zebra: None,
-        border: color(&["muted", "color8"]),
-        outline: None,
+        // Its `muted` is the terminal's bright black and comments' color,
+        // 1.5 to 5.2:1 on the ground in Omarchy's own themes: a line drawn
+        // to be seen, from which Skwir makes its faint lines.
+        border: None,
+        outline: color(&["muted", "color8"]),
         accent: color(&["accent", "blue", "color4"]),
         selection: None,
         error: color(&["red", "color1"]),
@@ -167,7 +170,7 @@ mod tests {
         assert_eq!(scheme.surface, rgb(0x14151d));
         assert_eq!(scheme.text, rgb(0xaab2d5));
         assert_eq!(scheme.text_muted, Some(rgb(0x575f88)));
-        assert_eq!(scheme.border, Some(rgb(0x43496a)));
+        assert_eq!((scheme.border, scheme.outline), (None, Some(rgb(0x43496a))));
         assert_eq!(scheme.accent, Some(rgb(0x7a9ef0)));
         assert_eq!(scheme.selection, None, "derived from the accent");
         assert_eq!(scheme.error, Some(rgb(0xf5778f)));

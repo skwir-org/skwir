@@ -281,10 +281,10 @@ pub struct Scheme {
     /// `borders`, a Mac's separator).
     #[serde(default)]
     pub border: Option<Rgb>,
-    /// A line drawn to be seen, 3:1 on the ground (a field's edge): a
-    /// desktop colors file's `border`. Where `border` is `None`, the
-    /// lines between areas are made from it, its hue kept, as faint as
-    /// the look's own.
+    /// A line drawn to be seen, near 3:1 on the ground (a field's edge, a
+    /// terminal's bright black): a desktop colors file's `border`,
+    /// Omarchy's `muted`. Where `border` is `None`, the lines between
+    /// areas are made from it, its hue kept, as faint as the look's own.
     #[serde(default)]
     pub outline: Option<Rgb>,
     #[serde(default)]
