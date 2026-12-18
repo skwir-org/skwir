@@ -891,7 +891,35 @@ sys.exit(subprocess.call([service, os.path.join(os.environ['AUR_TEST_REMOTES'], 
             self.assertEqual(scrypt_of(key), ["4000", "08", "10"])
             self.assertEqual(key.stat().st_mode & 0o777, 0o600)
         self.assertEqual(sorted(p.name for p in folder.iterdir()), ["ed25519.pem", "slh-dsa-sha2-128s.pem"])
-        self.assertIn("goes with keys", self.cli("verify", ok=False, args=("--encrypt-again",)))
+        self.assertIn("go with keys", self.cli("verify", ok=False, args=("--encrypt-again",)))
+
+    def test_a_new_passphrase_takes_the_old_one_s_place(self):
+        folder = Path(self.temp.name) / "changing"
+        shutil.copytree(self.keys, folder)
+        before = {name: (folder / f"{name}.pem").read_bytes() for name in ("ed25519", "slh-dsa-sha2-128s")}
+        env = {"SKWIR_RELEASE_KEYS": str(folder)}
+        new = "an entirely other passphrase"
+        # The old one wrong: nothing changes, and it says so.
+        self.assertIn("did not open", self.cli("keys", ok=False, tag=None, args=("--change-passphrase",),
+                                               SKWIR_RELEASE_KEYS_OLD_PASSPHRASE="not theirs at all",
+                                               SKWIR_RELEASE_KEYS_PASSPHRASE=new, **env))
+        self.assertEqual({name: (folder / f"{name}.pem").read_bytes() for name in before}, before)
+        # Opened by the old one, encrypted under scrypt by the new.
+        old = PASSPHRASE
+        self.assertIn("new passphrase", self.cli("keys", tag=None, args=("--change-passphrase",),
+                                                 SKWIR_RELEASE_KEYS_OLD_PASSPHRASE=old,
+                                                 SKWIR_RELEASE_KEYS_PASSPHRASE=new, **env))
+        for name in before:
+            self.assertEqual(scrypt_of(folder / f"{name}.pem"), ["4000", "08", "10"])
+        # The old one opens them no more; an encrypting again by the same
+        # passphrase says where to go when the one it is given is not theirs.
+        said = self.cli("keys", ok=False, tag=None, args=("--encrypt-again",),
+                        SKWIR_RELEASE_KEYS_PASSPHRASE=old, **env)
+        self.assertIn("--change-passphrase", said)
+        self.assertIn("proven", self.cli("keys", tag=None, args=("--encrypt-again",),
+                                         SKWIR_RELEASE_KEYS_PASSPHRASE=new, **env))
+        self.assertIn("one or the other", self.cli("keys", ok=False, tag=None,
+                                                   args=("--encrypt-again", "--change-passphrase")))
 
     def test_dirty_source_and_wrong_tag_stop_before_checks(self):
         (self.root / "untracked").write_text("synthetic")

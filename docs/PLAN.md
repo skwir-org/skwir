@@ -1817,8 +1817,10 @@ closes an item removes its line; work that leaves one adds it here.
 - **The release keys are made** (2026-12-18, committed in 4f7f815a's
   `tools/release/release-keys.txt`), their private halves kept apart
   with their passphrase. Made before the keys were encrypted by scrypt:
-  the publisher runs `just release-keys --encrypt-again` once before
-  0.10.0's build. Signing and checking were run with keys of the tests'
+  the publisher runs `just release-keys --change-passphrase` once before
+  0.10.0's build (`--encrypt-again` refused the password manager's
+  passphrase: what was typed when they were made differs from it), which
+  encrypts them by scrypt under the password manager's. Signing and checking were run with keys of the tests'
   own, and the hand check of `docs/RELEASING.md` on a sums file signed
   so.
 - **The earlier releases' signatures:** `update-patches` checks what it

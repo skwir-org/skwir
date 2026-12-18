@@ -538,6 +538,9 @@ def private_keys():
 # The release keys' passphrase where the tests give it, taken out of the
 # environment as this starts, so that nothing it starts inherits it.
 GIVEN_PASSPHRASE = os.environ.pop("SKWIR_RELEASE_KEYS_PASSPHRASE", None)
+# The passphrase the keys had, for `--change-passphrase`, where the tests
+# give it; else it is asked at the prompt.
+GIVEN_OLD_PASSPHRASE = os.environ.pop("SKWIR_RELEASE_KEYS_OLD_PASSPHRASE", None)
 
 
 def passphrase(again=False):
@@ -695,28 +698,39 @@ def make_keys():
     print(f"Their public halves are added to {path.relative_to(ROOT)}: commit it.")
 
 
-def encrypt_keys_again():
-    """The release keys there encrypted again under `SCRYPT`, by the same
-    passphrase (`just release-keys --encrypt-again`): keys made before
-    their encryption was. Each is written beside itself, then put in its
-    place; neither is changed unless both open."""
+def encrypt_keys_again(change=False):
+    """The release keys there encrypted again under `SCRYPT`: by the same
+    passphrase (`just release-keys --encrypt-again`: keys made before
+    their encryption was), or by another (`--change-passphrase`: the one
+    they had asked at the prompt, as it was typed when they were made; the
+    new one as a passphrase is taken, a password manager's where
+    `SKWIR_RELEASE_KEYS_ASK` names it). Each is written beside itself, then
+    put in its place; neither is changed unless both open."""
     check_openssl()
     folder = private_keys()
-    secret = passphrase()
+    if change:
+        old = GIVEN_OLD_PASSPHRASE if GIVEN_OLD_PASSPHRASE is not None else getpass.getpass(
+            "The release keys' passphrase until now, typed as when they were made: ")
+        secret = passphrase(again=True)
+        require(len(secret) >= 12, "A passphrase of 12 characters at least")
+    else:
+        old = secret = passphrase()
     with tempfile.TemporaryDirectory(prefix=".encrypting-", dir=folder) as work:
         work = Path(work)
         for name, *_ in SIGNATURES:
             key = folder / f"{name}.pem"
             require(key.is_file(), f"No {name} release key in {folder}")
             try:
-                pem = openssl("pkey", "-in", str(key), "-passin", "stdin", secret=secret)
+                pem = openssl("pkey", "-in", str(key), "-passin", "stdin", secret=old)
             except subprocess.CalledProcessError:
-                raise ValueError(f"The {name} release key did not open (a wrong passphrase?)") from None
+                hint = ("" if change else ": where it was typed when they were made and now comes "
+                        "from elsewhere, `just release-keys --change-passphrase` asks that one")
+                raise ValueError(f"The {name} release key did not open (a wrong passphrase?){hint}") from None
             encrypted(pem, secret, work / f"{name}.pem")
         for name, *_ in SIGNATURES:
             (work / f"{name}.pem").replace(folder / f"{name}.pem")
     signing(secret)
-    print(f"Release keys in {folder} encrypted again, and proven.")
+    print(f"Release keys in {folder} encrypted again{', by the new passphrase' if change else ''}, and proven.")
 
 
 def patterns(version):
@@ -1313,11 +1327,15 @@ def main():
     parser.add_argument("--local", action="store_true", help="rehearse: without GitHub's full checks")
     parser.add_argument("--encrypt-again", action="store_true",
                         help="keys: encrypt the keys there again, as keys are made now")
+    parser.add_argument("--change-passphrase", action="store_true",
+                        help="keys: encrypt the keys there again, as keys are made now, by a new passphrase")
     args = parser.parse_args()
     if (args.first or args.list) and args.command != "check" or args.local and args.command != "rehearse":
         parser.error("--first and --list go with check, --local with rehearse")
-    if args.encrypt_again and args.command != "keys":
-        parser.error("--encrypt-again goes with keys")
+    if (args.encrypt_again or args.change_passphrase) and args.command != "keys":
+        parser.error("--encrypt-again and --change-passphrase go with keys")
+    if args.encrypt_again and args.change_passphrase:
+        parser.error("--change-passphrase encrypts them again too: one or the other")
     if args.list and (args.first or args.tag):
         parser.error("--list takes nothing more")
     try:
@@ -1332,8 +1350,8 @@ def main():
             return
         if args.command == "keys":
             require(not args.tag, "keys takes nothing more")
-            if args.encrypt_again:
-                encrypt_keys_again()
+            if args.encrypt_again or args.change_passphrase:
+                encrypt_keys_again(change=args.change_passphrase)
             else:
                 make_keys()
             return

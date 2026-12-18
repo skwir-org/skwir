@@ -215,7 +215,11 @@ or later signs (the dev shell's).
   16 MiB and 0.4 s a guess (`SCRYPT` in `release.py`), where `openssl
   genpkey`'s own encryption costs 5 ms. Keys made before 2026-12-18's
   are encrypted again, same passphrase, by `just release-keys
-  --encrypt-again`, which proves them after. Both keys are made beside
+  --encrypt-again`, which proves them after. `--change-passphrase`
+  encrypts them so by another passphrase: it asks the one they had at
+  the prompt, as it was typed when they were made (a keyboard's layout
+  may have typed a character the password manager holds otherwise), and
+  takes the new one as a release does. Both keys are made beside
   the folder before either is put in it, so one that fails leaves none.
 - **From a password manager:** `SKWIR_RELEASE_KEYS_ASK` names a command
   that prints the passphrase, which `release-build` runs instead of

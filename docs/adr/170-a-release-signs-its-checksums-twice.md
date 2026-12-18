@@ -95,5 +95,7 @@ proves `update.json`).
   encrypted by scrypt (N 2^14, r 8, p 16: 16 MiB and 0.4 s a guess;
   OpenSSL refuses more than 32 MiB), no longer by `genpkey`'s PBKDF2 at
   2,048 iterations (5 ms a guess), should their folder leak. Keys made
-  before are encrypted again by `just release-keys --encrypt-again`.
+  before are encrypted again by `just release-keys --encrypt-again`, or
+  by another passphrase with `--change-passphrase`, which asks the old
+  one at the prompt.
   Both keys are made beside their folder before either is put in it.
