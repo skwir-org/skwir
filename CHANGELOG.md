@@ -1,13 +1,15 @@
 # Changes
 
-## 0.10.0 (2026-12-15)
+## 0.10.0 (2026-12-19)
 
 Skwir 0.10.0 opens sooner on Linux, follows a folder shown wherever it
-moves, and builds for macOS and Windows, each its own way, much of
-what Linux alone had: files on the system's clipboard, the Trash and
-Recent places, the system's bookmarks and a Mac's menu bar. It fixes
-the slow starts, the GTK accent and the .deb you reported, and on a Mac
-files have no Cut any more, as in Finder.
+moves, keeps a search left for Back, and builds for macOS and Windows,
+each its own way, much of what Linux alone had: files on the system's
+clipboard, the Trash and Recent places, the system's bookmarks and a
+Mac's menu bar. It draws Mermaid diagrams that read on their page,
+dims hidden files, works with Mandara's desktop and signs its
+releases. It fixes the slow starts, the GTK accent and the .deb you
+reported, and on a Mac files have no Cut any more, as in Finder.
 
 [Installation instructions](README.md#installing)
 
@@ -43,8 +45,28 @@ files have no Cut any more, as in Finder.
   Windows too.
 - **Skwir asks, the first time you quit with several tabs, whether to
   keep them for next time**: thanks to @Mak1319 for it (#48).
+- **Back to a search shows it at once**, as it stood, and searches
+  again in place; a search of many hits is quicker and lighter.
+- **Hidden files are dimmed, and go first or last if you like**:
+  thanks to @tstmax67 for it (#45, #46).
+- **Mermaid diagrams read on their page**, in Mermaid's colors or
+  Skwir's; one opens alone to zoom in, copies or saves as PNG or SVG,
+  and a .mmd file is previewed.
+- **An SFTP address with no folder opens where a login starts**, as
+  ssh and FileZilla do.
+- **Obsidian's embedded pictures show** wherever the vault keeps its
+  attachments.
+- **Keep Both says the name it gives**, and takes another you type.
+- **Skwir works with Mandara's desktop**: it wears the colors Mandara
+  writes and restarts to finish an update made while it ran, and each
+  release publishes patches for Mandara's updater and signs its
+  checksums: thanks to @theHamdiz for it (#47).
 
-**Changed from 0.9.3**: on a Mac, files have no Cut any more, as in
+**Changed from 0.9.3**: hidden files are dimmed when shown (Settings ›
+Folders and views › How hidden files look: Like other files draws them
+as before). An SFTP address with no folder (`sftp://me@host`) opens
+where a login starts, no longer at the server's top; a server kept at
+its top stays there. On a Mac, files have no Cut any more, as in
 Finder: Cmd+X and `clipboard_cut` are gone there; Cmd+C, then
 Option+Cmd+V (Move Item Here) moves what was copied, in Skwir and in
 Finder, and agents and scripts pass `move` to `clipboard_paste`. A
@@ -53,12 +75,12 @@ link. On a Mac and Windows, plugins from outside, model packs and the
 map's places are moved as Skwir starts from `~/.local/share/skwir` to
 the system's folder, as are Windows' bookmarks and built grammars;
 Skwir's bookmarks on Windows are Quick Access's pins; the folders
-Explorer or Finder names in your language are shown so; Share
-generated thumbnails and KDE's lists of servers are Linux's alone (add
-servers kept there to Skwir's list again). On Windows a USB hard disk
-is written through, as a USB stick was. A folder shown that is put in
-the trash says so, where it was shown inside the trash. The AppImage
-needs the system's fontconfig and FreeType.
+Explorer or Finder names in your language are shown so; Share generated
+thumbnails and KDE's lists of servers are Linux's alone (add servers
+kept there to Skwir's list again). On Windows a USB hard disk is
+written through, as a USB stick was. A folder shown that is put in the
+trash says so, where it was shown inside the trash. The AppImage needs
+the system's fontconfig and FreeType.
 
 **Windows and macOS builds to try** come with this release too, made on
 Linux and never run there: please [try them and tell us what
@@ -347,12 +369,103 @@ happens](docs/HELP-WANTED.md).
   Startup; Quit leaves as before; it is not asked again either way, nor
   where you chose what opens at startup yourself, nor for an agent's or
   a script's Quit.
-- **Restart** ([ADR-142](docs/adr/142-a-new-version-is-told-where-nothing-else-tells-it.md),
-  amended): what Skwir says when it was updated while open has a Restart
-  button, also in the command palette. Skwir quits and starts again, its
-  windows and tabs as they were, whatever opens at startup; it does not
-  while a copy, a move or a deletion runs, nor while a viewer's window
-  is open, and says so.
+- **Updated while open, and Restart**
+  ([ADR-142](docs/adr/142-a-new-version-is-told-where-nothing-else-tells-it.md),
+  amended; #47): a package manager or a desktop's installer may
+  replace Skwir while it runs. Skwir now says once, as you look at a
+  window, that a restart finishes the update, and a helper of the new
+  version that fails says the same rather than asking you to reinstall
+  it. What it says has a Restart button, also in the command palette.
+  Skwir quits and starts again, its windows and tabs as they were,
+  whatever opens at startup; it does not while a copy, a move or a
+  deletion runs, nor while a viewer's window is open, and says so.
+- **A search left, kept for Back**
+  ([ADR-166](docs/adr/166-a-search-left-is-kept-for-back.md)): Back
+  to a search ran it again from scratch. The nearest search each side
+  of a pane's history is now kept, its walk going on; shown again by
+  Back or Forward, or typed again, it is drawn as it stands at once and
+  searched again in place, what is no longer found taken out once the
+  new run is whole. It is let go of with its step, its pane or its tab
+  asleep, or after ten minutes unseen, and all panes keep 200,000 hits
+  at most. A search of 100,000 hits is about 40 % quicker, and each
+  hit a fifth lighter.
+- **Hidden files placed and dimmed**
+  ([ADR-132](docs/adr/132-a-folder-remembers-its-order.md), amended;
+  #45, #46): Where hidden files go lists them among the others, as
+  before, first or last, whatever the sort. How hidden files look draws
+  them dimmed by default, their picture paler and their name whole,
+  apart from a cut file, which fades whole; Marked puts a crossed eye
+  on each, and Like other files draws them as before. A folder that
+  remembers its order keeps where its hidden files go, and folders
+  first, too. Thanks to @tstmax67 for both.
+- **Diagrams**
+  ([ADR-167](docs/adr/167-a-documents-picture-is-looked-at-alone.md),
+  [ADR-168](docs/adr/168-a-diagram-is-drawn-on-its-page-and-made-to-read-there.md)):
+  a Mermaid diagram is drawn in the font its page shows, on the page's
+  ground and centred, each word and line made to read against what is
+  behind it, more so where the desktop asks for more contrast.
+  Settings › Reading › Diagram colors chooses Mermaid's themes, as
+  GitHub shows them, or Skwir's colors. A picture of a Markdown, HTML
+  or notebook page opens alone, to zoom and pan, by a click or its
+  label among the links (Ctrl+Shift+O), and Escape gives the page
+  back. A diagram's menu, by a right-click or the Menu key, opens it
+  alone, copies it as a picture or its source, saves it as PNG or SVG
+  beside the document, or shows its source in its place; a diagram
+  the helper refuses says why. A .mmd or .mermaid file is previewed as
+  its diagram, with a thumbnail, and a screen reader names a diagram
+  by its title.
+- **SFTP from where a login starts**: an address with no path
+  (`sftp://me@host`) opens the folder the server starts a login in,
+  your home, as ssh and FileZilla do, through sshfs, rclone and GVfs,
+  where it opened the server's top. A server kept at its top stays
+  there, and keeps its place in the sidebar.
+- **Obsidian's embeds** ([ADR-029](docs/adr/029-links-in-text.md)): a
+  file embedded in a note (`![[picture.png]]`) is looked for beside it,
+  in the folder the vault keeps attachments in, then from the vault's
+  top, never above it. A picture takes the size written after its name
+  (`|300`), and an embedded film, sound or note is a line leading to
+  it.
+- **Keep Both's names**
+  ([ADR-054](docs/adr/054-a-name-already-taken.md)): the dialog shows
+  on each row the name Keep Both gives, and F2 or a click types
+  another, refused at once where it is empty or taken.
+- **The colors a desktop writes**
+  ([ADR-071](docs/adr/071-the-desktop-s-colors-and-font-skwir-s-own-controls.md),
+  amended; #47): Automatic reads `desktop-colors.toml` in the
+  session's runtime folder first ([its format](docs/desktop-colors.md)),
+  which Mandara writes, and follows it as it changes; Colors from says
+  "Automatic (Mandara)". Its accent is kept, its outline drawn as faint
+  lines, and it may name the ink on its accent and the terminal's
+  sixteen colors.
+- **Updates others make**
+  ([ADR-169](docs/adr/169-a-release-publishes-patches-for-copies-others-update.md);
+  #47): each release publishes the Linux tarball as a `.tar.zst` too
+  and, from each of the five releases before it, patches of the files
+  that changed, which Mandara's updater applies to the installed folder.
+- **Signed checksums**
+  ([ADR-170](docs/adr/170-a-release-signs-its-checksums-twice.md);
+  #47): `SHA256SUMS`, which lists every other download, is signed
+  twice: by Ed25519 (`SHA256SUMS.sig`) and by SLH-DSA, which a quantum
+  computer cannot forge (`SHA256SUMS.slh-dsa-sha2-128s.sig`). The
+  public keys are in `tools/release/release-keys.txt`, and
+  [RELEASING.md](docs/RELEASING.md) says how to check them by hand.
+- **Pictures and views that stay put**: a file being written, a
+  download, keeps its picture, or its icon, until it is written no
+  more, rather than a placeholder each second, and a file changed in
+  place keeps its picture until the new one is made. A view at its very
+  top stays there as entries arrive above it, a Today group after
+  midnight.
+- **gpui, from Mandara's** (#47): a paste or a drag of much data no
+  longer freezes the window on Wayland, a protocol error no longer
+  spins the CPU with no window left, a lost GPU is waited for without
+  freezing the window, failed draws back off, render pipelines are
+  built once a device rather than once a window (a later window's first
+  frame about 16 ms sooner), and GPU memory is taken in smaller blocks
+  (about 10 MB less for a window). Thanks to @theHamdiz, whose gpui
+  patches these are.
+- **AppImages**: a Skwir installed otherwise, run from an AppImage's
+  terminal, no longer takes that AppImage for its own, its update
+  notice and the drive index's hourly timer included.
 - **Translations**: the release's new messages drafted in French,
   Italian, Simplified Chinese and Portuguese.
 
