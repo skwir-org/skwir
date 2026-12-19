@@ -3781,6 +3781,10 @@ mod tests {
         };
         install(&version("0.9.3"));
         let started = (path.clone(), skwir_core::fs::stat::id_of(&path).unwrap());
+        // Held open, as a running program holds its own file: a file let go
+        // of gives its number to the next one made (ext4 does at once), which
+        // would be taken for the program started.
+        let _running = std::fs::File::open(&path).unwrap();
         assert_eq!(updated_from("0.9.3", &started), None);
         install(&version("0.9.3"));
         assert_eq!(updated_from("0.9.3", &started), None, "reinstalled");
