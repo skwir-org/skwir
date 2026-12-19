@@ -32,8 +32,8 @@ pub fn own_appimage() -> Option<std::path::PathBuf> {
 }
 
 /// [`own_appimage`], of the image and mount the environment names, for the
-/// program at `program`.
-#[cfg(any(target_os = "linux", test))]
+/// program at `program`. Linux's alone: an image runs nowhere else.
+#[cfg(target_os = "linux")]
 fn own_appimage_of(
     image: Option<std::ffi::OsString>,
     mount: Option<std::ffi::OsString>,
@@ -188,6 +188,7 @@ mod tests {
     /// An image is this program's only where the program runs from the
     /// mount the runtime made of it: a skwir run from another image's
     /// terminal, which inherits both, takes none.
+    #[cfg(target_os = "linux")]
     #[test]
     fn an_appimage_is_its_own_only_where_it_runs_from_its_mount() {
         let root = tempfile::tempdir().unwrap();
