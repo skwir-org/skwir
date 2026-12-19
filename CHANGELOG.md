@@ -466,6 +466,10 @@ happens](docs/HELP-WANTED.md).
 - **AppImages**: a Skwir installed otherwise, run from an AppImage's
   terminal, no longer takes that AppImage for its own, its update
   notice and the drive index's hourly timer included.
+- **Wasmtime 48.0.12**, which runs plugins from outside built as
+  modules and grammars built as WebAssembly, fixes three advisories
+  (RUSTSEC-2026-0691 to RUSTSEC-2026-0693) where a module could
+  stop Skwir's helper or corrupt its memory.
 - **Translations**: the release's new messages drafted in French,
   Italian, Simplified Chinese and Portuguese.
 
