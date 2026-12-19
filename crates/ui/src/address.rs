@@ -269,7 +269,7 @@ fn view_control(
         .p(sized(2.))
         .rounded_lg()
         .border_1()
-        .border_color(theme.control_edge)
+        .border_color(theme.border)
         // A part of the row, as the field is.
         .bg(theme.bg.opacity(theme.opacity.interface))
         .capture_any_mouse_down(choose)

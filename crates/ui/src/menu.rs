@@ -2781,7 +2781,7 @@ fn choice_element(
             .p(sized(2.))
             .rounded_md()
             .border_1()
-            .border_color(theme.control_edge)
+            .border_color(theme.border)
             .bg(theme.bg)
             .children(values.iter().map(|&v| {
                 let on = menu.items[v].is_on();

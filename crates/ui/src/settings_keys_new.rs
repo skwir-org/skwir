@@ -1002,7 +1002,7 @@ impl SettingsView {
                             theme,
                         )
                         .border_1()
-                        .border_color(theme.control_edge)
+                        .border_color(theme.border)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if let Some(field) = field_at(this, i) {
                                 field.chosen = (field.chosen != Some(n)).then_some(n);

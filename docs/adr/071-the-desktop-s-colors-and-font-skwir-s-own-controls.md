@@ -1067,3 +1067,14 @@ Mandara, issue #47; built that night).
     Skwir's own look is unchanged. The lines are made from the outline
     in `Theme::derive`, and more contrast wears the outline itself,
     guarded to 3:1, for both.
+    Amended 2026-12-19: that took in too much. Under Mandara, the view
+    buttons and Settings' choices stood framed in 3:1 among the shell's
+    own, which are filled and have no such frame. `control_edge` is now
+    only the edge that alone shows where a control is: a field (a key
+    being recorded too), a switch's track when off, a slider's track. A
+    control known by its words, its icons or its fill (a button, a group
+    of segments, a dropdown, a chip, a form's cards) is framed in
+    `border`, as faint as the lines, for every desktop naming an outline;
+    WCAG 1.4.11 asks 3:1 of what is needed to tell a control, which such
+    a frame is not. More contrast still draws both at 3:1, and Skwir's
+    own look, whose two tokens are one color, is unchanged.

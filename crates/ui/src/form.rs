@@ -2722,8 +2722,7 @@ fn choice_row(
             .cursor_pointer()
             .when(selected, |d| d.border_color(theme.accent).chosen(theme))
             .when(!selected, |d| {
-                d.border_color(theme.control_edge)
-                    .hover(move |s| s.bg(hover))
+                d.border_color(theme.border).hover(move |s| s.bg(hover))
             })
             .children(
                 choice

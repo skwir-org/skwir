@@ -1,5 +1,14 @@
 # Changes
 
+## Unreleased
+
+### Fixed
+
+- **Under a desktop's colors** that name a strong outline (Mandara's,
+  Omarchy's), the view buttons, buttons, dropdowns, choices and filter
+  pills have a faint frame again; fields, switches that are off and
+  sliders keep the strong edge.
+
 ## 0.10.0 (2026-12-19)
 
 Skwir 0.10.0 is the first release made together with Mandara, the

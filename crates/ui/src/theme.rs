@@ -87,10 +87,11 @@
 //!   `terminal` is the sixteen ANSI colours a terminal's programs name; its
 //!   default text and background are `text` and `bg`.
 //!   `border` is the lines between areas and what is drawn over the
-//!   window's edge (a menu, a popup); `control_edge` the edge of what is
-//!   acted on (a field, a button's frame, segments, a chip, a switch's or
-//!   a slider's track): the desktop's outline where it names one, which
-//!   stands to be seen, else `border`.
+//!   window's edge (a menu, a popup), and the frame of a control its
+//!   words, icons or fill show already (a button, segments, a dropdown, a
+//!   chip); `control_edge` the edge that alone shows where a control is (a
+//!   field, a switch's track when off, a slider's track): the desktop's
+//!   outline where it names one, which stands to be seen, else `border`.
 //!   Do not derive a hover from `border` or `surface` locally.
 //! - radius: `rounded_sm` inside controls (segments, menu rows, key caps),
 //!   `rounded_md` for controls and rows, `rounded_lg` for panels (menus,
@@ -197,12 +198,15 @@ pub struct Theme {
     pub caption_close: Hsla,
     pub on_caption_close: Hsla,
     /// The lines between areas, a card's edge (`card_edge`), the edge of
-    /// what is drawn over the window (a menu, a popup, a dialog).
+    /// what is drawn over the window (a menu, a popup, a dialog), and the
+    /// frame of a control known by what it holds: a button, a group of
+    /// segments, a chip, a dropdown.
     pub border: Hsla,
-    /// The edge of a control, what is acted on: a field, a button's frame,
-    /// a group of segments, a chip, a dropdown, a switch's track when off,
-    /// a slider's track. The desktop's outline where it names one (3:1, as
-    /// a field's edge is), else `border`.
+    /// The edge that alone shows where a control is: a field, empty until
+    /// typed in, a switch's track when off, a slider's track. The
+    /// desktop's outline where it names one (3:1, as a field's edge is),
+    /// else `border`. Never a button's frame or a group of segments, which
+    /// would stand out of the desktop's own (Mandara's, ADR-071).
     pub control_edge: Hsla,
     pub text: Hsla,
     pub text_muted: Hsla,
@@ -1091,8 +1095,9 @@ impl Theme {
             Contrast::Normal => border,
             Contrast::More => guarded("border", base.outline.unwrap_or(border), &[bg, surface], 3.),
         };
-        // A control's edge: the outline as the desktop drew it, else the
-        // lines' color (Skwir's own look unchanged).
+        // The edge that alone shows a control (a field, an off switch):
+        // the outline as the desktop drew it, else the lines' color
+        // (Skwir's own look unchanged).
         let control_edge = match (base.outline, contrast) {
             (None, _) => border,
             (Some(outline), Contrast::Normal) => outline,

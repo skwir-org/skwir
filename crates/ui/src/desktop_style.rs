@@ -699,8 +699,8 @@ mod tests {
         theme.as_cards();
         let edge = theme.card_edge.expect("outlined as cards");
         assert!(ratio(edge, theme.frame) < 1.6, "a card's edge faint too");
-        // A control's edge is the outline as the desktop drew it, to be
-        // seen; Skwir's own look draws its controls' edges in its lines.
+        // A field's edge is the outline as the desktop drew it, to be
+        // seen; Skwir's own look draws its fields' edges in its lines.
         assert_eq!(theme.control_edge, outline);
         assert_eq!(own.control_edge, own.border);
         // More contrast asks for lines that are seen: the outline, guarded.

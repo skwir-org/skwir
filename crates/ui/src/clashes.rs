@@ -886,7 +886,7 @@ fn choices(
             .rounded_md()
             .bg(theme.bg)
             .border_1()
-            .border_color(theme.control_edge),
+            .border_color(theme.border),
         |frame, (n, &choice)| {
             frame.child(
                 controls::segment(

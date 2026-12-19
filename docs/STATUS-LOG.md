@@ -32934,3 +32934,22 @@ both, the second shown, `core.restart_windows` gone from the state.
 Not checked: the refusals in the window (the plan check is Quit's own,
 `finishing::under_way`), the button pressed on the notice (no update
 made on Xvfb), macOS and Windows (compiled only).
+
+## 2026-12-19: a control's frame faint again under a desktop's outline (ADR-071)
+
+`control_edge`, the desktop's outline at 3:1, had been given to every
+control the day before; under Mandara the view buttons and Settings'
+choices stood framed among the shell's own, which have no such frame.
+It is now drawn only where the edge alone shows a control: fields
+(Rename's and the key recorder's too), a switch's track when off, a
+slider's track. Buttons, segments, dropdowns, chips, the omnibox's
+pieces, the menu's icon choices, the clashes' choices and a form's cards
+are framed in `border`. More contrast still draws both at 3:1.
+
+Checked: lint-changed and test-changed (1317 passed); a debug build on
+Xvfb with the light colors Mandara writes: the view buttons' and a
+dropdown's frame at 1.37:1 on the ground, a field's edge at 4.25:1. The
+chosen segment's fill stands at 1.23:1 from the others, as the selection
+does everywhere, its words in the selection's ink: not changed here.
+Not checked: a switch off and a slider in the window (their code is as
+it was), a dark look, the window under Mandara itself.

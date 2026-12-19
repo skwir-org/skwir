@@ -3884,7 +3884,7 @@ fn draw_piece(shell: &Shell, ix: usize, text: &str, cx: &mut Context<Shell>) -> 
             .gap(sized(6.))
             .rounded_full()
             .border_1()
-            .border_color(theme.control_edge)
+            .border_color(theme.border)
             .cursor_pointer()
             .text_body()
             .when(highlighted, |b| {

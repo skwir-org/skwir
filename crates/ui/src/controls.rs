@@ -208,7 +208,7 @@ pub fn segmented(id: impl Into<SharedString>, focus: &FocusHandle, theme: &Theme
         .rounded_md()
         .bg(theme.bg)
         .border_1()
-        .border_color(theme.control_edge)
+        .border_color(theme.border)
         .focus(move |s| s.border_color(accent))
 }
 
@@ -341,7 +341,7 @@ fn button_frame(
         .gap(sized(6.))
         .rounded_md()
         .border_1()
-        .border_color(theme.control_edge)
+        .border_color(theme.border)
         .bg(theme.bg)
         .text_body()
         .whitespace_nowrap()
@@ -509,7 +509,7 @@ pub fn dropdown_aside(
         .gap_2()
         .rounded_md()
         .border_1()
-        .border_color(theme.control_edge)
+        .border_color(theme.border)
         .bg(theme.bg)
         .text_body()
         // One line, as a button's and a segment's label: a text narrows to
