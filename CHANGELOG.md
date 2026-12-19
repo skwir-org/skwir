@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### New
+
+- **Russian.** The window, plugins, desktop entry and AppStream metadata are translated and reviewed.
+
 ### Fixed
 
 - **Under a desktop's colors** that name a strong outline (Mandara's,
