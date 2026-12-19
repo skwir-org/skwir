@@ -456,8 +456,10 @@ updates its copy from Studio → About.
   notice and the drive index's hourly timer included.
 - **Wasmtime 48.0.12**, which runs plugins from outside built as
   modules and grammars built as WebAssembly, fixes three advisories
-  (RUSTSEC-2026-0691 to RUSTSEC-2026-0693) where a module could
-  stop Skwir's helper or corrupt its memory.
+  (RUSTSEC-2026-0691 to RUSTSEC-2026-0693). Skwir was open to one at
+  most, where a module could stop its own helper: the one that could
+  corrupt memory needs Wasmtime's Winch compiler, which Skwir does not
+  use, and another needs its async support, which Skwir leaves off.
 - **Translations**: the release's new messages drafted in French,
   Italian, Simplified Chinese and Portuguese.
 
