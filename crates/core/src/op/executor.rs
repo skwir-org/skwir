@@ -6831,8 +6831,10 @@ mod tests {
             *gate.0.lock() = true;
             gate.1.notify_all();
         };
-        // The server's lane held, as by a read it waits on.
+        // The server's lane held, as by a read it waits on: begun before
+        // the plan is asked, as of two jobs waiting the newest runs first.
         let held = gate();
+        let (began, has_begun) = crossbeam_channel::bounded(1);
         scheduler.spawn_in(
             crate::fs::reach::of(&served).unwrap().lane(),
             Priority::Visible,
@@ -6841,6 +6843,7 @@ mod tests {
             {
                 let held = Arc::clone(&held);
                 move || {
+                    began.send(()).ok();
                     let mut open = held.0.lock();
                     while !*open {
                         held.1.wait(&mut open);
@@ -6848,6 +6851,7 @@ mod tests {
                 }
             },
         );
+        has_begun.recv_timeout(Duration::from_secs(5)).unwrap();
         let reads = Arc::new(AtomicUsize::new(0));
         let reader: Reader = {
             let reads = Arc::clone(&reads);
