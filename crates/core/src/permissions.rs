@@ -924,7 +924,7 @@ fn bytes_path(object: &serde_json::Map<String, Value>) -> Option<PathBuf> {
 
 /// Whether `text` names `folder` or something under it: its path, where
 /// it ends or a separator follows.
-fn holds_folder(text: &str, folder: &Path) -> bool {
+pub(crate) fn holds_folder(text: &str, folder: &Path) -> bool {
     let Some(folder) = folder.to_str() else {
         return false;
     };

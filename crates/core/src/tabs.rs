@@ -1224,10 +1224,18 @@ impl App {
                 }
                 // A remote folder is kept as its address: a later start
                 // connects again (ADR-077).
-                panes.push(
-                    self.address_of(location)
-                        .unwrap_or_else(|| location.clone()),
-                );
+                let kept = self
+                    .address_of(location)
+                    .unwrap_or_else(|| location.clone());
+                // One on an encrypted volume is sealed, and what filtered it
+                // left out (ADR-172, 4).
+                let sealed = self.kept_as(&kept);
+                if sealed != kept
+                    && let Some(filter) = filters.last_mut()
+                {
+                    filter.clear();
+                }
+                panes.push(sealed);
             }
             if panes.is_empty() {
                 continue;
@@ -1470,6 +1478,8 @@ pub fn record(app: &App) -> bool {
             .and_then(Location::path)
             .filter(|folder| !dialog && crate::fs::reach::of(folder).is_none())
     };
+    // One on an encrypted volume is its tab's to keep, sealed.
+    let folder = folder.filter(|folder| !app.is_unrecorded(&Location::from_path(folder)));
     let mut changed =
         folder.is_some_and(|folder| crate::settings::remember_location(settings, &folder));
     let saved = app.saved_windows();

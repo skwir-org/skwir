@@ -1103,6 +1103,10 @@ impl Shell {
         } else {
             self.app.pane_dir(self.pane).ok().or_else(answered_in)
         };
+        // One on an encrypted drive is not recorded (ADR-172, 4).
+        let folder = folder.filter(|folder| {
+            !(self.app).is_unrecorded(&skwir_core::location::Location::from_path(folder))
+        });
         let Some(folder) = folder else {
             return;
         };

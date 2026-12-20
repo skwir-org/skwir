@@ -140,11 +140,18 @@ are kept) and the thumbnails' and previews' caches.
      in memory: told at once to do without, the thumbnails asked together
      as a drive opened were made again.
 4. **What Skwir records of where the user went** follows the same choice:
-   a tab or a dialog's folder there is sealed in the state, the volume's
-   name and UUID beside it; locked, it says "A folder on Backup" and
-   offers Unlock, and comes back with its volume (ADR-149). Files there
-   are not added to the desktop's shared recent list, which cannot be
-   sealed. *Not protected* records as today.
+   a tab there is sealed in the state, the volume's name and UUID beside
+   it (`skwir_core::locked`, an address opened as a remote's is,
+   ADR-077); locked, it says "A folder on Backup" and offers Unlock, and
+   comes back with its volume (ADR-149). Its filter is left out, and
+   where no key was at hand, or keys are kept in memory, it is the volume
+   alone. The other records are helps that a sealed one would not serve
+   while locked: the folders dialogs and printing offer, the searches run
+   and the folders unfolded in the sidebar are not written of it. Files
+   there are not added to the desktop's shared recent list, which cannot
+   be sealed. What the user adds is theirs to name: a bookmark, a pinned
+   place, a folder told to remember its order. *Not protected* records as
+   today.
 5. **A member written out** (`preview-members`) of a confidential file
    goes in the session's runtime folder (`folders::runtime`, memory on
    Linux), else in the cache, removed as ever, and as the volume is let

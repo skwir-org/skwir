@@ -634,6 +634,8 @@ pub struct App {
     /// the user gave them, and what is said (a language), each of which
     /// changes a root's row.
     roots_seen: parking_lot::Mutex<Option<(u64, u64, u64)>>,
+    /// The places on encrypted volumes this run keeps sealed.
+    pub(crate) locked: crate::locked::Kept,
 }
 
 /// What the rules were made from: the settings' revision and what the
@@ -735,9 +737,14 @@ impl App {
             lifetime,
             roots: Arc::default(),
             roots_seen: parking_lot::Mutex::new(None),
+            locked: crate::locked::Kept::default(),
         });
         app.seal_by_choice();
         app.register_provider("core", Arc::new(PathProvider));
+        app.register_provider(
+            "core",
+            Arc::new(crate::locked::Provider::new(Arc::downgrade(&app))),
+        );
         // A folder listed follows what Skwir's own plans move, it or a
         // folder above it, where no watch tells.
         crate::fs::follow_plans_of(&app.executor);
@@ -2095,6 +2102,10 @@ impl App {
         if going.is_cancelled() {
             return Ok(false);
         }
+        // A pane that waited for this volume shows its place in it.
+        let waited = self.waited_for(self.pane_location(pane), location);
+        let in_place = in_place || waited.is_some();
+        let location = waited.as_ref().unwrap_or(location);
         let location = &self.reached_in(pane, location)?;
         let opening = Opening {
             going: Some(going),

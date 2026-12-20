@@ -1423,6 +1423,15 @@ keymap_where = Where
 # pane, selection, single, dir, file and folder are words the field takes: never translated.
 keymap_where_description = Where the keys work: empty for anywhere, pane for the file list, with conditions such as selection, single, dir, file, folder
 
+# Shown in place of a folder's files when a tab of before was on an encrypted drive not unlocked yet. volume: the drive's name.
+locked_place_locked = { $volume } is locked or not connected
+
+# A tab's name while the encrypted drive its folder is on is locked: the folder's own name is not said. volume: the drive's name.
+locked_place_title = A folder on { $volume }
+
+# The button under "… is locked or not connected": unlock the drive and show the folder. volume: the drive's name.
+locked_place_unlock = Unlock { $volume }
+
 # The mark that closes a name Skwir quotes in a sentence: your language's closing quotation mark, with the space it takes inside it, if any (in French, a narrow no-break space then »: { "\u202F" }»).
 name_quote_close = ”
 

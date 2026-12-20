@@ -33123,3 +33123,20 @@ named one of their tags or files once locked, while an ordinary file's
 tag was written; the names were forgotten 0.2 s after the lock. Not
 checked on such a drive: the contents' index, an agent's call, a dialog's
 choice.
+
+## 2026-12-20: a tab on an encrypted volume is kept sealed (ADR-172, 4)
+
+The windows kept for the next start name no folder of a confidential
+volume: its tabs are `locked:` addresses, saying the volume and holding
+the place sealed with its key. Opened while it is locked, one says so,
+with the sidebar's Unlock where the drive is plugged in, and it is the
+folder once the volume is mounted, wherever that is, whoever mounted it.
+A tab left there as its volume was locked is still kept so. The folders
+dialogs and printing offer, the searches run and the folders unfolded in
+the sidebar are not written of such a volume.
+
+Checked in the window on a LUKS image: the folder's name is in no file
+Skwir keeps, with the drive open, locked, and after quitting; the next
+start says "A folder on" the drive, and the tab is its folder once the
+drive is unlocked by another program. Not checked so: a vault, a search
+kept in a tab, a volume mounted elsewhere the second time (tests alone).

@@ -367,28 +367,46 @@ impl Keeper {
         *self.placed.write() = Some(points.into_iter().collect());
     }
 
-    /// Where the confidential volumes are mounted whose files are private
-    /// (ADR-172, 15): read by no index, named to no agent nor plugin from
-    /// outside. Not those the user chose to leave as any file's. Where
-    /// there is one, what was taken out of their files too. No volume is
-    /// asked.
-    pub fn private_points(&self) -> Vec<PathBuf> {
-        let mounted = || {
-            #[cfg(any(test, feature = "testing"))]
-            if let Some(placed) = &*self.placed.read() {
-                return Arc::clone(placed);
-            }
-            self.points.now(&self.cache)
-        };
-        let mut points: Vec<PathBuf> = mounted()
+    /// Where every confidential volume is mounted now, each with its id,
+    /// whatever the user chose for it. No volume is asked.
+    pub fn confidential_mounts(&self) -> confidential::Mounts {
+        #[cfg(any(test, feature = "testing"))]
+        if let Some(placed) = &*self.placed.read() {
+            return Arc::clone(placed);
+        }
+        self.points.now(&self.cache)
+    }
+
+    /// Those whose files are private (ADR-172, 15): not those the user
+    /// chose to leave as any file's.
+    pub fn private_mounts(&self) -> Vec<(PathBuf, String)> {
+        let mounts = self.confidential_mounts();
+        let private = |id: &str| self.chosen(id) != Keeping::Open;
+        mounts
             .iter()
-            .filter(|(_, id)| self.chosen(id) != Keeping::Open)
-            .map(|(point, _)| point.clone())
-            .collect();
+            .filter(|(_, id)| private(id))
+            .cloned()
+            .collect()
+    }
+
+    /// Where files are private: read by no index, named to no agent nor
+    /// plugin from outside. Those volumes, and where there is one, what
+    /// was taken out of their files.
+    pub fn private_points(&self) -> Vec<PathBuf> {
+        let mounts = self.private_mounts();
+        let mut points: Vec<PathBuf> = mounts.into_iter().map(|(point, _)| point).collect();
         if !points.is_empty() {
             points.extend(in_clear());
         }
         points
+    }
+
+    /// The key of the volume `id`, where it was read already.
+    pub fn key_held(&self, id: &str) -> Option<Arc<Key>> {
+        match self.held.lock().keys.get(id) {
+            Some((with, Found::Key(key))) if *with == self.chosen(id) => Some(Arc::clone(key)),
+            _ => None,
+        }
     }
 
     /// Keep keys in `keyring` where they are to be.
@@ -447,6 +465,8 @@ impl Keeper {
         let gone = |id: &Arc<str>| !open.iter().any(|open| **open == **id);
         memory.forget(gone);
         drop(memory);
+        // Read here, on a worker: the window asks it from memory.
+        self.confidential_mounts();
         // Out of every lock: they ask where the volumes are.
         let told: Vec<_> = self
             .told
@@ -464,6 +484,10 @@ impl Keeper {
         if let Some(finds) = *self.finds.read() {
             return volume.points.iter().any(|point| finds(point).is_some());
         }
+        #[cfg(any(test, feature = "testing"))]
+        if let Some(placed) = &*self.placed.read() {
+            return placed.iter().any(|(_, id)| *id == volume.id);
+        }
         confidential::still_mounted(volume)
     }
 
@@ -471,6 +495,15 @@ impl Keeper {
         #[cfg(any(test, feature = "testing"))]
         if let Some(finds) = *self.finds.read() {
             return finds(path);
+        }
+        #[cfg(any(test, feature = "testing"))]
+        if let Some(placed) = &*self.placed.read() {
+            let held = placed.iter().find(|(point, _)| path.starts_with(point));
+            return held.map(|(point, id)| Volume {
+                points: vec![point.clone()],
+                device: 0,
+                id: id.clone(),
+            });
         }
         confidential::holding(path, &self.cache)
     }

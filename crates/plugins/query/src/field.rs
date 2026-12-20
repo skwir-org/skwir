@@ -693,8 +693,15 @@ fn change(app: &App, edit: impl FnOnce(&mut Vec<Recent>) + Send + 'static) {
 
 /// Remember a search run from the field, first; an older run of it goes.
 /// Nothing is said of it in the logs: what is looked for is the user's.
+/// One run on an encrypted volume, or naming one, is not remembered
+/// (ADR-172, 4).
 pub fn remember(app: &App, expr: &str, root: Option<&Path>) {
     if !remembers(app) || expr.trim().is_empty() {
+        return;
+    }
+    if app.is_unrecorded(&Location::new(ID, expr))
+        || root.is_some_and(|root| app.is_unrecorded(&Location::from_path(root)))
+    {
         return;
     }
     let run = Recent {
@@ -744,6 +751,24 @@ mod tests {
         Field::default()
             .suggest(&app, &ask(text), &CancelToken::new())
             .rows
+    }
+
+    /// A search run on an encrypted volume, or naming one, is written
+    /// nowhere (ADR-172, 4); one run beside it is remembered.
+    #[test]
+    fn a_search_on_an_encrypted_volume_is_not_remembered() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = App::new(skwir_core::app::AppConfig::ephemeral(tmp.path())).unwrap();
+        let drive = tmp.path().join("a drive");
+        app.cache
+            .keeper()
+            .stand_in_at([(drive.clone(), "a-drive".to_owned())]);
+        remember(&app, "dunes", Some(&drive.join("notes")));
+        remember(&app, &format!("in:\"{}\" dunes", drive.display()), None);
+        remember(&app, "dunes", Some(tmp.path()));
+        let kept = recent(&app);
+        assert_eq!(kept.len(), 1, "{kept:?}");
+        assert_eq!(kept[0].root.as_deref(), Some(tmp.path()));
     }
 
     #[test]

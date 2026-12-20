@@ -503,6 +503,12 @@ impl Shell {
             folders_under: unfolded
                 .folders
                 .into_iter()
+                // None on an encrypted drive: the file kept says nothing of
+                // it (ADR-172, 4).
+                .filter(|(folder, _)| {
+                    let folder = skwir_core::location::Location::from_path(folder);
+                    !self.app.is_unrecorded(&folder)
+                })
                 .map(|(folder, under)| FolderUnder {
                     folder: skwir_core::os_path::PathArg(folder),
                     under,

@@ -64,6 +64,7 @@ pub mod jsonl;
 pub mod keymap;
 pub mod locale;
 pub mod location;
+pub mod locked;
 pub mod lru;
 pub mod map_points;
 pub mod media;

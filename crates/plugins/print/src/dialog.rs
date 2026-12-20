@@ -262,9 +262,13 @@ fn with_chosen(kept: &[PathBuf], chosen: &Path) -> Vec<PathBuf> {
 /// Keep `chosen` first among the folders chosen for PDFs, in the cache:
 /// one change at a time (each reads and writes the cache's file), on the
 /// dialog's worker. Nothing is said of it in the logs: where the user
-/// saves is theirs.
+/// saves is theirs. One on an encrypted volume is kept only until Skwir
+/// quits (`last`; ADR-172, 4).
 fn keep_chosen(app: &App, chosen: &Path) {
     static KEEPING: Mutex<()> = Mutex::new(());
+    if app.is_unrecorded(&skwir_core::location::Location::from_path(chosen)) {
+        return;
+    }
     let _one = KEEPING.lock().unwrap_or_else(PoisonError::into_inner);
     let kept: Vec<skwir_core::os_path::PathArg> = with_chosen(&chosen_folders(app), chosen)
         .into_iter()

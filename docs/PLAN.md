@@ -1799,9 +1799,10 @@ closes an item removes its line; work that leaves one adds it here.
   keyring, as the user chooses. Built on Linux: the rule, the sealing of
   thumbnails, previews, frames, conversions and fields, and the setting.
   Members and covers written out go in the session's runtime folder, and
-  tools work in memory. Left of it: what a plugin from outside converts
-  a file to, and its own working folder; tabs, the folders
-  dialogs and printing remember, recent searches; what was left before; a drive's own menu; macOS and
+  tools work in memory. Left of it: what Skwir's
+  own cache kept before of such drives, under names that say nothing of
+  them (only a new `cache::LAYOUT` would clear it, for everyone); a
+  drive's own menu; files encrypted one by one (fscrypt, EFS); macOS and
   Windows, where nothing is told confidential yet. Its messages are
   drafted in the languages offered once their words are settled
   (`words --release` refuses a release until then).
