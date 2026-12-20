@@ -1789,6 +1789,18 @@ Gathered on 2026-10-20 from the notes of this plan and of
 may have covered one: check the source before starting it. Work that
 closes an item removes its line; work that leaves one adds it here.
 
+**Encrypted files and vaults** (2026-12-20, ADR-172, accepted):
+
+- **Skwir leaves in its cache what a locked volume held:** thumbnails
+  and a film's frame, and markers naming files with none, of a LUKS
+  drive or a gocryptfs folder shown while open (reproduced 2026-12-20,
+  `docs/STATUS-LOG.md`). Step A of ADR-172 mends it, and comes first:
+  what is kept is sealed with a key on the drive, or in the
+  keyring, as the user chooses.
+- **Steps B to F** (the card and signatures, encrypting and decrypting,
+  vault folders, image files with a Mac's `hdiutil` and Windows' `.vhdx`,
+  editing in place, in an ADR of its own) come after it, in that order.
+
 **A file of the desktop's colors** (2026-12-18):
 
 - **Not seen in a real Mandara session** (ADR-071, amended

@@ -33016,3 +33016,29 @@ the home folder in the four languages; clippy on the three;
 `just words --check` and `--release`.
 Not checked: the names in the window; the crates that depend on core,
 whose code did not change outside its tests.
+
+## 2026-12-20: what a locked volume leaves in the cache (ADR-172)
+
+Asked what Skwir could do with installed encryption tools, the thumbnail
+cache was found, in the source, to ask nothing of where a file is; then
+tried. A 96 MiB LUKS image (a loop device, unlocked, formatted ext4 and
+mounted through udisks, no administrator asked) and a gocryptfs 2.6.1
+folder each held a photo, a film, a Markdown page with a diagram, a text
+and a Word document. The release build (its thumbnail code as at HEAD)
+showed both in the grid on Xvfb, every folder it writes its own; each
+file of the LUKS volume was then selected with the preview open. Both
+were locked, and every file left was read.
+
+Left, for both: the photo's and the film's thumbnails (128 pixels, their
+path in `Thumb::URI`) and failure markers naming the text and the Word
+document. From the previews: the film's frame, 512 by 288, under a hashed
+name in `media`. The four fields kept said `null`. Nothing of the
+diagram, the text or the document was found, nor any of the names in the
+state file.
+
+Not checked: Properties, tags, the Map, a search of contents or the
+indexes there; a document LibreOffice converts; recent folders and
+zoxide; macOS and Windows. The reproduction is not in the tree: ADR-172's
+step A has a test of it. age 1.4.0 and GnuPG 2.4.9 were tried on
+synthetic files for the ADR; udisks' VeraCrypt path, VeraCrypt,
+Cryptomator, `hdiutil` and Windows' images were read about only.
