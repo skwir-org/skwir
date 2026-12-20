@@ -170,6 +170,9 @@ skwird_volume_away = Not plugged in
 # Under a drive's name in the list of drives indexed: its index was compared with its folders then. when: the date and time.
 skwird_volume_checked = Indexed, checked { $when }
 
+# An error, where indexing the names on an encrypted drive was asked: name is the drive's label. Here: on this computer.
+skwird_volume_encrypted = The names on { $name } are not indexed: it is encrypted, and the index would name its files here while it is locked.
+
 # A button on a drive's line in Settings › Index: skwird indexes its names no more and removes its index.
 skwird_volume_forget = Forget
 

@@ -33186,3 +33186,13 @@ not kept, nothing more written; forgotten, the key and all it sealed gone,
 and another key made for what came after. Its menu was looked at. Not
 checked on a real drive: the keyring, and the index of contents, which a
 test covers.
+
+## 2026-12-20: no index of names of an encrypted drive (ADR-172, 2)
+
+skwird keeps the names on a removable drive once its user says yes. An
+encrypted one was asked about as any other, and its index would have
+named its files while it was locked. It is no longer asked about nor
+offered in its menu, and `skwird.keep_volume` refuses it; one kept before
+keeps its index until it is forgotten, from its menu or the Index page.
+Left unprotected by its user, it is as any drive. What a machine's own
+skwird service indexes is that service's configuration, not Skwir's.

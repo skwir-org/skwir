@@ -28,6 +28,11 @@
 //! - **The Index page lists the drives kept**, each with Forget, which takes
 //!   it from what is kept and has skwird remove its index.
 //!
+//! An encrypted volume Skwir keeps private (ADR-172, 2) is none of them: an
+//! index on this computer would name its files while it is locked. It is
+//! neither asked about nor offered, and refused where a command asks; one
+//! kept before can be forgotten.
+//!
 //! A drive kept or forgotten by any way (its question, its menu, the Index
 //! page, a command) is decided: counted asked, waiting no more, its
 //! question taken back. What is counted asked, what waits and the question
@@ -360,6 +365,13 @@ impl Finds {
 /// container's layers, a loop or bind mount elsewhere, are not waited for.
 fn may_be_drive(point: &Path) -> bool {
     skwir_core::fs::volume::user_mounted(point) || skwir_core::fs::volume::is_removable(point)
+}
+
+/// Whether an encrypted volume Skwir keeps private is mounted at `point`.
+/// From memory.
+fn is_private(app: &App, point: &Path) -> bool {
+    let private = app.cache.keeper().private_mounts();
+    private.iter().any(|(at, _)| at == point)
 }
 
 /// Whether a check runs, and what was asked while it did.
@@ -816,7 +828,11 @@ impl Volumes {
                     continue;
                 };
                 let at = volume.at.to_path();
-                if kept.contains(id) || asked.contains(id) || held.contains(id) || !finds.finds(&at)
+                if kept.contains(id)
+                    || asked.contains(id)
+                    || held.contains(id)
+                    || !finds.finds(&at)
+                    || is_private(app, &at)
                 {
                     continue;
                 }
@@ -908,7 +924,22 @@ impl Volumes {
     /// Have skwird index the drive `id`, its label remembered: decided,
     /// whatever skwird answers.
     fn keep(&self, app: &App, id: &str) -> anyhow::Result<()> {
-        let label = self.memory.lock().label(id);
+        let (label, at) = {
+            let memory = self.memory.lock();
+            let seen = memory.said.iter().flat_map(|said| &said.seen);
+            let at = seen
+                .filter(|seen| seen.id.as_deref() == Some(id))
+                .map(|seen| seen.at.to_path())
+                .next();
+            (memory.label(id), at)
+        };
+        if at.is_some_and(|at| is_private(app, &at)) {
+            anyhow::bail!(skwir_core::words!(
+                skwird_volume_encrypted = "The names on { $name } are not indexed: it is encrypted, and the index would name its files here while it is locked.",
+                name = Name(label),
+                note = "An error, where indexing the names on an encrypted drive was asked: name is the drive's label. Here: on this computer."
+            ));
+        }
         self.settle(app, |questions, memory| {
             questions.decided(&mut memory.remembered.asked, id);
         });
@@ -1059,6 +1090,10 @@ impl Volumes {
                 .clone()
                 .filter(|id| !id.is_empty())?;
             let kept = said.kept.iter().any(|k| k.id == id);
+            // One kept before can be forgotten.
+            if !kept && self.app.upgrade().is_none_or(|app| is_private(&app, &point)) {
+                return None;
+            }
             let command = if kept {
                 "skwird.forget_volume"
             } else {

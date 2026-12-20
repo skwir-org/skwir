@@ -1644,6 +1644,55 @@ fn a_drive_s_menu_indexes_its_names_or_forgets_them() {
     assert!(item(&serde_json::json!("/fixture")).is_empty(), "a folder");
 }
 
+/// An encrypted drive is neither asked about nor offered, and refused where
+/// it is asked for: the index would name its files while it is locked. One
+/// kept before can be forgotten, and one left unprotected is as any drive.
+#[test]
+fn an_encrypted_drive_s_names_are_not_indexed() {
+    use skwir_core::sealed::Keeping;
+    let tmp = tempfile::tempdir().unwrap();
+    let (card, card_at) = ("5e6f-7a8b", drive_at("CARD"));
+    let engine = drives_engine(
+        tmp.path(),
+        &["volumes"],
+        Some(protocol::Volumes {
+            kept: vec![kept_drive(
+                card,
+                protocol::Standing::Indexed,
+                Some(&card_at),
+            )],
+            seen: vec![
+                seen(Some(STICK), &stick_point(), Some("STICK")),
+                seen(Some(card), &card_at, Some("CARD")),
+            ],
+        }),
+    );
+    let drives = Drives::at(tmp.path(), "run", &engine.socket);
+    let encrypted = [stick_point(), card_at.clone()].map(|at| {
+        let id = at.display().to_string();
+        (at, id)
+    });
+    let keeper = drives.app.cache.keeper();
+    keeper.stand_in_at(encrypted);
+    drives.look();
+    assert!(drives.questions().is_empty(), "not asked about");
+    let offered = |at: &Path| {
+        let menu = drives.value("skwird.volume_menu", &serde_json::json!({ "location": at }));
+        let items = menu["items"].as_array().unwrap().iter();
+        items
+            .map(|item| item["command"]["name"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert!(offered(&stick_point()).is_empty());
+    assert_eq!(offered(&card_at), ["skwird.forget_volume"]);
+    let refused = run(&drives, "skwird.keep_volume", STICK).unwrap_err();
+    assert!(format!("{refused:#}").contains("encrypted"), "{refused:#}");
+    assert!(volumes_asked(&engine).is_empty(), "skwird is asked nothing");
+    keeper.choose_by(|_| Keeping::Open);
+    assert_eq!(offered(&stick_point()), ["skwird.keep_volume"]);
+    run(&drives, "skwird.keep_volume", STICK).unwrap();
+}
+
 /// The Index page lists the drives kept, each by its label (as mounted
 /// now, else as remembered when it was kept, which a drive away has not
 /// in skwird's answer) and where it stands; Forget has skwird forget it,
