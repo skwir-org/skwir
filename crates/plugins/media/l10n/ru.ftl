@@ -1,55 +1,85 @@
-media_autoplay = Играть на выбор
+# Russian catalog of skwir-plugin-media, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
 
-media_autoplay_description = Запускайте аудио- и видеофайлы сразу после их выбора, не дожидаясь воспроизведения.
+# draft
+media_autoplay = Воспроизводить при выделении
 
-media_continue = Когда трек заканчивается
+# draft
+media_autoplay_description = Запускать аудио и видео сразу при выборе файла, не дожидаясь нажатия кнопки воспроизведения.
 
-media_continue_description = Остановитесь, перейдите к следующему файлу того же типа в папке (или плейлисте) или к одному из них наугад.
+# draft
+media_continue = По окончании дорожки
 
-media_continue_next = Играть дальше
+# draft
+media_continue_description = Остановиться, перейти к следующему файлу того же вида в папке (или в плейлисте) либо к случайному из них.
 
-media_continue_shuffle = Перетасовать
+# draft
+media_continue_next = Воспроизводить следующую
 
-media_continue_stop = Останавливаться
+# draft
+media_continue_shuffle = В случайном порядке
 
-media_keep_playing = Продолжайте играть во время просмотра
+# draft
+media_continue_stop = Остановиться
 
-media_keep_playing_description = То, что вы воспроизводите, продолжается, когда вы выбираете другой файл в проигрывателе внизу предварительного просмотра.
+# draft
+media_keep_playing = Не прерывать воспроизведение при просмотре других файлов
 
-media_keep_playing_description_more = Выключено, оно останавливается при перемещении выделения.
+# draft
+media_keep_playing_description = Когда вы выбираете другой файл, воспроизведение продолжается в проигрывателе внизу области предпросмотра.
 
-media_play = Играть
+# draft
+media_keep_playing_description_more = Если выключено, воспроизведение останавливается при смене выделения.
 
-media_plugin_description = Воспроизведение аудио и видео файлов в панели предпросмотра: аудио с обложкой и спектром, видео со стоп-кадром, когда воспроизведение недоступно
+# draft
+media_play = Воспроизвести
 
+# draft
+media_plugin_description = Воспроизводить аудио и видео в области предпросмотра: аудио с обложкой и спектром, видео — со стоп-кадром, если воспроизведение недоступно
+
+# draft
 media_plugin_title = Аудио и видео
 
-media_replay_gain = Даже громкость
+# draft
+media_replay_gain = Выравнивать громкость
 
-media_replay_gain_album = За альбом
+# draft
+media_replay_gain_album = По альбомам
 
-media_replay_gain_description = Используйте значения ReplayGain в тегах трека, чтобы песни, мастеринг которых выполнялся на разных уровнях, звучали одинаково громко.
+# draft
+media_replay_gain_description = Использовать значения ReplayGain из тегов дорожек, чтобы песни, записанные с разным уровнем, звучали одинаково громко.
 
-media_replay_gain_description_more = Для каждого альбома тихие и громкие песни альбома сохраняются такими, какие они есть. Треки без тегов воспроизводятся без изменений; это применимо со следующего трека.
+# draft
+media_replay_gain_description_more = «По альбомам» сохраняет разницу между тихими и громкими песнями внутри альбома. Дорожки без этих тегов воспроизводятся без изменений; действует со следующей дорожки.
 
-media_replay_gain_off = Выключенный
+# draft
+media_replay_gain_off = Выключено
 
-media_replay_gain_track = За трек
+# draft
+media_replay_gain_track = По дорожкам
 
-media_requirement_bad = Больше форматов: MPEG-TS с камер и записей, AV1 и другие
+# draft
+media_requirement_bad = Другие форматы: MPEG-TS с камер и из записей, AV1 и прочие
 
-media_requirement_ffmpeg = Неподвижные кадры, когда воспроизведение недоступно
+# draft
+media_requirement_ffmpeg = Стоп-кадры, когда воспроизведение недоступно
 
-media_requirement_ugly = Дополнительные форматы: Windows Media (WMV, ASF) и другие
+# draft
+media_requirement_ugly = Другие форматы: Windows Media (WMV, ASF) и прочие
 
+# draft
 media_requirement_worker = Воспроизведение аудио и видео
 
-media_video_engine = Видео движок
+# draft
+media_video_engine = Движок видео
 
-media_video_engine_auto = Автоматический
+# draft
+media_video_engine_auto = Автоматически
 
-media_video_engine_description = Автоматически воспроизводится с GStreamer и возвращается к неподвижному кадру из FFmpeg.
+# draft
+media_video_engine_description = «Автоматически» воспроизводит через GStreamer, а если это невозможно, показывает стоп-кадр из FFmpeg.
 
-media_video_engine_description_more = Для воспроизведения требуется медиа-работник и плагины GStreamer.
+# draft
+media_video_engine_description_more = Для воспроизведения нужны вспомогательная программа Skwir и плагины GStreamer.
 
-media_video_engine_stills = Неподвижные кадры
+# draft
+media_video_engine_stills = Стоп-кадры

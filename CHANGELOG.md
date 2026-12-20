@@ -4,7 +4,9 @@
 
 ### New
 
-- **Russian.** The window, plugins, desktop entry and AppStream metadata are translated and reviewed.
+- **Russian**, a draft of every message, with a glossary
+  (`docs/glossary-ru.md`): thanks to @mqrkin for starting it (#50). A
+  Russian speaker's review is welcome.
 
 ### Fixed
 

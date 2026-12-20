@@ -1,11 +1,19 @@
-fulltext_plugin_description = Поиск по содержимому отвечает сразу в индексируемых папках: индекс слов, которые содержатся в их файлах
+# Russian catalog of skwir-plugin-fulltext, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
 
-fulltext_plugin_title = Указатель содержания
+# draft
+fulltext_plugin_description = Поиск по содержимому сразу отвечает в индексируемых папках: индекс слов, которые есть в их файлах
 
-fulltext_room_full = Полный: файлы, еще не проиндексированные, исключаются, и при поиске по содержимому просматриваются их папки; поднимите комнату, чтобы индексировать их.
+# draft
+fulltext_plugin_title = Индекс содержимого
 
-fulltext_room_mb = Место для указателя содержания
+# draft
+fulltext_room_full = Место закончилось: ещё не проиндексированные файлы в индекс не попадают, и поиск по содержимому просматривает их папки сам; увеличьте место, чтобы их проиндексировать.
 
-fulltext_room_mb_description_first = В мегабайтах, в кэше.
+# draft
+fulltext_room_mb = Место для индекса содержимого
 
-fulltext_room_mb_description_more = За ним больше ничего не читается, пока не освободится место.
+# draft
+fulltext_room_mb_description_first = В мегабайтах, в кеше.
+
+# draft
+fulltext_room_mb_description_more = Когда место заканчивается, новые файлы для индекса не читаются, пока оно не освободится.

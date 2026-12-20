@@ -1,221 +1,319 @@
-archives_already_extracted_into = { $archive } уже был извлечен в { $into }
+# Russian catalog of skwir-plugin-archives, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
 
-archives_already_extracted_to = { $archive } уже был извлечен в { $into }
+# draft
+archives_already_extracted_into = { $archive }: содержимое уже было распаковано в { $into }
 
-archives_already_held = {
-    $count ->
-    [1] { $archive } уже провел { $name }
-   *[other] { $archive } уже содержит элементы { $count }
+# draft
+archives_already_extracted_to = { $archive }: содержимое уже было распаковано в { $into }
+
+# draft
+archives_already_held = { $count ->
+        [1] В { $archive } уже есть { $name }
+        [one] В { $archive } уже есть { $count } элемент
+        [few] В { $archive } уже есть { $count } элемента
+        [many] В { $archive } уже есть { $count } элементов
+       *[other] В { $archive } уже есть { $count } элемента
     }
 
-archives_already_there = { $name } уже есть
+# draft
+archives_already_there = { $name } уже существует
 
-archives_among_inputs = { $name } входит в число того, что попадает в архив
+# draft
+archives_among_inputs = { $name } входит в число того, что добавляется в архив
 
-archives_ask_as = {
-    $count ->
-    [1] Сжать { $name } как
-   *[other] Сжимайте элементы { $count } как
+# draft
+archives_ask_as = { $count ->
+        [1] Имя архива для { $name }
+        [one] Имя архива для { $count } элемента
+        [few] Имя архива для { $count } элементов
+        [many] Имя архива для { $count } элементов
+       *[other] Имя архива для { $count } элементов
     }
 
-archives_ask_as_note = В его окончании указан формат: { $endings }
+# draft
+archives_ask_as_note = Расширение задаёт формат: { $endings }
 
-archives_ask_with_password = {
-    $count ->
-    [1] Сжать { $name } с паролем, как
-   *[other] Сжимайте элементы { $count } с помощью пароля, как
+# draft
+archives_ask_with_password = { $count ->
+        [1] Имя архива с паролем для { $name }
+        [one] Имя архива с паролем для { $count } элемента
+        [few] Имя архива с паролем для { $count } элементов
+        [many] Имя архива с паролем для { $count } элементов
+       *[other] Имя архива с паролем для { $count } элементов
     }
 
-archives_ask_with_password_note = ZIP-архив в зашифрованном виде: далее запрашивается его пароль
+# draft
+archives_ask_with_password_note = Зашифрованный архив ZIP: пароль будет запрошен на следующем шаге
 
-archives_attributes_unread = теги и атрибуты { $name } не удалось прочитать
+# draft
+archives_attributes_unread = не удалось прочитать теги и атрибуты { $name }
 
-archives_cancelled_compress = Отменено: ничего не было сжато
+# draft
+archives_cancelled_compress = Отменено: ничего не сжато
 
-archives_cancelled_extract = Отменено: ничего не было извлечено
+# draft
+archives_cancelled_extract = Отменено: ничего не распаковано
 
-archives_cannot_list_whole = { $name } не может быть указан целиком
+# draft
+archives_cannot_list_whole = Не удалось получить полный список содержимого { $name }
 
-archives_choose_format = Выберите Формат…
+# draft
+archives_choose_format = Выбрать формат…
 
+# draft
 archives_column_name = Имя
 
+# draft
 archives_column_size = Размер
 
-archives_column_status = Статус
+# draft
+archives_column_status = Состояние
 
-archives_compress = Компресс
+# draft
+archives_compress = Сжать
 
-archives_compress_as = {
-    $count ->
-    [1] сжать { $name } как { $archive }
-   *[other] сжимать элементы { $count } как { $archive }
+# draft
+archives_compress_as = { $count ->
+        [1] сжать { $name } в { $archive }
+        [one] сжать { $count } элемент в { $archive }
+        [few] сжать { $count } элемента в { $archive }
+        [many] сжать { $count } элементов в { $archive }
+       *[other] сжать { $count } элемента в { $archive }
     }
 
-archives_compress_ask = Компресс…
+# draft
+archives_compress_ask = Сжать…
 
-archives_compress_ask_description = Спросите имя архива подборки, его окончание с указанием его формата и сделайте это
+# draft
+archives_compress_ask_description = Спросить имя архива для выделенного (расширение задаёт его формат) и создать его
 
-archives_compress_button = Компресс
+# draft
+archives_compress_button = Сжать
 
-archives_compress_description = создать архив выбора или данных записей рядом с ними или в `dest`: его формат соответствует тому, на что заканчивается `name` (.zip,.7z,.tar.gz,.tar.xz,.tar.zst,.tar.bz2,.tar), иначе `format`, иначе ZIP (план)
+# draft
+archives_compress_description = Создать архив из выделенного или из указанных элементов рядом с ними или в `dest`: формат определяется расширением в `name` (.zip, .7z, .tar.gz, .tar.xz, .tar.zst, .tar.bz2, .tar), иначе `format`, иначе ZIP (план)
 
-archives_compress_plan = {
-    $count ->
-    [1] сжать { $name }
-   *[other] сжимать элементы { $count }
+# draft
+archives_compress_plan = { $count ->
+        [1] сжать { $name }
+        [one] сжать { $count } элемент
+        [few] сжать { $count } элемента
+        [many] сжать { $count } элементов
+       *[other] сжать { $count } элемента
     }
 
-archives_compressed_as = {
-    $count ->
-    [1] сжатый { $name } как { $archive }
-   *[other] сжатые элементы { $count } как { $archive }
+# draft
+archives_compressed_as = { $count ->
+        [1] сжато: { $name } в { $archive }
+        [one] сжато: { $count } элемент в { $archive }
+        [few] сжато: { $count } элемента в { $archive }
+        [many] сжато: { $count } элементов в { $archive }
+       *[other] сжато: { $count } элемента в { $archive }
     }
 
-archives_detail_encrypted = Зашифрованный
+# draft
+archives_detail_encrypted = Зашифровано
 
+# draft
 archives_detail_files = Файлы
 
+# draft
 archives_detail_folders = Папки
 
-archives_detail_unpacked = Распаковано
+# draft
+archives_detail_unpacked = Размер после распаковки
 
-archives_encrypted_members = {
-    $count ->
-    [one] Участник { $count }
-    [few] { $count } участника
-    [many] { $count } участников
-   *[other] Участники { $count }
+# draft
+archives_encrypted_members = { $count ->
+        [one] { $count } элемент
+        [few] { $count } элемента
+        [many] { $count } элементов
+       *[other] { $count } элемента
     }
 
-archives_endings = .zip,.7z,.tar.gz,.tar.xz,.tar.zst,.tar.bz2 или.tar
+# draft
+archives_endings = .zip, .7z, .tar.gz, .tar.xz, .tar.zst, .tar.bz2 или .tar
 
-archives_extract = Извлечь здесь
+# draft
+archives_extract = Распаковать сюда
 
-archives_extract_button = Извлекать
+# draft
+archives_extract_button = Распаковать
 
-archives_extract_description = извлечь каждый выбранный архив или указанные записи рядом с ним или в `dest`: архив одной папки или файла дает эту папку или файл, один из нескольких - папку, названную в его честь (план)
+# draft
+archives_extract_description = Распаковать каждый выделенный или указанный архив рядом с ним или в `dest`: из архива с одной папкой или одним файлом получается эта папка или этот файл, из архива с несколькими — папка с именем архива (план)
 
-archives_extract_here = Извлечь здесь
+# draft
+archives_extract_here = Распаковать сюда
 
-archives_extract_into = извлечь { $archive } в { $into }
+# draft
+archives_extract_into = распаковать { $archive } в { $into }
 
-archives_extract_plan = {
-    $count ->
-    [1] извлечь { $name }
-   *[other] извлечь архивы { $count }
+# draft
+archives_extract_plan = { $count ->
+        [1] распаковать { $name }
+        [one] распаковать { $count } архив
+        [few] распаковать { $count } архива
+        [many] распаковать { $count } архивов
+       *[other] распаковать { $count } архива
     }
 
-archives_extract_to = извлечь { $archive } в { $into }
+# draft
+archives_extract_to = распаковать { $archive } в { $into }
 
-archives_extract_verb = Извлекать
+# draft
+archives_extract_verb = Распаковать
 
-archives_extracted_into = извлек { $archive } в { $into }
+# draft
+archives_extracted_into = распаковано: { $archive } в { $into }
 
-archives_extracted_to = извлечен { $archive } в { $into }
+# draft
+archives_extracted_to = распаковано: { $archive } в { $into }
 
-archives_first_members = {
-    $count ->
-    [1] В списке указан только первый участник · остальные откройте архив в архивном приложении
-   *[other] В списке указаны только первые участники { $count } · остальные откройте архив в архивном приложении
+# draft
+archives_first_members = { $count ->
+        [1] Показан только первый элемент · чтобы увидеть остальные, откройте архив в программе для архивов
+       *[other] Показаны не все элементы, только первые { $count } · чтобы увидеть остальные, откройте архив в программе для архивов
     }
 
-archives_folder_not_there = папки { $name } там нет
+# draft
+archives_folder_not_there = папки, в которую нужно поместить { $name }, нет
 
-archives_format_differs = { $name } говорит { $said }, а формат { $asked }
+# draft
+archives_format_differs = Имя { $name } означает формат { $said }, а указан формат { $asked }
 
-archives_holds_archive = { $there } содержит { $archive }, архив для распаковки
+# draft
+archives_holds_archive = В { $there } находится { $archive } — архив, который нужно распаковать
 
-archives_holds_input = { $there } содержит { $input }, который уходит в архив
+# draft
+archives_holds_input = В { $there } находится { $input }, а это нужно добавить в архив
 
-archives_in_a_folder = архив находится в папке
+# draft
+archives_in_a_folder = архив должен находиться в папке
 
-archives_member_not_previewed = Этот участник не может быть просмотрен (каталог, ссылка или зашифрованный файл)
+# draft
+archives_member_not_previewed = Предпросмотр этого элемента недоступен (папка, ссылка или зашифрованный файл)
 
-archives_no_format = { $name } говорит: нет формата: завершите его { $endings }
+# draft
+archives_no_format = В имени { $name } не указан формат: добавьте в конце { $endings }
 
-archives_no_longer_there = { $name } больше нет
+# draft
+archives_no_longer_there = { $name } больше не существует
 
-archives_not_a_folder = { $name } — это не папка
+# draft
+archives_not_a_folder = { $name } — не папка
 
-archives_not_a_folder_to_extract_into = { $name } — это не папка для распаковки
+# draft
+archives_not_a_folder_to_extract_into = { $name } — не папка, распаковать туда нельзя
 
-archives_not_an_archive = { $name } - это не архив
+# draft
+archives_not_an_archive = { $name } — не архив
 
-archives_not_in_archive = { $member } больше нет в { $archive }
+# draft
+archives_not_in_archive = Файла { $member } больше нет в { $archive }
 
-archives_not_placed = { $name } не удалось поместить в { $folder }
+# draft
+archives_not_placed = Не удалось поместить { $name } в { $folder }
 
-archives_not_writable = { $name } нельзя записать: в него ничего не извлекается
+# draft
+archives_not_writable = В { $name } нельзя записывать: туда ничего не распаковано
 
-archives_nothing_compressed = Ничего не сжимается, пока вы не выберете.
+# draft
+archives_nothing_compressed = Ничего не сжимается, пока вы не сделаете выбор.
 
-archives_nothing_extracted = Ничего не извлекается, пока вы не выберете.
+# draft
+archives_nothing_extracted = Ничего не распаковывается, пока вы не сделаете выбор.
 
+# draft
 archives_nothing_to_compress = Нечего сжимать
 
-archives_only_zip_password = Только ZIP-архив может иметь пароль
+# draft
+archives_only_zip_password = Пароль может быть только у архива ZIP
 
-archives_only_zip_password_end = Только ZIP-архив может иметь пароль: заканчивайте его имя на.zip
+# draft
+archives_only_zip_password_end = Пароль может быть только у архива ZIP: добавьте в конце имени .zip
 
-archives_password_again = Еще раз тот же пароль, чтобы быть в этом уверенным
+# draft
+archives_password_again = Введите тот же пароль ещё раз для проверки
 
-archives_password_differed = Два пароля различались: пароль для { $name }
+# draft
+archives_password_differed = Пароли не совпали: новый пароль для { $name }
 
-archives_password_empty = Пароль для { $name }: не может быть пустым
+# draft
+archives_password_empty = Пароль для { $name }: он не может быть пустым
 
+# draft
 archives_password_for = Пароль для { $name }
 
-archives_password_new = Пароль для { $name }
+# draft
+archives_password_new = Новый пароль для { $name }
 
-archives_password_new_empty = Пароль для { $name }: он не может быть пустым
+# draft
+archives_password_new_empty = Новый пароль для { $name }: он не может быть пустым
 
-archives_password_next = Следующий
+# draft
+archives_password_next = Далее
 
-archives_password_unasked = { $name } будет зашифрован: его пароль запрашивается в окне Skwir
+# draft
+archives_password_unasked = Архив { $name } должен быть зашифрован: пароль спрашивается в окне Skwir
 
-archives_plugin_description = Перечислите содержимое ZIP, tar, 7z и других архивов, просмотрите их элементы без распаковки, извлеките их (Извлечь здесь, в меню архива и в дропах) и создайте их (Сжать, в меню того, что вы выбираете)
+# draft
+archives_plugin_description = Показывать содержимое архивов ZIP, tar, 7z и других, просматривать их файлы без распаковки, распаковывать архивы («Распаковать сюда» в меню архива и при перетаскивании) и создавать их («Сжать» в меню выделенного)
 
+# draft
 archives_plugin_title = Архивы
 
-archives_requirement = Листинг, чтение, извлечение и создание архивов
+# draft
+archives_requirement = Просмотр, чтение, распаковка и создание архивов
 
-archives_status_encrypted = Зашифрованный
+# draft
+archives_status_encrypted = Зашифровано
 
-archives_status_link = Ссылка / специальный
+# draft
+archives_status_link = Ссылка / особый
 
-archives_through_link = { $name } — ссылка: по ней ничего не извлекается
+# draft
+archives_through_link = { $name } — ссылка: через неё ничего не распаковывается
 
-archives_title = {
-    $count ->
-    [one] Архив · Участник { $count }
-    [few] Архив · { $count } участника
-    [many] Архив · { $count } участников
-   *[other] Архив · Участники { $count }
+# draft
+archives_title = { $count ->
+        [one] Архив · { $count } элемент
+        [few] Архив · { $count } элемента
+        [many] Архив · { $count } элементов
+       *[other] Архив · { $count } элемента
     }
 
+# draft
 archives_to_zip = В ZIP
 
-archives_too_deep = {
-    $count ->
-    [one] Путь к архиву превышает компонент { $count }
-    [few] Путь к архиву превышает { $count } компонента
-    [many] Путь к архиву превышает { $count } компонентов
-   *[other] Путь к архиву превышает компоненты { $count }
+# draft
+archives_too_deep = { $count ->
+        [one] Вложенность пути в архиве больше { $count } уровня
+        [few] Вложенность пути в архиве больше { $count } уровней
+        [many] Вложенность пути в архиве больше { $count } уровней
+       *[other] Вложенность пути в архиве больше { $count } уровней
     }
 
-archives_two_as_one = два элемента будут извлечены как { $name }
+# draft
+archives_two_as_one = два элемента были бы распакованы под одним именем { $name }
 
-archives_unasked = { $name } зашифрован: его пароль запрашивается в окне Skwir
+# draft
+archives_unasked = Архив { $name } зашифрован: пароль спрашивается в окне Skwir
 
-archives_unknown_format = { $format } здесь не формат: скажем, один из { $endings }
+# draft
+archives_unknown_format = { $format } — неизвестный формат: укажите { $endings }
 
-archives_unreadable = { $name } не удалось прочитать
+# draft
+archives_unreadable = Не удалось прочитать { $name }
 
-archives_went_missing = { $name } пропал при создании
+# draft
+archives_went_missing = Во время создания пропало: { $name }
 
+# draft
 archives_with_password = С паролем…
 
-archives_would_leave = то, что извлечено в { $name }, оставит его
+# draft
+archives_would_leave = распакованное в { $name } вышло бы за пределы этой папки
 
-archives_wrong_password = Неверный пароль для { $name }: повторите попытку
+# draft
+archives_wrong_password = Неверный пароль для { $name }: попробуйте ещё раз

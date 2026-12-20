@@ -1,71 +1,109 @@
-updates_answer = Ответить, получать ли информацию о новых версиях
+# Russian catalog of skwir-plugin-updates, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
 
-updates_answer_description = Ответ на вопрос, который скачанная копия задаёт один раз: стоит ли спрашивать { $site } раз в день
+# draft
+updates_answer = Ответить, сообщать ли о новых версиях
 
-updates_answer_not_kept = Skwir не смог сохранить ваш ответ
+# draft
+updates_answer_description = Ответ на вопрос, который скачанная копия задаёт один раз: обращаться ли к { $site } раз в день
 
-updates_ask = Скажите, когда выйдет новая версия Skwir? Skwir спрашивал { $site } раз в день; Cloudflare, который его обслуживает, видит ваш IP-адрес.
+# draft
+updates_answer_not_kept = Skwir не удалось сохранить ваш ответ
 
+# draft
+updates_ask = Сообщать вам о выходе новой версии Skwir? Skwir будет обращаться к { $site } раз в день; Cloudflare, через который работает сайт, видит ваш IP-адрес.
+
+# draft
 updates_ask_no = Нет
 
-updates_ask_repository = Обновите свою систему…
+# draft
+updates_ask_repository = Обновлять вместе с системой…
 
+# draft
 updates_ask_yes = Да
 
-updates_check = Проверьте наличие новой версии
+# draft
+updates_check = Проверить наличие новой версии
 
-updates_check_description = Спросите { $site } сейчас, вышла ли более новая версия Skwir, для копии, о которой сообщается, также и при лимитном соединении: тост сообщает, что он нашел, что Skwir обновлен или почему он не может сказать
+# draft
+updates_check_description = Сейчас же узнать у { $site }, вышла ли более новая версия Skwir, для копии, которая получает такие сообщения, в том числе при лимитном подключении: уведомление говорит, что найдено, что установлена последняя версия или почему не удалось узнать
 
-updates_check_failed = Skwir не смог проверить наличие новой версии
+# draft
+updates_check_failed = Skwir не удалось проверить наличие новой версии
 
-updates_kept_description = Что хранит плагин обновлений: когда эту копию впервые увидели и спросили, последнюю проверку и что она сказала.
+# draft
+updates_kept_description = Что хранит плагин обновлений: когда эта копия впервые запущена и когда задан вопрос, последняя проверка и что она сообщила.
 
-updates_latest = Что обнаружила последняя проверка
+# draft
+updates_latest = Что нашла последняя проверка
 
-updates_latest_description = Как пришла эта копия, сказано ли о новых версиях, и самая новая версия, найденная последней проверкой, по памяти
+# draft
+updates_latest_description = Как была установлена эта копия, получает ли она сообщения о новых версиях и какую самую новую версию нашла последняя проверка; по памяти
 
-updates_managed = Эта копия Skwir не проверяется: что бы ни устанавливалось, оно сообщает о новых версиях
+# draft
+updates_managed = Эта копия Skwir не проверяется: о новых версиях сообщает программа, которая её установила
 
-updates_not_ready = Skwir все еще читает, как он был установлен: попробуйте еще раз
+# draft
+updates_not_ready = Skwir ещё определяет, как он был установлен: повторите попытку
 
-updates_not_started = Не удалось запустить проверку
+# draft
+updates_not_started = Не удалось начать проверку
 
-updates_not_understood = Ответ { $site } не был понят
+# draft
+updates_not_understood = Не удалось разобрать ответ { $site }
 
-updates_off = Этой копии не сообщается о новых версиях: включите ее в «Настройки» > «Конфиденциальность»
+# draft
+updates_off = Сообщения о новых версиях для этой копии выключены: включите их в «Настройки › Конфиденциальность»
 
-updates_out = Skwir { $version } вышел из строя
+# draft
+updates_out = Вышел Skwir { $version }
 
+# draft
 updates_out_important = Вышел Skwir { $version } с важным исправлением
 
-updates_plugin_description = Скажем, когда выйдет новая версия Skwir, для копии, загруженной с его веб-сайта, которую не обновляет менеджер пакетов, и что нового после обновления
+# draft
+updates_plugin_description = Сообщать о выходе новой версии Skwir для копии, скачанной с сайта, которую не обновляет менеджер пакетов, и о новом после обновления
 
+# draft
 updates_plugin_title = Обновления
 
-updates_restart = Skwir был обновлен до { $version }, пока он был открыт: перезапустите его, чтобы завершить обновление
+# draft
+updates_restart = Skwir обновлён до { $version }, пока он был открыт: перезапустите его, чтобы завершить обновление
 
-updates_restart_button = Перезапуск
+# draft
+updates_restart_button = Перезапустить
 
+# draft
 updates_section = Обновления
 
-updates_status = { $site } ответил { $status }
+# draft
+updates_status = Ответ { $site }: { $status }
 
-updates_tell_setting = Сообщите мне, когда выйдет новая версия
+# draft
+updates_tell_setting = Сообщать о выходе новой версии
 
-updates_tell_setting_description = Skwir раз в день спрашивает { $site }, вышла ли новая версия. Cloudflare, который его обслуживает, видит ваш IP-адрес.
+# draft
+updates_tell_setting_description = Раз в день Skwir узнаёт у { $site }, вышла ли более новая версия. Cloudflare, через который работает сайт, видит ваш IP-адрес.
 
-updates_tell_setting_description_more = Спрашивает только копия, скачанная с сайта: об этом сообщает менеджер пакетов.
+# draft
+updates_tell_setting_description_more = Проверяет только копия, скачанная с сайта: если копию обновляет менеджер пакетов, о новых версиях сообщает он.
 
-updates_told_no = Skwir больше не будет спрашивать; В настройках можно включить
+# draft
+updates_told_no = Skwir больше не будет спрашивать; это можно включить в Настройках
 
-updates_told_yes = Skwir сообщит вам, когда выйдет новая версия
+# draft
+updates_told_yes = Skwir сообщит вам о выходе новой версии
 
-updates_up_to_date = Skwir в курсе событий
+# draft
+updates_up_to_date = Установлена последняя версия Skwir
 
-updates_updated = Skwir обновился до { $version }
+# draft
+updates_updated = Skwir обновлён до { $version }
 
+# draft
 updates_whats_new = Что нового
 
-updates_whats_new_setting = Расскажите, что нового после обновления
+# draft
+updates_whats_new_setting = Сообщать о новом после обновления
 
-updates_whats_new_setting_description = Как только Skwir обновится, об этом появится сообщение с кнопкой для заметок к новой версии.
+# draft
+updates_whats_new_setting_description = После обновления Skwir сообщение один раз говорит об этом, с кнопкой, открывающей примечания к новой версии.

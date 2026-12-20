@@ -1,449 +1,609 @@
-geo_already_at = { $name } уже был на { $lat }, { $lon }
+# Russian catalog of skwir-plugin-geo, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
 
-geo_already_no_location = У { $name } уже не было местоположения
+# draft
+geo_already_at = { $name } уже имеет координаты { $lat }; { $lon }
 
-geo_altitude_flight = { $feet } ft · { $metres } m
+# draft
+geo_already_no_location = В { $name } уже не было данных о местоположении
 
-geo_altitude_flight_ground = { $feet } ft · { $metres } м над землей
+# draft
+geo_altitude_flight = { $feet } фт · { $metres } м
 
-geo_altitude_flight_takeoff = { $feet } ft · { $metres } m выше взлета
+# draft
+geo_altitude_flight_ground = { $feet } фт · { $metres } м над землёй
 
-geo_altitude_ground = { $metres } м над землей
+# draft
+geo_altitude_flight_takeoff = { $feet } фт · { $metres } м над точкой взлёта
 
-geo_altitude_takeoff = { $metres } m выше взлета
+# draft
+geo_altitude_ground = { $metres } м над землёй
 
-geo_changed_since = { $name } изменился с момента составления плана
+# draft
+geo_altitude_takeoff = { $metres } м над точкой взлёта
 
-geo_clocks_corrected = {
-    $sign ->
-    [plus] часы камер исправлены +{ $seconds } s
-   *[minus] часы камер исправлены с помощью −{ $seconds } s
+# draft
+geo_changed_since = Файл { $name } изменился после составления плана
+
+# draft
+geo_clocks_corrected = { $sign ->
+        [plus] поправка часов камер: +{ $seconds } с
+       *[minus] поправка часов камер: −{ $seconds } с
     }
 
-geo_compass_e = Э
+# draft
+geo_compass_e = В
 
-geo_compass_n = Н
+# draft
+geo_compass_n = С
 
+# draft
 geo_compass_ne = СВ
 
+# draft
 geo_compass_nw = СЗ
 
-geo_compass_s = С
+# draft
+geo_compass_s = Ю
 
+# draft
 geo_compass_se = ЮВ
 
-geo_compass_sw = ЮВ
+# draft
+geo_compass_sw = ЮЗ
 
-geo_compass_w = Вт
+# draft
+geo_compass_w = З
 
-geo_contents_areas = {
-    $count ->
-    [one] { $count } область
-    [few] { $count } зоны
-    [many] { $count } областей
-   *[other] { $count } области
+# draft
+geo_contents_areas = { $count ->
+        [one] { $count } область
+        [few] { $count } области
+        [many] { $count } областей
+       *[other] { $count } области
     }
 
-geo_contents_routes = {
-    $count ->
-    [one] Маршрут { $count }
-    [few] { $count } маршрута
-    [many] { $count } маршрутов
-   *[other] { $count } маршруты
+# draft
+geo_contents_routes = { $count ->
+        [one] { $count } маршрут
+        [few] { $count } маршрута
+        [many] { $count } маршрутов
+       *[other] { $count } маршрута
     }
 
-geo_contents_tracks = {
-    $count ->
-    [one] { $count } трек
-    [few] { $count } трека
-    [many] { $count } треков
-   *[other] { $count } треки
+# draft
+geo_contents_tracks = { $count ->
+        [one] { $count } трек
+        [few] { $count } трека
+        [many] { $count } треков
+       *[other] { $count } трека
     }
 
-geo_contents_waypoints = {
-    $count ->
-    [one] { $count } путевая точка
-    [few] { $count } путевые точки
-    [many] { $count } путевых точек
-   *[other] { $count } путевые точки
+# draft
+geo_contents_waypoints = { $count ->
+        [one] { $count } путевая точка
+        [few] { $count } путевые точки
+        [many] { $count } путевых точек
+       *[other] { $count } путевой точки
     }
 
-geo_damaged = Файл поврежден ({ $why }); показано то, что было раньше
+# draft
+geo_damaged = Файл повреждён ({ $why }); показано то, что было до повреждения
 
-geo_dropped_places = {
-    $count ->
-    [one] { $count } еще место не показано на карте
-    [few] Еще { $count } места не показаны на карте
-    [many] Еще { $count } мест не показаны на карте
-   *[other] { $count } еще места не показаны на карте
+# draft
+geo_dropped_places = { $count ->
+        [one] Ещё { $count } место не показано на карте
+        [few] Ещё { $count } места не показаны на карте
+        [many] Ещё { $count } мест не показано на карте
+       *[other] Ещё { $count } места не показано на карте
     }
 
-geo_exiftool_cannot_write = ExifTool не может записать местоположение в { $name }
+# draft
+geo_exiftool_cannot_write = ExifTool не умеет записывать местоположение в { $name }
 
-geo_exiftool_could_not_write = ExifTool не смог записать { $name }: { $why }
+# draft
+geo_exiftool_could_not_write = ExifTool не удалось записать { $name }: { $why }
 
-geo_exiftool_missing = Установите ExifTool для записи местоположений изображений
+# draft
+geo_exiftool_missing = Чтобы записывать местоположение в изображения, установите ExifTool
 
-geo_exiftool_unreadable = ExifTool не смог его прочитать
+# draft
+geo_exiftool_unreadable = ExifTool не удалось прочитать файл
 
+# draft
 geo_fact_areas = Области
 
-geo_fact_climb = Взбираться
+# draft
+geo_fact_climb = Набор высоты
 
-geo_fact_created_by = Создано
+# draft
+geo_fact_created_by = Создано с помощью
 
-geo_fact_cruise = Круиз
+# draft
+geo_fact_cruise = Крейсерская высота
 
-geo_fact_departure = Отправление
+# draft
+geo_fact_departure = Пункт отправления
 
-geo_fact_descent = Спуск
+# draft
+geo_fact_descent = Сброс высоты
 
+# draft
 geo_fact_description = Описание
 
-geo_fact_destination = Место назначения
+# draft
+geo_fact_destination = Пункт назначения
 
+# draft
 geo_fact_distance = Расстояние
 
+# draft
 geo_fact_duration = Продолжительность
 
-geo_fact_ended = Закончено
+# draft
+geo_fact_ended = Окончание
 
-geo_fact_flight_height = Высота полета
+# draft
+geo_fact_flight_height = Высота полёта
 
-geo_fact_highest_point = Самая высокая точка
+# draft
+geo_fact_highest_point = Высшая точка
 
-geo_fact_highest_waypoint = Самая высокая путевая точка
+# draft
+geo_fact_highest_waypoint = Высшая путевая точка
 
-geo_fact_legs = Ноги
+# draft
+geo_fact_legs = Участки
 
-geo_fact_lowest_point = Самая низкая точка
+# draft
+geo_fact_lowest_point = Низшая точка
 
-geo_fact_moving_speed = Скорость движения
+# draft
+geo_fact_moving_speed = Скорость в движении
 
-geo_fact_moving_time = Время переезда
+# draft
+geo_fact_moving_time = Время в движении
 
-geo_fact_name = Имя
+# draft
+geo_fact_name = Название
 
-geo_fact_points = Очки
+# draft
+geo_fact_points = Точки
 
-geo_fact_route_distance = Расстояние маршрута
+# draft
+geo_fact_route_distance = Длина маршрутов
 
+# draft
 geo_fact_routes = Маршруты
 
-geo_fact_start = Начинать
+# draft
+geo_fact_start = Начальная точка
 
-geo_fact_started = Началось
+# draft
+geo_fact_started = Начало
 
+# draft
 geo_fact_tracks = Треки
 
+# draft
 geo_fact_waypoints = Путевые точки
 
-geo_fit_byte_order = сообщение имеет неизвестный порядок байтов
+# draft
+geo_fit_byte_order = в сообщении неизвестный порядок байтов
 
+# draft
 geo_fit_checksum_mismatch = контрольная сумма файла не соответствует его содержимому
 
-geo_fit_ends_in_record = файл заканчивается внутри записи
+# draft
+geo_fit_ends_in_record = файл обрывается внутри записи
 
-geo_fit_no_checksum = файл заканчивается до его контрольной суммы
+# draft
+geo_fit_no_checksum = файл обрывается до контрольной суммы
 
-geo_fit_not_fit = это не FIT-файл
+# draft
+geo_fit_not_fit = это не файл FIT
 
-geo_fit_record_past_end = запись проходит за конец данных
+# draft
+geo_fit_record_past_end = запись выходит за конец данных
 
-geo_fit_trailing = за данными следует что-то кроме файла FIT
+# draft
+geo_fit_trailing = после данных идёт что-то, что не является файлом FIT
 
-geo_fit_undefined_message = тип сообщения никогда не был определен
+# draft
+geo_fit_undefined_message = тип сообщения не был определён
 
-geo_fit_unfinished = запись не была закончена
+# draft
+geo_fit_unfinished = запись не была завершена
 
-geo_flight_distance = { $distance } · { $nautical } NM
+# draft
+geo_flight_distance = { $distance } · { $nautical } мор. миль
 
-geo_fms_fewer_waypoints = {
-    $expected ->
-    [one] в плане указана путевая точка { $expected } и { $read }.
-    [few] в плане указаны { $expected } путевые точки и содержится { $read }
-    [many] в плане указано { $expected } путевых точек и содержится { $read }
-   *[other] в плане перечислены путевые точки { $expected } и сохранены { $read }.
+# draft
+geo_fms_fewer_waypoints = { $expected ->
+        [one] в плане заявлена { $expected } путевая точка, а содержится { $read }
+        [few] в плане заявлены { $expected } путевые точки, а содержится { $read }
+        [many] в плане заявлено { $expected } путевых точек, а содержится { $read }
+       *[other] в плане заявлено { $expected } путевой точки, а содержится { $read }
     }
 
-geo_fms_not_plan = не план полета X-Plane
+# draft
+geo_fms_not_plan = это не план полёта X-Plane
 
-geo_fms_version = план полета X-Plane версии { $version }, который не читается
+# draft
+geo_fms_version = план полёта X-Plane версии { $version }, чтение которой не поддерживается
 
-geo_format_garmin_plan = План полета Гармин
+# draft
+geo_format_garmin_plan = План полёта Garmin
 
-geo_format_litchi_mission = Миссия Личи
+# draft
+geo_format_litchi_mission = Миссия Litchi
 
-geo_format_little_navmap_plan = Маленький план навигационной карты
+# draft
+geo_format_little_navmap_plan = План Little Navmap
 
-geo_format_mavlink_mission = Миссия МАВЛинк
+# draft
+geo_format_mavlink_mission = Миссия MAVLink
 
+# draft
 geo_format_qgc_plan = План QGroundControl
 
-geo_format_sim_plan = План симулятора полета
+# draft
+geo_format_sim_plan = План Flight Simulator
 
+# draft
 geo_format_xplane_plan = План X-Plane
 
-geo_fpl_not_plan = не план полета Garmin
+# draft
+geo_fpl_not_plan = это не план полёта Garmin
 
-geo_geojson_invalid = Недействительный GeoJSON: { $error }
+# draft
+geo_geojson_invalid = Недопустимый GeoJSON: { $error }
 
-geo_geojson_too_large = Этот файл GeoJSON превышает ограничение предварительного просмотра { $size }
+# draft
+geo_geojson_too_large = Этот файл GeoJSON больше, чем допускает предпросмотр ({ $size })
 
-geo_geotag = Геотегирование изображений с трека
+# draft
+geo_geotag = Привязать изображения к карте по треку
 
-geo_geotag_description = Разместите выбранные изображения на одной выбранной дорожке (GPX, FIT, любая прочитанная дорожка): каждое изображение, сделанное во время записи, получает свою позицию в этот момент; предложено к рассмотрению. Работает на работнике: результат приходит в виде предложения или уведомления
+# draft
+geo_geotag_description = Разместить выделенные изображения вдоль единственного выделенного трека (GPX, FIT, любой читаемый трек): каждое изображение, снятое во время его записи, получает координаты этого момента; изменения предлагаются для просмотра. Работает в фоновом потоке: результат приходит предложением или уведомлением
 
-geo_geotag_menu = Геотег из трека
+# draft
+geo_geotag_menu = Привязать к карте по треку
 
+# draft
 geo_gone = { $name } больше не существует
 
-geo_holds_no_track = { $name } не держит трека
+# draft
+geo_holds_no_track = В { $name } нет трека
 
-geo_invalid_points = {
-    $count ->
-    [one] { $count } точка опущена: это не позиция
-    [few] Пропущено { $count } очка: не позиция
-    [many] Не учтено { $count } пунктов: не позиция
-   *[other] { $count } не учитывает точки: это не позиция.
+# draft
+geo_invalid_points = { $count ->
+        [one] Пропущена { $count } точка: недопустимые координаты
+        [few] Пропущены { $count } точки: недопустимые координаты
+        [many] Пропущено { $count } точек: недопустимые координаты
+       *[other] Пропущено { $count } точки: недопустимые координаты
     }
 
-geo_kilometres = { $km } km
+# draft
+geo_kilometres = { $km } км
 
-geo_kmz_members = {
-    $count ->
-   *[other] В этом KMZ находится более членов { $count }.
+# draft
+geo_kmz_members = { $count ->
+        [one] В этом KMZ больше { $count } файла
+        [few] В этом KMZ больше { $count } файлов
+        [many] В этом KMZ больше { $count } файлов
+       *[other] В этом KMZ больше { $count } файлов
     }
 
+# draft
 geo_kmz_no_kml = В этом KMZ нет документа KML
 
-geo_kmz_unreadable = Этот документ КМЗ невозможно прочитать
+# draft
+geo_kmz_unreadable = Не удалось прочитать документ в этом KMZ
 
-geo_left_others = {
-    $count ->
-    [one] { $count } другой файл пропущен
-    [few] еще { $count } файла пропущены
-    [many] еще { $count } файлов пропущено
-   *[other] { $count } остальные файлы исключены
+# draft
+geo_left_others = { $count ->
+        [one] { $count } другой файл пропущен
+        [few] { $count } других файла пропущено
+        [many] { $count } других файлов пропущено
+       *[other] { $count } другого файла пропущено
     }
 
+# draft
 geo_left_out = { $what }
 
-geo_left_outside = {
-    $count ->
-    [one] { $count } картинка вне времени трека
-    [few] { $count } фотографии вне времени трека
-    [many] { $count } фотографий вне времени трека
-   *[other] Фотографии { $count } вне времени трека
+# draft
+geo_left_outside = { $count ->
+        [one] { $count } изображение вне времени записи трека
+        [few] { $count } изображения вне времени записи трека
+        [many] { $count } изображений вне времени записи трека
+       *[other] { $count } изображения вне времени записи трека
     }
 
-geo_left_placed = {
-    $count ->
-    [one] Изображение { $count } уже размещено, оставлено как есть
-    [few] { $count } картинки уже размещены, оставляем как есть
-    [many] { $count } фотографий уже размещено, оставьте как есть
-   *[other] { $count } картинки уже размещены, оставлены как есть
+# draft
+geo_left_placed = { $count ->
+        [one] { $count } изображение с уже указанным местоположением оставлено как есть
+        [few] { $count } изображения с уже указанным местоположением оставлены как есть
+        [many] { $count } изображений с уже указанным местоположением оставлено как есть
+       *[other] { $count } изображения с уже указанным местоположением оставлено как есть
     }
 
-geo_left_raw = {
-    $count ->
-    [one] Изображение { $count } RAW опущено: их коляски еще не написаны
-    [few] { $count } изображения в формате RAW исключены: их коляски еще не написаны
-    [many] { $count } RAW-изображений не учтены: их коляски еще не написаны
-   *[other] { $count } RAW-изображения исключены: их коляски еще не написаны
+# draft
+geo_left_raw = { $count ->
+        [one] { $count } изображение RAW пропущено: запись сопутствующих файлов пока не поддерживается
+        [few] { $count } изображения RAW пропущены: запись сопутствующих файлов пока не поддерживается
+        [many] { $count } изображений RAW пропущено: запись сопутствующих файлов пока не поддерживается
+       *[other] { $count } изображения RAW пропущено: запись сопутствующих файлов пока не поддерживается
     }
 
-geo_left_undated = {
-    $count ->
-    [one] { $count } фото без времени съемки
-    [few] { $count } фотографии без времени съемки
-    [many] { $count } фотографий без времени съемки
-   *[other] { $count } фотографии без времени съемки
+# draft
+geo_left_undated = { $count ->
+        [one] { $count } изображение без времени съёмки
+        [few] { $count } изображения без времени съёмки
+        [many] { $count } изображений без времени съёмки
+       *[other] { $count } изображения без времени съёмки
     }
 
-geo_left_unreadable = {
-    $count ->
-    [one] { $count } картинка, которую невозможно прочитать
-    [few] { $count } картинки, которые невозможно прочитать
-    [many] { $count } картинок, которые невозможно было прочитать
-   *[other] { $count } картинки, которые невозможно прочитать
+# draft
+geo_left_unreadable = { $count ->
+        [one] { $count } изображение, которое не удалось прочитать
+        [few] { $count } изображения, которые не удалось прочитать
+        [many] { $count } изображений, которые не удалось прочитать
+       *[other] { $count } изображения, которые не удалось прочитать
     }
 
-geo_left_unwritable = {
-    $count ->
-    [one] Изображение { $count } ExifTool не может записать
-    [few] { $count } изображения ExifTool не может записать
-    [many] { $count } фотографий ExifTool не может записать
-   *[other] Изображения { $count } ExifTool не может записать
+# draft
+geo_left_unwritable = { $count ->
+        [one] { $count } изображение, в которое ExifTool не умеет записывать
+        [few] { $count } изображения, в которые ExifTool не умеет записывать
+        [many] { $count } изображений, в которые ExifTool не умеет записывать
+       *[other] { $count } изображения, в которые ExifTool не умеет записывать
     }
 
-geo_litchi_columns = Не миссия Личи: столбцы CSV не являются миссией
+# draft
+geo_litchi_columns = Это не миссия Litchi: у CSV другие столбцы
 
-geo_litchi_empty = Не миссия Личи: файл пуст
+# draft
+geo_litchi_empty = Это не миссия Litchi: файл пуст
 
-geo_litchi_point_of_interest = Достопримечательность
+# draft
+geo_litchi_point_of_interest = Точка интереса
 
-geo_lnmpln_not_plan = не маленький план Navmap
+# draft
+geo_lnmpln_not_plan = это не план Little Navmap
 
+# draft
 geo_locate = Где находится место
 
-geo_locate_description = Верните места с таким названием, которые Skwir знает в офлайне, сначала самые большие, с их позициями: для скриптов и агентов
+# draft
+geo_locate_description = Вернуть места с таким названием, известные Skwir без сети, начиная с самых крупных, с их координатами: для скриптов и агентов
 
-geo_location_already_back = местоположение { $name } уже вернулось
+# draft
+geo_location_already_back = данные о местоположении { $name } уже были на месте
 
-geo_mavlink_empty = Не миссия MAVLink: файл пуст
+# draft
+geo_mavlink_empty = Это не миссия MAVLink: файл пуст
 
-geo_mavlink_no_header = Не миссия MAVLink: ее первая строчка не «QGC WPL 110»
+# draft
+geo_mavlink_no_header = Это не миссия MAVLink: первая строка — не «QGC WPL 110»
 
-geo_metres = { $metres } m
+# draft
+geo_metres = { $metres } м
 
-geo_mission_exclusion_zone = Зона отчуждения
+# draft
+geo_mission_exclusion_zone = Запретная зона
 
+# draft
 geo_mission_geofence = Геозона
 
-geo_mission_home = Дом
+# draft
+geo_mission_home = Домашняя точка
 
-geo_mission_survey = Опрос
+# draft
+geo_mission_survey = Площадная съёмка
 
-geo_no_pane = без панели { $pane }
+# draft
+geo_no_pane = нет панели { $pane }
 
-geo_no_picture_selected = Изображение не выбрано
+# draft
+geo_no_picture_selected = Изображения не выделены
 
-geo_no_picture_selected_because = Изображение не выбрано: { $why }
+# draft
+geo_no_picture_selected_because = Изображения не выделены: { $why }
 
-geo_no_position = Ничто в этом файле не имеет позиции
+# draft
+geo_no_position = В этом файле нет координат
 
-geo_not_a_map = Не файл карты
+# draft
+geo_not_a_map = Это не файл карты
 
-geo_nothing_along = Нет изображения для размещения вдоль { $track }
+# draft
+geo_nothing_along = Нет изображений, которые можно разместить вдоль трека { $track }
 
-geo_nothing_along_because = Нет изображения для размещения вдоль { $track }: { $why }
+# draft
+geo_nothing_along_because = Нет изображений, которые можно разместить вдоль трека { $track }: { $why }
 
-geo_place_along = {
-    $count ->
-    [1] поместите { $name } вдоль { $track }
-   *[other] разместить картинки { $count } вдоль { $track }
+# draft
+geo_place_along = { $count ->
+        [1] разместить { $name } вдоль трека { $track }
+        [one] разместить { $count } изображение вдоль трека { $track }
+        [few] разместить { $count } изображения вдоль трека { $track }
+        [many] разместить { $count } изображений вдоль трека { $track }
+       *[other] разместить { $count } изображения вдоль трека { $track }
     }
 
-geo_place_at = поместите { $name } в { $lat }, { $lon }
+# draft
+geo_place_at = указать для { $name } координаты { $lat }; { $lon }
 
+# draft
 geo_place_label = Место
 
-geo_place_near = { $distance } { $direction } из { $place }
+# draft
+geo_place_near = { $distance } на { $direction } от { $place }
 
-geo_placed_at = разместил { $name } на { $lat }, { $lon }
+# draft
+geo_placed_at = указаны координаты для { $name }: { $lat }; { $lon }
 
-geo_plan_too_large = Этот план превышает лимит предварительного просмотра { $size }
+# draft
+geo_plan_too_large = Этот план больше, чем допускает предпросмотр ({ $size })
 
-geo_pln_not_plan = это не план авиасимулятора
+# draft
+geo_pln_not_plan = это не план Flight Simulator
 
-geo_plugin_description = Покажите GPS-треки и маршруты (GPX, KML, KMZ, GeoJSON, TCX, FIT, IGC, NMEA), планы полетов (Garmin, Flight Simulator, X-Plane, Little Navmap) и миссии дронов (QGroundControl, MAVLink, Litchi, DJI) на карте с их расстоянием, временем и набором высоты, а также изображения и видео из папки в представлении карты. Ничего, на что ссылается файл, не извлекается
+# draft
+geo_plugin_description = Показать на карте треки и маршруты GPS (GPX, KML, KMZ, GeoJSON, TCX, FIT, IGC, NMEA), планы полётов (Garmin, Flight Simulator, X-Plane, Little Navmap) и миссии дронов (QGroundControl, MAVLink, Litchi, DJI) с их расстоянием, временем и набором высоты, а также изображения и видео папки в виде «Карта». Ничего из того, на что ссылается файл, не загружается
 
+# draft
 geo_plugin_title = Карты
 
-geo_points = Где находятся файлы
+# draft
+geo_points = Где находятся файлы на карте
 
-geo_points_description = Картинки и треки того, что указано в панели, которые были размещены на карте, после первого `since`
+# draft
+geo_points_description = Изображения и треки из показанного на панели, размещённые на карте после первых `since`
 
-geo_position = { $lat }, { $lon }
+# draft
+geo_position = { $lat }; { $lon }
 
-geo_qgc_invalid = Недействительный план QGroundControl: { $error }
+# draft
+geo_qgc_invalid = Недопустимый план QGroundControl: { $error }
 
-geo_qgc_structure_scan = Сканирование структуры
+# draft
+geo_qgc_structure_scan = Облёт сооружения
 
+# draft
 geo_rally_point = R{ $number }
 
-geo_read_first = Были прочитаны только первые { $size }
+# draft
+geo_read_first = Прочитаны только первые { $size }
 
-geo_release = Забудьте, где находятся файлы
+# draft
+geo_release = Забыть, где файлы находятся на карте
 
-geo_release_description = Перестаньте искать файлы панели: представление карты закрыто
+# draft
+geo_release_description = Перестать искать, где находятся файлы панели: её вид «Карта» закрыт
 
-geo_remove_location = Удалить GPS-местоположения фотографий
+# draft
+geo_remove_location = Удалить координаты GPS из изображений
 
-geo_remove_location_description = Вынести локацию из выбранных картинок (плана); те, у кого его нет, остаются такими, какие они есть
+# draft
+geo_remove_location_description = Удалить данные о местоположении из выделенных изображений (план); изображения без них остаются как есть
 
-geo_remove_location_menu = Удалить местоположение GPS
+# draft
+geo_remove_location_menu = Удалить координаты GPS
 
-geo_remove_location_of = удалить местоположение { $name }
+# draft
+geo_remove_location_of = удалить данные о местоположении из { $name }
 
-geo_remove_locations = {
-    $count ->
-    [1] удалить местоположение { $name }
-   *[other] удалить расположение картинок { $count }
+# draft
+geo_remove_locations = { $count ->
+        [1] удалить данные о местоположении из { $name }
+        [one] удалить данные о местоположении из { $count } изображения
+        [few] удалить данные о местоположении из { $count } изображений
+        [many] удалить данные о местоположении из { $count } изображений
+       *[other] удалить данные о местоположении из { $count } изображений
     }
 
-geo_removed_location_of = удалено местоположение { $name }
+# draft
+geo_removed_location_of = удалены данные о местоположении из { $name }
 
-geo_requirement = Запись и удаление локаций картинок
+# draft
+geo_requirement = Запись и удаление местоположения изображений
 
-geo_restore_location_of = восстановить местоположение { $name }
+# draft
+geo_restore_location_of = восстановить данные о местоположении в { $name }
 
-geo_restored_location_of = восстановил местоположение { $name }
+# draft
+geo_restored_location_of = восстановлены данные о местоположении в { $name }
 
-geo_scan = Найдите, где находятся файлы
+# draft
+geo_scan = Найти, где файлы находятся на карте
 
-geo_scan_description = найти изображения и треки того, что указано на панели, с указанием их местоположения в представлении «Карта»
+# draft
+geo_scan_description = Найти среди показанного на панели изображения и треки, в которых указано местоположение, для вида «Карта»
 
+# draft
 geo_search_area = Искать в этой области
 
-geo_search_area_description = Показать изображения и видео папки и ее подпапок, созданные внутри определенной области
+# draft
+geo_search_area_description = Показать изображения и видео из папки и вложенных папок, снятые в пределах области
 
-geo_search_subfolders = Поиск мест в подпапках
+# draft
+geo_search_subfolders = Искать места во вложенных папках
 
-geo_search_subfolders_description = Показать изображения и треки папки и всех ее подпапок
+# draft
+geo_search_subfolders_description = Показать изображения и треки из папки и всех вложенных папок
 
-geo_select_one_track = Выберите один трек: {
-    $count ->
-   *[other] { $count } выбраны
-    }
+# draft
+geo_select_one_track = Выделите один трек, а не несколько (выделено: { $count })
 
-geo_select_pictures = Выберите фотографии, местоположение которых нужно удалить
+# draft
+geo_select_pictures = Выделите изображения, из которых нужно удалить местоположение
 
-geo_select_track = Выберите трек и фотографии, которые нужно разместить вдоль него
+# draft
+geo_select_track = Выделите трек и изображения, которые нужно разместить вдоль него
 
+# draft
 geo_speed = { $speed } км/ч
 
+# draft
 geo_stop_named = { $ident } ({ $name })
 
-geo_summary_flight = План полета
+# draft
+geo_summary_flight = План полёта
 
-geo_summary_flight_route = План полета · { $from } → { $to }
+# draft
+geo_summary_flight_route = План полёта · { $from } → { $to }
 
+# draft
 geo_summary_mission = Миссия дрона
 
-geo_summary_mission_waypoints = Миссия дрона · {
-    $count ->
-    [one] { $count } путевая точка
-    [few] { $count } путевые точки
-    [many] { $count } путевых точек
-   *[other] { $count } путевые точки
+# draft
+geo_summary_mission_waypoints = Миссия дрона · { $count ->
+        [one] { $count } путевая точка
+        [few] { $count } путевые точки
+        [many] { $count } путевых точек
+       *[other] { $count } путевой точки
     }
 
-geo_text_line_not_text = строка { $line } не является текстом
+# draft
+geo_text_line_not_text = строка { $line } — не текст
 
-geo_text_line_too_long = строка { $line } длиннее, чем { $size }
+# draft
+geo_text_line_too_long = строка { $line } длиннее { $size }
 
-geo_thinned = На карте показана одна точка в { $stride }
+# draft
+geo_thinned = На карте показана одна точка из { $stride }
 
+# draft
 geo_title = { $format } · { $contents }
 
-geo_track_no_times = У { $name } нет времен: только записанный трек может размещать картинки
+# draft
+geo_track_no_times = В { $name } нет времени: разместить изображения можно только по записанному треку
 
-geo_unreadable = { $name } не удалось прочитать: { $error }
+# draft
+geo_unreadable = Не удалось прочитать { $name }: { $error }
 
+# draft
 geo_view = Карта
 
+# draft
 geo_wpml_first_waypoint = Первая путевая точка
 
-geo_wpml_takeoff = Снимать
+# draft
+geo_wpml_takeoff = Точка взлёта
 
-geo_wpml_unreadable = Эту миссию невозможно прочитать
+# draft
+geo_wpml_unreadable = Не удалось прочитать эту миссию
 
+# draft
 geo_xml_end_closes_nothing = закрывающий тег ничего не закрывает
 
+# draft
 geo_xml_error_at = { $error } (байт { $byte })
 
-geo_xml_text_too_long = элемент содержит более { $size } текста
+# draft
+geo_xml_text_too_long = элемент содержит больше { $size } текста
 
-geo_xml_too_deep = элементы вложены глубже, чем { $depth }
+# draft
+geo_xml_too_deep = глубина вложенности элементов больше { $depth }

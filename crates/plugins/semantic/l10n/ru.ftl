@@ -1,133 +1,202 @@
-semantic_contents = Также индексируйте то, что говорится в текстах
+# Russian catalog of skwir-plugin-semantic, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
 
-semantic_contents_all = Всё это, до { $size }
+# draft
+semantic_contents = Индексировать и текст документов
 
-semantic_contents_description_first = Поиск по смыслу также находит документы по тому, что говорится в их тексте.
+# draft
+semantic_contents_all = Целиком, до { $size }
 
-semantic_contents_description_more = При его включении каждый документ читается заново. То, что говорит каждый, хранится в тайнике, внутри комнаты может принимать индекс значения.
+# draft
+semantic_contents_description_first = Поиск по смыслу находит документы и по тому, о чём говорится в их тексте.
 
-semantic_contents_first = Первый { $size }
+# draft
+semantic_contents_description_more = При включении все документы читаются заново. Данные о тексте каждого хранятся в кеше, в пределах места, отведённого смысловому индексу.
 
-semantic_contents_kib = Чтение текста каждого документа
+# draft
+semantic_contents_first = Первые { $size }
 
-semantic_contents_kib_description_first = Какая часть текста каждого документа ищется по смыслу «прочитано».
+# draft
+semantic_contents_kib = Сколько текста читать из документа
 
-semantic_contents_kib_description_more = Больше находит то, что говорится в длинном документе, и занимает больше места. Изменение считывает каждый документ заново.
+# draft
+semantic_contents_kib_description_first = Какую часть текста каждого документа читает поиск по смыслу.
 
-semantic_fell_back = Skwir копию модели иметь не удалось ({ $error }): ее оригинал читается из { $server }
+# draft
+semantic_contents_kib_description_more = Чем больше, тем дальше от начала длинного документа можно найти нужное, но и места требуется больше. При изменении все документы читаются заново.
 
-semantic_fetch = получить модель поиска по смыслу
+# draft
+semantic_fell_back = Не удалось получить копию модели от Skwir ({ $error }): оригинал загружается с { $server }
 
-semantic_fetch_button = Принести
+# draft
+semantic_fetch = Скачать модель для поиска по смыслу
 
-semantic_fetch_description = загрузить поисковые модели по значению (about:) в папку данных Skwir, с сервера `semantic.source`. Имена: копия Skwir по адресу { $offered } (`skwir`, по умолчанию; оригинал по адресу { $original }, где его нельзя получить), или только оригинал, уменьшенный здесь (`original`). Каждый файл проверяется на соответствие его закрепленному размеру и хешу; больше ничего не отправляется и не извлекается. Отображается в разделе «Действие» с помощью кнопки «Отмена», пока модель не будет на месте; ищет по смыслу ответ при следующем чтении индексированных папок (`index.build` читает их сейчас).
+# draft
+semantic_fetch_button = Скачать
 
-semantic_fetch_now = Принести
+# draft
+semantic_fetch_description = Скачать модель, необходимую для поиска по смыслу (about:), в папку данных Skwir с сервера, заданного в `semantic.source`: копию от Skwir с { $offered } (`skwir`, по умолчанию; если её не удаётся получить, оригинал с { $original }) или только оригинал, который уменьшается на этом компьютере (`original`). Размер и хеш каждого файла сверяются с заданными заранее; ничего другого не отправляется и не скачивается. Показывается в «Операциях», с кнопкой «Отмена», пока модель не будет на месте; поиск по смыслу начнёт отвечать после следующего чтения индексируемых папок (`index.build` читает их сразу).
 
-semantic_fetch_removing = Модель поиска по смыслу удаляется: загрузите ее после завершения удаления
+# draft
+semantic_fetch_now = Скачать
 
-semantic_fetch_stopped = Получение модели поисков по смыслу остановлено
+# draft
+semantic_fetch_removing = Модель для поиска по смыслу сейчас удаляется: скачайте её, когда удаление завершится
 
-semantic_fetched = Модель на месте: поиск по смыслу, ответ после прочтения проиндексированных папок
+# draft
+semantic_fetch_stopped = Скачивание модели для поиска по смыслу остановлено
 
-semantic_fetching = Получить модель поиска по смыслу из { $server }
+# draft
+semantic_fetched = Модель на месте: поиск по смыслу заработает, когда индексируемые папки будут прочитаны
 
-semantic_fetching_already = Модель поисков по смыслу уже прорисовывается
+# draft
+semantic_fetching = Скачать модель для поиска по смыслу с { $server }
 
-semantic_fetching_original = Получить оригинал модели поиска по смыслу из { $server }
+# draft
+semantic_fetching_already = Модель для поиска по смыслу уже скачивается
 
-semantic_making = Сделайте модель поисков по смыслу меньше
+# draft
+semantic_fetching_original = Скачать оригинал модели для поиска по смыслу с { $server }
 
-semantic_model_absent = Не на этом компьютере: { $size } из { $server } или, если нет копии Skwir, ее оригинал, { $original_size } из { $original }
+# draft
+semantic_making = Уменьшить модель для поиска по смыслу
 
-semantic_model_absent_alone = Не на этом компьютере: { $size } из { $server }
+# draft
+semantic_model_absent = Нет на этом компьютере: { $size } с { $server } или, если копию от Skwir не удаётся получить, оригинал, { $original_size } с { $original }
 
-semantic_model_absent_original = Не на этом компьютере: { $size } из { $server }, здесь уменьшенный размер
+# draft
+semantic_model_absent_alone = Нет на этом компьютере: { $size } с { $server }
 
-semantic_model_fetching = Получение: активность показывает, насколько далеко
+# draft
+semantic_model_absent_original = Нет на этом компьютере: { $size } с { $server }, уменьшается здесь
 
+# draft
+semantic_model_fetching = Скачивается: ход показан в «Операциях»
+
+# draft
 semantic_model_in_place = На этом компьютере
 
-semantic_model_removing = Удаление
+# draft
+semantic_model_removing = Удаляется
 
-semantic_model_replaced = { $path } больше не содержит модель, найденную Skwir
+# draft
+semantic_model_replaced = в { $path } больше нет той модели, которую нашёл Skwir
 
-semantic_model_rows_unread = его строки не могли быть прочитаны
+# draft
+semantic_model_rows_unread = не удалось прочитать строки её матрицы
 
+# draft
 semantic_model_unread = Не удалось прочитать модель: { $error }
 
+# draft
 semantic_models = Модель
 
-semantic_models_description_first = Для поиска по смыслу нужна именно эта модель на этом компьютере.
+# draft
+semantic_models_description_first = Для поиска по смыслу эта модель нужна на этом компьютере.
 
-semantic_models_description_more = Он извлекается один раз по вашему запросу с сервера, выбранного ниже: больше ничего не отправляется и не извлекается.
+# draft
+semantic_models_description_more = Она скачивается один раз, по вашей команде, с выбранного ниже сервера: ничего другого не отправляется и не скачивается.
 
-semantic_models_list = Модель поиска по смыслу
+# draft
+semantic_models_list = Модель для поиска по смыслу
 
-semantic_models_list_description = Модель выполняет поиск по смыслу (о:) необходимости, как указано на странице индекса: ее идентификатор, имя, как она находится (на этом компьютере извлекается, а не там или почему ее нельзя прочитать) и предлагается ли выборка из памяти
+# draft
+semantic_models_list_description = Модель, необходимая для поиска по смыслу (about:), как её перечисляет страница «Индекс»: её id, имя, состояние (есть на этом компьютере, скачивается, отсутствует или почему её не удалось прочитать) и доступна ли кнопка «Скачать»; из памяти
 
+# draft
 semantic_models_name = Модель
 
+# draft
 semantic_models_state = Состояние
 
-semantic_no_data_folder = Нет папки данных, в которую можно было бы поместить модель
+# draft
+semantic_no_data_folder = Нет папки данных, в которую можно поместить модель
 
-semantic_no_model = Нет модели для поиска файлов по смыслу: принеси
+# draft
+semantic_no_model = Нет модели, чтобы находить файлы по смыслу: скачайте её
 
-semantic_packs = Модель индекса смысла
+# draft
+semantic_packs = Модель смыслового индекса
 
-semantic_packs_description_first = Поиск по смыслу нужен на этом компьютере, где он считывает, что означают имена и тексты файлов.
+# draft
+semantic_packs_description_first = Она нужна поиску по смыслу на этом компьютере: здесь она определяет, что означают имена и текст файлов.
 
-semantic_packs_description_more = Он извлекается один раз, когда вы спрашиваете, в вашу папку данных: больше ничего не отправляется и не извлекается.
+# draft
+semantic_packs_description_more = Она скачивается один раз, по вашей команде, в вашу папку данных: ничего другого не отправляется и не скачивается.
 
-semantic_packs_list = Модель смыслового поиска на этом компьютере
+# draft
+semantic_packs_list = Модель для поиска по смыслу на этом компьютере
 
-semantic_packs_list_description = Модель ищет по смыслу (о:) необходимости, как ее перечисляет Настройки > AI, по памяти: ее идентификатор и имя; где он находится на этом компьютере, что делает, его размер в байтах и ​​в чьей папке он находится (`place`: собственный, системный или пакетный); в другом месте, как оно стоит, и предлагается ли Fetch
+# draft
+semantic_packs_list_description = Модель, необходимая для поиска по смыслу (about:), как её перечисляет страница «Настройки › ИИ», из памяти: её id и имя; если она есть на этом компьютере — что она делает, её размер в байтах и чья это папка (`place`: own, system или package); если нет — её состояние и доступна ли кнопка «Скачать»
 
+# draft
 semantic_packs_name = Модель
 
-semantic_packs_state = Где это
+# draft
+semantic_packs_state = Где находится
 
-semantic_plugin_description = Поиск по значению (about:) находит файлы по названию на любом из множества языков: индекс значения их имен, созданный с помощью однократно полученной модели
+# draft
+semantic_plugin_description = Поиск по смыслу (about:) находит файлы по тому, что означают их имена, на любом из многих языков: индекс смысла имён, который строит модель, скачиваемая один раз
 
-semantic_plugin_title = Индекс значения
+# draft
+semantic_plugin_title = Смысловой индекс
 
-semantic_question = Для поиска по смыслу нужна модель { $size } из { $server } или, если нет копии Skwir, ее оригинал { $original_size } из { $original }: получить сейчас?
+# draft
+semantic_question = Для поиска по смыслу нужна модель, { $size } с { $server } или, если копию от Skwir не удаётся получить, оригинал, { $original_size } с { $original }: скачать её сейчас?
 
-semantic_question_alone = Поиск по смыслу нужна модель { $size } из { $server }: получить ее сейчас?
+# draft
+semantic_question_alone = Для поиска по смыслу нужна модель, { $size } с { $server }: скачать её сейчас?
 
-semantic_question_original = Поиск по смыслу: нужна модель { $size } из { $server }, уменьшенная здесь: получить ее сейчас?
+# draft
+semantic_question_original = Для поиска по смыслу нужна модель, { $size } с { $server }, которая уменьшается здесь: скачать её сейчас?
 
-semantic_read_now = Прочтите их сейчас
+# draft
+semantic_read_now = Прочитать сейчас
 
-semantic_remove = удалить модель поиска по смыслу
+# draft
+semantic_remove = Удалить модель для поиска по смыслу
 
-semantic_remove_asks = Удаление { $model } освобождает { $size } в вашей папке данных: поиск по смыслу ничего не находит, пока он не будет получен снова.
+# draft
+semantic_remove_asks = Удаление { $model } освободит { $size } в вашей папке данных: поиск по смыслу ничего не найдёт, пока модель не будет скачана снова.
 
-semantic_remove_description = Удалите поиск модели по значению (about:) из папки данных Skwir по ее идентификатору, указанному в `semantic.packs`: он отпускается первым, и поиск по значению ничего не находит, пока он не будет получен снова (`semantic.fetch`). Векторы, созданные с его помощью, остаются в кэше, сохраняются для него: используются снова и учитываются в комнате индекса значения (`semantic.mb`), как только они снова извлекаются; первый запуск другой модели удаляет их. Никогда не указывается модель системы или установленного пакета, а также ни один из них не загружается
+# draft
+semantic_remove_description = Удалить из папки данных Skwir модель, необходимую для поиска по смыслу (about:), по её id из списка `semantic.packs`: сначала Skwir прекращает ею пользоваться, и поиск по смыслу ничего не находит, пока её не скачают снова (`semantic.fetch`). Построенные с ней векторы остаются для неё в кеше: когда она будет скачана снова, они опять используются и учитываются в месте смыслового индекса (`semantic.mb`); первый запуск другой модели удаляет их. Никогда не удаляет модель, установленную системой или пакетом, и модель, которая сейчас скачивается
 
-semantic_remove_fetching = Выполняется выборка модели поиска по смыслу: удалите ее, как только завершится выборка
+# draft
+semantic_remove_fetching = Модель для поиска по смыслу сейчас скачивается: удалите её, когда скачивание завершится
 
-semantic_remove_unknown = { $id } не модель ищет по смыслу нашел
+# draft
+semantic_remove_unknown = { $id } — не та модель, которую нашёл поиск по смыслу
 
-semantic_room_full = Полный: файлы, еще не проиндексированные, исключаются, и поиск осуществляется по смыслу, просматривая их папки; поднимите комнату, чтобы индексировать их.
+# draft
+semantic_room_full = Место закончилось: ещё не проиндексированные файлы в индекс не попадают, и поиск по смыслу просматривает их папки сам; увеличьте место, чтобы их проиндексировать.
 
-semantic_room_mb = Место для индекса смысла
+# draft
+semantic_room_mb = Место для смыслового индекса
 
-semantic_room_mb_description_first = В мегабайтах, в кэше.
+# draft
+semantic_room_mb_description_first = В мегабайтах, в кеше.
 
-semantic_room_mb_description_more = За ним больше ничего не читается, пока не освободится место.
+# draft
+semantic_room_mb_description_more = Когда место заканчивается, новые файлы для индекса не читаются, пока оно не освободится.
 
-semantic_section = Индекс значения
+# draft
+semantic_section = Смысловой индекс
 
+# draft
 semantic_similar_meaning = По смыслу
 
-semantic_source = Откуда модель
+# draft
+semantic_source = Откуда скачивать модель
 
-semantic_source_description_first = В любом случае модель одна и та же, проверено файл за файлом.
+# draft
+semantic_source_description_first = В обоих случаях модель одна и та же и проверяется файл за файлом.
 
-semantic_source_description_more = Там, где нельзя получить копию Skwir, здесь читается и уменьшается оригинал.
+# draft
+semantic_source_description_more = Если копию от Skwir не удаётся получить, скачивается оригинал и уменьшается здесь.
 
-semantic_source_original = Оригинальный { $size } из { $server }, уменьшенный здесь
+# draft
+semantic_source_original = Оригинал, { $size } с { $server }, уменьшается здесь
 
-semantic_source_skwir = Копия Skwir, { $size } из { $server }
+# draft
+semantic_source_skwir = Копия от Skwir, { $size } с { $server }

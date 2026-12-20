@@ -1,21 +1,34 @@
-timeline_disabled = временная шкала отключена
+# Russian catalog of skwir-plugin-timeline, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
 
-timeline_histogram = Хронология
+# draft
+timeline_disabled = шкала времени выключена
 
-timeline_histogram_description = Гистограмма времени изменения списка (или часов создания, доступа или изображений) или поддерева в фоновом режиме
+# draft
+timeline_histogram = Шкала времени
 
-timeline_menu = Хронология…
+# draft
+timeline_histogram_description = Гистограмма времени изменения файлов списка (или создания, открытия, съёмки по часам камеры) либо файлов всех вложенных папок, подсчитанная в фоне
 
-timeline_no_pane = нет такой панели
+# draft
+timeline_menu = Шкала времени…
 
-timeline_plugin_description = Файлы по дате изменения, в виде гистограммы можно пролистывать
+# draft
+timeline_no_pane = такой панели нет
 
-timeline_plugin_title = Хронология
+# draft
+timeline_plugin_description = Файлы по дате изменения в виде гистограммы, по которой можно водить указателем
 
-timeline_select = Показать файлы за определенный период
+# draft
+timeline_plugin_title = Шкала времени
 
-timeline_select_description = Показывать файлы, измененные (или созданные, доступные, взятые) в [начало, конец): собственные папки, к моменту, когда она отображается, через ее линзу (`query.narrow`), сохраняются при перемещении панели в другое место, пока не будут удалены; его поддерево или время съемки изображений в качестве поиска; поиск, сужая его
+# draft
+timeline_select = Показать файлы за период
 
-timeline_status = Статус временной шкалы
+# draft
+timeline_select_description = Показать файлы, изменённые (или созданные, открытые, снятые) в промежутке [start, end): файлы самой папки по времени, которое есть в её списке, — через её постоянный фильтр (`query.narrow`), который сохраняется при переходе панели в другое место, пока его не снимут; файлы всех вложенных папок или по времени съёмки изображений — поиском; файлы поиска — его уточнением
 
-timeline_status_description = Гистограмма поддерева панели после завершения обхода
+# draft
+timeline_status = Состояние шкалы времени
+
+# draft
+timeline_status_description = Гистограмма всех вложенных папок панели, когда их обход завершён

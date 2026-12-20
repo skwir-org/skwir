@@ -1,88 +1,116 @@
-shelf_add = Добавить на полку
+# Russian catalog of skwir-plugin-shelf, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
 
-shelf_add_description = Положите выбранный товар (или данные записи) на полку
+# draft
+shelf_add = Добавить на Полку
 
-shelf_add_menu = Добавить на полку
+# draft
+shelf_add_description = Положить выделенные (или указанные) элементы на Полку
 
-shelf_clear = Прозрачная полка
+# draft
+shelf_add_menu = Добавить на Полку
 
-shelf_clear_description = Опустошите полку
+# draft
+shelf_clear = Очистить Полку
 
-shelf_copy_here = Скопировать полку сюда
+# draft
+shelf_clear_description = Убрать с Полки всё
 
-shelf_copy_here_description = Скопируйте каждую отложенную запись в текущий каталог (план)
+# draft
+shelf_copy_here = Копировать с Полки сюда
 
-shelf_copy_here_plan = копировать {
-    $count ->
-    [one] { $count } полка
-    [few] { $count } элемента на полках
-    [many] { $count } элементов на полках
-   *[other] { $count } полочные элементы
-    } в { $folder }
+# draft
+shelf_copy_here_description = Скопировать все элементы с Полки в текущую папку (план)
 
-shelf_copy_tool = Скопируйте файлы полки на другую панель
+# draft
+shelf_copy_here_plan = копировать { $count ->
+        [one] { $count } элемент
+        [few] { $count } элемента
+        [many] { $count } элементов
+       *[other] { $count } элемента
+    } с Полки в { $folder }
 
+# draft
+shelf_copy_tool = Копировать файлы с Полки в другую панель
+
+# draft
 shelf_empty = Полка пуста
 
-shelf_empty_detail = Собирайте файлы из разных папок с помощью функции «Добавить на полку», а затем перемещайте или копируйте их вместе.
+# draft
+shelf_empty_detail = Собирайте файлы из разных папок командой «Добавить на Полку», а затем перемещайте или копируйте их вместе.
 
-shelf_list = Полка со списком
+# draft
+shelf_list = Содержимое Полки
 
-shelf_list_description = Верните отложенные записи
+# draft
+shelf_list_description = Вернуть элементы, лежащие на Полке
 
-shelf_move_here = Переместить полку сюда
+# draft
+shelf_move_here = Переместить с Полки сюда
 
-shelf_move_here_description = Переместить каждую отложенную запись в текущий каталог (план)
+# draft
+shelf_move_here_description = Переместить все элементы с Полки в текущую папку (план)
 
-shelf_move_here_plan = двигаться {
-    $count ->
-    [one] { $count } полка
-    [few] { $count } элемента на полках
-    [many] { $count } элементов на полках
-   *[other] { $count } полочные элементы
-    } в { $folder }
+# draft
+shelf_move_here_plan = переместить { $count ->
+        [one] { $count } элемент
+        [few] { $count } элемента
+        [many] { $count } элементов
+       *[other] { $count } элемента
+    } с Полки в { $folder }
 
-shelf_move_tool = Переместить файлы полки на другую панель
+# draft
+shelf_move_tool = Переместить файлы с Полки в другую панель
 
-shelf_no_such_pane = нет такой панели
+# draft
+shelf_no_such_pane = такой панели нет
 
-shelf_nothing_to_bring = на полке нечего принести сюда
+# draft
+shelf_nothing_to_bring = на Полке нет ничего, что можно перенести сюда
 
-shelf_nothing_to_trash = полка пуста
+# draft
+shelf_nothing_to_trash = Полка пуста
 
-shelf_open = Открытая полка
+# draft
+shelf_open = Открыть Полку
 
-shelf_open_description = Показать полку на панели
+# draft
+shelf_open_description = Показать Полку в панели
 
-shelf_pane_not_open = панель не имеет открытого места
+# draft
+shelf_pane_not_open = в панели ничего не открыто
 
-shelf_plugin_description = Собирайте записи откуда угодно и перемещайте, копируйте или удаляйте их вместе
+# draft
+shelf_plugin_description = Собирать элементы из разных мест, чтобы вместе переместить их, скопировать или отправить в корзину
 
+# draft
 shelf_plugin_title = Полка
 
-shelf_remove = Убрать с полки
+# draft
+shelf_remove = Убрать с Полки
 
-shelf_remove_description = Возьмите записи с полки
+# draft
+shelf_remove_description = Убрать элементы с Полки
 
-shelf_remove_verb = Убрать с полки
+# draft
+shelf_remove_verb = Убрать с Полки
 
+# draft
 shelf_title = Полка
-    .accusative = Полку
-    .dative = Полке
     .gender = feminine
     .genitive = Полки
-    .instrumental = Полкой
-    .locative = Полке
-    .nominative = Полка
+    .accusative = Полку
+    .in = на Полке
 
-shelf_trash = Полка для корзины
+# draft
+shelf_trash = Переместить всё с Полки в корзину
 
-shelf_trash_description = Переместить все полки в корзину (план)
+# draft
+shelf_trash_description = Переместить все элементы с Полки в корзину (план)
 
-shelf_trash_plan = корзина {
-    $count ->
-    [one] { $count } полка
-    [few] { $count } элемента на полках
-    [many] { $count } элементов на полках
-   *[other] { $count } полочные элементы
-    }
+# draft
+shelf_trash_plan = переместить в корзину { $count ->
+        [one] { $count } элемент
+        [few] { $count } элемента
+        [many] { $count } элементов
+       *[other] { $count } элемента
+    } с Полки

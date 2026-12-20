@@ -1,66 +1,84 @@
-fonts_detail_characters = Персонажи
+# Russian catalog of skwir-plugin-fonts, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
 
+# draft
+fonts_detail_characters = Символы
+
+# draft
 fonts_detail_designer = Дизайнер
 
-fonts_detail_family = Семья
+# draft
+fonts_detail_family = Семейство
 
+# draft
 fonts_detail_glyphs = Глифы
 
+# draft
 fonts_detail_license = Лицензия
 
+# draft
 fonts_detail_outlines = Контуры
 
-fonts_detail_packed_as = Упаковано как
+# draft
+fonts_detail_packed_as = Упаковка
 
-fonts_detail_style = Стиль
+# draft
+fonts_detail_style = Начертание
 
-fonts_detail_variable = Переменная
+# draft
+fonts_detail_variable = Вариативный
 
+# draft
 fonts_detail_version = Версия
 
-fonts_file_too_large = Шрифт превышает лимит предварительного просмотра { $size }
+# draft
+fonts_file_too_large = Шрифт больше, чем допускает предпросмотр ({ $size })
 
-fonts_glyphs_skipped = {
-    $count ->
-    [one] Большой глиф { $count } не был нарисован.
-    [few] { $count } больших глифа не нарисованы
-    [many] { $count } глифов большого размера не нарисованы
-   *[other] Увеличенные глифы { $count } не были нарисованы.
+# draft
+fonts_glyphs_skipped = { $count ->
+        [one] Не показан { $count } слишком большой глиф
+        [few] Не показаны { $count } слишком больших глифа
+        [many] Не показано { $count } слишком больших глифов
+       *[other] Не показано { $count } слишком большого глифа
     }
 
-fonts_no_header = У этого шрифта нет читаемого заголовка
+# draft
+fonts_no_header = Заголовок этого шрифта не читается
 
-fonts_notice = Поиск выдает образец текста · коллекции шрифтов показывают свое первое лицо
+# draft
+fonts_notice = Текст образца задаётся в поиске · из файла с несколькими шрифтами показывается первый
 
-fonts_outline_bounds = Шрифт объявляет границы контура за пределами {
-    $ems ->
-   *[other] { $ems } ems
-    }
+# draft
+fonts_outline_bounds = Заявленные в шрифте границы контуров превышают { $ems } em
 
-fonts_outlines_bitmaps = Только растровые изображения
+# draft
+fonts_outlines_bitmaps = Только растровые
 
-fonts_plugin_description = Показать образец файлов шрифтов без их установки
+# draft
+fonts_plugin_description = Показывать образец шрифта, не устанавливая его
 
+# draft
 fonts_plugin_title = Шрифты
 
-fonts_sample = Быстрая бурая лиса перепрыгивает через ленивую собаку. 0123456789
+# draft
+fonts_sample = Съешь же ещё этих мягких французских булок, да выпей чаю. 0123456789
 
+# draft
 fonts_title = Шрифт · { $name }
 
-fonts_too_large = Шрифт превышает лимит предварительного просмотра { $size }
+# draft
+fonts_too_large = Шрифт больше, чем допускает предпросмотр ({ $size })
 
-fonts_units_per_em = Шрифт заявляет {
-    $units ->
-    [one] Блок { $units }
-    [few] { $units } единицы
-    [many] { $units } единиц
-   *[other] { $units } единицы
-    } в расчете на эм (ожидается 16–16384)
+# draft
+fonts_units_per_em = В шрифте заявлено недопустимое число единиц на em: { $units } (возможно 16–16384)
 
+# draft
 fonts_unnamed = Образец шрифта
 
-fonts_unreadable = Этот шрифт невозможно прочитать
+# draft
+fonts_unreadable = Не удалось прочитать этот шрифт
 
+# draft
 fonts_variable_yes = Да
 
-fonts_web_font_damaged = Веб-шрифт поврежден или использует неизвестную функцию
+# draft
+fonts_web_font_damaged = Веб-шрифт повреждён или использует неизвестную возможность

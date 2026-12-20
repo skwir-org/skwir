@@ -59,8 +59,8 @@ Binding, from ADR-000 (AGENTS.md has the working rules):
   closed, as is much that no phase planned ([Built beyond the
   plan](#built-beyond-the-plan)).
 - **Next:** the user's review of the French drafts and a
-  speaker's of the Simplified Chinese, the Italian, and the Brazilian
-  and European Portuguese ([words in every language](#words-in-every-language-adr-139), step G);
+  speaker's of the Simplified Chinese, the Italian, the Brazilian
+  and European Portuguese, and the Russian ([words in every language](#words-in-every-language-adr-139), step G);
   then skwird's steps (ADR-050) and
   Phase 7, which the user put after the release (2026-10-07). [Remote folders](#remote-folders)
   were built on 2026-10-21 (ADR-077): what they leave is in their
@@ -3632,7 +3632,8 @@ drafts and `it.po` (`docs/glossary-it.md`'s "For the reviewer"; #14,
 which the next release's notes name, and of the European Portuguese
 drafts and `pt_PT.po` (`docs/glossary-pt-PT.md`'s "For the reviewer";
 2026-12-03), a regional catalog over the Brazilian one, which no one
-who speaks it has read; Hosted Weblate, on
+who speaks it has read, and of the Russian drafts and `ru.po`
+(`docs/glossary-ru.md`'s "For the reviewer"; #50, 2026-12-20); Hosted Weblate, on
 hold until its Libre plan can be asked (a project three months old with
 contributors), translations coming as pull requests meanwhile; a real
 right-to-left catalog and its review (only the pseudo-language `ar-XB`
@@ -6848,9 +6849,15 @@ agents' English, data or what leaves the window (`Words::say_plain`).
   otherwise, over the Brazilian catalog, in `tools/words/regions` with
   the Brazilian words it says otherwise, drafted by four agents from
   `docs/glossary-pt-PT.md`; a reader's catalogs follow CLDR's parent
-  locales (Angola and Mozambique read Portugal's). Left: the user's
+  locales (Angola and Mozambique read Portugal's). Russian came as a
+  pull request on 2026-12-19 (#50: the glossary, every `ru.ftl`,
+  `ru.po`), its catalogs drafted again the next day by a model from the
+  glossary, settled first (`docs/glossary-ru.md`, `ru` in
+  `tools/words/grammar` with its `in+` form: «в Корзине», «на Полке»),
+  for a speaker of Russian to review. Left: the user's
   review of the French drafts in the window (and `fr.po`'s nine), a
-  review of the Chinese, the Italian and both Portuguese, Weblate.
+  review of the Chinese, the Italian, both Portuguese and the Russian,
+  Weblate.
   - A glossary settled with the user first: Skwir's terms, and French
     typography (« », U+202F before `; : ! ?`).
   - Every crate's `fr.ftl`, drafted by a model crate by crate as each is

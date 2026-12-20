@@ -1687,8 +1687,8 @@ pub static SHARES: &[skwir_core::words::Share] = &[
         language: "ru",
         messages: 8_013,
         translated: 8_013,
-        reviewed: 8_013,
-        offered: skwir_core::words::Offer::Reviewed,
+        reviewed: 0,
+        offered: skwir_core::words::Offer::Draft,
         name: "Русский",
     },
     skwir_core::words::Share {

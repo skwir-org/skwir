@@ -1,151 +1,229 @@
+# Russian catalog of skwir-plugin-circuits, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
+
+# draft
 circuits_detail_apertures = Апертуры
 
+# draft
 circuits_detail_board_size = Размер платы
 
+# draft
 circuits_detail_company = Компания
 
-circuits_detail_copper_layers = Медные слои
+# draft
+circuits_detail_copper_layers = Слои меди
 
-circuits_detail_created = Созданный
+# draft
+circuits_detail_created = Создан
 
+# draft
 circuits_detail_date = Дата
 
+# draft
 circuits_detail_description = Описание
 
-circuits_detail_drilled = пробурено
+# draft
+circuits_detail_drilled = Отверстий
 
+# draft
 circuits_detail_first_symbol = Первый символ
 
-circuits_detail_footprint = След
+# draft
+circuits_detail_footprint = Посадочное место
 
-circuits_detail_footprints = Следы
+# draft
+circuits_detail_footprints = Посадочные места
 
-circuits_detail_holes = Дыры
+# draft
+circuits_detail_holes = Отверстия
 
+# draft
 circuits_detail_layer = Слой
 
-circuits_detail_made_with = Сделано с
+# draft
+circuits_detail_made_with = Создано в
 
+# draft
 circuits_detail_mounting = Монтаж
 
-circuits_detail_nets = Сети
+# draft
+circuits_detail_nets = Цепи
 
-circuits_detail_pads = Колодки
+# draft
+circuits_detail_pads = Контактные площадки
 
+# draft
 circuits_detail_paper = Бумага
 
-circuits_detail_revision = Редакция
+# draft
+circuits_detail_revision = Ревизия
 
+# draft
 circuits_detail_sheets = Листы
 
+# draft
 circuits_detail_size = Размер
 
-circuits_detail_sizes = Размеры
+# draft
+circuits_detail_sizes = Диаметры
 
-circuits_detail_slots = Слоты и маршруты
+# draft
+circuits_detail_slots = Пазы и фрезеровка
 
+# draft
 circuits_detail_symbols = Символы
 
+# draft
 circuits_detail_thickness = Толщина
 
-circuits_detail_title = Заголовок
+# draft
+circuits_detail_title = Название
 
+# draft
 circuits_detail_tools = Инструменты
 
-circuits_detail_tracks = Треки
+# draft
+circuits_detail_tracks = Дорожки
 
-circuits_detail_vias = Виас
+# draft
+circuits_detail_vias = Переходные отверстия
 
-circuits_ends_inside_list = Файл заканчивается внутри списка
+# draft
+circuits_ends_inside_list = Файл обрывается внутри списка
 
-circuits_file_exceeds = Файл превышает лимит предварительного просмотра { $size }
+# draft
+circuits_file_exceeds = Файл больше, чем допускает предпросмотр ({ $size })
 
-circuits_gerber_drawn_in_part = Нарисовано частично: слой содержит больше, чем нарисовано здесь
+# draft
+circuits_gerber_drawn_in_part = Показано не всё: в слое больше элементов, чем нарисовано
 
-circuits_holes_mixed = Покрытые и не
+# draft
+circuits_holes_mixed = С металлизацией и без
 
-circuits_holes_not_plated = Не покрыт
+# draft
+circuits_holes_not_plated = Без металлизации
 
-circuits_holes_plated = Покрытый
+# draft
+circuits_holes_plated = С металлизацией
 
-circuits_kicad_5_or_earlier = KiCad 5 или более ранняя версия
+# draft
+circuits_kicad_5_or_earlier = KiCad 5 или раньше
 
-circuits_kicad_6_development = KiCad 6 (в разработке)
+# draft
+circuits_kicad_6_development = KiCad 6 (версия в разработке)
 
-circuits_layer_bottom_assembly = Нижний сборочный чертеж
+# draft
+circuits_layer_bottom_assembly = Сборочный чертёж, низ
 
-circuits_layer_bottom_copper = Нижняя медь
+# draft
+circuits_layer_bottom_copper = Медь, низ
 
-circuits_layer_bottom_copper_numbered = Нижняя медь (слой { $layer })
+# draft
+circuits_layer_bottom_copper_numbered = Медь, низ (слой { $layer })
 
-circuits_layer_bottom_glue = Нижний клей
+# draft
+circuits_layer_bottom_glue = Клей, низ
 
-circuits_layer_bottom_mask = Нижняя паяльная маска
+# draft
+circuits_layer_bottom_mask = Паяльная маска, низ
 
-circuits_layer_bottom_paste = Нижняя паста
+# draft
+circuits_layer_bottom_paste = Паяльная паста, низ
 
-circuits_layer_bottom_silk = Нижняя шелкография
+# draft
+circuits_layer_bottom_silk = Шелкография, низ
 
+# draft
 circuits_layer_inner_copper = Внутренняя медь
 
+# draft
 circuits_layer_inner_copper_numbered = Внутренняя медь (слой { $layer })
 
-circuits_layer_outline = Схема платы
+# draft
+circuits_layer_outline = Контур платы
 
-circuits_layer_top_assembly = Верхний сборочный чертеж
+# draft
+circuits_layer_top_assembly = Сборочный чертёж, верх
 
-circuits_layer_top_copper = Верхняя медь
+# draft
+circuits_layer_top_copper = Медь, верх
 
-circuits_layer_top_copper_numbered = Верхняя медь (слой { $layer })
+# draft
+circuits_layer_top_copper_numbered = Медь, верх (слой { $layer })
 
-circuits_layer_top_glue = Верхний клей
+# draft
+circuits_layer_top_glue = Клей, верх
 
-circuits_layer_top_mask = Верхняя паяльная маска
+# draft
+circuits_layer_top_mask = Паяльная маска, верх
 
-circuits_layer_top_paste = Верхняя паста
+# draft
+circuits_layer_top_paste = Паяльная паста, верх
 
-circuits_layer_top_silk = Верхняя шелкография
+# draft
+circuits_layer_top_silk = Шелкография, верх
 
+# draft
 circuits_millimetres = { $mm } мм
 
+# draft
 circuits_millimetres_by = { $width } × { $height } мм
 
-circuits_millimetres_range = От { $smallest } до { $largest } mm
+# draft
+circuits_millimetres_range = от { $smallest } до { $largest } мм
 
-circuits_mounting_smd = Поверхностный монтаж
+# draft
+circuits_mounting_smd = Поверхностный
 
-circuits_mounting_through_hole = Сквозное отверстие
+# draft
+circuits_mounting_through_hole = В отверстия
 
-circuits_nest_too_deep = Списки вложены слишком глубоко
+# draft
+circuits_nest_too_deep = Слишком глубокая вложенность списков
 
+# draft
 circuits_not_a_board = Это не плата KiCad
 
-circuits_not_a_footprint = Не след KiCad
+# draft
+circuits_not_a_footprint = Это не посадочное место KiCad
 
-circuits_not_a_library = Не библиотека символов KiCad
+# draft
+circuits_not_a_library = Это не библиотека символов KiCad
 
+# draft
 circuits_not_a_schematic = Это не схема KiCad
 
-circuits_not_kicad = Не файл KiCad
+# draft
+circuits_not_kicad = Это не файл KiCad
 
-circuits_nothing_drawn = В этом файле ничего не нарисовано
+# draft
+circuits_nothing_drawn = В этом файле нечего показать
 
-circuits_plugin_description = Рисуйте платы KiCad, посадочные места, схемы и библиотеки символов, а также файлы Gerber и файлы сверловки; размер платы, слои, контуры, цепи, символы и отверстия в свойствах
+# draft
+circuits_plugin_description = Показывать платы, посадочные места, схемы и библиотеки символов KiCad, а также файлы Gerber и сверловки; размер платы, слои, посадочные места, цепи, символы и отверстия — в Свойствах
 
+# draft
 circuits_plugin_title = Печатные платы и схемы
 
+# draft
 circuits_sheet_file = Файл: { $file }
 
-circuits_title_board = плата KiCad
+# draft
+circuits_title_board = Плата KiCad
 
-circuits_title_drill = Напильник для сверления
+# draft
+circuits_title_drill = Файл сверловки
 
-circuits_title_footprint = Отпечаток KiCad
+# draft
+circuits_title_footprint = Посадочное место KiCad
 
-circuits_title_gerber = слой Гербера
+# draft
+circuits_title_gerber = Слой Gerber
 
+# draft
 circuits_title_schematic = Схема KiCad
 
+# draft
 circuits_title_symbols = Библиотека символов KiCad
 
-circuits_too_large = Слишком большой для рисования (более { $size })
+# draft
+circuits_too_large = Слишком большой файл для показа (более { $size })

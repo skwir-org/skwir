@@ -1,214 +1,303 @@
-open_with_already_opens = { $app } уже открывается {
-    $kind ->
-    [folder] папки
-    [unnamed] файлы этого типа
-   *[file] { $description } файлы
+# Russian catalog of skwir-plugin-open-with, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
+
+# draft
+open_with_already_opens = { $app } уже открывает { $kind ->
+        [folder] папки
+        [unnamed] файлы этого типа
+       *[file] файлы типа { $description }
     }
 
-open_with_always_use = Всегда используйте для {
-    $kind ->
-    [folder] папки
-    [unnamed] файлы этого типа
-   *[file] { $description } файлы
+# draft
+open_with_always_use = Всегда использовать для { $kind ->
+        [folder] папок
+        [unnamed] файлов этого типа
+       *[file] файлов типа { $description }
     }
 
+# draft
 open_with_cancelled = открытие отменено
 
-open_with_change = Изменять…
+# draft
+open_with_change = Изменить…
 
-open_with_choices = Список заявок на выбор
+# draft
+open_with_choices = Перечислить приложения для выделенного
 
-open_with_choices_description = Перечислите приложения, которые открывают выбранные записи (или папку панели с `here`), рекомендуемые в первую очередь, каждое с вызовом `open_with`, который их открывает; с `defaults`, каждый с `open_with.set_default`, что делает его значением по умолчанию для своего типа
+# draft
+open_with_choices_description = Перечислить приложения, которые открывают выделенные элементы (или, с `here`, папку панели), сначала рекомендуемые, каждое — с вызовом `open_with`, который открывает в нём; с `defaults` каждое — с вызовом `open_with.set_default`, который назначает его приложением по умолчанию для их типа
 
+# draft
 open_with_chooser = Открыть с помощью
 
-open_with_chooser_title = {
-    $count ->
-    [1] Откройте { $name } с помощью
-   *[other] Откройте элементы { $count } с помощью
+# draft
+open_with_chooser_title = { $count ->
+        [1] Открыть { $name } с помощью
+        [one] Открыть { $count } элемент с помощью
+        [few] Открыть { $count } элемента с помощью
+        [many] Открыть { $count } элементов с помощью
+       *[other] Открыть { $count } элемента с помощью
     }
 
+# draft
 open_with_default = По умолчанию
 
+# draft
 open_with_default_generic = По умолчанию · { $generic }
 
+# draft
 open_with_does_not_exist = { $path } не существует
 
-open_with_edit_associations = Переписать строки приложения типа по умолчанию
+# draft
+open_with_edit_associations = Переписать строки приложений по умолчанию для типа
 
-open_with_edit_associations_description = Установите строки, которые тип MIME имеет в одном mimeapps.list (по умолчанию, добавлены и удалены ассоциации); что отменить и повторить при запуске по умолчанию
+# draft
+open_with_edit_associations_description = Задать строки типа MIME в одном файле mimeapps.list (приложение по умолчанию, добавленные и удалённые связи); это выполняют отмена и повтор выбора приложения по умолчанию
 
+# draft
 open_with_file_manager = Файловый менеджер по умолчанию
 
+# draft
 open_with_file_manager_another = Другая программа
 
-open_with_file_manager_description = Какое приложение открывает папки для каждой программы: тот же выбор, что и при использовании «Открывать с помощью всегда» для папки, а также собственные настройки рабочего стола.
+# draft
+open_with_file_manager_description = Какое приложение открывает папки для всех программ: тот же выбор, что «Всегда использовать» в «Открыть с помощью» для папки и в настройках самой рабочей среды.
 
-open_with_file_manager_description_more = Если выбран Skwir, команда «Показать в папке» другой программы открывает папку в Skwir с выбранными файлами, даже если Skwir не запущен.
+# draft
+open_with_file_manager_description_more = Если выбран Skwir, команда «Показать в папке» другой программы открывает папку в Skwir с выделенными файлами, даже когда Skwir не запущен.
 
-open_with_file_manager_held = { $program } по-прежнему показывает файлы, которые другие программы показывают в своей папке, пока она не закончится
+# draft
+open_with_file_manager_held = { $program } по-прежнему показывает файлы, которые другие программы просят показать в папке, пока не завершит работу
 
+# draft
 open_with_file_manager_list = Файловый менеджер по умолчанию
 
-open_with_file_manager_list_description = Приложение, которое открывает папки для каждой программы, в разделе «Настройки» указано: приложения, которые открывают папки на выбор, каждое с `open_with.set_default`, что делает его значением по умолчанию, и показывает ли Skwir файлы, которые другие программы показывают в своей папке. Ответы по памяти
+# draft
+open_with_file_manager_list_description = Приложение, которое открывает папки для всех программ, как его показывают Настройки: приложения на выбор, открывающие папки, каждое — с вызовом `open_with.set_default`, который назначает его приложением по умолчанию, и показывает ли Skwir файлы, которые другие программы просят показать в папке. Отвечает по памяти
 
-open_with_file_manager_not_installed = Здесь нельзя выбрать Skwir: его запись на рабочем столе не установлена
+# draft
+open_with_file_manager_not_installed = Здесь нельзя выбрать Skwir: его ярлык приложения (desktop-файл) не установлен
 
-open_with_file_manager_offer = При выборе Skwir также показывает файлы, которые другие программы показывают в своей папке
+# draft
+open_with_file_manager_offer = Если выбрать Skwir, он будет показывать и файлы, которые другие программы просят показать в папке
 
-open_with_file_manager_reading = Чтение приложений, открывающих папки…
+# draft
+open_with_file_manager_reading = Чтение списка приложений, открывающих папки…
 
-open_with_file_manager_shows = Skwir также показывает файлы, которые другие программы показывают в своей папке
+# draft
+open_with_file_manager_shows = Skwir также показывает файлы, которые другие программы просят показать в папке
 
-open_with_file_manager_unchosen = Не выбрано
+# draft
+open_with_file_manager_unchosen = Не выбран
 
-open_with_file_manager_unchosen_opens = Не выбрано ({ $app })
+# draft
+open_with_file_manager_unchosen_opens = Не выбран ({ $app })
 
-open_with_is_a_program = { $name } — это программа
+# draft
+open_with_is_a_program = { $name } — программа
 
-open_with_is_a_program_not_runnable = { $name } — это программа, но ее файл не помечен как файл, который можно запускать
+# draft
+open_with_is_a_program_not_runnable = { $name } — программа, но у вас нет прав на запуск её файла
 
-open_with_menu = Назовите приложение по умолчанию в меню
+# draft
+open_with_menu = Указать в меню приложение по умолчанию
 
-open_with_menu_description = Меню «Открыть» для выбора или для названных файлов (предварительный просмотр: `entries`, поскольку они перечислены на панели), именования общего приложения по умолчанию и других приложений для их типов в подменю «Открыть с помощью»; нет элементов, когда их типы или применение еще не известны. Ответы по памяти
+# draft
+open_with_menu_description = Пункт меню «Открыть» для выделенного или для указанных файлов (для предпросмотра: `entries`, как их показывает панель) с именем их общего приложения по умолчанию и другие приложения для их типов в подменю «Открыть с помощью»; без пунктов, пока их типы или приложения неизвестны. Отвечает по памяти
 
+# draft
 open_with_no_application = Нет приложения
 
-open_with_no_applications = Приложений не найдено
+# draft
+open_with_no_applications = Приложения не найдены
 
-open_with_no_location = панель не имеет местоположения
+# draft
+open_with_no_location = у панели нет расположения
 
-open_with_no_such_pane = нет такой панели
+# draft
+open_with_no_such_pane = такой панели нет
 
-open_with_none_opens = Ни одно приложение не открывается {
-    $kind ->
-    [folder] папки
-    [unnamed] файлы этого типа
-   *[file] { $description } файлы
+# draft
+open_with_none_opens = Ни одно приложение не открывает { $kind ->
+        [folder] папки
+        [unnamed] файлы этого типа
+       *[file] файлы типа { $description }
     }
 
-open_with_not_a_file = { $name } не файл: Skwir его не открывает
+# draft
+open_with_not_a_file = { $name } — не файл: Skwir не открывает такое
 
-open_with_not_a_program = { $name } — это не программа, которую вы можете запускать
+# draft
+open_with_not_a_program = Нельзя запустить { $name }: это не программа или у вас нет прав на её запуск
 
-open_with_not_changed = Приложение по умолчанию не изменилось: { $error }
+# draft
+open_with_not_changed = Не удалось изменить приложение по умолчанию: { $error }
 
-open_with_not_installed = ни одно приложение { $id } не установлено
+# draft
+open_with_not_installed = приложение { $id } не установлено
 
-open_with_not_your_list = { $path } не входит в список приложений по умолчанию
+# draft
+open_with_not_your_list = { $path } — не один из ваших списков приложений по умолчанию
 
+# draft
 open_with_nothing_to_open = нечего открывать
 
+# draft
 open_with_now = Сейчас
 
-open_with_now_opens = { $app } теперь открывается {
-    $kind ->
-    [folder] папки
-    [unnamed] файлы этого типа
-   *[file] { $description } файлы
+# draft
+open_with_now_opens = Теперь { $app } открывает { $kind ->
+        [folder] папки
+        [unnamed] файлы этого типа
+       *[file] файлы типа { $description }
     }
 
-open_with_one_package = выберите один пакет, чтобы показать, что в нем есть
+# draft
+open_with_one_package = выделите один пакет, чтобы показать его содержимое
 
-open_with_one_program = Выберите одну программу для запуска
+# draft
+open_with_one_program = Выделите одну программу для запуска
 
-open_with_one_type_at_a_time = Приложение по умолчанию выбирается для одного типа файлов одновременно
+# draft
+open_with_one_type_at_a_time = Приложение по умолчанию выбирается только для одного типа файлов за раз
 
+# draft
 open_with_open = Открыть
 
-open_with_open_description = войти в выбранный каталог или откройте выбранные файлы с помощью приложения по умолчанию того типа, который выбран в списках рабочего стола (тот, который назван в контекстном меню)
+# draft
+open_with_open_description = Войти в выделенную папку или открыть выделенные файлы приложением по умолчанию для их типа, как его определяют списки рабочей среды (тем, что указано в контекстном меню)
 
-open_with_open_files_with = Открыть {
-    $kind ->
-    [folder] папки
-    [unnamed] файлы этого типа
-   *[file] { $description } файлы
-    } с
+# draft
+open_with_open_files_with = Открывать { $kind ->
+        [folder] папки
+        [unnamed] файлы этого типа
+       *[file] файлы типа { $description }
+    } с помощью
 
+# draft
 open_with_open_in_button = Открыть в { $app }
 
+# draft
 open_with_open_terminal = Открыть терминал здесь
 
-open_with_open_terminal_description = Откройте терминал в выбранной папке, иначе показанную папку, иначе (при поиске) папку, содержащую выбор
+# draft
+open_with_open_terminal_description = Открыть терминал в выделенной папке, иначе в показанной, иначе (в поиске) в папке, где находится выделенное
 
-open_with_open_terminal_menu = Откройте терминал здесь
+# draft
+open_with_open_terminal_menu = Открыть терминал здесь
 
-open_with_open_with = Открыть с помощью приложения по идентификатору рабочего стола
+# draft
+open_with_open_with = Открыть приложением по его desktop ID
 
+# draft
 open_with_open_with_app = Открыть с помощью { $app }
 
-open_with_open_with_description = Откройте выбранные записи (или папку панели с `here`) с помощью приложения, идентификатор файла рабочего стола которого — `app`
+# draft
+open_with_open_with_description = Открыть выделенные элементы (или, с `here`, папку панели) приложением, чей ID desktop-файла указан в `app`
 
-open_with_opens_with = Открывается с помощью
+# draft
+open_with_opens_with = Приложение
 
+# draft
 open_with_other_application = Другое приложение…
 
+# draft
 open_with_other_applications = Другие приложения
 
-open_with_plugin_description = Открывайте файлы с помощью приложения по умолчанию или с помощью выбранного вами приложения и откройте здесь терминал
+# draft
+open_with_plugin_description = Открывать файлы приложением по умолчанию или выбранным вами и открывать терминал в этой папке
 
+# draft
 open_with_plugin_title = Открыть с помощью
 
+# draft
 open_with_programs = Открытие программы
 
-open_with_programs_ask = Спрашивайте каждый раз
+# draft
+open_with_programs_ask = Спрашивать каждый раз
 
-open_with_programs_description = Что двойной щелчок или Enter делает с программой, которую вы можете запустить: скомпилированную программу, скрипт, AppImage.
+# draft
+open_with_programs_description = Что делает двойной щелчок или Enter с программой, которую вы можете запустить: скомпилированной программой, скриптом, AppImage.
 
-open_with_programs_description_more = Учитывается только файл, открытый отдельно, который является программой по своему названию и содержимому: фотография, помеченная как исполняемый файл, или программа, названная как документ, никогда не запускаются. Открывая, в приложении показывает скрипт, который открывает свой тип файла, а программа, которая ничего не открывает, предлагает его запустить.
+# draft
+open_with_programs_description_more = Это касается только файла, открытого отдельно от других, который является программой и по имени, и по содержимому: фотография, отмеченная как исполняемая, или программа с именем документа никогда не запускаются. Если выбрано «Открывать», скрипт показывается в приложении, которое открывает файлы его типа, а программу, которую ничто не открывает, предлагается запустить.
 
-open_with_programs_open = Откройте его
+# draft
+open_with_programs_open = Открывать
 
-open_with_programs_run = Запусти это
+# draft
+open_with_programs_run = Запускать
 
-open_with_properties = Назовите приложение по умолчанию в свойствах
+# draft
+open_with_properties = Указать в Свойствах приложение по умолчанию
 
-open_with_properties_description = Свойства' Открывается строкой для одного файла: приложение, с помощью которого открывается его тип, и способ его изменения
+# draft
+open_with_properties_description = Строка «Приложение» в Свойствах одного файла: приложение, которое открывает файлы его типа, и возможность его сменить
 
-open_with_recommended = Рекомендуется
+# draft
+open_with_recommended = Рекомендуемые
 
-open_with_related = Связанный
+# draft
+open_with_related = Связанные
 
-open_with_run = Бегать
+# draft
+open_with_run = Запустить
 
-open_with_run_button = Бегать
+# draft
+open_with_run_button = Запустить
 
-open_with_run_description = Запустите одну выбранную программу (файл, который может запустить пользователь, имя которого говорит, что это программа, сценарий, AppImage или ничего об этом не говорит) или тот, который `path` называет (похожий), в своей папке, в фоновом режиме: то, что он пишет, никуда не денется
+# draft
+open_with_run_description = Запустить в фоне одну выделенную программу (файл, который пользователь может запускать и имя которого говорит, что это программа, скрипт или AppImage, либо ничего об этом не говорит) или указанную в `path` (на тех же условиях) в её папке; её вывод никуда не попадает
 
-open_with_run_ended = Ошибка { $name }: { $why }
+# draft
+open_with_run_ended = Сбой программы { $name }: { $why }
 
-open_with_run_failed = запустить { $name }: { $error }
+# draft
+open_with_run_failed = не удалось запустить { $name }: { $error }
 
+# draft
 open_with_run_in_terminal = Запустить в терминале
 
+# draft
 open_with_run_in_terminal_button = Запустить в терминале
 
-open_with_run_in_terminal_description = Запустите одну выбранную программу или программу с именем `path`, как это делает «Выполнить», в терминале в ее папке, которая остается открытой в оболочке пользователя после ее завершения
+# draft
+open_with_run_in_terminal_description = Запустить одну выделенную программу или указанную в `path`, как это делает «Запустить», но в терминале в её папке; после её завершения терминал остаётся открытым в оболочке пользователя
 
+# draft
 open_with_run_in_terminal_menu = Запустить в терминале
 
-open_with_run_menu = Бегать
+# draft
+open_with_run_menu = Запустить
 
+# draft
 open_with_run_program = Запустить { $name }?
 
+# draft
 open_with_search_applications = Поиск приложений
 
+# draft
 open_with_section_opening = Открытие файлов
 
-open_with_set_default = Установите приложение по умолчанию для типа
+# draft
+open_with_set_default = Задать приложение по умолчанию для типа
 
-open_with_set_default_description = Сделайте приложение, идентификатор файла рабочего стола которого равен `app`, значением по умолчанию для типа MIME `mime` в пользовательском mimeapps.list; уведомление предлагает отменить. В Windows, которая не позволяет ни одной программе выбирать один из них, для файла с именем `entries` отображается собственное диалоговое окно «Открыть с помощью», где пользователь выбирает
+# draft
+open_with_set_default_description = Назначить приложение, чей ID desktop-файла указан в `app`, приложением по умолчанию для типа MIME `mime` в файле mimeapps.list пользователя; уведомление предлагает отмену. В Windows, где ни одна программа не может сделать этот выбор сама, для файла из `entries` показывается системный диалог «Открыть с помощью», где выбирает пользователь
 
+# draft
 open_with_show_package_contents = Показать содержимое пакета
 
-open_with_show_package_contents_description = Показывать содержимое выбранного пакета (папка macOS отображается как один файл: приложение, документ.rtfd) как папка, а не открывать ее
+# draft
+open_with_show_package_contents_description = Показать содержимое выделенного пакета (папки, которую macOS показывает как один файл: приложение, документ .rtfd) как папку, вместо того чтобы открывать его
 
-open_with_windows_names_a_file = В Windows приложение по умолчанию выбирается в диалоговом окне «Открыть с помощью», для файла: имя (записи)
+# draft
+open_with_windows_names_a_file = В Windows приложение по умолчанию выбирается в системном диалоге «Открыть с помощью» для конкретного файла: укажите один (entries)
 
-open_with_windows_others_left = {
-    $count ->
-    [one] Другой файл не открылся: Windows не сообщает, какое приложение было выбрано
-    [few] Остальные { $count } файла не открылись: Windows не сообщает, какое приложение было выбрано
-    [many] Остальные { $count } файлов не открылись: Windows не говорит, какое приложение было выбрано
-   *[other] Другие файлы { $count } не открывались: Windows не говорит, какое приложение было выбрано
-    }
+# draft
+open_with_windows_others_left = { $count ->
+        [1] Другой файл не открыт
+        [one] Ещё { $count } файл не открыт
+        [few] Ещё { $count } файла не открыты
+        [many] Ещё { $count } файлов не открыты
+       *[other] Ещё { $count } файла не открыты
+    }: Windows не сообщает, какое приложение было выбрано

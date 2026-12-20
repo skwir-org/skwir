@@ -1,3 +1,7 @@
-vim_plugin_description = Клавиши yazi в списке файлов: hjkl для перемещения, Пробел для выбора, v для выбора диапазона, y x p для копирования, вырезания и вставки, / для поиска, g и, последовательности. Буквы перестают прыгать на имена, пока он включен.
+# Russian catalog of skwir-plugin-vim, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
 
-vim_plugin_title = Ключи Vim
+# draft
+vim_plugin_description = Клавиши yazi в списке файлов: hjkl — перемещение, Пробел — отметить, v — выделить диапазон, y x p — копировать, вырезать и вставить, / — найти, а также последовательности, которые начинаются с g и ,. Пока плагин включён, набор букв не ищет файл по началу имени.
+
+# draft
+vim_plugin_title = Клавиши Vim

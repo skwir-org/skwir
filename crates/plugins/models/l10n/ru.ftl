@@ -1,195 +1,272 @@
-models_bgcode_title = Двоичный G-код
+# Russian catalog of skwir-plugin-models, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
 
-models_blend_ends_early = Файл Blender заканчивается раньше времени
+# draft
+models_bgcode_title = Двоичный G-code
 
-models_blend_newer = Сохранено в Blender новее, чем эта читалка
+# draft
+models_blend_ends_early = Файл Blender обрывается
 
-models_blend_picture_damaged = Изображение файла Blender повреждено
+# draft
+models_blend_newer = Сохранено в более новой версии Blender, чем поддерживается
 
-models_blend_title = Файл блендера
+# draft
+models_blend_picture_damaged = Изображение в файле Blender повреждено
 
+# draft
+models_blend_title = Файл Blender
+
+# draft
 models_blend_unknown_header = Неизвестный заголовок Blender
 
+# draft
 models_detail_blocks = Блоки
 
-models_detail_entities = Сущности
+# draft
+models_detail_entities = Объекты чертежа
 
-models_detail_faces = Лица
+# draft
+models_detail_faces = Грани
 
-models_detail_filament = Нить
+# draft
+models_detail_filament = Филамент
 
-models_detail_filament_length = Длина нити
+# draft
+models_detail_filament_length = Длина филамента
 
+# draft
 models_detail_format = Формат
 
-models_detail_frames = Рамки
+# draft
+models_detail_frames = Кадры
 
+# draft
 models_detail_layer_height = Высота слоя
 
+# draft
 models_detail_layers = Слои
 
-models_detail_made_with = Сделано с
+# draft
+models_detail_made_with = Создано в
 
+# draft
 models_detail_material = Материал
 
+# draft
 models_detail_objects = Объекты
 
+# draft
 models_detail_pages = Страницы
 
-models_detail_plates = Тарелки
+# draft
+models_detail_plates = Печатные столы
 
+# draft
 models_detail_print_time = Время печати
 
+# draft
 models_detail_printer = Принтер
 
-models_detail_saved_by = Сохранено
+# draft
+models_detail_saved_by = Сохранено в
 
+# draft
 models_detail_scenes = Сцены
 
-models_detail_scenes_named = {
-    $count ->
-    [1] Сцена
-   *[other] Сцены
+# draft
+models_detail_scenes_named = { $count ->
+        [1] Сцена
+       *[other] Сцены
     }
 
-models_detail_size = Размер
+# draft
+models_detail_size = Размеры
 
-models_detail_sliced_with = Нарезанный
+# draft
+models_detail_sliced_with = Слайсер
 
-models_detail_title = Заголовок
+# draft
+models_detail_title = Название
 
+# draft
 models_detail_triangles = Треугольники
 
+# draft
 models_detail_unit = Единица
 
-models_detail_volume = Объем
+# draft
+models_detail_volume = Объём
 
-models_detail_watertight = Водонепроницаемый
+# draft
+models_detail_watertight = Замкнутая сетка
 
+# draft
 models_document_title = Документ { $program }
 
-models_drawing_exceeds = Рисунок превышает предел предварительного просмотра { $size }
+# draft
+models_drawing_exceeds = Чертёж больше, чем допускает предпросмотр ({ $size })
 
-models_drawing_title = { $format } рисунок
+# draft
+models_drawing_title = Чертёж { $format }
 
-models_duration_hours = { $h }h { $m }m { $s }s
+# draft
+models_duration_hours = { $h } ч { $m } мин { $s } с
 
-models_duration_minutes = { $m }m { $s }s
+# draft
+models_duration_minutes = { $m } мин { $s } с
 
-models_duration_seconds = { $s }s
+# draft
+models_duration_seconds = { $s } с
 
-models_dxf_drawn_in_part = Нарисовано частично: рисунок содержит больше, чем показано здесь
+# draft
+models_dxf_drawn_in_part = Показано не всё: в чертеже больше элементов, чем нарисовано
 
-models_faces_missing = {
-    $missing ->
-    [one] Не удалось нарисовать лицо { $missing } для { $count }.
-    [few] Не удалось нарисовать { $missing } грани { $count }.
-    [many] Не удалось нарисовать { $missing } граней { $count }.
-   *[other] Не удалось нарисовать лица { $missing } для { $count }.
+# draft
+models_faces_missing = { $missing ->
+        [one] Не удалось показать { $missing } грань из { $count }
+        [few] Не удалось показать { $missing } грани из { $count }
+        [many] Не удалось показать { $missing } граней из { $count }
+       *[other] Не удалось показать { $missing } грани из { $count }
     }
 
-models_filament_metres = { $metres } m
+# draft
+models_filament_metres = { $metres } м
 
-models_frames = { $first } – { $last }
+# draft
+models_frames = { $first }–{ $last }
 
-models_grams = { $grams } g
+# draft
+models_grams = { $grams } г
 
-models_install_worker = Установите { $program }, чтобы рисовать модели, не хранящие изображения
+# draft
+models_install_worker = Чтобы показывать модели без сохранённого изображения, установите { $program }
 
+# draft
 models_layer_height_mm = { $mm } мм
 
-models_member_missing = { $member } отсутствует
+# draft
+models_member_missing = Часть { $member } отсутствует
 
-models_member_too_large = { $member } превышает лимит предварительного просмотра { $size }
+# draft
+models_member_too_large = Часть { $member } больше, чем допускает предпросмотр ({ $size })
 
+# draft
 models_model_title = Модель { $format }
 
-models_no_picture = В этом файле не сохранено ни одного изображения
+# draft
+models_no_picture = В этом файле нет сохранённого изображения
 
-models_not_bgcode = Не двоичный файл G-кода
+# draft
+models_not_bgcode = Это не двоичный файл G-code
 
-models_not_blend = Не файл Blender
+# draft
+models_not_blend = Это не файл Blender
 
-models_not_dwg = Не рисунок в формате DWG
+# draft
+models_not_dwg = Это не чертёж DWG
 
-models_not_obj = Не модель Wavefront OBJ
+# draft
+models_not_obj = Это не модель Wavefront OBJ
 
-models_not_rhino = Не модель Рино
+# draft
+models_not_rhino = Это не модель Rhino
 
-models_not_sketchup = Не модель SketchUp
+# draft
+models_not_sketchup = Это не модель SketchUp
 
+# draft
 models_object_file = Объектный файл
 
-models_objects_unmeshed = {
-    $count ->
-    [one] Объект { $count } не хранит сетку и не рисуется.
-    [few] { $count } объекта не хранят сетку и не рисуются.
-    [many] { $count } объектов не хранят сетку и не рисуются.
-   *[other] Объекты { $count } не хранят сетку и не рисуются.
+# draft
+models_objects_unmeshed = { $count ->
+        [one] { $count } объект не показан: сетка не сохранена
+        [few] { $count } объекта не показаны: сетка не сохранена
+        [many] { $count } объектов не показаны: сетка не сохранена
+       *[other] { $count } объекта не показаны: сетка не сохранена
     }
 
-models_package_members = {
-    $count ->
-   *[other] В пакете содержится более участников { $count }.
+# draft
+models_package_members = { $count ->
+        [one] В пакете более { $count } части
+        [few] В пакете более { $count } частей
+        [many] В пакете более { $count } частей
+       *[other] В пакете более { $count } части
     }
 
-models_plugin_description = Показывать файлы Blender, пакеты 3MF, документы FreeCAD, модели SketchUp и Rhino, чертежи DWG и распечатки G-кода по изображению, хранящемуся в них, а также рисовать чертежи DXF, траектории инструментов G-кода, сетки, сохраняемые в моделях Rhino, и модели STL, OBJ, PLY, OFF, glTF, STEP и IGES; время печати, нить накаливания, размер, объем и версия в свойствах
+# draft
+models_plugin_description = Показывать файлы Blender, пакеты 3MF, документы FreeCAD, модели SketchUp и Rhino, чертежи DWG и задания печати G-code по сохранённому в них изображению, а также рисовать чертежи DXF, траектории G-code, сетки моделей Rhino и модели STL, OBJ, PLY, OFF, glTF, STEP и IGES; время печати, филамент, размеры, объём и версия — в Свойствах
 
-models_plugin_title = 3D модели и распечатки
+# draft
+models_plugin_title = 3D-модели и 3D-печать
 
-models_rhino_damaged = Поврежденная модель Rhino
+# draft
+models_rhino_damaged = Модель Rhino повреждена
 
-models_rhino_format = 3дм версия { $version }
+# draft
+models_rhino_format = 3dm, версия { $version }
 
-models_rhino_properties_too_large = Свойства модели больше, чем { $size }
+# draft
+models_rhino_properties_too_large = Свойства модели занимают больше { $size }
 
-models_shown_as_picture = Показано на рисунке: у него { $millions } миллионов треугольников. 3D все равно переворачивает
+# draft
+models_shown_as_picture = Показано изображение: в модели { $millions } млн треугольников. Кнопка «3D» всё равно позволит её вращать
 
-models_size = {
-    $unit ->
-    [mm] { $x } × { $y } × { $z } mm
-    [cm] { $x } × { $y } × { $z } cm
-    [m] { $x } × { $y } × { $z } m
-    [in] { $x } × { $y } × { $z } in
-    [ft] { $x } × { $y } × { $z } ft
-   *[other] { $x } × { $y } × { $z } { $unit }
+# draft
+models_size = { $unit ->
+        [mm] { $x } × { $y } × { $z } мм
+        [cm] { $x } × { $y } × { $z } см
+        [m] { $x } × { $y } × { $z } м
+        [in] { $x } × { $y } × { $z } дюймов
+        [ft] { $x } × { $y } × { $z } футов
+       *[other] { $x } × { $y } × { $z } { $unit }
     }
 
-models_size_2d = {
-    $unit ->
-    [in] { $width } × { $height } in
-    [ft] { $width } × { $height } ft
-    [mi] { $width } × { $height } mi
-    [mm] { $width } × { $height } мм
-    [cm] { $width } × { $height } см
-    [m] { $width } × { $height } m
-    [km] { $width } × { $height } km
-    [mil] { $width } × { $height } mil
-    [yd] { $width } × { $height } yd
-    [dm] { $width } × { $height } dm
-   *[other] { $width } × { $height } { $unit }
+# draft
+models_size_2d = { $unit ->
+        [in] { $width } × { $height } дюймов
+        [ft] { $width } × { $height } футов
+        [mi] { $width } × { $height } миль
+        [mm] { $width } × { $height } мм
+        [cm] { $width } × { $height } см
+        [m] { $width } × { $height } м
+        [km] { $width } × { $height } км
+        [mil] { $width } × { $height } мил
+        [yd] { $width } × { $height } ярдов
+        [dm] { $width } × { $height } дм
+       *[other] { $width } × { $height } { $unit }
     }
 
+# draft
 models_size_2d_unitless = { $width } × { $height }
 
+# draft
 models_size_unitless = { $x } × { $y } × { $z }
 
-models_too_large = Слишком большой для рисования (более { $size })
+# draft
+models_too_large = Слишком большой файл для показа (более { $size })
 
-models_toolpath_no_size = У изображения нет размера
+# draft
+models_toolpath_no_size = Изображение получилось бы пустым
 
+# draft
 models_volume_cm3 = { $volume } см³
 
-models_volume_ft3 = { $volume } ft³
+# draft
+models_volume_ft3 = { $volume } фут³
 
-models_volume_in3 = { $volume } in³
+# draft
+models_volume_in3 = { $volume } дюйм³
 
+# draft
 models_volume_m3 = { $volume } м³
 
+# draft
 models_volume_mm3 = { $volume } мм³
 
+# draft
 models_watertight_no = Нет
 
+# draft
 models_watertight_yes = Да
 
-models_worker_purpose = 3D-модели без сохраненного изображения, нарисованные и измеренные
+# draft
+models_worker_purpose = Показ и измерение 3D-моделей без сохранённого изображения

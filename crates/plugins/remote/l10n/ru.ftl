@@ -1,1057 +1,1529 @@
-remote_address_bad_device = { $text } — это не имя устройства
+# Russian catalog of skwir-plugin-remote, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
 
-remote_address_bad_port = { $port } — это не порт
+# draft
+remote_address_bad_device = { $text } — не имя устройства
 
-remote_address_bad_remote = { $name } — это не имя пульта
+# draft
+remote_address_bad_port = { $port } — не номер порта
 
-remote_address_bad_server = { $host } — это не имя сервера
+# draft
+remote_address_bad_remote = { $name } — не имя хранилища
 
-remote_address_bad_ssh_user = { $user } — имя пользователя, которое нельзя указать по ssh
+# draft
+remote_address_bad_server = { $host } — не имя сервера
 
-remote_address_bad_user = { $user } — это не имя пользователя
+# draft
+remote_address_bad_ssh_user = { $user }: такое имя пользователя нельзя передать ssh
 
-remote_address_device_user = { $text }: адрес устройства не называет пользователя
+# draft
+remote_address_bad_user = { $user } — не имя пользователя
 
-remote_address_ipv6 = { $text } не имеет ] для завершения своего IPv6-адреса
+# draft
+remote_address_device_user = { $text }: в адресе устройства не указывают пользователя
 
-remote_address_no_protocol = { $text } не называет протокол
+# draft
+remote_address_ipv6 = { $text }: адрес IPv6 не закрыт скобкой ]
 
-remote_address_no_server = { $text } не называет сервер
+# draft
+remote_address_no_protocol = { $text }: не указан протокол
 
-remote_address_no_slashes = { $text } нуждается // перед сервером
+# draft
+remote_address_no_server = { $text }: не указан сервер
 
-remote_address_not_protocol = { $scheme } не является протоколом, который открывает Skwir
+# draft
+remote_address_no_slashes = { $text }: перед сервером нужны знаки //
 
-remote_address_password = адрес не содержит пароля: сервер запрашивает его
+# draft
+remote_address_not_protocol = Skwir не поддерживает протокол { $scheme }
 
-remote_ask_connect = Соединять
+# draft
+remote_address_password = в адресе не указывают пароль: его запросит сервер
 
+# draft
+remote_ask_connect = Подключиться
+
+# draft
 remote_ask_password = Пароль
 
+# draft
 remote_bucket_label = { $bucket } ({ $profile })
 
-remote_cancelled = отменен
+# draft
+remote_cancelled = отменено
 
-remote_chosen_data = Миниатюры, выбранные для каждого пульта по его адресу
+# draft
+remote_chosen_data = Выбор миниатюр для каждой удалённой папки, по её адресу
 
+# draft
 remote_configure_add_as_server = Добавить как сервер…
 
+# draft
 remote_configure_add_record = Добавить сервер
 
+# draft
 remote_configure_add_server = Добавить сервер…
 
-remote_configure_add_server_description = Добавьте сервер: удаленный сервер rclone (облачное хранилище, S3, WebDAV, SFTP и еще семьдесят) в форме, которую заполняет пользователь; с чего это начинается можно сказать, никогда не секрет
+# draft
+remote_configure_add_server_description = Добавить сервер — хранилище rclone (облако, S3, WebDAV, SFTP и ещё семьдесят видов) — в форме, которую заполняет пользователь; начальные значения можно передать, но секреты — никогда
 
+# draft
 remote_configure_add_server_menu = Добавить сервер…
 
-remote_configure_added = { $server } добавлен
+# draft
+remote_configure_added = Сервер { $server } добавлен
 
-remote_configure_added_obscured = Добавлен { $server }. rclone хранит свои секреты только в тайне: зашифровать его конфигурацию?
+# draft
+remote_configure_added_obscured = Сервер { $server } добавлен. rclone лишь маскирует свои секреты: зашифровать его конфигурацию?
 
-remote_configure_answers = { $server } ответы
+# draft
+remote_configure_answers = { $server } отвечает
 
-remote_configure_at_login = Подключиться при входе
+# draft
+remote_configure_at_login = Подключать при входе в систему
 
-remote_configure_at_login_encrypted = {
-    $count ->
-    [1] { $remotes } подключается при входе в систему, чего не может сделать зашифрованная конфигурация: никто не может сообщить свой пароль. Сначала отключите «Подключение при входе в систему».
-   *[other] { $remotes } подключается при входе в систему, чего не может сделать зашифрованная конфигурация: никто не может сообщить свой пароль. Сначала отключите «Подключение при входе в систему».
+# draft
+remote_configure_at_login_encrypted = { $count ->
+        [1] { $remotes } подключается при входе в систему, а с зашифрованной конфигурацией это невозможно: некому ввести её пароль. Сначала выключите «Подключать при входе в систему».
+       *[other] { $remotes } подключаются при входе в систему, а с зашифрованной конфигурацией это невозможно: некому ввести её пароль. Сначала выключите для них «Подключать при входе в систему».
     }
 
-remote_configure_at_login_failed = { $server } не был настроен на подключение при входе в систему: { $error }
+# draft
+remote_configure_at_login_failed = Не удалось настроить подключение { $server } при входе в систему: { $error }
 
-remote_configure_at_login_on = Подключиться при входе в систему ✓
+# draft
+remote_configure_at_login_on = Подключать при входе в систему ✓
 
-remote_configure_at_login_which = только пульты rclone и SFTP-серверы подключаются при входе в систему
+# draft
+remote_configure_at_login_which = при входе в систему подключаются только хранилища rclone и серверы SFTP
 
-remote_configure_bookmark_stays = его закладка остается: { $error }
+# draft
+remote_configure_bookmark_stays = его закладка осталась: { $error }
 
-remote_configure_connect_at_login = Подключиться при входе
+# draft
+remote_configure_connect_at_login = Подключать при входе в систему
 
-remote_configure_connect_at_login_description = Попросите системного менеджера служб подключать сервер при входе пользователя в систему (пользовательский модуль systemd, агент запуска, задача входа в систему) или больше; подключает его и сейчас. Только то, что ничего не спрашивает при входе в систему: удаленная конфигурация rclone не зашифрована, вход на SFTP-сервер по ключу
+# draft
+remote_configure_connect_at_login_description = Поручить диспетчеру служб системы подключать сервер, когда пользователь входит в систему (пользовательский юнит systemd, агент запуска, задача при входе), или отменить это; подключает его и сейчас. Только то, что при входе ничего не спрашивает: хранилище rclone из незашифрованной конфигурации, сервер SFTP со входом по ключу
 
+# draft
 remote_configure_connects_at_login = { $server } подключается при входе в систему
 
-remote_configure_copied_what = общедоступная ссылка
+# draft
+remote_configure_copied_what = публичная ссылка
 
-remote_configure_copy_public_link = Скопировать общедоступную ссылку
+# draft
+remote_configure_copy_public_link = Копировать публичную ссылку
 
+# draft
 remote_configure_does_not_answer = { $server } не отвечает: { $error }
 
+# draft
 remote_configure_edit_server = Изменить сервер…
 
-remote_configure_edit_server_description = Изменить сервер по его виду: удаленный от rclone или добавленный по его адресу
+# draft
+remote_configure_edit_server_description = Изменить сервер в его форме: хранилище rclone или сервер, добавленный по адресу
 
+# draft
 remote_configure_edit_server_menu = Изменить сервер…
 
+# draft
 remote_configure_encrypt = Зашифровать конфигурацию rclone…
 
-remote_configure_encrypt_accept = Шифровать
+# draft
+remote_configure_encrypt_accept = Зашифровать
 
-remote_configure_encrypt_again = То же самое снова
+# draft
+remote_configure_encrypt_again = Пароль ещё раз
 
+# draft
 remote_configure_encrypt_button = Зашифровать…
 
-remote_configure_encrypt_description = Зашифруйте файл конфигурации rclone, который скрывает секреты его пультов дистанционного управления, с помощью пароля, который вводит пользователь и который может храниться в связке ключей
+# draft
+remote_configure_encrypt_description = Зашифровать файл конфигурации rclone, где секреты хранилищ лишь замаскированы, паролем, который вводит пользователь и может сохранить в связке ключей
 
-remote_configure_encrypt_intro = rclone хранит ключи и пароли своих пультов дистанционного управления в своем файле конфигурации, только в скрытом виде: любой, кто прочитает файл, может их использовать. Зашифрованный, он открывается с помощью пароля.
+# draft
+remote_configure_encrypt_intro = rclone хранит ключи и пароли своих хранилищ в файле конфигурации, лишь маскируя их: ими может воспользоваться любой, кто прочитает файл. Зашифрованный файл открывается паролем.
 
-remote_configure_encrypt_keep = Держите это в брелоке
+# draft
+remote_configure_encrypt_keep = Сохранить в связке ключей
 
-remote_configure_encrypt_keep_help = Затем Skwir открывает конфигурацию без запроса. rclone в терминале запрашивает его или читает из RCLONE_CONFIG_PASS.
+# draft
+remote_configure_encrypt_keep_help = Тогда Skwir открывает конфигурацию без вопросов. rclone в терминале спрашивает пароль или читает его из RCLONE_CONFIG_PASS.
 
+# draft
 remote_configure_encrypt_password = Пароль
 
+# draft
 remote_configure_encrypt_title = Зашифровать конфигурацию rclone
 
+# draft
 remote_configure_encrypted = Конфигурация rclone зашифрована
 
-remote_configure_encrypted_already = Конфигурация rclone уже зашифрована
+# draft
+remote_configure_encrypted_already = конфигурация rclone уже зашифрована
 
+# draft
 remote_configure_finish = Завершить настройку…
 
+# draft
 remote_configure_forget_password = Забыть пароль
 
+# draft
 remote_configure_keep_as_server = Сохранить как сервер
 
-remote_configure_keep_as_server_description = Сделать адрес удаленной папки сервером раздела «Сеть», хранящимся в списке Skwir или сетевых папках KDE, под именем ее закладки; его закладка, если она есть, удаляется
+# draft
+remote_configure_keep_as_server_description = Сделать адрес удалённой папки сервером раздела «Сеть», который хранится в списке Skwir или в сетевых папках KDE под именем своей закладки; сама закладка, если она есть, убирается
 
+# draft
 remote_configure_keep_as_server_item = Сохранить как сервер
 
-remote_configure_keep_as_server_menu = Предложение «Сохранить как сервер» в меню заведения
+# draft
+remote_configure_keep_as_server_menu = Предложить «Сохранить как сервер» в меню места
 
-remote_configure_keep_as_server_menu_description = На боковой панели расположен параметр «Сохранить как сервер» для адреса удаленной папки, которая еще не является сервером (закладки). Ответы по памяти
+# draft
+remote_configure_keep_as_server_menu_description = Пункт «Сохранить как сервер» для места боковой панели с адресом удалённой папки, который ещё не стал сервером (например, закладки). Отвечает по памяти
 
-remote_configure_kept_as_server = { $server } — сервер раздела Сеть, сохранен { $kept }
+# draft
+remote_configure_kept_as_server = { $server } теперь сервер раздела «Сеть» и хранится { $kept }
 
-remote_configure_kept_by_tools = { $protocol } хранится с помощью rclone или инструментов AWS
+# draft
+remote_configure_kept_by_tools = { $protocol }: такие серверы хранят rclone или инструменты AWS
 
-remote_configure_kept_elsewhere = { $server } — это { $kept }: измените его там
+# draft
+remote_configure_kept_elsewhere = { $server } хранится { $kept }: изменить его можно там
 
-remote_configure_kept_stays = То, что Skwir оставил для { $server }, остается: { $error }
+# draft
+remote_configure_kept_stays = То, что Skwir хранил для { $server }, осталось: { $error }
 
-remote_configure_key_login = Настроить вход с помощью ключа…
+# draft
+remote_configure_key_login = Настроить вход по ключу…
 
-remote_configure_key_login_failed = Вход по ключу не был настроен на { $server }: { $error }
+# draft
+remote_configure_key_login_failed = Не удалось настроить вход по ключу на { $server }: { $error }
 
-remote_configure_key_login_sftp = ключ входа в систему — ssh: только SFTP-серверы
+# draft
+remote_configure_key_login_sftp = вход по ключу есть только в ssh: он доступен лишь для серверов SFTP
 
-remote_configure_mount_options = Варианты крепления…
+# draft
+remote_configure_mount_options = Параметры подключения…
 
-remote_configure_mount_options_button = Варианты крепления…
+# draft
+remote_configure_mount_options_button = Параметры подключения…
 
-remote_configure_mount_options_description = Выберите, как сервер будет монтироваться при следующем подключении: только чтение, файловый кеш и пропускная способность rclone, сжатие sshfs
+# draft
+remote_configure_mount_options_description = Выбрать, как сервер будет подключён в следующий раз: только для чтения, кеш файлов и ограничение скорости rclone, сжатие sshfs
 
-remote_configure_moved_off_login = { $server } больше не подключается при входе: его адрес изменился
+# draft
+remote_configure_moved_off_login = { $server } больше не подключается при входе в систему: его адрес изменился
 
-remote_configure_nearby_menu = Меню ближайшего сервера
+# draft
+remote_configure_nearby_menu = Меню сервера поблизости
 
-remote_configure_nearby_menu_description = Пункты контекстного меню для одного сервера, выбранного в разделе «Рядом»: «Добавить как сервер…», его форма заполнена объявленным им именем и адресом, при этом ни один сервер не содержит этот адрес. Ответы по памяти
+# draft
+remote_configure_nearby_menu_description = Пункты контекстного меню для одного сервера, выделенного в месте «Устройства рядом»: «Добавить как сервер…» с формой, где уже указаны объявленные им имя и адрес, если такого адреса нет ни у одного сервера. Отвечает по памяти
 
+# draft
 remote_configure_no_longer_at_login = { $server } больше не подключается при входе в систему
 
-remote_configure_no_options = без инструмента Skwir монтирует { $protocol } с опциями Takes
+# draft
+remote_configure_no_options = ни один инструмент, которым Skwir подключает { $protocol }, не принимает параметров
 
-remote_configure_no_public_link = Публичная ссылка не была сделана: { $error }
+# draft
+remote_configure_no_public_link = Не удалось создать публичную ссылку: { $error }
 
-remote_configure_not_done = {
-    $done ->
-    [added] Не был добавлен сервер: { $error }
-    [saved] Сервер не сохранился: { $error }
-    [signed_in] Не удалось войти на сервер: { $error }.
-    [tested] Сервер не тестировался: { $error }
-    [kept] Сервер не сохранился: { $error }
-   *[removed] Сервер не был удален: { $error }
+# draft
+remote_configure_not_done = { $done ->
+        [added] Не удалось добавить сервер: { $error }
+        [saved] Не удалось сохранить сервер: { $error }
+        [signed_in] Не удалось войти на сервер: { $error }
+        [tested] Не удалось проверить сервер: { $error }
+        [kept] Не удалось сохранить адрес как сервер: { $error }
+       *[removed] Не удалось удалить сервер: { $error }
     }
 
-remote_configure_not_encrypted = Конфигурация rclone не была зашифрована: { $error }
+# draft
+remote_configure_not_encrypted = Не удалось зашифровать конфигурацию rclone: { $error }
 
-remote_configure_not_remote = его нет в удаленной папке
+# draft
+remote_configure_not_remote = это не в удалённой папке
 
-remote_configure_nothing_to_link = не на что ссылаться
+# draft
+remote_configure_nothing_to_link = не на что создать ссылку
 
-remote_configure_options_not_at_login = Параметры монтирования были сохранены, но подключение при входе в систему монтируется, как и раньше: { $error }
+# draft
+remote_configure_options_not_at_login = Параметры подключения сохранены, но при входе в систему сервер подключается как прежде: { $error }
 
-remote_configure_options_saved = { $server } смонтирован, поэтому при следующем подключении
+# draft
+remote_configure_options_saved = { $server }: параметры будут применены при следующем подключении
 
-remote_configure_options_unsaved = Параметры монтирования не сохранились: { $error }
+# draft
+remote_configure_options_unsaved = Не удалось сохранить параметры подключения: { $error }
 
-remote_configure_password_stays = Пароль, который Skwir хранит для { $server }, остается в связке ключей: { $error }
+# draft
+remote_configure_password_stays = Пароль, который Skwir хранит для { $server }, остался в связке ключей: { $error }
 
-remote_configure_passwords_differ = Два пароля различаются
+# draft
+remote_configure_passwords_differ = Пароли не совпадают
 
-remote_configure_public_link = Скопировать общедоступную ссылку
+# draft
+remote_configure_public_link = Копировать публичную ссылку
 
-remote_configure_public_link_description = Сделайте общедоступную ссылку на файл удаленного устройства, в хранилище которого он есть (ссылка на общий доступ к облаку), и поместите ее в буфер обмена
+# draft
+remote_configure_public_link_description = Создать публичную ссылку на файл в хранилище, которое умеет их создавать (ссылка для общего доступа в облаке), и поместить её в буфер обмена
 
-remote_configure_public_link_menu = Предлагайте публичную ссылку в контекстном меню
+# draft
+remote_configure_public_link_menu = Предложить публичную ссылку в контекстном меню
 
-remote_configure_public_link_menu_description = Копировать общедоступную ссылку контекстного меню для файла удаленного устройства, хранилище которого создает его. Ответы по памяти
+# draft
+remote_configure_public_link_menu_description = Пункт контекстного меню «Копировать публичную ссылку» для файла в хранилище, которое умеет их создавать. Отвечает по памяти
 
-remote_configure_reconnect = Войдите снова…
+# draft
+remote_configure_reconnect = Войти снова…
 
-remote_configure_reconnect_description = Снова войдите в систему удаленного клона через браузер, срок его доступа истек или был отозван
+# draft
+remote_configure_reconnect_description = Снова войти в хранилище rclone через браузер, если его доступ истёк или был отозван
 
+# draft
 remote_configure_record_kept = { $kind } · { $kept }
 
-remote_configure_record_kind = Добрый
+# draft
+remote_configure_record_kind = Тип
 
+# draft
 remote_configure_record_name = Имя
 
+# draft
 remote_configure_record_unfinished = { $kind } · { $kept } · настройка не завершена
 
-remote_configure_remove = Удалять
+# draft
+remote_configure_remove = Удалить
 
-remote_configure_remove_intro = Skwir забывает сервер, сохраняет { $kept }: то, что он хранит, остается там, где есть, и добавление его снова возвращает его обратно.
+# draft
+remote_configure_remove_intro = Skwir забудет сервер, который хранится { $kept }. Содержимое сервера останется на месте, а если добавить его снова, он вернётся.
 
-remote_configure_remove_intro_password = Skwir забывает сервер, сохраняет { $kept } и пароль для него в связке ключей: то, что он хранит, остается там, где оно есть, и добавление его снова возвращает его обратно.
+# draft
+remote_configure_remove_intro_password = Skwir забудет сервер, который хранится { $kept }, и его пароль из связки ключей. Содержимое сервера останется на месте, а если добавить его снова, он вернётся.
 
+# draft
 remote_configure_remove_server = Удалить сервер…
 
-remote_configure_remove_server_description = Удалите сервер, как только пользователь подтвердит, где он хранится (конфигурация rclone, список Skwir, сетевые папки KDE), с его параметрами монтирования и записью, соединяющей его при входе в систему: то, что он хранит, остается там, где находится
+# draft
+remote_configure_remove_server_description = Удалить сервер после подтверждения пользователя оттуда, где он хранится (конфигурация rclone, список Skwir, сетевые папки KDE), вместе с его параметрами подключения и записью о подключении при входе в систему; содержимое сервера остаётся на месте
 
+# draft
 remote_configure_remove_server_menu = Удалить сервер…
 
+# draft
 remote_configure_remove_title = Удалить { $server }?
 
-remote_configure_removed = { $server } удален
+# draft
+remote_configure_removed = Сервер { $server } удалён
 
-remote_configure_saved = { $server } сохранен
+# draft
+remote_configure_saved = Сервер { $server } сохранён
 
+# draft
 remote_configure_server_records = Серверы
 
-remote_configure_server_records_description = На каждом сервере в настройках он указан: имя каждого, тип и место его хранения, что делает его строка и меняет ли ее Skwir (`fixed`: другая программа делает)
+# draft
+remote_configure_server_records_description = Все серверы, как их показывают Настройки: имя, тип и место хранения каждого, что делает его строка и изменяет ли его Skwir (`fixed`: его изменяет другая программа)
 
+# draft
 remote_configure_servers = Серверы
 
-remote_configure_servers_description = Серверы раздела «Сеть» боковой панели, каждый из которых изменяется там, где он хранится.
+# draft
+remote_configure_servers_description = Серверы раздела «Сеть» боковой панели; каждый изменяется там, где хранится.
 
-remote_configure_servers_description_more = Те, кто добавлен по своему адресу, находятся в списке Skwir или в сетевых папках KDE; пульты rclone в собственной конфигурации rclone, где их также находит rclone в терминале.
+# draft
+remote_configure_servers_description_more = Добавленные по адресу находятся в списке Skwir или в сетевых папках KDE, а хранилища rclone — в конфигурации самого rclone, где их находит и rclone в терминале.
 
-remote_configure_setup_key_login = Настроить вход с помощью ключа…
+# draft
+remote_configure_setup_key_login = Настроить вход по ключу…
 
-remote_configure_setup_key_login_description = Разрешить ssh входить на SFTP-сервер по ключу, без пароля: ключ, который хранит агент ssh, ключ пользователя по умолчанию или новый, его публичная половина добавляется к авторизованным ключам сервера после того, как пользователь его выбрал
+# draft
+remote_configure_setup_key_login_description = Разрешить ssh входить на сервер SFTP по ключу, без пароля: ключ от агента ssh, ключ пользователя по умолчанию или новый; его открытая часть добавляется к авторизованным ключам сервера, когда пользователь выберет ключ
 
-remote_configure_sign_in_again = Войдите снова…
+# draft
+remote_configure_sign_in_again = Войти снова…
 
-remote_configure_signed_in = { $server } снова вошел в систему
+# draft
+remote_configure_signed_in = { $server }: вход снова выполнен
 
-remote_configure_stays_mounted = он остается установленным: { $error }
+# draft
+remote_configure_stays_mounted = папка осталась подключённой: { $error }
 
-remote_configure_test = Тест
+# draft
+remote_configure_test = Проверить
 
-remote_configure_test_server = Тестовый сервер
+# draft
+remote_configure_test_server = Проверить сервер
 
-remote_configure_test_server_description = Перечислите верхнюю часть пульта rclone, как будет осуществляться подключение, и скажите, отвечает ли он
+# draft
+remote_configure_test_server_description = Прочитать верхний уровень хранилища rclone, как при подключении, и сообщить, отвечает ли оно
 
-remote_configure_test_server_menu = Тестовый сервер
+# draft
+remote_configure_test_server_menu = Проверить сервер
 
-remote_configure_turned_off = удаленные папки отключены
+# draft
+remote_configure_turned_off = удалённые папки выключены
 
-remote_configure_unknown_server = сервер по адресу { $address } неизвестен
+# draft
+remote_configure_unknown_server = нет известного сервера с адресом { $address }
 
-remote_configure_window_needed = это задается в форме, заполненной в окне Skwir: сначала откройте ее
+# draft
+remote_configure_window_needed = это заполняется в форме в окне Skwir: сначала откройте его
 
+# draft
 remote_connect = Подключиться к серверу
 
-remote_connect_description = Открыть удаленную папку по ее адресу (sftp://, smb://, dav://, ftp://, nfs://, afp://, rclone://)
+# draft
+remote_connect_description = Открыть удалённую папку по её адресу (sftp://, smb://, dav://, ftp://, nfs://, afp://, rclone://)
 
+# draft
 remote_connecting = Подключение…
 
+# draft
 remote_connectors = Инструменты, открывающие адреса
 
-remote_connectors_description = Инструменты, монтирующие sftp://, smb:// или другой адрес, опробованы в следующем порядке среди установленных: sshfs, kmtp (телефон поддерживает KDE), gvfs, kio, rclone, fstab.
+# draft
+remote_connectors_description = Инструменты, которые подключают адреса sftp://, smb:// и другие; установленные пробуются в этом порядке: sshfs, kmtp (телефон, занятый KDE), gvfs, kio, rclone, fstab.
 
-remote_connectors_description_more = На рабочем столе KDE kio предшествует gvfs.
+# draft
+remote_connectors_description_more = В рабочей среде KDE инструмент kio идёт раньше gvfs.
 
-remote_device_held = {
-    $count ->
-    [1] { $programs } имеет
-   *[other] У { $programs } есть
-    } он открыт, и одновременно может использовать только одна программа {
-    $device ->
-    [phone] телефон
-   *[camera] камера
-    }. Покидать {
-    $count ->
-    [1] { $programs }
-   *[other] их
-    }, затем повторите попытку.
+# draft
+remote_device_held = { $count ->
+        [1] { $programs } уже использует это устройство
+       *[other] { $programs } уже используют это устройство
+    }, а работать с { $device ->
+        [phone] телефоном
+       *[camera] камерой
+    } может только одна программа одновременно. Закройте { $count ->
+        [1] { $programs }
+       *[other] их
+    } и повторите попытку.
 
-remote_device_held_through = {
-    $count ->
-    [1] { $programs } имеет
-   *[other] У { $programs } есть
-    } он открыт, и одновременно может использовать только одна программа {
-    $device ->
-    [phone] телефон
-   *[camera] камера
-    }. Skwir открыл бы его через { $holder }, но { $why }; иначе уйди {
-    $count ->
-    [1] { $programs }
-   *[other] их
-    }, затем повторите попытку.
+# draft
+remote_device_held_through = { $count ->
+        [1] { $programs } уже использует это устройство
+       *[other] { $programs } уже используют это устройство
+    }, а работать с { $device ->
+        [phone] телефоном
+       *[camera] камерой
+    } может только одна программа одновременно. Skwir открыл бы его через { $holder }, но { $why }; иначе закройте { $count ->
+        [1] { $programs }
+       *[other] их
+    } и повторите попытку.
 
-remote_device_not_mounted = Не смонтирован. Нажмите, чтобы смонтировать и открыть его.
+# draft
+remote_device_not_mounted = Не подключено. Нажмите, чтобы подключить и открыть.
 
-remote_disconnect = Отключить
+# draft
+remote_disconnect = Отключиться
 
-remote_disconnect_description = Отпустите удаленную папку: то, что показывает, говорит об этом, и показывает ее снова после подключения
+# draft
+remote_disconnect_description = Отключить удалённую папку: панели, где она открыта, сообщат об этом и снова покажут её после подключения
 
-remote_disconnected = Отключено от { $name }
+# draft
+remote_disconnected = Отключено: { $name }
 
-remote_disconnected_kept = Отключено от { $name }: {
-    $count ->
-    [one] Файл { $count }
-    [few] { $count } файла
-    [many] { $count } файлов
-   *[other] { $count } файлы
-    } еще не отправлено, остается в кеше rclone и отправляется при следующем подключении
+# draft
+remote_disconnected_kept = Отключено: { $name }. { $count ->
+        [one] { $count } ещё не отправленный файл остаётся
+        [few] { $count } ещё не отправленных файла остаются
+        [many] { $count } ещё не отправленных файлов остаются
+       *[other] { $count } ещё не отправленного файла остаётся
+    } в кеше rclone до следующего подключения
 
+# draft
 remote_disconnecting = Отключение…
 
+# draft
 remote_forget_password = Забыть пароль
 
-remote_forget_password_description = Удалите из брелока пароль, который Skwir хранит для сервера (никогда не хранит ни одна другая программа)
+# draft
+remote_forget_password_description = Удалить из связки ключей пароль сервера, сохранённый Skwir (но не сохранённый другой программой)
 
+# draft
 remote_forget_password_menu = Забыть пароль
 
-remote_fstab = крепления системы
+# draft
+remote_fstab = подключения системы
 
-remote_fstab_administrator = система смонтировала его: отпустить его может только администратор
+# draft
+remote_fstab_administrator = папку подключила система: отключить её может только администратор
 
+# draft
 remote_fstab_linux_only = fstab читается только в Linux
 
-remote_fstab_no_entry = нет записи в /etc/fstab, которую вы можете смонтировать, не называет его
+# draft
+remote_fstab_no_entry = в /etc/fstab нет записи для этого адреса, которую вам разрешено подключить
 
-remote_fstab_not_mounted = система не смонтировала { $folder }: возможно, она все еще пытается
+# draft
+remote_fstab_not_mounted = система не подключила { $folder }: возможно, она ещё пытается
 
+# draft
 remote_gvfs_camera_label = { $device } (камера)
 
+# draft
 remote_gvfs_connect_to = Подключиться к { $host }?
 
-remote_gvfs_device_silent = он не ответил в течение {
-    $seconds ->
-    [one] { $seconds } секунда
-    [few] { $seconds } секунды
-    [many] { $seconds } секунд
-   *[other] { $seconds } секунд
+# draft
+remote_gvfs_device_silent = устройство не ответило за { $seconds ->
+        [one] { $seconds } секунду
+        [few] { $seconds } секунды
+        [many] { $seconds } секунд
+       *[other] { $seconds } секунды
     }
 
+# draft
 remote_gvfs_ios_label = { $device } (iOS)
 
-remote_gvfs_linux_only = GVfs работает только на Linux
+# draft
+remote_gvfs_linux_only = GVfs работает только в Linux
 
+# draft
 remote_gvfs_mtp_label = { $device } (MTP)
 
-remote_gvfs_no_address = GVfs говорит, что для этого монтирования нет адреса
+# draft
+remote_gvfs_no_address = GVfs не сообщает адрес этого подключения
 
-remote_gvfs_no_bridge = GVfs смонтировал { $address }, но его мост FUSE не работает: установлен ли gvfsd-fuse?
+# draft
+remote_gvfs_no_bridge = GVfs подключил { $address }, но его мост FUSE не запущен: установлен ли gvfsd-fuse?
 
-remote_gvfs_no_folder = GVfs смонтировал { $address }, но его папки там нет
+# draft
+remote_gvfs_no_folder = GVfs подключил { $address }, но папки этого подключения нет
 
+# draft
 remote_gvfs_other_label = { $host } ({ $kind })
 
-remote_gvfs_proxy_user = GVfs запрашивает имя пользователя, отличное от имени сервера (прокси), которое Skwir не может запросить
+# draft
+remote_gvfs_proxy_user = GVfs спрашивает имя пользователя не для сервера, а для прокси, и Skwir не может его запросить
 
-remote_gvfs_server_silent = { $host } не ответил в течение {
-    $seconds ->
-    [one] { $seconds } секунда
-    [few] { $seconds } секунды
-    [many] { $seconds } секунд
-   *[other] { $seconds } секунд
+# draft
+remote_gvfs_server_silent = нет ответа от { $host } в течение { $seconds ->
+        [one] { $seconds } секунды
+        [few] { $seconds } секунд
+        [many] { $seconds } секунд
+       *[other] { $seconds } секунды
     }
 
-remote_gvfs_without_bridge = GVfs работает без моста FUSE (gvfsd-fuse)
+# draft
+remote_gvfs_without_bridge = GVfs работает без своего моста FUSE (gvfsd-fuse)
 
-remote_gvfs_you_cancelled = ты отменил
+# draft
+remote_gvfs_you_cancelled = вы отменили подключение
 
-remote_half_made = { $name } не завершил настройку: Завершить настройку… в его меню
+# draft
+remote_half_made = { $name }: настройка не завершена. Выберите «Завершить настройку…» в меню этого хранилища
 
-remote_keys_already_there = ключ на { $path } уже есть
+# draft
+remote_keys_already_there = по пути { $path } уже есть ключ
 
-remote_keys_comment_line = ключевой комментарий занимает одну строку
+# draft
+remote_keys_comment_line = комментарий ключа занимает одну строку
 
-remote_keys_form_accept = Настраивать
+# draft
+remote_keys_form_accept = Настроить
 
-remote_keys_form_again = То же самое снова
+# draft
+remote_keys_form_again = Парольная фраза ещё раз
 
-remote_keys_form_intro = Открытая половина вашего ключа добавляется к авторизованным ключам сервера: затем вы входите в систему по ssh без пароля. Его личная половина никогда не покидает эту машину. Пароль сервера запрашивается один раз.
+# draft
+remote_keys_form_intro = Открытая часть вашего ключа добавляется к авторизованным ключам сервера, после чего ssh входит с ним без пароля. Закрытая часть никогда не покидает этот компьютер. Пароль сервера спрашивается один раз.
 
+# draft
 remote_keys_form_key = Ключ
 
+# draft
 remote_keys_form_passphrase = Парольная фраза нового ключа
 
-remote_keys_form_passphrase_help = Шифрует новый ключ: спрашивается, когда он используется, если только агент не владеет им. Пусто ни для кого.
+# draft
+remote_keys_form_passphrase_help = Шифрует новый ключ: спрашивается при его использовании, если ключа нет у агента. Если она не нужна, оставьте поле пустым.
 
-remote_keys_form_title = Настройте вход по ключу на { $server }
+# draft
+remote_keys_form_title = Настроить вход по ключу на { $server }
 
-remote_keys_had_it = У { $server } уже был ключ: с его помощью можно войти в систему по ssh
+# draft
+remote_keys_had_it = На { $server } этот ключ уже есть: ssh входит с ним
 
-remote_keys_in_agent = { $key }, в ssh-агенте
+# draft
+remote_keys_in_agent = { $key }, в агенте ssh
 
+# draft
 remote_keys_in_file = { $key }, в { $file }
 
+# draft
 remote_keys_key = { $comment } ({ $kind })
 
-remote_keys_keygen_failed = Ошибка ssh-keygen: { $said }
+# draft
+remote_keys_keygen_failed = сбой ssh-keygen: { $said }
 
+# draft
 remote_keys_keygen_no_passphrase = ssh-keygen не получил парольную фразу
 
-remote_keys_keygen_no_public = ssh-keygen не написал открытый ключ
+# draft
+remote_keys_keygen_no_public = ssh-keygen не записал открытый ключ
 
+# draft
 remote_keys_new = Новый ключ
 
-remote_keys_new_made_in = Сделано в { $folder }
+# draft
+remote_keys_new_made_in = Создаётся в { $folder }
 
+# draft
 remote_keys_no_home = нет домашней папки для ключей ssh
 
+# draft
 remote_keys_no_runtime = нет папки времени выполнения
 
-remote_keys_no_such_key = нет такого ключа
+# draft
+remote_keys_no_such_key = такого ключа нет
 
-remote_keys_none_chosen = ключ не был выбран
+# draft
+remote_keys_none_chosen = ключ не выбран
 
-remote_keys_none_offered = ssh не предлагает ключа, и новый будет создан поверх ключа по адресу { $path }
+# draft
+remote_keys_none_offered = ssh не предлагает ни одного ключа, а новый заменил бы тот, что уже есть по пути { $path }
 
-remote_keys_not_added = серверу не удалось добавить ключи: { $why }
+# draft
+remote_keys_not_added = сервер не смог добавить ключи: { $why }
 
-remote_keys_not_added_unsaid = сервер не смог добавить ключи: он не сказал почему
+# draft
+remote_keys_not_added_unsaid = сервер не смог добавить ключи и не сообщил почему
 
-remote_keys_not_taken = Ключ есть на { $server }, но с ним не заходит по ssh: сервер может не принять ключи
+# draft
+remote_keys_not_taken = Ключ добавлен на { $server }, но ssh не входит с ним: возможно, сервер не принимает ключи
 
-remote_keys_passphrases_differ = Две парольные фразы различаются
+# draft
+remote_keys_passphrases_differ = Парольные фразы не совпадают
 
-remote_keys_refused = сервер отказался от ключей: { $said }
+# draft
+remote_keys_refused = сервер отклонил ключи: { $said }
 
+# draft
 remote_keys_set_up = Вход по ключу настроен на { $server }
 
-remote_keys_sftp_only = вход по ключу настроен для SFTP-серверов
+# draft
+remote_keys_sftp_only = вход по ключу настраивается для серверов SFTP
 
+# draft
 remote_keys_unread = не удалось прочитать авторизованные ключи сервера: { $said }
 
-remote_kio_could_not = КИО не смог его открыть: { $reason }
+# draft
+remote_kio_could_not = KIO не удалось открыть адрес: { $reason }
 
-remote_kio_could_not_open = КИО не смог его открыть
+# draft
+remote_kio_could_not_open = KIO не удалось открыть адрес
 
-remote_kio_keeps = КИО сохраняет свои папки до завершения сеанса
+# draft
+remote_kio_keeps = KIO не отключает свои папки до конца сеанса
 
-remote_kio_linux_only = Папки КИО (kio-fuse) есть только в Linux
+# draft
+remote_kio_linux_only = папки KIO (kio-fuse) есть только в Linux
 
-remote_kio_no_answer = кио-фьюз не ответил
+# draft
+remote_kio_no_answer = kio-fuse не ответил
 
-remote_kio_no_folder = kio-fuse установил его, но его папки там нет
+# draft
+remote_kio_no_folder = kio-fuse выполнил подключение, но его папки нет
 
-remote_kio_opens_no = КИО не открывает адрес { $protocol }
+# draft
+remote_kio_opens_no = KIO не открывает адреса { $protocol }
 
-remote_kmtp_not_held = kmtpd KDE не поддерживает этот телефон
+# draft
+remote_kmtp_not_held = этот телефон не занят службой kmtpd из KDE
 
-remote_kmtpd = kmtpd KDE
+# draft
+remote_kmtpd = kmtpd из KDE
 
-remote_kmtpd_linux_only = KDE kmtpd доступен только в Linux
+# draft
+remote_kmtpd_linux_only = kmtpd из KDE доступен только в Linux
 
-remote_login_needs_password = серверу нужен пароль или кодовая фраза ключа: при входе в систему никто не может его дать (агент ssh-ключа удерживается или тот, у кого нет парольной фразы, входит в систему один)
+# draft
+remote_login_needs_password = серверу нужен пароль или парольная фраза ключа, а при входе в систему их некому ввести (без вопросов можно войти только с ключом из агента ssh или с ключом без парольной фразы)
 
-remote_login_no_folder = нет папки для монтирования
+# draft
+remote_login_no_folder = нет папки, куда подключить
 
-remote_login_no_runtime = нет папки времени выполнения для монтирования
+# draft
+remote_login_no_runtime = нет папки времени выполнения, куда подключить
 
-remote_login_not_reached = он не был достигнут, чтобы знать, что он входит в систему один: { $why }
+# draft
+remote_login_not_reached = не удалось связаться с сервером и проверить, можно ли войти на него без вопросов: { $why }
 
-remote_login_rclone_encrypted = Конфигурация rclone зашифрована: при входе в систему никто не сообщает свой пароль
+# draft
+remote_login_rclone_encrypted = конфигурация rclone зашифрована, а при входе в систему некому ввести её пароль
 
-remote_login_rclone_no_remote = имена конфигурации rclone нет удаленного { $remote }
+# draft
+remote_login_rclone_no_remote = в конфигурации rclone нет хранилища { $remote }
 
-remote_login_rclone_not_yet = Установка пультов rclone пока недоступна на { $system }
+# draft
+remote_login_rclone_not_yet = Подключение хранилищ rclone пока недоступно в { $system }
 
-remote_login_rclone_remotes_only = только удаленная часть конфигурации rclone (rclone://name/) подключается при входе в систему через rclone: ​​никто не может дать пароль сервера
+# draft
+remote_login_rclone_remotes_only = при входе в систему через rclone подключается только хранилище из его конфигурации (rclone://name/): пароль сервера некому ввести
 
-remote_login_sshfs_sftp_only = sshfs соединяет только адреса SFTP
+# draft
+remote_login_sshfs_sftp_only = sshfs подключает только адреса SFTP
 
-remote_login_unknown_host = ssh еще не знает личность сервера: сначала подключитесь к нему один раз
+# draft
+remote_login_unknown_host = ssh ещё не знает подлинность сервера: сначала подключитесь к нему один раз
 
-remote_lost = Соединение потеряно: откройте его, чтобы подключиться снова
+# draft
+remote_lost = Соединение потеряно: откройте папку, чтобы подключиться снова
 
+# draft
 remote_macfuse_missing = macFUSE или FUSE-T не установлен
 
-remote_mount_options_menu = Варианты крепления…
+# draft
+remote_mount_options_menu = Параметры подключения…
 
-remote_mounter_connected_already = оно уже подключено
+# draft
+remote_mounter_connected_already = уже подключено
 
-remote_mounter_ended = оно закончилось ({ $status })
+# draft
+remote_mounter_ended = программа завершилась ({ $status })
 
-remote_mounter_no_runtime_folder = нет папки времени выполнения для монтирования
+# draft
+remote_mounter_no_runtime_folder = нет папки времени выполнения, куда подключить
 
+# draft
 remote_mounter_no_runtime_folder_at_all = нет папки времени выполнения
 
-remote_mounter_nothing_mounted = написано, что смонтировано, но там ничего не смонтировано
+# draft
+remote_mounter_nothing_mounted = программа сообщила о подключении, но там ничего не подключено
 
+# draft
 remote_mounter_trust = Подключиться к этому серверу?
 
-remote_mounter_used_by = {
-    $count ->
-    [1] { $programs } использует его
-   *[other] { $programs } используют его
+# draft
+remote_mounter_used_by = { $count ->
+        [1] { $programs } использует эту папку
+       *[other] { $programs } используют эту папку
     }
 
-remote_mounter_used_by_another = другая программа использует его
+# draft
+remote_mounter_used_by_another = эту папку использует другая программа
 
-remote_mounter_you_cancelled = ты отменил
+# draft
+remote_mounter_you_cancelled = вы отменили подключение
 
+# draft
 remote_nearby_browser_failed = { $finder }: { $error }
 
-remote_nearby_empty = Сервер поблизости не найден
+# draft
+remote_nearby_empty = Серверов поблизости не найдено
 
-remote_nearby_empty_detail = Здесь появляются серверы, которые заявляют о себе в этой сети (NAS, Mac, ПК с Windows), найденные Avahi и wsdd, пока отображается это место.
+# draft
+remote_nearby_empty_detail = Здесь появляются серверы, которые объявляют о себе в этой сети (сетевое хранилище, Mac, компьютер с Windows). Их находят Avahi и wsdd, пока показано это место.
 
+# draft
 remote_nearby_failures = { $first }; { $then }
 
+# draft
 remote_nearby_no_runtime = нет папки времени выполнения
 
-remote_nearby_none_answers = Серверы поблизости не найдены Avahi или wsdd, и здесь нет ответов ({ $why })
+# draft
+remote_nearby_none_answers = Серверы поблизости находят Avahi или wsdd, но ни один из них здесь не отвечает ({ $why })
 
-remote_nearby_not_yet = Поиск серверов поблизости пока недоступен на { $system }
+# draft
+remote_nearby_not_yet = Поиск серверов поблизости пока недоступен в { $system }
 
-remote_nearby_server_kind = { $protocol } сервер
+# draft
+remote_nearby_server_kind = Сервер { $protocol }
 
-remote_nearby_title = Поблизости
-    .accusative = Поблизости
-    .dative = Поблизости
-    .gender = neuter
-    .genitive = Поблизости
-    .instrumental = Поблизости
-    .locative = Поблизости
-    .nominative = Поблизости
+# draft
+remote_nearby_title = Устройства рядом
+    .gender = masculine
+    .genitive = Устройств рядом
+    .accusative = Устройства рядом
+    .in = среди Устройств рядом
 
-remote_nearby_wsdd_ended = wsdd завершился так же, как и начался ({ $status }): возможно, он слишком стар, чтобы его можно было обнаружить
+# draft
+remote_nearby_wsdd_ended = wsdd завершился сразу после запуска ({ $status }): возможно, эта версия слишком старая и не умеет искать серверы
 
-remote_nearby_wsdd_no_start = wsdd не запустился
+# draft
+remote_nearby_wsdd_no_start = не удалось запустить wsdd
 
-remote_needs_gio = Открытие адресов через GVfs, пульты настольного компьютера
+# draft
+remote_needs_gio = Открытие адресов через GVfs, удалённые папки рабочей среды
 
-remote_needs_kmtp = Открытие телефона занимает kmtpd в KDE
+# draft
+remote_needs_kmtp = Открытие телефона, занятого службой kmtpd из KDE
 
-remote_needs_rclone = Открытие пультов rclone и других адресов
+# draft
+remote_needs_rclone = Открытие хранилищ rclone и других адресов
 
-remote_needs_sshfs = Открытие SFTP-адресов через ваш ssh
+# draft
+remote_needs_sshfs = Открытие адресов SFTP через ваш ssh
 
+# draft
 remote_no_password_kept = Skwir не хранит пароль для { $server }
 
-remote_no_tool = ни один инструмент, известный Skwir, не открывает адреса { $protocol }
+# draft
+remote_no_tool = ни один известный Skwir инструмент не открывает адреса { $protocol }
 
-remote_not_disconnected = { $name } не был отключен: { $error }
+# draft
+remote_not_disconnected = Не удалось отключить { $name }: { $error }
 
-remote_not_installed = { $program } не установлен
+# draft
+remote_not_installed = программа { $program } не установлена
 
-remote_not_mounted_there = там нет удаленной папки
+# draft
+remote_not_mounted_there = там не подключена никакая удалённая папка
 
-remote_nothing_installed = ничего установленного не может открыть его: { $why }
+# draft
+remote_nothing_installed = ни один установленный инструмент не может это открыть: { $why }
 
-remote_options_bandwidth = Ограничение пропускной способности
+# draft
+remote_options_bandwidth = Ограничение скорости
 
-remote_options_bandwidth_help = rclone: ​​10M или загрузка и выгрузка как 10M:1M; пусто ни для кого
+# draft
+remote_options_bandwidth_help = Для rclone: 10M или отдельно отправка и загрузка: 10M:1M; пусто — без ограничения
 
-remote_options_bandwidth_refused = Пропускная способность — это скорость, например 10M или 512k, или скорость загрузки и выгрузки, например 10M:1M
+# draft
+remote_options_bandwidth_refused = Укажите скорость, например 10M или 512k, либо отдельно отправку и загрузку: 10M:1M
 
-remote_options_cache = Кэш файлов
+# draft
+remote_options_cache = Кеш файлов
 
-remote_options_cache_automatic = автоматический
+# draft
+remote_options_cache_automatic = автоматически
 
-remote_options_cache_automatic_detail = { $cache } здесь: {
-    $why ->
-    [wraps] он шифрует или оборачивает другие пульты, чьи файлы Full будет хранить на этом диске
-    [near] это в локальной сети
-   *[far] то, что читается, читается снова с этого диска
+# draft
+remote_options_cache_automatic_detail = { $cache } для этого сервера: { $why ->
+        [wraps] он шифрует или объединяет другие хранилища, и режим full сохранял бы их файлы на этом диске
+        [near] он находится в локальной сети
+       *[far] прочитанное читается повторно с этого диска
     }
 
-remote_options_cache_full = Прочитанное и записанное хранится на этом диске час: снова прочитал с него, отправил после закрытия, попробовал еще раз
+# draft
+remote_options_cache_full = Прочитанное и записанное хранится на этом диске один час: повторно читается с него, отправляется после закрытия файла, при сбое отправляется ещё раз
 
-remote_options_cache_help = Какие файлы rclone хранит на этом диске
+# draft
+remote_options_cache_help = Что из файлов rclone хранит на этом диске
 
-remote_options_cache_minimal = Каждое чтение запрашивает сервер; файл, записанный целиком, находится на нем после закрытия
+# draft
+remote_options_cache_minimal = Каждое чтение обращается к серверу; файл, записанный целиком, оказывается на сервере сразу после закрытия
 
-remote_options_cache_off = На этом диске ничего не хранится: некоторые программы не умеют писать
+# draft
+remote_options_cache_off = На этом диске ничего не хранится: некоторые программы не смогут записывать файлы
 
-remote_options_cache_writes = Записанные файлы сохраняются на этом диске и отправляются после закрытия; каждое чтение запрашивает сервер
+# draft
+remote_options_cache_writes = Записанные файлы хранятся на этом диске и отправляются после закрытия; каждое чтение обращается к серверу
 
+# draft
 remote_options_compression = Сжатие
 
-remote_options_compression_help = ssh сжимает отправляемые данные (sshfs): быстрее в медленной сети, медленнее в быстрой
+# draft
+remote_options_compression_help = ssh сжимает передаваемые данные (sshfs): быстрее в медленной сети, медленнее в быстрой
 
-remote_options_data = Варианты монтирования, выбранные для каждого сервера по его адресу
+# draft
+remote_options_data = Параметры подключения, выбранные для каждого сервера, по его адресу
 
-remote_options_intro = Используется при следующем подключении с помощью rclone или sshfs. GVfs и KIO монтируются так же, как настольный компьютер.
+# draft
+remote_options_intro = Применяются при следующем подключении через rclone или sshfs. GVfs и KIO подключают так, как принято в рабочей среде.
 
-remote_options_read_only = Только чтение
+# draft
+remote_options_read_only = Только для чтения
 
-remote_options_read_only_help = Там ничего не написано, ни одной программой
+# draft
+remote_options_read_only_help = Ни одна программа не сможет туда записывать
 
-remote_options_save = Сохранять
+# draft
+remote_options_save = Сохранить
 
-remote_options_title = Варианты крепления { $server }
+# draft
+remote_options_title = Параметры подключения { $server }
 
+# draft
 remote_password_for = Пароль для { $label }
 
+# draft
 remote_password_forgotten = Пароль забыт
 
-remote_password_not_forgotten = Пароль не забыт: { $error }
+# draft
+remote_password_not_forgotten = Не удалось забыть пароль: { $error }
 
-remote_password_not_kept = Пароль не запомнился: { $why }
+# draft
+remote_password_not_kept = Не удалось запомнить пароль: { $why }
 
-remote_plugin_description = Открывайте адреса SFTP, SMB, WebDAV, FTP, NFS и rclone как папки через sshfs, GVfs, rclone или монтирование системы; телефоны и камеры через GVfs
+# draft
+remote_plugin_description = Открывать адреса SFTP, SMB, WebDAV, FTP, NFS и rclone как папки через sshfs, GVfs, rclone или подключения системы; телефоны и камеры — через GVfs
 
-remote_plugin_title = Удаленные папки
+# draft
+remote_plugin_title = Удалённые папки
 
+# draft
 remote_provider_agent_connects = Агент просит подключиться к { $host }
 
-remote_provider_agent_connects_detail = Он попросил открыть { $address }. Соединение сообщает серверу, кто вы.
+# draft
+remote_provider_agent_connects_detail = Он просит открыть { $address }. При подключении сервер узнает, кто вы.
 
+# draft
 remote_provider_agent_opens = Агент просит открыть { $label }
 
-remote_provider_agent_opens_detail = Он попросил открыть { $address }.
+# draft
+remote_provider_agent_opens_detail = Он просит открыть { $address }.
 
-remote_provider_camera_on = Камера показывает свои файлы, когда она включена.
+# draft
+remote_provider_camera_on = Камера показывает свои файлы, пока она включена.
 
+# draft
 remote_provider_connecting = Подключение к { $label }…
 
-remote_provider_not_allowed = ты не позволил этого
+# draft
+remote_provider_not_allowed = вы не разрешили это
 
+# draft
 remote_provider_not_connected = Не удалось подключиться к { $label }: { $error }
 
+# draft
 remote_provider_not_opened = Не удалось открыть { $label }: { $error }
 
+# draft
 remote_provider_opening = Открытие { $label }…
 
-remote_provider_phone_unlocked = Телефон показывает свои файлы после разблокировки.
+# draft
+remote_provider_phone_unlocked = Телефон показывает свои файлы, когда он разблокирован.
 
-remote_provider_quitting = Skwir уходит
+# draft
+remote_provider_quitting = Skwir завершает работу
 
-remote_provider_window_asks = Если сервер запрашивает пароль или требует доверия в первый раз, окно спросит вас.
+# draft
+remote_provider_window_asks = Если сервер запросит пароль или подтверждение доверия при первом подключении, вопрос появится в окне.
 
-remote_rclone_add = Добавлять
+# draft
+remote_rclone_add = Добавить
 
+# draft
 remote_rclone_add_kind = Добавить { $kind }
 
+# draft
 remote_rclone_add_server = Добавить сервер
 
-remote_rclone_add_server_intro = Сервер по его адресу, хранящийся в списке Skwir или сетевых папках KDE, или удаленный сервер rclone, хранящийся в собственной конфигурации rclone, где rclone в терминале также находит его.
+# draft
+remote_rclone_add_server_intro = Сервер по его адресу хранится в списке Skwir или в сетевых папках KDE, а хранилище rclone — в конфигурации самого rclone, где его находит и rclone в терминале.
 
-remote_rclone_answer = Отвечать
+# draft
+remote_rclone_answer = Ответ
 
+# draft
 remote_rclone_config_open = Открыть
 
+# draft
 remote_rclone_config_password = Пароль конфигурации rclone
 
-remote_rclone_config_unsaid = rclone не сказал, где его конфигурация
+# draft
+remote_rclone_config_unsaid = rclone не сообщил, где находится его конфигурация
 
-remote_rclone_connected_already = оно уже подключено
+# draft
+remote_rclone_connected_already = уже подключено
 
-remote_rclone_connection_refused = сервер отказал в соединении
+# draft
+remote_rclone_connection_refused = сервер отклонил соединение
 
-remote_rclone_continue = Продолжать
+# draft
+remote_rclone_continue = Продолжить
 
-remote_rclone_edit = Редактировать { $remote }
+# draft
+remote_rclone_edit = Изменить { $remote }
 
-remote_rclone_include = Включить { $remote }
+# draft
+remote_rclone_include = Использовать { $remote }
 
-remote_rclone_keep_it = Держи это
+# draft
+remote_rclone_keep_it = Оставить
 
-remote_rclone_keeps_no_link = { $path }: rclone не сохраняет ссылку
+# draft
+remote_rclone_keeps_no_link = { $path }: rclone не сохраняет ссылки
 
-remote_rclone_kind_detail = { $kind }: пульт от rclone
+# draft
+remote_rclone_kind_detail = { $kind }: хранилище rclone
 
-remote_rclone_kind_field = Вид хранилища
+# draft
+remote_rclone_kind_field = Тип хранилища
 
-remote_rclone_login_refused = сервер отказал во входе (неправильный пароль?)
+# draft
+remote_rclone_login_refused = сервер отклонил вход (неверный пароль?)
 
-remote_rclone_login_refused_rc = его вход в систему был отклонен
+# draft
+remote_rclone_login_refused_rc = вход отклонён
 
-remote_rclone_mount_late = rclone не смонтировал его вовремя
+# draft
+remote_rclone_mount_late = rclone не успел выполнить подключение
 
+# draft
 remote_rclone_name = Имя
 
-remote_rclone_name_end = Имя пульта заканчивается без пробела
+# draft
+remote_rclone_name_end = Имя хранилища не может заканчиваться пробелом
 
-remote_rclone_name_help = Как его называют на боковой панели и в rclone: ​​буквы a–z, цифры и _ -. +
+# draft
+remote_rclone_name_help = Как его называют боковая панель и rclone: буквы a–z, цифры и знаки _ - . +
 
-remote_rclone_name_letters = Имя пульта содержит буквы, цифры, пробелы и _ -. только + @
+# draft
+remote_rclone_name_letters = Имя хранилища может содержать только буквы, цифры, пробелы и знаки _ - . + @
 
-remote_rclone_name_needed = Пульту нужно имя
+# draft
+remote_rclone_name_needed = Хранилищу нужно имя
 
-remote_rclone_name_start = Имя пульта начинается ни с пробела, ни с пробела
+# draft
+remote_rclone_name_start = Имя хранилища не может начинаться с - или пробела
 
-remote_rclone_name_taken = У rclone уже есть удаленный компьютер с именем { $remote }
+# draft
+remote_rclone_name_taken = В rclone уже есть хранилище { $remote }
 
-remote_rclone_next = Следующий
+# draft
+remote_rclone_next = Далее
 
+# draft
 remote_rclone_no_answer = { $remote } не отвечает
 
-remote_rclone_no_kind = rclone не имеет хранилища { $kind }
+# draft
+remote_rclone_no_kind = в rclone нет типа хранилища { $kind }
 
-remote_rclone_no_link = rclone не сделал ссылку
+# draft
+remote_rclone_no_link = rclone не создал ссылку
 
+# draft
 remote_rclone_no_log_folder = нет папки для его журнала
 
-remote_rclone_no_mounts_folder = нет папки для монтирования
+# draft
+remote_rclone_no_mounts_folder = нет папки, куда подключить
 
-remote_rclone_no_option = { $kind } не имеет опции { $option }
+# draft
+remote_rclone_no_option = у { $kind } нет параметра { $option }
 
+# draft
 remote_rclone_no_reason = причина не указана
 
-remote_rclone_no_remote = нет удаленного подключения
+# draft
+remote_rclone_no_remote = нет подключённых хранилищ
 
-remote_rclone_no_remote_named = имена конфигурации rclone нет удаленного { $remote }
+# draft
+remote_rclone_no_remote_named = в конфигурации rclone нет хранилища { $remote }
 
+# draft
 remote_rclone_no_runtime_folder = нет папки времени выполнения
 
+# draft
 remote_rclone_no_such_host = имя сервера не найдено
 
-remote_rclone_no_such_name = rclone не имеет такого имени
+# draft
+remote_rclone_no_such_name = rclone не принимает такое имя
 
-remote_rclone_no_such_remote = в именах конфигураций rclone такого пульта нет
+# draft
+remote_rclone_no_such_remote = в конфигурации rclone нет такого хранилища
 
-remote_rclone_not_asked = Skwir его не монтировал, поэтому rclone нельзя спрашивать
+# draft
+remote_rclone_not_asked = папку подключил не Skwir, поэтому запросить rclone нельзя
 
-remote_rclone_not_obscured = rclone не скрыл пароль
+# draft
+remote_rclone_not_obscured = rclone не замаскировал пароль
 
-remote_rclone_not_ours = Skwir его не монтировал, поэтому не может его отпустить
+# draft
+remote_rclone_not_ours = папку подключил не Skwir, поэтому он не может её отключить
 
-remote_rclone_not_reached = rclone не был достигнут, чтобы отпустить его
+# draft
+remote_rclone_not_reached = не удалось связаться с rclone, чтобы отключить папку
 
-remote_rclone_not_serving = rclone не начал обслуживать свою конфигурацию
+# draft
+remote_rclone_not_serving = rclone не начал предоставлять доступ к своей конфигурации
 
-remote_rclone_ok = ХОРОШО
+# draft
+remote_rclone_ok = OK
 
-remote_rclone_on_remotes = На других пультах
+# draft
+remote_rclone_on_remotes = Поверх других хранилищ
 
-remote_rclone_option_advanced = { $option } — расширенная опция: пользователь задает ее в окне
+# draft
+remote_rclone_option_advanced = { $option } — расширенный параметр: его задаёт пользователь в окне
 
-remote_rclone_option_secret = { $option } — секрет: пользователь вводит его в окно
+# draft
+remote_rclone_option_secret = { $option } — секрет: его вводит пользователь в окне
 
+# draft
 remote_rclone_provider = Поставщик
 
-remote_rclone_rc_login = rclone отказал { $method }: ему было отказано в входе в систему
+# draft
+remote_rclone_rc_login = rclone отклонил { $method }: вход отклонён
 
-remote_rclone_rc_no_http = ответ rclone на { $method } — отсутствие HTTP
+# draft
+remote_rclone_rc_no_http = ответ rclone на { $method } не является ответом HTTP
 
-remote_rclone_rc_refused = rclone отказался от { $method }: { $why }
+# draft
+remote_rclone_rc_refused = rclone отклонил { $method }: { $why }
 
-remote_rclone_remove = Удалять
+# draft
+remote_rclone_remove = Удалить
 
-remote_rclone_remove_intro = Конфигурация rclone забывает { $remote }: то, что он содержит, остается там, где оно есть, и добавление его снова возвращает его обратно.
+# draft
+remote_rclone_remove_intro = Конфигурация rclone забудет { $remote }. Содержимое хранилища останется на месте, а если добавить его снова, оно вернётся.
 
-remote_rclone_remove_mounted_intro = Конфигурация rclone забывает { $remote }: то, что он содержит, остается там, где оно есть, и добавление его снова возвращает его обратно. Skwir первым отключает его.
+# draft
+remote_rclone_remove_mounted_intro = Конфигурация rclone забудет { $remote }. Содержимое хранилища останется на месте, а если добавить его снова, оно вернётся. Сначала Skwir отключит его.
 
+# draft
 remote_rclone_remove_title = Удалить { $remote }?
 
-remote_rclone_save = Сохранять
+# draft
+remote_rclone_save = Сохранить
 
+# draft
 remote_rclone_scheme = rclone не открывает адреса { $scheme }
 
+# draft
 remote_rclone_server_label = { $name } ({ $kind })
 
-remote_rclone_set_up = Настройка { $remote }
+# draft
+remote_rclone_set_up = Настроить { $remote }
 
-remote_rclone_sign_in = Войдите в { $remote }
+# draft
+remote_rclone_sign_in = Войти в { $remote }
 
-remote_rclone_sign_in_page = Откройте страницу входа
+# draft
+remote_rclone_sign_in_page = Открыть страницу входа
 
-remote_rclone_sign_in_waiting = Завершите вход в браузер: rclone ожидает ответа. Если ни одна страница не открылась, откройте ее здесь.
+# draft
+remote_rclone_sign_in_waiting = Завершите вход в браузере: rclone ждёт ответа. Если страница не открылась, откройте её отсюда.
 
-remote_rclone_stopped = клон остановлен
+# draft
+remote_rclone_stopped = rclone завершил работу
 
-remote_rclone_storage = Хранилище
+# draft
+remote_rclone_storage = Хранилища
 
-remote_rclone_trash_box = корзина из коробки
+# draft
+remote_rclone_trash_box = корзина Box
 
+# draft
 remote_rclone_trash_drive = корзина Google Диска
 
+# draft
 remote_rclone_trash_jottacloud = корзина Jottacloud
 
-remote_rclone_trash_mega = корзинаное ведро МЕГА
+# draft
+remote_rclone_trash_mega = корзина MEGA
 
-remote_rclone_trash_onedrive = Корзина OneDrive
+# draft
+remote_rclone_trash_onedrive = корзина OneDrive
 
+# draft
 remote_rclone_trash_pcloud = корзина pCloud
 
-remote_rclone_trash_yandex = корзина яндекс диска
+# draft
+remote_rclone_trash_yandex = корзина Яндекс Диска
 
-remote_rclone_trying = Пробую { $remote }
+# draft
+remote_rclone_trying = Проверка { $remote }
 
-remote_rclone_trying_what = rclone перечисляет его вершину, как это было бы при подключении.
+# draft
+remote_rclone_trying_what = rclone читает верхний уровень хранилища, как при подключении.
 
-remote_rclone_unlisted = rclone не смог его перечислить: { $why }. Оставьте все как есть или вернитесь и измените его.
+# draft
+remote_rclone_unlisted = rclone не удалось прочитать содержимое: { $why }. Оставьте хранилище как есть или вернитесь и измените его.
 
-remote_rclone_unlisted_new = rclone не смог его перечислить: { $why }. Оставьте все как есть или вернитесь и измените его. Кнопка Отмена удаляет его.
+# draft
+remote_rclone_unlisted_new = rclone не удалось прочитать содержимое: { $why }. Оставьте хранилище как есть или вернитесь и измените его. Кнопка «Отмена» удалит его.
 
-remote_rclone_unmount_late = rclone не отпустил его
+# draft
+remote_rclone_unmount_late = rclone не отключил папку
 
-remote_rclone_unsaid = { $path } нельзя назвать клоном
+# draft
+remote_rclone_unsaid = путь { $path } нельзя передать rclone
 
-remote_rclone_you_cancelled = ты отменил
+# draft
+remote_rclone_you_cancelled = вы отменили подключение
 
-remote_refresh = Обновить удаленные папки
+# draft
+remote_refresh = Обновить удалённые папки
 
-remote_refresh_description = Прочтите еще раз, что смонтировано и какие серверы известны инструментам
+# draft
+remote_refresh_description = Заново прочитать, что подключено и какие серверы известны инструментам
 
-remote_remembered_data = Серверы, пароли которых хранятся в связке ключей, по их адресу
+# draft
+remote_remembered_data = Серверы, пароль которых хранится в связке ключей, по их адресу
 
+# draft
 remote_reopen_connect = Подключиться к { $name }
 
+# draft
 remote_reopen_lost = Соединение с { $name } потеряно
 
-remote_reopen_not_connected = { $name } не подключен
+# draft
+remote_reopen_not_connected = Нет подключения к { $name }
 
+# draft
 remote_rsync_between = rsync копирует между этим компьютером и сервером
 
-remote_rsync_failed = Ошибка rsync ({ $status }): { $said }
+# draft
+remote_rsync_failed = сбой rsync ({ $status }): { $said }
 
-remote_rsync_unnamed = { $path } имеет имя, которое rsync не может быть присвоено
+# draft
+remote_rsync_unnamed = имя { $path } нельзя передать rsync
 
-remote_runs_failed = Ошибка { $tool } ({ $status }): { $said }
+# draft
+remote_runs_failed = сбой { $tool } ({ $status }): { $said }
 
-remote_sending = Отправка {
-    $count ->
-    [one] Файл { $count }
-    [few] { $count } файла
-    [many] { $count } файлов
-   *[other] { $count } файлы
+# draft
+remote_sending = Отправка { $count ->
+        [one] { $count } файла
+        [few] { $count } файлов
+        [many] { $count } файлов
+       *[other] { $count } файла
     } на сервер…
 
-remote_server_form_add = Добавлять
+# draft
+remote_server_form_add = Добавить
 
-remote_server_form_add_afp = Добавить объем AFP
+# draft
+remote_server_form_add_afp = Добавить том AFP
 
+# draft
 remote_server_form_add_dav = Добавить сервер WebDAV
 
+# draft
 remote_server_form_add_davs = Добавить сервер WebDAV (HTTPS)
 
-remote_server_form_add_ftp = Добавить FTP-сервер
+# draft
+remote_server_form_add_ftp = Добавить сервер FTP
 
-remote_server_form_add_ftps = Добавить FTP-сервер (TLS)
+# draft
+remote_server_form_add_ftps = Добавить сервер FTP (TLS)
 
-remote_server_form_add_intro = Сервер по его адресу. С установленным rclone появляется еще семьдесят видов памяти.
+# draft
+remote_server_form_add_intro = Сервер по его адресу. Если установлен rclone, доступно ещё семьдесят типов хранилищ.
 
+# draft
 remote_server_form_add_nfs = Добавить экспорт NFS
 
+# draft
 remote_server_form_add_other = Добавить { $kind }
 
+# draft
 remote_server_form_add_server = Добавить сервер
 
-remote_server_form_add_sftp = Добавить SFTP-сервер
+# draft
+remote_server_form_add_sftp = Добавить сервер SFTP
 
-remote_server_form_add_smb = Добавить общий ресурс Windows
+# draft
+remote_server_form_add_smb = Добавить сетевую папку Windows
 
-remote_server_form_afp = Объем АФП
+# draft
+remote_server_form_afp = Том AFP
 
-remote_server_form_afp_detail = Общий том старого Mac или NAS
+# draft
+remote_server_form_afp_detail = Общий том старого Mac или сетевого хранилища
 
-remote_server_form_already = { $server } уже есть сервер по этому адресу
+# draft
+remote_server_form_already = Сервер с таким адресом уже есть: { $server }
 
-remote_server_form_dav = ВебДАВ-сервер
+# draft
+remote_server_form_dav = Сервер WebDAV
 
+# draft
 remote_server_form_dav_detail = Nextcloud, ownCloud и другие, через HTTP
 
-remote_server_form_davs = WebDAV-сервер (HTTPS)
+# draft
+remote_server_form_davs = Сервер WebDAV (HTTPS)
 
+# draft
 remote_server_form_davs_detail = Nextcloud, ownCloud и другие
 
+# draft
 remote_server_form_domain = Домен
 
-remote_server_form_domain_help = Домен или рабочая группа Windows, если он нужен серверу
+# draft
+remote_server_form_domain_help = Домен или рабочая группа Windows, если сервер их требует
 
-remote_server_form_edit = Редактировать { $server }
+# draft
+remote_server_form_edit = Изменить { $server }
 
-remote_server_form_edit_intro = Сохранил { $kept }. Его параметры монтирования следуют за ним по новому адресу.
+# draft
+remote_server_form_edit_intro = Хранится { $kept }. Параметры подключения сохраняются и при смене адреса.
 
+# draft
 remote_server_form_export = Экспорт
 
-remote_server_form_export_help = Путь к экспортированной папке на сервере: /srv/photos
+# draft
+remote_server_form_export_help = Путь экспортированной папки на сервере: /srv/photos
 
+# draft
 remote_server_form_folder = Папка
 
-remote_server_form_folder_help = Где открыть, на сервере: сверху пусто (SFTP: ваш дом)
+# draft
+remote_server_form_folder_help = Что открывать на сервере: пусто — верхний уровень (SFTP: ваша домашняя папка)
 
-remote_server_form_ftp = FTP-сервер
+# draft
+remote_server_form_ftp = Сервер FTP
 
-remote_server_form_ftp_detail = Файлы сервера через FTP
+# draft
+remote_server_form_ftp_detail = Файлы сервера по FTP
 
-remote_server_form_ftps = FTP-сервер (TLS)
+# draft
+remote_server_form_ftps = Сервер FTP (TLS)
 
+# draft
 remote_server_form_ftps_detail = Файлы сервера по FTP с TLS
 
+# draft
 remote_server_form_host = Сервер
 
+# draft
 remote_server_form_host_help = Его имя или адрес: nas.local, files.example.com, 192.168.1.20
 
-remote_server_form_host_needed = Требуется сервер
+# draft
+remote_server_form_host_needed = Укажите сервер
 
-remote_server_form_intro_kde = Хранится в сетевых папках KDE, где его также перечисляет Dolphin. Его пароль запрашивается при первом подключении.
+# draft
+remote_server_form_intro_kde = Хранится в сетевых папках KDE, где его показывает и Dolphin. Пароль спрашивается при первом подключении.
 
-remote_server_form_intro_skwir = Хранится в списке серверов Skwir. Его пароль запрашивается при первом подключении.
+# draft
+remote_server_form_intro_skwir = Хранится в списке серверов Skwir. Пароль спрашивается при первом подключении.
 
+# draft
 remote_server_form_kind = Тип сервера
 
+# draft
 remote_server_form_name = Имя
 
-remote_server_form_name_help = Как это называется на боковой панели; собственное имя его адреса, где пусто
+# draft
+remote_server_form_name_help = Как его называть в боковой панели; если пусто, имя берётся из адреса
 
-remote_server_form_next = Следующий
+# draft
+remote_server_form_next = Далее
 
+# draft
 remote_server_form_nfs = Экспорт NFS
 
+# draft
 remote_server_form_nfs_detail = Общая папка сервера Unix
 
-remote_server_form_no_part = адрес сервера не имеет части { $key }
+# draft
+remote_server_form_no_part = в адресе сервера нет части { $key }
 
+# draft
 remote_server_form_port = Порт
 
+# draft
 remote_server_form_port_refused = Порт — это число от 1 до 65535
 
-remote_server_form_save = Сохранять
+# draft
+remote_server_form_save = Сохранить
 
-remote_server_form_section = Серверы по их адресу
+# draft
+remote_server_form_section = Серверы по адресу
 
-remote_server_form_sftp = SFTP-сервер
+# draft
+remote_server_form_sftp = Сервер SFTP
 
-remote_server_form_sftp_detail = Компьютер подключен по ssh
+# draft
+remote_server_form_sftp_detail = Компьютер, доступный по ssh
 
-remote_server_form_share = Делиться
+# draft
+remote_server_form_share = Сетевая папка
 
-remote_server_form_share_help = Имя общей папки и ее папка после /
+# draft
+remote_server_form_share_help = Имя сетевой папки и, после /, папка внутри неё
 
-remote_server_form_smb = Общий ресурс Windows (SMB)
+# draft
+remote_server_form_smb = Сетевая папка Windows (SMB)
 
-remote_server_form_smb_detail = Общая папка NAS или компьютера
+# draft
+remote_server_form_smb_detail = Общая папка сетевого хранилища или компьютера
 
+# draft
 remote_server_form_user = Пользователь
 
-remote_server_form_user_help = Имя, под которым вы входите в систему; пустой для вас (SFTP: как указано в вашей конфигурации ssh)
+# draft
+remote_server_form_user_help = Имя для входа; пусто — ваше собственное (SFTP: как указано в вашей конфигурации ssh)
 
-remote_server_form_volume = Объем
+# draft
+remote_server_form_volume = Том
 
-remote_server_form_volume_help = Имя общего тома и его папка после /
+# draft
+remote_server_form_volume_help = Имя общего тома и, после /, папка внутри него
 
-remote_servers_kde_read_only = Сетевая папка KDE доступна только для чтения; измените его там, где он управляется
+# draft
+remote_servers_kde_read_only = Сетевая папка KDE доступна только для чтения; измените её там, где ею управляют
 
-remote_servers_kept_automatic = Автоматический
+# draft
+remote_servers_kept_automatic = Автоматически
 
-remote_servers_kept_dolphin = одно из мест Дельфина
+# draft
+remote_servers_kept_dolphin = в точках входа Dolphin
 
+# draft
 remote_servers_kept_fstab = в системном fstab
 
-remote_servers_kept_in = Где хранятся серверы
+# draft
+remote_servers_kept_in = Где хранить серверы
 
-remote_servers_kept_in_description = Где хранится сервер, добавленный по его адресу.
+# draft
+remote_servers_kept_in_description = Где хранится сервер, добавленный по адресу.
 
-remote_servers_kept_in_description_more = Автоматически: в сетевых папках KDE на рабочем столе KDE, где их также перечисляет Dolphin, а также в собственном списке Skwir в другом месте; вид КИО не открывается (ФТПС, АФП) всегда в Skwir.
+# draft
+remote_servers_kept_in_description_more = Автоматически: в рабочей среде KDE — в сетевых папках KDE, где их показывает и Dolphin, в остальных случаях — в собственном списке Skwir; типы, которые KIO не открывает (FTPS, AFP), всегда хранятся в списке Skwir.
 
+# draft
 remote_servers_kept_kde = в сетевых папках KDE
 
+# draft
 remote_servers_kept_rclone = в конфигурации rclone
 
+# draft
 remote_servers_kept_skwir = в списке Skwir
 
-remote_servers_kio_opens_no = КИО не открывает адрес { $protocol }
+# draft
+remote_servers_kio_opens_no = KIO не открывает адреса { $protocol }
 
-remote_servers_list = Серверы, добавленные по их адресам, которые Skwir хранит сам: имя и адрес каждого из них
+# draft
+remote_servers_list = Серверы, добавленные по адресу, которые хранит сам Skwir: имя и адрес каждого
 
-remote_servers_no_kde_folder = для сетевых папок KDE нет папки данных
+# draft
+remote_servers_no_kde_folder = нет папки данных для сетевых папок KDE
 
-remote_servers_none_kept = ни один сервер не находится по адресу { $address }
+# draft
+remote_servers_none_kept = нет сохранённого сервера с адресом { $address }
 
-remote_servers_other_there = по этому адресу хранится другой сервер
+# draft
+remote_servers_other_there = с этим адресом уже сохранён другой сервер
 
-remote_servers_taken = { $name } уже есть сервер по этому адресу
+# draft
+remote_servers_taken = сервер с таким адресом уже есть: { $name }
 
-remote_sftp_from_here = sftp копирует с этого компьютера на сервер или в пределах одного
+# draft
+remote_sftp_from_here = sftp копирует с этого компьютера на сервер или в пределах одного сервера
 
+# draft
 remote_sftp_onto_server = sftp копирует на сервер
 
-remote_sftp_unsaid = { $path } нельзя передать на sftp
+# draft
+remote_sftp_unsaid = путь { $path } нельзя передать sftp
 
+# draft
 remote_share_label = { $share } на { $server }
 
-remote_ssh_still_there = { $path } все еще здесь
+# draft
+remote_ssh_still_there = { $path } всё ещё на месте
 
-remote_sshfs_connection_refused = сервер отказал в соединении
+# draft
+remote_sshfs_connection_refused = сервер отклонил соединение
 
-remote_sshfs_identity_changed = личность сервера изменилась с момента его последнего посещения: ssh отклоняет его (см. ~/.ssh/known_hosts)
+# draft
+remote_sshfs_identity_changed = подлинность сервера изменилась с прошлого раза: ssh её отклоняет (см. ~/.ssh/known_hosts)
 
-remote_sshfs_identity_unconfirmed = личность сервера не подтверждена
+# draft
+remote_sshfs_identity_unconfirmed = подлинность сервера не подтверждена
 
-remote_sshfs_login_refused = сервер отклонил вход в систему (неправильный пароль или ключ, который он не принимает)
+# draft
+remote_sshfs_login_refused = сервер отклонил вход (неверный пароль или нет подходящего ключа)
 
+# draft
 remote_sshfs_name_not_found = имя сервера не найдено
 
+# draft
 remote_sshfs_no_answer = сервер не ответил
 
+# draft
 remote_sshfs_not_windows = sshfs не работает в Windows
 
-remote_system_shares_elsewhere = собственные общие ресурсы системы — это Windows и macOS: здесь их монтируют sshfs, GVfs, KIO или rclone
+# draft
+remote_system_shares_elsewhere = системные сетевые папки есть в Windows и macOS: здесь их подключают sshfs, GVfs, KIO или rclone
 
+# draft
 remote_system_shares_login_refused = сервер отказал во входе
 
-remote_system_shares_no_share = { $address } не называет общий ресурс: smb://server/share
+# draft
+remote_system_shares_no_share = в { $address } не указана сетевая папка: smb://server/share
 
-remote_thumbnails = Миниатюры в удаленных папках
+# draft
+remote_thumbnails = Миниатюры в удалённых папках
 
+# draft
 remote_thumbnails_always = Всегда
 
-remote_thumbnails_automatic = Автоматический
+# draft
+remote_thumbnails_automatic = Автоматически
 
+# draft
 remote_thumbnails_choice = Миниатюры
 
-remote_thumbnails_description = Для пульта вы ничего не выбрали в его меню: Автоматически показывает их только в локальной сети, так как чтение каждого изображения через Интернет будет медленным.
+# draft
+remote_thumbnails_description = Для удалённых папок, в меню которых вы ничего не выбрали. «Автоматически» показывает миниатюры только в локальной сети: читать каждое изображение через интернет было бы долго.
 
+# draft
 remote_thumbnails_menu_always = Всегда
 
-remote_thumbnails_menu_automatic = Автоматический
+# draft
+remote_thumbnails_menu_automatic = Автоматически
 
+# draft
 remote_thumbnails_menu_never = Никогда
 
-remote_thumbnails_menu_small = Маленькие файлы
+# draft
+remote_thumbnails_menu_small = Небольшие файлы
 
+# draft
 remote_thumbnails_never = Никогда
 
-remote_thumbnails_not_saved = Выбор того, когда файлы на пульте будут показывать миниатюры, не был сохранен: { $error }
+# draft
+remote_thumbnails_not_saved = Не удалось сохранить выбор, когда показывать миниатюры файлов удалённой папки: { $error }
 
-remote_thumbnails_of = Миниатюры пульта
+# draft
+remote_thumbnails_of = Миниатюры удалённой папки
 
-remote_thumbnails_of_description = Выберите, когда файлы в удаленной папке будут показывать миниатюры: автоматически, никогда, маленькие или всегда
+# draft
+remote_thumbnails_of_description = Выбрать, когда файлы удалённой папки показывают миниатюры: automatic, never, small или always
 
-remote_thumbnails_rule = правило автоматическое, никогда, маленькое или всегда
+# draft
+remote_thumbnails_rule = правило может быть automatic, never, small или always
 
-remote_thumbnails_small = Маленькие файлы
+# draft
+remote_thumbnails_small = Небольшие файлы
 
+# draft
 remote_thumbnails_submenu = Миниатюры
 
+# draft
 remote_tool_failed = { $tool }: { $error }
 
-remote_tool_unknown = Skwir не знает, какой инструмент его смонтировал
+# draft
+remote_tool_unknown = Skwir не знает инструмент, который выполнил подключение
 
+# draft
 remote_tools_failed = { $failures }
 
-remote_unfinished_data = Пульты Skwir rclone начал настраивать и не закончил, по названию
+# draft
+remote_unfinished_data = Хранилища rclone, настройку которых Skwir начал и не закончил, по имени
 
-remote_uploads_mount_gone = монтирование { $path } в rclone исчезло до того, как на его сервере появилось то, что было написано
+# draft
+remote_uploads_mount_gone = папка rclone { $path } отключилась раньше, чем сервер получил записанное
 
-remote_uploads_never_queued = { $path } так и не попал в очередь rclone: ​​программа все еще держит его открытым, а на сервере его нет
+# draft
+remote_uploads_never_queued = файл { $path } так и не попал в очередь rclone: программа всё ещё держит его открытым, и на сервере его нет
 
-remote_uploads_no_answer = rclone не ответил в течение { $seconds } с: возможно, его сервер перестал отвечать
+# draft
+remote_uploads_no_answer = rclone не ответил за { $seconds } с: возможно, его сервер перестал отвечать
 
-remote_uploads_no_cache_mode = rclone не сказал, какой кеш он хранит
+# draft
+remote_uploads_no_cache_mode = rclone не сообщил, какой кеш он использует
 
-remote_uploads_refused = сервер отказался { $name } {
-    $tries ->
-    [one] { $tries } время
-    [few] { $tries } раза
-    [many] { $tries } раз
-   *[other] { $tries } раз
-    }: rclone сохраняет его на этом диске и пытается еще раз
+# draft
+remote_uploads_refused = сервер отклонил { $name } { $tries ->
+        [one] { $tries } раз
+        [few] { $tries } раза
+        [many] { $tries } раз
+       *[other] { $tries } раза
+    }: rclone хранит файл на этом диске и пробует снова
 
-remote_winfsp_loopback = монтирование на Windows отвечает на петлю
+# draft
+remote_winfsp_loopback = подключение в Windows отвечает через локальный сетевой адрес
 
-remote_winfsp_missing = WinFsp не установлен: rclone монтируется через него в Windows
+# draft
+remote_winfsp_missing = WinFsp не установлен: через него rclone выполняет подключение в Windows
 
-remote_winfsp_no_login_folder = нет папки для входа в систему
+# draft
+remote_winfsp_no_login_folder = нет папки для его данных входа

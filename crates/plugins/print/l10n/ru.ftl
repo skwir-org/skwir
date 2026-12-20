@@ -1,485 +1,596 @@
-print_alone = Каждый PDF-файл назван в честь своего файла в этой папке
+# Russian catalog of skwir-plugin-print, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
 
-print_already_saved = {
-    $what ->
-    [file] { $name } уже был сохранен как { $pdf } в { $folder }.
-    [files] Еще { $name } и { $more } уже были сохранены как { $pdf } в { $folder }.
-    [sheet] {
-                    $count ->
-                    [one] контактный лист файла { $count } уже был сохранен как { $pdf } в { $folder }
-                    [few] контактный лист из { $count } файлов уже был сохранен как { $pdf } в { $folder }
-                    [many] контактный лист из { $count } файлов уже был сохранен как { $pdf } в { $folder }
-                   *[other] контактный лист файлов { $count } уже был сохранен как { $pdf } в { $folder }
-                    }
-   *[listing] листинг { $name } уже был сохранен как { $pdf } в { $folder }
+# draft
+print_alone = Отдельный PDF с именем каждого файла, в этой папке
+
+# draft
+print_already_saved = { $what ->
+        [file] уже было сохранено: { $name } как { $pdf } в { $folder }
+        [files] уже было сохранено: { $name } и ещё { $more } как { $pdf } в { $folder }
+        [sheet] { $count ->
+            [one] уже было сохранено: контактный лист из { $count } файла как { $pdf } в { $folder }
+            [few] уже было сохранено: контактный лист из { $count } файлов как { $pdf } в { $folder }
+            [many] уже было сохранено: контактный лист из { $count } файлов как { $pdf } в { $folder }
+           *[other] уже было сохранено: контактный лист из { $count } файлов как { $pdf } в { $folder }
+        }
+       *[listing] уже было сохранено: список файлов { $name } как { $pdf } в { $folder }
     }
 
-print_already_there = { $name } уже есть
+# draft
+print_already_there = { $name } уже существует
 
+# draft
 print_as_shown = Как показано
 
-print_as_shown_detail = Каждая страница на листе
+# draft
+print_as_shown_detail = Каждая страница на отдельном листе
 
-print_beside = {
-    $count ->
-    [1] Рядом с этим
-   *[other] Рядом с ними
+# draft
+print_beside = { $count ->
+        [1] Рядом с файлом
+       *[other] Рядом с файлами
     }
 
-print_beside_each = Рядом с каждым файлом; один PDF-файл из всех, кроме первого
+# draft
+print_beside_each = Рядом с каждым файлом; один PDF для всех — рядом с первым
 
-print_booklet = Буклет
+# draft
+print_booklet = Брошюра
 
-print_booklet_detail = Страницы с обеих сторон, сложенные
+# draft
+print_booklet_detail = Страницы на обеих сторонах, листы сгибаются
 
-print_booklet_needs_pdfium = Для складывания буклета нужен PDFium, которого там нет
+# draft
+print_booklet_needs_pdfium = Чтобы составить брошюру, нужна библиотека PDFium, а её нет
 
-print_booklet_one_side = Буклет печатается с двух сторон: с одной стороны распечатываете нечетные стороны, листы переворачиваете, затем четные
+# draft
+print_booklet_one_side = Брошюра печатается с двух сторон: если принтер печатает только с одной, напечатайте нечётные стороны, переверните листы и напечатайте чётные
 
-print_bound_right = Связанный справа
+# draft
+print_bound_right = Переплёт справа
 
-print_bound_right_help = Для книги, читаемой справа налево
+# draft
+print_bound_right_help = Для книги, которую читают справа налево
 
+# draft
 print_cancelled = Печать отменена
 
-print_cancelled_save = Отменено: ничего не было сохранено в формате PDF
+# draft
+print_cancelled_save = Отменено: в PDF ничего не сохранено
 
-print_chosen_before = Выбрано ранее
+# draft
+print_chosen_before = Выбранные ранее
 
-print_closing = Skwir закрывается
+# draft
+print_closing = Skwir завершает работу
 
-print_column_deleted = Удалено
+# draft
+print_column_deleted = Удалён
 
+# draft
 print_column_folder = Папка
 
-print_column_modified = Модифицированный
+# draft
+print_column_modified = Изменён
 
+# draft
 print_column_name = Имя
 
+# draft
 print_column_size = Размер
 
+# draft
 print_column_type = Тип
 
+# draft
 print_contact_sheet = Контактный лист
 
-print_contact_sheet_detail = Фотографии, несколько на странице
+# draft
+print_contact_sheet_detail = Изображения, по нескольку на странице
 
+# draft
 print_contact_sheet_title = Контактный лист
 
-print_copies_only = { $name } принимает только копии: там не создается PDF-файл
+# draft
+print_copies_only = { $name } принимает только копии: создать там PDF нельзя
 
-print_count_needs_reader = Для подсчета страниц PDF-файла требуется программа чтения документов, которой нет
+# draft
+print_count_needs_reader = Чтобы сосчитать страницы PDF, нужна программа чтения документов, а её нет
 
-print_dialog_accept = Распечатать…
+# draft
+print_dialog_accept = Печать…
 
-print_eight_sheets = 8 листов в сгибе
+# draft
+print_eight_sheets = По 8 листов в тетради
 
-print_every_sheet = Каждый лист в один сгиб
+# draft
+print_every_sheet = Все листы в одной тетради
 
-print_filtered = { $named }, отфильтровано { $filter }
+# draft
+print_filtered = { $named }, фильтр: { $filter }
 
-print_fold_three_times = Сложите каждый лист пополам три раза, страницу 1 наружу и вертикально, разрежьте закрытые сгибы и сложите листы один за другим
+# draft
+print_fold_three_times = Сложите каждый лист пополам три раза так, чтобы страница 1 была снаружи и не вверх ногами, разрежьте закрытые сгибы и сложите листы один за другим
 
-print_fold_twice = Сложите каждый лист пополам дважды, страницу 1 наружу и вертикально, разрежьте верхний сгиб и положите листы один за другим
+# draft
+print_fold_twice = Сложите каждый лист пополам два раза так, чтобы страница 1 была снаружи и не вверх ногами, разрежьте верхний сгиб и сложите листы один за другим
 
-print_folded_as = Сложенный как
+# draft
+print_folded_as = Складывание
 
-print_folded_once = Сложен один раз
+# draft
+print_folded_once = Один сгиб
 
-print_folded_three_times = Сложить втрое, разрезать
+# draft
+print_folded_three_times = Три сгиба, с разрезом
 
-print_folded_twice = Сложенный вдвое, верхний срез
+# draft
+print_folded_twice = Два сгиба, верхний разрезается
 
-print_folder_listed = Папка указана
+# draft
+print_folder_listed = Папка, для которой составлен список
 
-print_folder_of = Папка, в которой он находится
+# draft
+print_folder_of = Папка, к которой относится список
 
-print_font_sample = Быстрая коричневая лиса прыгает через ленивую собаку 0123456789
+# draft
+print_font_sample = Съешь же ещё этих мягких французских булок да выпей чаю 0123456789
 
-print_four_sheets = 4 листа в сгибе
+# draft
+print_four_sheets = По 4 листа в тетради
 
-print_handed = Вручил {
-    $pages ->
-    [0] {""}
-    [one] { $pages } страница {" "}
-    [few] { $pages } страницы {" "}
-    [many] { $pages } страниц {" "}
-   *[other] { $pages } страницы {" "}
-    }{
-    $what ->
-    [file] { $name }
-    [files] {
-                    $count ->
-                    [one] Файл { $count }
-                    [few] { $count } файла
-                    [many] { $count } файлов
-                   *[other] { $count } файлы
-                    }
-    [sheet] контактный лист
-   *[listing] листинг { $name }
-    } на настольную печать для {
-    $to ->
-    [file] { $target }
-    [printer] { $printer }
-   *[system] принтер
-    }, который не подтвердил, что взял его
+# draft
+print_handed = Передано системе печати рабочей среды для вывода { $to ->
+        [file] в файл { $target }
+        [printer] на принтер { $printer }
+       *[system] на принтер
+    }: { $what ->
+        [file] { $name }
+        [files] { $count ->
+            [one] { $count } файл
+            [few] { $count } файла
+            [many] { $count } файлов
+           *[other] { $count } файла
+        }
+        [sheet] контактный лист
+       *[listing] список файлов { $name }
+    }{ $pages ->
+        [0] {""}
+        [one] {" "}({ $pages } страница)
+        [few] {" "}({ $pages } страницы)
+        [many] {" "}({ $pages } страниц)
+       *[other] {" "}({ $pages } страницы)
+    }. Подтверждения, что задание принято, не получено
 
+# draft
 print_in_folder = В { $folder }
 
-print_in_folder_listed = В указанной папке
+# draft
+print_in_folder_listed = В папке, для которой составлен список
 
-print_in_no_folder = Файл находится не в папке
+# draft
+print_in_no_folder = Файл не находится ни в какой папке
 
-print_job_files = { $first } и { $more } подробнее
+# draft
+print_job_files = { $first } и ещё { $more }
 
-print_joined_needs_pdfium = Печать нескольких файлов, так как нужен PDFium, которого нет
+# draft
+print_joined_needs_pdfium = Чтобы напечатать несколько файлов как один, нужна библиотека PDFium, а её нет
 
-print_keeping = Сохраните { $name }, чтобы распечатать его
+# draft
+print_keeping = Не удалось сохранить копию { $name } для печати
 
-print_keeping_document = Сохранение PDF-файла документа для его печати
+# draft
+print_keeping_document = Не удалось сохранить PDF документа для печати
 
+# draft
 print_kind_folder = Папка
 
+# draft
 print_kind_place = Место
 
+# draft
 print_layout = Макет
 
-print_left_out = { $name } был исключен: { $error }
+# draft
+print_left_out = Пропущено: { $name } ({ $error })
 
-print_name_of_one = Имя — это PDF-файл: каждый из этих файлов составляет по одному (`together` создает один из них)
+# draft
+print_name_of_one = Имя задаётся одному PDF, а здесь для каждого файла создаётся свой (`together` объединяет их в один)
 
-print_no_folder_of_its_own = У него нет своей папки
+# draft
+print_no_folder_of_its_own = У этого места нет своей папки
 
-print_no_home = Сохранить как: для «~» нет домашней папки
+# draft
+print_no_home = Сохранить как: нет домашней папки, которую обозначает «~»
 
-print_no_listing_folder = Нет папки для сохранения объявления: выберите одну
+# draft
+print_no_listing_folder = Нет папки, в которую можно сохранить список: выберите её
 
-print_no_longer_shown = { $name } больше не отображается, поэтому его список неизвестен
+# draft
+print_no_longer_shown = Панель больше не показывает { $name }, поэтому список файлов неизвестен
 
-print_no_page_asked = Ни одной страницы нет среди задаваемых
+# draft
+print_no_page_asked = Ни одной из запрошенных страниц в документе нет
 
-print_no_page_dialog = Ни одна страница не входит в число тех, которые запрашивал диалог печати
+# draft
+print_no_page_dialog = Ни одной из страниц, выбранных в диалоге печати, в документе нет
 
-print_no_page_shown = Ни одна страница не отображается
+# draft
+print_no_page_shown = Ни одна страница документа сейчас не показана
 
-print_no_paper = { $paper } — это не бумага: A4, Letter, A5, A3 или Legal
+# draft
+print_no_paper = { $paper } — неизвестный формат бумаги: укажите a4, letter, a5, a3 или legal
 
-print_no_picture = Ни одно из них не является картинкой
+# draft
+print_no_picture = Среди них нет изображений
 
+# draft
 print_no_such_folder = Сохранить как: папки { $path } нет
 
-print_no_such_pane = Нет такой панели
+# draft
+print_no_such_pane = Такой панели нет
 
-print_no_whole_path = Сохранить как: { $typed } — это не полный путь: введите его сверху или из ~
+# draft
+print_no_whole_path = Сохранить как: { $typed } — неполный путь: введите его от корня или от ~
 
-print_none_printable = Ни одно из них не может быть распечатано
+# draft
+print_none_printable = Ни один из этих файлов нельзя напечатать
 
-print_not_a_folder = { $name } — это не папка
+# draft
+print_not_a_folder = { $name } — не папка
 
-print_not_own_file = Созданный PDF-файл не является отдельным файлом
+# draft
+print_not_own_file = Созданный PDF — ссылка или канал, а не обычный файл
 
-print_not_pictures = {
-    $count ->
-    [1] { $name } не является картинкой и был исключен
-   *[other] Файлы { $count } не являются изображениями и были исключены.
+# draft
+print_not_pictures = { $count ->
+        [1] Пропущено: { $name } — не изображение
+        [one] Пропущен { $count } файл: это не изображение
+        [few] Пропущено { $count } файла: это не изображения
+        [many] Пропущено { $count } файлов: это не изображения
+       *[other] Пропущено { $count } файла: это не изображения
     }
 
-print_not_placed = { $name } не удалось поместить в { $folder }
+# draft
+print_not_placed = Не удалось поместить { $name } в { $folder }
 
-print_not_printed = {
-    $what ->
-    [file] { $name } не был напечатан
-    [files] {
-                    $count ->
-                    [one] Файл { $count } не был напечатан.
-                    [few] { $count } файла не распечатались
-                    [many] { $count } файлов не распечатались
-                   *[other] Файлы { $count } не печатались
-                    }
-    [sheet] Контактный лист не был напечатан
-   *[listing] Листинг { $name } не был напечатан.
+# draft
+print_not_printed = { $what ->
+        [file] Не напечатано: { $name }
+        [files] { $count ->
+            [one] Не напечатан { $count } файл
+            [few] Не напечатано { $count } файла
+            [many] Не напечатано { $count } файлов
+           *[other] Не напечатано { $count } файла
+        }
+        [sheet] Контактный лист не напечатан
+       *[listing] Не напечатано: список файлов { $name }
     }
 
-print_not_smaller = PDF-файл нельзя уменьшить
+# draft
+print_not_smaller = Не удалось уменьшить PDF
 
-print_not_there = { $name } там нет
+# draft
+print_not_there = Не найдено: { $name }
 
-print_nothing_printable = { $name } не показывает ничего, что можно было бы распечатать
+# draft
+print_nothing_printable = В { $name } нет ничего, что можно напечатать
 
-print_nothing_saved = Ничто не сохраняется в формате PDF, пока вы не выберете.
+# draft
+print_nothing_saved = В PDF ничего не сохраняется, пока вы не сделаете выбор.
 
-print_nothing_selected = Ничего из этого не выбрано
+# draft
+print_nothing_selected = В документе ничего не выделено
 
-print_nothing_there = Нечего печатать
+# draft
+print_nothing_there = Здесь нечего печатать
 
+# draft
 print_nothing_to_print = Нечего печатать
 
+# draft
 print_notice_of = { $name }: { $notice }
 
+# draft
 print_notice_of_file = { $name }: { $notice }
 
-print_one_booklet = Один буклет
+# draft
+print_one_booklet = Одна брошюра
 
+# draft
 print_other_pane = Другая панель
 
+# draft
 print_page_alt = Страница { $page }
 
-print_page_count = {
-    $count ->
-    [one] Страница { $count }
-    [few] { $count } страницы
-    [many] { $count } страниц
-   *[other] Страницы { $count }
+# draft
+print_page_count = { $count ->
+        [one] { $count } страница
+        [few] { $count } страницы
+        [many] { $count } страниц
+       *[other] { $count } страницы
     }
 
+# draft
 print_pages = Страницы
 
+# draft
 print_pages_all = Все
 
+# draft
 print_pages_current = Страница { $page }
 
-print_pages_need_pdfium = Для печати его страниц нужен PDFium, которого там нет
+# draft
+print_pages_need_pdfium = Чтобы напечатать страницы, нужна библиотека PDFium, а её нет
 
+# draft
 print_pages_ranges = Страницы…
 
-print_pages_refused = Страницы для печати: { $why }
+# draft
+print_pages_refused = Печатать страницы: { $why }
 
-print_pages_selection = Выбор
+# draft
+print_pages_selection = Выделенное
 
-print_pages_to_print = Страницы для печати
+# draft
+print_pages_to_print = Печатать страницы
 
+# draft
 print_paper = Бумага
 
-print_past = {
-    $count ->
-    [one] У него есть страница { $count }; те, кто прошел мимо, остались в стороне
-    [few] В нем { $count } страницы; те, кто прошел мимо них, остались в стороне
-    [many] В нем { $count } страниц; те, кто прошел мимо них, остались в стороне
-   *[other] У него есть страницы { $count }; те, кто прошел мимо них, остались в стороне
+# draft
+print_past = { $count ->
+        [one] В документе { $count } страница; запрошенные сверх этого пропущены
+        [few] В документе { $count } страницы; запрошенные сверх этого пропущены
+        [many] В документе { $count } страниц; запрошенные сверх этого пропущены
+       *[other] В документе { $count } страницы; запрошенные сверх этого пропущены
     }
 
-print_pdf_each = PDF-файл каждый
+# draft
+print_pdf_each = Отдельный PDF для каждого
 
-print_pdf_one = Один PDF-файл из всех
+# draft
+print_pdf_one = Один PDF для всех
 
-print_pdfs = PDF-файлы
+# draft
+print_pdfs = Файлы PDF
 
-print_per_side = {
-    $count ->
-    [one] { $count } страница на стороне: в буклете 2, 4 или 8
-    [few] { $count } страницы на стороне: в буклете их 2, 4 или 8.
-    [many] { $count } страниц на стороне: в буклете их 2, 4 или 8.
-   *[other] { $count } страниц на стороне: в буклете их 2, 4 или 8.
+# draft
+print_per_side = { $count ->
+        [one] { $count } страница на стороне: в брошюре их может быть 2, 4 или 8
+        [few] { $count } страницы на стороне: в брошюре их может быть 2, 4 или 8
+        [many] { $count } страниц на стороне: в брошюре их может быть 2, 4 или 8
+       *[other] { $count } страницы на стороне: в брошюре их может быть 2, 4 или 8
     }
 
-print_per_side_choice = { $count } сторона
+# draft
+print_per_side_choice = По { $count } на стороне
 
-print_per_side_field = Страницы на стороне
+# draft
+print_per_side_field = Страниц на стороне
 
-print_place_files = {
-    $count ->
-    [one] Файл { $count }
-    [few] { $count } файла
-    [many] { $count } файлов
-   *[other] { $count } файлы
+# draft
+print_place_files = { $count ->
+        [one] { $count } файл
+        [few] { $count } файла
+        [many] { $count } файлов
+       *[other] { $count } файла
     }
 
+# draft
 print_places = Места
 
-print_plugin_description = Распечатайте то, что отображается при предварительном просмотре, как есть, в виде буклета или контрольного листа, или сохраните в формате PDF
+# draft
+print_plugin_description = Напечатать то, что показывает предпросмотр: как есть, брошюрой или контактным листом, — или сохранить это как PDF
 
-print_plugin_off = Для сохранения в формате PDF необходимо включить плагин печати
+# draft
+print_plugin_off = Чтобы сохранять как PDF, нужен включённый плагин «Печать»
 
+# draft
 print_plugin_title = Печать
 
-print_print = Распечатать…
+# draft
+print_print = Печать…
 
-print_print_description = Печатайте файлы так, как их показывает предварительный просмотр, одно задание в их порядке (`layout`: как показано, буклет, сложенный с подписями страниц `signature` с `trim`, контрольный лист с изображениями, список панелей), выбранный `pages`; окно спрашивает сначала в диалоге Skwir без `asked`, потом диалог системы выбирает принтер, бумагу и стороны
+# draft
+print_print_description = Напечатать файлы так, как их показывает предпросмотр, одним заданием в их порядке (`layout`: как показано, брошюра, сложенная тетрадями по `signature` страниц, с `trim`, контактный лист из изображений, список файлов панели), только выбранные страницы `pages`; без `asked` окно сначала спрашивает в диалоге Skwir, затем в системном диалоге выбираются принтер, бумага и стороны
 
-print_print_listing = Распечатать список…
+# draft
+print_print_listing = Напечатать список файлов…
 
-print_ranges_placeholder = С 1:1-3,7,10- (до конца)
+# draft
+print_ranges_placeholder = Начиная с 1: 1-3, 7, 10- (до конца)
 
-print_save = Сохранять
+# draft
+print_save = Сохранить
 
+# draft
 print_save_as = Сохранить как
 
-print_save_as_help = Папка из ~ или сверху, затем имя: Tab завершает папку
+# draft
+print_save_as_help = Папка от ~ или от корня, затем имя: Tab дополняет имя папки
 
+# draft
 print_save_as_refused = Сохранить как: { $why }
 
-print_save_each = {
-    $count ->
-    [one] {
-                  $form ->
-                  [booklet] сохранить файл { $count } в виде буклетов
-                 *[pdf] сохранить файл { $count } в формате PDF
-                  }
-    [few] {
-                  $form ->
-                  [booklet] сохранять файлы { $count } в виде буклетов
-                 *[pdf] сохранять файлы { $count } в формате PDF
-                  }
-    [many] {
-                   $form ->
-                   [booklet] сохранять файлы { $count } в виде буклетов
-                  *[pdf] сохранять файлы { $count } в формате PDF
-                   }
-   *[other] {
-                    $form ->
-                    [booklet] сохранять файлы { $count } в виде буклетов
-                   *[pdf] сохранять файлы { $count } в формате PDF
-                    }
+# draft
+print_save_each = { $count ->
+        [one] { $form ->
+            [booklet] сохранить { $count } файл отдельными брошюрами
+           *[pdf] сохранить { $count } файл в отдельные PDF
+        }
+        [few] { $form ->
+            [booklet] сохранить { $count } файла отдельными брошюрами
+           *[pdf] сохранить { $count } файла в отдельные PDF
+        }
+        [many] { $form ->
+            [booklet] сохранить { $count } файлов отдельными брошюрами
+           *[pdf] сохранить { $count } файлов в отдельные PDF
+        }
+       *[other] { $form ->
+            [booklet] сохранить { $count } файла отдельными брошюрами
+           *[pdf] сохранить { $count } файла в отдельные PDF
+        }
     }
 
-print_save_listing = сохранить список { $name } в формате PDF
+# draft
+print_save_listing = сохранить список файлов { $name } как PDF
 
-print_save_one = {
-    $form ->
-    [booklet] сохранить { $name } как буклет
-   *[pdf] сохранить { $name } в формате PDF
+# draft
+print_save_one = { $form ->
+        [booklet] сохранить { $name } как брошюру
+       *[pdf] сохранить { $name } как PDF
     }
 
+# draft
 print_save_pdf = Сохранить как PDF
 
-print_save_pdf_description = создать PDF-файл каждого файла так, как его показывает предварительный просмотр, рядом с ним или в `dest` (один из них все с `together`), на бумаге локали системы, выложенной и на страницах Печать… занимает (план)
+# draft
+print_save_pdf_description = Создать PDF каждого файла таким, каким его показывает предпросмотр, рядом с файлом или в `dest` (один для всех с `together`), на бумаге, принятой в регионе системы, с макетом и страницами, которые принимает команда «Печать…» (план)
 
-print_save_sheet = {
-    $count ->
-    [one] сохранить контактный лист файла { $count } в формате PDF
-    [few] сохранить контрольный лист из { $count } файлов в формате PDF
-    [many] сохранить контрольный лист из { $count } файлов в формате PDF
-   *[other] сохранить контактный лист файлов { $count } в формате PDF
+# draft
+print_save_sheet = { $count ->
+        [one] сохранить контактный лист из { $count } файла как PDF
+        [few] сохранить контактный лист из { $count } файлов как PDF
+        [many] сохранить контактный лист из { $count } файлов как PDF
+       *[other] сохранить контактный лист из { $count } файлов как PDF
     }
 
-print_save_step = {
-    $what ->
-    [file] сохраните { $name } как { $pdf } в { $folder }
-    [files] сохраните { $name } и { $more } как { $pdf } в { $folder }
-    [sheet] {
-                    $count ->
-                    [one] сохраните контактный лист файла { $count } как { $pdf } в { $folder }
-                    [few] сохраните контактный лист из { $count } файлов как { $pdf } в { $folder }
-                    [many] сохраните контактный лист из { $count } файлов как { $pdf } в { $folder }
-                   *[other] сохраните контактный лист файлов { $count } как { $pdf } в { $folder }
-                    }
-   *[listing] сохраните листинг { $name } как { $pdf } в { $folder }
+# draft
+print_save_step = { $what ->
+        [file] сохранить { $name } как { $pdf } в { $folder }
+        [files] сохранить { $name } и ещё { $more } как { $pdf } в { $folder }
+        [sheet] { $count ->
+            [one] сохранить контактный лист из { $count } файла как { $pdf } в { $folder }
+            [few] сохранить контактный лист из { $count } файлов как { $pdf } в { $folder }
+            [many] сохранить контактный лист из { $count } файлов как { $pdf } в { $folder }
+           *[other] сохранить контактный лист из { $count } файлов как { $pdf } в { $folder }
+        }
+       *[listing] сохранить список файлов { $name } как { $pdf } в { $folder }
     }
 
-print_save_together = {
-    $count ->
-    [one] {
-                  $form ->
-                  [booklet] сохранить файл { $count } как один буклет
-                 *[pdf] сохранить файл { $count } как один PDF-файл
-                  }
-    [few] {
-                  $form ->
-                  [booklet] сохранить файлы { $count } как один буклет
-                 *[pdf] сохранить файлы { $count } как один PDF-файл
-                  }
-    [many] {
-                   $form ->
-                   [booklet] сохранить файлы { $count } как один буклет
-                  *[pdf] сохранить файлы { $count } как один PDF-файл
-                   }
-   *[other] {
-                    $form ->
-                    [booklet] сохранить файлы { $count } как один буклет
-                   *[pdf] сохранить файлы { $count } как один PDF-файл
-                    }
+# draft
+print_save_together = { $count ->
+        [one] { $form ->
+            [booklet] сохранить { $count } файл одной брошюрой
+           *[pdf] сохранить { $count } файл в один PDF
+        }
+        [few] { $form ->
+            [booklet] сохранить { $count } файла одной брошюрой
+           *[pdf] сохранить { $count } файла в один PDF
+        }
+        [many] { $form ->
+            [booklet] сохранить { $count } файлов одной брошюрой
+           *[pdf] сохранить { $count } файлов в один PDF
+        }
+       *[other] { $form ->
+            [booklet] сохранить { $count } файла одной брошюрой
+           *[pdf] сохранить { $count } файла в один PDF
+        }
     }
 
+# draft
 print_save_verb = Сохранить как PDF
 
-print_saved_step = {
-    $what ->
-    [file] сохранил { $name } как { $pdf } в { $folder }
-    [files] сохранил { $name } и { $more } как { $pdf } в { $folder }
-    [sheet] {
-                    $count ->
-                    [one] сохранил контактный лист файла { $count } как { $pdf } в { $folder }
-                    [few] сохранил контактный лист из { $count } файлов как { $pdf } в { $folder }
-                    [many] сохранил контактный лист из { $count } файлов как { $pdf } в { $folder }
-                   *[other] сохранил контактный лист файлов { $count } как { $pdf } в { $folder }
-                    }
-   *[listing] сохранил листинг { $name } как { $pdf } в { $folder }
+# draft
+print_saved_step = { $what ->
+        [file] сохранено: { $name } как { $pdf } в { $folder }
+        [files] сохранено: { $name } и ещё { $more } как { $pdf } в { $folder }
+        [sheet] { $count ->
+            [one] сохранено: контактный лист из { $count } файла как { $pdf } в { $folder }
+            [few] сохранено: контактный лист из { $count } файлов как { $pdf } в { $folder }
+            [many] сохранено: контактный лист из { $count } файлов как { $pdf } в { $folder }
+           *[other] сохранено: контактный лист из { $count } файлов как { $pdf } в { $folder }
+        }
+       *[listing] сохранено: список файлов { $name } как { $pdf } в { $folder }
     }
 
-print_sent = Отправил {
-    $pages ->
-    [0] {""}
-    [one] { $pages } страница {" "}
-    [few] { $pages } страницы {" "}
-    [many] { $pages } страниц {" "}
-   *[other] { $pages } страницы {" "}
-    }{
-    $what ->
-    [file] { $name }
-    [files] {
-                    $count ->
-                    [one] Файл { $count }
-                    [few] { $count } файла
-                    [many] { $count } файлов
-                   *[other] { $count } файлы
-                    }
-    [sheet] контактный лист
-   *[listing] листинг { $name }
-    } {
-    $to ->
-    [file] в { $target }
-    [printer] в { $printer }
-   *[system] к принтеру
+# draft
+print_sent = Отправлено { $to ->
+        [file] в файл { $target }
+        [printer] на принтер { $printer }
+       *[system] на принтер
+    }: { $what ->
+        [file] { $name }
+        [files] { $count ->
+            [one] { $count } файл
+            [few] { $count } файла
+            [many] { $count } файлов
+           *[other] { $count } файла
+        }
+        [sheet] контактный лист
+       *[listing] список файлов { $name }
+    }{ $pages ->
+        [0] {""}
+        [one] {" "}({ $pages } страница)
+        [few] {" "}({ $pages } страницы)
+        [many] {" "}({ $pages } страниц)
+       *[other] {" "}({ $pages } страницы)
     }
 
-print_sets_of_16 = Наборы по 16 страниц
+# draft
+print_sets_of_16 = Тетради по 16 страниц
 
-print_sets_of_32 = Наборы по 32 страницы
+# draft
+print_sets_of_32 = Тетради по 32 страницы
 
-print_sheets_in_fold = {
-    $count ->
-    [one] Лист { $count }, один сгиб
-    [few] { $count } листа в один сгиб
-    [many] { $count } листов в один сгиб
-   *[other] Листы { $count } в один сгиб
+# draft
+print_sheets_in_fold = { $count ->
+        [one] { $count } лист в одной тетради
+        [few] { $count } листа в одной тетради
+        [many] { $count } листов в одной тетради
+       *[other] { $count } листа в одной тетради
     }
 
+# draft
 print_shows_nothing = Панель ничего не показывает
 
-print_smaller = Меньший файл
+# draft
+print_smaller = Уменьшить размер файла
 
-print_smaller_folder = Папка, в которой можно уменьшить PDF-файл
+# draft
+print_smaller_folder = Не удалось создать папку для уменьшения PDF
 
-print_smaller_help = Изображения в нем не более 150 dpi, как на экране уменьшения размера
+# draft
+print_smaller_help = Изображения в нём — не более 150 dpi, как у варианта «Для экрана» команды «Уменьшить размер»
 
+# draft
 print_then = { $said }. { $then }
 
-print_title = {
-    $what ->
-    [file] Распечатать { $name }
-    [files] {
-                    $count ->
-                    [one] Распечатать файл { $count }
-                    [few] Распечатать { $count } файла
-                    [many] Распечатать { $count } файлов
-                   *[other] Распечатать файлы { $count }
-                    }
-    [sheet] Распечатать контактный лист
-   *[listing] Распечатать список { $name }
+# draft
+print_title = { $what ->
+        [file] Печать: { $name }
+        [files] { $count ->
+            [one] Печать: { $count } файл
+            [few] Печать: { $count } файла
+            [many] Печать: { $count } файлов
+           *[other] Печать: { $count } файла
+        }
+        [sheet] Печать контактного листа
+       *[listing] Печать списка файлов { $name }
     }
 
-print_to = К
+# draft
+print_to = Куда
 
+# draft
 print_to_pdf = PDF
 
+# draft
 print_to_printer = Принтер
 
+# draft
 print_trim = Обрезать белые поля
 
-print_trim_help = Страницы соответствуют своим чернилам, все одинаковы
+# draft
+print_trim_help = Страницы подгоняются по напечатанному, все в одном масштабе
 
-print_went_missing = { $name } пропал при создании
+# draft
+print_went_missing = { $name }: файл исчез, пока создавался
 
-print_work_folder = Папка, в которую будет помещен документ
+# draft
+print_work_folder = Не удалось создать папку для подготовки документа
 
-print_wrong_size = картинка не того размера
+# draft
+print_wrong_size = изображение неверного размера

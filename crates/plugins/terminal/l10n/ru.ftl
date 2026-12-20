@@ -1,35 +1,51 @@
-terminal_follow = Следуйте указанной папке
+# Russian catalog of skwir-plugin-terminal, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
 
-terminal_follow_description = Терминал перейдет в папку, отображаемую на панели, и панель перейдет туда, куда вы перешли.
+# draft
+terminal_follow = Следовать за показанной папкой
 
-terminal_follow_description_more = Ничего не набирается, пока программа работает в терминале.
+# draft
+terminal_follow_description = Терминал переходит в папку, которую показывает панель, а панель — туда, куда вы переходите командой cd.
 
-terminal_plugin_description = Терминал под панелями (F4), который идет туда, где идет панель, и берет панель, где вы выполняете компакт-диск
+# draft
+terminal_follow_description_more = Пока в терминале работает программа, в него ничего не вводится.
 
+# draft
+terminal_plugin_description = Терминал под панелями (F4), который переходит вслед за панелью и ведёт панель туда, куда вы переходите командой cd
+
+# draft
 terminal_plugin_title = Терминал
 
+# draft
 terminal_program = Оболочка
 
-terminal_program_description = Программа, которую запускает терминал.
+# draft
+terminal_program_description = Программа, которая работает в терминале.
 
-terminal_program_description_more = Оставьте пустым для вашей оболочки входа.
+# draft
+terminal_program_description_more = Оставьте пустым, чтобы использовать вашу оболочку входа.
 
+# draft
 terminal_scrollback = История
 
-terminal_scrollback_description = На сколько строк вы можете прокрутить назад для терминалов, открытых с этого момента, не более { $most }.
+# draft
+terminal_scrollback_description = На сколько строк можно прокрутить назад в терминалах, открытых после изменения; не более { $most }.
 
-terminal_scrollback_description_more = После заполнения каждая строка { $lines } широкого терминала занимает около 30 MB.
+# draft
+terminal_scrollback_description_more = Когда история заполнена, каждые { $lines } строк широкого терминала занимают около 30 МБ.
 
-terminal_scrollback_lines = {
-    $n ->
-    [one] Линия { $n }
-    [few] { $n } строки
-    [many] { $n } строк
-   *[other] Строки { $n }
+# draft
+terminal_scrollback_lines = { $n ->
+        [one] { $n } строка
+        [few] { $n } строки
+        [many] { $n } строк
+       *[other] { $n } строки
     }
 
-terminal_unknown_quoting = Skwir не знает, как { $shell } цитирует путь: он там ничего не вводит
+# draft
+terminal_unknown_quoting = Skwir не знает, как { $shell } экранирует пути, и не вводит их
 
-terminal_unknown_quoting_unnamed = Skwir не знает, как эта оболочка указывает путь: он там ничего не вводит
+# draft
+terminal_unknown_quoting_unnamed = Skwir не знает, как эта оболочка экранирует пути, и не вводит их
 
-terminal_untypable = { $name } невозможно ввести в командной строке
+# draft
+terminal_untypable = { $name } нельзя ввести в командной строке

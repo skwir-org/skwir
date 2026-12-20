@@ -1,50 +1,69 @@
-playlists_column_artist = Художник
+# Russian catalog of skwir-plugin-playlists, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
 
-playlists_column_length = Длина
+# draft
+playlists_column_artist = Исполнитель
 
-playlists_column_number = #
+# draft
+playlists_column_length = Длительность
 
-playlists_column_title = Заголовок
+# draft
+playlists_column_number = №
 
-playlists_detail_length = Общая длина
+# draft
+playlists_column_title = Название
 
-playlists_detail_missing = Отсутствующий
+# draft
+playlists_detail_length = Общая длительность
 
-playlists_detail_remote = Удаленный
+# draft
+playlists_detail_missing = Не найдено
 
-playlists_detail_tracks = Треки
+# draft
+playlists_detail_remote = В сети
 
-playlists_first_tracks = {
-    $count ->
-    [1] Показан только первый трек · Источник показывает остальные
-   *[other] Показаны только первые треки { $count } · Источник показывает остальные
-    }
+# draft
+playlists_detail_tracks = Дорожки
 
-playlists_no_such_track = Нет такого трека
+# draft
+playlists_first_tracks = { $count ->
+        [1] Показана только первая дорожка
+        [one] Показаны только первые { $count } дорожка
+        [few] Показаны только первые { $count } дорожки
+        [many] Показаны только первые { $count } дорожек
+       *[other] Показаны только первые { $count } дорожки
+    } · остальное — по кнопке «Исходный текст»
 
-playlists_plugin_description = Перечислите дорожки файлов M3U, PLS, XSPF и CUE и воспроизведите те, которые есть на этом компьютере. Удаленным записям присваиваются имена, но они никогда не извлекаются
+# draft
+playlists_no_such_track = Такой дорожки нет
 
+# draft
+playlists_plugin_description = Показывать дорожки из файлов M3U, PLS, XSPF и CUE и воспроизводить те, что есть на этом компьютере. Дорожки из сети только перечисляются и никогда не загружаются
+
+# draft
 playlists_plugin_title = Плейлисты
 
-playlists_remote_named = Удаленным записям присваиваются имена, но они никогда не извлекаются
+# draft
+playlists_remote_named = Дорожки из сети только перечисляются и никогда не загружаются
 
-playlists_row_missing = отсутствующий
+# draft
+playlists_row_missing = не найдено
 
-playlists_row_remote = удаленный
+# draft
+playlists_row_remote = в сети
 
-playlists_title = {
-    $count ->
-    [one] Плейлист · Трек { $count }
-    [few] Плейлист · { $count } трека
-    [many] Плейлист · { $count } треков
-   *[other] Плейлист · Треки { $count }
+# draft
+playlists_title = { $count ->
+        [one] Плейлист · { $count } дорожка
+        [few] Плейлист · { $count } дорожки
+        [many] Плейлист · { $count } дорожек
+       *[other] Плейлист · { $count } дорожки
     }
 
-playlists_track_missing = { $path } отсутствует
+# draft
+playlists_track_missing = Файл { $path } не найден
 
-playlists_track_remote = Этого трека нет на этой машине; предварительный просмотр ничего не дает
+# draft
+playlists_track_remote = Этой дорожки нет на этом компьютере, а предпросмотр ничего не загружает
 
-playlists_tracks_more = {
-    $count ->
-   *[other] больше, чем { $count }
-    }
+# draft
+playlists_tracks_more = более { $count }

@@ -1,75 +1,111 @@
+# Russian catalog of skwir-plugin-git, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
+
+# draft
 git_column_author = Автор
 
-git_column_commit = Совершить
+# draft
+git_column_commit = Коммит
 
+# draft
 git_column_date = Дата
 
-git_column_hash = Хэш
+# draft
+git_column_hash = Хеш
 
+# draft
 git_column_names = Ветки и теги
 
+# draft
 git_commits = { $count }
 
-git_commits_shown = {
-    $count ->
-    [one] Показан коммит { $count }
-    [few] показано { $count } коммита
-    [many] показано { $count } коммитов
-   *[other] Показаны коммиты { $count }
+# draft
+git_commits_shown = { $count ->
+        [one] Показан { $count } коммит
+        [few] Показаны { $count } коммита
+        [many] Показано { $count } коммитов
+       *[other] Показано { $count } коммита
     }
 
-git_detail_branch = Ветвь
+# draft
+git_detail_branch = Ветка
 
-git_detail_commits = фиксирует
+# draft
+git_detail_commits = Коммиты
 
+# draft
 git_history = История Git
 
+# draft
 git_history_on = История Git · { $branch }
 
-git_names_cut = Некоторые коммиты имеют больше ветвей и тегов, чем показано
+# draft
+git_names_cut = У некоторых коммитов больше веток и тегов, чем показано
 
-git_newest = {
-    $count ->
-    [1] Только самый новый коммит
-   *[other] Новейшие коммиты { $count }
+# draft
+git_newest = { $count ->
+        [1] Только последний коммит
+        [one] Последние { $count } коммит
+        [few] Последние { $count } коммита
+        [many] Последние { $count } коммитов
+       *[other] Последние { $count } коммита
     }
 
-git_newest_names_cut = {
-    $count ->
-    [1] Только самый новый коммит. Некоторые коммиты имеют больше ветвей и тегов, чем показано.
-   *[other] Последний коммит { $count }. Некоторые коммиты имеют больше ветвей и тегов, чем показано.
-    }
+# draft
+git_newest_names_cut = { $count ->
+        [1] Только последний коммит.
+        [one] Последние { $count } коммит.
+        [few] Последние { $count } коммита.
+        [many] Последние { $count } коммитов.
+       *[other] Последние { $count } коммита.
+    } У некоторых коммитов больше веток и тегов, чем показано
 
-git_no_commit = Еще нет фиксации
+# draft
+git_no_commit = Коммитов пока нет
 
-git_no_commit_changed = Ни один коммит не изменил это
+# draft
+git_no_commit_changed = Ни один коммит этого не изменял
 
-git_not_in_repository = Не в репозитории Git
+# draft
+git_not_in_repository = Вне репозитория Git
 
-git_plugin_description = История коммитов папки и файла в репозитории Git, график их слияний и изменений каждого коммита, а также состояние файлов, отмеченное в представлениях
+# draft
+git_plugin_description = История коммитов папки или файла в репозитории Git, граф слияний и изменения каждого коммита; состояние файлов отмечается в списках
 
-git_plugin_title = Гит
+# draft
+git_plugin_title = Git
 
-git_requirement = Истории коммитов
+# draft
+git_requirement = История коммитов
 
-git_states_setting = Показать состояние файлов в Git
+# draft
+git_states_setting = Показывать состояние файлов в Git
 
-git_states_setting_description = Отмечайте файлы как измененные, промежуточные, новые или конфликтующие, а также папки, в которых они содержатся, в папках, хранящихся в репозитории Git.
+# draft
+git_states_setting_description = Отмечать в папках репозитория Git изменённые, добавленные в индекс, новые и конфликтующие файлы, а также папки, в которых они лежат.
 
-git_states_setting_description_more = Столбец списка Git говорит то же самое.
+# draft
+git_states_setting_description_more = То же самое показывает столбец Git в списке.
 
-git_stopped = {
-    $count ->
-    [1] Только самый новый коммит: чтение остановлено раньше самого старого
-   *[other] Самый новый коммит { $count }: чтение остановлено раньше самого старого
-    }
+# draft
+git_stopped = { $count ->
+        [1] Только последний коммит
+        [one] Последние { $count } коммит
+        [few] Последние { $count } коммита
+        [many] Последние { $count } коммитов
+       *[other] Последние { $count } коммита
+    }: чтение остановлено раньше, чем дошло до самого старого
 
-git_stopped_names_cut = {
-    $count ->
-    [1] Только самый новый коммит: чтение остановилось раньше самого старого. Некоторые коммиты имеют больше ветвей и тегов, чем показано.
-   *[other] Самый новый { $count } фиксирует: чтение прекращается раньше самого старого. Некоторые коммиты имеют больше ветвей и тегов, чем показано.
-    }
+# draft
+git_stopped_names_cut = { $count ->
+        [1] Только последний коммит
+        [one] Последние { $count } коммит
+        [few] Последние { $count } коммита
+        [many] Последние { $count } коммитов
+       *[other] Последние { $count } коммита
+    }: чтение остановлено раньше, чем дошло до самого старого. У некоторых коммитов больше веток и тегов, чем показано
 
+# draft
 git_way = История
 
-git_way_tip = Его история коммитов, прочитанная из Git
+# draft
+git_way_tip = История коммитов из Git

@@ -1,7824 +1,10769 @@
-about_close = Закрывать
+# Russian catalog of skwir-ui, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
 
-about_copied = Скопированная версия Skwir и то, на чем она работает
+# draft
+about_close = Закрыть
 
-about_copy_details = Копировать детали
+# draft
+about_copied = Скопированы версия Skwir и сведения о системе
 
+# draft
+about_copy_details = Копировать сведения
+
+# draft
 about_debug_build = { $version } (отладочная сборка)
 
+# draft
 about_detail = { $label }: { $value }
 
-about_display = Отображать
+# draft
+about_display = Дисплейный сервер
 
+# draft
 about_display_forced = { $display }, масштаб { $scale }, GPUI_X11_SCALE_FACTOR={ $forced }
 
+# draft
 about_display_is = { $display }, масштаб { $scale }
 
+# draft
 about_graphics = Графика
 
-about_graphics_software = { $graphics } (рисуется процессором)
+# draft
+about_graphics_software = { $graphics } (отрисовка процессором)
 
+# draft
 about_language = Язык
 
-about_language_draft = { $languages } ({ $draft }: черновой вариант, еще не полностью рассмотренный); числа { $numbers }, даты { $dates }
+# draft
+about_language_draft = { $languages } ({ $draft }: черновик, ещё не полностью проверен); числа { $numbers }, даты { $dates }
 
+# draft
 about_language_is = { $languages }; числа { $numbers }, даты { $dates }
 
+# draft
 about_licences = Лицензии
 
-about_named = О Skwir
+# draft
+about_named = О программе Skwir
 
+# draft
 about_source = Исходный код
 
-about_summary = Расширенный файловый менеджер для людей и агентов.
+# draft
+about_summary = Файловый менеджер с расширенными возможностями для людей и агентов.
 
+# draft
 about_system = Система
 
+# draft
 about_text = { $font } { $px } px ({ $pt } pt) { $source }; размеры: интерфейс { $interface }, файлы { $files }, чтение { $reading }, код { $code }
 
-about_text_from = от { $desktop }
+# draft
+about_text_from = из { $desktop }
 
+# draft
 about_text_label = Текст
 
-about_text_own_size = Собственный размер Skwir
+# draft
+about_text_own_size = собственный размер Skwir
 
-about_text_scaled = { $font } { $px } px ({ $pt } pt) { $source }, масштабирование текста { $scaling }; размеры: интерфейс { $interface }, файлы { $files }, чтение { $reading }, код { $code }
+# draft
+about_text_scaled = { $font } { $px } px ({ $pt } pt) { $source }, масштаб текста { $scaling }; размеры: интерфейс { $interface }, файлы { $files }, чтение { $reading }, код { $code }
 
+# draft
 about_version = Версия { $version } · { $licence }
 
+# draft
 about_website = Веб-сайт
 
-activity_actions = {
-    $count ->
-    [one] { $count } операция
-    [few] { $count } операции
-    [many] { $count } операций
-   *[other] { $count } операции
+# draft
+activity_actions = { $count ->
+        [one] { $count } операция
+        [few] { $count } операции
+        [many] { $count } операций
+       *[other] { $count } операции
     }
 
+# draft
 activity_announced = { $title } · { $doing }
 
-activity_announced_heard = { $title } запущен
+# draft
+activity_announced_heard = Начато: { $title }
 
+# draft
 activity_announced_waiting = { $what } · { $why }
 
-activity_announced_waiting_heard = { $what } { $why }
+# draft
+activity_announced_waiting_heard = { $what }: { $why }
 
-activity_announced_waits_turn = { $what } · ждет своей очереди
+# draft
+activity_announced_waits_turn = { $what } · ждёт очереди
 
+# draft
 activity_at_left = { $percent } · { $left }
 
-activity_cancel = Отмена
+# draft
+activity_cancel = Отменить
 
+# draft
 activity_cancel_all = Отменить все
 
-activity_cancel_all_tip = {
-    $count ->
-    [1] Отменить 1 операцию
-   *[other] Отменить все операции { $count }.
+# draft
+activity_cancel_all_tip = { $count ->
+        [1] Отменить 1 операцию
+       *[other] Отменить все операции ({ $count })
     }
 
-activity_cancel_waiting = Отменить ожидание
+# draft
+activity_cancel_waiting = Отменить ожидающие
 
-activity_card_getting_ready = Готовимся, { $amount }
+# draft
+activity_card_getting_ready = Подготовка, { $amount }
 
-activity_card_going_on = Продолжаем, { $amount }
+# draft
+activity_card_going_on = Продолжается, { $amount }
 
-activity_card_paused = Приостановлено на { $amount }
+# draft
+activity_card_paused = Приостановлено: { $amount }
 
+# draft
 activity_card_sending = { $sending }, { $amount }
 
-activity_card_stopping = Остановка на { $amount }
+# draft
+activity_card_stopping = Остановка: { $amount }
 
-activity_dismiss = Увольнять
+# draft
+activity_dismiss = Скрыть
 
+# draft
 activity_earlier = Ранее
 
-activity_earlier_count = Раньше ({ $count })
+# draft
+activity_earlier_count = Ранее ({ $count })
 
-activity_fold = Сложите в нижний колонтитул
+# draft
+activity_fold = Свернуть в строку состояния
 
-activity_fold_tip = Сложите активность в нижний колонтитул
+# draft
+activity_fold_tip = Свернуть «Операции» в строку состояния
 
-activity_getting_ready = готовлюсь…
+# draft
+activity_getting_ready = подготовка…
 
-activity_getting_ready_opening = Готовимся…
+# draft
+activity_getting_ready_opening = Подготовка…
 
-activity_how_waiting = { $how } · {
-    $count ->
-    [one] { $count } ждёт
-    [few] { $count } ожидания
-    [many] { $count } ожидание
-   *[other] { $count } ждёт
+# draft
+activity_how_waiting = { $how } · { $count } в очереди
+
+# draft
+activity_into = Куда: { $folders }
+
+# draft
+activity_into_more = { $count ->
+        [one] ещё { $count } папка
+        [few] ещё { $count } папки
+        [many] ещё { $count } папок
+       *[other] ещё { $count } папки
     }
 
-activity_into = В { $folders }
+# draft
+activity_left_waiting = { $left } · { $count } в очереди
 
-activity_into_more = {
-    $count ->
-    [one] { $count } другая папка
-    [few] еще { $count } папки
-    [many] еще { $count } папок
-   *[other] { $count } другие папки
-    }
+# draft
+activity_name = Операции
 
-activity_left_waiting = { $left } · {
-    $count ->
-    [one] { $count } ждёт
-    [few] { $count } ожидания
-    [many] { $count } ожидание
-   *[other] { $count } ждёт
-    }
-
-activity_name = Активность
-
+# draft
 activity_next = { $what } · { $why }
 
-activity_nothing_under_way = Ничего не происходит. То, что было сделано, находится в истории отмены.
+# draft
+activity_nothing_under_way = Сейчас ничего не выполняется. Всё, что было сделано, — в истории действий.
 
-activity_pause = Пауза
+# draft
+activity_pause = Приостановить
 
+# draft
 activity_pause_all = Приостановить все
 
-activity_paused_at = остановился на { $percent }
+# draft
+activity_paused_at = приостановлено: { $percent }
 
-activity_paused_at_opening = Приостановлено на { $percent }
+# draft
+activity_paused_at_opening = Приостановлено: { $percent }
 
+# draft
 activity_percent = { $percent }%
 
+# draft
 activity_queue = { $at } из { $of }
 
+# draft
 activity_queue_how = { $queue } · { $how }
 
-activity_resume = Резюме
+# draft
+activity_resume = Продолжить
 
-activity_resume_all = Возобновить все
+# draft
+activity_resume_all = Продолжить все
 
+# draft
 activity_retry = Повторить попытку
 
+# draft
 activity_spell_at = { $at } из { $of } · { $percent }
 
-activity_spell_label = {
-    $at ->
-    [one] { $at } из {
-                  $of ->
-                  [one] { $of } операция
-                  [few] { $of } операции
-                  [many] { $of } операций
-                 *[other] { $of } операции
-                  }
-    [few] { $at } из {
-                  $of ->
-                  [one] { $of } операция
-                 *[other] { $of } операции
-                  }
-    [many] { $at } из {
-                   $of ->
-                   [one] { $of } операция
-                  *[other] { $of } операции
-                   }
-   *[other] { $at } из {
-                    $of ->
-                    [one] { $of } операция
-                    [few] { $of } операции
-                    [many] { $of } операций
-                   *[other] { $of } операции
-                    }
+# draft
+activity_spell_label = { $of ->
+        [one] { $at } из { $of } операции
+        [few] { $at } из { $of } операций
+        [many] { $at } из { $of } операций
+       *[other] { $at } из { $of } операций
     }
 
+# draft
 activity_stopped = Остановлено
 
+# draft
 activity_stopped_heading = Остановлено
 
+# draft
 activity_stopped_title = { $title }: остановлено
 
+# draft
 activity_stopping = остановка…
 
+# draft
 activity_stopping_button = Остановка…
 
+# draft
 activity_stopping_opening = Остановка…
 
-activity_strip_label = Активность: { $said }
+# draft
+activity_strip_label = Операции: { $said }
 
-activity_waiting_count = {
-    $count ->
-    [one] { $count } ждёт
-    [few] { $count } ожидания
-    [many] { $count } ожидание
-   *[other] { $count } ждёт
+# draft
+activity_waiting_count = { $count } в очереди
+
+# draft
+activity_waiting_heading = В очереди
+
+# draft
+activity_waiting_list = В очереди
+
+# draft
+activity_waiting_not_counted = В очереди · не считая { $count ->
+        [one] { $count } быстрой
+        [few] { $count } быстрых
+        [many] { $count } быстрых
+       *[other] { $count } быстрой
     }
 
-activity_waiting_heading = Ожидающий
-
-activity_waiting_list = Ожидающий
-
-activity_waiting_not_counted = Ожидающий · {
-    $count ->
-    [one] { $count } быстрый
-    [few] { $count } быстрых
-    [many] { $count } быстрых
-   *[other] { $count } быстрые
-    } не засчитано
-
+# draft
 activity_what_how = { $what } · { $how }
 
+# draft
 activity_what_queue_how = { $what } · { $queue } · { $how }
 
-activity_working = работающий…
+# draft
+activity_working = выполняется…
 
-activity_working_opening = Работающий…
+# draft
+activity_working_opening = Выполняется…
 
-address_a_to_z = от А до Я
+# draft
+address_a_to_z = От А до Я
 
+# draft
 address_a_to_z_said = от А до Я
 
-address_about = О Skwir
+# draft
+address_about = О программе Skwir
 
-address_above = Выше { $place }
+# draft
+address_above = Выше { FORM($place, case: "genitive") }
 
-address_at_the_bottom = Внизу
+# draft
+address_at_the_bottom = Снизу
 
+# draft
 address_auto = Авто
 
-address_back_tip = Назад · удерживайте или щелкните правой кнопкой мыши, чтобы просмотреть историю
+# draft
+address_back_tip = Назад · удерживайте или щёлкните правой кнопкой, чтобы увидеть историю
 
+# draft
 address_buttons = Кнопки…
 
-address_buttons_tip = Выберите кнопки рядом с адресом: в каких представлениях они есть и стоит ли «Вверх» после «Назад» и «Вперед»
+# draft
+address_buttons_tip = Выбрать кнопки рядом с адресом: у каких видов есть кнопка и показывать ли «Вверх» после «Назад» и «Вперёд»
 
-address_caption_accessed = Указывает ли каждая плитка под своим именем, когда она была прочитана в последний раз
+# draft
+address_caption_accessed = Показывать на каждой плитке под именем, когда файл открывали в последний раз
 
-address_caption_created = Указывает ли каждая плитка под своим названием время ее создания
+# draft
+address_caption_created = Показывать на каждой плитке под именем дату создания
 
-address_caption_deleted = Указывает ли каждая плитка под своим именем дату ее удаления
+# draft
+address_caption_deleted = Показывать на каждой плитке под именем дату удаления
 
-address_caption_dimensions = Указываются ли размеры каждой плитки под ее названием
+# draft
+address_caption_dimensions = Показывать на каждой плитке под именем разрешение
 
-address_caption_duration = Указывает ли каждая плитка свою продолжительность под своим названием
+# draft
+address_caption_duration = Показывать на каждой плитке под именем длительность
 
-address_caption_extension = Указывает ли каждая плитка свое расширение под своим именем
+# draft
+address_caption_extension = Показывать на каждой плитке под именем расширение
 
-address_caption_folder = Указывает ли каждая плитка свою папку под своим именем
+# draft
+address_caption_folder = Показывать на каждой плитке под именем папку
 
-address_caption_kind = Указывает ли каждая плитка свой тип под своим названием
+# draft
+address_caption_kind = Показывать на каждой плитке под именем вид файла
 
-address_caption_modified = Указывает ли каждая плитка под своим названием, когда она была изменена
+# draft
+address_caption_modified = Показывать на каждой плитке под именем дату изменения
 
-address_caption_name = Говорит ли каждая плитка свое название
+# draft
+address_caption_name = Показывать на каждой плитке имя
 
-address_caption_owner = Сообщает ли каждая плитка о своем владельце под своим именем
+# draft
+address_caption_owner = Показывать на каждой плитке под именем владельца
 
-address_caption_rating = Указывает ли каждая плитка свой рейтинг под своим названием
+# draft
+address_caption_rating = Показывать на каждой плитке под именем оценку
 
-address_caption_size = Указывает ли каждая плитка свой размер под своим названием
+# draft
+address_caption_size = Показывать на каждой плитке под именем размер
 
-address_caption_tags = Указывает ли каждая плитка свои теги под своим именем
+# draft
+address_caption_tags = Показывать на каждой плитке под именем теги
 
-address_caption_taken = Указывает ли каждая плитка под своим названием, когда она была взята
+# draft
+address_caption_taken = Показывать на каждой плитке под именем дату съёмки
 
-address_caption_type = Указывает ли каждая плитка свой тип под своим названием
+# draft
+address_caption_type = Показывать на каждой плитке под именем тип
 
-address_caption_vcs = Указывает ли каждый тайл свое состояние в Git под своим именем
+# draft
+address_caption_vcs = Показывать на каждой плитке под именем состояние в Git
 
-address_changes_first = Изменения в первую очередь
+# draft
+address_changes_first = Сначала изменённые
 
-address_changes_first_said = меняется первым
+# draft
+address_changes_first_said = сначала изменённые
 
-address_changes_last = Изменения в последнюю очередь
+# draft
+address_changes_last = Изменённые в конце
 
-address_changes_last_said = изменения в последнюю очередь
+# draft
+address_changes_last_said = изменённые в конце
 
+# draft
 address_collapse_all = Свернуть все
 
-address_collapse_all_tip = Закройте все открытые папки на месте
+# draft
+address_collapse_all_tip = Свернуть все папки, развёрнутые прямо в списке
 
+# draft
 address_companions = Сопутствующие файлы
 
-address_companions_tip = Также перечислите файлы, в которых рядом с собой хранятся заметки другого файла (файлы._ Mac, дополнительные файлы)
+# draft
+address_companions_tip = Показывать и файлы, в которых хранятся заметки к другим файлам, лежащим рядом (файлы ._ с Mac, сопутствующие файлы XMP)
 
+# draft
 address_default_buttons = Кнопки по умолчанию
 
-address_default_buttons_tip = Вернемся к кнопкам, которые есть в Skwir
+# draft
+address_default_buttons_tip = Вернуть исходный набор кнопок Skwir
 
-address_default_levels = Уровни по умолчанию
+# draft
+address_default_levels = Число уровней по умолчанию
 
+# draft
 address_default_size = Размер по умолчанию
 
+# draft
 address_direction = Направление
 
+# draft
 address_edit_search = Изменить этот поиск
 
-address_fewer_levels = Меньше уровней (или Ctrl и колесо)
+# draft
+address_fewer_levels = Меньше уровней (или Ctrl и колесо мыши)
 
-address_folders_above = Папки выше { $folder }
+# draft
+address_folders_above = Папки, содержащие { $folder }
 
+# draft
 address_folders_first = Сначала папки
 
-address_folders_first_tip = Список папок перед файлами: в этой папке, где он помнит их порядок, иначе в каждой папке; уйди, рассортируй их вместе
+# draft
+address_folders_first_tip = Показывать папки перед файлами: в этой папке, если она помнит свой порядок, иначе во всех папках; если выключено, папки и файлы сортируются вместе
 
-address_forward_tip = Вперед · удерживайте или щелкните правой кнопкой мыши, чтобы просмотреть историю
+# draft
+address_forward_tip = Вперёд · удерживайте или щёлкните правой кнопкой, чтобы увидеть историю
 
-address_grid_fill = Заполнить миниатюры
+# draft
+address_grid_fill = Миниатюры на всю плитку
 
-address_grid_fill_tip = Обрезать миниатюры в сетке, чтобы заполнить их поле
+# draft
+address_grid_fill_tip = Обрезать миниатюры в сетке, чтобы они заполняли плитку целиком
 
+# draft
 address_group_by = Группировать по { $key }
 
-address_group_by_menu = Группировать по
+# draft
+address_group_by_menu = Группировка
 
-address_group_none = Никто
+# draft
+address_group_none = Нет
 
+# draft
 address_group_none_tip = Не группировать
 
-address_group_same = То же, что сортировка
+# draft
+address_group_same = Как сортировка
 
-address_group_same_tip = Группировать по тому, по чему отсортированы файлы, в направлении
+# draft
+address_group_same_tip = Группировать по тому же признаку, по которому отсортированы файлы, и в том же направлении
 
+# draft
 address_hidden = Скрытые файлы
 
-address_hidden_go_menu = Куда идут скрытые файлы
+# draft
+address_hidden_go_menu = Где показывать скрытые файлы
 
-address_hidden_go_tip = Где перечислены скрытые файлы и папки, любого типа: в этой папке, где он помнит их порядок, иначе в каждой папке
+# draft
+address_hidden_go_tip = Где в списке стоят скрытые файлы и папки при любой сортировке: в этой папке, если она помнит свой порядок, иначе во всех папках
 
-address_hidden_tip = Показать скрытые файлы
+# draft
+address_hidden_tip = Показывать скрытые файлы
 
-address_highest = самый высокий
+# draft
+address_highest = сначала высокие
 
-address_highest_first = Самый высокий первый
+# draft
+address_highest_first = Сначала высокие
 
-address_in = В { $place }
+# draft
+address_in = Внутри { FORM($place, case: "genitive") }
 
-address_larger = Больше (или Ctrl и колесо)
+# draft
+address_larger = Крупнее (или Ctrl и колесо мыши)
 
-address_largest = крупнейший
+# draft
+address_largest = сначала большие
 
-address_largest_first = Самый большой первый
+# draft
+address_largest_first = Сначала большие
 
-address_layout_member = Файл в архиве
+# draft
+address_layout_member = Файл из архива
 
-address_layout_preview = Предварительный просмотр
+# draft
+address_layout_preview = Предпросмотр
 
-address_layout_split = Расколоть
+# draft
+address_layout_split = Разделение
 
-address_least_relevant = наименее релевантный
+# draft
+address_least_relevant = сначала наименее релевантные
 
-address_least_relevant_first = Наименее релевантно в первую очередь
+# draft
+address_least_relevant_first = Сначала наименее релевантные
 
+# draft
 address_levels = Уровни
 
-address_longest = самый длинный
+# draft
+address_longest = сначала длинные
 
-address_longest_first = Самый длинный первый
+# draft
+address_longest_first = Сначала длинные
 
-address_lowest = самый низкий
+# draft
+address_lowest = сначала низкие
 
-address_lowest_first = Сначала самый низкий
+# draft
+address_lowest_first = Сначала низкие
 
-address_member_auto = Автоматически: под файлами архива, пока превью справа, справа от них, пока он внизу
+# draft
+address_member_auto = Автоматически: под файлами архива, когда предпросмотр справа, и справа от них, когда он снизу
 
-address_more = Более
+# draft
+address_more = Ещё
 
-address_more_levels = Больше уровней (или Ctrl и колесо)
+# draft
+address_more_levels = Больше уровней (или Ctrl и колесо мыши)
 
-address_most_relevant = самый актуальный
+# draft
+address_most_relevant = сначала самые релевантные
 
-address_most_relevant_first = Самое актуальное в первую очередь
+# draft
+address_most_relevant_first = Сначала самые релевантные
 
+# draft
 address_navigation_buttons = Кнопки навигации
 
+# draft
 address_new_tab = Новая вкладка
 
+# draft
 address_new_window = Новое окно
 
-address_newest = новейший
+# draft
+address_newest = сначала новые
 
-address_newest_first = Сначала самые новые
+# draft
+address_newest_first = Сначала новые
 
-address_oldest = самый старый
+# draft
+address_oldest = сначала старые
 
-address_oldest_first = Сначала самый старый
+# draft
+address_oldest_first = Сначала старые
 
+# draft
 address_on_the_right = Справа
 
-address_one_above = Один над другим
+# draft
+address_one_above = Одна над другой
 
+# draft
 address_palette = Палитра команд…
 
+# draft
 address_palette_tip = Палитра команд
 
-address_panes_auto = Автоматически: одно над другим, если высота окна превышает ширину, в противном случае — рядом
+# draft
+address_panes_auto = Автоматически: одна над другой, когда высота окна больше ширины, иначе рядом
 
+# draft
 address_path = Путь
 
-address_preview = Предварительный просмотр
+# draft
+address_preview = Предпросмотр
 
-address_preview_auto = Автоматически: внизу, пока окно выше ширины, в противном случае справа
+# draft
+address_preview_auto = Автоматически: снизу, когда высота окна больше ширины, иначе справа
 
-address_properties = Характеристики
+# draft
+address_properties = Свойства
 
+# draft
 address_quick_filters = Быстрые фильтры
 
-address_quick_filters_tip = Предлагайте типы, годы и теги файлов этой панели над ними, с указанием количества файлов в каждом, чтобы отображались только те, которые пока не были удалены
+# draft
+address_quick_filters_tip = Показывать над файлами этой панели их виды, годы и теги с числом файлов: выбранный фильтр оставляет только подходящие файлы, пока его не снимут
 
-address_quit = Покидать
+# draft
+address_quit = Выйти
 
+# draft
 address_quit_tip = Выйти из Skwir
 
+# draft
 address_redo = Повторить
 
-address_redo_plan = Повторить { $plan }
+# draft
+address_redo_plan = Повторить: { $plan }
 
-address_remember_folder = Помните об этой папке
+# draft
+address_remember_folder = Запомнить для этой папки
 
-address_remember_folder_dialog_tip = Показывать эту папку в порядке, установленном выше, везде, где ее показывает окно, отвечающее на диалог другой программы, независимо от того, что помнят ваши собственные окна, в этом представлении, где панель отображает список или сетку, кроме собственной панели; выключено, оно занимает панель
+# draft
+address_remember_folder_dialog_tip = Показывать эту папку в порядке, заданном выше, во всех окнах, отвечающих на диалоги других программ, что бы ни помнили ваши собственные окна, а если панель показывает список или сетку, то и в этом виде, независимо от настроек самой панели; если выключено, папка показывается как остальные в этой панели
 
-address_remember_folder_tip = Покажите эту папку в указанном выше порядке везде, где ее показывают ваши окна, в этом представлении, где на панели отображается список или сетка, кроме собственной панели; выключено, оно занимает панель
+# draft
+address_remember_folder_tip = Показывать эту папку в порядке, заданном выше, во всех ваших окнах, а если панель показывает список или сетку, то и в этом виде, независимо от настроек самой панели; если выключено, папка показывается как остальные в этой панели
 
-address_remember_place = Помните об этом месте
+# draft
+address_remember_place = Запомнить для этого места
 
-address_remember_place_dialog_tip = Покажите это место в порядке, установленном выше, везде, где его показывает окно, отвечающее на диалог другой программы, независимо от того, что помнят ваши собственные окна, в этом представлении, где панель отображает список или сетку, кроме собственной панели; выключено, оно занимает панель
+# draft
+address_remember_place_dialog_tip = Показывать это место в порядке, заданном выше, во всех окнах, отвечающих на диалоги других программ, что бы ни помнили ваши собственные окна, а если панель показывает список или сетку, то и в этом виде, независимо от настроек самой панели; если выключено, место показывается как остальные в этой панели
 
-address_remember_place_tip = Показывать это место в порядке, установленном выше, везде, где оно отображается в ваших окнах, в этом представлении, где на панели отображается список или сетка, кроме собственной панели; выключено, оно занимает панель
+# draft
+address_remember_place_tip = Показывать это место в порядке, заданном выше, во всех ваших окнах, а если панель показывает список или сетку, то и в этом виде, независимо от настроек самой панели; если выключено, место показывается как остальные в этой панели
 
-address_remember_search_tip = Порядок поиска не запоминается: его условия такие, какие есть
+# draft
+address_remember_search_tip = Порядок поиска не запоминается: поиск определяют только его условия
 
-address_remove_kept = Удалить с боковой панели
+# draft
+address_remove_kept = Убрать с боковой панели
 
-address_search_folder = Искать в этой папке и ее подпапках
+# draft
+address_search_folder = Искать в этой папке и её подпапках
 
-address_search_place = Поиск { $place }
+# draft
+address_search_place = Искать { GENDER($place) ->
+        [masculine] { FORM($place, case: "in") }
+        [feminine] { FORM($place, case: "in") }
+       *[other] в { $place }
+    }
 
+# draft
 address_settings = Настройки…
 
+# draft
 address_settings_tip = Настройки
 
-address_shortcuts = Ярлыки…
+# draft
+address_shortcuts = Сочетания клавиш…
 
-address_shortcuts_tip = Ярлыки здесь
+# draft
+address_shortcuts_tip = Сочетания клавиш, которые действуют здесь
 
-address_shortest = самый короткий
+# draft
+address_shortest = сначала короткие
 
-address_shortest_first = Сначала кратчайший
+# draft
+address_shortest_first = Сначала короткие
 
-address_side_by_side = Бок о бок
+# draft
+address_side_by_side = Рядом
 
+# draft
 address_sidebar = Боковая панель
 
+# draft
 address_size = Размер
 
-address_smaller = Меньше (или Ctrl и колесо)
+# draft
+address_smaller = Мельче (или Ctrl и колесо мыши)
 
-address_smallest = самый маленький
+# draft
+address_smallest = сначала маленькие
 
-address_smallest_first = Сначала самый маленький
+# draft
+address_smallest_first = Сначала маленькие
 
+# draft
 address_sort_by = Сортировать по { $key }
 
-address_sort_by_menu = Сортировать по
+# draft
+address_sort_by_menu = Сортировка
 
+# draft
 address_sort_said = { $key }, { $direction }
 
-address_split = Расколоть
+# draft
+address_split = Разделить
 
+# draft
 address_terminal = Терминал
 
-address_timeline = Хронология
+# draft
+address_timeline = Шкала времени
 
-address_timeline_tip = Показывать, когда файлы на этой панели менялись под ними, панель для каждого дня, недели, месяца или года; нажатая полоска показывает только свои файлы
+# draft
+address_timeline_tip = Показывать под файлами этой панели, когда они менялись: по столбику на каждый день, неделю, месяц или год; нажатый столбик оставляет только свои файлы
 
+# draft
 address_under_names_menu = Под именами
 
-address_under_names_none = Никто
+# draft
+address_under_names_none = Ничего
 
+# draft
 address_under_names_shown = { $captions }
 
+# draft
 address_undo = Отменить
 
-address_undo_history = Отменить историю…
+# draft
+address_undo_history = История действий…
 
-address_undo_history_tip = Отменить историю
+# draft
+address_undo_history_tip = История действий
 
-address_undo_once_ended = Отменить { $plan } (как только оно закончится)
+# draft
+address_undo_once_ended = Отменить: { $plan } (по завершении)
 
-address_undo_plan = Отменить { $plan }
+# draft
+address_undo_plan = Отменить: { $plan }
 
+# draft
 address_up_button = Вверх
 
-address_up_button_tip = Стоит ли «Вверх» после «Назад» и «Вперед»: он переходит в папку, в которой находится эта папка, как это делает Alt+Up
+# draft
+address_up_button_tip = Показывать ли кнопку «Вверх» после «Назад» и «Вперёд»: она открывает папку, в которой находится эта, как и Alt+Вверх
 
-address_up_tip = Вверх на один уровень
+# draft
+address_up_tip = На уровень выше
 
-address_view_button_tip = Есть ли в представлении { $view } кнопка
+# draft
+address_view_button_tip = Показывать кнопку вида: { $view }
 
-address_view_buttons = Кнопки просмотра
+# draft
+address_view_buttons = Кнопки видов
 
-address_view_buttons_tip = Имеются ли в представлениях кнопки рядом с адресом; выключено, одна кнопка, показанный вид, открывает меню «Вид»
+# draft
+address_view_buttons_tip = Показывать кнопки видов рядом с адресом; если выключено, остаётся одна кнопка текущего вида, которая открывает меню «Вид»
 
-address_view_menu = Сортировка, скрытые файлы и масштабирование
+# draft
+address_view_menu = Сортировка, скрытые файлы и масштаб
 
-address_view_menu_of = { $view } просмотр, сортировка, скрытые файлы и масштабирование
+# draft
+address_view_menu_of = Вид ({ $view }), сортировка, скрытые файлы и масштаб
 
-address_view_menu_views = Просмотр, сортировка, скрытые файлы и масштабирование
+# draft
+address_view_menu_views = Виды, сортировка, скрытые файлы и масштаб
 
-address_views = Просмотры
+# draft
+address_views = Виды
 
-address_z_to_a = от Я до А
+# draft
+address_z_to_a = От Я до А
 
+# draft
 address_z_to_a_said = от Я до А
 
+# draft
 address_zoom_default = По умолчанию
 
-bytes_forward_only = Шестнадцатеричный вид выполняет поиск только вперед
+# draft
+bytes_forward_only = Шестнадцатеричный просмотр ищет только вперёд
 
-bytes_no_view = нет просмотра байтов
+# draft
+bytes_no_view = просмотр байтов недоступен
 
+# draft
 bytes_offset_refused = Введите десятичное или шестнадцатеричное смещение
 
-choose_choices = Выбор
+# draft
+choose_choices = Варианты
 
-choose_empty = Не из чего выбирать
+# draft
+choose_empty = Выбирать не из чего
 
-choose_needs = { $command } нужен выбор или источник
+# draft
+choose_needs = { $command }: нужны варианты или их источник
 
-choose_nothing = не из чего выбирать
+# draft
+choose_nothing = выбирать не из чего
 
-choose_placeholder = Введите фильтр
+# draft
+choose_placeholder = Введите текст для фильтра
 
-choose_unreadable = нечитаемый выбор
+# draft
+choose_unreadable = не удалось прочитать варианты
 
-chooser_accept_folder = Выбирать
+# draft
+chooser_accept_folder = Выбрать
 
-chooser_accept_folders = {
-    $count ->
-    [one] Выберите папку { $count }.
-    [few] Выберите { $count } папки
-    [many] Выберите { $count } папок
-   *[other] Выберите папки { $count }
+# draft
+chooser_accept_folders = { $count ->
+        [one] Выбрать { $count } папку
+        [few] Выбрать { $count } папки
+        [many] Выбрать { $count } папок
+       *[other] Выбрать { $count } папки
     }
 
+# draft
 chooser_accept_open = Открыть
 
-chooser_accept_open_files = {
-    $count ->
-    [one] Открыть файл { $count }
-    [few] Открыть { $count } файла
-    [many] Открыть { $count } файлов
-   *[other] Открыть файлы { $count }
+# draft
+chooser_accept_open_files = { $count ->
+        [one] Открыть { $count } файл
+        [few] Открыть { $count } файла
+        [many] Открыть { $count } файлов
+       *[other] Открыть { $count } файла
     }
 
-chooser_accept_save = Сохранять
+# draft
+chooser_accept_save = Сохранить
 
-chooser_accept_save_files = {
-    $count ->
-    [one] Сохранить файл { $count }
-    [few] Сохранить { $count } файла
-    [many] Сохранить { $count } файлов
-   *[other] Сохраните файлы { $count }.
+# draft
+chooser_accept_save_files = { $count ->
+        [one] Сохранить { $count } файл
+        [few] Сохранить { $count } файла
+        [many] Сохранить { $count } файлов
+       *[other] Сохранить { $count } файла
     }
 
+# draft
 chooser_all_files = Все файлы
 
+# draft
 chooser_cancel = Отмена
 
+# draft
 chooser_choose_file = Сначала выберите файл
 
+# draft
 chooser_choose_folder = Сначала выберите папку
 
-chooser_filter = Показаны файлы
+# draft
+chooser_filter = Показываемые файлы
 
-chooser_folder_forgotten = { $folder } удален из последних папок
+# draft
+chooser_folder_forgotten = Убрано из «Недавних папок»: { $folder }
 
-chooser_folder_put_back = { $folder } положить обратно в недавние папки
+# draft
+chooser_folder_put_back = Возвращено в «Недавние папки»: { $folder }
 
-chooser_folder_taken = В { $folder } есть папка { $name }: выберите другую папку для сохранения
+# draft
+chooser_folder_taken = В { $folder } есть папка с именем { $name }: выберите для сохранения другую папку
 
-chooser_folders_cleared = Недавние папки очищены
+# draft
+chooser_folders_cleared = «Недавние папки» очищены
 
-chooser_folders_put_back = Недавние папки возвращены
+# draft
+chooser_folders_put_back = «Недавние папки» восстановлены
 
+# draft
 chooser_name = Имя
 
+# draft
 chooser_name_placeholder = Имя файла
 
-chooser_no_folder = Нет папки { $folder }
+# draft
+chooser_no_folder = Папка { $folder } не существует
 
-chooser_no_window_folder = Ни в одном из ваших окон не отображается папка, в которую можно перейти
+# draft
+chooser_no_window_folder = Ни в одном из ваших окон не открыта папка, к которой можно перейти
 
-chooser_not_given = Файлы в { $place } выбрать нельзя
+# draft
+chooser_not_given = Нельзя выбрать файлы { GENDER($place) ->
+        [masculine] { FORM($place, case: "in") }
+        [feminine] { FORM($place, case: "in") }
+       *[other] в { $place }
+    }
 
+# draft
 chooser_replace = Заменить { $name }? Файл с таким именем уже есть в { $folder }.
 
-chooser_replace_several = {
-    $count ->
-    [one] Заменить одноименный файл уже в { $folder }?
-    [few] Заменить { $count } одноименных файла уже в { $folder }?
-    [many] Заменить { $count } одноименных файлов уже в { $folder }?
-   *[other] Заменить одноименные файлы { $count }, уже имеющиеся в { $folder }?
+# draft
+chooser_replace_several = { $count ->
+        [1] Заменить файл с таким же именем, который уже есть в { $folder }?
+        [one] Заменить { $count } файл с такими же именами, которые уже есть в { $folder }?
+        [few] Заменить { $count } файла с такими же именами, которые уже есть в { $folder }?
+        [many] Заменить { $count } файлов с такими же именами, которые уже есть в { $folder }?
+       *[other] Заменить { $count } файла с такими же именами, которые уже есть в { $folder }?
     }
 
-chooser_save_in_folder = Перейти в папку для сохранения
+# draft
+chooser_save_in_folder = Перейдите в папку, в которой нужно сохранить
 
-chooser_title_folder = Выберите папку
+# draft
+chooser_title_folder = Выбор папки
 
+# draft
 chooser_title_open = Открыть
 
-chooser_title_save = Сохранять
+# draft
+chooser_title_save = Сохранить
 
+# draft
 chooser_type_name = Введите имя для сохранения
 
+# draft
 clashes_cancel = Отмена
 
+# draft
 clashes_copy = Копировать
 
-clashes_files_and_folders_for_all = Файлы и папки для всех
+# draft
+clashes_files_and_folders_for_all = Все файлы и папки
 
-clashes_files_for_all = Файлы для всех
+# draft
+clashes_files_for_all = Все файлы
 
-clashes_folders_for_all = Папки для всех
+# draft
+clashes_folders_for_all = Все папки
 
-clashes_folders_onto_folders_for_all = Папки на папки, для всех
+# draft
+clashes_folders_onto_folders_for_all = Все папки поверх папок
 
-clashes_for_good = { $folder } находится в сетевой папке, в которой не хранится корзина: то, что там заменяется, удаляется навсегда.
+# draft
+clashes_for_good = { $folder } находится в сетевой папке, где нет корзины: то, что будет там заменено, удалится навсегда.
 
-clashes_keep_both = Держите оба
+# draft
+clashes_keep_both = Сохранить оба
 
+# draft
 clashes_kept_as = → { $name }
 
+# draft
 clashes_kept_as_field = →
 
-clashes_keys_naming = ↑↓ строка, ←→ его выбор, F2 его сохраненное имя · Enter продолжается, Escape отменяет
+# draft
+clashes_keys_naming = ↑↓ строка, ←→ её вариант, F2 новое имя · Enter продолжить, Esc отменить
 
-clashes_link = Связь
+# draft
+clashes_link = Создать ссылки
 
+# draft
 clashes_merge = Объединить
 
-clashes_more_waiting = {
-    $count ->
-    [one] { $count } еще жду
-    [few] еще { $count } ждут
-    [many] еще { $count } жду
-   *[other] { $count } еще жду
-    }
+# draft
+clashes_more_waiting = Ещё { $count } в очереди
 
-clashes_move = Двигаться
+# draft
+clashes_move = Переместить
 
-clashes_name_label = Сохранено как
+# draft
+clashes_name_label = Сохранить под именем
 
-clashes_name_taken = { $name } взят там
+# draft
+clashes_name_taken = Имя { $name } там уже занято
 
+# draft
 clashes_named = Имена уже заняты
 
-clashes_nothing_copied = Ничего не копируется, пока вы не выберете.
+# draft
+clashes_nothing_copied = Ничего не копируется, пока вы не сделаете выбор.
 
-clashes_nothing_linked = Ничто не связано, пока вы не выберете.
+# draft
+clashes_nothing_linked = Ссылки не создаются, пока вы не сделаете выбор.
 
-clashes_nothing_moved = Ничто не будет перемещено, пока вы не выберете.
+# draft
+clashes_nothing_moved = Ничего не перемещается, пока вы не сделаете выбор.
 
-clashes_replace = Заменять
+# draft
+clashes_replace = Заменить
 
-clashes_replace_if_newer = Замените, если новее
+# draft
+clashes_replace_if_newer = Заменить, если новее
 
+# draft
 clashes_side_file = файл
 
+# draft
 clashes_side_file_at = файл, { $time }
 
+# draft
 clashes_side_folder = папка
 
-clashes_side_folder_at = папка { $time }
+# draft
+clashes_side_folder_at = папка, { $time }
 
+# draft
 clashes_side_size = { $size }
 
+# draft
 clashes_side_size_at = { $size }, { $time }
 
-clashes_sides = Ваш: { $yours } — Там: { $theirs }
+# draft
+clashes_sides = У вас: { $yours } — Уже там: { $theirs }
 
-clashes_sides_theirs_newer = Ваш: { $yours } — Там: { $theirs } · новее
+# draft
+clashes_sides_theirs_newer = У вас: { $yours } — Уже там: { $theirs } · новее
 
-clashes_sides_yours_newer = Ваш: { $yours } · новее — Там: { $theirs }
+# draft
+clashes_sides_yours_newer = У вас: { $yours } · новее — Уже там: { $theirs }
 
-clashes_skip = Пропускать
+# draft
+clashes_skip = Пропустить
 
-clashes_title = {
-    $count ->
-    [one] Имя { $count } уже в { $folder }
-    [few] { $count } имени уже в { $folder }
-    [many] { $count } имен уже в { $folder }
-   *[other] Имена { $count } уже есть в { $folder }
+# draft
+clashes_title = { $count ->
+        [one] { $count } имя уже занято в { $folder }
+        [few] { $count } имени уже заняты в { $folder }
+        [many] { $count } имён уже занято в { $folder }
+       *[other] { $count } имени уже занято в { $folder }
     }
 
+# draft
 clipboard_all_gone = Скопированные элементы больше не существуют
 
-clipboard_nothing_to_paste = Нечего вставлять
+# draft
+clipboard_nothing_to_paste = Вставлять нечего
 
-clipboard_some_gone = {
-    $count ->
-    [one] Скопированный элемент { $count } больше не существует.
-    [few] { $count } скопированных элемента больше не существуют
-    [many] { $count } скопированных элементов больше не существуют
-   *[other] Скопированные элементы { $count } больше не существуют.
+# draft
+clipboard_some_gone = { $count ->
+        [one] { $count } скопированный элемент больше не существует
+        [few] { $count } скопированных элемента больше не существуют
+        [many] { $count } скопированных элементов больше не существует
+       *[other] { $count } скопированного элемента больше не существует
     }
 
-clipboard_unreachable = {
-    $count ->
-    [one] В буфере обмена находится { $count } { $scheme }: объект Skwir не удается достичь.
-    [few] В буфере обмена хранятся { $count } { $scheme }: объекты, до которых Skwir не может добраться.
-    [many] В буфере обмена содержится { $count } { $scheme }: объекты, до которых Skwir не может добраться.
-   *[other] В буфере обмена хранятся { $count } { $scheme }: объекты, до которых Skwir не может добраться.
+# draft
+clipboard_unreachable = { $count ->
+        [one] Skwir не может открыть { $count } элемент из буфера обмена ({ $scheme }:)
+        [few] Skwir не может открыть { $count } элемента из буфера обмена ({ $scheme }:)
+        [many] Skwir не может открыть { $count } элементов из буфера обмена ({ $scheme }:)
+       *[other] Skwir не может открыть { $count } элемента из буфера обмена ({ $scheme }:)
     }
 
-clipboard_unreachable_remote = {
-    $count ->
-    [one] В буфере обмена хранится удаленный элемент { $count }, к которому Skwir не может получить доступ.
-    [few] В буфере обмена хранятся { $count } удаленных объекта, до которых Skwir не может добраться.
-    [many] В буфере обмена хранятся { $count } удаленных объектов, до которых Skwir не может добраться.
-   *[other] В буфере обмена хранятся удаленные элементы { $count }, к которым Skwir не может получить доступ.
+# draft
+clipboard_unreachable_remote = { $count ->
+        [one] Skwir не может открыть { $count } сетевой элемент из буфера обмена
+        [few] Skwir не может открыть { $count } сетевых элемента из буфера обмена
+        [many] Skwir не может открыть { $count } сетевых элементов из буфера обмена
+       *[other] Skwir не может открыть { $count } сетевого элемента из буфера обмена
     }
 
-code_preview_folded = … {
-    $count ->
-    [one] Линия { $count }
-    [few] { $count } строки
-    [many] { $count } строк
-   *[other] Строки { $count }
+# draft
+code_preview_folded = … { $count ->
+        [one] { $count } строка
+        [few] { $count } строки
+        [many] { $count } строк
+       *[other] { $count } строки
     }
 
-commands_about = О Skwir
+# draft
+commands_about = О программе Skwir
 
-commands_about_description = Показать версию и лицензию Skwir, а также то, на чем он работает
+# draft
+commands_about_description = Показать версию и лицензию Skwir и сведения о системе, в которой он работает
 
-commands_accept = Подтверждать
+# draft
+commands_accept = Подтвердить
 
-commands_accept_description = Ответьте да на заданный вопрос
+# draft
+commands_accept_description = Ответить «да» на заданный вопрос
 
-commands_activity = Активность
+# draft
+commands_activity = Операции
 
+# draft
 commands_activity_cancel_all = Отменить все операции
 
-commands_activity_cancel_all_description = Отменить каждую выполняемую операцию и каждую операцию, ожидающую своей очереди: то, что сделал каждый, остается невыполнимым, а то, что осталось наполовину выполненным, возвращается обратно
+# draft
+commands_activity_cancel_all_description = Отменить все выполняемые операции и все ожидающие очереди: то, что каждая успела сделать, остаётся и может быть отменено, а сделанное наполовину убирается
 
-commands_activity_description = Откройте действие над его полосой в нижнем колонтитуле с помощью клавиатуры или сверните его, как только у него появится клавиатура: что выполняется, с помощью «Паузы» и «Отмена», что ожидает и что завершило этот сеанс, чего нет в истории отмены (что не удалось, было отменено или не может быть отменено, и ответы, которые не являются операциями), с помощью «Повторить» или «Отменить». Он остается открытым, пока не будет сложен, и открывается сам по себе после завершения операции, запрошенной в окне (Открыть действие после, по умолчанию 1.5 s) (ADR-114)
+# draft
+commands_activity_description = Открыть область «Операции» над её полосой в строке состояния и перевести на неё фокус или свернуть её, если фокус уже в ней. В ней показано, что выполняется, с кнопками «Приостановить» и «Отменить», что ждёт очереди и что завершилось за этот сеанс и не попало в историю действий (что не удалось, было отменено или не может быть отменено, а также ответы, не относящиеся к операциям), с кнопкой «Повторить попытку» или «Отменить». Область остаётся открытой, пока её не свернут, и открывается сама, если операция, запущенная в окне, длится долго («Открывать „Операции“ через», по умолчанию 1,5 с) (ADR-114)
 
-commands_activity_earlier = Показать ранее в активности
+# draft
+commands_activity_earlier = Показать раздел «Ранее» в «Операциях»
 
-commands_activity_earlier_description = Развернуть ранее в нижней части действия или снова свернуть: что завершило этот сеанс, чего нет в истории отмены
+# draft
+commands_activity_earlier_description = Развернуть раздел «Ранее» внизу области «Операции» или снова свернуть его: что завершилось за этот сеанс и не попало в историю действий
 
+# draft
 commands_activity_pause_all = Приостановить все операции
 
-commands_activity_pause_all_description = Приостанавливайте каждую выполняемую операцию или возобновляйте их все после приостановки каждой из них; то, что ждет, продолжает ждать
+# draft
+commands_activity_pause_all_description = Приостановить все выполняемые операции или продолжить их все, если все приостановлены; ожидающие операции продолжают ждать
 
-commands_agent_copies = для агента { $command } копирует через ui.preview_copy, который сначала запрашивает пользователя
+# draft
+commands_agent_copies = для агента { $command } копирует через ui.preview_copy, а эта команда сначала спрашивает пользователя
 
-commands_agent_follows_label = для агента { $command } следует по ссылке по своей цели (`link`), а не по введенной метке
+# draft
+commands_agent_follows_label = для агента { $command } переходит по ссылке, заданной её адресом (`link`), а не введённой меткой
 
-commands_agent_opens_address = для агента { $command } открывает адрес через ui.open_url, который сначала запрашивает у пользователя
+# draft
+commands_agent_opens_address = для агента { $command } открывает адрес через ui.open_url, а эта команда сначала спрашивает пользователя
 
+# draft
 commands_ask = Запросить строку текста
 
-commands_ask_description = Запросите у пользователя строку текста и запустите с ней команду
+# draft
+commands_ask_description = Запросить у пользователя строку текста и выполнить с ней команду
 
-commands_choose = Спросите о выборе
+# draft
+commands_choose = Предложить выбор
 
-commands_choose_description = Попросите пользователя выбрать один из вариантов, заданных или перечисленных в команде, и запустите выбранный вариант
+# draft
+commands_choose_description = Предложить пользователю варианты, заданные или полученные от команды, и выполнить выбранный
 
-commands_choose_option = Переключить опцию
+# draft
+commands_choose_option = Переключить параметр
 
-commands_choose_option_description = Переключите вариант выбора (всегда использовать для…)
+# draft
+commands_choose_option_description = Переключить параметр списка вариантов («Всегда использовать для…»)
 
-commands_chooser_accept = Ответьте на диалог
+# draft
+commands_chooser_accept = Ответить на диалог
 
-commands_chooser_accept_description = В окне, отвечающем на диалоговое окно «Открыть» или «Сохранить» другой программы: выберите то, что выбрано, или имя, введенное в показанную папку, как просила программа
+# draft
+commands_chooser_accept_description = В окне, отвечающем на диалог открытия или сохранения другой программы: выбрать то, что выделено, или введённое имя в показанной папке, как запросила программа
 
+# draft
 commands_chooser_cancel = Отменить диалог
 
-commands_chooser_cancel_description = В окне, отвечающем на диалог открытия или сохранения другой программы: ничего не выбирайте и закройте окно
+# draft
+commands_chooser_cancel_description = В окне, отвечающем на диалог открытия или сохранения другой программы: ничего не выбирать и закрыть окно
 
-commands_chooser_choice = Установить выбор диалога
+# draft
+commands_chooser_choice = Задать параметр диалога
 
-commands_chooser_choice_description = В окне, отвечающем на диалог другой программы: установите для параметра `id` значение `value`, true или false для переключателя, идентификатор опции для списка
+# draft
+commands_chooser_choice_description = В окне, отвечающем на диалог другой программы: задать его параметру `id` значение `value`: true или false для переключателя, идентификатор варианта для списка
 
-commands_chooser_clear_folders = Очистить последние папки
+# draft
+commands_chooser_clear_folders = Очистить «Недавние папки»
 
-commands_chooser_filter = Показать файлы фильтра
+# draft
+commands_chooser_filter = Показать файлы по фильтру
 
-commands_chooser_filter_description = В окне, отвечающем на диалог другой программы: показать файлы фильтра программы `index` (с 0), или все файлы без него
+# draft
+commands_chooser_filter_description = В окне, отвечающем на диалог другой программы: показать файлы, подходящие под фильтр программы с номером `index` (с 0), или все файлы, если он не указан
 
-commands_chooser_forget_folders = Забудьте, где программа выбрала
+# draft
+commands_chooser_forget_folders = Забыть, где выбирала программа
 
-commands_chooser_forget_folders_description = В окне, отвечающем на диалог другой программы: выньте `folder` из папок, которые программа выбрала в последний раз, или из всех папок без нее (если ничего не осталось, следующий диалог начнется так, как если бы он никуда не выбирал); с помощью `restore` вернуть заданные папки, сначала самые новые, и когда он в последний раз выбирал (`used`), как это делает Отмена удаления `folder` (или каждого из них), его Повтор удаляет его снова; `undo` говорит, что это отмена, сказано с помощью Redo
+# draft
+commands_chooser_forget_folders_description = В окне, отвечающем на диалог другой программы: убрать `folder` из папок, в которых эта программа недавно выбирала файлы, или убрать их все, если папка не указана (если не осталось ни одной, следующий диалог программы откроется так, будто она ещё нигде не выбирала); с `restore` вернуть указанные папки, начиная с самой новой, и время последнего выбора (`used`), как делает отмена удаления `folder` (или всех папок), а её повтор снова убирает их; `undo` означает, что это отмена, и о ней сообщается с кнопкой «Повторить»
 
-commands_chooser_last_window = Перейти в папку последнего окна
+# draft
+commands_chooser_last_window = Перейти к папке последнего окна
 
-commands_chooser_last_window_description = В окне, отвечающем на диалог открытия или сохранения другой программы: перейдите в папку окна, использованного последним, первую из вкладок Skwir на боковой панели; Назад идет туда, где это было
+# draft
+commands_chooser_last_window_description = В окне, отвечающем на диалог открытия или сохранения другой программы: перейти к папке окна, которым пользовались последним, — первой в группе «Вкладки Skwir» боковой панели; «Назад» возвращает туда, где вы были
 
+# draft
 commands_close_window = Закрыть окно
 
-commands_close_window_description = Закройте это окно и его вкладки, которые возвращаются при повторном открытии закрытой вкладки; последнее окно закрывается так же, как и его кнопка закрытия, что происходит без нее
+# draft
+commands_close_window_description = Закрыть это окно и его вкладки, которые можно вернуть командой «Открыть закрытую вкладку»; последнее окно закрывается так же, как его кнопкой закрытия, а выполняемые операции продолжаются без него
 
+# draft
 commands_columns = Показать или скрыть столбец
 
-commands_columns_description = Показать или скрыть один из столбцов с подробными сведениями списка
+# draft
+commands_columns_description = Показать или скрыть один из столбцов со сведениями в списке
 
+# draft
 commands_columns_reset = Сбросить ширину столбцов
 
-commands_columns_reset_description = Присвойте столбцам подробных сведений списка и представлению «Столбцы» ширину по умолчанию
+# draft
+commands_columns_reset_description = Вернуть столбцам списка и столбцам вида «Столбцы» ширину по умолчанию
 
-commands_compare_copied = Сравните с скопированным
+# draft
+commands_compare_copied = Сравнить со скопированным
 
-commands_compare_copied_description = Скажите, содержит ли буфер обмена текст (контрольную сумму, которую дает страница загрузки, одно слово или все), игнорируя регистр
+# draft
+commands_compare_copied_description = Сообщить, содержит ли буфер обмена заданный текст (контрольную сумму со страницы загрузки, как одно слово или целиком), без учёта регистра
 
-commands_contents_pin = Предварительный просмотр: держать содержимое открытым
+# draft
+commands_contents_pin = Предпросмотр: не закрывать оглавление
 
-commands_contents_pin_description = Держите содержимое открытым рядом с тем, что читается, содержимое сужается или позвольте выбору части закрыть их
+# draft
+commands_contents_pin_description = Оставлять оглавление открытым рядом с читаемым текстом, который становится уже, или закрывать его после выбора раздела
 
+# draft
 commands_context_menu = Открыть меню
 
-commands_context_menu_description = Откройте меню выбранного фрагмента или показанной папки
+# draft
+commands_context_menu_description = Открыть меню выделенных элементов или показанной папки
 
+# draft
 commands_copy_other = Копировать на другую панель
 
-commands_copy_other_description = Скопируйте выделение в то, что отображается на другой панели
+# draft
+commands_copy_other_description = Копировать выделенное туда, что показывает другая панель
 
+# draft
 commands_copy_text = Копировать
 
+# draft
 commands_copy_text_description = Поместить текст в буфер обмена
 
-commands_create_here = Новое здесь…
+# draft
+commands_create_here = Создать здесь…
 
-commands_create_here_description = Сделайте то, что делает местоположение (тег в папке тега)
+# draft
+commands_create_here_description = Создать то, что создаётся в этом расположении (в папке тега — тег)
 
-commands_cursor = Переместите курсор
+# draft
+commands_cursor = Переместить курсор
 
-commands_cursor_description = переместить курсор списка файлов (`to`), а вместе с ним и выделение, как говорит `step`
+# draft
+commands_cursor_description = Переместить курсор списка файлов (`to`), а вместе с ним и выделение, как задаёт `step`
 
-commands_cursor_extend_to = {
-    $to ->
-    [up] Расширить выделение вверх
-    [down] Расширить выделение вниз
-    [left] Расширить выделение влево
-    [right] Расширить выделение вправо
-    [page_up] Расширить выделение на страницу вверх
-    [page_down] Расширить выбор на страницу вниз
-    [half_page_up] Расширить выделение на полстраницы вверх
-    [half_page_down] Расширить выделение на полстраницы вниз
-    [home] Расширить выбор до первого элемента
-    [end] Расширить выбор до последнего элемента
-    [here] Расширить выделение до элемента под курсором
-    [previous] Расширить выбор до предыдущего элемента
-   *[next] Расширить выбор до следующего элемента
+# draft
+commands_cursor_extend_to = { $to ->
+        [up] Расширить выделение вверх
+        [down] Расширить выделение вниз
+        [left] Расширить выделение влево
+        [right] Расширить выделение вправо
+        [page_up] Расширить выделение на страницу вверх
+        [page_down] Расширить выделение на страницу вниз
+        [half_page_up] Расширить выделение на полстраницы вверх
+        [half_page_down] Расширить выделение на полстраницы вниз
+        [home] Расширить выделение до первого элемента
+        [end] Расширить выделение до последнего элемента
+        [here] Расширить выделение до элемента под курсором
+        [previous] Расширить выделение до предыдущего элемента
+       *[next] Расширить выделение до следующего элемента
     }
 
-commands_cursor_family_extend = Расширить выбор
+# draft
+commands_cursor_family_extend = Расширить выделение
 
+# draft
 commands_cursor_family_extend_paged = Расширить выделение на страницу вверх или вниз
 
-commands_cursor_family_go = Идти
+# draft
+commands_cursor_family_go = Перейти
 
+# draft
 commands_cursor_family_go_paged = Перейти на страницу вверх или вниз
 
-commands_cursor_family_move = Переместите курсор
+# draft
+commands_cursor_family_move = Переместить курсор
 
+# draft
 commands_cursor_family_move_paged = Переместить курсор на страницу вверх или вниз
 
-commands_cursor_family_select = Выбирать
+# draft
+commands_cursor_family_select = Выделить
 
-commands_cursor_family_select_paged = Выберите страницу вверх или вниз
+# draft
+commands_cursor_family_select_paged = Выделить на страницу выше или ниже
 
-commands_cursor_go_to = {
-    $to ->
-    [up] Поднимись
-    [down] Спуститься
-    [left] Иди налево
-    [right] Идите направо
-    [page_up] Перейти на страницу вверх
-    [page_down] Перейти на страницу вниз
-    [half_page_up] Перейти на полстраницы вверх
-    [half_page_down] Перейти на полстраницы вниз
-    [home] Перейти к первому пункту
-    [end] Перейти к последнему элементу
-    [here] Перейти к элементу под курсором
-    [previous] Перейти к предыдущему элементу
-   *[next] Перейти к следующему элементу
+# draft
+commands_cursor_go_to = { $to ->
+        [up] Перейти вверх
+        [down] Перейти вниз
+        [left] Перейти влево
+        [right] Перейти вправо
+        [page_up] Перейти на страницу вверх
+        [page_down] Перейти на страницу вниз
+        [half_page_up] Перейти на полстраницы вверх
+        [half_page_down] Перейти на полстраницы вниз
+        [home] Перейти к первому элементу
+        [end] Перейти к последнему элементу
+        [here] Перейти к элементу под курсором
+        [previous] Перейти к предыдущему элементу
+       *[next] Перейти к следующему элементу
     }
 
-commands_cursor_move_to = {
-    $to ->
-    [up] Переместить курсор вверх
-    [down] Переместить курсор вниз
-    [left] Переместить курсор влево
-    [right] Переместите курсор вправо
-    [page_up] Переместить курсор на страницу вверх
-    [page_down] Переместить курсор на страницу вниз
-    [half_page_up] Переместить курсор на полстраницы вверх
-    [half_page_down] Переместить курсор на полстраницы вниз
-    [home] Переместите курсор на первый элемент
-    [end] Переместите курсор на последний элемент
-    [here] Переместите курсор на элемент под курсором
-    [previous] Переместить курсор к предыдущему элементу
-   *[next] Переместите курсор к следующему элементу
+# draft
+commands_cursor_move_to = { $to ->
+        [up] Переместить курсор вверх
+        [down] Переместить курсор вниз
+        [left] Переместить курсор влево
+        [right] Переместить курсор вправо
+        [page_up] Переместить курсор на страницу вверх
+        [page_down] Переместить курсор на страницу вниз
+        [half_page_up] Переместить курсор на полстраницы вверх
+        [half_page_down] Переместить курсор на полстраницы вниз
+        [home] Переместить курсор к первому элементу
+        [end] Переместить курсор к последнему элементу
+        [here] Переместить курсор к элементу под курсором
+        [previous] Переместить курсор к предыдущему элементу
+       *[next] Переместить курсор к следующему элементу
     }
 
-commands_cursor_pick = Выбрать или снять
+# draft
+commands_cursor_pick = Отметить или снять отметку
 
-commands_cursor_pick_description = Выберите или отмените выбор элемента под курсором, как знак Язи, затем перейдите к следующему
+# draft
+commands_cursor_pick_description = Отметить элемент под курсором или снять с него отметку, как в yazi, и перейти к следующему
 
-commands_cursor_select_to = {
-    $to ->
-    [up] Выберите вверх
-    [down] Выберите вниз
-    [left] Выбрать слева
-    [right] Выберите правильно
-    [page_up] Выберите страницу вверх
-    [page_down] Выберите страницу вниз
-    [half_page_up] Выбрать полстраницы вверх
-    [half_page_down] Выбрать на полстраницы вниз
-    [home] Выберите первый элемент
-    [end] Выбрать до последнего элемента
-    [here] Выбрать только элемент под курсором
-    [previous] Перейти к предыдущему элементу
-   *[next] Перейти к следующему элементу
+# draft
+commands_cursor_select_to = { $to ->
+        [up] Выделить элемент выше
+        [down] Выделить элемент ниже
+        [left] Выделить элемент слева
+        [right] Выделить элемент справа
+        [page_up] Выделить элемент на страницу выше
+        [page_down] Выделить элемент на страницу ниже
+        [half_page_up] Выделить элемент на полстраницы выше
+        [half_page_down] Выделить элемент на полстраницы ниже
+        [home] Выделить первый элемент
+        [end] Выделить последний элемент
+        [here] Выделить только элемент под курсором
+        [previous] Выделить предыдущий элемент
+       *[next] Выделить следующий элемент
     }
 
-commands_cursor_toggle = Выбрать или отменить выбор
+# draft
+commands_cursor_toggle = Выделить или снять выделение
 
-commands_cursor_toggle_description = Выберите или отмените выбор элемента под курсором
+# draft
+commands_cursor_toggle_description = Выделить элемент под курсором или снять с него выделение
 
+# draft
 commands_dismiss = Отмена
 
-commands_dismiss_description = Ответьте нет на заданный вопрос
+# draft
+commands_dismiss_description = Ответить «нет» на заданный вопрос
 
-commands_family_preview_page = Предварительный просмотр: переверните страницу
+# draft
+commands_family_preview_page = Предпросмотр: перелистнуть страницу
 
-commands_family_preview_zoom = Предварительный просмотр: увеличить
+# draft
+commands_family_preview_zoom = Предпросмотр: масштаб
 
+# draft
 commands_family_text_size = Размер текста
 
-commands_family_zoom = Увеличить
+# draft
+commands_family_zoom = Масштаб
 
-commands_field_complete = Возьмите то, что предлагает поле
+# draft
+commands_field_complete = Подставить то, что предлагает поле
 
-commands_field_complete_description = Среди того, что предлагает вводимое поле по мере его ввода (начало заполнителя, знак), переместите выделение на `step`, возьмите элемент `group` и имя `item` или тот, который освещен: он занимает место набранной части (ADR-137)
+# draft
+commands_field_complete_description = Среди того, что поле предлагает по мере ввода (начатый заполнитель, знак), сдвинуть подсветку на `step`, взять элемент, заданный `group` и `item`, или подсвеченный: он заменяет введённую часть (ADR-137)
 
-commands_field_edit = Редактировать текст поля
+# draft
+commands_field_edit = Изменить текст поля
 
-commands_field_edit_description = Сделайте с текстом поля, в котором есть клавиатура, то, что делает строка его меню (`edit`: отменить, повторить, вырезать, скопировать, вставить, удалить, выбрать_все), как это делают его клавиши
+# draft
+commands_field_edit_description = Сделать с текстом поля, в котором находится фокус, то же, что делает пункт его меню (`edit`: undo, redo, cut, copy, paste, delete, select_all) или соответствующие клавиши
 
-commands_field_reference = Что занимает поле
+# draft
+commands_field_reference = Что принимает поле
 
-commands_field_reference_description = показать под вводимым полем, что для этого нужно: его заполнители, термины или знаки, каждый со своим значением и значением, взятую строку, написанную там, где стоит курсор (ADR-137); показано, F1 показывает клавиши места. Поле адреса говорит об этом на карточке; `field` (его `?`) включает и выключает это
+# draft
+commands_field_reference_description = Показать под полем, в которое вводят текст, что оно принимает: заполнители, условия или знаки, каждый со значением и с тем, что он даёт здесь; выбранная строка вписывается на место курсора (ADR-137); пока справка показана, F1 показывает клавиши этого места. Адресная строка показывает справку в своей карточке; `field` (кнопка `?` поля) включает и выключает её
 
-commands_file_chooser_list = Какие ответы открывают и сохраняют диалоги
+# draft
+commands_file_chooser_list = Что отвечает на диалоги открытия и сохранения
 
-commands_file_chooser_list_description = Что соответствует диалоговым окнам открытия и сохранения других программ, как указано в настройках: для них установлены серверные части портала рабочего стола, каждый из которых имеет `dialogs.choose`, который его выбирает, а тот - его имена конфигурации. Ответы по памяти
+# draft
+commands_file_chooser_list_description = Что отвечает на диалоги открытия и сохранения других программ, как в списке «Настроек»: установленные для этого реализации портала рабочей среды, каждая с командой `dialogs.choose`, которая её выбирает, и та, что названа в его конфигурации. Отвечает из памяти
 
-commands_file_chooser_put_back = Верните ответ, что ответили, откройте и сохраните диалоги
+# draft
+commands_file_chooser_put_back = Вернуть то, что отвечало на диалоги открытия и сохранения
 
-commands_file_chooser_put_back_description = Верните конфигурацию портала пользователя так, как она была до выбора `done` (то, что выполняет Отмена `dialogs.choose`, из его уведомления), только пока файл содержит то, что записано этим выбором
+# draft
+commands_file_chooser_put_back_description = Вернуть пользовательскую конфигурацию портала к виду до выбора `done` (это выполняет «Отменить» в уведомлении о `dialogs.choose`), только пока в файле остаётся то, что записал этот выбор
 
-commands_file_chooser_set = Выбирайте, какие ответы открывают и сохраняйте диалоги
+# draft
+commands_file_chooser_set = Выбрать, что отвечает на диалоги открытия и сохранения
 
-commands_file_chooser_set_description = Имя `portal` (серверная часть портала рабочего стола по имени файла.portal; пустое, если его нет) для диалоговых окон открытия и сохранения других программ в конфигурации портала пользователя, остальные строки сохраняются; это применяется, когда портал запускается снова. Уведомление предлагает отменить
+# draft
+commands_file_chooser_set_description = Указать `portal` (реализацию портала рабочей среды по имени её файла .portal; пустое значение — никакую) для диалогов открытия и сохранения других программ в пользовательской конфигурации портала, сохранив остальные её строки; действует после перезапуска портала. В уведомлении можно отменить выбор
 
-commands_filter = Фильтр…
+# draft
+commands_filter = Фильтровать…
 
-commands_filter_description = Фильтруйте папку, отображаемую в поле адреса по мере ввода, исключая ее подпапки, начиная с `text`, где она указана; то что там набрано ищется только в папке
+# draft
+commands_filter_description = Фильтровать показанную папку из адресной строки по мере ввода, без подпапок, начиная с `text`, если он задан; введённое там ищется только в этой папке
 
-commands_find = Найдите имя…
+# draft
+commands_find = Найти имя…
 
-commands_find_description = Найдите имя на панели по мере его ввода, после курсора или перед ним
+# draft
+commands_find_description = Искать имя на панели по мере ввода, после курсора или перед ним
 
-commands_find_next = Найдите следующее имя
+# draft
+commands_find_next = Найти следующее имя
 
-commands_find_next_description = Снова найдите имя, которое искали последним, после курсора (или перед ним)
+# draft
+commands_find_next_description = Снова найти последнее искомое имя, после курсора (или перед ним)
 
-commands_focus_address = Адресная строка фокуса
+# draft
+commands_focus_address = Перейти в адресную строку
 
+# draft
 commands_focus_address_description = Изменить путь активной панели
 
-commands_focus_next_part = Фокус на следующей части окна
+# draft
+commands_focus_next_part = Перейти к следующей части окна
 
-commands_focus_next_part_description = Подведите клавиатуру к следующей части отображаемого окна: боковой панели, файлам, предварительному просмотру
+# draft
+commands_focus_next_part_description = Перевести фокус на следующую видимую часть окна: боковую панель, файлы, предпросмотр
 
-commands_focus_other_pane = Фокус на другой панели
+# draft
+commands_focus_other_pane = Перейти на другую панель
 
-commands_focus_other_pane_description = Перенесите клавиатуру на другую панель разделения
+# draft
+commands_focus_other_pane_description = Перевести фокус на другую панель разделённого окна
 
-commands_focus_pane = Список файлов фокуса
+# draft
+commands_focus_pane = Перейти к списку файлов
 
-commands_focus_pane_description = Отдать клавиатуру на активную панель
+# draft
+commands_focus_pane_description = Перевести фокус на активную панель
 
-commands_focus_player = Фокус игрока
+# draft
+commands_focus_player = Перейти к проигрывателю
 
-commands_focus_player_description = Отдайте клавиатуру закрепленному игроку, иначе — пользователю предварительного просмотра; оттуда обратно к файлам
+# draft
+commands_focus_player_description = Перевести фокус на закреплённый проигрыватель, а если его нет — на проигрыватель в предпросмотре; оттуда — обратно к файлам
 
-commands_focus_preview = Предварительный просмотр фокуса
+# draft
+commands_focus_preview = Перейти к предпросмотру
 
-commands_focus_preview_description = Отдать клавиатуру в режим предварительного просмотра, если он выключен; из предварительного просмотра вернуться к файлам
+# draft
+commands_focus_preview_description = Перевести фокус на предпросмотр, включив его, если он выключен; из предпросмотра — обратно к файлам
 
-commands_focus_sidebar = Боковая панель фокуса
+# draft
+commands_focus_sidebar = Перейти в боковую панель
 
-commands_focus_sidebar_description = Отдать клавиатуру на боковую панель
+# draft
+commands_focus_sidebar_description = Перевести фокус на боковую панель
 
-commands_focus_timeline = Временная шкала фокуса
+# draft
+commands_focus_timeline = Перейти к шкале времени
 
-commands_focus_timeline_description = Отдать клавиатуру временной шкале, откроется, если она закрыта; из временной шкалы обратно к файлам
+# draft
+commands_focus_timeline_description = Перевести фокус на шкалу времени, открыв её, если она закрыта; со шкалы — обратно к файлам
 
-commands_folders_hide = Скрыть из папок
+# draft
+commands_folders_hide = Скрыть из «Папок»
 
-commands_form_complete = Заполните папку
+# draft
+commands_form_complete = Дополнить папку
 
-commands_form_complete_description = Заполните папку, введенную в диалоговом окне. Сохранить как: папка, выделенная в ее списке, в противном случае запустите папки, завершающие ее, в общем доступе, иначе первая из них, имя сохранится
+# draft
+commands_form_complete_description = Дополнить папку, введённую в поле «Сохранить как» диалога: папкой, подсвеченной в списке, иначе общим началом подходящих папок, иначе первой из них; имя файла сохраняется
 
+# draft
 commands_form_up = Папка выше
 
-commands_form_up_description = В диалоговом окне «Сохранить как» в папке над введенной папкой имя сохраняется
+# draft
+commands_form_up_description = В поле «Сохранить как» диалога перейти в папку выше введённой; имя файла сохраняется
 
-commands_full_width = Переключить чтение в полную ширину
+# draft
+commands_full_width = Включить или выключить чтение во всю ширину
 
-commands_full_width_description = Читать текст по всей панели
+# draft
+commands_full_width_description = Показывать текст во всю ширину области
 
+# draft
 commands_fullscreen_controls = Полный экран: элементы управления
 
-commands_fullscreen_controls_description = Показать или скрыть панель над предпросмотром на весь экран
+# draft
+commands_fullscreen_controls_description = Показать или скрыть полосу поверх предпросмотра на полном экране
 
-commands_fullscreen_step = Полный экран: следующий
+# draft
+commands_fullscreen_step = Полный экран: далее
 
-commands_fullscreen_step_description = На весь экран показать следующее или предыдущее изображение панели или перевернуть страницу
+# draft
+commands_fullscreen_step_description = На полном экране показать следующее или предыдущее изображение панели или перелистнуть страницу
 
+# draft
 commands_give_other = Отправить на другую панель…
 
-commands_give_other_description = Спросите, что делает выделение в том, что показывает другая панель, как спрашивает капля: переместить, скопировать или связать его туда, или что предлагает плагин (извлечь архив)
+# draft
+commands_give_other_description = Спросить, что сделать с выделенным там, что показывает другая панель, как при перетаскивании: переместить, копировать, создать ссылку или то, что предлагает плагин (распаковать архив)
 
-commands_grammar_choose = Выберите грамматику языка
+# draft
+commands_grammar_choose = Выбрать грамматику языка
 
-commands_grammar_choose_description = Раскрасьте `language` (его имя в нижнем регистре) с помощью `grammar`: auto (как говорит Автоматическое использование), bat, Plain или там, где была найдена его грамматика Tree-sitter (skwir, Tree-sitter, Zed, Helix, Neovim, System, emacs)
+# draft
+commands_grammar_choose_description = Раскрашивать `language` (название строчными буквами) с помощью `grammar`: auto (как задаёт настройка «„Автоматически“ использует»), bat, plain или место, где найдена его грамматика tree-sitter (skwir, tree-sitter, zed, helix, neovim, system, emacs)
 
-commands_grammar_folders = Где искали грамматики
+# draft
+commands_grammar_folders = Где искались грамматики
 
-commands_grammar_folders_description = Где искали грамматики сидящих на дереве, когда они были найдены в последний раз: что было почти найдено, каждая из которых говорила, что делать, затем каждая прочитанная папка и языки, которые она содержала
+# draft
+commands_grammar_folders_description = Где искались грамматики tree-sitter в последний раз: сначала то, чего чуть не хватило, с указанием, что сделать, затем каждая прочитанная папка и найденные в ней языки
 
-commands_grid_caption = Показать или скрыть заголовок сетки
+# draft
+commands_grid_caption = Показать или скрыть подпись в сетке
 
-commands_grid_caption_description = Произнесите одну подпись под каждым именем в сетке или не произносите больше: его теги или одну из деталей списка, используя его настройку (ui.grid_caption_tags, ui.grid_caption_size…)
+# draft
+commands_grid_caption_description = Показывать одну из подписей под каждым именем в сетке или больше не показывать: теги или одно из сведений списка, по её настройке (ui.grid_caption_tags, ui.grid_caption_size…)
 
-commands_grid_fill = Переключить заполненные миниатюры
+# draft
+commands_grid_fill = Включить или выключить миниатюры на всю плитку
 
-commands_grid_fill_description = Обрезать миниатюры в сетке, чтобы заполнить их поле
+# draft
+commands_grid_fill_description = Обрезать миниатюры в сетке, чтобы они заполняли плитку целиком
 
+# draft
 commands_history_menu = Назад: история…
 
-commands_history_menu_description = Перечислите историю позади или впереди вперед
+# draft
+commands_history_menu_description = Показать список истории за кнопкой «Назад» или «Вперёд»
 
-commands_inspect = Предварительный просмотр действия
+# draft
+commands_inspect = Действие в предпросмотре
 
-commands_inspect_description = Сделайте что-нибудь в структурированном предварительном просмотре (`action`: поиск, копирование, структура, источник, шестнадцатеричный код…)
+# draft
+commands_inspect_description = Выполнить действие в структурированном предпросмотре (`action`: search, copy, outline, source, hex…)
 
-commands_jump = Прыгай…
+# draft
+commands_jump = Перейти…
 
-commands_jump_description = Введите в поле адреса, места, куда можно пойти, предлагаются в первую очередь
+# draft
+commands_jump_description = Ввести, куда перейти, в адресной строке: сначала предлагаются места, в которых вы бываете
 
-commands_key_about_close = Закрыть О нас
+# draft
+commands_key_about_close = Закрыть «О программе»
 
+# draft
 commands_key_actions_down = Перейти к действию ниже
 
+# draft
 commands_key_actions_first = Перейти к первому действию
 
+# draft
 commands_key_actions_last = Перейти к последнему действию
 
-commands_key_actions_left = Идите к ключу слева
+# draft
+commands_key_actions_left = Перейти к клавише слева
 
-commands_key_actions_open = Измените ключ или добавьте его
+# draft
+commands_key_actions_open = Изменить клавишу или добавить ещё одну
 
-commands_key_actions_page_down = Перейти на страницу вниз по действиям
+# draft
+commands_key_actions_page_down = Перейти на страницу действий вниз
 
-commands_key_actions_page_up = Перейти на страницу вверх по действиям
+# draft
+commands_key_actions_page_up = Перейти на страницу действий вверх
 
-commands_key_actions_remove = Удалить ключ
+# draft
+commands_key_actions_remove = Удалить клавишу
 
-commands_key_actions_right = Идите к ключу справа
+# draft
+commands_key_actions_right = Перейти к клавише справа
 
+# draft
 commands_key_actions_up = Перейти к действию выше
 
-commands_key_adjust_least = Наименьший
+# draft
+commands_key_adjust_least = Наименьшее значение
 
-commands_key_adjust_less = Меньше или предыдущий выбор
+# draft
+commands_key_adjust_less = Меньше или предыдущий вариант
 
-commands_key_adjust_more = Еще или следующий выбор
+# draft
+commands_key_adjust_more = Больше или следующий вариант
 
-commands_key_adjust_most = Самый
+# draft
+commands_key_adjust_most = Наибольшее значение
 
-commands_key_adjust_much_less = Гораздо меньше
+# draft
+commands_key_adjust_much_less = Намного меньше
 
-commands_key_adjust_much_more = Гораздо больше
+# draft
+commands_key_adjust_much_more = Намного больше
 
-commands_key_bar_first = Первый бар
+# draft
+commands_key_bar_first = Первый столбик
 
-commands_key_bar_last = Последний бар
+# draft
+commands_key_bar_last = Последний столбик
 
-commands_key_bar_next = Следующий бар
+# draft
+commands_key_bar_next = Следующий столбик
 
-commands_key_bar_next_too = Выберите и следующий бар
+# draft
+commands_key_bar_next_too = Выбрать и следующий столбик
 
-commands_key_bar_previous = Предыдущий бар
+# draft
+commands_key_bar_previous = Предыдущий столбик
 
-commands_key_bar_previous_too = Также выберите предыдущий бар
+# draft
+commands_key_bar_previous_too = Выбрать и предыдущий столбик
 
-commands_key_bars_earlier = Более ранние бары
+# draft
+commands_key_bars_earlier = Более ранние столбики
 
-commands_key_bars_later = Более поздние бары
+# draft
+commands_key_bars_later = Более поздние столбики
 
-commands_key_bars_to_first = Выберите такты обратно к первому
+# draft
+commands_key_bars_to_first = Выбрать столбики до первого
 
-commands_key_bars_to_last = Выбирайте планки до последнего
+# draft
+commands_key_bars_to_last = Выбрать столбики до последнего
 
-commands_key_case_next = Следующий случай
+# draft
+commands_key_case_next = Следующий регистр
 
-commands_key_case_previous = Предыдущий случай
+# draft
+commands_key_case_previous = Предыдущий регистр
 
-commands_key_exclusions_down = Перейти в папку ниже
+# draft
+commands_key_exclusions_down = Перейти к папке ниже
 
-commands_key_exclusions_first = Перейти в первую категорию
+# draft
+commands_key_exclusions_first = Перейти к первой категории
 
+# draft
 commands_key_exclusions_last = Перейти к последней папке
 
-commands_key_exclusions_left = Сверните категорию или перейдите к ней
+# draft
+commands_key_exclusions_left = Свернуть категорию или перейти к ней
 
+# draft
 commands_key_exclusions_menu = Открыть меню папки
 
-commands_key_exclusions_open = Поверните переключатель или установите флажок
+# draft
+commands_key_exclusions_open = Изменить переключатель или отметку
 
-commands_key_exclusions_page_down = Перейти на страницу вниз по папкам
+# draft
+commands_key_exclusions_page_down = Перейти на страницу папок вниз
 
-commands_key_exclusions_page_up = Перейти на страницу вверх по папкам
+# draft
+commands_key_exclusions_page_up = Перейти на страницу папок вверх
 
-commands_key_exclusions_remove = Удалить папку, которую вы добавили
+# draft
+commands_key_exclusions_remove = Убрать добавленную вами папку
 
-commands_key_exclusions_right = Раскройте категорию
+# draft
+commands_key_exclusions_right = Развернуть категорию
 
-commands_key_exclusions_up = Перейти в папку выше
+# draft
+commands_key_exclusions_up = Перейти к папке выше
 
+# draft
 commands_key_fullscreen_next = Полный экран: следующее изображение или страница
 
+# draft
 commands_key_fullscreen_previous = Полный экран: предыдущее изображение или страница
 
-commands_key_in_menu = Ключ в меню
+# draft
+commands_key_in_menu = Клавиша в меню
 
-commands_key_in_settings = Ключ в настройках
+# draft
+commands_key_in_settings = Клавиша в настройках
 
-commands_key_inspect_back = Закройте показанный файл
+# draft
+commands_key_inspect_back = Закрыть показанный файл
 
-commands_key_inspect_end = Прокрутить до конца
+# draft
+commands_key_inspect_end = Прокрутить в конец
 
+# draft
 commands_key_inspect_fold = Свернуть папку или перейти к ней
 
-commands_key_inspect_larger = Предварительный просмотр: увеличенный текст
+# draft
+commands_key_inspect_larger = Предпросмотр: увеличить текст
 
-commands_key_inspect_links_close = Перестаньте помечать ссылки
+# draft
+commands_key_inspect_links_close = Убрать метки ссылок
 
+# draft
 commands_key_inspect_menus = Открыть меню того, что показано
 
+# draft
 commands_key_inspect_next = Следующий файл
 
-commands_key_inspect_page_down = Прокрутить страницу вниз
+# draft
+commands_key_inspect_page_down = Прокрутить на страницу вниз
 
-commands_key_inspect_page_up = Прокрутить страницу вверх
+# draft
+commands_key_inspect_page_up = Прокрутить на страницу вверх
 
+# draft
 commands_key_inspect_previous = Предыдущий файл
 
-commands_key_inspect_reset = Предварительный просмотр: текст в его размере
+# draft
+commands_key_inspect_reset = Предпросмотр: обычный размер текста
 
-commands_key_inspect_scroll_down = Прокрутите вниз
+# draft
+commands_key_inspect_scroll_down = Прокрутить вниз
 
-commands_key_inspect_scroll_up = Прокрутите вверх
+# draft
+commands_key_inspect_scroll_up = Прокрутить вверх
 
-commands_key_inspect_smaller = Предварительный просмотр: уменьшенный текст
+# draft
+commands_key_inspect_smaller = Предпросмотр: уменьшить текст
 
-commands_key_inspect_start = Прокрутите до начала
+# draft
+commands_key_inspect_start = Прокрутить в начало
 
+# draft
 commands_key_inspect_unfold = Развернуть папку
 
+# draft
 commands_key_list_left = Предыдущий в строке
 
+# draft
 commands_key_list_next = Следующий в списке
 
-commands_key_list_page_down = Страница вниз по списку
+# draft
+commands_key_list_page_down = На страницу вниз по списку
 
-commands_key_list_page_up = Страница вверх по списку
+# draft
+commands_key_list_page_up = На страницу вверх по списку
 
+# draft
 commands_key_list_previous = Предыдущий в списке
 
-commands_key_list_right = Следующий в ряду
+# draft
+commands_key_list_right = Следующий в строке
 
-commands_key_map_down = Карта: двигаться вниз
+# draft
+commands_key_map_down = Карта: сдвинуть вниз
 
-commands_key_map_left = Карта: двигаться влево
+# draft
+commands_key_map_left = Карта: сдвинуть влево
 
+# draft
 commands_key_map_next = Карта: следующее место
 
+# draft
 commands_key_map_previous = Карта: предыдущее место
 
-commands_key_map_right = Карта: двигаться вправо
+# draft
+commands_key_map_right = Карта: сдвинуть вправо
 
-commands_key_map_up = Карта: двигаться вверх
+# draft
+commands_key_map_up = Карта: сдвинуть вверх
 
+# draft
 commands_key_media_mute = Отключить или включить звук
 
-commands_key_media_play = Воспроизвести или поставить на паузу
+# draft
+commands_key_media_play = Воспроизвести или приостановить
 
+# draft
 commands_key_media_volume_down = Уменьшить громкость
 
-commands_key_media_volume_up = Увеличение громкости
+# draft
+commands_key_media_volume_up = Увеличить громкость
 
-commands_key_model_move_down = Модель: двигаться вниз
+# draft
+commands_key_model_move_down = Модель: сдвинуть вниз
 
-commands_key_model_move_left = Модель: двигаться влево
+# draft
+commands_key_model_move_left = Модель: сдвинуть влево
 
-commands_key_model_move_right = Модель: двигаться вправо
+# draft
+commands_key_model_move_right = Модель: сдвинуть вправо
 
-commands_key_model_move_up = Модель: двигаться вверх
+# draft
+commands_key_model_move_up = Модель: сдвинуть вверх
 
-commands_key_model_turn_down = Модель: выключить
+# draft
+commands_key_model_turn_down = Модель: повернуть вниз
 
-commands_key_model_turn_left = Модель: повернуть налево
+# draft
+commands_key_model_turn_left = Модель: повернуть влево
 
-commands_key_model_turn_right = Модель: поверните направо
+# draft
+commands_key_model_turn_right = Модель: повернуть вправо
 
-commands_key_model_turn_up = Модель: поднимись
+# draft
+commands_key_model_turn_up = Модель: повернуть вверх
 
-commands_key_offer_next = Далее из того, что предлагает поле
+# draft
+commands_key_offer_next = Следующее из предложенного полем
 
-commands_key_offer_previous = Предыдущее из того, что предлагает поле
+# draft
+commands_key_offer_previous = Предыдущее из предложенного полем
 
-commands_key_open_named = Откройте файл с именем
+# draft
+commands_key_open_named = Открыть названный файл
 
-commands_key_pick = Выбрать или снять
+# draft
+commands_key_pick = Отметить или снять отметку
 
-commands_key_pick_advance = Выберите или отмените выбор, затем перейдите к следующему
+# draft
+commands_key_pick_advance = Отметить или снять отметку и перейти к следующему
 
-commands_key_player_back = Игрок: назад на пять секунд
+# draft
+commands_key_player_back = Проигрыватель: назад на пять секунд
 
-commands_key_player_forward = Игрок: вперед на пять секунд
+# draft
+commands_key_player_forward = Проигрыватель: вперёд на пять секунд
 
-commands_key_player_fullscreen = Плеер: полноэкранный
+# draft
+commands_key_player_fullscreen = Проигрыватель: полный экран
 
-commands_key_player_mute = Игрок: отключить или включить звук
+# draft
+commands_key_player_mute = Проигрыватель: отключить или включить звук
 
-commands_key_player_next = Плеер: следующий трек
+# draft
+commands_key_player_next = Проигрыватель: следующая дорожка
 
-commands_key_player_previous = Плеер: предыдущий трек
+# draft
+commands_key_player_previous = Проигрыватель: предыдущая дорожка
 
-commands_key_player_volume_down = Плеер: уменьшить громкость
+# draft
+commands_key_player_volume_down = Проигрыватель: уменьшить громкость
 
-commands_key_player_volume_up = Плеер: увеличить громкость
+# draft
+commands_key_player_volume_up = Проигрыватель: увеличить громкость
 
-commands_key_preview_down = Предварительный просмотр: прокрутите вниз
+# draft
+commands_key_preview_down = Предпросмотр: прокрутить вниз
 
-commands_key_preview_left = Предварительный просмотр: прокрутка влево или предыдущая страница или изображение
+# draft
+commands_key_preview_left = Предпросмотр: прокрутить влево или предыдущая страница либо изображение
 
-commands_key_preview_next_track = Предварительный просмотр: следующий трек
+# draft
+commands_key_preview_next_track = Предпросмотр: следующая дорожка
 
-commands_key_preview_previous_track = Предварительный просмотр: предыдущий трек
+# draft
+commands_key_preview_previous_track = Предпросмотр: предыдущая дорожка
 
-commands_key_preview_right = Предварительный просмотр: прокрутка вправо или следующая страница или изображение
+# draft
+commands_key_preview_right = Предпросмотр: прокрутить вправо или следующая страница либо изображение
 
-commands_key_preview_up = Предварительный просмотр: прокрутите вверх
+# draft
+commands_key_preview_up = Предпросмотр: прокрутить вверх
 
+# draft
 commands_key_record_down = Переместить запись вниз
 
+# draft
 commands_key_record_up = Переместить запись вверх
 
-commands_key_review_next = Следующий выбор
+# draft
+commands_key_review_next = Следующий вариант
 
-commands_key_review_previous = Предыдущий выбор
+# draft
+commands_key_review_previous = Предыдущий вариант
 
-commands_key_search_contents = Искать содержимое…
+# draft
+commands_key_search_contents = Искать в содержимом…
 
+# draft
 commands_key_search_everywhere = Искать везде
 
+# draft
 commands_key_settings_page_next = Следующая страница
 
+# draft
 commands_key_settings_page_previous = Предыдущая страница
 
+# draft
 commands_key_sidebar_down = Перейти к месту ниже
 
-commands_key_sidebar_first = Перейти на первое место
+# draft
+commands_key_sidebar_first = Перейти к первому месту
 
-commands_key_sidebar_last = Перейти в последнее место
+# draft
+commands_key_sidebar_last = Перейти к последнему месту
 
-commands_key_sidebar_left = Перейдите в соответствующую группу или сверните группу
+# draft
+commands_key_sidebar_left = Перейти к группе или свернуть группу
 
-commands_key_sidebar_menu = Откройте его меню
+# draft
+commands_key_sidebar_menu = Открыть меню места
 
-commands_key_sidebar_move_down = Переместить его вниз
+# draft
+commands_key_sidebar_move_down = Переместить ниже
 
-commands_key_sidebar_move_up = Переместите это вверх
+# draft
+commands_key_sidebar_move_up = Переместить выше
 
-commands_key_sidebar_open = Откройте место или сверните группу
+# draft
+commands_key_sidebar_open = Открыть место или свернуть группу
 
-commands_key_sidebar_remove = Удалить или скрыть его
+# draft
+commands_key_sidebar_remove = Убрать или скрыть
 
-commands_key_sidebar_rename = Переименуйте его
+# draft
+commands_key_sidebar_rename = Переименовать
 
-commands_key_sidebar_right = Развернуть группу, или зайти в нее
+# draft
+commands_key_sidebar_right = Развернуть группу или войти в неё
 
+# draft
 commands_key_sidebar_tab = Открыть место в новой вкладке
 
+# draft
 commands_key_sidebar_up = Перейти к месту выше
 
-commands_key_submenu_back = Выход из подменю
+# draft
+commands_key_submenu_back = Вернуться из подменю
 
-commands_key_submenu_change_value = Измените значение в подменю
+# draft
+commands_key_submenu_change_value = Изменить значение в подменю
 
-commands_key_submenu_first = Сначала в подменю
+# draft
+commands_key_submenu_first = Первый пункт подменю
 
-commands_key_submenu_last = Последний в подменю
+# draft
+commands_key_submenu_last = Последний пункт подменю
 
-commands_key_submenu_next = Далее в подменю
+# draft
+commands_key_submenu_next = Следующий пункт подменю
 
+# draft
 commands_key_submenu_next_value = Следующее значение в подменю
 
+# draft
 commands_key_submenu_open = Открыть подменю
 
-commands_key_submenu_previous = Предыдущий в подменю
+# draft
+commands_key_submenu_previous = Предыдущий пункт подменю
 
+# draft
 commands_key_submenu_previous_value = Предыдущее значение в подменю
 
-commands_key_terminal_page_down = Терминал: страница вниз
+# draft
+commands_key_terminal_page_down = Терминал: на страницу вниз
 
-commands_key_terminal_page_up = Терминал: страница вверх
+# draft
+commands_key_terminal_page_up = Терминал: на страницу вверх
 
-commands_key_terminal_paste_primary = Терминал: вставьте текст, выбранный последним
+# draft
+commands_key_terminal_paste_primary = Терминал: вставить текст, выделенный последним
 
-commands_key_view_buttons = Выберите кнопки строки: «Вид», «Вверх»
+# draft
+commands_key_view_buttons = Выбрать кнопки строки: виды, «Вверх»
 
-commands_key_viewer_next = Просмотр: следующий файл
+# draft
+commands_key_viewer_next = Просмотрщик: следующий файл
 
-commands_key_viewer_previous = Просмотр: предыдущий файл
+# draft
+commands_key_viewer_previous = Просмотрщик: предыдущий файл
 
-commands_key_volume_down = Громкость: вниз
+# draft
+commands_key_volume_down = Громкость: тише
 
-commands_key_volume_highest = Громкость: максимальная
+# draft
+commands_key_volume_highest = Громкость: наибольшая
 
-commands_key_volume_lowest = Громкость: самая низкая
+# draft
+commands_key_volume_lowest = Громкость: наименьшая
 
-commands_key_volume_up = Громкость: вверх
+# draft
+commands_key_volume_up = Громкость: громче
 
+# draft
 commands_languages = Языки и их грамматики
 
-commands_languages_description = Языки, для которых была найдена или добавлена ​​грамматика, по состоянию на последний раз: файлы каждого из них и их цвета, автоматические или выбранные, с тем, что можно выбрать; грамматики, объединенные из двух источников, проверяются первыми
+# draft
+commands_languages_description = Языки, для которых грамматика была найдена или добавлена, по данным последнего поиска: файлы каждого и то, чем он раскрашивается, автоматически или по вашему выбору, а также доступные варианты; сначала проверяются грамматики, собранные из двух источников
 
-commands_layout = Расставить окно
+# draft
+commands_layout = Расположить части окна
 
-commands_layout_description = Куда идут разделенные панели, превью и файл архива
+# draft
+commands_layout_description = Где находятся панели разделённого окна, предпросмотр и файл из архива
 
+# draft
 commands_list_move = Следующий в списке
 
-commands_list_move_description = Перемещение по списку, в котором вы вводите текст (палитра, выбор, переход, редактор тегов, предложения адреса) или отвечаете (имена, которые найдена копия): по строкам вокруг его концов, или по странице, или до конца
+# draft
+commands_list_move_description = Перемещаться по списку, в котором вводят текст (палитра, выбор, переход, редактор тегов, подсказки адреса) или дают ответ (имена, которые при копировании оказались заняты): по строкам с переходом через края, на страницу или в начало либо конец
 
-commands_map_open = Карта: открыть в Картах
+# draft
+commands_map_open = Карта: открыть в приложении карт
 
-commands_map_open_description = Откройте место, показанное на картах рабочего стола
+# draft
+commands_map_open_description = Открыть показанное место в приложении карт рабочей среды
 
-commands_map_pan = Карта: панорама
+# draft
+commands_map_pan = Карта: сдвинуть
 
-commands_map_pan_description = Переместить карту
+# draft
+commands_map_pan_description = Сдвинуть карту
 
+# draft
 commands_map_point = Карта: следующее место
 
-commands_map_point_description = Перейти к следующему месту на карте (или предыдущему), карта центрируется по нему
+# draft
+commands_map_point_description = Перейти к следующему (или предыдущему) месту на карте и показать его в центре
 
-commands_map_view_fit = Карта: вписывается в свои файлы
+# draft
+commands_map_view_fit = Карта: показать все файлы
 
-commands_map_view_fit_description = Сопоставьте вид карты с его файлами
+# draft
+commands_map_view_fit_description = Подобрать масштаб вида «Карта» так, чтобы были видны все его файлы
 
-commands_map_view_search_area = Карта: поиск фотографий и видео этого места
+# draft
+commands_map_view_search_area = Карта: искать изображения и видео в этой области
 
-commands_map_view_search_area_description = Найдите фотографии и видео, снятые в указанной области
+# draft
+commands_map_view_search_area_description = Искать изображения и видео, снятые в показанной области
 
-commands_map_view_spread = Карта: распределите файлы в одном месте или сгруппируйте их
+# draft
+commands_map_view_spread = Карта: развести файлы в одном месте или сгруппировать их
 
-commands_map_view_spread_description = Распределите файлы в одном месте или сгруппируйте их
+# draft
+commands_map_view_spread_description = Развести файлы, снятые в одном месте, или сгруппировать их
 
+# draft
 commands_maximize_window = Развернуть окно
 
-commands_maximize_window_description = Разверните это окно до максимума или верните ему размер, который был при максимизации
+# draft
+commands_maximize_window_description = Развернуть это окно на весь экран или, если оно развёрнуто, вернуть ему прежний размер
 
-commands_media_autoplay = Игрок: играть по выбору
+# draft
+commands_media_autoplay = Проигрыватель: воспроизводить при выделении
 
-commands_media_autoplay_description = Воспроизвести то, что выбрано сразу
+# draft
+commands_media_autoplay_description = Сразу воспроизводить то, что выделено
 
-commands_media_continue = Плеер: когда трек заканчивается
+# draft
+commands_media_continue = Проигрыватель: когда дорожка заканчивается
 
-commands_media_continue_description = Что воспроизводится, когда трек заканчивается: ничего, следующий или другой в случайном порядке
+# draft
+commands_media_continue_description = Что воспроизводится, когда дорожка заканчивается: ничего, следующая или случайная
 
-commands_media_control = Игрок: контроль
+# draft
+commands_media_control = Проигрыватель: управление
 
-commands_media_control_description = Воспроизведение, пауза, поиск или установка громкости того, что воспроизводится при предварительном просмотре
+# draft
+commands_media_control_description = Воспроизвести, приостановить, перемотать то, что играет в предпросмотре, или изменить его громкость
 
-commands_media_escape = Игрок: уйти
+# draft
+commands_media_escape = Проигрыватель: выйти
 
-commands_media_escape_files_description = Выйдите из полноэкранного режима, иначе вернитесь к файлам
+# draft
+commands_media_escape_files_description = Выйти из полного экрана, а если он не включён, вернуться к файлам
 
-commands_media_keep_playing = Игрок: продолжайте играть во время просмотра
+# draft
+commands_media_keep_playing = Проигрыватель: продолжать при просмотре других файлов
 
-commands_media_keep_playing_description = Продолжайте играть, когда выделение перемещается
+# draft
+commands_media_keep_playing_description = Продолжать воспроизведение, когда выделение меняется
 
-commands_media_pin = Плеер: закрепить или отпустить этот трек
+# draft
+commands_media_pin = Проигрыватель: закрепить или открепить эту дорожку
 
-commands_media_pin_description = Продолжайте воспроизводить то, что воспроизводится, пока движется выделение, или отпустите его
+# draft
+commands_media_pin_description = Продолжать воспроизводить то, что играет, когда выделение меняется, или открепить его
 
-commands_media_play = Игрок: воспроизвести выбор
+# draft
+commands_media_play = Проигрыватель: воспроизвести выделенное
 
-commands_media_play_description = Воспроизводить выбранное, не открывая предварительный просмотр: музыку в плеере внизу панели, треки, выбранные в своем порядке (треки плейлиста на своем месте, трек отдельно с папкой вокруг него); фильм в быстром просмотре
+# draft
+commands_media_play_description = Воспроизвести выделенное, не открывая предпросмотр: музыку — в проигрывателе внизу области, выделенные дорожки по порядку (вместо плейлиста — его дорожки, одну дорожку — вместе с остальными в её папке); видео — в быстром просмотре
 
-commands_media_scrub = Игрок: скраб
+# draft
+commands_media_scrub = Проигрыватель: перемотать перетаскиванием
 
-commands_media_scrub_description = Перетащите игровую позицию
+# draft
+commands_media_scrub_description = Перетащить позицию воспроизведения
 
-commands_media_step = Плеер: следующий трек
+# draft
+commands_media_step = Проигрыватель: следующая дорожка
 
-commands_media_step_description = Выбор следующего или предыдущего трека
+# draft
+commands_media_step_description = Выделить следующую или предыдущую дорожку
 
-commands_menu_activate = Запустить элемент
+# draft
+commands_menu_activate = Выполнить пункт
 
+# draft
 commands_menu_close = Закрыть меню
 
-commands_menu_collapse = Выход из подменю или предыдущее значение
+# draft
+commands_menu_collapse = Выйти из подменю или предыдущее значение
 
-commands_menu_down = Следующий элемент
+# draft
+commands_menu_down = Следующий пункт
 
+# draft
 commands_menu_expand = Открыть подменю или следующее значение
 
-commands_menu_first = Первый элемент
+# draft
+commands_menu_first = Первый пункт
 
-commands_menu_last = Последний элемент
+# draft
+commands_menu_last = Последний пункт
 
-commands_menu_up = Предыдущий элемент
+# draft
+commands_menu_up = Предыдущий пункт
 
+# draft
 commands_minimize_window = Свернуть окно
 
-commands_minimize_window_description = Скрыть это окно, пока оно не будет выбрано снова
+# draft
+commands_minimize_window_description = Скрыть это окно, пока его не выберут снова
 
-commands_mkdir_prompt = Новая папка…
+# draft
+commands_mkdir_prompt = Создать папку…
 
-commands_mkdir_prompt_description = Запросите имя и создайте папку в показанной папке
+# draft
+commands_mkdir_prompt_description = Запросить имя и создать папку в показанной папке
 
-commands_model_pan = Модель: двигаться
+# draft
+commands_model_pan = Модель: сдвинуть
 
-commands_model_pan_description = Переместите вид показанной 3D-модели шагами вправо (dx) и вниз (dy)
+# draft
+commands_model_pan_description = Сдвинуть вид показанной 3D-модели на заданное число шагов вправо (dx) и вниз (dy)
 
+# draft
 commands_model_perspective = Модель: перспектива
 
-commands_model_perspective_description = Рисуйте 3D-модели в перспективе, ближайшие части крупнее или нет
+# draft
+commands_model_perspective_description = Рисовать 3D-модели в перспективе, где ближние части крупнее, или без неё
 
-commands_model_smooth = Модель: плавная штриховка
+# draft
+commands_model_smooth = Модель: плавное затенение
 
-commands_model_smooth_description = Плавно затеняйте лица 3D-моделей или сделайте каждое лицо плоским
+# draft
+commands_model_smooth_description = Плавно затенять 3D-модели от грани к грани или закрашивать каждую грань одним тоном
 
-commands_model_turn = Модель: поворот
+# draft
+commands_model_turn = Модель: повернуть
 
-commands_model_turn_description = Обойдите показанную 3D-модель шагами вправо (dx) и вниз (dy)
+# draft
+commands_model_turn_description = Повернуть вид вокруг показанной 3D-модели на заданное число шагов вправо (dx) и вниз (dy)
 
-commands_models_list = Модели, не используемые
+# draft
+commands_models_list = Неиспользуемые модели
 
-commands_models_list_description = Модели на этом компьютере, которые не использует ни один плагин, не используют, в разделе «Настройки» > AI перечисляют их: идентификатор каждой, имя, что она делает, ее размер в байтах и ​​в какой папке она находится (`place`: собственная, система или пакет). Модель, которую использует включенный плагин, находится в собственной строке этого плагина
+# draft
+commands_models_list_description = Модели на этом компьютере, которые не использует ни один включённый плагин, как в разделе «Настройки › ИИ»: идентификатор каждой, её название, назначение, размер в байтах и то, в чьей папке она находится (`place`: own, system или package). Модель, которую использует включённый плагин, указана там в строке этого плагина
 
+# draft
 commands_models_remove = Удалить модель
 
-commands_models_remove_description = Удалите модель из папки данных Skwir по ее идентификатору `packs.list` или из собственного списка настроек плагина › AI перечисляет ее; плагин, использующий его, первым отпускает его. Никогда не указывается модель системы или установленного пакета, а также ни один из них не загружается
+# draft
+commands_models_remove_description = Удалить модель из папки данных Skwir по идентификатору, который даёт `packs.list` или собственный список плагина в разделе «Настройки › ИИ»; плагин, который её использует, сначала перестаёт с ней работать. Модели, установленные системой или пакетом, и те, что сейчас скачиваются, не удаляются никогда
 
-commands_move_other = Перейти на другую панель
+# draft
+commands_move_other = Переместить на другую панель
 
-commands_move_other_description = Переместите выделение туда, что отображается на другой панели
+# draft
+commands_move_other_description = Переместить выделенное туда, что показывает другая панель
 
-commands_new_file_prompt = Новый файл…
+# draft
+commands_new_file_prompt = Создать файл…
 
-commands_new_file_prompt_description = Запросите имя и создайте пустой файл (папку для имени, заканчивающегося на /)
+# draft
+commands_new_file_prompt_description = Запросить имя и создать пустой файл (или папку, если имя заканчивается на /)
 
-commands_note = Примечание
+# draft
+commands_note = Сноска
 
-commands_note_description = Закройте затег к книге или перейдите туда, где она находится
+# draft
+commands_note_description = Закрыть сноску книги или перейти к месту, где она находится
 
-commands_omnibox_complete = Полный
+# draft
+commands_omnibox_complete = Дополнить
 
-commands_omnibox_complete_description = Заполните то, что введено в поле адреса: частью, которой являются общие имена, в противном случае — выделенным предложением; завершенная папка затем отображается в списке
+# draft
+commands_omnibox_complete_description = Дополнить введённое в адресной строке: общей частью подходящих имён, а если её нет — подсвеченной подсказкой; затем показывается содержимое дополненной папки
 
-commands_omnibox_forget = Забудьте о предложении
+# draft
+commands_omnibox_forget = Забыть подсказку
 
-commands_omnibox_forget_description = Забудьте о недавнем поиске, выделенном в предложениях поля адреса
+# draft
+commands_omnibox_forget_description = Забыть недавний поиск, подсвеченный в подсказках адресной строки
 
+# draft
 commands_omnibox_scopes = Где искать
 
-commands_omnibox_scopes_description = Перечислите области, в которых слова поля адреса могут выполнять поиск, или закройте список
+# draft
+commands_omnibox_scopes_description = Показать список областей поиска для слов из адресной строки или закрыть его
 
-commands_omnibox_submit = Идти
+# draft
+commands_omnibox_submit = Перейти
 
-commands_omnibox_submit_description = Запустите предложение адреса, выполните поиск в домашней папке или откройте файл, который он называет
+# draft
+commands_omnibox_submit_description = Выполнить подсказку адресной строки, искать в домашней папке или открыть указанный файл
 
+# draft
 commands_open_url = Открыть адрес
 
-commands_open_url_description = Откройте адрес (http, https, mailto) с помощью настольного приложения
+# draft
+commands_open_url_description = Открыть адрес (http, https, mailto) в приложении рабочей среды
 
+# draft
 commands_palette = Палитра команд
 
-commands_palette_description = Найдите команду и запустите ее
+# draft
+commands_palette_description = Найти команду и выполнить её
 
+# draft
 commands_parents_menu = Папки выше…
 
-commands_parents_menu_description = Перечислите папки над первой дорожкой, начиная с корня вниз
+# draft
+commands_parents_menu_description = Показать список папок выше первой в пути, начиная с корневой
 
-commands_peek = Пик
+# draft
+commands_peek = Быстрый просмотр
 
-commands_peek_close = Закрыть обзор
+# draft
+commands_peek_close = Закрыть быстрый просмотр
 
-commands_peek_close_description = Закрыть большой предварительный просмотр
+# draft
+commands_peek_close_description = Закрыть большой предпросмотр
 
-commands_peek_description = Посмотрите на файл под курсором в большом предварительном просмотре, который закроется, когда он запустится снова или когда его удерживаемая клавиша будет отпущена
+# draft
+commands_peek_description = Показать файл под курсором в большом предпросмотре; он закрывается, когда команда выполняется снова или когда отпускают её удерживаемую клавишу
 
-commands_peek_header = Заголовок в Peek и средстве просмотра файлов
+# draft
+commands_peek_header = Заголовок в быстром просмотре и просмотрщике
 
-commands_peek_header_description = Показать или скрыть заголовок просмотра и средства просмотра файлов с кнопками, которые он содержит
+# draft
+commands_peek_header_description = Показать или скрыть заголовок быстрого просмотра и просмотрщика файлов вместе с его кнопками
 
-commands_plan_cancel = Хватит тренироваться
+# draft
+commands_plan_cancel = Прекратить составление плана
 
-commands_plan_cancel_description = Отпустить разрабатываемый план относительно того, что было задано (Побег, пока он есть): его ответ забыт, и то, что ждало, продолжается
+# draft
+commands_plan_cancel_description = Отказаться от плана, который составляется по вашему запросу (Esc, пока он составляется): его результат отбрасывается, а то, что его ждало, продолжается
 
-commands_player = Игрок
+# draft
+commands_player = Проигрыватель
 
-commands_player_description = спросить, что играет, закрепленный плеер или превью, что говорит `request`: `play`, `pause`, `play_pause`, `next`, `previous`, `stop`, `seek_by` несколько секунд…
+# draft
+commands_player_description = Выполнить с тем, что играет (в закреплённом проигрывателе, а если его нет — в предпросмотре), то, что задаёт `request`: `play`, `pause`, `play_pause`, `next`, `previous`, `stop`, `seek_by` на несколько секунд…
 
-commands_player_volume = Плеер: громкость
+# draft
+commands_player_volume = Проигрыватель: громкость
 
-commands_player_volume_description = Изменение громкости закрепленного плеера
+# draft
+commands_player_volume_description = Изменить громкость закреплённого проигрывателя
 
-commands_preview_close = Предварительный просмотр: закрыть
+# draft
+commands_preview_close = Предпросмотр: закрыть
 
-commands_preview_close_description = Закройте просмотр или скройте предварительный просмотр на боковой панели
+# draft
+commands_preview_close_description = Закрыть быстрый просмотр или скрыть предпросмотр в боковой области
 
-commands_preview_contents = Предварительный просмотр: содержание
+# draft
+commands_preview_contents = Предпросмотр: оглавление
 
-commands_preview_contents_description = Показать или скрыть содержимое: заголовки документа, структурированного предварительного просмотра
+# draft
+commands_preview_contents_description = Показать или скрыть оглавление: документа или заголовков структурированного предпросмотра
 
-commands_preview_copy = Предварительный просмотр: копировать
+# draft
+commands_preview_copy = Предпросмотр: копировать
 
-commands_preview_copy_description = Скопируйте выделенный текст, иначе то, что выделено (блок), иначе отображается весь предварительный просмотр
+# draft
+commands_preview_copy_description = Копировать выделенный текст, иначе выделенный объект (блок), иначе всё, что показывает предпросмотр
 
-commands_preview_copy_path = Предварительный просмотр: копировать путь
+# draft
+commands_preview_copy_path = Предпросмотр: копировать путь
 
-commands_preview_copy_path_description = Скопируйте путь к показанному файлу
+# draft
+commands_preview_copy_path_description = Копировать путь показанного файла
 
-commands_preview_find = Предварительный просмотр: найти текст
+# draft
+commands_preview_find = Предпросмотр: найти текст
 
-commands_preview_find_close = Предварительный просмотр: закрыть поиск
+# draft
+commands_preview_find_close = Предпросмотр: закрыть поиск
 
-commands_preview_find_close_description = Закрыть поле поиска предварительного просмотра
+# draft
+commands_preview_find_close_description = Закрыть поле поиска в предпросмотре
 
-commands_preview_find_description = Найдите текст в том, что показывает предварительный просмотр
+# draft
+commands_preview_find_description = Найти текст в том, что показывает предпросмотр
 
-commands_preview_fullscreen = Предварительный просмотр: полноэкранный
+# draft
+commands_preview_fullscreen = Предпросмотр: полный экран
 
-commands_preview_fullscreen_description = Показать превью на весь экран (картинку, страницы, текст, фильм) или оставить его
+# draft
+commands_preview_fullscreen_description = Показать предпросмотр на полном экране (изображение, страницы, текст, видео) или выйти из него
 
-commands_preview_goto = Предварительный просмотр: перейти на страницу или главу…
+# draft
+commands_preview_goto = Предпросмотр: перейти к странице или главе…
 
-commands_preview_goto_description = Введите страницу для отображения или главу книги
+# draft
+commands_preview_goto_description = Ввести страницу, которую нужно показать, или главу книги
 
-commands_preview_header = Заголовок над предварительным просмотром
+# draft
+commands_preview_header = Заголовок над предпросмотром
 
-commands_preview_header_description = Показать или скрыть значок, имя, тип, размер, дату, рейтинг и теги файла над панелью предварительного просмотра
+# draft
+commands_preview_header_description = Показать или скрыть над областью предпросмотра значок файла, его имя, тип, размер, дату, оценку и теги
 
-commands_preview_invoke = Предварительный просмотр: запускайте то, что показано
+# draft
+commands_preview_invoke = Предпросмотр: выполнить с тем, что показано
 
-commands_preview_invoke_description = Запускаем `command` с файлом, который показывает превью, страницей, на которой он находится (`page`) и тем, что в ней выделено (`selection`), добавленным в его `args`: что там запускает пункты плагина меню превью и его клавиши
+# draft
+commands_preview_invoke_description = Выполнить `command`, добавив к её `args` файл, который показывает предпросмотр, открытую страницу (`page`) и выделенное в нём (`selection`): так выполняются пункты плагина в меню предпросмотра и его клавиши там
 
-commands_preview_match = Предварительный просмотр: следующее совпадение поиска
+# draft
+commands_preview_match = Предпросмотр: следующее совпадение
 
-commands_preview_match_description = Перейти к следующему или предыдущему совпадению того, что ищет находка
+# draft
+commands_preview_match_description = Перейти к следующему или предыдущему совпадению поиска
 
-commands_preview_menu = Меню предварительного просмотра
+# draft
+commands_preview_menu = Меню предпросмотра
 
-commands_preview_menu_description = Открыть или закрыть одно из меню предварительного просмотра
+# draft
+commands_preview_menu_description = Открыть или закрыть одно из меню предпросмотра
 
-commands_preview_open_external = Предварительный просмотр: открыть снаружи
+# draft
+commands_preview_open_external = Предпросмотр: открыть в другом приложении
 
-commands_preview_open_external_description = Откройте файл, показанный в настольном приложении
+# draft
+commands_preview_open_external_description = Открыть показанный файл в приложении рабочей среды
 
-commands_preview_page = Предварительный просмотр: следующая страница
+# draft
+commands_preview_page = Предпросмотр: следующая страница
 
-commands_preview_page_description = Перейти на страницу, раздел или главу вперед или назад
+# draft
+commands_preview_page_description = Перейти на страницу, раздел или главу вперёд или назад
 
-commands_preview_scroll = Предварительный просмотр: прокрутите
+# draft
+commands_preview_scroll = Предпросмотр: прокрутить
 
-commands_preview_scroll_description = Переместите то, что показано на предварительном просмотре, на шаг вверх, вниз или в сторону; где поместится, Влево и Вправо переход на страницу или раздел до или после, а на весь экран к картинке
+# draft
+commands_preview_scroll_description = Сдвинуть показанное в предпросмотре на шаг вверх, вниз или вбок; если оно помещается целиком, стрелки влево и вправо переходят к предыдущей или следующей странице или разделу, а на полном экране — к предыдущему или следующему изображению
 
-commands_preview_seek = Предварительный просмотр: искать
+# draft
+commands_preview_seek = Предпросмотр: перемотать
 
-commands_preview_seek_description = Перейти на несколько секунд вперед или назад к тому, что воспроизводится
+# draft
+commands_preview_seek_description = Перемотать воспроизведение на заданное число секунд вперёд или назад
 
-commands_preview_select_all = Предварительный просмотр: выбрать все
+# draft
+commands_preview_select_all = Предпросмотр: выделить всё
 
-commands_preview_select_all_description = Выделите весь текст, который показывает предварительный просмотр
+# draft
+commands_preview_select_all_description = Выделить весь текст, который показывает предпросмотр
 
-commands_preview_zoom = Предварительный просмотр: увеличить
+# draft
+commands_preview_zoom = Предпросмотр: масштаб
 
-commands_preview_zoom_description = Увеличьте или уменьшите масштаб того, что отображается в предварительном просмотре (изображение, страница, карта, модель), или увеличьте или уменьшите текст того, что он читает (книга, документ)
+# draft
+commands_preview_zoom_description = Увеличить или уменьшить то, что показывает предпросмотр (изображение, страницу, карту, модель), или текст того, что в нём читают (книги, документа)
 
-commands_printed_pages = Напечатанные номера страниц
+# draft
+commands_printed_pages = Номера страниц печатного издания
 
-commands_printed_pages_description = Подсчитайте страницы книги как напечатанные, там, где они указаны
+# draft
+commands_printed_pages_description = Считать страницы книги как в печатном издании, если они в ней указаны
 
-commands_properties = Характеристики
+# draft
+commands_properties = Свойства
 
-commands_properties_count = Свойства: подсчитать, какие папки содержат
+# draft
+commands_properties_count = Свойства: подсчитать содержимое папок
 
-commands_properties_count_description = Подсчитайте размер, занимаемое пространство, файлы и папки того, что показывает Свойства (выбор с несколькими выбранными), или прекратите подсчет с помощью `stop`
+# draft
+commands_properties_count_description = Подсчитать размер, занимаемое место, файлы и папки того, что показывают «Свойства» (если выделено несколько элементов — всего выделенного), или прекратить подсчёт с помощью `stop`
 
-commands_properties_description = Показать или скрыть свойства выделенного фрагмента (или отображаемой папки) на боковой панели, поверх предварительного просмотра или отдельно; панель остается, пока отображается предварительный просмотр
+# draft
+commands_properties_description = Показать или скрыть свойства выделенного (или показанной папки) в боковой области, над предпросмотром или отдельно; область остаётся, пока показан предпросмотр
 
+# draft
 commands_properties_fold = Свойства: свернуть группу
 
-commands_properties_fold_description = С этого момента сверните одну из групп свойств по ее ключу (`Checksums`, `Volume`…) или разверните ее для каждого элемента
+# draft
+commands_properties_fold_description = Свернуть одну из групп «Свойств» по её ключу (`Checksums`, `Volume`…) или развернуть её, отныне для всех элементов
 
-commands_quick_filters = Переключить быстрые фильтры
+# draft
+commands_quick_filters = Показать или скрыть быстрые фильтры
 
-commands_quick_filters_description = Показывать быстрые фильтры над файлами активной панели, где бы они ни находились: их виды, годы и теги, количество файлов в каждом, возможность фильтровать панель до тех пор, пока она не будет снята
+# draft
+commands_quick_filters_description = Показывать быстрые фильтры над файлами активной панели, куда бы она ни перешла: виды, годы и теги файлов, каждый с числом файлов; выбранный фильтрует панель, пока его не снимут
 
-commands_quit = Покидать
+# draft
+commands_quit = Выйти
 
-commands_quit_description = Выйти, завершить работу, выполняемую без окна, или остановить ее
+# draft
+commands_quit_description = Выйти, завершив выполняемые операции без окна или остановив их
 
-commands_reader_continuous = Документ: переключить непрерывную прокрутку
+# draft
+commands_reader_continuous = Документ: включить или выключить непрерывную прокрутку
 
-commands_reader_continuous_description = Прокручивать страницы документа по одной или по одной
+# draft
+commands_reader_continuous_description = Прокручивать страницы документа одной лентой или показывать их по одной
 
-commands_reader_drag = Документ: перетащите переключатель для перемещения страницы
+# draft
+commands_reader_drag = Документ: включить или выключить перетаскивание страницы
 
-commands_reader_drag_description = Перетащите текст страницы, чтобы переместить страницу или выделить текст
+# draft
+commands_reader_drag_description = Перетаскиванием по тексту страницы сдвигать её или выделять текст
 
-commands_reader_link = Документ: перейдите по ссылке
+# draft
+commands_reader_link = Документ: перейти по ссылке
 
-commands_reader_link_description = Перейдите по одной из ссылок на странице
+# draft
+commands_reader_link_description = Перейти по одной из ссылок страницы
 
-commands_reader_page = Документ: перейти на страницу
+# draft
+commands_reader_page = Документ: перейти к странице
 
-commands_reader_page_cancel = Документ: оставьте поле страницы
+# draft
+commands_reader_page_cancel = Документ: выйти из поля страницы
 
-commands_reader_page_cancel_description = Оставьте поле страницы как было
+# draft
+commands_reader_page_cancel_description = Выйти из поля страницы, ничего не меняя
 
+# draft
 commands_reader_page_description = Показать страницу документа
 
-commands_reader_page_submit = Документ: показать напечатанную страницу
+# draft
+commands_reader_page_submit = Документ: показать введённую страницу
 
-commands_reader_page_submit_description = Показать набранную страницу
+# draft
+commands_reader_page_submit_description = Показать введённую страницу
 
+# draft
 commands_reader_pointer = Документ: указатель
 
-commands_reader_pointer_description = Нажмите, перетащите или отпустите на странице документа
+# draft
+commands_reader_pointer_description = Нажатие, перетаскивание или отпускание кнопки на странице документа
 
-commands_reader_search = Документ: поиск
+# draft
+commands_reader_search = Документ: искать
 
-commands_reader_search_description = Найдите в документе содержимое поля поиска
+# draft
+commands_reader_search_description = Искать в документе то, что введено в поле поиска
 
+# draft
 commands_rename_bulk_case = Изменить регистр
 
-commands_rename_bulk_case_description = выбрать следующий случай. Переименование нескольких дает имена, возвращаясь к первому после последнего; с помощью `delta` переместите указанное количество случаев вперед, остановившись на первом или последнем
+# draft
+commands_rename_bulk_case_description = Выбрать следующий регистр, который «Переименовать несколько» придаёт именам; после последнего снова идёт первый; с `delta` — сдвинуться на столько вариантов, останавливаясь на первом или последнем
 
+# draft
 commands_rename_bulk_next = Следующее поле
 
-commands_rename_bulk_next_description = Перейти к следующему полю Переименовать несколько
+# draft
+commands_rename_bulk_next_description = Перейти к следующему полю окна «Переименовать несколько»
 
+# draft
 commands_rename_bulk_prev = Предыдущее поле
 
-commands_rename_bulk_prev_description = Перейти к предыдущему полю Переименовать несколько
+# draft
+commands_rename_bulk_prev_description = Перейти к предыдущему полю окна «Переименовать несколько»
 
-commands_rename_bulk_prompt = Переименуйте несколько…
+# draft
+commands_rename_bulk_prompt = Переименовать несколько…
 
-commands_rename_bulk_prompt_description = Переименуйте выбранные элементы вместе
+# draft
+commands_rename_bulk_prompt_description = Переименовать выделенные элементы вместе
 
+# draft
 commands_rename_prompt = Переименовать…
 
-commands_rename_prompt_description = Переименуйте выбранный элемент или место боковой панели так, как его переименовывает его местоположение
+# draft
+commands_rename_prompt_description = Переименовать выделенный элемент или место боковой панели — так, как это делает его расположение
 
-commands_restart = Перезапуск
+# draft
+commands_restart = Перезапустить
 
-commands_restart_description = Выйдите и запустите Skwir снова, его окна и вкладки как есть: после обновления, что его завершает. Не во время выполнения операций
+# draft
+commands_restart_description = Выйти из Skwir и запустить его снова с теми же окнами и вкладками: так завершается обновление. Недоступно, пока выполняются операции
 
+# draft
 commands_reveal = Показать в папке
 
-commands_reveal_description = Показать файл в его папке, в строке его предварительного просмотра
+# draft
+commands_reveal_description = Показать файл в его папке, на нужной строке его предпросмотра
 
+# draft
 commands_review_apply = Применить план
 
-commands_review_apply_description = Применить рассматриваемый план
+# draft
+commands_review_apply_description = Применить просматриваемый план
 
-commands_review_cancel = Отменить план
+# draft
+commands_review_cancel = Отклонить план
 
-commands_review_cancel_description = Отменить план, который находится на рассмотрении
+# draft
+commands_review_cancel_description = Отклонить просматриваемый план
 
-commands_review_choose = Следующий выбор
+# draft
+commands_review_choose = Следующий вариант
 
-commands_review_choose_description = В именах найдена копия, ход или ссылка: следующий выбор строки, на которой находится клавиатура, или предыдущий с отрицательной дельтой
+# draft
+commands_review_choose_description = Среди имён, которые при копировании, перемещении или создании ссылок оказались заняты: следующий вариант для строки с фокусом или предыдущий при отрицательном значении delta
 
-commands_review_name = Назовите то, что хранится
+# draft
+commands_review_name = Назвать то, что сохраняется
 
-commands_review_name_description = В именах найдена копия, перемещение или ссылка: введите имя, строка, в которой находится клавиатура, сохраняет то, что находится под ним, рядом с тем, что там есть
+# draft
+commands_review_name_description = Среди имён, которые при копировании, перемещении или создании ссылок оказались заняты: ввести имя, под которым новый элемент из строки с фокусом сохраняется рядом с имеющимся
 
-commands_review_toggle = Оставьте или пропустите этот шаг
+# draft
+commands_review_toggle = Оставить или исключить шаг
 
-commands_review_toggle_description = При просмотре плана, шаги которого отмечены пометками: сохранить или исключить шаг, на котором находится клавиатура; Применить применяет сохраненные шаги
+# draft
+commands_review_toggle_description = При просмотре плана, в котором у шагов отмечена уверенность: оставить или исключить шаг, на котором фокус; «Применить» выполняет оставленные шаги
 
-commands_review_unsure_toggle = Оставьте или исключите неуверенное
+# draft
+commands_review_unsure_toggle = Оставить или исключить сомнительные
 
-commands_review_unsure_toggle_description = При проверке плана, шаги которого имеют отметки: исключите каждый шаг, в котором его создатель менее уверен, чем порог плана, или сохраните их все, если ни один из них не будет сохранен; на кнопке обзора написано, что она делает
+# draft
+commands_review_unsure_toggle_description = При просмотре плана, в котором у шагов отмечена уверенность: исключить все шаги, в которых составитель плана уверен меньше порога, заданного планом, или оставить их все, если ни один из них не оставлен; что именно произойдёт, написано на кнопке
 
-commands_search = Поиск…
+# draft
+commands_search = Искать…
 
-commands_search_chip = Поиск в меню таблетки
+# draft
+commands_search_chip = Меню метки поиска
 
-commands_search_chip_description = Открыть или закрыть меню поисковой таблетки
+# draft
+commands_search_chip_description = Открыть или закрыть меню метки поиска
 
-commands_search_description = найти указанную папку и ее подпапки из поля адреса, начиная с `text`, где он указан; что там набрано ищется под папкой
+# draft
+commands_search_description = Искать в показанной папке и её подпапках из адресной строки, начиная с `text`, если он задан; введённое там ищется внутри этой папки
 
-commands_select_group = Выберите группу
+# draft
+commands_select_group = Выделить группу
 
-commands_select_group_description = выбрать записи группы, которую панель отображает под своим заголовком (ADR-130): группа `group`, отсчитывается от первого заголовка от 0, иначе курсора; с `add`, рядом с выбранным. Щелчок по заголовку и его меню. Выберите эти, запустите его
+# draft
+commands_select_group_description = Выделить элементы группы, которую панель показывает под заголовком (ADR-130): группы `group`, считая заголовки с 0, иначе той, в которой курсор; с `add` — в дополнение к уже выделенному. Эту команду выполняют щелчок по заголовку и пункт «Выделить эти» в его меню
 
+# draft
 commands_settings = Настройки…
 
+# draft
 commands_settings_adjust = Изменить значение
 
+# draft
 commands_settings_close = Закрыть настройки
 
-commands_settings_description = Откройте настройки, настройку или страницу
+# draft
+commands_settings_description = Открыть настройки на нужном параметре или странице
 
-commands_settings_enter = На страницу
+# draft
+commands_settings_enter = Перейти на страницу
 
-commands_settings_exclusion = Ключ страницы исключений
+# draft
+commands_settings_exclusion = Клавиша страницы «Исключения»
 
-commands_settings_exclusion_description = Ключ в списке на странице «Исключения»: просмотрите категории и их папки, сверните одну из них, поверните переключатель или установите флажок, удалите добавленную папку, откройте меню папки
+# draft
+commands_settings_exclusion_description = Клавиша в списке страницы «Исключения»: перемещаться по категориям и их папкам, свернуть категорию, изменить переключатель или отметку, убрать добавленную вами папку, открыть меню папки
 
-commands_settings_exclusion_item = Пункт меню страницы исключений
+# draft
+commands_settings_exclusion_item = Пункт меню страницы «Исключения»
 
-commands_settings_exclusion_item_description = Что делает меню строки страницы «Исключения»: дублировать, редактировать, перемещать, сбрасывать или удалять папку; переименуйте или удалите одну из ваших категорий или добавьте в нее папку
+# draft
+commands_settings_exclusion_item_description = Что делает меню строки на странице «Исключения»: дублировать, изменить, переместить, сбросить или убрать папку; переименовать или удалить одну из ваших категорий либо добавить в неё папку
 
-commands_settings_key = Клавиша страницы клавиатуры
+# draft
+commands_settings_key = Клавиша страницы «Клавиатура»
 
-commands_settings_key_description = Клавиша в списке действий на странице «Клавиатура»: просмотр действий и их клавиш, изменение, добавление или удаление одного из них
+# draft
+commands_settings_key_description = Клавиша в списке действий страницы «Клавиатура»: перемещаться по действиям и их клавишам, изменить, добавить или удалить клавишу
 
+# draft
 commands_settings_move = Переместить запись
 
-commands_settings_next = Следующий контроль
+# draft
+commands_settings_next = Следующий элемент управления
 
+# draft
 commands_settings_page = Следующая страница
 
-commands_settings_prev = Предыдущий контроль
+# draft
+commands_settings_prev = Предыдущий элемент управления
 
-commands_settings_search = Настройки поиска
+# draft
+commands_settings_search = Искать в настройках
 
-commands_shortcuts = Ярлыки
+# draft
+commands_shortcuts = Сочетания клавиш
 
-commands_shortcuts_description = Перечислите клавиши того места, где находится клавиатура
+# draft
+commands_shortcuts_description = Показать список клавиш, которые действуют там, где сейчас фокус
 
+# draft
 commands_sidebar_key = Клавиша боковой панели
 
-commands_sidebar_key_description = Клавиша на боковой панели: ходить, открывать, перемещать, переименовывать или удалять ее места
+# draft
+commands_sidebar_key_description = Клавиша в боковой панели: перемещаться по её местам, открыть, переместить, переименовать или убрать место
 
-commands_sidebar_place = Организовать место на боковой панели
+# draft
+commands_sidebar_place = Настроить место боковой панели
 
-commands_sidebar_place_description = Переместить, переименовать, показать или скрыть место, предлагаемое на боковой панели
+# draft
+commands_sidebar_place_description = Переместить, переименовать, показать или скрыть место, которое предлагает боковая панель
 
-commands_sidebar_section = Организовать группу боковой панели
+# draft
+commands_sidebar_section = Настроить группу боковой панели
 
+# draft
 commands_sidebar_section_description = Переместить, показать, скрыть или сбросить группы боковой панели
 
-commands_slideshow = Предварительный просмотр: слайд-шоу
+# draft
+commands_slideshow = Предпросмотр: слайд-шоу
 
-commands_slideshow_description = Воспроизведение изображений панели одно за другим на весь экран, начиная с показанного, или приостановите воспроизведение
+# draft
+commands_slideshow_description = Показывать изображения панели одно за другим на полном экране, начиная с показанного, или приостановить показ
 
+# draft
 commands_slideshow_pace = Слайд-шоу: темп
 
-commands_slideshow_pace_description = Как долго в слайд-шоу показывается каждое изображение, в секундах
+# draft
+commands_slideshow_pace_description = Сколько секунд слайд-шоу показывает каждое изображение
 
+# draft
 commands_split = Разделить панель
 
-commands_split_description = Разделите окно на две панели или объедините их
+# draft
+commands_split_description = Разделить окно на две панели или снова объединить их
 
+# draft
 commands_subfolder_menu = Папки внутри…
 
-commands_subfolder_menu_description = Перечислите папки или места внутри одного из маршрутов
+# draft
+commands_subfolder_menu_description = Показать список папок или мест внутри одной из папок пути
 
-commands_suggest = Адресные предложения
+# draft
+commands_suggest = Подсказки адресной строки
 
-commands_suggest_description = Что предлагает поле адреса для `text`: его строки, каждая со своим разделом, заголовком, подробностями и вызовом Enter, а также интервалы, с помощью которых рисуется текст
+# draft
+commands_suggest_description = Что адресная строка предлагает для `text`: её строки, у каждой раздел, заголовок, пояснение и вызов, который выполняет Enter, а также фрагменты, которыми нарисован текст
 
+# draft
 commands_tag_editor_apply = Применить теги
 
-commands_tag_editor_apply_description = Применить то, что изменил редактор тегов
+# draft
+commands_tag_editor_apply_description = Применить изменения, сделанные в редакторе тегов
 
+# draft
 commands_tags_prompt = Теги…
 
-commands_tags_prompt_description = Отредактируйте теги выделенного фрагмента или файлов с именем
+# draft
+commands_tags_prompt_description = Изменить теги выделенных или указанных файлов
 
-commands_terminal = Переключить терминал
+# draft
+commands_terminal = Показать или скрыть терминал
 
+# draft
 commands_terminal_clear = Терминал: очистить историю
 
-commands_terminal_clear_description = Забудьте о строках, прокручивающихся над экраном терминала
+# draft
+commands_terminal_clear_description = Забыть строки, ушедшие за верхний край экрана терминала
 
+# draft
 commands_terminal_copy = Терминал: копировать
 
-commands_terminal_copy_description = Скопируйте выбор терминала
+# draft
+commands_terminal_copy_description = Копировать выделенное в терминале
 
+# draft
 commands_terminal_description = Показать или скрыть терминал
 
-commands_terminal_escape = Терминал: Побег
+# draft
+commands_terminal_escape = Терминал: Esc
 
-commands_terminal_escape_description = Прекратите маркировать ссылки терминала или отправьте Escape запущенной там программе
+# draft
+commands_terminal_escape_description = Убрать метки ссылок терминала или передать Esc выполняемой в нём программе
 
-commands_terminal_links = Терминал: перейдите по ссылке…
+# draft
+commands_terminal_links = Терминал: перейти по ссылке…
 
-commands_terminal_links_description = Пометьте ссылки терминала для клавиатуры
+# draft
+commands_terminal_links_description = Показать на ссылках терминала метки для выбора с клавиатуры
 
+# draft
 commands_terminal_menu = Терминал: меню
 
-commands_terminal_menu_description = Откройте меню терминала: скопируйте, вставьте его ссылки
+# draft
+commands_terminal_menu_description = Открыть меню терминала: копировать, вставить, ссылки
 
-commands_terminal_page = Терминал: прокрутите
+# draft
+commands_terminal_page = Терминал: прокрутить
 
-commands_terminal_page_description = Прокручивать терминал по страницам
+# draft
+commands_terminal_page_description = Прокрутить терминал постранично
 
+# draft
 commands_terminal_paste = Терминал: вставить
 
-commands_terminal_paste_description = Вставляем в терминал
+# draft
+commands_terminal_paste_description = Вставить в терминал
 
-commands_terminal_paths = Терминал: введите пути выделения
+# draft
+commands_terminal_paths = Терминал: вписать пути выделенного
 
-commands_terminal_paths_description = Введите пути к выбранным файлам в командной строке терминала, указанные для его оболочки
+# draft
+commands_terminal_paths_description = Вписать пути выделенных файлов в командную строку терминала, с кавычками по правилам его оболочки
 
-commands_terminal_select_all = Терминал: выбрать все
+# draft
+commands_terminal_select_all = Терминал: выделить всё
 
-commands_terminal_select_all_description = Выберите все, что терминал показывает и сохраняет
+# draft
+commands_terminal_select_all_description = Выделить всё, что терминал показывает и хранит
 
+# draft
 commands_text_continuous = Непрерывная прокрутка текста
 
-commands_text_continuous_description = Читайте книгу, документ или сообщение как один прокручиваемый столбец или по экрану за раз
+# draft
+commands_text_continuous_description = Читать книгу, документ или письмо одной прокручиваемой колонкой или по экрану за раз
 
+# draft
 commands_text_size = Размер текста
 
-commands_text_size_description = Напишите часть окна больше или меньше, шаг за шагом или обратно на 100%: вид файла по умолчанию, в противном случае интерфейс, чтение или код, как это делают его настройки
+# draft
+commands_text_size_description = Увеличить или уменьшить текст в части окна на один шаг или вернуть 100%: по умолчанию в видах файлов, иначе в интерфейсе, при чтении или в коде, как это делает соответствующая настройка
 
-commands_timeline = Хронология
+# draft
+commands_timeline = Шкала времени
 
-commands_timeline_bucket = Полосы временной шкалы
+# draft
+commands_timeline_bucket = Столбики шкалы времени
 
-commands_timeline_bucket_description = Что считает каждая полоса временной шкалы: день, неделя, месяц или год, а на панели отображается то, что она показывает: по умолчанию лучшее, что показывает каждую дату
+# draft
+commands_timeline_bucket_description = Что считает каждый столбик шкалы времени — день, неделю, месяц или год, — пока панель показывает то же самое: по умолчанию самый мелкий промежуток, при котором видны все даты
 
-commands_timeline_cursor = Таймлайн: пойти в бар
+# draft
+commands_timeline_cursor = Шкала времени: перейти к столбику
 
-commands_timeline_cursor_description = Переместите панель клавиатуры временной шкалы или расширьте выбранные панели
+# draft
+commands_timeline_cursor_description = Переместить фокус по столбикам шкалы времени или расширить выбор столбиков
 
-commands_timeline_date = Таймлайн: в какое время
+# draft
+commands_timeline_date = Шкала времени: какая дата
 
-commands_timeline_date_description = Подсчитайте файлы на временной шкале по времени их изменения, создания, последнего открытия или съемки (часы для изображения или видео)
+# draft
+commands_timeline_date_description = Считать файлы на шкале времени по дате изменения, создания, последнего открытия или съёмки (по часам изображения или видео)
 
-commands_timeline_description = Показать или скрыть временную шкалу под файлами активной панели, где бы она ни находилась: при их изменении полоса для каждого периода, нажатая полоса показывает только свои файлы
+# draft
+commands_timeline_description = Показать или скрыть шкалу времени под файлами активной панели, куда бы она ни перешла: когда файлы менялись, по столбику на каждый промежуток; нажатый столбик оставляет только свои файлы
 
-commands_timeline_list = Временная шкала: список выбранных баров
+# draft
+commands_timeline_list = Шкала времени: показать выбранные столбики
 
-commands_timeline_list_description = Показать файлы выбранных полос временной шкалы
+# draft
+commands_timeline_list_description = Показать файлы выбранных столбиков шкалы времени
 
-commands_timeline_measure = Временная шкала: файлы или размер
+# draft
+commands_timeline_measure = Шкала времени: число файлов или размер
 
-commands_timeline_measure_description = Сделайте полосы временной шкалы такими же высокими, как количество файлов или их размер
+# draft
+commands_timeline_measure_description = Рисовать высоту столбиков шкалы времени по числу файлов или по их размеру
 
-commands_timeline_pan = Временная шкала: двигайтесь дальше
+# draft
+commands_timeline_pan = Шкала времени: сдвинуть
 
-commands_timeline_pan_description = Показывать более ранние или поздние полосы временной шкалы, если их слишком много для отображения одновременно
+# draft
+commands_timeline_pan_description = Показать более ранние или более поздние столбики шкалы времени, если все сразу не помещаются
 
-commands_timeline_subtree = Хронология: папки внутри
+# draft
+commands_timeline_subtree = Шкала времени: вложенные папки
 
-commands_timeline_subtree_description = Посчитайте файлы папок внутри тоже
+# draft
+commands_timeline_subtree_description = Учитывать и файлы вложенных папок
 
-commands_toggle_folders = Переключить дерево папок
+# draft
+commands_toggle_folders = Показать или скрыть дерево папок
 
-commands_toggle_folders_description = Показать или скрыть дерево папок на боковой панели или выбрать, где оно будет разворачиваться: под каждым местом или в отдельном разделе
+# draft
+commands_toggle_folders_description = Показать или скрыть дерево папок в боковой панели или выбрать, где оно разворачивается: под каждым местом или в отдельном разделе
 
-commands_toggle_preview = Переключить предварительный просмотр
+# draft
+commands_toggle_preview = Показать или скрыть предпросмотр
 
-commands_toggle_preview_description = Показать или скрыть предварительный просмотр на боковой панели; панель остается, пока отображаются свойства
+# draft
+commands_toggle_preview_description = Показать или скрыть предпросмотр в боковой области; область остаётся, пока показаны «Свойства»
 
-commands_toggle_sidebar = Переключить боковую панель
+# draft
+commands_toggle_sidebar = Показать или скрыть боковую панель
 
+# draft
 commands_toggle_sidebar_description = Показать или скрыть боковую панель
 
-commands_toolbar_activate = Нажмите кнопку
+# draft
+commands_toolbar_activate = Нажать кнопку
 
-commands_toolbar_activate_description = Нажмите кнопку с клавиатурой
+# draft
+commands_toolbar_activate_description = Нажать кнопку, на которой фокус
 
+# draft
 commands_toolbar_close = Закрыть меню
 
+# draft
 commands_toolbar_close_description = Закрыть открытое меню панели инструментов
 
-commands_toolbar_first = Первый ряд
+# draft
+commands_toolbar_first = Первая строка
 
-commands_toolbar_first_description = Отведите клавиатуру в первый ряд открытого меню
+# draft
+commands_toolbar_first_description = Перевести фокус на первую строку открытого меню
 
+# draft
 commands_toolbar_last = Последняя строка
 
-commands_toolbar_last_description = Подведите клавиатуру к последней строке открытого меню
+# draft
+commands_toolbar_last_description = Перевести фокус на последнюю строку открытого меню
 
+# draft
 commands_toolbar_menu = Меню панели инструментов
 
-commands_toolbar_menu_description = Открытие или закрытие «Дополнительно», меню «Вид», кнопок выбора вида, фона представления «Карта» или «Еще» закрепленного игрока (вид: more, view_options, view_buttons, map_backgrounds, player)
+# draft
+commands_toolbar_menu_description = Открыть или закрыть меню «Ещё», меню «Вид», выбор кнопок видов, фоны вида «Карта» или меню «Ещё» закреплённого проигрывателя (kind: more, view_options, view_buttons, map_backgrounds, player)
 
+# draft
 commands_toolbar_next = Следующая кнопка
 
-commands_toolbar_next_description = Отдать клавиатуру следующей кнопке
+# draft
+commands_toolbar_next_description = Перевести фокус на следующую кнопку
 
+# draft
 commands_toolbar_prev = Предыдущая кнопка
 
-commands_toolbar_prev_description = Отдать клавиатуру предыдущей кнопке
+# draft
+commands_toolbar_prev_description = Перевести фокус на предыдущую кнопку
 
-commands_toolbar_submenu = Меню предварительного просмотра: подменю
+# draft
+commands_toolbar_submenu = Меню предпросмотра: подменю
 
-commands_toolbar_submenu_description = открыть подменю «Дополнительно» предварительного просмотра или меню «Вид» рядом с его строкой (`open` или `here`: то, в строке которого есть клавиатура), вернитесь к его строке (`back`), переместите клавиатуру по ее строкам (`step`, `end`) или выберите значение до (`value` -1), после (1) или следующего раунда (0) строка настройки
+# draft
+commands_toolbar_submenu_description = Открыть подменю меню «Ещё» предпросмотра или меню «Вид» рядом с его строкой (`open` или `here`: то, на строке которого фокус), вернуться к его строке (`back`), перемещать фокус по его строкам (`step`, `end`) или выбрать на строке настройки предыдущее значение (`value` -1), следующее (1) или следующее по кругу (0)
 
-commands_type_end = Перестаньте печатать, чтобы найти
+# draft
+commands_type_end = Закончить поиск по набору
 
-commands_type_end_description = Отпустите то, что было введено в списке файлов, чтобы найти файл по его имени: его метка уходит, а следующий символ начинает новое имя
+# draft
+commands_type_end_description = Сбросить то, что набрано в списке файлов, чтобы перейти к файлу по имени: надпись исчезает, а следующий символ начинает новое имя
 
-commands_undo_history = Отменить историю
+# draft
+commands_undo_history = История действий
 
-commands_undo_history_description = Откройте или закройте историю того, что можно вернуть при отмене, над надписью «Отменить» в нижнем колонтитуле. Каждое действие там имеет свою собственную Отмену, а отмененное - свое Повторное действие, которое возвращает его назад только тогда, когда ничего не было сделано после того, как оно коснулось того, что оно сделало; иначе история называет совершившееся действие и предлагает отменить его с последующими (ADR-079, 13)
+# draft
+commands_undo_history_description = Открыть или закрыть историю того, что можно отменить, над кнопкой «Отменить» в строке состояния. У каждого действия там своя кнопка «Отменить», а у отменённого — «Повторить»; действие отменяется отдельно от других, если ничто сделанное после него не затронуло то, что сделало оно; иначе история называет действие, которое это затронуло, и предлагает отменить его вместе со всеми последующими (ADR-079, 13)
 
-commands_up_button = Показать кнопку «Вверх»
+# draft
+commands_up_button = Показывать кнопку «Вверх»
 
-commands_up_button_description = Показывать «Вверх» после «Назад» и «Вперед» в каждой строке панели или оставьте его в виде следа и нажмите Alt+Вверх
+# draft
+commands_up_button_description = Показывать «Вверх» после «Назад» и «Вперёд» в строке каждой панели или оставить это пути и Alt+Вверх
 
-commands_usage_mode = Карта использования показывает
+# draft
+commands_usage_mode = Что показывает карта использования диска
 
-commands_usage_mode_description = Размер блоков карты использования зависит от комнаты или файлов, которые они содержат, или раскрашивается в зависимости от времени их изменения или типа их файлов
+# draft
+commands_usage_mode_description = Задавать размер блоков карты использования диска по занимаемому месту или числу файлов либо раскрашивать их по времени изменения или по видам их файлов
 
-commands_usage_refresh = Измерьте еще раз
+# draft
+commands_usage_refresh = Измерить заново
 
-commands_usage_refresh_description = Еще раз измерьте то, что показывает представление «Использование»
+# draft
+commands_usage_refresh_description = Заново измерить то, что показывает вид «Использование диска»
 
+# draft
 commands_view = Показать вид
 
-commands_view_button = Показать или скрыть кнопку представления
+# draft
+commands_view_button = Показать или скрыть кнопку вида
 
-commands_view_button_description = Добавьте для просмотра кнопку рядом с адресом или уберите ее; показанный вид сохраняет свою кнопку, пока отображается
+# draft
+commands_view_button_description = Добавить кнопку вида рядом с адресом или убрать её; у показанного вида кнопка остаётся, пока он показан
 
-commands_view_buttons_reset = Кнопки просмотра по умолчанию
+# draft
+commands_view_buttons_reset = Кнопки видов по умолчанию
 
-commands_view_buttons_reset_description = Дайте кнопку представлениям, которые отображают файлы в виде списка (список, сетка, столбцы) и ничего другого
+# draft
+commands_view_buttons_reset_description = Оставить кнопки только у видов, которые показывают файлы как есть (список, сетка, столбцы)
 
-commands_view_buttons_shown = Показать кнопки просмотра
+# draft
+commands_view_buttons_shown = Показывать кнопки видов
 
-commands_view_buttons_shown_description = Показывать кнопки представлений рядом с адресом или одну кнопку для них, показанное представление, которая открывает меню «Вид»
+# draft
+commands_view_buttons_shown_description = Показывать кнопки видов рядом с адресом или вместо них одну кнопку текущего вида, которая открывает меню «Вид»
 
-commands_view_description = Показать файлы панели в представлении
+# draft
+commands_view_description = Показать файлы панели в выбранном виде
 
-commands_viewer_reveal = Шоу в Skwir
+# draft
+commands_viewer_reveal = Показать в Skwir
 
-commands_viewer_reveal_description = Откройте папку с файлом, который отображается в окне просмотра в Skwir, выбранный файл
+# draft
+commands_viewer_reveal_description = Открыть в Skwir папку файла, который показывает окно просмотрщика, и выделить этот файл
 
-commands_viewer_step = Просмотр: следующий файл
+# draft
+commands_viewer_step = Просмотрщик: следующий файл
 
-commands_viewer_step_description = В окне средства просмотра покажите следующий или предыдущий файл в папке или в файлах, которые ему были предоставлены
+# draft
+commands_viewer_step_description = В окне просмотрщика показать следующий или предыдущий файл из его папки или из переданных ему файлов
 
-commands_volume_step = Объем: шаг
+# draft
+commands_volume_step = Громкость: шаг
 
-commands_volume_step_description = Увеличить громкость проигрывателя, всплывающее окно громкости которого открыто
+# draft
+commands_volume_step_description = Изменить на шаг громкость проигрывателя, у которого открыт регулятор громкости
 
-commands_wrap_lines = Перенос линий
+# draft
+commands_wrap_lines = Переносить строки
 
-commands_wrap_lines_description = Перенесите длинные строки текста на панель или позвольте им идти вбок
+# draft
+commands_wrap_lines_description = Переносить длинные строки текста по ширине области или оставлять их целиком с прокруткой вбок
 
-commands_zoom = Увеличить
+# draft
+commands_zoom = Масштаб
 
-commands_zoom_description = Размер изображения (плитки, строки, масштаб карты): внутрь, наружу или назад
+# draft
+commands_zoom_description = Изменить размер того, что масштабируется в текущем виде (плиток, строк, масштаба карты): увеличить, уменьшить или вернуть обычный
 
-count_files = {
-    $count ->
-    [one] Файл { $count }
-    [few] { $count } файла
-    [many] { $count } файлов
-   *[other] { $count } файлы
+# draft
+count_files = { $count ->
+        [one] { $count } файл
+        [few] { $count } файла
+        [many] { $count } файлов
+       *[other] { $count } файла
     }
 
-count_folders = {
-    $count ->
-    [one] Папка { $count }
-    [few] { $count } папки
-    [many] { $count } папок
-   *[other] Папки { $count }
+# draft
+count_folders = { $count ->
+        [one] { $count } папка
+        [few] { $count } папки
+        [many] { $count } папок
+       *[other] { $count } папки
     }
 
-count_items = {
-    $count ->
-    [one] { $count } элемент
-    [few] { $count } элемента
-    [many] { $count } элементов
-   *[other] { $count } элементы
+# draft
+count_items = { $count ->
+        [one] { $count } элемент
+        [few] { $count } элемента
+        [many] { $count } элементов
+       *[other] { $count } элемента
     }
 
-deleting_already_gone = Уже ушел
+# draft
+deleting_already_gone = Уже не существует
 
-deleting_at_least_empty_folders = По меньшей мере {
-    $folders ->
-    [one] { $folders } пустая папка
-    [few] { $folders } пустые папки
-    [many] { $folders } пустых папок
-   *[other] { $folders } пустые папки
+# draft
+deleting_at_least_empty_folders = Не менее { $folders ->
+        [one] { $folders } пустой папки
+        [few] { $folders } пустых папок
+        [many] { $folders } пустых папок
+       *[other] { $folders } пустой папки
     }
 
-deleting_at_least_files = По крайней мере { $size } в {
-    $files ->
-    [one] Файл { $files }
-    [few] { $files } файла
-    [many] { $files } файлов
-   *[other] { $files } файлы
+# draft
+deleting_at_least_files = Не менее { $size } в { $files ->
+        [one] { $files } файле
+        [few] { $files } файлах
+        [many] { $files } файлах
+       *[other] { $files } файла
     }
 
-deleting_at_least_files_folders = По крайней мере { $size } в {
-    $files ->
-    [one] Файл { $files }
-    [few] { $files } файла
-    [many] { $files } файлов
-   *[other] { $files } файлы
-    } и {
-    $folders ->
-    [one] Папка { $folders }
-    [few] { $folders } папки
-    [many] { $folders } папок
-   *[other] Папки { $folders }
+# draft
+deleting_at_least_files_folders = Не менее { $size } в { $files ->
+        [one] { $files } файле
+        [few] { $files } файлах
+        [many] { $files } файлах
+       *[other] { $files } файла
+    } и { $folders ->
+        [one] { $folders } папке
+        [few] { $folders } папках
+        [many] { $folders } папках
+       *[other] { $folders } папки
     }
 
-deleting_counting = Подсчет…
+# draft
+deleting_counting = Подсчёт…
 
-deleting_counting_so_far = Считаю… { $size } пока
+# draft
+deleting_counting_so_far = Подсчёт… пока { $size }
 
-deleting_deleted_with = {
-    $count ->
-    [one] Удалено вместе с ним:
-    [few] Удалено вместе с ним:
-    [many] Удалено вместе с ним:
-   *[other] Удалено вместе с ним:
+# draft
+deleting_deleted_with = { $count ->
+        [1] Заодно удаляется файл:
+       *[other] Заодно удаляются файлы:
     }
         { $paths }
 
-deleting_empty_folders = {
-    $folders ->
-    [one] { $folders } пустая папка
-    [few] { $folders } пустые папки
-    [many] { $folders } пустых папок
-   *[other] { $folders } пустые папки
+# draft
+deleting_empty_folders = { $folders ->
+        [one] { $folders } пустая папка
+        [few] { $folders } пустые папки
+        [many] { $folders } пустых папок
+       *[other] { $folders } пустой папки
     }
 
-deleting_files = { $size } в {
-    $files ->
-    [one] Файл { $files }
-    [few] { $files } файла
-    [many] { $files } файлов
-   *[other] { $files } файлы
+# draft
+deleting_files = { $size } в { $files ->
+        [one] { $files } файле
+        [few] { $files } файлах
+        [many] { $files } файлах
+       *[other] { $files } файла
     }
 
-deleting_files_folders = { $size } в {
-    $files ->
-    [one] Файл { $files }
-    [few] { $files } файла
-    [many] { $files } файлов
-   *[other] { $files } файлы
-    } и {
-    $folders ->
-    [one] Папка { $folders }
-    [few] { $folders } папки
-    [many] { $folders } папок
-   *[other] Папки { $folders }
+# draft
+deleting_files_folders = { $size } в { $files ->
+        [one] { $files } файле
+        [few] { $files } файлах
+        [many] { $files } файлах
+       *[other] { $files } файла
+    } и { $folders ->
+        [one] { $folders } папке
+        [few] { $folders } папках
+        [many] { $folders } папках
+       *[other] { $folders } папки
     }
 
+# draft
 deleting_folder = папка
 
-deleting_folder_at_least = хотя бы { $size } · {
-    $count ->
-    [one] Файл { $count }
-    [few] { $count } файла
-    [many] { $count } файлов
-   *[other] { $count } файлы
+# draft
+deleting_folder_at_least = не менее { $size } · { $count ->
+        [one] { $count } файл
+        [few] { $count } файла
+        [many] { $count } файлов
+       *[other] { $count } файла
     }
 
-deleting_folder_counting = {
-    $count ->
-    [one] Файл { $count }
-    [few] { $count } файла
-    [many] { $count } файлов
-   *[other] { $count } файлы
+# draft
+deleting_folder_counting = { $count ->
+        [one] { $count } файл
+        [few] { $count } файла
+        [many] { $count } файлов
+       *[other] { $count } файла
     }…
 
-deleting_folder_empty = пустой
+# draft
+deleting_folder_empty = пусто
 
-deleting_folder_holds = { $size } · {
-    $count ->
-    [one] Файл { $count }
-    [few] { $count } файла
-    [many] { $count } файлов
-   *[other] { $count } файлы
+# draft
+deleting_folder_holds = { $size } · { $count ->
+        [one] { $count } файл
+        [few] { $count } файла
+        [many] { $count } файлов
+       *[other] { $count } файла
     }
 
-deleting_from_trash = {
-    $count ->
-    [one] Удалить элемент { $count } из корзины навсегда? Это невозможно отменить.
-    [few] Удалить { $count } объекта из корзины навсегда? Это невозможно отменить.
-    [many] Удалить { $count } объектов из корзины навсегда? Это невозможно отменить.
-   *[other] Удалить элементы { $count } из корзины навсегда? Это невозможно отменить.
+# draft
+deleting_from_trash = { $count ->
+        [one] Удалить { $count } элемент из корзины навсегда? Это действие нельзя отменить.
+        [few] Удалить { $count } элемента из корзины навсегда? Это действие нельзя отменить.
+        [many] Удалить { $count } элементов из корзины навсегда? Это действие нельзя отменить.
+       *[other] Удалить { $count } элемента из корзины навсегда? Это действие нельзя отменить.
     }
 
+# draft
 deleting_in_folder = В { $folder }
 
+# draft
 deleting_in_trash = В корзине
 
-deleting_in_trash_from = В хлам, от { $folder }
+# draft
+deleting_in_trash_from = В корзине, из { $folder }
 
-deleting_items = {
-    $count ->
-    [one] Удалить элемент { $count } навсегда? Это невозможно отменить.
-    [few] Удалить { $count } объекта навсегда? Это невозможно отменить.
-    [many] Удалить { $count } объектов навсегда? Это невозможно отменить.
-   *[other] Удалить элементы { $count } навсегда? Это невозможно отменить.
+# draft
+deleting_items = { $count ->
+        [one] Удалить { $count } элемент навсегда? Это действие нельзя отменить.
+        [few] Удалить { $count } элемента навсегда? Это действие нельзя отменить.
+        [many] Удалить { $count } элементов навсегда? Это действие нельзя отменить.
+       *[other] Удалить { $count } элемента навсегда? Это действие нельзя отменить.
     }
 
-deleting_kept = {
-    $count ->
-    [one] Удалить элемент { $count }? Это идет к { $trash }; Skwir не может вернуть его обратно.
-    [few] Удалить { $count } объекта? Они идут на { $trash }; Skwir не может вернуть их обратно.
-    [many] Удалить { $count } элементов? Они идут на { $trash }; Skwir не может вернуть их обратно.
-   *[other] Удалить элементы { $count }? Они идут на { $trash }; Skwir не может вернуть их обратно.
+# draft
+deleting_kept = { $count ->
+        [one] Удалить { $count } элемент? Удалённое попадёт сюда: { $trash }; вернуть его на место Skwir не сможет.
+        [few] Удалить { $count } элемента? Удалённое попадёт сюда: { $trash }; вернуть его на место Skwir не сможет.
+        [many] Удалить { $count } элементов? Удалённое попадёт сюда: { $trash }; вернуть его на место Skwir не сможет.
+       *[other] Удалить { $count } элемента? Удалённое попадёт сюда: { $trash }; вернуть его на место Skwir не сможет.
     }
 
-deleting_kept_one = Удалить { $name }? Это идет к { $trash }; Skwir не может вернуть его обратно.
+# draft
+deleting_kept_one = Удалить { $name }? Удалённое попадёт сюда: { $trash }; вернуть его на место Skwir не сможет.
 
-deleting_link = связь
+# draft
+deleting_link = ссылка
 
-deleting_list = Что удалено
+# draft
+deleting_list = Что будет удалено
 
-deleting_not_there = не там
+# draft
+deleting_not_there = уже нет
 
+# draft
 deleting_noted = { $asked } { $then }.
 
-deleting_one = Удалить { $name } навсегда? Это невозможно отменить.
+# draft
+deleting_one = Удалить { $name } навсегда? Это действие нельзя отменить.
 
+# draft
 deleting_said_and = { $said }, { $fact }
 
-deleting_said_with = {
-    $count ->
-    [one] удалил вместе с ним: { $names }
-    [few] удалил вместе с ним: { $names }
-    [many] удалил вместе с ним: { $names }
-   *[other] удалил вместе с ним: { $names }
-    }
+# draft
+deleting_said_with = вместе с этим удаляется: { $names }
 
+# draft
 deleting_size = { $size }
 
+# draft
 deleting_summary = { $place } · { $held }
 
+# draft
 deleting_with_metadata = + метаданные
 
+# draft
 dnd_cancel = Отмена
 
-dnd_cannot_drop_here = Сюда нельзя сбрасывать файлы
+# draft
+dnd_cannot_drop_here = Сюда нельзя перетащить файлы
 
-dnd_copy_dragged = {
-    $count ->
-    [1] Копировать { $name }
-   *[other] Копирование элементов { $count }
+# draft
+dnd_copy_dragged = { $count ->
+        [1] Копировать { $name }
+        [one] Копировать { $count } элемент
+        [few] Копировать { $count } элемента
+        [many] Копировать { $count } элементов
+       *[other] Копировать { $count } элемента
     }
 
-dnd_copy_here = Скопируйте сюда
+# draft
+dnd_copy_here = Копировать сюда
 
-dnd_dropped_gone = Выпавшие элементы больше не существуют
+# draft
+dnd_dropped_gone = Перетащенные элементы больше не существуют
 
-dnd_link_dragged = {
-    $count ->
-    [1] Ссылка { $name }
-   *[other] Связать элементы { $count }
+# draft
+dnd_link_dragged = { $count ->
+        [1] Создать ссылку на { $name }
+        [one] Создать ссылки на { $count } элемент
+        [few] Создать ссылки на { $count } элемента
+        [many] Создать ссылки на { $count } элементов
+       *[other] Создать ссылки на { $count } элемента
     }
 
-dnd_link_here = Ссылка здесь
+# draft
+dnd_link_here = Создать ссылку здесь
 
-dnd_move_dragged = {
-    $count ->
-    [1] Переместить { $name }
-   *[other] Переместить элементы { $count }
+# draft
+dnd_move_dragged = { $count ->
+        [1] Переместить { $name }
+        [one] Переместить { $count } элемент
+        [few] Переместить { $count } элемента
+        [many] Переместить { $count } элементов
+       *[other] Переместить { $count } элемента
     }
 
+# draft
 dnd_move_here = Переместить сюда
 
+# draft
 dnd_no_other_pane = Другой панели нет: сначала разделите окно
 
-dnd_not_copied_to_trash = Файлы нельзя скопировать в корзину: вместо этого переместите их туда
+# draft
+dnd_not_copied_to_trash = Копировать файлы в корзину нельзя: переместите их туда
 
-dnd_promise_not_written = То, что выпало, не было записано в { $folder }: { $error }
+# draft
+dnd_promise_not_written = Не удалось записать перетащенное в { $folder }: { $error }
 
-dock_fullscreen = Полноэкранный
+# draft
+dock_fullscreen = Полный экран
 
-dock_more = Более
+# draft
+dock_more = Ещё
 
-dock_mute = Немой
+# draft
+dock_mute = Отключить звук
 
-dock_next = Следующий трек
+# draft
+dock_next = Следующая дорожка
 
-dock_play_pause = Воспроизведение / пауза
+# draft
+dock_play_pause = Воспроизвести / приостановить
 
-dock_play_pause_space = Воспроизведение/пауза · Пробел
+# draft
+dock_play_pause_space = Воспроизвести / приостановить · Пробел
 
-dock_player_said = Закрепленный игрок: { $track }
+# draft
+dock_player_said = Закреплённый проигрыватель: { $track }
 
+# draft
 dock_position = { $position } / { $duration }
 
-dock_previous = Предыдущий трек
+# draft
+dock_previous = Предыдущая дорожка
 
-dock_reveal = Показать этот трек
+# draft
+dock_reveal = Показать эту дорожку
 
-dock_stop = Остановись и отпусти
+# draft
+dock_stop = Остановить и открепить
 
+# draft
 dock_unmute = Включить звук
 
-drafts_notice = Этот перевод является черновым, еще не полностью проверенным.
+# draft
+drafts_notice = Этот перевод — черновик, он ещё не полностью проверен.
 
-drafts_use_english = Используйте английский
+# draft
+drafts_use_english = Перейти на английский
 
-exclusions_add = Добавлять…
+# draft
+exclusions_add = Добавить…
 
-exclusions_add_answer = Добавлять
+# draft
+exclusions_add_answer = Добавить
 
+# draft
 exclusions_add_title = Добавить исключение
 
-exclusions_added = Добавлен { $folder } в { $category }
+# draft
+exclusions_added = Добавлено в категорию { $category }: { $folder }
 
-exclusions_already = Уже в списке, в { $category }: Покажи именно его, а не второй.
+# draft
+exclusions_already = Уже есть в списке, в категории { $category }: нажмите «Показать», чтобы не добавлять второе.
 
+# draft
 exclusions_asking_title = Разрешить агентам читать эти файлы и папки?
 
-exclusions_asking_why = Агент, управляющий Skwir, внешним плагином Skwir и моделью, может затем перечислить их и прочитать, что они содержат.
+# draft
+exclusions_asking_why = Тогда агент, управляющий Skwir, сторонний плагин или модель смогут видеть их в списках и читать их содержимое.
 
-exclusions_badge_absent = Не на этом компьютере
+# draft
+exclusions_badge_absent = Нет на этом компьютере
 
-exclusions_badge_changed = Измененный
+# draft
+exclusions_badge_changed = Изменено
 
-exclusions_badge_moved = Переехал сюда
+# draft
+exclusions_badge_moved = Перемещено сюда
 
+# draft
 exclusions_badge_yours = Добавлено вами
 
-exclusions_beside_placeholder = Груз.toml, *.csproj
+# draft
+exclusions_beside_placeholder = Cargo.toml, *.csproj
 
+# draft
 exclusions_cancel = Отмена
 
-exclusions_category_about = Его исключения действительны для каждой роли, для которой вы их отметьте; его переключатели выключают их все одновременно.
+# draft
+exclusions_category_about = Исключения категории действуют везде, где вы их отметите; её переключатели отключают их все сразу.
 
-exclusions_category_deleted = Удалена категория { $category }: ее исключения вернулись
+# draft
+exclusions_category_deleted = Категория { $category } удалена: её исключения вернулись туда, где были
 
-exclusions_category_made = Сделал категорию { $category }
+# draft
+exclusions_category_made = Создана категория { $category }
 
+# draft
 exclusions_category_name = Имя
 
+# draft
 exclusions_category_placeholder = Работа, Виртуальные машины
 
+# draft
 exclusions_category_renamed = Категория { $old } переименована в { $new }
 
+# draft
 exclusions_category_taken = Категория { $category } уже есть
 
+# draft
 exclusions_category_unnamed = Категории нужно имя
 
-exclusions_changed_only = Измененный
+# draft
+exclusions_changed_only = Изменённые
 
-exclusions_choose = Выбирать
+# draft
+exclusions_choose = Выбрать
 
+# draft
 exclusions_choose_folder = Выбрать папку…
 
-exclusions_copied = Скопировано { $folder }
+# draft
+exclusions_copied = Создана копия: { $folder }
 
-exclusions_copied_builtin = Скопировано { $folder }: копия доступна для редактирования, копия Skwir не отмечена
+# draft
+exclusions_copied_builtin = Создана копия: { $folder }. Её можно изменять, а с исключения Skwir отметка снята
 
-exclusions_create = Создавать
+# draft
+exclusions_create = Создать
 
-exclusions_draft_beside = Скажите, какой файл или папка находится рядом: Cargo.toml, *.csproj
+# draft
+exclusions_draft_beside = Укажите, рядом с каким файлом или папкой: Cargo.toml, *.csproj
 
-exclusions_draft_beside_path = Рядом с файлом укажите имя (цель), а не путь
+# draft
+exclusions_draft_beside_path = Рядом с файлом нужно имя папки (target), а не путь
 
-exclusions_draft_holding = Скажите, какой файл находится в папке:.nosearch, CACHEDIR.TAG
+# draft
+exclusions_draft_holding = Укажите, какой файл лежит в папке: .nosearch, CACHEDIR.TAG
 
-exclusions_draft_pattern = Скажите, что он называет: имя, путь от ~ или /, glob или регулярное выражение:…
+# draft
+exclusions_draft_pattern = Укажите, что исключить: имя, путь от ~ или /, шаблон или regex:…
 
+# draft
 exclusions_edit_title = Изменить исключение
 
-exclusions_edited = Изменен { $folder }
+# draft
+exclusions_edited = Изменено: { $folder }
 
-exclusions_empty_category = Здесь пока ничего нет: «Добавить…» добавляет сюда исключение или «Перейти к» из меню строки
+# draft
+exclusions_empty_category = Здесь пока ничего нет: добавьте исключение кнопкой «Добавить…» или командой «Переместить в» из меню строки
 
-exclusions_empty_found = Ни одно из исключений не показано
+# draft
+exclusions_empty_found = Ни одно из её исключений не показано
 
-exclusions_empty_here = На этом компьютере нет ничего, что он называет
+# draft
+exclusions_empty_here = На этом компьютере нет ничего из этой категории
 
-exclusions_excluded_from = Исключено из
+# draft
+exclusions_excluded_from = Исключено для
 
-exclusions_exposure_more = Агенты смогут больше читать { $first }, { $second } и { $more }.
+# draft
+exclusions_exposure_more = Агенты смогут читать: { $first }, { $second } и ещё { $more }.
 
-exclusions_exposure_one = Агенты смогут читать { $folder }.
+# draft
+exclusions_exposure_one = Агенты смогут читать: { $folder }.
 
-exclusions_exposure_two = Агенты смогут читать { $first } и { $second }.
+# draft
+exclusions_exposure_two = Агенты смогут читать: { $first } и { $second }.
 
-exclusions_field_beside = Только рядом
+# draft
+exclusions_field_beside = Только рядом с
 
+# draft
 exclusions_field_category = Категория
 
-exclusions_field_holding = Холдинг
+# draft
+exclusions_field_holding = Содержит файл
 
+# draft
 exclusions_field_name = Имя
 
+# draft
 exclusions_field_pattern = Имя или путь
 
-exclusions_field_what = Что это такое
+# draft
+exclusions_field_what = Описание
 
-exclusions_filter_label = Фильтровать исключения
+# draft
+exclusions_filter_label = Фильтр исключений
 
-exclusions_filter_placeholder = Фильтровать по имени, пути или тому, что это такое
+# draft
+exclusions_filter_placeholder = Фильтр по имени, пути или описанию
 
-exclusions_fold = Складывать
+# draft
+exclusions_fold = Свернуть
 
-exclusions_found = {
-    $count ->
-    [1] Одно исключение соответствует { $query }.
-   *[other] Исключения { $count } соответствуют { $query }
+# draft
+exclusions_found = { $count ->
+        [1] Запросу { $query } соответствует одно исключение
+        [one] Запросу { $query } соответствует { $count } исключение
+        [few] Запросу { $query } соответствуют { $count } исключения
+        [many] Запросу { $query } соответствуют { $count } исключений
+       *[other] Запросу { $query } соответствует { $count } исключения
     }
 
-exclusions_heading_count = {
-    $kept ->
-    [one] { $kept } из { $total } исключен
-    [few] { $kept } из { $total } исключены
-    [many] { $kept } из { $total } исключены
-   *[other] { $kept } из { $total } исключен
+# draft
+exclusions_heading_count = исключено { $kept } из { $total }
+
+# draft
+exclusions_heading_count_found = найдено { $shown } из { $total } · исключено { $kept }
+
+# draft
+exclusions_heading_count_here = на компьютере { $shown } из { $total } · исключено { $kept }
+
+# draft
+exclusions_heading_said = { $name }, { $role ->
+        [searches] исключено из поиска и тегов
+        [agents] недоступно агентам
+       *[index] исключено из индекса
+    }: { $kept } из { $total }{ $narrowed ->
+        [here] , на этом компьютере: { $shown }
+        [found] , найдено: { $shown }
+       *[all] {""}
+    }{ $folded ->
+        [yes] , свёрнуто
+       *[no] {""}
     }
 
-exclusions_heading_count_found = {
-    $shown ->
-    [one] { $shown } найден
-    [few] { $shown } найдено
-    [many] { $shown } найдено
-   *[other] { $shown } найден
-    } из { $total } · {
-    $kept ->
-    [one] { $kept } исключен
-    [few] { $kept } исключено
-    [many] { $kept } исключено
-   *[other] { $kept } исключен
+# draft
+exclusions_hint_add = Enter — добавить; это будет { $role ->
+        [searches] исключено из поиска и тегов
+        [agents] недоступно агентам
+       *[index] исключено из индекса
     }
 
-exclusions_heading_count_here = { $shown } здесь из { $total } · {
-    $kept ->
-    [one] { $kept } исключен
-    [few] { $kept } исключено
-    [many] { $kept } исключено
-   *[other] { $kept } исключен
-    }
+# draft
+exclusions_hint_save = Enter — сохранить
 
-exclusions_heading_said = { $name }, {
-    $kept ->
-    [one] { $kept } из { $total } {
-                  $role ->
-                  [searches] исключено из поиска и тегов
-                  [agents] исключен из числа агентов
-                 *[index] исключен из индекса
-                  }
-    [few] { $kept } из { $total } {
-                  $role ->
-                  [searches] исключено из поиска и тегов
-                  [agents] исключен из числа агентов
-                 *[index] исключен из индекса
-                  }
-    [many] { $kept } из { $total } {
-                   $role ->
-                   [searches] исключено из поиска и тегов
-                   [agents] исключен из числа агентов
-                  *[index] исключен из индекса
-                   }
-   *[other] { $kept } из { $total } {
-                    $role ->
-                    [searches] исключено из поиска и тегов
-                    [agents] исключен из числа агентов
-                   *[index] исключен из индекса
-                    }
-    }{
-    $narrowed ->
-    [here], { $shown } здесь
-    [found], {
-                    $shown ->
-                    [one] { $shown } найден
-                    [few] { $shown } найдено
-                    [many] { $shown } найдено
-                   *[other] { $shown } найден
-                    }
-   *[all] {""}
-    }{
-    $folded ->
-    [yes], сложенный
-   *[no] {""}
-    }
+# draft
+exclusions_hint_show = Enter — показать в списке
 
-exclusions_hint_add = Enter добавляет его, {
-    $role ->
-    [searches] исключено из поиска и тегов
-    [agents] исключен из числа агентов
-   *[index] исключен из индекса
-    }
+# draft
+exclusions_holding = папки с файлом { $file }
 
-exclusions_hint_save = Enter сохраняет его
-
-exclusions_hint_show = Enter показывает его в списке
-
-exclusions_holding = держу { $file }
-
+# draft
 exclusions_holding_placeholder = .nosearch, CACHEDIR.TAG
 
-exclusions_index = Что не учитывается при поиске и что на них отвечает: {
-    $count ->
-    [one] Исключение { $count }
-    [few] { $count } исключения
-    [many] { $count } исключений
-   *[other] Исключения { $count }
-    }. Ваши секреты не попадают в индексы, которые может сообщить Skwir.
+# draft
+exclusions_index = Что пропускает поиск, чем бы он ни выполнялся: { $count ->
+        [one] { $count } исключение
+        [few] { $count } исключения
+        [many] { $count } исключений
+       *[other] { $count } исключения
+    }. Ваши Секреты не попадают в те индексы, которым Skwir может это указать.
 
+# draft
 exclusions_index_open = Исключения…
 
-exclusions_keep_private = Сохранить конфиденциальность
+# draft
+exclusions_keep_private = Оставить личными
 
+# draft
 exclusions_kind_beside = Имя рядом с файлом
 
-exclusions_kind_holding = Папки, содержащие файл
+# draft
+exclusions_kind_holding = Папки с файлом
 
+# draft
 exclusions_kind_pattern = Имя или путь
 
-exclusions_kinds_named = Что он называет
+# draft
+exclusions_kinds_named = Чем задаётся исключение
 
-exclusions_let_agents_read = Пусть агенты читают
+# draft
+exclusions_let_agents_read = Разрешить агентам читать
 
-exclusions_line_off = {
-    $role ->
-    [searches] Не исключен из поиска и тегов: категория отключена
-    [agents] Не исключен из агентов: категория отключена
-   *[index] Не исключен из индекса: категория отключена
+# draft
+exclusions_line_off = { $role ->
+        [searches] Не исключено из поиска и тегов: категория выключена
+        [agents] Доступно агентам: категория выключена
+       *[index] Не исключено из индекса: категория выключена
     }
 
+# draft
 exclusions_line_off_under = { $off } · { $under }
 
+# draft
 exclusions_line_under = { $what } · { $meaning }
 
-exclusions_list_named = {
-    $role ->
-    [searches] Исключения, исключенные из результатов поиска и тегов
-    [agents] Исключения, исключенные из агентов
-   *[index] Исключения, исключенные из индекса
+# draft
+exclusions_list_named = { $role ->
+        [searches] Исключения из поиска и тегов
+        [agents] Исключения для агентов
+       *[index] Исключения из индекса
     }
 
-exclusions_looking = Ищем эти файлы и папки на этом компьютере…
+# draft
+exclusions_looking = Поиск этих файлов и папок на этом компьютере…
 
-exclusions_means = Означает { $means }.
+# draft
+exclusions_means = Означает: { $means }.
 
-exclusions_means_here = Имеется в виду { $means } на этом компьютере.
+# draft
+exclusions_means_here = Означает: { $means }; есть на этом компьютере.
 
-exclusions_means_not_here = Значит { $means }, не на этом компе.
+# draft
+exclusions_means_not_here = Означает: { $means }; на этом компьютере нет.
 
-exclusions_menu_add_here = Добавьте сюда исключение…
+# draft
+exclusions_menu_add_here = Добавить исключение сюда…
 
+# draft
 exclusions_menu_delete = Удалить
 
+# draft
 exclusions_menu_duplicate = Дублировать
 
-exclusions_menu_edit = Редактировать…
+# draft
+exclusions_menu_edit = Изменить…
 
-exclusions_menu_remove = Удалять
+# draft
+exclusions_menu_remove = Удалить
 
+# draft
 exclusions_menu_rename = Переименовать…
 
-exclusions_menu_reset = Перезагрузить
+# draft
+exclusions_menu_reset = Сбросить
 
-exclusions_more = Более
+# draft
+exclusions_more = Ещё
 
-exclusions_more_tooltip = Дополнительно (клавиша меню)
+# draft
+exclusions_more_tooltip = Ещё (клавиша Menu)
 
+# draft
 exclusions_mounted_kernel = файловые системы ядра
 
-exclusions_move_to = Перейти к
+# draft
+exclusions_move_to = Переместить в
 
-exclusions_moved = { $folder } перемещён в { $category }
+# draft
+exclusions_moved = Перемещено в категорию { $category }: { $folder }
 
+# draft
 exclusions_names_both = Файлы и папки
 
+# draft
 exclusions_names_files = Файлы
 
+# draft
 exclusions_names_folders = Папки
 
-exclusions_names_named = Исключает
+# draft
+exclusions_names_named = Что исключать
 
-exclusions_never_removed = Собственные исключения Skwir не отмечены и никогда не удаляются
+# draft
+exclusions_never_removed = С исключений Skwir можно снять отметку, но удалить их нельзя
 
+# draft
 exclusions_new_category = Новая категория…
 
+# draft
 exclusions_new_category_title = Новая категория
 
-exclusions_none_changed = Вы не изменили ни одно из исключений Skwir и пока не добавили ни одного.
+# draft
+exclusions_none_changed = Вы пока не изменили ни одного исключения Skwir и не добавили своих.
 
-exclusions_none_here = Никаких исключений здесь нет.
+# draft
+exclusions_none_here = Здесь нет исключений.
 
-exclusions_none_match = Ни одно исключение не соответствует { $filter }.
+# draft
+exclusions_none_match = Нет исключений, соответствующих { $filter }.
 
+# draft
 exclusions_only_here = Только на этом компьютере
 
+# draft
 exclusions_page = Исключения
 
-exclusions_path_and_all = { $path } и все, что в нем есть
+# draft
+exclusions_path_and_all = { $path } и всё содержимое
 
-exclusions_pattern_placeholder = ~/VM, node_modules, cmake-build-*, регулярное выражение:…
+# draft
+exclusions_pattern_placeholder = ~/VMs, node_modules, cmake-build-*, regex:…
 
-exclusions_privacy = Чего никогда не видят агенты, плагины со стороны Skwir и модели: {
-    $count ->
-    [one] Исключение { $count }
-    [few] { $count } исключения
-    [many] { $count } исключений
-   *[other] Исключения { $count }
-    }, Секреты Skwir и ваши.
+# draft
+exclusions_privacy = Что никогда не видят агенты, сторонние плагины и модели: { $count ->
+        [one] { $count } исключение
+        [few] { $count } исключения
+        [many] { $count } исключений
+       *[other] { $count } исключения
+    }, секреты Skwir и ваши.
 
+# draft
 exclusions_privacy_open = Исключения…
 
-exclusions_removed = Удален { $folder }
+# draft
+exclusions_removed = Удалено: { $folder }
 
+# draft
 exclusions_rename = Переименовать
 
+# draft
 exclusions_rename_category_title = Переименовать категорию
 
-exclusions_reset = { $folder } вернулся в том виде, в котором его поставляет Skwir
+# draft
+exclusions_reset = Возвращено к исходному виду: { $folder }
 
-exclusions_reset_tooltip = Сброс: обратно в том виде, в каком Skwir его отправил
+# draft
+exclusions_reset_tooltip = Сбросить: вернуть к исходному виду
 
-exclusions_role_agents = Агенты
+# draft
+exclusions_role_agents = Агентов
 
-exclusions_role_index = Индекс
+# draft
+exclusions_role_index = Индекса
 
-exclusions_role_searches = Поиски и теги
+# draft
+exclusions_role_searches = Поиска и тегов
 
-exclusions_save = Сохранять
+# draft
+exclusions_save = Сохранить
 
-exclusions_show_it = Покажи это
+# draft
+exclusions_show_it = Показать
 
-exclusions_show_them = Покажи им
+# draft
+exclusions_show_them = Показать их
 
-exclusions_switch_named = { $category } {
-    $role ->
-    [searches] исключено из поиска и тегов
-    [agents] исключен из числа агентов
-   *[index] исключен из индекса
+# draft
+exclusions_switch_named = { $category }: { $role ->
+        [searches] исключено из поиска и тегов
+        [agents] недоступно агентам
+       *[index] исключено из индекса
     }
 
-exclusions_switched_off = { $category }: больше нет {
-    $role ->
-    [searches] исключено из поиска и тегов
-    [agents] исключен из числа агентов
-   *[index] исключен из индекса
+# draft
+exclusions_switched_off = { $category }: { $role ->
+        [searches] больше не исключено из поиска и тегов
+        [agents] теперь доступно агентам
+       *[index] больше не исключено из индекса
     }
 
-exclusions_switched_on = { $category }: {
-    $role ->
-    [searches] исключено из поиска и тегов
-    [agents] исключен из числа агентов
-   *[index] исключен из индекса
+# draft
+exclusions_switched_on = { $category }: { $role ->
+        [searches] исключено из поиска и тегов
+        [agents] недоступно агентам
+       *[index] исключено из индекса
     }
 
-exclusions_ticked = { $folder } — это {
-    $role ->
-    [searches] исключено из поиска и тегов
-    [agents] исключен из числа агентов
-   *[index] исключен из индекса
+# draft
+exclusions_ticked = { $folder }: { $role ->
+        [searches] исключено из поиска и тегов
+        [agents] недоступно агентам
+       *[index] исключено из индекса
     }
 
-exclusions_ticked_off = Отмечен { $folder }; его категория отключена для {
-    $role ->
-    [searches] поиск и теги
-    [agents] агенты
-   *[index] индекс
+# draft
+exclusions_ticked_off = Отмечено: { $folder }; категория выключена для { $role ->
+        [searches] поиска и тегов
+        [agents] агентов
+       *[index] индекса
     }
 
+# draft
 exclusions_unfold = Развернуть
 
-exclusions_unreadable = {
-    $count ->
-    [one] Не применяется, так как не читается: { $problems }
-    [few] Не применяются, так как их невозможно прочитать: { $problems }.
-    [many] Не применяются, так как их невозможно прочитать: { $problems }.
-   *[other] Не применяются, так как их невозможно прочитать: { $problems }.
+# draft
+exclusions_unreadable = Не применяется, так как не удаётся прочитать: { $problems }
+
+# draft
+exclusions_unreadable_others = ещё { $count }
+
+# draft
+exclusions_unticked = { $folder }: { $role ->
+        [searches] больше не исключено из поиска и тегов
+        [agents] теперь доступно агентам
+       *[index] больше не исключено из индекса
     }
 
-exclusions_unreadable_others = {
-    $count ->
-    [one] { $count } подробнее
-    [few] еще { $count }
-    [many] еще { $count }
-   *[other] { $count } подробнее
+# draft
+exclusions_unticked_off = Отметка снята: { $folder }; категория выключена для { $role ->
+        [searches] поиска и тегов
+        [agents] агентов
+       *[index] индекса
     }
 
-exclusions_unticked = { $folder } больше нет {
-    $role ->
-    [searches] исключено из поиска и тегов
-    [agents] исключен из числа агентов
-   *[index] исключен из индекса
-    }
-
-exclusions_unticked_off = Галочка снята с { $folder }; его категория отключена для {
-    $role ->
-    [searches] поиск и теги
-    [agents] агенты
-   *[index] индекс
-    }
-
+# draft
 exclusions_what_placeholder = Виртуальные машины
 
-finishing_about = Отделка
+# draft
+finishing_about = Завершение операций
 
+# draft
 finishing_about_asks = Откройте Skwir, чтобы ответить
 
-finishing_about_paused = { $what }: пауза
+# draft
+finishing_about_paused = { $what }: приостановлено
 
+# draft
 finishing_about_stopped = { $title }: остановлено
 
+# draft
 finishing_about_waiting = Ожидание своей очереди
 
-finishing_about_waits_for_server = Жду свой сервер
+# draft
+finishing_about_waits_for_server = Ожидание ответа сервера
 
-finishing_actions = {
-    $count ->
-    [one] { $count } операция
-    [few] { $count } операции
-    [many] { $count } операций
-   *[other] { $count } операции
+# draft
+finishing_actions = { $count ->
+        [one] { $count } операция
+        [few] { $count } операции
+        [many] { $count } операций
+       *[other] { $count } операции
     }
 
-finishing_title = Отделка
+# draft
+finishing_title = Завершение операций
 
-finishing_title_asks = Операция требует ответа
+# draft
+finishing_title_asks = Операция ждёт ответа
 
-finishing_title_count = Отделка {
-    $count ->
-    [one] { $count } операция
-    [few] { $count } операции
-    [many] { $count } операций
-   *[other] { $count } операции
+# draft
+finishing_title_count = Завершение: { $count ->
+        [one] { $count } операция
+        [few] { $count } операции
+        [many] { $count } операций
+       *[other] { $count } операции
     }
 
+# draft
 finishing_title_stopped = Операция остановлена
 
+# draft
 finishing_title_waits_for_server = Ожидание сервера
 
+# draft
 fonts_system = системный шрифт
 
+# draft
 form_back = Назад
 
+# draft
 form_cancel = Отмена
 
-form_choices = Выбор
+# draft
+form_choices = Варианты
 
-form_choose = Выбирать…
+# draft
+form_choose = Выберите…
 
-form_fewer_options = Меньше вариантов
+# draft
+form_fewer_options = Меньше параметров
 
+# draft
 form_folders = Папки
 
+# draft
 form_icon_archive = Архив
 
+# draft
 form_icon_bookmark = Закладка
 
+# draft
 form_icon_calendar = Календарь
 
+# draft
 form_icon_code = Код
 
+# draft
 form_icon_comment = Комментарий
 
+# draft
 form_icon_copy = Копировать
 
+# draft
 form_icon_crop = Обрезать
 
-form_icon_cube = 3D модель
+# draft
+form_icon_cube = 3D-модель
 
-form_icon_cut = Резать
+# draft
+form_icon_cut = Вырезать
 
+# draft
 form_icon_document = Документ
 
-form_icon_external = Открыто в другом месте
+# draft
+form_icon_external = Открыть в другом месте
 
-form_icon_eye = Вид
+# draft
+form_icon_eye = Просмотр
 
+# draft
 form_icon_file_plus = Новый файл
 
+# draft
 form_icon_filter = Фильтр
 
+# draft
 form_icon_folder = Папка
 
+# draft
 form_icon_folder_plus = Новая папка
 
+# draft
 form_icon_globe = Интернет
 
+# draft
 form_icon_grid = Сетка
 
+# draft
 form_icon_history = История
 
+# draft
 form_icon_home = Дом
 
-form_icon_image = Картина
+# draft
+form_icon_image = Изображение
 
+# draft
 form_icon_info = Информация
 
+# draft
 form_icon_keyboard = Клавиатура
 
+# draft
 form_icon_layers = Слои
 
-form_icon_link = Связь
+# draft
+form_icon_link = Ссылка
 
+# draft
 form_icon_lock = Замок
 
+# draft
 form_icon_mail = Почта
 
+# draft
 form_icon_map = Карта
 
-form_icon_move = Двигаться
+# draft
+form_icon_move = Переместить
 
+# draft
 form_icon_music = Музыка
 
+# draft
 form_icon_network = Сеть
 
-form_icon_none = Нет значка
+# draft
+form_icon_none = Без значка
 
+# draft
 form_icon_open = Открыть
 
+# draft
 form_icon_paste = Вставить
 
-form_icon_pin = Приколоть
+# draft
+form_icon_pin = Закрепить
 
-form_icon_play = Играть
+# draft
+form_icon_play = Воспроизвести
 
+# draft
 form_icon_plugin = Плагин
 
-form_icon_power = Власть
+# draft
+form_icon_power = Питание
 
+# draft
 form_icon_printer = Принтер
 
+# draft
 form_icon_reading = Чтение
 
+# draft
 form_icon_refresh = Обновить
 
+# draft
 form_icon_rename = Переименовать
 
+# draft
 form_icon_search = Поиск
 
+# draft
 form_icon_settings = Настройки
 
+# draft
 form_icon_shelf = Полка
 
-form_icon_shuffle = Перетасовать
+# draft
+form_icon_shuffle = Перемешать
 
-form_icon_sliders = Регулировать
+# draft
+form_icon_sliders = Настроить
 
+# draft
 form_icon_sort = Сортировать
 
+# draft
 form_icon_star = Звезда
 
-form_icon_tag = Ярлык
+# draft
+form_icon_tag = Тег
 
+# draft
 form_icon_terminal = Терминал
 
+# draft
 form_icon_trash = Корзина
 
+# draft
 form_icon_usage = Использование диска
 
+# draft
 form_icon_video = Видео
 
+# draft
 form_icon_volume = Звук
 
+# draft
 form_icon_warning = Предупреждение
 
-form_icons = Иконки
+# draft
+form_icons = Значки
 
-form_icons_filter = Значки фильтров
+# draft
+form_icons_filter = Фильтр значков
 
-form_icons_filter_label = Фильтровать значки
+# draft
+form_icons_filter_label = Фильтр значков
 
-form_icons_own = Skwir
+# draft
+form_icons_own = Значки Skwir
 
-form_icons_theme = Рабочий стол
+# draft
+form_icons_theme = Значки рабочей среды
 
-form_keys = Enter для подтверждения, Escape для отмены
+# draft
+form_keys = Enter — подтвердить, Esc — отменить
 
-form_more_options = Дополнительные параметры ({ $count })
+# draft
+form_more_options = Больше параметров ({ $count })
 
-form_nothing_matches = Ничего не соответствует
+# draft
+form_nothing_matches = Ничего не найдено
 
-form_pair_add = Добавлять
+# draft
+form_pair_add = Добавить
 
+# draft
 form_pair_name = Имя
 
+# draft
 form_pair_name_of = { $field }: имя
 
-form_pair_remove = Удалять
+# draft
+form_pair_remove = Удалить
 
-form_pair_value = Ценить
+# draft
+form_pair_value = Значение
 
+# draft
 form_pair_value_of = { $field }: значение
 
+# draft
 form_required = { $field } *
 
-form_rows_shown = { $first }–{ $last } из { $count }: стрелки движутся дальше
+# draft
+form_rows_shown = { $first }–{ $last } из { $count }: стрелки прокручивают дальше
 
-form_save_in_folder = Сохранено в папке { $folder } под названием { $name }
+# draft
+form_save_in_folder = Будет сохранено в папке { $folder } под именем { $name }
 
-form_save_named = Назван { $name }
+# draft
+form_save_named = Имя файла: { $name }
 
-form_save_no_folder = Нет папки { $path }
+# draft
+form_save_no_folder = Папки { $path } нет
 
-form_save_refused = { $name } невозможно сохранить: { $why }
+# draft
+form_save_refused = Нельзя сохранить { $name }: { $why }
 
-form_save_there_already = { $name } уже есть: при сохранении спрашивает, заменить ли его
+# draft
+form_save_there_already = Файл { $name } уже есть: при сохранении появится вопрос, заменить ли его
 
-form_save_whole_path = Введите полный путь к папке сверху или из ~
+# draft
+form_save_whole_path = Введите полный путь к папке, от корня или от ~
 
-form_secret_forget = Забывать
+# draft
+form_secret_forget = Забыть
 
-form_secret_kept = Сохранено: введите другой, чтобы заменить его
+# draft
+form_secret_kept = Сохранено: введите другое значение, чтобы заменить
 
-form_secret_not_set = Не установлено
+# draft
+form_secret_not_set = Не задано
 
-form_suggestions = Предложения
+# draft
+form_suggestions = Подсказки
 
-form_type_to_filter = Введите фильтр
+# draft
+form_type_to_filter = Введите текст для фильтра
 
+# draft
 form_unfold_folders = Папки
 
-form_waiting_keys = Побег, чтобы отменить
+# draft
+form_waiting_keys = Esc — отменить
 
+# draft
 format_dimensions = { $width } × { $height }
 
+# draft
 format_facts = { $first } · { $then }
 
+# draft
 format_left_few_seconds = осталось несколько секунд
 
-format_left_hours = о { $hours } h осталось
+# draft
+format_left_hours = осталось около { $hours } ч
 
-format_left_hours_minutes = о { $hours } h { $minutes } min осталось
+# draft
+format_left_hours_minutes = осталось около { $hours } ч { $minutes } мин
 
-format_left_minutes = около { $minutes } мин осталось
+# draft
+format_left_minutes = осталось около { $minutes } мин
 
+# draft
 format_left_more_than_a_day = осталось больше суток
 
-format_left_seconds = о { $seconds } s осталось
+# draft
+format_left_seconds = осталось около { $seconds } с
 
+# draft
 format_number = { $count }
 
+# draft
 format_speed = { $size }/с
 
+# draft
 format_today = Сегодня { $time }
 
-format_took_hours = { $hours } h
+# draft
+format_took_hours = { $hours } ч
 
-format_took_hours_minutes = { $hours } h { $minutes } min
+# draft
+format_took_hours_minutes = { $hours } ч { $minutes } мин
 
-format_took_minutes = { $minutes } min
+# draft
+format_took_minutes = { $minutes } мин
 
-format_took_minutes_seconds = { $minutes } min { $seconds } s
+# draft
+format_took_minutes_seconds = { $minutes } мин { $seconds } с
 
-format_took_seconds = { $seconds } s
+# draft
+format_took_seconds = { $seconds } с
 
+# draft
 format_weekday_time = { $weekday } { $time }
 
+# draft
 format_yesterday = Вчера { $time }
 
+# draft
 fullscreen_controls = Элементы управления
 
-fullscreen_kept_on = Показ фильма или слайд-шоу
+# draft
+fullscreen_kept_on = Показывается видео или слайд-шоу
 
-fullscreen_slideshow_ended = Слайд-шоу закончилось на последней картинке
+# draft
+fullscreen_slideshow_ended = Слайд-шоу закончилось на последнем изображении
 
-fullscreen_slideshow_pictures = Слайд-шоу показывает фотографии
+# draft
+fullscreen_slideshow_pictures = В слайд-шоу показываются только изображения
 
-glyphs_missing = Ни один из установленных шрифтов не содержит здесь букв какого-либо текста, поэтому они отображаются в виде прямоугольников. Установите { $font }, чтобы прочитать их: руководство Skwir называет свой пакет в каждой системе.
+# draft
+glyphs_missing = Для части текста здесь ни в одном установленном шрифте нет букв, поэтому вместо них видны прямоугольники. Чтобы прочитать этот текст, установите { $font }: название пакета для каждой системы есть в руководстве Skwir.
 
-glyphs_missing_letter = Ни один из установленных шрифтов не содержит здесь букв какого-либо текста (первая — { $letter }), поэтому они отображаются в виде прямоугольников. Установите шрифт, в котором они есть: руководство Skwir называет пакеты Noto в каждой системе.
+# draft
+glyphs_missing_letter = Для части текста здесь ни в одном установленном шрифте нет букв (первая из них — { $letter }), поэтому вместо них видны прямоугольники. Установите шрифт, в котором они есть: названия пакетов Noto для каждой системы есть в руководстве Skwir.
 
-grid_caption_accessed_description = Под каждым именем в сетке, когда оно было прочитано в последний раз, так как оно сохраняется в системе.
+# draft
+grid_caption_accessed_description = Показывать в сетке под каждым именем, когда элемент открывали в последний раз, по данным системы.
 
-grid_caption_accessed_title = Последний доступ под именами
+# draft
+grid_caption_accessed_title = Дата открытия под именами
 
-grid_caption_created_description = Под каждым именем в сетке, когда оно было сделано, где его хранит система.
+# draft
+grid_caption_created_description = Показывать в сетке под каждым именем, когда элемент был создан, если система это хранит.
 
-grid_caption_created_title = Создание под именами
+# draft
+grid_caption_created_title = Дата создания под именами
 
-grid_caption_deleted_description = Под каждым именем в сетке, когда его положили в корзину, там указаны файлы корзины.
+# draft
+grid_caption_deleted_description = Показывать в сетке под каждым именем, когда файл был перемещён в корзину, там, где перечислены файлы корзины.
 
-grid_caption_deleted_title = Удаление по именам
+# draft
+grid_caption_deleted_title = Дата удаления под именами
 
-grid_caption_dimensions_description = Под каждым именем в сетке указан размер картинки в пикселях, где ее считывает плагин.
+# draft
+grid_caption_dimensions_description = Показывать в сетке под каждым именем разрешение изображения в пикселях, если его читает какой-либо плагин.
 
-grid_caption_dimensions_title = Размеры под названиями
+# draft
+grid_caption_dimensions_title = Разрешение под именами
 
-grid_caption_duration_description = Под каждым именем в сетке указано, как долго длится звук или фильм, где плагин его считывает.
+# draft
+grid_caption_duration_description = Показывать в сетке под каждым именем длительность звука или видео, если её читает какой-либо плагин.
 
-grid_caption_duration_title = Продолжительность под именами
+# draft
+grid_caption_duration_title = Длительность под именами
 
-grid_caption_folder_description = Под каждым именем в сетке указана папка, в которой он находится, где указаны файлы из множества папок: поиск, тег, полка, Последние.
+# draft
+grid_caption_folder_description = Показывать в сетке под каждым именем папку, в которой находится файл, там, где перечислены файлы из разных папок: в поиске, в теге, на Полке, в Недавних.
 
+# draft
 grid_caption_folder_title = Папка под именами
 
-grid_caption_kind_description = Под каждым именем в сетке указано, какой это файл, например «Изображение» или «Документ».
+# draft
+grid_caption_kind_description = Показывать в сетке под каждым именем вид файла, например «Изображение» или «Документ».
 
+# draft
 grid_caption_kind_title = Вид под именами
 
-grid_caption_modified_description = Под каждым именем в сетке указывается дата его последнего изменения.
+# draft
+grid_caption_modified_description = Показывать в сетке под каждым именем, когда элемент был изменён в последний раз.
 
-grid_caption_modified_title = Модификация под названиями
+# draft
+grid_caption_modified_title = Дата изменения под именами
 
-grid_caption_owner_description = Под каждым именем в сетке указано, кому оно принадлежит.
+# draft
+grid_caption_owner_description = Показывать в сетке под каждым именем владельца элемента.
 
+# draft
 grid_caption_owner_title = Владелец под именами
 
-grid_caption_rating_description = Под каждым именем в сетке указаны звезды, где хранятся его записи.
+# draft
+grid_caption_rating_description = Показывать в сетке под каждым именем поставленные звёзды, там, где хранятся заметки файла.
 
-grid_caption_rating_title = Рейтинг под именами
+# draft
+grid_caption_rating_title = Оценка под именами
 
-grid_caption_size_description = Под каждым именем в сетке указывается размер файла или количество файлов, вмещаемых в данном месте.
+# draft
+grid_caption_size_description = Показывать в сетке под каждым именем размер файла или число файлов в месте.
 
-grid_caption_size_title = Размер под названиями
+# draft
+grid_caption_size_title = Размер под именами
 
-grid_caption_tags_description = Под каждым именем в сетке строка его тегов, сколько поместится, затем точки.
+# draft
+grid_caption_tags_description = Показывать в сетке под каждым именем строку с тегами: сколько поместится, затем многоточие.
 
-grid_caption_tags_more = Картина тогда предоставлена ​​сама себе.
+# draft
+grid_caption_tags_more = Тогда поверх изображения теги не рисуются.
 
+# draft
 grid_caption_tags_title = Теги под именами
 
-grid_caption_taken_description = Под каждым именем в сетке, когда была сделана фотография или фильм, по часам его камеры, где плагин это считывает.
+# draft
+grid_caption_taken_description = Показывать в сетке под каждым именем, когда было снято изображение или видео, по часам камеры, если это читает какой-либо плагин.
 
-grid_caption_taken_title = Когда взяты под имена
+# draft
+grid_caption_taken_title = Дата съёмки под именами
 
-grid_caption_type_description = Под каждым именем в сетке указан тип каждого файла, например PDF-документ.
+# draft
+grid_caption_type_description = Показывать в сетке под каждым именем тип файла, например «Документ PDF».
 
-grid_caption_type_title = Введите под именами
+# draft
+grid_caption_type_title = Тип под именами
 
-grid_caption_vcs_description = Под каждым именем в таблице указано, что Git говорит о нем в репозитории: изменено, поставлено на хранение, новое, конфликтует или игнорируется.
+# draft
+grid_caption_vcs_description = Показывать в сетке под каждым именем, что сообщает о файле Git в репозитории: изменён, в индексе, новый, в конфликте или игнорируется.
 
+# draft
 grid_caption_vcs_title = Состояние Git под именами
 
-history_being_put_back = Ставят обратно…
+# draft
+history_being_put_back = Повторяется…
 
-history_being_undone = Быть отмененным…
+# draft
+history_being_undone = Отменяется…
 
-history_empty = Пока ничего нельзя отменить
+# draft
+history_empty = Отменять пока нечего
 
-history_go_to = Перейти на { $title }
+# draft
+history_go_to = Перейти к действию { $title }
 
-history_held_done = Сначала отмените { $title }: это коснулось того, что это сделало
+# draft
+history_held_done = Сначала отмените действие { $title }: оно затронуло результат этого
 
-history_held_for_good = { $title } воспользовался тем, что это сделало, навсегда
+# draft
+history_held_for_good = Действие { $title } навсегда удалило результат этого
 
-history_held_running = { $title } работает и касается того, что это сделало
+# draft
+history_held_running = Выполняется действие { $title }: оно затрагивает результат этого
 
-history_held_undone = Сначала переделайте { $title }: это коснулось того, что это сделало
+# draft
+history_held_undone = Сначала повторите действие { $title }: оно затронуло результат этого
 
-history_held_waiting = { $title } ждет своей очереди и прикасается к тому, что это сделало
+# draft
+history_held_waiting = Действие { $title } ждёт своей очереди: оно затронет результат этого
 
-history_name = Отменить историю
+# draft
+history_name = История действий
 
-history_never = Невозможно отменить
+# draft
+history_never = Нельзя отменить
 
+# draft
 history_no_longer = Больше нет в истории
 
-history_nothing_to_undo = Ничего нельзя отменить
+# draft
+history_nothing_to_undo = Нечего отменять
 
-history_once_ended = Заберут обратно, как только оно закончится
+# draft
+history_once_ended = Можно будет отменить после завершения
 
+# draft
 history_redo = Повторить
 
+# draft
 history_row_heard_state = { $title }, { $state }
 
+# draft
 history_row_heard_state_why = { $title }, { $state }, { $why }
 
+# draft
 history_row_heard_why = { $title }, { $why }
 
-history_state_running = бег
+# draft
+history_state_running = выполняется
 
+# draft
 history_state_undone = отменено
 
-history_state_waiting = ожидающий
+# draft
+history_state_waiting = в очереди
 
+# draft
 history_undo = Отменить
 
+# draft
 history_undo_footer = Отменить
 
-history_undo_tip = Отменить { $title }
+# draft
+history_undo_tip = Отменить: { $title }
 
-history_undo_tip_once = Отменить { $title } (как только оно закончится)
+# draft
+history_undo_tip_once = Отменить: { $title } (после завершения)
 
-history_undo_with = {
-    $count ->
-    [1] Отменить оба
-   *[other] Отмените действие с помощью { $count } после него.
+# draft
+history_undo_with = { $count ->
+        [1] Отменить оба
+        [one] Отменить вместе с { $count } следующим
+        [few] Отменить вместе с { $count } следующими
+        [many] Отменить вместе с { $count } следующими
+       *[other] Отменить вместе с { $count } следующими
     }
 
+# draft
 history_undone_already = Уже отменено
 
+# draft
 history_view_copy_hash = Копировать хеш
 
-history_view_copy_short_hash = Скопировать короткий хэш
+# draft
+history_view_copy_short_hash = Копировать короткий хеш
 
-history_view_copy_summary = Копировать сводку
+# draft
+history_view_copy_summary = Копировать заголовок
 
-history_view_ref_current = { $name } (проверено)
+# draft
+history_view_ref_current = { $name } (текущая ветка)
 
-history_view_ref_remote = { $name } (удаленный)
+# draft
+history_view_ref_remote = { $name } (ветка на сервере)
 
+# draft
 history_view_ref_tag = тег { $name }
 
+# draft
 history_view_refs = { $names }
 
+# draft
 history_view_the_hash = хеш коммита
 
+# draft
 history_view_the_short_hash = короткий хеш коммита
 
-history_view_the_summary = резюме коммита
+# draft
+history_view_the_summary = заголовок коммита
 
+# draft
 history_with_keys = { $tip } ({ $keys })
 
-icons_badge_pause = Пауза
+# draft
+icons_badge_pause = Приостановить
 
+# draft
 icons_badge_paused_tip = Приостановлено · нажмите, чтобы воспроизвести
 
-icons_badge_play = Играть
+# draft
+icons_badge_play = Воспроизвести
 
-icons_badge_playing_tip = Играем · нажмите, чтобы поставить на паузу
+# draft
+icons_badge_playing_tip = Воспроизводится · нажмите, чтобы приостановить
 
-icons_plays_paused = остановился
+# draft
+icons_plays_paused = приостановлено
 
-icons_plays_playing = играя
+# draft
+icons_plays_playing = воспроизводится
 
-icons_too_large = Значок превышает лимит предварительного просмотра { $size }
+# draft
+icons_too_large = Значок больше, чем допускает предпросмотр ({ $size })
 
+# draft
 inspector_cell_said = { $column }: { $cell }
 
+# draft
 inspector_chapter_refused = Введите номер главы от 1 до { $last }
 
+# draft
 inspector_choose_commit = Выберите коммит, чтобы открыть его меню
 
+# draft
 inspector_collapse_all = Свернуть все
 
+# draft
 inspector_expand_all = Развернуть все
 
-inspector_find = Находить…
+# draft
+inspector_find = Найти…
 
-inspector_find_hex = Текст или шестнадцатеричный код: 00 ff 7a
+# draft
+inspector_find_hex = Текст или hex: 00 ff 7a
 
-inspector_find_hint = Войдите в следующий матч
+# draft
+inspector_find_hint = Enter — следующее совпадение
 
-inspector_full_width = Полная ширина
+# draft
+inspector_full_width = По всей ширине
 
+# draft
 inspector_go_to_chapter = Перейти к главе
 
+# draft
 inspector_hex_row = { $cells }
 
+# draft
 inspector_history_heading = { $names } · { $day }
 
+# draft
 inspector_history_names = { $names }
 
-inspector_jump = Перейти к смещению байта
+# draft
+inspector_jump = Перейти к смещению в байтах
 
-inspector_lines = {
-    $count ->
-    [one] Линия { $count }
-    [few] { $count } строки
-    [many] { $count } строк
-   *[other] Строки { $count }
+# draft
+inspector_lines = { $count ->
+        [one] { $count } строка
+        [few] { $count } строки
+        [many] { $count } строк
+       *[other] { $count } строки
     }
 
-inspector_lines_so_far = {
-    $count ->
-    [one] Линия { $count }
-    [few] { $count } строки
-    [many] { $count } строк
-   *[other] Строки { $count }
+# draft
+inspector_lines_so_far = { $count ->
+        [one] { $count } строка
+        [few] { $count } строки
+        [many] { $count } строк
+       *[other] { $count } строки
     }…
 
+# draft
 inspector_next_page = Следующая страница · ]
 
+# draft
 inspector_next_page_name = Следующая страница
 
+# draft
 inspector_next_section = Следующий раздел · ]
 
+# draft
 inspector_next_section_name = Следующий раздел
 
-inspector_no_earlier_match = Ранее совпадений в этой главе нет
+# draft
+inspector_no_earlier_match = В этой главе выше совпадений нет
 
-inspector_no_label = Ни одна ссылка не имеет такого ярлыка
+# draft
+inspector_no_label = Нет ссылки с такой меткой
 
-inspector_no_link = Нет ссылки
+# draft
+inspector_no_link = На экране нет ссылок
 
-inspector_no_match = В этом разделе нет совпадений
+# draft
+inspector_no_match = В этом разделе совпадений нет
 
-inspector_no_menu = Ничто в поле зрения не имеет меню
+# draft
+inspector_no_menu = На экране нет ничего, у чего есть меню
 
-inspector_no_menu_label = Ничто не имеет такого ярлыка
+# draft
+inspector_no_menu_label = Нет ничего с такой меткой
 
-inspector_page_printed_refused = Введите номер страницы, напечатанной в книге, от { $first } до { $last }
+# draft
+inspector_page_printed_refused = Введите номер страницы, напечатанный в книге, от { $first } до { $last }
 
+# draft
 inspector_picture_copy = Копировать изображение
 
-inspector_picture_copy_source = Копировать источник
+# draft
+inspector_picture_copy_source = Копировать исходный код
 
-inspector_picture_open = Открыть в одиночку
+# draft
+inspector_picture_open = Открыть отдельно
 
+# draft
 inspector_picture_save_png = Сохранить как PNG
 
+# draft
 inspector_picture_save_svg = Сохранить как SVG
 
+# draft
 inspector_picture_show_diagram = Показать диаграмму
 
-inspector_picture_show_source = Показать источник
+# draft
+inspector_picture_show_source = Показать исходный код
 
+# draft
 inspector_previous_page = Предыдущая страница · [
 
+# draft
 inspector_previous_page_name = Предыдущая страница
 
+# draft
 inspector_previous_section = Предыдущий раздел · [
 
+# draft
 inspector_previous_section_name = Предыдущий раздел
 
+# draft
 inspector_text_size = Размер текста
 
+# draft
 inspector_text_size_default = Как в настройках
 
-inspector_the_source = источник диаграммы
+# draft
+inspector_the_source = исходный код диаграммы
 
-inspector_too_deep = Откройте сам файл, чтобы посмотреть глубже
+# draft
+inspector_too_deep = Чтобы заглянуть глубже, откройте сам этот файл
 
+# draft
 inspector_unit_chapters = Главы
 
-inspector_unpacked = { $size } распакован
+# draft
+inspector_unpacked = { $size } после распаковки
 
-inspector_wrap_lines = Перенос линий
+# draft
+inspector_wrap_lines = Переносить строки
 
-keep_tabs_asked_setting = Спрашивал ли Skwir при первом выходе с несколькими открытыми вкладками, открыть их снова в следующий раз
+# draft
+keep_tabs_asked_setting = Спрашивал ли Skwir при первом выходе с несколькими открытыми вкладками, открывать ли их снова в следующий раз
 
-keep_tabs_close = Закрывать
+# draft
+keep_tabs_close = Закрыть
 
-keep_tabs_close_keys = Введите, чтобы сохранить и закрыть
+# draft
+keep_tabs_close_keys = Enter — сохранить и закрыть
 
-keep_tabs_detail = Skwir будет открывать окна и вкладки, которые вы оставляете открытыми, при каждом запуске. Вы можете изменить это в «Настройки» > «Основные» > «Автозагрузка».
+# draft
+keep_tabs_detail = При каждом запуске Skwir будет открывать окна и вкладки, которые вы оставили открытыми. Это можно изменить в разделе «Настройки › Общие › Запуск».
 
+# draft
 keep_tabs_keep_and_close = Сохранить и закрыть
 
+# draft
 keep_tabs_keep_and_quit = Сохранить и выйти
 
-keep_tabs_question = {
-    $count ->
-    [one] Придержите вкладку до следующего раза?
-    [few] Сохраните две вкладки до следующего раза?
-    [many] Сохраните { $count } вкладок на следующий раз?
-   *[other] Сохраните вкладки { $count } до следующего раза?
+# draft
+keep_tabs_question = { $count ->
+        [one] Сохранить { $count } вкладку до следующего раза?
+        [few] Сохранить { $count } вкладки до следующего раза?
+        [many] Сохранить { $count } вкладок до следующего раза?
+       *[other] Сохранить { $count } вкладки до следующего раза?
     }
 
-keep_tabs_quit = Покидать
+# draft
+keep_tabs_quit = Выйти
 
-keep_tabs_quit_keys = Войти, чтобы сохранить и выйти
+# draft
+keep_tabs_quit_keys = Enter — сохранить и выйти
 
-keymap_anywhere = Где угодно
+# draft
+keymap_anywhere = Везде
 
+# draft
 keymap_choose = { $title }…
 
+# draft
 keymap_conditions = { $conditions }
 
-keymap_flag_choosing = пока окно отвечает на диалог другой программы
+# draft
+keymap_flag_choosing = пока окно служит диалогом другой программы
 
-keymap_flag_completes = пока то, что набрано, можно завершить
+# draft
+keymap_flag_completes = пока введённое можно дополнить
 
-keymap_flag_creates = где можно создать новые места
+# draft
+keymap_flag_creates = там, где можно создавать места
 
-keymap_flag_dir = в папке
+# draft
+keymap_flag_dir = на папке
 
-keymap_flag_drops = куда можно скинуть файлы
+# draft
+keymap_flag_drops = там, куда можно перетащить файлы
 
-keymap_flag_empty = ничего не выбрано
+# draft
+keymap_flag_empty = без выделения
 
-keymap_flag_file = в файле
+# draft
+keymap_flag_file = на файле
 
-keymap_flag_filtered = отфильтровано по имени
+# draft
+keymap_flag_filtered = с фильтром по имени
 
+# draft
 keymap_flag_folder = в папке
 
+# draft
 keymap_flag_folders = в дереве папок
 
-keymap_flag_labelling = пока ссылки помечены
+# draft
+keymap_flag_labelling = пока на ссылках показаны метки
 
-keymap_flag_lists = пока его список показывает
+# draft
+keymap_flag_lists = пока открыт список
 
-keymap_flag_offers = пока поле предлагает ряд, который можно взять
+# draft
+keymap_flag_offers = пока поле предлагает вариант
 
-keymap_flag_package = на упаковке
+# draft
+keymap_flag_package = на пакете
 
-keymap_flag_place = на бирке или в другом месте
+# draft
+keymap_flag_place = на теге или другом месте
 
-keymap_flag_planning = пока план разрабатывается
+# draft
+keymap_flag_planning = пока составляется план
 
-keymap_flag_reference = в поле, которое говорит, что нужно
+# draft
+keymap_flag_reference = в поле со справкой о том, что в него вводить
 
-keymap_flag_refs = где удаление оставляет файлы там, где они есть
+# draft
+keymap_flag_refs = там, где удаление из списка оставляет файлы на месте
 
+# draft
 keymap_flag_restores = в корзине
 
+# draft
 keymap_flag_search = в поиске
 
-keymap_flag_selection = с выбором
+# draft
+keymap_flag_selection = при выделении
 
-keymap_flag_single = выбран один элемент
+# draft
+keymap_flag_single = выделен один элемент
 
-keymap_flag_split = разделенный вид
+# draft
+keymap_flag_split = при разделённом окне
 
-keymap_flag_sweep = выбор при движении курсора
+# draft
+keymap_flag_sweep = при выделении движением курсора
 
-keymap_flag_typing = пока набирается имя, чтобы найти файл
+# draft
+keymap_flag_typing = пока вводится имя для поиска файла
 
-keymap_go_home = Зайдите в свою домашнюю папку
+# draft
+keymap_go_home = Перейти в домашнюю папку
 
-keymap_go_to = Перейти на { $folder }
+# draft
+keymap_go_to = Перейти в { $folder }
 
-keymap_key_alt = Альтернативный вариант
+# draft
+keymap_key_alt = Alt
 
+# draft
 keymap_key_backspace = Backspace
 
+# draft
 keymap_key_ctrl = Ctrl
 
-keymap_key_delete = Удалить
+# draft
+keymap_key_delete = Delete
 
-keymap_key_end = Конец
+# draft
+keymap_key_end = End
 
-keymap_key_enter = Входить
+# draft
+keymap_key_enter = Enter
 
+# draft
 keymap_key_escape = Esc
 
-keymap_key_fn = Фн
+# draft
+keymap_key_fn = Fn
 
+# draft
 keymap_key_function = F{ $number }
 
-keymap_key_home = Дом
+# draft
+keymap_key_home = Home
 
-keymap_key_insert = Вставлять
+# draft
+keymap_key_insert = Insert
 
-keymap_key_menu = Меню
+# draft
+keymap_key_menu = Menu
 
-keymap_key_page_down = Страница вниз
+# draft
+keymap_key_page_down = Page Down
 
-keymap_key_page_up = Страница вверх
+# draft
+keymap_key_page_up = Page Up
 
-keymap_key_shift = Сдвиг
+# draft
+keymap_key_shift = Shift
 
-keymap_key_space = Космос
+# draft
+keymap_key_space = Пробел
 
-keymap_key_super = Супер
+# draft
+keymap_key_super = Super
 
-keymap_key_tab = Вкладка
+# draft
+keymap_key_tab = Tab
 
+# draft
 keymap_not = не { $condition }
 
-keymap_place_about = О Skwir
+# draft
+keymap_place_about = О программе Skwir
 
-keymap_place_activity = Активность
+# draft
+keymap_place_activity = Операции
 
+# draft
 keymap_place_address = Адресная строка
 
+# draft
 keymap_place_bulk = Массовое переименование
 
-keymap_place_bulk_case = Массовое переименование
+# draft
+keymap_place_bulk_case = Регистр в массовом переименовании
 
+# draft
 keymap_place_choose = Выбор из списка
 
+# draft
 keymap_place_chooser = Диалог другой программы
 
+# draft
 keymap_place_confirm = Диалоги подтверждения
 
+# draft
 keymap_place_form = Формы
 
-keymap_place_fullscreen = Предварительный просмотр на весь экран
+# draft
+keymap_place_fullscreen = Предпросмотр на весь экран
 
-keymap_place_image = Предварительный просмотр изображения
+# draft
+keymap_place_image = Предпросмотр изображения
 
-keymap_place_inspector = Структурированные превью
+# draft
+keymap_place_inspector = Структурированный предпросмотр
 
-keymap_place_map = Предварительный просмотр карты
+# draft
+keymap_place_map = Предпросмотр карты
 
-keymap_place_media = Медиаплеер
+# draft
+keymap_place_media = Медиапроигрыватель
 
-keymap_place_member = Файл, показанный из архива или сообщения
+# draft
+keymap_place_member = Файл, показанный из архива или письма
 
-keymap_place_members = Файлы архива или сообщения
+# draft
+keymap_place_members = Файлы архива или письма
 
+# draft
 keymap_place_menu = Контекстное меню
 
+# draft
 keymap_place_modal = Диалоги
 
-keymap_place_model = Предварительный просмотр 3D-модели
+# draft
+keymap_place_model = Предпросмотр 3D-модели
 
+# draft
 keymap_place_palette = Палитра команд
 
+# draft
 keymap_place_pane = Список файлов
 
-keymap_place_peek = Пик
+# draft
+keymap_place_peek = Быстрый просмотр
 
-keymap_place_player = Закрепленный игрок
+# draft
+keymap_place_player = Закреплённый проигрыватель
 
-keymap_place_preview = Документы и структурированные предварительные просмотры
+# draft
+keymap_place_preview = Документы и структурированный предпросмотр
 
-keymap_place_preview_find = Предварительный поиск
+# draft
+keymap_place_preview_find = Поиск в предпросмотре
 
-keymap_place_reader = Считыватель документов
+# draft
+keymap_place_reader = Просмотр документа
 
-keymap_place_review = Обзор плана
+# draft
+keymap_place_review = Просмотр плана
 
+# draft
 keymap_place_settings = Настройки
 
-keymap_place_shortcuts = Обзор ярлыков
+# draft
+keymap_place_shortcuts = Обзор сочетаний клавиш
 
+# draft
 keymap_place_sidebar = Боковая панель
 
+# draft
 keymap_place_slideshow = Изображение на весь экран
 
+# draft
 keymap_place_tag_editor = Редактор тегов
 
+# draft
 keymap_place_terminal = Терминал
 
-keymap_place_text = Текст в превью
+# draft
+keymap_place_text = Текст в предпросмотре
 
-keymap_place_timeline = Хронология
+# draft
+keymap_place_timeline = Шкала времени
 
+# draft
 keymap_place_toolbars = Панели инструментов
 
-keymap_place_view_buttons = Кнопки просмотра
+# draft
+keymap_place_view_buttons = Кнопки видов
 
+# draft
 keymap_place_viewer = Просмотрщик файлов
 
-keymap_place_volume = Объем
+# draft
+keymap_place_volume = Громкость
 
+# draft
 keymap_place_with_conditions = { $place } ({ $conditions })
 
+# draft
 keymap_places = { $places }
 
-keymap_view = { $view } вид
+# draft
+keymap_view = Вид: { $view }
 
-keymap_views = Просмотры
+# draft
+keymap_views = Виды
 
-keys_add_anywhere = В любом месте окна
+# draft
+keys_add_anywhere = Везде в окне
 
-keys_add_tip = Добавить ключи
+# draft
+keys_add_tip = Добавить клавиши
 
-keys_anywhere = Где угодно
+# draft
+keys_anywhere = Везде
 
-keys_arg_is_a_number = { $argument } — число
+# draft
+keys_arg_is_a_number = Для { $argument } нужно число
 
-keys_arg_needed = { $argument } необходим
+# draft
+keys_arg_needed = Нужно указать { $argument }
 
+# draft
 keys_arg_unreadable = { $argument }: { $error }
 
+# draft
 keys_back_to_list = Вернуться к списку
 
+# draft
 keys_cancel = Отмена
 
+# draft
 keys_chip_conditions = { $conditions }. { $tip }
 
+# draft
 keys_chip_default = Нажмите, чтобы изменить или удалить.
 
-keys_chip_hidden = Больше не запускает: ваш ярлык занял эти клавиши. Нажмите, чтобы восстановить.
+# draft
+keys_chip_hidden = Больше не выполняет это действие: эти клавиши заняло ваше сочетание. Нажмите, чтобы восстановить.
 
-keys_chip_yours = Ваш. Нажмите, чтобы изменить или удалить.
+# draft
+keys_chip_yours = Ваше сочетание. Нажмите, чтобы изменить или удалить.
 
-keys_choose_first = Выберите, какие клавиши будут запускаться первыми
+# draft
+keys_choose_first = Сначала выберите, что будут выполнять клавиши
 
-keys_edit_as_records = Редактировать как записи
+# draft
+keys_edit_as_records = Изменить как записи
 
-keys_esc_is_a_key = Esc здесь также является клавишей: «Отмена» осуществляется одним щелчком мыши.
+# draft
+keys_esc_is_a_key = Esc здесь тоже обычная клавиша: для отмены нажмите кнопку «Отмена».
 
-keys_filter = Фильтровать по действию или ключам
+# draft
+keys_filter = Фильтр по действию или клавишам
 
-keys_find = Найти по ключам
+# draft
+keys_find = Найти по клавишам
 
-keys_find_clear = Прозрачный
+# draft
+keys_find_clear = Очистить
 
+# draft
 keys_found_place = Клавиатура: { $place }
 
-keys_free = Освободите эти ключи
+# draft
+keys_free = Освободить эти клавиши
 
-keys_heading_add = Новые ключи для { $action } · { $place }
+# draft
+keys_heading_add = Новые клавиши для действия { $action } · { $place }
 
-keys_heading_change = { $keys } для { $action } · { $place }
+# draft
+keys_heading_change = { $keys } для действия { $action } · { $place }
 
-keys_heading_find = найти действие ключа
+# draft
+keys_heading_find = Поиск действий по клавишам
 
-keys_heading_reset = Вернуться к ключам Skwir для { $action } · { $place }
+# draft
+keys_heading_reset = Вернуть клавиши Skwir для действия { $action } · { $place }
 
-keys_heading_restore = { $keys } больше не работает { $action } · { $place }
+# draft
+keys_heading_restore = { $keys } больше не выполняет { $action } · { $place }
 
+# draft
 keys_inside = Клавиши внутри диалогов и меню ({ $count })
 
-keys_needs_a_key = { $action } нужен ключ: сначала дайте ему другой
+# draft
+keys_needs_a_key = Действию { $action } нужна клавиша: сначала назначьте другую
 
-keys_needs_a_key_in = { $action } нужен ключ в { $place }: сначала дайте ему другой
+# draft
+keys_needs_a_key_in = Действию { $action } нужна клавиша ({ $place }): сначала назначьте другую
 
+# draft
 keys_new_another = Другая команда
 
-keys_new_arguments = Его аргументы
+# draft
+keys_new_arguments = Аргументы команды
 
+# draft
 keys_new_cancel = Отмена
 
-keys_new_keys = Ключи
+# draft
+keys_new_keys = Клавиши
 
-keys_new_optional = необязательный
+# draft
+keys_new_optional = необязательно
 
-keys_new_press = Нажимайте клавиши…
+# draft
+keys_new_press = Нажмите клавиши…
 
-keys_new_runs = Что управляют ключами
+# draft
+keys_new_runs = Что выполняют клавиши
 
-keys_new_save = Сохранять
+# draft
+keys_new_save = Сохранить
 
-keys_new_shortcut = Новый ярлык…
+# draft
+keys_new_shortcut = Новое сочетание клавиш…
 
-keys_new_where = Где они работают
+# draft
+keys_new_where = Где они действуют
 
-keys_no_action_matches = Ни одно действие не соответствует { $filter }.
+# draft
+keys_no_action_matches = Нет действий, соответствующих { $filter }.
 
-keys_no_changed_matches = Ни один из измененных вами ключей не соответствует { $filter }.
+# draft
+keys_no_changed_matches = Среди изменённых вами клавиш нет соответствующих { $filter }.
 
-keys_no_shortcut_matches = Ни один ярлык не соответствует { $filter }.
+# draft
+keys_no_shortcut_matches = Нет сочетаний клавиш, соответствующих { $filter }.
 
-keys_none_changed = Вы еще не меняли ни одного ключа.
+# draft
+keys_none_changed = Вы пока не изменили ни одной клавиши.
 
-keys_none_has_keys = Ни одно действие не имеет этих клавиш.
+# draft
+keys_none_has_keys = Нет действий с этими клавишами.
 
-keys_not_kept = Эти ключи нельзя хранить
+# draft
+keys_not_kept = Эти клавиши нельзя сохранить
 
-keys_note_besides = { $keys } по-прежнему использует { $action } в { $place }.
+# draft
+keys_note_besides = { $keys } по-прежнему выполняет { $action } здесь: { $place }.
 
-keys_note_deeper = В { $place } { $keys } по-прежнему работает { $action }: на первом месте стоят собственные ключи места.
+# draft
+keys_note_deeper = { $place }: здесь { $keys } по-прежнему выполняет { $action }, ведь собственные клавиши места важнее.
 
-keys_note_deeper_many = {
-    $count ->
-   *[other] { $keys } по-прежнему выполняет то же самое, что и в местах { $count }, которые сами его связывают ({ $some }): на первом месте стоят собственные ключи места.
+# draft
+keys_note_deeper_many = { $count ->
+        [one] В { $count } месте со своим назначением ({ $some }) { $keys } по-прежнему выполняет прежнее действие: собственные клавиши места важнее.
+        [few] В { $count } местах со своим назначением ({ $some }) { $keys } по-прежнему выполняет прежние действия: собственные клавиши места важнее.
+        [many] В { $count } местах со своим назначением ({ $some }) { $keys } по-прежнему выполняет прежние действия: собственные клавиши места важнее.
+       *[other] В { $count } места со своим назначением ({ $some }) { $keys } по-прежнему выполняет прежние действия: собственные клавиши места важнее.
     }
 
-keys_note_deeper_more = {
-    $count ->
-    [one] { $count } подробнее
-    [few] еще { $count }
-    [many] еще { $count }
-   *[other] { $count } подробнее
-    }
+# draft
+keys_note_deeper_more = ещё { $count }
 
-keys_note_elsewhere = В другом месте { $keys } по-прежнему использует { $action }.
+# draft
+keys_note_elsewhere = В остальных местах { $keys } по-прежнему выполняет { $action }.
 
-keys_note_fields = В текстовом поле { $keys } по-прежнему печатает: поле сохраняет свои символы.
+# draft
+keys_note_fields = В текстовом поле { $keys } по-прежнему вводит символ: поле оставляет символы себе.
 
-keys_note_has = Здесь уже есть { $keys }.
+# draft
+keys_note_has = Здесь у этого действия уже есть { $keys }.
 
-keys_note_lost = { $keys } также прекращает работу { $action } ({ $place }).
+# draft
+keys_note_lost = { $keys } также перестанет выполнять { $action } ({ $place }).
 
-keys_note_replaces = { $keys } теперь запускает { $action } ({ $place }): ваш там его заменяет.
+# draft
+keys_note_replaces = Сейчас { $keys } выполняет { $action } ({ $place }): ваше сочетание заменит его там.
 
-keys_note_typing = Буква, привязанная к списку файлов, перестает вводить там имя, чтобы перейти к ней; / затем находит имя.
+# draft
+keys_note_typing = Если назначить букву в списке файлов, с неё больше нельзя будет начать ввод имени для перехода к файлу; найти имя можно будет клавишей /.
 
-keys_note_waiting = Ваш { $action } ожидает от { $keys } своего плагина: как только он вернется, запустится более поздний из двух.
+# draft
+keys_note_waiting = Ваше сочетание { $keys } для действия { $action } ждёт своего плагина: когда он вернётся, сработает то из двух, что задано позже.
 
-keys_note_waiting_goes = Ваш { $action }, ожидающий от { $keys } своего плагина, идет: ваш берет эти ключи туда.
+# draft
+keys_note_waiting_goes = Ваше сочетание { $keys } для действия { $action }, которое ждёт своего плагина, будет удалено: эти клавиши там займёт новое.
 
-keys_press_again = Нажмите еще раз
+# draft
+keys_press_again = Нажать заново
 
+# draft
 keys_press_first = Сначала нажмите клавиши
 
-keys_press_next = затем следующий ключ…
+# draft
+keys_press_next = затем следующая клавиша…
 
-keys_press_prompt = Нажимайте клавиши…
+# draft
+keys_press_prompt = Нажмите клавиши…
 
-keys_press_to_find = Нажимайте клавиши, чтобы найти…
+# draft
+keys_press_to_find = Нажмите клавиши для поиска…
 
-keys_remove = Удалить эти ключи
+# draft
+keys_remove = Удалить эти клавиши
 
-keys_reset_detail = Его ключи возвращаются к Skwir, а ваши ярлыки, которые их использовали, исчезают.
+# draft
+keys_reset_detail = Действию вернутся клавиши Skwir, а ваши сочетания, которые их заняли, будут удалены.
 
-keys_reset_save = Вернемся к ключам Skwir
+# draft
+keys_reset_save = Вернуть клавиши Skwir
 
-keys_reset_tip = Вернемся к ключам Skwir
+# draft
+keys_reset_tip = Вернуть клавиши Skwir
 
+# draft
 keys_restore = Восстановить
 
-keys_restore_freed = Вы освободили эти ключи. Восстановление возвращает их.
+# draft
+keys_restore_freed = Вы освободили эти клавиши. Восстановление вернёт их действию.
 
-keys_restore_hider = Ваш ярлык для { $action } взял эти ключи. Восстановление удаляет его.
+# draft
+keys_restore_hider = Эти клавиши заняло ваше сочетание для действия { $action }. Восстановление удалит его.
 
-keys_save = Сохранять
+# draft
+keys_save = Сохранить
 
-keys_search_commands = Команды поиска
+# draft
+keys_search_commands = Поиск команд
 
+# draft
 keys_show_all = Все действия
 
-keys_show_changed = Изменено тобой
+# draft
+keys_show_changed = Изменённые вами
 
-keys_show_changed_count = Изменено вами ({ $count })
+# draft
+keys_show_changed_count = Изменённые вами ({ $count })
 
-keys_show_keyed = С ключами
+# draft
+keys_show_keyed = С клавишами
 
-keys_then_another = Затем еще один ключ
+# draft
+keys_then_another = Добавить ещё клавишу
 
-keys_type_placeholder = ctrl-shift-n или g h для одной клавиши за другой
+# draft
+keys_type_placeholder = ctrl-shift-n или g h для клавиш одна за другой
 
-keys_type_them = Введите их
+# draft
+keys_type_them = Ввести текстом
 
-keys_waiting = {
-    $count ->
-    [1] Один из ваших ярлыков ждет отключенного плагина: он возвращается с ним.
-   *[other] { $count } ваших ярлыков ждут отключенных плагинов: они возвращаются с ними.
+# draft
+keys_waiting = { $count ->
+        [1] Одно из ваших сочетаний клавиш ждёт выключенного плагина: оно вернётся вместе с ним.
+        [one] { $count } из ваших сочетаний клавиш ждёт выключенных плагинов: оно вернётся вместе с ними.
+        [few] { $count } из ваших сочетаний клавиш ждут выключенных плагинов: они вернутся вместе с ними.
+        [many] { $count } из ваших сочетаний клавиш ждут выключенных плагинов: они вернутся вместе с ними.
+       *[other] { $count } из ваших сочетаний клавиш ждут выключенных плагинов: они вернутся вместе с ними.
     }
 
-keys_without_keys = Без ключей
+# draft
+keys_without_keys = Без клавиш
 
+# draft
 layout_close_left = Закрыть левую панель
 
-layout_close_lower = Закройте нижнюю панель
+# draft
+layout_close_lower = Закрыть нижнюю панель
 
-layout_close_right = Закройте правую панель
+# draft
+layout_close_right = Закрыть правую панель
 
-layout_close_upper = Закройте верхнюю панель
+# draft
+layout_close_upper = Закрыть верхнюю панель
 
-layout_not_member = { $value } не место для предварительного просмотра файла в архиве
+# draft
+layout_not_member = Недопустимое место для предпросмотра файла архива: { $value }
 
-layout_not_panes = { $value } — это не способ упорядочить панели
+# draft
+layout_not_panes = Недопустимое расположение панелей: { $value }
 
-layout_not_preview = { $value } не место для превью
+# draft
+layout_not_preview = Недопустимое место для предпросмотра: { $value }
 
-layout_split_rows = Разделение панелей одна над другой
+# draft
+layout_split_rows = Разделить на панели одна над другой
 
-layout_split_side = Разделить панели рядом
+# draft
+layout_split_side = Разделить на панели рядом
 
-links_inside_folder = { $path } — это папка { $container }
+# draft
+links_inside_folder = { $path } — это папка в архиве { $container }
 
-links_inside_missing = { $container } не содержит { $path }
+# draft
+links_inside_missing = В архиве { $container } нет { $path }
 
-links_inside_out = Эта ссылка ведет из { $container }
+# draft
+links_inside_out = Эта ссылка ведёт за пределы архива { $container }
 
-links_inside_unlisted = Эта ссылка называет файл внутри { $container }, файлы которого здесь не указаны, чтобы следовать за ним
+# draft
+links_inside_unlisted = Эта ссылка указывает на файл в архиве { $container }, но список его файлов здесь не показан, и перейти по ней нельзя
 
-links_no_anchor = У { $file } нет { $anchor }
+# draft
+links_no_anchor = В файле { $file } нет { $anchor }
 
-links_no_file = Эта ссылка не называет файл
+# draft
+links_no_file = Эта ссылка не указывает на файл
 
-links_not_there = { $name } там нет
+# draft
+links_not_there = Файла { $name } нет на месте
 
-links_nowhere = Эта ссылка никуда не ведет, мы можем открыть
+# draft
+links_nowhere = То, куда ведёт эта ссылка, открыть нельзя
 
-links_only_addresses = Отсюда открываются только веб-ссылки и почтовые ссылки
+# draft
+links_only_addresses = Отсюда открываются только веб-ссылки и почтовые адреса
 
+# draft
 links_open_failed = Не удалось открыть ссылку: { $error }
 
+# draft
 links_to_page = Страница { $page }
 
-list_column_accessed_description = Покажите, когда каждый элемент был прочитан в последний раз, поскольку система сохраняет его.
+# draft
+list_column_accessed_description = Показывать, когда каждый элемент открывали в последний раз, по данным системы.
 
-list_column_created_description = Покажите, когда был изготовлен каждый элемент, где система его хранит.
+# draft
+list_column_created_description = Показывать, когда был создан каждый элемент, если система это хранит.
 
-list_column_deleted_description = Показывать, когда каждый файл был помещен в корзину, где перечислены файлы корзины.
+# draft
+list_column_deleted_description = Показывать, когда каждый файл был перемещён в корзину, там, где перечислены файлы корзины.
 
-list_column_dimensions_description = Показывать размер изображений в пикселях, где плагин их считывает.
+# draft
+list_column_dimensions_description = Показывать разрешение изображений в пикселях, если его читает какой-либо плагин.
 
-list_column_duration_description = Покажите, как долго сохраняются звуки и фильмы, где плагин их считывает.
+# draft
+list_column_duration_description = Показывать длительность звука и видео, если её читает какой-либо плагин.
 
-list_column_folder_description = Показать папку, в которой находится каждый файл, где перечислены файлы из множества папок: поиск, тег, полка, Последние.
+# draft
+list_column_folder_description = Показывать папку, в которой находится каждый файл, там, где перечислены файлы из разных папок: в поиске, в теге, на Полке, в Недавних.
 
-list_column_folder_more = Это последняя колонна, которая уступает дорогу.
+# draft
+list_column_folder_more = Этот столбец уступает место последним.
 
-list_column_kind_description = Покажите, какой тип файла представляет собой каждый из них, например изображение или документ.
+# draft
+list_column_kind_description = Показывать вид каждого файла, например «Изображение» или «Документ».
 
-list_column_modified_description = Показывать, когда последний раз менялся каждый элемент.
+# draft
+list_column_modified_description = Показывать, когда каждый элемент был изменён в последний раз.
 
-list_column_owner_description = Покажите, кому принадлежит каждый элемент.
+# draft
+list_column_owner_description = Показывать владельца каждого элемента.
 
-list_column_rating_description = Покажите звездочками каждый файл, в котором хранятся его записи.
+# draft
+list_column_rating_description = Показывать звёзды, поставленные каждому файлу, там, где хранятся его заметки.
 
-list_column_rating_more = Это первая колонна, уступившая место в узком окне.
+# draft
+list_column_rating_more = В узкой панели этот столбец уступает место первым.
 
-list_column_size_description = Показать размер файлов.
+# draft
+list_column_size_description = Показывать размер файлов.
 
-list_column_taken_description = Показывать, когда были сняты фотографии и фильмы, по часам их камеры, где плагин считывает их.
+# draft
+list_column_taken_description = Показывать, когда были сняты изображения и видео, по часам камеры, если это читает какой-либо плагин.
 
-list_column_type_description = Покажите тип каждого файла, например PDF-документ.
+# draft
+list_column_type_description = Показывать тип каждого файла, например «Документ PDF».
 
-list_column_vcs_description = Покажите, что Git говорит о каждом файле в репозитории: измененном, проиндексированном, новом, конфликтующем или игнорируемом, а также о папке, что он содержит.
+# draft
+list_column_vcs_description = Показывать, что сообщает Git о каждом файле в репозитории: изменён, в индексе, новый, в конфликте или игнорируется, а для папки — что есть внутри неё.
 
+# draft
 list_header_ascending = { $label } ▲
 
+# draft
 list_header_descending = { $label } ▼
 
+# draft
 list_type_place = Место
 
+# draft
 loading_cancel = Отмена
 
-loading_cancel_back = Перестань открывать и вернись назад
+# draft
+loading_cancel_back = Прервать открытие и вернуться назад
 
-loading_cancel_home = Прекратите открывать его и перейдите в домашнюю папку
+# draft
+loading_cancel_home = Прервать открытие и перейти в домашнюю папку
 
-loading_disconnect = Отключить
+# draft
+loading_disconnect = Отключиться
 
-loading_disconnect_tip = Отпустите сервер, как это делает Eject на боковой панели
+# draft
+loading_disconnect_tip = Отключиться от сервера, как кнопкой «Извлечь» на боковой панели
 
-loading_go_back = Возвращаться
+# draft
+loading_go_back = Вернуться
 
+# draft
 loading_go_back_tip = Назад
 
-loading_go_home = Иди домой
+# draft
+loading_go_home = В домашнюю папку
 
+# draft
 loading_go_home_tip = Перейти в домашнюю папку
 
-loading_location = Загрузка местоположения…
+# draft
+loading_location = Загрузка расположения…
 
-loading_location_read = Загрузка местоположения… {
-    $count ->
-    [one] { $count } элемент
-    [few] { $count } элемента
-    [many] { $count } элементов
-   *[other] { $count } элементы
+# draft
+loading_location_read = Загрузка расположения… { $count ->
+        [one] { $count } элемент
+        [few] { $count } элемента
+        [many] { $count } элементов
+       *[other] { $count } элемента
     }
 
+# draft
 loading_not_answering = { $name } не отвечает…
 
-loading_opening = Открытие { $place }…
+# draft
+loading_opening = Открывается { $place }…
 
-loading_partly_failed = Некоторые места в этом месте не удалось прочитать: { $error }
+# draft
+loading_partly_failed = Часть этого расположения не удалось прочитать: { $error }
 
-loading_searching = Идет поиск…
+# draft
+loading_searching = Поиск…
 
+# draft
 map_background = Фон карты
 
-map_file_tiles_failed = Не удалось прочитать фрагменты карты этого файла: { $error }
+# draft
+map_file_tiles_failed = Не удалось прочитать фрагменты карты из этого файла: { $error }
 
+# draft
 map_holds = { $holds }
 
-map_holds_areas = {
-    $count ->
-    [one] { $count } область
-    [few] { $count } зоны
-    [many] { $count } областей
-   *[other] { $count } области
+# draft
+map_holds_areas = { $count ->
+        [one] { $count } область
+        [few] { $count } области
+        [many] { $count } областей
+       *[other] { $count } области
     }
 
-map_holds_lines = {
-    $count ->
-    [one] Линия { $count }
-    [few] { $count } строки
-    [many] { $count } строк
-   *[other] Строки { $count }
+# draft
+map_holds_lines = { $count ->
+        [one] { $count } линия
+        [few] { $count } линии
+        [many] { $count } линий
+       *[other] { $count } линии
     }
 
-map_holds_nothing = Ничего с позицией
+# draft
+map_holds_nothing = Ничего с координатами
 
-map_holds_places = {
-    $count ->
-    [one] { $count } место
-    [few] { $count } места
-    [many] { $count } мест
-   *[other] { $count } мест
+# draft
+map_holds_places = { $count ->
+        [one] { $count } место
+        [few] { $count } места
+        [many] { $count } мест
+       *[other] { $count } места
     }
 
-map_manage_backgrounds = Управление фоном…
+# draft
+map_manage_backgrounds = Управление фонами…
 
-map_manage_backgrounds_tip = Управление фоном
+# draft
+map_manage_backgrounds_tip = Управление фонами
 
-map_no_streets = На этом фоне карты не рисуются улицы; другой может показать их
+# draft
+map_no_streets = На этом фоне карты улицы не рисуются; их может показать другой фон
 
-map_open_external = Открыть в Картах
+# draft
+map_open_external = Открыть в приложении карт
 
-map_open_failed = Ни одно приложение не открывает местоположения на карте: { $error }
+# draft
+map_open_failed = Нет приложения, которое открывает координаты на карте: { $error }
 
+# draft
 map_point_end = Конец
 
+# draft
 map_point_of = { $name }, { $index } из { $count }
 
-map_point_picture = Картина
+# draft
+map_point_picture = Изображение
 
+# draft
 map_point_place = Место
 
+# draft
 map_point_said = { $point }, { $at }
 
-map_point_start = Начинать
+# draft
+map_point_start = Начало
 
-map_point_stop = Останавливаться
+# draft
+map_point_stop = Остановка
 
-map_point_track = Отслеживать
+# draft
+map_point_track = Трек
 
+# draft
 map_said = Карта: { $name }
 
-map_said_holds = { $holds }. PageDown и PageUp перемещаются с места на место, стрелки перемещают карту, клавиши масштабирования масштабируют ее, Ctrl+0 снова приближает ее
+# draft
+map_said_holds = { $holds }. Page Down и Page Up — переход от места к месту, стрелки — сдвиг карты, клавиши масштаба — масштаб, Ctrl+0 — снова показать карту целиком
 
+# draft
 map_tiles_failed = Не удалось загрузить фрагменты карты: { $error }
 
-map_tiles_not_a_picture = плитка - это не картина
+# draft
+map_tiles_not_a_picture = фрагмент не является изображением
 
+# draft
 map_view_area = Эта область
 
-map_view_area_tip = Найдите изображения и видео в этой папке и ее подпапках, сделанные в показанной области
+# draft
+map_view_area_tip = Найти изображения и видео из этой папки и вложенных папок, снятые в показанной области
 
+# draft
 map_view_figure = Карта
 
-map_view_figure_said = { $said }. PageDown и PageUp перемещаются с места на место
+# draft
+map_view_figure_said = { $said }. Page Down и Page Up — переход от места к месту
 
-map_view_fit = Подгоните карту к файлам · Главная
+# draft
+map_view_fit = Показать на карте все файлы · Home
 
-map_view_gather = Сгруппируйте файлы в одном месте снова в подсчет
+# draft
+map_view_gather = Снова собрать файлы из одного места в одну отметку с числом
 
-map_view_nothing = Ничто здесь не говорит о том, где это находится
+# draft
+map_view_nothing = Здесь нет файлов с координатами
 
-map_view_nothing_detail = Ни одно изображение или трек этого места не имеет местоположения. Снимки сохраняют одну, когда камера знала, где она находится.
+# draft
+map_view_nothing_detail = Ни у одного изображения или трека в этом расположении нет координат. Они есть у изображений, если камера знала, где находится.
 
-map_view_placed = {
-    $placed ->
-    [one] Файл { $placed } размещен
-    [few] { $placed } файла размещены
-    [many] { $placed } файлов размещено
-   *[other] Файлы { $placed } размещены
+# draft
+map_view_placed = { $placed ->
+        [one] { $placed } файл на карте
+        [few] { $placed } файла на карте
+        [many] { $placed } файлов на карте
+       *[other] { $placed } файла на карте
     }
 
-map_view_placed_without = {
-    $placed ->
-    [one] Файл { $placed } размещен
-    [few] { $placed } файла размещены
-    [many] { $placed } файлов размещено
-   *[other] Файлы { $placed } размещены
-    } · { $without } без позиции
+# draft
+map_view_placed_without = { $placed ->
+        [one] { $placed } файл на карте
+        [few] { $placed } файла на карте
+        [many] { $placed } файлов на карте
+       *[other] { $placed } файла на карте
+    } · { $without } без координат
 
-map_view_placing = Размещение… {
-    $placed ->
-    [one] Файл { $placed } размещен
-    [few] { $placed } файла размещены
-    [many] { $placed } файлов размещено
-   *[other] Файлы { $placed } размещены
-    } · {
-    $looked ->
-    [one] { $looked } из { $candidates } посмотрел
-    [few] { $looked } из { $candidates } посмотрел
-    [many] { $looked } из { $candidates } посмотрел
-   *[other] { $looked } из { $candidates } посмотрел
-    }
+# draft
+map_view_placing = Размещение… { $placed ->
+        [one] { $placed } файл на карте
+        [few] { $placed } файла на карте
+        [many] { $placed } файлов на карте
+       *[other] { $placed } файла на карте
+    } · просмотрено { $looked } из { $candidates }
 
-map_view_search_subfolders = Поиск в подпапках
+# draft
+map_view_search_subfolders = Искать во вложенных папках
 
-map_view_spread = Разложите файлы в одном месте вокруг него, в том порядке, в котором они были взяты
+# draft
+map_view_spread = Разложить файлы из одного места вокруг него в порядке съёмки
 
-map_view_subfolders = Подпапки
+# draft
+map_view_subfolders = Вложенные папки
 
-map_view_subfolders_tip = Также показывать картинки и треки подпапок
+# draft
+map_view_subfolders_tip = Показать также изображения и треки из вложенных папок
 
-media_audio_tracks = Аудио
+# draft
+media_audio_tracks = Звук
 
-media_autoplay = Играть на выбор
+# draft
+media_autoplay = Воспроизводить при выделении
 
-media_continue_tip = Когда трек заканчивается: { $mode }
+# draft
+media_continue_tip = По окончании дорожки: { $mode }
 
-media_continue_title = Когда трек заканчивается
+# draft
+media_continue_title = По окончании дорожки
 
-media_keep_playing = Продолжайте играть во время просмотра
+# draft
+media_keep_playing = Не прерывать воспроизведение при просмотре других файлов
 
-media_mute = Немой
+# draft
+media_mute = Отключить звук
 
-media_muted = Без звука
+# draft
+media_muted = Звук отключён
 
-media_next_track = Следующий трек
+# draft
+media_next_track = Следующая дорожка
 
-media_play_pause = Воспроизведение / пауза
+# draft
+media_play_pause = Воспроизвести / приостановить
 
+# draft
 media_position = Позиция
 
+# draft
 media_position_of = { $position } из { $duration }
 
-media_previous_track = Предыдущий трек
+# draft
+media_previous_track = Предыдущая дорожка
 
+# draft
 media_speed = Скорость воспроизведения
 
+# draft
 media_speed_value = { $speed }×
 
+# draft
 media_subtitles = Субтитры
 
-media_subtitles_off = Выключенный
+# draft
+media_subtitles_off = Выключены
 
+# draft
 media_unmute = Включить звук
 
-media_volume = Объем
+# draft
+media_volume = Громкость
 
-media_volume_level = Объем · { $percent }%
+# draft
+media_volume_level = Громкость · { $percent }%
 
-media_volume_muted = Громкость · отключен звук
+# draft
+media_volume_muted = Громкость · звук отключён
 
+# draft
 media_volume_percent = { $percent }%
 
+# draft
 menu_close_tab = Закрыть вкладку
 
+# draft
 menu_copied_link = адрес ссылки
 
+# draft
 menu_copied_path = путь
 
-menu_copy_link = Скопировать адрес ссылки
+# draft
+menu_copy_link = Копировать адрес ссылки
 
+# draft
 menu_copy_path = Копировать путь
 
+# draft
 menu_field_copy = Копировать
 
-menu_field_cut = Резать
+# draft
+menu_field_cut = Вырезать
 
+# draft
 menu_field_delete = Удалить
 
+# draft
 menu_field_paste = Вставить
 
+# draft
 menu_field_redo = Повторить
 
-menu_field_select_all = Выбрать все
+# draft
+menu_field_select_all = Выделить всё
 
+# draft
 menu_field_undo = Отменить
 
+# draft
 menu_follow_link = Перейти по ссылке
 
+# draft
 menu_follow_link_tab = Перейти по ссылке в новой вкладке
 
-menu_follow_link_to = Перейдите по ссылке на { $target }
+# draft
+menu_follow_link_to = Перейти по ссылке: { $target }
 
-menu_group_fold = Складывать
+# draft
+menu_group_fold = Свернуть
 
-menu_group_fold_others = Сложите остальные
+# draft
+menu_group_fold_others = Свернуть остальные
 
+# draft
 menu_group_only = Показать только эти
 
-menu_group_select = Выберите эти
+# draft
+menu_group_select = Выделить эти
 
+# draft
 menu_group_unfold = Развернуть
 
+# draft
 menu_group_unfold_all = Развернуть все
 
+# draft
 menu_hide_properties = Скрыть свойства
 
+# draft
 menu_name = Контекстное меню
 
+# draft
 menu_new_tab = Новая вкладка
 
-menu_place_down = Вниз
+# draft
+menu_place_down = Переместить ниже
 
+# draft
 menu_place_eject = Извлечь
 
+# draft
 menu_place_hide = Скрыть с боковой панели
 
+# draft
 menu_place_open = Открыть
 
+# draft
 menu_place_open_tab = Открыть в новой вкладке
 
+# draft
 menu_place_open_window = Открыть в новом окне
 
-menu_place_remove = Удалить с боковой панели
+# draft
+menu_place_remove = Убрать с боковой панели
 
+# draft
 menu_place_rename = Переименовать…
 
-menu_place_up = Двигаться вверх
+# draft
+menu_place_up = Переместить выше
 
+# draft
 menu_preview_copy = Копировать
 
-menu_preview_find = Находить…
+# draft
+menu_preview_find = Найти…
 
-menu_preview_select_all = Выбрать все
+# draft
+menu_preview_select_all = Выделить всё
 
-menu_properties = Характеристики
+# draft
+menu_properties = Свойства
 
-menu_reopen_tab = Открыть закрытую вкладку снова
+# draft
+menu_reopen_tab = Открыть закрытую вкладку
 
-menu_reset_widths = Сбросить ширину
+# draft
+menu_reset_widths = Сбросить ширину столбцов
 
+# draft
 menu_restore = Восстановить
 
-menu_tab_to_window = Перейти в новое окно
+# draft
+menu_tab_to_window = Переместить в новое окно
 
+# draft
 menu_terminal_clear = Очистить историю
 
+# draft
 menu_terminal_copy = Копировать
 
+# draft
 menu_terminal_paste = Вставить
 
-menu_terminal_select_all = Выбрать все
+# draft
+menu_terminal_select_all = Выделить всё
 
+# draft
 model_loading = Загрузка…
 
+# draft
 model_perspective = Перспектива
 
-model_said = 3D модель: { $name }
+# draft
+model_said = 3D-модель: { $name }
 
-model_said_holds = {
-    $count ->
-    [one] Треугольник { $count }
-    [few] { $count } треугольника
-    [many] { $count } треугольников
-   *[other] Треугольники { $count }
-    }. Стрелки поворачивают его, Shift и стрелки перемещают его, клавиши масштабирования увеличивают масштаб, Ctrl+0 показывает его в открытом виде
+# draft
+model_said_holds = { $count ->
+        [one] { $count } треугольник
+        [few] { $count } треугольника
+        [many] { $count } треугольников
+       *[other] { $count } треугольника
+    }. Стрелки вращают модель, Shift и стрелки сдвигают её, клавиши масштаба меняют масштаб, Ctrl+0 возвращает исходный вид
 
+# draft
 model_smooth = Плавное затенение
 
-model_too_large = Слишком большой для рисования этим графическим процессором
+# draft
+model_too_large = Модель слишком велика для этой видеокарты
 
-model_unreadable = Модель не читается
+# draft
+model_unreadable = Не удалось прочитать модель
 
-nav_menu_more = {
-    $count ->
-    [one] { $count } ещё: открой
-    [few] еще { $count }: открой
-    [many] еще { $count }: открой
-   *[other] { $count } ещё: открой
-    }
+# draft
+nav_menu_more = Ещё { $count }: открыть и показать все
 
-nav_menu_nothing_inside = Ничего внутри
+# draft
+nav_menu_nothing_inside = Внутри ничего нет
 
+# draft
 nav_menu_unreadable = Не удалось прочитать { $name }: { $error }
 
-note_popover_go = Перейти к заметке
+# draft
+note_popover_go = Перейти к сноске
 
-omnibox_as_you_type = Когда вы вводите
+# draft
+omnibox_as_you_type = По мере ввода
 
-omnibox_as_you_type_of = При вводе: { $shown } из {
-    $count ->
-    [one] { $count } элемент
-    [few] { $count } элемента
-    [many] { $count } элементов
-   *[other] { $count } элементы
+# draft
+omnibox_as_you_type_of = По мере ввода: { $shown } из { $count ->
+        [one] { $count } элемента
+        [few] { $count } элементов
+        [many] { $count } элементов
+       *[other] { $count } элемента
     }
 
-omnibox_depth_below = Эта папка и ее подпапки
+# draft
+omnibox_depth_below = Эта папка и вложенные в неё
 
-omnibox_depth_below_label = И подпапки
+# draft
+omnibox_depth_below_label = И вложенные папки
 
+# draft
 omnibox_depth_chosen = { $depth }, выбрано
 
+# draft
 omnibox_depth_here = Только эта папка
 
+# draft
 omnibox_depth_here_label = Эта папка
 
-omnibox_enter_searches = Введите поиск
+# draft
+omnibox_enter_searches = Enter — искать
 
-omnibox_footer_nothing = Путь (/ или ~), место или слова для фильтрации; > для команды.
+# draft
+omnibox_footer_nothing = Путь (/ или ~), место или слова для фильтра; > — команда.
 
-omnibox_footer_nothing_keys = Путь (/ или ~), место или слова для фильтрации; { $keys } выполняет поиск ниже; > для команды.
+# draft
+omnibox_footer_nothing_keys = Путь (/ или ~), место или слова для фильтра; { $keys } — искать и во вложенных папках; > — команда.
 
-omnibox_footer_scope = Введите туда поисковые запросы.
+# draft
+omnibox_footer_scope = Enter — искать там.
 
-omnibox_footer_scoped_below = Поиск слов там и ниже; Backspace убирает область действия, @ перечисляет остальные; > для команды.
+# draft
+omnibox_footer_scoped_below = Слова ищутся там и во вложенных папках; Backspace убирает область поиска, @ показывает другие; > — команда.
 
-omnibox_footer_scoped_depths = Слова фильтруют то, что показано; Backspace убирает область действия, @ перечисляет остальные; > для команды.
+# draft
+omnibox_footer_scoped_depths = Слова фильтруют показанное; Backspace убирает область поиска, @ показывает другие; > — команда.
 
-omnibox_footer_scoped_here = Слова фильтруют эту папку; Backspace убирает область действия, @ перечисляет остальные; > для команды.
+# draft
+omnibox_footer_scoped_here = Слова фильтруют эту папку; Backspace убирает область поиска, @ показывает другие; > — команда.
 
-omnibox_footer_scopes = Введите туда поисковые запросы; Побег сохраняет прицел.
+# draft
+omnibox_footer_scopes = Enter — искать там; Esc — оставить прежнюю область поиска.
 
+# draft
 omnibox_footer_waits = { $waits } { $hints }
 
-omnibox_found = {
-    $count ->
-    [one] { $count } найден
-    [few] { $count } найдено
-    [many] { $count } найдено
-   *[other] { $count } найден
-    }
+# draft
+omnibox_found = Найдено: { $count }
 
-omnibox_go_to = Перейти на { $text }
+# draft
+omnibox_go_to = Перейти: { $text }
 
-omnibox_help_command = Команда по своему названию в палитре
+# draft
+omnibox_help_command = Команда из палитры, по её названию
 
-omnibox_help_path = Путь; Tab завершает свои имена
+# draft
+omnibox_help_path = Путь; Tab дополняет имена
 
-omnibox_help_place = Место по его адресу
+# draft
+omnibox_help_place = Место, по его адресу
 
-omnibox_help_scope = Где искать слова: папка выше, домашняя страница, тег…
+# draft
+omnibox_help_scope = Где искать слова: папка уровнем выше, домашняя папка, тег…
 
-omnibox_help_words = Ищите там, где указано в прицеле; они сразу фильтруют папку
+# draft
+omnibox_help_words = Искать в выбранной области; папка фильтруется сразу
 
+# draft
 omnibox_help_words_label = слова
 
-omnibox_hint_completes = { $keys } завершает
+# draft
+omnibox_hint_completes = { $keys } — дополнить
 
-omnibox_hint_escape = Побег возвращается назад
+# draft
+omnibox_hint_escape = Esc — вернуться
 
-omnibox_hint_files = Enter переходит к файлам
+# draft
+omnibox_hint_files = Enter — перейти к файлам
 
-omnibox_hint_home = { $keys } выполняет поиск в домашней папке
+# draft
+omnibox_hint_home = { $keys } — искать в домашней папке
 
-omnibox_hint_opens = { $keys } открывает файл
+# draft
+omnibox_hint_opens = { $keys } — открыть файл
 
-omnibox_hint_searches = Введите поиск
+# draft
+omnibox_hint_searches = Enter — искать
 
-omnibox_hint_searches_folder = { $keys } по папке ищет в ней
+# draft
+omnibox_hint_searches_folder = { $keys } на папке — искать в ней
 
-omnibox_hint_writes = Enter пишет это
+# draft
+omnibox_hint_writes = Enter — вставить пример
 
-omnibox_hint_writes_or = Введите или { $keys } напишет это
+# draft
+omnibox_hint_writes_or = Enter или { $keys } — вставить пример
 
+# draft
 omnibox_hints = { $hints }.
 
-omnibox_keys_completes = Введите · { $keys }
+# draft
+omnibox_keys_completes = Enter · { $keys }
 
-omnibox_keys_enter = Входить
+# draft
+omnibox_keys_enter = Enter
 
-omnibox_keys_forgets = Введите · { $keys } забывает об этом
+# draft
+omnibox_keys_forgets = Enter · { $keys } — забыть
 
-omnibox_keys_opens = Введите · { $keys } откроется
+# draft
+omnibox_keys_opens = Enter · { $keys } — открыть
 
-omnibox_keys_searches = Введите · { $keys } ищет в нем
+# draft
+omnibox_keys_searches = Enter · { $keys } — искать внутри
 
-omnibox_keys_waits = Введите ожидание
+# draft
+omnibox_keys_waits = Enter — подождать
 
-omnibox_keys_writes = Введите · { $keys } записывает это
+# draft
+omnibox_keys_writes = Enter · { $keys } — вставить
 
-omnibox_no_folder = { $path } запускается из указанной папки, но папка не отображается
+# draft
+omnibox_no_folder = Путь { $path } отсчитывается от показанной папки, а сейчас папка не показана
 
+# draft
 omnibox_no_home = Домашняя папка неизвестна
 
-omnibox_not_there = { $name } там нет
+# draft
+omnibox_not_there = Не найдено: { $name }
 
-omnibox_placeholder_filter = Отфильтруйте { $scope } или введите путь
+# draft
+omnibox_placeholder_filter = Фильтр: { $scope } — или введите путь
 
-omnibox_placeholder_filter_any = Путь, место или слова для фильтрации
+# draft
+omnibox_placeholder_filter_any = Путь, место или слова для фильтра
 
-omnibox_placeholder_search = Найдите { $scope } и ниже или введите путь
+# draft
+omnibox_placeholder_search = Поиск с вложенными папками: { $scope } — или введите путь
 
+# draft
 omnibox_placeholder_search_any = Путь, место или слова для поиска
 
-omnibox_reading = Читаю { $folder }…
+# draft
+omnibox_reading = Чтение { $folder }…
 
+# draft
 omnibox_row_named = { $title }, { $detail }
 
-omnibox_scope_above = Папка выше
+# draft
+omnibox_scope_above = Папка уровнем выше
 
-omnibox_scope_disk = Каждая папка по индексу системы, где она есть
+# draft
+omnibox_scope_disk = Все папки, по индексу системы, где он есть
 
+# draft
 omnibox_scope_shown = Показанная папка
 
-omnibox_suggestions = Предложения
+# draft
+omnibox_suggestions = Подсказки
 
-omnibox_token_filtering = Фильтрация { $scope }
+# draft
+omnibox_token_filtering = Фильтр: { $scope }
 
-omnibox_token_searching = Поиск { $scope } и ниже
+# draft
+omnibox_token_searching = Поиск с вложенными папками: { $scope }
 
-omnibox_waits = Только поиск может определить { $what }.
+# draft
+omnibox_waits = Только поиском можно узнать: { $what }.
 
-omnibox_waits_keys = Только поиск { $what } может сказать: { $keys }.
+# draft
+omnibox_waits_keys = Только поиском ({ $keys }) можно узнать: { $what }.
 
+# draft
 omnibox_whole_disk = Весь диск
 
-outline_close = Закрыть содержимое
+# draft
+outline_close = Закрыть оглавление
 
-outline_empty = Нет содержимого
+# draft
+outline_empty = Оглавления нет
 
-outline_pin = Держите содержимое открытым
+# draft
+outline_pin = Не закрывать оглавление
 
-palette_about = О Skwir
+# draft
+palette_about = О программе Skwir
 
+# draft
 palette_asks = { $command } · { $argument }
 
+# draft
 palette_columns_reset = Сбросить ширину столбцов
 
+# draft
 palette_command_palette = Палитра команд
 
+# draft
 palette_commands = Команды
 
-palette_contents_pin = Предварительный просмотр: держать содержимое открытым
+# draft
+palette_contents_pin = Предпросмотр: не закрывать оглавление
 
-palette_filter = Фильтр…
+# draft
+palette_filter = Фильтровать…
 
-palette_find = Найдите имя…
+# draft
+palette_find = Найти имя…
 
+# draft
 palette_find_backward = Найти имя перед курсором…
 
-palette_find_next = Найдите следующее имя
+# draft
+palette_find_next = Найти следующее имя
 
-palette_find_previous = Найдите предыдущее имя
+# draft
+palette_find_previous = Найти предыдущее имя
 
-palette_focus_address = Адресная строка фокуса
+# draft
+palette_focus_address = Перейти в адресную строку
 
-palette_focus_next_part = Фокус на следующей части окна
+# draft
+palette_focus_next_part = Перейти к следующей части окна
 
-palette_focus_other_pane = Фокус на другой панели
+# draft
+palette_focus_other_pane = Перейти на другую панель
 
-palette_focus_pane = Список файлов фокуса
+# draft
+palette_focus_pane = Перейти к списку файлов
 
-palette_focus_player = Фокус игрока
+# draft
+palette_focus_player = Перейти к проигрывателю
 
-palette_focus_preview = Предварительный просмотр фокуса
+# draft
+palette_focus_preview = Перейти к предпросмотру
 
-palette_focus_sidebar = Боковая панель фокуса
+# draft
+palette_focus_sidebar = Перейти в боковую панель
 
-palette_focus_timeline = Временная шкала фокуса
+# draft
+palette_focus_timeline = Перейти к шкале времени
 
-palette_full_width = Переключить чтение в полную ширину
+# draft
+palette_full_width = Включить или выключить чтение во всю ширину
 
-palette_grid_fill = Переключить заполненные миниатюры
+# draft
+palette_grid_fill = Включить или выключить миниатюры на всю плитку
 
+# draft
 palette_history_menu = Назад: история…
 
-palette_history_menu_forward = Вперед: история…
+# draft
+palette_history_menu_forward = Вперёд: история…
 
+# draft
 palette_in_submenu = { $submenu } › { $item }
 
-palette_inspect_auto = Предварительный просмотр: презентация по умолчанию
+# draft
+palette_inspect_auto = Предпросмотр: вид по умолчанию
 
-palette_inspect_hex = Предварительный просмотр: шестнадцатеричный
+# draft
+palette_inspect_hex = Предпросмотр: шестнадцатеричный вид
 
-palette_inspect_links = Предварительный просмотр: перейдите по ссылке…
+# draft
+palette_inspect_links = Предпросмотр: перейти по ссылке…
 
-palette_inspect_menus = Предварительный просмотр: открыть меню…
+# draft
+palette_inspect_menus = Предпросмотр: открыть меню…
 
-palette_inspect_source = Предварительный просмотр: исходный код/рендеринг
+# draft
+palette_inspect_source = Предпросмотр: исходный текст или готовый вид
 
-palette_inspect_turn = Предварительный просмотр: 3D/изображение
+# draft
+palette_inspect_turn = Предпросмотр: 3D или изображение
 
-palette_inspect_whole = Предварительный просмотр: полный предварительный просмотр
+# draft
+palette_inspect_whole = Полный предпросмотр
 
-palette_jump = Прыгай…
+# draft
+palette_jump = Перейти…
 
+# draft
 palette_label = Команда
 
-palette_layout_member_auto = Файл в архиве: разместить автоматически
+# draft
+palette_layout_member_auto = Файл в архиве: размещать автоматически
 
+# draft
 palette_layout_member_bottom = Файл в архиве: внизу
 
+# draft
 palette_layout_member_right = Файл в архиве: справа
 
-palette_layout_panes_auto = Панели: расположить автоматически
+# draft
+palette_layout_panes_auto = Панели: располагать автоматически
 
-palette_layout_panes_column = Стекла: одно над другим
+# draft
+palette_layout_panes_column = Панели: одна над другой
 
+# draft
 palette_layout_panes_row = Панели: рядом
 
-palette_layout_preview_auto = Предварительный просмотр: разместить автоматически
+# draft
+palette_layout_preview_auto = Предпросмотр: размещать автоматически
 
-palette_layout_preview_bottom = Предварительный просмотр: внизу
+# draft
+palette_layout_preview_bottom = Предпросмотр: внизу
 
-palette_layout_preview_right = Предварительный просмотр: справа
+# draft
+palette_layout_preview_right = Предпросмотр: справа
 
-palette_map_open = Карта: открыть в Картах
+# draft
+palette_map_open = Карта: открыть в приложении карт
 
-palette_map_view_fit = Карта: вписывается в свои файлы
+# draft
+palette_map_view_fit = Карта: показать все файлы
 
-palette_map_view_search_area = Карта: поиск фотографий и видео этого места
+# draft
+palette_map_view_search_area = Карта: искать изображения и видео в этой области
 
-palette_map_view_spread = Карта: распределите файлы в одном месте или сгруппируйте их
+# draft
+palette_map_view_spread = Карта: развести файлы в одном месте или сгруппировать их
 
-palette_media_autoplay = Игрок: играть по выбору
+# draft
+palette_media_autoplay = Проигрыватель: воспроизводить при выделении
 
-palette_media_continue_next = Плеер: воспроизвести следующий трек, когда он закончится
+# draft
+palette_media_continue_next = Проигрыватель: по окончании дорожки воспроизводить следующую
 
-palette_media_continue_off = Плеер: остановиться, когда трек закончится
+# draft
+palette_media_continue_off = Проигрыватель: останавливаться в конце дорожки
 
-palette_media_continue_shuffle = Игрок: перетасовать
+# draft
+palette_media_continue_shuffle = Проигрыватель: в случайном порядке
 
-palette_media_keep_playing = Игрок: продолжайте играть во время просмотра
+# draft
+palette_media_keep_playing = Проигрыватель: продолжать при просмотре других файлов
 
-palette_media_next = Плеер: следующий трек
+# draft
+palette_media_next = Проигрыватель: следующая дорожка
 
-palette_media_pin = Плеер: закрепить или отпустить этот трек
+# draft
+palette_media_pin = Проигрыватель: закрепить или открепить эту дорожку
 
-palette_media_play = Игрок: воспроизвести выбор
+# draft
+palette_media_play = Проигрыватель: воспроизвести выделенное
 
-palette_media_previous = Плеер: предыдущий трек
+# draft
+palette_media_previous = Проигрыватель: предыдущая дорожка
 
-palette_mkdir_prompt = Новая папка…
+# draft
+palette_mkdir_prompt = Создать папку…
 
+# draft
 palette_model_perspective = Модель: перспектива
 
-palette_model_smooth = Модель: плавная штриховка
+# draft
+palette_model_smooth = Модель: плавное затенение
 
+# draft
 palette_name = Палитра команд
 
-palette_new_file_prompt = Новый файл…
+# draft
+palette_new_file_prompt = Создать файл…
 
-palette_none = Нет соответствующей команды
+# draft
+palette_none = Нет подходящих команд
 
-palette_peek = Пик
+# draft
+palette_peek = Быстрый просмотр
 
+# draft
 palette_placeholder = Введите команду
 
-palette_player_play_pause = Плеер: воспроизведение или пауза
+# draft
+palette_player_play_pause = Проигрыватель: воспроизвести или приостановить
 
-palette_player_stop = Игрок: остановись и отпусти
+# draft
+palette_player_stop = Проигрыватель: остановить и открепить
 
-palette_preview_close = Предварительный просмотр: закрыть
+# draft
+palette_preview_close = Предпросмотр: закрыть
 
-palette_preview_contents = Предварительный просмотр: содержание
+# draft
+palette_preview_contents = Предпросмотр: оглавление
 
-palette_preview_copy = Предварительный просмотр: копировать
+# draft
+palette_preview_copy = Предпросмотр: копировать
 
-palette_preview_copy_path = Предварительный просмотр: копировать путь
+# draft
+palette_preview_copy_path = Предпросмотр: копировать путь
 
-palette_preview_find = Предварительный просмотр: найти текст
+# draft
+palette_preview_find = Предпросмотр: найти текст
 
-palette_preview_fullscreen = Предварительный просмотр: полноэкранный
+# draft
+palette_preview_fullscreen = Предпросмотр: полный экран
 
-palette_preview_goto = Предварительный просмотр: перейти на страницу или главу…
+# draft
+palette_preview_goto = Предпросмотр: перейти к странице или главе…
 
-palette_preview_match_next = Предварительный просмотр: следующее совпадение поиска
+# draft
+palette_preview_match_next = Предпросмотр: следующее совпадение
 
-palette_preview_match_previous = Предварительный просмотр: предыдущее совпадение поиска
+# draft
+palette_preview_match_previous = Предпросмотр: предыдущее совпадение
 
-palette_preview_open_external = Предварительный просмотр: открыть снаружи
+# draft
+palette_preview_open_external = Предпросмотр: открыть в другом приложении
 
-palette_preview_page_next = Предварительный просмотр: следующая страница
+# draft
+palette_preview_page_next = Предпросмотр: следующая страница
 
-palette_preview_page_previous = Предварительный просмотр: предыдущая страница
+# draft
+palette_preview_page_previous = Предпросмотр: предыдущая страница
 
-palette_preview_seek_back = Предварительный просмотр: назад на пять секунд
+# draft
+palette_preview_seek_back = Предпросмотр: назад на пять секунд
 
-palette_preview_seek_forward = Предварительный просмотр: вперед на пять секунд
+# draft
+palette_preview_seek_forward = Предпросмотр: вперёд на пять секунд
 
-palette_preview_select_all = Предварительный просмотр: выбрать все
+# draft
+palette_preview_select_all = Предпросмотр: выделить всё
 
-palette_preview_zoom_actual = Предварительный просмотр: реальный размер (100%)
+# draft
+palette_preview_zoom_actual = Предпросмотр: реальный размер (100%)
 
-palette_preview_zoom_in = Предварительный просмотр: увеличить
+# draft
+palette_preview_zoom_in = Предпросмотр: увеличить
 
-palette_preview_zoom_out = Предварительный просмотр: уменьшить масштаб
+# draft
+palette_preview_zoom_out = Предпросмотр: уменьшить
 
-palette_preview_zoom_reset = Предварительный просмотр: подходит
+# draft
+palette_preview_zoom_reset = Предпросмотр: целиком
 
-palette_preview_zoom_width = Предварительный просмотр: по ширине
+# draft
+palette_preview_zoom_width = Предпросмотр: по ширине
 
-palette_properties = Переключить свойства
+# draft
+palette_properties = Показать или скрыть свойства
 
-palette_quick_filters = Переключить быстрые фильтры
+# draft
+palette_quick_filters = Показать или скрыть быстрые фильтры
 
-palette_quit = Покидать
+# draft
+palette_quit = Выйти
 
-palette_reader_continuous = Документ: переключить непрерывную прокрутку
+# draft
+palette_reader_continuous = Документ: включить или выключить непрерывную прокрутку
 
-palette_reader_drag = Документ: перетащите переключатель для перемещения страницы
+# draft
+palette_reader_drag = Документ: включить или выключить перетаскивание страницы
 
-palette_rename_bulk_prompt = Переименуйте несколько…
+# draft
+palette_rename_bulk_prompt = Переименовать несколько…
 
+# draft
 palette_rename_prompt = Переименовать…
 
+# draft
 palette_restart = Перезапустить Skwir
 
-palette_search = Поиск…
+# draft
+palette_search = Искать…
 
+# draft
 palette_setting = Настройки: { $page } › { $setting }
 
+# draft
 palette_setting_in_section = Настройки: { $page } › { $section } › { $setting }
 
+# draft
 palette_settings = Настройки…
 
-palette_settings_keyboard = Настройки: сочетания клавиш
+# draft
+palette_settings_keyboard = Настройки: Сочетания клавиш
 
+# draft
 palette_settings_plugins = Настройки: Плагины
 
-palette_sidebar_section_reset = Боковая панель: отображайте каждую группу на своем месте
+# draft
+palette_sidebar_section_reset = Боковая панель: показать все группы на своих местах
 
-palette_slideshow = Предварительный просмотр: слайд-шоу
+# draft
+palette_slideshow = Предпросмотр: слайд-шоу
 
+# draft
 palette_split = Разделить панель
 
-palette_split_other = Разделить панель в другую сторону
+# draft
+palette_split_other = Разделить панель в другом направлении
 
+# draft
 palette_tags_prompt = Теги…
 
-palette_terminal = Переключить терминал
+# draft
+palette_terminal = Показать или скрыть терминал
 
+# draft
 palette_terminal_clear = Терминал: очистить историю
 
+# draft
 palette_terminal_copy = Терминал: копировать
 
-palette_terminal_links = Терминал: перейдите по ссылке…
+# draft
+palette_terminal_links = Терминал: перейти по ссылке…
 
+# draft
 palette_terminal_paste = Терминал: вставить
 
-palette_terminal_paths = Терминал: введите пути выделения
+# draft
+palette_terminal_paths = Терминал: вписать пути выделенного
 
-palette_terminal_select_all = Терминал: выбрать все
+# draft
+palette_terminal_select_all = Терминал: выделить всё
 
-palette_text_continuous = Предварительный просмотр: переключение непрерывной прокрутки текста
+# draft
+palette_text_continuous = Предпросмотр: включить или выключить непрерывную прокрутку текста
 
-palette_text_size_files_in = Текст файлов: крупнее
+# draft
+palette_text_size_files_in = Текст списка файлов: крупнее
 
-palette_text_size_files_out = Текст файлов: меньше
+# draft
+palette_text_size_files_out = Текст списка файлов: мельче
 
-palette_text_size_files_reset = Текст файлов: 100%
+# draft
+palette_text_size_files_reset = Текст списка файлов: 100%
 
-palette_timeline = Хронология
+# draft
+palette_timeline = Шкала времени
 
-palette_toggle_folders = Переключить дерево папок
+# draft
+palette_toggle_folders = Показать или скрыть дерево папок
 
-palette_toggle_preview = Переключить предварительный просмотр
+# draft
+palette_toggle_preview = Показать или скрыть предпросмотр
 
-palette_toggle_sidebar = Переключить боковую панель
+# draft
+palette_toggle_sidebar = Показать или скрыть боковую панель
 
-palette_up_button = Переключить кнопку «Вверх»
+# draft
+palette_up_button = Показать или скрыть кнопку «Вверх»
 
-palette_usage_mode_age = Использование: цвет по возрасту
+# draft
+palette_usage_mode_age = Использование диска: цвет по давности
 
-palette_usage_mode_files = Использование: блоки по файлам
+# draft
+palette_usage_mode_files = Использование диска: блоки по числу файлов
 
-palette_usage_mode_size = Использование: блоки по размеру
+# draft
+palette_usage_mode_size = Использование диска: блоки по размеру
 
-palette_usage_mode_types = Использование: цвет по виду
+# draft
+palette_usage_mode_types = Использование диска: цвет по виду
 
-palette_view_buttons_shown = Переключить кнопки просмотра
+# draft
+palette_view_buttons_shown = Показать или скрыть кнопки видов
 
-palette_wrap_lines = Предварительный просмотр: перенос строк
+# draft
+palette_wrap_lines = Предпросмотр: переносить строки
 
-palette_zoom_in = Увеличить масштаб
+# draft
+palette_zoom_in = Увеличить
 
-palette_zoom_out = Уменьшить масштаб
+# draft
+palette_zoom_out = Уменьшить
 
-palette_zoom_reset = Сброс масштаба
+# draft
+palette_zoom_reset = Сбросить масштаб
 
-palettes_black = Черный
+# draft
+palettes_black = Чёрная
 
+# draft
 palettes_paper = Бумага
 
+# draft
 palettes_skwir = Skwir
 
-palettes_slate = Шифер
+# draft
+palettes_slate = Сланец
 
+# draft
 pane_cursor_cannot_go = ui.cursor не может перейти к { $to }
 
+# draft
 pane_no_match = Нет совпадений
 
-pane_typed_no_match = { $sought }: Нет совпадения
+# draft
+pane_typed_no_match = { $sought }: нет совпадений
 
+# draft
 placeholder_companions = Здесь только сопутствующие файлы
 
-placeholder_companions_detail = Они хранят заметки других файлов: папка.ts TagSpaces, файлы._ Mac, дополнительные файлы XMP. Их отображение включает параметр «Показывать сопутствующие файлы» в настройках («Теги и заметки») для каждой папки.
+# draft
+placeholder_companions_detail = В них хранятся заметки о других файлах: папка .ts программы TagSpaces, файлы ._ с Mac, сопутствующие файлы XMP. Если показать их, в настройках («Теги и заметки») включится «Показывать сопутствующие файлы» — для всех папок.
 
-placeholder_denied = У вас нет разрешения на открытие этой папки
+# draft
+placeholder_denied = У вас нет прав на открытие этой папки
 
-placeholder_drop = Скидывайте файлы сюда.
+# draft
+placeholder_drop = Перетащите файлы сюда.
 
-placeholder_drop_or_make = Перетащите сюда файлы или нажмите { $keys }, чтобы создать новую папку.
+# draft
+placeholder_drop_or_make = Перетащите файлы сюда или нажмите { $keys }, чтобы создать папку.
 
+# draft
 placeholder_empty = Эта папка пуста
 
-placeholder_failed = Эту локацию не удалось открыть
+# draft
+placeholder_failed = Не удалось открыть это расположение
 
-placeholder_filter_empty = Здесь нет ничего { $filter }. Нажмите Enter в поле адреса, чтобы выполнить поиск и по папкам внутри.
+# draft
+placeholder_filter_empty = Здесь ничто не подходит под фильтр { $filter }. Нажмите Enter в адресной строке, чтобы искать и во вложенных папках.
 
+# draft
 placeholder_filtered = Скрыто фильтрами
 
-placeholder_go_home = Иди домой
+# draft
+placeholder_go_home = В домашнюю папку
 
-placeholder_gone = Эта папка больше не существует
+# draft
+placeholder_gone = Этой папки больше нет
 
+# draft
 placeholder_hidden = Здесь только скрытые файлы
 
-placeholder_hidden_show = Покажите скрытые файлы, чтобы увидеть их.
+# draft
+placeholder_hidden_show = Чтобы увидеть их, включите показ скрытых файлов.
 
-placeholder_hidden_show_keys = Покажите скрытые файлы, чтобы увидеть их ({ $keys }).
+# draft
+placeholder_hidden_show_keys = Чтобы увидеть их, включите показ скрытых файлов ({ $keys }).
 
-placeholder_left = Эта папка больше не доступна
+# draft
+placeholder_left = Эта папка больше недоступна
 
-placeholder_lens_empty = Здесь нет ничего { $filter }. Фильтры остаются при переходе в другие папки и поиске, пока вы не удалите их по адресу.
+# draft
+placeholder_lens_empty = Здесь ничто не подходит под фильтр { $filter }. Фильтры сохраняются при переходе к другим папкам и поискам, пока вы не уберёте их в адресной строке.
 
-placeholder_looking = Заглядывая в папки здесь…
+# draft
+placeholder_looking = Просмотр вложенных папок…
 
-placeholder_looking_detail = Папки, ведущие к { $filter }, отображаются по мере их обнаружения.
+# draft
+placeholder_looking_detail = Папки, в которых есть { $filter }, появляются по мере нахождения.
 
-placeholder_name_empty = Ни одно имя здесь не содержит { $filter }. Нажмите Enter в поле адреса, чтобы выполнить поиск и по папкам внутри.
+# draft
+placeholder_name_empty = Ни одно имя здесь не содержит { $filter }. Нажмите Enter в адресной строке, чтобы искать и во вложенных папках.
 
-placeholder_nothing = Здесь ничего
+# draft
+placeholder_nothing = Здесь ничего нет
 
-placeholder_program_filtered = Здесь нет файлов для { $filter }
+# draft
+placeholder_program_filtered = Здесь нет файлов по фильтру { $filter }
 
-placeholder_program_filtered_all_detail = Программа запрашивает { $filter }. Выберите { $all } на панели, чтобы увидеть каждый файл.
+# draft
+placeholder_program_filtered_all_detail = Программа запрашивает { $filter }. Чтобы увидеть все файлы, выберите { $all } в строке внизу окна.
 
-placeholder_program_filtered_detail = Программа запрашивает { $filter }. Выберите «Все файлы» на панели, чтобы увидеть каждый файл.
+# draft
+placeholder_program_filtered_detail = Программа запрашивает { $filter }. Чтобы увидеть все файлы, выберите «Все файлы» в строке внизу окна.
 
+# draft
 placeholder_reading = Чтение сведений о файлах…
 
-placeholder_reading_detail = Файлы { $filter } продолжают отображаться по мере их чтения.
+# draft
+placeholder_reading_detail = Файлы, подходящие под фильтр { $filter }, появляются по мере чтения.
 
-placeholder_reading_files = Читая подробности о {
-    $count ->
-    [one] один файл
-    [few] { $count } файла
-    [many] { $count } файлов
-   *[other] { $count } файлы
+# draft
+placeholder_reading_files = Чтение сведений о { $count ->
+        [1] файле
+        [one] { $count } файле
+        [few] { $count } файлах
+        [many] { $count } файлах
+       *[other] { $count } файла
     }…
 
-placeholder_reopen_detail = Эта папка находится на нем и снова появится здесь, как только вернется.
+# draft
+placeholder_reopen_detail = Эта папка находится там и снова появится здесь, как только диск или сервер станет доступен.
 
-placeholder_retry = Попробуйте еще раз
+# draft
+placeholder_retry = Повторить попытку
 
+# draft
 placeholder_show_all_files = Показать все файлы
 
+# draft
 placeholder_show_companions = Показать скрытые и сопутствующие файлы
 
-placeholder_show_everything = Показать все
+# draft
+placeholder_show_everything = Показать всё
 
+# draft
 placeholder_show_hidden = Показать скрытые файлы
 
+# draft
 placeholder_up = Перейти в родительскую папку
 
+# draft
 planning_cancel = Отмена
 
-planning_working_out = { $command }: прорабатываем изменения…
+# draft
+planning_working_out = { $command }: определяются изменения…
 
-player_cannot_play = Этот трек нельзя воспроизвести здесь
+# draft
+player_cannot_play = Эту дорожку нельзя воспроизвести здесь
 
-player_continue_next = Играть дальше
+# draft
+player_continue_next = Воспроизводить следующую
 
-player_continue_shuffle = Перетасовать
+# draft
+player_continue_shuffle = В случайном порядке
 
-player_continue_stop = Останавливаться
+# draft
+player_continue_stop = Остановиться
 
-player_no_file = { $path } — это не файл для воспроизведения
+# draft
+player_no_file = { $path } — не файл, который можно воспроизвести
 
-player_nothing_selected = Ничего выбранного не воспроизводится
+# draft
+player_nothing_selected = Среди выделенного нечего воспроизводить
 
-player_playlists_empty = В этих плейлистах нет треков для воспроизведения
+# draft
+player_playlists_empty = В этих плейлистах нет дорожек, которые можно воспроизвести здесь
 
-player_stop = Остановись и отпусти
+# draft
+player_stop = Остановить и открепить
 
+# draft
 player_title_artist = { $title } · { $artist }
 
+# draft
 preview_back_five = Назад на пять секунд
 
-preview_broken_link = Ничего не соответствует цели ссылки
+# draft
+preview_broken_link = Ссылка никуда не ведёт
 
-preview_close = Закрыть предварительный просмотр
+# draft
+preview_close = Закрыть предпросмотр
 
+# draft
 preview_close_find = Закрыть поиск
 
-preview_close_member = Закрывать
+# draft
+preview_close_member = Закрыть
 
-preview_contents = Содержание
+# draft
+preview_contents = Оглавление
 
+# draft
 preview_continuous = Непрерывная прокрутка
 
-preview_converted_gone = Конвертированный файл исчез
+# draft
+preview_converted_gone = Преобразованного файла больше нет
 
-preview_copied_diagram = Скопировал схему как картинку
+# draft
+preview_copied_diagram = Диаграмма скопирована как изображение
 
-preview_copied_path = Скопирован путь
+# draft
+preview_copied_path = Путь скопирован
 
+# draft
 preview_copy_path = Копировать путь
 
-preview_count_by = Считайте по
+# draft
+preview_count_by = Способ нумерации
 
+# draft
 preview_diagram_name = Диаграмма { $number }
 
+# draft
 preview_diagram_said = Диаграмма
 
-preview_drag_moves = Перетащите, чтобы переместить страницу
+# draft
+preview_drag_moves = Перетаскивать страницу
 
-preview_each_picture_for = Каждая картинка для
+# draft
+preview_each_picture_for = Показывать каждое изображение
 
+# draft
 preview_facts = { $type_name } · { $size } · { $date }
 
+# draft
 preview_facts_size_date = { $size } · { $date }
 
+# draft
 preview_facts_type_date = { $type_name } · { $date }
 
+# draft
 preview_facts_type_size = { $type_name } · { $size }
 
-preview_find = Находить
+# draft
+preview_find = Найти
 
-preview_fit = Соответствовать
+# draft
+preview_fit = Целиком
 
-preview_fit_width = Подходит по ширине
+# draft
+preview_fit_width = По ширине
 
-preview_forward_five = Вперед на пять секунд
+# draft
+preview_forward_five = Вперёд на пять секунд
 
-preview_fullscreen = Полноэкранный
+# draft
+preview_fullscreen = Полный экран
 
-preview_go_to_page = Перейти на страницу
+# draft
+preview_go_to_page = Перейти к странице
 
-preview_hex = Просмотреть в шестнадцатеричном виде
+# draft
+preview_hex = Показать в шестнадцатеричном виде
 
+# draft
 preview_hide_header = Скрыть заголовок
 
-preview_invalid_image = Недопустимое изображение для предварительного просмотра
+# draft
+preview_invalid_image = Не удалось показать изображение предпросмотра
 
-preview_invalid_picture = недействительное изображение
+# draft
+preview_invalid_picture = недопустимое изображение
 
+# draft
 preview_large_file = Большой файл
 
-preview_larger_text = Текст большего размера
+# draft
+preview_larger_text = Увеличить текст
 
+# draft
 preview_loading = Загрузка…
 
+# draft
 preview_loading_content = Загрузка…
 
-preview_member_missing = Извлеченный член отсутствует
+# draft
+preview_member_missing = Распакованный файл архива не найден
 
-preview_member_outside = Член был записан за пределами своего каталога
+# draft
+preview_member_outside = Файл архива записан за пределами отведённой ему папки
 
-preview_more = Более
+# draft
+preview_more = Ещё
 
-preview_next_match = Следующий матч
+# draft
+preview_next_match = Следующее совпадение
 
+# draft
 preview_next_picture = Следующее изображение
 
-preview_none = Нет предварительного просмотра
+# draft
+preview_none = Нет предпросмотра
 
+# draft
 preview_nothing_shown = Ничего не показано
 
-preview_nothing_shows = Ничего не показывает этот файл
+# draft
+preview_nothing_shows = Этот файл нечем показать
 
-preview_nothing_to_peek = не на что подглядывать
+# draft
+preview_nothing_to_peek = нечего показать в быстром просмотре
 
+# draft
 preview_number = { $number }
 
+# draft
 preview_of_total = / { $total }
 
-preview_open_external = Открыть снаружи
+# draft
+preview_open_external = Открыть в другом приложении
 
+# draft
 preview_page_field = Страница
 
-preview_panel = Предварительный просмотр
+# draft
+preview_panel = Предпросмотр
 
+# draft
 preview_panel_said = { $name }, { $facts }
 
-preview_peek_fullscreen_keys = Пробел или Escape, чтобы закрыть · стрелки для перемещения · F в полноэкранном режиме
+# draft
+preview_peek_fullscreen_keys = Пробел или Esc — закрыть · стрелки — перейти · F — полный экран
 
-preview_peek_keys = Пробел или Escape, чтобы закрыть · стрелки для перемещения
+# draft
+preview_peek_keys = Пробел или Esc — закрыть · стрелки — перейти
 
-preview_peek_player_keys = Воспроизведение/пауза по пробелу · стрелки поиска · M без звука · F полноэкранный режим · Выход
+# draft
+preview_peek_player_keys = Пробел — воспроизвести или приостановить · стрелки — перемотать · M — отключить звук · F — полный экран · Esc — выйти
 
+# draft
 preview_peek_said = { $facts }. { $hint }
 
-preview_picture_reader_failed = программа чтения фотографий не удалась
+# draft
+preview_picture_reader_failed = сбой программы, читающей изображение
 
+# draft
 preview_pixels_said = { $width } × { $height } пикселей
 
-preview_player_said = Игрок: { $name }
+# draft
+preview_player_said = Проигрыватель: { $name }
 
-preview_previous_match = Предыдущий матч
+# draft
+preview_previous_match = Предыдущее совпадение
 
+# draft
 preview_previous_picture = Предыдущее изображение
 
-preview_printed_pages = Печатные страницы
+# draft
+preview_printed_pages = Печатные номера страниц
 
-preview_properties = Характеристики
+# draft
+preview_properties = Свойства
 
-preview_results = {
-    $count ->
-    [one] { $count } результат
-    [few] { $count } результата
-    [many] { $count } результатов
-   *[other] { $count } результаты
+# draft
+preview_results = { $count ->
+        [one] { $count } результат
+        [few] { $count } результата
+        [many] { $count } результатов
+       *[other] { $count } результата
     }
 
-preview_save_diagram = Сохраните диаграмму
+# draft
+preview_save_diagram = Сохранить диаграмму
 
-preview_shown_as_written = Показано так, как написано: { $error }
+# draft
+preview_shown_as_written = Показан исходный текст: { $error }
 
+# draft
 preview_slideshow = Слайд-шоу
 
-preview_slideshow_pace = { $seconds } s
+# draft
+preview_slideshow_pace = { $seconds } с
 
+# draft
 preview_slideshow_pause = Приостановить слайд-шоу
 
-preview_slideshow_play = Воспроизвести слайд-шоу
+# draft
+preview_slideshow_play = Запустить слайд-шоу
 
-preview_smaller_text = Меньший текст
+# draft
+preview_smaller_text = Уменьшить текст
 
-preview_source = Источник
+# draft
+preview_source = Исходный текст
 
-preview_source_tip = Собственный текст файла, как он написан
+# draft
+preview_source_tip = Собственный текст файла, как он записан
 
-preview_stand_in_every = { $name } найдет каждый файл: укажите его имя
+# draft
+preview_stand_in_every = Под { $name } подойдёт любой файл: укажите хотя бы часть имени
 
-preview_stand_in_gone = Файл, который обозначает папку, исчез
+# draft
+preview_stand_in_gone = Файла, который показывался вместо папки, больше нет
 
-preview_stand_in_path = { $name } — путь: укажите имя файла
+# draft
+preview_stand_in_path = { $name } — это путь: укажите имя файла
 
-preview_stand_in_twice = { $name } указан дважды
+# draft
+preview_stand_in_twice = { $name } указано дважды
 
-preview_stand_ins = Файлы показаны для папок…
+# draft
+preview_stand_ins = Файлы, показываемые для папок…
 
-preview_too_many_pixels = Слишком большой размер для предварительного просмотра ({ $width } × { $height } пикселей, более {
-    $megapixels ->
-    [one] { $megapixels } мегапиксель
-    [few] { $megapixels } мегапикселя
-    [many] { $megapixels } мегапикселей
-   *[other] { $megapixels } мегапикселей
+# draft
+preview_too_many_pixels = Слишком велико для предпросмотра ({ $width } × { $height } пикселей, больше { $megapixels ->
+        [one] { $megapixels } мегапикселя
+        [few] { $megapixels } мегапикселей
+        [many] { $megapixels } мегапикселей
+       *[other] { $megapixels } мегапикселя
     })
 
+# draft
 preview_turn = 3D
 
-preview_turn_tip = Модель, выполненная в 3D, или ее изображение
+# draft
+preview_turn_tip = Вращать модель в 3D или показать её изображение
 
-preview_unavailable = Предварительный просмотр недоступен
+# draft
+preview_unavailable = Предпросмотр недоступен
 
-preview_video_at = { $seconds } s
+# draft
+preview_video_at = { $seconds } с
 
-preview_video_at_of = { $seconds } s / { $total } s
+# draft
+preview_video_at_of = { $seconds } с / { $total } с
 
-preview_video_still = Кадр из видео · { $width } × { $height }
+# draft
+preview_video_still = Кадр видео · { $width } × { $height }
 
-preview_viewer_reveal = Шоу в Skwir
+# draft
+preview_viewer_reveal = Показать в Skwir
 
+# draft
 preview_volume_device = Устройство
 
+# draft
 preview_volume_filesystem = Файловая система
 
-preview_volume_free = Бесплатно
+# draft
+preview_volume_free = Свободно
 
-preview_volume_free_gist = { $free } бесплатно
+# draft
+preview_volume_free_gist = Свободно: { $free }
 
+# draft
 preview_volume_free_of = { $free } из { $total }
 
-preview_volume_mounted_at = Установлен на
+# draft
+preview_volume_mounted_at = Точка подключения
 
-preview_volume_name = Объем
+# draft
+preview_volume_name = Том
 
-preview_volume_read_only = Только чтение
+# draft
+preview_volume_read_only = Только для чтения
 
-preview_volume_read_only_value = Ничто в нем не может измениться
+# draft
+preview_volume_read_only_value = Содержимое нельзя изменить
 
-preview_whole = Полный предварительный просмотр
+# draft
+preview_whole = Полный предпросмотр
 
-preview_whole_tip = Весь этот файл, за исключением размера, который сохраняется при предварительном просмотре
+# draft
+preview_whole_tip = Показать весь файл, без ограничения размера предпросмотра
 
-preview_zoom = Увеличить и подогнать
+# draft
+preview_zoom = Масштаб и размещение
 
-preview_zoom_fit = Соответствовать
+# draft
+preview_zoom_fit = Целиком
 
-preview_zoom_in = Увеличить масштаб
+# draft
+preview_zoom_in = Увеличить
 
-preview_zoom_out = Уменьшить масштаб
+# draft
+preview_zoom_out = Уменьшить
 
+# draft
 preview_zoom_percent = { $percent }%
 
-preview_zoom_width = Ширина
+# draft
+preview_zoom_width = По ширине
 
-profile_distance_kilometres = { $kilometres } km
+# draft
+profile_distance_kilometres = { $kilometres } км
 
-profile_distance_metres = { $metres } m
+# draft
+profile_distance_metres = { $metres } м
 
-profile_length_planned = { $length } запланировано
+# draft
+profile_length_planned = запланировано: { $length }
 
-profile_metres = { $metres } m
+# draft
+profile_metres = { $metres } м
 
+# draft
 profile_readout = { $along } · { $altitude }
 
-profile_readout_ground = { $along } · { $altitude } над землей
+# draft
+profile_readout_ground = { $along } · { $altitude } над землёй
 
-profile_readout_takeoff = { $along } · { $altitude } выше взлета
+# draft
+profile_readout_takeoff = { $along } · { $altitude } над точкой взлёта
 
-prompt_ask_needs = ui.ask нужна команда и поле
+# draft
+prompt_ask_needs = Для ui.ask нужны command и field
 
+# draft
 prompt_cancel = Отмена
 
-prompt_confirm_keys = Enter для подтверждения, Escape для отмены
+# draft
+prompt_confirm_keys = Enter — подтвердить, Esc — отменить
 
+# draft
 prompt_delete = Удалить
 
-prompt_describe_acts = Описание ui.ask выполняется по мере ввода текста, прежде чем на него будет получен ответ: { $command } делает больше, чем просто отвечает
+# draft
+prompt_describe_acts = describe в ui.ask выполняется по мере ввода текста, ещё до ответа, а { $command } не только отвечает, но и действует
 
-prompt_describe_no_command = ui.ask описывает имена без команды
+# draft
+prompt_describe_no_command = В describe команды ui.ask не указана команда
 
-prompt_describe_unknown = Имена описаний ui.ask не известны: { $command }
+# draft
+prompt_describe_unknown = В describe команды ui.ask указана неизвестная команда: { $command }
 
-prompt_find = Находить
+# draft
+prompt_find = Найти
 
-prompt_find_placeholder = Часть имени (заглавные: точный регистр)
+# draft
+prompt_find_placeholder = Часть имени (с прописными — с учётом регистра)
 
-prompt_finish_in_background = Завершить в фоновом режиме
+# draft
+prompt_finish_in_background = Завершить в фоне
 
-prompt_go = Идти
+# draft
+prompt_go = Перейти
 
-prompt_keep_window = Держите окно
+# draft
+prompt_keep_window = Не закрывать окно
 
-prompt_offset_placeholder = Смещение (десятичное или шестнадцатеричное 0x)
+# draft
+prompt_offset_placeholder = Смещение (десятичное или шестнадцатеричное с 0x)
 
-prompt_ok = ХОРОШО
+# draft
+prompt_ok = OK
 
+# draft
 prompt_password_placeholder = Пароль
 
-prompt_quit_keys = Введите, чтобы закончить в фоновом режиме
+# draft
+prompt_quit_keys = Enter — завершить в фоне
 
-prompt_remember = Помните в брелоке
+# draft
+prompt_remember = Сохранить в связке ключей
 
-prompt_replace = Заменять
+# draft
+prompt_replace = Заменить
 
-prompt_stop_and_quit = Остановись и уйди
+# draft
+prompt_stop_and_quit = Остановить и выйти
 
-prompt_working_out = Разбираемся, что это дает…
+# draft
+prompt_working_out = Определяется, что будет сделано…
 
-properties_access = Доступ
+# draft
+properties_access = Режим доступа
 
-properties_access_change = Изменять
+# draft
+properties_access_change = Изменить
 
-properties_access_of = Доступ { $what }
+# draft
+properties_access_of = Права доступа: { $what }
 
-properties_access_placeholder = Как это принимает chmod: 644, u+x, go-w, a=rX
+# draft
+properties_access_placeholder = Как для chmod: 644, u+x, go-w, a=rX
 
-properties_accessed = Доступ
+# draft
+properties_accessed = Открыт
 
-properties_accessed_folder_tip = Когда он последний раз был указан в списке, насколько это отмечает система: большинство отмечают это редко или никогда, чтобы сберечь диск.
+# draft
+properties_accessed_folder_tip = Когда содержимое папки просматривали в последний раз, насколько это отмечает система: большинство систем делают это редко или никогда, чтобы беречь диск.
 
-properties_accessed_tip = Когда он был прочитан в последний раз, насколько это отмечает система: большинство отмечает это редко или никогда, чтобы сберечь диск.
+# draft
+properties_accessed_tip = Когда файл читали в последний раз, насколько это отмечает система: большинство систем делают это редко или никогда, чтобы беречь диск.
 
-properties_add = Добавлять…
+# draft
+properties_add = Добавить…
 
-properties_agree = Заставьте их согласиться
+# draft
+properties_agree = Согласовать
 
+# draft
 properties_album = Альбом
 
+# draft
 properties_allow_running = Разрешить запуск
 
-properties_also_inside = Также все внутри
+# draft
+properties_also_inside = Также для всего содержимого
 
-properties_append_only = Добавить только
+# draft
+properties_append_only = Только дозапись
 
-properties_append_only_value = Оно может только расти
+# draft
+properties_append_only_value = Можно только дописывать в конец
 
-properties_artist = Художник
+# draft
+properties_artist = Исполнитель
 
-properties_at_least = По крайней мере { $size }
+# draft
+properties_at_least = Не менее { $size }
 
-properties_at_least_stopped = По крайней мере { $size }, остановлено
+# draft
+properties_at_least_stopped = Не менее { $size }, подсчёт остановлен
 
-properties_audio_tracks = Аудиодорожки
+# draft
+properties_audio_tracks = Звуковые дорожки
 
-properties_beside = Рядом
+# draft
+properties_beside = Сопутствует файлу
 
-properties_beside_it = Рядом с этим
+# draft
+properties_beside_it = Сопутствующие файлы
 
-properties_by_the_drive = По дороге
+# draft
+properties_by_the_drive = Средствами диска
 
-properties_can_run = Может бежать
+# draft
+properties_can_run = Кто может запускать
 
-properties_change = Изменять…
+# draft
+properties_change = Изменить…
 
-properties_changed = Измененный
+# draft
+properties_changed = Свойства изменены
 
-properties_changed_tip = Когда что-либо в нем менялось в последний раз: его содержимое или то, что о нем сказано (его имя, разрешения, владелец, теги).
+# draft
+properties_changed_tip = Когда в последний раз менялось что-либо в файле: его содержимое или сведения о нём (имя, права, владелец, теги).
 
-properties_changes = Изменения
+# draft
+properties_changes = Изменение прав
 
+# draft
 properties_comment = Комментарий
 
-properties_comment_placeholder = Комментарий к этому элементу (пустое поле удаляет его)
+# draft
+properties_comment_placeholder = Комментарий к этому элементу (пустой удаляет его)
 
-properties_comment_save = Сохранять
+# draft
+properties_comment_save = Сохранить
 
+# draft
 properties_companion_of = { $name }
 
-properties_companion_of_gone = { $name }, которого больше нет
+# draft
+properties_companion_of_gone = { $name }, этого файла больше нет
 
-properties_compressed = Сжатый
+# draft
+properties_compressed = Сжатие
 
+# draft
 properties_contains = Содержит
 
+# draft
 properties_contains_nothing = Ничего
 
-properties_copied = Скопировано { $what }
+# draft
+properties_copied = Скопировано: { $what }
 
+# draft
 properties_copy_link = Копировать
 
-properties_count = Считать
+# draft
+properties_count = Подсчитать
 
-properties_count_again = Посчитай еще раз
+# draft
+properties_count_again = Пересчитать
 
-properties_count_stop = Останавливаться
+# draft
+properties_count_stop = Остановить
 
-properties_created = Созданный
+# draft
+properties_created = Создан
 
-properties_created_tip = Когда это было сделано на этом диске: копия — это момент копирования, который может быть позже, чем «Изменено».
+# draft
+properties_created_tip = Когда файл создан на этом диске: для копии это время копирования, которое может быть позже, чем «Изменён».
 
-properties_deleted = Удалено
+# draft
+properties_deleted = Удалён
 
-properties_deleted_from = Удалено из
+# draft
+properties_deleted_from = Прежняя папка
 
-properties_deleted_tip = Когда его выкинули в корзину, то корзина это отметил.
+# draft
+properties_deleted_tip = Когда файл перемещён в корзину, по её записи.
 
+# draft
 properties_detail_gist = { $label }: { $value }
 
-properties_differs_in = Отличается
+# draft
+properties_differs_in = Где отличается
 
-properties_dimensions = Размеры
+# draft
+properties_dimensions = Разрешение
 
+# draft
 properties_dimensions_value = { $width } × { $height } px
 
+# draft
 properties_downloaded_from = Скачано с
 
-properties_downloaded_from_what = скачано с
+# draft
+properties_downloaded_from_what = адрес загрузки
 
+# draft
 properties_drive_read_only = Диск доступен только для чтения
 
-properties_drives_inside = {
-    $count ->
-    [one] Привод { $count } установлен внутри
-    [few] { $count } привода установлены внутри
-    [many] { $count } приводов установлены внутри
-   *[other] Диски { $count }, установленные внутри
+# draft
+properties_drives_inside = { $count ->
+        [one] Внутри подключён { $count } диск
+        [few] Внутри подключены { $count } диска
+        [many] Внутри подключено { $count } дисков
+       *[other] Внутри подключено { $count } диска
     }
 
-properties_drives_read_only = Диск, на котором они находятся, доступен только для чтения
+# draft
+properties_drives_read_only = Один из дисков с этими элементами доступен только для чтения
 
-properties_duration = Продолжительность
+# draft
+properties_duration = Длительность
 
-properties_edit = Редактировать…
+# draft
+properties_edit = Изменить…
 
-properties_encrypted = Зашифрованный
+# draft
+properties_encrypted = Шифрование
 
-properties_exact_size = { $size } ({
-    $bytes ->
-   *[other] { $bytes } байт
+# draft
+properties_exact_size = { $size } ({ $bytes ->
+        [one] { $bytes } байт
+        [few] { $bytes } байта
+        [many] { $bytes } байт
+       *[other] { $bytes } байта
     })
 
-properties_files_and_folders = {
-    $files ->
-    [one] Файл { $files }
-    [few] { $files } файла
-    [many] { $files } файлов
-   *[other] { $files } файлы
-    }, {
-    $folders ->
-    [one] Папка { $folders }
-    [few] { $folders } папки
-    [many] { $folders } папок
-   *[other] Папки { $folders }
+# draft
+properties_files_and_folders = { $files ->
+        [one] { $files } файл
+        [few] { $files } файла
+        [many] { $files } файлов
+       *[other] { $files } файла
+    }, { $folders ->
+        [one] { $folders } папка
+        [few] { $folders } папки
+        [many] { $folders } папок
+       *[other] { $folders } папки
     }
 
+# draft
 properties_folder = Папка
 
-properties_folders_and_files = {
-    $folders ->
-    [one] Папка { $folders }
-    [few] { $folders } папки
-    [many] { $folders } папок
-   *[other] Папки { $folders }
-    }, {
-    $files ->
-    [one] Файл { $files }
-    [few] { $files } файла
-    [many] { $files } файлов
-   *[other] { $files } файлы
+# draft
+properties_folders_and_files = { $folders ->
+        [one] { $folders } папка
+        [few] { $folders } папки
+        [many] { $folders } папок
+       *[other] { $folders } папки
+    }, { $files ->
+        [one] { $files } файл
+        [few] { $files } файла
+        [many] { $files } файлов
+       *[other] { $files } файла
     }
 
-properties_found_on = Найдено на
+# draft
+properties_found_on = Страница со ссылкой
 
-properties_found_on_what = найдено на
+# draft
+properties_found_on_what = адрес страницы со ссылкой
 
-properties_from_plugin = от { $plugin }
+# draft
+properties_from_plugin = от плагина { $plugin }
 
-properties_give_to_group = Отдайте { $what } группе
+# draft
+properties_give_to_group = Сменить группу: { $what }
 
+# draft
 properties_group = Группа
 
-properties_group_can = Группа может
+# draft
+properties_group_can = Права группы
 
-properties_group_may = Что его группа может сделать с { $what }
+# draft
+properties_group_may = Права группы: { $what }
 
-properties_hard_links = Жесткие ссылки
+# draft
+properties_hard_links = Жёсткие ссылки
 
+# draft
 properties_immutable = Неизменяемый
 
+# draft
 properties_immutable_value = Никто не может изменить, переименовать или удалить его
 
+# draft
 properties_in_all = Всего
 
-properties_kept_in = Хранится в
+# draft
+properties_kept_in = Где хранится
 
+# draft
 properties_lead_comment = Комментарий: { $gist }
 
-properties_lead_deleted_from = Удален из { $gist }
+# draft
+properties_lead_deleted_from = Прежняя папка: { $gist }
 
-properties_lead_downloaded_from = Скачано с { $gist }
+# draft
+properties_lead_downloaded_from = Загружен с { $gist }
 
+# draft
 properties_lead_field = { $field }: { $gist }
 
-properties_lead_found_on = Найдено на { $gist }
+# draft
+properties_lead_found_on = Страница со ссылкой: { $gist }
 
-properties_lead_lasts = Длится { $gist }
+# draft
+properties_lead_lasts = Длительность: { $gist }
 
-properties_lead_modified = Модифицированный { $gist }
+# draft
+properties_lead_modified = Изменён: { $gist }
 
-properties_lead_on = На { $gist }
+# draft
+properties_lead_on = Диск: { $gist }
 
-properties_lead_owned_by = Владелец { $gist }
+# draft
+properties_lead_owned_by = Владелец: { $gist }
 
+# draft
 properties_level_create = Создание и удаление элементов
 
-properties_level_list = Список только элементов
+# draft
+properties_level_list = Только просмотр списка
 
-properties_level_none = Никто
+# draft
+properties_level_none = Нет доступа
 
-properties_level_open = Открытые позиции
+# draft
+properties_level_open = Открытие элементов
 
-properties_level_read = Читать
+# draft
+properties_level_read = Чтение
 
-properties_level_read_write = Читай и пиши
+# draft
+properties_level_read_write = Чтение и запись
 
-properties_level_write_only = Только писать
+# draft
+properties_level_write_only = Только запись
 
-properties_links_to = Ссылки на
+# draft
+properties_links_to = Ведёт к
 
-properties_mixed = Смешанный
+# draft
+properties_mixed = Разные значения
 
-properties_modified = Модифицированный
+# draft
+properties_modified = Изменён
 
-properties_modified_folder_tip = Когда имя в нем было добавлено, удалено или переименовано в последний раз; не тогда, когда файл в нем изменился.
+# draft
+properties_modified_folder_tip = Когда в папке в последний раз добавили, удалили или переименовали элемент; изменение файла в ней не учитывается.
 
-properties_modified_tip = Когда его содержимое в последний раз менялось. Копия или распакованный файл могут сохранить оригинал.
+# draft
+properties_modified_tip = Когда в последний раз менялось содержимое. У копии или распакованного файла может остаться время оригинала.
 
+# draft
 properties_name = Имя
 
+# draft
 properties_named_id = { $name } ({ $id })
 
+# draft
 properties_no = Нет
 
-properties_not_counted = Не засчитано
+# draft
+properties_not_counted = Не учтено
 
+# draft
 properties_now = Сейчас
 
-properties_of_which = Из которых
+# draft
+properties_of_which = Из них
 
+# draft
 properties_on_disk = На диске
 
+# draft
 properties_open_link = Открыть
 
-properties_others_can = Другие могут
+# draft
+properties_others_can = Права остальных
 
-properties_others_may = Что другие могут делать с { $what }
+# draft
+properties_others_may = Права остальных: { $what }
 
+# draft
 properties_owner = Владелец
 
-properties_owner_can = Владелец может
+# draft
+properties_owner_can = Права владельца
 
-properties_owner_changes = Только его владелец может изменить, кто может его использовать
+# draft
+properties_owner_changes = Изменить права доступа может только владелец
 
-properties_owner_changes_them = Только их владелец может изменить круг лиц, которые могут их использовать
+# draft
+properties_owner_changes_them = Изменить права доступа к ним может только их владелец
 
-properties_owner_may = Что его владелец может делать с { $what }
+# draft
+properties_owner_may = Права владельца: { $what }
 
+# draft
 properties_pages = Страницы
 
-properties_pages_gist = {
-    $count ->
-    [one] Страница { $count }
-    [few] { $count } страницы
-    [many] { $count } страниц
-   *[other] Страницы { $count }
+# draft
+properties_pages_gist = { $count ->
+        [one] { $count } страница
+        [few] { $count } страницы
+        [many] { $count } страниц
+       *[other] { $count } страницы
     }
 
+# draft
 properties_path = Путь
 
-properties_path_not_text = Путь не является текстом, который может храниться в буфере обмена
+# draft
+properties_path_not_text = Путь нельзя поместить в буфер обмена: он не является текстом
 
-properties_rating = Рейтинг
+# draft
+properties_rating = Оценка
 
-properties_read_only = Только чтение
+# draft
+properties_read_only = Только для чтения
 
-properties_read_only_value = Это не может быть изменено
+# draft
+properties_read_only_value = Изменить нельзя
 
-properties_restore_to_change = Восстановите его, чтобы изменить тех, кто может его использовать
+# draft
+properties_restore_to_change = Чтобы изменить права доступа, сначала восстановите элемент
 
-properties_runs_everyone = Каждый
+# draft
+properties_runs_everyone = Все
 
-properties_runs_group = Его группа
+# draft
+properties_runs_group = Группа
 
-properties_runs_group_others = Его группа и другие
+# draft
+properties_runs_group_others = Группа и остальные
 
+# draft
 properties_runs_no_one = Никто
 
-properties_runs_others = Другие
+# draft
+properties_runs_others = Остальные
 
-properties_runs_owner = Его владелец
+# draft
+properties_runs_owner = Владелец
 
-properties_runs_owner_group = Его владелец и группа
+# draft
+properties_runs_owner_group = Владелец и группа
 
-properties_runs_owner_others = Его владелец и другие
+# draft
+properties_runs_owner_others = Владелец и остальные
 
-properties_selected = Выбрано
+# draft
+properties_selected = Выделено
 
-properties_set_by_you = установленный вами
+# draft
+properties_set_by_you = задано вами
 
-properties_setgid = Работает как его группа
+# draft
+properties_setgid = Выполняется от имени своей группы
 
-properties_setgid_folder = Новые элементы занимают группу папки
+# draft
+properties_setgid_folder = Новые элементы получают группу папки
 
-properties_setuid = Запускается от имени владельца, кто бы его ни запустил
+# draft
+properties_setuid = Выполняется от имени владельца, кто бы ни запустил
 
-properties_setuid_folder = Установить идентификатор пользователя
+# draft
+properties_setuid_folder = Бит set-user-ID
 
-properties_show_folder = Показывать
+# draft
+properties_show_folder = Показать
 
+# draft
 properties_size = Размер
 
-properties_so_far = { $size } пока…
+# draft
+properties_so_far = Пока { $size }…
 
-properties_special = Особенный
+# draft
+properties_special = Особые биты
 
-properties_sticky = Только владелец элемента может переименовать или удалить его
+# draft
+properties_sticky = Переименовать или удалить элемент может только его владелец
 
-properties_stop_running = Хватит бежать
+# draft
+properties_stop_running = Запретить запуск
 
+# draft
 properties_subtitles = Субтитры
 
-properties_suggested_by = предложено { $model } · { $confidence }%
+# draft
+properties_suggested_by = предложено моделью { $model } · { $confidence }%
 
+# draft
 properties_tags = Теги
 
-properties_target_items = {
-    $count ->
-    [one] { $count } элемент
-    [few] { $count } элемента
-    [many] { $count } элементов
-   *[other] { $count } элементы
+# draft
+properties_target_items = { $count ->
+        [one] { $count } элемент
+        [few] { $count } элемента
+        [many] { $count } элементов
+       *[other] { $count } элемента
     }
 
+# draft
 properties_target_named = { $name }
 
+# draft
 properties_total_size = Общий размер
 
-properties_track_title = Заголовок
+# draft
+properties_track_title = Название
 
+# draft
 properties_type = Тип
 
-properties_unknown = Неизвестный
+# draft
+properties_unknown = Неизвестно
 
-properties_unlisted = {
-    $count ->
-    [one] Папка { $count } не может быть указана
-    [few] { $count } папки не могут быть перечислены
-    [many] { $count } папок не удалось найти в списке
-   *[other] Папки { $count } не удалось отобразить
+# draft
+properties_unlisted = { $count ->
+        [one] Не удалось прочитать { $count } папку
+        [few] Не удалось прочитать { $count } папки
+        [many] Не удалось прочитать { $count } папок
+       *[other] Не удалось прочитать { $count } папки
     }
 
-properties_unread = {
-    $count ->
-    [one] Элемент { $count } не может быть прочитан.
-    [few] { $count } объекта не удалось прочитать
-    [many] { $count } пунктов не удалось прочитать
-   *[other] Элементы { $count } не могут быть прочитаны.
+# draft
+properties_unread = { $count ->
+        [one] Не удалось прочитать { $count } элемент
+        [few] Не удалось прочитать { $count } элемента
+        [many] Не удалось прочитать { $count } элементов
+       *[other] Не удалось прочитать { $count } элемента
     }
 
-properties_unreadable = Нечитаемый
+# draft
+properties_unreadable = Не прочитано
 
+# draft
 properties_value_list = { $items }
 
+# draft
 properties_yes = Да
 
-quick_filters_alike = {
-    $count ->
-   *[other] все файлы { $count } одинаковы
+# draft
+quick_filters_alike = { $count ->
+        [one] все { $count } файл одинаковы
+        [few] все { $count } файла одинаковы
+        [many] все { $count } файлов одинаковы
+       *[other] все { $count } файла одинаковы
     }
 
-quick_filters_alike_kind = {
-    $count ->
-   *[other] все файлы { $count } — это { $kind }
+# draft
+quick_filters_alike_kind = { $count ->
+        [one] все { $count } файл — { $kind }
+        [few] все { $count } файла — { $kind }
+        [many] все { $count } файлов — { $kind }
+       *[other] все { $count } файла — { $kind }
     }
 
-quick_filters_alike_kind_year = {
-    $count ->
-   *[other] все файлы { $count } — это { $kind } из { $year }
+# draft
+quick_filters_alike_kind_year = { $count ->
+        [one] все { $count } файл — { $kind } ({ $year })
+        [few] все { $count } файла — { $kind } ({ $year })
+        [many] все { $count } файлов — { $kind } ({ $year })
+       *[other] все { $count } файла — { $kind } ({ $year })
     }
 
+# draft
 quick_filters_alike_one = один файл
 
+# draft
 quick_filters_alike_one_kind = один файл ({ $kind })
 
+# draft
 quick_filters_alike_one_kind_year = один файл ({ $kind }, { $year })
 
+# draft
 quick_filters_alike_one_year = один файл ({ $year })
 
-quick_filters_alike_year = {
-    $count ->
-   *[other] все файлы { $count } взяты из { $year }
+# draft
+quick_filters_alike_year = { $count ->
+        [one] все { $count } файл изменены в { $year } году
+        [few] все { $count } файла изменены в { $year } году
+        [many] все { $count } файлов изменены в { $year } году
+       *[other] все { $count } файла изменены в { $year } году
     }
 
+# draft
 quick_filters_all_archive = архивы
 
+# draft
 quick_filters_all_audio = музыка и аудио
 
+# draft
 quick_filters_all_document = документы
 
+# draft
 quick_filters_all_folder = папки
 
+# draft
 quick_filters_all_font = шрифты
 
-quick_filters_all_hidden = Здесь каждый файл скрыт фильтрами
+# draft
+quick_filters_all_hidden = Все файлы здесь скрыты фильтрами
 
+# draft
 quick_filters_all_image = изображения
 
+# draft
 quick_filters_all_presentation = презентации
 
+# draft
 quick_filters_all_program = программы
 
-quick_filters_all_spreadsheet = электронные таблицы
+# draft
+quick_filters_all_spreadsheet = таблицы
 
+# draft
 quick_filters_all_text = текст и код
 
+# draft
 quick_filters_all_video = видео
 
-quick_filters_counting = Считаем файлы…
+# draft
+quick_filters_counting = Подсчёт файлов…
 
-quick_filters_in_tag = В { $tag }
+# draft
+quick_filters_in_tag = В теге { $tag }
 
-quick_filters_kind = Добрый
+# draft
+quick_filters_kind = Вид
 
-quick_filters_modified = Модифицированный
+# draft
+quick_filters_modified = Изменён
 
-quick_filters_modified_in = Изменено в { $year }
+# draft
+quick_filters_modified_in = Изменённые в { $year } году
 
+# draft
 quick_filters_no_files = Здесь нет файлов
 
-quick_filters_nothing = Нечего фильтровать
+# draft
+quick_filters_nothing = Фильтровать нечего
 
+# draft
 quick_filters_nothing_alike = Фильтровать нечего: { $alike }
 
+# draft
 quick_filters_one_archive = архив
 
+# draft
 quick_filters_one_audio = аудио
 
+# draft
 quick_filters_one_document = документ
 
+# draft
 quick_filters_one_folder = папка
 
+# draft
 quick_filters_one_font = шрифт
 
+# draft
 quick_filters_one_image = изображение
 
+# draft
 quick_filters_one_presentation = презентация
 
+# draft
 quick_filters_one_program = программа
 
-quick_filters_one_spreadsheet = электронная таблица
+# draft
+quick_filters_one_spreadsheet = таблица
 
+# draft
 quick_filters_one_text = текст
 
+# draft
 quick_filters_one_video = видео
 
+# draft
 quick_filters_only_folders = Здесь нет файлов, только папки
 
-quick_filters_reading = Читая подробности о {
-    $count ->
-    [one] Файл { $count }
-    [few] { $count } файла
-    [many] { $count } файлов
-   *[other] { $count } файлы
+# draft
+quick_filters_reading = Чтение сведений о { $count ->
+        [one] { $count } файле
+        [few] { $count } файлах
+        [many] { $count } файлах
+       *[other] { $count } файла
     }…
 
-quick_filters_tag_tip = { $tag } · Alt+щелчок: ни одна пометка не отмечена
+# draft
+quick_filters_tag_tip = { $tag } · Alt+щелчок: файлы без этого тега
 
-quick_filters_with = С
+# draft
+quick_filters_with = Другие теги
 
-reader_find_field = Найдите в документе…
+# draft
+reader_find_field = Найти в документе…
 
-reader_invalid_bitmap = недопустимое растровое изображение документа
+# draft
+reader_invalid_bitmap = недопустимое изображение страницы
 
+# draft
 reader_match_of = { $at } / { $count }
 
+# draft
 reader_match_of_most = { $at } / { $count }+
 
+# draft
 reader_next_page = Следующая страница
 
+# draft
 reader_no_match = Нет совпадений
 
-reader_page_printed_refused = Введите номер страницы, напечатанный в документе, от { $first } до { $last }
+# draft
+reader_page_printed_refused = Введите номер страницы, напечатанный в документе: от { $first } до { $last }
 
+# draft
 reader_page_refused = Введите номер страницы от 1 до { $last }
 
+# draft
 reader_page_waits = Страница { $number }…
 
+# draft
 reader_previous_page = Предыдущая страница
 
+# draft
 reader_said_page = Страница { $page } из { $pages }
 
-reader_searching = Идет поиск…
+# draft
+reader_searching = Поиск…
 
+# draft
 reader_unit_pages = Страницы
 
-records_add_accept = Добавлять
+# draft
+records_add_accept = Добавить
 
+# draft
 records_choice_rows = ({ $first }, { $second }, …)
 
+# draft
 records_choice_rows_one = ({ $first }, …)
 
+# draft
 records_count = { $count }
 
-records_edit = Редактировать
+# draft
+records_edit = Изменить
 
-records_edit_title = Редактировать { $record }
+# draft
+records_edit_title = Изменить { $record }
 
+# draft
 records_filter = Фильтр
 
-records_filter_label = Фильтровать список
+# draft
+records_filter_label = Фильтр списка
 
+# draft
 records_found_of = { $found } из { $count }
 
+# draft
 records_group_count = { $count }
 
-records_keyring_failed = Брелок не удержал: { $error }
+# draft
+records_keyring_failed = Связка ключей не сохранила секрет: { $error }
 
-records_keyring_kept = Брелок хранил в тайне удаленную запись: { $error }
+# draft
+records_keyring_kept = В связке ключей остался секрет удалённой записи: { $error }
 
+# draft
 records_keyring_label = skwir: { $record } ({ $setting })
 
-records_keyring_not_forgotten = Брелок не забыл секрет: { $error }
+# draft
+records_keyring_not_forgotten = Связка ключей не удалила секрет: { $error }
 
-records_keyring_not_given_back = Брелок хранил в секрете несохраненную запись: { $error }
+# draft
+records_keyring_not_given_back = В связке ключей остался секрет несохранённой записи: { $error }
 
+# draft
 records_none_found = Ничего не найдено
 
-records_none_match = Ничего не соответствует { $filter }
+# draft
+records_none_match = Ничто не подходит под { $filter }
 
-records_none_yet = Пока нет
+# draft
+records_none_yet = Пока ничего нет
 
-records_not_saved_closed = { $record } не был сохранен в { $setting }: { $error }
+# draft
+records_not_saved_closed = Не удалось сохранить { $record } ({ $setting }): { $error }
 
-records_remove = Удалять
+# draft
+records_remove = Удалить
 
-records_remove_confirm = Нажмите еще раз, чтобы удалить
+# draft
+records_remove_confirm = Нажмите ещё раз, чтобы удалить
 
-records_save = Сохранять
+# draft
+records_save = Сохранить
 
-records_show_all = Показать все
+# draft
+records_show_all = Показать все ({ $count })
 
+# draft
 records_show_fewer = Показать меньше
 
+# draft
 reference_item = { $written }, { $says }
 
+# draft
 reference_item_gives = { $written }, { $says }, { $gives }
 
-reference_tip = Что нужно
+# draft
+reference_tip = Что сюда можно ввести
 
-reference_tip_keys = Что для этого нужно · { $keys }
+# draft
+reference_tip_keys = Что сюда можно ввести · { $keys }
 
+# draft
 renamebulk_cancel = Отмена
 
-renamebulk_case = Случай
+# draft
+renamebulk_case = Регистр
 
+# draft
 renamebulk_case_lower = строчные буквы
 
-renamebulk_case_sentence = Случай предложения
+# draft
+renamebulk_case_sentence = Как в предложении
 
-renamebulk_case_title = Название регистра
+# draft
+renamebulk_case_title = Каждое Слово С Прописной
 
+# draft
 renamebulk_case_unchanged = Без изменений
 
-renamebulk_case_upper = ПРОПИСНЫЕ РЕГИСТРЫ
+# draft
+renamebulk_case_upper = ПРОПИСНЫЕ БУКВЫ
 
+# draft
 renamebulk_dialog = Массовое переименование
 
-renamebulk_keys = Поля переключения вкладок · Ввод переименований (отменяемый) · Escape отмена
+# draft
+renamebulk_keys = Tab — следующее поле · Enter — переименовать (можно отменить) · Esc — закрыть
 
-renamebulk_keys_case = Поля переключения вкладок · { $case } меняет регистр · Ввод переименовывает (отменяемо) · Escape отменяет
+# draft
+renamebulk_keys_case = Tab — следующее поле · { $case } — сменить регистр · Enter — переименовать (можно отменить) · Esc — закрыть
 
-renamebulk_keys_case_reference = Поля переключения вкладок · { $case } меняет регистр · { $reference } говорит, что нужно делать · Ввод переименовывает (отменяемо) · Escape отменяет
+# draft
+renamebulk_keys_case_reference = Tab — следующее поле · { $case } — сменить регистр · { $reference } — что можно ввести в поле · Enter — переименовать (можно отменить) · Esc — закрыть
 
-renamebulk_keys_reference = Поля переключения вкладок · { $reference } говорит, что нужно · Ввод переименовывает (отменяемо) · Escape отменяет
+# draft
+renamebulk_keys_reference = Tab — следующее поле · { $reference } — что можно ввести в поле · Enter — переименовать (можно отменить) · Esc — закрыть
 
-renamebulk_more = {
-    $count ->
-    [one] … { $count } ещё
-    [few] … еще { $count }
-    [many] … еще { $count }
-   *[other] … { $count } ещё
-    }
+# draft
+renamebulk_more = … и ещё { $count }
 
-renamebulk_no_changes = Никаких изменений имени
+# draft
+renamebulk_no_changes = Ни одно имя не изменится
 
-renamebulk_regex = регулярное выражение
+# draft
+renamebulk_regex = Регулярное выражение
 
-renamebulk_regex_placeholder = Необязательно: узор поверх всего имени
+# draft
+renamebulk_regex_placeholder = Необязательно: шаблон для всего имени
 
+# draft
 renamebulk_rename = Переименовать
 
+# draft
 renamebulk_replacement = Замена
 
-renamebulk_replacement_placeholder = Необязательно: чем становится каждое совпадение, 1 доллар за первую группу
+# draft
+renamebulk_replacement_placeholder = Необязательно: на что заменить каждое совпадение, $1 — его первая группа
 
-renamebulk_selection_changed = Выбор изменился с момента открытия: откройте его снова
+# draft
+renamebulk_selection_changed = Выделение изменилось после открытия этого окна: откройте его снова
 
-renamebulk_start = Начинать
+# draft
+renamebulk_start = Начать с
 
+# draft
 renamebulk_template = Шаблон
 
-renamebulk_title = {
-    $count ->
-    [one] Переименовать 1 элемент
-    [few] Переименовать { $count } объекта
-    [many] Переименовать { $count } элементов
-   *[other] Переименование элементов { $count }
+# draft
+renamebulk_title = { $count ->
+        [one] Переименовать { $count } элемент
+        [few] Переименовать { $count } элемента
+        [many] Переименовать { $count } элементов
+       *[other] Переименовать { $count } элемента
     }
 
-restart_dialog = Skwir не может перезапуститься, пока другая программа ожидает диалогового окна «Открыть» или «Сохранить»: сначала ответьте на него
+# draft
+restart_dialog = Skwir нельзя перезапустить, пока другая программа ждёт ответа в своём окне открытия или сохранения: сначала ответьте в нём
 
-restart_no_program = Skwir не может определить, где находится его программа: выйдите и запустите ее самостоятельно
+# draft
+restart_no_program = Skwir не может определить, где находится его программа: выйдите и запустите её сами
 
-restart_not_kept = Skwir не может сохранить окна для перезагрузки: { $error }
+# draft
+restart_not_kept = Skwir не может сохранить свои окна для перезапуска: { $error }
 
-restart_under_way = Skwir не может перезапуститься во время выполнения операций: перезапустите после их завершения
+# draft
+restart_under_way = Skwir нельзя перезапустить, пока выполняются операции: дождитесь их окончания
 
-restart_viewer = Skwir не может перезапуститься, пока открыто окно средства просмотра: сначала закройте его
+# draft
+restart_viewer = Skwir нельзя перезапустить, пока открыто окно просмотрщика: сначала закройте его
 
-review_agent_asks = Он действует без плана проверки: разрешите это один раз или откажитесь, и об этом сообщат агенту.
+# draft
+review_agent_asks = Команда выполняется сразу, без плана для просмотра: разрешите её на этот раз или запретите, и агент об этом узнает.
 
-review_agent_hint = Enter разрешает один раз, Escape отказывается
+# draft
+review_agent_hint = Enter — разрешить один раз, Esc — запретить
 
-review_agent_stopped_waiting = Агент перестал ждать: ничего не запускалось
+# draft
+review_agent_stopped_waiting = Агент больше не ждёт ответа: ничего не выполнено
 
-review_all_left_out = Каждый шаг опущен, поскольку то, на что он воздействует, изменилось с момента составления плана: отбросить план
+# draft
+review_all_left_out = Все шаги пропущены: то, к чему они относятся, изменилось после составления плана. Отклоните план
 
-review_all_left_out_hint = Каждый шаг опущен, так как изменилось то, на что он действует: Escape отбрасывает
+# draft
+review_all_left_out_hint = Все шаги пропущены: то, к чему они относятся, изменилось. Esc — отклонить
 
-review_allow = Позволять
+# draft
+review_allow = Разрешить
 
-review_apply = Применять
+# draft
+review_apply = Применить
 
-review_apply_hint = Enter применяется (отменяется), Escape отменяется
+# draft
+review_apply_hint = Enter — применить (можно отменить), Esc — отклонить
 
+# draft
 review_cancel = Отмена
 
-review_cannot_apply = Невозможно применить: сначала устраните конфликты
+# draft
+review_cannot_apply = Нельзя применить: сначала устраните конфликты
 
+# draft
 review_checking = Проверка…
 
-review_checking_steps = Проверяем каждый шаг…
+# draft
+review_checking_steps = Проверка каждого шага…
 
+# draft
 review_clashes_cancelled_copy = Отменено: ничего не скопировано
 
-review_clashes_cancelled_link = Отменено: ничего не было связано
+# draft
+review_clashes_cancelled_link = Отменено: ссылки не созданы
 
-review_clashes_cancelled_move = Отменено: ничего не было перенесено
+# draft
+review_clashes_cancelled_move = Отменено: ничего не перемещено
 
-review_clashes_stopped_waiting = Он перестал ждать: ничего не было сделано
+# draft
+review_clashes_stopped_waiting = Операция больше не ждёт ответа: ничего не сделано
 
-review_connect = Соединять
+# draft
+review_connect = Подключиться
 
-review_connection_asks = На сервер ничего не отправляется, пока вы не ответите.
+# draft
+review_connection_asks = До вашего ответа серверу ничего не отправляется.
 
-review_connection_cancelled = Отменено: ничего не было подключено
+# draft
+review_connection_cancelled = Отменено: подключение не выполнено
 
-review_connection_hint = Enter подключается, Escape отменяет
+# draft
+review_connection_hint = Enter — подключиться, Esc — отменить
 
-review_connection_stopped_waiting = Он перестал ждать: ничего не было подключено
+# draft
+review_connection_stopped_waiting = Подключение больше не ждёт ответа: соединение не установлено
 
-review_copy_anyway = Все равно скопировать
+# draft
+review_copy_anyway = Всё равно копировать
 
-review_copy_stopped_waiting = Копия перестала ждать: ничего не скопировано
+# draft
+review_copy_stopped_waiting = Копирование больше не ждёт ответа: ничего не скопировано
 
-review_discard = Отказаться
+# draft
+review_discard = Отклонить
 
-review_discarded = Отброшенное предложение: { $title }
+# draft
+review_discarded = Предложение отклонено: { $title }
 
-review_has_conflicts = Это предложение имеет противоречия; выбросьте это или исправьте их
+# draft
+review_has_conflicts = В этом предложении есть конфликты: отклоните его или устраните их
 
-review_keep_unsure = Сохраняйте неуверенность
+# draft
+review_keep_unsure = Оставить сомнительные
 
-review_kept = {
-    $count ->
-    [one] Шаг { $kept } из { $count } сохранен.
-    [few] { $kept } из { $count } шагов сохранен
-    [many] { $kept } из { $count } шагов сохранено
-   *[other] { $kept } из шагов { $count } сохранен.
+# draft
+review_kept = { $count ->
+        [one] оставлено { $kept } из { $count } шага
+        [few] оставлено { $kept } из { $count } шагов
+        [many] оставлено { $kept } из { $count } шагов
+       *[other] оставлено { $kept } из { $count } шага
     }
 
-review_kept_and_waiting = {
-    $count ->
-    [one] Шаг { $kept } из { $count } сохранен.
-    [few] { $kept } из { $count } шагов сохранен
-    [many] { $kept } из { $count } шагов сохранено
-   *[other] { $kept } из шагов { $count } сохранен.
-    } · { $waiting } еще ожидание
+# draft
+review_kept_and_waiting = { $count ->
+        [one] оставлено { $kept } из { $count } шага
+        [few] оставлено { $kept } из { $count } шагов
+        [many] оставлено { $kept } из { $count } шагов
+       *[other] оставлено { $kept } из { $count } шага
+    } · ещё в очереди: { $waiting }
 
-review_leave_out_unsure = Оставьте неуверенность
+# draft
+review_leave_out_unsure = Исключить сомнительные
 
+# draft
 review_mark_percent = { $percent }%
 
-review_marked_hint = Пробел сохраняет или пропускает шаг, Enter применяет то, что осталось (отменить), Escape отменяет
+# draft
+review_marked_hint = Пробел — оставить или исключить шаг, Enter — применить оставленное (можно отменить), Esc — отклонить
 
-review_names_taken = {
-    $count ->
-    [one] Имя { $count } уже занято: вы выбираете, что с ним будет по мере его применения (здесь показано, что оба сохранены, папки объединены).
-    [few] Два имени уже заняты: вы выбираете, что с ними будет по мере применения (здесь показано, что оба сохранены, папки объединены).
-    [many] { $count } имен уже заняты: вы выбираете, что с ними будет по мере применения (здесь показано, что оба сохранены, папки объединены).
-   *[other] Имена { $count } уже заняты: вы выбираете, что с ними будет по мере применения (здесь показано, что оба сохранены, папки объединены).
+# draft
+review_names_taken = { $count ->
+        [1] Одно имя уже занято: что с ним делать, вы выберете при применении (здесь показано, как если бы сохранялись оба, а папки объединялись).
+        [one] Уже занято { $count } имя: что с ними делать, вы выберете при применении (здесь показано, как если бы сохранялись оба, а папки объединялись).
+        [few] Уже заняты { $count } имени: что с ними делать, вы выберете при применении (здесь показано, как если бы сохранялись оба, а папки объединялись).
+        [many] Уже занято { $count } имён: что с ними делать, вы выберете при применении (здесь показано, как если бы сохранялись оба, а папки объединялись).
+       *[other] Уже занято { $count } имени: что с ними делать, вы выберете при применении (здесь показано, как если бы сохранялись оба, а папки объединялись).
     }
 
-review_none_unsure = Ни один шаг, который вы можете оставить или пропустить, не является неуверенным
+# draft
+review_none_unsure = Среди шагов, которые можно оставить или исключить, нет сомнительных
 
+# draft
 review_note_then_names_taken = { $said } { $asked }
 
-review_nothing_kept = Каждый шаг пропущен: отметьте один, чтобы применить, или отмените план
+# draft
+review_nothing_kept = Все шаги исключены: отметьте хотя бы один или отклоните план
 
-review_nothing_kept_hint = Ничего не остается применимым: Пространство делает шаг, Побег отбрасывает
+# draft
+review_nothing_kept_hint = Нечего применять: Пробел — оставить шаг, Esc — отклонить
 
-review_nothing_kept_unsure_hint = Ничего не применимо: { $keys } сохраняет неуверенность, Пространство сохраняет шаг, Побег отбрасывает
+# draft
+review_nothing_kept_unsure_hint = Нечего применять: { $keys } — оставить сомнительные, Пробел — оставить шаг, Esc — отклонить
 
-review_proposed = Предлагается: { $title }
+# draft
+review_proposed = Предложение: { $title }
 
+# draft
 review_proposes = { $who } предлагает: { $title }
 
-review_refuse = Корзина
+# draft
+review_refuse = Запретить
 
-review_refused = Отказался: сказали агенту
+# draft
+review_refused = Запрещено: агенту сообщено об этом
 
-review_room_asks = Ничего не копируется, пока вы не ответите.
+# draft
+review_room_asks = До вашего ответа ничего не копируется.
 
+# draft
 review_room_cancelled = Отменено: ничего не скопировано
 
-review_room_hint = В любом случае введите копии, Escape отменяет
+# draft
+review_room_hint = Enter — всё равно копировать, Esc — отменить
 
+# draft
 review_step_already_done = уже сделано
 
+# draft
 review_step_conflict = { $change } — { $reason }
 
+# draft
 review_step_conflicts = конфликт
 
-review_step_left_out = оставленный без внимания
+# draft
+review_step_left_out = пропущено
 
+# draft
 review_step_left_out_line = { $change } — { $reason }
 
-review_step_mark_said = { $reason } ({ $percent }% уверен)
+# draft
+review_step_mark_said = { $reason } (уверенность { $percent }%)
 
-review_step_pending = в ожидании
+# draft
+review_step_pending = ожидает
 
-review_step_pending_for_good = ожидается, не может быть отменено
+# draft
+review_step_pending_for_good = ожидает, отменить будет нельзя
 
+# draft
 review_step_said = { $step }, { $status }
 
-review_steps = {
-    $count ->
-    [one] { $count } шаг
-    [few] { $count } шага
-    [many] { $count } шагов
-   *[other] { $count } шаги
+# draft
+review_steps = { $count ->
+        [one] { $count } шаг
+        [few] { $count } шага
+        [many] { $count } шагов
+       *[other] { $count } шага
     }
 
-review_steps_and_waiting = {
-    $count ->
-    [one] { $count } шаг
-    [few] { $count } шага
-    [many] { $count } шагов
-   *[other] { $count } шаги
-    } · { $waiting } еще ожидание
+# draft
+review_steps_and_waiting = { $count ->
+        [one] { $count } шаг
+        [few] { $count } шага
+        [many] { $count } шагов
+       *[other] { $count } шага
+    } · ещё в очереди: { $waiting }
 
-review_steps_group = {
-    $count ->
-    [one] Шаги, { $kept } из { $count } сохранены
-    [few] Шаги, { $kept } из { $count } сохранено
-    [many] Шаги, { $kept } из { $count } сохранено
-   *[other] Шаги, { $kept } из { $count } сохранены
-    }
+# draft
+review_steps_group = Шаги, оставлено { $kept } из { $count }
 
-review_waiting = { $waiting } еще жду
+# draft
+review_waiting = Ещё в очереди: { $waiting }
 
+# draft
 review_within = В { $folder }
 
-search_bar_advanced_tip = Часть поиска чип не держит
+# draft
+search_bar_advanced_tip = Часть запроса, для которой нет отдельной метки
 
-search_bar_all_of = Все { $category }
+# draft
+search_bar_all_of = Всё из { $category }
 
+# draft
 search_bar_chip = { $facet }: { $value }
 
-search_bar_depth_below = Поиск просматривает и подпапки · только эту папку
+# draft
+search_bar_depth_below = Поиск идёт и во вложенных папках · искать только в этой папке
 
-search_bar_depth_below_keys = Поиск ищет и в подпапках · только в этой папке ({ $keys })
+# draft
+search_bar_depth_below_keys = Поиск идёт и во вложенных папках · искать только в этой папке ({ $keys })
 
-search_bar_depth_folder = Слова фильтруют только эту папку · выполняется поиск и в ее подпапках
+# draft
+search_bar_depth_folder = Слова фильтруют только эту папку · искать и во вложенных папках
 
-search_bar_depth_folder_keys = Слова фильтруют только эту папку · ищется и ее подпапки ({ $keys })
+# draft
+search_bar_depth_folder_keys = Слова фильтруют только эту папку · искать и во вложенных папках ({ $keys })
 
-search_bar_depth_here = Поиск ищет только в этой папке · ее подпапки тоже
+# draft
+search_bar_depth_here = Поиск идёт только в этой папке · искать и во вложенных папках
 
-search_bar_depth_here_keys = Поиск ищет только в этой папке · и ее подпапки ({ $keys })
+# draft
+search_bar_depth_here_keys = Поиск идёт только в этой папке · искать и во вложенных папках ({ $keys })
 
-search_bar_depth_listed = { $pill } · поиск по списку
+# draft
+search_bar_depth_listed = { $pill } · поиск среди того, что здесь показано
 
-search_bar_edit = Редактировать…
+# draft
+search_bar_edit = Изменить…
 
-search_bar_edit_address = Редактировать адрес в виде текста
+# draft
+search_bar_edit_address = Изменить адрес как текст
 
-search_bar_edit_search = Редактировать поиск как текст
+# draft
+search_bar_edit_search = Изменить запрос как текст
 
-search_bar_facets_folder = Отфильтруйте эту папку по имени, типу, дате, размеру или тегу
+# draft
+search_bar_facets_folder = Фильтровать эту папку по имени, виду, дате, размеру или тегу
 
-search_bar_facets_search = Ограничьте поиск по имени, виду, дате, размеру, тегу или содержимому
+# draft
+search_bar_facets_search = Уточнить поиск по имени, виду, дате, размеру, тегу или содержимому
 
+# draft
 search_bar_filter = Фильтр
 
-search_bar_folder_tip = { $pill } · только эта папка, а не поиск
+# draft
+search_bar_folder_tip = { $pill } · только эта папка, не поиск
 
-search_bar_lens_tip = { $pill } · сохраняется при переходе в другие папки и поиске, пока не будет удалено
+# draft
+search_bar_lens_tip = { $pill } · действует и в других папках и поисках, пока вы его не уберёте
 
-search_bar_not_tagged = Не отмечено
+# draft
+search_bar_not_tagged = Без тега
 
-search_bar_remove = Удалять
+# draft
+search_bar_remove = Убрать
 
-search_bar_remove_pill = Удалить { $pill }
+# draft
+search_bar_remove_pill = Убрать { $pill }
 
-search_bar_tag = Ярлык
+# draft
+search_bar_tag = Тег
 
+# draft
 search_bar_typed = { $text }
 
-sequence_nothing_follows = Здесь за этими ключами ничего не следует
+# draft
+sequence_nothing_follows = Здесь нет сочетаний, которые начинаются с этих клавиш
 
+# draft
 sequence_then = затем
 
-session_chooser_setting = Вид, предварительный просмотр и размер окон, отвечающих на диалоговые окна «Открыть» и «Сохранить» других программ, а также вид тех, кто запрашивает изображения или фильмы
+# draft
+session_chooser_setting = Вид, предпросмотр и размер окон, которые отвечают на диалоги открытия и сохранения других программ, и вид тех, где выбирают изображения или видео
 
-session_place_names_setting = Названия предлагаемых мест на боковой панели, которые указаны в каждом окне
+# draft
+session_place_names_setting = Имена, которые вы дали местам в боковой панели и которые показывают все окна
 
-session_setting = Просмотр последнего окна, разделение, предварительный просмотр и временная шкала
+# draft
+session_setting = Вид, разделение, предпросмотр и шкала времени последнего окна
 
-settings_activity_opens = Открыть активность отдельно
+# draft
+settings_activity_opens = Открывать «Операции» автоматически
 
-settings_activity_opens_description = Действие открывается над нижним колонтитулом, над файлами, с указанием хода операции, ее скорости и кнопок после завершения операции, которую вы задали в окне.
+# draft
+settings_activity_opens_description = Когда операция, запущенная вами в окне, затягивается, над строкой состояния, поверх файлов, открываются «Операции»: ход выполнения, скорость и кнопки.
 
-settings_activity_opens_description_more = Шеврон складывает его в нижний колонтитул до тех пор, пока не закончится прогон; следующая длинная операция открывает его снова. Выключено, открывается только из полосы футера или Ctrl+Shift+J.
+# draft
+settings_activity_opens_description_more = Стрелка сворачивает «Операции» в строку состояния до конца текущих операций; следующая долгая операция откроет их снова. Если выключено, они открываются только щелчком в строке состояния или по Ctrl+Shift+J.
 
-settings_activity_unfold = Открыть активность после
+# draft
+settings_activity_unfold = Открывать «Операции» через
 
-settings_activity_unfold_description = Как долго выполняется запрошенная вами операция, прежде чем откроется действие.
+# draft
+settings_activity_unfold_description = Сколько должна длиться запущенная вами операция, чтобы открылись «Операции».
 
-settings_activity_unfold_description_more = А до тех пор, а также для чего-то более быстрого, полоса нижнего колонтитула говорит, как все происходит.
+# draft
+settings_activity_unfold_description_more = До этого, как и для более коротких операций, ход выполнения показывает строка состояния.
 
-settings_add_folder_choose = Добавлять
+# draft
+settings_add_folder_choose = Добавить
 
-settings_after_restart = Применяется после перезапуска
+# draft
+settings_after_restart = Вступит в силу после перезапуска
 
-settings_all_default = Каждая настройка уже имеет значение по умолчанию.
+# draft
+settings_all_default = Все настройки уже имеют значения по умолчанию.
 
-settings_automatic = Автоматический
+# draft
+settings_automatic = Автоматически
 
-settings_browse = Просматривать…
+# draft
+settings_browse = Обзор…
 
-settings_browse_choose = Выбирать
+# draft
+settings_browse_choose = Выбрать
 
-settings_buttons_for_views = Показать кнопки просмотра
+# draft
+settings_buttons_for_views = Показывать кнопки видов
 
-settings_buttons_for_views_data = Представления, которым предоставлена ​​кнопка рядом с адресом (true) или чья кнопка была удалена (false), по идентификатору; у любого другого есть кнопка, если она показывает файлы в том виде, в котором они перечислены (список, сетка, столбцы)
+# draft
+settings_buttons_for_views_data = Виды, которым дана кнопка рядом с адресом (true) или у которых она убрана (false), по id; у остальных кнопка есть, если они показывают файлы в порядке списка (list, grid, columns)
 
-settings_buttons_for_views_description = Показывать кнопку для каждого представления рядом с адресом: список, сетка, столбцы и любое другое представление, для которого имеется кнопка в меню кнопок.
+# draft
+settings_buttons_for_views_description = Показывать рядом с адресом кнопку для каждого вида: списка, сетки, столбцов и любого другого, которому кнопка дана в меню кнопок.
 
-settings_buttons_for_views_description_more = Выключено, для них всех используется одна кнопка: она показывает показанный вид и открывает меню «Вид», как будто на слишком узкой для них панели; щелчок правой кнопкой мыши по нему все равно выбирает кнопки.
+# draft
+settings_buttons_for_views_description_more = Если выключено, их заменяет одна кнопка: она показывает текущий вид и открывает меню «Вид», как и в панели, где для всех кнопок мало места; щелчок правой кнопкой мыши по ней по-прежнему позволяет выбрать кнопки.
 
-settings_cards = Карты
+# draft
+settings_cards = Карточки
 
-settings_cards_description = Нарисуйте панели, части предварительного просмотра и терминал в виде карточек на рамке окна, разделенных желобом, а не линиями.
+# draft
+settings_cards_description = Рисовать панели, части предпросмотра и терминал как карточки на рамке окна, разделённые промежутками, а не линиями.
 
-settings_cards_description_more = Боковая панель, вкладки и кнопки окна располагаются на рамке. Когда окно разделено, верхняя строка активной панели подчеркнута, а другая панель немного темнее. Промежуток между двумя картами — это край, который нужно перетаскивать. Выключено, области окна разделяются линиями, как и в более ранних версиях.
+# draft
+settings_cards_description_more = Боковая панель, вкладки и кнопки окна лежат на рамке. Когда окно разделено, верхняя строка активной панели подчёркнута, а другая панель немного темнее. Размеры карточек меняют, перетаскивая промежуток между ними. Если выключено, части окна разделены линиями, как в прежних версиях.
 
-settings_choice_now_said = { $choice }, теперь { $now }
+# draft
+settings_choice_now_said = { $choice }, сейчас { $now }
 
-settings_choices = Выбор
+# draft
+settings_choices = Варианты
 
-settings_choices_none = Ни один не хранит то, что напечатано
+# draft
+settings_choices_none = Нет вариантов с введённым текстом
 
-settings_chooser_folders_kept_state = Папки, в которых каждая программа в последний раз выбирала, через окно, отвечающее на диалоговое окно «Открыть» или «Сохранить», по идентификатору программы («» для той, у которой нет): десять последних, сначала самые новые (папки), а также время последнего выбора (используется, секунды с 1970 года)
+# draft
+settings_chooser_folders_kept_state = Папки, в которых каждая программа выбирала файлы последними через окно, отвечающее на её диалог открытия или сохранения, по id программы ("" для программы без него): десять последних, сначала новые (folders), и когда она выбирала в последний раз (used, секунды с 1970 года)
 
-settings_close = Закрывать
+# draft
+settings_close = Закрыть
 
-settings_code_appearance = Светлый или темный
+# draft
+settings_code_appearance = Светлая или тёмная тема
 
-settings_code_appearance_description = Рисуйте исходные файлы и код в документах светлыми или темными.
+# draft
+settings_code_appearance_description = Показывать исходные файлы и код в документах в светлой или тёмной теме.
 
-settings_code_appearance_description_more = Автоматически следует теме Skwir; «Светлый» или «Темный» сохраняет код в теме, выбранной ниже для этого вида, с ее желобом, выделением и фоном, как бы ни выглядел Skwir.
+# draft
+settings_code_appearance_description_more = «Автоматически» следует теме Skwir; «Светлая» или «Тёмная» всегда показывает код в теме, выбранной ниже для этого варианта, вместе с её полем номеров строк, выделением и фоном, как бы ни выглядел Skwir.
 
-settings_code_dark_theme = Темная тема
+# draft
+settings_code_dark_theme = Тёмная тема
 
-settings_code_dark_theme_description = Цвета исходных файлов и кода в документах, когда код нарисован темным: пока Skwir выглядит темным, или всегда, когда для параметра «Светлый» или «темный» выше установлено значение «Темный».
+# draft
+settings_code_dark_theme_description = Цвета исходных файлов и кода в документах в тёмном варианте: когда Skwir тёмный или всегда, если выше в «Светлая или тёмная тема» выбрано «Тёмная».
 
-settings_code_dark_theme_description_more = По умолчанию — это тема кода палитры «Цвета», выбранной из списка, где есть один для этого вида, в противном случае — собственный Skwir, на темном фоне; тема имеет собственный фон, выделенный жирным шрифтом и курсивом. Темы, которые вы добавили в bat, в папке тем следуют за собственными bat.
+# draft
+settings_code_dark_theme_description_more = «По умолчанию» — это тема кода из палитры, выбранной в «Источник цветов», если для тёмного варианта она есть, иначе собственная тема Skwir, на её тёмном фоне; у каждой темы свои фон, полужирный шрифт и курсив. Темы, добавленные вами в bat, в его папку themes, идут после собственных тем bat.
 
-settings_code_engine = Автоматическое использование
+# draft
+settings_code_engine = «Автоматически» использует
 
-settings_code_engine_description = Какая грамматика окрашивает язык, оставленная автоматически ниже, когда ее знают и летучая мышь, и грамматика сидящего на дереве.
+# draft
+settings_code_engine_description = Какая грамматика раскрашивает язык, для которого ниже оставлено «Автоматически», если его знают и bat, и грамматика tree-sitter.
 
-settings_code_engine_description_more = Если сначала bat, грамматика bat раскрашивает ее или ту, которую вы добавили в bat или Sublime Text; с «Деревосидящим» первым, грамматикой «деревосидящего». Язык, который знает только один из них, окрашен этим языком. Tree-sitter раскрашивает то, что видно на предварительном просмотре; более длинный файл окрашен в цвет bat, в противном случае отображается как обычный.
+# draft
+settings_code_engine_description_more = «Сначала bat» — язык раскрашивает грамматика bat или та, что вы добавили в bat или Sublime Text; «Сначала tree-sitter» — грамматика tree-sitter. Язык, который знает только одна из них, раскрашивает она. Tree-sitter раскрашивает то, что предпросмотр загружает целиком; более длинный файл раскрашивает bat, а если не может, он показывается без цветов.
 
+# draft
 settings_code_font = Шрифт кода
 
-settings_code_font_description = Шрифт исходных и текстовых файлов, код в документах, байтовое представление и терминал, где каждая буква имеет одинаковую ширину.
+# draft
+settings_code_font_description = Шрифт исходных и текстовых файлов, кода в документах, побайтового вида и терминала, в котором все символы одной ширины.
 
-settings_code_font_description_more = Автоматический — это моноширинный шрифт вашего рабочего стола, поскольку его читает Fonts from, в противном случае — собственный шрифт Skwir.
+# draft
+settings_code_font_description_more = «Автоматически» — это моноширинный шрифт вашей рабочей среды, каким его определяет «Источник шрифтов», иначе собственный шрифт Skwir.
 
+# draft
 settings_code_light_theme = Светлая тема
 
-settings_code_light_theme_description = Цвета исходных файлов и кода в документах, когда код нарисован светлым: пока Skwir выглядит светлым, или всегда, когда для параметра «Светлый» или «темный» выше установлено значение «Светлый».
+# draft
+settings_code_light_theme_description = Цвета исходных файлов и кода в документах в светлом варианте: когда Skwir светлый или всегда, если выше в «Светлая или тёмная тема» выбрано «Светлая».
 
-settings_code_light_theme_description_more = По умолчанию — это тема кода палитры «Цвета», выбранной из списка, где есть один для этого вида, в противном случае — собственная тема Skwir, на светлом фоне; тема имеет собственный фон, выделенный жирным шрифтом и курсивом. Темы, которые вы добавили в bat, в папке тем следуют за собственными bat.
+# draft
+settings_code_light_theme_description_more = «По умолчанию» — это тема кода из палитры, выбранной в «Источник цветов», если для светлого варианта она есть, иначе собственная тема Skwir, на её светлом фоне; у каждой темы свои фон, полужирный шрифт и курсив. Темы, добавленные вами в bat, в его папку themes, идут после собственных тем bat.
 
+# draft
 settings_code_text_size = Размер текста кода
 
-settings_code_text_size_description = Размер исходных и текстовых файлов, байтовый вид и терминал; 100% — это размер моноширинного шрифта вашего рабочего стола, где он указан.
+# draft
+settings_code_text_size_description = Размер текста в исходных и текстовых файлах, побайтовом виде и терминале; 100% — размер моноширинного шрифта вашей рабочей среды, если она его задаёт.
 
-settings_code_text_size_now = Размер исходных и текстовых файлов, байтовый вид и терминал; 100 % — это моноширинный размер шрифта вашего рабочего стола, где он называется, теперь { $points } pt.
+# draft
+settings_code_text_size_now = Размер текста в исходных и текстовых файлах, побайтовом виде и терминале; 100% — размер моноширинного шрифта вашей рабочей среды, если она его задаёт, сейчас { $points } pt.
 
-settings_code_theme_more = темы, которые вы добавили в bat
+# draft
+settings_code_theme_more = темы, добавленные вами в bat
 
-settings_colors_from = Цвета из
+# draft
+settings_colors_from = Источник цветов
 
-settings_colors_from_description = Где Skwir берет свои цвета: на рабочем столе или в одной из палитр Skwir.
+# draft
+settings_colors_from_description = Откуда Skwir берёт цвета: из вашей рабочей среды или из одной из палитр Skwir.
 
-settings_colors_from_description_more = Автоматически считывает цвета, которые ваш рабочий стол записывает для своих приложений (Mandara), в противном случае — собственные цвета вашего рабочего стола (цветовая схема Plasma, палитра LXQt, тема Omarchy, темы GTK, имена GNOME, MATE, Cinnamon или Xfce), другие цвета GTK (его тема с вашей собственной таблицей стилей GTK поверх нее, где оболочка рабочего стола, такая как Noctalia, Caelestia или Dux Shell, записывает свои цвета), иначе цвет схема qt6ct, qt5ct, qtengine или hyprqt6engine; GTK или Qt читает только этот инструментарий. Палитра сохраняет свой акцент и вносит свой код и конечные цвета, каждый в светлом и темном исполнении. Больше контрастности, когда ваш рабочий стол просит об этом, выполняется все, что выбрано.
+# draft
+settings_colors_from_description_more = «Автоматически» берёт цвета, которые ваша рабочая среда записывает для приложений (Mandara), иначе собственные цвета среды (цветовую схему Plasma, палитру LXQt, тему Omarchy, тему GTK, указанную в GNOME, MATE, Cinnamon или Xfce), иначе цвета GTK (его тему и поверх неё вашу таблицу стилей GTK, куда записывают свои цвета такие оболочки, как Noctalia, Caelestia или Dux Shell), иначе цветовую схему qt6ct, qt5ct, qtengine или hyprqt6engine; «GTK» или «Qt» берёт цвета только этой библиотеки. Палитра сохраняет свой акцентный цвет и приносит свои цвета кода и терминала, каждый в светлом и тёмном варианте. Если рабочая среда требует повышенной контрастности, она соблюдается при любом выборе.
 
-settings_colors_from_macos = Откуда Skwir берет свои цвета: macOS или одна из палитр Skwir.
+# draft
+settings_colors_from_macos = Откуда Skwir берёт цвета: из macOS или из одной из палитр Skwir.
 
-settings_colors_from_macos_more = Автоматически использует цвета, в которых macOS рисует собственные окна, с выбранным вами акцентом и увеличением контрастности. Палитра сохраняет свой акцент и вносит свой код и конечные цвета, каждый в светлом и темном исполнении. Увеличение контраста следует независимо от выбранного.
+# draft
+settings_colors_from_macos_more = «Автоматически» использует цвета, которыми macOS рисует собственные окна, с выбранным вами акцентным цветом и её параметром «Увеличить контрастность». Палитра сохраняет свой акцентный цвет и приносит свои цвета кода и терминала, каждый в светлом и тёмном варианте. «Увеличить контрастность» соблюдается при любом выборе.
 
-settings_colors_from_windows = Где Skwir берет свои цвета: акцент Windows или одна из палитр Skwir.
+# draft
+settings_colors_from_windows = Откуда Skwir берёт цвета: акцентный цвет Windows или одна из палитр Skwir.
 
-settings_colors_from_windows_more = Автоматически использует цвета Skwir с акцентом, который вы выбрали в настройках Windows, или цвета контрастной темы, когда она включена. Палитра сохраняет свой акцент и вносит свой код и конечные цвета, каждый в светлом и темном исполнении. Потребность контрастной темы в большем контрасте учитывается, что бы вы ни выбрали.
+# draft
+settings_colors_from_windows_more = «Автоматически» использует цвета Skwir с акцентным цветом, выбранным в параметрах Windows, или цвета контрастной темы, если она включена. Палитра сохраняет свой акцентный цвет и приносит свои цвета кода и терминала, каждый в светлом и тёмном варианте. Повышенная контрастность, которой требует контрастная тема, соблюдается при любом выборе.
 
-settings_contents_pinned = Держите содержимое открытым
+# draft
+settings_contents_pinned = Не закрывать оглавление
 
-settings_contents_pinned_description = Во время чтения держите содержимое документа или книги открытым рядом с ним, а текст или страницы сужайте, чтобы освободить место.
+# draft
+settings_contents_pinned_description = Держать оглавление документа или книги открытым рядом во время чтения, сужая текст или страницы, чтобы освободить место.
 
-settings_contents_pinned_description_more = В выключенном состоянии они открываются поверх того, что вы читаете, и закрываются, как только вы выбираете часть. Булавка в верхней части содержимого тоже меняет его.
+# draft
+settings_contents_pinned_description_more = Если выключено, оглавление открывается поверх текста и закрывается, когда вы выберете раздел. Это же переключает булавка вверху оглавления.
 
-settings_dark = Темный
+# draft
+settings_dark = Тёмная
 
+# draft
 settings_dates = Даты
 
-settings_dates_description = Дружественные даты читаются как «Сегодня 14:02», «Вторник 09:30» или «12 марта» с точным временем во всплывающей подсказке.
+# draft
+settings_dates_description = Привычные даты выглядят как «Сегодня 14:02», «вторник 09:30» или «12 мар.», а точное время показывается в подсказке.
 
-settings_dates_description_more = ISO везде показывает 2026-03-12 14:02.
+# draft
+settings_dates_description_more = С ISO везде показывается 2026-03-12 14:02.
 
-settings_dates_friendly = Дружелюбно
+# draft
+settings_dates_friendly = Привычные
 
-settings_dates_iso = ИСО 8601
+# draft
+settings_dates_iso = ISO 8601
 
-settings_diagram_colors = Цвета диаграммы
+# draft
+settings_diagram_colors = Цвета диаграмм
 
-settings_diagram_colors_description = Нарисуйте диаграммы Русалки документа в цветах Русалки или Skwir.
+# draft
+settings_diagram_colors_description = Рисовать диаграммы Mermaid в документах цветами Mermaid или цветами Skwir.
 
-settings_diagram_colors_description_more = У Русалки — светлая тема, как показывает GitHub, или темная, когда Skwir темный. Цвета, которые дает диаграмма, сохраняются в любом случае.
+# draft
+settings_diagram_colors_description_more = Цвета Mermaid — это его светлая тема, как на GitHub, или тёмная, когда Skwir тёмный. Цвета, заданные в самой диаграмме, сохраняются в любом случае.
 
-settings_diagram_colors_mermaid = Русалка
+# draft
+settings_diagram_colors_mermaid = Цвета Mermaid
 
-settings_diagram_colors_skwir = Skwir
+# draft
+settings_diagram_colors_skwir = Цвета Skwir
 
+# draft
 settings_dialog = Настройки
 
+# draft
 settings_dialog_follows = Диалоги следуют за вашими окнами
 
-settings_dialog_follows_description = Когда вы возвращаетесь к диалоговому окну «Открыть» или «Сохранить» из одного из окон Skwir, диалоговое окно переходит в папку этого окна, если только вы не перешли в другую папку, не выбрали файлы или не ввели в нее фильтр.
+# draft
+settings_dialog_follows_description = Когда вы возвращаетесь в диалог открытия или сохранения из окна Skwir, диалог переходит в папку этого окна, если только вы не перешли в нём в другую папку, не выделили файлы и не ввели фильтр.
 
-settings_dialog_follows_description_more = Назад переходит туда, где был диалог. Ctrl+G переходит туда независимо от того, включено оно или выключено.
+# draft
+settings_dialog_follows_description_more = «Назад» возвращает туда, где диалог был раньше. Ctrl+G переходит в папку окна независимо от этой настройки.
 
-settings_differ = {
-    $count ->
-    [one] Настройка { $count } отличается от настройки по умолчанию. Плагины остаются включенными или отключенными как есть.
-    [few] { $count } настройки отличаются от значений по умолчанию. Плагины остаются включенными или отключенными как есть.
-    [many] { $count } настроек отличаются от значений по умолчанию. Плагины остаются включенными или отключенными как есть.
-   *[other] Настройки { $count } отличаются от значений по умолчанию. Плагины остаются включенными или отключенными как есть.
+# draft
+settings_differ = { $count ->
+        [one] { $count } настройка отличается от значения по умолчанию. Плагины останутся включены или выключены, как сейчас.
+        [few] { $count } настройки отличаются от значений по умолчанию. Плагины останутся включены или выключены, как сейчас.
+        [many] { $count } настроек отличаются от значений по умолчанию. Плагины останутся включены или выключены, как сейчас.
+       *[other] { $count } настройки отличаются от значений по умолчанию. Плагины останутся включены или выключены, как сейчас.
     }
 
-settings_does_nothing = Здесь ничего не делает. { $why }.
+# draft
+settings_does_nothing = Здесь не действует. { $why }.
 
-settings_drafts_told_state = Языки, перевод которых был назван черновиком
+# draft
+settings_drafts_told_state = Языки, о черновом переводе которых уже сообщалось
 
-settings_drag_image = Перетащенные файлы
+# draft
+settings_drag_image = Перетаскиваемые файлы
 
-settings_drag_image_description = Как выглядят несколько файлов при их перетаскивании.
+# draft
+settings_drag_image_description = Как выглядят несколько файлов, когда вы их перетаскиваете.
 
-settings_drag_image_description_more = Фэн держит тот, который вы взяли, перед двумя, высунувшимися за ним; Под него свая кладет еще две, каждую чуть ниже; В мозаике можно расположить до четырех рядом друг с другом, причем последний квадрат указывает, сколько еще; «Сингл» показывает тот, который вы сделали в одиночку. Значок их считает, но в мозаике. Один файл — это всегда своя картинка.
+# draft
+settings_drag_image_description_more = «Веер» — взятый файл впереди, ещё два выглядывают из-за него; «Стопка» — ещё два лежат под ним, каждый чуть ниже; «Мозаика» — до четырёх файлов рядом, в последнем квадрате указано, сколько ещё; «Один» — только взятый файл. Значок показывает число файлов (кроме «Мозаики»). Один файл всегда показывается своим изображением.
 
-settings_drag_image_fan = Вентилятор
+# draft
+settings_drag_image_fan = Веер
 
+# draft
 settings_drag_image_mosaic = Мозаика
 
-settings_drag_image_pile = Куча
+# draft
+settings_drag_image_pile = Стопка
 
-settings_drag_image_single = Одинокий
+# draft
+settings_drag_image_single = Один
 
+# draft
 settings_edit_as_text = Редактировать как текст
 
+# draft
 settings_fewer_settings = Меньше настроек
 
+# draft
 settings_file = Файл настроек
 
-settings_file_at = { $path }. В нем перечислено только то, что отличается от значений по умолчанию.
+# draft
+settings_file_at = { $path }. В нём записано только то, что отличается от значений по умолчанию.
 
-settings_file_chooser = Открытие и сохранение диалогов
+# draft
+settings_file_chooser = Диалоги открытия и сохранения
 
-settings_file_chooser_already = Диалоги открытия и сохранения других программ уже имеют формат { $chooser }
+# draft
+settings_file_chooser_already = В других программах уже используются диалоги открытия и сохранения { $chooser }
 
-settings_file_chooser_already_desktop = Рабочий стол уже выбирает, что отвечает на диалоги открытия и сохранения других программ
+# draft
+settings_file_chooser_already_desktop = Рабочая среда уже сама выбирает, чьи диалоги открытия и сохранения показывать в других программах
 
-settings_file_chooser_applies = Применяется при повторном запуске настольного портала при следующем входе в систему
+# draft
+settings_file_chooser_applies = Подействует, когда портал рабочей среды запустится снова, при следующем входе в систему
 
-settings_file_chooser_chosen = Диалоговые окна открытия и сохранения других программ: { $chooser }, при следующем запуске портала рабочего стола
+# draft
+settings_file_chooser_chosen = Диалоги открытия и сохранения в других программах: { $chooser }, со следующего запуска портала рабочей среды
 
-settings_file_chooser_chosen_desktop = Рабочий стол выбирает, что отвечает на диалоговые окна «Открыть» и «Сохранить» других программ при следующем запуске портала рабочего стола
+# draft
+settings_file_chooser_chosen_desktop = Со следующего запуска портала рабочая среда сама выбирает, чьи диалоги открытия и сохранения показывать в других программах
 
-settings_file_chooser_description = Что отвечает на диалоговые окна открытия и сохранения других программ, те, которые запрашивают один из них на рабочем столе: окна Skwir или диалоговые окна другой программы.
+# draft
+settings_file_chooser_description = Чьи диалоги открытия и сохранения показывать в других программах, которые запрашивают их у рабочей среды: окна Skwir или диалоги другой программы.
 
-settings_file_chooser_description_more = Портал настольных компьютеров считывает это при запуске: изменение вступает в силу при следующем входе в систему. Программы, рисующие свои собственные диалоги, сохраняют их.
+# draft
+settings_file_chooser_description_more = Портал рабочей среды читает этот выбор при запуске: изменение подействует при следующем входе в систему. Программы, которые рисуют диалоги сами, сохраняют свои.
 
-settings_file_chooser_failed = Какие ответы Диалоговые окна открытия и сохранения не изменились: { $error }
+# draft
+settings_file_chooser_failed = Выбор диалогов открытия и сохранения не изменён: { $error }
 
-settings_file_chooser_linked = Хранится другой программой: конфигурация вашего портала представляет собой ссылку на { $target }, которую Skwir оставляет как есть. Выбирайте там
+# draft
+settings_file_chooser_linked = Этим управляет другая программа: ваша конфигурация портала — ссылка на { $target }, и Skwir её не меняет. Сделайте выбор там
 
-settings_file_chooser_not_installed = Здесь нельзя выбрать Skwir: его файл портала не установлен
+# draft
+settings_file_chooser_not_installed = Skwir здесь выбрать нельзя: его файл для портала не установлен
 
-settings_file_chooser_pending = Изменено с момента запуска портала для настольных компьютеров: это применяется при его следующем запуске, следующем входе в систему
+# draft
+settings_file_chooser_pending = Изменено после запуска портала рабочей среды: подействует при его следующем запуске, то есть при следующем входе в систему
 
-settings_file_chooser_put_back = То, что отвечало на диалоговые окна «Открыть» и «Сохранить» других программ, возвращается при следующем запуске портала рабочего стола
+# draft
+settings_file_chooser_put_back = Прежний выбор диалогов открытия и сохранения в других программах возвращён, со следующего запуска портала рабочей среды
 
-settings_file_chooser_put_back_gone = Этот выбор ответов в диалоговых окнах «Открыть» и «Сохранить» уже отменен
+# draft
+settings_file_chooser_put_back_gone = Этот выбор диалогов открытия и сохранения уже был отменён
 
-settings_file_chooser_reading = Чтение конфигурации портала настольных компьютеров…
+# draft
+settings_file_chooser_reading = Чтение конфигурации портала рабочей среды…
 
-settings_file_chooser_refused = Нет: на настольном портале диалоговое окно не отображается
+# draft
+settings_file_chooser_refused = Никакие: портал рабочей среды не показывает диалогов
 
-settings_file_chooser_unnamed = По выбору рабочего стола
+# draft
+settings_file_chooser_unnamed = По выбору рабочей среды
 
+# draft
 settings_files_opacity = Непрозрачность фона файлов
 
-settings_files_opacity_description = Насколько файлы и терминал скрывают то, что находится за окном; на 100% они это скрывают.
+# draft
+settings_files_opacity_description = Насколько файлы и терминал скрывают то, что находится за окном; при 100% скрывают полностью.
 
-settings_files_text_size = Размер текста файлов
+# draft
+settings_files_text_size = Размер текста списка файлов
 
-settings_files_text_size_description = Насколько крупно написаны имена и детали в списке, сетке, столбцах и доске; 100% — это размер интерфейса.
+# draft
+settings_files_text_size_description = Насколько крупно пишутся имена и сведения в списке, сетке, столбцах и на доске; 100% — это размер текста интерфейса.
 
-settings_files_text_size_more = Строки и метки растут вместе с текстом, а значки и изображения сохраняют размер масштаба.
+# draft
+settings_files_text_size_more = Строки и подписи увеличиваются вместе с текстом, а значки и изображения сохраняют размер, заданный масштабом.
 
-settings_files_text_size_now = Насколько крупно написаны имена и детали в списке, сетке, столбцах и доске; 100% — это размер интерфейса, теперь { $points } pt.
+# draft
+settings_files_text_size_now = Насколько крупно пишутся имена и сведения в списке, сетке, столбцах и на доске; 100% — это размер текста интерфейса, сейчас { $points } pt.
 
+# draft
 settings_folder_preview_add_name = Добавить имя
 
-settings_folder_preview_file = Показать README или обложку
+# draft
+settings_folder_preview_file = Показывать README или обложку
 
-settings_folder_preview_file_description = В предварительном просмотре покажите папку файлом, в котором указано, что она содержит: README, обложка альбома или папки с фотографиями.
+# draft
+settings_folder_preview_file_description = Показывать в предпросмотре папки файл из неё, который говорит, что в ней лежит: README, обложку альбома или папки с фотографиями.
 
-settings_folder_preview_file_description_more = Показанный файл является первым из имен ниже, которые содержит папка. Карта, счетчик и свойства остаются в папке; × покидает файл и показывает количество папок. Выключено, предварительный просмотр папки показывает, сколько элементов она содержит.
+# draft
+settings_folder_preview_file_description_more = Показывается файл с первым из перечисленных ниже имён, который есть в папке. Карточка, счётчик и Свойства остаются от папки; × убирает файл и показывает, сколько в папке элементов. Если выключено, предпросмотр папки говорит, сколько в ней элементов.
 
+# draft
 settings_folder_preview_name = Имя
 
-settings_folder_preview_name_description = Имя файла или шаблон, где * обозначает любые символы
+# draft
+settings_folder_preview_name_description = Имя файла или шаблон, где * заменяет любые символы
 
+# draft
 settings_folder_preview_names = Имена
 
-settings_folder_preview_names_description = Искомые файлы, первые в первую очередь: имя или шаблон, где * обозначает любые символы (cover.* находит файлы Cover.jpg и Cover.png).
+# draft
+settings_folder_preview_names_description = Какие файлы искать, в порядке предпочтения: имя или шаблон, где * заменяет любые символы (cover.* найдёт cover.jpg и cover.png).
 
-settings_folder_preview_names_description_more = Регистр букв игнорируется. Папка отображается как файл с первым именем, который она содержит, и который Skwir может просмотреть; файл, который он не может просмотреть, передается следующему найденному.
+# draft
+settings_folder_preview_names_description_more = Регистр букв не учитывается. Папку представляет файл с первым из имён, который в ней есть и который Skwir может показать; файл, который показать нельзя, пропускается, и берётся следующий найденный.
 
+# draft
 settings_folders = Дерево папок
 
+# draft
 settings_folders_description = Где на боковой панели разворачивается дерево папок.
 
-settings_folders_description_more = Под каждым местом каждое место, являющееся папкой, разворачивается там, где оно стоит: Домой, Документы, диск, сервер. В отдельном разделе «Папки» содержатся «Дом», диски и серверы, каждый из которых разворачивается.
+# draft
+settings_folders_description_more = «Под каждым местом»: каждое место, которое является папкой, разворачивается там, где стоит: Домашняя папка, Документы, диск, сервер. «В отдельном разделе»: раздел «Папки» содержит Домашнюю папку, диски и серверы, и каждый из них разворачивается.
 
-settings_folders_everywhere = Повторно открыть папки на других дисках и серверах
+# draft
+settings_folders_everywhere = Снова разворачивать папки на других дисках и серверах
 
-settings_folders_everywhere_description = При запуске также заново откройте папки, оставшиеся развернутыми на боковой панели на других дисках и на уже подключенных серверах.
+# draft
+settings_folders_everywhere_description = При запуске снова разворачивать на боковой панели и те папки, что были оставлены развёрнутыми на других дисках и на уже подключённых серверах.
 
-settings_folders_everywhere_description_more = Их чтение может разбудить спящие диски. Выключенные, они возвращаются в сложенном виде и снова открываются в том виде, в котором они были оставлены после открытия их диска или сервера.
+# draft
+settings_folders_everywhere_description_more = Их чтение может разбудить спящие диски. Если выключено, они остаются свёрнутыми и разворачиваются так, как были оставлены, когда вы откроете их диск или сервер.
 
-settings_folders_follow = Развернуть в указанную папку
+# draft
+settings_folders_follow = Разворачивать до показанной папки
 
-settings_folders_follow_description = Расположите дерево под каждым местом, разверните место, в котором находится папка, показываемая файлами, до этой папки, даже если это место свернуто.
+# draft
+settings_folders_follow_description = Когда дерево находится под каждым местом, разворачивать место, содержащее папку, файлы которой показаны, до самой этой папки, даже если место свёрнуто.
 
-settings_folders_follow_description_more = Выключено, папки следуют за файлами только в том месте, где вы их развернули.
+# draft
+settings_folders_follow_description_more = Если выключено, дерево следует за файлами только под тем местом, которое вы развернули.
 
-settings_folders_off = Выключенный
+# draft
+settings_folders_off = Выключено
 
+# draft
 settings_folders_places = Под каждым местом
 
-settings_folders_section = В своем разделе
+# draft
+settings_folders_section = В отдельном разделе
 
+# draft
 settings_font = Шрифт
 
+# draft
 settings_font_description = Шрифт меню, списков, панелей и диалогов Skwir.
 
-settings_font_description_more = Автоматически — это ваш рабочий стол, так как его читает Fonts from, в противном случае — собственный Skwir, Inter.
+# draft
+settings_font_description_more = «Автоматически» — шрифт вашей рабочей среды, как его читает «Источник шрифтов», а если его нет — шрифт Skwir, Inter.
 
-settings_font_more = шрифты установлены
+# draft
+settings_font_more = установленные шрифты
 
-settings_font_not_drawn = Этот шрифт нельзя нарисовать
+# draft
+settings_font_not_drawn = Этот шрифт не удаётся отобразить
 
-settings_fonts_from = Шрифты от
+# draft
+settings_fonts_from = Источник шрифтов
 
-settings_fonts_from_description = Где Skwir считывает шрифты, которые записывает настройка шрифта «Автоматически», и их размеры.
+# draft
+settings_fonts_from_description = Откуда Skwir берёт шрифты и их размеры для настроек шрифта со значением «Автоматически».
 
-settings_fonts_from_now_read = Теперь { $font } по адресу { $points } pt, размеры считываются из { $from }.
+# draft
+settings_fonts_from_now_read = Сейчас { $font }, { $points } pt; размеры взяты из { $from }.
 
-settings_fonts_from_now_usual = Теперь { $font } имеет { $points } pt, обычный размер системы, поскольку ни один рабочий стол не называет его.
+# draft
+settings_fonts_from_now_usual = Сейчас { $font }, { $points } pt — обычный размер системы, так как рабочая среда его не задаёт.
 
-settings_fonts_from_system = Автоматический — это системный шрифт, размер которого пишут приложения; В собственном проекте Skwir используются шрифты, входящие в комплект Skwir, Inter и JetBrains Mono, одного и того же размера.
+# draft
+settings_fonts_from_system = «Автоматически» — системный шрифт того размера, которым пишут приложения системы; «Шрифты Skwir» — шрифты, которые поставляются со Skwir, Inter и JetBrains Mono, того же размера.
 
-settings_fonts_from_system_now = Автоматический — это системный шрифт, размер которого пишут приложения; В собственном проекте Skwir используются шрифты, входящие в комплект Skwir, Inter и JetBrains Mono, одного и того же размера. { $now }
+# draft
+settings_fonts_from_system_now = «Автоматически» — системный шрифт того размера, которым пишут приложения системы; «Шрифты Skwir» — шрифты, которые поставляются со Skwir, Inter и JetBrains Mono, того же размера. { $now }
 
-settings_fonts_from_toolkits = Автоматически считывает собственные настройки вашего рабочего стола, иначе GTK, иначе Qt. Собственный Skwir использует шрифты, входящие в комплект Skwir, Inter и JetBrains Mono, с размерами, читаемыми автоматически. GTK или Qt считывает настройки этого набора инструментов только в том случае, если они называют разные шрифты.
+# draft
+settings_fonts_from_toolkits = «Автоматически» читает настройки вашей рабочей среды, а если их нет — настройки GTK, затем Qt. «Шрифты Skwir» — шрифты, которые поставляются со Skwir, Inter и JetBrains Mono, тех размеров, которые читает «Автоматически». «GTK» или «Qt» читает настройки только этой библиотеки, на случай, если в них указаны разные шрифты.
 
-settings_fonts_from_toolkits_now = Автоматически считывает собственные настройки вашего рабочего стола, иначе GTK, иначе Qt. Собственный Skwir использует шрифты, входящие в комплект Skwir, Inter и JetBrains Mono, с размерами, читаемыми автоматически. GTK или Qt считывает настройки этого набора инструментов только в том случае, если они называют разные шрифты. { $now }
+# draft
+settings_fonts_from_toolkits_now = «Автоматически» читает настройки вашей рабочей среды, а если их нет — настройки GTK, затем Qt. «Шрифты Skwir» — шрифты, которые поставляются со Skwir, Inter и JetBrains Mono, тех размеров, которые читает «Автоматически». «GTK» или «Qt» читает настройки только этой библиотеки, на случай, если в них указаны разные шрифты. { $now }
 
-settings_fonts_from_windows = Автоматический — это шрифт интерфейса Windows, размер которого пишут новые приложения, умноженный на размер текста в настройках специальных возможностей; В собственном проекте Skwir используются шрифты, входящие в комплект Skwir, Inter и JetBrains Mono, одного и того же размера.
+# draft
+settings_fonts_from_windows = «Автоматически» — шрифт интерфейса Windows того размера, которым пишут новые приложения системы, с учётом параметра «Размер текста» из раздела «Специальные возможности»; «Шрифты Skwir» — шрифты, которые поставляются со Skwir, Inter и JetBrains Mono, того же размера.
 
-settings_fonts_from_windows_now = Автоматический — это шрифт интерфейса Windows, размер которого пишут новые приложения, умноженный на размер текста в настройках специальных возможностей; В собственном проекте Skwir используются шрифты, входящие в комплект Skwir, Inter и JetBrains Mono, одного и того же размера. { $now }
+# draft
+settings_fonts_from_windows_now = «Автоматически» — шрифт интерфейса Windows того размера, которым пишут новые приложения системы, с учётом параметра «Размер текста» из раздела «Специальные возможности»; «Шрифты Skwir» — шрифты, которые поставляются со Skwir, Inter и JetBrains Mono, того же размера. { $now }
 
+# draft
 settings_found_on = { $page } › { $section }
 
-settings_full_path = Показать полный путь
+# draft
+settings_full_path = Показывать полный путь
 
-settings_full_path_description = Показывать весь путь папки над ее файлами, от корня, каждая папка под своим именем: / › дома › кто-то › Документы › 2026.
+# draft
+settings_full_path_description = Показывать над файлами весь путь к папке от корня, каждую папку под её собственным именем: / › home › someone › Documents › 2026.
 
-settings_full_path_description_more = Выкл. запускает его в самой глубокой папке боковой панели, в которой он находится, под именем боковой панели: Документы › 2026, имя папки на диске.
+# draft
+settings_full_path_description_more = Если выключено, путь начинается с самой глубокой папки боковой панели, которая содержит показанную, под её именем на боковой панели: Документы › 2026, а для папки на диске — с имени диска.
 
+# draft
 settings_grammar_added = { $program }: { $grammar }
 
-settings_grammar_added_problem = { $detail } · { $program } { $grammar }: { $problem }
+# draft
+settings_grammar_added_problem = { $detail } · { $program }, { $grammar }: { $problem }
 
-settings_grammar_automatic = Автоматический ({ $now })
+# draft
+settings_grammar_automatic = Автоматически ({ $now })
 
+# draft
 settings_grammar_being_checked = { $grammar }, проверяется
 
+# draft
 settings_grammar_checking = Проверка…
 
-settings_grammar_colors_folder = его цвета от { $folder }
+# draft
+settings_grammar_colors_folder = цвета по запросам из { $folder }
 
-settings_grammar_colors_queries = его цвета из {
-    $source ->
-    [skwir] Вопросы Skwir
-    [tree-sitter] запросы CLI Tree-Sitter
-    [zed] Вопросы Зеда
-    [helix] Запросы Helix
-    [neovim] Вопросы Неовима
-    [emacs] Запросы Emacs
-   *[system] запросы системы
+# draft
+settings_grammar_colors_queries = цвета по { $source ->
+        [skwir] запросам Skwir
+        [tree-sitter] запросам tree-sitter CLI
+        [zed] запросам Zed
+        [helix] запросам Helix
+        [neovim] запросам Neovim
+        [emacs] запросам Emacs
+       *[system] запросам системы
     }
 
-settings_grammar_combined = { $queries }, с {
-    $library ->
-    [skwir] библиотека в папке Skwir
-    [tree-sitter] библиотека CLI Tree-Sitter
-    [zed] библиотека Зеда
-    [helix] Библиотека Хеликса
-    [neovim] Библиотека Неовима
-    [emacs] библиотека Emacs
-   *[system] системная библиотека
+# draft
+settings_grammar_combined = { $queries }, с { $library ->
+        [skwir] библиотекой из папки Skwir
+        [tree-sitter] библиотекой tree-sitter CLI
+        [zed] библиотекой Zed
+        [helix] библиотекой Helix
+        [neovim] библиотекой Neovim
+        [emacs] библиотекой Emacs
+       *[system] библиотекой системы
     }
 
+# draft
 settings_grammar_folder_add = Добавить папку
 
-settings_grammar_folder_held = Что он содержал
+# draft
+settings_grammar_folder_held = Что в ней нашлось
 
+# draft
 settings_grammar_folder_name = Папка
 
-settings_grammar_folders = Где искали грамматики
+# draft
+settings_grammar_folders = Где искались грамматики
 
-settings_grammar_folders_description = В каждой папке Skwir читал грамматику древесных питомцев и языки, которые она содержала.
+# draft
+settings_grammar_folders_description = Каждая папка, которую Skwir прочитал в поисках грамматик tree-sitter, и языки, которые в ней нашлись.
 
-settings_grammar_folders_description_more = То, что почти было найдено, приходит первым, и каждый говорит, что делать: хранилище, слишком глубокая папка, библиотека, в которой нет запросов для раскрашивания, папка с именами конфигурации CLI Tree-sitter, которой там нет.
+# draft
+settings_grammar_folders_description_more = Первым идёт то, что почти нашлось, и для каждого сказано, что сделать: репозиторий на одну папку глубже, чем нужно, библиотека без запросов, по которым раскрашивать, папка, которая указана в конфигурации tree-sitter CLI, но отсутствует.
 
-settings_grammar_folders_nearly = Где искали грамматики: {
-    $count ->
-    [one] { $count } почти найден
-    [few] { $count } почти найдено
-    [many] { $count } почти найдено
-   *[other] { $count } почти найден
+# draft
+settings_grammar_folders_nearly = Где искались грамматики: { $count ->
+        [one] { $count } почти нашлась
+        [few] { $count } почти нашлись
+        [many] { $count } почти нашлось
+       *[other] { $count } почти нашлось
     }
 
-settings_grammar_for_data = Какого цвета каждый язык, выбранный на странице «Чтение»: название языка, строчными буквами, буквами «бат», «просто» или место, где была найдена его грамматика «tree-sitter», «skwir», «tree-sitter», «zed», «helix», «neovim», system, emacs)
+# draft
+settings_grammar_for_data = Чем раскрашивается каждый язык, выбранный на странице «Чтение»: имя языка строчными буквами и его значение — bat, plain или место, где найдена его грамматика tree-sitter (skwir, tree-sitter, zed, helix, neovim, system, emacs)
 
-settings_grammar_gone_bat = { $detail } · выбранной грамматики летучей мыши здесь нет: Автоматически
+# draft
+settings_grammar_gone_bat = { $detail } · выбранной грамматики bat здесь нет: действует «Автоматически»
 
-settings_grammar_gone_plain = { $detail } · Здесь нет выбранного открытого текста: Автоматически
+# draft
+settings_grammar_gone_plain = { $detail } · выбранного простого текста здесь нет: действует «Автоматически»
 
-settings_grammar_gone_tree = { $detail } · Выбранной грамматики { $source } здесь нет: Автоматически
+# draft
+settings_grammar_gone_tree = { $detail } · выбранной грамматики { $source } здесь нет: действует «Автоматически»
 
+# draft
 settings_grammar_held_languages = { $source }: { $languages }
 
-settings_grammar_held_more = { $source }: {
-    $count ->
-    [one] { $count } язык
-    [few] { $count } языка
-    [many] { $count } языков
-   *[other] { $count } языки
+# draft
+settings_grammar_held_more = { $source }: { $count ->
+        [one] { $count } язык
+        [few] { $count } языка
+        [many] { $count } языков
+       *[other] { $count } языка
     }: { $languages }
 
+# draft
 settings_grammar_held_nothing = { $source }: ничего
 
-settings_grammar_held_others = {
-    $count ->
-    [one] { $count } подробнее
-    [few] еще { $count }
-    [many] еще { $count }
-   *[other] { $count } подробнее
+# draft
+settings_grammar_held_others = { $count ->
+        [one] ещё { $count }
+        [few] ещё { $count }
+        [many] ещё { $count }
+       *[other] ещё { $count }
     }
 
+# draft
 settings_grammar_nearly = { $source }: { $said }
 
-settings_grammar_no_language = Ни один язык не назван
+# draft
+settings_grammar_no_language = Язык не указан
 
-settings_grammar_none_there = ни одной из его папок там нет: { $folders }
+# draft
+settings_grammar_none_there = нет ни одной из папок: { $folders }
 
-settings_grammar_not_checked = Не проверено ({ $why }): проверено снова при открытии настроек
+# draft
+settings_grammar_not_checked = Не проверено ({ $why }): проверка повторится, когда вы снова откроете настройки
 
-settings_grammar_not_saved = Выбранная грамматика не была сохранена: { $error }
+# draft
+settings_grammar_not_saved = Выбранная грамматика не сохранена: { $error }
 
-settings_grammar_plain = Обычный текст
+# draft
+settings_grammar_plain = Простой текст
 
-settings_grammar_tree = { $source } (сидящий на дереве)
+# draft
+settings_grammar_tree = { $source } (tree-sitter)
 
-settings_grammar_unknown = { $grammar } — это не грамматика, которую стоит выбирать
+# draft
+settings_grammar_unknown = Нельзя выбрать { $grammar }: такой грамматики нет
 
-settings_grid_fill = Заполнить миниатюры
+# draft
+settings_grid_fill = Миниатюры на всю плитку
 
-settings_grid_fill_description = Обрежьте каждую миниатюру в сетке до квадрата, чтобы папка с изображениями воспринималась как галерея.
+# draft
+settings_grid_fill_description = Обрезать каждую миниатюру в сетке до квадрата, чтобы папка с изображениями выглядела как галерея.
 
-settings_grid_fill_description_more = Выкл. показывает каждое изображение целиком.
+# draft
+settings_grid_fill_description_more = Если выключено, каждое изображение показывается целиком.
 
-settings_hidden_look = Как выглядят скрытые файлы
+# draft
+settings_hidden_look = Вид скрытых файлов
 
-settings_hidden_look_description = Как отображаются скрытые файлы и папки при их отображении.
+# draft
+settings_hidden_look_description = Как рисовать скрытые файлы и папки, когда они показаны.
 
-settings_hidden_look_description_more = Dimmed делает их значок или миниатюру бледнее, но не их имя, поэтому они выглядят иначе, чем вырезанный файл, который исчезает целиком; тот, кого скрывает система, его имя не начинается с точки, тоже имеет косой глаз. Вместо этого Маркед косит на всех глаз. Как и другие файлы ставит его только на те, имя которых не начинается с точки.
+# draft
+settings_hidden_look_description_more = «Приглушённые»: значок или миниатюра бледнее, а имя нет, поэтому их не спутать с вырезанным файлом, который бледнеет целиком; у того, что скрывает система, хотя имя не начинается с точки, есть ещё перечёркнутый глаз. «С меткой»: перечёркнутый глаз у каждого, без приглушения. «Как другие файлы»: перечёркнутый глаз только у тех, чьё имя не начинается с точки.
 
-settings_hidden_look_dimmed = Затемнен
+# draft
+settings_hidden_look_dimmed = Приглушённые
 
-settings_hidden_look_marked = Отмечено
+# draft
+settings_hidden_look_marked = С меткой
 
-settings_hidden_look_plain = Как и другие файлы
+# draft
+settings_hidden_look_plain = Как другие файлы
 
-settings_hints_state = Команды, подсказка для которых уже была показана
+# draft
+settings_hints_state = Команды, подсказка о сочетании клавиш которых уже показана
 
-settings_icon_theme = Иконка темы
+# draft
+settings_icon_theme = Тема значков
 
-settings_icon_theme_description = Иконками Skwir рисует файлы, папки и места.
+# draft
+settings_icon_theme_description = Значки, которыми Skwir рисует файлы, папки и места.
 
-settings_icon_theme_description_more = Автоматически следует выбору вашего рабочего стола.
+# draft
+settings_icon_theme_description_more = «Автоматически» следует выбору вашей рабочей среды.
 
-settings_icon_theme_more = установлены темы значков
+# draft
+settings_icon_theme_more = установленные темы значков
 
-settings_in_memory = Настройки сохраняются в памяти для этого сеанса.
+# draft
+settings_in_memory = Настройки хранятся в памяти до конца этого сеанса.
 
-settings_intro_ai = Модели, которые используют некоторые плагины: что каждый делает, что для этого нужно и где находится. Модель извлекается только по вашему запросу и запускается на этом компьютере: то, что она читает, остается здесь.
+# draft
+settings_intro_ai = Модели, которые используют некоторые плагины: что каждая делает, сколько занимает и где находится. Модель скачивается, только когда вы об этом попросите, и работает на этом компьютере: то, что она читает, его не покидает.
 
+# draft
 settings_intro_appearance = Как выглядит Skwir.
 
-settings_intro_changed = Каждая настройка, отличающаяся от настроек по умолчанию, и каждый плагин, включенный или выключенный в зависимости от того, как поставляется Skwir, каждый имеет свой обратный путь.
+# draft
+settings_intro_changed = Все настройки, отличающиеся от значений по умолчанию, и все плагины, которые вы включили или выключили, — и для каждого способ вернуть как было.
 
-settings_intro_custom_actions = Ваши собственные программы, запускаемые с использованием того, что выбрано в меню, палитре или клавише, а также действия, которые сохраняют за вас другие файловые менеджеры. Открыть с помощью > Добавить пользовательское действие… запускает одно из выбранных действий.
+# draft
+settings_intro_custom_actions = Ваши собственные программы, которые запускаются для выделенного из его меню, палитры или клавишей, и действия, которые хранят для вас другие файловые менеджеры. «Открыть с помощью › Добавить своё действие…» создаёт действие для выделенного.
 
-settings_intro_exclusions = Файлы и папки, которые Skwir не учитывает: поиск, количество тегов и временную шкалу под папкой, в которой они просматривают, а также то, что видят агенты, внешние плагины и модели. Собственные Skwir делятся на категории, каждая со своим переключателем; отметьте или снимите галочку с каждого или добавьте свой. Индексы, которые Skwir может сказать, защитят и ваши секреты (Индекс).
+# draft
+settings_intro_exclusions = Файлы и папки, которые Skwir не учитывает в поиске, в подсчёте тегов и на шкале времени, если они лежат глубже папки, где ведётся поиск, и которых не видят агенты, сторонние плагины и модели. Исключения Skwir разделены на категории, у каждой свой переключатель; отметьте нужные или снимите отметку, либо добавьте свои. Индексы, которым Skwir может это указать, тоже не хранят ваши «Секреты» (страница «Индекс»).
 
-settings_intro_exclusions_no_index = Файлы и папки, которые Skwir не учитывает: поиск, количество тегов и временную шкалу под папкой, в которой они просматривают, а также то, что видят агенты, внешние плагины и модели. Собственные Skwir делятся на категории, каждая со своим переключателем; отметьте или снимите галочку с каждого или добавьте свой.
+# draft
+settings_intro_exclusions_no_index = Файлы и папки, которые Skwir не учитывает в поиске, в подсчёте тегов и на шкале времени, если они лежат глубже папки, где ведётся поиск, и которых не видят агенты, сторонние плагины и модели. Исключения Skwir разделены на категории, у каждой свой переключатель; отметьте нужные или снимите отметку, либо добавьте свои.
 
-settings_intro_general = На языке, на котором говорит Skwir, что он делает при запуске и с папками, которые открываются другими программами, с вкладками, разделением и адресом, с тем, что вы перетаскиваете или удаляете, и во время выполнения операции. Изменения применяются по мере их внесения.
+# draft
+settings_intro_general = Язык Skwir и то, что он делает при запуске, с папками, которые открывают другие программы, с вкладками, разделением и адресом, с тем, что вы перетаскиваете или удаляете, и пока выполняется операция. Изменения действуют сразу.
 
-settings_intro_index_contents = Что делает поиск быстрым: индекс имен, который отвечает, какие файлы имеют имя, и индекс содержания, который отвечает, в каких файлах содержится слово, каждый из которых доказывает, что он является текущим. Там, где индекс не отвечает, поиск просматривает каждую папку.
+# draft
+settings_intro_index_contents = То, что ускоряет поиск: индекс имён, который отвечает, у каких файлов такое имя, и индекс содержимого, который отвечает, в каких файлах встречается слово, — каждый там, где может доказать, что он актуален. Там, где ни один индекс не отвечает, поиск просматривает все папки.
 
-settings_intro_keyboard = Каждое действие и его клавиши сгруппированы по месту действия. Нажмите клавишу, чтобы изменить ее, или +, чтобы добавить ее: ваша там заменяет Skwir на тех же ключах.
+# draft
+settings_intro_keyboard = Все действия и их клавиши, сгруппированные по тому, где они работают. Нажмите на клавишу, чтобы изменить её, или на +, чтобы добавить ещё одну: ваши клавиши заменяют там такие же клавиши Skwir.
 
-settings_intro_media = Как картинки следуют одна за другой, как воспроизводится звук и видео, как рисуются 3D-модели и на каких картах.
+# draft
+settings_intro_media = Как изображения сменяют друг друга, как воспроизводятся аудио и видео, как рисуются 3D-модели и на чём рисуются карты.
 
-settings_intro_network = Серверы раздела Сеть боковой панели, добавляемые, редактируемые и удаляемые здесь как из их меню, так и на которых хранятся добавленные по их адресу; затем инструменты, открывающие адрес.
+# draft
+settings_intro_network = Серверы из раздела «Сеть» на боковой панели, которые здесь можно добавлять, изменять и удалять, как и из их меню, и где хранятся те, что добавлены по адресу; затем инструменты, которые открывают адрес.
 
-settings_intro_notes = Теги, оценки и комментарии: как предлагаются теги и места, в которых они хранятся, чтобы их также видели настольные компьютеры, Mac и другие приложения. Каждое место считывается, и то, что они содержат, объединяется. Каждый пишется по вашему выбору: никогда; где в файле уже есть заметки; там, а также там, где том файла не имеет атрибутов (затем запускается одно место, то, которое его папка уже использует первым); или для каждого редактируемого файла.
+# draft
+settings_intro_notes = Теги, оценки и комментарии: как предлагаются теги и где всё это хранится, чтобы рабочая среда, Mac и другие приложения тоже их видели. Читаются все хранилища, и их содержимое объединяется. Запись в каждое — по вашему выбору: никогда; если в нём уже есть заметки файла; в этом случае, а также если том файла не хранит атрибутов (тогда создаётся одно хранилище, в первую очередь то, которое уже использует папка); или для каждого изменённого файла.
 
-settings_intro_plugins = Все, что выходит за рамки ядра, является плагином. При отключении одного из них удаляются его команды, представления и настройки до тех пор, пока он не будет включен снова.
+# draft
+settings_intro_plugins = Всё, кроме ядра, — плагины. Если выключить плагин, его команды, виды и настройки исчезнут, пока он не будет включён снова.
 
-settings_intro_privacy = Что оставляет эта машина. Агент, управляющий Skwir, и плагин вне Skwir никогда не видят личную папку: ни ее имена, ни то, что содержится в ее файлах. То, что может делать каждый плагин, указано в его строке на странице «Плагины».
+# draft
+settings_intro_privacy = Что покидает этот компьютер. Агент, управляющий Skwir, и сторонний плагин никогда не видят личную папку: ни имён в ней, ни содержимого её файлов. Что разрешено каждому плагину, сказано в его строке на странице «Плагины».
 
-settings_intro_reading = Как документы, книги, комиксы, Markdown, текст и код читаются в предварительном просмотре и какой движок читает каждый из них.
+# draft
+settings_intro_reading = Как документы, книги, комиксы, Markdown, текст и код читаются в предпросмотре и какой движок читает каждый из них.
 
-settings_intro_terminal = Панель терминала и оболочка, которая запускает команду при выборе.
+# draft
+settings_intro_terminal = Область терминала и оболочка, которая выполняет команду для выделенного.
 
-settings_intro_views = Как папка показывает свои файлы: их порядок, где находятся скрытые файлы и как они выглядят, как подсчитываются их размеры, сетка, столбцы списка, миниатюры, нарисованные для них, что показывает предварительный просмотр и что о них говорит Git.
+# draft
+settings_intro_views = Как папка показывает свои файлы: их порядок, где стоят скрытые файлы и как они выглядят, как считаются размеры, сетка, столбцы списка, миниатюры, что показывает предпросмотр папки и что говорит о файлах Git.
 
-settings_keep_awake = Не позволяйте компьютеру спать во время выполнения операции
+# draft
+settings_keep_awake = Не давать компьютеру уснуть, пока выполняется операция
 
-settings_keep_awake_description = Пока копирование, перемещение или другая операция выполняется без приостановки, компьютер не переходит в спящий режим сам по себе.
+# draft
+settings_keep_awake_description = Пока копирование, перемещение или другая операция выполняется и не приостановлена, компьютер не засыпает сам.
 
-settings_keep_awake_description_more = Закрытие крышки ноутбука все равно переводит его в спящий режим.
+# draft
+settings_keep_awake_description_more = Если закрыть крышку ноутбука, он всё равно уснёт.
 
+# draft
 settings_language_add = Добавить язык
 
+# draft
 settings_language_files = Файлы
 
+# draft
 settings_language_name = Язык
 
+# draft
 settings_languages = Языки
 
-settings_languages_description = Для каждого языка была найдена или добавлена ​​грамматика, а также файлы, в которых она написана, и грамматика, которая их раскрашивает.
+# draft
+settings_languages_description = Каждый язык, для которого найдена или добавлена грамматика, с файлами, которые на нём пишутся, и грамматикой, которая их раскрашивает.
 
-settings_languages_description_at = Автоматически следует выбору, указанному выше. цвета летучей мыши со своей собственной грамматикой или с той, которую вы добавили в bat или Sublime Text. Каждая грамматика древовидной грамматики названа по месту ее обнаружения, а та, которая не может быть использована, отмечена серым цветом с указанием причины. Обычный текст показывает файлы без цветов. Грамматики Tree-sitter ищутся в папке грамматик Skwir ({ $folder }) и там, где их хранят CLI Tree-sitter, Zed, Helix, Neovim, Emacs и система. Репозиторий грамматик помещает в папку грамматик Skwir цвета своих собственных запросов, встроенных или нет: в незастроенном виде его запросы окрашивают грамматику того же языка, найденную где-либо еще (Emacs не хранит запросы со своими грамматиками). Там Languages.toml сообщает, какие файлы раскрашивает язык.
+# draft
+settings_languages_description_at = «Автоматически» следует выбору выше. bat раскрашивает собственной грамматикой или той, которую вы добавили в bat или Sublime Text. Каждая грамматика tree-sitter названа по месту, где она найдена, а та, которую нельзя использовать, показана серым, с причиной. «Простой текст» показывает файлы без цветов. Грамматики tree-sitter ищутся в папке грамматик Skwir ({ $folder }) и там, где их хранят tree-sitter CLI, Zed, Helix, Neovim, Emacs и система. Репозиторий грамматики, помещённый в папку грамматик Skwir, раскрашивает по собственным запросам, собран он или нет: если не собран, его запросы применяются к грамматике того же языка, найденной в другом месте (Emacs не хранит запросов вместе с грамматиками). Какие файлы относятся к языку, там же указывает languages.toml.
 
-settings_languages_description_more = Автоматически следует выбору, указанному выше. цвета летучей мыши со своей собственной грамматикой или с той, которую вы добавили в bat или Sublime Text. Каждая грамматика древовидной грамматики названа по месту ее обнаружения, а та, которая не может быть использована, отмечена серым цветом с указанием причины. Обычный текст показывает файлы без цветов. Грамматики Tree-sitter ищутся в папке грамматик Skwir и там, где их хранят CLI Tree-sitter, Zed, Helix, Neovim, Emacs и система. Репозиторий грамматик помещает в папку грамматик Skwir цвета своих собственных запросов, встроенных или нет: в незастроенном виде его запросы окрашивают грамматику того же языка, найденную где-либо еще (Emacs не хранит запросы со своими грамматиками). Там Languages.toml сообщает, какие файлы раскрашивает язык.
+# draft
+settings_languages_description_more = «Автоматически» следует выбору выше. bat раскрашивает собственной грамматикой или той, которую вы добавили в bat или Sublime Text. Каждая грамматика tree-sitter названа по месту, где она найдена, а та, которую нельзя использовать, показана серым, с причиной. «Простой текст» показывает файлы без цветов. Грамматики tree-sitter ищутся в папке грамматик Skwir и там, где их хранят tree-sitter CLI, Zed, Helix, Neovim, Emacs и система. Репозиторий грамматики, помещённый в папку грамматик Skwir, раскрашивает по собственным запросам, собран он или нет: если не собран, его запросы применяются к грамматике того же языка, найденной в другом месте (Emacs не хранит запросов вместе с грамматиками). Какие файлы относятся к языку, там же указывает languages.toml.
 
-settings_launch_opens = Открывать папки из других программ в
+# draft
+settings_launch_opens = Открывать папки из других программ
 
-settings_launch_opens_description = Где открывается папка, когда другая программа открывает ее в работающем Skwir: «Показать в папке» браузера, средство запуска или `skwir` и папку, введенную в терминале.
+# draft
+settings_launch_opens_description = Где открывается папка, которую другая программа открывает в запущенном Skwir: «Показать в папке» в браузере, программа запуска приложений или `skwir` и папка, набранные в терминале.
 
-settings_launch_opens_description_more = В новом окне папка открывается в отдельном окне; с вкладкой A он открывается на вкладке окна, которое использовалось последним, и Skwir запускается снова без папки, переводя это окно вперед.
+# draft
+settings_launch_opens_description_more = «В новом окне»: папка открывается в отдельном окне; «Во вкладке»: она открывается во вкладке окна, которым вы пользовались последним, а Skwir, запущенный снова без папки, выводит это окно вперёд.
 
-settings_launch_opens_tab = Вкладка
+# draft
+settings_launch_opens_tab = Во вкладке
 
-settings_launch_opens_window = Новое окно
+# draft
+settings_launch_opens_window = В новом окне
 
+# draft
 settings_less = Меньше
 
-settings_light = Свет
+# draft
+settings_light = Светлая
 
+# draft
 settings_model_perspective = Перспектива
 
-settings_model_perspective_description = Рисуйте 3D-модели в перспективе, ближние части крупнее, как их видит камера.
+# draft
+settings_model_perspective_description = Рисовать 3D-модели в перспективе, ближние части крупнее, как их видит камера.
 
-settings_model_perspective_description_more = Выключено, каждая деталь сохраняет свой размер на любой глубине, как на картинке модели, так и на чертеже.
+# draft
+settings_model_perspective_description_more = Если выключено, каждая часть сохраняет свой размер на любой глубине, как на миниатюре модели и на чертеже.
 
+# draft
 settings_model_smooth = Плавное затенение
 
-settings_model_smooth_description = Плавно растушевывайте лица 3D-моделей, так как отсканированная или скульптурная поверхность читается лучше всего.
+# draft
+settings_model_smooth_description = Плавно затенять грани 3D-моделей: так лучше всего видна отсканированная или вылепленная поверхность.
 
-settings_model_smooth_description_more = Выключено: каждая грань затенена ровно, поэтому видны грани и края напечатанной детали.
+# draft
+settings_model_smooth_description_more = Если выключено, каждая грань затенена равномерно, и видны грани и рёбра печатной детали.
 
-settings_models = Модели не используются
+# draft
+settings_models = Неиспользуемые модели
 
-settings_models_description = Найден на этом компьютере, используется без включенного плагина.
+# draft
+settings_models_description = Найдены на этом компьютере, но не используются ни одним включённым плагином.
 
-settings_models_detail = Где это
+# draft
+settings_models_detail = Где находится
 
-settings_models_kept = Эта модель используется, и плагин ее не удаляет
+# draft
+settings_models_kept = Эта модель используется, и её плагин не позволяет её удалить
 
+# draft
 settings_models_name = Модель
 
-settings_models_remove_asks = Удаление { $model } освобождает { $size } в вашей папке данных: для использования его необходимо загрузить снова.
+# draft
+settings_models_remove_asks = Удаление { $model } освободит { $size } в вашей папке данных: чтобы использовать модель снова, её придётся скачать заново.
 
-settings_models_shared = Эту модель используют более одного включенного плагина: выключите их все, кроме одного, чтобы удалить его
+# draft
+settings_models_shared = Эту модель используют несколько включённых плагинов: чтобы удалить её, выключите все, кроме одного
 
-settings_models_unknown = На этом компьютере нет модели { $id }
+# draft
+settings_models_unknown = Модели { $id } нет на этом компьютере
 
-settings_more = Более
+# draft
+settings_more = Больше
 
-settings_more_settings = Дополнительные настройки ({ $count })
+# draft
+settings_more_settings = Ещё настройки ({ $count })
 
-settings_narrow_choices = Введите текст, чтобы сузить
+# draft
+settings_narrow_choices = Введите текст, чтобы сузить список
 
-settings_no_file = Файла настроек пока нет: каждая настройка имеет значение по умолчанию
+# draft
+settings_no_file = Файла настроек пока нет: все настройки имеют значения по умолчанию
 
-settings_no_plugin = Ни один плагин не соответствует { $typed }.
+# draft
+settings_no_plugin = Нет плагинов, соответствующих { $typed }.
 
-settings_not_installed = { $name } (не установлен)
+# draft
+settings_not_installed = { $name } (не установлено)
 
-settings_nothing_changed = Каждая настройка имеет значение по умолчанию, и каждый плагин такой же, как и Skwir.
+# draft
+settings_nothing_changed = Все настройки имеют значения по умолчанию, и все плагины — в исходном состоянии.
 
-settings_nothing_found = Ничего не соответствует { $typed }.
+# draft
+settings_nothing_found = Ничего не найдено по запросу { $typed }.
 
-settings_notify_desktop = Сообщите рабочему столу об окончании длительной операции
+# draft
+settings_notify_desktop = Уведомлять об окончании долгой операции
 
-settings_notify_desktop_description = На рабочем столе отображается уведомление, когда операция, длившаяся 5 или более секунд, завершается или ожидает своего сервера, в то время как окно Skwir находится в фоновом режиме.
+# draft
+settings_notify_desktop_description = Рабочая среда показывает уведомление, когда операция, длившаяся 5 секунд или дольше, завершается или ждёт свой сервер, а окно Skwir находится в фоне.
 
-settings_notify_desktop_description_more = Когда окно закрыто, сообщается о каждой завершившейся операции. Щелчок по нему возвращает окно с открытой активностью. Уведомления будут возвращены, как только вы вернетесь в окно.
+# draft
+settings_notify_desktop_description_more = Если окно закрыто, сообщается о каждой завершённой операции. Щелчок по уведомлению возвращает окно с открытой областью «Операции». Уведомления убираются, когда вы возвращаетесь в окно.
 
+# draft
 settings_opacity = Непрозрачность фона
 
-settings_opacity_below = Под ним видно то, что находится за окном, размытым там, где это размывает рабочий стол; текст, значки, изображения, меню и диалоги остаются целыми. На оживленном или контрастном фоне текст может читаться менее четко. Хотя ваш рабочий стол требует большей контрастности, окно остается целым.
+# draft
+settings_opacity_below = При меньших значениях то, что находится за окном, просвечивает, размытое, если рабочая среда его размывает; текст, значки, изображения, меню и диалоги остаются непрозрачными. На пёстром или контрастном фоне текст может читаться хуже. Пока рабочая среда требует повышенной контрастности, окно остаётся непрозрачным.
 
-settings_opacity_description = Насколько панели, вкладки, боковая панель и панели предпросмотра скрывают то, что находится за окном; на 100% они это скрывают.
+# draft
+settings_opacity_description = Насколько панели инструментов, вкладки, боковая панель и панели предпросмотра скрывают то, что находится за окном; при 100% скрывают полностью.
 
+# draft
 settings_open_file = Открыть
 
+# draft
 settings_page_empty = Сейчас здесь нечего настраивать.
 
+# draft
 settings_page_modified = { $count }
 
+# draft
 settings_page_named = Страница
 
+# draft
 settings_pages = Страницы
 
-settings_path_not_set = Не установлено
+# draft
+settings_path_not_set = Не задано
 
-settings_peek_header = Заголовок в Peek и средстве просмотра файлов
+# draft
+settings_peek_header = Заголовок в быстром просмотре и просмотрщике
 
-settings_peek_header_description = В режиме просмотра и в средстве просмотра файлов (skw) покажите один и тот же заголовок над файлом с кнопками, которые он содержит.
+# draft
+settings_peek_header_description = Показывать в быстром просмотре и просмотрщике файлов (skw) тот же заголовок над файлом, с его кнопками.
 
-settings_peek_header_description_more = Выключено, они показывают только файл, и кнопки заголовка сопровождают его: свойства, кнопка закрытия просмотра и кнопки окна средства просмотра файлов, где заголовок является строкой заголовка. Escape тоже закрывается.
+# draft
+settings_peek_header_description_more = Если выключено, они показывают только файл, а вместе с заголовком исчезают и его кнопки: Свойства, кнопка закрытия быстрого просмотра и кнопки окна в просмотрщике, если там он заменяет заголовок окна. Esc закрывает и то, и другое.
 
-settings_plugin_absent = Этот плагин не является частью этой сборки.
+# draft
+settings_plugin_absent = В этой сборке нет этого плагина.
 
+# draft
 settings_plugin_enabled = Включено
 
-settings_plugin_from = От { $origin }
+# draft
+settings_plugin_from = Источник: { $origin }
 
-settings_plugin_may = Май: { $what }
+# draft
+settings_plugin_may = Разрешено: { $what }
 
+# draft
 settings_plugin_off = Включите плагин, чтобы изменить его настройки.
 
-settings_plugin_pages = Настройки плагина
+# draft
+settings_plugin_pages = Настройки плагинов
 
-settings_plugin_requirement_found = { $program } найден
+# draft
+settings_plugin_requirement_found = Найдено: { $program }
 
-settings_plugin_requirement_missing = { $program } не найден — { $purpose }
+# draft
+settings_plugin_requirement_missing = Не найдено: { $program } — { $purpose }
 
-settings_plugin_requirement_missing_nix = { $program } не найден — { $purpose }: включите { $flag } в пакете Nix Skwir
+# draft
+settings_plugin_requirement_missing_nix = Не найдено: { $program } — { $purpose }: включите { $flag } в пакете Skwir для Nix
 
-settings_plugin_requirement_missing_package = { $program } не найден — { $purpose }: { $package } устанавливает его
+# draft
+settings_plugin_requirement_missing_package = Не найдено: { $program } — { $purpose }: устанавливается пакетом { $package }
 
+# draft
 settings_plugin_settings = Настройки
 
-settings_plugin_with_group = Выходит со своей группой
+# draft
+settings_plugin_with_group = Включится вместе со своей группой
 
+# draft
 settings_plugins_caption = Плагины
 
-settings_plugins_filter = Фильтровать по имени или по тому, что он делает
+# draft
+settings_plugins_filter = Фильтр по имени или назначению
 
-settings_plugins_filter_label = Плагины фильтров
+# draft
+settings_plugins_filter_label = Фильтр плагинов
 
-settings_plugins_group_count = { $on } из { $of } на
+# draft
+settings_plugins_group_count = включено { $on } из { $of }
 
-settings_plugins_group_lacks = { $program } не найден — { $purposes }
+# draft
+settings_plugins_group_lacks = Не найдено: { $program } — { $purposes }
 
-settings_plugins_group_lacks_nix = { $program } не найден — { $purposes }: включите { $flag } в пакете Nix Skwir
+# draft
+settings_plugins_group_lacks_nix = Не найдено: { $program } — { $purposes }: включите { $flag } в пакете Skwir для Nix
 
-settings_plugins_group_lacks_one_of = { $programs } не найден — { $purposes }: установите один из них
+# draft
+settings_plugins_group_lacks_one_of = Не найдено: { $programs } — { $purposes }: установите одну из этих программ
 
-settings_plugins_group_lacks_one_of_nix = { $programs } не найден — { $purposes }: включите { $flags } в пакете Nix Skwir
+# draft
+settings_plugins_group_lacks_one_of_nix = Не найдено: { $programs } — { $purposes }: включите { $flags } в пакете Skwir для Nix
 
-settings_plugins_group_lacks_one_of_packages = { $programs } не найден — { $purposes }: установите { $packages }
+# draft
+settings_plugins_group_lacks_one_of_packages = Не найдено: { $programs } — { $purposes }: установите { $packages }
 
-settings_plugins_group_lacks_package = { $program } не найден — { $purposes }: { $package } устанавливает его
+# draft
+settings_plugins_group_lacks_package = Не найдено: { $program } — { $purposes }: устанавливается пакетом { $package }
 
-settings_plugins_new = Новый
+# draft
+settings_plugins_new = Новое
 
-settings_plugins_outside = Со стороны Skwir
+# draft
+settings_plugins_outside = Сторонние плагины
 
-settings_preview_header = Заголовок над предварительным просмотром
+# draft
+settings_preview_header = Заголовок над предпросмотром
 
-settings_preview_header_description = На панели предпросмотра покажите значок файла, имя, тип, размер, дату, рейтинг и теги над тем, что он показывает.
+# draft
+settings_preview_header_description = Показывать в области предпросмотра значок, имя, тип, размер, дату, оценку и теги файла над его содержимым.
 
-settings_preview_header_description_more = Выключено, предварительный просмотр начинается с самого файла, а в «Свойствах», пока он отображается, также указывается имя и тип. Щелчок правой кнопкой мыши по заголовку также скрывает его.
+# draft
+settings_preview_header_description_more = Если выключено, предпросмотр начинается с самого файла, а имя и тип указаны и в Свойствах, когда они показаны. Скрыть заголовок можно и щелчком по нему правой кнопкой мыши.
 
-settings_preview_opacity = Предварительный просмотр непрозрачности фона
+# draft
+settings_preview_opacity = Непрозрачность фона предпросмотра
 
-settings_preview_opacity_description = Насколько превью скрывает то, что находится за окном, что бы оно ни показывало.
+# draft
+settings_preview_opacity_description = Насколько предпросмотр скрывает то, что находится за окном, что бы он ни показывал.
 
-settings_preview_opacity_description_more = Это текст, таблица, музыка, пространство вокруг изображения, страницы или фильма и Свойства рядом с ним; на 100% он это скрывает. Под ним видно то, что находится за окном, размытым там, где это размывает рабочий стол; текст, значки, изображения, меню и диалоги остаются целыми. На оживленном или контрастном фоне текст может читаться менее четко. Хотя ваш рабочий стол требует большей контрастности, окно остается целым.
+# draft
+settings_preview_opacity_description_more = Это касается текста, таблиц, музыки, поля вокруг изображения, страницы или видео и Свойств рядом; при 100% скрывает полностью. При меньших значениях то, что находится за окном, просвечивает, размытое, если рабочая среда его размывает; текст, значки, изображения, меню и диалоги остаются непрозрачными. На пёстром или контрастном фоне текст может читаться хуже. Пока рабочая среда требует повышенной контрастности, окно остаётся непрозрачным.
 
-settings_printed_pages = Напечатанные номера страниц
+# draft
+settings_printed_pages = Номера страниц печатного издания
 
-settings_printed_pages_description = Подсчитайте, где вы находитесь, по номерам страниц в списках печатных изданий книги или страницам PDF-файла.
+# draft
+settings_printed_pages_description = Указывать место по номерам страниц печатного издания книги или по номерам, напечатанным на страницах PDF.
 
-settings_printed_pages_description_more = Это страница 47 из 312, а не глава 3 из 12; книга без них считает главы.
+# draft
+settings_printed_pages_description_more = То есть страница 47 из 312, а не глава 3 из 12; в книге без таких номеров считаются главы.
 
-settings_read_ahead = Читайте дальше
+# draft
+settings_read_ahead = Упреждающее чтение
 
-settings_read_ahead_description = Просматривая изображения, на панели предпросмотра, в режиме просмотра или на всем экране, декодируйте следующее, прежде чем доберетесь до него, чтобы оно отображалось сразу.
+# draft
+settings_read_ahead_description = Пока вы листаете изображения в области предпросмотра, в быстром просмотре или на полном экране, декодировать следующее заранее, чтобы оно показывалось сразу.
 
-settings_read_ahead_description_more = Предварительный просмотр считывается вперед на панели после того, как два шага прошли одинаково, и при этом сохраняет в памяти еще одно изображение. Выключено, каждое изображение декодируется при его достижении.
+# draft
+settings_read_ahead_description_more = Область предпросмотра читает вперёд после двух шагов в одну сторону и держит при этом в памяти ещё одно изображение. Если выключено, каждое изображение декодируется, когда вы до него дойдёте.
 
-settings_read_only = Ваш файл настроек доступен только для чтения (например, Home Manager связывает его): изменения здесь не сохраняются. Измените их там, где они объявлены.
+# draft
+settings_read_only = Ваш файл настроек доступен только для чтения (например, это ссылка, созданная Home Manager): изменения здесь не сохраняются. Вносите их там, где настройки объявлены.
 
+# draft
 settings_reader_continuous = Непрерывная прокрутка
 
-settings_reader_continuous_description = Прочтите документ, книгу, разложенную по страницам, или комикс как одну прокручиваемую колонку.
+# draft
+settings_reader_continuous_description = Читать документ, книгу с постраничной вёрсткой или комикс одним прокручиваемым столбцом.
 
-settings_reader_continuous_description_more = Выкл. показывает по одной странице за раз. Собственная кнопка читателя тоже меняет это.
+# draft
+settings_reader_continuous_description_more = Если выключено, показывается по одной странице. То же меняет и кнопка в самом окне чтения.
 
-settings_reader_drag = Перетащите, чтобы переместить страницу
+# draft
+settings_reader_drag = Перетаскивать страницу
 
-settings_reader_drag_description = Перетаскивание текста страницы перемещает страницу, как это делает рука, вместо выделения текста.
+# draft
+settings_reader_drag_description = Перетаскивание по тексту страницы двигает её, как рукой, а не выделяет текст.
 
-settings_reader_drag_description_more = Если при перетаскивании нет текста для выбора (поля страницы и изображения, страница без текста, вокруг и между страницами, увеличенное изображение), оно перемещает отображаемое в любом направлении, как и перетаскивание с помощью средней кнопки. Собственная кнопка читателя тоже меняет это.
+# draft
+settings_reader_drag_description_more = Там, где выделять нечего (поля и изображения страницы, страница без текста, место вокруг страниц и между ними, увеличенное изображение), перетаскивание двигает показанное в любом случае, как и перетаскивание средней кнопкой. То же меняет и кнопка в самом окне чтения.
 
-settings_reading_font = Чтение шрифта
+# draft
+settings_reading_font = Шрифт для чтения
 
-settings_reading_font_description = Считываются книги шрифтов, файлы Markdown и HTML, документы и почта.
+# draft
+settings_reading_font_description = Шрифт, которым показываются книги, файлы Markdown и HTML, документы и письма.
 
-settings_reading_font_description_more = Автоматический — это шрифт документа вашего рабочего стола, поскольку его считывает Fonts from, в противном случае — интерфейс.
+# draft
+settings_reading_font_description_more = «Автоматически» — шрифт документов вашей рабочей среды, как его читает «Источник шрифтов», а если его нет — шрифт интерфейса.
 
-settings_reading_text_size = Чтение размера текста
+# draft
+settings_reading_text_size = Размер текста для чтения
 
-settings_reading_text_size_description = Размер книг, файлов Markdown и HTML, документов и почты, которые открываются; 100% — это размер, в котором браузеры записывают текст страницы.
+# draft
+settings_reading_text_size_description = Размер, с которым открываются книги, файлы Markdown и HTML, документы и письма; 100% — размер, которым браузеры пишут текст страницы.
 
-settings_reading_text_size_now = Размер книг, файлов Markdown и HTML, документов и почты, которые открываются; 100% — это размер, в котором браузеры записывают текст страницы, теперь { $points } pt.
+# draft
+settings_reading_text_size_now = Размер, с которым открываются книги, файлы Markdown и HTML, документы и письма; 100% — размер, которым браузеры пишут текст страницы, сейчас { $points } pt.
 
-settings_reading_width = Ширина чтения
+# draft
+settings_reading_width = Ширина текста для чтения
 
-settings_reading_width_comfortable = Комфортный
+# draft
+settings_reading_width_comfortable = Удобная
 
-settings_reading_width_description = Как долго могут расти строки книги, файла Markdown или HTML, прежде чем текст перестанет расширяться и окажется в середине предварительного просмотра.
+# draft
+settings_reading_width_description = До какой длины могут растягиваться строки книги, файла Markdown или HTML, прежде чем текст перестанет расширяться и встанет посередине предпросмотра.
 
-settings_reading_width_description_more = Узкий — около 65 символов, Удобный — 85, Широкий — 110; Полная ширина использует всю панель с небольшими полями.
+# draft
+settings_reading_width_description_more = «Узкая» — около 65 символов, «Удобная» — 85, «Широкая» — 110; «Во всю ширину» занимает всю область, с небольшими полями.
 
-settings_reading_width_full = Полная ширина
+# draft
+settings_reading_width_full = Во всю ширину
 
-settings_reading_width_narrow = Узкий
+# draft
+settings_reading_width_narrow = Узкая
 
-settings_reading_width_wide = Широкий
+# draft
+settings_reading_width_wide = Широкая
 
-settings_requirement_missing = { $name } не найден: { $purpose }
+# draft
+settings_requirement_missing = Не найдено: { $name } — { $purpose }
 
-settings_restore_all = Восстановить все…
+# draft
+settings_restore_all = Вернуть все…
 
-settings_restore_confirm = Нажмите еще раз, чтобы восстановить
+# draft
+settings_restore_confirm = Нажмите ещё раз, чтобы вернуть
 
-settings_restore_default = Восстановить значение по умолчанию: { $default }
+# draft
+settings_restore_default = Вернуть значение по умолчанию: { $default }
 
-settings_restore_defaults = Восстановить настройки по умолчанию
+# draft
+settings_restore_defaults = Вернуть значения по умолчанию
 
-settings_restore_unset = Восстановить настройки по умолчанию (не установлены)
+# draft
+settings_restore_unset = Вернуть значение по умолчанию (не задано)
 
-settings_revert = Возвращаться
+# draft
+settings_revert = Вернуть
 
+# draft
 settings_saved = Сохранено
 
+# draft
 settings_saving = Сохранение…
 
-settings_search = Настройки поиска
+# draft
+settings_search = Поиск настроек
 
+# draft
 settings_search_results = Результаты поиска
 
-settings_single_tab = Показать одинокую вкладку
+# draft
+settings_single_tab = Показывать единственную вкладку
 
-settings_single_tab_description = Показывать вкладки, даже если в окне есть одна, названная в соответствии с местом, которое она показывает.
+# draft
+settings_single_tab_description = Показывать вкладки, даже если в окне только одна; она названа по месту, которое показывает.
 
-settings_single_tab_description_more = Off дает список строк полосы; Новая вкладка остается в меню «Дополнительно» и при нажатии Ctrl+T.
+# draft
+settings_single_tab_description_more = Если выключено, место полосы вкладок занимают файлы; «Новая вкладка» остаётся в меню «Ещё» и на Ctrl+T.
 
+# draft
 settings_size_step_points = { $step } ({ $points } pt)
 
+# draft
 settings_slideshow = Слайд-шоу
 
-settings_slideshow_description = Как долго в слайд-шоу показывается каждое изображение.
+# draft
+settings_slideshow_description = Сколько времени слайд-шоу показывает каждое изображение.
 
-settings_slideshow_description_more = Слайд-шоу воспроизводит картинки папки или поиска на весь экран, в порядке их перечисления, от показанного до последнего.
+# draft
+settings_slideshow_description_more = Слайд-шоу показывает на полном экране изображения папки или поиска в том порядке, в котором они перечислены, от текущего до последнего.
 
-settings_slideshow_pace = {
-    $count ->
-    [one] { $count } секунда
-    [few] { $count } секунды
-    [many] { $count } секунд
-   *[other] { $count } секунд
+# draft
+settings_slideshow_pace = { $count ->
+        [one] { $count } секунда
+        [few] { $count } секунды
+        [many] { $count } секунд
+       *[other] { $count } секунды
     }
 
-settings_specimen = Сфинкс из черного кварца, рассуди мою клятву. 0123456789
+# draft
+settings_specimen = В чащах юга жил бы цитрус? Да, но фальшивый экземпляр! 0123456789
 
+# draft
 settings_table_cell = { $section }: { $setting }
 
-settings_tabs_at = Показать вкладки
+# draft
+settings_tabs_at = Показывать вкладки
 
+# draft
 settings_tabs_at_description = Где перечислены вкладки.
 
-settings_tabs_at_description_more = Над файлами полоса над панелями удерживает их рядом. На боковой панели это первая группа, каждая по строке, и панели начинаются в верхней части окна; пока боковая панель скрыта или окно для нее слишком узкое, они возвращаются над файлами.
+# draft
+settings_tabs_at_description_more = «Над файлами»: вкладки стоят рядом на полосе над панелями. «На боковой панели»: они образуют её первую группу, по строке на вкладку, а панели начинаются от верха окна; пока боковая панель скрыта или окно для неё слишком узкое, вкладки возвращаются на место над файлами.
 
-settings_tabs_at_sidebar = В боковой панели
+# draft
+settings_tabs_at_sidebar = На боковой панели
 
+# draft
 settings_tabs_at_strip = Над файлами
 
+# draft
 settings_text_continuous = Непрерывная прокрутка текста
 
-settings_text_continuous_description = Прочитайте книгу, документ, страницу в режиме чтения или сообщение как один прокручиваемый столбец.
+# draft
+settings_text_continuous_description = Читать книгу, документ, страницу в режиме чтения или письмо одним прокручиваемым столбцом.
 
-settings_text_continuous_description_more = Выкл. показывает экран по одному, заканчиваясь целой строкой: колесо, стрелки и Page Down поворачивают его, и после последней страницы главы появляется следующая глава. Кнопка рядом с размером текста также меняет его.
+# draft
+settings_text_continuous_description_more = Если выключено, текст показывается по одному экрану, который заканчивается целой строкой: его листают колесо мыши, стрелки и Page Down, а после последней страницы главы идёт следующая глава. То же меняет и кнопка рядом с размером текста.
 
+# draft
 settings_text_size = Размер текста
 
-settings_text_size_description = Насколько крупно Skwir пишет свои меню, панели, боковую панель, диалоговые окна и представления файлов; 100% это {
-    $desktop ->
-    [system] размер текста вашей системы
-    [desktop] размер шрифта вашего рабочего стола
-   *[usual] обычный размер, так как нет названий рабочего стола
+# draft
+settings_text_size_description = Насколько крупно Skwir пишет меню, панели инструментов, боковую панель, диалоги и виды файлов; 100% — это { $desktop ->
+        [system] размер текста вашей системы
+        [desktop] размер шрифта вашей рабочей среды
+       *[usual] обычный размер, так как рабочая среда его не задаёт
     }.
 
-settings_text_size_more = Полосы, строки и меню растут вместе с текстом; значки сохраняют свой размер.
+# draft
+settings_text_size_more = Панели инструментов, строки и меню увеличиваются вместе с текстом; значки сохраняют размер.
 
-settings_text_size_now = Насколько крупно Skwir пишет свои меню, панели, боковую панель, диалоговые окна и представления файлов; 100% это {
-    $desktop ->
-    [system] размер текста вашей системы
-    [desktop] размер шрифта вашего рабочего стола
-   *[usual] обычный размер, так как нет названий рабочего стола
-    }, теперь { $points } pt.
+# draft
+settings_text_size_now = Насколько крупно Skwir пишет меню, панели инструментов, боковую панель, диалоги и виды файлов; 100% — это { $desktop ->
+        [system] размер текста вашей системы
+        [desktop] размер шрифта вашей рабочей среды
+       *[usual] обычный размер, так как рабочая среда его не задаёт
+    }, сейчас { $points } pt.
 
-settings_text_size_preview_buttons = Кнопки собственного размера предварительного просмотра по-прежнему изменяют только отображаемый файл.
+# draft
+settings_text_size_preview_buttons = Кнопки размера в самом предпросмотре по-прежнему меняют только показанный файл.
 
+# draft
 settings_theme = Тема
 
-settings_theme_description = Следуйте предпочтениям светлого или темного рабочего стола или всегда используйте его.
+# draft
+settings_theme_description = Следовать выбору рабочей среды (светлая или тёмная) либо всегда использовать одну из них.
 
+# draft
 settings_title_ai = ИИ
 
-settings_title_appearance = Появление
+# draft
+settings_title_appearance = Внешний вид
 
-settings_title_bar = Строка заголовка
+# draft
+settings_title_bar = Заголовок окна
 
-settings_title_bar_description = Где находится заголовок окна и его кнопки.
+# draft
+settings_title_bar_description = Где находятся заголовок окна и его кнопки.
 
-settings_title_bar_description_here = Система: строка заголовка системы или что-то подобное Skwir, где система ничего не рисует (GNOME). Компактный: тонкая полоска с надписью Skwir на рамке, название посередине. В верхнем ряду: кнопки на концах верхнего ряда Skwir, пустые части которых перемещают окно, как это есть в приложениях GNOME. Автоматически — это строка заголовка системы, где она рисуется, и верхняя строка, где она не отображается. { $here }
+# draft
+settings_title_bar_description_here = «Системный»: заголовок окна от системы или похожий на него от Skwir, если система его не рисует (GNOME). «Компактный»: узкая полоса Skwir на его рамке, с названием посередине. «В верхней строке»: кнопки по краям верхней строки Skwir, за пустые места которой можно перемещать окно, как в приложениях GNOME. «Автоматически» — заголовок окна от системы, если она его рисует, а если нет — верхняя строка. { $here }
 
-settings_title_bar_description_more = Система: строка заголовка системы или что-то подобное Skwir, где система ничего не рисует (GNOME). Компактный: тонкая полоска с надписью Skwir на рамке, название посередине. В верхнем ряду: кнопки на концах верхнего ряда Skwir, пустые части которых перемещают окно, как это есть в приложениях GNOME. Автоматически — это строка заголовка системы, где она рисуется, и верхняя строка, где она не отображается.
+# draft
+settings_title_bar_description_more = «Системный»: заголовок окна от системы или похожий на него от Skwir, если система его не рисует (GNOME). «Компактный»: узкая полоса Skwir на его рамке, с названием посередине. «В верхней строке»: кнопки по краям верхней строки Skwir, за пустые места которой можно перемещать окно, как в приложениях GNOME. «Автоматически» — заголовок окна от системы, если она его рисует, а если нет — верхняя строка.
 
-settings_title_changed = Изменено тобой
+# draft
+settings_title_changed = Изменено вами
 
-settings_title_custom_actions = Пользовательские действия
+# draft
+settings_title_custom_actions = Свои действия
 
+# draft
 settings_title_exclusions = Исключения
 
-settings_title_general = Общий
+# draft
+settings_title_general = Общие
 
+# draft
 settings_title_index = Индекс
 
+# draft
 settings_title_keyboard = Клавиатура
 
-settings_title_media = Фотографии и медиа
+# draft
+settings_title_media = Изображения и медиа
 
+# draft
 settings_title_network = Сеть
 
+# draft
 settings_title_notes = Теги и заметки
 
+# draft
 settings_title_plugins = Плагины
 
+# draft
 settings_title_privacy = Конфиденциальность
 
+# draft
 settings_title_reading = Чтение
 
+# draft
 settings_title_terminal = Терминал
 
-settings_title_views = Папки и представления
+# draft
+settings_title_views = Папки и виды
 
-settings_unfolded_state = Страницы настроек развернуты, чтобы показать все их настройки
+# draft
+settings_unfolded_state = Страницы настроек, развёрнутые до полного списка
 
-settings_up_button = Показать кнопку «Вверх»
+# draft
+settings_up_button = Показывать кнопку «Вверх»
 
-settings_up_button_description = Показать после «Назад и вперед»: он переходит в папку, в которой находится показанный файл, или в место перед ним в его следе, как это делает Alt+Up.
+# draft
+settings_up_button_description = Показывать «Вверх» после кнопок «Назад» и «Вперёд»: она открывает папку, содержащую показанную, или предыдущее место в её пути, как Alt+Up.
 
-settings_up_button_description_more = Off, туда идет предпоследний участок пути.
+# draft
+settings_up_button_description_more = Если выключено, туда ведёт предпоследняя часть пути.
 
-settings_wrap_lines = Перенос линий
+# draft
+settings_wrap_lines = Переносить строки
 
-settings_wrap_lines_description = Перенесите длинные строки текстового файла на панель, номер строки будет указан в ее первой строке.
+# draft
+settings_wrap_lines_description = Переносить длинные строки текстового файла по ширине области; номер строки стоит у её первого ряда.
 
-settings_wrap_lines_description_more = Выключенные, они идут боком, и панель прокручивается вместе с ними.
+# draft
+settings_wrap_lines_description_more = Если выключено, они продолжаются вбок, и область прокручивается вместе с ними.
 
+# draft
 shell_address = Адрес
 
-shell_address_placeholder = Путь, запрос:… или местоположение
+# draft
+shell_address_placeholder = Путь, query:… или расположение
 
+# draft
 shell_cannot_rename = Это нельзя переименовать
 
-shell_compared_differs = { $what } отличается от скопированного
+# draft
+shell_compared_differs = { $what } не совпадает со скопированным
 
-shell_compared_differs_text = Текст отличается от скопированного
+# draft
+shell_compared_differs_text = Текст не совпадает со скопированным
 
-shell_compared_nothing = Никакой { $what } не копируется для сравнения
+# draft
+shell_compared_nothing = Сравнить не с чем, не скопировано: { $what }
 
-shell_compared_nothing_text = Никакой текст не копируется для сравнения с
+# draft
+shell_compared_nothing_text = Сравнить не с чем: текст не скопирован
 
-shell_compared_same = { $what } — это тот, который скопирован
+# draft
+shell_compared_same = { $what } совпадает со скопированным
 
-shell_compared_same_text = Текст тот, который скопирован
+# draft
+shell_compared_same_text = Текст совпадает со скопированным
 
-shell_copied_text = Скопированный текст
+# draft
+shell_copied_text = Текст скопирован
 
-shell_copied_what = Скопировано { $what }
+# draft
+shell_copied_what = Скопировано: { $what }
 
-shell_find = Находить
+# draft
+shell_find = Найти
 
-shell_find_before = Найти раньше
+# draft
+shell_find_before = Найти перед курсором
 
+# draft
 shell_find_none = Ни одно имя не содержит { $pattern }
 
-shell_find_nothing = Больше ничего не найдено: сначала нажмите /
+# draft
+shell_find_nothing = Повторять нечего: сначала начните поиск клавишей /
 
-shell_hidden_shown = Отображаются скрытые файлы, среди них { $name }
+# draft
+shell_hidden_shown = Скрытые файлы показаны, среди них { $name }
 
-shell_new_file_accept = Создавать
+# draft
+shell_new_file_accept = Создать
 
-shell_new_file_placeholder = Имя файла или имя папки, оканчивающееся на /
+# draft
+shell_new_file_placeholder = Имя файла или имя папки с / на конце
 
+# draft
 shell_new_file_title = Новый файл
 
-shell_new_folder_accept = Создавать
+# draft
+shell_new_folder_accept = Создать
 
+# draft
 shell_new_folder_placeholder = Имя папки
 
+# draft
 shell_new_folder_title = Новая папка
 
+# draft
 shell_no_other_pane = Другой панели нет: сначала разделите окно
 
+# draft
 shell_no_player = Ничего не воспроизводится и не готово к воспроизведению
 
-shell_no_such_part = Ни одна часть окна не называется { $part }
+# draft
+shell_no_such_part = В окне нет части с именем { $part }
 
-shell_no_view = просмотр не зарегистрирован
+# draft
+shell_no_view = нет зарегистрированного вида
 
+# draft
 shell_not_carried_out = ui.{ $command } здесь не выполняется
 
-shell_nothing_new = Здесь нельзя сделать ничего нового
+# draft
+shell_nothing_new = Здесь нельзя создать ничего нового
 
-shell_nothing_selected = Сначала выберите файл или папку
+# draft
+shell_nothing_selected = Сначала выделите файл или папку
 
+# draft
 shell_placeholder_said = { $title }. { $detail }
 
-shell_preview_takes_no_keys = То, что показывает предварительный просмотр, не требует ключей
+# draft
+shell_preview_takes_no_keys = Показанное в предпросмотре не управляется с клавиатуры
 
-shell_quit_one_waits_for_server = Операция ожидает повторного ответа от сервера, чтобы продолжиться сама по себе. Skwir может дождаться его без окна, а затем выйти. Или остановись сейчас: оно не продолжается, и то, что закончилось, остается.
+# draft
+shell_quit_one_waits_for_server = Операция ждёт, когда её сервер снова ответит, и тогда продолжится сама. Skwir может дождаться этого без окна, а затем завершить работу. Или остановите операцию сейчас: она не продолжится, а то, что она успела закончить, останется.
 
-shell_quit_waits_for_server = { $action }: эта операция ожидает повторного ответа от сервера и продолжается сама по себе. Skwir может дождаться его без окна, а затем выйти. Или остановись сейчас: оно не продолжается, и то, что закончилось, остается.
+# draft
+shell_quit_waits_for_server = { $action }: операция ждёт, когда её сервер снова ответит, и тогда продолжится сама. Skwir может дождаться этого без окна, а затем завершить работу. Или остановите операцию сейчас: она не продолжится, а то, что она успела закончить, останется.
 
+# draft
 shell_rename_accept = Переименовать
 
-shell_rename_one = выберите ровно одну запись для переименования
+# draft
+shell_rename_one = чтобы переименовать, выделите ровно один элемент
 
+# draft
 shell_rename_placeholder = Новое имя
 
-shell_rename_title = Переименовать
+# draft
+shell_rename_title = Переименование
 
+# draft
 shell_renamed_both = { $unhid }. { $left }
 
-shell_renamed_filtered = {
-    $count ->
-    [1] { $name } переименован, но фильтр его не учитывает.
-   *[other] Переименованные элементы { $count } не учитываются фильтром.
+# draft
+shell_renamed_filtered = { $count ->
+        [1] Переименовано, но скрыто фильтром: { $name }
+        [one] { $count } переименованный элемент скрыт фильтром
+        [few] { $count } переименованных элемента скрыты фильтром
+        [many] { $count } переименованных элементов скрыты фильтром
+       *[other] { $count } переименованного элемента скрыто фильтром
     }
 
-shell_renamed_not_shown = {
-    $count ->
-    [1] { $name } переименован, но здесь не показан.
-   *[other] Переименованные элементы { $count } здесь не отображаются.
+# draft
+shell_renamed_not_shown = { $count ->
+        [1] Переименовано, но здесь не показано: { $name }
+        [one] { $count } переименованный элемент здесь не показан
+        [few] { $count } переименованных элемента здесь не показаны
+        [many] { $count } переименованных элементов здесь не показаны
+       *[other] { $count } переименованного элемента здесь не показано
     }
 
-shell_reveal_gone = { $name } там нет
+# draft
+shell_reveal_gone = Не найдено: { $name }
 
-shell_reveal_not_here = Skwir не следует по ссылке на другую машину или диск, который еще не подключен
+# draft
+shell_reveal_not_here = Skwir не переходит по ссылкам на другой компьютер или на ещё не подключённый диск
 
+# draft
 shell_text_size = { $part }: { $size }
 
+# draft
 shell_unknown_view = неизвестный вид `{ $view }`
 
-shortcuts_all = Все ярлыки…
+# draft
+shortcuts_all = Все сочетания клавиш…
 
-shortcuts_close = Закрывать
+# draft
+shortcuts_close = Закрыть
 
+# draft
 shortcuts_continued = { $heading }, продолжение
 
-shortcuts_elsewhere = В другом месте
+# draft
+shortcuts_elsewhere = В других местах
 
-shortcuts_filter = Фильтровать по действию или ключам
+# draft
+shortcuts_filter = Фильтр по действию или клавишам
 
-shortcuts_none = Ни один ярлык не соответствует { $query }.
+# draft
+shortcuts_none = Нет сочетаний клавиш, соответствующих { $query }.
 
-shortcuts_tip = Совет: нажмите { $keys } для { $action }. F1 перечисляет клавиши того места, где вы находитесь.
+# draft
+shortcuts_tip = Совет: нажмите { $keys }, чтобы выполнить { $action }. F1 показывает клавиши, которые работают там, где вы находитесь.
 
-shortcuts_title = Ярлыки здесь
+# draft
+shortcuts_title = Сочетания клавиш здесь
 
+# draft
 sidebar_eject = Извлечь { $place }
 
-sidebar_fold = Складывать
+# draft
+sidebar_fold = Свернуть
 
-sidebar_folders_fold_all = Сложить все
+# draft
+sidebar_folders_fold_all = Свернуть все
 
-sidebar_folders_follow = Развернуть в показанную папку
+# draft
+sidebar_folders_follow = Разворачивать до показанной папки
 
-sidebar_folders_in_section = В своем разделе
+# draft
+sidebar_folders_in_section = В отдельном разделе
 
-sidebar_folders_not_shown = Выключенный
+# draft
+sidebar_folders_not_shown = Выключено
 
+# draft
 sidebar_folders_under_places = Под каждым местом
 
+# draft
 sidebar_folders_way = Дерево папок
 
-sidebar_hid = Спрятал { $place } с боковой панели
+# draft
+sidebar_hid = Место { $place } скрыто с боковой панели
 
+# draft
 sidebar_hid_undo = Отменить
 
-sidebar_kept_by_owner = { $place } хранится на боковой панели его владельцем: его меню это упорядочивает
+# draft
+sidebar_kept_by_owner = Место { $place } нельзя изменить таким образом: для этого есть его собственное меню
 
-sidebar_move_down = Вниз
+# draft
+sidebar_move_down = Переместить ниже
 
-sidebar_move_up = Двигаться вверх
+# draft
+sidebar_move_up = Переместить выше
 
+# draft
 sidebar_name = Боковая панель
 
+# draft
 sidebar_place_gone = Этого места больше нет на боковой панели
 
+# draft
 sidebar_rename_accept = Переименовать
 
+# draft
 sidebar_rename_placeholder = Имя (пусто: { $own })
 
-sidebar_rename_title = Переименуйте { $place } на боковой панели
+# draft
+sidebar_rename_title = Переименовать { $place } на боковой панели
 
-sidebar_reset_section = Сброс { $section }
+# draft
+sidebar_reset_section = Сбросить раздел { $section }
 
+# draft
 sidebar_reset_sections = Сбросить разделы
 
+# draft
 sidebar_root_home = Домашняя папка
-    .accusative = Домашнюю папку
-    .dative = Домашней папке
     .gender = feminine
     .genitive = Домашней папки
-    .instrumental = Домашней папкой
-    .locative = Домашней папке
-    .nominative = Домашняя папка
+    .accusative = Домашнюю папку
+    .in = в Домашней папке
 
+# draft
 sidebar_show_folders = Дерево папок
 
-sidebar_space = { $free } без { $total }
+# draft
+sidebar_space = Свободно { $free } из { $total }
 
-sidebar_tag_tip = { $tag } · Shift+клик: только то, что есть · Alt+клик: в этой папке
+# draft
+sidebar_tag_tip = { $tag } · Shift+щелчок: оставить только те, где есть и этот тег · Alt+щелчок: в этой папке
 
+# draft
 sidebar_too_narrow = Окно слишком узкое для боковой панели
 
+# draft
 sidebar_unfold = Развернуть
 
+# draft
 sizes_code = Текст кода
 
-sizes_files = Текст файлов
+# draft
+sizes_files = Текст списка файлов
 
+# draft
 sizes_interface = Размер текста
 
-sizes_reading = Чтение текста
+# draft
+sizes_reading = Текст для чтения
 
+# draft
 sizes_step = { $step }%
 
+# draft
 status_and = { $said }, { $fact }
 
-status_as_of = индекс по состоянию на { $when }
+# draft
+status_as_of = индекс обновлён: { $when }
 
-status_as_of_index = начиная с { $index }
+# draft
+status_as_of_index = источник: { $index }
 
-status_as_of_index_tip = Нашел в { $index }, о последнем обновлении которого сказать невозможно: что было сделано, переименовано или удалено, т.к. в этом ответе нет.
+# draft
+status_as_of_index_tip = Источник: { $index }, время последнего обновления неизвестно: созданное, переименованное или удалённое с тех пор в этом ответе не учтено.
 
-status_as_of_tip = Найден в { $index }, последний раз обновлен { $when }: что было сделано, переименовано или удалено с тех пор, нет в этом ответе.
+# draft
+status_as_of_tip = Источник: { $index }, последнее обновление: { $when }. Созданное, переименованное или удалённое с тех пор в этом ответе не учтено.
 
-status_checked = индекс проверен { $when }
+# draft
+status_checked = индекс сверен: { $when }
 
-status_checked_tip = Нашел в { $index }, который сравнил то, что знал, с папками { $when }.
+# draft
+status_checked_tip = Источник: { $index }, последняя сверка с папками: { $when }.
 
-status_copied = {
-    $count ->
-    [one] Элемент { $count } скопирован
-    [few] { $count } объекта скопированы
-    [many] { $count } элементов скопировано
-   *[other] Элементы { $count } скопированы
+# draft
+status_copied = { $count ->
+        [one] { $count } элемент скопирован
+        [few] { $count } элемента скопировано
+        [many] { $count } элементов скопировано
+       *[other] { $count } элемента скопировано
     }
 
-status_cut = {
-    $count ->
-    [one] { $count } вырезанный элемент
-    [few] { $count } элемента вырезаны
-    [many] { $count } элементов вырезано
-   *[other] { $count } элементы вырезаны
+# draft
+status_cut = { $count ->
+        [one] { $count } элемент вырезан
+        [few] { $count } элемента вырезано
+        [many] { $count } элементов вырезано
+       *[other] { $count } элемента вырезано
     }
 
-status_excluded = {
-    $count ->
-    [one] { $count } исключен
-    [few] { $count } исключено
-    [many] { $count } исключено
-   *[other] { $count } исключен
+# draft
+status_excluded = { $count ->
+        [one] { $count } исключён
+        [few] { $count } исключено
+        [many] { $count } исключено
+       *[other] { $count } исключено
     }
 
-status_excluded_tip = Файлы и папки, которые вы не включили в исключения (Настройки > Исключения), были пройдены мимо: исключено: да, их тоже ищет
+# draft
+status_excluded_tip = Файлы и папки, которые отсеяли ваши исключения (Настройки › Исключения), пропущены: excluded:yes ищет и среди них
 
-status_folded = {
-    $count ->
-    [one] { $count } в сложенном виде
-    [few] { $count } сложенных
-    [many] { $count } сложенных
-   *[other] { $count } в сложенном виде
+# draft
+status_folded = { $count ->
+        [one] { $count } свёрнут
+        [few] { $count } свёрнуто
+        [many] { $count } свёрнуто
+       *[other] { $count } свёрнуто
     }
 
-status_folded_tip = Файлы в свернутых группах: шеврон заголовка или справа от него снова открывает группу
+# draft
+status_folded_tip = Файлы в свёрнутых группах: стрелка у заголовка группы или клавиша «Вправо» на нём снова разворачивает её
 
-status_items = {
-    $count ->
-    [one] { $count } элемент
-    [few] { $count } элемента
-    [many] { $count } элементов
-   *[other] { $count } элементы
+# draft
+status_items = { $count ->
+        [one] { $count } элемент
+        [few] { $count } элемента
+        [many] { $count } элементов
+       *[other] { $count } элемента
     }
 
+# draft
 status_items_weigh = { $items } · { $size }
 
-status_left_out_of_index = остался вне { $index }
+# draft
+status_left_out_of_index = не входит в { $index }
 
-status_left_out_of_index_tip = Найден в { $index }, в котором эта папка отсутствует: того, что он не прочитал, нет в этом ответе.
+# draft
+status_left_out_of_index_tip = Источник: { $index }, но эта папка туда не входит: то, что не прочитано, в этом ответе не учтено.
 
-status_live = индекс актуальный
+# draft
+status_live = индекс актуален
 
-status_live_tip = Находится в { $index }, который следует за каждым изменением: этот ответ — файлы такими, какие они есть сейчас.
+# draft
+status_live_tip = Источник: { $index }, с отслеживанием каждого изменения: этот ответ показывает файлы такими, какие они сейчас.
 
+# draft
 status_loading = Загрузка…
 
-status_loading_items = Загрузка… {
-    $count ->
-    [one] { $count } элемент
-    [few] { $count } элемента
-    [many] { $count } элементов
-   *[other] { $count } элементы
+# draft
+status_loading_items = Загрузка… { $count ->
+        [one] { $count } элемент
+        [few] { $count } элемента
+        [many] { $count } элементов
+       *[other] { $count } элемента
     }
 
-status_looking = { $items } · Заглядываем в папки…
+# draft
+status_looking = { $items } · Поиск в папках…
 
-status_more_may_match = больше может совпадать
+# draft
+status_more_may_match = возможны другие совпадения
 
-status_more_may_match_gone_tip = {
-    $count ->
-    [one] До того, как { $index } перестал отвечать, был просмотрен только ближайший по смыслу файл { $count }, а файлы за ним также могут соответствовать остальной части поиска.
-    [few] Прежде чем { $index } перестал отвечать, были просмотрены только { $count } ближайших по смыслу файла, а файлы после них также могут соответствовать остальной части поиска.
-    [many] Прежде чем { $index } перестал отвечать, были просмотрены только { $count } ближайших по смыслу файлов, а файлы после них также могут соответствовать остальной части поиска.
-   *[other] Прежде чем { $index } перестал отвечать, были просмотрены только ближайшие по смыслу файлы { $count }, а файлы после них также могут соответствовать остальной части поиска.
+# draft
+status_more_may_match_gone_tip = { $count ->
+        [one] Просмотрен только { $count } файл, ближайший по смыслу, после чего { $index } перестал отвечать. Следующие за ним файлы тоже могут подходить под остальную часть запроса.
+        [few] Просмотрено только { $count } файла, ближайших по смыслу, после чего { $index } перестал отвечать. Следующие за ними файлы тоже могут подходить под остальную часть запроса.
+        [many] Просмотрено только { $count } файлов, ближайших по смыслу, после чего { $index } перестал отвечать. Следующие за ними файлы тоже могут подходить под остальную часть запроса.
+       *[other] Просмотрено только { $count } файла, ближайших по смыслу, после чего { $index } перестал отвечать. Следующие за ними файлы тоже могут подходить под остальную часть запроса.
     }
 
-status_more_may_match_tip = {
-    $count ->
-    [one] Был просмотрен только ближайший по смыслу файл { $count }, а файлы за ним также могут соответствовать остальной части поиска: найдите папку меньшего размера или опишите то, что вы ищете, другими словами, чтобы найти их.
-    [few] Были просмотрены только { $count } ближайших по смыслу файла, а файлы за ними также могут соответствовать остальной части поиска: выполните поиск в папке меньшего размера или другими словами опишите то, что вы ищете, чтобы найти их.
-    [many] Были просмотрены только { $count } ближайших по смыслу файлов, а файлы за ними также могут соответствовать остальной части поиска: выполните поиск в папке меньшего размера или опишите то, что вы ищете, другими словами, чтобы найти их.
-   *[other] Были просмотрены только ближайшие по смыслу файлы { $count }, а файлы за ними также могут соответствовать остальной части поиска: выполните поиск в папке меньшего размера или опишите то, что вы ищете, другими словами, чтобы найти их.
+# draft
+status_more_may_match_tip = { $count ->
+        [one] Просмотрен только { $count } файл, ближайший по смыслу; следующие за ним тоже могут подходить под остальную часть запроса. Чтобы найти их, ищите в папке поменьше или опишите искомое другими словами.
+        [few] Просмотрено только { $count } файла, ближайших по смыслу; следующие за ними тоже могут подходить под остальную часть запроса. Чтобы найти их, ищите в папке поменьше или опишите искомое другими словами.
+        [many] Просмотрено только { $count } файлов, ближайших по смыслу; следующие за ними тоже могут подходить под остальную часть запроса. Чтобы найти их, ищите в папке поменьше или опишите искомое другими словами.
+       *[other] Просмотрено только { $count } файла, ближайших по смыслу; следующие за ними тоже могут подходить под остальную часть запроса. Чтобы найти их, ищите в папке поменьше или опишите искомое другими словами.
     }
 
+# draft
 status_no_index = нет индекса
 
-status_not_covered = частично прочитано { $index }
+# draft
+status_not_covered = прочитано частично: { $index }
 
-status_not_covered_tip = Нашел в { $index }, который не читал всю эту папку: того, что он не читал, нет в этом ответе.
+# draft
+status_not_covered_tip = Источник: { $index }, но эта папка прочитана не полностью: то, что не прочитано, в этом ответе не учтено.
 
-status_not_read_yet = еще не прочитан { $index }
+# draft
+status_not_read_yet = ещё не прочитано: { $index }
 
-status_not_read_yet_tip = Нашел в { $index }, который еще не читал эту папку: того, что он не читал, нет в этом ответе.
+# draft
+status_not_read_yet_tip = Источник: { $index }, но эта папка ещё не прочитана: то, что не прочитано, в этом ответе не учтено.
 
-status_nothing_to_paste = Нечего вставлять
+# draft
+status_nothing_to_paste = Вставлять нечего
 
+# draft
 status_open_setting = Открыть настройку
 
-status_pending_keys_tip = Вставьте { $keys }. Нажмите, чтобы забыть.
+# draft
+status_pending_keys_tip = Вставить: { $keys }. Щёлкните, чтобы сбросить.
 
-status_pending_tip = Нажмите, чтобы забыть.
+# draft
+status_pending_tip = Щёлкните, чтобы сбросить.
 
-status_proposals = {
-    $plans ->
-    [one] { $plans } предложение на рассмотрение
-    [few] { $plans } предложения на рассмотрение
-    [many] { $plans } предложений на рассмотрение
-   *[other] { $plans } предложения для рассмотрения
+# draft
+status_proposals = { $plans ->
+        [one] { $plans } предложение на просмотр
+        [few] { $plans } предложения на просмотр
+        [many] { $plans } предложений на просмотр
+       *[other] { $plans } предложения на просмотр
     }
 
-status_proposals_questions = {
-    $plans ->
-    [one] { $plans } предложение
-    [few] { $plans } предложения
-    [many] { $plans } предложений
-   *[other] { $plans } предложения
-    } пересмотреть · {
-    $questions ->
-    [one] { $questions } вопрос
-    [few] { $questions } вопроса
-    [many] { $questions } вопросов
-   *[other] { $questions } вопросы
+# draft
+status_proposals_questions = { $plans ->
+        [one] { $plans } предложение
+        [few] { $plans } предложения
+        [many] { $plans } предложений
+       *[other] { $plans } предложения
+    } на просмотр · { $questions ->
+        [one] { $questions } вопрос
+        [few] { $questions } вопроса
+        [many] { $questions } вопросов
+       *[other] { $questions } вопроса
     }
 
-status_questions = {
-    $questions ->
-    [one] { $questions } вопрос
-    [few] { $questions } вопроса
-    [many] { $questions } вопросов
-   *[other] { $questions } вопросы
+# draft
+status_questions = { $questions ->
+        [one] { $questions } вопрос
+        [few] { $questions } вопроса
+        [many] { $questions } вопросов
+       *[other] { $questions } вопроса
     }
 
-status_reading = { $items } · Читаю…
+# draft
+status_reading = { $items } · Чтение…
 
-status_reading_files = { $items } · Чтение {
-    $count ->
-    [one] Файл { $count }
-    [few] { $count } файла
-    [many] { $count } файлов
-   *[other] { $count } файлы
+# draft
+status_reading_files = { $items } · Чтение { $count ->
+        [one] { $count } файла
+        [few] { $count } файлов
+        [many] { $count } файлов
+       *[other] { $count } файла
     }…
 
-status_reading_order = { $items } · Читаю… { $read } из { $asked }
+# draft
+status_reading_order = { $items } · Чтение… { $read } из { $asked }
 
-status_results = {
-    $count ->
-    [one] { $count } результат
-    [few] { $count } результата
-    [many] { $count } результатов
-   *[other] { $count } результаты
+# draft
+status_results = { $count ->
+        [one] { $count } результат
+        [few] { $count } результата
+        [many] { $count } результатов
+       *[other] { $count } результата
     }
 
-status_searching = Идет поиск… {
-    $count ->
-    [one] { $count } результат
-    [few] { $count } результата
-    [many] { $count } результатов
-   *[other] { $count } результаты
+# draft
+status_searching = Поиск… { $count ->
+        [one] { $count } результат
+        [few] { $count } результата
+        [many] { $count } результатов
+       *[other] { $count } результата
     }
 
-status_selected = {
-    $count ->
-    [one] { $count } выбрано
-    [few] { $count } выбрано
-    [many] { $count } выбрано
-   *[other] { $count } выбрано
+# draft
+status_selected = { $count ->
+        [one] { $count } выделен
+        [few] { $count } выделено
+        [many] { $count } выделено
+       *[other] { $count } выделено
     }
 
-status_selected_weigh = {
-    $count ->
-    [one] { $count } выбрано
-    [few] { $count } выбрано
-    [many] { $count } выбрано
-   *[other] { $count } выбрано
+# draft
+status_selected_weigh = { $count ->
+        [one] { $count } выделен
+        [few] { $count } выделено
+        [many] { $count } выделено
+       *[other] { $count } выделено
     } · { $size }
 
-status_shown_of = {
-    $count ->
-    [one] { $count }
-    [few] { $count }
-    [many] { $count }
-   *[other] { $count }
-    } из {
-    $total ->
-    [one] { $total } элемент
-    [few] { $total } элемента
-    [many] { $total } элементов
-   *[other] { $total } элементы
+# draft
+status_shown_of = { $count } из { $total ->
+        [one] { $total } элемента
+        [few] { $total } элементов
+        [many] { $total } элементов
+       *[other] { $total } элемента
     }
 
-status_sweep_deselecting = Отмена выбора при перемещении курсора
+# draft
+status_sweep_deselecting = Снятие выделения по ходу курсора
 
-status_sweep_deselecting_keys = Отмена выбора при движении курсора · { $keys } для остановки
+# draft
+status_sweep_deselecting_keys = Снятие выделения по ходу курсора · { $keys } — остановить
 
-status_sweep_selecting = Выбор при движении курсора
+# draft
+status_sweep_selecting = Выделение по ходу курсора
 
-status_sweep_selecting_keys = Выбор при движении курсора · { $keys } для остановки
+# draft
+status_sweep_selecting_keys = Выделение по ходу курсора · { $keys } — остановить
 
+# draft
 status_tally = { $what }: { $count }
 
-status_unread = {
-    $count ->
-    [one] Файл { $count } не читается
-    [few] { $count } файла не читаются
-    [many] { $count } файлов не прочитаны
-   *[other] Файлы { $count } не читаются
+# draft
+status_unread = { $count ->
+        [one] { $count } файл не прочитан
+        [few] { $count } файла не прочитано
+        [many] { $count } файлов не прочитано
+       *[other] { $count } файла не прочитано
     }
 
-status_unread_tip = Файлы здесь, которые индекс содержимого не смог прочитать, больше, чем самый большой файл (Настройки > Индекс) или чтение не удалось: этот поиск не исследовал их. Когда индекс заполнен, файлы, для которых в нем нет места, также не читаются.
+# draft
+status_unread_tip = Файлы, которые индекс содержимого не смог прочитать: они больше предельного размера файла (Настройки › Индекс) или чтение не удалось. Этот поиск в них не заглядывал. Когда индекс заполнен, файлы, для которых в нём нет места, тоже не читаются.
 
-style_own = Собственный Skwir
+# draft
+style_own = Шрифты Skwir
 
+# draft
 suggestions_place_filtered = { $location } · { $filter }
 
-suggestions_switch_tab = Переключиться на вкладку
+# draft
+suggestions_switch_tab = Перейти на вкладку
 
+# draft
 tabs_close = Закрыть вкладку
 
+# draft
 tabs_new = Новая вкладка
 
+# draft
 tabs_split = { $first } и { $second }
 
+# draft
 tabs_split_many = { $places }
 
+# draft
 tabs_strip = Вкладки
 
+# draft
 tag_editor_add = Добавить { $tag }
 
+# draft
 tag_editor_add_named = Добавить { $tags }
 
+# draft
 tag_editor_add_several = Добавить { $tags }
 
+# draft
 tag_editor_added = добавлен
 
-tag_editor_apply = Применять
+# draft
+tag_editor_apply = Применить
 
+# draft
 tag_editor_apply_tip = Применить ({ $keys })
 
+# draft
 tag_editor_cancel = Отмена
 
-tag_editor_color_automatic = Автоматический
+# draft
+tag_editor_color_automatic = Автоматически
 
-tag_editor_enter_applies = Ввод в пустое поле применяется
+# draft
+tag_editor_enter_applies = Enter в пустом поле применяет изменения
 
+# draft
 tag_editor_list = Теги
 
+# draft
 tag_editor_more = +{ $count }
 
+# draft
 tag_editor_name = Редактор тегов
 
+# draft
 tag_editor_no_tags = нет тегов
 
-tag_editor_none_yet = Тегов пока нет: введите один и нажмите Enter
+# draft
+tag_editor_none_yet = Тегов пока нет: введите тег и нажмите Enter
 
-tag_editor_on_some = {
-    $count ->
-    [one] на { $count } из { $items }
-    [few] на { $count } из { $items }
-    [many] { $count } числа { $items }
-   *[other] на { $count } из { $items }
-    }
+# draft
+tag_editor_on_some = у { $count } из { $items }
 
+# draft
 tag_editor_placeholder = Отфильтруйте или введите новый тег
 
-tag_editor_removed = удаленный
+# draft
+tag_editor_removed = убран
 
-tag_editor_said_tagged = с тегом { $tags }
+# draft
+tag_editor_said_tagged = теги: { $tags }
 
-tag_editor_said_tagged_rated = с тегом { $tags }; { $stars }
+# draft
+tag_editor_said_tagged_rated = теги: { $tags }; { $stars }
 
-tag_editor_stars = {
-    $halves ->
-    [1] ½ звезды
-    [3] 1½ звезды
-    [5] 2½ звезды
-    [7] 3½ звезды
-    [9] 4½ звезды
-   *[other] {
-                    $stars ->
-                    [one] Звезда { $stars }
-                    [few] { $stars } звезды
-                    [many] { $stars } звезд
-                   *[other] { $stars } звезды
-                    }
+# draft
+tag_editor_stars = { $halves ->
+        [1] ½ звезды
+        [3] 1½ звезды
+        [5] 2½ звезды
+        [7] 3½ звезды
+        [9] 4½ звезды
+       *[other] { $stars ->
+            [one] { $stars } звезда
+            [few] { $stars } звезды
+            [many] { $stars } звёзд
+           *[other] { $stars } звезды
+        }
     }
 
-tag_editor_tags_off = теги отключены: включите плагин тегов в настройках
+# draft
+tag_editor_tags_off = теги выключены: включите плагин «Теги» в Настройках
 
-tag_editor_title = {
-    $count ->
-    [1] Теги { $name }
-   *[other] Теги элементов { $count }
+# draft
+tag_editor_title = { $count ->
+        [1] Теги: { $name }
+        [one] Теги { $count } элемента
+        [few] Теги { $count } элементов
+        [many] Теги { $count } элементов
+       *[other] Теги { $count } элемента
     }
 
-tag_editor_unreadable = нечитаемые теги
+# draft
+tag_editor_unreadable = теги не удалось прочитать
 
+# draft
 tags_strip_more_named = { $tags }
 
+# draft
 terminal_did_not_start = Терминал не запустился: { $error }
 
+# draft
 terminal_name = Терминал
 
-terminal_no_link = Нет ссылки на экране терминала
+# draft
+terminal_no_link = На экране терминала нет ссылок
 
-terminal_no_such_label = Ни одна ссылка не имеет такого ярлыка
+# draft
+terminal_no_such_label = Нет ссылки с такой меткой
 
-terminal_nothing_selected = Ничего не выбрано
+# draft
+terminal_nothing_selected = Ничего не выделено
 
+# draft
 terminal_open_first = Сначала откройте терминал
 
+# draft
 terminal_open_first_keys = Сначала откройте терминал ({ $keys })
 
-terminal_open_plugins = Открытые плагины
+# draft
+terminal_open_plugins = Открыть плагины
 
-terminal_plugin_off = Терминал представляет собой плагин, и он выключен
+# draft
+terminal_plugin_off = Терминал — это плагин, и он выключен
 
-text_copied_first = Скопировал первый { $size }
+# draft
+text_copied_first = Скопировано только начало: { $size }
 
+# draft
 text_no_line = В файле нет строки { $line }
 
-text_no_match = Нет совпадений в файле
+# draft
+text_no_match = В файле нет совпадений
 
-text_no_match_yet = Пока нет совпадений в подсчете
+# draft
+text_no_match_yet = В прочитанной части файла совпадений нет
 
-timeline_bucket = {
-    $bucket ->
-    [day] день
-    [week] неделя
-    [month] месяц
-   *[year] год
+# draft
+timeline_bucket = { $bucket ->
+        [day] день
+        [week] неделя
+        [month] месяц
+       *[year] год
     }
 
-timeline_bucket_tip = Бар для каждого {
-    $bucket ->
-    [day] день
-    [week] неделя
-    [month] месяц
-   *[year] год
+# draft
+timeline_bucket_tip = Отдельный столбик на { $bucket ->
+        [day] каждый день
+        [week] каждую неделю
+        [month] каждый месяц
+       *[year] каждый год
     }
 
-timeline_bucket_tip_windowed = Бар для каждого {
-    $bucket ->
-    [day] день
-    [week] неделя
-    [month] месяц
-   *[year] год
-    }: слишком много для полосы, показано по частям, при этом колесо и стрелки движутся
+# draft
+timeline_bucket_tip_windowed = Отдельный столбик на { $bucket ->
+        [day] каждый день
+        [week] каждую неделю
+        [month] каждый месяц
+       *[year] каждый год
+    }: все сразу не помещаются на шкале, она показывает их по частям, которые сдвигают колесо мыши и стрелки
 
+# draft
 timeline_by_files = файлы
 
-timeline_by_files_tip = Бары высотой, соответствующей количеству файлов
+# draft
+timeline_by_files_tip = Высота столбиков — по числу файлов
 
+# draft
 timeline_by_size = размер
 
-timeline_by_size_tip = Бары высотой, соответствующей размеру их файлов
+# draft
+timeline_by_size_tip = Высота столбиков — по размеру файлов
 
-timeline_counting = подсчет…
+# draft
+timeline_counting = подсчёт…
 
-timeline_date_accessed = доступ
+# draft
+timeline_date_accessed = открыт
 
-timeline_date_created = созданный
+# draft
+timeline_date_created = создан
 
-timeline_date_modified = модифицированный
+# draft
+timeline_date_modified = изменён
 
-timeline_date_taken = взятый
+# draft
+timeline_date_taken = снят
 
-timeline_date_tip = В какое время отсчитываются бары
+# draft
+timeline_date_tip = По какой дате считают столбики
 
-timeline_dated = {
-    $count ->
-    [one] { $count } от даты
-    [few] { $count } от
-    [many] { $count } датировано
-   *[other] { $count } от даты
-    }
+# draft
+timeline_dated = { $count } с датой
 
+# draft
 timeline_days = { $first } → { $last }
 
-timeline_earlier_files = {
-    $count ->
-    [one] { $count } файл ранее
-    [few] { $count } файла ранее
-    [many] { $count } файлов ранее
-   *[other] { $count } файлы ранее
+# draft
+timeline_earlier_files = { $count ->
+        [one] { $count } файл раньше
+        [few] { $count } файла раньше
+        [many] { $count } файлов раньше
+       *[other] { $count } файла раньше
     }
 
-timeline_far_outside = {
-    $count ->
-    [one] { $count } далеко снаружи
-    [few] { $count } далеко снаружи
-    [many] { $count } далеко снаружи
-   *[other] { $count } далеко снаружи
-    }
+# draft
+timeline_far_outside = { $count } далеко за пределами
 
-timeline_holds = {
-    $count ->
-    [one] Файл { $count }
-    [few] { $count } файла
-    [many] { $count } файлов
-   *[other] { $count } файлы
+# draft
+timeline_holds = { $count ->
+        [one] { $count } файл
+        [few] { $count } файла
+        [many] { $count } файлов
+       *[other] { $count } файла
     }, { $size }
 
-timeline_holds_selected = {
-    $count ->
-    [one] Файл { $count }
-    [few] { $count } файла
-    [many] { $count } файлов
-   *[other] { $count } файлы
-    }, { $size }, {
-    $selected ->
-    [one] { $selected } выбрано
-    [few] { $selected } выбрано
-    [many] { $selected } выбрано
-   *[other] { $selected } выбрано
+# draft
+timeline_holds_selected = { $count ->
+        [one] { $count } файл
+        [few] { $count } файла
+        [many] { $count } файлов
+       *[other] { $count } файла
+    }, { $size }, { $selected ->
+        [one] { $selected } выделен
+        [few] { $selected } выделено
+        [many] { $selected } выделено
+       *[other] { $selected } выделено
     }
 
-timeline_how = щелкните или перетащите по полосам, чтобы просмотреть их файлы
+# draft
+timeline_how = щёлкните по столбику или протяните по нескольким, чтобы увидеть их файлы
 
-timeline_later_files = {
-    $count ->
-    [one] { $count } файл позже
-    [few] { $count } файла спустя
-    [many] { $count } файлов спустя
-   *[other] { $count } файлы позже
+# draft
+timeline_later_files = { $count ->
+        [one] { $count } файл позже
+        [few] { $count } файла позже
+        [many] { $count } файлов позже
+       *[other] { $count } файла позже
     }
 
+# draft
 timeline_no_data = нет данных
 
-timeline_pan_earlier = Ранее {
-    $bucket ->
-    [day] дни
-    [week] недели
-    [month] месяцы
-   *[year] годы
+# draft
+timeline_pan_earlier = Более ранние { $bucket ->
+        [day] дни
+        [week] недели
+        [month] месяцы
+       *[year] годы
     }
 
-timeline_pan_later = Позже {
-    $bucket ->
-    [day] дни
-    [week] недели
-    [month] месяцы
-   *[year] годы
+# draft
+timeline_pan_later = Более поздние { $bucket ->
+        [day] дни
+        [week] недели
+        [month] месяцы
+       *[year] годы
     }
 
-timeline_said = { $date } от {
-    $bucket ->
-    [day] день
-    [week] неделя
-    [month] месяц
-   *[year] год
-    }, { $info }. Влево и вправо переходят от такта к такту, Shift расширяет, Enter перечисляет файлы
+# draft
+timeline_said = { $date }, { $bucket ->
+        [day] по дням
+        [week] по неделям
+        [month] по месяцам
+       *[year] по годам
+    }, { $info }. Клавиши «Влево» и «Вправо» переходят между столбиками, Shift расширяет выделение, Enter показывает файлы
 
-timeline_selected = {
-    $count ->
-    [one] { $count } выбрано
-    [few] { $count } выбрано
-    [many] { $count } выбрано
-   *[other] { $count } выбрано
+# draft
+timeline_selected = { $count ->
+        [one] { $count } выделен
+        [few] { $count } выделено
+        [many] { $count } выделено
+       *[other] { $count } выделено
     }
 
-timeline_short_count = {
-    $power ->
-    [3] { $n }k
-    [6] { $n }M
-    [9] { $n }B
-    [12] { $n }T
-   *[other] { $n }×10^{ $power }
+# draft
+timeline_short_count = { $power ->
+        [3] { $n } тыс.
+        [6] { $n } млн
+        [9] { $n } млрд
+        [12] { $n } трлн
+       *[other] { $n }×10^{ $power }
     }
 
-timeline_subtree = поддерево
+# draft
+timeline_subtree = с подпапками
 
-timeline_subtree_tip = Посчитайте файлы папок внутри тоже
+# draft
+timeline_subtree_tip = Учитывать и файлы вложенных папок
 
-timeline_title = Хронология
+# draft
+timeline_title = Шкала времени
 
-timeline_undated = {
-    $count ->
-    [one] { $count } без даты
-    [few] { $count } без даты
-    [many] { $count } без даты
-   *[other] { $count } без даты
-    }
+# draft
+timeline_undated = { $count } без даты
 
-timeline_week_of = Неделя { $date }
+# draft
+timeline_week_of = Неделя с { $date }
 
-timeline_when_created = При создании
+# draft
+timeline_when_created = Дата создания
 
-timeline_when_modified = При изменении
+# draft
+timeline_when_modified = Дата изменения
 
-timeline_when_opened = Когда последний раз открывался
+# draft
+timeline_when_opened = Дата последнего открытия
 
-timeline_when_taken = Когда снято (фото и видео)
+# draft
+timeline_when_taken = Дата съёмки (изображения и видео)
 
-title_bar_automatic = Автоматический
+# draft
+title_bar_automatic = Автоматически
 
+# draft
 title_bar_close = Закрыть окно
 
+# draft
 title_bar_compact = Компактный
 
+# draft
 title_bar_maximize = Развернуть окно
 
+# draft
 title_bar_minimize = Свернуть окно
 
-title_bar_refused = Здесь рабочий стол сохраняет собственную рамку вокруг окон, что бы ни попросил Skwir: «Компактировать» и в верхнем ряду нарисуйте внутри него панель Skwir, ее углы, тень и края рабочего стола. Если на рабочем столе также отображается строка заголовка, выберите «Автоматически».
+# draft
+title_bar_refused = Здесь рабочая среда сохраняет собственную рамку вокруг окон, о чём бы ни просил Skwir: «Компактный» и «В верхней строке» рисуют полосу Skwir внутри неё, а углы, тень и края остаются от рабочей среды. Если рабочая среда рисует ещё и заголовок окна, выберите «Автоматически».
 
-title_bar_restore = Окно восстановления
+# draft
+title_bar_restore = Восстановить размер окна
 
-title_bar_system = Система
+# draft
+title_bar_system = Системный
 
-title_bar_top_row = В верхнем ряду
+# draft
+title_bar_top_row = В верхней строке
 
-title_bar_unsupported = У оконного менеджера есть собственная строка заголовка: наборщик не запускается или он не может оставить кадр Skwir
+# draft
+title_bar_unsupported = Оконный менеджер сохраняет собственный заголовок окна: композитор не запущен или не может отдать рамку Skwir
 
+# draft
 title_bar_window_title = { $place } — skwir
 
-toast_already_as_asked = { $name } уже был как просили
+# draft
+toast_already_as_asked = Уже в нужном состоянии: { $name }
 
+# draft
 toast_already_done = { $title }: уже сделано
 
-toast_already_gone = {
-    $count ->
-    [1] { $name } уже не было
-   *[other] Предметы { $count } уже пропали
+# draft
+toast_already_gone = { $count ->
+        [1] Уже отсутствует: { $name }
+        [one] { $count } элемент уже отсутствовал
+        [few] { $count } элемента уже отсутствовали
+        [many] { $count } элементов уже отсутствовали
+       *[other] { $count } элемента уже отсутствовало
     }
 
-toast_already_in = {
-    $count ->
-    [1] { $name } уже был в { $folder }
-   *[other] Элементы { $count } уже были в { $folder }.
+# draft
+toast_already_in = { $count ->
+        [1] Уже находится в { $folder }: { $name }
+        [one] { $count } элемент уже находился в { $folder }
+        [few] { $count } элемента уже находились в { $folder }
+        [many] { $count } элементов уже находились в { $folder }
+       *[other] { $count } элемента уже находилось в { $folder }
     }
 
-toast_already_named = {
-    $count ->
-    [1] { $name } уже назывался { $to }.
-   *[other] Предметы { $count } уже имели свои названия.
+# draft
+toast_already_named = { $count ->
+        [1] Уже называется { $to }: { $name }
+        [one] У { $count } элемента уже было нужное имя
+        [few] У { $count } элементов уже были нужные имена
+        [many] У { $count } элементов уже были нужные имена
+       *[other] У { $count } элемента уже были нужные имена
     }
 
-toast_already_restored = {
-    $count ->
-    [1] { $name } уже восстановлен
-   *[other] Предметы { $count } уже восстановлены.
+# draft
+toast_already_restored = { $count ->
+        [1] Уже восстановлено: { $name }
+        [one] { $count } элемент уже был восстановлен
+        [few] { $count } элемента уже были восстановлены
+        [many] { $count } элементов уже были восстановлены
+       *[other] { $count } элемента уже было восстановлено
     }
 
-toast_already_swapped = { $first } и { $second } уже были заменены местами
+# draft
+toast_already_swapped = Имена { $first } и { $second } уже поменяны местами
 
-toast_already_there = { $name } уже был там
+# draft
+toast_already_there = Уже на месте: { $name }
 
+# draft
 toast_already_undone = Уже отменено: { $title }
 
-toast_also_as_asked = { $name } уже был как просили
+# draft
+toast_also_as_asked = уже в нужном состоянии: { $name }
 
-toast_also_done = {
-    $count ->
-    [one] { $count } уже готово
-    [few] { $count } уже сделаны
-    [many] { $count } уже сделано
-   *[other] { $count } уже были готовы.
+# draft
+toast_also_done = { $count ->
+        [one] { $count } уже был готов
+        [few] { $count } уже были готовы
+        [many] { $count } уже были готовы
+       *[other] { $count } уже было готово
     }
 
-toast_also_gone = {
-    $count ->
-    [1] { $name } уже не было
-   *[other] { $count } уже не было
+# draft
+toast_also_gone = { $count ->
+        [1] уже отсутствует: { $name }
+        [one] { $count } уже отсутствовал
+        [few] { $count } уже отсутствовали
+        [many] { $count } уже отсутствовали
+       *[other] { $count } уже отсутствовало
     }
 
-toast_also_link_there = {
-    $count ->
-    [1] ссылка на { $name } уже была там
-   *[other] { $count } уже были там
+# draft
+toast_also_link_there = { $count ->
+        [1] ссылка на { $name } уже была на месте
+        [one] { $count } уже была на месте
+        [few] { $count } уже были на месте
+        [many] { $count } уже были на месте
+       *[other] { $count } уже было на месте
     }
 
-toast_also_made_there = { $name } уже был там
+# draft
+toast_also_made_there = уже на месте: { $name }
 
-toast_also_named = {
-    $count ->
-    [1] { $name } уже назывался { $to }.
-   *[other] У { $count } уже были свои имена
+# draft
+toast_also_named = { $count ->
+        [1] уже называется { $to }: { $name }
+        [one] у { $count } уже было нужное имя
+        [few] у { $count } уже были нужные имена
+        [many] у { $count } уже были нужные имена
+       *[other] у { $count } уже были нужные имена
     }
 
-toast_also_restored = {
-    $count ->
-    [1] { $name } уже восстановлен
-   *[other] { $count } уже восстановлены
+# draft
+toast_also_restored = { $count ->
+        [1] уже восстановлено: { $name }
+        [one] { $count } уже был восстановлен
+        [few] { $count } уже были восстановлены
+        [many] { $count } уже были восстановлены
+       *[other] { $count } уже было восстановлено
     }
 
-toast_also_swapped = { $first } и { $second } уже были заменены местами
+# draft
+toast_also_swapped = имена { $first } и { $second } уже поменяны местами
 
-toast_also_there = {
-    $count ->
-    [1] { $name } уже был там
-   *[other] { $count } уже были там
+# draft
+toast_also_there = { $count ->
+        [1] уже на месте: { $name }
+        [one] { $count } уже был на месте
+        [few] { $count } уже были на месте
+        [many] { $count } уже были на месте
+       *[other] { $count } уже было на месте
     }
 
+# draft
 toast_also_undone = часть уже была отменена
 
+# draft
 toast_bar_bytes = { $done } из { $whole }
 
-toast_bar_items = {
-    $finished ->
-    [one] { $finished } из {
-                  $count ->
-                  [one] { $count } элемент
-                  [few] { $count } элемента
-                  [many] { $count } элементов
-                 *[other] { $count } элементы
-                  }
-    [few] { $finished } из {
-                  $count ->
-                  [one] { $count } элемент
-                 *[other] { $count } элементы
-                  }
-    [many] { $finished } из {
-                   $count ->
-                   [one] { $count } элемент
-                  *[other] { $count } элементы
-                   }
-   *[other] { $finished } из {
-                    $count ->
-                    [one] { $count } элемент
-                    [few] { $count } элемента
-                    [many] { $count } элементов
-                   *[other] { $count } элементы
-                    }
+# draft
+toast_bar_items = { $finished } из { $count ->
+        [one] { $count } элемента
+        [few] { $count } элементов
+        [many] { $count } элементов
+       *[other] { $count } элемента
     }
 
-toast_bar_items_bytes = {
-    $finished ->
-    [one] { $finished } из {
-                  $count ->
-                  [one] { $count } элемент
-                  [few] { $count } элемента
-                  [many] { $count } элементов
-                 *[other] { $count } элементы
-                  }
-    [few] { $finished } из {
-                  $count ->
-                  [one] { $count } элемент
-                 *[other] { $count } элементы
-                  }
-    [many] { $finished } из {
-                   $count ->
-                   [one] { $count } элемент
-                  *[other] { $count } элементы
-                   }
-   *[other] { $finished } из {
-                    $count ->
-                    [one] { $count } элемент
-                    [few] { $count } элемента
-                    [many] { $count } элементов
-                   *[other] { $count } элементы
-                    }
+# draft
+toast_bar_items_bytes = { $finished } из { $count ->
+        [one] { $count } элемента
+        [few] { $count } элементов
+        [many] { $count } элементов
+       *[other] { $count } элемента
     } · { $done } из { $whole }
 
-toast_bar_items_moved = {
-    $finished ->
-    [one] { $finished } из {
-                  $count ->
-                  [one] { $count } элемент
-                  [few] { $count } элемента
-                  [many] { $count } элементов
-                 *[other] { $count } элементы
-                  }
-    [few] { $finished } из {
-                  $count ->
-                  [one] { $count } элемент
-                 *[other] { $count } элементы
-                  }
-    [many] { $finished } из {
-                   $count ->
-                   [one] { $count } элемент
-                  *[other] { $count } элементы
-                   }
-   *[other] { $finished } из {
-                    $count ->
-                    [one] { $count } элемент
-                    [few] { $count } элемента
-                    [many] { $count } элементов
-                   *[other] { $count } элементы
-                    }
+# draft
+toast_bar_items_moved = { $finished } из { $count ->
+        [one] { $count } элемента
+        [few] { $count } элементов
+        [many] { $count } элементов
+       *[other] { $count } элемента
     } · { $done }
 
+# draft
 toast_cancelled_after = Отменено. { $done }
 
-toast_cancelled_before = { $title }: отменено до того, как что-либо было сделано
+# draft
+toast_cancelled_before = { $title }: отменено, прежде чем что-либо было сделано
 
-toast_close = Закрывать
+# draft
+toast_close = Закрыть
 
-toast_copied = {
-    $count ->
-    [1] Скопировано { $name } в { $folder }.
-   *[other] Элементы { $count } скопированы в { $folder }.
+# draft
+toast_copied = { $count ->
+        [1] Скопировано в { $folder }: { $name }
+        [one] Скопирован { $count } элемент в { $folder }
+        [few] Скопировано { $count } элемента в { $folder }
+        [many] Скопировано { $count } элементов в { $folder }
+       *[other] Скопировано { $count } элемента в { $folder }
     }
 
+# draft
 toast_copy_failed = Не удалось скопировать { $name } в { $folder }: { $why }
 
+# draft
 toast_could_not = Не удалось { $what }: { $why }
 
+# draft
 toast_create_failed = Не удалось создать { $name }: { $why }
 
+# draft
 toast_create_folder_failed = Не удалось создать папку { $name }: { $why }
 
-toast_created = Создано { $name }
+# draft
+toast_created = Создано: { $name }
 
-toast_created_folder = Создал папку { $name }
+# draft
+toast_created_folder = Создана папка { $name }
 
+# draft
 toast_delete_failed = Не удалось удалить { $name }: { $why }
 
-toast_deleted = {
-    $count ->
-    [1] Удален { $name } навсегда.
-   *[other] Элементы { $count } удалены навсегда.
+# draft
+toast_deleted = { $count ->
+        [1] Удалено навсегда: { $name }
+        [one] Навсегда удалён { $count } элемент
+        [few] Навсегда удалено { $count } элемента
+        [many] Навсегда удалено { $count } элементов
+       *[other] Навсегда удалено { $count } элемента
     }
 
-toast_deleted_kept = {
-    $count ->
-    [1] Удален { $name } (в { $trash })
-   *[other] Удалены элементы { $count } (в { $trash })
+# draft
+toast_deleted_kept = { $count ->
+        [1] Удалено: { $name } (теперь здесь: { $trash })
+        [one] Удалён { $count } элемент (теперь здесь: { $trash })
+        [few] Удалено { $count } элемента (теперь здесь: { $trash })
+        [many] Удалено { $count } элементов (теперь здесь: { $trash })
+       *[other] Удалено { $count } элемента (теперь здесь: { $trash })
     }
 
+# draft
 toast_done_and_found = { $done }; { $found }
 
-toast_done_items = { $title } ({
-    $count ->
-    [one] { $count } элемент
-    [few] { $count } элемента
-    [many] { $count } элементов
-   *[other] { $count } элементы
+# draft
+toast_done_items = { $title } ({ $count ->
+        [one] { $count } элемент
+        [few] { $count } элемента
+        [many] { $count } элементов
+       *[other] { $count } элемента
     })
 
+# draft
 toast_done_then_said = { $done }. { $said }
 
+# draft
 toast_failed = { $title }: { $error }
 
-toast_folder_already_there = Папка { $name } уже была там
+# draft
+toast_folder_already_there = Папка { $name } уже была на месте
 
-toast_goes_on = { $said }. Это продолжается само по себе, как только сервер снова ответит
+# draft
+toast_goes_on = { $said }. Операция продолжится сама, когда сервер снова ответит
 
+# draft
 toast_joined = { $said }. { $then }
 
-toast_link_already_in = {
-    $count ->
-    [1] Ссылка на { $name } уже была в { $folder }.
-   *[other] Ссылки { $count } уже были в { $folder }.
+# draft
+toast_link_already_in = { $count ->
+        [1] Ссылка на { $name } уже была в { $folder }
+        [one] { $count } ссылка уже была в { $folder }
+        [few] { $count } ссылки уже были в { $folder }
+        [many] { $count } ссылок уже были в { $folder }
+       *[other] { $count } ссылки уже было в { $folder }
     }
 
-toast_link_failed = Не удалось сделать ссылку на { $name } в { $folder }: { $why }
+# draft
+toast_link_failed = Не удалось создать ссылку на { $name } в { $folder }: { $why }
 
-toast_linked = {
-    $count ->
-    [1] Сделал ссылку на { $name } в { $folder }
-   *[other] Сделаны ссылки { $count } в { $folder }.
+# draft
+toast_linked = { $count ->
+        [1] Создана ссылка на { $name } в { $folder }
+        [one] Создана { $count } ссылка в { $folder }
+        [few] Создано { $count } ссылки в { $folder }
+        [many] Создано { $count } ссылок в { $folder }
+       *[other] Создано { $count } ссылки в { $folder }
     }
 
+# draft
 toast_move_failed = Не удалось переместить { $name } в { $folder }: { $why }
 
+# draft
 toast_move_not_ended = Не удалось завершить перемещение { $name }: { $why }
 
-toast_moved = {
-    $count ->
-    [1] { $name } перемещён в { $folder }.
-   *[other] Элементы { $count } перенесены в { $folder }.
+# draft
+toast_moved = { $count ->
+        [1] Перемещено в { $folder }: { $name }
+        [one] Перемещён { $count } элемент в { $folder }
+        [few] Перемещено { $count } элемента в { $folder }
+        [many] Перемещено { $count } элементов в { $folder }
+       *[other] Перемещено { $count } элемента в { $folder }
     }
 
-toast_moved_in = { $done } ({ $size } в { $took })
+# draft
+toast_moved_in = { $done } ({ $size } за { $took })
 
-toast_moved_where_pasted = {
-    $count ->
-    [1] { $name } перемещён туда, куда он был вставлен.
-   *[other] Элементы { $count } перемещены туда, куда они были вставлены.
+# draft
+toast_moved_where_pasted = { $count ->
+        [1] Перемещено туда, куда вставлено: { $name }
+        [one] Перемещён { $count } элемент туда, куда он вставлен
+        [few] Перемещено { $count } элемента туда, куда они вставлены
+        [many] Перемещено { $count } элементов туда, куда они вставлены
+       *[other] Перемещено { $count } элемента туда, куда они вставлены
     }
 
+# draft
 toast_nothing_to_do = { $title }: делать нечего
 
+# draft
 toast_pace = { $speed } · { $left }
 
-toast_pace_then_sent = { $speed } · затем отправляется на сервер
+# draft
+toast_pace_then_sent = { $speed } · затем отправка на сервер
 
+# draft
 toast_quit = { $what } { $how }
 
-toast_quit_about_to_begin = Изменения вот-вот начнутся.
+# draft
+toast_quit_about_to_begin = Сейчас начнётся операция.
 
-toast_quit_how = {
-    $running ->
-    [1] {
-                $waiting ->
-                [0] Skwir может завершить работу без окна, а затем выйти. Или остановись сейчас: то, что было закончено, остается, то, что было в середине, возвращается обратно.
-                [one] Skwir может завершить его, а операция { $waiting }, ожидающая после него, без своего окна, затем выйти. Или остановись сейчас: то, что было закончено, остается, то, что было в середине, возвращается обратно.
-                [few] Skwir может завершить его, и две операции, ожидающие после него, без окна, затем выйти. Или остановись сейчас: то, что было закончено, остается, то, что было в середине, возвращается обратно.
-                [many] Skwir может завершить его, и { $waiting } операций, ожидающих после него, без окна, затем выйти. Или остановись сейчас: то, что было закончено, остается, то, что было в середине, возвращается обратно.
-               *[other] Skwir может завершить его, а операции { $waiting }, ожидающие после него, без его окна, затем завершить работу. Или остановись сейчас: то, что было закончено, остается, то, что было в середине, возвращается обратно.
-                }
-   *[other] {
-                    $waiting ->
-                    [0] Skwir может завершить их без окна, а затем выйти. Или остановитесь сейчас: то, что они закончили, останется, то, что было в середине, заберётся обратно.
-                    [one] Skwir может завершить их, а ожидающая после них операция { $waiting } без своего окна, а затем завершить работу. Или остановитесь сейчас: то, что они закончили, останется, то, что было в середине, заберётся обратно.
-                    [few] Skwir может завершить их и две операции, ожидающие после них, без окна, а затем выйти. Или остановитесь сейчас: то, что они закончили, останется, то, что было в середине, заберётся обратно.
-                    [many] Skwir может завершить их и { $waiting } операций, ожидающих после них, без своего окна, а затем выйти. Или остановитесь сейчас: то, что они закончили, останется, то, что было в середине, заберётся обратно.
-                   *[other] Skwir может завершить их, а операции { $waiting }, ожидающие после них, без своего окна, а затем выйти. Или остановитесь сейчас: то, что они закончили, останется, то, что было в середине, заберётся обратно.
-                    }
+# draft
+toast_quit_how = { $running ->
+        [1] { $waiting ->
+            [0] Skwir может довести её до конца без окна, а затем завершить работу. Или остановите операцию сейчас: то, что она успела закончить, останется, а начатое будет отменено.
+            [one] Skwir может довести до конца её и ещё { $waiting } операцию, которая ждёт после неё, без окна, а затем завершить работу. Или остановите операцию сейчас: то, что она успела закончить, останется, а начатое будет отменено.
+            [few] Skwir может довести до конца её и ещё { $waiting } операции, которые ждут после неё, без окна, а затем завершить работу. Или остановите операцию сейчас: то, что она успела закончить, останется, а начатое будет отменено.
+            [many] Skwir может довести до конца её и ещё { $waiting } операций, которые ждут после неё, без окна, а затем завершить работу. Или остановите операцию сейчас: то, что она успела закончить, останется, а начатое будет отменено.
+           *[other] Skwir может довести до конца её и ещё { $waiting } операции, которые ждут после неё, без окна, а затем завершить работу. Или остановите операцию сейчас: то, что она успела закончить, останется, а начатое будет отменено.
+        }
+       *[other] { $waiting ->
+            [0] Skwir может довести их до конца без окна, а затем завершить работу. Или остановите операции сейчас: то, что они успели закончить, останется, а начатое будет отменено.
+            [one] Skwir может довести до конца их и ещё { $waiting } операцию, которая ждёт после них, без окна, а затем завершить работу. Или остановите операции сейчас: то, что они успели закончить, останется, а начатое будет отменено.
+            [few] Skwir может довести до конца их и ещё { $waiting } операции, которые ждут после них, без окна, а затем завершить работу. Или остановите операции сейчас: то, что они успели закончить, останется, а начатое будет отменено.
+            [many] Skwir может довести до конца их и ещё { $waiting } операций, которые ждут после них, без окна, а затем завершить работу. Или остановите операции сейчас: то, что они успели закончить, останется, а начатое будет отменено.
+           *[other] Skwir может довести до конца их и ещё { $waiting } операции, которые ждут после них, без окна, а затем завершить работу. Или остановите операции сейчас: то, что они успели закончить, останется, а начатое будет отменено.
+        }
     }
 
-toast_quit_paused = { $title } приостановлен.
+# draft
+toast_quit_paused = Операция приостановлена: { $title }.
 
-toast_quit_paused_beside = { $title } приостановлен, и {
-    $count ->
-    [one] { $count } другая операция
-    [few] еще { $count } операции
-    [many] еще { $count } операций
-   *[other] { $count } другие операции
-    } рядом с ним.
+# draft
+toast_quit_paused_beside = Операция приостановлена: { $title }. Кроме неё, { $count ->
+        [one] выполняется ещё { $count } операция
+        [few] выполняются ещё { $count } операции
+        [many] выполняются ещё { $count } операций
+       *[other] выполняются ещё { $count } операции
+    }.
 
-toast_quit_running = { $title } все еще работает.
+# draft
+toast_quit_running = Операция ещё выполняется: { $title }.
 
-toast_quit_running_beside = { $title } все еще работает, и {
-    $count ->
-    [one] { $count } другая операция
-    [few] еще { $count } операции
-    [many] еще { $count } операций
-   *[other] { $count } другие операции
-    } рядом с ним.
+# draft
+toast_quit_running_beside = Операция ещё выполняется: { $title }. Кроме неё, { $count ->
+        [one] выполняется ещё { $count } операция
+        [few] выполняются ещё { $count } операции
+        [many] выполняются ещё { $count } операций
+       *[other] выполняются ещё { $count } операции
+    }.
 
+# draft
 toast_redo = Повторить
 
+# draft
 toast_rename_failed = Не удалось переименовать { $name } в { $to }: { $why }
 
-toast_renamed = {
-    $count ->
-    [1] { $name } переименован в { $to }.
-   *[other] Переименованы элементы { $count }.
+# draft
+toast_renamed = { $count ->
+        [1] Переименовано: { $name } → { $to }
+        [one] Переименован { $count } элемент
+        [few] Переименовано { $count } элемента
+        [many] Переименовано { $count } элементов
+       *[other] Переименовано { $count } элемента
     }
 
+# draft
 toast_restore_failed = Не удалось восстановить { $name }: { $why }
 
-toast_restored = {
-    $count ->
-    [1] Восстановлен { $name }
-   *[other] Восстановлены элементы { $count }.
+# draft
+toast_restored = { $count ->
+        [1] Восстановлено: { $name }
+        [one] Восстановлен { $count } элемент
+        [few] Восстановлено { $count } элемента
+        [many] Восстановлено { $count } элементов
+       *[other] Восстановлено { $count } элемента
     }
 
+# draft
 toast_retry = Повторить попытку
 
+# draft
 toast_said_then = { $said }. { $then }
 
-toast_sending = {
-    $count ->
-    [0] отправка на сервер
-    [one] отправка файла { $count } на сервер
-    [few] отправка { $count } файлов на сервер
-    [many] отправка { $count } файлов на сервер
-   *[other] отправка файлов { $count } на сервер
+# draft
+toast_sending = { $count ->
+        [0] отправка на сервер
+        [one] отправка { $count } файла на сервер
+        [few] отправка { $count } файлов на сервер
+        [many] отправка { $count } файлов на сервер
+       *[other] отправка { $count } файла на сервер
     }
 
-toast_sending_opening = {
-    $count ->
-    [0] Отправка на сервер
-    [one] Отправка файла { $count } на сервер
-    [few] Отправка { $count } файлов на сервер
-    [many] Отправка { $count } файлов на сервер
-   *[other] Отправка файлов { $count } на сервер
+# draft
+toast_sending_opening = { $count ->
+        [0] Отправка на сервер
+        [one] Отправка { $count } файла на сервер
+        [few] Отправка { $count } файлов на сервер
+        [many] Отправка { $count } файлов на сервер
+       *[other] Отправка { $count } файла на сервер
     }
 
-toast_show = Показывать
+# draft
+toast_show = Показать
 
-toast_starts = Начинается
+# draft
+toast_starts = Запускается
 
-toast_starts_after = начинается
+# draft
+toast_starts_after = запускается
 
-toast_then_sent = затем отправляется на сервер
+# draft
+toast_then_sent = затем отправка на сервер
 
-toast_then_stopped = { $done }, затем остановился: { $error }
+# draft
+toast_then_stopped = { $done }, затем остановлено: { $error }
 
+# draft
 toast_trash_failed = Не удалось переместить { $name } в корзину: { $why }
 
-toast_trashed = {
-    $count ->
-    [1] { $name } перемещён в корзину.
-   *[other] Элементы { $count } перемещены в корзину.
+# draft
+toast_trashed = { $count ->
+        [1] Перемещено в корзину: { $name }
+        [one] Перемещён в корзину { $count } элемент
+        [few] Перемещено в корзину { $count } элемента
+        [many] Перемещено в корзину { $count } элементов
+       *[other] Перемещено в корзину { $count } элемента
     }
 
+# draft
 toast_undid = Отменено: { $title }
 
+# draft
 toast_undo = Отменить
 
-toast_waits_for = Ждет { $action }
+# draft
+toast_waits_for = Ждёт завершения: { $action }
 
-toast_waits_for_after = ждет { $action }
+# draft
+toast_waits_for_after = ждёт завершения: { $action }
 
-toast_waits_for_disk = Жду диск
+# draft
+toast_waits_for_disk = Ждёт освобождения диска
 
-toast_waits_for_disk_after = ждет диск
+# draft
+toast_waits_for_disk_after = ждёт освобождения диска
 
-toast_waits_for_everything = Ожидает того, что было задано перед этим
+# draft
+toast_waits_for_everything = Ждёт завершения всего, что запрошено раньше
 
-toast_waits_for_everything_after = ждет того, что было задано перед этим
+# draft
+toast_waits_for_everything_after = ждёт завершения всего, что запрошено раньше
 
-toast_waits_for_room = {
-    $count ->
-    [one] Ожидает завершения работы { $count }.
-    [few] Ожидает завершения одного из двух запущенных
-    [many] Ожидает завершения одного из { $count } запущенных
-   *[other] Ожидает завершения одного из запущенных { $count }.
+# draft
+toast_waits_for_room = { $count ->
+        [1] Ждёт завершения выполняемой операции
+        [one] Ждёт завершения одной из { $count } выполняемой операции
+        [few] Ждёт завершения одной из { $count } выполняемых операций
+        [many] Ждёт завершения одной из { $count } выполняемых операций
+       *[other] Ждёт завершения одной из { $count } выполняемых операций
     }
 
-toast_waits_for_room_after = {
-    $count ->
-    [one] ждет завершения работы { $count }
-    [few] ждет завершения одного из двух запущенных
-    [many] ждет, пока закончится один из { $count } запущенных
-   *[other] ждет завершения одного из запущенных { $count }
+# draft
+toast_waits_for_room_after = { $count ->
+        [1] ждёт завершения выполняемой операции
+        [one] ждёт завершения одной из { $count } выполняемой операции
+        [few] ждёт завершения одной из { $count } выполняемых операций
+        [many] ждёт завершения одной из { $count } выполняемых операций
+       *[other] ждёт завершения одной из { $count } выполняемых операций
     }
 
-toast_waits_for_server = Ждет сервер
+# draft
+toast_waits_for_server = Ждёт ответа сервера
 
-toast_waits_for_server_after = ждет сервер
+# draft
+toast_waits_for_server_after = ждёт ответа сервера
 
+# draft
 toolbar_title_keys = { $title } · { $keys }
 
+# draft
 toolbar_title_value = { $title }: { $value }
 
-typenames_block_device = Блокировать устройство
+# draft
+typenames_block_device = Блочное устройство
 
+# draft
 typenames_broken_link = Неработающая ссылка
 
-typenames_char_device = Устройство персонажа
+# draft
+typenames_char_device = Символьное устройство
 
+# draft
 typenames_folder = Папка
 
+# draft
 typenames_kind_archive = Архив
 
+# draft
 typenames_kind_audio = Аудио
 
+# draft
 typenames_kind_document = Документ
 
+# draft
 typenames_kind_folder = Папка
 
+# draft
 typenames_kind_font = Шрифт
 
+# draft
 typenames_kind_image = Изображение
 
-typenames_kind_other = Другой
+# draft
+typenames_kind_other = Другое
 
+# draft
 typenames_kind_presentation = Презентация
 
+# draft
 typenames_kind_program = Программа
 
-typenames_kind_spreadsheet = электронная таблица
+# draft
+typenames_kind_spreadsheet = Таблица
 
+# draft
 typenames_kind_text = Текст
 
+# draft
 typenames_kind_video = Видео
 
-typenames_pipe = Трубка
+# draft
+typenames_pipe = Именованный канал
 
-typenames_socket = Розетка
+# draft
+typenames_socket = Сокет
 
-ui_menu_bar_edit = Редактировать
+# draft
+ui_menu_bar_edit = Правка
 
+# draft
 ui_menu_bar_file = Файл
 
-ui_menu_bar_go = Идти
+# draft
+ui_menu_bar_go = Переход
 
-ui_menu_bar_help = Помощь
+# draft
+ui_menu_bar_help = Справка
 
-ui_menu_bar_services = Услуги
+# draft
+ui_menu_bar_services = Службы
 
+# draft
 ui_menu_bar_view = Вид
 
+# draft
 ui_menu_bar_window = Окно
 
-usage_age_day = в день
+# draft
+usage_age_day = день
 
-usage_age_longer = дольше
+# draft
+usage_age_longer = раньше
 
-usage_age_month = в месяц
+# draft
+usage_age_month = месяц
 
-usage_age_week = неделя
+# draft
+usage_age_week = неделю
 
+# draft
 usage_age_year = год
 
+# draft
 usage_at_least = ≥ { $said }
 
-usage_calculating = Расчет размеров…
+# draft
+usage_calculating = Подсчёт размеров…
 
-usage_changed = изменен { $when }
+# draft
+usage_changed = изменено: { $when }
 
-usage_changed_within = Изменено внутри
+# draft
+usage_changed_within = Изменено за
 
-usage_counted_so_far = на данный момент посчитано: { $said }
+# draft
+usage_counted_so_far = подсчитано на данный момент: { $said }
 
-usage_counting = подсчет…
+# draft
+usage_counting = подсчёт…
 
-usage_default_levels = Уровни по умолчанию
+# draft
+usage_default_levels = Число уровней по умолчанию
 
-usage_default_levels_tip = Уровни по умолчанию
+# draft
+usage_default_levels_tip = Число уровней по умолчанию
 
-usage_delete_keys = { $keys } удаляет навсегда
+# draft
+usage_delete_keys = { $keys } — удалить навсегда
 
+# draft
 usage_detail = { $said }
 
-usage_detail_cache = { $said } · кэш
+# draft
+usage_detail_cache = { $said } · кеш
 
+# draft
 usage_detail_trash = { $said } · корзина
 
+# draft
 usage_fewer_levels = Меньше уровней
 
-usage_fewer_levels_tip = Меньше уровней (или Ctrl и колесо)
+# draft
+usage_fewer_levels_tip = Меньше уровней (или Ctrl и колесо мыши)
 
-usage_freed = { $size } освобождается в случае удаления
+# draft
+usage_freed = при удалении освободится { $size }
 
-usage_go_there = дважды щелкните, чтобы перейти туда
+# draft
+usage_go_there = двойной щелчок — перейти туда
 
-usage_hidden_items = {
-    $count ->
-    [one] { $count } скрытый элемент
-    [few] { $count } скрытых элемента
-    [many] { $count } скрытых элементов
-   *[other] { $count } скрытые элементы
+# draft
+usage_hidden_items = { $count ->
+        [one] { $count } скрытый элемент
+        [few] { $count } скрытых элемента
+        [many] { $count } скрытых элементов
+       *[other] { $count } скрытого элемента
     }
 
-usage_how = Нажмите, чтобы выбрать · дважды щелкните, чтобы открыть · Ctrl и колесо для увеличения или уменьшения количества уровней
+# draft
+usage_how = Щелчок — выделить · двойной щелчок — открыть · Ctrl и колесо мыши — больше или меньше уровней
 
-usage_in_cache = в кэше, который его программа создает снова при необходимости
+# draft
+usage_in_cache = в кеше, который его программа при необходимости создаст заново
 
-usage_in_trash = в Корзине: очистка освобождает это
+# draft
+usage_in_trash = в Корзине: её очистка освободит это место
 
-usage_incomplete = неполный
+# draft
+usage_incomplete = неполные данные
 
-usage_is_cache = кеш, который его программа создает снова при необходимости
+# draft
+usage_is_cache = кеш, который его программа при необходимости создаст заново
 
+# draft
 usage_kind_share = { $kind } { $share }
 
+# draft
 usage_legend_kind = { $kind } { $size }
 
-usage_levels = {
-    $count ->
-    [one] Уровень { $count }
-    [few] { $count } уровня
-    [many] { $count } уровней
-   *[other] Уровни { $count }
+# draft
+usage_levels = { $count ->
+        [one] { $count } уровень
+        [few] { $count } уровня
+        [many] { $count } уровней
+       *[other] { $count } уровня
     }
 
-usage_mode_age = Возраст
+# draft
+usage_mode_age = Давность
 
-usage_mode_age_tip = Блоки окрашены в соответствии с датой их последнего изменения
+# draft
+usage_mode_age_tip = Цвет блоков — по времени последнего изменения
 
+# draft
 usage_mode_files = Файлы
 
-usage_mode_files_tip = Блоки размером с файлы, которые они содержат
+# draft
+usage_mode_files_tip = Размер блоков — по числу файлов в них
 
+# draft
 usage_mode_size = Размер
 
-usage_mode_size_tip = Блоки размером с комнату, которую они занимают
+# draft
+usage_mode_size_tip = Размер блоков — по занимаемому месту
 
+# draft
 usage_mode_types = Типы
 
-usage_mode_types_tip = Блоки окрашены в зависимости от типа файлов, которые их заполняют
+# draft
+usage_mode_types_tip = Цвет блоков — по виду файлов, которых в них больше всего
 
+# draft
 usage_more_levels = Больше уровней
 
-usage_more_levels_tip = Больше уровней (или Ctrl и колесо)
+# draft
+usage_more_levels_tip = Больше уровней (или Ctrl и колесо мыши)
 
-usage_one_of_names = {
-    $count ->
-   *[other] одно из имен { $count } своего файла
+# draft
+usage_one_of_names = { $count ->
+        [one] одно из { $count } имени этого файла
+        [few] одно из { $count } имён этого файла
+        [many] одно из { $count } имён этого файла
+       *[other] одно из { $count } имени этого файла
     }
 
+# draft
 usage_other_files = Другие файлы
 
-usage_other_items = {
-    $count ->
-    [one] { $count } другой товар
-    [few] еще { $count } элемента
-    [many] { $count } других элементов
-   *[other] { $count } другие элементы
+# draft
+usage_other_items = { $count ->
+        [one] ещё { $count } элемент
+        [few] ещё { $count } элемента
+        [many] ещё { $count } элементов
+       *[other] ещё { $count } элемента
     }
 
-usage_recalculate = Пересчитать размеры
+# draft
+usage_recalculate = Подсчитать размеры заново
 
-usage_reclaimable = { $size } этого в кэшах и Корзине
+# draft
+usage_reclaimable = из них { $size } в кешах и Корзине
 
-usage_scanning = Сканирование…
+# draft
+usage_scanning = Подсчёт…
 
-usage_scanning_read = Сканирование… {
-    $count ->
-    [one] Папка { $count }
-    [few] { $count } папки
-    [many] { $count } папок
-   *[other] Папки { $count }
-    } читать
+# draft
+usage_scanning_read = Подсчёт… { $count ->
+        [one] прочитана { $count } папка
+        [few] прочитано { $count } папки
+        [many] прочитано { $count } папок
+       *[other] прочитано { $count } папки
+    }
 
-usage_see_all = дважды щелкните, чтобы просмотреть все элементы в списке
+# draft
+usage_see_all = двойной щелчок — показать все элементы в виде «Список»
 
+# draft
 usage_share = { $percent }%
 
+# draft
 usage_share_below = <{ $percent }%
 
-usage_share_of = { $share } из { $folder }
+# draft
+usage_share_of = { $share } от объёма { $folder }
 
+# draft
 usage_share_of_files = { $share } файлов в { $folder }
 
-usage_show_hidden = дважды щелкните, чтобы показать скрытые файлы
+# draft
+usage_show_hidden = двойной щелчок — показать скрытые файлы
 
+# draft
 usage_sizes = { $size } · { $alloc } на диске
 
-usage_smaller_items = {
-    $count ->
-    [one] { $count } меньший элемент
-    [few] { $count } меньших элемента
-    [many] { $count } элементов поменьше
-   *[other] { $count } мелкие элементы
+# draft
+usage_smaller_items = { $count ->
+        [one] { $count } элемент поменьше
+        [few] { $count } элемента поменьше
+        [many] { $count } элементов поменьше
+       *[other] { $count } элемента поменьше
     }
 
-usage_striped = Полосатые блоки все еще подсчитываются · пропорции будут меняться по мере поступления размеров
+# draft
+usage_striped = Полосатые блоки ещё подсчитываются · пропорции изменятся по мере подсчёта
 
-usage_summary_counted = На данный момент насчитано: { $size }
+# draft
+usage_summary_counted = Подсчитано на данный момент: { $size }
 
-usage_summary_reclaimable = { $size } в кэшах и Корзине
+# draft
+usage_summary_reclaimable = { $size } в кешах и Корзине
 
-usage_trash_frees_nothing = Перемещение в корзину не освобождает места, пока она не будет очищена
+# draft
+usage_trash_frees_nothing = Перемещение в корзину не освобождает место, пока она не очищена
 
-usage_trash_keys_frees_nothing = { $keys } перемещается в корзину, которая не освобождает места, пока не будет очищена
+# draft
+usage_trash_keys_frees_nothing = { $keys } — переместить в корзину; место освободится, только когда она будет очищена
 
-usage_unavailable = Использование доступно для папок файловой системы
+# draft
+usage_unavailable = Использование диска доступно только для папок файловой системы
 
+# draft
 usage_updating = обновление…
 
+# draft
 usage_within = { $what } в { $trail }
 
+# draft
 viewer_reveal_failed = Skwir не запустился: { $error }
 
+# draft
 viewer_size_setting = Размер последнего окна просмотра файла (skwir view)
 
-views_arriving_copying = копирование
+# draft
+views_arriving_copying = копируется
 
-views_arriving_from = От { $folder }
+# draft
+views_arriving_from = Из { $folder }
 
-views_arriving_paused = остановился
+# draft
+views_arriving_paused = приостановлено
 
-views_arriving_said_at = прибытие, { $percent }
+# draft
+views_arriving_said_at = копируется сюда, { $percent }
 
-views_arriving_said_copying = прибытие, копирование
+# draft
+views_arriving_said_copying = копируется сюда
 
-views_arriving_said_paused = прибыл, остановился на { $percent }
+# draft
+views_arriving_said_paused = копируется сюда, приостановлено на { $percent }
 
-views_arriving_said_starting = прибытие, начало
+# draft
+views_arriving_said_starting = копируется сюда, начинается
 
-views_arriving_said_waiting = прибытие, ожидание
+# draft
+views_arriving_said_waiting = копируется сюда, в очереди
 
-views_arriving_starting = начиная
+# draft
+views_arriving_starting = начинается
 
-views_arriving_tip_copying = копирую с остальными
+# draft
+views_arriving_tip_copying = копируется вместе с остальными
 
+# draft
 views_arriving_tip_landed = на месте
 
-views_arriving_tip_paused = остановился
+# draft
+views_arriving_tip_paused = приостановлено
 
-views_arriving_tip_starting = готовлюсь
+# draft
+views_arriving_tip_starting = подготовка
 
-views_arriving_tip_waits = ждет своей очереди
+# draft
+views_arriving_tip_waits = ждёт своей очереди
 
-views_arriving_waiting = ожидающий
+# draft
+views_arriving_waiting = в очереди
 
+# draft
 views_board = Доска
 
-views_board_more_groups = {
-    $count ->
-    [one] { $count } подробнее группа
-    [few] еще { $count } группы
-    [many] еще { $count } групп
-   *[other] { $count } еще группы
+# draft
+views_board_more_groups = { $count ->
+        [one] Ещё { $count } группа
+        [few] Ещё { $count } группы
+        [many] Ещё { $count } групп
+       *[other] Ещё { $count } группы
     }
 
+# draft
 views_columns = Столбцы
 
-views_entry_cut = резать
+# draft
+views_entry_cut = вырезано
 
+# draft
 views_entry_described = { $group }; { $said }
 
-views_entry_hidden = скрытый
+# draft
+views_entry_hidden = скрытый элемент
 
+# draft
 views_entry_marks = { $marks }
 
-views_entry_only_leads = приводит к тому, что сохраняет фильтр
+# draft
+views_entry_only_leads = внутри есть то, что оставил фильтр
 
+# draft
 views_entry_untaken = здесь нельзя выбрать
 
-views_entry_vcs_changed = измененный
+# draft
+views_entry_vcs_changed = изменено
 
+# draft
 views_entry_vcs_conflict = в конфликте
 
-views_entry_vcs_holds_changes = сохраняет изменения
+# draft
+views_entry_vcs_holds_changes = содержит изменения
 
-views_entry_vcs_holds_conflict = держит конфликт
+# draft
+views_entry_vcs_holds_conflict = содержит конфликт
 
+# draft
 views_entry_vcs_holds_new = содержит новые файлы
 
-views_entry_vcs_holds_staged = содержит поэтапные изменения
+# draft
+views_entry_vcs_holds_staged = содержит изменения в индексе
 
-views_entry_vcs_new = новый
+# draft
+views_entry_vcs_new = новый файл
 
-views_entry_vcs_staged = поставленный
+# draft
+views_entry_vcs_staged = в индексе
 
-views_entry_writing = пишутся
+# draft
+views_entry_writing = записывается
 
+# draft
 views_grid = Сетка
 
-views_group_arriving = прибытие
+# draft
+views_group_arriving = копируются
 
-views_group_said = { $group }, {
-    $count ->
-    [one] { $count } элемент
-    [few] { $count } элемента
-    [many] { $count } элементов
-   *[other] { $count } элементы
+# draft
+views_group_said = { $group }, { $count ->
+        [one] { $count } элемент
+        [few] { $count } элемента
+        [many] { $count } элементов
+       *[other] { $count } элемента
     }
 
-views_group_said_arriving = { $group }, прибываю
+# draft
+views_group_said_arriving = { $group }, файлы копируются сюда
 
-views_group_unknown = Неизвестный
+# draft
+views_group_unknown = Неизвестно
 
+# draft
 views_list = Список
 
+# draft
 views_tree = Дерево
 
-views_writing = письмо
+# draft
+views_writing = записывается
 
-window_tag_chooser = Выбор файла
+# draft
+window_tag_chooser = Выбор файлов
 
+# draft
 window_tag_main = Главное окно
 
+# draft
 window_tag_viewer = Просмотрщик файлов
 
-work_told_asks = Skwir нужен ответ
+# draft
+work_told_asks = Skwir ждёт вашего ответа
 
-work_told_asks_body = Операция ожидает вашего ответа: откройте Skwir, чтобы дать его.
+# draft
+work_told_asks_body = Операция ждёт вашего ответа: откройте Skwir, чтобы ответить.
 
-work_told_finished = {
-    $count ->
-    [1] Законченный
-   *[other] Операции { $count } завершены
+# draft
+work_told_finished = { $count ->
+        [1] Завершено
+        [one] { $count } операция завершена
+        [few] { $count } операции завершены
+        [many] { $count } операций завершено
+       *[other] { $count } операции завершено
     }
 
-work_told_finished_stopped = {
-    $finished ->
-    [one] { $finished } операция
-    [few] { $finished } операции
-    [many] { $finished } операций
-   *[other] { $finished } операции
-    } законченный, {
-    $stopped ->
-    [one] { $stopped } остановлен
-    [few] { $stopped } остановился
-    [many] { $stopped } остановился
-   *[other] { $stopped } остановлен
+# draft
+work_told_finished_stopped = { $finished ->
+        [one] { $finished } операция завершена
+        [few] { $finished } операции завершены
+        [many] { $finished } операций завершено
+       *[other] { $finished } операции завершено
+    }, { $stopped ->
+        [one] { $stopped } остановлена
+        [few] { $stopped } остановлены
+        [many] { $stopped } остановлено
+       *[other] { $stopped } остановлено
     }
 
-work_told_stopped = {
-    $count ->
-    [1] Остановлено
-   *[other] Операции { $count } остановлены
+# draft
+work_told_stopped = { $count ->
+        [1] Остановлено
+        [one] { $count } операция остановлена
+        [few] { $count } операции остановлены
+        [many] { $count } операций остановлено
+       *[other] { $count } операции остановлено
     }
 
+# draft
 work_told_waits_for_server = Ожидание сервера
 
-work_why_actions = {
-    $count ->
-    [one] Операция { $count } идет полным ходом
-    [few] { $count } операции в стадии реализации
-    [many] { $count } операций в стадии реализации
-   *[other] { $count } операции продолжаются
+# draft
+work_why_actions = { $count ->
+        [one] Выполняется { $count } операция
+        [few] Выполняются { $count } операции
+        [many] Выполняются { $count } операций
+       *[other] Выполняются { $count } операции
     }
 
-work_why_under_way = Операции продолжаются
+# draft
+work_why_under_way = Выполняются операции

@@ -1,198 +1,290 @@
+# Russian catalog of skwir-plugin-places, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
+
+# draft
 places_add_to_bookmarks = Добавить в закладки
 
-places_already_bookmarked = { $name } уже добавлен в закладки
+# draft
+places_already_bookmarked = { $name } уже в закладках
 
+# draft
 places_bookmark = Добавить в закладки
 
+# draft
 places_bookmark_address = Добавить адрес в закладки
 
-places_bookmark_address_description = Добавьте адрес удаленной папки (sftp://, smb://…) в общие закладки рабочего стола
+# draft
+places_bookmark_address_description = Добавить адрес удалённой папки (sftp://, smb://…) в общие закладки рабочей среды
 
-places_bookmark_description = Добавьте папку в общие закладки рабочего стола (файл закладок GTK)
+# draft
+places_bookmark_description = Добавить папку в общие закладки рабочей среды (файл закладок GTK)
 
-places_bookmark_missing = Не найдено. Возможно, он был перемещен или находился на томе, который не смонтирован.
+# draft
+places_bookmark_missing = Не найдено. Возможно, папка перемещена или находится на неподключённом томе.
 
-places_bookmark_moved = Перемещена закладка { $name }
+# draft
+places_bookmark_moved = Закладка перемещена: { $name }
 
+# draft
 places_bookmark_renamed = Закладка { $name } переименована в { $to }
 
+# draft
 places_bookmark_this_folder = Добавить эту папку в закладки
 
+# draft
 places_bookmark_this_folder_menu = Добавить эту папку в закладки
 
-places_bookmarked = В закладках { $name }
+# draft
+places_bookmarked = Добавлено в закладки: { $name }
 
-places_bookmarked_in_skwir = Добавил { $name } в закладки в Skwir; Боковая панель Finder осталась без изменений
+# draft
+places_bookmarked_in_skwir = Добавлено в закладки Skwir: { $name }; боковая панель Finder не изменена
 
-places_bookmarks_not_changed = Закладки не менялись: { $error }
+# draft
+places_bookmarks_not_changed = Не удалось изменить закладки: { $error }
 
-places_filter_not_kept = { $done }; его фильтр { $filter } при себе не хранится
+# draft
+places_filter_not_kept = { $done }; фильтр { $filter } в закладке не сохраняется
 
+# draft
 places_forget_passphrase = Забыть парольную фразу
 
-places_forget_passphrase_description = Удалите из набора ключей парольную фразу, которую Skwir хранит для зашифрованного тома (никогда не хранит другая программа)
+# draft
+places_forget_passphrase_description = Удалить из связки ключей парольную фразу зашифрованного тома, сохранённую Skwir (но не сохранённую другой программой)
 
+# draft
 places_forget_passphrase_menu = Забыть парольную фразу
 
+# draft
 places_home = Домашняя папка
-    .accusative = Домашнюю папку
-    .dative = Домашней папке
     .gender = feminine
     .genitive = Домашней папки
-    .instrumental = Домашней папкой
-    .locative = Домашней папке
-    .nominative = Домашняя папка
+    .accusative = Домашнюю папку
+    .in = в Домашней папке
 
-places_in_trash = { $name } в корзине: сначала восстановите его
+# draft
+places_in_trash = { $name } в корзине: сначала восстановите папку
 
-places_keeping = Если вспомнить, любой, кто сможет открыть ваш брелок, сможет разблокировать этот том.
+# draft
+places_keeping = Если фразу запомнить, этот том сможет разблокировать любой, кто может открыть вашу связку ключей.
 
+# draft
 places_keyring_label = Skwir: { $volume } (зашифрованный том)
 
+# draft
 places_keyring_label_this = Skwir: этот том (зашифрованный том)
 
-places_locked = Заблокировано. Нажмите, чтобы разблокировать и открыть его.
+# draft
+places_locked = Заблокировано. Нажмите, чтобы разблокировать и открыть.
 
-places_mount = Монтировать том
+# draft
+places_mount = Подключить том
 
-places_mount_description = Смонтируйте текущий том через udisks и откройте его
+# draft
+places_mount_description = Подключить имеющийся том через udisks и открыть его
 
-places_mounted = Установлен { $name }
+# draft
+places_mounted = Подключено: { $name }
 
-places_mounted_in_tab = Установлен { $name }, открыт в новой вкладке
+# draft
+places_mounted_in_tab = Подключено и открыто в новой вкладке: { $name }
 
+# draft
 places_mounted_open = Открыть
 
-places_mounting = Монтаж…
+# draft
+places_mounting = Подключение…
 
+# draft
 places_move_bookmark = Переместить закладку
 
-places_move_bookmark_description = Ставьте закладку (папки или удаленной папки по ее адресу) перед другой на боковой панели или последней
+# draft
+places_move_bookmark_description = Поместить закладку (папки или удалённой папки по её адресу) в боковой панели перед другой или в конец
 
-places_needs_udisks = Монтирование, разблокировка и отключение томов с боковой панели
+# draft
+places_needs_udisks = Подключение, разблокировка и отключение томов из боковой панели
 
+# draft
 places_no_passphrase_kept = Skwir не хранит парольную фразу для этого тома
 
-places_not_a_folder = { $name } не является папкой: в закладки можно добавлять только папки
+# draft
+places_not_a_folder = { $name } — не папка: в закладки можно добавить только папки
 
-places_not_bookmarked = { $name } не добавлен в закладки
+# draft
+places_not_bookmarked = { $name } нет в закладках
 
-places_not_mounted = Не смонтирован. Нажмите, чтобы смонтировать и открыть его.
+# draft
+places_not_mounted = Не подключено. Нажмите, чтобы подключить и открыть.
 
-places_not_mounted_error = Том не смонтирован: { $error }
+# draft
+places_not_mounted_error = Не удалось подключить том: { $error }
 
-places_not_removable = не съемный том
+# draft
+places_not_removable = это не съёмный том
 
-places_only_folders = в закладки можно добавлять только папки
+# draft
+places_only_folders = в закладки можно добавить только папки
 
+# draft
 places_open_locked = Разблокировать и открыть том
 
-places_open_locked_description = Разблокируйте зашифрованный том с помощью парольной фразы, которую хранит для него связка ключей, или той, которую вводит пользователь (предлагая запомнить ее), или через собственный диалог системы, где она запрашивает сама себя; затем смонтируйте его и откройте
+# draft
+places_open_locked_description = Разблокировать зашифрованный том парольной фразой из связки ключей, а если её там нет — той, которую введёт пользователь (с предложением запомнить её), или через диалог самой системы, если спрашивает она; затем подключить том и открыть его
 
-places_passphrase_forgotten = Пароль забыт
+# draft
+places_passphrase_forgotten = Парольная фраза забыта
 
-places_passphrase_not_forgotten = Пароль не был забыт
+# draft
+places_passphrase_not_forgotten = Не удалось забыть парольную фразу
 
-places_passphrase_not_forgotten_error = Парольная фраза не была забыта: { $error }
+# draft
+places_passphrase_not_forgotten_error = Не удалось забыть парольную фразу: { $error }
 
-places_passphrase_not_remembered = Парольная фраза не запомнилась: { $error }
+# draft
+places_passphrase_not_remembered = Не удалось запомнить парольную фразу: { $error }
 
-places_plugin_description = Записи боковой панели из вашего дома, пользовательских папок XDG, закладок GTK и подключенных томов
+# draft
+places_plugin_description = Места боковой панели: домашняя папка, пользовательские папки XDG, закладки GTK и подключённые тома
 
+# draft
 places_plugin_title = Места
 
+# draft
 places_refresh = Обновить места
 
-places_refresh_description = Повторное сканирование пользовательских папок, закладок и подключений
+# draft
+places_refresh_description = Заново прочитать пользовательские папки, закладки и подключённые тома
 
-places_remembered_setting = Зашифрованные тома, кодовая фраза которых хранится в связке ключей по их UUID
+# draft
+places_remembered_setting = Зашифрованные тома, парольная фраза которых хранится в связке ключей, по их UUID
 
+# draft
 places_rename_bookmark = Переименовать закладку
 
+# draft
 places_rename_bookmark_accept = Переименовать
 
+# draft
 places_rename_bookmark_ask = Переименовать закладку
 
-places_rename_bookmark_description = Изменить имя закладки, отображаемое на боковой панели (папки или удаленной папки по ее адресу); папка хранится сама по себе
+# draft
+places_rename_bookmark_description = Изменить имя, под которым закладка показана в боковой панели (папки или удалённой папки по её адресу); имя самой папки не меняется
 
-places_rename_empty_address = Имя (пусто: последняя часть адреса)
+# draft
+places_rename_empty_address = Имя (пусто — последняя часть адреса)
 
-places_rename_empty_folder = Имя (пусто: собственное имя папки)
+# draft
+places_rename_empty_folder = Имя (пусто — имя самой папки)
 
-places_reopen_locked = { $name } заблокирован
+# draft
+places_reopen_locked = { $name }: заблокировано
 
-places_reopen_mount = Крепление { $name }
+# draft
+places_reopen_mount = Подключить { $name }
 
-places_reopen_not_mounted = { $name } не установлен
+# draft
+places_reopen_not_mounted = { $name }: не подключено
 
+# draft
 places_reopen_unlock = Разблокировать { $name }
 
-places_select_one_folder = выберите одну папку
+# draft
+places_select_one_folder = выделите одну папку
 
+# draft
 places_unbookmark = Удалить из закладок
 
+# draft
 places_unbookmark_address = Удалить адрес из закладок
 
-places_unbookmark_address_description = Удалить адрес удаленной папки из общих закладок рабочего стола
+# draft
+places_unbookmark_address_description = Удалить адрес удалённой папки из общих закладок рабочей среды
 
-places_unbookmark_description = Удалить папку из общих закладок рабочего стола; папка остается там, где она есть
+# draft
+places_unbookmark_description = Удалить папку из общих закладок рабочей среды; сама папка остаётся на месте
 
+# draft
 places_unbookmark_this_folder = Удалить из закладок
 
-places_unbookmarked = Удален { $name } из закладок
+# draft
+places_unbookmarked = Удалено из закладок: { $name }
 
-places_unbookmarked_finder_keeps = Удален { $name } из закладок Skwir; Боковая панель Finder сохраняет это
+# draft
+places_unbookmarked_finder_keeps = Удалено из закладок Skwir: { $name }; в боковой панели Finder папка остаётся
 
+# draft
 places_under_way_title = { $title }
 
-places_unlock = Разблокировать громкость
+# draft
+places_unlock = Разблокировать том
 
+# draft
 places_unlock_accept = Разблокировать
 
+# draft
 places_unlock_ask = Разблокировать { $volume }
 
-places_unlock_refused = Разблокировать { $volume }: эта фраза-пароль не принята
+# draft
+places_unlock_refused = Разблокировать { $volume }: парольная фраза не подошла
 
-places_unlock_secret_description = Разблокируйте зашифрованный том с помощью указанной парольной фразы, смонтируйте его и откройте. Парольная фраза является секретом: она передается системе, никогда не вводится в командную строку, никогда не регистрируется и никогда не сохраняется
+# draft
+places_unlock_secret_description = Разблокировать зашифрованный том переданной парольной фразой, подключить его и открыть. Парольная фраза — секрет: она передаётся системе, но никогда не попадает в командную строку или журнал и нигде не сохраняется
 
+# draft
 places_unlock_this = Разблокировать «этот том»
 
-places_unlock_this_refused = Разблокировать «этот том»: эта парольная фраза не была принята
+# draft
+places_unlock_this_refused = Разблокировать «этот том»: парольная фраза не подошла
 
+# draft
 places_unlocking = Разблокировка…
 
-places_unmount = Размонтировать том
+# draft
+places_unmount = Отключить том
 
-places_unmount_busy = { $name } не был размонтирован: его использует другая программа
+# draft
+places_unmount_busy = Не удалось отключить { $name }: том использует другая программа
 
-places_unmount_description = Отсоедините съемный том через udisks, чтобы его можно было отключить
+# draft
+places_unmount_description = Отключить съёмный том через udisks, чтобы его можно было вынуть
 
-places_unmount_failed = { $name } не был размонтирован: { $error }
+# draft
+places_unmount_failed = Не удалось отключить { $name }: { $error }
 
-places_unmount_held = { $volume } размонтируется, но {
-    $count ->
-    [1] { $actions } все еще в разработке.
-   *[other] { $actions } все еще в разработке.
+# draft
+places_unmount_held = Идёт отключение { $volume }, но на этом томе ещё { $count ->
+        [1] выполняется действие { $actions }
+       *[other] выполняются действия: { $actions }
     }
 
-places_unmount_held_cancel = Отмена
+# draft
+places_unmount_held_cancel = Отменить
 
-places_unmount_retry = { $volume } не был размонтирован. Skwir его больше не использует: если ничего другого нет, размонтируйте его еще раз.
+# draft
+places_unmount_retry = Не удалось отключить { $volume }. Skwir больше не использует этот том: если его не использует ничто другое, отключите его ещё раз.
 
-places_unmount_unwritten = { $name } не был размонтирован: в него не всё можно было записать ({ $error })
+# draft
+places_unmount_unwritten = Не удалось отключить { $name }: не всё удалось записать на том ({ $error })
 
-places_unmounted = { $name } можно удалить
+# draft
+places_unmounted = { $name } можно извлечь
 
-places_unmounted_not_locked = { $name } был размонтирован, но не смог быть заблокирован: { $error }
+# draft
+places_unmounted_not_locked = Отключено: { $name }. Заблокировать не удалось: { $error }
 
-places_unmounted_unlocked = { $name } был размонтирован и все еще разблокирован
+# draft
+places_unmounted_unlocked = Отключено, но не заблокировано: { $name }
 
-places_unmounting = Размонтирование…
+# draft
+places_unmounting = Отключение…
 
-places_volume_encrypted = { $size } зашифрованный
+# draft
+places_volume_encrypted = Том { $size } (зашифрован)
 
-places_volume_unlabelled = Объем { $size }
+# draft
+places_volume_unlabelled = Том { $size }
 
-places_which_bookmark = какая закладка? передать его путь или его адрес
+# draft
+places_which_bookmark = какая закладка? передайте её путь или адрес
 
-places_which_volume = какой том? передать точку монтирования
+# draft
+places_which_volume = какой том? передайте его точку подключения

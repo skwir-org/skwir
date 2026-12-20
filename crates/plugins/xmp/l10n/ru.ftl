@@ -1,15 +1,25 @@
+# Russian catalog of skwir-plugin-xmp, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
+
+# draft
 xmp_embedded_label = XMP в файле
 
-xmp_limits = полузвездочки или цвет метки, отличный от цветной метки
+# draft
+xmp_limits = половинки звёзд или цвет тега, если это не цветовая метка
 
-xmp_plugin_description = Теги, рейтинги и описания в колясках XMP, так как их сохраняют фото-приложения; Внутренние изображения XMP и PDF-файлы, показанные в свойствах
+# draft
+xmp_plugin_description = Теги, оценки и описания в сопутствующих файлах XMP, как их хранят приложения для работы с фотографиями; XMP внутри изображений и PDF показывается в Свойствах
 
+# draft
 xmp_plugin_title = XMP
 
-xmp_store_title = Коляски XMP (darktable, digiKam, Lightroom)
+# draft
+xmp_store_title = Сопутствующие файлы XMP (darktable, digiKam, Lightroom)
 
+# draft
 xmp_summary_comment = { $comment }
 
-xmp_summary_keywords = Ключевые слова
+# draft
+xmp_summary_keywords = Ключевые слова: { $keywords }
 
+# draft
 xmp_summary_parts = { $before } · { $after }

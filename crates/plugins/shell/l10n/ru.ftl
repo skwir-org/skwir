@@ -1,97 +1,140 @@
-shell_ask_accept = Бегать
+# Russian catalog of skwir-plugin-shell, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
 
-shell_ask_run = Запустить команду при выборе
+# draft
+shell_ask_accept = Выполнить
 
-shell_ask_run_here = Запустить команду в этой папке
+# draft
+shell_ask_run = Выполнить команду для выделенного
 
-shell_ask_run_here_placeholder = Команда; он работает в этой папке
+# draft
+shell_ask_run_here = Выполнить команду в этой папке
 
-shell_ask_run_placeholder = Команда; выбранные пути являются его аргументами
+# draft
+shell_ask_run_here_placeholder = Команда; выполняется в этой папке
 
-shell_copied_paths = Скопировано {
-    $count ->
-    [one] { $count } путь
-    [few] { $count } пути
-    [many] { $count } путей
-   *[other] { $count } пути
+# draft
+shell_ask_run_placeholder = Команда; её аргументы — выделенные пути
+
+# draft
+shell_copied_paths = { $count ->
+        [one] Скопирован { $count } путь
+        [few] Скопировано { $count } пути
+        [many] Скопировано { $count } путей
+       *[other] Скопировано { $count } пути
     }
 
-shell_copy_paths = Копирование путей для оболочки
+# draft
+shell_copy_paths = Копировать пути для оболочки
 
-shell_copy_paths_description = Выбранные пути или записи в кавычках для буфера обмена
+# draft
+shell_copy_paths_description = Выделенные пути или пути переданных элементов, экранированные для оболочки, в буфер обмена
 
-shell_example_df = Насколько заполнен его диск
+# draft
+shell_example_df = Насколько заполнен диск
 
-shell_example_du = Сколько занимает каждый
+# draft
+shell_example_du = Сколько места занимает каждый
 
-shell_example_du_here = Сколько это займет
+# draft
+shell_example_du_here = Сколько места занимает папка
 
-shell_example_file = Что каждый из себя представляет
+# draft
+shell_example_file = Что представляет собой каждый
 
-shell_example_git = Что говорит об этом мерзавец
+# draft
+shell_example_git = Что говорит об этом Git
 
-shell_example_ls = Что там хранится, в том числе и скрытые файлы
+# draft
+shell_example_ls = Содержимое, включая скрытые файлы
 
-shell_example_ls_ld = Их детали
+# draft
+shell_example_ls_ld = Подробности о них
 
+# draft
 shell_example_sha = Их контрольные суммы
 
-shell_example_wc = Сколько строк у каждого
+# draft
+shell_example_wc = Сколько строк в каждом
 
+# draft
 shell_examples = Например
 
-shell_line_more = { $line }… и {
-    $more ->
-    [one] { $more } еще путь
-    [few] еще { $more } пути
-    [many] еще { $more } путей
-   *[other] { $more } еще пути
+# draft
+shell_line_more = { $line } … и { $more ->
+        [one] ещё { $more } путь
+        [few] ещё { $more } пути
+        [many] ещё { $more } путей
+       *[other] ещё { $more } пути
     }
 
-shell_line_named = { $command } с путями, в которых он их называет: { $paths }
+# draft
+shell_line_named = { $command }  с путями там, где команда их указывает: { $paths }
 
-shell_line_no_paths = { $command } без путей
+# draft
+shell_line_no_paths = { $command }  без путей
 
-shell_no_folder = записи не находятся ни в одной папке
+# draft
+shell_no_folder = элементы не находятся ни в какой папке
 
-shell_plugin_description = Скопировать выбранные пути для оболочки; запустить команду по выбору в терминале
+# draft
+shell_plugin_description = Копировать выделенные пути для оболочки; выполнять команду для выделенного в терминале
 
-shell_plugin_title = Оболочка
+# draft
+shell_plugin_title = Командная оболочка
 
+# draft
 shell_program = Программа для команд
 
-shell_program_description = Оболочка, которая запускает команду при выборе: оболочка POSIX или рыба.
+# draft
+shell_program_description = Оболочка, которая выполняет команду для выделенного: оболочка POSIX или fish.
 
-shell_program_description_more = Оставьте пустым для вашего ($SHELL), если он один из них, иначе sh.
+# draft
+shell_program_description_more = Оставьте пустым, чтобы использовать вашу ($SHELL), если она из их числа, иначе sh.
 
+# draft
 shell_reference_title = Команда
 
-shell_run = Выполнить команду при выборе…
+# draft
+shell_run = Выполнить команду для выделенного…
 
-shell_run_describe = Скажите, какую команду выполняет
+# draft
+shell_run_describe = Сообщить, что выполнит команда
 
-shell_run_describe_description = Скажите, что `shell.run` будет запускать с `command` по выбранным путям или записям: им передается строка с первыми путями в качестве его оболочки (после нее или там, где она называет свои аргументы), сколько еще и папка; ошибка для пустой команды или когда ничего не запускается
+# draft
+shell_run_describe_description = Сообщить, что `shell.run` выполнит с `command` для выделенных путей или путей переданных элементов: строку с первыми путями в том виде, в каком их получит оболочка (после команды или там, где она указывает свои аргументы), сколько ещё путей и папку; ошибка, если команда пуста или выполнять нечего
 
-shell_run_description = Запустите команду оболочки в терминале с выбранными путями или записями в качестве аргументов
+# draft
+shell_run_description = Выполнить команду оболочки в терминале с выделенными путями или путями переданных элементов в качестве аргументов
 
-shell_run_here = Запустите команду здесь…
+# draft
+shell_run_here = Выполнить команду здесь…
 
-shell_run_here_describe = Скажите, какая здесь команда выполняется
+# draft
+shell_run_here_describe = Сообщить, что команда выполнит здесь
 
-shell_run_here_describe_description = Скажите, что `shell.run_here` будет запускать с `command`: строку и папку; ошибка для пустой команды или когда ничего не запускается
+# draft
+shell_run_here_describe_description = Сообщить, что `shell.run_here` выполнит с `command`: строку и папку; ошибка, если команда пуста или выполнять нечего
 
-shell_run_here_description = Запустите команду оболочки в терминале в папке (`in`, иначе та, которая отображается на панели) без путей
+# draft
+shell_run_here_description = Выполнить команду оболочки в терминале в папке (`in`, иначе в той, что показывает панель), без путей
 
+# draft
 shell_run_menu = Выполнить команду…
 
-shell_run_not_yet = Запуск команды в терминале пока недоступен на { $system }
+# draft
+shell_run_not_yet = Выполнение команды в терминале пока недоступно в { $system }
 
-shell_runs = Запускает { $line } в { $folder }
+# draft
+shell_runs = Будет выполнено { $line } в { $folder }
 
-shell_runs_here_note = Он запускается в терминале, в этой папке, без путей после него, с настройками оболочки > Имена терминалов, после чего терминал остается открытым.
+# draft
+shell_runs_here_note = Команда выполняется в терминале, в этой папке, без путей после неё, в оболочке, указанной в «Настройки › Терминал»; после выполнения терминал остаётся открытым.
 
-shell_runs_note = После него идут выбранные пути, каждый по одному аргументу, если только он не называет их сам («$@» или $1… в sh, bash или zsh, $argv в fish): тогда они идут только туда. Он запускается в терминале, в папке, в которой они хранятся, с оболочкой «Настройки» > «Имена терминалов», после чего терминал остается открытым.
+# draft
+shell_runs_note = Выделенные пути добавляются после команды, каждый — отдельным аргументом, если она не указывает их сама ("$@" или $1… в sh, bash или zsh, $argv в fish): тогда они подставляются только туда. Команда выполняется в терминале, в папке, где они находятся, в оболочке, указанной в «Настройки › Терминал»; после выполнения терминал остаётся открытым.
 
-shell_write_command = Напишите команду для запуска: выбранные пути являются ее аргументами
+# draft
+shell_write_command = Введите команду: выделенные пути станут её аргументами
 
-shell_write_command_here = Напишите команду для запуска в этой папке
+# draft
+shell_write_command_here = Введите команду для выполнения в этой папке

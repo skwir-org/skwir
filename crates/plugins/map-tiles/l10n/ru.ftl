@@ -1,177 +1,268 @@
-map_tiles_add_server = Добавить сервер тайлов
+# Russian catalog of skwir-plugin-map-tiles, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
 
-map_tiles_answered = тайловый сервер ответил { $status }
+# draft
+map_tiles_add_server = Добавить сервер фрагментов
 
-map_tiles_area = { $south }, { $west } — { $north }, { $east }
+# draft
+map_tiles_answered = сервер фрагментов ответил { $status }
 
-map_tiles_avif_notice = Плитки AVIF не рисуются: на карте показано, где в файле есть плитки
+# draft
+map_tiles_area = от { $south }; { $west } до { $north }; { $east }
 
-map_tiles_check_header_line = { $name }: значение заголовка — одна строка
+# draft
+map_tiles_avif_notice = Фрагменты AVIF не отображаются: карта показывает, для каких мест они есть в файле
 
-map_tiles_check_header_name = { $name }: { $header } не является именем заголовка
+# draft
+map_tiles_check_header_line = { $name }: значение заголовка должно занимать одну строку
 
-map_tiles_check_header_reserved = { $name }: Skwir сам устанавливает заголовок { $header }
+# draft
+map_tiles_check_header_name = { $name }: { $header } — недопустимое имя заголовка
 
+# draft
+map_tiles_check_header_reserved = { $name }: заголовок { $header } Skwir задаёт сам
+
+# draft
 map_tiles_check_https = { $name }: адрес должен начинаться с https://
 
-map_tiles_check_needs = { $name }: адрес требует { "{z}" }, { "{x}" } и { "{y}" } (или { "{-y}" }), или { "{q}" }
+# draft
+map_tiles_check_needs = { $name }: в адресе нужны { "{z}" }, { "{x}" } и { "{y}" } (или { "{-y}" }) либо { "{q}" }
 
-map_tiles_check_no_key = { $name }: { "{key}" } используется, но ключ API не установлен
+# draft
+map_tiles_check_no_key = { $name }: используется { "{key}" }, но ключ API не задан
 
-map_tiles_check_subdomains = { $name }: адрес использует { "{s}" }, поэтому серверу нужны поддомены
+# draft
+map_tiles_check_subdomains = { $name }: в адресе есть { "{s}" }, поэтому серверу нужны поддомены
 
-map_tiles_check_unknown_part = { $name }: в адресе есть неизвестная часть { $part }
+# draft
+map_tiles_check_unknown_part = { $name }: в адресе неизвестная часть { $part }
 
-map_tiles_compressed = Тайлы сжаты { $compression }, который Skwir не читает
+# draft
+map_tiles_compressed = Фрагменты сжаты методом { $compression }, который Skwir не читает
 
+# draft
 map_tiles_detail_area = Область
 
-map_tiles_detail_attribution = Атрибуция
+# draft
+map_tiles_detail_attribution = Указание авторства
 
-map_tiles_detail_count = Количество плиток
+# draft
+map_tiles_detail_count = Число фрагментов
 
+# draft
 map_tiles_detail_description = Описание
 
+# draft
 map_tiles_detail_format = Формат
 
+# draft
 map_tiles_detail_layers = Слои
 
-map_tiles_detail_name = Имя
+# draft
+map_tiles_detail_name = Название
 
-map_tiles_detail_tiles = Плитка
+# draft
+map_tiles_detail_tiles = Фрагменты
 
+# draft
 map_tiles_detail_version = Версия
 
-map_tiles_detail_zoom = Увеличить
+# draft
+map_tiles_detail_zoom = Масштаб
 
-map_tiles_directory_damaged = Директория архива повреждена
+# draft
+map_tiles_directory_damaged = Оглавление архива повреждено
 
-map_tiles_directory_ends = Каталог архива заканчивается раньше времени
+# draft
+map_tiles_directory_ends = Оглавление архива обрывается
 
-map_tiles_directory_number = В каталоге архива содержится слишком большое число
+# draft
+map_tiles_directory_number = В оглавлении архива слишком большое число
 
-map_tiles_format_avif = AVIF-изображения
+# draft
+map_tiles_format_avif = Изображения AVIF
 
-map_tiles_format_jpeg = изображения в формате JPEG
+# draft
+map_tiles_format_jpeg = Изображения JPEG
 
-map_tiles_format_png = PNG картинки
+# draft
+map_tiles_format_png = Изображения PNG
 
-map_tiles_format_unknown = Неизвестный
+# draft
+map_tiles_format_unknown = Неизвестно
 
+# draft
 map_tiles_format_vector = Векторные фигуры
 
-map_tiles_format_webp = WebP-изображения
+# draft
+map_tiles_format_webp = Изображения WebP
 
-map_tiles_its_compressed = Его тайлы сжаты { $compression }, который Skwir не читает
+# draft
+map_tiles_its_compressed = Его фрагменты сжаты методом { $compression }, который Skwir не читает
 
+# draft
 map_tiles_layers = { $layers }
 
-map_tiles_mbtiles_no_metadata = Не файл MBTiles: у него нет таблицы метаданных
+# draft
+map_tiles_mbtiles_no_metadata = Это не файл MBTiles: в нём нет таблицы метаданных
 
-map_tiles_mbtiles_no_tiles = Не файл MBTiles: в нем нет плиток
+# draft
+map_tiles_mbtiles_no_tiles = Это не файл MBTiles: в нём нет фрагментов
 
-map_tiles_more_choices = серверы тайлов, которые вы добавляете
+# draft
+map_tiles_more_choices = добавленные вами серверы фрагментов
 
-map_tiles_no_key = Ключ API { $name } отсутствует в связке ключей
+# draft
+map_tiles_no_key = Ключа API для { $name } нет в связке ключей
 
-map_tiles_no_server = Нет тайлового сервера { $id }
+# draft
+map_tiles_no_server = Нет сервера фрагментов { $id }
 
+# draft
 map_tiles_no_subdomains = У { $name } нет поддоменов для { "{s}" }
 
-map_tiles_not_archive = Не тайловый архив
+# draft
+map_tiles_not_archive = Это не архив фрагментов карты
 
-map_tiles_not_modified = сервер сказал, что тайл не менялся, но у Skwir его никогда не было
+# draft
+map_tiles_not_modified = сервер ответил, что фрагмент не изменился, но у Skwir его никогда не было
 
-map_tiles_not_pmtiles = Не файл PMTiles
+# draft
+map_tiles_not_pmtiles = Это не файл PMTiles
 
-map_tiles_outline = Контур
+# draft
+map_tiles_outline = Контуры суши
 
-map_tiles_outline_not = не общие данные
+# draft
+map_tiles_outline_not = это не данные контуров
 
-map_tiles_outline_number = число в структурных данных слишком длинное
+# draft
+map_tiles_outline_number = слишком длинное число в данных контуров
 
-map_tiles_outline_short = данные структуры заканчиваются раньше времени
+# draft
+map_tiles_outline_short = данные контуров обрываются
 
-map_tiles_outline_too_large = плитка не может быть такой большой
+# draft
+map_tiles_outline_too_large = фрагмент не может быть таким большим
 
+# draft
 map_tiles_part_too_large = Часть архива слишком велика
 
-map_tiles_plugin_description = Рисуйте карты на очертаниях земли, в автономном режиме или на OpenStreetMap или серверах плиток, которые вы добавляете после выбора, и предварительно просматривайте карты, хранящиеся в файлах (PMTiles, MBTiles). Только этот плагин использует сеть
+# draft
+map_tiles_plugin_description = Рисовать карты на контурах суши без сети либо, если вы это выберете, на OpenStreetMap или добавленных вами серверах фрагментов, и показывать в предпросмотре карты, хранящиеся в файлах (PMTiles, MBTiles). Сеть использует только этот плагин
 
+# draft
 map_tiles_plugin_title = Фоны карт
 
-map_tiles_pmtiles_short = Не файл PMTiles: он заканчивается перед заголовком
+# draft
+map_tiles_pmtiles_short = Это не файл PMTiles: он обрывается до конца заголовка
 
-map_tiles_pmtiles_version = Версия PMTiles { $version } не читается; версия 3
+# draft
+map_tiles_pmtiles_version = PMTiles версии { $version } не поддерживается, только версия 3
 
-map_tiles_points_outside = Архив указывает за пределы себя
+# draft
+map_tiles_points_outside = Архив ссылается за свои пределы
 
+# draft
 map_tiles_server_address = Адрес
 
-map_tiles_server_address_description = Где плитка: { "{z}" }, { "{x}" } и { "{y}" } (или { "{-y}" }, считая снизу), или { "{q}" } для четырехклавишной клавиши; { "{s}" } для поддомена, { "{r}" } для @2x на плотном экране, { "{key}" } для ключа API
+# draft
+map_tiles_server_address_description = Где находится фрагмент: { "{z}" }, { "{x}" } и { "{y}" } (или { "{-y}" }, если отсчёт снизу) либо { "{q}" } для quadkey; { "{s}" } — поддомен, { "{r}" } — @2x на экране высокой плотности, { "{key}" } — ключ API
 
-map_tiles_server_answered = { $name } ответил плиткой { $width }×{ $height }
+# draft
+map_tiles_server_answered = { $name } отвечает: получен фрагмент { $width }×{ $height }
 
-map_tiles_server_attribution = Атрибуция
+# draft
+map_tiles_server_attribution = Указание авторства
 
-map_tiles_server_attribution_description = Что лицензия сервера просит показывать на карте под его тайлами
+# draft
+map_tiles_server_attribution_description = Что по лицензии сервера нужно показывать на карте с его фрагментами
 
-map_tiles_server_failed = { $name } не дал тайла: { $error }
+# draft
+map_tiles_server_failed = От { $name } не получен фрагмент: { $error }
 
+# draft
 map_tiles_server_headers = Заголовки
 
-map_tiles_server_headers_description = Отправляется с каждым запросом: User-Agent заменяет Skwir, Referer, Authorization… { "{key}" } заменяется ключом API
+# draft
+map_tiles_server_headers_description = Отправляются с каждым запросом: User-Agent вместо заданного Skwir, Referer, Authorization… { "{key}" } заменяется ключом API
 
-map_tiles_server_key = API-ключ
+# draft
+map_tiles_server_key = Ключ API
 
-map_tiles_server_key_description = Хранится в брелоке, а не в настройках. Поместите { "{key}" } в адрес или заголовок, по которому он идет
+# draft
+map_tiles_server_key_description = Хранится в связке ключей, а не в настройках. Укажите { "{key}" } в адресе или заголовке там, где он нужен
 
-map_tiles_server_max_zoom = Самый глубокий зум
+# draft
+map_tiles_server_max_zoom = Наибольший масштаб
 
-map_tiles_server_max_zoom_description = При более близком рассмотрении плитки этого увеличения увеличиваются
+# draft
+map_tiles_server_max_zoom_description = При большем приближении фрагменты этого масштаба растягиваются
 
-map_tiles_server_name = Имя
+# draft
+map_tiles_server_name = Название
 
+# draft
 map_tiles_server_name_description = Как сервер называется в списке
 
-map_tiles_server_name_example = Топографический
+# draft
+map_tiles_server_name_example = Топографическая
 
-map_tiles_server_subdomains = Субдомены
+# draft
+map_tiles_server_subdomains = Поддомены
 
-map_tiles_server_subdomains_description = Что означает { "{s}" }, одно за другим
+# draft
+map_tiles_server_subdomains_description = Что по очереди подставляется вместо { "{s}" }
 
-map_tiles_server_test = Тест
+# draft
+map_tiles_server_test = Проверить
 
-map_tiles_servers = Тайловые серверы
+# draft
+map_tiles_servers = Серверы фрагментов
 
-map_tiles_servers_description = Фоны с других серверов, на выбор в фоне карты или с карты.
+# draft
+map_tiles_servers_description = Фоны с других серверов: их можно выбрать в настройке «Фон карты» или на самой карте.
 
+# draft
 map_tiles_source = Фон карты
 
-map_tiles_source_description = На каких картах нарисованы.
+# draft
+map_tiles_source_description = На чём рисуются карты.
 
-map_tiles_source_description_more = Контур земли не нуждается в сети. OpenStreetMap и другие серверы загружают плитки, на которые вы смотрите, и сообщают им, куда вы смотрите.
+# draft
+map_tiles_source_description_more = Контурам суши сеть не нужна. С OpenStreetMap и других серверов загружаются фрагменты, которые вы просматриваете, и по ним серверу видно, какие места вы смотрите.
 
-map_tiles_test_server = Тестирование тайлового сервера
+# draft
+map_tiles_test_server = Проверить сервер фрагментов
 
-map_tiles_test_server_description = Спросите у тайлового сервера одну тайл прямо сейчас и скажите, что он ответил
+# draft
+map_tiles_test_server_description = Запросить сейчас у сервера один фрагмент и сообщить, что он ответил
 
+# draft
 map_tiles_tile_count = { $count }
 
-map_tiles_tile_too_large = Плитка архива слишком велика
+# draft
+map_tiles_tile_too_large = Фрагмент архива слишком велик
 
-map_tiles_tiles_notice = Его тайлы не рисуются: на карте показано, где в файле есть тайлы
+# draft
+map_tiles_tiles_notice = Его фрагменты не отображаются: карта показывает, для каких мест они есть в файле
 
+# draft
 map_tiles_title = { $format } · { $name }
 
-map_tiles_too_deep = Каталоги архива расположены слишком глубоко
+# draft
+map_tiles_too_deep = Слишком глубокая вложенность оглавлений архива
 
-map_tiles_unnamed_server = Тайловый сервер
+# draft
+map_tiles_unnamed_server = Сервер фрагментов
 
-map_tiles_unreadable_notice = { $why }: на карте показано, где есть плитки
+# draft
+map_tiles_unreadable_notice = { $why }: карта показывает, для каких мест фрагменты есть
 
-map_tiles_vector_notice = Векторные тайлы не рисуются: на карте видно, где в файле есть тайлы
+# draft
+map_tiles_vector_notice = Векторные фрагменты не отображаются: карта показывает, для каких мест они есть в файле
 
+# draft
 map_tiles_zoom_level = { $level }
 
-map_tiles_zoom_range = { $from } — { $to }
+# draft
+map_tiles_zoom_range = от { $from } до { $to }

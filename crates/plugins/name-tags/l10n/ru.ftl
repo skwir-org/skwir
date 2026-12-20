@@ -1,33 +1,52 @@
-name_tags_filetags_limits = тег с пробелами или категория, рейтинг или комментарий
+# Russian catalog of skwir-plugin-name-tags, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
 
-name_tags_left_out = Опущено, поскольку имя не может их содержать: { $tags }.
+# draft
+name_tags_filetags_limits = тег с пробелами или категорией, оценка или комментарий
 
-name_tags_name_taken = { $name } будет называться { $target }, которое уже существует
+# draft
+name_tags_left_out = Не добавлены, так как имя не может их содержать: { $tags }.
 
-name_tags_plan_into = помещайте теги в имена
+# draft
+name_tags_name_taken = { $name } получит имя { $target }, но оно уже занято
 
-name_tags_plan_out = убрать теги из имен
+# draft
+name_tags_plan_into = записать теги в имена
 
-name_tags_plugin_description = Теги, записанные в именах файлов, как это делают TagSpaces (name[a b].ext) и filetags (name -- a b.ext): читаются вместе с другими заметками, написанными путем переименования, по запросу или при их изменении (страница Теги и заметки)
+# draft
+name_tags_plan_out = убрать теги из имён
 
+# draft
+name_tags_plugin_description = Теги, записанные в именах файлов, как это делают TagSpaces (name[a b].ext) и filetags (name -- a b.ext): читаются вместе с другими заметками, записываются переименованием — по запросу или когда правка их меняет (страница «Теги и заметки»)
+
+# draft
 name_tags_plugin_title = Теги в именах
 
-name_tags_same_name = Несколько файлов будут называться { $name }
+# draft
+name_tags_same_name = Несколько файлов получат имя { $name }
 
+# draft
 name_tags_store_filetags = Теги в именах, как их записывает filetags: name -- a b.ext
 
+# draft
 name_tags_store_tagspaces = Теги в именах, как их записывает TagSpaces: name[a b].ext
 
-name_tags_tag = Теги в имя
+# draft
+name_tags_tag = Записать теги в имя
 
-name_tags_tag_description = переименовать указанные записи или выбранные элементы, чтобы их теги содержались в их именах (`convention`: `tagspaces`, name[a b].ext или `filetags`, name -- a b.ext) (план)
+# draft
+name_tags_tag_description = Переименовать переданные элементы или выделенное так, чтобы их теги были в именах (`convention`: `tagspaces`, name[a b].ext, или `filetags`, name -- a b.ext) (план)
 
-name_tags_tag_menu = Впишите теги в имя
+# draft
+name_tags_tag_menu = Записать теги в имя
 
-name_tags_tagspaces_limits = тег с пробелами, скобками или категорией, рейтингом или комментарием
+# draft
+name_tags_tagspaces_limits = тег с пробелами, скобками или категорией, оценка или комментарий
 
-name_tags_untag = Теги без названия
+# draft
+name_tags_untag = Убрать теги из имени
 
-name_tags_untag_description = Переименуйте данные записи или выделенные фрагменты без тегов в их именах, при этом другие хранилища сохранят их первыми (план)
+# draft
+name_tags_untag_description = Переименовать переданные элементы или выделенное, убрав теги из имён; сначала теги сохраняются в других хранилищах (план)
 
-name_tags_untag_menu = Уберите теги из имени
+# draft
+name_tags_untag_menu = Убрать теги из имени

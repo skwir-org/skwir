@@ -1,139 +1,197 @@
-shrink_already = { $copy } уже был уменьшенной копией { $file }
+# Russian catalog of skwir-plugin-shrink, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
 
-shrink_already_there = { $name } уже есть
+# draft
+shrink_already = { $copy }: уменьшенная копия { $file } уже была создана
 
-shrink_as_small = { $name } настолько мал, насколько это возможно: копия не была сделана
+# draft
+shrink_already_there = Имя { $name } уже занято
 
-shrink_at_most = Максимум
+# draft
+shrink_as_small = Уменьшить { $name } ещё сильнее нельзя: копия не создана
 
-shrink_at_most_placeholder = Без ограничений или размер: 2 MB, 500 KB
+# draft
+shrink_at_most = Не больше
 
-shrink_at_most_refused = Максимум: { $why }
+# draft
+shrink_at_most_placeholder = Без ограничения или размер: 2 MB, 500 KB
 
-shrink_both = {
-    $pixels ->
-    [one] Изображения не более { $dpi } dpi; картинки { $pixels } пиксель
-    [few] Изображения не более { $dpi } dpi; картинки { $pixels } пикселя
-    [many] Изображения не более { $dpi } dpi; картинки { $pixels } пикселей
-   *[other] Изображения не более { $dpi } dpi; картинки { $pixels } пикселей
+# draft
+shrink_at_most_refused = Не больше: { $why }
+
+# draft
+shrink_both = { $pixels ->
+        [one] В PDF — до { $dpi } dpi; изображения — до { $pixels } пикселя
+        [few] В PDF — до { $dpi } dpi; изображения — до { $pixels } пикселей
+        [many] В PDF — до { $dpi } dpi; изображения — до { $pixels } пикселей
+       *[other] В PDF — до { $dpi } dpi; изображения — до { $pixels } пикселя
     }
 
+# draft
 shrink_cancelled = Создание копии отменено
 
-shrink_clash_cancelled = Отменено: ничто не было уменьшено
+# draft
+shrink_clash_cancelled = Отменено: ничего не уменьшено
 
+# draft
 shrink_closing = Skwir закрывается
 
-shrink_dialog_accept = {
-    $count ->
-    [1] Сделать копию
-   *[other] Делайте копии
+# draft
+shrink_dialog_accept = { $count ->
+        [1] Создать копию
+       *[other] Создать копии
     }
 
-shrink_dialog_intro = {
-    $count ->
-    [1] Рядом сделана уменьшенная копия; файл остается как есть.
-   *[other] Рядом с каждым файлом создается уменьшенная копия; файлы остаются такими, какие они есть.
+# draft
+shrink_dialog_intro = { $count ->
+        [1] Уменьшенная копия создаётся рядом; сам файл не меняется.
+       *[other] Рядом с каждым файлом создаётся уменьшенная копия; сами файлы не меняются.
     }
 
-shrink_dialog_title = {
-    $count ->
-    [1] Уменьшить размер { $name }
-   *[other] Уменьшить размер файлов { $count }
+# draft
+shrink_dialog_title = { $count ->
+        [1] Уменьшить размер { $name }
+        [one] Уменьшить размер { $count } файла
+        [few] Уменьшить размер { $count } файлов
+        [many] Уменьшить размер { $count } файлов
+       *[other] Уменьшить размер { $count } файла
     }
 
-shrink_gray = В сером цвете
+# draft
+shrink_gray = В оттенках серого
 
-shrink_gray_help = В оттенках серого
+# draft
+shrink_gray_help = Без цвета, только оттенки серого
 
-shrink_gray_help_pdfs = Картинки и изображения в формате PDF в оттенках серого
+# draft
+shrink_gray_help_pdfs = Изображения, в том числе внутри PDF, — в оттенках серого
 
-shrink_in_place_only = { $name } принимает только копии, записанные на месте: уменьшенная копия не создается
+# draft
+shrink_in_place_only = { $name } принимает только копии, записываемые сразу на место: уменьшенную копию там создать нельзя
 
-shrink_lossless = без потерь
+# draft
+shrink_lossless = Без потерь
 
-shrink_lossless_at_most = Качество `lossless` ничего не перекодирует, поэтому оно не может сохранить копию меньшего размера: дайте `at_most` с качеством `print`, `screen` или `small`
+# draft
+shrink_lossless_at_most = Качество `lossless` ничего не сжимает заново, поэтому не может уложить копию в заданный размер: указывайте `at_most` с качеством `print`, `screen` или `small`
 
-shrink_lossless_jpeg = Без потерь формат JPEG остается таким, какой он есть: выберите «Печать», «Экран» или «Маленький» или удалите его местоположение и сведения о камере
+# draft
+shrink_lossless_jpeg = «Без потерь» оставляет JPEG как есть: выберите «Для печати», «Для экрана» или «Минимальный размер» либо удалите место съёмки и данные камеры
 
-shrink_made = сделал { $copy }, уменьшенную копию { $file }
+# draft
+shrink_made = создано: { $copy }, уменьшенная копия { $file }
 
-shrink_make = сделать { $copy }, уменьшенную копию { $file }
+# draft
+shrink_make = создать { $copy }, уменьшенную копию { $file }
 
-shrink_make_verb = Сделать копию меньшего размера
+# draft
+shrink_make_verb = Создать уменьшенную копию
 
-shrink_no_folder = Файл находится не в папке
+# draft
+shrink_no_folder = Файл не лежит ни в какой папке
 
-shrink_no_size = { $typed } не имеет размера
+# draft
+shrink_no_size = { $typed } — не размер
 
-shrink_no_unit = { $unit } не является единицей измерения: напишите КБ или МБ
+# draft
+shrink_no_unit = { $unit } — не единица размера: пишите KB или MB
 
-shrink_none_made_note = Уменьшенной копии { $name } не было: { $said }
+# draft
+shrink_none_made_note = Уменьшенная копия { $name } не создана: { $said }
 
-shrink_none_made_strip = Уменьшенная копия { $name } не была создана, поэтому ее местоположение и сведения о камере также не были удалены
+# draft
+shrink_none_made_strip = Уменьшенная копия { $name } не создана, поэтому место съёмки и данные камеры тоже не удалены
 
-shrink_not_a_folder = { $name } — это не папка
+# draft
+shrink_not_a_folder = { $name } — не папка
 
-shrink_not_a_picture = { $name } не является ни изображением JPEG или PNG, ни PDF-файлом
+# draft
+shrink_not_a_picture = { $name } — не изображение JPEG или PNG и не PDF
 
-shrink_not_placed = { $name } не удалось поместить в { $folder }
+# draft
+shrink_not_placed = Не удалось поместить { $name } в { $folder }
 
-shrink_not_under = { $name } не удалось подогнать под заданный размер: его самая маленькая копия - { $size }
+# draft
+shrink_not_under = Не удалось уменьшить { $name } до заданного размера: самая маленькая копия занимает { $size }
 
+# draft
 shrink_note = { $name }: { $said }
 
-shrink_nothing = Нечего делать меньше
+# draft
+shrink_nothing = Уменьшать нечего
 
-shrink_nothing_made = Ничто не становится меньше, пока вы не выберете.
+# draft
+shrink_nothing_made = Пока вы не выберете, ничего не уменьшается.
 
-shrink_nothing_re_encoded = Ничего не перекодировано
+# draft
+shrink_nothing_re_encoded = Ничего не сжимается заново
 
-shrink_pdf_dpi = Изображения не более { $dpi } dpi
+# draft
+shrink_pdf_dpi = Изображения до { $dpi } dpi
 
-shrink_picture_pixels = {
-    $pixels ->
-    [one] Максимум { $pixels } пикселей в поперечнике.
-    [few] Максимум { $pixels } пикселя в поперечнике
-    [many] Не более { $pixels } пикселей в поперечнике
-   *[other] Не более { $pixels } пикселей поперек.
+# draft
+shrink_picture_pixels = { $pixels ->
+        [one] Не более { $pixels } пикселя по длинной стороне
+        [few] Не более { $pixels } пикселей по длинной стороне
+        [many] Не более { $pixels } пикселей по длинной стороне
+       *[other] Не более { $pixels } пикселя по длинной стороне
     }
 
-shrink_plan = {
-    $count ->
-    [1] сделать уменьшенную копию { $name }
-   *[other] делать уменьшенные копии файлов { $count }
+# draft
+shrink_plan = { $count ->
+        [1] создать уменьшенную копию { $name }
+        [one] создать уменьшенные копии { $count } файла
+        [few] создать уменьшенные копии { $count } файлов
+        [many] создать уменьшенные копии { $count } файлов
+       *[other] создать уменьшенные копии { $count } файла
     }
 
-shrink_plugin_description = Уменьшите копии изображений и PDF-файлов рядом с ними: «Уменьшить размер…», «Сжать» и в меню предварительного просмотра
+# draft
+shrink_plugin_description = Создавать рядом с изображениями и PDF их уменьшенные копии: «Уменьшить размер…» в подменю «Сжать» и в меню предпросмотра
 
-shrink_plugin_off = Меньшие копии нуждаются в плагине
+# draft
+shrink_plugin_off = Для уменьшенных копий нужно включить плагин
 
+# draft
 shrink_plugin_title = Уменьшенные копии
 
-shrink_print = Распечатать
+# draft
+shrink_print = Для печати
 
+# draft
 shrink_quality = Качество
 
-shrink_reduce = Делайте копии меньшего размера
+# draft
+shrink_reduce = Создать уменьшенные копии
 
-shrink_reduce_ask_description = Спросите, насколько маленький, а затем сделайте уменьшенную копию каждого изображения и PDF-файл рядом с ним, как это делает `shrink.reduce`
+# draft
+shrink_reduce_ask_description = Спросить, насколько уменьшить, и создать рядом с каждым изображением и PDF уменьшенную копию, как это делает `shrink.reduce`
 
-shrink_reduce_description = Сделайте уменьшенную копию каждого изображения (JPEG, PNG) и PDF-файл рядом с ним или в `dest` с именем `name (reduced).ext`: `quality` без потерь, распечатайте (изображения размером 3840 пикселей в поперечнике, изображения PDF-файла 300 dpi), экран (1920, 150 dpi) или уменьшенный размер. (1280, 96 dpi); `gray`; `strip`, местоположение изображения и сведения о камере не указаны; `at_most` размер каждой копии подходит, пробовали меньшие шаги. Копия, которая бы не была меньшего размера, не делается (план)
+# draft
+shrink_reduce_description = Создать уменьшенную копию каждого изображения (JPEG, PNG) и PDF рядом с ним или в `dest` под именем `name (reduced).ext`: `quality` — lossless, print (изображения до 3840 пикселей по длинной стороне, изображения в PDF — 300 dpi), screen (1920, 150 dpi) или small (1280, 96 dpi); `gray` — в оттенках серого; `strip` — без места съёмки и данных камеры; `at_most` — размер, в который должна уложиться каждая копия, для этого пробуются меньшие ступени. Копия, которая не была бы меньше, не создаётся (план)
 
+# draft
 shrink_reduce_size = Уменьшить размер…
 
-shrink_requirement = Изготовление уменьшенных копий
+# draft
+shrink_requirement = Создание уменьшенных копий
 
-shrink_same_pixels = Те же пиксели, ничего не потеряно
+# draft
+shrink_same_pixels = Те же пиксели, без потерь
 
-shrink_screen = Экран
+# draft
+shrink_screen = Для экрана
 
-shrink_small = Маленький
+# draft
+shrink_small = Минимальный размер
 
-shrink_strip = Удалить местоположение и сведения о камере
+# draft
+shrink_strip = Удалить место съёмки и данные камеры
 
-shrink_strip_help = Дата съемки остается
+# draft
+shrink_strip_help = Дата съёмки сохраняется
 
-shrink_went_missing = { $name } пропал при создании
+# draft
+shrink_went_missing = { $name }: файл исчез, пока создавалась копия
 
-shrink_work_folder = Папка, в которую нужно сделать копию
+# draft
+shrink_work_folder = Папка для создания копии

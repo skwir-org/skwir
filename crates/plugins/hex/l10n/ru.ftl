@@ -1,16 +1,27 @@
-hex_match_at = Матч на { $offset }
+# Russian catalog of skwir-plugin-hex, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
 
-hex_needle_length = {
-    $max ->
-   *[other] Поиск должен содержать байты от 1 до { $max }.
+# draft
+hex_match_at = Совпадение по смещению { $offset }
+
+# draft
+hex_needle_length = Искать можно от 1 до { $max ->
+        [one] { $max } байта
+        [few] { $max } байт
+        [many] { $max } байт
+       *[other] { $max } байта
     }
 
-hex_no_further_match = Больше нет совпадений
+# draft
+hex_no_further_match = Больше совпадений нет
 
-hex_pairs = Используйте пары шестнадцатеричных цифр
+# draft
+hex_pairs = Вводите шестнадцатеричные цифры парами
 
-hex_plugin_description = Проверьте любой файл как шестнадцатеричные байты
+# draft
+hex_plugin_description = Просматривать любой файл как шестнадцатеричные байты
 
-hex_plugin_title = Шестнадцатеричный
+# draft
+hex_plugin_title = Шестнадцатеричный просмотр
 
-hex_title = Шестнадцатеричный · { $size }
+# draft
+hex_title = Hex · { $size }

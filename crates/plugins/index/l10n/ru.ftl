@@ -1,151 +1,213 @@
-index_background = Индекс на заднем плане
+# Russian catalog of skwir-plugin-index, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
 
-index_background_always = Всегда, пока открыто
+# draft
+index_background = Индексировать в фоне
 
-index_background_description = Читает проиндексированные папки, пока вы оставляете Skwir в покое, поэтому поиск по содержимому отвечает из индекса.
+# draft
+index_background_always = Всегда, пока Skwir открыт
 
-index_background_description_more = Выключено: файлы читаются только по запросу поиска или по запросу на индексацию.
+# draft
+index_background_description = Читает индексируемые папки, пока вы не работаете со Skwir, чтобы поиск по содержимому отвечал из индекса.
 
+# draft
+index_background_description_more = Если выключено, файлы читаются, только когда этого требует поиск или когда вы запускаете индексирование сами.
+
+# draft
 index_background_idle = Во время простоя
 
-index_background_off = Выключенный
+# draft
+index_background_off = Выключено
 
+# draft
 index_build = Индексировать сейчас
 
-index_build_description = Прочитайте проиндексированные папки сейчас или названные, в зависимости от того, что указано в настройках фона; в фоновом режиме и заканчивается, когда все будет готово
+# draft
+index_build_description = Прочитать индексируемые папки или одну указанную сейчас, независимо от настройки фонового индексирования; выполняется в фоне и завершается, когда всё прочитано
 
-index_build_not_indexed = { $folder } нет среди проиндексированных папок
+# draft
+index_build_not_indexed = { $folder } не входит в число индексируемых папок
 
-index_folder_as_of = { $folder } · начиная с { $when }: {
-    $read ->
-    [one] Чтение файла { $read }
-    [few] { $read } файла прочитаны
-    [many] { $read } файлов прочитано
-   *[other] Файлы { $read } читаются
-    }, { $unread } нет
+# draft
+index_folder_as_of = { $folder } · по состоянию на { $when }: { $read ->
+        [one] прочитан { $read } файл
+        [few] прочитано { $read } файла
+        [many] прочитано { $read } файлов
+       *[other] прочитано { $read } файла
+    }, не прочитано: { $unread }
 
-index_folder_checked = { $folder } · проверено { $when }: {
-    $read ->
-    [one] Чтение файла { $read }
-    [few] { $read } файла прочитаны
-    [many] { $read } файлов прочитано
-   *[other] Файлы { $read } читаются
-    }, { $unread } нет
+# draft
+index_folder_checked = { $folder } · индекс сверен { $when }: { $read ->
+        [one] прочитан { $read } файл
+        [few] прочитано { $read } файла
+        [many] прочитано { $read } файлов
+       *[other] прочитано { $read } файла
+    }, не прочитано: { $unread }
 
-index_folder_excluded = { $folder } · не индексируется: исключено из индекса путем исключения или наличия в нем маркера
+# draft
+index_folder_excluded = { $folder } · не индексируется: исключено из индекса настройками или файлом-меткой в самой папке
 
-index_folder_full = { $folder } · перестал учиться, индекс заполнен: {
-    $read ->
-    [one] Чтение файла { $read }
-    [few] { $read } файла прочитаны
-    [many] { $read } файлов прочитано
-   *[other] Файлы { $read } читаются
-    }, { $unread } нет
+# draft
+index_folder_full = { $folder } · чтение остановлено, индекс заполнен: { $read ->
+        [one] прочитан { $read } файл
+        [few] прочитано { $read } файла
+        [many] прочитано { $read } файлов
+       *[other] прочитано { $read } файла
+    }, не прочитано: { $unread }
 
-index_folder_gone = { $folder } · не найден
+# draft
+index_folder_gone = { $folder } · папка не найдена
 
-index_folder_private = { $folder } · не индексируется: является частным
+# draft
+index_folder_private = { $folder } · не индексируется: это личная папка
 
-index_folder_reading = { $folder } · читают, {
-    $read ->
-    [one] { $read } файл на данный момент
-    [few] { $read } файла пока
-    [many] { $read } файлов на данный момент
-   *[other] Файлы { $read } на данный момент
+# draft
+index_folder_reading = { $folder } · идёт чтение, пока { $read ->
+        [one] прочитан { $read } файл
+        [few] прочитано { $read } файла
+        [many] прочитано { $read } файлов
+       *[other] прочитано { $read } файла
     }
 
-index_folder_remote = { $folder } · не индексируется: на сервере, файлы которого читаются только по запросу
+# draft
+index_folder_remote = { $folder } · не индексируется: папка на сервере, файлы которого читаются только по запросу
 
-index_folder_unread = { $folder } · еще не прочитано
+# draft
+index_folder_unread = { $folder } · файлы ещё не прочитаны
 
-index_folder_waits = { $folder } · ждет: { $why }
+# draft
+index_folder_waits = { $folder } · ожидание: { $why }
 
-index_folders = Папки проиндексированы
+# draft
+index_folders = Индексируемые папки
 
+# draft
 index_folders_add = Добавить папку…
 
+# draft
 index_folders_add_command = Индексировать папку
 
-index_folders_add_command_description = Добавить папку в прочитанные для поиска по содержимому
+# draft
+index_folders_add_command_description = Добавить папку к тем, файлы которых читаются для поиска по содержимому
 
-index_folders_add_home = Сама ваша домашняя папка не индексируется: добавьте в нее папки, файлы которых вы ищете, по тому, что они содержат
+# draft
+index_folders_add_home = Сама домашняя папка не индексируется: добавьте те папки в ней, файлы которых вы ищете по содержимому
 
-index_folders_add_not_text = { $folder } не может быть проиндексирован: настройки не могут сохранить его имя, которое не является текстовым
+# draft
+index_folders_add_not_text = { $folder } нельзя индексировать: имя этой папки — не текст, и настройки не могут его сохранить
 
-index_folders_add_within = { $folder } уже проиндексирован с { $root }
+# draft
+index_folders_add_within = { $folder } уже индексируется вместе с { $root }
 
-index_folders_description_first = Их файлы читаются один раз для поиска по тому, что они хранят.
+# draft
+index_folders_description_first = Их файлы читаются один раз, чтобы искать по содержимому.
 
-index_folders_description_more = То, что исключено из индекса, не учитывается.
+# draft
+index_folders_description_more = То, что исключено из индекса, пропускается.
 
-index_folders_list = Папки проиндексированы
+# draft
+index_folders_list = Индексируемые папки
 
-index_folders_list_description = Папки проиндексированы, так как они перечислены на странице индекса: состояние каждой из них и то, что индексирует в фоновом режиме
+# draft
+index_folders_list_description = Индексируемые папки, как их перечисляет страница «Индекс»: состояние каждой и то, чем занято фоновое индексирование
 
+# draft
 index_folders_name = Папка
 
-index_folders_note_off = Индексирование в фоновом режиме отключено: файлы считываются по запросу поиска или с помощью команды «Индексировать сейчас» в палитре.
+# draft
+index_folders_note_off = Фоновое индексирование выключено: файлы читаются, когда этого требует поиск или по команде «Индексировать сейчас» в палитре команд.
 
-index_folders_note_on = Читайте в фоновом режиме, пока оставляете Skwir в покое. Поиск по содержимому этих папок отвечает по индексу.
+# draft
+index_folders_note_on = Читаются в фоне, пока вы не работаете со Skwir. Поиск по содержимому в этих папках отвечает из индекса.
 
+# draft
 index_folders_remove = Прекратить индексирование папки
 
-index_folders_remove_description = Вынести папку из прочитанных для поиска по содержимому и отпустить прочитанное из нее
+# draft
+index_folders_remove_description = Убрать папку из тех, файлы которых читаются для поиска по содержимому, и забыть всё прочитанное из неё
 
+# draft
 index_folders_state = Состояние
 
-index_forget = Забудьте об индексе
+# draft
+index_forget = Забыть индекс
 
-index_forget_description = Отпустите то, что было прочитано из проиндексированных папок или из названной: прочитайте еще раз при следующем запуске
+# draft
+index_forget_description = Забыть всё прочитанное из индексируемых папок или из одной указанной: при следующем запуске индексирования файлы будут прочитаны снова
 
-index_max_mb = Самый большой прочитанный файл
+# draft
+index_max_mb = Наибольший размер читаемого файла
 
+# draft
 index_max_mb_description_first = В мегабайтах.
 
-index_max_mb_description_more = Файл большего размера не читается для индекса; поиск читает его, когда смотрит.
+# draft
+index_max_mb_description_more = Файл большего размера не читается для индекса; его читает сам поиск, когда просматривает папку.
 
+# draft
 index_pause = Приостановить индексирование
 
-index_pause_description = Больше не читайте файлы для индекса в фоновом режиме до возобновления
+# draft
+index_pause_description = Не читать больше файлы для индекса в фоне, пока индексирование не будет возобновлено
 
-index_plugin_description = Поиск по содержимому находит слова в PDF-файлах и в любом текстовом файле; какие файлы читаются как текст, сохраняются для поиска
+# draft
+index_plugin_description = Поиск по содержимому находит слова в PDF и в любых текстовых файлах; прочитанный из файлов текст хранится для последующих поисков
 
+# draft
 index_plugin_title = Индекс
 
+# draft
 index_resume = Возобновить индексирование
 
-index_resume_description = Снова прочитайте файлы для индекса в фоновом режиме, как сказано в его настройках
+# draft
+index_resume_description = Снова читать файлы для индекса в фоне, как задано в настройках
 
-index_room_mb = Место для чтения
+# draft
+index_room_mb = Место для прочитанного текста
 
-index_room_mb_description_first = В мегабайтах, в кэше.
+# draft
+index_room_mb_description_first = В мегабайтах, в кеше.
 
-index_room_mb_description_more = После него самый старый прочитанный текст отпускается и при необходимости читается снова.
+# draft
+index_room_mb_description_more = Когда место заканчивается, самый старый прочитанный текст удаляется из кеша и при необходимости читается снова.
 
-index_roots_data = Папки проиндексированы: { $shape }
+# draft
+index_roots_data = Индексируемые папки: { $shape }
 
-index_status = Статус индекса
+# draft
+index_status = Состояние индекса
 
-index_status_description = Каждая проиндексированная папка: проверяется ли ее индекс или когда, файлы читаются и не читаются, папки остаются без внимания и читается ли она
+# draft
+index_status_description = Для каждой индексируемой папки: сверен ли её индекс или на какой момент он составлен, прочитанные и непрочитанные файлы, пропущенные папки и читается ли она сейчас
 
-index_waits_battery = на батарее
+# draft
+index_waits_battery = работа от батареи
 
+# draft
 index_waits_busy = компьютер занят
 
-index_waits_input = ты используешь окно
+# draft
+index_waits_input = вы работаете с окном
 
-index_waits_memory = память короткая
+# draft
+index_waits_memory = не хватает памяти
 
-index_waits_no_idle = рабочий стол не сообщает, когда тебя нет дома
+# draft
+index_waits_no_idle = рабочая среда не сообщает, когда вас нет за компьютером
 
-index_waits_off = индексирование было отключено
+# draft
+index_waits_off = индексирование выключено
 
+# draft
 index_waits_user = вы приостановили индексирование
 
-index_while_closed = Также пока Skwir закрыт
+# draft
+index_while_closed = Также когда Skwir закрыт
 
-index_while_closed_description = Считывает проиндексированные папки через несколько минут после входа в систему, а затем каждый час, пока ваш сеанс простаивает.
+# draft
+index_while_closed_description = Читает индексируемые папки через несколько минут после входа в систему, а затем каждый час, пока сеанс простаивает.
 
-index_while_closed_description_more = Он добавляет запись в диспетчер служб вашей системы, которая удаляется при выключении. Там, где на рабочем столе не написано, когда вас нет, ничего не читается.
+# draft
+index_while_closed_description_more = Для этого в диспетчер служб системы добавляется запись, которая удаляется при выключении. Если рабочая среда не сообщает, когда вас нет за компьютером, ничего не читается.
 
+# draft
 index_while_closed_failed = Не удалось включить индексирование при закрытом Skwir: { $error }

@@ -1,609 +1,834 @@
+# Russian catalog of skwir-plugin-tags, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
+
+# draft
 tags_add = Добавить теги
 
-tags_add_description = Добавить теги к заданным записям или выборке (плану)
+# draft
+tags_add_description = Добавить теги указанным или выделенным элементам (план)
 
-tags_add_plan = добавлять {
-    $count ->
-    [1] ярлык
-   *[other] теги
+# draft
+tags_add_plan = добавить { $count ->
+        [1] тег
+       *[other] теги
     } { $tags }
 
-tags_add_remove_plan = добавлять {
-    $added ->
-    [1] ярлык
-   *[other] теги
-    } { $add } и удалите {
-    $removed ->
-    [1] ярлык
-   *[other] теги
+# draft
+tags_add_remove_plan = добавить { $added ->
+        [1] тег
+       *[other] теги
+    } { $add } и снять { $removed ->
+        [1] тег
+       *[other] теги
     } { $remove }
 
+# draft
 tags_add_tag_plan = добавить тег { $tag }
 
+# draft
 tags_all_tags = Все теги
 
+# draft
 tags_already_called = тег уже называется { $to }
 
-tags_aside_no_name = у него нет имени, а файл рядом с ним назван в честь
+# draft
+tags_aside_no_name = у него нет имени, по которому можно назвать файл рядом с ним
 
-tags_aside_other_layout = { $name } у него выложено иначе, чем Мак пишет один, а Skwir не переписывает никакой другой
+# draft
+tags_aside_other_layout = { $name } рядом с ним устроен не так, как пишет macOS, а другие такие файлы Skwir не перезаписывает
 
-tags_aside_too_large = { $name } у него больше, чем Skwir переписывает
+# draft
+tags_aside_too_large = { $name } рядом с ним больше, чем Skwir может перезаписать
 
-tags_aside_unreadable = { $name } рядом не читается: { $error }
+# draft
+tags_aside_unreadable = не удаётся прочитать { $name } рядом с ним: { $error }
 
-tags_aside_unwritable = его атрибуты Mac сохраняются в форме, которую Skwir не записывает
+# draft
+tags_aside_unwritable = его атрибуты macOS хранятся в виде, который Skwir не записывает
 
-tags_aspect_close = Вернуться в папку
+# draft
+tags_aspect_close = Вернуться к папке
 
+# draft
 tags_aspect_open = Теги этой папки
 
+# draft
 tags_browse = Теги папки
 
-tags_browse_description = Показывать каждую тег файлов в папке (`in`, абсолютный путь) как места для просмотра, каждую папку со своими файлами: папку, которую панель показывает, если она опущена, или ту, в которой находится местоположение тега или поиск; с `toggle` и без папки местоположение тега вместо этого возвращается в свою папку
+# draft
+tags_browse_description = Показать каждый тег файлов внутри папки (`in`, абсолютный путь) как место, которое можно открыть, то есть папку с его файлами; если папка не указана, берётся та, которую показывает панель или к которой относится показанное там расположение тега или поиск; с `toggle` и без папки расположение тега, наоборот, возвращается к своей папке
 
-tags_browse_here = Просматривайте теги здесь
+# draft
+tags_browse_here = Просмотреть теги здесь
 
-tags_browse_toggle = Теги этой папки или вернуться к ней
+# draft
+tags_browse_toggle = Теги этой папки или обратно к ней
 
-tags_category_no_comma = в названии категории нет запятой
+# draft
+tags_category_no_comma = в имени категории не может быть запятой
 
+# draft
 tags_change_plan = изменить теги
 
+# draft
 tags_color = Цвет тега
 
+# draft
 tags_color_blue = Синий
 
+# draft
 tags_color_choice = Цвет
 
-tags_color_description = Выберите цвет, который метка носит повсюду, или верните ей тот цвет, который дает ей название
+# draft
+tags_color_description = Выбрать цвет, которым тег отмечен везде, или вернуть тот, что определяется его именем
 
-tags_color_from_name = От его названия
+# draft
+tags_color_from_name = По имени тега
 
-tags_color_green = Зеленый
+# draft
+tags_color_green = Зелёный
 
-tags_color_not_saved = Цвет тега не был сохранен: { $error }
+# draft
+tags_color_not_saved = Цвет тега не сохранён: { $error }
 
-tags_color_one_of = цвет тега — один из { $colors }
+# draft
+tags_color_one_of = цвет тега может быть одним из { $colors }
 
-tags_color_orange = Апельсин
+# draft
+tags_color_orange = Оранжевый
 
+# draft
 tags_color_pink = Розовый
 
+# draft
 tags_color_purple = Фиолетовый
 
+# draft
 tags_color_red = Красный
 
+# draft
 tags_color_teal = Бирюзовый
 
-tags_color_yellow = Желтый
+# draft
+tags_color_yellow = Жёлтый
 
-tags_colors_data = Цвета, выбранные пользователем для тегов, по тегам в нижнем регистре: {"{"} tag = color {"}"}
+# draft
+tags_colors_data = Цвета, выбранные для тегов, по тегам в нижнем регистре: {"{"} tag = color {"}"}
 
-tags_comment_accept = Сохранять
+# draft
+tags_comment_accept = Сохранить
 
+# draft
 tags_comment_item = Комментарий…
 
-tags_comment_menu = Меню комментариев
+# draft
+tags_comment_menu = Меню комментария
 
-tags_comment_menu_description = Комментарий… контекстного меню, содержащий комментарий выбранной записи
+# draft
+tags_comment_menu_description = Пункт контекстного меню «Комментарий…» с комментарием выделенного элемента
 
-tags_comment_placeholder = Комментарий к выбору (пустое значение удаляет его)
+# draft
+tags_comment_placeholder = Комментарий к выделенному (пустой удаляет его)
 
+# draft
 tags_comment_title = Комментарий
 
-tags_counted = Теги засчитаны
+# draft
+tags_counted = Подсчёт тегов
 
-tags_counted_description = `{"{"} root, counting, counted, partial {"}"}`: учитываются ли теги файлов в папке `root` (домашняя папка, если она опущена) для своих местоположений тегов, на момент, когда счетчик их покрывает (`counted`, в секундах с начала эпохи), и остаются ли некоторые из них из-за нехватки места (`partial`). Ответы по памяти
+# draft
+tags_counted_description = `{"{"} root, counting, counted, partial {"}"}`: подсчитываются ли теги файлов внутри `root` (если не указано, в домашней папке) для расположений тегов, на какой момент готов их подсчёт (`counted`, в секундах с 1970 года) и не пропущены ли некоторые из-за нехватки места (`partial`). Отвечает из памяти
 
-tags_delete = Удалить тег везде
+# draft
+tags_delete = Снять тег со всех файлов
 
-tags_delete_description = Возьмите тег (или `tags`) из каждого файла в домашней папке (или `root`), в которой он есть: файлы ищутся на рабочем месте и план предлагается для просмотра
+# draft
+tags_delete_description = Снять тег (или `tags`) со всех файлов в домашней папке (или в `root`), у которых он есть: файлы ищутся в фоне, а план предлагается на просмотр
 
+# draft
 tags_depth_below = С вложенными тегами
 
+# draft
 tags_depth_here = Этот тег
 
-tags_depth_top_below = Каждый отмеченный файл
+# draft
+tags_depth_top_below = Все файлы с тегами
 
+# draft
 tags_depth_top_here = Эти теги
 
-tags_drop = Поместите тег
+# draft
+tags_drop = Перетащить на тег
 
-tags_drop_description = Присвойте файлам, переброшенным или вставленным в местоположение тега (`location`), его тег: выбор панели (`pane`) или `entries`; с `move`, вне местоположения тега, из которого они взяты (панели или `from`). Теги сброшены, заходим в него, план на обзор
+# draft
+tags_drop_description = Добавить файлам, перетащенным или вставленным в расположение тега (`location`), этот тег: выделенному в панели (`pane`) или `entries`; с `move` они при этом убираются из расположения тега, откуда пришли (того, что в панели, или `from`). Перетащенные теги становятся вложенными в него, план предлагается на просмотр
 
-tags_drop_on_one = файлам присваивается один тег: поместите их на него
+# draft
+tags_drop_on_one = файлам добавляется один тег: перетащите их на него
 
-tags_edit = Редактировать теги
+# draft
+tags_edit = Изменить теги
 
-tags_edit_description = Добавьте некоторые теги к заданным записям или выделенным и удалите другие, как один план: каждая запись сохраняет свои другие теги
+# draft
+tags_edit_description = Добавить одни теги указанным или выделенным элементам и снять другие одним планом: остальные теги каждого элемента сохраняются
 
-tags_edit_item = Редактировать теги…
+# draft
+tags_edit_item = Изменить теги…
 
-tags_empty_tag = Ни один файл здесь не имеет этого тега
+# draft
+tags_empty_tag = Здесь нет файлов с этим тегом
 
-tags_empty_tag_detail = Перетащите сюда файлы, чтобы присвоить им тег.
+# draft
+tags_empty_tag_detail = Перетащите файлы сюда, чтобы добавить им этот тег.
 
-tags_empty_top = Ни один файл здесь не имеет тега
+# draft
+tags_empty_top = Здесь нет файлов с тегами
 
-tags_empty_top_detail = Присвойте файлам теги с помощью Теги… в их меню или поместите их на тег на боковой панели.
+# draft
+tags_empty_top_detail = Добавьте файлам теги пунктом «Теги…» в их меню или перетащите файлы на тег на боковой панели.
 
-tags_exclusive = Один тег категории за раз
+# draft
+tags_exclusive = Только один тег из категории
 
-tags_exclusive_data = Категории, теги которых в файле имеются одновременно: поля, значениями которых являются теги внутри них
+# draft
+tags_exclusive_data = Категории, из которых у файла может быть только один тег: поля, значения которых — вложенные в них теги
 
-tags_exclusive_description = Сделайте так, чтобы категория (`tag`) содержала по одному тегу для каждого файла за раз, поле, значения которого являются его тегами (`on`), или снова несколько
+# draft
+tags_exclusive_description = Сделать так, чтобы из категории (`tag`) у файла был только один тег, то есть превратить её в поле, значения которого — её теги (`on`), или снова разрешить несколько
 
-tags_exclusive_not_changed = { $tag } не был изменен: { $error }
+# draft
+tags_exclusive_not_changed = Не удалось изменить { $tag }: { $error }
 
-tags_exclusive_off = Файл снова может иметь несколько тегов { $tag }
+# draft
+tags_exclusive_off = У файла снова может быть несколько тегов из { $tag }
 
-tags_exclusive_on = Теперь файл имеет один тег { $tag } за раз
+# draft
+tags_exclusive_on = Теперь у файла может быть только один тег из { $tag }
 
-tags_export = Копирование тега в папку
+# draft
+tags_export = Скопировать тег в папку
 
-tags_export_description = Создайте в `dest` папку с файлами, перечисленными в расположении тега (`location`), названную в качестве его тега, с папкой внутри для каждого тега внутри нее: план, предлагаемый для рассмотрения. Что делает тег, добавленный или вставленный в папку
+# draft
+tags_export_description = Создать в `dest` папку с файлами, которые перечисляет расположение тега (`location`), названную по этому тегу, а внутри — папку для каждого вложенного в него тега; план предлагается на просмотр. Это происходит, когда тег перетаскивают или вставляют в папку
 
-tags_export_one = копируется тег, а не все
+# draft
+tags_export_one = копируется один тег, а не все сразу
 
-tags_export_plan = скопируйте файлы с тегом { $tag } в { $folder }
+# draft
+tags_export_plan = скопировать файлы с тегом { $tag } в { $folder }
 
-tags_files_menu = Теги меню выбора
+# draft
+tags_files_menu = Меню тегов выделенного
 
-tags_files_menu_description = Подменю «Теги» контекстного меню: теги, которые есть у выбранных файлов, затем закрепленные, каждый проверяется, когда он есть у всех, частично, когда он есть у некоторых, нажатие на него переключает его на всех
+# draft
+tags_files_menu_description = Подменю «Теги» контекстного меню: теги выделенных файлов, затем закреплённые; тег отмечен, если он есть у всех, и отмечен частично, если только у некоторых; нажатие добавляет его всем или снимает со всех
 
-tags_files_not_found = Файлы с тегом { $tag } не найдены: { $error }
+# draft
+tags_files_not_found = Не удалось найти файлы с тегом { $tag }: { $error }
 
-tags_filter_not_kept = { $done }; его фильтр { $filter } при себе не хранится
+# draft
+tags_filter_not_kept = { $done }; фильтр { $filter } вместе с ним не сохраняется
 
-tags_finder_limits = рейтинг или цвет тега, отличный от семи в Finder
+# draft
+tags_finder_limits = оценка или цвет тега, которого нет среди семи цветов Finder
 
-tags_follow_both_already = { $to } уже был закреплен и раскрашен как {
-    $count ->
-    [1] { $from } был
-   *[other] { $from } были
+# draft
+tags_follow_both_already = у { $to } уже были закрепление и цвет { $count ->
+        [1] тега { $from }
+       *[other] тегов { $from }
     }
 
-tags_follow_both_did = оставил { $to } закрепленным и раскрашенным как {
-    $count ->
-    [1] { $from } был
-   *[other] { $from } были
+# draft
+tags_follow_both_did = для { $to } сохранены закрепление и цвет { $count ->
+        [1] тега { $from }
+       *[other] тегов { $from }
     }
 
-tags_follow_both_will = держите { $to } закрепленным и раскрашенным, как {
-    $count ->
-    [1] { $from } был
-   *[other] { $from } были
+# draft
+tags_follow_both_will = сохранить для { $to } закрепление и цвет { $count ->
+        [1] тега { $from }
+       *[other] тегов { $from }
     }
 
-tags_follow_color_already = { $to } уже имел цвет {
-    $count ->
-    [1] У { $from } был
-   *[other] У { $from } был
+# draft
+tags_follow_color_already = у { $to } уже был цвет { $count ->
+        [1] тега { $from }
+       *[other] тегов { $from }
     }
 
-tags_follow_color_did = дал { $to } цвет {
-    $count ->
-    [1] У { $from } был
-   *[other] У { $from } был
+# draft
+tags_follow_color_did = для { $to } задан цвет { $count ->
+        [1] тега { $from }
+       *[other] тегов { $from }
     }
 
-tags_follow_color_will = дайте { $to } цвет {
-    $count ->
-    [1] У { $from } был
-   *[other] У { $from } был
+# draft
+tags_follow_color_will = задать для { $to } цвет { $count ->
+        [1] тега { $from }
+       *[other] тегов { $from }
     }
 
-tags_follow_pin_already = { $to } уже был закреплен там, где {
-    $count ->
-    [1] { $from } был
-   *[other] { $from } были
+# draft
+tags_follow_pin_already = тег { $to } уже был закреплён на месте { $count ->
+        [1] тега { $from }
+       *[other] тегов { $from }
     }
 
-tags_follow_pin_did = закреплен { $to }, где {
-    $count ->
-    [1] { $from } был
-   *[other] { $from } были
+# draft
+tags_follow_pin_did = тег { $to } закреплён на месте { $count ->
+        [1] тега { $from }
+       *[other] тегов { $from }
     }
 
-tags_follow_pin_will = контакт { $to }, где {
-    $count ->
-    [1] { $from } был
-   *[other] { $from } были
+# draft
+tags_follow_pin_will = закрепить тег { $to } на месте { $count ->
+        [1] тега { $from }
+       *[other] тегов { $from }
     }
 
-tags_follow_unpin_already = {
-    $count ->
-    [1] { $from } уже был откреплен
-   *[other] { $from } уже были откреплены
+# draft
+tags_follow_unpin_already = { $count ->
+        [1] тег { $from } уже был откреплён
+       *[other] теги { $from } уже были откреплены
     }
 
-tags_follow_unpin_did = откреплен {
-    $count ->
-    [1] { $from }
-   *[other] { $from }
+# draft
+tags_follow_unpin_did = { $count ->
+        [1] откреплён тег { $from }
+       *[other] откреплены теги { $from }
     }
 
-tags_follow_unpin_will = открепить {
-    $count ->
-    [1] { $from }
-   *[other] { $from }
+# draft
+tags_follow_unpin_will = открепить { $count ->
+        [1] тег { $from }
+       *[other] теги { $from }
     }
 
-tags_give_file_already = У { $name } уже был тег { $tag }
+# draft
+tags_give_file_already = у { $name } уже был тег { $tag }
 
-tags_give_file_did = дал { $name } тег { $tag }
+# draft
+tags_give_file_did = тег { $tag } добавлен к { $name }
 
-tags_give_file_will = дайте { $name } тег { $tag }
+# draft
+tags_give_file_will = добавить тег { $tag } к { $name }
 
-tags_in_category_already = эти теги уже есть в { $category }
+# draft
+tags_in_category_already = эти теги уже в { $category }
 
+# draft
 tags_in_no_category = эти теги не входят ни в одну категорию
 
-tags_include_sub_tags = Включить вложенные теги
+# draft
+tags_include_sub_tags = Включая вложенные теги
 
-tags_index_full = Некоторые файлы с тегами не включены в теги: место, которое им предоставляет Skwir, заполнено
+# draft
+tags_index_full = Некоторые файлы с тегами не учтены: место, которое Skwir отводит под них, закончилось
 
-tags_inside_itself = { $tag } не может войти внутрь себя
+# draft
+tags_inside_itself = { $tag } нельзя поместить внутрь самого себя
 
-tags_keep = Закрепите показанный тег
+# draft
+tags_keep = Закрепить показанный тег
 
-tags_keep_description = Закрепите тег. Местоположение тега на панели показывает: один тег домашней папки, не суженный
+# draft
+tags_keep_description = Закрепить тег, который показывает расположение тега в панели: один тег домашней папки, без уточнений
 
+# draft
 tags_keep_forget = Открепить этот тег от боковой панели
 
-tags_keep_one = в сайдбаре сохраняется тег домашней папки, не суженный: закреплено
+# draft
+tags_keep_one = на боковой панели можно закрепить только тег домашней папки без уточнений
 
-tags_keep_save = Закрепите этот тег на боковой панели
+# draft
+tags_keep_save = Закрепить этот тег на боковой панели
 
+# draft
 tags_kind_field = Поле
 
-tags_kind_tag = Ярлык
+# draft
+tags_kind_tag = Тег
 
-tags_known = Теги известны
+# draft
+tags_known = Известные теги
 
-tags_known_description = `{"{"} generation, tags? {"}"}`: каждый тег, который есть у пользователя, каждый раз, из памяти: закрепленные в своем порядке; затем самое последнее данное; затем те, что видны в файлах; затем учитываются те, которые находятся в домашней папке, в первую очередь по большинству файлов. `generation` нумерует их: при запросе с удерживаемым, `tags` не учитывается, пока он актуален
+# draft
+tags_known_description = `{"{"} generation, tags? {"}"}`: все теги пользователя, каждый один раз, из памяти: сначала закреплённые, по порядку; затем добавленные последними; затем встреченные на файлах; затем подсчитанные в домашней папке, начиная с самых частых. `generation` — номер этого списка: если передать имеющийся и он ещё действителен, `tags` не возвращается
 
-tags_limit_description = Сколько памяти Skwir может выделить для файлов с тегами, около шестнадцати тысяч файлов на мегабайт, для тегов, просматриваемых в виде папок, предложений боковой панели и более быстрого поиска тегов.
+# draft
+tags_limit_description = Сколько памяти Skwir может отвести под сведения о файлах с тегами (около шестнадцати тысяч файлов на мегабайт) для просмотра тегов как папок, подсказок на боковой панели и ускорения поиска по тегам.
 
-tags_limit_description_more = После этого новые файлы с тегами остаются вне папок с тегами, и Skwir говорит об этом.
+# draft
+tags_limit_description_more = Сверх этого новые файлы с тегами не попадают в папки тегов, и Skwir об этом сообщает.
 
+# draft
 tags_limit_title = Место для файлов с тегами
 
+# draft
 tags_list = Список тегов
 
-tags_list_description = Теги, используемые в списке панели, со счетчиками (теги, которые различаются только регистром, считаются за один); с помощью `read` прочитать из файлов, теги которых листинг еще не прочитал
+# draft
+tags_list_description = Теги в списке файлов панели с их количеством (теги, которые различаются только регистром, считаются одним); с `read` теги читаются и из тех файлов, у которых список их ещё не прочитал
 
-tags_looking_home = Ищем файлы с тегом { $tags } в домашней папке…
+# draft
+tags_looking_home = Поиск файлов с тегом { $tags } в домашней папке…
 
-tags_looking_in = Ищем файлы с тегом { $tags } в { $root }…
+# draft
+tags_looking_in = Поиск файлов с тегом { $tags } в { $root }…
 
+# draft
 tags_merge_accept = Объединить
 
-tags_merge_ask = Объедините эти теги в один для каждого файла
+# draft
+tags_merge_ask = Объединить эти теги в один у всех файлов
 
-tags_merge_item = Слиться в одно…
+# draft
+tags_merge_item = Объединить в один…
 
-tags_merge_placeholder = Тег, которым они становятся
+# draft
+tags_merge_placeholder = Тег, который их заменит
 
+# draft
 tags_merge_plan = объединить теги { $tags } в { $to }
 
-tags_merged_into = {
-    $merged ->
-    [one] В файле { $merged } уже есть { $to } или переименовано несколько тегов: он сохраняет { $to } один раз.
-    [few] В двух файлах уже есть { $to } или несколько переименованных тегов: каждый сохраняет { $to } один раз.
-    [many] В { $merged } файлах уже был { $to } или несколько переименованных тегов: каждый сохраняет { $to } один раз.
-   *[other] В файлах { $merged } уже есть { $to } или несколько переименованных тегов: каждый сохраняет { $to } один раз.
+# draft
+tags_merged_into = { $merged ->
+        [one] У { $merged } файла уже был { $to } или несколько переименованных тегов: { $to } останется в одном экземпляре.
+        [few] У { $merged } файлов уже был { $to } или несколько переименованных тегов: { $to } останется в одном экземпляре.
+        [many] У { $merged } файлов уже был { $to } или несколько переименованных тегов: { $to } останется в одном экземпляре.
+       *[other] У { $merged } файла уже был { $to } или несколько переименованных тегов: { $to } останется в одном экземпляре.
     }
 
-tags_merged_names = {
-    $merged ->
-    [one] В файле { $merged } было два тега, которые теперь имеют одно и то же имя: этот тег сохраняется один раз.
-    [few] В двух файлах было два тега, которые теперь имеют одно и то же имя: каждый сохраняет этот тег один раз.
-    [many] У { $merged } файлов было два тега, которые теперь имеют одно и то же имя: каждый сохраняет этот тег один раз.
-   *[other] В файлах { $merged } было два тега, которые теперь имеют одно и то же имя: каждый сохраняет этот тег один раз.
+# draft
+tags_merged_names = { $merged ->
+        [one] У { $merged } файла было два тега, имена которых теперь совпадают: этот тег останется в одном экземпляре.
+        [few] У { $merged } файлов было по два тега, имена которых теперь совпадают: этот тег останется в одном экземпляре.
+        [many] У { $merged } файлов было по два тега, имена которых теперь совпадают: этот тег останется в одном экземпляре.
+       *[other] У { $merged } файла было по два тега, имена которых теперь совпадают: этот тег останется в одном экземпляре.
     }
 
+# draft
 tags_move = Переместить тег в категорию
 
-tags_move_accept = Двигаться
+# draft
+tags_move_accept = Переместить
 
-tags_move_ask = Перейти в категорию, сохранив названия
+# draft
+tags_move_ask = Переместить в категорию, сохранив имена
 
-tags_move_description = Ставим тег (или `tags`) в категорию `into`, сохраняя свое имя (`Paris` в `Places/France` - `Places/France/Paris`), или вне своей категории без `into`, на каждый файл в домашней папке (или `root`): файлы ищутся по рабочему и предложенному к просмотру плану
+# draft
+tags_move_description = Поместить тег (или `tags`) в категорию `into`, сохранив его собственное имя (`Paris` в `Places/France` станет `Places/France/Paris`), или, без `into`, вынести его из категории у всех файлов в домашней папке (или в `root`): файлы ищутся в фоне, а план предлагается на просмотр
 
-tags_move_file_already = { $name } уже был в { $tag }
+# draft
+tags_move_file_already = у { $name } уже был тег { $tag }
 
-tags_move_file_did = { $name } перемещен с { $from } на { $tag }
+# draft
+tags_move_file_did = перемещено: { $name } из { $from } в { $tag }
 
+# draft
 tags_move_file_will = переместить { $name } из { $from } в { $tag }
 
-tags_move_into_plan = переместите тег { $tag } в { $into }
+# draft
+tags_move_into_plan = переместить тег { $tag } в { $into }
 
-tags_move_item = Перейти в категорию…
+# draft
+tags_move_item = Переместить в категорию…
 
-tags_move_out_all_item = Выйдите из своих категорий
+# draft
+tags_move_out_all_item = Вынести из категорий
 
-tags_move_out_item = Выехать из { $category }
+# draft
+tags_move_out_item = Вынести из { $category }
 
-tags_move_out_plan = переместите тег { $tag } из категории
+# draft
+tags_move_out_plan = вынести тег { $tag } из его категории
 
-tags_move_placeholder = Категория (Места/Франция)
+# draft
+tags_move_placeholder = Категория (Places/France)
 
-tags_move_several_into_plan = переместите теги { $tags } в { $into }
+# draft
+tags_move_several_into_plan = переместить теги { $tags } в { $into }
 
-tags_move_several_plan = переместите теги { $tags }
+# draft
+tags_move_several_plan = переместить теги { $tags }
 
-tags_move_tag_plan = перейти с тега { $from } на тег { $tag }
+# draft
+tags_move_tag_plan = переместить из тега { $from } в тег { $tag }
 
-tags_narrow = Сузить местоположение тега
+# draft
+tags_narrow = Уточнить расположение тега
 
-tags_narrow_deep_only = место тега сужается на `deep`; `{ $facet }` — линза панели (query.narrow)
+# draft
+tags_narrow_deep_only = место тега уточняется только с помощью `deep`; `{ $facet }` относится к постоянному фильтру панели (query.narrow)
 
-tags_narrow_description = Показывать в расположении тега на панели все файлы внутри тега (`facet` `deep`), а не только те, которые точно помечены им; `on` false возвращает его, опущено — переключает. Другие теги, виды и годы — это линза панели (`query.narrow`)
+# draft
+tags_narrow_description = Показать в расположении тега, открытом в панели, все файлы внутри тега (`facet` `deep`), а не только отмеченные именно им; `on` со значением false отменяет это, а без `on` режим переключается. Другие теги, виды и годы задаёт постоянный фильтр панели (`query.narrow`)
 
+# draft
 tags_needs_name = тегу нужно имя
 
-tags_needs_search = для поиска файлов с тегами требуется плагин поиска
+# draft
+tags_needs_search = чтобы находить файлы с тегами, нужен плагин «Поиск»
 
+# draft
 tags_new = Новый тег
 
-tags_new_accept = Создавать
+# draft
+tags_new_accept = Создать
 
+# draft
 tags_new_ask = Новый тег
 
-tags_new_description = Создайте тег `name` в теге, который показывает местоположение тега (`location`): отображается там, пока файл не будет передан ему
+# draft
+tags_new_description = Создать тег `name` внутри тега, который показывает расположение тега (`location`): он виден там, пока не будет добавлен какому-нибудь файлу
 
+# draft
 tags_new_in_ask = Новый тег в { $tag }
 
+# draft
 tags_new_placeholder = Имя
 
-tags_new_verb = Новый тег…
+# draft
+tags_new_verb = Создать тег…
 
-tags_no_comma = в имени тега нет запятой
+# draft
+tags_no_comma = в имени тега не может быть запятой
 
+# draft
 tags_no_home = нет домашней папки
 
-tags_no_home_to_find = нет домашней папки, в которой можно найти теги
+# draft
+tags_no_home_to_find = нет домашней папки, в которой можно искать теги
 
-tags_no_rating = Нет рейтинга
+# draft
+tags_no_rating = Без оценки
 
-tags_no_such_pane = нет такой панели
+# draft
+tags_no_such_pane = такой панели нет
 
-tags_none_tagged_home = Ни один файл в домашней папке не имеет тега { $tags }
+# draft
+tags_none_tagged_home = В домашней папке нет файлов с тегом { $tags }
 
-tags_none_tagged_in = Ни один файл в { $root } не имеет тега { $tags }
+# draft
+tags_none_tagged_in = В { $root } нет файлов с тегом { $tags }
 
-tags_one_at_a_time = Один тег { $category } за раз
+# draft
+tags_one_at_a_time = Только один тег из { $category }
 
+# draft
 tags_open = Открыть тег
 
-tags_open_description = Показывать файлы домашней папки, имеющие тег, и место для каждого тега внутри него, как это делает закрепленная таблетка, на указанной или активной панели
+# draft
+tags_open_description = Показать файлы домашней папки с этим тегом и место для каждого вложенного в него тега, как это делает закреплённая метка тега, в указанной или активной панели
 
+# draft
 tags_open_tag = Открыть тег
 
-tags_pane_shows_no_tags = на панели нет тегов
+# draft
+tags_pane_shows_no_tags = панель не показывает теги
 
+# draft
 tags_pane_shows_nothing = панель ничего не показывает
 
-tags_pill = Тег здесь
+# draft
+tags_pill = Показать здесь файлы с тегом
 
-tags_pill_description = Тег боковой панели, нажатый с помощью Shift (`how` `also`: показанные файлы, в которых он тоже есть) или Alt (`here`: его файлы в показанной папке)
+# draft
+tags_pill_description = Тег боковой панели, нажатый с Shift (`how` `also`: те из показанных файлов, у которых есть и он) или с Alt (`here`: файлы с ним в показанной папке)
 
+# draft
 tags_pin = Закрепить теги
 
-tags_pin_description = Теги (`tag`, `tags`) оставляйте на боковой панели перед закрепленным тегом `before` или последним; перемещает закрепленные
+# draft
+tags_pin_description = Закрепить теги (`tag`, `tags`) на боковой панели перед закреплённым тегом `before` или последними; уже закреплённые перемещаются
 
+# draft
 tags_pin_item = Закрепить на боковой панели
 
-tags_pin_moved = Перемещён тег { $tag }
+# draft
+tags_pin_moved = Тег { $tag } перемещён
 
-tags_pinned = {
-    $count ->
-    [1] Прикрепил тег { $tag } к боковой панели.
-   *[other] Закрепленные теги { $count } на боковой панели.
+# draft
+tags_pinned = { $count ->
+        [1] Тег { $tag } закреплён на боковой панели
+        [one] На боковой панели закреплён { $count } тег
+        [few] На боковой панели закреплены { $count } тега
+        [many] На боковой панели закреплено { $count } тегов
+       *[other] На боковой панели закреплено { $count } тега
     }
 
-tags_pinned_data = Теги, прикрепленные к боковой панели, в своем порядке
+# draft
+tags_pinned_data = Теги, закреплённые на боковой панели, по порядку
 
-tags_pins = Установить закрепленные теги
+# draft
+tags_pins = Задать закреплённые теги
 
-tags_pins_back = Верните закрепленные теги на место
+# draft
+tags_pins_back = Закреплённые теги снова такие, как были
 
-tags_pins_description = Закрепите точно `tags`, в их порядке: что происходит при отмене вывода
+# draft
+tags_pins_description = Закрепить ровно `tags` в указанном порядке: это выполняется при отмене закрепления
 
-tags_pins_not_saved = закрепленные теги не сохранились
+# draft
+tags_pins_not_saved = закреплённые теги не сохранены
 
-tags_pins_not_saved_said = Закрепленные теги не сохранились: { $error }
+# draft
+tags_pins_not_saved_said = Закреплённые теги не сохранены: { $error }
 
+# draft
 tags_place_menu = Меню тегов
 
-tags_place_menu_description = Элементы контекстного меню для тегов, выбранных в местоположении тега. Ответы по памяти
+# draft
+tags_place_menu_description = Пункты контекстного меню для тегов, выделенных в расположении тега. Отвечает из памяти
 
-tags_plan_note_home = {
-    $count ->
-    [one] Файл { $count }
-    [few] { $count } файла
-    [many] { $count } файлов
-   *[other] { $count } файлы
-    } в домашней папке; то, что не учитывается в ваших исключениях, не учитывается.
+# draft
+tags_plan_note_home = { $count ->
+        [one] { $count } файл
+        [few] { $count } файла
+        [many] { $count } файлов
+       *[other] { $count } файла
+    } в домашней папке; файлы из ваших исключений не затрагиваются.
 
-tags_plan_note_home_merged = {
-    $count ->
-    [one] Файл { $count }
-    [few] { $count } файла
-    [many] { $count } файлов
-   *[other] { $count } файлы
-    } в домашней папке; то, что не учитывается в ваших исключениях, не учитывается. { $merged }
+# draft
+tags_plan_note_home_merged = { $count ->
+        [one] { $count } файл
+        [few] { $count } файла
+        [many] { $count } файлов
+       *[other] { $count } файла
+    } в домашней папке; файлы из ваших исключений не затрагиваются. { $merged }
 
-tags_plan_note_in = {
-    $count ->
-    [one] Файл { $count }
-    [few] { $count } файла
-    [many] { $count } файлов
-   *[other] { $count } файлы
-    } в { $root }; то, что не учитывается в ваших исключениях, не учитывается.
+# draft
+tags_plan_note_in = { $count ->
+        [one] { $count } файл
+        [few] { $count } файла
+        [many] { $count } файлов
+       *[other] { $count } файла
+    } в { $root }; файлы из ваших исключений не затрагиваются.
 
-tags_plan_note_in_merged = {
-    $count ->
-    [one] Файл { $count }
-    [few] { $count } файла
-    [many] { $count } файлов
-   *[other] { $count } файлы
-    } в { $root }; то, что не учитывается в ваших исключениях, не учитывается. { $merged }
+# draft
+tags_plan_note_in_merged = { $count ->
+        [one] { $count } файл
+        [few] { $count } файла
+        [many] { $count } файлов
+       *[other] { $count } файла
+    } в { $root }; файлы из ваших исключений не затрагиваются. { $merged }
 
-tags_plugin_description = Теги, рейтинги и комментарии сохраняются в расширенных атрибутах файлов, без базы данных; откуда были загрузки
+# draft
+tags_plugin_description = Теги, оценки и комментарии, которые хранятся в расширенных атрибутах самих файлов, без базы данных; откуда скачаны файлы
 
-tags_plugin_off = плагин Теги отключен
+# draft
+tags_plugin_off = плагин «Теги» выключен
 
+# draft
 tags_plugin_title = Теги
 
-tags_rating_choice = Рейтинг
+# draft
+tags_rating_choice = Оценка
 
-tags_remove = Удалить теги
+# draft
+tags_remove = Снять теги
 
-tags_remove_all_plan = удалить теги
+# draft
+tags_remove_all_plan = снять теги
 
-tags_remove_all_verb = Удалить все теги
+# draft
+tags_remove_all_verb = Снять все теги
 
-tags_remove_description = Удалить теги из заданных записей или выбора (плана)
+# draft
+tags_remove_description = Снять теги с указанных или выделенных элементов (план)
 
-tags_remove_everywhere_item = Удалить тег из каждого файла…
+# draft
+tags_remove_everywhere_item = Снять тег со всех файлов…
 
-tags_remove_everywhere_plan = удалить тег { $tag } из каждого файла
+# draft
+tags_remove_everywhere_plan = снять тег { $tag } со всех файлов
 
-tags_remove_from_files = {
-    $count ->
-    [1] Удалить из этого файла
-   *[other] Удалить из выбранных файлов
+# draft
+tags_remove_from_files = { $count ->
+        [1] Снять с этого файла
+       *[other] Снять с выделенных файлов
     }
 
-tags_remove_from_verb = Удалить из { $tag }
+# draft
+tags_remove_from_verb = Снять тег { $tag }
 
-tags_remove_plan = удалять {
-    $count ->
-    [1] ярлык
-   *[other] теги
+# draft
+tags_remove_plan = снять { $count ->
+        [1] тег
+       *[other] теги
     } { $tags }
 
-tags_remove_several_everywhere_plan = удалить теги { $tags } из каждого файла
+# draft
+tags_remove_several_everywhere_plan = снять теги { $tags } со всех файлов
 
-tags_rename = Переименовать тег везде
+# draft
+tags_rename = Переименовать тег у всех файлов
 
+# draft
 tags_rename_accept = Переименовать
 
-tags_rename_ask = Переименуйте тег { $tag } в каждом файле
+# draft
+tags_rename_ask = Переименовать тег { $tag } у всех файлов
 
-tags_rename_description = Переименуйте тег (или объедините `tags`) для каждого файла в домашней папке (или `root`), в которой он есть, объединив его с тегом нового имени, где файл имеет и то, и другое: поиск файлов в рабочем файле и план, предлагаемый для просмотра
+# draft
+tags_rename_description = Переименовать тег (или объединить `tags`) у всех файлов в домашней папке (или в `root`), у которых он есть; если у файла уже есть тег с новым именем, они объединяются: файлы ищутся в фоне, а план предлагается на просмотр
 
-tags_rename_placeholder = Новое имя (существующий тег объединяет их)
+# draft
+tags_rename_placeholder = Новое имя (если такой тег есть, они объединятся)
 
-tags_rename_plan = переименуйте тег { $tag } в { $to }
+# draft
+tags_rename_plan = переименовать тег { $tag } в { $to }
 
+# draft
 tags_rename_verb = Переименовать тег…
 
-tags_restore_already = закрепленные теги и их цвета уже вернулись
+# draft
+tags_restore_already = закреплённые теги и их цвета уже были возвращены
 
-tags_restore_did = верните закрепленные теги и их цвета обратно
+# draft
+tags_restore_did = закреплённые теги и их цвета возвращены
 
-tags_restore_will = верните закрепленные теги и их цвета обратно
+# draft
+tags_restore_will = вернуть закреплённые теги и их цвета
 
-tags_search_cancelled = отменен
+# draft
+tags_search_cancelled = отменено
 
-tags_search_no_location = поиск не дал местоположения
+# draft
+tags_search_no_location = поиск не вернул расположения
 
+# draft
 tags_search_stopped = поиск остановлен
 
-tags_selected = Тэги подборки
+# draft
+tags_selected = Теги выделенного
 
-tags_selected_description = `{"{"} items, tags: [{"{"} name, count, color? {"}"}], known {"}"}`: теги выбора, считанные из его файлов, с указанием количества переносимых значений каждого и цвета, который файл придает одному (тег Finder), а также известных тегов: сначала закрепленные, затем самые последние использованные
+# draft
+tags_selected_description = `{"{"} items, tags: [{"{"} name, count, color? {"}"}], known {"}"}`: теги выделенных элементов, прочитанные из их файлов, с количеством элементов, у которых есть каждый, и цветом, заданным в самом файле (у тега Finder), а также известные теги: сначала закреплённые, затем использованные последними
 
-tags_set = Установить теги
+# draft
+tags_set = Задать теги
 
-tags_set_description = Замените теги данных записей или выбора (плана)
+# draft
+tags_set_description = Заменить теги указанных или выделенных элементов (план)
 
-tags_set_plan = набор {
-    $count ->
-    [1] ярлык
-   *[other] теги
+# draft
+tags_set_plan = задать { $count ->
+        [1] тег
+       *[other] теги
     } { $tags }
 
+# draft
 tags_show_files_here = Показать его файлы здесь
 
-tags_stars = {
-    $stars ->
-    [one] Звезда { $stars }
-    [few] { $stars } звезды
-    [many] { $stars } звезд
-   *[other] { $stars } звезды
+# draft
+tags_stars = { $stars ->
+        [one] { $stars } звезда
+        [few] { $stars } звезды
+        [many] { $stars } звёзд
+       *[other] { $stars } звезды
     }
 
-tags_store_appledouble = Файлы._ Mac, кроме файлов на томах без атрибутов
+# draft
+tags_store_appledouble = Файлы ._ от macOS рядом с файлами на томах без атрибутов
 
-tags_store_finder = Теги и комментарии Finder для Mac
+# draft
+tags_store_finder = Теги и комментарии Finder в macOS
 
-tags_store_xdg = Атрибуты рабочего стола (KDE, Dolphin, Baloo)
+# draft
+tags_store_xdg = Атрибуты рабочей среды (KDE, Dolphin, Baloo)
 
-tags_suggested_description = Пока тег не закреплен, сколько из них предлагается на боковой панели, в первую очередь те, которые относятся к большинству файлов; 0 предполагает отсутствие.
+# draft
+tags_suggested_description = Сколько тегов предлагает боковая панель, пока ни один не закреплён; первыми идут самые частые; 0 — не предлагать.
 
-tags_suggested_title = Теги, предлагаемые на боковой панели
+# draft
+tags_suggested_title = Предлагаемые теги на боковой панели
 
+# draft
 tags_suggestion_detail = Тег · { $tag }
 
+# draft
 tags_tag_menu = Меню тега
 
-tags_tag_menu_description = Пункты меню тега, где он отображается: его фишка в Свойствах (теги), его табличка в сайдбаре (локация). Ответы по памяти
+# draft
+tags_tag_menu_description = Пункты меню тега там, где он показан: его метки в Свойствах (tags) и на боковой панели (location). Отвечает из памяти
 
+# draft
 tags_title = Теги
 
-tags_toggle = Переключить тег
+# draft
+tags_toggle = Добавить или снять тег
 
-tags_toggle_description = Присвойте заданным записям или выборке тег или возьмите его из каждой записи, если он есть у всех: команда для привязки к клавише; с `on`, дайте это (истина) или возьмите (ложь), все, что у них есть (план)
+# draft
+tags_toggle_description = Добавить тег указанным или выделенным элементам либо снять его со всех, если он есть у каждого: команда, которой можно назначить клавишу; с `on` тег добавляется (true) или снимается (false) независимо от того, у кого он есть (план)
 
-tags_toggle_form = Переключить тег { $tag }
+# draft
+tags_toggle_form = Добавить или снять тег { $tag }
 
+# draft
 tags_unpin = Открепить теги
 
-tags_unpin_description = Убрать теги (`tag`, `tags`) из боковой панели; их файлы хранят их
+# draft
+tags_unpin_description = Убрать теги (`tag`, `tags`) с боковой панели; у файлов они остаются
 
+# draft
 tags_unpin_item = Открепить от боковой панели
 
-tags_unpinned = {
-    $count ->
-    [1] Открепил тег { $tag }
-   *[other] Незакрепленные теги { $count }
+# draft
+tags_unpinned = { $count ->
+        [1] Тег { $tag } откреплён
+        [one] Откреплён { $count } тег
+        [few] Откреплены { $count } тега
+        [many] Откреплено { $count } тегов
+       *[other] Откреплено { $count } тега
     }
 
-tags_untag = Удалить из тега
+# draft
+tags_untag = Снять этот тег
 
-tags_untag_all_file_already = { $name } уже не имел тегов
+# draft
+tags_untag_all_file_already = у { $name } уже не было тегов
 
-tags_untag_all_file_did = удалены теги { $name }
+# draft
+tags_untag_all_file_did = сняты теги с { $name }
 
-tags_untag_all_file_will = удалите теги { $name }
+# draft
+tags_untag_all_file_will = снять теги с { $name }
 
-tags_untag_all_plan = удалить все теги
+# draft
+tags_untag_all_plan = снять все теги
 
-tags_untag_description = Удалите тег, который показывает местоположение тега (панель или `location`), с выбранных файлов; Теги выбраны там сняты с каждого файла, есть план просмотра. Что делает удаление в местоположении тега
+# draft
+tags_untag_description = Снять с выделенных файлов тег, который показывает расположение тега (в панели или `location`); теги, выделенные там, снимаются со всех файлов, план предлагается на просмотр. Это делает Delete в расположении тега
 
-tags_untag_file_already = тег { $tag } уже был отключен { $name }
+# draft
+tags_untag_file_already = тег { $tag } уже был снят с { $name }
 
-tags_untag_file_did = убрал тег { $tag } из { $name }
+# draft
+tags_untag_file_did = тег { $tag } снят с { $name }
 
-tags_untag_file_will = удалить тег { $tag } из { $name }
+# draft
+tags_untag_file_will = снять тег { $tag } с { $name }
 
-tags_untag_plan = удалить тег { $tag }
+# draft
+tags_untag_plan = снять тег { $tag }
 
+# draft
 tags_what_new_name = какое новое имя?
 
+# draft
 tags_which_category = какая категория?
 
+# draft
 tags_which_tag = какой тег?
 
+# draft
 tags_with_sub_tags = С вложенными тегами
 
+# draft
 tags_xdg_limits = запятая в теге или цвет тега
 
+# draft
 tags_zone_origin = Скачано с
 
+# draft
 tags_zone_referrer = Найдено на

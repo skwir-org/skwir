@@ -1,181 +1,274 @@
-skwird_absent = skwird не установлен, поэтому поиск идет по папкам одну за другой. skwird отвечает на поиск имен сразу по всем дискам, используя индекс, который он поддерживает в актуальном состоянии; получите его со страницы загрузки { $site }.
+# Russian catalog of skwir-plugin-skwird, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
 
-skwird_absent_get = Получить Skwir
+# draft
+skwird_absent = skwird не установлен, поэтому поиск обходит папки одну за другой. skwird сразу отвечает на поиск по именам на целых дисках из индекса, который сам поддерживает актуальным; его можно получить на странице загрузки { $site }.
 
-skwird_forget_volume = Забудьте индекс диска
+# draft
+skwird_absent_get = Получить skwird
 
-skwird_forget_volume_description = Больше не индексируйте skwird съемный диск с помощью идентификационных заклинаний skwird и удалите его индекс
+# draft
+skwird_forget_volume = Забыть индекс диска
 
-skwird_index = индекс Skwir
+# draft
+skwird_forget_volume_description = Прекратить индексирование съёмного диска в skwird, указав его идентификатор в том виде, как его пишет skwird, и удалить его индекс
 
-skwird_keep_live = Продолжайте поиск
+# draft
+skwird_index = индекс skwird
 
-skwird_keep_live_description = Сохраняйте папку в индексе skwird или остановите: ту, которая указана, иначе выбранную
+# draft
+skwird_keep_live = Отслеживать для поиска
 
-skwird_keep_live_item = Продолжайте поиск
+# draft
+skwird_keep_live_description = Отслеживать папку в индексе skwird или прекратить: указанную, а если она не указана, выделенную
 
-skwird_keep_live_menu = Продолжать жить в меню
+# draft
+skwird_keep_live_item = Отслеживать для поиска
 
-skwird_keep_live_menu_description = Пункт меню, поддерживающий работоспособность папки: только один раз при поиске был обнаружен пользовательский движок skwird, который поддерживает работоспособность папок
+# draft
+skwird_keep_live_menu = Пункт меню «Отслеживать для поиска»
 
-skwird_keep_live_one = Выберите одну папку, чтобы сохранить ее в актуальном состоянии
+# draft
+skwird_keep_live_menu_description = Пункт меню, включающий отслеживание папки: появляется только после того, как поиск нашёл пользовательский движок skwird, который отслеживает папки
 
-skwird_keep_volume = Индексируйте имена дисков
+# draft
+skwird_keep_live_one = Выделите одну папку, чтобы её отслеживать
 
-skwird_keep_volume_description = С этого момента skwird индексирует имена файлов на съемном диске с помощью идентификационных заклинаний skwird всякий раз, когда он подключен
+# draft
+skwird_keep_volume = Индексировать имена на диске
 
+# draft
+skwird_keep_volume_description = Поручить skwird индексировать имена файлов на съёмном диске, указав его идентификатор в том виде, как его пишет skwird, с этого момента и при каждом подключении
+
+# draft
 skwird_kept_add = Добавить папку…
 
-skwird_kept_add_command = Держите папку в рабочем состоянии
+# draft
+skwird_kept_add_command = Отслеживать папку
 
-skwird_kept_add_command_description = Добавьте папку в те, которые skwird поддерживает для поиска
+# draft
+skwird_kept_add_command_description = Добавить папку к тем, которые skwird отслеживает для поиска
 
-skwird_kept_added = Добавлено вами
+# draft
+skwird_kept_added = Добавленные вами
 
+# draft
 skwird_kept_bookmarks = Закладки
 
-skwird_kept_data = Папки остаются активными: { $shape }
+# draft
+skwird_kept_data = Отслеживаемые папки: { $shape }
 
-skwird_kept_description = При поиске под одной из этих папок ответ будет получен сразу и в актуальном состоянии; в других местах skwir проверяет сначала, примерно полсекунды.
+# draft
+skwird_kept_description = Поиск внутри этих папок отвечает сразу и по актуальным данным; в остальных skwird сначала сверяет индекс, примерно полсекунды.
 
-skwird_kept_description_more = Ваши секреты не попадают в индекс skwird; кеши индексируются и исключаются из поиска, как сказано в исключениях.
+# draft
+skwird_kept_description_more = Ваши Секреты в индекс skwird не попадают; кеши индексируются, но пропускаются при поиске, как задано в Исключениях.
 
-skwird_kept_failed = { $folder } · не в эфире: часы вышли из строя
+# draft
+skwird_kept_failed = { $folder } · не отслеживается: сбой наблюдения
 
-skwird_kept_follow_command = Следите за источником папок, которые поддерживаются в рабочем состоянии
+# draft
+skwird_kept_follow_command = Следовать источнику отслеживаемых папок
 
-skwird_kept_follow_command_description = Сохраняйте в рабочем состоянии папки рабочего стола (собственные) или закладки по мере их появления и исчезновения или нет
+# draft
+skwird_kept_follow_command_description = Отслеживать папки рабочей среды (own) или закладки по мере их появления и исчезновения либо прекратить это
 
-skwird_kept_limit = { $folder } · не работает: другие программы используют часы системы
+# draft
+skwird_kept_limit = { $folder } · не отслеживается: наблюдения системы заняты другими программами
 
-skwird_kept_list = Папки остаются активными
+# draft
+skwird_kept_list = Отслеживаемые папки
 
-skwird_kept_list_description = Папки skwird сохраняются для поиска, поскольку на странице индекса они перечислены: каждая группа, отмечена ли она галочкой, и что о ней говорит skwird
+# draft
+skwird_kept_list_description = Папки, которые skwird отслеживает для поиска, как их перечисляет страница «Индекс»: группа каждой, отмечена ли она и что сообщает о ней skwird
 
-skwird_kept_live = { $folder } · вживую
+# draft
+skwird_kept_live = { $folder } · отслеживается
 
-skwird_kept_missing = { $folder } · папки нет
+# draft
+skwird_kept_missing = { $folder } · такой папки нет
 
+# draft
 skwird_kept_name = Папка
 
-skwird_kept_no_source = { $source } не является источником сохраненных в рабочем состоянии папок: собственных или закладок
+# draft
+skwird_kept_no_source = { $source } — не источник отслеживаемых папок: own или bookmarks
 
-skwird_kept_not = { $folder } · не поддерживается в рабочем состоянии
+# draft
+skwird_kept_not = { $folder } · не отслеживается
 
-skwird_kept_not_covered = { $folder } · там не проиндексировано (сеть, монтирование, исключение)
+# draft
+skwird_kept_not_covered = { $folder } · не индексируется (сеть, точка подключения или исключение)
 
-skwird_kept_not_saved = Папки, которые оставались активными, не были сохранены: { $error }
+# draft
+skwird_kept_not_saved = Список отслеживаемых папок не сохранён: { $error }
 
-skwird_kept_note_none = Никакой движок skwir сейчас не запускается: список отправляется при следующем поиске, который его запускает.
+# draft
+skwird_kept_note_none = Сейчас движок skwird не запущен: список будет отправлен при следующем поиске, который его запустит.
 
-skwird_kept_note_none_off = Сейчас движок skwird не работает: список отправляется после запуска.
+# draft
+skwird_kept_note_none_off = Сейчас движок skwird не запущен: список будет отправлен, когда он запустится.
 
-skwird_kept_note_share = Использованные часы: { $used } или { $size }. Если их не хватает, сначала идут добавленные вами папки, затем ваши папки, а затем закладки.
+# draft
+skwird_kept_note_share = Занято наблюдений: { $used } из { $size }. Если их не хватает, сначала отслеживаются добавленные вами папки, затем ваши папки, затем закладки.
 
-skwird_kept_note_system = Системная служба skwird прослушивает каждую локальную папку: каждая из них уже активна.
+# draft
+skwird_kept_note_system = Системная служба skwird следит за всеми локальными папками: каждая уже отслеживается.
 
-skwird_kept_note_user = Когда часы заканчиваются, сначала идут добавленные вами папки, затем ваши папки, а затем закладки.
+# draft
+skwird_kept_note_user = Если наблюдений не хватает, сначала отслеживаются добавленные вами папки, затем ваши папки, затем закладки.
 
+# draft
 skwird_kept_own = Ваши папки
 
-skwird_kept_pending = { $folder } · становится живым…
+# draft
+skwird_kept_pending = { $folder } · отслеживание включается…
 
-skwird_kept_remove_command = Перестаньте поддерживать папку в рабочем состоянии
+# draft
+skwird_kept_remove_command = Прекратить отслеживание папки
 
-skwird_kept_remove_command_description = Возьмите папку, которую вы добавили из тех, которые skwird поддерживает в рабочем состоянии
+# draft
+skwird_kept_remove_command_description = Убрать добавленную вами папку из тех, которые отслеживает skwird
 
-skwird_kept_sending = { $folder } · отправляют в skwir
+# draft
+skwird_kept_sending = { $folder } · отправляется в skwird
 
-skwird_kept_share = { $folder } · не живёт: доля часов тратится до этого
+# draft
+skwird_kept_share = { $folder } · не отслеживается: доля наблюдений уже занята папками выше
 
+# draft
 skwird_kept_state = Состояние
 
-skwird_kept_system = { $folder } · живой, как и каждая папка
+# draft
+skwird_kept_system = { $folder } · отслеживается, как и все папки
 
-skwird_kept_tick_command = Отметьте папку, оставленную активной
+# draft
+skwird_kept_tick_command = Отметить отслеживаемую папку
 
-skwird_kept_tick_command_description = Сохранять папку списка активной или нет, как указано в галочке
+# draft
+skwird_kept_tick_command_description = Отслеживать папку из списка или нет, в зависимости от её отметки
 
-skwird_kept_title = Оставлено в живых
+# draft
+skwird_kept_title = Отслеживаемые папки
 
-skwird_kept_waiting = { $folder } · сохраняется после запуска skwird
+# draft
+skwird_kept_waiting = { $folder } · будет отслеживаться, когда запустится skwird
 
-skwird_kept_within = { $folder } · вживую, внутри { $within }
+# draft
+skwird_kept_within = { $folder } · отслеживается в составе { $within }
 
-skwird_needs = Ответы на поисковые запросы из указателя имен
+# draft
+skwird_needs = Поиск с ответом из его индекса имён
 
-skwird_plugin_description = Поиск ответов по индексу skwird по имени каждого файла, который доказывает его актуальность, а не путем просмотра каждой папки
+# draft
+skwird_plugin_description = Поиск отвечает из индекса имён всех файлов, который ведёт skwird, если тот подтверждает, что индекс актуален, и не обходит каждую папку
 
-skwird_plugin_title = указатель имен Skwir
+# draft
+skwird_plugin_title = Индекс имён skwird
 
-skwird_start = Запустить skwird там, где никто не запускается
+# draft
+skwird_start = Запускать skwird, если он не запущен
 
-skwird_start_description = Поиск или индексирование диска запускает движок skwird, который завершает работу через минуту после последнего клиента.
+# draft
+skwird_start_description = Поиск или индексирование диска запускает движок skwird, который завершается через минуту после отключения последнего клиента.
 
-skwird_start_description_more = При первом запуске считывается весь ваш дом: секунды и память, пока он строится. Выкл., спрашивается только уже работающий двигатель.
+# draft
+skwird_start_description_more = При первом запуске читается вся домашняя папка: это занимает несколько секунд, а на время построения индекса — и память. Если выключено, запросы отправляются только уже запущенному движку.
 
-skwird_volume_answer = Ответьте, индексировать ли диск
+# draft
+skwird_volume_answer = Ответить, индексировать ли диск
 
-skwird_volume_answer_description = Ответ на вопрос, заданный один раз при подключении съемного диска: индексирует ли skwird его имена
+# draft
+skwird_volume_answer_description = Ответ на вопрос, который задаётся один раз при подключении съёмного диска: индексировать ли skwird имена на нём
 
-skwird_volume_as_of = Индексировано по состоянию на { $when }, проверяется
+# draft
+skwird_volume_as_of = Проиндексировано по состоянию на { $when }, идёт сверка
 
-skwird_volume_ask_contents = Индексируйте { $label }, чтобы поиск сразу находил его файлы, а что в них хранится, когда индексирование выполняется в фоновом режиме? Индекс остается на этом компьютере, а не на диске.
+# draft
+skwird_volume_ask_contents = Индексировать { $label }, чтобы поиск сразу находил файлы на нём, а если включено фоновое индексирование, то и по содержимому? Индекс хранится на этом компьютере, но не на самом диске.
 
-skwird_volume_away = Не подключен
+# draft
+skwird_volume_away = Не подключено
 
-skwird_volume_checked = Проиндексировано, проверено { $when }
+# draft
+skwird_volume_checked = Проиндексировано, сверено { $when }
 
-skwird_volume_forget = Забывать
+# draft
+skwird_volume_forget = Забыть
 
+# draft
 skwird_volume_forget_refused = skwird отказался удалить индекс { $name }
 
-skwird_volume_indexed = Индексировано
+# draft
+skwird_volume_indexed = Проиндексировано
 
-skwird_volume_item = Укажите его имена
+# draft
+skwird_volume_item = Индексировать имена
 
-skwird_volume_keep_again = Держите еще раз
+# draft
+skwird_volume_keep_again = Индексировать снова
 
+# draft
 skwird_volume_keep_refused = skwird отказался индексировать имена на { $name }
 
-skwird_volume_live = Проиндексировано, действует с { $when }
+# draft
+skwird_volume_live = Проиндексировано, отслеживается с { $when }
 
-skwird_volume_menu = Индексируйте его имена в меню накопителя
+# draft
+skwird_volume_menu = Пункт меню диска «Индексировать имена»
 
-skwird_volume_menu_description = Запись диска на боковой панели, индексирующая его имена или забывающая его индекс, где skwird в последний раз видел, что он смонтирован с идентификатором. Ответы по памяти
+# draft
+skwird_volume_menu_description = Пункт меню диска на боковой панели, который индексирует имена на нём или удаляет его индекс, если skwird в последний раз видел его подключённым и с идентификатором. Отвечает из памяти
 
+# draft
 skwird_volume_no = Нет
 
-skwird_volume_not_forgotten = Индекс { $name } не удаляется: ни один движок skwird'ов, индексирующих диски, не ответил.
+# draft
+skwird_volume_not_forgotten = Индекс { $name } не удалён: не ответил ни один движок skwird, который индексирует диски.
 
-skwird_volume_not_kept = Имена на { $name } не индексируются: ни один движок skwird, индексирующий диски, не ответил.
+# draft
+skwird_volume_not_kept = Имена на { $name } не индексируются: не ответил ни один движок skwird, который индексирует диски.
 
-skwird_volume_not_taken = Имена на { $name } не индексируются: skwird не забрал диск.
+# draft
+skwird_volume_not_taken = Имена на { $name } не индексируются: skwird не принял этот диск.
 
-skwird_volume_reading = Индексируется, читается
+# draft
+skwird_volume_reading = Индексируется, идёт чтение
 
-skwird_volume_released = Отпусти для выброса
+# draft
+skwird_volume_released = Освобождено для извлечения
 
-skwird_volume_still_kept = Индекс { $name } не удаляется: skwird все равно сохраняет диск.
+# draft
+skwird_volume_still_kept = Индекс { $name } не удалён: skwird по-прежнему индексирует этот диск.
 
-skwird_volume_twin = Отказано: индексируется другой диск того же идентификатора
+# draft
+skwird_volume_twin = Отклонено: уже индексируется другой диск с тем же идентификатором
 
-skwird_volume_unkept = Не индексируется skwird
+# draft
+skwird_volume_unkept = Не индексируется в skwird
 
-skwird_volume_unknown = Индексируется при запуске skwird
+# draft
+skwird_volume_unknown = Индексируется, когда запущен skwird
 
+# draft
 skwird_volume_yes = Да
 
-skwird_volumes_description = Съемные диски, имена файлов которых индексируются skwird, каждый из которых известен по-своему; их индекс остается на этом компьютере, а не на диске.
+# draft
+skwird_volumes_description = Съёмные диски, имена файлов на которых индексирует skwird; каждый распознаётся по собственному идентификатору, а их индекс хранится на этом компьютере, но не на самих дисках.
 
-skwird_volumes_description_more = Skwir спрашивает один раз, когда диск подключен, пока работает skwird; меню диска на боковой панели также индексирует его или забывает его индекс.
+# draft
+skwird_volumes_description_more = Skwir спрашивает один раз, когда диск подключают при работающем skwird; включить индексирование диска или удалить его индекс можно и в меню диска на боковой панели.
 
-skwird_volumes_list = Диски проиндексированы
+# draft
+skwird_volumes_list = Индексируемые диски
 
-skwird_volumes_list_description = Съемные диски, имена которых перекликаются с индексами, поскольку они перечислены на странице индекса: идентичность, метка и статус каждого из них из памяти
+# draft
+skwird_volumes_list_description = Съёмные диски, имена на которых индексирует skwird, как их перечисляет страница «Индекс»: идентификатор, метка и состояние каждого; из памяти
 
-skwird_volumes_name = Водить машину
+# draft
+skwird_volumes_name = Диск
 
-skwird_volumes_state_description = Что хранит плагин skwird из съемных дисков: те, о которых спрашивали один раз, и метки проиндексированных.
+# draft
+skwird_volumes_state_description = Что плагин skwird хранит о съёмных дисках: о каких из них уже был задан вопрос и метки индексируемых.
 
-skwird_volumes_title = Диски проиндексированы
+# draft
+skwird_volumes_title = Индексируемые диски

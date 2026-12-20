@@ -1,37 +1,57 @@
-email_attachment_too_large = Вложение превышает лимит предварительного просмотра { $size }
+# Russian catalog of skwir-plugin-email, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
 
+# draft
+email_attachment_too_large = Вложение больше, чем допускает предпросмотр ({ $size })
+
+# draft
 email_detail_attachments = Вложения
 
+# draft
 email_detail_cc = Копия
 
+# draft
 email_detail_from = От
 
-email_detail_sent = Отправил
+# draft
+email_detail_sent = Отправлено
 
-email_detail_subject = Предмет
+# draft
+email_detail_subject = Тема
 
-email_detail_to = К
+# draft
+email_detail_to = Кому
 
+# draft
 email_header = От: { $from }
     Кому: { $to }
     Дата: { $sent }
 
-email_invalid = Неверный адрес электронной почты
+# draft
+email_invalid = Неверный формат письма
 
-email_missing_attachment = Отсутствует вложение
+# draft
+email_missing_attachment = Вложение не найдено
 
-email_no_subject = Нет темы
+# draft
+email_no_subject = Без темы
 
-email_plugin_description = Чтение сообщений EML: заголовки, тело и вложения, при этом удаленный контент заблокирован
+# draft
+email_plugin_description = Читать письма EML: заголовки, текст и вложения; загрузка содержимого из сети заблокирована
 
+# draft
 email_plugin_title = Электронная почта
 
-email_remote_images = Удаленные изображения не загружаются
+# draft
+email_remote_images = Изображения из сети не загружаются
 
+# draft
 email_select_attachment = Выберите вложение, чтобы просмотреть его
 
-email_title = Электронная почта
+# draft
+email_title = Письмо
 
-email_too_large = Электронное письмо превышает лимит предварительного просмотра { $size }
+# draft
+email_too_large = Письмо больше, чем допускает предпросмотр ({ $size })
 
+# draft
 email_unnamed_attachment = Вложение

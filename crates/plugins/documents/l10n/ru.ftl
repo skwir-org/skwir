@@ -1,128 +1,195 @@
+# Russian catalog of skwir-plugin-documents, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
+
+# draft
 documents_detail_application = Приложение
 
+# draft
 documents_detail_author = Автор
 
+# draft
 documents_detail_keywords = Ключевые слова
 
+# draft
 documents_detail_pages = Страницы
 
-documents_detail_subject = Предмет
+# draft
+documents_detail_subject = Тема
 
-documents_detail_title = Заголовок
+# draft
+documents_detail_title = Название
 
+# draft
 documents_detail_words = Слова
 
-documents_docx_no_body = Этот документ Word не имеет тела
+# draft
+documents_docx_no_body = В этом документе Word нет основного текста
 
-documents_docx_no_text = Это не документ Word: в нем нет текстовой части
+# draft
+documents_docx_no_text = Это не документ Word: в нём нет части с текстом
 
-documents_engine = Механизм документов
+# draft
+documents_engine = Движок для документов
 
-documents_engine_auto = Автоматический
+# draft
+documents_engine_auto = Автоматически
 
-documents_engine_description = Автоматически предпочитает PDFium и возвращается к Poppler; MuPDF используется только при выборе.
+# draft
+documents_engine_description = «Автоматически» выбирает PDFium, а если его нет — Poppler; MuPDF используется, только если выбрать его явно.
 
-documents_first_blocks = {
-    $count ->
-    [1] Показан только первый блок
-   *[other] Показаны только первые блоки { $count }.
+# draft
+documents_first_blocks = { $count ->
+        [1] Показан только первый блок
+        [one] Показаны только первые { $count } блок
+        [few] Показаны только первые { $count } блока
+        [many] Показаны только первые { $count } блоков
+       *[other] Показаны только первые { $count } блока
     }
 
-documents_first_blocks_of_part = {
-    $count ->
-    [1] Показан только первый блок этой части.
-   *[other] Показаны только первые блоки { $count } этой части.
+# draft
+documents_first_blocks_of_part = { $count ->
+        [1] Показан только первый блок этой части
+        [one] Показаны только первые { $count } блок этой части
+        [few] Показаны только первые { $count } блока этой части
+        [many] Показаны только первые { $count } блоков этой части
+       *[other] Показаны только первые { $count } блока этой части
     }
 
-documents_members = {
-    $count ->
-   *[other] В документе содержится более членов { $count }.
+# draft
+documents_members = { $count ->
+        [one] В документе более { $count } части
+        [few] В документе более { $count } частей
+        [many] В документе более { $count } частей
+       *[other] В документе более { $count } части
     }
 
-documents_missing_manifest = Манифест документа отсутствует
+# draft
+documents_missing_manifest = В документе нет манифеста
 
-documents_missing_notes = Примечания к документу отсутствуют
+# draft
+documents_missing_notes = В документе нет части со сносками
 
-documents_missing_numbering = Нумерация документа отсутствует
+# draft
+documents_missing_numbering = В документе нет описания нумерации списков
 
+# draft
 documents_missing_picture = Встроенное изображение отсутствует
 
-documents_missing_properties = Свойства документа отсутствуют
+# draft
+documents_missing_properties = В документе нет его свойств
 
-documents_missing_relationships = Отношения документа отсутствуют
+# draft
+documents_missing_relationships = В документе нет описания связей между его частями
 
-documents_missing_styles = Стили документа отсутствуют
+# draft
+documents_missing_styles = В документе нет стилей
 
-documents_missing_text = Текст документа отсутствует
+# draft
+documents_missing_text = В документе нет текста
 
+# draft
 documents_missing_thumbnail = Миниатюра отсутствует
 
-documents_no_reader = Ничего не установленное читает этот документ как текст
+# draft
+documents_no_reader = Ни одна из установленных программ не может прочитать этот документ как текст
 
-documents_not_its_picture = это не изображение этого документа
+# draft
+documents_not_its_picture = такого изображения в этом документе нет
 
-documents_odt_no_content = Это не текст OpenDocument: у него нет содержимого
+# draft
+documents_odt_no_content = Это не текст OpenDocument: в нём нет содержимого
 
-documents_odt_not_text = Этот файл OpenDocument не является текстовым документом
+# draft
+documents_odt_not_text = Этот файл OpenDocument — не текстовый документ
 
-documents_odt_password = Этот документ защищен паролем
+# draft
+documents_odt_password = Этот документ защищён паролем
 
-documents_part_of = Деталь { $part } из { $parts }
+# draft
+documents_part_of = Часть { $part } из { $parts }
 
-documents_parts_keys = [ и ] перемещаются по своим частям
+# draft
+documents_parts_keys = [ и ] — переход между частями
 
-documents_pdfium_library = библиотека PDFium
+# draft
+documents_pdfium_library = Библиотека PDFium
 
-documents_pdfium_library_description = Путь к общей библиотеке PDFium.
+# draft
+documents_pdfium_library_description = Путь к разделяемой библиотеке PDFium.
 
-documents_pdfium_library_description_more = Оставьте пустым для поиска в обычных местах.
+# draft
+documents_pdfium_library_description_more = Оставьте пустым, чтобы искать её в обычных местах.
 
-documents_plugin_description = Чтение PDF и офисных документов: непрерывная прокрутка, поиск, выделение текста, ссылок и содержимого; Текст Word и OpenDocument также как текст, помещающийся на панели
+# draft
+documents_plugin_description = Читать PDF и офисные документы: непрерывная прокрутка, поиск, выделение текста, ссылки и оглавление; документы Word и OpenDocument — также как текст по ширине области
 
+# draft
 documents_plugin_title = Документы
 
-documents_read_by_pandoc = Прочитано Pandoc · макет, заголовки и комментарии не отображаются
+# draft
+documents_read_by_pandoc = Прочитано с помощью Pandoc · макет, колонтитулы и комментарии не показаны
 
-documents_reading_mode = Режим чтения · макет, заголовки и комментарии не отображаются
+# draft
+documents_reading_mode = Режим чтения · макет, колонтитулы и комментарии не показаны
 
-documents_requirement_libreoffice = Документы Office отображаются в виде страниц
+# draft
+documents_requirement_libreoffice = Показ офисных документов постранично
 
+# draft
 documents_requirement_mupdf = Чтение PDF с помощью MuPDF
 
-documents_requirement_pandoc = Текстовые документы, читаемые Pandoc, и файлы RTF, читаемые как текст
+# draft
+documents_requirement_pandoc = Чтение текстовых документов с помощью Pandoc и файлов RTF как текста
 
+# draft
 documents_requirement_pdfium = Чтение PDF с помощью PDFium
 
+# draft
 documents_requirement_poppler = Чтение PDF с помощью Poppler
 
-documents_requirement_sandbox = Изоляция LibreOffice, которому он нужен, и Pandoc
+# draft
+documents_requirement_sandbox = Изоляция LibreOffice, который без неё не запускается, и Pandoc
 
-documents_start_only = показано только начало
+# draft
+documents_start_only = Показано только начало
 
+# draft
 documents_text_documents = Текстовые документы
 
-documents_text_documents_description = Как отображаются документы Word, OpenDocument и RTF.
+# draft
+documents_text_documents_description = Как показывать документы Word, OpenDocument и RTF.
 
-documents_text_documents_description_more = Чтение показывает их текст, заголовки, списки, таблицы, заметки и изображения одновременно, чтобы они поместились на панели: Skwir читает файлы Word и OpenDocument, Pandoc RTF. Pages размещает их по мере того, как LibreOffice печатает их, что занимает несколько секунд каждый. Пандок попросил Пандока прочитать их все. Когда то, что нужно выбору, не установлено, используется другой.
+# draft
+documents_text_documents_description_more = «Чтение» сразу показывает текст, заголовки, списки, таблицы, сноски и изображения по ширине области: файлы Word и OpenDocument читает Skwir, RTF — Pandoc. «Страницы» показывает их так, как их печатает LibreOffice; на каждый документ уходит несколько секунд. «Pandoc» читает их все с помощью Pandoc. Если нужная для выбранного способа программа не установлена, используется другой.
 
+# draft
 documents_text_documents_pages = Страницы
 
+# draft
 documents_text_documents_reading = Чтение
 
-documents_too_large_manifest = Манифест документа превышает ограничение предварительного просмотра { $size }
+# draft
+documents_too_large_manifest = Манифест документа больше, чем допускает предпросмотр ({ $size })
 
-documents_too_large_notes = Примечания к документу превышают лимит предварительного просмотра { $size }
+# draft
+documents_too_large_notes = Часть документа со сносками больше, чем допускает предпросмотр ({ $size })
 
-documents_too_large_numbering = Нумерация документа превышает лимит предварительного просмотра { $size }
+# draft
+documents_too_large_numbering = Описание нумерации документа больше, чем допускает предпросмотр ({ $size })
 
-documents_too_large_picture = Встроенное изображение превышает лимит предварительного просмотра { $size }
+# draft
+documents_too_large_picture = Встроенное изображение больше, чем допускает предпросмотр ({ $size })
 
-documents_too_large_properties = Свойства документа превышают ограничение предварительного просмотра { $size }
+# draft
+documents_too_large_properties = Свойства документа больше, чем допускает предпросмотр ({ $size })
 
-documents_too_large_relationships = Связи документа превышают предел предварительного просмотра { $size }
+# draft
+documents_too_large_relationships = Описание связей документа больше, чем допускает предпросмотр ({ $size })
 
-documents_too_large_styles = Стили документа превышают лимит предварительного просмотра { $size }
+# draft
+documents_too_large_styles = Стили документа больше, чем допускает предпросмотр ({ $size })
 
-documents_too_large_text = Текст документа превышает лимит предварительного просмотра { $size }
+# draft
+documents_too_large_text = Текст документа больше, чем допускает предпросмотр ({ $size })
 
-documents_too_large_thumbnail = Миниатюра превышает лимит предварительного просмотра { $size }
+# draft
+documents_too_large_thumbnail = Миниатюра больше, чем допускает предпросмотр ({ $size })

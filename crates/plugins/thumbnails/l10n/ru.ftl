@@ -1,25 +1,40 @@
-thumbnails_budget = Бюджет памяти
+# Russian catalog of skwir-plugin-thumbnails, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
 
-thumbnails_budget_description = Раскодированные миниатюры сохраняются в памяти.
+# draft
+thumbnails_budget = Объём памяти
 
-thumbnails_budget_description_more = При более высоких значениях большие папки с изображениями прокручиваются более плавно.
+# draft
+thumbnails_budget_description = Сколько памяти отводится готовым миниатюрам.
 
-thumbnails_imagemagick = Используйте ImageMagick
+# draft
+thumbnails_budget_description_more = Чем больше значение, тем плавнее прокручиваются большие папки с изображениями.
 
-thumbnails_imagemagick_description = Рисуйте с помощью ImageMagick, когда он установлен, миниатюры и превью картинок ни один миниатюризатор не рисует.
+# draft
+thumbnails_imagemagick = Использовать ImageMagick
 
-thumbnails_imagemagick_description_more = Он читает изображения Photoshop и GIMP, файлы Camera Raw, которые Skwir не читает, HEIC и AVIF, где не установлен помощник Skwir HEIF, и многое другое, изолированное от ваших файлов и сети.
+# draft
+thumbnails_imagemagick_description = Создавать с помощью ImageMagick, если он установлен, миниатюры и предпросмотр изображений, с которыми не справляется ни один создатель миниатюр.
 
-thumbnails_none_draws = Ни один редактор миниатюр не рисует эту картинку
+# draft
+thumbnails_imagemagick_description_more = Он читает изображения Photoshop и GIMP, raw-файлы камер, которые не читает Skwir, HEIC и AVIF там, где не установлена вспомогательная программа Skwir для HEIF, и многое другое — в изоляции от ваших файлов и сети.
 
-thumbnails_plugin_description = Миниатюры из их кеша, декодера изображений, системных миниатюр и ImageMagick
+# draft
+thumbnails_none_draws = Ни один создатель миниатюр не поддерживает это изображение
 
+# draft
+thumbnails_plugin_description = Миниатюры из общего кеша, декодера изображений, системных создателей миниатюр и ImageMagick
+
+# draft
 thumbnails_plugin_title = Миниатюры
 
-thumbnails_requirement_magick = Изображения без эскизов (изображения Photoshop и GIMP, некоторые необработанные файлы…)
+# draft
+thumbnails_requirement_magick = Изображения, с которыми не справляются создатели миниатюр (Photoshop и GIMP, некоторые raw-файлы…)
 
-thumbnails_requirement_sandbox = Миниатюры и ImageMagick работают изолированно
+# draft
+thumbnails_requirement_sandbox = Изолированный запуск создателей миниатюр и ImageMagick
 
-thumbnails_write_cache = Поделитесь созданными миниатюрами
+# draft
+thumbnails_write_cache = Делиться созданными миниатюрами
 
-thumbnails_write_cache_description = Сохраняйте новые миниатюры в кэше миниатюр на рабочем столе, чтобы другие приложения могли их повторно использовать.
+# draft
+thumbnails_write_cache_description = Сохранять новые миниатюры в общем кеше рабочей среды, чтобы ими пользовались и другие приложения.

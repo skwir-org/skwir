@@ -1,65 +1,105 @@
-folder_icons_accept = Набор
+# Russian catalog of skwir-plugin-folder-icons, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
 
-folder_icons_already = У { $name } уже был значок { $icon }
+# draft
+folder_icons_accept = Задать
 
-folder_icons_already_reset = У { $name } уже был значок папки темы
+# draft
+folder_icons_already = { $name }: значок { $icon } уже был задан
 
-folder_icons_bad_icon = Название иконки занимает одну строку
+# draft
+folder_icons_already_reset = { $name }: значок папки из темы уже был задан
 
+# draft
+folder_icons_bad_icon = Имя значка должно занимать одну строку
+
+# draft
 folder_icons_choose = Изменить значок папки…
 
-folder_icons_choose_description = спросить, какой значок должны иметь данные или выбранные папки среди значков папок темы значков или изображения.
+# draft
+folder_icons_choose_description = Спросить, какой значок дать указанным или выбранным папкам: один из значков папок темы или изображение.
 
-folder_icons_did = дал { $name } значок { $icon }
+# draft
+folder_icons_did = задан значок { $icon }: { $name }
 
-folder_icons_did_reset = дал { $name } значок папки темы
+# draft
+folder_icons_did_reset = возвращён значок папки из темы: { $name }
 
-folder_icons_field = Икона
+# draft
+folder_icons_field = Значок
 
-folder_icons_field_help = Если папка пуста, в ней хранится значок папки темы значков.
+# draft
+folder_icons_field_help = Если не выбирать, у папки останется значок из темы.
 
-folder_icons_form_title = Значок папок { $count }
+# draft
+folder_icons_form_title = { $count ->
+        [one] Значок { $count } папки
+        [few] Значок { $count } папок
+        [many] Значок { $count } папок
+       *[other] Значок { $count } папки
+    }
 
-folder_icons_form_title_one = Иконка { $name }
+# draft
+folder_icons_form_title_one = Значок { $name }
 
-folder_icons_linked = { $name } — ссылка, которую Skwir оставляет как есть
+# draft
+folder_icons_linked = { $name } — это ссылка, Skwir её не изменяет
 
+# draft
 folder_icons_menu = Изменить значок…
 
-folder_icons_no_picture = { $path } — это не файл изображения
+# draft
+folder_icons_no_picture = { $path } — не файл изображения
 
-folder_icons_not_folder = { $name } — это не папка
+# draft
+folder_icons_not_folder = { $name } — не папка
 
-folder_icons_not_svg_png = { $path } не является изображением ни в формате SVG, ни в формате PNG
+# draft
+folder_icons_not_svg_png = { $path } — не изображение SVG или PNG
 
-folder_icons_not_yet = Собственный значок папки пока недоступен на { $system }
+# draft
+folder_icons_not_yet = Собственные значки папок пока недоступны в { $system }
 
+# draft
 folder_icons_path = Или изображение
 
-folder_icons_path_help = Файл SVG или PNG по всему пути.
+# draft
+folder_icons_path_help = Полный путь к файлу SVG или PNG.
 
-folder_icons_picture_too_large = { $path } больше, чем значок папки, нарисованный из ({ $size })
+# draft
+folder_icons_picture_too_large = Файл { $path } слишком велик для значка папки (не более { $size })
 
-folder_icons_picture_unnamed = { $path } не может быть записан в каталоге.directory, который содержит только текст UTF-8
+# draft
+folder_icons_picture_unnamed = { $path } нельзя записать в .directory: в нём допустим только текст UTF-8
 
-folder_icons_picture_unread = { $path } не удалось прочитать как картинку: { $error }
+# draft
+folder_icons_picture_unread = Не удалось прочитать { $path } как изображение: { $error }
 
-folder_icons_plan = установить значок папки { $icon }
+# draft
+folder_icons_plan = задать значок папки { $icon }
 
-folder_icons_plan_reset = дать папкам значок темы
+# draft
+folder_icons_plan_reset = вернуть папкам значок из темы
 
-folder_icons_plugin_description = Собственный значок папки, выбранный из темы значков или изображения, хранится в каталоге.directory, поскольку он хранится в Dolphin
+# draft
+folder_icons_plugin_description = Собственный значок папки из темы значков или из изображения; хранится в файле .directory самой папки, как в Dolphin
 
+# draft
 folder_icons_plugin_title = Значки папок
 
-folder_icons_set = Установить значок папки
+# draft
+folder_icons_set = Задать значок папки
 
-folder_icons_set_description = Присвойте указанным или выбранным папкам значок `icon`: имя темы значков (облако папок) или абсолютный путь к изображению SVG или PNG; опущено, они получают обратно значок папки темы. Хранится в.directory каждой папки.
+# draft
+folder_icons_set_description = Дать указанным или выбранным папкам значок `icon`: имя из темы значков (folder-cloud) или полный путь к изображению SVG или PNG; если не указан, папкам возвращается значок из темы. Хранится в файле .directory каждой папки.
 
-folder_icons_unreadable = { $name } не удалось прочитать: { $error }
+# draft
+folder_icons_unreadable = Не удалось прочитать { $name }: { $error }
 
-folder_icons_unset = Папка темы
+# draft
+folder_icons_unset = Папка из темы
 
-folder_icons_will = дайте { $name } значок { $icon }
+# draft
+folder_icons_will = задать значок { $icon } для { $name }
 
-folder_icons_will_reset = дайте { $name } значок папки темы
+# draft
+folder_icons_will_reset = вернуть { $name } значок папки из темы

@@ -1,3 +1,7 @@
-mpris_plugin_description = Позвольте рабочему столу показывать и управлять тем, что воспроизводится: мультимедийные клавиши, элементы управления мультимедиа на рабочем столе, кнопки гарнитуры (MPRIS)
+# Russian catalog of skwir-plugin-mpris, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
 
-mpris_plugin_title = Средства управления медиа
+# draft
+mpris_plugin_description = Показывать в рабочей среде, что воспроизводится, и управлять этим: мультимедийные клавиши, элементы управления рабочей среды, кнопки гарнитуры (MPRIS)
+
+# draft
+mpris_plugin_title = Управление воспроизведением

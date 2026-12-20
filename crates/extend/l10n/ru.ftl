@@ -1,67 +1,100 @@
+# Russian catalog of skwir-extend, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
+
+# draft
 extend_answer_cut = { $start }…
 
+# draft
 extend_answered = { $command }: { $value }
 
-extend_arguments_object = аргументы являются объектом
+# draft
+extend_arguments_object = аргументы должны быть объектом
 
+# draft
 extend_command_failed = { $command }: { $error }
 
-extend_converted_gone = конвертированный файл исчез
+# draft
+extend_converted_gone = преобразованного файла больше нет
 
+# draft
 extend_copy_answer = Копировать
 
+# draft
 extend_did_not_start = плагин не запустился
 
-extend_ending = плагин заканчивается
+# draft
+extend_ending = плагин завершает работу
 
-extend_failed_before = плагин не мог запуститься минуту назад
+# draft
+extend_failed_before = плагин только что не смог запуститься
 
-extend_file_not_base64 = файл плагина не имеет формата base64
+# draft
+extend_file_not_base64 = файл, полученный от плагина, не в формате base64
 
-extend_install_module_worker = Установите { $program } для запуска плагинов, которые являются модулями WebAssembly
+# draft
+extend_install_module_worker = Чтобы запускать плагины в виде модулей WebAssembly, установите { $program }
 
-extend_may_not_write = этот плагин не может изменять файлы
+# draft
+extend_may_not_write = этому плагину не разрешено изменять файлы
 
+# draft
 extend_no_answer = плагин не ответил вовремя
 
-extend_no_page = Страницы { $page } нет: есть { $pages }
+# draft
+extend_no_page = Страницы { $page } нет: всего страниц — { $pages }
 
+# draft
 extend_no_such_file = в этом вызове нет файла { $handle }
 
-extend_not_reading = плагин не читает то, что его просят
+# draft
+extend_not_reading = плагин не читает обращённые к нему запросы
 
-extend_page_not_base64 = страница плагина не имеет формата base64
+# draft
+extend_page_not_base64 = страница, полученная от плагина, не в формате base64
 
-extend_pages_links_closed = На страницах не переходят по ссылкам. { $plugin } нарисовал: возможно, он не использует сеть
+# draft
+extend_pages_links_closed = На страницах, нарисованных плагином { $plugin }, ссылки не открываются: ему не разрешено использовать сеть
 
+# draft
 extend_plugin_off = плагин выключен
 
-extend_preview_links_closed = Ссылки не переходят в предварительном просмотре, сделанном { $plugin }: он может не использовать сеть
+# draft
+extend_preview_links_closed = В предпросмотре, созданном плагином { $plugin }, ссылки не открываются: ему не разрешено использовать сеть
 
-extend_private_file = приватный файл: плагин снаружи Skwir его не видит (Настройки, Конфиденциальность)
+# draft
+extend_private_file = это личный файл: сторонний плагин его не видит (Настройки › Конфиденциальность)
 
-extend_private_folder = личная папка: плагин не достигает ее
+# draft
+extend_private_folder = это личная папка: у плагина нет к ней доступа
 
-extend_private_preview = Этот файл является приватным: плагин снаружи Skwir его не читает (Настройки, Конфиденциальность)
+# draft
+extend_private_preview = Это личный файл: сторонний плагин его не читает (Настройки › Конфиденциальность)
 
-extend_protocol_version = плагин говорит версию протокола { $version }; Skwir говорит на { $oldest } с { $newest }
+# draft
+extend_protocol_version = плагин использует версию протокола { $version }, а Skwir поддерживает версии от { $oldest } до { $newest }
 
+# draft
 extend_requirement_module = Запуск модуля WebAssembly этого плагина
 
-extend_shows_nothing = { $plugin } ничего не показывает в этом файле
+# draft
+extend_shows_nothing = { $plugin }: для этого файла показать нечего
 
-extend_stopped = плагин остановлен
+# draft
+extend_stopped = плагин остановился
 
-extend_thumbnail_not_base64 = миниатюра без формата base64
+# draft
+extend_thumbnail_not_base64 = миниатюра не в формате base64
 
-extend_turned_off = {
-    $count ->
-    [one] Плагин { $plugin } был отключен: он перестал отвечать
-    [few] Плагин { $plugin } был отключен: перестал отвечать { $count } раза подряд
-    [many] Плагин { $plugin } был отключен: перестал отвечать { $count } раз подряд
-   *[other] Плагин { $plugin } был отключен: он перестал отвечать на { $count } несколько раз подряд.
+# draft
+extend_turned_off = { $count ->
+        [1] Плагин { $plugin } выключен: он перестал отвечать
+        [one] Плагин { $plugin } выключен: он не ответил { $count } раз подряд
+        [few] Плагин { $plugin } выключен: он не ответил { $count } раза подряд
+        [many] Плагин { $plugin } выключен: он не ответил { $count } раз подряд
+       *[other] Плагин { $plugin } выключен: он не ответил { $count } раза подряд
     }
 
+# draft
 extend_turned_off_action = Плагины
 
-extend_turned_off_meanwhile = плагин был отключен
+# draft
+extend_turned_off_meanwhile = плагин был выключен

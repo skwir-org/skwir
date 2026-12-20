@@ -1,944 +1,1328 @@
-query_about_inside = { $key } нельзя ни отрицать, ни объединять с помощью OR
+# Russian catalog of skwir-plugin-query, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
 
-query_about_not_within_place = { $key } ищет папки, а не { $place }
+# draft
+query_about_inside = { $key } нельзя отрицать или соединять через OR
 
-query_about_once = { $key } можно дать только один раз
+# draft
+query_about_not_within_place = { $key } ищет в папках, а не в { $place }
 
-query_about_with_like = { $about } и { $like } нельзя давать вместе
+# draft
+query_about_once = { $key } можно указать только один раз
 
-query_accept_filter = Фильтр
+# draft
+query_about_with_like = { $about } и { $like } нельзя указать вместе
 
-query_accept_search = Поиск
+# draft
+query_accept_filter = Фильтровать
 
-query_another_tag = Еще один тег…
+# draft
+query_accept_search = Искать
 
-query_app_ended = приложение завершилось
+# draft
+query_another_tag = Другой тег…
 
+# draft
+query_app_ended = приложение завершило работу
+
+# draft
 query_ask_tag_placeholder = Тег
 
-query_bad_glob = плохой { $key } glob `{ $glob }`: { $error }
+# draft
+query_bad_glob = неверный шаблон { $key } `{ $glob }`: { $error }
 
-query_bad_regex = неправильное регулярное выражение `{ $regex }`: { $error }
+# draft
+query_bad_regex = неверное регулярное выражение `{ $regex }`: { $error }
 
-query_bad_size = неправильный размер `{ $value }`
+# draft
+query_bad_size = неверный размер `{ $value }`
 
-query_bad_time = неверная дата или продолжительность `{ $value }` (попробуйте 1 мая 2026 г., на этой неделе или 7 дней)
+# draft
+query_bad_time = неверная дата или длительность `{ $value }` (попробуйте 2026-05-01, this-week или 7d)
 
-query_below = Эта папка и ее подпапки
+# draft
+query_below = Эта папка и вложенные в неё
 
-query_below_description = Найдите в папке панели и ее подпапках то, что ее фильтрует: линзу и слова, напечатанные над ней
+# draft
+query_below_description = Искать в папке панели и вложенных в неё папках то, по чему она отфильтрована: по постоянному фильтру и словам, введённым поверх него
 
-query_chip_accessed = Доступ
+# draft
+query_chip_accessed = Открыт
 
+# draft
 query_chip_contains = Содержит
 
-query_chip_created = Созданный
+# draft
+query_chip_created = Создан
 
-query_chip_in = В { $place }
+# draft
+query_chip_in = Где: { $place }
 
-query_chip_kind = Добрый
+# draft
+query_chip_kind = Вид
 
+# draft
 query_chip_kinds = { $kinds }
 
-query_chip_modified = Модифицированный
+# draft
+query_chip_modified = Изменён
 
+# draft
 query_chip_name = Имя
 
-query_chip_not_tag = Не отмечено
+# draft
+query_chip_not_tag = Без тега
 
+# draft
 query_chip_size = Размер
 
-query_chip_subfolders = И подпапки
+# draft
+query_chip_subfolders = И вложенные папки
 
-query_chip_tag = Ярлык
+# draft
+query_chip_tag = Тег
 
-query_chip_taken = Взятый
+# draft
+query_chip_taken = Снято
 
+# draft
 query_chip_when = { $when }
 
+# draft
 query_chip_when_days = { $first } → { $last }
 
-query_complete = Завершить поиск
+# draft
+query_complete = Дополнить запрос
 
-query_complete_description = { $shape }: что может продолжаться термин, заканчивающийся на `caret` (байты; конец, если опущен), `text` каждого элемента записывается вместо `range`: ключи, с которых начинается слово, значения ключей (виды, теги файлов панели, затем другие файлы пользователя, максимум 200 из них, `more` считая пропущенные, периоды, размеры, звезды); `typing`, когда этот термин еще не завершен
+# draft
+query_complete_description = { $shape }: чем можно продолжить условие, которое заканчивается в позиции `caret` (в байтах; если не указана, конец текста); `text` каждого варианта вписывается на место `range`: ключи, которые начинаются с введённого слова, значения ключа (виды, теги файлов панели, затем остальные теги пользователя, не более 200, а `more` говорит, сколько не вошло, периоды, размеры, звёзды); `typing`, если это условие ещё не закончено
 
-query_contains_placeholder = Текст, содержащийся в файлах
+# draft
+query_contains_placeholder = Текст, который есть в файлах
 
-query_contents_index = указатель содержания
+# draft
+query_contents_index = индекс содержимого
 
-query_custom = Обычай…
+# draft
+query_custom = Другое…
 
-query_depth_below = Эта папка и ее подпапки
+# draft
+query_depth_below = Эта папка и вложенные в неё
 
+# draft
 query_depth_chip = Только эта папка
 
+# draft
 query_depth_here = Только эта папка
 
+# draft
 query_describe = Описать поиск
 
-query_describe_description = Чипы поиска, поскольку поле адреса рисует их на панели, которая показывает поиск: каждый фасет (слова, вид, измененный, взятый, размер, тег, контент, где; созданный и доступный после установки) со своим значением и вызовом, каждый из его вариантов выполняется, затем части, которые не содержит ни один фасет
+# draft
+query_describe_description = Метки поиска, как их рисует адресная строка для панели, показывающей поиск: каждый признак (слова, вид, дата изменения, дата съёмки, размер, тег, содержимое, место; даты создания и открытия, если они заданы) с его значением и командой, которую выполняет каждый из вариантов, затем части запроса, не относящиеся ни к одному признаку
 
+# draft
 query_describe_filter = Описать фильтр
 
-query_describe_filter_description = { $shape }: что фильтрует панель (ее линзу и напечатанные на ней слова, ADR-107) как фишки поиска (`query.describe`), каждый выбор меняет ее (`query.filter`): насколько глубоко она выглядит (папка: выполняется поиск только в этой папке или в ее подпапках, `query.below`), затем каждый фасет, устанавливается и нет
+# draft
+query_describe_filter_description = { $shape }: чем отфильтрована панель (её постоянный фильтр и слова, введённые поверх него, ADR-107) в виде меток поиска (`query.describe`); каждый вариант меняет фильтр (`query.filter`): насколько глубоко искать (для папки: только в ней или поиск и во вложенных папках, `query.below`), затем каждый признак, заданный и нет
 
-query_edit = Изменить сохраненный поиск
+# draft
+query_edit = Изменить сохранённый поиск
 
-query_edit_accept = Сохранять
+# draft
+query_edit_accept = Сохранить
 
-query_edit_description = Измените то, что ищет сохраненный поиск или что фильтрует сохраненное место; его название и место на боковой панели остаются
+# draft
+query_edit_description = Изменить то, что ищет сохранённый поиск или чем фильтруется сохранённое место; его имя и положение на боковой панели остаются прежними
 
+# draft
 query_edit_filter_menu = Изменить фильтр…
 
+# draft
 query_edit_filter_title = Изменить фильтр
 
-query_edit_search_menu = Редактировать поиск…
+# draft
+query_edit_search_menu = Изменить поиск…
 
-query_edit_search_placeholder = { $example } ({ $key } выбирает корень)
+# draft
+query_edit_search_placeholder = { $example } ({ $key } задаёт, где искать)
 
-query_edit_search_title = Изменить сохраненный поиск
+# draft
+query_edit_search_title = Изменить сохранённый поиск
 
+# draft
 query_empty_regex = { $key } пустое регулярное выражение
 
+# draft
 query_error = запрос: { $error }
 
-query_everything = Все
+# draft
+query_everything = Все файлы
 
-query_expected_bool = ожидалось { $yes } или { $no }, получил `{ $value }`
+# draft
+query_expected_bool = ожидается { $yes } или { $no }, а не `{ $value }`
 
-query_expected_comparison = ожидал сравнения после `{ $text }`
+# draft
+query_expected_comparison = после `{ $text }` ожидается сравнение
 
-query_expected_term = ожидал срок
+# draft
+query_expected_term = ожидается условие поиска
 
-query_expects_distance = { $key } ожидает расстояние, например, 5 км или 500 м, получил `{ $value }`
+# draft
+query_expects_distance = после { $key } нужно расстояние, например 5km или 500m, а не `{ $value }`
 
-query_expects_edges = { $key } ожидает южный, западный, северный и восточный края, например 9.9,19.9,10.2,20.3, получил `{ $value }`
+# draft
+query_expects_edges = после { $key } нужны южная, западная, северная и восточная границы, например 9.9,19.9,10.2,20.3, а не `{ $value }`
 
-query_expects_either = { $key } ожидает { $one } или { $other }, получил `{ $value }`
+# draft
+query_expects_either = после { $key } нужно { $one } или { $other }, а не `{ $value }`
 
-query_expects_extension = { $key } ожидает хотя бы одно расширение
+# draft
+query_expects_extension = после { $key } нужно хотя бы одно расширение
 
-query_expects_folder = { $key } ожидает папку
+# draft
+query_expects_folder = после { $key } нужна папка
 
-query_expects_kind = { $key } ожидает { $kinds }, получил `{ $value }`
+# draft
+query_expects_kind = после { $key } нужен вид файлов: { $kinds }, а не `{ $value }`
 
-query_expects_kinds = { $key } ожидает { $kinds }
+# draft
+query_expects_kinds = после { $key } нужен вид файлов: { $kinds }
 
-query_expects_number = { $key } ожидает номер, получил `{ $value }`
+# draft
+query_expects_number = после { $key } нужно число, а не `{ $value }`
 
-query_expects_point = { $key } ожидает широту и долготу, например 45.1,6.2, получен `{ $value }`
+# draft
+query_expects_point = после { $key } нужны широта и долгота, например 45.1,6.2, а не `{ $value }`
 
-query_expects_stars = { $key } ожидает звезд от 0 до 5 (допускаются половинки), получил `{ $value }`
+# draft
+query_expects_stars = после { $key } нужна оценка от 0 до 5 звёзд (можно половинки), а не `{ $value }`
 
-query_expects_type = { $key } ожидает { $file }, { $dir } или { $link }, получил `{ $value }`
+# draft
+query_expects_type = после { $key } нужно { $file }, { $dir } или { $link }, а не `{ $value }`
 
-query_expects_value = { $key } ожидает значение
+# draft
+query_expects_value = после { $key } нужно значение
 
-query_field_among = среди файлов в { $place }
-
-query_field_close_quote = Закройте цитату для поиска
-
-query_field_home = везде в доме
-
-query_field_in_folders = в { $place } и его папках
-
-query_field_more_tags = {
-    $count ->
-    [one] { $count } еще тег
-    [few] еще { $count } тега
-    [many] еще { $count } тегов
-   *[other] { $count } еще теги
+# draft
+query_field_among = среди файлов { GENDER($place) ->
+        [masculine] { FORM($place, case: "in") }
+        [feminine] { FORM($place, case: "in") }
+       *[other] в { $place }
     }
 
-query_field_narrow_tags = Введите больше имени, чтобы сузить их
+# draft
+query_field_close_quote = Закройте кавычку, чтобы начать поиск
 
-query_field_recent_in = в { $place }
+# draft
+query_field_home = везде в домашней папке
 
-query_field_saved_in = { $filter } в { $place }
+# draft
+query_field_in_folders = { GENDER($place) ->
+        [masculine] { FORM($place, case: "in") }
+        [feminine] { FORM($place, case: "in") }
+       *[other] в { $place }
+    } и вложенных папках
 
-query_field_search = Поиск { $search }
+# draft
+query_field_more_tags = { $count ->
+        [one] Ещё { $count } тег
+        [few] Ещё { $count } тега
+        [many] Ещё { $count } тегов
+       *[other] Ещё { $count } тега
+    }
 
-query_field_search_contents = Содержание
+# draft
+query_field_narrow_tags = Введите больше букв имени, чтобы сузить список
 
+# draft
+query_field_recent_in = { GENDER($place) ->
+        [masculine] { FORM($place, case: "in") }
+        [feminine] { FORM($place, case: "in") }
+       *[other] в { $place }
+    }
+
+# draft
+query_field_saved_in = { $filter } { GENDER($place) ->
+        [masculine] { FORM($place, case: "in") }
+        [feminine] { FORM($place, case: "in") }
+       *[other] в { $place }
+    }
+
+# draft
+query_field_search = Искать { $search }
+
+# draft
+query_field_search_contents = Содержимое
+
+# draft
 query_field_search_disk = Весь диск
 
+# draft
 query_field_search_for = Искать { $words }
 
+# draft
 query_field_search_names = Имена
 
-query_field_type_value = Введите значение для поиска
+# draft
+query_field_type_value = Введите значение, чтобы начать поиск
 
-query_field_whole_disk = на всем диске
+# draft
+query_field_whole_disk = на всём диске
 
-query_field_within = среди каждого файла в { $place }
+# draft
+query_field_within = среди всех файлов { GENDER($place) ->
+        [masculine] { FORM($place, case: "in") }
+        [feminine] { FORM($place, case: "in") }
+       *[other] в { $place }
+    }, включая вложенные
 
+# draft
 query_filter = Фильтровать папку
 
-query_filter_description = Измените один аспект того, что фильтрует панель (слова, введенные над ней в поле адреса, ее линзу), поскольку `query.refine` меняет результаты поиска; местоположение остается показанным
+# draft
+query_filter_description = Изменить один признак того, чем отфильтрована панель (слов, введённых поверх неё в адресной строке, или её постоянного фильтра), как `query.refine` меняет признак поиска; показанное расположение остаётся прежним
 
-query_filter_tags = Фильтровать теги
+# draft
+query_filter_tags = Найти тег
 
-query_filter_taken = этот фильтр уже сохранен как { $name }
+# draft
+query_filter_taken = этот фильтр уже сохранён как { $name }
 
-query_forget = Удалить сохраненный поиск
+# draft
+query_forget = Удалить сохранённый поиск
 
-query_forget_description = Возьмите сохраненный поиск из боковой панели, названный по его поиску (сохраненное место по его фильтру и `at`) или по его имени
+# draft
+query_forget_description = Убрать с боковой панели сохранённый поиск, указанный его запросом (сохранённое место: его фильтром и `at`) или именем
 
+# draft
 query_forget_recent = Забыть недавний поиск
 
-query_forget_recent_description = Выполните поиск среди тех, которые предлагаются в поле адреса и которые запускались в последнее время
+# draft
+query_forget_recent_description = Убрать поиск из числа недавних, которые предлагает адресная строка
 
+# draft
 query_group_100_to_1 = От 100 { $unit } до 1 { $next }
 
-query_group_12_to_24_mp = от 12 до 24 MP
+# draft
+query_group_12_to_24_mp = От 12 до 24 Мп
 
-query_group_1_to_100 = от 1 до 100 { $unit }
+# draft
+query_group_1_to_100 = От 1 до 100 { $unit }
 
-query_group_1_to_4_mp = от 1 до 4 MP
+# draft
+query_group_1_to_4_mp = От 1 до 4 Мп
 
-query_group_1_to_5_minutes = от 1 до 5 минут
+# draft
+query_group_1_to_5_minutes = От 1 до 5 минут
 
-query_group_20_minutes_to_1_hour = от 20 минут до 1 часа
+# draft
+query_group_20_minutes_to_1_hour = От 20 минут до 1 часа
 
-query_group_4_to_12_mp = от 4 до 12 MP
+# draft
+query_group_4_to_12_mp = От 4 до 12 Мп
 
-query_group_5_to_20_minutes = от 5 до 20 минут
+# draft
+query_group_5_to_20_minutes = От 5 до 20 минут
 
+# draft
 query_group_digits = 0–9
 
+# draft
 query_group_earlier_this_month = Ранее в этом месяце
 
+# draft
 query_group_earlier_this_week = Ранее на этой неделе
 
+# draft
 query_group_earlier_this_year = Ранее в этом году
 
-query_group_empty = Пустой
+# draft
+query_group_empty = Пустые
 
+# draft
 query_group_folders = Папки
 
+# draft
 query_group_future = В будущем
 
+# draft
 query_group_last_month = В прошлом месяце
 
+# draft
 query_group_last_week = На прошлой неделе
 
+# draft
 query_group_no_date = Без даты
 
-query_group_no_dimensions = Нет размеров
+# draft
+query_group_no_dimensions = Разрешение не указано
 
-query_group_no_duration = Нет продолжительности
+# draft
+query_group_no_duration = Длительность не указана
 
-query_group_no_extension = Нет расширения
+# draft
+query_group_no_extension = Без расширения
 
-query_group_no_folder = Нет папки
+# draft
+query_group_no_folder = Вне папок
 
-query_group_no_owner = Нет владельца
+# draft
+query_group_no_owner = Без владельца
 
-query_group_no_tags = Нет тегов
+# draft
+query_group_no_tags = Без тегов
 
-query_group_not_ranked = Не в рейтинге
+# draft
+query_group_not_ranked = Не оценено по смыслу
 
-query_group_other_kind = Другой
+# draft
+query_group_other_kind = Другие
 
+# draft
 query_group_other_letters = Другие буквы
 
-query_group_other_names = Другой
+# draft
+query_group_other_names = Другие
 
-query_group_over_1 = Больше 1 { $unit }
+# draft
+query_group_over_1 = Более 1 { $unit }
 
+# draft
 query_group_over_1_hour = Более 1 часа
 
-query_group_over_24_mp = Больше 24 MP
+# draft
+query_group_over_24_mp = Более 24 Мп
 
-query_group_ranked = Ранжировано по смыслу
+# draft
+query_group_ranked = По близости смысла
 
-query_group_state_unknown = Не известно
+# draft
+query_group_state_unknown = Неизвестно
 
-query_group_strokes = {
-    $strokes ->
-    [one] { $strokes } ход
-    [few] { $strokes } удара
-    [many] { $strokes } ударов
-   *[other] { $strokes } ударов
+# draft
+query_group_strokes = { $strokes ->
+        [one] { $strokes } черта
+        [few] { $strokes } черты
+        [many] { $strokes } черт
+       *[other] { $strokes } черты
     }
 
+# draft
 query_group_today = Сегодня
 
+# draft
 query_group_unchanged = Без изменений
 
+# draft
 query_group_under_100 = Менее 100 { $unit }
 
+# draft
 query_group_under_1_minute = Менее 1 минуты
 
-query_group_under_1_mp = Под 1 MP
+# draft
+query_group_under_1_mp = Менее 1 Мп
 
+# draft
 query_group_unknown_type = Неизвестный тип
 
-query_group_unrated = Без рейтинга
+# draft
+query_group_unrated = Без оценки
 
+# draft
 query_group_yesterday = Вчера
 
+# draft
 query_here = Только эта папка
 
-query_here_description = Показывать поиск на панели как папку, в которой он просматривает, отфильтрованную по словам, когда только папка может их указать; иначе ищите только эту папку. Папка останется прежней
+# draft
+query_here_description = Вместо поиска показать в панели папку, в которой он ведётся, отфильтрованную его словами, если их можно проверить по самой папке; иначе искать только в этой папке. Если панель показывает папку, ничего не меняется
 
-query_home = Дом
+# draft
+query_home = Домашняя папка
 
-query_interpret = Читать слова как поиск
+# draft
+query_interpret = Прочитать слова как запрос
 
-query_interpret_description = { $shape } или null: простые слова читаются как термины по правилам (периоды и годы, виды, расширения, размеры, теги панели), остальные сохраняются как имена; никогда не применялся сам по себе
+# draft
+query_interpret_description = { $shape } или null: обычные слова, по правилам прочитанные как условия поиска (периоды и годы, виды, расширения, размеры, теги панели), а остальные оставлены как имена; само по себе никогда не применяется
 
-query_keep_place = Сохранить с помощью этого фильтра
+# draft
+query_keep_place = Сохранить с этим фильтром
 
+# draft
 query_keep_search = Сохранить этот поиск
 
-query_key_accessed = Последнее открытие
+# draft
+query_key_accessed = Дата открытия
 
-query_key_case = Столицы разделены или нет
+# draft
+query_key_case = Учитывать ли регистр букв
 
-query_key_comment = С комментарием
+# draft
+query_key_comment = Комментарий
 
-query_key_comment_example = слова в комментарии к файлу
+# draft
+query_key_comment_example = слова из комментария файла
 
-query_key_content = Удержание текста
+# draft
+query_key_content = Текст в файлах
 
-query_key_content_example = "слова" или /regex/
+# draft
+query_key_content_example = "слова" или /регулярное выражение/
 
-query_key_created = Сделал
+# draft
+query_key_created = Дата создания
 
-query_key_depth = Как глубоко смотреть
+# draft
+query_key_depth = Глубина поиска
 
-query_key_depth_example = сколько папок внизу выглядит: 2
+# draft
+query_key_depth_example = на сколько уровней папок вглубь искать: 2
 
-query_key_excluded = Исключенные папки тоже
+# draft
+query_key_excluded = Искать и в исключённых папках
 
-query_key_excluded_example = что ваши исключения тоже не учитывают: { $yes }, { $no }
+# draft
+query_key_excluded_example = и в том, что пропускают исключения: { $yes }, { $no }
 
-query_key_ext = С расширением
+# draft
+query_key_ext = Расширение
 
-query_key_hidden = Скрытые файлы тоже, или никогда
+# draft
+query_key_hidden = Искать ли скрытые файлы
 
+# draft
 query_key_in = Где искать
 
-query_key_in_example = папка «~/Мои файлы»
+# draft
+query_key_in_example = папка, "~/My Files"
 
-query_key_inside = Сделано внутри коробки
+# draft
+query_key_inside = Снято внутри области
 
-query_key_inside_example = юг, запад, север, восток
+# draft
+query_key_inside_example = юг,запад,север,восток
 
-query_key_kind = своего рода
+# draft
+query_key_kind = Вид
 
-query_key_mime = Типа
+# draft
+query_key_mime = Тип
 
-query_key_modified = Модифицированный
+# draft
+query_key_modified = Дата изменения
 
-query_key_name = Именованный
+# draft
+query_key_name = Имя
 
-query_key_near = Сделано рядом с точкой
+# draft
+query_key_near = Снято рядом с точкой
 
-query_key_rating = Рейтинг
+# draft
+query_key_rating = Оценка
 
-query_key_size = Размера
+# draft
+query_key_size = Размер
 
-query_key_tag = С тегом
+# draft
+query_key_tag = Тег
 
-query_key_tag_example = тег или * для любого; #тег тоже
+# draft
+query_key_tag_example = тег или * для любого; можно и #tag
 
-query_key_taken = Снято, фото и видео
+# draft
+query_key_taken = Дата съёмки изображений и видео
 
-query_key_taken_example = 2023 год, прошлый год, по часам фотоаппарата
+# draft
+query_key_taken_example = 2023, last-year, по часам камеры
 
+# draft
 query_key_type = Файлы, папки или ссылки
 
-query_like_no_file = { $key } не называет файл по адресу { $path }
+# draft
+query_like_no_file = { $key } не указывает на файл: { $path }
 
-query_like_not_utf8 = файлы типа { $path } не могут быть найдены: их путь не UTF-8
+# draft
+query_like_not_utf8 = найти файлы, похожие на { $path }, нельзя: путь к нему не в UTF-8
 
-query_list = Список сохраненных поисков
+# draft
+query_list = Список сохранённых поисков
 
-query_list_description = Вернуть сохраненные поисковые запросы в порядке боковой панели
+# draft
+query_list_description = Вернуть сохранённые поиски в порядке боковой панели
 
-query_location = Поиск местоположения
+# draft
+query_location = Расположение поиска
 
-query_location_description = { $shape }: поиск значения одного фасета (`tag` `work` или только `tag` для любого тега) из `root` или домашней папки для тех, кто показывает или запускает поиск без написания его синтаксиса
+# draft
+query_location_description = { $shape }: поиск по значению одного признака (`tag` `work` или один `tag` для любого тега) от `root` или домашней папки, для тех, кто показывает или выполняет поиск, не составляя сам запрос
 
-query_matches_nothing = { $term } ничего не соответствует
+# draft
+query_matches_nothing = { $term } ничему не соответствует
 
-query_meaning_index = индекс значения
+# draft
+query_meaning_index = смысловой индекс
 
-query_missing_paren = отсутствует `)`
+# draft
+query_missing_paren = не хватает `)`
 
-query_move = Переместить сохраненный поиск
+# draft
+query_move = Переместить сохранённый поиск
 
-query_move_description = Поместите сохраненный поиск перед другим поиском на боковой панели или последним
+# draft
+query_move_description = Поставить сохранённый поиск перед другим на боковой панели или последним
 
-query_name_change = Изменять…
+# draft
+query_name_change = Изменить…
 
+# draft
 query_name_contains = Имя содержит
 
+# draft
 query_name_contains_menu = Имя содержит…
 
-query_name_placeholder = Слова или шаблоны: счет-фактура *.pdf
+# draft
+query_name_placeholder = Слова или шаблоны: invoice *.pdf
 
-query_named_in = { $what } в { $place }
+# draft
+query_named_in = { $what } { GENDER($place) ->
+        [masculine] { FORM($place, case: "in") }
+        [feminine] { FORM($place, case: "in") }
+       *[other] в { $place }
+    }
 
-query_narrow = Сменить объектив
+# draft
+query_narrow = Изменить постоянный фильтр
 
-query_narrow_description = Измените один аспект линзы панели (ADR-107: какой фильтр или поиск может решить список, тип файлов, год, с тегом или без), сохраняется, пока панель показывает другие местоположения, пока не будет снято: поиск вместо него, любой другой фильтр; без `facet` сними линзу
+# draft
+query_narrow_description = Изменить один признак постоянного фильтра панели (ADR-107: то из её фильтра или поиска, что можно проверить по самому списку: файлы одного вида, за год, с тегом или без него), который сохраняется, пока панель показывает другие расположения, и пока его не снимут: у поиска он меняется на месте, у остального меняется фильтр; без `facet` постоянный фильтр снимается
 
-query_needs_value = `{ $facet }` нужно значение
+# draft
+query_needs_value = для `{ $facet }` нужно значение
 
-query_no_facet = без грани `{ $facet }`
+# draft
+query_no_facet = нет признака `{ $facet }`
 
-query_no_kind = нет типа `{ $kind }`
+# draft
+query_no_kind = нет вида `{ $kind }`
 
-query_no_meaning_index = никакой индекс значения не охватывает { $path }
+# draft
+query_no_meaning_index = { $path } не входит ни в один смысловой индекс
 
-query_no_pane = нет такой панели
+# draft
+query_no_pane = такой панели нет
 
-query_no_pane_numbered = без панели { $pane }
+# draft
+query_no_pane_numbered = нет панели { $pane }
 
-query_no_part = нет детали `{ $part }`
+# draft
+query_no_part = нет части `{ $part }`
 
-query_no_saved_named = нет сохраненного поиска с именем { $name }
+# draft
+query_no_saved_named = нет сохранённого поиска с именем { $name }
 
-query_no_search_no_filter = на панели не отображаются ни поиск, ни фильтр
+# draft
+query_no_search_no_filter = панель не показывает ни поиска, ни фильтра
 
-query_no_search_no_folder = на панели нет ни поиска, ни папки
+# draft
+query_no_search_no_folder = панель не показывает ни поиска, ни папки
 
-query_no_tags_among = Среди этих файлов нет тегов
+# draft
+query_no_tags_among = У этих файлов нет тегов
 
-query_not_a_lens = объектив — это то, что известно о файлах: `{ $facet }` — это поиск (что они содержат, когда был сделан снимок, имена)
+# draft
+query_not_a_lens = постоянный фильтр проверяет то, что известно о файлах: `{ $facet }` может проверить только поиск (что в них содержится, когда снято изображение, имена)
 
-query_not_a_place = { $key } `{ $value }` — это не место
+# draft
+query_not_a_place = { $key } точки `{ $value }` нет на Земле
 
-query_not_allowed = { $key } здесь не разрешен
+# draft
+query_not_allowed = { $key } здесь нельзя использовать
 
-query_not_on_earth = { $key } расстояние `{ $value }` не существует на Земле
+# draft
+query_not_on_earth = { $key } расстояния `{ $value }` на Земле не бывает
 
+# draft
 query_not_one_condition = `{ $term }` — это не одно условие
 
-query_not_tagged_instead = Вместо этого не отмечено так
+# draft
+query_not_tagged_instead = Наоборот, без этого тега
 
-query_not_within_search = поиск не может просматривать внутри другого поиска
+# draft
+query_not_within_search = нельзя искать внутри другого поиска
 
+# draft
 query_nothing_found = Ничего не найдено
 
-query_nothing_found_detail = Здесь нет файла, соответствующего { $text }. Проверьте правильность написания или найдите папку выше.
+# draft
+query_nothing_found_detail = Здесь нет файлов, соответствующих запросу { $text }. Проверьте, нет ли опечатки, или ищите в папке уровнем выше.
 
-query_nothing_opens = ничего не открывается { $place }: папка пишется целиком ее путь
+# draft
+query_nothing_opens = нечем открыть { $place }: папка указывается полным путём
 
-query_nothing_to_save = на панели не отображается ничего, что можно было бы сохранить
+# draft
+query_nothing_to_save = в панели нечего сохранять
 
-query_only_folders_below = на панели нет папок: можно искать только в подпапках папки
+# draft
+query_only_folders_below = панель не показывает папку, а искать во вложенных папках можно только в ней
 
-query_only_in_bytes = только { $key } принимает байты, отличные от UTF-8 (\xNN)
+# draft
+query_only_in_bytes = только { $key } принимает байты не в UTF-8 (\xNN)
 
+# draft
 query_period_last_month = В прошлом месяце
 
+# draft
 query_period_last_week = На прошлой неделе
 
+# draft
 query_period_last_year = В прошлом году
 
-query_period_older = Старше года
+# draft
+query_period_older = Больше года назад
 
+# draft
 query_period_this_month = В этом месяце
 
+# draft
 query_period_this_week = На этой неделе
 
+# draft
 query_period_this_year = В этом году
 
+# draft
 query_period_today = Сегодня
 
+# draft
 query_period_yesterday = Вчера
 
-query_place_changed = Изменен фильтр { $name }
+# draft
+query_place_changed = Фильтр изменён: { $name }
 
-query_place_moved = Перемещен { $name }
+# draft
+query_place_moved = Перемещено: { $name }
 
+# draft
 query_place_named = { $place } · { $filter }
 
-query_place_needs_filter = сохраненному месту нужен фильтр
+# draft
+query_place_needs_filter = сохранённому месту нужен фильтр
 
-query_place_not_below = место ищется по его списку, а не ниже него
+# draft
+query_place_not_below = в месте ищут среди того, что оно показывает, но не глубже
 
-query_place_not_saved = Это не сохраняется
+# draft
+query_place_not_saved = Это не сохранено
 
-query_place_removed = { $name } удален из сохраненных
+# draft
+query_place_removed = Удалено из сохранённых: { $name }
 
-query_place_renamed = { $name } переименован в { $new }
+# draft
+query_place_renamed = Переименовано: { $name } → { $new }
 
-query_place_saved = Сохранено
+# draft
+query_place_saved = Сохранено: { $name }
 
-query_place_saved_already = Это уже сохранено как { $name }
+# draft
+query_place_saved_already = Уже сохранено как { $name }
 
+# draft
 query_plocate_database = база данных plocate
 
-query_plugin_description = Поиск по местоположению: имя, размер, дата, тег, MIME и запросы по содержимому; сохраненные поисковые запросы на боковой панели
+# draft
+query_plugin_description = Поиск как расположение: запросы по имени, размеру, дате, тегу, типу MIME и содержимому; сохранённые поиски на боковой панели
 
+# draft
 query_plugin_title = Поиск
 
-query_rating_five = Пять звезд
+# draft
+query_rating_five = Пять звёзд
 
-query_rating_none = Без рейтинга
+# draft
+query_rating_none = Без оценки
 
-query_rating_one = Одна звезда или больше
+# draft
+query_rating_one = От одной звезды
 
-query_rating_three = Три звезды и более
+# draft
+query_rating_three = От трёх звёзд
 
-query_reading = { $subject }{ $named }{ $tagged }{ $year }{ $period }{ $size }
+# draft
+query_reading = { $subject }{ $named }{ $tagged }{ $size }{ $year }{ $period }
 
-query_reading_archives = {
-    $at ->
-    [first] Архивы
-   *[after] архивы
+# draft
+query_reading_archives = { $at ->
+        [first] Архивы
+       *[after] архивы
     }
 
-query_reading_audio = {
-    $at ->
-    [first] Музыка и аудио
-   *[after] музыка и аудио
+# draft
+query_reading_audio = { $at ->
+        [first] Музыка и аудио
+       *[after] музыка и аудио
     }
 
-query_reading_documents = {
-    $at ->
-    [first] Документы
-   *[after] документы
+# draft
+query_reading_documents = { $at ->
+        [first] Документы
+       *[after] документы
     }
 
-query_reading_empty = {
-    $of ->
-    [extension] {" "}, которые пусты
-    [folder] {" "}, которые пусты
-    [image] {" "}, которые пусты
-    [video] {" "}, которые пусты
-    [pictures] {" "}, которые пусты
-    [audio] {" "}, которые пусты
-    [document] {" "}, которые пусты
-    [spreadsheet] {" "}, которые пусты
-    [presentation] {" "}, которые пусты
-    [text] {" "}, которые пусты
-    [archive] {" "}, которые пусты
-    [font] {" "}, которые пусты
-    [program] {" "}, которые пусты
-    [several] {" "}, которые пусты
-   *[file] {" "}, которые пусты
+# draft
+query_reading_empty = { $of ->
+        [extension] {" "}без содержимого
+        [folder] {" "}без содержимого
+        [image] {" "}без содержимого
+        [video] {" "}без содержимого
+        [pictures] {" "}без содержимого
+        [audio] {" "}без содержимого
+        [document] {" "}без содержимого
+        [spreadsheet] {" "}без содержимого
+        [presentation] {" "}без содержимого
+        [text] {" "}без содержимого
+        [archive] {" "}без содержимого
+        [font] {" "}без содержимого
+        [program] {" "}без содержимого
+        [several] {" "}без содержимого
+       *[file] {" "}без содержимого
     }
 
-query_reading_extension = { $ext }s
+# draft
+query_reading_extension = { $ext }-файлы
 
+# draft
 query_reading_files = Файлы
 
-query_reading_folders = {
-    $at ->
-    [first] Папки
-   *[after] папки
+# draft
+query_reading_folders = { $at ->
+        [first] Папки
+       *[after] папки
     }
 
-query_reading_fonts = {
-    $at ->
-    [first] Шрифты
-   *[after] шрифты
+# draft
+query_reading_fonts = { $at ->
+        [first] Шрифты
+       *[after] шрифты
     }
 
-query_reading_images = {
-    $at ->
-    [first] Изображения
-   *[after] изображения
+# draft
+query_reading_images = { $at ->
+        [first] Изображения
+       *[after] изображения
     }
 
-query_reading_modified = {
-    $of ->
-    [extension] {" "}модифицированный { $when }
-    [folder] {" "}модифицированный { $when }
-    [image] {" "}модифицированный { $when }
-    [video] {" "}модифицированный { $when }
-    [pictures] {" "}модифицированный { $when }
-    [audio] {" "}модифицированный { $when }
-    [document] {" "}модифицированный { $when }
-    [spreadsheet] {" "}модифицированный { $when }
-    [presentation] {" "}модифицированный { $when }
-    [text] {" "}модифицированный { $when }
-    [archive] {" "}модифицированный { $when }
-    [font] {" "}модифицированный { $when }
-    [program] {" "}модифицированный { $when }
-    [several] {" "}модифицированный { $when }
-   *[file] {" "}модифицированный { $when }
+# draft
+query_reading_modified = { $of ->
+        [extension] , изменённые { $when }
+        [folder] , изменённые { $when }
+        [image] , изменённые { $when }
+        [video] , изменённые { $when }
+        [pictures] , изменённые { $when }
+        [audio] , изменённые { $when }
+        [document] , изменённые { $when }
+        [spreadsheet] , изменённые { $when }
+        [presentation] , изменённые { $when }
+        [text] , изменённые { $when }
+        [archive] , изменённые { $when }
+        [font] , изменённые { $when }
+        [program] , изменённые { $when }
+        [several] , изменённые { $when }
+       *[file] , изменённые { $when }
     }
 
-query_reading_named = {
-    $of ->
-    [extension] {" "}по имени { $names }
-    [folder] {" "}по имени { $names }
-    [image] {" "}по имени { $names }
-    [video] {" "}по имени { $names }
-    [pictures] {" "}по имени { $names }
-    [audio] {" "}по имени { $names }
-    [document] {" "}по имени { $names }
-    [spreadsheet] {" "}по имени { $names }
-    [presentation] {" "}по имени { $names }
-    [text] {" "}по имени { $names }
-    [archive] {" "}по имени { $names }
-    [font] {" "}по имени { $names }
-    [program] {" "}по имени { $names }
-    [several] {" "}по имени { $names }
-   *[file] {" "}по имени { $names }
+# draft
+query_reading_named = { $of ->
+        [extension] {" "}с именем { $names }
+        [folder] {" "}с именем { $names }
+        [image] {" "}с именем { $names }
+        [video] {" "}с именем { $names }
+        [pictures] {" "}с именем { $names }
+        [audio] {" "}с именем { $names }
+        [document] {" "}с именем { $names }
+        [spreadsheet] {" "}с именем { $names }
+        [presentation] {" "}с именем { $names }
+        [text] {" "}с именем { $names }
+        [archive] {" "}с именем { $names }
+        [font] {" "}с именем { $names }
+        [program] {" "}с именем { $names }
+        [several] {" "}с именем { $names }
+       *[file] {" "}с именем { $names }
     }
 
-query_reading_over_1 = {" "}over 1 { $unit }
+# draft
+query_reading_over_1 = {" "}размером более 1 { $unit }
 
-query_reading_over_100 = {" "}более 100 { $unit }
+# draft
+query_reading_over_100 = {" "}размером более 100 { $unit }
 
-query_reading_presentations = {
-    $at ->
-    [first] Презентации
-   *[after] презентации
+# draft
+query_reading_presentations = { $at ->
+        [first] Презентации
+       *[after] презентации
     }
 
-query_reading_programs = {
-    $at ->
-    [first] Программы
-   *[after] программы
+# draft
+query_reading_programs = { $at ->
+        [first] Программы
+       *[after] программы
     }
 
-query_reading_spreadsheets = {
-    $at ->
-    [first] Таблицы
-   *[after] электронные таблицы
+# draft
+query_reading_spreadsheets = { $at ->
+        [first] Таблицы
+       *[after] таблицы
     }
 
-query_reading_tagged = {
-    $of ->
-    [extension] {" "}с тегом
-    [folder] {" "}с тегом
-    [image] {" "}с тегом
-    [video] {" "}с тегом
-    [pictures] {" "}с тегом
-    [audio] {" "}с тегом
-    [document] {" "}с тегом
-    [spreadsheet] {" "}с тегом
-    [presentation] {" "}с тегом
-    [text] {" "}с тегом
-    [archive] {" "}с тегом
-    [font] {" "}с тегом
-    [program] {" "}с тегом
-    [several] {" "}с тегом
-   *[file] {" "}с тегом
-    } {
-    $count ->
-    [one] { $tags }
-    [few] { $tags }
-    [many] { $tags }
-   *[other] { $tags }
+# draft
+query_reading_tagged = {" "}{ $count ->
+        [1] с тегом { $tags }
+       *[other] с тегами { $tags }
     }
 
-query_reading_taken = {
-    $of ->
-    [extension] {" "}взят { $when }
-    [folder] {" "}взят { $when }
-    [image] {" "}взят { $when }
-    [video] {" "}взят { $when }
-    [pictures] {" "}взят { $when }
-    [audio] {" "}взят { $when }
-    [document] {" "}взят { $when }
-    [spreadsheet] {" "}взят { $when }
-    [presentation] {" "}взят { $when }
-    [text] {" "}взят { $when }
-    [archive] {" "}взят { $when }
-    [font] {" "}взят { $when }
-    [program] {" "}взят { $when }
-    [several] {" "}взят { $when }
-   *[file] {" "}взят { $when }
+# draft
+query_reading_taken = { $of ->
+        [extension] , снятые { $when }
+        [folder] , снятые { $when }
+        [image] , снятые { $when }
+        [video] , снятые { $when }
+        [pictures] , снятые { $when }
+        [audio] , снятые { $when }
+        [document] , снятые { $when }
+        [spreadsheet] , снятые { $when }
+        [presentation] , снятые { $when }
+        [text] , снятые { $when }
+        [archive] , снятые { $when }
+        [font] , снятые { $when }
+        [program] , снятые { $when }
+        [several] , снятые { $when }
+       *[file] , снятые { $when }
     }
 
-query_reading_text = {
-    $at ->
-    [first] Текст и код
-   *[after] текст и код
+# draft
+query_reading_text = { $at ->
+        [first] Текст и код
+       *[after] текст и код
     }
 
-query_reading_under_100 = {" "}under 100 { $unit }
+# draft
+query_reading_under_100 = {" "}размером менее 100 { $unit }
 
-query_reading_videos = {
-    $at ->
-    [first] Видео
-   *[after] видео
+# draft
+query_reading_videos = { $at ->
+        [first] Видео
+       *[after] видео
     }
 
+# draft
 query_reading_when_last_month = в прошлом месяце
 
+# draft
 query_reading_when_last_week = на прошлой неделе
 
+# draft
 query_reading_when_last_year = в прошлом году
 
+# draft
 query_reading_when_older = больше года назад
 
+# draft
 query_reading_when_this_month = в этом месяце
 
-query_reading_when_this_week = На этой неделе
+# draft
+query_reading_when_this_week = на этой неделе
 
+# draft
 query_reading_when_this_year = в этом году
 
+# draft
 query_reading_when_today = сегодня
 
-query_reading_when_year = в { $year }
+# draft
+query_reading_when_year = в { $year } году
 
+# draft
 query_reading_when_yesterday = вчера
 
-query_ref_brackets = […] один из этих
+# draft
+query_ref_brackets = […] один из этих символов
 
-query_ref_content = Файлы, содержащие эти слова
+# draft
+query_ref_content = Файлы, в которых есть эти слова
 
-query_ref_content_regex = Файлы, содержащие то, что соответствует шаблону
+# draft
+query_ref_content_regex = Файлы, в которых есть текст, подходящий под шаблон
 
-query_ref_contents = Содержание
+# draft
+query_ref_contents = Содержимое
 
-query_ref_date = Год, месяц или день: 2026, 14 мая 2026 г
+# draft
+query_ref_date = Год, месяц или день: 2026, 2026-05-14
 
-query_ref_date_range = От начала первой до конца второй
+# draft
+query_ref_date_range = От начала первой даты до конца второй
 
-query_ref_duration = За последние 7 дней: { $m } минут, { $h } часов, { $d } дней, { $w } недель, { $mo } месяцев, { $y } лет
+# draft
+query_ref_duration = За последние 7 дней: { $m } — минуты, { $h } — часы, { $d } — дни, { $w } — недели, { $mo } — месяцы, { $y } — годы
 
-query_ref_flags = { $i }: заглавные или нет; { $c }: отдельные столицы
+# draft
+query_ref_flags = { $i }: без учёта регистра; { $c }: с учётом регистра
 
+# draft
 query_ref_key = { $means }: { $example }
 
+# draft
 query_ref_line = ^ и $ — начало и конец строки.
 
-query_ref_minus = Не это: -draft, -#tag, -kind: image
+# draft
+query_ref_minus = Кроме этого: -draft, -#tag, -kind:image
 
+# draft
 query_ref_names = Имена
 
-query_ref_not = Не: НЕ a, также пишется -a
+# draft
+query_ref_not = Отрицание: NOT a, или короче: -a
 
+# draft
 query_ref_older = Больше года назад
 
-query_ref_options = Где и как это выглядит
+# draft
+query_ref_options = Где и как искать
 
-query_ref_or = Либо: а ИЛИ б
+# draft
+query_ref_or = Любое из двух: a OR b
 
-query_ref_parens = Вместе: (а ИЛИ б) в
+# draft
+query_ref_parens = Группа: (a OR b) c
 
-query_ref_period = Точка: { $periods }
+# draft
+query_ref_period = Период: { $periods }
 
-query_ref_question = ? один персонаж
+# draft
+query_ref_question = ? один любой символ
 
-query_ref_quotes = Как написано: «два слова», «ИЛИ», «№3»
+# draft
+query_ref_quotes = Как написано: "two words", "OR", "#3"
 
-query_ref_rating = По крайней мере (> < >= <=); рейтинг:0 находит файлы без рейтинга
+# draft
+query_ref_rating = Не ниже (> < >= <=); rating:0 находит файлы без оценки
 
-query_ref_size = Более 10 { $mb }. Каждый из { $decimal } в 1000 раз больше предыдущего; каждый из { $binary } равен 1024 раза, и поэтому каждый из { $alone } записан отдельно.
+# draft
+query_ref_size = Более 10 { $mb }. Каждая из единиц { $decimal } в 1000 раз больше предыдущей; каждая из { $binary } — в 1024 раза, как и каждая из { $alone }, написанная отдельно.
 
-query_ref_size_range = От одного размера к другому, оба в комплекте
+# draft
+query_ref_size_range = От одного размера до другого включительно
 
-query_ref_slash = Косая черта сама по себе: только одна завершает узор
+# draft
+query_ref_slash = Сама косая черта: без \ она завершает шаблон
 
+# draft
 query_ref_star = * любые символы
 
+# draft
 query_ref_terms = Условия
 
+# draft
 query_ref_title = Поиск
 
-query_ref_together = Вместе (бок о бок: оба)
+# draft
+query_ref_together = Сочетания (рядом — выполняются оба)
 
-query_ref_values = Ценности
+# draft
+query_ref_values = Значения
 
-query_ref_word = Имена, содержащие его, заглавные или нет
+# draft
+query_ref_word = Имена, в которых оно есть, без учёта регистра
 
-query_reference = Скажите, что нужно для поиска
+# draft
+query_reference = Показать, что понимает поиск
 
-query_reference_description = Что включает в себя текст поиска (ADR-137): термины и параметры с указанием того, что каждый из них означает и примеры, как термины сочетаются друг с другом, значения, подстановочные знаки имен и то, что читает `content:`, включая знаки регулярных выражений; каждый пункт как написано, что он говорит и какой выбор пишет
+# draft
+query_reference_description = Что можно писать в тексте поиска (ADR-137): условия и параметры с их значением и примерами, как условия сочетаются, значения, подстановочные знаки в именах и то, что читает `content:`, включая знаки регулярных выражений; для каждого пункта: как он пишется, что означает и что впишет его выбор
 
+# draft
 query_refine = Уточнить поиск
 
-query_refine_description = Измените один аспект поиска панели (или запустите его в его папке с добавленной линзой) и покажите результат: смена одной линзы вместо нее, любая другая, как шаг Назад, отменяет; его последний термин удален, на панели показано место, где он искал
+# draft
+query_refine_description = Изменить один признак поиска в панели (или начать поиск в её папке, добавив её постоянный фильтр) и показать результат: если меняется только постоянный фильтр, результат заменяет прежний, любое другое изменение — шаг, который отменяет «Назад»; когда убрано последнее условие, панель показывает место, в котором шёл поиск
 
-query_remember_setting = Запомнить недавние поиски
+# draft
+query_remember_setting = Запоминать недавние поиски
 
-query_remember_setting_description = Поле адреса предлагает поисковые запросы, выполненные из него в последнее время, сохраненные в кеше; выключены, они забыты.
+# draft
+query_remember_setting_description = Адресная строка предлагает поиски, недавно выполненные из неё; они хранятся в кеше. Если выключить, они будут забыты.
 
-query_remove_part = Удалять
+# draft
+query_remove_part = Убрать
 
-query_rename = Переименовать сохраненный поиск
+# draft
+query_rename = Переименовать сохранённый поиск
 
+# draft
 query_rename_accept = Переименовать
 
-query_rename_description = Измените имя, которое сохраненный поиск показывает на боковой панели
+# draft
+query_rename_description = Изменить имя, под которым сохранённый поиск показан на боковой панели
 
-query_rename_place_placeholder = Имя (пусто: сделано из фильтра)
+# draft
+query_rename_place_placeholder = Имя (если пусто, по фильтру)
 
+# draft
 query_rename_place_title = Переименовать
 
-query_rename_search_placeholder = Имя (пусто: получено из поиска)
+# draft
+query_rename_search_placeholder = Имя (если пусто, по запросу)
 
-query_rename_search_title = Переименовать сохраненный поиск
+# draft
+query_rename_search_title = Переименовать сохранённый поиск
 
-query_requirement_plocate = Мгновенный поиск по имени по всему диску (в противном случае используется обход каталога)
+# draft
+query_requirement_plocate = Мгновенный поиск по именам на целых дисках (без plocate папки обходятся одна за другой)
 
-query_root_not_absolute = корень запроса { $path } не является абсолютным путем
+# draft
+query_root_not_absolute = папка поиска { $path } указана не полным путём
 
-query_root_not_folder = корень запроса { $path } не является папкой: { $error }
+# draft
+query_root_not_folder = место поиска { $path } — не папка: { $error }
 
-query_root_not_path = `root` должен быть путем
+# draft
+query_root_not_path = в `root` нужно указать путь
 
+# draft
 query_save = Сохранить поиск
 
-query_save_description = Сохраняйте поиск в разделе «Сохранено» на боковой панели или с помощью `at` по месту и тому, что его там фильтрует, и отображается так при открытии (ADR-109); что отображается на панели, если `expr` опущен
+# draft
+query_save_description = Сохранить на боковой панели, в разделе «Сохранённые», поиск или, с `at`, место и то, чем оно отфильтровано, чтобы открывать его в таком виде (ADR-109); если `expr` не указано, сохраняется то, что показывает панель
 
-query_saved_not_changed = Сохраненные поисковые запросы не были изменены: { $error }
+# draft
+query_saved_not_changed = Сохранённые поиски не изменены: { $error }
 
-query_saved_not_written = сохраненные поисковые запросы не были записаны
+# draft
+query_saved_not_written = сохранённые поиски не записаны
 
-query_saved_setting = Сохраненные поисковые запросы отображаются на боковой панели в порядке: { $shape }
+# draft
+query_saved_setting = Сохранённые поиски на боковой панели, по порядку: { $shape }
 
-query_saved_unreadable = сохраненные поиски в файле настроек не читаются; ничего не было написано
+# draft
+query_saved_unreadable = сохранённые поиски в файле настроек не читаются; ничего не записано
 
-query_search = Поиск
+# draft
+query_search = Искать
 
-query_search_changed = Изменен сохраненный поиск { $name }
+# draft
+query_search_changed = Сохранённый поиск изменён: { $name }
 
-query_search_description = Поиск, показанный на панели, добавлена ​​линза панели, кроме `as_is` (ADR-107: условия фильтра или поиска, которые может определить список, сохраняются при перемещении панели в другое место, пока не будут удалены; затем `entries` перечисляет то, что он нашел; поиск, который уже показывает панель, остается как есть, `refresh` перечисляет его снова): слова соответствуют именам; `name:`, `ext:pdf,md`, `kind:image,video` (документ, текст, аудио, архив…), `type:dir`, `tag:x`, `content:words` или `content:/regex/`, `comment:`, `size>10M`, `modified<7d` (также `today`, `this-week`, `2026-05`; `created`, `accessed` и `taken` для часов фотокамеры), `rating>=4`, `near:lat,lon~5km`; `OR`, `NOT` или `-`, круглые скобки; `hidden:yes` смотрит в скрытые папки, `excluded:yes` в папках поиск исключает (Настройки > Исключения: `node_modules`, кэши; никогда не корзина и не сетевую папку), `depth:2` ограничивает. `root` (или `in:`) — вот как он выглядит
+# draft
+query_search_description = Искать и показать найденное в панели, добавив её постоянный фильтр, если не указано `as_is` (ADR-107: условия фильтра или поиска, которые можно проверить по самому списку, сохраняются, когда панель переходит в другое место, пока их не снимут; найденное затем перечисляет `entries`; поиск, который панель уже показывает, остаётся как есть, а `refresh` выполняет его заново): слова ищутся в именах; `name:`, `ext:pdf,md`, `kind:image,video` (document, text, audio, archive…), `type:dir`, `tag:x`, `content:words` или `content:/regex/`, `comment:`, `size>10M`, `modified<7d` (а также `today`, `this-week`, `2026-05`; `created`, `accessed` и `taken` для времени по часам камеры), `rating>=4`, `near:lat,lon~5km`; `OR`, `NOT` или `-`, скобки; `hidden:yes` ищет и в скрытых папках, `excluded:yes` — в папках, которые поиск пропускает (Настройки › Исключения: `node_modules`, кеши; но никогда в корзине и сетевых папках), `depth:2` ограничивает глубину. `root` (или `in:`) задаёт, где искать
 
+# draft
 query_search_here = Искать здесь…
 
-query_search_moved = Перемещен сохраненный поиск { $name }
+# draft
+query_search_moved = Сохранённый поиск перемещён: { $name }
 
-query_search_not_saved = Этот поиск не сохранен
+# draft
+query_search_not_saved = Этот поиск не сохранён
 
-query_search_removed = Удален сохраненный поиск { $name }
+# draft
+query_search_removed = Сохранённый поиск удалён: { $name }
 
-query_search_renamed = Сохраненный поиск { $name } переименован в { $new }
+# draft
+query_search_renamed = Сохранённый поиск переименован: { $name } → { $new }
 
-query_search_saved = Сохраненный поиск { $name }
+# draft
+query_search_saved = Поиск сохранён: { $name }
 
-query_search_saved_already = Этот поиск уже сохранен как { $name }
+# draft
+query_search_saved_already = Этот поиск уже сохранён как { $name }
 
-query_search_taken = этот поиск уже сохранен как { $name }
+# draft
+query_search_taken = этот поиск уже сохранён как { $name }
 
+# draft
 query_similar = Найти похожие
 
-query_similar_day = В тот же день
+# draft
+query_similar_day = За тот же день
 
-query_similar_description = Поиск файлов, подобных выбранному: того же типа, измененных в тот же день, аналогичного размера, имеющих общий тег или ближайших по значению (их ранжирует индекс значения), в искомой или отображаемой папке
+# draft
+query_similar_description = Искать файлы, похожие на выделенный: того же вида, изменённые в тот же день, близкого размера, с общим тегом или самые близкие по смыслу (их упорядочивает смысловой индекс), в папке, где ведётся поиск или которая показана
 
-query_similar_kind = Тот же вид
+# draft
+query_similar_kind = Того же вида
 
-query_similar_no_date = { $name } не имеет даты модификации
+# draft
+query_similar_no_date = У { $name } нет даты изменения
 
-query_similar_no_kind = { $name } не похож на тот, который известен рабочему столу
+# draft
+query_similar_no_kind = Вид { $name } системе неизвестен
 
-query_similar_no_size = { $name } не имеет размера
+# draft
+query_similar_no_size = У { $name } нет размера
 
-query_similar_no_tags = { $name } не имеет тегов
+# draft
+query_similar_no_tags = У { $name } нет тегов
 
-query_similar_one = выберите один файл, чтобы найти другие похожие на него
+# draft
+query_similar_one = выделите один файл, чтобы найти похожие на него
 
-query_similar_size = Аналогичный размер
+# draft
+query_similar_size = Близкого размера
 
-query_similar_tags = Те же теги
+# draft
+query_similar_tags = С теми же тегами
 
-query_similar_unreadable = { $name } не читается
+# draft
+query_similar_unreadable = Не удаётся прочитать { $name }
 
-query_size_1_to_100 = от 1 до 100 { $unit }
+# draft
+query_size_1_to_100 = От 1 до 100 { $unit }
 
-query_size_empty = Пустой
+# draft
+query_size_empty = Пустые
 
-query_size_over_1 = Больше 1 { $unit }
+# draft
+query_size_over_1 = Более 1 { $unit }
 
+# draft
 query_size_over_100 = Более 100 { $unit }
 
+# draft
 query_size_placeholder = Размер или диапазон: >10{ $m }, 1{ $m }..5{ $m }, <500{ $k }
 
+# draft
 query_size_under_1 = Менее 1 { $unit }
 
+# draft
 query_size_under_100 = Менее 100 { $unit }
 
-query_tag_all_of = Все { $tag }
+# draft
+query_tag_all_of = Все теги в { $tag }
 
+# draft
 query_tag_choices = Теги для уточнения
 
-query_tag_choices_description = Средство выбора чипа тегов: теги в файлах панели, считываемые из них, каждый из которых уточняет поиск (или то, что называет `refines`: `narrowing` или `filter` папки)
+# draft
+query_tag_choices_description = Список метки «Тег»: теги, прочитанные из файлов панели; каждый уточняет поиск (или то, что указано в `refines`: `narrowing` или `filter` папки)
 
-query_tag_files = {
-    $count ->
-    [one] Файл { $count }
-    [few] { $count } файла
-    [many] { $count } файлов
-   *[other] { $count } файлы
+# draft
+query_tag_files = { $count ->
+        [one] { $count } файл
+        [few] { $count } файла
+        [many] { $count } файлов
+       *[other] { $count } файла
     }
 
-query_tag_section_other = Другой
+# draft
+query_tag_section_other = Другое
 
-query_tagged = с тегами
+# draft
+query_tagged = С тегом
 
-query_tagged_instead = Вместо этого отмечено
+# draft
+query_tagged_instead = Наоборот, с этим тегом
 
+# draft
 query_tagged_menu = С тегом…
 
+# draft
 query_term_contains = Содержит
 
-query_term_kind = Добрый
+# draft
+query_term_kind = Вид
 
-query_term_modified = Модифицированный
+# draft
+query_term_modified = Изменён
 
+# draft
 query_term_size = Размер
 
-query_term_tag = Ярлык
+# draft
+query_term_tag = Тег
 
-query_term_taken = Взятый
+# draft
+query_term_taken = Снято
 
+# draft
 query_text_in_file = Текст в файле…
 
+# draft
 query_this_folder_only = Только эта папка
 
-query_tokens = Части поиска
+# draft
+query_tokens = Составные части запроса
 
-query_tokens_description = { $shape }: фрагменты текста поиска в том виде, в котором их читает парсер (слово, ключ, значение, опция, оператор или ошибка в сообщении парсера), диапазоны байтов; термин, который все еще набирается в `caret`, еще не является ошибкой
+# draft
+query_tokens_description = { $shape }: части текста поиска, как их читает разборщик (слово, ключ, значение, параметр, оператор или ошибка с сообщением разборщика), диапазоны в байтах; условие, которое ещё вводится в позиции `caret`, пока не считается ошибкой
 
-query_unexpected_paren = неожиданно `)`
+# draft
+query_unexpected_paren = лишняя `)`
 
-query_unkeep_place = Удалить из сохраненных
+# draft
+query_unkeep_place = Удалить из сохранённых
 
-query_unkeep_search = Удалить сохраненный поиск
+# draft
+query_unkeep_search = Удалить сохранённый поиск
 
-query_unknown_flag = { $key } неизвестный флаг регулярного выражения `{ $flag }` ({ $i }: заглавные или нет, { $c }: заглавные буквы разделены; текст кавычки, начинающийся с /)
+# draft
+query_unknown_flag = { $key } неизвестный флаг регулярного выражения `{ $flag }` ({ $i }: без учёта регистра, { $c }: с учётом регистра; текст, который начинается с /, возьмите в кавычки)
 
-query_unterminated_quote = незаконченная цитата
+# draft
+query_unterminated_quote = незакрытая кавычка
 
-query_value_dir = Реж
+# draft
+query_value_dir = Папка
 
-query_value_false = ЛОЖЬ
+# draft
+query_value_false = Нет
 
+# draft
 query_value_file = Файл
 
-query_value_insensitive = Нечувствительный
+# draft
+query_value_insensitive = Без учёта регистра
 
-query_value_sensitive = Чувствительный
+# draft
+query_value_sensitive = С учётом регистра
 
-query_value_symlink = Симлинк
+# draft
+query_value_symlink = Ссылка
 
-query_value_true = Истинный
+# draft
+query_value_true = Да
 
-query_waits_contents = какие файлы содержат
+# draft
+query_waits_contents = что содержится в файлах
 
-query_waits_meaning = о каких файлах идет речь
+# draft
+query_waits_meaning = о чём файлы
 
-query_waits_places = где были сделаны фотографии
+# draft
+query_waits_places = где сняты изображения
 
-query_waits_taken = когда были сделаны фотографии
+# draft
+query_waits_taken = когда сняты изображения
 
+# draft
 query_when_placeholder = Дата, диапазон или период: 2026-05, 2026-01-01..2026-03-31, <30d
 
-query_where_excluded = исключен
+# draft
+query_where_excluded = исключённые файлы
 
-query_where_excluded_files = Исключенные файлы и папки
+# draft
+query_where_excluded_files = Исключённые файлы и папки
 
+# draft
 query_where_hidden = скрытые файлы
 
-query_where_hidden_excluded = скрытые файлы, исключены
+# draft
+query_where_hidden_excluded = скрытые и исключённые файлы
 
+# draft
 query_where_hidden_files = Скрытые файлы
 
-query_where_subfolders = Эта папка и ее подпапки
+# draft
+query_where_subfolders = Эта папка и вложенные в неё
 
-query_which_saved = какой сохраненный поиск? Передайте его `expr` или `name`
+# draft
+query_which_saved = какой сохранённый поиск? Укажите его `expr` или `name`

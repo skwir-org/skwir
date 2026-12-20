@@ -1,287 +1,429 @@
+# Russian catalog of skwir-plugin-custom-actions, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
+
+# draft
 custom_actions_add = Добавить действие
 
-custom_actions_add_command = Добавить пользовательское действие для выбора
+# draft
+custom_actions_add_command = Добавить своё действие для выделенного
 
-custom_actions_add_command_description = Откройте форму нового настраиваемого действия в настройках, укажите, для чего оно отображается, и его типы, заполненные из `entries`, иначе выбор панели
+# draft
+custom_actions_add_command_description = Открыть в настройках форму для нового действия: для чего оно показывается и его типы заполняются по `entries`, иначе по выделенному на панели
 
-custom_actions_add_menu = Добавить пользовательское действие…
+# draft
+custom_actions_add_menu = Добавить своё действие…
 
+# draft
 custom_actions_applies_both = Файлы и папки
 
+# draft
 custom_actions_applies_files = Файлы
 
+# draft
 custom_actions_applies_folders = Папки
 
+# draft
 custom_actions_applies_here = Показанная папка
 
-custom_actions_copied = вывод { $action }
+# draft
+custom_actions_copied = вывод действия { $action }
 
+# draft
 custom_actions_count_any = Любое число
 
+# draft
 custom_actions_count_one = Один
 
+# draft
 custom_actions_count_several = Несколько
 
-custom_actions_describe = Скажите, какую команду запускает специальное действие
+# draft
+custom_actions_describe = Описать, что запускает команда действия
 
-custom_actions_describe_description = Что запускает командная строка `text` действия, другие поля которого содержат `values` (`applies`, `runs`), как `says`, или почему оно не может быть запущено: что говорит его форма под полем при его вводе
+# draft
+custom_actions_describe_description = Что запускает командная строка `text` действия, остальные поля которого содержат `values` (`applies`, `runs`): ответ в `says` или причина, по которой её нельзя запустить; то же самое форма действия пишет под полем во время ввода
 
+# draft
 custom_actions_ends_close = Закрыть терминал
 
-custom_actions_ends_keep = Держите его открытым
+# draft
+custom_actions_ends_keep = Оставить открытым
 
-custom_actions_failed = { $action } не запустился: { $error }
+# draft
+custom_actions_failed = Не удалось выполнить { $action }: { $error }
 
-custom_actions_field_applies = Шоу для
+# draft
+custom_actions_field_applies = Для чего показывать
 
-custom_actions_field_count = Сколько
+# draft
+custom_actions_field_count = Сколько выделено
 
-custom_actions_field_count_description = Показывается любое количество выбранных элементов, по одному или сразу по нескольким.
+# draft
+custom_actions_field_count_description = Показывать при любом числе выделенных элементов, только для одного или только для нескольких сразу.
 
-custom_actions_field_enabled = Отображается в меню
+# draft
+custom_actions_field_enabled = Показывать в меню
 
-custom_actions_field_ends = Когда это закончится
+# draft
+custom_actions_field_ends = По завершении
 
+# draft
 custom_actions_field_group = Группа меню
 
-custom_actions_field_group_description = Часть меню, в которой он находится среди названных пунктов.
+# draft
+custom_actions_field_group_description = Часть меню, в которой стоит действие, среди названных пунктов.
 
-custom_actions_field_icon = Икона
+# draft
+custom_actions_field_icon = Значок
 
-custom_actions_field_label = Имя
+# draft
+custom_actions_field_label = Название
 
-custom_actions_field_label_placeholder = Открыть в моем редакторе
+# draft
+custom_actions_field_label_placeholder = Открыть в моём редакторе
 
+# draft
 custom_actions_field_line = Команда
 
-custom_actions_field_line_description = Программа и ее аргументы: %F передает ей каждый выбранный путь, %f запускает его один раз для каждого.
+# draft
+custom_actions_field_line_description = Программа и её аргументы: %F передаёт ей все выделенные пути, %f запускает её отдельно для каждого.
 
-custom_actions_field_line_placeholder = редактор %F
+# draft
+custom_actions_field_line_placeholder = editor %F
 
-custom_actions_field_runs = Бежит
+# draft
+custom_actions_field_runs = Запуск
 
+# draft
 custom_actions_field_submenu = Подменю
 
-custom_actions_field_submenu_description = Один из ваших, где встречаются действия, называющие его, или тот, который есть в меню.
+# draft
+custom_actions_field_submenu_description = Ваше собственное, где собираются все действия с этим подменю, или одно из уже имеющихся в меню.
 
+# draft
 custom_actions_field_submenu_icon = Значок подменю
 
-custom_actions_field_submenu_placeholder = Никто
+# draft
+custom_actions_field_submenu_placeholder = Нет
 
+# draft
 custom_actions_field_types = Типы
 
-custom_actions_field_types_description = Виды, типы или расширения после запятых; пусто для любого.
+# draft
+custom_actions_field_types_description = Виды, типы или расширения через запятую; пусто — любые.
 
-custom_actions_field_types_placeholder = изображение,.gpx, приложение/pdf
+# draft
+custom_actions_field_types_placeholder = image, .gpx, application/pdf
 
-custom_actions_for_files = { $action } — для файлов
+# draft
+custom_actions_for_files = Действие { $action } предназначено для файлов
 
-custom_actions_for_folders = { $action } для папок
+# draft
+custom_actions_for_folders = Действие { $action } предназначено для папок
 
-custom_actions_for_one = { $action } предназначен для одного элемента за раз
+# draft
+custom_actions_for_one = Действие { $action } предназначено только для одного элемента
 
-custom_actions_for_several = { $action } предназначен для нескольких элементов одновременно
+# draft
+custom_actions_for_several = Действие { $action } предназначено для нескольких элементов сразу
 
-custom_actions_for_types = { $action } — это { $types }
+# draft
+custom_actions_for_types = Действие { $action } предназначено для типов: { $types }
 
-custom_actions_form = запустить { $action }
+# draft
+custom_actions_form = Выполнить { $action }
 
-custom_actions_form_in = запустить { $action } из { $submenu }
+# draft
+custom_actions_form_in = Выполнить { $action } из { $submenu }
 
-custom_actions_form_in_kept = запустить { $action } из { $submenu } ({ $manager })
+# draft
+custom_actions_form_in_kept = Выполнить { $action } из { $submenu } ({ $manager })
 
-custom_actions_form_in_kept_here = запустить { $action } из { $submenu } в указанной папке ({ $manager })
+# draft
+custom_actions_form_in_kept_here = Выполнить { $action } из { $submenu } в показанной папке ({ $manager })
 
-custom_actions_form_kept = запустить { $action } ({ $manager })
+# draft
+custom_actions_form_kept = Выполнить { $action } ({ $manager })
 
-custom_actions_form_kept_here = запустить { $action } в указанной папке ({ $manager })
+# draft
+custom_actions_form_kept_here = Выполнить { $action } в показанной папке ({ $manager })
 
-custom_actions_found_code = его команда использует { $code }, который является собственным { $manager }
+# draft
+custom_actions_found_code = в его команде есть { $code }, а этот код понимает только { $manager }
 
-custom_actions_found_code_format = его команда использует { $code }, который является собственным форматом FileManager-Actions
+# draft
+custom_actions_found_code_format = в его команде есть { $code }, а этот код есть только в формате FileManager-Actions
 
-custom_actions_found_condition = показано при условии, что Skwir не знает
+# draft
+custom_actions_found_condition = оно показывается при условии, которого Skwir не знает
 
-custom_actions_found_count = это для ряда элементов, которые Skwir не просит
+# draft
+custom_actions_found_count = оно для такого числа элементов, которое Skwir не проверяет
 
-custom_actions_found_description = Действия Dolphin, Nemo, Thunar, Nautilus, PCManFM-Qt и Caja, которые сохраняют для вас, выполняются так же, как и ваши.
+# draft
+custom_actions_found_description = Действия, которые хранят для вас Dolphin, Nemo, Thunar, Nautilus, PCManFM-Qt и Caja, выполняются так же, как ваши.
 
-custom_actions_found_description_more = Читаются только ваши, где их хранит каждый файловый менеджер; тот, который спрашивает, чего Skwir не может сделать, указан с указанием почему.
+# draft
+custom_actions_found_description_more = Читаются только ваши действия, там, где их хранит каждый файловый менеджер; если действию нужно то, чего Skwir не умеет, оно показано в списке с причиной.
 
-custom_actions_found_desktop = он отображается на других рабочих столах, кроме вашего
+# draft
+custom_actions_found_desktop = оно показывается в других рабочих средах, не в вашей
 
-custom_actions_found_expands = его команда имеет { $character } в двойных кавычках, причем оболочка читает его, а Skwir - нет
+# draft
+custom_actions_found_expands = в его команде внутри двойных кавычек есть { $character }: оболочка его обрабатывает, а Skwir — нет
 
-custom_actions_found_first_only = он отображается для нескольких элементов и дается только для первого из них
+# draft
+custom_actions_found_first_only = оно показывается для нескольких элементов, а получает только первый из них
 
-custom_actions_found_folder = он запускается в собственной папке, а не в папке выбранных элементов
+# draft
+custom_actions_found_folder = оно выполняется в своей собственной папке, а не в папке выделенных элементов
 
+# draft
 custom_actions_found_follow = Читать действия другого файлового менеджера или нет
 
-custom_actions_found_follow_description = Предлагайте действия, которые файловый менеджер `manager` (dolphin, nemo, thunar, nautilus или действия файлового менеджера для PCManFM-Qt и Caja) сохраняет или нет, как говорит `on`
+# draft
+custom_actions_found_follow_description = Предлагать или нет, как указано в `on`, действия, которые хранит файловый менеджер `manager` (dolphin, nemo, thunar, nautilus или file-manager-actions для PCManFM-Qt и Caja)
 
-custom_actions_found_here = { $action } (в указанной папке)
+# draft
+custom_actions_found_here = { $action } (в показанной папке)
 
-custom_actions_found_left_out = Оставлено: { $why }
+# draft
+custom_actions_found_left_out = Не предлагается: { $why }
 
-custom_actions_found_list = Список действий других файловых менеджеров
+# draft
+custom_actions_found_list = Перечислить действия других файловых менеджеров
 
-custom_actions_found_list_description = Действия Dolphin, Nemo, Thunar, Nautilus, PCManFM-Qt и Caja сохраняются для вас в виде списка в настройках: по файловому менеджеру, каждое со своей галочкой или почему оно пропущено
+# draft
+custom_actions_found_list_description = Действия, которые хранят для вас Dolphin, Nemo, Thunar, Nautilus, PCManFM-Qt и Caja, как их перечисляют настройки: по файловым менеджерам, каждое с отметкой или с причиной, по которой оно не предлагается
 
-custom_actions_found_missing = он запускает { $program }, который не установлен
+# draft
+custom_actions_found_missing = оно запускает { $program }, а эта программа не установлена
 
-custom_actions_found_names_and_types = это для имен и типов вместе, где Skwir спрашивает одно или другое
+# draft
+custom_actions_found_names_and_types = оно задаёт и имена, и типы сразу, а Skwir проверяет только что-то одно
 
-custom_actions_found_not_executable = Dolphin запускает ваше сервисное меню только после того, как оно помечено как исполняемое
+# draft
+custom_actions_found_not_executable = Dolphin выполняет ваше служебное меню, только если его файл помечен как исполняемый
 
-custom_actions_found_not_files = это не файлы на этом компьютере, а другие места
+# draft
+custom_actions_found_not_files = оно для других мест, а не для файлов на этом компьютере
 
-custom_actions_found_pattern = это имена, Skwir не читается как типы
+# draft
+custom_actions_found_pattern = оно для имён, которые Skwir не может прочитать как типы
 
-custom_actions_found_profiles = у него есть несколько профилей, выбранных по условиям, которые Skwir не читает, или ни одного
+# draft
+custom_actions_found_profiles = у него нет профилей или их несколько, и они выбираются по условиям, которых Skwir не читает
 
+# draft
 custom_actions_found_setting = Из других файловых менеджеров
 
-custom_actions_found_terminal_each = он открывает терминал для каждого выбранного элемента и отображается в течение нескольких
+# draft
+custom_actions_found_terminal_each = оно открывает терминал для каждого выделенного элемента, а показывается для нескольких
 
-custom_actions_found_tick = Включение или выключение действия другого файлового менеджера
+# draft
+custom_actions_found_tick = Включить или выключить действие другого файлового менеджера
 
-custom_actions_found_tick_description = Предлагайте действие `id`, которое другой файловый менеджер хранит в меню Skwir, или нет, как говорит `on`
+# draft
+custom_actions_found_tick_description = Предлагать или нет, как указано в `on`, в меню Skwir действие `id`, которое хранит другой файловый менеджер
 
-custom_actions_found_type = это для { $word }, который Skwir не читает как тип
+# draft
+custom_actions_found_type = оно для { $word }, а Skwir не может прочитать это как тип
 
+# draft
 custom_actions_group_change = Изменение
 
+# draft
 custom_actions_group_describe = Описание
 
-custom_actions_group_keep = Копирование и сохранение
+# draft
+custom_actions_group_keep = Копирование и хранение
 
-custom_actions_group_make = Делаем и находим
+# draft
+custom_actions_group_make = Создание и поиск
 
+# draft
 custom_actions_group_open = Открытие
 
+# draft
 custom_actions_group_tools = Виды и инструменты
 
-custom_actions_hidden_data = Действия, выполняемые другими файловыми менеджерами, которые отключены по идентификатору
+# draft
+custom_actions_hidden_data = Выключенные действия, которые хранят другие файловые менеджеры, по их id
 
-custom_actions_line_example_compare = Сравните выбранные файлы
+# draft
+custom_actions_line_example_compare = Сравнить выделенные файлы
 
-custom_actions_line_example_editor = Открыть выбранное в одном окне редактора
+# draft
+custom_actions_line_example_editor = Открыть выделенное в одном окне редактора
 
-custom_actions_line_example_shell = Запуск оболочки: что она читает в кавычках, пути после sh
+# draft
+custom_actions_line_example_shell = Запустить оболочку: её команда в кавычках, пути после sh
 
+# draft
 custom_actions_line_examples = Примеры
 
-custom_actions_line_files = Выбранные файлы
+# draft
+custom_actions_line_files = Выделенные файлы
 
-custom_actions_line_files_note = Максимум один из них, внешние кавычки. Команда для файлов дает им имена: ничего не добавляется туда, где этого нет. На фоне папки %f — это папка.
+# draft
+custom_actions_line_files_note = Не больше одного такого кода, вне кавычек. Команда для файлов должна его содержать: сам он не добавляется. На фоне папки %f — сама папка.
 
-custom_actions_line_many = Каждый выбранный путь за один проход
+# draft
+custom_actions_line_many = Все выделенные пути, за один запуск
 
-custom_actions_line_many_uris = Каждый выбранный файл по адресу (file://…) за один проход
+# draft
+custom_actions_line_many_uris = Все выделенные файлы в виде адресов (file://…), за один запуск
 
-custom_actions_line_one = Один путь: команда выполняется один раз для каждого
+# draft
+custom_actions_line_one = Один путь: команда запускается отдельно для каждого
 
-custom_actions_line_one_uri = Один адрес: команда выполняется один раз для каждого
+# draft
+custom_actions_line_one_uri = Один адрес: команда запускается отдельно для каждого
 
+# draft
 custom_actions_line_percent = Знак процента
 
-custom_actions_line_quoted = Один аргумент, пробелы и все такое; внутри \ сохраняет ", `, $ и \ такими, какие они есть
+# draft
+custom_actions_line_quoted = Один аргумент вместе с пробелами; внутри \ оставляет ", `, $ и \ как есть
 
+# draft
 custom_actions_line_reference = Команда
 
-custom_actions_line_shell = Ни одна оболочка не читает команду: | > <; & $ *? ~ # ( ) и ` не принимаются вне кавычек. Чтобы запустить оболочку, напишите sh -c "…" sh %F.
+# draft
+custom_actions_line_shell = Команду не читает оболочка: вне кавычек | > < ; & $ * ? ~ # ( ) и ` не допускаются. Чтобы запустить оболочку, напишите sh -c "…" sh %F.
 
-custom_actions_line_single = Один аргумент, каждый персонаж, какой он есть
+# draft
+custom_actions_line_single = Один аргумент, все символы как есть
 
-custom_actions_line_writing = Письмо
+# draft
+custom_actions_line_writing = Как писать
 
-custom_actions_list = Список настраиваемых действий
+# draft
+custom_actions_list = Перечислить свои действия
 
-custom_actions_list_description = Пользовательские действия, которые могут выполняться в своем порядке, сначала ваши, а затем другие файловые менеджеры сохраняют: `id`, `label` каждого, команда `line`, для чего используется `applies` (файлы, папки, оба здесь), `count` (любой, один, несколько), `types`, как это `runs` (фон, операция, терминал, вывод), что делает его терминал `ends` (закрыть, сохранить), меню `group`, `submenu` (ваше имя или `@` и идентификатор того, что есть в меню: `@open_with`), его `icon` и его подменю (`submenu_icon`), каждое из которых принадлежит Skwir по имени (`archive`) или `theme:` и название темы значков рабочего стола, а также `enabled`
+# draft
+custom_actions_list_description = Свои действия, которые можно выполнить, по порядку: сначала ваши, затем те, что хранят другие файловые менеджеры. Для каждого: `id`, `label`, команда `line`, к чему оно относится `applies` (files, folders, both, here), `count` (any, one, several), `types`, как оно выполняется `runs` (background, operation, terminal, output), что делает терминал по завершении `ends` (close, keep), группа меню `group`, `submenu` (ваше название или `@` и id подменю, которое уже есть в меню: `@open_with`), его значок `icon` и значок подменю `submenu_icon`, каждый — имя значка Skwir (`archive`) или `theme:` и имя из темы значков рабочей среды, и включено ли оно `enabled`
 
-custom_actions_names_no_files = команда не называет файлы: добавьте %F для всех или %f, чтобы запустить ее один раз для каждого
+# draft
+custom_actions_names_no_files = в команде не указаны файлы: добавьте %F для всех сразу или %f, чтобы запускать её отдельно для каждого
 
-custom_actions_needs_id = каждому действию нужен идентификатор: дайте ему идентификатор с id = "…"
+# draft
+custom_actions_needs_id = каждому действию нужен id: задайте его так: id = "…"
 
-custom_actions_needs_label = каждому действию нужно имя
+# draft
+custom_actions_needs_label = каждому действию нужно название
 
-custom_actions_no_manager = { $manager } не является файловым менеджером, чьи действия читает Skwir: dolphin, nemo, thunar, nautilus или file-manager-actions
+# draft
+custom_actions_no_manager = { $manager } — не тот файловый менеджер, действия которого читает Skwir: dolphin, nemo, thunar, nautilus или file-manager-actions
 
-custom_actions_no_such = ни одно пользовательское действие не имеет идентификатора { $id }: возможно, оно было удалено
+# draft
+custom_actions_no_such = среди ваших действий нет действия с id { $id }: возможно, оно удалено
 
-custom_actions_not_a_type = { $word } не называет тип: укажите вид (изображение), тип (изображение/png, изображение/*) или расширение (.png)
+# draft
+custom_actions_not_a_type = { $word } не обозначает тип: укажите вид (image), тип (image/png, image/*) или расширение (.png)
 
-custom_actions_off = { $action } выключен
+# draft
+custom_actions_off = Действие { $action } выключено
 
-custom_actions_off_data = Файловые менеджеры, действия которых не читаются: dolphin, nemo, thunar, nautilus, действия файлового менеджера (PCManFM-Qt и Caja)
+# draft
+custom_actions_off_data = Файловые менеджеры, действия которых не читаются: dolphin, nemo, thunar, nautilus, file-manager-actions (для PCManFM-Qt и Caja)
 
-custom_actions_output_too_much = вместе его прогоны написали больше, чем { $size }, слишком много, чтобы копировать
+# draft
+custom_actions_output_too_much = все запуски вместе вывели больше { $size }: это слишком много для копирования
 
-custom_actions_plugin_description = Ваши собственные программы, запускаемые на том, что выбрано из меню, палитры или клавиши
+# draft
+custom_actions_plugin_description = Запускать ваши собственные программы для выделенных элементов из их меню, палитры или по клавише
 
-custom_actions_plugin_title = Пользовательские действия
+# draft
+custom_actions_plugin_title = Свои действия
 
-custom_actions_run = Запуск специального действия
+# draft
+custom_actions_run = Выполнить своё действие
 
-custom_actions_run_description = Запустите настраиваемое действие `action` (его идентификатор, как его дает `custom-actions.list`) на `entries`, в противном случае на выбранной панели или на папке, показанной для действия на фоне папки
+# draft
+custom_actions_run_description = Выполнить своё действие `action` (его id, как его даёт `custom-actions.list`) для `entries`, иначе для выделенного на панели, или для показанной папки, если это действие для фона папки
 
-custom_actions_runs_background = На заднем плане
+# draft
+custom_actions_runs_background = В фоне
 
-custom_actions_runs_failed = Ошибка запуска { $failed } из { $count }: { $error }
+# draft
+custom_actions_runs_failed = Запусков с ошибкой — { $failed } из { $count }: { $error }
 
-custom_actions_runs_operation = В качестве операции
+# draft
+custom_actions_runs_operation = Как операция
 
-custom_actions_runs_output = скопировать его вывод
+# draft
+custom_actions_runs_output = С копированием вывода
 
+# draft
 custom_actions_runs_terminal = В терминале
 
-custom_actions_says_all = { $program } запускается один раз для каждого выбранного элемента.
+# draft
+custom_actions_says_all = Запускает { $program } один раз со всеми выделенными элементами.
 
-custom_actions_says_alone = Запускает { $program } в указанной папке.
+# draft
+custom_actions_says_alone = Запускает { $program } в показанной папке.
 
-custom_actions_says_each = Запускает { $program } один раз для каждого выбранного элемента.
+# draft
+custom_actions_says_each = Запускает { $program } отдельно для каждого выделенного элемента.
 
-custom_actions_says_folder = Запускает { $program }, учитывая указанную папку.
+# draft
+custom_actions_says_folder = Запускает { $program } и передаёт показанную папку.
 
+# draft
 custom_actions_setting = Ваши действия
 
-custom_actions_setting_description = Программы запускаются на том, что выбрано, из своего меню, палитры или клавиши.
+# draft
+custom_actions_setting_description = Программы, которые запускаются для выделенных элементов из их меню, палитры или по клавише.
 
-custom_actions_setting_description_more = Команда — это программа и ее аргументы, которые не читает ни одна оболочка: %F передает ей каждый выбранный путь, %f запускает ее один раз для каждого, %u и %U передают их в виде адресов, %% — это знак процента. Чтобы запустить оболочку, напишите sh -c "…" sh %F.
+# draft
+custom_actions_setting_description_more = Команда — это программа и её аргументы, оболочка её не читает: %F передаёт все выделенные пути, %f запускает её отдельно для каждого, %u и %U передают их в виде адресов, %% — знак процента. Чтобы запустить оболочку, напишите sh -c "…" sh %F.
 
-custom_actions_stopped = { $action } был остановлен
+# draft
+custom_actions_stopped = Действие { $action } остановлено
 
-custom_actions_terminal_once = в терминале действию сразу передаются файлы: используйте %F или %U
+# draft
+custom_actions_terminal_once = в терминале действие получает все файлы сразу: используйте %F или %U
 
-custom_actions_twice = два действия в одном меню называются { $action }: иначе назовите одно
+# draft
+custom_actions_twice = в одном меню два действия с названием { $action }: назовите одно из них иначе
 
-custom_actions_twice_in_palette = два действия называются { $action }, и ни одно из них не находится в вашем подменю: в палитре они будут указаны одинаково, поэтому назовите одно иначе
+# draft
+custom_actions_twice_in_palette = есть два действия с названием { $action }, и ни одно не находится в вашем подменю: в палитре их не отличить, назовите одно из них иначе
 
-custom_actions_types_any = Любой тип фотографий: часть до/одна
+# draft
+custom_actions_types_any = Любой тип изображений: только часть до /
 
-custom_actions_types_extension = Последнее расширение имени, независимо от его типа
+# draft
+custom_actions_types_extension = Последнее расширение имени, каким бы ни был тип
 
+# draft
 custom_actions_types_kinds = Виды
 
-custom_actions_types_known = Типы, которые знает рабочий стол
+# draft
+custom_actions_types_known = Типы, известные рабочей среде
 
-custom_actions_types_note = После запятых подойдет любой из них; каждый выбранный файл является одним из них.
+# draft
+custom_actions_types_note = Через запятую, подойдёт любой из них; каждый выделенный файл должен подходить под один из них.
 
-custom_actions_types_one = Один тип и те, которые он охватывает (код текстовой/простой обложки)
+# draft
+custom_actions_types_one = Один тип и те, что он охватывает (text/plain охватывает код)
 
+# draft
 custom_actions_types_reference = Типы
 
+# draft
 custom_actions_types_types = Типы и расширения
 
-custom_actions_working_many = {
-    $count ->
-    [one] { $action } на элементе { $count }
-    [few] { $action } на { $count } элемента
-    [many] { $action } по { $count } элементам
-   *[other] { $action } на элементах { $count }
+# draft
+custom_actions_working_many = { $count ->
+        [one] { $action }: { $count } элемент
+        [few] { $action }: { $count } элемента
+        [many] { $action }: { $count } элементов
+       *[other] { $action }: { $count } элемента
     }
 
-custom_actions_working_one = { $action } на { $name }
+# draft
+custom_actions_working_one = { $action }: { $name }
 
+# draft
 custom_actions_wrong = { $action }: { $error }

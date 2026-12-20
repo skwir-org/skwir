@@ -1,52 +1,77 @@
+# Russian catalog of skwir-plugin-edit-as-buffer, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
+
+# draft
 edit_as_buffer_command = Редактировать как текст…
 
-edit_as_buffer_command_description = открыть список в $EDITOR; сохранение предлагает план на рассмотрение
+# draft
+edit_as_buffer_command_description = Открыть список файлов в $EDITOR; после сохранения предлагается план для просмотра
 
-edit_as_buffer_duplicate_handle = строка { $line }: дескриптор { $handle } появляется дважды
+# draft
+edit_as_buffer_duplicate_handle = строка { $line }: номер { $handle } встречается дважды
 
-edit_as_buffer_duplicate_target = `{ $name }` является целью нескольких строк
+# draft
+edit_as_buffer_duplicate_target = `{ $name }` указано сразу в нескольких строках
 
-edit_as_buffer_editor_exited = редактор вышел с { $status }
+# draft
+edit_as_buffer_editor_exited = редактор завершился с ошибкой: { $status }
 
-edit_as_buffer_editor_failed = редактор не удался
+# draft
+edit_as_buffer_editor_failed = сбой редактора
 
+# draft
 edit_as_buffer_empty_name = имя не может быть пустым
 
-edit_as_buffer_failed = редактировать как текст: { $error }
+# draft
+edit_as_buffer_failed = редактирование как текста: { $error }
 
-edit_as_buffer_header = # Skwir: отредактируйте этот список, сохраните и выйдите.
-    # меняем имя -> переименовываем
-    # удалить строку -> перенести в корзину
-    # имя через косую черту -> перейти в эту папку (создается при необходимости)
-    # новая строка, заканчивающаяся / -> новая папка
-    # Сохраняйте число в начале каждой строки. Порядок не имеет значения.
-    # В именах \\ — это обратная косая черта, а \xHH — необработанный байт (\x0a — новая строка,
-    # \x20 пробел с обоих концов).
+# draft
+edit_as_buffer_header = # Skwir: отредактируйте этот список, сохраните его и закройте редактор.
+    #   изменить имя             -> переименовать
+    #   удалить строку           -> переместить в корзину
+    #   имя с косой чертой       -> переместить в эту папку (при необходимости создать)
+    #   новая строка с / в конце -> новая папка
+    # Не меняйте номер в начале строки. Порядок строк не важен.
+    # В именах \\ — это обратная косая черта, а \xHH — байт как есть
+    # (\x0a — перевод строки, \x20 — пробел в начале или в конце).
 
-edit_as_buffer_invalid_name = строка { $line }: неверное имя `{ $name }`: { $reason }
+# draft
+edit_as_buffer_invalid_name = строка { $line }: недопустимое имя `{ $name }`: { $reason }
 
+# draft
 edit_as_buffer_menu = Редактировать как текст…
 
-edit_as_buffer_new_file = строка { $line }: новые файлы не поддерживаются (`{ $name }`); завершите строку с помощью / для папки
+# draft
+edit_as_buffer_new_file = строка { $line }: создавать файлы нельзя (`{ $name }`); чтобы создать папку, завершите строку знаком /
 
-edit_as_buffer_no_changes = редактировать как текст: без изменений
+# draft
+edit_as_buffer_no_changes = редактирование как текста: изменений нет
 
-edit_as_buffer_no_pane = нет такой панели
+# draft
+edit_as_buffer_no_pane = такой панели нет
 
-edit_as_buffer_not_yet = Редактирование имен в редакторе пока недоступно на { $system }
+# draft
+edit_as_buffer_not_yet = Редактирование имён в редакторе пока недоступно в { $system }
 
-edit_as_buffer_nothing_open = панель не имеет открытого места
+# draft
+edit_as_buffer_nothing_open = в панели ничего не открыто
 
-edit_as_buffer_outside = путь должен оставаться внутри этой папки
+# draft
+edit_as_buffer_outside = путь не должен выходить за пределы этой папки
 
-edit_as_buffer_plan = редактировать { $folder }
+# draft
+edit_as_buffer_plan = изменить { $folder }
 
-edit_as_buffer_plugin_description = Отредактируйте объявление в своем редакторе; разница становится планом обзора
+# draft
+edit_as_buffer_plugin_description = Редактировать список файлов в вашем редакторе; внесённые изменения становятся планом для просмотра
 
-edit_as_buffer_plugin_title = Редактировать как текст
+# draft
+edit_as_buffer_plugin_title = Редактирование как текста
 
+# draft
 edit_as_buffer_taken = строка { $line }: `{ $name }` уже существует
 
-edit_as_buffer_unknown_handle = строка { $line }: неизвестный дескриптор { $handle }
+# draft
+edit_as_buffer_unknown_handle = строка { $line }: неизвестный номер { $handle }
 
-edit_as_buffer_unreadable = не могу прочитать отредактированный буфер
+# draft
+edit_as_buffer_unreadable = не удалось прочитать отредактированный список

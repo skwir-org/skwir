@@ -1,817 +1,1160 @@
-access_ace_group = группа { $group }: {
-    $how ->
-    [deny] отказано { $rights }
-   *[allow] { $rights }
+# Russian catalog of skwir-platform, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
+
+# draft
+access_ace_group = группа { $group }: { $how ->
+        [deny] запрещено: { $rights }
+       *[allow] { $rights }
     }
 
-access_ace_user = пользователь { $user }: {
-    $how ->
-    [deny] отказано { $rights }
-   *[allow] { $rights }
+# draft
+access_ace_user = пользователь { $user }: { $how ->
+        [deny] запрещено: { $rights }
+       *[allow] { $rights }
     }
 
+# draft
 access_acl = Список доступа
 
+# draft
 access_acl_default = По умолчанию для новых элементов
 
+# draft
 access_acl_group = группа { $group }: { $permissions }
 
-access_acl_mask = максимум { $permissions }
+# draft
+access_acl_mask = не более { $permissions }
 
-access_acl_others = другие: { $permissions }
+# draft
+access_acl_others = остальные: { $permissions }
 
+# draft
 access_acl_owner = владелец: { $permissions }
 
+# draft
 access_acl_owning_group = группа: { $permissions }
 
+# draft
 access_acl_user = пользователь { $user }: { $permissions }
 
-access_capabilities = Возможности
+# draft
+access_capabilities = Привилегии
 
-access_rights_full = полный контроль
+# draft
+access_rights_full = полный доступ
 
-access_rights_modify = изменить
+# draft
+access_rights_modify = изменение
 
-access_rights_read = читать
+# draft
+access_rights_read = чтение
 
-access_rights_read_run = читай и беги
+# draft
+access_rights_read_run = чтение и выполнение
 
-access_rights_special = особые права
+# draft
+access_rights_special = особые разрешения
 
-access_rights_write = писать
+# draft
+access_rights_write = запись
 
-apps_default_refused = система не сделала { $app } по умолчанию
+# draft
+apps_default_refused = система не назначила { $app } приложением по умолчанию
 
-apps_default_unanswered = система не сказала, является ли { $app } значением по умолчанию
+# draft
+apps_default_unanswered = система не сообщила, назначено ли { $app } приложением по умолчанию
 
-apps_ended = Ошибка { $app }: { $why }
+# draft
+apps_ended = Сбой приложения { $app }: { $why }
 
-apps_launch_failed = запустить { $app }: { $error }
+# draft
+apps_launch_failed = не удалось запустить { $app }: { $error }
 
-apps_list_read_only = список приложений по умолчанию доступен только для чтения; измените его там, где он управляется
+# draft
+apps_list_read_only = список приложений по умолчанию доступен только для чтения; измените его там, где он настраивается
 
-apps_no_command = { $app } не имеет команды для запуска
+# draft
+apps_no_command = у приложения { $app } не указана команда запуска
 
-apps_no_config_dir = нет каталога конфигурации
+# draft
+apps_no_config_dir = нет папки конфигурации
 
-apps_windows_dialog_open = Диалоговое окно «Открыть с помощью» Windows уже открыто и ожидает выбора
+# draft
+apps_windows_dialog_open = Окно Windows «Открыть с помощью» уже открыто и ждёт вашего выбора
 
-apps_windows_gone = { $app } не удалось запустить: Windows больше не отображает его
+# draft
+apps_windows_gone = Не удалось запустить { $app }: этого приложения больше нет в списке Windows
 
+# draft
 apps_windows_no_shell = Оболочка Windows не ответила
 
-archive_changed = Архив изменен с момента его появления в списке; выберите его еще раз
+# draft
+archive_changed = Архив изменился с тех пор, как был показан; выберите его снова
 
-archive_gone = Архив пропал
+# draft
+archive_gone = Архива больше нет
 
-archive_handing_failed = передача файлов не удалась
+# draft
+archive_handing_failed = не удалось передать файлы для архивации
 
-archive_helper_exited = помощник по архивированию неожиданно завершил работу
+# draft
+archive_helper_exited = программа для работы с архивами неожиданно завершилась
 
-archive_helper_failed = не удалось выполнить помощник по архивированию ({ $status })
+# draft
+archive_helper_failed = сбой программы для работы с архивами ({ $status })
 
-archive_helper_not_started = помощник по архивированию не смог запуститься
+# draft
+archive_helper_not_started = не удалось запустить программу для работы с архивами
 
-archive_helper_timed_out = Время ожидания помощника по архивированию истекло
+# draft
+archive_helper_timed_out = программа для работы с архивами не ответила вовремя
 
-archive_install = Установите { $program }, чтобы открывать архивы
+# draft
+archive_install = Чтобы открывать архивы, установите { $program }
 
-archive_member_missing = Отсутствует член архива
+# draft
+archive_member_missing = Этого файла больше нет в архиве
 
-archive_member_nowhere = Некуда написать члена
+# draft
+archive_member_nowhere = Некуда записать файл из архива
 
-archive_member_too_large = Предварительный просмотр участника превышает лимит { $size }
+# draft
+archive_member_too_large = Файл в архиве больше, чем допускает предпросмотр ({ $size })
 
+# draft
 archive_nowhere = Некуда записать архив
 
-archive_part_changed = { $name } изменился по мере прочтения
+# draft
+archive_part_changed = { $name }: файл изменился во время чтения
 
-archive_part_unread = { $name } не удалось прочитать
+# draft
+archive_part_unread = не удалось прочитать { $name }
 
-archive_password_zip_only = Только ZIP-архив может иметь пароль
+# draft
+archive_password_zip_only = Защитить паролем можно только архив ZIP
 
-archive_quarantine_unheld = { $name } не удалось поместить на карантин
+# draft
+archive_quarantine_unheld = не удалось поместить { $name } в карантин
 
-archive_quarantine_unread = карантин архива не может быть прочитан
+# draft
+archive_quarantine_unread = не удалось прочитать метку карантина этого архива
 
-ark_not_asked = Арк не смог извлечься в { $folder }: { $error }
+# draft
+ark_not_asked = Ark не удалось распаковать файлы в { $folder }: { $error }
 
-ark_not_yet = Извлечение того, что вытащили из Ark, пока недоступно на { $system }
+# draft
+ark_not_yet = Распаковка файлов, перетащенных из Ark, пока недоступна в { $system }
 
+# draft
 askpass_unsupported = запрос пароля через ssh пока недоступен в этой системе
 
+# draft
 desktop_dock_percent = { $percent }%
 
-desktop_notice_show = Показывать
+# draft
+desktop_notice_show = Показать
 
+# draft
 desktop_notice_stop = Остановить все
 
+# draft
 desktop_open = Открыть Skwir
 
+# draft
 desktop_style_portal = портал
 
-desktop_tray_go_on = Продолжать
+# draft
+desktop_tray_go_on = Продолжить
 
+# draft
 desktop_tray_open = Открыть Skwir
 
+# draft
 desktop_tray_pause = Приостановить все
 
-desktop_tray_stop = Остановить все и уйти
+# draft
+desktop_tray_stop = Остановить все и выйти
 
-diagram_failed = Диаграмму невозможно нарисовать: { $said }
+# draft
+diagram_failed = Не удалось нарисовать диаграмму: { $said }
 
-diagram_install = Установите { $program } для рисования диаграмм
+# draft
+diagram_install = Чтобы видеть диаграммы, установите { $program }
 
-diagram_install_nix = Включите { $flag } в пакете Skwir Nix, чтобы рисовать диаграммы
+# draft
+diagram_install_nix = Чтобы видеть диаграммы, включите { $flag } в пакете Skwir для Nix
 
-diagram_too_long = Схема слишком длинная, чтобы ее можно было нарисовать
+# draft
+diagram_too_long = Диаграмма слишком длинная, чтобы её нарисовать
 
-document_changed = документ изменен; снова открыть предварительный просмотр
+# draft
+document_changed = документ изменился; откройте предпросмотр заново
 
-document_compose_folder = папка, в которую будет помещен документ
+# draft
+document_compose_folder = не удалось создать папку для сборки документа
 
-document_compose_keep = сохранить составленный документ
+# draft
+document_compose_keep = не удалось сохранить собранный документ
 
-document_locate_too_long = текст для поиска превышает лимит
+# draft
+document_locate_too_long = искомый фрагмент текста слишком длинный
 
-document_reopen = документ-работник был запущен снова, но не открыл документ
+# draft
+document_reopen = программа чтения документов была перезапущена, но не открыла документ
 
-document_search_too_long = поисковый запрос превышает лимит
+# draft
+document_search_too_long = поисковый запрос слишком длинный
 
-document_worker_exited = документ-работник неожиданно завершил работу
+# draft
+document_worker_exited = программа чтения документов неожиданно завершилась
 
-document_worker_stopped = документ-работник остановлен во время запуска
+# draft
+document_worker_stopped = программа чтения документов остановилась при запуске
 
-document_worker_timed_out = Время ожидания документаторщика истекло
+# draft
+document_worker_timed_out = программа чтения документов не ответила вовремя
 
-exec_backslash = обратная косая черта вне кавычек сохраняет символ после него как есть: поместите путь с обратной косой чертой в кавычки или запишите каждую обратную косую черту как \\
+# draft
+exec_backslash = обратная косая черта вне кавычек оставляет следующий символ как есть: заключите путь с такими чертами в кавычки или пишите каждую черту как \\
 
-exec_code_alone = `{ $code }` обозначает несколько файлов, поэтому является отдельным аргументом
+# draft
+exec_code_alone = `{ $code }` обозначает несколько файлов, поэтому должен быть отдельным аргументом
 
-exec_code_in_quotes = `{ $code }` не заменяется внутри кавычек: вынесите его из них
+# draft
+exec_code_in_quotes = `{ $code }` внутри кавычек не заменяется: вынесите его из кавычек
 
-exec_empty = строка пуста: она начинается с запуска программы
+# draft
+exec_empty = строка пуста: она должна начинаться с программы, которую нужно запустить
 
-exec_lone_percent = знак процента пишется %%
+# draft
+exec_lone_percent = знак процента пишется как %%
 
-exec_one_code = строка называет свои файлы один раз, используя один из %f, %u, %F или %U
+# draft
+exec_one_code = файлы указываются в строке один раз: %f, %u, %F или %U
 
-exec_open_quote = котировка открывается и никогда не закрывается
+# draft
+exec_open_quote = кавычка открыта, но не закрыта
 
-exec_program_first = строка начинается с программы, которую нужно запустить
+# draft
+exec_program_first = строка должна начинаться с программы, которую нужно запустить
 
-exec_shell_character = `{ $character }` что-то значит для оболочки, и ни одна оболочка не читает эту строку: заключите ее в цитирование или запустите строку как sh -c "…" sh %F
+# draft
+exec_shell_character = `{ $character }` имеет особое значение для командной оболочки, но эту строку оболочка не читает: заключите символ в кавычки или запустите строку как sh -c "…" sh %F
 
-exec_unknown_code = `{ $code }` здесь не является кодом поля: %f, %u, %F и %U называют файлы, а %% — это знак процента
+# draft
+exec_unknown_code = `{ $code }` здесь не является кодом поля: файлы обозначают %f, %u, %F и %U, а знак процента — %%
 
+# draft
 exif_aperture = Диафрагма
 
+# draft
 exif_aperture_value = f/{ $f }
 
-exif_artist = Художник
+# draft
+exif_artist = Автор
 
+# draft
 exif_camera = Камера
 
-exif_copyright = Авторское право
+# draft
+exif_copyright = Авторские права
 
-exif_exposure = Контакт
+# draft
+exif_exposure = Выдержка
 
-exif_exposure_fraction = 1/{ $denominator } s
+# draft
+exif_exposure_fraction = 1/{ $denominator } с
 
-exif_exposure_seconds = { $seconds } s
+# draft
+exif_exposure_seconds = { $seconds } с
 
+# draft
 exif_flash = Вспышка
 
+# draft
 exif_focal_length = Фокусное расстояние
 
+# draft
 exif_focal_length_value = { $mm } мм
 
-exif_iso = ИСО
+# draft
+exif_iso = ISO
 
-exif_latitude_longitude = { $latitude }, { $longitude }
+# draft
+exif_latitude_longitude = { $latitude }; { $longitude }
 
+# draft
 exif_lens = Объектив
 
+# draft
 exif_orientation = Ориентация
 
-exif_position = Позиция
+# draft
+exif_position = Координаты
 
-exif_software = Программное обеспечение
+# draft
+exif_software = Программа
 
-exif_taken = Взятый
+# draft
+exif_taken = Дата съёмки
 
-file_manager_not_yet = Ответ другим программам на { $system } пока недоступен
+# draft
+file_manager_not_yet = Ответы на запросы других программ пока недоступны в { $system }
 
-file_no_folder = { $path } не имеет папки
+# draft
+file_no_folder = в пути { $path } нет папки
 
-git_bare = В пустом репозитории нет извлеченных файлов
+# draft
+git_bare = В «голом» репозитории (bare) нет рабочих файлов
 
-git_history_failed = Невозможно прочитать историю: { $said }
+# draft
+git_history_failed = Не удалось прочитать историю: { $said }
 
-git_install_history = Установите { $program }, чтобы показать историю коммитов
+# draft
+git_install_history = Чтобы видеть историю коммитов, установите { $program }
 
-git_install_status = Установите { $program }, чтобы показать состояние файлов в Git
+# draft
+git_install_status = Чтобы видеть состояние файлов в Git, установите { $program }
 
-git_not_commit = Не коммит: { $id }
+# draft
+git_not_commit = Это не коммит: { $id }
 
-git_patch_not_written = Патч не был написан
+# draft
+git_patch_not_written = Не удалось записать изменения коммита
 
-git_status_failed = Невозможно прочитать состояние Git файлов: { $said }
+# draft
+git_status_failed = Не удалось прочитать состояние файлов в Git: { $said }
 
-grammars_config_invalid = его конфигурация недействительна в формате JSON ({ $error }), поэтому ни один из каталогов парсера, которые он называет, не читается
+# draft
+grammars_config_invalid = файл конфигурации не является правильным JSON ({ $error }), поэтому указанные в нём папки парсеров не читаются
 
-grammars_config_unreadable = его конфигурация не может быть прочитана, поэтому ни один из каталогов парсера, которые он называет, не читается
+# draft
+grammars_config_unreadable = не удаётся прочитать файл конфигурации, поэтому указанные в нём папки парсеров не читаются
 
-grammars_emacs_no_colors = Emacs не хранит цвета в своих грамматиках: поместите репозиторий грамматик в папку грамматик Skwir (его не обязательно создавать)
+# draft
+grammars_emacs_no_colors = Emacs не хранит цвета вместе с грамматиками: поместите репозиторий грамматики в папку грамматик Skwir (собирать её не нужно)
 
-grammars_library_outside = его библиотека { $library } лежит вне его папки
+# draft
+grammars_library_outside = библиотека { $library } находится вне папки грамматики
 
-grammars_library_refused = {
-    $source ->
-    [skwir] библиотека в папке Skwir
-    [tree-sitter] библиотека CLI Tree-Sitter
-    [zed] библиотека Зеда
-    [helix] Библиотека Хеликса
-    [neovim] Библиотека Неовима
-    [emacs] библиотека Emacs
-   *[system] системная библиотека
-    } нельзя использовать ({ $why })
+# draft
+grammars_library_refused = не удаётся использовать { $source ->
+        [skwir] библиотеку из папки Skwir
+        [tree-sitter] библиотеку tree-sitter CLI
+        [zed] библиотеку Zed
+        [helix] библиотеку Helix
+        [neovim] библиотеку Neovim
+        [emacs] библиотеку Emacs
+       *[system] системную библиотеку
+    } ({ $why })
 
-grammars_no_highlights = для этого языка не найден запрос выделения основных моментов: поместите репозиторий грамматики в папку грамматик Skwir (его не обязательно создавать)
+# draft
+grammars_no_highlights = для этого языка не найден запрос подсветки (highlights): поместите репозиторий грамматики в папку грамматик Skwir (собирать её не нужно)
 
-grammars_no_highlights_repository = нет запроса Highlights ни в своем репозитории, ни в системе
+# draft
+grammars_no_highlights_repository = запроса подсветки (highlights) нет ни в репозитории, ни в системе
 
-grammars_no_library = нет библиотеки: создайте грамматику (`tree-sitter build`)
+# draft
+grammars_no_library = нет библиотеки: соберите грамматику (`tree-sitter build`)
 
-grammars_parser_dir_missing = его конфигурация называет этот каталог парсера, который не существует
+# draft
+grammars_parser_dir_missing = эта папка парсеров указана в файле конфигурации, но не существует
 
-grammars_queries_not_lent = с ним не установлены никакие запросы, и {
-    $editor ->
-    [zed] Зеда
-    [helix] Хеликс
-    [emacs] Emacs's
-   *[neovim] Неовим
-    } не передаются в чужую библиотеку: поместите репозиторий грамматики в папку grammars Skwir (его не обязательно собирать)
+# draft
+grammars_queries_not_lent = вместе с ней не установлены запросы, а запросы { $editor ->
+        [zed] Zed
+        [helix] Helix
+        [emacs] Emacs
+       *[neovim] Neovim
+    } не применяются к чужой библиотеке: поместите репозиторий грамматики в папку грамматик Skwir (собирать её не нужно)
 
-grammars_repository_queries_refused = запросы его репозитория не подходят {
-    $source ->
-    [skwir] библиотека в папке Skwir
-    [tree-sitter] библиотека CLI Tree-Sitter
-    [zed] библиотека Зеда
-    [helix] Библиотека Хеликса
-    [neovim] Библиотека Неовима
-    [emacs] библиотека Emacs
-   *[system] системная библиотека
-    } ({ $why }): проверьте репозиторий той версии, из которой была создана его библиотека
+# draft
+grammars_repository_queries_refused = запросы из репозитория не подходят к { $source ->
+        [skwir] библиотеке из папки Skwir
+        [tree-sitter] библиотеке tree-sitter CLI
+        [zed] библиотеке Zed
+        [helix] библиотеке Helix
+        [neovim] библиотеке Neovim
+        [emacs] библиотеке Emacs
+       *[system] системной библиотеке
+    } ({ $why }): переключите репозиторий на ту ревизию, из которой собрана библиотека
 
-grammars_source_label = {
-    $source ->
-    [skwir] Skwir
-    [tree-sitter] интерфейс командной строки для сидения на дереве
-    [zed] Зед
-    [helix] спираль
-    [neovim] Неовим
-    [emacs] Эмакс
-   *[system] система
+# draft
+grammars_source_label = { $source ->
+        [skwir] Skwir
+        [tree-sitter] tree-sitter CLI
+        [zed] Zed
+        [helix] Helix
+        [neovim] Neovim
+        [emacs] Emacs
+       *[system] система
     }
 
-grammars_source_short = {
-    $source ->
-    [skwir] Папка Skwir
-    [tree-sitter] CLI для сидения на дереве
-    [zed] Зед
-    [helix] спираль
-    [neovim] Неовим
-    [emacs] Эмакс
-   *[system] Система
+# draft
+grammars_source_short = { $source ->
+        [skwir] Папка Skwir
+        [tree-sitter] tree-sitter CLI
+        [zed] Zed
+        [helix] Helix
+        [neovim] Neovim
+        [emacs] Emacs
+       *[system] Система
     }
 
-grammars_system_queries_refused = системные запросы не подходят {
-    $source ->
-    [skwir] библиотека в папке Skwir
-    [tree-sitter] библиотека CLI Tree-Sitter
-    [zed] библиотека Зеда
-    [helix] Библиотека Хеликса
-    [neovim] Библиотека Неовима
-    [emacs] библиотека Emacs
-   *[system] системная библиотека
-    } ({ $why }): поместите репозиторий грамматики в той версии, из которой была собрана ее библиотека, в папку грамматик Skwir
+# draft
+grammars_system_queries_refused = системные запросы не подходят к { $source ->
+        [skwir] библиотеке из папки Skwir
+        [tree-sitter] библиотеке tree-sitter CLI
+        [zed] библиотеке Zed
+        [helix] библиотеке Helix
+        [neovim] библиотеке Neovim
+        [emacs] библиотеке Emacs
+       *[system] системной библиотеке
+    } ({ $why }): поместите в папку грамматик Skwir репозиторий грамматики той ревизии, из которой собрана библиотека
 
-grammars_too_deep_cli = одна папка слишком глубока: читается только папки непосредственно в { $folder }; добавьте { $inner } в его каталоги парсера или свяжите репозиторий с папкой грамматик Skwir
+# draft
+grammars_too_deep_cli = на одну папку глубже, чем нужно: читаются только папки непосредственно в { $folder }; добавьте { $inner } в parser-directories или создайте ссылку на репозиторий в папке грамматик Skwir
 
-grammars_too_deep_skwir = одна папка слишком глубока: Skwir читает только папки непосредственно в ней ({ $folder }); переместить или связать репозиторий туда
+# draft
+grammars_too_deep_skwir = на одну папку глубже, чем нужно: Skwir читает только папки непосредственно в своей папке грамматик ({ $folder }); переместите репозиторий туда или создайте там ссылку на него
 
-highlight_bat_first = бита первой
+# draft
+highlight_bat_first = Сначала bat
 
-highlight_block_too_long = блок длиннее { $size }
+# draft
+highlight_block_too_long = блок больше { $size }
 
+# draft
 highlight_default = По умолчанию
 
-highlight_not_found = { $theme } (не найден)
+# draft
+highlight_not_found = { $theme } (не найдена)
 
-highlight_tree_sitter_first = Сначала сидит на дереве
+# draft
+highlight_tree_sitter_first = Сначала tree-sitter
 
-http_bad_redirect = сервер отправил запрос в другое место, где за ним не последовало
+# draft
+http_bad_redirect = сервер перенаправил запрос туда, куда переходить нельзя
 
+# draft
 http_broke_off = соединение с сервером прервалось
 
-http_cancelled = загрузка была остановлена
+# draft
+http_cancelled = загрузка остановлена
 
-http_no_route = сеть не доходит до сервера
+# draft
+http_no_route = сервер недоступен из этой сети
 
-http_not_address = не адрес
+# draft
+http_not_address = это не адрес
 
-http_not_secure = невозможно установить безопасное соединение с сервером
+# draft
+http_not_secure = не удалось установить защищённое соединение с сервером
 
-http_proxy_unspoken = доступ к набору прокси осуществляется через TLS, который Skwir не поддерживает
+# draft
+http_proxy_unspoken = заданный прокси-сервер работает через TLS, а Skwir это не поддерживает
 
-http_refused = сервер отказал в соединении
+# draft
+http_refused = сервер отклонил соединение
 
-http_stalled = сервер перестал отправлять
+# draft
+http_stalled = сервер перестал передавать данные
 
+# draft
 http_status = сервер ответил { $status }
 
-http_stopped = запросы прекратились
+# draft
+http_stopped = выполнение запросов прекратилось
 
+# draft
 http_timed_out = сервер не ответил вовремя
 
+# draft
 http_too_large = ответ сервера больше, чем ожидалось
 
-http_unreachable = сервер не может быть достигнут
+# draft
+http_unreachable = не удалось связаться с сервером
 
-inspection_blocks_notice = {
-    $count ->
-    [1] Показан только первый блок · Источник показывает остальные
-   *[other] Показаны только первые блоки { $count } · Источник показывает остальные
+# draft
+inspection_blocks_notice = { $count ->
+        [1] Показан только первый блок · остальное — по кнопке «Исходный текст»
+        [one] Показаны только первые { $count } блок · остальное — по кнопке «Исходный текст»
+        [few] Показаны только первые { $count } блока · остальное — по кнопке «Исходный текст»
+        [many] Показаны только первые { $count } блоков · остальное — по кнопке «Исходный текст»
+       *[other] Показаны только первые { $count } блока · остальное — по кнопке «Исходный текст»
     }
 
+# draft
 inspection_count = { $count }
 
-inspection_drawing_inflated = Рисунок слишком большой, чтобы его можно было прочитать
+# draft
+inspection_drawing_inflated = Рисунок слишком большой, чтобы его прочитать
 
-inspection_drawing_too_large = Рисунок превышает предел предварительного просмотра { $size }
+# draft
+inspection_drawing_too_large = Рисунок больше, чем допускает предпросмотр ({ $size })
 
-inspection_embedded_image_limit = Встроенное изображение превышает лимит предварительного просмотра { $size }
+# draft
+inspection_embedded_image_limit = Встроенное изображение больше, чем допускает предпросмотр ({ $size })
 
-inspection_hex_offset = Компенсировать
+# draft
+inspection_hex_offset = Смещение
 
-inspection_image_too_large = Встроенное изображение превышает { $size }
+# draft
+inspection_image_too_large = Встроенное изображение больше { $size }
 
-inspection_lines = {
-    $count ->
-    [one] Линия { $count }
-    [few] { $count } строки
-    [many] { $count } строк
-   *[other] Строки { $count }
+# draft
+inspection_lines = { $count ->
+        [one] { $count } строка
+        [few] { $count } строки
+        [many] { $count } строк
+       *[other] { $count } строки
     }
 
-inspection_not_regular = для предварительного просмотра нужен обычный файл
+# draft
+inspection_not_regular = предпросмотр возможен только для обычного файла
 
-inspection_read_as = Читать как { $encoding }
+# draft
+inspection_read_as = Прочитано в кодировке { $encoding }
 
+# draft
 inspection_show_on_map = Показать на карте
 
-inspection_svg_no_size = Изображение SVG не имеет размера
+# draft
+inspection_svg_no_size = У рисунка SVG нет размера
 
-inspection_text_too_large = Текст превышает лимит предварительного просмотра { $size }
+# draft
+inspection_text_too_large = Текст больше, чем допускает предпросмотр ({ $size })
 
-inspection_xml_doctype = его тип документа не читается
+# draft
+inspection_xml_doctype = его объявление типа документа (DOCTYPE) не поддерживается
 
-inspection_xml_entities = ее предприятия выходят за рамки { $size }
+# draft
+inspection_xml_entities = после раскрытия сущностей он больше { $size }
 
-inspection_xml_too_deep = он вкладывает свои элементы глубже, чем {
-    $count ->
-    [one] Уровень { $count }
-    [few] { $count } уровня
-    [many] { $count } уровней
-   *[other] Уровни { $count }
+# draft
+inspection_xml_too_deep = вложенность его элементов больше { $count ->
+        [one] { $count } уровня
+        [few] { $count } уровней
+        [many] { $count } уровней
+       *[other] { $count } уровня
     }
 
-line_channel_closed = работник закрыл свои запросы
+# draft
+line_channel_closed = вспомогательная программа закрыла приём запросов
 
-line_channel_not_reading = работник не читает свои запросы
+# draft
+line_channel_not_reading = вспомогательная программа не читает запросы
 
-line_channel_start = начать { $program }
+# draft
+line_channel_start = не удалось запустить { $program }
 
-math_failed = Формулы не могут быть набраны: { $said }
+# draft
+math_failed = Не удалось отобразить формулы: { $said }
 
-math_install = Установите { $program } для набора формул
+# draft
+math_install = Чтобы видеть формулы, установите { $program }
 
-math_install_nix = Включите { $flag } в пакете Skwir Nix для набора формул
+# draft
+math_install_nix = Чтобы видеть формулы, включите { $flag } в пакете Skwir для Nix
 
-media_control_refused = Игрок не смог этого сделать: { $why }
+# draft
+media_control_refused = Проигрыватель не смог этого сделать: { $why }
 
-media_controls_busy = элементы управления видео заняты или сеанс закрыт
+# draft
+media_controls_busy = проигрыватель занят или уже закрыт
 
-media_frame_slot = создать слот видеокадра
+# draft
+media_frame_slot = не удалось выделить память для кадров видео
 
-media_missing_plugin = Для воспроизведения необходим плагин GStreamer, который не установлен: { $what }. Плохие и уродливые наборы плагинов GStreamer поддерживают большинство форматов.
+# draft
+media_missing_plugin = Для воспроизведения нужен плагин GStreamer, который не установлен: { $what }. Большинство форматов поддерживают наборы плагинов GStreamer bad и ugly.
 
-media_missing_plugin_carried = Skwir не может это воспроизвести: в поставляемом с ним GStreamer отсутствует { $what }.
+# draft
+media_missing_plugin_carried = Skwir не может это воспроизвести: в поставляемом с ним GStreamer нет нужного плагина: { $what }.
 
-media_missing_plugin_elsewhere = Для воспроизведения необходим плагин GStreamer, который не установлен: { $what }. Ни один из установленных здесь наборов плагинов GStreamer не имеет его.
+# draft
+media_missing_plugin_elsewhere = Для воспроизведения нужен плагин GStreamer, который не установлен: { $what }. Его нет ни в одном из установленных здесь наборов плагинов GStreamer.
 
-media_missing_plugin_full = Для воспроизведения необходим плагин GStreamer, который не установлен: { $what }. Плохие и уродливые наборы плагинов GStreamer поддерживают большинство форматов; { $package } устанавливает их.
+# draft
+media_missing_plugin_full = Для воспроизведения нужен плагин GStreamer, который не установлен: { $what }. Большинство форматов поддерживают наборы плагинов GStreamer bad и ugly; их устанавливает { $package }.
 
-media_missing_plugin_nix = Для воспроизведения необходим плагин GStreamer, который не установлен: { $what }. Плохие и уродливые наборы плагинов GStreamer поддерживают большинство форматов; они есть в полном варианте пакета Skwir Nix, или назовите их в gstPlugins.
+# draft
+media_missing_plugin_nix = Для воспроизведения нужен плагин GStreamer, который не установлен: { $what }. Большинство форматов поддерживают наборы плагинов GStreamer bad и ugly; они есть в варианте full пакета Skwir для Nix, или укажите их в gstPlugins.
 
-media_worker_exited = видеоработник вышел
+# draft
+media_worker_exited = программа воспроизведения завершилась
 
-media_worker_stopped = видеоработник остановился во время запуска
+# draft
+media_worker_stopped = программа воспроизведения остановилась при запуске
 
-media_worker_timed_out = время ожидания видеоработника истекло
+# draft
+media_worker_timed_out = программа воспроизведения не запустилась вовремя
 
+# draft
 mime_kind_archives = Архивы
 
+# draft
 mime_kind_audio = Музыка и аудио
 
+# draft
 mime_kind_documents = Документы
 
+# draft
 mime_kind_folders = Папки
 
+# draft
 mime_kind_fonts = Шрифты
 
+# draft
 mime_kind_images = Изображения
 
+# draft
 mime_kind_presentations = Презентации
 
+# draft
 mime_kind_programs = Программы
 
+# draft
 mime_kind_spreadsheets = Таблицы
 
+# draft
 mime_kind_text = Текст и код
 
+# draft
 mime_kind_videos = Видео
 
+# draft
 mime_unnamed = Файл
 
+# draft
 mime_unnamed_extension = Файл { $extension }
 
-model_failed = Модель невозможно нарисовать: { $said }
+# draft
+model_failed = Не удалось нарисовать модель: { $said }
 
-model_install = Установите { $program } для рисования 3D-моделей
+# draft
+model_install = Чтобы видеть 3D-модели, установите { $program }
 
-mp4_position = Позиция
+# draft
+mp4_position = Координаты
 
-open_launch_failed = запустить { $program }: { $error }
+# draft
+open_launch_failed = не удалось запустить { $program }: { $error }
 
-open_no_command = нет команды для запуска
+# draft
+open_no_command = не указана команда для запуска
 
-open_no_terminal = эмулятор терминала не найден (установите $TERMINAL)
+# draft
+open_no_terminal = не найден эмулятор терминала (задайте $TERMINAL)
 
-open_not_geo = не местоположение на карте
+# draft
+open_not_geo = это не место на карте
 
-open_not_web_or_mail = отсюда открываются только веб-ссылки и почтовые ссылки
+# draft
+open_not_web_or_mail = отсюда открываются только ссылки на веб-страницы и почтовые адреса
 
+# draft
 open_opener_failed = { $opener }: { $ending }
 
-open_path_failed = открыть { $path }: { $error }
+# draft
+open_path_failed = не удалось открыть { $path }: { $error }
 
+# draft
 open_terminal_never_ran = терминал не выполнил команду
 
-open_with_package_failed = открыть с помощью { $app }: { $error }
+# draft
+open_with_package_failed = не удалось открыть с помощью { $app }: { $error }
 
-open_with_package_not_an_application = { $app } не является приложением
+# draft
+open_with_package_not_an_application = { $app } — не приложение
 
-open_with_package_not_yet = Открытие файлов с помощью пакета приложений пока недоступно на { $system }
+# draft
+open_with_package_not_yet = Открытие файлов с помощью пакета приложения пока недоступно в { $system }
 
-packs_cancelled = загрузка модели была остановлена
+# draft
+packs_cancelled = загрузка модели остановлена
 
-packs_fetch_removing = модель удаляется: получите ее после завершения удаления
+# draft
+packs_fetch_removing = модель удаляется: загрузите её, когда удаление закончится
 
+# draft
 packs_fetch_under_way = модель уже загружается
 
-packs_file_altered = { $file } — это не файл, в котором названа модель
+# draft
+packs_file_altered = { $file } — не тот файл, который указан в описании модели
 
-packs_line_carried = { $task } · { $size } · находится в посылке Skwir
+# draft
+packs_line_carried = { $task } · { $size } · входит в пакет Skwir
 
-packs_line_own = { $task } · { $size } · в папке данных
+# draft
+packs_line_own = { $task } · { $size } · в вашей папке данных
 
-packs_line_system = { $task } · { $size } · установлен у каждого пользователя этого компьютера
+# draft
+packs_line_system = { $task } · { $size } · установлена для всех пользователей этого компьютера
 
-packs_manifest_broken = описание модели не соответствует действительности
+# draft
+packs_manifest_broken = описание модели содержит ошибки
 
-packs_not_own = эта модель была установлена ​​системой или пакетом, а не вами
+# draft
+packs_not_own = эту модель установили не вы, а система или пакет
 
-packs_original_not_static = матрица оригинальной модели не из тех, которые Skwir может уменьшить
+# draft
+packs_original_not_static = Skwir не может уменьшить матрицу исходной модели
 
-packs_remove_fetching = модель извлекается: удалите ее после завершения выборки
+# draft
+packs_remove_fetching = модель загружается: удалите её, когда загрузка закончится
 
-packs_task_text_embedding = Читает, что означают тексты
+# draft
+packs_task_text_embedding = Понимает смысл текстов
 
-packs_task_unknown = Для задачи этот Skwir не знает
+# draft
+packs_task_unknown = Для задачи, неизвестной этой версии Skwir
 
+# draft
 places_bitlocker_asks = Windows сама запрашивает пароль диска BitLocker: откройте диск
 
-places_bookmarks_read_only = файл закладок доступен только для чтения; измените его там, где он управляется
+# draft
+places_bookmarks_read_only = файл закладок доступен только для чтения; измените его там, где он настраивается
 
-places_device_gone = { $device } больше нет
+# draft
+places_device_gone = устройства { $device } больше нет
 
-places_diskutil_no_mount_point = diskutil не сказал, куда он смонтировал том
+# draft
+places_diskutil_no_mount_point = diskutil не сообщил, куда подключил том
 
-places_diskutil_unrun = diskutil не удалось запустить: { $error }
+# draft
+places_diskutil_unrun = не удалось запустить diskutil: { $error }
 
+# draft
 places_drive = { $label } ({ $letter })
 
-places_kept_by_finder = Finder сохраняет { $name } на боковой панели: измените его в Finder
+# draft
+places_kept_by_finder = { $name } — элемент боковой панели Finder: изменить его можно только в Finder
 
-places_kept_by_quick_access = Проводник называет и упорядочивает папки быстрого доступа: измените там { $name }
+# draft
+places_kept_by_quick_access = Имена и порядок папок быстрого доступа задаёт Проводник: измените { $name } там
 
+# draft
 places_local_disk = Локальный диск ({ $letter })
 
-places_mount_not_yet = Монтирование тома пока недоступно на { $system }
+# draft
+places_mount_not_yet = Подключение томов пока недоступно в { $system }
 
-places_no_config_dir = нет каталога конфигурации
+# draft
+places_no_config_dir = нет папки конфигурации
 
-places_not_pinned = Быстрый доступ не закрепил { $name }
+# draft
+places_not_pinned = не удалось закрепить { $name } на панели быстрого доступа
 
-places_not_unpinned = Быстрый доступ не открепил { $name }
+# draft
+places_not_unpinned = не удалось открепить { $name } от панели быстрого доступа
 
+# draft
 places_passphrase_refused = Парольная фраза не принята
 
-places_password_unasked = необходим пароль, и ни одна программа, запрашивающая его, не запущена (агент аутентификации polkit)
+# draft
+places_password_unasked = нужен пароль, но не запущена программа, которая бы его запросила (агент аутентификации polkit)
 
-places_pin_unanswered = Быстрый доступ еще не ответил: { $name } добавляется в закладки, как только он его закрепляет
+# draft
+places_pin_unanswered = Быстрый доступ пока не ответил: { $name } появится в закладках, когда будет там закреплено
 
-places_root = Корень
-    .accusative = Корень
-    .dative = Корню
-    .gender = masculine
-    .genitive = Корня
-    .instrumental = Корнем
-    .locative = Корне
-    .nominative = Корень
+# draft
+places_root = Корневая папка
+    .gender = feminine
+    .genitive = Корневой папки
+    .accusative = Корневую папку
+    .in = в Корневой папке
 
-places_system_asks_not = Эта система не запрашивает парольную фразу тома
+# draft
+places_system_asks_not = Эта система сама не запрашивает парольную фразу тома
 
-places_udisks_silent = удикс не ответил вовремя
+# draft
+places_udisks_silent = служба udisks не ответила вовремя
 
-places_udisks_unreached = удиски не могут быть доступны: { $error }
+# draft
+places_udisks_unreached = не удалось связаться с udisks: { $error }
 
-places_unmount_not_yet = Размонтирование тома пока недоступно на { $system }
+# draft
+places_unmount_not_yet = Отключение томов пока недоступно в { $system }
 
-places_unpin_unanswered = Быстрый доступ пока не ответил: { $name } оставляет закладки, как только открепляет их
+# draft
+places_unpin_unanswered = Быстрый доступ пока не ответил: { $name } исчезнет из закладок, когда будет там откреплено
 
-portals_changed_since = файл был изменен с тех пор, как его написал Skwir, и сохраняется в том виде, в каком он есть
+# draft
+portals_changed_since = файл был изменён после того, как его записал Skwir, и оставлен как есть
 
-portals_linked = это ссылка на { $target }, которую хранит другая программа: выбираем там
+# draft
+portals_linked = это ссылка на { $target }, которой управляет другая программа: сделайте выбор там
 
-portals_no_config_folder = Нет папки конфигурации, в которой можно было бы записать выбор
+# draft
+portals_no_config_folder = Нет папки конфигурации, в которую можно записать выбор
 
-portals_not_utf8 = это не написано в UTF-8
+# draft
+portals_not_utf8 = он не в кодировке UTF-8
 
-preview_changed = файл изменен во время предварительного просмотра
+# draft
+preview_changed = файл изменился во время предпросмотра
 
-preview_changed_converting = файл изменен во время конвертации
+# draft
+preview_changed_converting = файл изменился во время преобразования
 
-preview_changed_opening = файл изменен при открытии документа
+# draft
+preview_changed_opening = файл изменился во время открытия документа
 
-preview_install_audio = Установите плагины воспроизведения { $program } и GStreamer, чтобы воспроизвести это
+# draft
+preview_install_audio = Чтобы воспроизвести этот файл, установите { $program } и плагины воспроизведения GStreamer
 
-preview_install_audio_nix = Включите { $flag } в пакете Skwir Nix, чтобы поиграть в это
+# draft
+preview_install_audio_nix = Чтобы воспроизвести этот файл, включите { $flag } в пакете Skwir для Nix
 
-preview_install_audio_package = Установите { $package }, чтобы играть в это
+# draft
+preview_install_audio_package = Чтобы воспроизвести этот файл, установите { $package }
 
-preview_install_engine = Установите { $program } и его библиотеку для чтения документов с помощью { $engine }
+# draft
+preview_install_engine = Чтобы читать документы с помощью { $engine }, установите { $program } и нужную библиотеку
 
-preview_install_engine_nix = Включите { $flag } в пакете Skwir Nix, чтобы читать документы с помощью { $engine }
+# draft
+preview_install_engine_nix = Чтобы читать документы с помощью { $engine }, включите { $flag } в пакете Skwir для Nix
 
-preview_install_engine_package = Установите { $package } для чтения документов с помощью { $engine }
+# draft
+preview_install_engine_package = Чтобы читать документы с помощью { $engine }, установите { $package }
 
-preview_install_video = Установите плагины воспроизведения { $program } и GStreamer, чтобы воспроизвести это, или выберите «Стоп-кадры» в качестве видеодвижка
+# draft
+preview_install_video = Чтобы воспроизвести этот файл, установите { $program } и плагины воспроизведения GStreamer; иначе выберите «Стоп-кадры» в настройке «Движок видео»
 
-preview_install_video_nix = Включите { $flag } в пакете Skwir Nix, чтобы воспроизвести это, или выберите «Неподвижные кадры» в качестве видеодвижка
+# draft
+preview_install_video_nix = Чтобы воспроизвести этот файл, включите { $flag } в пакете Skwir для Nix; иначе выберите «Стоп-кадры» в настройке «Движок видео»
 
-preview_install_video_package = Установите { $package }, чтобы воспроизвести это, или выберите «Стоп-кадры» в качестве видеодвижка
+# draft
+preview_install_video_package = Чтобы воспроизвести этот файл, установите { $package }; иначе выберите «Стоп-кадры» в настройке «Движок видео»
 
-preview_no_pages = PDF не имеет читаемых страниц
+# draft
+preview_no_pages = в PDF нет страниц, которые можно прочитать
 
-preview_office_no_pdf = LibreOffice не создал PDF-файл (возможно, файл зашифрован или не поддерживается)
+# draft
+preview_office_no_pdf = LibreOffice не удалось создать PDF (возможно, файл зашифрован или не поддерживается)
 
-preview_office_not_pdf = преобразование не привело к созданию PDF-файла
+# draft
+preview_office_not_pdf = результат преобразования — не PDF
 
-preview_output_too_large = выходные данные предварительного просмотра слишком велики
+# draft
+preview_output_too_large = полученный предпросмотр слишком большой
 
-preview_pdfium_library_missing = Библиотека PDFium не находится по адресу { $path }, как указано в настройках (Настройки > Чтение > Документы > Библиотека PDFium)
+# draft
+preview_pdfium_library_missing = Библиотеки PDFium нет по пути { $path }, указанному в настройках (Настройки › Чтение › Документы › Библиотека PDFium)
 
-preview_too_wide = размеры предварительного просмотра превышают лимит
+# draft
+preview_too_wide = размеры предпросмотра превышают предел
 
-preview_unknown_backend = неизвестный PDF-сервер; выберите auto, pdfium, poppler или mupdf
+# draft
+preview_unknown_backend = неизвестный движок PDF; выберите auto, pdfium, poppler или mupdf
 
-print_accept = Распечатать
+# draft
+print_accept = Напечатать
 
+# draft
 print_dialog_ended = диалог печати завершился ({ $code })
 
-print_dialog_pages = страницы диалогового окна печати { $ranges }: { $refused }
+# draft
+print_dialog_pages = страницы { $ranges } из диалога печати: { $refused }
 
-print_dialog_stopped = диалог печати остановлен
+# draft
+print_dialog_stopped = диалог печати прервался
 
-print_job_empty_pdf = помощник по печати написал пустой PDF-файл
+# draft
+print_job_empty_pdf = программа подготовки к печати создала пустой PDF
 
-print_job_failed = Не удалось создать PDF-файл ({ $status }): { $said }
+# draft
+print_job_failed = Не удалось создать PDF ({ $status }): { $said }
 
-print_job_install = Установите { $program } для печати
+# draft
+print_job_install = Чтобы печатать, установите { $program }
 
-print_job_lines_cut = {
-    $count ->
-    [1] Печатается только первая строка
-   *[other] Печатаются только первые строки { $count }.
+# draft
+print_job_lines_cut = { $count ->
+        [1] Печатается только первая строка
+        [one] Печатаются только первые { $count } строка
+        [few] Печатаются только первые { $count } строки
+        [many] Печатаются только первые { $count } строк
+       *[other] Печатаются только первые { $count } строки
     }
 
-print_job_no_pdf = помощник по печати не написал PDF
+# draft
+print_job_no_pdf = программа подготовки к печати не создала PDF
 
-print_job_silent = помощник по печати ничего не сказал
+# draft
+print_job_silent = программа подготовки к печати ничего не ответила
 
-print_job_unwritten = { $path } не удалось записать
+# draft
+print_job_unwritten = не удалось записать { $path }
 
-print_needs_pdfium = для печати нужен PDFium, которого там нет
+# draft
+print_needs_pdfium = для печати нужна библиотека PDFium, а её нет
 
-print_no_dialog = на этом рабочем столе нет диалогового окна печати (портал печати: { $error })
+# draft
+print_no_dialog = эта рабочая среда не показывает диалог печати (её портал печати: { $error })
 
-print_no_token = диалог печати не ответил ни на один токен
+# draft
+print_no_token = диалог печати не вернул токен
 
-print_not_taken = печать с десктопа не взяла ({ $code })
+# draft
+print_not_taken = система печати рабочей среды не приняла задание ({ $code })
 
-print_not_yet = Печать на { $system } пока недоступна
+# draft
+print_not_yet = Печать пока недоступна в { $system }
 
-print_portal_silent = печатный портал перестал отвечать
+# draft
+print_portal_silent = портал печати перестал отвечать
 
-print_portal_stopped = печатный портал остановился
+# draft
+print_portal_stopped = портал печати прекратил работу
 
-print_portal_unheard = печатный портал нельзя прослушивать
+# draft
+print_portal_unheard = не удаётся получать ответы портала печати
 
-print_refused = принтер отказался от него: { $error }
+# draft
+print_refused = принтер не принял документ: { $error }
 
-print_settings_short = настройки принтера неполные
+# draft
+print_settings_short = настройки принтера получены не полностью
 
-process_crashed = он разбился ({ $signal })
+# draft
+process_crashed = аварийное завершение ({ $signal })
 
-process_ended_by_signal = он был остановлен сигналом { $signal }
+# draft
+process_ended_by_signal = остановка по сигналу { $signal }
 
+# draft
 process_ended_saying = { $ending }: { $errors }
 
-process_ended_status = это закончилось статусом { $status }
+# draft
+process_ended_status = завершение с кодом { $status }
 
-process_failed = Ошибка { $program } ({ $status }): { $said }
+# draft
+process_failed = Сбой { $program } ({ $status }): { $said }
 
-process_interpreter_cannot_start = его первая строка называет { $interpreter } для его запуска, который не может запуститься: { $why }
+# draft
+process_interpreter_cannot_start = в первой строке для запуска указан { $interpreter }, но он не запускается: { $why }
 
-process_interpreter_missing = его первая строка называет { $interpreter } для его запуска, которого там нет
+# draft
+process_interpreter_missing = в первой строке для запуска указан { $interpreter }, но его здесь нет
 
-process_interpreter_windows_lines = его строки заканчиваются, как в Windows, поэтому система ищет { $interpreter } с возвратом каретки после него
+# draft
+process_interpreter_windows_lines = строки заканчиваются как в Windows, поэтому система ищет { $interpreter } с символом возврата каретки в конце
 
-process_loader_missing = он был создан для системы с { $loader }, которой нет в этой
+# draft
+process_loader_missing = программа собрана для системы, в которой есть { $loader }, а здесь его нет
 
-process_not_installed = { $program } не установлен
+# draft
+process_not_installed = программа { $program } не установлена
 
-process_older_build = { $error }. { $program } взят из более старой сборки Skwir, возможно, поэтому: пересоберите или переустановите его
+# draft
+process_older_build = { $error }. Возможная причина: { $program } из более старой сборки Skwir. Пересоберите или переустановите эту программу
 
-process_other_build = { $error }. { $program } — из другой сборки Skwir ({ $theirs }; Skwir — { $ours }), возможно, поэтому: пересоберите или переустановите его
+# draft
+process_other_build = { $error }. Возможная причина: { $program } из другой сборки Skwir ({ $theirs }; версия Skwir — { $ours }). Пересоберите или переустановите эту программу
 
-process_stalled_minutes = { $program } остановился: он ничего не сказал о своем прогрессе в течение {
-    $count ->
-    [one] { $count } минута
-    [few] { $count } минуты
-    [many] { $count } минут
-   *[other] { $count } минут
+# draft
+process_stalled_minutes = Программа { $program } остановлена: она не сообщала о ходе работы { $count ->
+        [one] { $count } минуту
+        [few] { $count } минуты
+        [many] { $count } минут
+       *[other] { $count } минуты
     }
 
-process_stalled_seconds = { $program } остановился: он ничего не сказал о своем прогрессе в течение {
-    $count ->
-    [one] { $count } секунда
-    [few] { $count } секунды
-    [many] { $count } секунд
-   *[other] { $count } секунд
+# draft
+process_stalled_seconds = Программа { $program } остановлена: она не сообщала о ходе работы { $count ->
+        [one] { $count } секунду
+        [few] { $count } секунды
+        [many] { $count } секунд
+       *[other] { $count } секунды
     }
 
-process_start = начать { $program }
+# draft
+process_start = не удалось запустить { $program }
 
-process_timed_out = Время ожидания { $program } истекло
+# draft
+process_timed_out = программа { $program } не завершилась вовремя
 
-process_too_much_input = { $program }: ввод слишком большой
+# draft
+process_too_much_input = { $program }: слишком много входных данных
 
-process_too_much_output = { $program }: чрезмерная мощность
+# draft
+process_too_much_output = { $program }: слишком много выходных данных
 
-process_updated_build = { $error }. Skwir был обновлен до { $version }, пока он был открыт: перезапустите его, чтобы завершить обновление
+# draft
+process_updated_build = { $error }. Skwir был обновлён до версии { $version }, пока был открыт: перезапустите его, чтобы завершить обновление
 
-recent_list_unread = Не удалось прочитать список последних файлов на рабочем столе: { $error }
+# draft
+recent_list_unread = Не удалось прочитать список недавних файлов рабочей среды: { $error }
 
-recent_list_unreadable = Список последних файлов на рабочем столе не тот, который Skwir может прочитать
+# draft
+recent_list_unreadable = Skwir не может разобрать список недавних файлов рабочей среды
 
-recent_read_only = Список недавно использованных файлов доступен только для чтения; измените его там, где он управляется
+# draft
+recent_read_only = Список недавних файлов доступен только для чтения; измените его там, где он настраивается
 
-recent_spotlight_refused = Spotlight отказался перечислить последние файлы
+# draft
+recent_spotlight_refused = Spotlight отказался перечислить недавние файлы
 
-recent_spotlight_slow = Spotlight не ответил вовремя: не удалось отобразить последние файлы
+# draft
+recent_spotlight_slow = Spotlight не ответил вовремя: не удалось получить список недавних файлов
 
-recent_windows_no_folder = Windows не указала, где находится папка «Недавние»
+# draft
+recent_windows_no_folder = Windows не сообщила, где находится её папка недавних файлов
 
-recent_windows_unread = Не удалось прочитать недавнюю папку Windows: { $error }
+# draft
+recent_windows_unread = Не удалось прочитать папку недавних файлов Windows: { $error }
 
-rich_preview_page_no_size = страница не имеет размера
+# draft
+rich_preview_page_no_size = у страницы нет размера
 
-rich_preview_stylesheet_limit = Таблица стилей превышает ограничение предварительного просмотра { $size }
+# draft
+rich_preview_stylesheet_limit = Таблица стилей больше, чем допускает предпросмотр ({ $size })
 
-sandbox_converter_not_yet = Запуск конвертера, изолированного от ваших файлов, пока недоступен на { $system }
+# draft
+sandbox_converter_not_yet = Запуск преобразователя в изоляции от ваших файлов пока недоступен в { $system }
 
-sandbox_needs_bubblewrap = Для этого требуется пузырьковая пленка, чтобы работать изолированно от ваших файлов
+# draft
+sandbox_needs_bubblewrap = Для работы в изоляции от ваших файлов нужна программа bubblewrap
 
-sandbox_needs_sandbox = Для этого требуется системная песочница, чтобы работать изолированно от ваших файлов
+# draft
+sandbox_needs_sandbox = Для работы в изоляции от ваших файлов нужна системная песочница
 
-sandbox_plugin_not_yet = Запуск программы плагина изолированно от ваших файлов пока недоступен на { $system }
+# draft
+sandbox_plugin_not_yet = Запуск программы плагина в изоляции от ваших файлов пока недоступен в { $system }
 
-secrets_no_keyring = Ни один брелок не ответил: { $error }
+# draft
+secrets_no_keyring = Связка ключей не ответила: { $error }
 
-secrets_not_text = Секрет брелока - это не текст
+# draft
+secrets_not_text = Секрет из связки ключей — не текст
 
-secrets_unsupported = В этой системе пока не поддерживается связка ключей
+# draft
+secrets_unsupported = В этой системе связка ключей пока не поддерживается
 
-service_entry_control_character = { $part } содержит символ, который не читает менеджер служб
+# draft
+service_entry_control_character = { $part } содержит символ, который диспетчер служб не читает
 
-service_entry_ended = оно закончилось ({ $status })
+# draft
+service_entry_ended = программа завершилась ({ $status })
 
-service_entry_journal = { $error } (journalctl --user -u { $unit } говорит, почему)
+# draft
+service_entry_journal = { $error } (причину покажет journalctl --user -u { $unit })
 
+# draft
 service_entry_no_config = нет папки конфигурации
 
+# draft
 service_entry_no_home = нет домашней папки
 
-service_entry_no_schtasks = Схтаски планировщика задач отсутствуют
+# draft
+service_entry_no_schtasks = нет программы schtasks Планировщика заданий
 
-service_entry_no_systemd = systemd здесь нет (нет systemctl)
+# draft
+service_entry_no_systemd = здесь нет systemd (не найдена программа systemctl)
 
-service_entry_no_user = Windows не сообщает, кто пользователь (ИМЯ ПОЛЬЗОВАТЕЛЯ)
+# draft
+service_entry_no_user = Windows не сообщает имя пользователя (USERNAME)
 
-service_entry_not_text = { $part } — это не текст, который читает менеджер служб
+# draft
+service_entry_not_text = { $part } — не текст, который может прочитать диспетчер служб
 
-service_entry_not_yet = Запуск программы через системный сервис-менеджер пока недоступен на { $system }
+# draft
+service_entry_not_yet = Запуск программ диспетчером служб пока недоступен в { $system }
 
-service_entry_read_only = { $file } доступен только для чтения; измените его там, где он управляется
+# draft
+service_entry_read_only = файл { $file } доступен только для чтения; измените его там, где он настраивается
 
+# draft
 shares_login_refused = сервер отказал во входе
 
-shares_netfs_not_yet = Монтирование общего ресурса через NetFS пока недоступно на { $system }
+# draft
+shares_netfs_not_yet = Подключение сетевых папок через NetFS пока недоступно в { $system }
 
-shares_no_address = { $address } — это не адрес, который читает система
+# draft
+shares_no_address = { $address } — не адрес, понятный системе
 
-shares_no_mount_point = NetFS сказала, что нет точки монтирования
+# draft
+shares_no_mount_point = NetFS не сообщила точку подключения
 
-shares_windows_not_yet = Общий ресурс Windows пока недоступен на { $system }
+# draft
+shares_windows_not_yet = Сетевые папки Windows пока недоступны в { $system }
 
-shell_environment_failed = { $shell } закончился на { $status }
+# draft
+shell_environment_failed = сбой { $shell }: { $status }
 
-shrink_copy_unread = копию помощника сжатия невозможно прочитать
+# draft
+shrink_copy_unread = не удалось прочитать уменьшенную копию
 
-shrink_empty_copy = помощник по термоусадке написал пустую копию
+# draft
+shrink_empty_copy = программа уменьшения создала пустую копию
 
-shrink_failed = Уменьшить копию невозможно ({ $status }): { $said }
+# draft
+shrink_failed = Не удалось создать уменьшенную копию ({ $status }): { $said }
 
-shrink_gone = { $path } там нет
+# draft
+shrink_gone = файла { $path } больше нет
 
-shrink_install = Установите { $program }, чтобы делать копии меньшего размера
+# draft
+shrink_install = Чтобы создавать уменьшенные копии, установите { $program }
 
-shrink_no_copy = помощник по термоусадке не написал копию
+# draft
+shrink_no_copy = программа уменьшения не создала копию
 
-shrink_no_smaller = помощник сжатия написал копию размером не меньше файла
+# draft
+shrink_no_smaller = программа уменьшения создала копию не меньше исходного файла
 
-shrink_silent = помощник психолога ничего не сказал
+# draft
+shrink_silent = программа уменьшения ничего не ответила
 
-shrink_unread = { $path } не удалось прочитать
+# draft
+shrink_unread = не удалось прочитать { $path }
 
-shrink_unwritten = { $path } не удалось записать
+# draft
+shrink_unwritten = не удалось записать { $path }
 
-tree_sitter_ended = помощник садовника закончился
+# draft
+tree_sitter_ended = программа tree-sitter завершила работу
 
-tree_sitter_ended_why = помощник няни на дереве закончил: { $why }
+# draft
+tree_sitter_ended_why = программа tree-sitter завершила работу: { $why }
 
-tree_sitter_exited = помощник няни на дереве неожиданно вышел
+# draft
+tree_sitter_exited = программа tree-sitter неожиданно завершилась
 
-tree_sitter_install = Установите { $program } для цветового кода с грамматикой сидения на дереве
+# draft
+tree_sitter_install = Чтобы подсвечивать код с помощью грамматик tree-sitter, установите { $program }
 
-tree_sitter_no_answer = помощник няньки на дереве не ответил {
-    $count ->
-    [one] { $count } секунда
-    [few] { $count } секунды
-    [many] { $count } секунд
-   *[other] { $count } секунд
+# draft
+tree_sitter_no_answer = программа tree-sitter не ответила за { $count ->
+        [one] { $count } секунду
+        [few] { $count } секунды
+        [many] { $count } секунд
+       *[other] { $count } секунды
     }
 
-tree_sitter_not_started = помощник няни на дереве не начал {
-    $count ->
-    [one] { $count } секунда
-    [few] { $count } секунды
-    [many] { $count } секунд
-   *[other] { $count } секунд
+# draft
+tree_sitter_not_started = программа tree-sitter не запустилась за { $count ->
+        [one] { $count } секунду
+        [few] { $count } секунды
+        [many] { $count } секунд
+       *[other] { $count } секунды
     }
 
-tree_sitter_timed_out = время ожидания помощника няни на дереве истекло
+# draft
+tree_sitter_timed_out = программа tree-sitter не ответила вовремя и была остановлена
 
-tree_sitter_too_large = текст превышает { $size }
+# draft
+tree_sitter_too_large = текст больше { $size }
 
-tree_sitter_too_many = найденных грамматик больше, чем сразу рассказывают помощнику сидящего на дереве
+# draft
+tree_sitter_too_many = найдено больше грамматик, чем можно передать программе tree-sitter за один раз
 
-windows_no_user = Windows не говорит, кто пользователь
+# draft
+windows_no_user = Windows не сообщает имя пользователя
 
-windows_unlock_silent = Диалоговое окно разблокировки Windows не ответило
+# draft
+windows_unlock_silent = диалог разблокировки Windows не ответил
 
-windows_unlock_unopened = Не удалось открыть диалоговое окно разблокировки Windows: { $error }
+# draft
+windows_unlock_unopened = не удалось открыть диалог разблокировки Windows: { $error }

@@ -1,156 +1,225 @@
+# Russian catalog of skwir-plugin-rename-bulk, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
+
+# draft
 rename_bulk_bad_date_format = неверный формат даты `{ $format }`: { $why }
 
-rename_bulk_bad_width = неверная ширина счетчика `{ $width }`
+# draft
+rename_bulk_bad_width = неверная ширина счётчика `{ $width }`
 
-rename_bulk_brace = Сама скобка ({ $open } и { $close })
+# draft
+rename_bulk_brace = Сама фигурная скобка ({ $open } и { $close })
 
-rename_bulk_cancelled = отменен
+# draft
+rename_bulk_cancelled = отменено
 
-rename_bulk_command = Переименование нескольких из шаблона
+# draft
+rename_bulk_command = Переименовать несколько по шаблону
 
-rename_bulk_command_description = переименовать выделенный фрагмент или заданные записи из шаблона, регулярного выражения и правила случая (плана)
+# draft
+rename_bulk_command_description = Переименовать выделенные или указанные элементы по шаблону, регулярному выражению и правилу регистра (план)
 
-rename_bulk_conflict = { $item } станет { $name }, который уже существует
+# draft
+rename_bulk_conflict = { $item } получит имя { $name }, которое уже занято
 
-rename_bulk_counter = Прилавок
+# draft
+rename_bulk_counter = Счётчик
 
-rename_bulk_counter_overflows = счетчик переполняется
+# draft
+rename_bulk_counter_overflows = слишком большое значение счётчика
 
-rename_bulk_counter_too_wide = {
-    $width ->
-    [one] ширина цифры счетчика { $width } шире, чем может быть имя (максимум { $most })
-    [few] счетчик шириной в { $width } цифры шире, чем может быть имя (максимум { $most })
-    [many] счетчик шириной в { $width } цифр шире, чем может быть имя (максимум { $most })
-   *[other] ширина счетчика { $width } в цифрах шире, чем может быть имя (максимум { $most })
+# draft
+rename_bulk_counter_too_wide = { $width ->
+        [one] счётчик из { $width } цифры длиннее, чем может быть имя (не более { $most })
+        [few] счётчик из { $width } цифр длиннее, чем может быть имя (не более { $most })
+        [many] счётчик из { $width } цифр длиннее, чем может быть имя (не более { $most })
+       *[other] счётчик из { $width } цифры длиннее, чем может быть имя (не более { $most })
     }
 
-rename_bulk_counts = Отсчет начинается с начала, еще по одному для каждого, в указанном порядке
+# draft
+rename_bulk_counts = Считает от значения поля «Начать с», прибавляя единицу для каждого элемента, в показанном порядке
 
-rename_bulk_date_note = Внутри { $placeholder }: %Y год, %m месяц, %d день, %H час, %M минута, %S секунда, %B название месяца (сокращенно %b), %A день, %j день года. В часовом поясе этой системы.
+# draft
+rename_bulk_date_note = Внутри { $placeholder }: %Y — год, %m — месяц, %d — день, %H — час, %M — минуты, %S — секунды, %B — название месяца (%b — краткое), %A — день недели, %j — номер дня в году. Время — в часовом поясе этой системы.
 
-rename_bulk_day = Его день
+# draft
+rename_bulk_day = Дата
 
-rename_bulk_day_and_time = Его день и время
+# draft
+rename_bulk_day_and_time = Дата и время
 
-rename_bulk_day_first = Его день, день первый
+# draft
+rename_bulk_day_first = Дата, начиная с числа
 
-rename_bulk_day_without_dashes = Его день, без черточек
+# draft
+rename_bulk_day_without_dashes = Дата без дефисов
 
+# draft
 rename_bulk_dollar = Знак доллара
 
-rename_bulk_duplicate = {
-    $count ->
-    [2] несколько элементов станут { $name }: { $first }, { $second }
-    [3] несколько элементов станут { $name }: { $first }, { $second }, { $third }.
-   *[other] несколько элементов станут { $name }: { $first }, { $second }, { $third } и { $more } подробнее
+# draft
+rename_bulk_duplicate = { $count ->
+        [2] сразу несколько элементов получат имя { $name }: { $first }, { $second }
+        [3] сразу несколько элементов получат имя { $name }: { $first }, { $second }, { $third }
+       *[other] сразу несколько элементов получат имя { $name }: { $first }, { $second }, { $third } и ещё { $more }
     }
 
-rename_bulk_empty_replacement_note = Если оставить пустым, то, что соответствует шаблону, будет удалено.
+# draft
+rename_bulk_empty_replacement_note = Если оставить пустым, найденное по выражению удаляется.
 
+# draft
 rename_bulk_extension = Расширение без точки
 
-rename_bulk_extension_with_dot = Расширение с точкой; ничего, когда его нет
+# draft
+rename_bulk_extension_with_dot = Расширение с точкой; если расширения нет — ничего
 
-rename_bulk_first_group = Что было у первой группы (2 доллара, 3 доллара…)
+# draft
+rename_bulk_first_group = Содержимое первой группы ($2, $3…)
 
-rename_bulk_group_before_letter = То же, перед буквой, цифрой или _
+# draft
+rename_bulk_group_before_letter = То же, если дальше идёт буква, цифра или _
 
-rename_bulk_group_name_note = { $written } читается как группа с именем { $read }, которая ничего не содержит: напишите { $meant }.
+# draft
+rename_bulk_group_name_note = { $written } читается как группа с именем { $read }, которая пуста: пишите { $meant }.
 
-rename_bulk_invalid_name = { $item } станет недопустимым именем. { $name }: { $reason }
+# draft
+rename_bulk_invalid_name = { $item } получит недопустимое имя { $name }: { $reason }
 
+# draft
 rename_bulk_invalid_regex = неверное регулярное выражение: { $why }
 
+# draft
 rename_bulk_invalid_template = неверный шаблон: { $why }
 
+# draft
 rename_bulk_menu = Переименовать несколько…
 
-rename_bulk_missing_date = У { $item } еще нет времени модификации (нужно для { $placeholder })
+# draft
+rename_bulk_missing_date = дата изменения { $item } ещё неизвестна (нужна для { $placeholder })
 
-rename_bulk_month_and_year = Его месяц и год
+# draft
+rename_bulk_month_and_year = Месяц и год
 
+# draft
 rename_bulk_name_without_extension = Имя без расширения
 
-rename_bulk_named_group = Что провела группа под названием год
+# draft
+rename_bulk_named_group = Содержимое группы с именем year
 
-rename_bulk_no_location = панель не имеет открытого места
+# draft
+rename_bulk_no_location = в панели ничего не открыто
 
-rename_bulk_no_such_pane = нет такой панели
+# draft
+rename_bulk_no_such_pane = такой панели нет
 
-rename_bulk_not_read_yet = заполнитель `{ $placeholder }` еще не прочитан
+# draft
+rename_bulk_not_read_yet = значение для `{ $placeholder }` ещё не прочитано
 
-rename_bulk_not_text = { $item } — это не текстовое имя; переименуйте его самостоятельно
+# draft
+rename_bulk_not_text = имя { $item } — не текст; переименуйте этот элемент отдельно
 
-rename_bulk_nothing = нечего переименовывать
+# draft
+rename_bulk_nothing = переименовывать нечего
 
-rename_bulk_parent = Папка, в которой он находится
+# draft
+rename_bulk_parent = Папка, в которой он лежит
 
-rename_bulk_parts_note = Регулярное выражение запускается первым: это имя, которое оно оставляет. Дело идет последним, а расширение остается как есть. Папка не имеет расширения.
+# draft
+rename_bulk_parts_note = Сначала применяется регулярное выражение: здесь — части имени, которое после него получилось. Регистр меняется в последнюю очередь и не затрагивает расширение. У папок расширения нет.
 
+# draft
 rename_bulk_parts_of_the_name = Части имени
 
-rename_bulk_plan = {
-    $count ->
-    [one] переименовать элемент { $count }
-    [few] переименовать { $count } элемента
-    [many] переименовать { $count } элементов
-   *[other] переименовать элементы { $count }
+# draft
+rename_bulk_plan = { $count ->
+        [one] переименовать { $count } элемент
+        [few] переименовать { $count } элемента
+        [many] переименовать { $count } элементов
+       *[other] переименовать { $count } элемента
     }
 
-rename_bulk_plugin_description = Переименуйте выборку из шаблона, регулярного выражения и правил регистра
+# draft
+rename_bulk_plugin_description = Переименовывать выделенное по шаблону, регулярному выражению и правилам регистра
 
+# draft
 rename_bulk_plugin_title = Массовое переименование
 
-rename_bulk_preview = Предварительный просмотр массового переименования
+# draft
+rename_bulk_preview = Предпросмотр массового переименования
 
-rename_bulk_preview_description = Возвращает старые → новые имена, которые будут созданы при массовом переименовании (`renames`, первый из них `limit`, если он задан; каждое с указанием того, где регулярное выражение `matched` в старом имени и что это `put` в новом, диапазоны байтов), сколько их (`count`) и имя первого элемента (`first`), которое является регулярным выражением и ссылки на замену работают отдельно
+# draft
+rename_bulk_preview_description = Вернуть пары «старое → новое имя», которые дало бы массовое переименование (`renames`, первые `limit` из них, если указано; в каждой — где регулярное выражение нашло совпадения в старом имени, `matched`, и что оно вставило в новое, `put`, диапазонами байтов), их число (`count`) и имя первого элемента (`first`), на котором показаны примеры в справке по регулярному выражению и замене
 
-rename_bulk_recipe_brackets = Уберите то, что в скобках
+# draft
+rename_bulk_recipe_brackets = Убрать то, что в скобках
 
+# draft
 rename_bulk_recipe_jpeg = Одно расширение для изображений JPEG → { $shown }
 
-rename_bulk_recipe_numbers = Уберите цифры в начале
+# draft
+rename_bulk_recipe_numbers = Убрать числа в начале
 
+# draft
 rename_bulk_recipe_one_space = Несколько пробелов в один → пробел
 
-rename_bulk_recipe_spaces = Пробелы для подчеркивания → { $shown }
+# draft
+rename_bulk_recipe_spaces = Пробелы в подчёркивания → { $shown }
 
-rename_bulk_recipe_start = Уберите начало (IMG_)
+# draft
+rename_bulk_recipe_start = Убрать начало (IMG_)
 
-rename_bulk_recipe_swap = Поменяйте местами две части местами «-» → { $shown }
+# draft
+rename_bulk_recipe_swap = Поменять местами части вокруг « - » → { $shown }
 
-rename_bulk_recipe_underscores = Подчеркивание пробелов → пробел
+# draft
+rename_bulk_recipe_underscores = Подчёркивания в пробелы → пробел
 
-rename_bulk_recipes = Рецепты
+# draft
+rename_bulk_recipes = Готовые решения
 
-rename_bulk_reference = Скажите, что занимает поле массового переименования
+# draft
+rename_bulk_reference = Показать, что принимает поле массового переименования
 
-rename_bulk_reference_description = Возвращает то, что принимает `field` (шаблон, регулярное выражение, замена): его заполнители или знаки, каждый из которых дает то, что он дает для первой из заданных или выбранных записей, остальные аргументы переименования указаны так, как указано, и рецепты заполнения регулярного выражения и его замены
+# draft
+rename_bulk_reference_description = Вернуть, что принимает `field` (template, regex, replacement): подстановки или знаки, для каждого — что он даёт для первого из указанных или выделенных элементов при остальных аргументах переименования как есть, а также готовые решения, заполняющие регулярное выражение и замену
 
-rename_bulk_regex = регулярное выражение
+# draft
+rename_bulk_regex = Регулярное выражение
 
-rename_bulk_regex_groups_note = У группы было 1, 2 доллара… взамен; что за год провела группа под названием { $named }.
+# draft
+rename_bulk_regex_groups_note = Содержимое группы в замене — $1, $2…; содержимое группы с именем year — { $named }.
 
-rename_bulk_regex_note = ^ и $ — начало и конец имени. Он работает с полным именем, включая расширение, с заменой каждого совпадения; шаблон идет после него.
+# draft
+rename_bulk_regex_note = ^ и $ — начало и конец имени. Выражение применяется ко всему имени вместе с расширением, заменяется каждое совпадение; шаблон применяется после него.
 
+# draft
 rename_bulk_replacement = Замена
 
+# draft
 rename_bulk_signs = Знаки
 
+# draft
 rename_bulk_template = Шаблон
 
-rename_bulk_three_digits = То же, минимум три цифры
+# draft
+rename_bulk_three_digits = То же, не менее трёх цифр
 
-rename_bulk_two_digits = То же, минимум две цифры
+# draft
+rename_bulk_two_digits = То же, не менее двух цифр
 
-rename_bulk_unclosed = незамкнутый `{ $brace }` в `{ $template }`
+# draft
+rename_bulk_unclosed = не закрыта `{ $brace }` в `{ $template }`
 
-rename_bulk_unknown_placeholder = неизвестный заполнитель `{ $placeholder }`
+# draft
+rename_bulk_unknown_placeholder = неизвестная подстановка `{ $placeholder }`
 
-rename_bulk_what_a_match_becomes = Каким становится матч
+# draft
+rename_bulk_what_a_match_becomes = На что заменяется совпадение
 
-rename_bulk_when_modified = Когда он был изменен
+# draft
+rename_bulk_when_modified = Дата изменения
 
-rename_bulk_whole_match = Весь матч
+# draft
+rename_bulk_whole_match = Всё совпадение
 
-rename_bulk_whole_name = Полное имя
+# draft
+rename_bulk_whole_name = Всё имя
