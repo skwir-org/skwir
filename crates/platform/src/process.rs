@@ -1062,15 +1062,15 @@ fn run_until_exit(
     let stdin = match input {
         Some(bytes) => {
             anyhow::ensure!(bytes.len() <= MAX_INPUT, too_much_input(&program));
-            let mut file = tempfile::tempfile()?;
+            let mut file = crate::file::memory_file()?;
             file.write_all(bytes)?;
             file.seek(io::SeekFrom::Start(0))?;
             Stdio::from(file)
         }
         None => Stdio::null(),
     };
-    let mut stdout = tempfile::tempfile()?;
-    let mut stderr = tempfile::tempfile()?;
+    let mut stdout = crate::file::memory_file()?;
+    let mut stderr = crate::file::memory_file()?;
     command
         .stdin(stdin)
         .stdout(stdout.try_clone()?)
@@ -2044,14 +2044,14 @@ fn watched(
     let stdin = match input {
         Some(bytes) => {
             anyhow::ensure!(bytes.len() <= MAX_INPUT, too_much_input(&program));
-            let mut file = tempfile::tempfile()?;
+            let mut file = crate::file::memory_file()?;
             file.write_all(bytes)?;
             file.seek(io::SeekFrom::Start(0))?;
             Stdio::from(file)
         }
         None => Stdio::null(),
     };
-    let mut stderr = tempfile::tempfile()?;
+    let mut stderr = crate::file::memory_file()?;
     command
         .stdin(stdin)
         .stdout(Stdio::piped())

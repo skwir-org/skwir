@@ -229,6 +229,41 @@ struct Held {
     /// What was found of each volume's key, by its id, under the choice
     /// it was looked for with: another is looked for anew.
     keys: HashMap<String, (Keeping, Found)>,
+    /// The volumes something was written in the clear of, by the name of
+    /// its folder ([`IN_CLEAR`]).
+    in_clear: HashMap<String, Arc<Volume>>,
+}
+
+/// The folder of the session's runtime folder where what is taken out of a
+/// confidential volume's files is written in the clear, for what reads it
+/// by a path: `<process>/<volume>/<what>` in it.
+const IN_CLEAR: &str = "in-clear";
+
+/// Where files taken out of others are written for a while (an archive's
+/// member shown, a track's cover), each beside what it was taken from as
+/// far as who may read it goes (ADR-172, 5).
+#[derive(Clone)]
+pub struct Scratch(Arc<dyn Fn(&Path) -> std::io::Result<PathBuf> + Send + Sync>);
+
+impl Scratch {
+    /// The folder for what is taken out of the file at `path`, made. Stats
+    /// the path: on a worker, in its lane.
+    ///
+    /// # Errors
+    /// When it cannot be made.
+    pub fn of(&self, path: &Path) -> std::io::Result<PathBuf> {
+        (self.0)(path)
+    }
+}
+
+/// One folder whatever the file: a test's.
+impl From<PathBuf> for Scratch {
+    fn from(folder: PathBuf) -> Self {
+        Self(Arc::new(move |_| {
+            std::fs::create_dir_all(&folder)?;
+            Ok(folder.clone())
+        }))
+    }
 }
 
 /// What is kept in memory, by its volume and name.
@@ -241,6 +276,28 @@ struct Memory {
 
 type Told = Box<dyn Fn(&Volume) + Send + Sync>;
 type Chosen = Box<dyn Fn(&str) -> Keeping + Send + Sync>;
+
+/// This process's folder of what it wrote in the clear ([`IN_CLEAR`]).
+fn in_clear() -> Option<PathBuf> {
+    let runtime = crate::folders::runtime()?;
+    Some(runtime.join(IN_CLEAR).join(std::process::id().to_string()))
+}
+
+/// The name of the volume's folder `path` is in, where it was written in
+/// the clear by this process ([`Keeper::scratch`]): by its text alone.
+fn in_clear_of(path: &Path) -> Option<String> {
+    let inside = path.strip_prefix(in_clear()?).ok()?;
+    let name = inside.components().next()?.as_os_str().to_str()?;
+    Some(name.to_owned())
+}
+
+/// The folders holding one folder for each process that wrote what it took
+/// out of files called `name` ([`Keeper::scratch`]), in the cache at
+/// `cache` and in the session's: what one that ended left there goes.
+pub fn left_behind(cache: &Path, name: &str) -> Vec<PathBuf> {
+    let runtime = crate::folders::runtime().map(|runtime| runtime.join(IN_CLEAR));
+    std::iter::once(cache.join(name)).chain(runtime).collect()
+}
 
 /// Decides how what is kept of a file is kept, and holds the keys of the
 /// volumes open now.
@@ -325,7 +382,16 @@ impl Keeper {
             .map(|volume| volume.id.clone())
             .collect();
         held.keys.retain(|id, _| open.contains(id));
+        let (stay, gone): (HashMap<_, _>, HashMap<_, _>) = std::mem::take(&mut held.in_clear)
+            .into_iter()
+            .partition(|(_, volume)| self.still_open(volume));
+        held.in_clear = stay;
         drop(held);
+        for name in gone.into_keys() {
+            if let Some(folder) = in_clear() {
+                let _ = std::fs::remove_dir_all(folder.join(name));
+            }
+        }
         let mut memory = self.memory.lock();
         let gone = |id: &Arc<str>| !open.iter().any(|open| **open == **id);
         memory.forget(gone);
@@ -350,6 +416,9 @@ impl Keeper {
     /// The confidential volume holding the file at `path`, whatever the
     /// user chose for it. Stats the path: on a worker, in its lane.
     pub fn volume(&self, path: &Path) -> Option<Arc<Volume>> {
+        if let Some(name) = in_clear_of(path) {
+            return self.held.lock().in_clear.get(&name).cloned();
+        }
         let device = crate::fs::stat::id_of(path).map(|id| id.dev);
         if let Some(known) = device.and_then(|d| self.held.lock().volumes.get(&d).cloned()) {
             return known;
@@ -364,6 +433,13 @@ impl Keeper {
     /// How something of the file at `path` is kept: `to_keep` where it is
     /// being written, which makes the volume's key where it has none.
     pub fn of(&self, path: &Path, to_keep: bool) -> How {
+        // What was taken out of a confidential file is as private, and is
+        // never there again under the same path: in memory, and forgotten
+        // with its volume.
+        if let Some(name) = in_clear_of(path) {
+            let volume = self.held.lock().in_clear.get(&name).cloned();
+            return How::Memory(volume.as_ref().map_or(IN_CLEAR, |v| &v.id).into());
+        }
         let Some(volume) = self.volume(path) else {
             return How::Plain;
         };
@@ -419,6 +495,45 @@ impl Keeper {
                 in_memory()
             }
         }
+    }
+
+    /// Where what is taken out of files is written for a while, each kind
+    /// in a folder called `name`: for a confidential volume's file (or one
+    /// taken out of such a file), in the session's runtime folder, removed
+    /// as the volume is let go of; for any other, or one the user chose to
+    /// leave as any file's, in the cache. Under the process's number, so
+    /// that what one killed left is told from what one running shows
+    /// ([`left_behind`]).
+    pub fn scratch(self: &Arc<Self>, name: &'static str) -> Scratch {
+        let keeper = Arc::clone(self);
+        Scratch(Arc::new(move |path| keeper.scratch_of(path, name)))
+    }
+
+    fn scratch_of(&self, path: &Path, name: &str) -> std::io::Result<PathBuf> {
+        let volume = match in_clear_of(path) {
+            Some(volume) => Some(volume),
+            None => self
+                .volume(path)
+                .filter(|volume| self.chosen(&volume.id) != Keeping::Open)
+                .map(|volume| {
+                    let name = blake3::hash(volume.id.as_bytes()).to_hex()[..16].to_owned();
+                    self.held.lock().in_clear.insert(name.clone(), volume);
+                    name
+                }),
+        };
+        let Some(volume) = volume else {
+            let folder = self.cache.join(name).join(std::process::id().to_string());
+            std::fs::create_dir_all(&folder)?;
+            return Ok(folder);
+        };
+        // Nowhere but there: the cache would keep it readable.
+        let (Some(runtime), Some(folder)) = (crate::folders::runtime(), in_clear()) else {
+            return Err(std::io::ErrorKind::NotFound.into());
+        };
+        crate::folders::private(&runtime)?;
+        let folder = folder.join(volume).join(name);
+        crate::folders::private(&folder)?;
+        Ok(folder)
     }
 
     /// The volume's key, made where it has none and `to_keep`.
@@ -658,9 +773,39 @@ mod tests {
                 assert_eq!(key.tag(), made.tag());
             }
         });
+        // What is taken out of its files is written in the session's
+        // folder, what is taken out of those beside it, and all goes as
+        // the drive does.
+        let again = Arc::new(again);
+        let scratch = again.scratch("members");
+        let member = scratch.of(&file).unwrap().join("inner.zip");
+        assert!(member.starts_with(crate::folders::runtime().unwrap()));
+        std::fs::write(&member, b"a member").unwrap();
+        assert_eq!(scratch.of(&member).unwrap(), member.parent().unwrap());
+        assert!(matches!(again.of(&member, true), How::Memory(id) if &*id == "a-drive"));
+        // Any other file's in the cache. Asked of another keeper: one knows
+        // a volume by its device, which the two share here.
+        let plain = tmp.path().join("plain.zip");
+        std::fs::write(&plain, b"").unwrap();
+        let cache = tmp.path().join("cache");
+        let others = Arc::new(Keeper::new(cache.clone()));
+        others.stand_in(drive);
+        assert!(
+            others
+                .scratch("members")
+                .of(&plain)
+                .unwrap()
+                .starts_with(cache)
+        );
+        again.mounts_changed();
+        assert!(member.exists(), "the drive is still there");
         // Forgotten: what it sealed is found by its tag, and read no more.
         let volume = again.volume(&file).unwrap();
         assert_eq!(again.forget(&volume).unwrap().as_deref(), Some(made.tag()));
         assert!(matches!(again.of(&file, false), How::Nothing));
+        again.stand_in(|_| None);
+        again.mounts_changed();
+        assert!(!member.exists(), "it goes with its drive");
+        assert!(matches!(again.of(&member, true), How::Memory(_)));
     }
 }

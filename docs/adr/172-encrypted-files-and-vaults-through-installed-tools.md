@@ -102,8 +102,8 @@ are kept) and the thumbnails' and previews' caches.
      0.06 ms (AES-256-GCM) to 0.13 ms (ChaCha20-Poly1305) on one core
      (OpenSSL's `speed`).
    - What a tool writes or opens by a path (a thumbnailer, a converted
-     PDF) is a file in the session's runtime folder, sealed after it or
-     opened for it.
+     PDF) is written in memory, whatever the file (`file::memory_dir`,
+     `/dev/shm`), and sealed after it.
    - The file is made as nobody's yet (`O_EXCL`, read again if another
      made it first), readable by the user alone, marked hidden, among
      the Secrets no agent reads (ADR-125), and left out of what Skwir
@@ -147,7 +147,9 @@ are kept) and the thumbnails' and previews' caches.
    sealed. *Not protected* records as today.
 5. **A member written out** (`preview-members`) of a confidential file
    goes in the session's runtime folder (`folders::runtime`, memory on
-   Linux), else in the cache, removed as ever. A decrypted file too.
+   Linux), else in the cache, removed as ever, and as the volume is let
+   go of. What is taken out of such a member, and what is kept of one, is
+   as private. A decrypted file too.
 6. **What was kept before goes:** as a confidential volume is first
    opened, Skwir's own thumbnails and markers naming a file there are
    removed from the desktop's cache (unless not protected). Other

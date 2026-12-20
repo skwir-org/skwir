@@ -157,6 +157,21 @@ pub fn memory_dir(prefix: &str) -> std::io::Result<tempfile::TempDir> {
     tempfile::Builder::new().prefix(prefix).tempdir()
 }
 
+/// A file without a name for what a program is told or answers, read at
+/// once: in memory where [`memory_dir`]'s folders are, so that what it read
+/// of a file on an encrypted drive never reaches another disk (ADR-172),
+/// else in the temporary folder.
+///
+/// # Errors
+/// When none can be made.
+pub fn memory_file() -> io::Result<std::fs::File> {
+    #[cfg(target_os = "linux")]
+    if let Ok(file) = tempfile::tempfile_in("/dev/shm") {
+        return Ok(file);
+    }
+    tempfile::tempfile()
+}
+
 /// What names the folders a process makes ([`memory_dir`]): a lock file
 /// of its own beside them, `skwir-owner-<token>.lock`, locked while it
 /// lives and let go of by the system as it ends, killed or not; each

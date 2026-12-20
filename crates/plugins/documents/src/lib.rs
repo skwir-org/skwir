@@ -505,7 +505,7 @@ impl Reading {
                 cut,
             )
         } else {
-            let work = tempfile::tempdir()?;
+            let work = skwir_platform::file::memory_dir("skwir-work-")?;
             let source = held.path_for_program(cancel)?;
             let (html, cut) = tool.convert(&source, format, work.path(), bounds, cancel)?;
             let mut kept = 0u64;
@@ -831,7 +831,7 @@ impl PreviewProvider for Reading {
                 } else {
                     // Converted again: every picture is kept again, not
                     // only this one, so the others do not each convert.
-                    let work = tempfile::tempdir()?;
+                    let work = skwir_platform::file::memory_dir("skwir-work-")?;
                     let source = held.path_for_program(cancel)?;
                     tool.convert(&source, format, work.path(), Bounds::of(view), cancel)?;
                     let mut wanted = None;

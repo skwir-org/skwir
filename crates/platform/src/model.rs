@@ -231,7 +231,7 @@ fn draw_with(
     whole: Option<usize>,
     cancel: &CancelToken,
 ) -> anyhow::Result<Drawn> {
-    let work = tempfile::tempdir()?;
+    let work = crate::file::memory_dir("skwir-work-")?;
     // A glTF's buffers may be files beside it: the helper reads them where
     // it reads the model.
     let beside = if format == MeshFormat::Gltf {

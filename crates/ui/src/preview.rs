@@ -11,6 +11,7 @@ use std::time::SystemTime;
 use skwir_core::inspection::TooLarge;
 use skwir_core::op::EntryRef;
 use skwir_core::preview::{Held, HeldSlot, PreviewInfo, PreviewRequest, WHOLE, WHOLE_FULL};
+use skwir_core::sealed::Scratch;
 use skwir_core::words;
 use skwir_core::words::{Name, Words};
 use skwir_core::workspace::PaneId;
@@ -2140,7 +2141,7 @@ impl PreviewState {
         content: &EntryRef,
         modified: Option<SystemTime>,
         whole: bool,
-        scratch: PathBuf,
+        scratch: Scratch,
     ) -> HeldSlot {
         let keeps = if whole { WHOLE_FULL } else { WHOLE };
         if let Some((entry, at, slot)) = &self.held
@@ -3135,20 +3136,23 @@ fn picture_written(mime: &str, own: &PreviewRequest) -> bool {
 }
 
 /// Where this process keeps the members it extracted: in the one deletable
-/// cache, under its own pid, so that what a killed process left behind can be
-/// told from what a running one still shows.
-pub(crate) fn members_dir(cache: &Path) -> PathBuf {
-    cache
-        .join("preview-members")
-        .join(std::process::id().to_string())
+/// cache, or the session's runtime folder for a confidential volume's
+/// (ADR-172, 5), under its own pid, so that what a killed process left
+/// behind can be told from what a running one still shows.
+pub(crate) fn members(app: &skwir_core::App) -> Scratch {
+    app.cache.keeper().scratch(MEMBERS)
 }
 
-/// Remove what processes that no longer run left in the cache's per-process
-/// directories: extracted members, and the covers of what they played.
+const MEMBERS: &str = "preview-members";
+
+/// Remove what processes that no longer run left in their own directories,
+/// in the cache and the session's runtime folder: extracted members, and the covers of what they played.
 /// Filesystem work: call it from a worker.
 pub fn sweep_members(cache: &Path) {
-    for directory in ["preview-members", crate::player::COVERS] {
-        sweep(&cache.join(directory));
+    for name in [MEMBERS, crate::player::COVERS] {
+        for directory in skwir_core::sealed::left_behind(cache, name) {
+            sweep(&directory);
+        }
     }
 }
 
@@ -3175,13 +3179,12 @@ fn extract_member(
     request: &PreviewRequest,
     view: &skwir_core::inspection::InspectRequest,
     target: &str,
-    members: &Path,
+    members: &Scratch,
     cancel: &CancelToken,
 ) -> anyhow::Result<Option<Arc<Nested>>> {
-    std::fs::create_dir_all(members)?;
     let directory = tempfile::Builder::new()
         .prefix("member-")
-        .tempdir_in(members)?;
+        .tempdir_in(members.of(&request.entry.path)?)?;
     let Some(member) = previews.extract(request, view, target, directory.path(), cancel)? else {
         return Ok(None);
     };
@@ -5491,7 +5494,7 @@ impl Shell {
             &content,
             version.modified,
             self.preview.inspection.request.whole,
-            members_dir(self.app.cache.root()),
+            members(&self.app),
         );
         // A book laid out into pages is at the size chosen for it, else at
         // Reading's (ADR-117); what a request that opens it asks is what it
@@ -5573,7 +5576,7 @@ impl Shell {
         let nested_tx = self.preview.nested_tx.clone();
         let stand_in_tx = self.preview.stand_in_tx.clone();
         let app = Arc::clone(&self.app);
-        let members = members_dir(self.app.cache.root());
+        let members = members(&self.app);
         let previews = Arc::clone(&self.app.previews);
         let wake = self.waker();
         let is_dir = entry.is_dir();
@@ -12161,7 +12164,7 @@ mod tests {
     #[test]
     fn flipping_between_two_files_reads_neither_again() {
         let dir = tempfile::tempdir().unwrap();
-        let scratch = dir.path().join("scratch");
+        let scratch = super::Scratch::from(dir.path().join("scratch"));
         let (a, b) = (dir.path().join("l'été.txt"), dir.path().join("b c.txt"));
         std::fs::write(&a, "one").unwrap();
         std::fs::write(&b, "two").unwrap();
@@ -12828,7 +12831,7 @@ mod tests {
                 read_as,
                 "{which} in a folder"
             );
-            let members = dir.path().join("members");
+            let members = super::Scratch::from(dir.path().join("members"));
             let member = extract_member(
                 &previews,
                 &request,

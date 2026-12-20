@@ -103,7 +103,7 @@ fn by_pandoc(
     format: &str,
     cancel: &CancelToken,
 ) -> anyhow::Result<String> {
-    let work = tempfile::tempdir()?;
+    let work = skwir_platform::file::memory_dir("skwir-work-")?;
     let source = held.path_for_program(cancel)?;
     let (html, _) = tool.convert(&source, format, work.path(), Bounds::QUICK, cancel)?;
     let page = rich_preview::html(

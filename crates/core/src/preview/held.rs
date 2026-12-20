@@ -8,6 +8,7 @@
 //! cancellation), never a descriptor kept between reads (Eject fails
 //! "busy"; Windows refuses another program's save by replacement).
 
+use crate::sealed::Scratch;
 use std::borrow::Cow;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -81,7 +82,7 @@ pub struct Held {
     reading: Mutex<()>,
     /// Where a copy for a program is written, for a remote's file
     /// ([`Held::path_for_program`]): the preview's own folder.
-    scratch: Option<PathBuf>,
+    scratch: Option<Scratch>,
     /// That copy, removed with what is held.
     copy: OnceLock<(tempfile::TempDir, PathBuf)>,
 }
@@ -179,7 +180,7 @@ impl Held {
     ) -> Held {
         let mut held = Held::of_bytes(path, bytes);
         held.remote = true;
-        held.scratch = Some(scratch);
+        held.scratch = Some(scratch.into());
         held
     }
 
@@ -256,10 +257,9 @@ impl Held {
         if let Some((_, copy)) = self.copy.get() {
             return Ok(Some(copy));
         }
-        std::fs::create_dir_all(scratch)?;
         let folder = tempfile::Builder::new()
             .prefix("held-")
-            .tempdir_in(scratch)?;
+            .tempdir_in(scratch.of(&self.at.now())?)?;
         let name = self
             .path
             .file_name()
@@ -851,7 +851,7 @@ pub struct HeldSlot(Arc<Slot>);
 struct Slot {
     keeps: u64,
     /// Where a remote's file is copied for a program.
-    scratch: Option<PathBuf>,
+    scratch: Option<Scratch>,
     held: Mutex<Option<(crate::op::EntryRef, Arc<Held>)>>,
     /// What providers answered (`accepts`), by the entry and the type asked
     /// about, the provider and the registry's revision.
@@ -901,7 +901,7 @@ impl HeldSlot {
 
     /// A slot whose file is kept whole up to `keeps`, a remote's copied
     /// into `scratch` for a program (the preview's own folder).
-    pub fn copying(keeps: u64, scratch: Option<PathBuf>) -> HeldSlot {
+    pub fn copying(keeps: u64, scratch: Option<Scratch>) -> HeldSlot {
         HeldSlot(Arc::new(Slot {
             keeps,
             scratch,

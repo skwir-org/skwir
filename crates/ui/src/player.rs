@@ -578,7 +578,7 @@ fn resolve_queue(
     previews: &skwir_core::preview::Previews,
     wanted: Vec<(PathBuf, crate::media::Played)>,
     index: usize,
-    members: &std::path::Path,
+    members: &skwir_core::sealed::Scratch,
     job: &CancelToken,
 ) -> (Vec<PathBuf>, usize) {
     use crate::media::Played;
@@ -586,15 +586,13 @@ fn resolve_queue(
     // directory of its own, gone with the job, makes sure of it.
     let scratch = wanted
         .iter()
-        .any(|(_, played)| *played == Played::Playlist)
-        .then(|| {
-            std::fs::create_dir_all(members).ok()?;
+        .find(|(_, played)| *played == Played::Playlist)
+        .and_then(|(playlist, _)| {
             tempfile::Builder::new()
                 .prefix("queue-")
-                .tempdir_in(members)
+                .tempdir_in(members.of(playlist).ok()?)
                 .ok()
-        })
-        .flatten();
+        });
     let view = skwir_core::inspection::InspectRequest::default();
     let mut queue = Vec::new();
     let mut start = 0;
@@ -1621,7 +1619,7 @@ impl Shell {
                 self.waker(),
             );
             let (targets, current) = (queue.targets.clone(), path.to_owned());
-            let members = crate::preview::members_dir(self.app.cache.root());
+            let members = crate::preview::members(&self.app);
             let cancel = self.app.lifetime().child();
             let job = cancel.clone();
             let reads = skwir_core::fs::reach::Reads::content(&request.entry);
@@ -1634,7 +1632,7 @@ impl Shell {
                     // Only files of their own are taken, so nothing should be
                     // written; a directory of its own, gone with the job,
                     // makes sure of it.
-                    let Ok(scratch) = std::fs::create_dir_all(&members).and_then(|()| {
+                    let Ok(scratch) = members.of(&request.entry.path).and_then(|members| {
                         tempfile::Builder::new()
                             .prefix("queue-")
                             .tempdir_in(&members)
@@ -1825,7 +1823,7 @@ impl Shell {
             self.player.tx.clone(),
             self.waker(),
         );
-        let members = crate::preview::members_dir(self.app.cache.root());
+        let members = crate::preview::members(&self.app);
         let job = self.app.lifetime().child();
         if let Some(before) = self.player.opening.replace(job.clone()) {
             before.cancel();
@@ -2086,12 +2084,7 @@ impl Shell {
             self.player.cover_tx.clone(),
             self.waker(),
         );
-        let directory = self
-            .app
-            .cache
-            .root()
-            .join(COVERS)
-            .join(std::process::id().to_string());
+        let covers = self.app.cache.keeper().scratch(COVERS);
         let job = self.app.lifetime().child();
         if let Some(before) = self.player.covering.replace(job.clone()) {
             before.cancel();
@@ -2108,7 +2101,7 @@ impl Shell {
                     let image = previews.render(&request, &job).ok()??.image;
                     let picture =
                         image::RgbaImage::from_raw(image.width, image.height, image.rgba.to_vec())?;
-                    std::fs::create_dir_all(&directory).ok()?;
+                    let directory = covers.of(&track).ok()?;
                     // One file per track: a widget that caches by location
                     // must see a new one when the track changes.
                     let mut hasher = std::collections::hash_map::DefaultHasher::new();

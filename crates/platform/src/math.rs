@@ -181,7 +181,7 @@ fn typeset_by(
     // formulas, a page's text, come on its standard input, and are the
     // input it may read too.
     let input = serde_json::to_vec(&serde_json::json!({ "formulas": formulas }))?;
-    let work = tempfile::tempdir()?;
+    let work = crate::file::memory_dir("skwir-work-")?;
     let path = work.path().join("formulas.json");
     std::fs::write(&path, &input)?;
     let mut run =

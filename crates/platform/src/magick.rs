@@ -256,7 +256,7 @@ impl Magick {
         pixels: u32,
         cancel: &CancelToken,
     ) -> anyhow::Result<Option<Image>> {
-        let work = tempfile::tempdir()?;
+        let work = crate::file::memory_dir("skwir-work-")?;
         prepare(work.path(), format)?;
         let mut run = sandbox::command(&self.path, path, work.path())?;
         let (Some(input), Some(folder)) = (run.input.to_str(), run.work.to_str()) else {

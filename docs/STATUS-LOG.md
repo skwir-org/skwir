@@ -33070,3 +33070,28 @@ Not checked: a real keyring; a drive nothing can be written on; btrfs,
 VeraCrypt and CryFS beyond a made-up sysfs and mount table; LibreOffice's
 conversion (nothing was kept of the Word file in either round). What is
 left is in PLAN.md.
+
+## 2026-12-20: what is taken out of an encrypted file (ADR-172, A)
+
+An archive's member shown and a track's cover are written in the
+session's runtime folder where the file's volume is confidential
+(`Keeper::scratch`, in a folder of the volume's), in the cache else. What
+is taken out of such a member is as private, and what is kept of it stays
+in memory. The folder goes as the volume does. The tools previews and
+thumbnails run (ffmpeg, LibreOffice, Pandoc, ImageMagick, thumbnailers)
+worked in the temporary folder, on a disk on many systems: they work in
+memory now, as a document's pages did, and so does what a program is told
+and answers (`process::run`).
+
+Checked as the sealing was, a ZIP archive holding a photo and another
+archive added on both volumes: each member shown was in the runtime
+folder, under its volume's, and none was left once the volumes were
+locked with Skwir running. A watch of the temporary folder, which saw a
+file made there to try it, saw none of Skwir's while five work folders
+were made in memory. Unlocked again, the 18 sealed files were used and
+none was made again.
+
+Not checked: a cover in a window (by the rule's test alone, as a track
+played would be heard), LibreOffice, Pandoc and ImageMagick run on such a
+file in a window, and a member at Full preview's bound where the runtime
+folder is small.

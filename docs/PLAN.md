@@ -1798,7 +1798,9 @@ closes an item removes its line; work that leaves one adds it here.
   what is kept is sealed with a key on the drive, or in the
   keyring, as the user chooses. Built on Linux: the rule, the sealing of
   thumbnails, previews, frames, conversions and fields, and the setting.
-  Left of it: archive members and covers written out; tabs, the folders
+  Members and covers written out go in the session's runtime folder, and
+  tools work in memory. Left of it: what a plugin from outside converts
+  a file to, and its own working folder; tabs, the folders
   dialogs and printing remember, recent searches; the tags' and the
   contents' indexes; what was left before; a drive's own menu; macOS and
   Windows, where nothing is told confidential yet. Its messages are

@@ -312,7 +312,7 @@ impl PreviewProvider for MediaPreviews {
         if let Some(preview) = cached(&self.cache.of(&req.entry.path), &key, req.max_side) {
             return Ok(preview);
         }
-        let tmp = tempfile::tempdir()?;
+        let tmp = crate::file::memory_dir("skwir-work-")?;
         let mut probe = sandbox::untrusted(&ffprobe, &path, tmp.path(), Otherwise::Run)?;
         probe
             .command
@@ -685,7 +685,7 @@ impl PreviewProvider for DocumentPreviews {
             None
         } else {
             let office = process::required("libreoffice")?;
-            let dir = tempfile::tempdir()?;
+            let dir = crate::file::memory_dir("skwir-work-")?;
             let _gate = acquire(&self.gate, lifetime)?;
             let pdf = self.office_pdf(req, &office, dir.path(), lifetime)?;
             Some((dir, pdf))
@@ -809,7 +809,7 @@ impl PreviewProvider for DocumentPreviews {
             );
             return Ok(preview);
         }
-        let tmp = tempfile::tempdir()?;
+        let tmp = crate::file::memory_dir("skwir-work-")?;
         // Read only past the cache: a remote's file as it was read once
         // (ADR-101), for programs that read it by its path.
         let pdf = if let Some(office) = office {

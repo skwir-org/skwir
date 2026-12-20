@@ -792,7 +792,7 @@ impl Thumbnailers {
     ) -> anyhow::Result<Option<Image>> {
         // A FIFO named `x.mp4` would hold the thumbnailer until its timeout.
         ensure_file(path)?;
-        let scratch = tempfile::tempdir()?;
+        let scratch = crate::file::memory_dir("skwir-work-")?;
         let mut command = thumbnailer(entry, path, scratch.path(), pixels)?;
         let result = crate::process::run(&mut command, cancel, self.timeout);
         if cancel.is_cancelled() {
@@ -875,7 +875,7 @@ impl ThumbnailProvider for PdfPages {
 
     fn thumbnail(&self, req: &ThumbRequest, cancel: &CancelToken) -> anyhow::Result<Option<Image>> {
         ensure_file(&req.entry.path)?;
-        let scratch = tempfile::tempdir()?;
+        let scratch = crate::file::memory_dir("skwir-work-")?;
         let page = first_pdf_page(
             &req.entry.path,
             req.size.pixels(),
@@ -933,7 +933,7 @@ impl ThumbnailProvider for OfficePages {
 
     fn thumbnail(&self, req: &ThumbRequest, cancel: &CancelToken) -> anyhow::Result<Option<Image>> {
         let source = req.entry.resolve()?;
-        let scratch = tempfile::tempdir()?;
+        let scratch = crate::file::memory_dir("skwir-work-")?;
         let Some(pdf) =
             crate::preview::converted_pdf(&self.cache, req.entry.id, &source, scratch.path())?
         else {
@@ -998,7 +998,7 @@ impl ThumbnailProvider for AudioCovers {
             return Ok(None);
         };
         ensure_file(&req.entry.path)?;
-        let scratch = tempfile::tempdir()?;
+        let scratch = crate::file::memory_dir("skwir-work-")?;
         let side = req.size.pixels();
         let png = crate::preview::ffmpeg_picture(
             &ffmpeg,

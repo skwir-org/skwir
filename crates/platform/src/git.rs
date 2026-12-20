@@ -300,7 +300,7 @@ enum Ask {
 pub fn log(repo: &Repo, path: &str, whole: bool, cancel: &CancelToken) -> anyhow::Result<Log> {
     let limit = if whole { WHOLE } else { QUICK };
     let deadline = if whole { DEADLINE_WHOLE } else { DEADLINE };
-    let work = tempfile::tempdir()?;
+    let work = crate::file::memory_dir("skwir-work-")?;
     let output = (limit as u64 + 1) * ANSWER_PER_COMMIT;
     let stdout = run(
         repo,
@@ -399,7 +399,7 @@ pub fn status(
     } = User::read();
     let mut also = vec![work_tree.clone()];
     also.extend(excludes_file.clone());
-    let work = tempfile::tempdir()?;
+    let work = crate::file::memory_dir("skwir-work-")?;
     let output = (STATES as u64 + 1) * ANSWER_PER_STATE;
     let stdout = run(
         repo,
