@@ -15,7 +15,10 @@ from its tiles, and its thumbnail shown while it decodes and made into
 the grid's thumbnails (decision 3). Then, as the user asked the same
 day: a JPEG XL's eighth read alone (decision 1), and what a picture
 carries smaller than itself made the picture wherever it covers what is
-asked, in the preview as in the grid (decision 3).
+asked, in the preview as in the grid (decision 3). Amended by ADR-174
+(2026-12-20): on macOS and Windows the helper decodes with the system's
+ImageIO and WIC (decision 3), and a family's types are read where a
+picture of it decodes.
 
 ## Context
 

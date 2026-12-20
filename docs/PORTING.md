@@ -171,7 +171,8 @@ How the cells were read:
 | Feature | Linux | macOS | Windows | Where | Note |
 | --- | --- | --- | --- | --- | --- |
 | Pictures (JPEG, PNG, TIFF, WebP, JPEG XL, raw) | built | built | built | `platform/picture.rs` | portable |
-| HEIC and AVIF | built | not yet | not yet | `platform/heif.rs`; ADR-148 | said as a helper not found; the system's thumbnail stands in |
+| HEIC and AVIF | built | built | compiled only | `platform/heif.rs`, `heif-worker`; ADR-148, ADR-174 | Linux: libheif; Mac: ImageIO, tested on the runner; Windows: WIC, with Microsoft's HEIF, HEVC and AV1 extensions (none on the runner, none under Wine: a PNG decoded through WIC there); where a family decodes nothing, the system's thumbnail previews it |
+| Pictures Skwir does not decode, previewed | built | built | compiled only | thumbnails plugin's `Pictures`; ADR-174 | Linux: `.thumbnailer` files, then ImageMagick; Mac: Quick Look's thumbnail, then ImageMagick (tested on the runner); Windows: the shell's (none under Wine or on the runner for HEIC) |
 | The system's thumbnails | built | compiled only | built | `thumb_providers.rs`, `system_thumbs.rs` | Linux: `.thumbnailer` files; Mac: Quick Look; Windows: the shell asked on the runner |
 | Share generated thumbnails | built | n/a | n/a | `platform/thumb_providers.rs`; thumbnails plugin | N17; Mac and Windows keep every thumbnail shown (the system's too) in Skwir's own cache, within 512 MiB, a sixteenth of it for the failures it remembers (some 8,000: past them, a file nothing draws is asked of the system again), the setting not offered (2026-12-11); a preview's first picture is one kept, asked of the caches on every system (`Thumbnails::cached`, 2026-12-12) |
 | Previews of encrypted drives kept sealed | built | compiled only | compiled only | `core/sealed.rs`, `core/fs/confidential.rs`, `platform/encrypted_volumes.rs`; ADR-172 | Mac: `diskutil` FileVault volumes, `hdiutil` encrypted images, FUSE vaults (parsers tested everywhere); Windows: BitLocker by the shell's property, VeraCrypt by its device (run under Wine, which has neither). Files encrypted one by one (fscrypt, EFS) kept in memory: fscrypt checked, EFS compiled only |
@@ -878,12 +879,15 @@ Left:
     refused. Pandoc (`documents/pandoc.rs`) runs in its own
     `--sandbox` (2.15 or later) on every system, and alone where the system
     isolates nothing.
-- HEIC and AVIF (ADR-148, `platform/heif.rs`): the libheif helper is
-  shipped in Linux's packages alone (the AppImage and its tarball with a
-  libheif built for them). The decoder compiles everywhere and reads where a helper is
-  found and answers its `--probe`; Windows (WIC, with its HEIF and AV1 extensions) and macOS
-  (ImageIO) would read them through the system instead, not yet built:
-  there the system's thumbnail stands for them. JPEG XL and the JPEG in a
+- HEIC and AVIF (ADR-148, ADR-174, `platform/heif.rs`): one helper,
+  `skwir-heif-worker`, decoding with libheif on Linux (the AppImage and
+  its tarball carry a libheif built for them), ImageIO on macOS and WIC
+  on Windows, carried by every package. A family's types are read where
+  the helper, run as Skwir runs it, decodes a picture of it (`probe`);
+  elsewhere the system's thumbnail stands for them, in the preview too
+  (`Pictures`). WIC decodes them only with Microsoft's extensions, which
+  neither Wine nor GitHub's runner has: there the helper is tried on a
+  PNG (`windows-check.sh`, `tests/system.rs`). JPEG XL and the JPEG in a
   raw file are Rust's, read everywhere.
 - System thumbnails (ADR-041, `platform/system_thumbs.rs`), at the Generate
   stage after Skwir's decoder: Quick Look on macOS (compiled, never run

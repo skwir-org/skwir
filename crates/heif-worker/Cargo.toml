@@ -1,19 +1,32 @@
 [package]
 name = "skwir-heif-worker"
-description = "On-demand HEIC and AVIF picture worker for skwir"
+description = "On-demand HEIC and AVIF picture worker for skwir: libheif on Linux, the system's decoders on macOS and Windows"
 version.workspace = true
 publish.workspace = true
 edition.workspace = true
-# Our source is Apache-2.0 like the rest of skwir. The worker binary links
-# libheif (LGPL-3.0 or later), which decodes through libde265 (LGPL-3.0 or
-# later) and dav1d (BSD-2-Clause), dynamically, the system's (ADR-148).
+# Our source is Apache-2.0 like the rest of skwir. On Linux the worker
+# binary links libheif (LGPL-3.0 or later), which decodes through libde265
+# (LGPL-3.0 or later) and dav1d (BSD-2-Clause), dynamically, the system's
+# (ADR-148); on macOS and Windows it links the system's own decoders,
+# ImageIO and WIC (ADR-174), and no library of a licence of its own.
 license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
 anyhow.workspace = true
 
+# ImageIO, drawn into sRGB by Core Graphics (ADR-174).
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFArray", "CFCGTypes", "CFDictionary", "CFNumber", "CFString", "CFURL"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGBitmapContext", "CGColorSpace", "CGContext", "CGImage"] }
+objc2-image-io = { version = "0.3", default-features = false, features = ["std", "CGImageProperties", "CGImageSource", "objc2-core-graphics"] }
+
+# The Windows Imaging Component (ADR-174).
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Imaging", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant"] }
+
 [dev-dependencies]
+tempfile.workspace = true
 image.workspace = true
 skwir-core.workspace = true
 skwir-platform.workspace = true

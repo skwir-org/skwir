@@ -206,6 +206,19 @@ jobs:
         # and the one macOS test of a Mac's own `._` files came after the
         # first failure of 2026-12-01's run.
         run: cargo nextest run --no-tests=pass --no-fail-fast
+      # The HEIF helper (ADR-174), outside the default members, which build
+      # no libheif on Linux: here it decodes with the system's ImageIO or
+      # WIC, run as Skwir runs it (isolated on a Mac by sandbox-exec). Its
+      # tests ask Apple's decoders of the fixtures libheif reads on Linux;
+      # on Windows, whose runner has no HEIF or AV1 extension, those stop
+      # once the helper says it reads none, and a PNG's run. After a
+      # failure above too.
+      - name: HEIF helper
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          cargo clippy --all-targets -p skwir-heif-worker -- -D warnings
+          cargo nextest run --no-fail-fast -p skwir-heif-worker
       # The tests whose races these runners found (2026-12-13), run again
       # and again, so that one green run says the race is gone: a folder
       # moved, then removed at once (a Mac; with it, a folder moved into

@@ -164,6 +164,37 @@ for program in $programs; do
 done
 echo "ok: no program names a folder of the machine that built it"
 
+# The HEIF helper decodes with WIC, the system's (ADR-174): Wine's has no
+# HEIF or AV1 decoder, so it is asked of a PNG, whose size and pixels it
+# says as for any picture.
+python3 - "$unpacked/$name/skwir-heif-worker.exe" "$scratch/images d'été" <<'EOF'
+import pathlib, struct, subprocess, sys, zlib
+helper, work = sys.argv[1], pathlib.Path(sys.argv[2])
+work.mkdir(parents=True)
+def windows(path):
+    return subprocess.run(["winepath", "-w", str(path)], check=True, capture_output=True, text=True).stdout.strip()
+def chunk(kind, data):
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+# 6 × 4, red at the top to blue at the bottom, RGB.
+row = lambda y: bytes([255 - 85 * y, 0, 85 * y]) * 6
+png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 6, 4, 8, 2, 0, 0, 0)) \
+    + chunk(b"IDAT", zlib.compress(b"".join(b"\0" + row(y) for y in range(4)))) + chunk(b"IEND", b"")
+picture, pixels = work / "une image.png", work / "pixels"
+picture.write_bytes(png)
+def run(*args):
+    done = subprocess.run(["wine", helper, windows(picture), windows(pixels), *args], capture_output=True)
+    assert done.returncode == 0, f"{args}: {done.stderr.decode(errors='replace')}"
+    return done.stdout.decode().split()
+probe = subprocess.run(["wine", helper, "--probe"], capture_output=True)
+assert probe.returncode == 0, probe.stderr.decode(errors="replace")
+assert run("size", "1000000") == ["6", "4", "0", "0", "0"], run("size", "1000000")
+assert run("decode", "1000000") == ["6", "4", "0"]
+assert pixels.read_bytes() == b"".join(row(y) for y in range(4)), pixels.read_bytes().hex()
+assert run("region", "1000000", "1", "2", "3", "2") == ["3", "2", "0", "0"]
+assert pixels.read_bytes() == bytes([85, 0, 170] * 3 + [0, 0, 255] * 3), pixels.read_bytes().hex()
+print("ok: the HEIF helper decodes with WIC: a PNG's size, its pixels and a region")
+EOF
+
 # The archive helper, libarchive and its compressors linked in: each
 # format skwir makes, of members whose names are not ASCII, made in a
 # folder whose name is not either and listed again; a ZIP made here names

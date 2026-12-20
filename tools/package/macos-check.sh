@@ -220,6 +220,15 @@ if llvm-otool -L "$app/MacOS/skwir-archive-worker" | grep -q libarchive; then
     exit 1
 fi
 echo "ok: skwir-archive-worker carries its own libarchive"
+# The HEIF helper decodes with the system's ImageIO (ADR-174): it loads no
+# libheif, which the bundle does not carry.
+said="$(llvm-otool -L "$app/MacOS/skwir-heif-worker")"
+if printf '%s\n' "$said" | grep -q libheif || ! printf '%s\n' "$said" | grep -q 'ImageIO.framework'; then
+    echo "skwir-heif-worker does not decode with ImageIO alone:" >&2
+    printf '%s\n' "$said" >&2
+    exit 1
+fi
+echo "ok: skwir-heif-worker decodes with ImageIO, no libheif"
 # The seals, checked here as macOS checks them (`codesign --verify --deep
 # --strict`; rcodesign's `verify` reads no bundle): the app and each bundle
 # it holds (GStreamer's framework). A bundle's main program binds its

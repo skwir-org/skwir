@@ -2929,6 +2929,19 @@ sharpened as a zoom (`Cover::Side`), not decoded for that room; a page
 of a document at 400 % checked at two device pixels a pixel (its parts
 drawn, none refused), the zoom back out not tried in a window.
 
+**Pictures the system decodes (ADR-174, issue 51)**: built 2026-12-20,
+the night it was asked. The preview of a picture Skwir reads no other way
+asks the system's thumbnail (Quick Look, the shell's) on macOS and
+Windows; the HEIF helper decodes with ImageIO and WIC there, carried by
+both packages; a family's types read only where a picture of it decodes
+as Skwir runs the helper. Left: the helper on Windows tried on a PNG
+alone (no HEIF, HEVC or AV1 extension on GitHub's runner or under
+Wine); a region of a tiled HEIC decoded whole on macOS and Windows; the
+system's other types (JPEG 2000, a raw file ImageIO develops, a
+Photoshop file's composite) at full size by the same helper, previewed
+by the system's thumbnail meanwhile; issue 51's JPEG XL placeholder not
+reproduced (the reporter asked for a file).
+
 **Pictures at the pixels they cover: the next one** (comic and PDF pages done as ADR-147, the formats below as ADR-148, 2026-11-22; asked by the user
 on 2026-11-21, to be done right after the preview's pictures, steps 1–4
 of `docs/STATUS-LOG.md` 2026-11-21). Measured that day: in release, a
@@ -2947,8 +2960,7 @@ time).
   is the one a picture of one tile takes, which the tests take), nor a
   picture its file crops (`clap`, decoded whole: no fixture writes one);
   the AppImage's helper tried only in its Ubuntu 22.04 root (its check),
-  not on other distributions; Windows' WIC and macOS's ImageIO for HEIC
-  and AVIF; a raw file whose JPEG hides in its maker note (Olympus's
+  not on other distributions; a raw file whose JPEG hides in its maker note (Olympus's
   ORF), Canon's CRW, Sigma's X3F; a raw file never tried from a real
   camera (synthetic containers laid out as each maker's are); the AVIF
   decoder never tried on Debian's split plugins. After the reviews of
