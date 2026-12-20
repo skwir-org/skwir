@@ -1236,6 +1236,10 @@ fn fish_follows_only_at_an_empty_prompt() {
 /// left in `$?` where the user's part reads it (`$global:seen`): in its
 /// own `PSConsoleHostReadLine` wrapping `PSReadLine`'s, which reads it
 /// for its prompt's error mark, or, without `PSReadLine`, in the prompt.
+/// An Enter typed before `PSReadLine` has the terminal, as a busy runner
+/// allows between the prompt and its first read, arrives as the line feed
+/// the terminal makes of it (`ICRNL`), which `PSReadLine` runs nothing for:
+/// the profile has it run the line as an Enter does.
 fn wrapped_pwsh(root: &Path, pwsh: &Path) -> PathBuf {
     let dir = root.join("shell");
     let profile = dir.join("config").join("powershell");
@@ -1246,6 +1250,7 @@ fn wrapped_pwsh(root: &Path, pwsh: &Path) -> PathBuf {
          $global:hostread = (Get-Command -Name PSConsoleHostReadLine -ErrorAction Ignore).ScriptBlock\n\
          if ($global:hostread) {\n\
              function global:PSConsoleHostReadLine { $global:seen = $?; & $global:hostread }\n\
+             Set-PSReadLineKeyHandler -Chord 'Ctrl+j','Ctrl+Enter' -Function AcceptLine\n\
          }\n",
     )
     .unwrap();
