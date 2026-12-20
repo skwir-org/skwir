@@ -389,6 +389,12 @@ fn walk_with(
     seeds: Vec<(PathBuf, bool)>,
 ) -> Option<(SystemTime, Vec<u64>, Counted)> {
     let root = below.root();
+    // An encrypted volume open below it is counted from its own folder, as
+    // a network mount is.
+    let mut apart = index.points();
+    apart.retain(|point| point != root && point.starts_with(root));
+    let mut seeds = seeds;
+    seeds.retain(|(path, _)| !apart.iter().any(|point| path.starts_with(point)));
     let began = SystemTime::now().checked_sub(MARGIN).unwrap_or(UNIX_EPOCH);
     let empty = HashSet::new();
     let walk = Walk {
@@ -409,6 +415,7 @@ fn walk_with(
         learned: Mutex::new(Vec::new()),
         caches: Mutex::new((Vec::new(), Vec::new())),
         below,
+        apart: &apart,
         folders: AtomicUsize::new(0),
         read: AtomicUsize::new(0),
         left_out: AtomicUsize::new(0),
@@ -467,6 +474,8 @@ fn walkers() -> usize {
 struct Walk<'a> {
     app: &'a App,
     index: &'a Arc<TagIndex>,
+    /// The encrypted volumes open below the folder counted.
+    apart: &'a [PathBuf],
     covered: Option<SystemTime>,
     known_dirs: &'a HashSet<u64>,
     policy: skwir_core::notes::Policy,
@@ -580,7 +589,9 @@ impl Walk<'_> {
             // A network mount below the folder counted is neither read nor
             // entered (ADR-077): a count of it walks it from its own
             // folder. Told before its stat, which its server answers.
-            if entry.file_type().is_ok_and(|t| t.is_dir()) && reach::is_point(&path) {
+            if entry.file_type().is_ok_and(|t| t.is_dir())
+                && (reach::is_point(&path) || self.apart.contains(&path))
+            {
                 present.insert(name);
                 self.left_out.fetch_add(1, Ordering::Relaxed);
                 continue;
@@ -1029,6 +1040,46 @@ mod tests {
         assert_eq!((counted.folders, counted.read), (3, 6), "{counted:?}");
         assert!(index.files_under(&root, None).is_empty());
         assert!(index.by_folder(&root).is_empty(), "all forgotten");
+    }
+
+    /// An encrypted volume open below the folder counted is not entered, as
+    /// a network mount is not (ADR-172, 15); counted from its own folder,
+    /// it is read, and a search above it never takes the count for its own.
+    #[cfg(unix)]
+    #[test]
+    fn an_encrypted_volume_is_counted_from_its_own_folder() {
+        use skwir_core::entry::keys;
+        use skwir_core::hints::HintProvider;
+        let tmp = home_tempdir();
+        let root = tmp.path().join("root");
+        let volume = root.join("a drive");
+        std::fs::create_dir_all(volume.join("sub")).unwrap();
+        for file in [root.join("list"), volume.join("sub/diary")] {
+            std::fs::write(file, b"x").unwrap();
+        }
+        let app = App::new(AppConfig::ephemeral(tmp.path().join("state"))).unwrap();
+        app.plugins
+            .add(Arc::new(crate::TagsPlugin::default()), &app);
+        let index = crate::index::TagIndex::new(None, &app, CancelToken::new());
+        let count = |of: &std::path::Path| {
+            let under = index.under();
+            let (since, dirs, counted) = run(&app, &index, of, None, &CancelToken::new())
+                .unwrap()
+                .unwrap();
+            assert!(index.cover(of, since, &dirs, None, under));
+            counted.folders
+        };
+        let hints = crate::hints::Learned(Arc::clone(&index));
+        assert_eq!(count(&root), 3, "nothing tells it apart yet");
+        assert!(hints.coverage(keys::TAGS, &root).is_some());
+        app.cache
+            .keeper()
+            .stand_in_at([(volume.clone(), "a-drive".to_owned())]);
+        assert!(index.covering(&volume).is_none(), "not by the one above");
+        assert_eq!(count(&root), 1, "the volume is not entered");
+        assert!(hints.coverage(keys::TAGS, &root).is_none());
+        assert_eq!(count(&volume), 2);
+        assert!(hints.coverage(keys::TAGS, &volume).is_some());
     }
 
     /// A remote's tree is read by one walker, the job's own thread: it

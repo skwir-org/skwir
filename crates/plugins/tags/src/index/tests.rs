@@ -66,6 +66,7 @@ fn ruled_reading(
         working: AtomicBool::new(false),
         nudge: crossbeam_channel::bounded(1),
         me: me.clone(),
+        apart: None,
         rule: Box::new(move || Arc::clone(&rule.lock())),
         reads: Box::new(move || reads.load(Ordering::Relaxed)),
     })
@@ -707,4 +708,109 @@ fn a_count_of_other_stores_or_rules_covers_nothing() {
         .unwrap();
     let older = ruled_reading(Some(slot), 64, rule, Arc::new(AtomicU64::new(3)));
     assert!(older.covering(root).is_none());
+}
+
+/// An index whose encrypted volumes are mounted where `points` says.
+fn beside_volumes(slot: Option<CacheSlot>, points: &Arc<Mutex<Vec<PathBuf>>>) -> Arc<TagIndex> {
+    let rule = Arc::new(LeftOut::listed(NAMES.iter().copied()));
+    let apart = index(None, 64);
+    let points = Arc::clone(points);
+    Arc::new_cyclic(|me| TagIndex {
+        state: Mutex::default(),
+        slot,
+        lifetime: CancelToken::new(),
+        pending: AtomicBool::new(false),
+        written: Mutex::new(None),
+        on_change: Mutex::default(),
+        limit: AtomicU64::new(64 << 20),
+        working: AtomicBool::new(false),
+        nudge: crossbeam_channel::bounded(1),
+        me: me.clone(),
+        apart: Some(Apart::of(apart, me, move || points.lock().clone())),
+        rule: Box::new(move || Arc::clone(&rule)),
+        reads: Box::new(|| 0),
+    })
+}
+
+/// What is read on an encrypted volume is answered while it is open and
+/// never written (ADR-172, 15): not a file's name, nor a tag's, nor a
+/// folder counted; and what was written of one before goes as it is told
+/// apart.
+#[test]
+fn an_encrypted_volume_is_known_in_memory_alone() {
+    let tmp = tempfile::tempdir().unwrap();
+    let cache = skwir_core::cache::Cache::new(tmp.path().to_path_buf());
+    let volume = PathBuf::from("/r/a drive");
+    let points = Arc::new(Mutex::new(Vec::new()));
+    let index = beside_volumes(Some(cache.namespace("tags")), &points);
+    let (inside, outside) = (volume.join("sub/a diary"), PathBuf::from("/r/a list"));
+    // Written when nothing told the volume apart.
+    index.learn(vec![(inside.clone(), tags(&["before"]))]);
+    index.write_now();
+    points.lock().push(volume.clone());
+    index.learn(vec![
+        (inside.clone(), tags(&["private"])),
+        (outside.clone(), tags(&["shopping"])),
+    ]);
+    let under = index.under();
+    assert!(index.cover(&volume, SystemTime::now(), &[1], None, under));
+    assert!(index.covering(&volume).is_some());
+    assert!(index.covering(Path::new("/r")).is_none());
+    assert_eq!(
+        index.files_under(&volume, None),
+        [(inside, tags(&["private"]))]
+    );
+    assert_eq!(index.tally(&volume), (vec![("private".to_owned(), 1)], 1));
+    assert_eq!(index.tally(Path::new("/r")).0, [("shopping".to_owned(), 1)]);
+    index.write_now();
+
+    // Another run, the volume locked: what the disk says.
+    let again = beside_volumes(Some(cache.namespace("tags")), &Arc::default());
+    assert!(again.files_under(&volume, None).is_empty());
+    assert!(again.covering(&volume).is_none());
+    assert!(!again.state().tags.contains(&"private".to_owned()));
+    assert_eq!(again.files_under(Path::new("/r"), None).len(), 1);
+    drop(again);
+
+    // Let go of: forgotten at once, and what hangs from it told.
+    let told = Arc::new(AtomicBool::new(false));
+    let tell = Arc::clone(&told);
+    index.on_gone(move || tell.store(true, Ordering::Relaxed));
+    points.lock().clear();
+    (index.apart.as_ref().unwrap().told)();
+    assert!(told.load(Ordering::Relaxed));
+    assert!(index.files_under(&volume, None).is_empty());
+    assert!(index.covering(&volume).is_none());
+}
+
+/// A file moved onto an encrypted volume, or a folder off one, takes its
+/// tags along; the index it left knows nothing of it.
+#[test]
+fn moves_cross_from_one_index_to_the_other() {
+    let volume = PathBuf::from("/r/a drive");
+    let index = beside_volumes(None, &Arc::new(Mutex::new(vec![volume.clone()])));
+    let apart = Arc::clone(&index.apart.as_ref().unwrap().index);
+    index.learn(vec![
+        ("/r/one".into(), tags(&["a"])),
+        (volume.join("f/two"), tags(&["b"])),
+        (volume.join("f/g/three"), tags(&["c"])),
+    ]);
+    index.moved(&[
+        ("/r/one".into(), Some(volume.join("one"))),
+        (volume.join("f"), Some("/r/f".into())),
+        ("/r/f/two".into(), Some("/r/f/2".into())),
+    ]);
+    assert_eq!(
+        apart.files_under(&volume, None),
+        [(volume.join("one"), tags(&["a"]))]
+    );
+    let mut here = index.files_under(Path::new("/r"), None);
+    here.sort();
+    assert_eq!(
+        here,
+        [
+            (PathBuf::from("/r/f/2"), tags(&["b"])),
+            (PathBuf::from("/r/f/g/three"), tags(&["c"])),
+        ]
+    );
 }

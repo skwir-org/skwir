@@ -3079,7 +3079,8 @@ fn list_folder(
 /// What a scope reads, as a number: a run whose scope says otherwise than
 /// the last whole run's walks, its journal standing for none. It holds
 /// what decides what a walk reads and no journal tells: the exclusions
-/// kept from the index, privacy, hidden entries, the largest file, the
+/// kept from the index, privacy (the encrypted volumes open among the
+/// roots too), hidden entries, the largest file, the
 /// field providers that answer what is read and their versions, the
 /// indexes fed and theirs ([`Indexer::version`]), and Skwir's own version.
 fn scope_fingerprint(scope: &Scope, fields: &Fields, indexers: &[Arc<dyn Indexer>]) -> u64 {
@@ -3093,6 +3094,20 @@ fn scope_fingerprint(scope: &Scope, fields: &Fields, indexers: &[Arc<dyn Indexer
     hasher.update(&[0]);
     hasher.update(&scope.left_out.fingerprint().to_le_bytes());
     hasher.update(&scope.privacy.rule().fingerprint().to_le_bytes());
+    // Those that hold a root or are in one: another drive opened changes
+    // nothing a walk reads.
+    let mut volumes = scope.privacy.volumes();
+    volumes.retain(|at| {
+        scope
+            .roots
+            .iter()
+            .any(|root| at.starts_with(root) || root.starts_with(at))
+    });
+    volumes.sort_unstable();
+    for at in volumes {
+        hasher.update(at.as_os_str().as_encoded_bytes());
+        hasher.update(&[0]);
+    }
     hasher.update(&[u8::from(scope.hidden)]);
     hasher.update(&scope.max_bytes.to_le_bytes());
     for (id, version) in providers {
@@ -4835,6 +4850,53 @@ mod tests {
         ]);
         assert_eq!(*kept.renamed.lock(), [(notes, renamed)]);
         assert_eq!(*kept.forgot.lock(), [plan, deeper]);
+    }
+
+    /// An encrypted volume open is as private (ADR-172, 15): an index made
+    /// of it before goes at the next run, one mounted below a root is a
+    /// hole, and another drive opened has nothing walked again.
+    #[test]
+    fn an_encrypted_volume_is_read_by_no_index() {
+        let f = fixture();
+        let kept = Arc::new(Index::default());
+        let h = harvest(&kept);
+        run(&f, &h, &Always);
+        assert_eq!(kept.texts.lock().len(), 2);
+        let with = |at: PathBuf| {
+            let keeper = Arc::new(crate::sealed::Keeper::new(f.root.join("no cache")));
+            keeper.stand_in_at([(at, "a-drive".to_owned())]);
+            Scope {
+                roots: f.scope.roots.clone(),
+                hidden: f.scope.hidden,
+                max_bytes: f.scope.max_bytes,
+                left_out: Arc::clone(&f.scope.left_out),
+                privacy: f.scope.privacy.clone().with_volumes(keeper),
+            }
+        };
+        let made_of = |scope: &Scope| scope_fingerprint(scope, &f.fields, &[]);
+        assert_eq!(made_of(&with("/elsewhere".into())), made_of(&f.scope));
+        let below = with(f.root.join("sub"));
+        assert_ne!(made_of(&below), made_of(&f.scope));
+        let run_in = |scope: &Scope| {
+            h.run(&Run {
+                scope,
+                fields: &f.fields,
+                slot: &f.slot,
+                pace: &Always,
+                cancel: &CancelToken::new(),
+                names: None,
+                only: None,
+            });
+        };
+        run_in(&below);
+        assert_eq!(kept.texts.lock().len(), 1, "what the volume held goes");
+        assert!(h.status(&f.root).holes.contains(&Hole {
+            path: f.root.join("sub"),
+            why: Why::Private
+        }));
+        run_in(&with(f.root.clone()));
+        assert!(kept.texts.lock().is_empty(), "all of it");
+        assert_eq!(h.status(&f.root).proof, Proof::NotCovered(Why::Private));
     }
 
     #[test]

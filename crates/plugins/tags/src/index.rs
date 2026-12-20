@@ -131,6 +131,11 @@ fn dirs_key(root: &Path) -> Vec<u8> {
     .into_bytes()
 }
 
+/// Whether `path` is on a volume mounted at one of `points`.
+fn on_one(points: &[PathBuf], path: &Path) -> bool {
+    points.iter().any(|point| path.starts_with(point))
+}
+
 fn piece_key(piece: usize) -> Vec<u8> {
     format!("index.4.{piece:02x}").into_bytes()
 }
@@ -796,8 +801,27 @@ fn file_bytes(name: &OsStr, tags: usize) -> u64 {
     FILE_BYTES + name.len() as u64 + 4 * tags as u64
 }
 
+/// What moved, each where it is now, if anywhere.
+type Moves = Vec<(PathBuf, Option<PathBuf>)>;
+
 /// What the index has to say when it changed: the sidebar's tags.
 pub type OnChange = Box<dyn Fn(&Arc<TagIndex>) + Send + Sync>;
+
+/// What the index knows of the encrypted volumes open (ADR-172, 15): an
+/// index of its own, in memory alone, gone as each volume goes. As a
+/// network mount, a volume is counted from its own folder, never by a
+/// count of a folder above it.
+struct Apart {
+    index: Arc<TagIndex>,
+    /// Where they are mounted now (`Keeper::private_points`).
+    points: Box<dyn Fn() -> Vec<PathBuf> + Send + Sync>,
+    /// Where they were when last asked.
+    seen: Mutex<Vec<PathBuf>>,
+    /// Called as a mount comes or goes, while the index lives.
+    told: Arc<dyn Fn() + Send + Sync>,
+    /// Called once what was known of a volume gone is forgotten.
+    on_gone: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
+}
 
 /// The index.
 pub struct TagIndex {
@@ -826,11 +850,54 @@ pub struct TagIndex {
     rule: Box<dyn Fn() -> Arc<LeftOut> + Send + Sync>,
     /// What notes are read now (`reads_of`), asked as `rule` is.
     reads: Box<dyn Fn() -> u64 + Send + Sync>,
+    /// The encrypted volumes' own; none in that one.
+    apart: Option<Apart>,
+}
+
+impl Apart {
+    /// `index` beside `main`, the volumes being at `points`.
+    fn of(
+        index: Arc<TagIndex>,
+        main: &Weak<TagIndex>,
+        points: impl Fn() -> Vec<PathBuf> + Send + Sync + 'static,
+    ) -> Self {
+        let main = main.clone();
+        Apart {
+            index,
+            points: Box::new(points),
+            seen: Mutex::default(),
+            told: Arc::new(move || {
+                if let Some(main) = main.upgrade() {
+                    main.points();
+                }
+            }),
+            on_gone: Mutex::default(),
+        }
+    }
 }
 
 impl TagIndex {
     pub fn new(slot: Option<CacheSlot>, app: &App, lifetime: CancelToken) -> Arc<Self> {
+        let keeper = Arc::clone(app.cache.keeper());
+        let asked = Arc::clone(&keeper);
+        let apart = Self::made(None, app, lifetime.clone(), |_| None);
+        let index = Self::made(slot, app, lifetime, |me| {
+            Some(Apart::of(apart, me, move || asked.private_points()))
+        });
+        if let Some(apart) = &index.apart {
+            keeper.tell_of_mounts(&apart.told);
+        }
+        index
+    }
+
+    fn made(
+        slot: Option<CacheSlot>,
+        app: &App,
+        lifetime: CancelToken,
+        apart: impl FnOnce(&Weak<TagIndex>) -> Option<Apart>,
+    ) -> Arc<Self> {
         let index = Arc::new_cyclic(|me| TagIndex {
+            apart: apart(me),
             state: Mutex::default(),
             slot,
             lifetime,
@@ -877,9 +944,62 @@ impl TagIndex {
         index
     }
 
+    /// Where the encrypted volumes open are mounted. What was known of one
+    /// gone is forgotten, and what the index on the disk says of one, from
+    /// before it was told apart, too.
+    pub fn points(&self) -> Vec<PathBuf> {
+        let Some(apart) = &self.apart else {
+            return Vec::new();
+        };
+        let points = (apart.points)();
+        // Held until both forgot: another thread asking meanwhile would
+        // find what is being forgotten. Neither index asks this one.
+        let mut seen = apart.seen.lock();
+        if *seen != points {
+            let gone: Vec<_> = seen.iter().filter(|p| !points.contains(p)).collect();
+            let come: Vec<_> = points.iter().filter(|p| !seen.contains(p)).collect();
+            let forget = |of: Vec<&PathBuf>| of.into_iter().map(|p| (p.clone(), None)).collect();
+            let (gone, come): (Moves, Moves) = (forget(gone), forget(come));
+            apart.index.moved_here(&gone);
+            if let Some(me) = self.me.upgrade() {
+                me.moved_here(&come);
+            }
+            seen.clone_from(&points);
+            if !gone.is_empty()
+                && let Some(f) = &*apart.on_gone.lock()
+            {
+                f();
+            }
+        }
+        points
+    }
+
+    /// Call `f` once an encrypted volume went. It asks nothing of the
+    /// index.
+    pub fn on_gone(&self, f: impl Fn() + Send + Sync + 'static) {
+        if let Some(apart) = &self.apart {
+            *apart.on_gone.lock() = Some(Box::new(f));
+        }
+    }
+
+    /// Whether `path` is on an encrypted volume open: nothing is written of
+    /// what is read there.
+    pub fn is_apart(&self, path: &Path) -> bool {
+        self.beside(path).is_some()
+    }
+
+    /// The index knowing what is at `path`, where it is not this one.
+    fn beside(&self, path: &Path) -> Option<&Arc<TagIndex>> {
+        let apart = self.apart.as_ref()?;
+        on_one(&self.points(), path).then_some(&apart.index)
+    }
+
     /// The room it may take, in megabytes. Raised, it learns again what it
     /// refused; the folders it covers stay uncovered until counted.
     pub fn set_limit(&self, megabytes: i64) {
+        if let Some(apart) = &self.apart {
+            apart.index.set_limit(megabytes);
+        }
         let bytes = u64::try_from(megabytes.max(1)).unwrap_or(1) << 20;
         if self.limit.swap(bytes, Ordering::Relaxed) < bytes {
             let mut state = self.state.lock();
@@ -1306,6 +1426,16 @@ impl TagIndex {
     /// What the provider read of files: each path with its tags, none for
     /// a file without. Writes the index soon when that changed it.
     pub fn learn(self: &Arc<Self>, mut read: Vec<(PathBuf, Vec<String>)>) {
+        if let Some(apart) = &self.apart {
+            let points = self.points();
+            if !points.is_empty() {
+                let theirs;
+                (theirs, read) = read.into_iter().partition(|(p, _)| on_one(&points, p));
+                if !theirs.is_empty() {
+                    apart.index.learn(theirs);
+                }
+            }
+        }
         let limit = self.limit.load(Ordering::Relaxed);
         let changed = {
             let mut state = self.state();
@@ -1336,7 +1466,7 @@ impl TagIndex {
     /// Whether it could not learn some file for want of room: its counts
     /// leave files out.
     pub fn is_full(&self) -> bool {
-        self.state().refused
+        self.state().refused || self.apart.as_ref().is_some_and(|a| a.index.is_full())
     }
 
     /// The coverage of `root`: the deepest folder covered that holds it,
@@ -1344,6 +1474,9 @@ impl TagIndex {
     /// one still covered below another was counted after it: its count is
     /// the nearer and the newer, and its folders the fewer to compare.
     pub fn covering(&self, root: &Path) -> Option<Covered> {
+        if let Some(apart) = self.beside(root) {
+            return apart.covering(root);
+        }
         self.state()
             .covered
             .iter()
@@ -1366,10 +1499,13 @@ impl TagIndex {
         mark: Option<skwir_core::names::Mark>,
         under: Under,
     ) -> bool {
+        if let Some(apart) = self.beside(root) {
+            return apart.cover(root, since, dirs, mark, under);
+        }
         let Ok(since) = since.duration_since(UNIX_EPOCH) else {
             return true;
         };
-        if self.is_full() {
+        if self.state().refused {
             return true;
         }
         if let Some(slot) = &self.slot {
@@ -1402,6 +1538,10 @@ impl TagIndex {
     /// (`found`), and those it found no longer holding one (`cleared`):
     /// what they hold is left out of what the index answers, or no longer.
     pub fn mark_caches(self: &Arc<Self>, found: Vec<PathBuf>, cleared: &[PathBuf]) {
+        // A count's: all of one volume.
+        if let Some(apart) = found.iter().chain(cleared).find_map(|dir| self.beside(dir)) {
+            return apart.mark_caches(found, cleared);
+        }
         let changed = {
             let mut state = self.state();
             let mut changed = false;
@@ -1423,12 +1563,18 @@ impl TagIndex {
 
     /// Whether a count found `dir` holding a signed `CACHEDIR.TAG`.
     pub fn is_cache(&self, dir: &Path) -> bool {
+        if let Some(apart) = self.beside(dir) {
+            return apart.is_cache(dir);
+        }
         self.state().caches.contains(dir)
     }
 
     /// The folders the count of `root` saw, as [`cover`](Self::cover) kept
     /// them.
     pub fn dirs(&self, root: &Path) -> HashSet<u64> {
+        if let Some(apart) = self.beside(root) {
+            return apart.dirs(root);
+        }
         self.slot
             .as_ref()
             .and_then(|slot| slot.ours().get(&dirs_key(root)))
@@ -1445,6 +1591,9 @@ impl TagIndex {
 
     /// The tagged files under `root` it knows, by their folder.
     pub fn by_folder(&self, root: &Path) -> HashMap<PathBuf, Vec<PathBuf>> {
+        if let Some(apart) = self.beside(root) {
+            return apart.by_folder(root);
+        }
         let mut state = self.state();
         let under = self.load_reached(&mut state, root);
         under
@@ -1460,6 +1609,69 @@ impl TagIndex {
     /// What skwir applied moved files: `from` (and what is under it) is
     /// at `to`, or gone. A folder covered that moved is no longer.
     pub fn moved(self: &Arc<Self>, moves: &[(PathBuf, Option<PathBuf>)]) {
+        let (points, apart) = (self.points(), self.apart.as_ref());
+        let Some(apart) = apart.filter(|_| !points.is_empty()) else {
+            return self.moved_here(moves);
+        };
+        let side = |path: &Path| on_one(&points, path);
+        let index = |theirs: bool| if theirs { &apart.index } else { self };
+        // Each run of moves staying on one side at once, in their order.
+        for run in moves.chunk_by(|(a, b), (c, d)| {
+            let one = side(a);
+            [b.as_deref(), Some(c), d.as_deref()]
+                .into_iter()
+                .flatten()
+                .all(|path| side(path) == one)
+        }) {
+            let (from, to) = &run[0];
+            let theirs = side(from);
+            match to {
+                // From one side to the other: what one knew, the other
+                // learns.
+                Some(to) if side(to) != theirs => {
+                    let known = index(theirs).known_at(from);
+                    index(theirs).moved_here(&[(from.clone(), None)]);
+                    let there = known
+                        .into_iter()
+                        .filter_map(|(path, tags)| {
+                            let rest = path.strip_prefix(from).ok()?;
+                            // Joined with nothing, a path ends in a slash.
+                            let at = if rest.as_os_str().is_empty() {
+                                to.clone()
+                            } else {
+                                to.join(rest)
+                            };
+                            Some((at, tags))
+                        })
+                        .collect();
+                    index(!theirs).learn(there);
+                }
+                _ => index(theirs).moved_here(run),
+            }
+        }
+    }
+
+    /// The tagged file at `path`, or those of the folder there.
+    fn known_at(&self, path: &Path) -> Vec<(PathBuf, Vec<String>)> {
+        let mut known = self.files_under(path, None);
+        if let (Some(dir), Some(name)) = (path.parent(), path.file_name()) {
+            let mut state = self.state();
+            let at = piece_of(dir);
+            self.load(&mut state, at);
+            let found = state.pieces[at].folders.get(dir).and_then(|folder| {
+                let file = &folder.files[folder.find(name).ok()?];
+                Some(file.tags())
+            });
+            if let Some(tags) = found {
+                let tags = tags.iter().map(|t| state.tags[*t as usize].clone());
+                known.push((path.to_path_buf(), tags.collect()));
+            }
+        }
+        known
+    }
+
+    /// [`moved`](Self::moved), of what this index knows alone.
+    fn moved_here(self: &Arc<Self>, moves: &[(PathBuf, Option<PathBuf>)]) {
         let limit = u64::MAX;
         let changed = {
             let mut state = self.state();
@@ -1560,6 +1772,9 @@ impl TagIndex {
     /// them spell it, in the order of their names), and how many files
     /// have a tag.
     pub fn tally(&self, root: &Path) -> (Vec<(String, usize)>, usize) {
+        if let Some(apart) = self.beside(root) {
+            return apart.tally(root);
+        }
         let mut state = self.state();
         let under = self.load_reached(&mut state, root);
         let mut counts: HashMap<u32, u64> = HashMap::new();
@@ -1582,6 +1797,9 @@ impl TagIndex {
     /// them: nothing is read. A search's hint, which stats every file it
     /// is named anyway (ADR-026).
     pub fn candidates_with(&self, tag: &str, root: &Path) -> Vec<PathBuf> {
+        if let Some(apart) = self.beside(root) {
+            return apart.candidates_with(tag, root);
+        }
         let mut state = self.state();
         let ids: Vec<u32> = state
             .tags
@@ -1628,6 +1846,9 @@ impl TagIndex {
     /// with its tags as spelled on it: those with a tag within `within`
     /// only, when given. What a tag location lists (`location.rs`).
     pub fn files_under(&self, root: &Path, within: Option<&str>) -> Vec<(PathBuf, Vec<String>)> {
+        if let Some(apart) = self.beside(root) {
+            return apart.files_under(root, within);
+        }
         let mut state = self.state();
         let ids: Option<Vec<u32>> = within.map(|tag| {
             state
@@ -1676,6 +1897,9 @@ impl TagIndex {
     /// the home folder, from what it keeps known, less what the network
     /// mounts below it hold: their pieces alone are read.
     pub fn top(&self, at_most: usize, root: &Path) -> Vec<(String, usize)> {
+        if let Some(apart) = self.beside(root) {
+            return apart.top(at_most, root);
+        }
         let mut top = {
             let mut state = self.state();
             if state.home.as_deref() == Some(root) {

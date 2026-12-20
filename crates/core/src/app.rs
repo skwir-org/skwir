@@ -3974,8 +3974,8 @@ impl App {
     }
 
     /// The folders whose files never leave this machine, as the settings
-    /// say now (`permissions::Privacy`), a path on a remote looked at in
-    /// its lane.
+    /// say now (`permissions::Privacy`), and the encrypted volumes open; a
+    /// path on a remote looked at in its lane.
     pub fn privacy(&self) -> crate::permissions::Privacy {
         let now = self.ruled();
         let privacy = {
@@ -3991,7 +3991,9 @@ impl App {
                 }
             }
         };
-        privacy.looked_at_by(self.scheduler.clone())
+        privacy
+            .looked_at_by(self.scheduler.clone())
+            .with_volumes(Arc::clone(self.cache.keeper()))
     }
 
     /// What the rules are made from now.

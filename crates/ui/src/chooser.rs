@@ -1024,6 +1024,8 @@ impl Shell {
             // dialog adds them (ADR-144, 7); folders are not. Linux's: no
             // dialog of another program is Skwir's elsewhere (ADR-141, 11).
             // In the files' lane: each is typed by what it is, read there.
+            // Never a file of an encrypted drive: every program reads this
+            // list, and nothing in it can be sealed (ADR-172, 4).
             #[cfg(target_os = "linux")]
             if !matches!(
                 chooser.asked().kind,
@@ -1032,7 +1034,8 @@ impl Shell {
                     ..
                 }
             ) {
-                let paths = paths.clone();
+                let mut paths = paths.clone();
+                let keeper = std::sync::Arc::clone(self.app.cache.keeper());
                 // A skwir the bus started for this dialog ends with its
                 // window: its end waits for this (`finishing::Writing`).
                 let writing = crate::finishing::Writing::new();
@@ -1043,6 +1046,7 @@ impl Shell {
                     self.app.lifetime().child(),
                     move || {
                         let _writing = writing;
+                        paths.retain(|path| !keeper.is_private(path));
                         if let Err(error) = skwir_platform::recent::add(&paths) {
                             tracing::warn!("the recently used files were not written: {error:#}");
                         }

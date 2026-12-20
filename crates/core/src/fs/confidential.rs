@@ -63,6 +63,44 @@ pub fn holding(_: &Path, _: &Path) -> Option<Volume> {
     None
 }
 
+/// Where confidential volumes are mounted, kept while the mount table says
+/// the same.
+#[derive(Debug, Default)]
+pub struct Points {
+    #[cfg(target_os = "linux")]
+    known: parking_lot::Mutex<Option<(std::sync::Arc<[crate::fs::volume::Mounted]>, Mounts)>>,
+}
+
+/// Each mount point of a confidential volume, with the volume's id.
+pub type Mounts = std::sync::Arc<[(PathBuf, String)]>;
+
+impl Points {
+    /// Where every confidential volume is mounted now, the cache being in
+    /// `cache`. Asks the mount table and sysfs, never a volume: one that
+    /// does not answer holds nobody.
+    #[cfg(target_os = "linux")]
+    pub fn now(&self, cache: &Path) -> Mounts {
+        let Some(mounts) = crate::fs::volume::mounts() else {
+            return Mounts::default();
+        };
+        let mut known = self.known.lock();
+        if let Some((of, points)) = &*known
+            && std::sync::Arc::ptr_eq(of, &mounts)
+        {
+            return std::sync::Arc::clone(points);
+        }
+        let points: Mounts = linux::mounted_in(&mounts, Path::new(SYS), cache).into();
+        *known = Some((mounts, std::sync::Arc::clone(&points)));
+        points
+    }
+
+    /// None, where only Linux tells them yet.
+    #[cfg(not(target_os = "linux"))]
+    pub fn now(&self, _: &Path) -> Mounts {
+        Mounts::default()
+    }
+}
+
 #[cfg(target_os = "linux")]
 pub use linux::holding_in;
 
@@ -80,12 +118,7 @@ mod linux {
     /// [`super::holding`] with the mounts and the sysfs given.
     pub fn holding_in(mounts: &[Mounted], sys: &Path, path: &Path, cache: &Path) -> Option<Volume> {
         let (mount, device) = mount_of(mounts, path)?;
-        // A cache not made yet is where its nearest folder is.
-        let beside = cache
-            .ancestors()
-            .find(|folder| folder.exists())
-            .and_then(|folder| mount_of(mounts, folder))
-            .map(|(mount, _)| mount);
+        let beside = cache_mount(mounts, cache);
         if beside.is_some_and(|cache| cache.device.is_some() && cache.device == mount.device) {
             return None;
         }
@@ -104,6 +137,35 @@ mod linux {
             device: mount.device.unwrap_or(device),
             id,
         })
+    }
+
+    /// The mount the cache is on: one not made yet is where its nearest
+    /// folder is.
+    fn cache_mount<'a>(mounts: &'a [Mounted], cache: &Path) -> Option<&'a Mounted> {
+        cache
+            .ancestors()
+            .find(|folder| folder.exists())
+            .and_then(|folder| mount_of(mounts, folder))
+            .map(|(mount, _)| mount)
+    }
+
+    /// Where the volumes [`holding_in`] finds are mounted, each with its
+    /// id, whatever is asked of them: none of them is read.
+    pub fn mounted_in(mounts: &[Mounted], sys: &Path, cache: &Path) -> Vec<(PathBuf, String)> {
+        let beside = cache_mount(mounts, cache);
+        let known = beside
+            .map(|cache| keys_under(cache, sys))
+            .unwrap_or_default();
+        mounts
+            .iter()
+            .filter(|mount| !beside.is_some_and(|b| b.device.is_some() && b.device == mount.device))
+            .filter_map(|mount| {
+                let id = keys_under(mount, sys)
+                    .into_iter()
+                    .find(|key| !known.contains(key))?;
+                Some((mount.point.clone(), id))
+            })
+            .collect()
     }
 
     /// The mount holding `path`: the one a stat of it names, the last made
@@ -341,6 +403,20 @@ mod linux {
             assert_eq!(ask(2, 10), None, "a drive in clear");
             assert_eq!(ask(10, 10), None, "the cache's own volume");
             assert_eq!(ask(12, 11), None, "behind the cache's key");
+            // The same said of every mount, none of them asked.
+            let mounts = [
+                mount(&home, "ext4", "/dev/home", 10),
+                mount(&drive, "ext4", "/dev/drive", 12),
+                mount(Path::new("/gone/clear"), "ext4", "/dev/clear", 2),
+                mount(Path::new("/gone/vault"), "fuse.gocryptfs", "/a/b.enc", 60),
+            ];
+            assert_eq!(
+                mounted_in(&mounts, sys.0.path(), &cache),
+                [
+                    (drive.clone(), "00112233445566778899aabbccddeeff".into()),
+                    ("/gone/vault".into(), "fuse.gocryptfs:/a/b.enc".into()),
+                ]
+            );
         }
 
         #[test]

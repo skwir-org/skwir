@@ -370,11 +370,24 @@ fn edit_title(add: &[String], remove: &[String]) -> Words {
     }
 }
 
+/// The user gave `tags` to `refs`: offered again first, but written
+/// nowhere where every file is on an encrypted volume (ADR-172, 15).
+fn gave(app: &App, vocabulary: &Arc<Vocabulary>, tags: &[String], refs: &[EntryRef]) {
+    let points = app.cache.keeper().private_points();
+    let apart = |r: &EntryRef| points.iter().any(|point| r.path.starts_with(point));
+    if !points.is_empty() && refs.iter().all(apart) {
+        vocabulary.met_apart(tags, true);
+    } else {
+        vocabulary.used(tags);
+    }
+}
+
 fn edit_plan(app: &App, vocabulary: &Arc<Vocabulary>, a: EditArgs) -> anyhow::Result<Outcome> {
     let add = parse_tags(&a.add.join(","));
     let remove = parse_tags(&a.remove.join(","));
     let exclusive = fields::exclusive(app);
-    vocabulary.used(&add);
+    let refs = app.targets(a.pane, a.entries)?;
+    gave(app, vocabulary, &add, &refs);
     // What each file holds is read when the plan is applied, where a file
     // that would not change is skipped: nothing is read here, on the
     // thread that dispatched it.
@@ -384,11 +397,9 @@ fn edit_plan(app: &App, vocabulary: &Arc<Vocabulary>, a: EditArgs) -> anyhow::Re
         exclusive,
         ..Default::default()
     };
-    per_entry(
-        app.targets(a.pane, a.entries)?,
-        edit_title(&add, &remove),
-        |r| Some(app.notes.edit(r).change_tags(change.clone())),
-    )
+    per_entry(refs, edit_title(&add, &remove), |r| {
+        Some(app.notes.edit(r).change_tags(change.clone()))
+    })
 }
 
 /// `tags.selected`: what the tag editor starts from.
@@ -938,6 +949,10 @@ impl Plugin for TagsPlugin {
             .section(skwir_core::settings::section::TAGS),
         );
         let index = index::TagIndex::new(Some(app.cache.namespace(ID)), app, lifetime.clone());
+        {
+            let vocabulary = Arc::clone(&vocabulary);
+            index.on_gone(move || vocabulary.forget_apart());
+        }
         // The tags whose names go with words typed in the address field,
         // each going to its folder of tagged files (ADR-098).
         app.registry.suggesters.add(
@@ -1313,7 +1328,8 @@ impl Plugin for TagsPlugin {
                 ),
                 move |a, app| {
                     let tags = parse_tags(&a.tags.join(","));
-                    v.used(&tags);
+                    let refs = app.targets(a.pane, a.entries)?;
+                    gave(app, &v, &tags, &refs);
                     let title = if tags.is_empty() {
                         words!(tags_remove_all_plan = "remove tags", note = "A plan's title.")
                     } else {
@@ -1328,7 +1344,7 @@ impl Plugin for TagsPlugin {
                         )
                     };
                     // A file that has them already is skipped when applied.
-                    per_entry(app.targets(a.pane, a.entries)?, title, |r| {
+                    per_entry(refs, title, |r| {
                         Some(app.notes.edit(r).tags(tags.clone()))
                     })
                 },

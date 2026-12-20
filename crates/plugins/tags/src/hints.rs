@@ -33,7 +33,11 @@ impl HintProvider for Learned {
     /// taught it since keeps it so, what other programs did is not known
     /// until the next check.
     fn coverage(&self, key: &str, root: &Path) -> Option<skwir_core::coverage::Coverage> {
-        (key == keys::TAGS)
+        // An encrypted volume open below it is not counted with it, and a
+        // search walks it.
+        let holds_one =
+            || (self.0.points().iter()).any(|point| point != root && point.starts_with(root));
+        (key == keys::TAGS && !holds_one())
             .then(|| self.0.covering(root))
             .flatten()
             .map(|c| skwir_core::coverage::Coverage::as_of(Some(c.since())))

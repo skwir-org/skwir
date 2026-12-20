@@ -1801,8 +1801,7 @@ closes an item removes its line; work that leaves one adds it here.
   Members and covers written out go in the session's runtime folder, and
   tools work in memory. Left of it: what a plugin from outside converts
   a file to, and its own working folder; tabs, the folders
-  dialogs and printing remember, recent searches; the tags' and the
-  contents' indexes; what was left before; a drive's own menu; macOS and
+  dialogs and printing remember, recent searches; what was left before; a drive's own menu; macOS and
   Windows, where nothing is told confidential yet. Its messages are
   drafted in the languages offered once their words are settled
   (`words --release` refuses a release until then).

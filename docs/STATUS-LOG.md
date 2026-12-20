@@ -33095,3 +33095,31 @@ Not checked: a cover in a window (by the rule's test alone, as a track
 played would be heard), LibreOffice, Pandoc and ImageMagick run on such a
 file in a window, and a member at Full preview's bound where the runtime
 folder is small.
+
+## 2026-12-20: an encrypted volume open is private (ADR-172, A and 15)
+
+An open confidential volume is as private as a Secrets folder
+(`Keeper::private_points`, asked by `Privacy`), unless the user chose to
+leave it as any file's: no index of contents reads it, what one had read
+goes at its next run, and its files are named to no agent and no plugin
+from outside. Told from the mount table and sysfs alone, so a volume that
+does not answer holds nobody. A folder indexed is walked again only where
+a volume is opened in it or around it.
+
+The tags index keeps what it learns there in an index of its own, in
+memory, gone with the volume; what it had written of one before is
+forgotten as the volume is first told apart. A volume is counted from its
+own folder: the tags of a folder above no longer count its files. A tag
+met only there is offered while a volume is open and never written. A
+file moved across takes its tags along.
+
+Files a program's dialog chose there are no longer added to the desktop's
+recent files.
+
+Checked by tests of each rule, a volume standing in, and for the tags on
+a LUKS image and a gocryptfs folder, tagged files on both and their tags
+shown as places: nothing of the cache, the state nor the runtime folder
+named one of their tags or files once locked, while an ordinary file's
+tag was written; the names were forgotten 0.2 s after the lock. Not
+checked on such a drive: the contents' index, an agent's call, a dialog's
+choice.

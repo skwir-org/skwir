@@ -160,7 +160,12 @@ bind what is built.
   in a folder indexed) is entered, read as that root's.
 - A private folder is never entered, never read, never indexed, never
   named to a helper: `Scope::enters` asks `Privacy` before a folder, on a
-  worker.
+  worker. An encrypted volume whose key the cache is not behind is one
+  while it is open (ADR-172, 15), unless the user left it unprotected:
+  an index is a file read in place, which nothing seals. The tags index
+  keeps what it learns there in memory alone, in an index of its own
+  (`index::Apart`), and counts a volume from its own folder, never from
+  one above, as a network mount; a tag met only there is never written.
 - A package (ADR-158), a file as shown with nothing to read as one, is
   never entered and is no hole (`walks::Below::is_package`): what a plan
   moves into one, or a folder renamed into one, is let go of

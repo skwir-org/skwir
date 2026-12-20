@@ -27,6 +27,7 @@ use crate::command::{CommandSpec, Effect};
 use crate::exclusions::{Catalog, Role, Rule};
 use crate::fs::volume::Here;
 use crate::scheduler::{Lane, Priority, Scheduler};
+use crate::sealed::Keeper;
 use crate::settings::Settings;
 
 /// The settings' namespace: the Privacy page.
@@ -185,6 +186,8 @@ pub struct Privacy {
     workers: Option<Scheduler>,
     /// What every [`Checker`] of this privacy starts from.
     seen: Arc<Seen>,
+    /// What knows the encrypted volumes open now, private while they are.
+    keeper: Option<Arc<Keeper>>,
 }
 
 /// How long what [`Seen`] holds stands for: a provider from outside asks
@@ -239,6 +242,7 @@ impl Privacy {
             rule: Arc::new(rule),
             workers: None,
             seen: Arc::default(),
+            keeper: None,
         }
     }
 
@@ -249,6 +253,24 @@ impl Privacy {
     pub fn looked_at_by(mut self, workers: Scheduler) -> Privacy {
         self.workers = Some(workers);
         self
+    }
+
+    /// These folders, and the encrypted volumes `keeper` knows open
+    /// (ADR-172, 15): what reading takes a key is as private as a folder of
+    /// keys, unless the user chose to leave it as any file's.
+    #[must_use]
+    pub fn with_volumes(mut self, keeper: Arc<Keeper>) -> Privacy {
+        self.keeper = Some(keeper);
+        self
+    }
+
+    /// Where the private encrypted volumes are mounted now: from the mount
+    /// table, none of them asked.
+    pub fn volumes(&self) -> Vec<PathBuf> {
+        self.keeper
+            .as_ref()
+            .map(|keeper| keeper.private_points())
+            .unwrap_or_default()
     }
 
     /// The folders listed by their path, as absolute paths.
@@ -265,6 +287,7 @@ impl Privacy {
     pub fn checker(&self) -> Checker<'_> {
         Checker {
             privacy: self,
+            volumes: self.volumes().into(),
             marked: Arc::default(),
             resolved_folders: None,
             unanswered: Vec::new(),
@@ -434,6 +457,8 @@ pub fn agent_may_read(path: &Path) -> anyhow::Result<()> {
 /// [`reach::NOT_ANSWERING`]: crate::fs::reach::NOT_ANSWERING
 pub struct Checker<'a> {
     privacy: &'a Privacy,
+    /// Where the private encrypted volumes are mounted.
+    volumes: Arc<[PathBuf]>,
     marked: Arc<Mutex<HashMap<PathBuf, bool>>>,
     /// Resolve lazily: taking a Privacy snapshot itself never reads disk.
     resolved_folders: Option<Arc<HashSet<PathBuf>>>,
@@ -445,17 +470,18 @@ pub struct Checker<'a> {
 }
 
 impl Checker<'_> {
-    /// Whether `path` is private: under a folder listed, under one a
+    /// Whether `path` is private: on an encrypted volume
+    /// ([`Privacy::with_volumes`]), under a folder listed, under one a
     /// rule names (a name, a glob, a regex, beside its tool's file, a
     /// mount of the kernel's filesystems, `Rule::names`), or
     /// under one holding a marker (a `.private` file), by its given name or
     /// its resolved target.
     pub fn holds(&mut self, path: &Path) -> bool {
         let rule = &self.privacy.rule;
-        if rule.lists(path) || named_on(rule, path) {
+        if on_one(&self.volumes, path) || rule.lists(path) || named_on(rule, path) {
             return true;
         }
-        if rule.is_empty() {
+        if rule.is_empty() && self.volumes.is_empty() {
             return false;
         }
         // Looked up, it would reach another machine: it is never read, and
@@ -464,14 +490,15 @@ impl Checker<'_> {
             return true;
         }
         let folders = self.resolved_folders();
-        let (privacy, marked, asked, here) = (
+        let (privacy, volumes, marked, asked, here) = (
             self.privacy.clone(),
+            Arc::clone(&self.volumes),
             Arc::clone(&self.marked),
             path.to_owned(),
             self.here(),
         );
         self.answered(path, move || {
-            looks_private(&privacy, &folders, &marked, &here, &asked)
+            looks_private(&privacy, &volumes, &folders, &marked, &here, &asked)
         })
         .unwrap_or(true)
     }
@@ -650,6 +677,7 @@ impl Checker<'_> {
                 .rule
                 .listed()
                 .iter()
+                .chain(self.volumes.iter())
                 .find(|folder| holds_folder(text, folder))
         {
             return Some(folder.clone());
@@ -708,6 +736,11 @@ impl Checker<'_> {
     }
 }
 
+/// Whether `path` is on a volume mounted at one of `points`, as written.
+fn on_one(points: &[PathBuf], path: &Path) -> bool {
+    points.iter().any(|point| path.starts_with(point))
+}
+
 /// Whether a rule names `path` or a folder holding it, by name, path or
 /// pattern: nothing is read.
 fn named_on(rule: &Rule, path: &Path) -> bool {
@@ -733,6 +766,7 @@ fn named_as_it_is(rule: &Rule, path: &Path) -> bool {
 /// a rule names, or a marked one.
 fn looks_private(
     privacy: &Privacy,
+    volumes: &[PathBuf],
     folders: &HashSet<PathBuf>,
     marks: &Mutex<HashMap<PathBuf, bool>>,
     here: &Here,
@@ -746,7 +780,8 @@ fn looks_private(
     let Ok(resolved) = resolved_name(path) else {
         return true;
     };
-    if resolved.ancestors().any(|folder| folders.contains(folder))
+    if on_one(volumes, &resolved)
+        || resolved.ancestors().any(|folder| folders.contains(folder))
         || named_on(&privacy.rule, &resolved)
         || named_as_it_is(&privacy.rule, &resolved)
     {
@@ -1059,6 +1094,36 @@ mod tests {
         }
         let unticked = Privacy::ruled(Rule::default());
         assert!(!unticked.checker().holds(&environ), "unticked");
+    }
+
+    /// An encrypted volume open is as private as a folder of keys (ADR-172,
+    /// 15), by its path and through a link, until the user chooses to leave
+    /// it as any file's.
+    #[test]
+    fn an_encrypted_volume_open_is_private() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = std::fs::canonicalize(tmp.path()).unwrap();
+        let (drive, beside) = (base.join("it's a drive"), base.join("it's a drive too"));
+        for folder in [&drive, &beside] {
+            std::fs::create_dir_all(folder).unwrap();
+            std::fs::write(folder.join("a note"), "").unwrap();
+        }
+        let keeper = Arc::new(Keeper::new(base.join("cache")));
+        keeper.stand_in_at([(drive.clone(), "a-drive".to_owned())]);
+        let privacy = Privacy::ruled(Rule::default()).with_volumes(Arc::clone(&keeper));
+        assert!(privacy.holds(&drive.join("a note")));
+        assert!(privacy.holds(&drive), "the volume itself");
+        assert!(!privacy.holds(&beside.join("a note")));
+        #[cfg(unix)]
+        {
+            let link = base.join("a link");
+            std::os::unix::fs::symlink(&drive, &link).unwrap();
+            assert!(privacy.holds(&link.join("a note")), "through a link");
+        }
+        let said = serde_json::json!(format!("copied to {}", drive.join("a note").display()));
+        assert!(privacy.checker().named_in(&said).is_some(), "in a text");
+        keeper.choose_by(|_| crate::sealed::Keeping::Open);
+        assert!(!privacy.holds(&drive.join("a note")), "left as any file's");
     }
 
     /// A path a lookup would reach another machine for is never read: below

@@ -139,7 +139,11 @@ impl AttributesProvider {
             seen.extend(tags);
         }
         if !seen.is_empty() {
-            self.vocabulary.saw(&seen);
+            if self.index.as_ref().is_some_and(|index| index.is_apart(dir)) {
+                self.vocabulary.met_apart(&seen, false);
+            } else {
+                self.vocabulary.saw(&seen);
+            }
         }
         if !given.is_empty() {
             let given: Vec<(String, &str)> =

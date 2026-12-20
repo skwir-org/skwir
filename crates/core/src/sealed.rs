@@ -313,6 +313,14 @@ pub struct Keeper {
     /// Told as a key looked for is found, or is not.
     found: Condvar,
     memory: Mutex<Memory>,
+    /// Who keeps something of these volumes elsewhere in memory, told when
+    /// a mount comes or goes.
+    told: Mutex<Vec<std::sync::Weak<dyn Fn() + Send + Sync>>>,
+    /// Where confidential volumes are mounted.
+    points: confidential::Points,
+    /// A test's own, in place of `points`.
+    #[cfg(any(test, feature = "testing"))]
+    placed: RwLock<Option<confidential::Mounts>>,
     /// What finds the volume of a path: a test's own.
     #[cfg(any(test, feature = "testing"))]
     finds: RwLock<Option<fn(&Path) -> Option<Volume>>>,
@@ -336,6 +344,10 @@ impl Keeper {
             held: Mutex::default(),
             found: Condvar::new(),
             memory: Mutex::default(),
+            told: Mutex::default(),
+            points: confidential::Points::default(),
+            #[cfg(any(test, feature = "testing"))]
+            placed: RwLock::default(),
             #[cfg(any(test, feature = "testing"))]
             finds: RwLock::default(),
         }
@@ -348,6 +360,37 @@ impl Keeper {
         *self.finds.write() = Some(finds);
     }
 
+    /// A test's: confidential volumes are mounted at `points`, each with its
+    /// id, in place of the system's.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn stand_in_at(&self, points: impl IntoIterator<Item = (PathBuf, String)>) {
+        *self.placed.write() = Some(points.into_iter().collect());
+    }
+
+    /// Where the confidential volumes are mounted whose files are private
+    /// (ADR-172, 15): read by no index, named to no agent nor plugin from
+    /// outside. Not those the user chose to leave as any file's. Where
+    /// there is one, what was taken out of their files too. No volume is
+    /// asked.
+    pub fn private_points(&self) -> Vec<PathBuf> {
+        let mounted = || {
+            #[cfg(any(test, feature = "testing"))]
+            if let Some(placed) = &*self.placed.read() {
+                return Arc::clone(placed);
+            }
+            self.points.now(&self.cache)
+        };
+        let mut points: Vec<PathBuf> = mounted()
+            .iter()
+            .filter(|(_, id)| self.chosen(id) != Keeping::Open)
+            .map(|(point, _)| point.clone())
+            .collect();
+        if !points.is_empty() {
+            points.extend(in_clear());
+        }
+        points
+    }
+
     /// Keep keys in `keyring` where they are to be.
     pub fn use_keyring(&self, keyring: Arc<dyn Keyring>) {
         *self.keyring.write() = Some(keyring);
@@ -356,6 +399,14 @@ impl Keeper {
     /// Call `told` when a key was written on a volume that had none.
     pub fn on_written(&self, told: impl Fn(&Volume) + Send + Sync + 'static) {
         *self.written.write() = Some(Box::new(told));
+    }
+
+    /// Call `f` after a mount came or went, for as long as its owner keeps
+    /// it: what a plugin holds in memory of a volume goes with the volume.
+    pub fn tell_of_mounts(&self, f: &Arc<dyn Fn() + Send + Sync>) {
+        let mut told = self.told.lock();
+        told.retain(|f| f.strong_count() > 0);
+        told.push(Arc::downgrade(f));
     }
 
     /// Ask `chosen` what the user chose for a volume, by its id, each time
@@ -395,6 +446,17 @@ impl Keeper {
         let mut memory = self.memory.lock();
         let gone = |id: &Arc<str>| !open.iter().any(|open| **open == **id);
         memory.forget(gone);
+        drop(memory);
+        // Out of every lock: they ask where the volumes are.
+        let told: Vec<_> = self
+            .told
+            .lock()
+            .iter()
+            .filter_map(std::sync::Weak::upgrade)
+            .collect();
+        for f in told {
+            f();
+        }
     }
 
     fn still_open(&self, volume: &Volume) -> bool {
@@ -411,6 +473,14 @@ impl Keeper {
             return finds(path);
         }
         confidential::holding(path, &self.cache)
+    }
+
+    /// Whether the file at `path` is on a confidential volume the user did
+    /// not leave as any file's: nothing that cannot be sealed names it (the
+    /// desktop's recent files). Stats the path: on a worker, in its lane.
+    pub fn is_private(&self, path: &Path) -> bool {
+        self.volume(path)
+            .is_some_and(|volume| self.chosen(&volume.id) != Keeping::Open)
     }
 
     /// The confidential volume holding the file at `path`, whatever the

@@ -375,7 +375,9 @@ control plugin's `run`:
   Python environment named `.env` is no file of keys, told by the disk
   only where just one kind is named, what cannot be looked at staying
   private), and any folder holding a marker: `.private`, or what a
-  keyring or a profile always holds, wherever it was moved or copied)
+  keyring or a profile always holds, wherever it was moved or copied;
+  and every encrypted volume open whose key Skwir's cache is not behind,
+  ADR-172, 15, unless its previews are left unprotected)
   never reach an agent or a plugin from
   outside. Only the user lowers privacy: a settings change that would
   take the agents role from a folder is refused to an agent's call
