@@ -170,6 +170,44 @@ impl ThumbCache {
             .map(drop)
     }
 
+    /// Remove the thumbnails and failures Skwir wrote here of files below
+    /// `folders`, told by what each says of itself: another program's stay,
+    /// whatever it is of. How many went; `None` when cancelled. Opens every
+    /// thumbnail there is: on a worker, in the background.
+    pub fn remove_ours_below(
+        &self,
+        folders: &[PathBuf],
+        cancel: &skwir_core::cancel::CancelToken,
+    ) -> Option<usize> {
+        let dirs = ThumbSize::ALL.iter().map(|s| self.root.join(s.dir_name()));
+        let mut removed = 0;
+        for dir in dirs.chain([self.fail_dir()]) {
+            let Ok(entries) = std::fs::read_dir(dir) else {
+                continue;
+            };
+            for path in entries.flatten().map(|entry| entry.path()) {
+                if cancel.is_cancelled() {
+                    return None;
+                }
+                let Some(mut png) = open_png(&path) else {
+                    continue;
+                };
+                let said = png_text_chunks(&mut png, &["Software", "Thumb::URI"]);
+                let [Some(by), Some(of)] = said.as_slice() else {
+                    continue;
+                };
+                let below = || {
+                    crate::uri::local_path_of(of)
+                        .is_some_and(|of| folders.iter().any(|folder| of.starts_with(folder)))
+                };
+                if by == "skwir" && below() && std::fs::remove_file(&path).is_ok() {
+                    removed += 1;
+                }
+            }
+        }
+        Some(removed)
+    }
+
     fn fail_dir(&self) -> PathBuf {
         self.root.join("fail").join("skwir")
     }
@@ -524,6 +562,43 @@ mod tests {
         let p = Path::new("/home/jens/photos/me.png");
         assert_eq!(crate::uri::file_uri(p), "file:///home/jens/photos/me.png");
         assert_eq!(key(p), "c6ee772d9e49320e97ec29a7eb5b1697");
+    }
+
+    /// Skwir's own thumbnails and failures of a folder's files go; another
+    /// program's of the same file, and Skwir's of a file beside, stay.
+    #[test]
+    fn only_skwirs_below_a_folder_are_removed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cache = ThumbCache::at(tmp.path().join("thumbnails"));
+        let drive = tmp.path().join("it's a drive");
+        let beside = tmp.path().join("it's a drive too");
+        let image = Image {
+            width: 1,
+            height: 1,
+            rgba: vec![9; 4].into(),
+        };
+        let mut kept = Vec::new();
+        for folder in [&drive, &beside] {
+            std::fs::create_dir(folder).unwrap();
+            let photo = folder.join("été #1.jpg");
+            std::fs::write(&photo, "x").unwrap();
+            let at = std::fs::metadata(&photo).unwrap().modified().unwrap();
+            cache.store_failed(&photo, at, "tools").unwrap();
+            for size in [ThumbSize::Normal, ThumbSize::XXLarge] {
+                kept.push(cache.store(&photo, size, &image, at).unwrap());
+            }
+        }
+        let theirs = cache.root().join("normal/another.png");
+        let uri = crate::uri::file_uri(&drive.join("été #1.jpg"));
+        let chunks = [("Thumb::URI", uri), ("Software", "another".to_owned())];
+        std::fs::write(&theirs, encoded(&image, &chunks).unwrap()).unwrap();
+        let cancel = skwir_core::cancel::CancelToken::new();
+        let drives = std::slice::from_ref(&drive);
+        assert_eq!(cache.remove_ours_below(drives, &cancel), Some(3));
+        assert_eq!(cache.remove_ours_below(drives, &cancel), Some(0));
+        assert!(theirs.exists(), "another program's");
+        assert!(!kept[0].exists() && !kept[1].exists());
+        assert!(kept[2].exists() && kept[3].exists(), "beside it");
     }
 
     #[test]

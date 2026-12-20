@@ -11,6 +11,8 @@
 //! (integer, default 64) and `thumbnails.imagemagick` (bool, default
 //! true).
 
+#[cfg(target_os = "linux")]
+use std::sync::PoisonError;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
@@ -35,6 +37,43 @@ const IMAGEMAGICK: &str = "thumbnails.imagemagick";
 #[derive(Default)]
 pub struct ThumbnailsPlugin {
     thumbnailers: Arc<Discovered>,
+    /// Looks for encrypted volumes opened, while the plugin is on.
+    #[cfg(target_os = "linux")]
+    sweeping: std::sync::Mutex<Option<Sweeping>>,
+}
+
+/// Called as a mount comes or goes.
+#[cfg(target_os = "linux")]
+type Sweeping = Arc<dyn Fn() + Send + Sync>;
+
+/// Remove from the desktop's cache, which anyone reads, the thumbnails
+/// Skwir left there of the encrypted volumes open now, before it kept them
+/// sealed (ADR-172, 6): once for each volume, as it is first seen. Each is
+/// noted in `slot`, by its id, hashed as every key there.
+#[cfg(target_os = "linux")]
+fn sweep(
+    cache: &skwir_platform::thumbnails::ThumbCache,
+    slot: &skwir_core::cache::CacheSlot,
+    cancel: &CancelToken,
+) {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
+    let noted = |id: &str| format!("swept.{id}").into_bytes();
+    let mut open = slot.keeper().private_mounts();
+    open.retain(|(_, id)| slot.ours().get(&noted(id)).is_none());
+    if open.is_empty() {
+        return;
+    }
+    let (points, ids): (Vec<_>, Vec<_>) = open.into_iter().unzip();
+    let Some(removed) = cache.remove_ours_below(&points, cancel) else {
+        return;
+    };
+    tracing::debug!(removed, "thumbnails of encrypted volumes removed");
+    for id in ids {
+        if let Err(error) = slot.ours().put(&noted(&id), b"1") {
+            tracing::debug!(%error, "an encrypted volume looked at is not noted");
+        }
+    }
 }
 
 /// The desktop's thumbnailers and `ImageMagick`. Finding them reads every
@@ -469,6 +508,24 @@ impl Plugin for ThumbnailsPlugin {
         );
         budget(app);
         self.providers(app);
+        #[cfg(target_os = "linux")]
+        if let Some(cache) = skwir_platform::thumbnails::ThumbCache::desktop() {
+            let (scheduler, slot) = (app.scheduler.clone(), app.cache.namespace(ID));
+            let lifetime = app.lifetime().child();
+            let look: Sweeping = Arc::new(move || {
+                let (cache, slot, cancel) = (cache.clone(), slot.clone(), lifetime.child());
+                scheduler.spawn(
+                    Priority::Background,
+                    "thumbnails.sweep",
+                    cancel.clone(),
+                    move || sweep(&cache, &slot, &cancel),
+                );
+            });
+            app.cache.keeper().tell_of_mounts(&look);
+            look();
+            let mut sweeping = (self.sweeping.lock()).unwrap_or_else(PoisonError::into_inner);
+            *sweeping = Some(look);
+        }
         if !self.thumbnailers.started.swap(true, Ordering::AcqRel) {
             let discovered = Arc::clone(&self.thumbnailers);
             let service = Arc::clone(&app.thumbnails);
@@ -506,6 +563,12 @@ impl Plugin for ThumbnailsPlugin {
             );
         }
     }
+
+    #[cfg(target_os = "linux")]
+    fn on_disable(&self, _app: &App) {
+        let mut sweeping = (self.sweeping.lock()).unwrap_or_else(PoisonError::into_inner);
+        *sweeping = None;
+    }
 }
 
 #[cfg(test)]
@@ -521,6 +584,39 @@ mod tests {
     };
     use std::path::PathBuf;
     use std::time::{Duration, Instant};
+
+    /// What Skwir left in the desktop's cache of an encrypted volume goes
+    /// as the volume is first seen open, and is looked for once; not of one
+    /// the user leaves as any folder.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_encrypted_volumes_old_thumbnails_go_once() {
+        use skwir_core::sealed::Keeping;
+        let tmp = tempfile::tempdir().unwrap();
+        let cache = skwir_platform::thumbnails::ThumbCache::at(tmp.path().join("thumbnails"));
+        let drive = tmp.path().join("a drive");
+        std::fs::create_dir(&drive).unwrap();
+        let photo = drive.join("photo.jpg");
+        std::fs::write(&photo, "x").unwrap();
+        let at = std::fs::metadata(&photo).unwrap().modified().unwrap();
+        let store = || cache.store_failed(&photo, at, "tools").unwrap();
+        let ours = skwir_core::cache::Cache::new(tmp.path().join("cache"));
+        let slot = ours.namespace(ID);
+        let cancel = CancelToken::new();
+        store();
+        sweep(&cache, &slot, &cancel);
+        assert!(cache.failed(&photo, "tools"), "nothing told it apart");
+        (ours.keeper()).stand_in_at([(drive.clone(), "a-drive".to_owned())]);
+        ours.keeper().choose_by(|_| Keeping::Open);
+        sweep(&cache, &slot, &cancel);
+        assert!(cache.failed(&photo, "tools"), "left as any folder's");
+        ours.keeper().choose_by(|_| Keeping::Drive);
+        sweep(&cache, &slot, &cancel);
+        assert!(!cache.failed(&photo, "tools"), "gone");
+        store();
+        sweep(&cache, &slot, &cancel);
+        assert!(cache.failed(&photo, "tools"), "looked for once");
+    }
 
     fn images10k() -> Option<PathBuf> {
         let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../bench-data/images10k");

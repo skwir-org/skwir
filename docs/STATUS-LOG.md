@@ -33140,3 +33140,18 @@ Skwir keeps, with the drive open, locked, and after quitting; the next
 start says "A folder on" the drive, and the tab is its folder once the
 drive is unlocked by another program. Not checked so: a vault, a search
 kept in a tab, a volume mounted elsewhere the second time (tests alone).
+
+## 2026-12-20: what was left before of an encrypted volume (ADR-172, 6)
+
+As a confidential volume is first seen open, the thumbnails and the
+failures Skwir left of its files in the desktop's cache are removed, told
+by what each says of itself (`Software`, `Thumb::URI`): another program's
+stay, whatever it is of. Once for each volume, on a worker. What Skwir's
+own cache kept before is under hashed names, which tell no volume: it
+stays until the cache is cleared.
+
+A plugin from outside is given no file of such a volume, as it is given
+none of a Secrets folder, so it has nothing of one to keep.
+
+Checked in the window on a LUKS image: a thumbnail said to be Skwir's of
+a file there goes, another program's of the same file stays.
