@@ -33,11 +33,22 @@ impl ThumbnailProvider for SystemThumbnails {
     }
 
     fn thumbnail(&self, req: &ThumbRequest, cancel: &CancelToken) -> anyhow::Result<Option<Image>> {
-        crate::thumb_providers::ensure_file(&req.entry.path)?;
-        let side = req.size.pixels();
-        Ok(imp::thumbnail(&req.entry.path, side, cancel)?
-            .map(|picture| crate::thumb_providers::fit(picture, side)))
+        draw(&req.entry.path, req.size.pixels(), cancel)
     }
+}
+
+/// The system's thumbnail of the file at `path`, no larger than `side`
+/// either way: what the grid shows (`SystemThumbnails`), and the preview
+/// of a picture Skwir reads no other way (the `thumbnails` plugin's
+/// `Pictures`: a HEIC on a Mac where no helper reads it, a Photoshop
+/// file). `None` where the system draws none, or once `cancel` is.
+///
+/// # Errors
+/// When `path` is no regular file.
+pub fn draw(path: &Path, side: u32, cancel: &CancelToken) -> anyhow::Result<Option<Image>> {
+    crate::thumb_providers::ensure_file(path)?;
+    Ok(imp::thumbnail(path, side, cancel)?
+        .map(|picture| crate::thumb_providers::fit(picture, side)))
 }
 
 /// Straight alpha from premultiplied, as a system draws thumbnails: a
