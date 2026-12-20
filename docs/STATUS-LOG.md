@@ -32953,3 +32953,40 @@ chosen segment's fill stands at 1.23:1 from the others, as the selection
 does everywhere, its words in the selection's ink: not changed here.
 Not checked: a switch off and a slider in the window (their code is as
 it was), a dark look, the window under Mandara itself.
+
+## 2026-12-20: Russian, drafted again from a settled glossary (#50)
+
+The pull request's catalogs were a machine translation taken as reviewed:
+keys translated by their other meaning (Space as «Космос»), the search
+language's words translated, sentences cut at their arguments. Every
+message (8,013, 55 catalogs) was drafted again by a model on the pull
+request's branch, from its glossary rewritten in English and settled
+first (`docs/glossary-ru.md`): its terms, typography, plurals, and each
+place's gender and `genitive`, `accusative` and `in+` forms (`ru` in
+`tools/words/grammar`; `in+` holds its preposition, «в Корзине», «на
+Полке»). Each is marked `# draft`, Russian is offered as `ru draft`, and
+`ru.po`'s messages are fuzzy. Each catalog was then read beside its
+English by another drafter than its own.
+
+Left: a Russian speaker's review (the glossary's "For the reviewer"); a
+saved search's name where the Places plugin is off («в Домашняя папка»:
+`query_home` is no noun in the code, wrong alike in French, Italian and
+Portuguese).
+
+Checked: `just words --check`'s and `--release`'s runs and the tool's 26
+tests; `tools/package/linux/l10n.sh check` (neither
+desktop-file-validate nor appstreamcli there to validate what it
+merged); core's words and locale tests on the final text (86 passed),
+every catalog held to its English among them; a debug build on Xvfb in
+Russian: the grid, the list, a folder's menu, the question before
+deleting for good, Settings' first page, the palette, the shortcuts,
+Properties, a toast. Seen there and changed: Nearby, cut in the sidebar,
+is «Устройства рядом»; Properties' mode «Режим доступа», its Opens with
+«Приложение». Two pages of Settings («Изображения и медиа»,
+«Конфиденциальность») are cut in DejaVu Sans, said whole when pointed
+at.
+Not checked: the other plugins' panels, the terminal, a Mac and Windows
+in Russian. Of core's whole suite (1,440), one test of another area
+failed once, `what_a_plan_brings_through_a_link_is_read_in_its_server_s_lane`:
+alone it passed 800 runs, and failed 9 of 400 with 24 at once; its cause
+is not found.

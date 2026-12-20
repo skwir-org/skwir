@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### New
+
+- **Russian**, a draft of every message, with a glossary
+  (`docs/glossary-ru.md`): thanks to @mqrkin for starting it (#50). A
+  Russian speaker's review is welcome.
+
 ### Fixed
 
 - **Under a desktop's colors** that name a strong outline (Mandara's,
