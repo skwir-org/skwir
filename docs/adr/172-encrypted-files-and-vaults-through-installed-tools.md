@@ -106,8 +106,8 @@ are kept) and the thumbnails' and previews' caches.
      `/dev/shm`), and sealed after it.
    - The file is made as nobody's yet (`O_EXCL`, read again if another
      made it first), readable by the user alone, marked hidden, among
-     the Secrets no agent reads (ADR-125), and left out of what Skwir
-     copies off the volume.
+     the Secrets no agent reads (ADR-125), and left out of a folder Skwir
+     copies; picked by itself, it is copied as any file.
    - Indexes, which are files read in place, are not sealed: none is made
      of a confidential volume.
 3. **How is the user's choice, for every volume and for one.** A

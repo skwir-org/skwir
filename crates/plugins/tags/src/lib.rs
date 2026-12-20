@@ -953,6 +953,10 @@ impl Plugin for TagsPlugin {
             let vocabulary = Arc::clone(&vocabulary);
             index.on_gone(move || vocabulary.forget_apart());
         }
+        {
+            let vocabulary = Arc::clone(&vocabulary);
+            index.on_left(move |tags| vocabulary.forget(tags));
+        }
         // The tags whose names go with words typed in the address field,
         // each going to its folder of tagged files (ADR-098).
         app.registry.suggesters.add(

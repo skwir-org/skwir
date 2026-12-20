@@ -59,6 +59,12 @@ fn sweep(
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
     let noted = |id: &str| format!("swept.{id}").into_bytes();
+    // Left as any folder's now, it is looked for again once it no longer is.
+    for (_, id) in slot.keeper().confidential_mounts().iter() {
+        if slot.keeper().chosen(id) == skwir_core::sealed::Keeping::Open {
+            let _ = slot.ours().remove(&noted(id));
+        }
+    }
     let mut open = slot.keeper().private_mounts();
     open.retain(|(_, id)| slot.ours().get(&noted(id)).is_none());
     if open.is_empty() {
@@ -616,6 +622,11 @@ mod tests {
         store();
         sweep(&cache, &slot, &cancel);
         assert!(cache.failed(&photo, "tools"), "looked for once");
+        ours.keeper().choose_by(|_| Keeping::Open);
+        sweep(&cache, &slot, &cancel);
+        ours.keeper().choose_by(|_| Keeping::Drive);
+        sweep(&cache, &slot, &cancel);
+        assert!(!cache.failed(&photo, "tools"), "left readable meanwhile");
     }
 
     fn images10k() -> Option<PathBuf> {

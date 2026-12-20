@@ -98,6 +98,26 @@ impl Cache {
         Cache::new(base.join(LAYOUT.to_string()))
     }
 
+    /// Delete what a forgotten key sealed, whoever kept it: every value
+    /// whose name ends with the key's `tag`. Lists the whole cache: on a
+    /// worker. What cannot be deleted stays, read by nobody.
+    pub(crate) fn remove_sealed(&self, tag: &str) {
+        let mut folders = vec![self.root.clone()];
+        while let Some(folder) = folders.pop() {
+            let Ok(entries) = std::fs::read_dir(folder) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                    folders.push(path);
+                } else if path.extension().is_some_and(|ending| ending == tag) {
+                    let _ = std::fs::remove_file(path);
+                }
+            }
+        }
+    }
+
     /// Delete everything. Always safe.
     pub fn clear(&self) -> std::io::Result<()> {
         match std::fs::remove_dir_all(&self.root) {

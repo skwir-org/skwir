@@ -6,7 +6,7 @@
 //! user gave, and writes only when a tag is used or a new one is seen, on
 //! a worker.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -59,6 +59,8 @@ struct Inner {
     /// By the tag's lowercase form: tags ignore case.
     known: HashMap<String, Known>,
     loaded: bool,
+    /// Forgotten before the cache answered: not taken from it.
+    forgotten: HashSet<String>,
     /// Moves whenever what [`Vocabulary::known`] answers may have: a
     /// caller keeping what it made of it keys on it.
     generation: u64,
@@ -108,7 +110,11 @@ impl Vocabulary {
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default();
         let mut inner = self.inner.lock();
+        let forgotten = std::mem::take(&mut inner.forgotten);
         for k in stored {
+            if forgotten.contains(&k.name.to_lowercase()) {
+                continue;
+            }
             let entry = inner.known.entry(k.name.to_lowercase());
             let known = entry.or_insert_with(|| k.clone());
             known.used = known.used.max(k.used);
@@ -139,6 +145,24 @@ impl Vocabulary {
     pub fn forget_apart(&self) {
         let mut inner = self.inner.lock();
         inner.known.retain(|_, known| !known.apart);
+        inner.generation += 1;
+    }
+
+    /// Forget `tags`, those of an encrypted volume that was as any folder
+    /// until now: offered again as one is met.
+    pub fn forget(self: &Arc<Self>, tags: &[String]) {
+        self.let_go(tags);
+        self.write_soon();
+    }
+
+    fn let_go(&self, tags: &[String]) {
+        let mut inner = self.inner.lock();
+        for tag in tags.iter().map(|tag| tag.to_lowercase()) {
+            inner.known.remove(&tag);
+            if !inner.loaded {
+                inner.forgotten.insert(tag);
+            }
+        }
         inner.generation += 1;
     }
 
@@ -234,6 +258,7 @@ impl Vocabulary {
         Arc::new(Vocabulary {
             inner: Mutex::new(Inner {
                 loaded: true,
+                forgotten: HashSet::new(),
                 ..Inner::default()
             }),
             slot: None,
@@ -308,9 +333,8 @@ mod tests {
     fn vocabulary() -> Vocabulary {
         Vocabulary {
             inner: Mutex::new(Inner {
-                known: HashMap::new(),
                 loaded: true,
-                generation: 0,
+                ..Inner::default()
             }),
             slot: None,
             app: Weak::new(),
@@ -487,5 +511,17 @@ mod tests {
         assert_eq!(kept, ["both", "work"]);
         v.forget_apart();
         assert_eq!(v.known().len(), 2, "gone with its volume");
+        // A volume told apart after its tags were kept as any: forgotten,
+        // before what is kept was read as after.
+        let again = of();
+        again.inner.lock().loaded = false;
+        again.let_go(&["Both".into()]);
+        again.load();
+        assert_eq!(again.known(), ["work"]);
+        again.let_go(&["work".into()]);
+        again.write();
+        let last = of();
+        last.load();
+        assert!(last.known().is_empty());
     }
 }

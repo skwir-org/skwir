@@ -3322,6 +3322,14 @@ pattern = "*.kdbx"
 names = "files"
 
 [[entry]]
+id = "keys.skwir-cache-anywhere"
+category = "secrets"
+group = "Key files, wherever they are"
+what = "Skwir: the key of the previews it keeps of an encrypted drive"
+pattern = ".skwir-cache-key"
+names = "files"
+
+[[entry]]
 id = "keys.dotenv-anywhere"
 category = "secrets"
 group = "Key files, wherever they are"

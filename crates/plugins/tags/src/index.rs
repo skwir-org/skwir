@@ -821,7 +821,12 @@ struct Apart {
     told: Arc<dyn Fn() + Send + Sync>,
     /// Called once what was known of a volume gone is forgotten.
     on_gone: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
+    /// Called with the tags known of a volume told apart only now, and of
+    /// no other file.
+    on_left: Mutex<Option<OnLeft>>,
 }
+
+type OnLeft = Box<dyn Fn(&[String]) + Send + Sync>;
 
 /// The index.
 pub struct TagIndex {
@@ -872,6 +877,7 @@ impl Apart {
                 }
             }),
             on_gone: Mutex::default(),
+            on_left: Mutex::default(),
         }
     }
 }
@@ -958,11 +964,13 @@ impl TagIndex {
         if *seen != points {
             let gone: Vec<_> = seen.iter().filter(|p| !points.contains(p)).collect();
             let come: Vec<_> = points.iter().filter(|p| !seen.contains(p)).collect();
-            let forget = |of: Vec<&PathBuf>| of.into_iter().map(|p| (p.clone(), None)).collect();
-            let (gone, come): (Moves, Moves) = (forget(gone), forget(come));
+            let gone: Moves = gone.into_iter().map(|p| (p.clone(), None)).collect();
             apart.index.moved_here(&gone);
-            if let Some(me) = self.me.upgrade() {
-                me.moved_here(&come);
+            let left = self.me.upgrade().map(|me| me.leave(&come));
+            if let Some(left) = left.filter(|left| !left.is_empty())
+                && let Some(f) = &*apart.on_left.lock()
+            {
+                f(&left);
             }
             seen.clone_from(&points);
             if !gone.is_empty()
@@ -980,6 +988,63 @@ impl TagIndex {
         if let Some(apart) = &self.apart {
             *apart.on_gone.lock() = Some(Box::new(f));
         }
+    }
+
+    /// Call `f` with the tags that are to be forgotten as an encrypted
+    /// volume is told apart after its files were learned as any others
+    /// (it was left unprotected, or an earlier Skwir learned them). It asks
+    /// nothing of the index.
+    pub fn on_left(&self, f: impl Fn(&[String]) + Send + Sync + 'static) {
+        if let Some(apart) = &self.apart {
+            *apart.on_left.lock() = Some(Box::new(f));
+        }
+    }
+
+    /// Forget what this index knows below `volumes`, and the names of the
+    /// tags no other file it knows has, a name written being read as a
+    /// file's is: those names.
+    fn leave(self: &Arc<Self>, volumes: &[&PathBuf]) -> Vec<String> {
+        let mut had: HashSet<u32> = HashSet::new();
+        {
+            let mut state = self.state();
+            for volume in volumes {
+                for (folder, at) in self.load_under(&mut state, volume) {
+                    if let Some(folder) = state.pieces[at].folders.get(&folder) {
+                        for file in &folder.files {
+                            had.extend(with_categories(&file.tags(), &state.parents));
+                        }
+                    }
+                }
+            }
+        }
+        let moves: Moves = volumes.iter().map(|p| ((*p).clone(), None)).collect();
+        self.moved_here(&moves);
+        if had.is_empty() {
+            return Vec::new();
+        }
+        let left: Vec<String> = {
+            let mut state = self.state();
+            self.load_all(&mut state);
+            for piece in &state.pieces {
+                for file in piece.folders.values().flat_map(|folder| &folder.files) {
+                    for tag in with_categories(&file.tags(), &state.parents) {
+                        had.remove(&tag);
+                    }
+                }
+            }
+            // Numbered still, as the others are told by their numbers.
+            let left = had
+                .into_iter()
+                .filter_map(|tag| state.tags.get_mut(tag as usize).map(std::mem::take))
+                .collect::<Vec<_>>();
+            for name in &left {
+                state.ids.remove(name);
+            }
+            state.changed();
+            left
+        };
+        self.write_soon();
+        left
     }
 
     /// Whether `path` is on an encrypted volume open: nothing is written of

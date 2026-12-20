@@ -2552,7 +2552,10 @@ fn tree_size(path: &Path, ctx: &StepContext) -> anyhow::Result<u64> {
     }
     let mut total = 0;
     for e in std::fs::read_dir(path)? {
-        total += tree_size(&e?.path(), ctx)?;
+        let e = e?;
+        if e.file_name() != crate::sealed::KEY_FILE {
+            total += tree_size(&e.path(), ctx)?;
+        }
     }
     Ok(total)
 }
@@ -3124,6 +3127,10 @@ fn copy_recursive_with_attributes(
             let e = e?;
             // A companion holding its sibling's attributes goes with them.
             if preserve_attributes && attributes_of_sibling(ctx, src, &e.file_name()) {
+                continue;
+            }
+            // An encrypted drive copied whole takes no key along.
+            if e.file_name() == crate::sealed::KEY_FILE {
                 continue;
             }
             copy_recursive_with_attributes(
@@ -8309,6 +8316,23 @@ mod tests {
                 assert_eq!(file, vec![i as u8; 1000 + i], "{how}");
             }
         }
+    }
+
+    /// The key of what the cache keeps of an encrypted drive stays on it:
+    /// a copy of the whole drive has none, and counts none.
+    #[test]
+    fn a_folder_copied_leaves_the_caches_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let drive = dir.path().join("a drive");
+        std::fs::create_dir(&drive).unwrap();
+        std::fs::write(drive.join(crate::sealed::KEY_FILE), "a key").unwrap();
+        std::fs::write(drive.join("note"), "x").unwrap();
+        let ctx = StepContext::detached();
+        assert_eq!(tree_size(&drive, &ctx).unwrap(), 1);
+        let copy = dir.path().join("copy");
+        copy_recursive_with_attributes(&drive, &copy, false, &Pace::at_once(), &ctx).unwrap();
+        assert!(copy.join("note").exists());
+        assert!(!copy.join(crate::sealed::KEY_FILE).exists());
     }
 
     #[test]

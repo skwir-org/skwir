@@ -899,6 +899,10 @@ impl Walk<'_> {
         };
         let mut names: Vec<OsString> = read.flatten().map(|e| e.file_name()).collect();
         names.sort_unstable();
+        // As a folder copied whole leaves it.
+        if !transfer.moving() {
+            names.retain(|name| name != crate::sealed::KEY_FILE);
+        }
         let rules = self.ctx.companions();
         for name in names {
             let owned = rules

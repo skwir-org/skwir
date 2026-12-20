@@ -654,7 +654,9 @@ The key is the owner's; the page is the subject's (ADR-072).
   new kind of call of a helper explains its failures this way where they
   are reported, never for a cancellation.
 - Plugins that capture preferences at registration implement
-  `on_settings_changed` and refresh only the affected providers.
+  `on_settings_changed` and refresh only the affected providers. It is
+  told of the plugin's own settings, and of those of core's it names in
+  `follows_settings`: one it tests for without naming it never comes.
   Read-through preferences need no hook.
 - Lifecycle callbacks are serialized and must not enable or disable
   plugins recursively. Registry and settings locks are released before

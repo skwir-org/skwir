@@ -419,7 +419,8 @@ impl Keeper {
         *self.written.write() = Some(Box::new(told));
     }
 
-    /// Call `f` after a mount came or went, for as long as its owner keeps
+    /// Call `f` after a mount came or went, or what is chosen for one
+    /// changed, for as long as its owner keeps
     /// it: what a plugin holds in memory of a volume goes with the volume.
     pub fn tell_of_mounts(&self, f: &Arc<dyn Fn() + Send + Sync>) {
         let mut told = self.told.lock();
@@ -467,6 +468,12 @@ impl Keeper {
         drop(memory);
         // Read here, on a worker: the window asks it from memory.
         self.confidential_mounts();
+        self.tell();
+    }
+
+    /// Tell whoever asked ([`Self::tell_of_mounts`]): the volumes open, or
+    /// what was chosen for one, changed.
+    pub(crate) fn tell(&self) {
         // Out of every lock: they ask where the volumes are.
         let told: Vec<_> = self
             .told
@@ -523,7 +530,14 @@ impl Keeper {
             return self.held.lock().in_clear.get(&name).cloned();
         }
         let device = crate::fs::stat::id_of(path).map(|id| id.dev);
-        if let Some(known) = device.and_then(|d| self.held.lock().volumes.get(&d).cloned()) {
+        // A test's volumes are folders of one device.
+        #[cfg(any(test, feature = "testing"))]
+        let told_by_device = self.placed.read().is_none();
+        #[cfg(not(any(test, feature = "testing")))]
+        let told_by_device = true;
+        if told_by_device
+            && let Some(known) = device.and_then(|d| self.held.lock().volumes.get(&d).cloned())
+        {
             return known;
         }
         let found = self.look(path).map(Arc::new);

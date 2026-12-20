@@ -83,6 +83,17 @@ impl Runner {
         }
     }
 
+    /// Forget what was read of the folders indexed that are private now. A
+    /// volume mounted below one is read by no run, and needs no forgetting.
+    pub(crate) fn forget_private(&self, app: &App) {
+        let privacy = app.privacy();
+        let mut private = roots(app);
+        private.retain(|root| privacy.holds(root));
+        if !private.is_empty() {
+            forget(app, private, &self.folders);
+        }
+    }
+
     fn background_runs(&self, weak: &Weak<App>, mode: Mode, cancel: &CancelToken) {
         skwir_core::harvest::lower_this_thread();
         // What each root's record says, as of when it was made.

@@ -745,9 +745,19 @@ fn an_encrypted_volume_is_known_in_memory_alone() {
     let index = beside_volumes(Some(cache.namespace("tags")), &points);
     let (inside, outside) = (volume.join("sub/a diary"), PathBuf::from("/r/a list"));
     // Written when nothing told the volume apart.
-    index.learn(vec![(inside.clone(), tags(&["before"]))]);
+    index.learn(vec![
+        (inside.clone(), tags(&["before", "shopping", "diary/mine"])),
+        (outside.clone(), tags(&["shopping"])),
+    ]);
     index.write_now();
+    let left = Arc::new(Mutex::new(Vec::new()));
+    let leave = Arc::clone(&left);
+    index.on_left(move |tags| leave.lock().extend_from_slice(tags));
     points.lock().push(volume.clone());
+    index.points();
+    let mut left = std::mem::take(&mut *left.lock());
+    left.sort();
+    assert_eq!(left, ["before", "diary", "diary/mine"], "on no other file");
     index.learn(vec![
         (inside.clone(), tags(&["private"])),
         (outside.clone(), tags(&["shopping"])),
@@ -768,7 +778,13 @@ fn an_encrypted_volume_is_known_in_memory_alone() {
     let again = beside_volumes(Some(cache.namespace("tags")), &Arc::default());
     assert!(again.files_under(&volume, None).is_empty());
     assert!(again.covering(&volume).is_none());
-    assert!(!again.state().tags.contains(&"private".to_owned()));
+    for tag in ["private", "before", "diary", "diary/mine"] {
+        assert!(!again.state().tags.contains(&tag.to_owned()), "{tag}");
+    }
+    assert_eq!(again.tally(Path::new("/r")).0, [("shopping".to_owned(), 1)]);
+    again.learn(vec![("/r/new".into(), tags(&["before"]))]);
+    assert_eq!(again.files_under(Path::new("/r"), Some("before")).len(), 1);
+    again.learn(vec![("/r/new".into(), Vec::new())]);
     assert_eq!(again.files_under(Path::new("/r"), None).len(), 1);
     drop(again);
 

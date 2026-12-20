@@ -246,6 +246,25 @@ sends by itself:
   held by nothing between reads (`Folder::ByPath`): see
   [views.md](views.md), "A folder that moves".
 
+## Encrypted volumes (ADR-172)
+
+- **What Skwir records by itself of a place goes through `App::kept_as`**,
+  or is not recorded where `App::is_unrecorded` says so: both answer from
+  memory. A confidential volume's folder is then a `locked:` address
+  (`skwir_core::locked`), sealed with the volume's key, which says the
+  volume's name and id alone; opened, it is redirected to the place, as a
+  remote's address is, and while the volume is locked it says so and comes
+  back by itself. A new record of where the user went (a history, a last
+  folder, a recent list) asks one of the two. What the user adds (a
+  bookmark, a pinned folder, an order for a folder) is written as asked.
+- **What is kept of a file goes through `CacheSlot::of`** with the file's
+  path, never `ours`, which is for what names no file and was read in
+  none. What must be written where a program reads it by a path goes in
+  `Keeper::scratch`.
+- What holds something of such a volume in memory lets go of it, or asks
+  again, when told (`Keeper::tell_of_mounts`): a volume came or went, or
+  the user chose otherwise for one.
+
 ## Searches
 
 - Pills and the address field: [shell.md](shell.md). The query language

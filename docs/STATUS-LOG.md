@@ -33155,3 +33155,34 @@ none of a Secrets folder, so it has nothing of one to keep.
 
 Checked in the window on a LUKS image: a thumbnail said to be Skwir's of
 a file there goes, another program's of the same file stays.
+
+## 2026-12-20: an encrypted drive's own choice (ADR-172, 3)
+
+An encrypted volume's place, while it is open, has *Cached Previews* (as
+in Settings, key on the drive, key in my keyring, not kept, not
+protected) and *Forget Cached Previews* in its menu
+(`skwir_core::sealed_choice`). The choice is kept by the volume's id and
+applies at once. Forgetting removes the key, on the volume and in the
+keyring, then what it sealed, told by the key's tag at the end of its
+names. A tab there is sealed anew once the key is another.
+
+*Not protected* is warned of: under the setting while it is chosen, and
+in a message as one drive is left so. Left so for a while, then
+protected again, what Skwir wrote of it in the desktop's cache meanwhile
+is removed as what was left before is.
+The tags index and the tags suggested forget as much: its files, and the
+names of tags no other file known has, found still written in the window
+check on a LUKS image (2026-12-20) and mended. So does the index of
+contents, at once, where the drive is a folder indexed: the next run may
+find it locked.
+
+The key's file is among the Secrets (`keys.skwir-cache-anywhere`), and a
+folder copied, or merged into another, leaves it where it is.
+
+Checked in the window on a LUKS image: its previews sealed with the key on
+the drive; left unprotected, kept in the desktop's cache; protected again,
+removed from there with its tags, another program's thumbnail left alone;
+not kept, nothing more written; forgotten, the key and all it sealed gone,
+and another key made for what came after. Its menu was looked at. Not
+checked on a real drive: the keyring, and the index of contents, which a
+test covers.

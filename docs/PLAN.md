@@ -1801,9 +1801,9 @@ closes an item removes its line; work that leaves one adds it here.
   Members and covers written out go in the session's runtime folder, and
   tools work in memory. Left of it: what Skwir's
   own cache kept before of such drives, under names that say nothing of
-  them (only a new `cache::LAYOUT` would clear it, for everyone); a
-  drive's own menu; files encrypted one by one (fscrypt, EFS); macOS and
-  Windows, where nothing is told confidential yet. Its messages are
+  them (only a new `cache::LAYOUT` would clear it, for everyone); files
+  encrypted one by one (fscrypt, EFS); macOS and Windows, where nothing
+  is told confidential yet. Its messages are
   drafted in the languages offered once their words are settled
   (`words --release` refuses a release until then).
 - **Steps B to F** (the card and signatures, encrypting and decrypting,

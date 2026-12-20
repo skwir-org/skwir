@@ -467,3 +467,58 @@ fn a_folder_no_longer_indexed_loses_its_index_at_the_next_run() {
     assert!(!folder_of(&gone).exists());
     assert!(folder_of(&kept).is_dir());
 }
+
+/// An encrypted drive its user left as any other is indexed as one;
+/// protected again, its index goes at once, with no run: the next may find
+/// the drive locked (ADR-172, 15). Linux, which alone tells such a drive.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_encrypted_drive_protected_again_loses_its_index_at_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let drive = skwir_core::os_path::canonical(tmp.path())
+        .unwrap()
+        .join("a drive");
+    std::fs::create_dir_all(&drive).unwrap();
+    std::fs::write(drive.join("notes.txt"), "the cooperative's figures").unwrap();
+    let app = App::new(AppConfig::ephemeral(tmp.path().join("state"))).unwrap();
+    app.cache
+        .keeper()
+        .stand_in_at([(drive.clone(), "a-drive".to_owned())]);
+    for plugin in [
+        Arc::new(skwir_plugin_index::IndexPlugin::default()) as Arc<dyn skwir_core::plugin::Plugin>,
+        Arc::new(skwir_plugin_fulltext::FulltextPlugin::default()),
+    ] {
+        app.plugins.add(plugin, &app);
+    }
+    let keep = |how: &str| {
+        app.dispatch(&Invocation::with_args(
+            "encrypted.previews",
+            &serde_json::json!({"volume": "a-drive", "keep": how}),
+        ))
+        .unwrap();
+    };
+    keep("open");
+    app.settings.set(
+        "index.roots",
+        toml::Value::Array(vec![toml::Value::String(drive.display().to_string())]),
+    );
+    build(&app, &drive);
+    let roots = app
+        .cache
+        .namespace(skwir_plugin_fulltext::ID)
+        .folder("roots");
+    let kept = || std::fs::read_dir(&roots).map_or(0, |found| found.flatten().count());
+    assert_eq!(kept(), 1);
+
+    keep("drive");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while kept() > 0 || matches!(app.harvest.status(&drive).proof, Proof::Checked { .. }) {
+        assert!(
+            Instant::now() < deadline,
+            "still there: {:?}, {:?}",
+            std::fs::read_dir(&roots).map(|found| found.flatten().collect::<Vec<_>>()),
+            app.harvest.status(&drive).proof
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}

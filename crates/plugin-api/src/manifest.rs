@@ -319,6 +319,8 @@ impl Manifest {
 pub const RESERVED: &[&str] = &[
     "archive",
     "core",
+    // How an encrypted drive's previews are kept (ADR-172).
+    "encrypted",
     "exclusions",
     // The Folders pane's commands (ADR-154).
     "folders",

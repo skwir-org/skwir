@@ -902,6 +902,7 @@ impl App {
         // General's own settings before the tabs': a page shows its
         // settings in the order they are declared.
         crate::settings::register(&app);
+        crate::sealed_choice::register(&app);
         crate::orders::register(&app);
         crate::tabs::register(&app);
         crate::keymap::declare(&app.settings, app.weak());
@@ -1041,7 +1042,7 @@ impl App {
     /// not be theirs (ADR-172, 3).
     fn seal_by_choice(&self) {
         use crate::sealed::Keeping;
-        use crate::settings::{ENCRYPTED_PREVIEWS, ENCRYPTED_PREVIEWS_OF};
+        use crate::settings::ENCRYPTED_PREVIEWS;
         let keeper = self.cache.keeper();
         let weak = self.weak();
         keeper.choose_by(move |id| {
@@ -1049,12 +1050,7 @@ impl App {
                 // Going: nothing more is written anywhere.
                 return Keeping::Memory;
             };
-            let one = app
-                .settings
-                .get::<HashMap<String, String>>(ENCRYPTED_PREVIEWS_OF)
-                .and_then(|of| Keeping::of_id(of.get(id)?));
-            one.or_else(|| Keeping::of_id(&app.settings.get::<String>(ENCRYPTED_PREVIEWS)?))
-                .unwrap_or_default()
+            crate::sealed_choice::chosen(&app, id)
         });
         let weak = self.weak();
         keeper.on_written(move |volume| {

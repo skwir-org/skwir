@@ -900,6 +900,7 @@ impl Places {
         let mut places = places;
         // Read before the lock: the settings have their own.
         offer_forget(&mut places, &passphrases::remembered(app));
+        skwir_core::sealed_choice::offer(app, &mut places);
         let mut guard = self.0.lock();
         let publisher = &mut *guard;
         if publisher.generation != generation
@@ -2356,12 +2357,21 @@ impl Plugin for PlacesPlugin {
         )]
     }
 
+    fn follows_settings(&self) -> &'static [&'static str] {
+        &[
+            skwir_core::fs::SIZE_UNITS_KEY,
+            skwir_core::settings::ENCRYPTED_PREVIEWS_OF,
+        ]
+    }
+
     fn on_settings_changed(&self, app: &App, keys: &[String]) {
         // Another Skwir remembered or forgot a passphrase; or sizes are
-        // counted otherwise, which a volume without a label is named by.
+        // counted otherwise, which a volume without a label is named by;
+        // or an encrypted drive's previews are kept otherwise, as its menu
+        // says.
         if keys
             .iter()
-            .any(|k| k == passphrases::REMEMBERED || k == skwir_core::fs::SIZE_UNITS_KEY)
+            .any(|k| k == passphrases::REMEMBERED || self.follows_settings().contains(&k.as_str()))
         {
             self.places.populate(app);
         }

@@ -846,6 +846,59 @@ command_unknown = unknown command `{ $command }`
 # A command named with the arguments it runs with, where none of its forms names them (Sort (key name)). args: the arguments as a script writes them, never translated.
 command_with_args = { $title } ({ $args })
 
+encrypted_forget_previews = Forget an encrypted drive's previews
+
+encrypted_forget_previews_description = Delete the thumbnails and previews Skwir keeps of an encrypted drive or vault that is open, and the key that protects them, on the drive or in the keyring
+
+# An error: the previews kept of an encrypted drive can only be forgotten while it is open.
+encrypted_forget_previews_locked = This drive is locked or not connected
+
+# An encrypted drive's menu: deletes the thumbnails and previews kept of its files, and their key.
+encrypted_forget_previews_menu = Forget Cached Previews
+
+# An encrypted drive's menu, under Cached Previews: kept as the setting says for every drive.
+encrypted_previews_as_in_settings = As in Settings
+
+# An encrypted drive's menu: how the thumbnails and previews of its files are kept on this computer.
+encrypted_previews_choice = Cached Previews
+
+encrypted_previews_command = Choose how an encrypted drive's previews are kept
+
+encrypted_previews_command_description = Keep the thumbnails and previews of one encrypted drive or vault otherwise than the setting says, or as it says again
+
+# An encrypted drive's menu, under Cached Previews: encrypted, with a key in a hidden file on that drive.
+encrypted_previews_drive = Key on the Drive
+
+# A message once the thumbnails and previews kept of an encrypted drive are deleted. drive: the drive's name.
+encrypted_previews_forgotten = The previews kept of { $drive } are forgotten
+
+# An encrypted drive's menu, under Cached Previews: encrypted, with a key in the desktop's keyring.
+encrypted_previews_keyring = Key in My Keyring
+
+# A warning once Not Protected was chosen for an encrypted drive. drive: the drive's name.
+encrypted_previews_left_readable = The thumbnails of { $drive } and its files' names can now be read on this computer while it is locked
+
+# A warning once Not Protected was chosen for an encrypted drive that is not open now.
+encrypted_previews_left_readable_unnamed = The thumbnails of this drive and its files' names can now be read on this computer while it is locked
+
+# An encrypted drive's menu, under Cached Previews: in memory, while the drive is open.
+encrypted_previews_memory = Not Kept
+
+# An error. drive: the encrypted drive's name; error: why.
+encrypted_previews_not_forgotten = The previews kept of { $drive } were not forgotten: { $error }
+
+# An error: the choice made in an encrypted drive's menu holds until Skwir quits. error: why.
+encrypted_previews_not_saved = How this drive's previews are kept was not saved: { $error }
+
+# An error. system: macOS or Windows.
+encrypted_previews_not_yet = Protecting the previews of encrypted drives is not available on { $system } yet
+
+# An encrypted drive's menu, under Cached Previews: kept as any file's, readable while the drive is locked.
+encrypted_previews_open = Not Protected
+
+# An encrypted drive's menu: the row of the submenu choosing how the thumbnails and previews of its files are kept.
+encrypted_previews_submenu = Cached Previews
+
 # A note of a deletion's review: files deleted here have other names (hard links) elsewhere, so what they hold stays on the disk.
 entry_kept_elsewhere = { $count ->
         [one] { $count } file has names elsewhere: the disk keeps its { $size }
@@ -2485,6 +2538,9 @@ settings_encrypted_previews_of = The encrypted drives whose previews are kept ot
 
 # A choice of how previews of encrypted drives are kept: as any file's, readable while the drive is locked.
 settings_encrypted_previews_open = Not protected
+
+# A warning under the setting Previews of encrypted drives, while Not protected is chosen.
+settings_encrypted_previews_warning = The thumbnails of encrypted drives and their files' names can be read on this computer while the drives are locked.
 
 # As a settings file writes a switch's value: true and false are its words.
 settings_expected_boolean = expected true or false

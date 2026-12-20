@@ -114,8 +114,10 @@ struct State {
     /// left there once its volume is locked still names its folder.
     points: HashMap<PathBuf, String>,
     /// Each place's address, the same as long as this runs: sealed anew it
-    /// would differ, and what did not change be written again.
-    sealed: HashMap<Location, Location>,
+    /// would differ, and what did not change be written again. Each with
+    /// the tag of the key that sealed it: another key now, it is sealed
+    /// anew.
+    sealed: HashMap<Location, (Location, String)>,
 }
 
 impl App {
@@ -154,10 +156,13 @@ impl App {
         let Some((point, id)) = self.private_volume(location) else {
             return location.clone();
         };
-        if let Some(address) = self.locked.0.lock().sealed.get(location) {
+        let keeper = self.cache.keeper();
+        let held = keeper.key_held(&id);
+        if let Some((address, tag)) = self.locked.0.lock().sealed.get(location)
+            && held.as_ref().is_none_or(|key| key.tag() == tag)
+        {
             return address.clone();
         }
-        let keeper = self.cache.keeper();
         let mut address = Address {
             name: point
                 .file_name()
@@ -166,7 +171,7 @@ impl App {
             sealed: Vec::new(),
             id,
         };
-        let Some(key) = keeper.key_held(&address.id) else {
+        let Some(key) = held else {
             if keeper.chosen(&address.id) != Keeping::Memory {
                 let keeper = Arc::clone(keeper);
                 self.scheduler.spawn_reading(
@@ -201,8 +206,15 @@ impl App {
         if kept.sealed.len() >= PLACES {
             kept.sealed.clear();
         }
-        kept.sealed.insert(location.clone(), address.clone());
+        let tag = key.tag().to_owned();
+        kept.sealed.insert(location.clone(), (address.clone(), tag));
         address
+    }
+
+    /// The key `tag` is forgotten: so are the addresses it sealed, which
+    /// nobody reads again.
+    pub(crate) fn forget_sealed_by(&self, tag: &str) {
+        self.locked.0.lock().sealed.retain(|_, (_, by)| by != tag);
     }
 
     /// `shown`, when it is the address of a place on the volume mounted at

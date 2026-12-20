@@ -102,7 +102,14 @@ pub trait Plugin: Send + Sync {
     fn register(&self, app: &App);
     /// Apply changed preferences on a worker. Read-through settings need no hook.
     /// Refresh only affected contributions, preserving unrelated plugin state.
+    /// `keys` are the plugin's own and those it follows
+    /// ([`follows_settings`](Self::follows_settings)), no other.
     fn on_settings_changed(&self, _app: &App, _keys: &[String]) {}
+    /// The settings of core's (`core.*`) whose changes
+    /// [`on_settings_changed`](Self::on_settings_changed) is told too.
+    fn follows_settings(&self) -> &'static [&'static str] {
+        &[]
+    }
     /// A window came to the front (`App::set_window_focused`): someone
     /// looks at Skwir again, maybe after hours. Ask again here what may
     /// have changed meanwhile that no watch tells (how full a volume is),
@@ -1483,7 +1490,10 @@ impl PluginHost {
         for plugin in self.on() {
             let owned: Vec<_> = keys
                 .iter()
-                .filter(|key| crate::settings::owner_of(key) == plugin.id())
+                .filter(|key| {
+                    crate::settings::owner_of(key) == plugin.id()
+                        || plugin.follows_settings().contains(&key.as_str())
+                })
                 .cloned()
                 .collect();
             if !owned.is_empty() {

@@ -493,6 +493,48 @@ fn disabled_plugins_cannot_be_edited_or_resurrected_by_a_settings_hook() {
     );
 }
 
+/// A plugin told of the settings it is told of, and of nothing else.
+struct Following(std::sync::Mutex<Vec<String>>);
+
+impl Plugin for Following {
+    fn id(&self) -> &'static str {
+        "following"
+    }
+    fn title(&self) -> Words {
+        Words::as_written("Following")
+    }
+    fn group(&self) -> Option<skwir_core::plugin::Group> {
+        Some(skwir_core::plugin::Group::Tools)
+    }
+    fn register(&self, _app: &App) {}
+    fn follows_settings(&self) -> &'static [&'static str] {
+        &[skwir_core::fs::SIZE_UNITS_KEY]
+    }
+    fn on_settings_changed(&self, _app: &App, keys: &[String]) {
+        self.0.lock().unwrap().extend_from_slice(keys);
+    }
+}
+
+/// A plugin hears of its own settings and of those of core's it says it
+/// follows: one it only tested for was never told.
+#[test]
+fn a_plugin_is_told_of_its_settings_and_those_it_follows() {
+    let (_tmp, app, _) = fixture(None);
+    let following = Arc::new(Following(std::sync::Mutex::default()));
+    app.plugins.add(following.clone(), &app);
+    let units = skwir_core::fs::SIZE_UNITS_KEY;
+    app.plugins.settings_changed(
+        &[
+            "sample.engine".into(),
+            units.into(),
+            skwir_core::settings::CLOSE_SPLIT.into(),
+            "following.own".into(),
+        ],
+        &app,
+    );
+    assert_eq!(*following.0.lock().unwrap(), [units, "following.own"]);
+}
+
 #[test]
 fn queued_save_is_exclusive_and_revalidates_after_plugin_disable() {
     let tmp = tempfile::tempdir().unwrap();

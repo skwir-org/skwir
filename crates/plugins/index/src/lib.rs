@@ -120,6 +120,13 @@ impl Plugin for IndexPlugin {
         }
     }
 
+    fn follows_settings(&self) -> &'static [&'static str] {
+        &[
+            skwir_core::settings::ENCRYPTED_PREVIEWS,
+            skwir_core::settings::ENCRYPTED_PREVIEWS_OF,
+        ]
+    }
+
     fn on_settings_changed(&self, app: &App, keys: &[String]) {
         if keys.iter().any(|key| key == closed::WHILE_CLOSED) {
             closed::follow(app);
@@ -129,6 +136,15 @@ impl Plugin for IndexPlugin {
             .any(|key| key.starts_with("index.") && key != closed::WHILE_CLOSED)
         {
             self.runner.follow_settings(app);
+        }
+        // An encrypted drive left as any other was read as one: protected
+        // again, what was read of it goes now, not at the next run, which
+        // may find it locked (ADR-172, 15).
+        if keys
+            .iter()
+            .any(|key| self.follows_settings().contains(&key.as_str()))
+        {
+            self.runner.forget_private(app);
         }
     }
 
