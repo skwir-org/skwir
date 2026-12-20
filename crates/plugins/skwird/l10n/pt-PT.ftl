@@ -73,6 +73,9 @@ skwird_volume_ask_contents = Indexar { $label } para que as pesquisas encontrem 
 skwird_volume_away = Não ligada
 
 # draft
+skwird_volume_encrypted = Os nomes em { $name } não são indexados: a unidade está encriptada, e o índice nomearia os seus ficheiros aqui enquanto estiver bloqueada.
+
+# draft
 skwird_volume_forget_refused = O skwird recusou-se a remover o índice de { $name }
 
 # draft

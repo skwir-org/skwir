@@ -193,6 +193,9 @@ skwird_volume_away = Не подключено
 skwird_volume_checked = Проиндексировано, сверено { $when }
 
 # draft
+skwird_volume_encrypted = { $name }: имена не индексируются — диск зашифрован, и индекс называл бы его файлы здесь, пока он заблокирован.
+
+# draft
 skwird_volume_forget = Забыть
 
 # draft

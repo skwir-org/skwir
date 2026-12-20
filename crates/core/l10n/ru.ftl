@@ -475,6 +475,9 @@ app_back = Назад
 app_back_description = Перейти к предыдущему расположению
 
 # draft
+app_cache_key_written = Skwir записал на { $drive } небольшой скрытый файл — ключ, который защищает сохранённый им предпросмотр этого диска
+
+# draft
 app_cancel_in = Отменить операции в папке
 
 # draft
@@ -950,6 +953,63 @@ command_unknown = неизвестная команда `{ $command }`
 
 # draft
 command_with_args = { $title } ({ $args })
+
+# draft
+encrypted_forget_previews = Забыть предпросмотр зашифрованного диска
+
+# draft
+encrypted_forget_previews_description = Удалить миниатюры и предпросмотр, которые Skwir хранит для открытого зашифрованного диска или хранилища, и защищающий их ключ — на диске или в связке ключей
+
+# draft
+encrypted_forget_previews_locked = Этот диск заблокирован или не подключён
+
+# draft
+encrypted_forget_previews_menu = Забыть кешированный предпросмотр
+
+# draft
+encrypted_previews_as_in_settings = Как в настройках
+
+# draft
+encrypted_previews_choice = Кешированный предпросмотр
+
+# draft
+encrypted_previews_command = Выбрать, как хранить предпросмотр зашифрованного диска
+
+# draft
+encrypted_previews_command_description = Хранить миниатюры и предпросмотр зашифрованного диска или хранилища иначе, чем указано в настройке, или снова так, как в ней указано
+
+# draft
+encrypted_previews_drive = Ключ на диске
+
+# draft
+encrypted_previews_forgotten = { $drive }: сохранённый предпросмотр забыт
+
+# draft
+encrypted_previews_keyring = Ключ в моей связке ключей
+
+# draft
+encrypted_previews_left_readable = { $drive }: миниатюры и имена файлов теперь можно прочитать на этом компьютере, пока диск заблокирован
+
+# draft
+encrypted_previews_left_readable_unnamed = Миниатюры этого диска и имена его файлов теперь можно прочитать на этом компьютере, пока он заблокирован
+
+# draft
+encrypted_previews_memory = Не хранить
+
+# draft
+encrypted_previews_not_forgotten = { $drive }: не удалось забыть сохранённый предпросмотр — { $error }
+
+# draft
+encrypted_previews_not_saved = Способ хранения предпросмотра этого диска не сохранён: { $error }
+
+# draft
+encrypted_previews_not_yet = Защита предпросмотра зашифрованных дисков пока недоступна в { $system }
+
+# draft
+encrypted_previews_open = Без защиты
+
+# draft
+encrypted_previews_submenu = Кешированный предпросмотр
 
 # draft
 entry_kept_elsewhere = { $count ->
@@ -1559,6 +1619,15 @@ keymap_where = Где действует
 
 # draft
 keymap_where_description = Где действуют клавиши: пусто — везде, pane — в списке файлов, с такими условиями, как selection, single, dir, file, folder
+
+# draft
+locked_place_locked = { $volume }: заблокировано или не подключено
+
+# draft
+locked_place_title = Папка на диске { $volume }
+
+# draft
+locked_place_unlock = Разблокировать { $volume }
 
 # draft
 name_quote_close = »
@@ -2677,6 +2746,33 @@ settings_drop_asks_description = Если отпустить файлы в па�
 
 # draft
 settings_drop_asks_description_more = Выключите, чтобы в пределах одного диска файлы перемещались, а на другой диск копировались. В любом случае Shift перемещает, Ctrl копирует, а Ctrl+Shift создаёт ссылки.
+
+# draft
+settings_encrypted_previews = Предпросмотр зашифрованных дисков
+
+# draft
+settings_encrypted_previews_description = Как Skwir хранит миниатюры и предпросмотр зашифрованного диска или хранилища, чтобы никто не увидел их здесь, пока он заблокирован.
+
+# draft
+settings_encrypted_previews_description_more = С ключом на диске там записывается небольшой скрытый файл; с ключом в связке ключей на диск ничего не записывается. Без защиты: миниатюры и имена файлов можно увидеть здесь, пока диск заблокирован.
+
+# draft
+settings_encrypted_previews_drive = Ключ на диске
+
+# draft
+settings_encrypted_previews_keyring = Ключ в моей связке ключей
+
+# draft
+settings_encrypted_previews_memory = Не хранить
+
+# draft
+settings_encrypted_previews_of = Зашифрованные диски, предпросмотр которых хранится иначе, по их идентификатору
+
+# draft
+settings_encrypted_previews_open = Без защиты
+
+# draft
+settings_encrypted_previews_warning = Миниатюры зашифрованных дисков и имена их файлов можно прочитать на этом компьютере, пока диски заблокированы.
 
 # draft
 settings_expected_boolean = ожидается true или false

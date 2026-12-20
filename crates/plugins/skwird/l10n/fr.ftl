@@ -193,6 +193,9 @@ skwird_volume_away = Non branché
 skwird_volume_checked = Indexé, vérifié le { $when }
 
 # draft
+skwird_volume_encrypted = Les noms de { $name } ne sont pas indexés : le disque est chiffré, et l’index nommerait ses fichiers ici pendant qu’il est verrouillé.
+
+# draft
 skwird_volume_forget = Oublier
 
 # draft

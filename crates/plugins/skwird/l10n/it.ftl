@@ -193,6 +193,9 @@ skwird_volume_away = Non collegata
 skwird_volume_checked = Indicizzata, verificata il { $when }
 
 # draft
+skwird_volume_encrypted = I nomi su { $name } non sono indicizzati: l’unità è crittografata, e l’indice nominerebbe qui i suoi file mentre è bloccata.
+
+# draft
 skwird_volume_forget = Dimentica
 
 # draft

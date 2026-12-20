@@ -133,6 +133,9 @@ app_arriving = A chegar a uma pasta
 app_arriving_description = Devolver o que as operações em espera e em curso trazem para uma pasta (a do painel quando nenhuma é dada) e ainda não chegou (ADR-135): o nome de cada item lá, o plano que o traz, o seu estado (em espera, a começar, a copiar com outras na fração do lote, a mover na própria fração de 0 a 1, chegado: no lugar enquanto a sua operação continua), se a sua operação está em pausa, de onde é copiado ou movido, e se é uma pasta ou um ficheiro de que tamanho
 
 # draft
+app_cache_key_written = O Skwir gravou um pequeno ficheiro oculto em { $drive }: a chave que protege as pré-visualizações que guarda dela
+
+# draft
 app_cancel_in = Cancelar o que é executado numa pasta
 
 # draft
@@ -317,6 +320,39 @@ app_up_description = Ir para a pasta que contém a mostrada, ou para o local ant
 
 # draft
 command_panicked = { $command } parou por uma falha própria (o registo diz onde)
+
+# draft
+encrypted_forget_previews = Esquecer as pré-visualizações de uma unidade encriptada
+
+# draft
+encrypted_forget_previews_description = Eliminar as miniaturas e pré-visualizações que o Skwir guarda de uma unidade ou cofre encriptado que esteja aberto, e a chave que as protege, na unidade ou no porta-chaves
+
+# draft
+encrypted_forget_previews_locked = Esta unidade está bloqueada ou não ligada
+
+# draft
+encrypted_previews_as_in_settings = Como nas definições
+
+# draft
+encrypted_previews_command = Escolher como são guardadas as pré-visualizações de uma unidade encriptada
+
+# draft
+encrypted_previews_command_description = Guardar as miniaturas e pré-visualizações de uma unidade ou cofre encriptado de forma diferente do que diz a definição, ou de novo como ela diz
+
+# draft
+encrypted_previews_keyring = Chave no meu porta-chaves
+
+# draft
+encrypted_previews_left_readable = As miniaturas de { $drive } e os nomes dos seus ficheiros podem agora ser lidos neste computador enquanto a unidade estiver bloqueada
+
+# draft
+encrypted_previews_left_readable_unnamed = As miniaturas desta unidade e os nomes dos seus ficheiros podem agora ser lidos neste computador enquanto ela estiver bloqueada
+
+# draft
+encrypted_previews_not_saved = A forma de guardar as pré-visualizações desta unidade não foi guardada: { $error }
+
+# draft
+encrypted_previews_not_yet = Proteger as pré-visualizações de unidades encriptadas ainda não está disponível em { $system }
 
 # draft
 entry_kept_elsewhere = { $count ->
@@ -533,6 +569,9 @@ keymap_unknown_command = { $keys } executa { $command }, que não é o nome de n
 
 # draft
 keymap_where_description = Onde as teclas funcionam: vazio para qualquer lugar, pane para a lista de ficheiros, com condições como selection, single, dir, file, folder
+
+# draft
+locked_place_locked = { $volume } está bloqueado ou não ligado
 
 # draft
 name_quote_close = »
@@ -923,6 +962,24 @@ settings_drop_asks_description = Os ficheiros largados numa pasta sem nenhuma te
 
 # draft
 settings_drop_asks_description_more = Desligue isto para os mover dentro de uma unidade e os copiar para outra. Shift move, Ctrl copia e Ctrl+Shift cria ligações, de qualquer forma.
+
+# draft
+settings_encrypted_previews = Pré-visualizações de unidades encriptadas
+
+# draft
+settings_encrypted_previews_description = Como o Skwir guarda as miniaturas e pré-visualizações de uma unidade ou cofre encriptado, para que ninguém as veja aqui enquanto estiver bloqueado.
+
+# draft
+settings_encrypted_previews_description_more = Com a chave na unidade, é gravado nela um pequeno ficheiro oculto; no seu porta-chaves, nada é gravado na unidade. Não protegidas: as miniaturas e os nomes dos ficheiros podem ser vistos aqui enquanto a unidade estiver bloqueada.
+
+# draft
+settings_encrypted_previews_keyring = Chave no meu porta-chaves
+
+# draft
+settings_encrypted_previews_of = As unidades encriptadas cujas pré-visualizações são guardadas de outra forma, pelo seu identificador
+
+# draft
+settings_encrypted_previews_warning = As miniaturas de unidades encriptadas e os nomes dos seus ficheiros podem ser lidos neste computador enquanto as unidades estiverem bloqueadas.
 
 # draft
 settings_expected_records = esperada uma lista de registos: { $error }

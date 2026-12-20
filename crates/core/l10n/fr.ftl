@@ -467,6 +467,9 @@ app_back = Précédent
 app_back_description = Aller à l’emplacement précédent
 
 # draft
+app_cache_key_written = Skwir a écrit un petit fichier caché sur { $drive } : la clé qui protège les aperçus qu’il en garde
+
+# draft
 app_cancel_in = Annuler ce qui s’exécute dans un dossier
 
 # draft
@@ -942,6 +945,63 @@ command_unknown = commande inconnue `{ $command }`
 
 # draft
 command_with_args = { $title } ({ $args })
+
+# draft
+encrypted_forget_previews = Oublier les aperçus d’un disque chiffré
+
+# draft
+encrypted_forget_previews_description = Supprimer les vignettes et les aperçus que Skwir garde d’un disque ou d’un coffre-fort chiffré ouvert, et la clé qui les protège, sur le disque ou dans le trousseau
+
+# draft
+encrypted_forget_previews_locked = Ce disque est verrouillé ou non branché
+
+# draft
+encrypted_forget_previews_menu = Oublier les aperçus en cache
+
+# draft
+encrypted_previews_as_in_settings = Comme dans les paramètres
+
+# draft
+encrypted_previews_choice = Aperçus en cache
+
+# draft
+encrypted_previews_command = Choisir comment sont gardés les aperçus d’un disque chiffré
+
+# draft
+encrypted_previews_command_description = Garder les vignettes et les aperçus d’un disque ou d’un coffre-fort chiffré autrement que ne le dit le paramètre, ou de nouveau comme il le dit
+
+# draft
+encrypted_previews_drive = Clé sur le disque
+
+# draft
+encrypted_previews_forgotten = Les aperçus gardés de { $drive } sont oubliés
+
+# draft
+encrypted_previews_keyring = Clé dans mon trousseau
+
+# draft
+encrypted_previews_left_readable = Les vignettes de { $drive } et les noms de ses fichiers peuvent désormais être lus sur cet ordinateur pendant que le disque est verrouillé
+
+# draft
+encrypted_previews_left_readable_unnamed = Les vignettes de ce disque et les noms de ses fichiers peuvent désormais être lus sur cet ordinateur pendant qu’il est verrouillé
+
+# draft
+encrypted_previews_memory = Non gardés
+
+# draft
+encrypted_previews_not_forgotten = Les aperçus gardés de { $drive } n’ont pas été oubliés : { $error }
+
+# draft
+encrypted_previews_not_saved = La façon de garder les aperçus de ce disque n’a pas été enregistrée : { $error }
+
+# draft
+encrypted_previews_not_yet = Protéger les aperçus des disques chiffrés n’est pas encore disponible sous { $system }
+
+# draft
+encrypted_previews_open = Non protégés
+
+# draft
+encrypted_previews_submenu = Aperçus en cache
 
 # draft
 entry_kept_elsewhere = { $count ->
@@ -1517,6 +1577,15 @@ keymap_where = Où
 
 # draft
 keymap_where_description = Où les touches agissent : vide pour partout, pane pour la liste des fichiers, avec des conditions telles que selection, single, dir, file, folder
+
+# draft
+locked_place_locked = { $volume } est verrouillé ou non branché
+
+# draft
+locked_place_title = Un dossier sur { $volume }
+
+# draft
+locked_place_unlock = Déverrouiller { $volume }
 
 # draft
 name_quote_close = { "\u202F" }»
@@ -2609,6 +2678,33 @@ settings_drop_asks_description = Des fichiers déposés dans un dossier sans tou
 
 # draft
 settings_drop_asks_description_more = Désactivez cette option pour les déplacer au sein d’un même disque et les copier vers un autre. Maj déplace, Ctrl copie et Ctrl+Maj crée un lien, dans les deux cas.
+
+# draft
+settings_encrypted_previews = Aperçus des disques chiffrés
+
+# draft
+settings_encrypted_previews_description = Comment Skwir garde les vignettes et les aperçus d’un disque ou d’un coffre-fort chiffré, pour que personne ne les voie ici pendant qu’il est verrouillé.
+
+# draft
+settings_encrypted_previews_description_more = Avec la clé sur le disque, un petit fichier caché y est écrit ; dans votre trousseau, rien n’est écrit sur le disque. Non protégés : les vignettes et les noms des fichiers peuvent être vus ici pendant que le disque est verrouillé.
+
+# draft
+settings_encrypted_previews_drive = Clé sur le disque
+
+# draft
+settings_encrypted_previews_keyring = Clé dans mon trousseau
+
+# draft
+settings_encrypted_previews_memory = Non gardés
+
+# draft
+settings_encrypted_previews_of = Les disques chiffrés dont les aperçus sont gardés autrement, par leur identifiant
+
+# draft
+settings_encrypted_previews_open = Non protégés
+
+# draft
+settings_encrypted_previews_warning = Les vignettes des disques chiffrés et les noms de leurs fichiers peuvent être lus sur cet ordinateur pendant que les disques sont verrouillés.
 
 # draft
 settings_expected_boolean = true ou false attendu

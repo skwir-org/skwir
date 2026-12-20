@@ -193,6 +193,9 @@ skwird_volume_away = Não conectada
 skwird_volume_checked = Indexada, verificada em { $when }
 
 # draft
+skwird_volume_encrypted = Os nomes em { $name } não são indexados: a unidade é criptografada, e o índice nomearia seus arquivos aqui enquanto ela estiver bloqueada.
+
+# draft
 skwird_volume_forget = Esquecer
 
 # draft

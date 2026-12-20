@@ -193,6 +193,9 @@ skwird_volume_away = 未插入
 skwird_volume_checked = 已编入索引，已于 { $when } 核对
 
 # draft
+skwird_volume_encrypted = { $name }上的名称未被索引：它已加密，索引会在其锁定时于此处列出其文件名。
+
+# draft
 skwird_volume_forget = 忘记
 
 # draft

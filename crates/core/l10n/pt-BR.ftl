@@ -463,6 +463,9 @@ app_back = Voltar
 app_back_description = Ir para o local anterior
 
 # draft
+app_cache_key_written = O Skwir gravou um pequeno arquivo oculto em { $drive }: a chave que protege as pré-visualizações que ele guarda dela
+
+# draft
 app_cancel_in = Cancelar o que roda em uma pasta
 
 # draft
@@ -935,6 +938,63 @@ command_unknown = comando desconhecido `{ $command }`
 
 # draft
 command_with_args = { $title } ({ $args })
+
+# draft
+encrypted_forget_previews = Esquecer as pré-visualizações de uma unidade criptografada
+
+# draft
+encrypted_forget_previews_description = Excluir as miniaturas e pré-visualizações que o Skwir guarda de uma unidade ou cofre criptografado que esteja aberto, e a chave que as protege, na unidade ou no chaveiro
+
+# draft
+encrypted_forget_previews_locked = Esta unidade está bloqueada ou não conectada
+
+# draft
+encrypted_forget_previews_menu = Esquecer pré-visualizações em cache
+
+# draft
+encrypted_previews_as_in_settings = Como nas configurações
+
+# draft
+encrypted_previews_choice = Pré-visualizações em cache
+
+# draft
+encrypted_previews_command = Escolher como as pré-visualizações de uma unidade criptografada são guardadas
+
+# draft
+encrypted_previews_command_description = Guardar as miniaturas e pré-visualizações de uma unidade ou cofre criptografado de forma diferente do que a configuração diz, ou de novo como ela diz
+
+# draft
+encrypted_previews_drive = Chave na unidade
+
+# draft
+encrypted_previews_forgotten = As pré-visualizações guardadas de { $drive } foram esquecidas
+
+# draft
+encrypted_previews_keyring = Chave no meu chaveiro
+
+# draft
+encrypted_previews_left_readable = As miniaturas de { $drive } e os nomes dos seus arquivos agora podem ser lidos neste computador enquanto a unidade estiver bloqueada
+
+# draft
+encrypted_previews_left_readable_unnamed = As miniaturas desta unidade e os nomes dos seus arquivos agora podem ser lidos neste computador enquanto ela estiver bloqueada
+
+# draft
+encrypted_previews_memory = Não guardadas
+
+# draft
+encrypted_previews_not_forgotten = As pré-visualizações guardadas de { $drive } não foram esquecidas: { $error }
+
+# draft
+encrypted_previews_not_saved = A forma de guardar as pré-visualizações desta unidade não foi salva: { $error }
+
+# draft
+encrypted_previews_not_yet = Proteger as pré-visualizações de unidades criptografadas ainda não está disponível em { $system }
+
+# draft
+encrypted_previews_open = Não protegidas
+
+# draft
+encrypted_previews_submenu = Pré-visualizações em cache
 
 # draft
 entry_kept_elsewhere = { $count ->
@@ -1508,6 +1568,15 @@ keymap_where = Onde
 
 # draft
 keymap_where_description = Onde as teclas funcionam: vazio para qualquer lugar, pane para a lista de arquivos, com condições como selection, single, dir, file, folder
+
+# draft
+locked_place_locked = { $volume } está bloqueado ou não conectado
+
+# draft
+locked_place_title = Uma pasta em { $volume }
+
+# draft
+locked_place_unlock = Desbloquear { $volume }
 
 # draft
 name_quote_close = ”
@@ -2593,6 +2662,33 @@ settings_drop_asks_description = Arquivos soltos em uma pasta sem nenhuma tecla 
 
 # draft
 settings_drop_asks_description_more = Desligue isto para movê-los dentro de uma unidade e copiá-los para outra. Shift move, Ctrl copia e Ctrl+Shift cria links, de qualquer forma.
+
+# draft
+settings_encrypted_previews = Pré-visualizações de unidades criptografadas
+
+# draft
+settings_encrypted_previews_description = Como o Skwir guarda as miniaturas e pré-visualizações de uma unidade ou cofre criptografado, para que ninguém as veja aqui enquanto estiver bloqueado.
+
+# draft
+settings_encrypted_previews_description_more = Com a chave na unidade, um pequeno arquivo oculto é gravado nela; no seu chaveiro, nada é gravado na unidade. Não protegidas: as miniaturas e os nomes dos arquivos podem ser vistos aqui enquanto a unidade estiver bloqueada.
+
+# draft
+settings_encrypted_previews_drive = Chave na unidade
+
+# draft
+settings_encrypted_previews_keyring = Chave no meu chaveiro
+
+# draft
+settings_encrypted_previews_memory = Não guardadas
+
+# draft
+settings_encrypted_previews_of = As unidades criptografadas cujas pré-visualizações são guardadas de outra forma, pelo seu identificador
+
+# draft
+settings_encrypted_previews_open = Não protegidas
+
+# draft
+settings_encrypted_previews_warning = As miniaturas de unidades criptografadas e os nomes dos seus arquivos podem ser lidos neste computador enquanto as unidades estiverem bloqueadas.
 
 # draft
 settings_expected_boolean = esperado true ou false
