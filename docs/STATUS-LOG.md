@@ -32990,3 +32990,29 @@ in Russian. Of core's whole suite (1,440), one test of another area
 failed once, `what_a_plan_brings_through_a_link_is_read_in_its_server_s_lane`:
 alone it passed 800 runs, and failed 9 of 400 with 24 at once; its cause
 is not found.
+
+## 2026-12-20: what the Russian draft left: a flaky test, Home as a noun
+
+`what_a_plan_brings_through_a_link_is_read_in_its_server_s_lane` was at
+fault itself, not the lanes. It held the server's lane with a job, then
+asked a plan whose read goes there, without waiting for the job to
+begin; of two jobs waiting with one priority the newest runs first, so on
+a loaded machine the read could run before what was to hold it. It now
+waits for the job to begin, as the other tests that rely on a held lane
+do.
+
+`query_home`, the home folder as the query plugin names it where no
+place does (the Places plugin off), is a `noun`, with the grammar of
+`places_home` in French, Italian, Brazilian Portuguese and Russian.
+French's `query_named_in` takes its place with its article, as its
+glossary has it, which it lacked with the Places plugin on too. Both
+messages are drafts still.
+
+Checked: the test before and after, 40 runs with slow workers (5 to 40
+ms, seeds 1 to 40): 2 failed before, none after; 800 runs with 24 at
+once: 50 failed before, none after. The tests of core, the query plugin
+and the program (1,948 passed), a new one among them saying a search of
+the home folder in the four languages; clippy on the three;
+`just words --check` and `--release`.
+Not checked: the names in the window; the crates that depend on core,
+whose code did not change outside its tests.

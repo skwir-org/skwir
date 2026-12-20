@@ -440,6 +440,10 @@ query_here_description = Вместо поиска показать в пане�
 
 # draft
 query_home = Домашняя папка
+    .gender = feminine
+    .genitive = Домашней папки
+    .accusative = Домашнюю папку
+    .in = в Домашней папке
 
 # draft
 query_interpret = Прочитать слова как запрос

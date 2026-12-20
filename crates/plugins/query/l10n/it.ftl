@@ -436,6 +436,11 @@ query_here_description = Mostra la ricerca del riquadro come la cartella in cui 
 
 # draft
 query_home = Cartella personale
+    .gender = feminine
+    .definite = la Cartella personale
+    .di = della Cartella personale
+    .in = nella Cartella personale
+    .da = dalla Cartella personale
 
 # draft
 query_interpret = Interpreta le parole come ricerca

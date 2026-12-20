@@ -14,6 +14,9 @@
   Omarchy's), the view buttons, buttons, dropdowns, choices and filter
   pills have a faint frame again; fields, switches that are off and
   sliders keep the strong edge.
+- **A search of your home folder** is named as its language says it in
+  French, and in Italian and Portuguese with the Places plugin off
+  (« Tout dans le Dossier personnel »).
 
 ## 0.10.0 (2026-12-19)
 

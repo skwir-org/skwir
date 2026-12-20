@@ -395,6 +395,7 @@ query_here = This folder only
 query_here_description = Show the pane's search as the folder it looks in, filtered by its words, when the folder alone can tell them; else search that folder alone. A folder stays as it is
 
 # The home folder, as a search's chip and a saved search's name say it.
+# noun
 query_home = Home
 
 query_interpret = Read words as a search

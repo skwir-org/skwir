@@ -440,6 +440,10 @@ query_here_description = Mostrar a pesquisa do painel como a pasta em que ela ol
 
 # draft
 query_home = Início
+    .gender = masculine
+    .definite = o Início
+    .de = do Início
+    .em = no Início
 
 # draft
 query_interpret = Ler palavras como uma pesquisa

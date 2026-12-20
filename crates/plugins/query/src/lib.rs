@@ -357,6 +357,7 @@ pub fn place_words(app: Option<&App>, root: &std::path::Path) -> words::Arg {
     if home.as_deref() == Some(root) {
         words::Arg::Words(Box::new(words!(
             query_home = "Home",
+            noun,
             note = "The home folder, as a search's chip and a saved search's name say it."
         )))
     } else {
@@ -3382,6 +3383,52 @@ mod tests {
             suggested_name(None, r#""two words" OR -draft type:file"#),
             "two words OR NOT draft type:file"
         );
+    }
+
+    /// The home folder named by this plugin, where no place names it (the
+    /// Places plugin off), is a noun as its place's title is: a search's
+    /// name takes its form in each language that declares one.
+    #[test]
+    fn the_home_folder_is_a_noun_in_a_search_s_name() {
+        let home = skwir_core::os_path::home().unwrap();
+        let at_home = suggested_words(None, &location_for("", Some(&home)).rest);
+        let elsewhere = suggested_words(None, "in:/srv");
+        assert_eq!(at_home.english(), "Everything in Home");
+        for (language, source, home, folder) in [
+            (
+                "fr",
+                include_str!("../l10n/fr.ftl"),
+                "Tout dans le Dossier personnel",
+                "Tout dans srv",
+            ),
+            (
+                "it",
+                include_str!("../l10n/it.ftl"),
+                "Tutto nella Cartella personale",
+                "Tutto in srv",
+            ),
+            (
+                "pt-BR",
+                include_str!("../l10n/pt-BR.ftl"),
+                "Tudo no Início",
+                "Tudo em srv",
+            ),
+            (
+                "ru",
+                include_str!("../l10n/ru.ftl"),
+                "Все файлы в Домашней папке",
+                "Все файлы в srv",
+            ),
+        ] {
+            words::register(
+                "test",
+                env!("CARGO_PKG_NAME"),
+                words::Catalog::new(language, source),
+            );
+            let language = [language.to_owned()];
+            assert_eq!(at_home.say_in(&language), home);
+            assert_eq!(elsewhere.say_in(&language), folder);
+        }
     }
 
     #[test]

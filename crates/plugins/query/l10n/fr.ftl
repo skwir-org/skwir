@@ -420,6 +420,9 @@ query_here_description = Afficher la recherche du panneau comme le dossier où e
 
 # draft
 query_home = Dossier personnel
+    .gender = masculine
+    .definite = le Dossier personnel
+    .de = du Dossier personnel
 
 # draft
 query_interpret = Lire des mots comme une recherche
@@ -566,7 +569,7 @@ query_name_contains_menu = Le nom contient…
 query_name_placeholder = Mots ou motifs : invoice *.pdf
 
 # draft
-query_named_in = { $what } dans { $place }
+query_named_in = { $what } dans { FORM($place, case: "definite") }
 
 # draft
 query_narrow = Modifier le filtre
