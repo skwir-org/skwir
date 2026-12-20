@@ -639,6 +639,7 @@ pub fn recent(app: &App) -> Vec<Recent> {
     }
     app.cache
         .namespace(ID)
+        .ours()
         .get(RECENT_KEY)
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default()
@@ -651,11 +652,11 @@ fn remembers(app: &App) -> bool {
 fn keep(app: &App, list: &[Recent]) {
     let slot = app.cache.namespace(ID);
     let written = if list.is_empty() {
-        slot.remove(RECENT_KEY)
+        slot.ours().remove(RECENT_KEY)
     } else {
         serde_json::to_vec(list)
             .map_err(std::io::Error::other)
-            .and_then(|bytes| slot.put(RECENT_KEY, &bytes))
+            .and_then(|bytes| slot.ours().put(RECENT_KEY, &bytes))
     };
     if let Err(error) = written {
         tracing::warn!("recent searches: {error}");

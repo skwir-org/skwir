@@ -6,7 +6,8 @@ Status: accepted 2026-12-20, on the user's answers the same day
 whichever is installed; thumbnails kept in the cache rather than made
 again at each opening; a setting for how, the key on the drive by
 default, the keyring for a drive that is somebody else's; never locked by
-itself unless asked). Nothing is built.
+itself unless asked). Step A is being built: decisions 1 and 2 and the
+setting of 3 on Linux, 2026-12-20; the rest is not (PLAN.md).
 Would amend ADR-088 (which volumes are unlocked), ADR-091 (which fields
 are kept) and the thumbnails' and previews' caches.
 
@@ -131,8 +132,13 @@ are kept) and the thumbnails' and previews' caches.
    - A root the user cannot write (read only, root's own) holds no key:
      the keyring's where it keeps that volume's passphrase already, else
      in memory. No keyring, in memory.
-   - A choice changed applies at the next opening: a key no longer asked
-     for is removed, and what it sealed.
+   - A choice changed applies at once. No key is removed by it: one on a
+     drive may be another computer's, whose previews it would lose. Only
+     *Forget Cached Previews* removes one.
+   - Whoever asks while a volume's key is looked for waits for it, two
+     seconds at most (a keyring may be waiting for the user), then keeps
+     in memory: told at once to do without, the thumbnails asked together
+     as a drive opened were made again.
 4. **What Skwir records of where the user went** follows the same choice:
    a tab or a dialog's folder there is sealed in the state, the volume's
    name and UUID beside it; locked, it says "A folder on Backup" and

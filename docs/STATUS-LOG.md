@@ -33042,3 +33042,31 @@ zoxide; macOS and Windows. The reproduction is not in the tree: ADR-172's
 step A has a test of it. age 1.4.0 and GnuPG 2.4.9 were tried on
 synthetic files for the ADR; udisks' VeraCrypt path, VeraCrypt,
 Cryptomator, `hdiutil` and Windows' images were read about only.
+
+## 2026-12-20: what is kept of an encrypted drive is sealed (ADR-172, A)
+
+Built on Linux: the rule (`fs::confidential`), the keys and the sealing
+(`sealed`), and a cache that is asked of which file it keeps something
+(`CacheSlot::of`, `ours`): its plain `get` and `put` are gone, so a caller
+that does not say fails to build. Thumbnails of such files, and the notes
+that one has none, go to Skwir's cache, never to the desktop's. A setting
+on the Privacy page (Previews of encrypted drives), and a notice as a key
+is first written on a drive.
+
+Checked on a 96 MiB LUKS image (ext4, through udisks) and a gocryptfs
+2.6.1 folder, each with a photo, a film, a Markdown page with a diagram, a
+text and a Word file, shown in the grid with the preview open by a debug
+build on an X display of its own, both locked while it ran: both volumes
+let go at once; of 24 files in the cache none held a name, a word or a
+picture of theirs, and the desktop's cache was not made. Unlocked again in
+another run, all 18 sealed files were used and none was written again. A
+first try wrote 5 again: what was asked while the key was being read was
+told to do without it; it waits now, and a test asks eight at once.
+
+Tests: 5,595 passed over the 75 crates the change reaches, then core's,
+the platform's and the thumbnails' again after that fix; clippy on the
+same.
+Not checked: a real keyring; a drive nothing can be written on; btrfs,
+VeraCrypt and CryFS beyond a made-up sysfs and mount table; LibreOffice's
+conversion (nothing was kept of the Word file in either round). What is
+left is in PLAN.md.

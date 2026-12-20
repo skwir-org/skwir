@@ -188,12 +188,12 @@ fn recalled(key: &ListedKey, slot: &skwir_core::cache::CacheSlot) -> Option<Vec<
         return None;
     }
     let stored = recalled_key(key);
-    let record = slot.get(&stored)?;
+    let record = slot.ours().get(&stored)?;
     let record = serde_json::from_slice::<Recalled>(&record)
         .ok()
         .filter(|r| r.program == program_of(&key.0) && r.stamp == stamp_of(&r.file).0);
     let Some(record) = record else {
-        if let Err(error) = slot.remove(&stored) {
+        if let Err(error) = slot.ours().remove(&stored) {
             tracing::debug!(%error, "forgetting what rclone listed");
         }
         return None;
@@ -226,9 +226,9 @@ fn remember(
         };
         serde_json::to_vec(&record)
             .map_err(std::io::Error::other)
-            .and_then(|record| slot.put(&stored, &record))
+            .and_then(|record| slot.ours().put(&stored, &record))
     } else {
-        slot.remove(&stored)
+        slot.ours().remove(&stored)
     };
     if let Err(error) = done {
         tracing::debug!(%error, "keeping what rclone listed");
@@ -1469,13 +1469,13 @@ mod tests {
         assert_eq!(ask(None), Vec::<String>::new(), "failed, nothing to give");
         assert_eq!(listed.get(), 5);
         assert!(
-            slot.get(&recalled_key(&key)).is_none(),
+            slot.ours().get(&recalled_key(&key)).is_none(),
             "what no longer holds is deleted"
         );
         new_start();
         assert_eq!(ask(Some("only: s3")), ["only"], "a failure was not kept");
         assert_eq!(listed.get(), 6);
-        assert!(slot.get(&recalled_key(&key)).is_some());
+        assert!(slot.ours().get(&recalled_key(&key)).is_some());
 
         // Encrypted since: what names its remotes is gone at the next
         // start, and nothing is written of it after.
@@ -1485,11 +1485,14 @@ mod tests {
             "# Encrypted rclone configuration File\n\nRCLONE_ENCRYPT_V0:\nabc\n",
         );
         assert_eq!(ask(Some("secret: s3")), ["secret"]);
-        assert!(slot.get(&recalled_key(&key)).is_none(), "not in the clear");
+        assert!(
+            slot.ours().get(&recalled_key(&key)).is_none(),
+            "not in the clear"
+        );
         new_start();
         assert_eq!(ask(Some("secret: s3")), ["secret"]);
         assert_eq!(listed.get(), 8, "asked at each start");
-        assert!(slot.get(&recalled_key(&key)).is_none());
+        assert!(slot.ours().get(&recalled_key(&key)).is_none());
     }
 
     /// Where rclone has no configuration yet, that is remembered too: a

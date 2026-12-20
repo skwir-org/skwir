@@ -87,6 +87,7 @@ pub mod remotes;
 pub mod roots;
 pub mod scheduler;
 pub mod scripts;
+pub mod sealed;
 pub mod segment;
 pub mod settings;
 pub mod shrink;

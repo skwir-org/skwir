@@ -7,7 +7,7 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use anyhow::Context;
 use parking_lot::{Mutex, MutexGuard};
-use skwir_core::cache::CacheSlot;
+use skwir_core::cache::{CacheSlot, Kept};
 use skwir_core::fs::Whereabouts;
 use skwir_core::preview::{Preview, PreviewInfo, PreviewProvider, PreviewRequest};
 use skwir_core::{CancelToken, thumbs::Image, words};
@@ -141,7 +141,7 @@ pub fn made_key(
 
 // A tiny JSON header followed by the compressed picture (PNG, or JPEG for a
 // film's frame), not an array of JSON pixels.
-fn cached(cache: &CacheSlot, key: &[u8], max_side: u32) -> Option<Preview> {
+fn cached(cache: &Kept, key: &[u8], max_side: u32) -> Option<Preview> {
     let bytes = cache.get(key)?;
     let n = u32::from_le_bytes(bytes.get(..4)?.try_into().ok()?) as usize;
     let end = 4usize.checked_add(n)?;
@@ -151,7 +151,7 @@ fn cached(cache: &CacheSlot, key: &[u8], max_side: u32) -> Option<Preview> {
 }
 
 fn finish(
-    cache: &CacheSlot,
+    cache: &Kept,
     key: &[u8],
     image: Image,
     png: &[u8],
@@ -309,7 +309,7 @@ impl PreviewProvider for MediaPreviews {
                 "video-v5",
             ),
         )?;
-        if let Some(preview) = cached(&self.cache, &key, req.max_side) {
+        if let Some(preview) = cached(&self.cache.of(&req.entry.path), &key, req.max_side) {
             return Ok(preview);
         }
         let tmp = tempfile::tempdir()?;
@@ -385,7 +385,7 @@ impl PreviewProvider for MediaPreviews {
             }
         });
         finish(
-            &self.cache,
+            &self.cache.of(&req.entry.path),
             &key,
             image,
             &picture,
@@ -448,6 +448,7 @@ impl DocumentPreviews {
         let pdf = scratch.join("document.pdf");
         if let Some(bytes) = self
             .cache
+            .of(&req.entry.path)
             .get(&conversion_key)
             .filter(|b| b.starts_with(b"%PDF-"))
         {
@@ -481,7 +482,12 @@ impl DocumentPreviews {
                     note = "Why an office document is not shown: it was written to while it was turned into a PDF."
                 )
             );
-            if self.cache.put(&conversion_key, &bytes).is_ok() {
+            if self
+                .cache
+                .of(&req.entry.path)
+                .put(&conversion_key, &bytes)
+                .is_ok()
+            {
                 self.cache.trim_soon(bytes.len() as u64, 128 * 1024 * 1024);
                 if let Some(converted) = &self.converted {
                     converted(req.entry.id);
@@ -513,7 +519,7 @@ pub(crate) fn converted_pdf(
         return Ok(None);
     };
     let key = conversion_key(&fingerprint_of(id, source)?, &office)?;
-    let Some(mut kept) = cache.open(&key) else {
+    let Some(mut kept) = cache.of(source).open(&key) else {
         return Ok(None);
     };
     let mut magic = [0u8; 5];
@@ -794,7 +800,7 @@ impl PreviewProvider for DocumentPreviews {
                 req.max_side,
             ),
         )?;
-        if let Some(preview) = cached(&self.cache, &key, req.max_side) {
+        if let Some(preview) = cached(&self.cache.of(&req.entry.path), &key, req.max_side) {
             tracing::debug!(
                 page = req.page,
                 cache_hit = true,
@@ -841,7 +847,7 @@ impl PreviewProvider for DocumentPreviews {
         check(cancel)?;
         let png = encode_preview(&image)?;
         let preview = finish(
-            &self.cache,
+            &self.cache.of(&req.entry.path),
             &key,
             image,
             &png,
@@ -1470,8 +1476,8 @@ mod tests {
     fn malformed_cache_and_oversized_images_are_rejected() {
         let tmp = tempfile::tempdir().unwrap();
         let cache = Cache::new(tmp.path()).namespace("preview");
-        cache.put(b"bad", &[255; 8]).unwrap();
-        assert!(cached(&cache, b"bad", 256).is_none());
+        cache.ours().put(b"bad", &[255; 8]).unwrap();
+        assert!(cached(&cache.ours(), b"bad", 256).is_none());
         let mut png = Cursor::new(Vec::new());
         image::RgbaImage::new(MAX_SIDE + 1, 1)
             .write_to(&mut png, image::ImageFormat::Png)

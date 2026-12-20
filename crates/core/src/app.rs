@@ -736,6 +736,7 @@ impl App {
             roots: Arc::default(),
             roots_seen: parking_lot::Mutex::new(None),
         });
+        app.seal_by_choice();
         app.register_provider("core", Arc::new(PathProvider));
         // A folder listed follows what Skwir's own plans move, it or a
         // folder above it, where no watch tells.
@@ -1026,6 +1027,44 @@ impl App {
         self.notes.declared(owner, write);
         self.notes.register(owner, store);
         self.apply_notes_settings();
+    }
+
+    /// Keep what the cache keeps of encrypted drives' files as the user
+    /// chose, and say it the first time a key is written on one, which may
+    /// not be theirs (ADR-172, 3).
+    fn seal_by_choice(&self) {
+        use crate::sealed::Keeping;
+        use crate::settings::{ENCRYPTED_PREVIEWS, ENCRYPTED_PREVIEWS_OF};
+        let keeper = self.cache.keeper();
+        let weak = self.weak();
+        keeper.choose_by(move |id| {
+            let Some(app) = weak.upgrade() else {
+                // Going: nothing more is written anywhere.
+                return Keeping::Memory;
+            };
+            let one = app
+                .settings
+                .get::<HashMap<String, String>>(ENCRYPTED_PREVIEWS_OF)
+                .and_then(|of| Keeping::of_id(of.get(id)?));
+            one.or_else(|| Keeping::of_id(&app.settings.get::<String>(ENCRYPTED_PREVIEWS)?))
+                .unwrap_or_default()
+        });
+        let weak = self.weak();
+        keeper.on_written(move |volume| {
+            let (Some(app), Some(point)) = (weak.upgrade(), volume.points.first()) else {
+                return;
+            };
+            let name = point.file_name().unwrap_or(point.as_os_str());
+            app.notify_about_setting(
+                NotifyLevel::Info,
+                words!(
+                    app_cache_key_written = "Skwir wrote a small hidden file on { $drive }: the key that protects the previews it keeps of it",
+                    drive = crate::words::Folder(name.to_string_lossy().into_owned()),
+                    note = "A message the first time Skwir keeps previews of an encrypted drive, with a button opening the setting that chooses otherwise. drive: the drive's name."
+                ),
+                ENCRYPTED_PREVIEWS,
+            );
+        });
     }
 
     /// Bring the stores' policy in line with the Tags and notes page.

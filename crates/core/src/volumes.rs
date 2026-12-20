@@ -287,6 +287,7 @@ impl App {
     /// close together act in the order they were seen, and no lock is held
     /// as the locations' own code runs (AGENTS.md, "Locks and re-entry").
     fn see_volumes(&self) {
+        self.cache.keeper().mounts_changed();
         {
             let mut sight = self.volumes.0.lock();
             let now = Mounts::now(self);

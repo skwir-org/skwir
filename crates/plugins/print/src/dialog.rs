@@ -239,6 +239,7 @@ const FOLDERS_KEY: &[u8] = b"save-folders";
 pub(crate) fn chosen_folders(app: &App) -> Vec<PathBuf> {
     app.cache
         .namespace(crate::ID)
+        .ours()
         .get(FOLDERS_KEY)
         .and_then(|bytes| serde_json::from_slice::<Vec<skwir_core::os_path::PathArg>>(&bytes).ok())
         .map(|kept| {
@@ -271,7 +272,12 @@ fn keep_chosen(app: &App, chosen: &Path) {
         .collect();
     let written = serde_json::to_vec(&kept)
         .map_err(std::io::Error::other)
-        .and_then(|bytes| app.cache.namespace(crate::ID).put(FOLDERS_KEY, &bytes));
+        .and_then(|bytes| {
+            app.cache
+                .namespace(crate::ID)
+                .ours()
+                .put(FOLDERS_KEY, &bytes)
+        });
     if let Err(error) = written {
         tracing::warn!("the folders chosen for PDFs: {error}");
     }

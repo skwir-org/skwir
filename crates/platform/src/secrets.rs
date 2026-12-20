@@ -344,6 +344,47 @@ pub fn lookup_volume(uuid: &str) -> anyhow::Result<Option<SecretText>> {
     }
 }
 
+/// The keys of what Skwir's cache keeps of encrypted volumes, in the
+/// desktop's keyring (ADR-172, 3): one for each volume, by its id.
+pub struct CacheKeys<F> {
+    /// Whether Skwir keeps the volume's passphrase in the keyring too.
+    opens: F,
+}
+
+impl<F: Fn(&str) -> bool + Send + Sync> CacheKeys<F> {
+    /// The desktop's keyring, `opens` saying of a volume's id whether the
+    /// keyring holds its passphrase.
+    pub fn new(opens: F) -> Self {
+        Self { opens }
+    }
+}
+
+fn cache_key(id: &str) -> SecretRef<'_> {
+    SecretRef {
+        setting: skwir_core::settings::ENCRYPTED_PREVIEWS,
+        record: id,
+        field: "key",
+    }
+}
+
+impl<F: Fn(&str) -> bool + Send + Sync> skwir_core::sealed::Keyring for CacheKeys<F> {
+    fn key(&self, id: &str) -> anyhow::Result<Option<String>> {
+        Ok(lookup(cache_key(id))?.map(|key| key.expose().to_owned()))
+    }
+
+    fn keep(&self, id: &str, key: &str) -> anyhow::Result<()> {
+        store(cache_key(id), "skwir: previews of an encrypted drive", key)
+    }
+
+    fn forget(&self, id: &str) -> anyhow::Result<()> {
+        delete(cache_key(id))
+    }
+
+    fn opens(&self, id: &str) -> bool {
+        (self.opens)(id)
+    }
+}
+
 /// What `ask` answers of the keyring, asked on a thread of its own,
 /// unless `cancel` comes first: then `None`, and the keyring's prompt (an
 /// unlock it asked for, which the user may leave open) is left to the

@@ -420,6 +420,9 @@ app_back = Back
 
 app_back_description = Go to the previous location
 
+# A message the first time Skwir keeps previews of an encrypted drive, with a button opening the setting that chooses otherwise. drive: the drive's name.
+app_cache_key_written = Skwir wrote a small hidden file on { $drive }: the key that protects the previews it keeps of it
+
 # An action's name: cancel the copies, moves and other operations that touch a folder (a drive about to be unmounted).
 app_cancel_in = Cancel what runs in a folder
 
@@ -2451,6 +2454,28 @@ settings_drop_asks_description = Files dropped in a folder with no key held open
 
 # Shift, Ctrl and Ctrl+Shift are keys, as the keyboard names them.
 settings_drop_asks_description_more = Turn this off to move them within a drive and copy them to another. Shift moves, Ctrl copies and Ctrl+Shift links, either way.
+
+settings_encrypted_previews = Previews of encrypted drives
+
+# A setting's description. Here: on this computer. A vault is an encrypted folder.
+settings_encrypted_previews_description = How Skwir keeps the thumbnails and previews of an encrypted drive or vault, so that nobody sees them here while it is locked.
+
+# What a setting's description says after its first sentence, in its tooltip. The key, the keyring and Not protected are its choices.
+settings_encrypted_previews_description_more = With the key on the drive, a small hidden file is written there; in your keyring, nothing is written on the drive. Not protected: the thumbnails and files' names can be seen here while the drive is locked.
+
+# A choice of how previews of encrypted drives are kept: encrypted, with a key in a hidden file on that drive.
+settings_encrypted_previews_drive = Key on the drive
+
+# A choice of how previews of encrypted drives are kept: encrypted, with a key in the desktop's keyring.
+settings_encrypted_previews_keyring = Key in my keyring
+
+# A choice of how previews of encrypted drives are kept: in memory, while the drive is open.
+settings_encrypted_previews_memory = Not kept
+
+settings_encrypted_previews_of = The encrypted drives whose previews are kept otherwise, by their id
+
+# A choice of how previews of encrypted drives are kept: as any file's, readable while the drive is locked.
+settings_encrypted_previews_open = Not protected
 
 # As a settings file writes a switch's value: true and false are its words.
 settings_expected_boolean = expected true or false

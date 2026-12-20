@@ -324,6 +324,9 @@ impl ThumbnailsPlugin {
             FreedesktopCache::desktop(app.settings.get::<bool>(WRITE_CACHE).unwrap_or(true));
         #[cfg(not(target_os = "linux"))]
         let cache = FreedesktopCache::own(&app.cache.namespace(ID));
+        // Whatever the cache, and whether or not it is written: a
+        // confidential volume's go to Skwir's, sealed (ADR-172).
+        let cache = cache.sealing_in(&app.cache.namespace(ID));
         app.thumbnails.register(ID, Arc::new(cache.clone()));
         app.thumbnails.register(ID, Arc::new(ImageDecoder));
         // The system's own (Quick Look, the Windows shell; ADR-041), where

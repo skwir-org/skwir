@@ -47,6 +47,7 @@ schemars.workspace = true
 thiserror.workspace = true
 dirs.workspace = true
 blake3.workspace = true
+ring.workspace = true
 trash.workspace = true
 tracing.workspace = true
 indexmap.workspace = true

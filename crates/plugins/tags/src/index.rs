@@ -950,7 +950,7 @@ impl TagIndex {
         let home = std::env::home_dir();
         let slot = self.slot.as_ref();
         let meta: Option<Meta> = slot
-            .and_then(|s| s.get(META))
+            .and_then(|s| s.ours().get(META))
             .and_then(|b| serde_json::from_slice(&b).ok());
         let Some(meta) = meta else {
             // Nothing stored: every piece is empty and read.
@@ -975,7 +975,7 @@ impl TagIndex {
         state.refused = meta.refused;
         state.caches = meta.caches.into_iter().collect();
         state.folders = slot
-            .and_then(|s| s.get(FOLDERS))
+            .and_then(|s| s.ours().get(FOLDERS))
             .map(|b| decode_folders(&b))
             .unwrap_or_default();
         let ruled = meta.rule == state.rule.fingerprint();
@@ -1013,7 +1013,7 @@ impl TagIndex {
         piece.folders = self
             .slot
             .as_ref()
-            .and_then(|s| s.get(&piece_key(at)))
+            .and_then(|s| s.ours().get(&piece_key(at)))
             .and_then(|b| decode_piece(&b, parents))
             .unwrap_or_default();
         if self.slot.is_some() {
@@ -1374,7 +1374,7 @@ impl TagIndex {
         }
         if let Some(slot) = &self.slot {
             let bytes: Vec<u8> = dirs.iter().flat_map(|d| d.to_le_bytes()).collect();
-            if let Err(error) = slot.put(&dirs_key(root), &bytes) {
+            if let Err(error) = slot.ours().put(&dirs_key(root), &bytes) {
                 tracing::debug!(%error, "tags: the folders counted were not written");
                 return true;
             }
@@ -1431,7 +1431,7 @@ impl TagIndex {
     pub fn dirs(&self, root: &Path) -> HashSet<u64> {
         self.slot
             .as_ref()
-            .and_then(|slot| slot.get(&dirs_key(root)))
+            .and_then(|slot| slot.ours().get(&dirs_key(root)))
             .map(|bytes| {
                 bytes
                     .as_chunks::<8>()
@@ -1776,17 +1776,17 @@ impl TagIndex {
         };
         let mut failed = None;
         for (at, bytes) in pieces {
-            if let Err(e) = slot.put(&piece_key(at), &bytes) {
+            if let Err(e) = slot.ours().put(&piece_key(at), &bytes) {
                 failed = Some(e);
             }
         }
         if let Some(bytes) = folders
-            && let Err(e) = slot.put(FOLDERS, &bytes)
+            && let Err(e) = slot.ours().put(FOLDERS, &bytes)
         {
             failed = Some(e);
         }
         if let Some(Ok(bytes)) = meta
-            && let Err(e) = slot.put(META, &bytes)
+            && let Err(e) = slot.ours().put(META, &bytes)
         {
             failed = Some(e);
         }

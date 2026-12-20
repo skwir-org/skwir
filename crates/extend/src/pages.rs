@@ -109,6 +109,7 @@ impl Pages {
         let key = pages.key(&json!(["contents"]))?;
         let kept: Option<Contents> = pages
             .kept
+            .of(pages.held.path())
             .get(&key)
             .and_then(|bytes| serde_json::from_slice(&bytes).ok());
         let contents = if let Some(contents) = kept {
@@ -143,7 +144,7 @@ impl Pages {
 
     fn keep(&self, key: &[u8], value: &[u8]) {
         // A page not kept is asked again: never an error.
-        if self.kept.put(key, value).is_ok() {
+        if self.kept.of(self.held.path()).put(key, value).is_ok() {
             self.kept.trim_soon(value.len() as u64, BUDGET);
         }
     }
@@ -175,6 +176,7 @@ impl Pages {
         let key = self.key(&json!(["words", page]))?;
         if let Some(words) = self
             .kept
+            .of(self.held.path())
             .get(&key)
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         {
@@ -267,9 +269,10 @@ impl DocumentSession for Pages {
         let words_key = self.key(&json!(["words", page]))?;
         let mut words: Option<Words> = self
             .kept
+            .of(self.held.path())
             .get(&words_key)
             .and_then(|bytes| serde_json::from_slice(&bytes).ok());
-        let kept = self.kept.get(&picture_key);
+        let kept = self.kept.of(self.held.path()).get(&picture_key);
         let (own, png) = if let Some((own, png)) = kept.as_deref().and_then(picture_kept) {
             (Some(own), png.to_vec())
         } else {

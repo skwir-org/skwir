@@ -808,7 +808,7 @@ impl Fields {
             && let Some((slot, room)) = self.slot(key)
             && let Ok(bytes) = serde_json::to_vec(&value)
         {
-            match slot.put(
+            match slot.of(content).put(
                 &disk_key(key, (stamp.1, stamp.2), identity, content),
                 &bytes,
             ) {
@@ -888,7 +888,8 @@ impl Fields {
             let kept = self
                 .slot(key)
                 .and_then(|(slot, _)| {
-                    slot.get(&disk_key(key, (stamp.1, stamp.2), identity, &content))
+                    slot.of(&content)
+                        .get(&disk_key(key, (stamp.1, stamp.2), identity, &content))
                 })
                 .and_then(|bytes| serde_json::from_slice::<Option<Value>>(&bytes).ok());
             if let Some(value) = kept {
@@ -1323,7 +1324,7 @@ mod tests {
             format!(":{len}:{modified}").as_bytes(),
         ]
         .concat();
-        slot.put(&old_key, b"null").unwrap();
+        slot.ours().put(&old_key, b"null").unwrap();
         let fields = Fields::new(slot);
         let reads = Arc::new(AtomicUsize::new(0));
         fields.register(

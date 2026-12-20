@@ -1796,7 +1796,14 @@ closes an item removes its line; work that leaves one adds it here.
   drive or a gocryptfs folder shown while open (reproduced 2026-12-20,
   `docs/STATUS-LOG.md`). Step A of ADR-172 mends it, and comes first:
   what is kept is sealed with a key on the drive, or in the
-  keyring, as the user chooses.
+  keyring, as the user chooses. Built on Linux: the rule, the sealing of
+  thumbnails, previews, frames, conversions and fields, and the setting.
+  Left of it: archive members and covers written out; tabs, the folders
+  dialogs and printing remember, recent searches; the tags' and the
+  contents' indexes; what was left before; a drive's own menu; macOS and
+  Windows, where nothing is told confidential yet. Its messages are
+  drafted in the languages offered once their words are settled
+  (`words --release` refuses a release until then).
 - **Steps B to F** (the card and signatures, encrypting and decrypting,
   vault folders, image files with a Mac's `hdiutil` and Windows' `.vhdx`,
   editing in place, in an ADR of its own) come after it, in that order.

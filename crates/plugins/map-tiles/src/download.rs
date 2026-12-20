@@ -210,6 +210,7 @@ impl Downloads {
         let key = server.cache_key(&tile);
         let cached = self
             .cache
+            .ours()
             .get(key.as_bytes())
             .and_then(|bytes| Cached::decode(&bytes));
         if let Some(cached) = cached.as_ref().filter(|c| c.expires > now()) {
@@ -409,7 +410,7 @@ async fn serve(shared: &Arc<Shared>, job: Job) {
             let image = decode(&fresh.body);
             if image.is_ok() {
                 let kept = fresh.encode();
-                if shared.cache.put(place.as_bytes(), &kept).is_ok() {
+                if shared.cache.ours().put(place.as_bytes(), &kept).is_ok() {
                     shared.cache.trim_soon(kept.len() as u64, CACHE_BUDGET);
                 }
             }

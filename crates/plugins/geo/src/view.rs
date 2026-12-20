@@ -786,6 +786,7 @@ impl Scanner {
         .concat();
         let found = self
             .cache
+            .of(path)
             .get(&key)
             .and_then(|bytes| serde_json::from_slice::<Found>(&bytes).ok())
             .unwrap_or_else(|| {
@@ -793,7 +794,7 @@ impl Scanner {
                 if !cancel.is_cancelled()
                     && let Ok(bytes) = serde_json::to_vec(&found)
                 {
-                    match self.cache.put(&key, &bytes) {
+                    match self.cache.of(path).put(&key, &bytes) {
                         // Bounded: a record per version of every file
                         // ever looked at, else.
                         Ok(()) => self.cache.trim_soon(bytes.len() as u64, CACHE_BYTES),

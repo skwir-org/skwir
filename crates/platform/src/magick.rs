@@ -135,7 +135,7 @@ impl Magick {
         const KEY: &[u8] = b"imagemagick.1";
         let stamp = installed_stamp();
         if let Some(text) = kept
-            .and_then(|slot| slot.get(KEY))
+            .and_then(|slot| slot.ours().get(KEY))
             .and_then(|bytes| String::from_utf8(bytes).ok())
         {
             let mut lines = text.splitn(3, '\n');
@@ -159,7 +159,7 @@ impl Magick {
             None => Some(format!("{stamp}\n\n")),
         };
         if let (Some(slot), Some(record)) = (kept, record)
-            && let Err(error) = slot.put(KEY, record.as_bytes())
+            && let Err(error) = slot.ours().put(KEY, record.as_bytes())
         {
             tracing::debug!("ImageMagick's probe not kept: {error:#}");
         }

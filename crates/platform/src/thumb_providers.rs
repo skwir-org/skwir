@@ -12,11 +12,11 @@ use std::time::Duration;
 
 use anyhow::Context;
 use image::DynamicImage;
-use skwir_core::cache::CacheSlot;
+use skwir_core::cache::{CacheSlot, Kept};
 use skwir_core::cancel::CancelToken;
 use skwir_core::thumbs::{Image, Stage, ThumbRequest, ThumbnailProvider};
 
-use crate::thumbnails::{ThumbCache, ThumbSize};
+use crate::thumbnails::{ThumbCache, ThumbSize, sealed};
 
 /// MIME of a request: the caller's, else guessed from the file name.
 fn mime_of(req: &ThumbRequest) -> Option<Arc<str>> {
@@ -79,6 +79,10 @@ pub const OWN_BUDGET: u64 = 512 << 20;
 /// The folder of a slot of Skwir's cache its thumbnails are kept in.
 const OWN: &str = "pictures";
 
+/// The folder of a slot of Skwir's cache the thumbnails of confidential
+/// volumes' files are kept in.
+const SEALED: &str = "sealed";
+
 /// Skwir's own cache of thumbnails, trimmed as it is written: the
 /// pictures (`normal`, `large`… below its folder) and the failures it
 /// remembers (`fail/skwir`, the specification's, a level deeper, which a
@@ -125,6 +129,9 @@ pub struct FreedesktopCache {
     /// Where the cache is Skwir's own: its slots, trimmed to
     /// [`OWN_BUDGET`] as it is written.
     own: Option<Own>,
+    /// Where what is of a confidential volume's file is kept instead
+    /// (`thumbnails::sealed`), within [`OWN_BUDGET`] of its own.
+    sealed: Option<CacheSlot>,
 }
 
 impl FreedesktopCache {
@@ -140,6 +147,7 @@ impl FreedesktopCache {
             cache: ThumbCache::desktop(),
             write_back,
             own: None,
+            sealed: None,
         }
     }
 
@@ -158,6 +166,7 @@ impl FreedesktopCache {
             cache: Some(ThumbCache::at(slot.folder(OWN))),
             write_back: true,
             own: Some(Own::in_slot(slot, budget)),
+            sealed: None,
         }
     }
 
@@ -167,6 +176,7 @@ impl FreedesktopCache {
             cache: Some(cache),
             write_back,
             own: None,
+            sealed: None,
         }
     }
 
@@ -176,6 +186,7 @@ impl FreedesktopCache {
             cache: None,
             write_back: false,
             own: None,
+            sealed: None,
         }
     }
 }
@@ -196,15 +207,15 @@ impl ThumbnailProvider for FreedesktopCache {
     }
 
     fn failed_before(&self, req: &ThumbRequest) -> bool {
+        if let Some(kept) = self.sealed(&req.entry.path) {
+            return sealed::failed(&kept, &req.entry.path, &failure_stamp(req));
+        }
         self.cache
             .as_ref()
             .is_some_and(|cache| cache.failed(&req.entry.path, &failure_stamp(req)))
     }
 
     fn store_failure(&self, req: &ThumbRequest) {
-        let Some(cache) = self.cache.as_ref().filter(|_| self.write_back) else {
-            return;
-        };
         let mtime = req.mtime.or_else(|| {
             std::fs::symlink_metadata(&req.entry.path)
                 .ok()?
@@ -212,6 +223,15 @@ impl ThumbnailProvider for FreedesktopCache {
                 .ok()
         });
         let Some(mtime) = mtime else { return };
+        let path = &req.entry.path;
+        if let Some(kept) = self.sealed(path) {
+            let stored = sealed::store_failed(&kept, path, mtime, &failure_stamp(req));
+            Self::kept_sealed(&kept, stored);
+            return;
+        }
+        let Some(cache) = self.cache.as_ref().filter(|_| self.write_back) else {
+            return;
+        };
         match cache.store_failed(&req.entry.path, mtime, &failure_stamp(req)) {
             // A pixel and its stamp: a block.
             Ok(()) => {
@@ -230,16 +250,10 @@ impl ThumbnailProvider for FreedesktopCache {
         req: &ThumbRequest,
         _cancel: &CancelToken,
     ) -> anyhow::Result<Option<Image>> {
-        Ok(self
-            .cache
-            .as_ref()
-            .and_then(|cache| cache.load(&req.entry.path, ThumbSize::from_core(req.size))))
+        Ok(self.load(&req.entry.path, ThumbSize::from_core(req.size)))
     }
 
     fn store(&self, req: &ThumbRequest, image: &Image) {
-        if self.cache.is_none() || !self.write_back {
-            return;
-        }
         let mtime = req.mtime.or_else(|| {
             std::fs::symlink_metadata(&req.entry.path)
                 .ok()?
@@ -257,14 +271,45 @@ impl ThumbnailProvider for FreedesktopCache {
 }
 
 impl FreedesktopCache {
-    /// The picture kept of `path` at `size`, if one is and is current.
+    /// Keep what is of confidential volumes' files in `slot` of Skwir's
+    /// cache, never in the desktop's.
+    #[must_use]
+    pub fn sealing_in(mut self, slot: &CacheSlot) -> Self {
+        self.sealed = Some(slot.within(SEALED));
+        self
+    }
+
+    /// Where what is of the file at `path` is kept, its volume being
+    /// confidential; `None` for any other file's.
+    fn sealed(&self, path: &Path) -> Option<Kept> {
+        let kept = self.sealed.as_ref()?.of(path);
+        kept.is_confidential().then_some(kept)
+    }
+
+    /// Say why what is of a file was not kept, else count what was.
+    fn kept_sealed(kept: &Kept, done: anyhow::Result<u64>) {
+        match done {
+            Ok(bytes) => kept.trim_soon(bytes, OWN_BUDGET),
+            Err(error) => tracing::debug!("a sealed thumbnail was not kept: {error:#}"),
+        }
+    }
+
+    /// The picture kept of `path` at `size`, if one is and is current. One
+    /// another program left in the desktop's cache of a confidential
+    /// volume's file serves too.
     pub fn load(&self, path: &Path, size: ThumbSize) -> Option<Image> {
-        self.cache.as_ref()?.load(path, size)
+        self.sealed(path)
+            .and_then(|kept| sealed::load(&kept, path, size))
+            .or_else(|| self.cache.as_ref()?.load(path, size))
     }
 
     /// Keep `image` of `path` as it was at `mtime`, at `size`, where this
     /// cache is written: Skwir's own within [`OWN_BUDGET`].
     pub fn keep(&self, path: &Path, size: ThumbSize, image: &Image, mtime: std::time::SystemTime) {
+        if let Some(kept) = self.sealed(path) {
+            Self::kept_sealed(&kept, sealed::store(&kept, path, size, image, mtime));
+            return;
+        }
         let Some(cache) = self.cache.as_ref().filter(|_| self.write_back) else {
             return;
         };
@@ -1310,5 +1355,89 @@ mod tests {
             markers >= 1 && taken <= share,
             "{markers} remembered, taking {taken} bytes of {share}"
         );
+    }
+
+    /// Every file below `root`: its path's text, then its bytes.
+    fn all_below(root: &Path) -> Vec<u8> {
+        let mut all = Vec::new();
+        let mut folders = vec![root.to_path_buf()];
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+                if entry.path().is_dir() {
+                    folders.push(entry.path());
+                } else {
+                    all.extend(entry.path().as_os_str().as_encoded_bytes());
+                    all.extend(std::fs::read(entry.path()).unwrap());
+                }
+            }
+        }
+        all
+    }
+
+    /// ADR-172: a locked drive's thumbnails, and the names of its files,
+    /// are read by nobody; opened again, they are there and none is made.
+    #[test]
+    fn a_locked_drive_leaves_no_thumbnail_to_read() {
+        fn drive(path: &Path) -> Option<skwir_core::fs::confidential::Volume> {
+            let point = path.ancestors().find(|a| a.ends_with("drive"))?;
+            point
+                .is_dir()
+                .then(|| skwir_core::fs::confidential::Volume {
+                    points: vec![point.to_path_buf()],
+                    device: 0,
+                    id: "a-drive".into(),
+                })
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let (desktop, own) = (tmp.path().join("desktop"), tmp.path().join("own"));
+        let photo = tmp.path().join("drive/Holiday.jpg");
+        let blank = tmp.path().join("drive/Blank.dat");
+        std::fs::create_dir_all(photo.parent().unwrap()).unwrap();
+        std::fs::write(&photo, b"a photo").unwrap();
+        std::fs::write(&blank, b"nothing draws it").unwrap();
+        let request = |path: &Path| ThumbRequest {
+            entry: EntryRef::from_path(path).unwrap(),
+            mime: None,
+            mtime: None,
+            size: CoreSize::Normal,
+        };
+        let opened = || {
+            let cache = skwir_core::cache::Cache::new(&own);
+            cache.keeper().stand_in(drive);
+            let thumbnails = FreedesktopCache::at(ThumbCache::at(&desktop), true)
+                .sealing_in(&cache.namespace("thumbnails"));
+            (cache, thumbnails)
+        };
+        let image = Image {
+            width: 2,
+            height: 1,
+            rgba: vec![9, 8, 7, 255, 1, 2, 3, 255].into(),
+        };
+        let mtime = std::fs::metadata(&photo).unwrap().modified().unwrap();
+        let (cache, thumbnails) = opened();
+        thumbnails.keep(&photo, ThumbSize::Large, &image, mtime);
+        thumbnails.store_failure(&request(&blank));
+        assert!(thumbnails.load(&photo, ThumbSize::Normal).is_some());
+        assert!(thumbnails.failed_before(&request(&blank)));
+        assert!(!desktop.exists(), "nothing in the cache others read");
+        let kept = all_below(&own);
+        assert!(!kept.is_empty());
+        for told in [&b"Holiday"[..], b"Blank", b"PNG", b"IHDR"] {
+            assert!(
+                !kept.windows(told.len()).any(|w| w == told),
+                "{} is told",
+                String::from_utf8_lossy(told)
+            );
+        }
+        // Locked, then opened again by another run.
+        let away = tmp.path().join("away");
+        std::fs::rename(tmp.path().join("drive"), &away).unwrap();
+        cache.keeper().mounts_changed();
+        assert!(thumbnails.load(&photo, ThumbSize::Normal).is_none());
+        std::fs::rename(&away, tmp.path().join("drive")).unwrap();
+        let (_cache, thumbnails) = opened();
+        let again = thumbnails.load(&photo, ThumbSize::Large).expect("kept");
+        assert_eq!(again.rgba, image.rgba);
+        assert!(thumbnails.failed_before(&request(&blank)));
     }
 }

@@ -22,7 +22,7 @@ use skwir_platform::places::{BookmarkEdit, Bookmarked, Kept, Marked, UserDir, ad
 
 mod passphrases;
 
-pub use passphrases::Keyring;
+pub use passphrases::{Keyring, REMEMBERED};
 
 const ID: &str = "places";
 /// A disk brings several partitions: events this close together are one change.

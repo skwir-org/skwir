@@ -42,6 +42,7 @@ pub enum Told {
 /// are not the user's.
 pub fn at_start(app: &skwir_core::App, told: Told) -> Vec<Arc<dyn Plugin>> {
     move_earlier(app, told);
+    keep_keys(app);
     plugins()
 }
 
@@ -50,7 +51,29 @@ pub fn at_start(app: &skwir_core::App, told: Told) -> Vec<Arc<dyn Plugin>> {
 /// places.
 pub fn viewer_at_start(app: &skwir_core::App) -> Vec<Arc<dyn Plugin>> {
     move_earlier(app, Told::Notices);
+    keep_keys(app);
     viewer_plugins()
+}
+
+/// Keep the keys of what the cache keeps of encrypted drives in the
+/// desktop's keyring, where they are to be (ADR-172, 3). A drive nothing
+/// can be written on has its key there only where the keyring holds its
+/// passphrase already (ADR-088). A test's app has no keyring.
+fn keep_keys(app: &skwir_core::App) {
+    let weak = app.weak();
+    let opens = move |id: &str| {
+        // Its container's UUID: the kernel writes it without dashes.
+        weak.upgrade().is_some_and(|app| {
+            app.settings
+                .get::<Vec<String>>(skwir_plugin_places::REMEMBERED)
+                .unwrap_or_default()
+                .iter()
+                .any(|uuid| uuid.replace('-', "") == id)
+        })
+    };
+    app.cache
+        .keeper()
+        .use_keyring(Arc::new(skwir_platform::secrets::CacheKeys::new(opens)));
 }
 
 /// Move what an earlier Skwir kept on a Mac and Windows where this one

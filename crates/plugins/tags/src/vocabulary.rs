@@ -100,7 +100,7 @@ impl Vocabulary {
         let stored: Vec<Known> = self
             .slot
             .as_ref()
-            .and_then(|slot| slot.get(KEY))
+            .and_then(|slot| slot.ours().get(KEY))
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default();
         let mut inner = self.inner.lock();
@@ -270,7 +270,7 @@ impl Vocabulary {
             serde_json::to_vec(&known)
         };
         if let Ok(bytes) = bytes
-            && let Err(error) = slot.put(KEY, &bytes)
+            && let Err(error) = slot.ours().put(KEY, &bytes)
         {
             tracing::debug!(%error, "tags: the vocabulary was not written");
         }

@@ -681,6 +681,7 @@ mod watched {
     use std::io::{Read, Seek, SeekFrom};
     use std::ops::Bound;
     use std::path::{Path, PathBuf};
+    use std::sync::Arc;
 
     use parking_lot::Mutex;
 
@@ -693,6 +694,13 @@ mod watched {
     /// `poll` says when the table changed since.
     struct Watched {
         file: File,
+        table: Table,
+    }
+
+    /// What the table said: its mounts in its order, and their points in
+    /// the paths'.
+    struct Table {
+        mounts: Arc<[super::Mounted]>,
         points: BTreeSet<PathBuf>,
     }
 
@@ -702,8 +710,8 @@ mod watched {
         /// The table, read now from a file opened for it.
         fn open() -> Option<Watched> {
             let mut file = File::open("/proc/self/mountinfo").ok()?;
-            let points = read(&mut file)?;
-            Some(Watched { file, points })
+            let table = read(&mut file)?;
+            Some(Watched { file, table })
         }
 
         /// Whether the table changed since it was read, as the kernel says:
@@ -722,7 +730,8 @@ mod watched {
         fn within(&self, path: &Path) -> Vec<PathBuf> {
             // What is below `path` follows it in the paths' order, by their
             // components.
-            self.points
+            self.table
+                .points
                 .range::<Path, _>((Bound::Included(path), Bound::Unbounded))
                 .take_while(|point| point.starts_with(path))
                 .cloned()
@@ -730,30 +739,44 @@ mod watched {
         }
     }
 
-    /// The mount points of the table `file` holds, read from its start.
-    fn read(file: &mut File) -> Option<BTreeSet<PathBuf>> {
+    /// The table `file` holds, read from its start.
+    fn read(file: &mut File) -> Option<Table> {
         #[cfg(test)]
         READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         file.seek(SeekFrom::Start(0)).ok()?;
         let mut text = Vec::new();
         file.read_to_end(&mut text).ok()?;
-        Some(
-            super::mountinfo(&text)
-                .into_iter()
-                .map(|mount| mount.point)
+        let mounts = super::mountinfo(&text);
+        Some(Table {
+            points: mounts
+                .iter()
+                .map(|mount| mount.point.clone())
                 .filter(|point| !point.as_os_str().is_empty())
                 .collect(),
-        )
+            mounts: mounts.into(),
+        })
     }
 
     pub(super) fn points_within(path: &Path) -> Vec<PathBuf> {
+        now(|watched| watched.within(path)).unwrap_or_default()
+    }
+
+    /// Every mount there is now, in the table's order: the same list until
+    /// the table changes, so what is worked out of it is kept by it.
+    /// `None` when the table cannot be read.
+    pub(super) fn mounts() -> Option<Arc<[super::Mounted]>> {
+        now(|watched| Arc::clone(&watched.table.mounts))
+    }
+
+    /// `ask` of the table as it is now.
+    fn now<T>(ask: impl Fn(&Watched) -> T) -> Option<T> {
         let mut held = WATCHED.lock();
         let kept = match held.as_mut() {
             Some(watched) => match watched.changed() {
                 Some(false) => true,
                 Some(true) => match read(&mut watched.file) {
-                    Some(points) => {
-                        watched.points = points;
+                    Some(table) => {
+                        watched.table = table;
                         true
                     }
                     None => false,
@@ -766,12 +789,20 @@ mod watched {
             // Read afresh: kept only where the kernel will say what
             // changes, else read again at the next call.
             let opened = Watched::open();
-            let points = opened.as_ref().map(|watched| watched.within(path));
+            let answer = opened.as_ref().map(&ask);
             *held = opened.filter(|watched| watched.changed().is_some());
-            return points.unwrap_or_default();
+            return answer;
         }
-        held.as_ref().map(|w| w.within(path)).unwrap_or_default()
+        held.as_ref().map(ask)
     }
+}
+
+/// Every mount there is now, in the table's order, kept as
+/// [`points_within`] keeps it: the same list until the kernel says the
+/// table changed. `None` when it cannot be read. From any thread.
+#[cfg(target_os = "linux")]
+pub(crate) fn mounts() -> Option<std::sync::Arc<[Mounted]>> {
+    watched::mounts()
 }
 
 /// What looking a path up reaches: this machine, and the server the user

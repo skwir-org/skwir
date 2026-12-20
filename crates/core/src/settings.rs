@@ -25,6 +25,11 @@ pub const PRESERVE_ATTRIBUTES_ON_COPY: &str = "core.preserve_attributes_on_copy"
 pub const DROP_ASKS: &str = "core.drop_asks";
 /// Whether a deletion asked for good asks first (`Plan::asked_for_good`).
 pub const DELETE_ASKS: &str = "core.delete_asks";
+/// How what Skwir keeps of encrypted drives' files is kept
+/// (`sealed::Keeping`, ADR-172), and the drives it is kept otherwise of, a
+/// table of the same by the drive's id.
+pub const ENCRYPTED_PREVIEWS: &str = "core.encrypted_previews";
+pub const ENCRYPTED_PREVIEWS_OF: &str = "core.encrypted_previews_of";
 /// Which pane closing the split takes away: `other`, `active` or `right`.
 pub const CLOSE_SPLIT: &str = "core.close_split";
 /// `last` or `folder`.
@@ -2507,6 +2512,62 @@ pub(crate) fn register(app: &crate::App) {
         // Folded, as asking what a drop does.
         .section(section::DELETING),
     );
+    app.settings.declare(
+        SettingSpec::choice_words(
+            ENCRYPTED_PREVIEWS,
+            crate::words!(settings_encrypted_previews = "Previews of encrypted drives"),
+            (
+                crate::words!(
+                    settings_encrypted_previews_description = "How Skwir keeps the thumbnails and previews of an encrypted drive or vault, so that nobody sees them here while it is locked.",
+                    note = "A setting's description. Here: on this computer. A vault is an encrypted folder."
+                ),
+                crate::words!(
+                    settings_encrypted_previews_description_more = "With the key on the drive, a small hidden file is written there; in your keyring, nothing is written on the drive. Not protected: the thumbnails and files' names can be seen here while the drive is locked.",
+                    note = "What a setting's description says after its first sentence, in its tooltip. The key, the keyring and Not protected are its choices."
+                ),
+            ),
+            crate::sealed::Keeping::default().id(),
+            vec![
+                (
+                    crate::sealed::Keeping::Drive.id(),
+                    crate::words!(
+                        settings_encrypted_previews_drive = "Key on the drive",
+                        note = "A choice of how previews of encrypted drives are kept: encrypted, with a key in a hidden file on that drive."
+                    ),
+                ),
+                (
+                    crate::sealed::Keeping::Keyring.id(),
+                    crate::words!(
+                        settings_encrypted_previews_keyring = "Key in my keyring",
+                        note = "A choice of how previews of encrypted drives are kept: encrypted, with a key in the desktop's keyring."
+                    ),
+                ),
+                (
+                    crate::sealed::Keeping::Memory.id(),
+                    crate::words!(
+                        settings_encrypted_previews_memory = "Not kept",
+                        note = "A choice of how previews of encrypted drives are kept: in memory, while the drive is open."
+                    ),
+                ),
+                (
+                    crate::sealed::Keeping::Open.id(),
+                    crate::words!(
+                        settings_encrypted_previews_open = "Not protected",
+                        note = "A choice of how previews of encrypted drives are kept: as any file's, readable while the drive is locked."
+                    ),
+                ),
+            ],
+        )
+        .page(page::PRIVACY),
+    );
+    app.settings.declare(SettingSpec::data(
+        ENCRYPTED_PREVIEWS_OF,
+        crate::words!(
+            settings_encrypted_previews_of =
+                "The encrypted drives whose previews are kept otherwise, by their id"
+        ),
+        toml::Value::Table(toml::map::Map::new()),
+    ));
     app.settings.declare(
         SettingSpec::toggle(
             crate::companions::SHOW,

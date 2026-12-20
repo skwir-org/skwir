@@ -214,6 +214,9 @@ schemars = "1"
 thiserror = "2"
 dirs = "7"
 blake3 = "1"
+# What the cache keeps of an encrypted volume, sealed (ADR-172); the TLS
+# of the platform's HTTP client brings it already.
+ring = "0.17"
 trash = "5"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }

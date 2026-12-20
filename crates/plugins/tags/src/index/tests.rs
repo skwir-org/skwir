@@ -481,7 +481,8 @@ fn home_counts_kept_under_another_rule_are_counted_again() {
     ]);
     first.write();
     let slot = slot().unwrap();
-    let mut meta: serde_json::Value = serde_json::from_slice(&slot.get(META).unwrap()).unwrap();
+    let mut meta: serde_json::Value =
+        serde_json::from_slice(&slot.ours().get(META).unwrap()).unwrap();
     let ids: Vec<String> = serde_json::from_value(meta["tags"].clone()).unwrap();
     let id = |t: &str| ids.iter().position(|i| i == t).unwrap();
     let meta = meta.as_object_mut().unwrap();
@@ -490,7 +491,9 @@ fn home_counts_kept_under_another_rule_are_counted_again() {
         "home_counts".into(),
         serde_json::json!([[id("work"), 2], [id("only hidden"), 1]]),
     );
-    slot.put(META, &serde_json::to_vec(&meta).unwrap()).unwrap();
+    slot.ours()
+        .put(META, &serde_json::to_vec(&meta).unwrap())
+        .unwrap();
     let rule = Arc::new(Mutex::new(Arc::new(LeftOut::listed(NAMES.iter().copied()))));
     let again = ruled(Some(slot), 64, Arc::clone(&rule));
     assert_eq!(
@@ -696,9 +699,12 @@ fn a_count_of_other_stores_or_rules_covers_nothing() {
 
     // An index kept before its stores were: counted again once.
     let slot = slot().unwrap();
-    let mut meta: serde_json::Value = serde_json::from_slice(&slot.get(META).unwrap()).unwrap();
+    let mut meta: serde_json::Value =
+        serde_json::from_slice(&slot.ours().get(META).unwrap()).unwrap();
     meta.as_object_mut().unwrap().remove("reads").unwrap();
-    slot.put(META, &serde_json::to_vec(&meta).unwrap()).unwrap();
+    slot.ours()
+        .put(META, &serde_json::to_vec(&meta).unwrap())
+        .unwrap();
     let older = ruled_reading(Some(slot), 64, rule, Arc::new(AtomicU64::new(3)));
     assert!(older.covering(root).is_none());
 }

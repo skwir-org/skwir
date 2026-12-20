@@ -126,21 +126,7 @@ impl ThumbCache {
     /// opened once: its time read, then its pixels, through one buffer.
     pub fn load(&self, path: &Path, size: ThumbSize) -> Option<Image> {
         let (_, png) = self.find(path, size)?;
-        let img = image::ImageReader::with_format(png, image::ImageFormat::Png)
-            .decode()
-            .ok()?;
-        let px = size.pixels();
-        let img = if img.width().max(img.height()) > px {
-            img.thumbnail(px, px)
-        } else {
-            img
-        };
-        let img = img.into_rgba8();
-        Some(Image {
-            width: img.width(),
-            height: img.height(),
-            rgba: img.into_raw().into(),
-        })
+        decoded(png, size)
     }
 
     /// Whether skwir made no thumbnail of `path` as it is now (its
@@ -262,6 +248,112 @@ impl ThumbCache {
         let dest = dir.join(format!("{key}.png"));
         crate::file::take_place(staged, &dest)?;
         Ok(dest)
+    }
+}
+
+/// The thumbnail the PNG `png` holds, at most `size` on its longest side.
+fn decoded(png: impl std::io::BufRead + Seek, size: ThumbSize) -> Option<Image> {
+    let img = image::ImageReader::with_format(png, image::ImageFormat::Png)
+        .decode()
+        .ok()?;
+    let px = size.pixels();
+    let img = if img.width().max(img.height()) > px {
+        img.thumbnail(px, px)
+    } else {
+        img
+    };
+    let img = img.into_rgba8();
+    Some(Image {
+        width: img.width(),
+        height: img.height(),
+        rgba: img.into_raw().into(),
+    })
+}
+
+/// The thumbnails of confidential volumes' files (ADR-172, 2), and the
+/// failures to make one: in Skwir's cache, sealed, never in the desktop's,
+/// where anyone reads them, and the files' names, once the volume is
+/// locked. What each is of is its name there; it starts with the file's
+/// time, in seconds, as the shared cache's are told current.
+pub(crate) mod sealed {
+    use super::{Image, Path, SystemTime, ThumbSize, UNIX_EPOCH, decoded, encoded};
+    use skwir_core::cache::Kept;
+
+    fn seconds(path: &Path) -> Option<u64> {
+        since_epoch(std::fs::symlink_metadata(path).ok()?.modified().ok()?)
+    }
+
+    fn since_epoch(time: SystemTime) -> Option<u64> {
+        Some(time.duration_since(UNIX_EPOCH).ok()?.as_secs())
+    }
+
+    fn key(path: &Path, what: &str) -> Vec<u8> {
+        [what.as_bytes(), &[0], path.as_os_str().as_encoded_bytes()].concat()
+    }
+
+    /// What follows the time of what is kept of `path` as `what`, if that
+    /// is the file's now.
+    fn current(kept: &Kept, path: &Path, what: &str) -> Option<Vec<u8>> {
+        let mut bytes = kept.get(&key(path, what))?;
+        let then = u64::from_le_bytes(bytes.get(..8)?.try_into().ok()?);
+        (then == seconds(path)?).then(|| bytes.split_off(8))
+    }
+
+    fn keep(
+        kept: &Kept,
+        path: &Path,
+        what: &str,
+        mtime: SystemTime,
+        value: &[u8],
+    ) -> anyhow::Result<u64> {
+        let Some(mtime) = since_epoch(mtime) else {
+            return Ok(0);
+        };
+        let bytes = [&mtime.to_le_bytes(), value].concat();
+        kept.put(&key(path, what), &bytes)?;
+        Ok(bytes.len() as u64)
+    }
+
+    /// The thumbnail kept of `path`, at `size` or larger, shrunk to it.
+    pub fn load(kept: &Kept, path: &Path, size: ThumbSize) -> Option<Image> {
+        ThumbSize::ALL
+            .iter()
+            .filter(|s| **s >= size)
+            .find_map(|s| current(kept, path, s.dir_name()))
+            .and_then(|png| decoded(std::io::Cursor::new(png), size))
+    }
+
+    /// Keep `image` of `path` as it was at `mtime`: the bytes it takes.
+    ///
+    /// # Errors
+    /// When it cannot be encoded or written.
+    pub fn store(
+        kept: &Kept,
+        path: &Path,
+        size: ThumbSize,
+        image: &Image,
+        mtime: SystemTime,
+    ) -> anyhow::Result<u64> {
+        keep(kept, path, size.dir_name(), mtime, &encoded(image, &[])?)
+    }
+
+    /// Whether no thumbnail of `path` could be made, as it is now, with
+    /// the tools `tools` says.
+    pub fn failed(kept: &Kept, path: &Path, tools: &str) -> bool {
+        current(kept, path, "fail").is_some_and(|stamp| stamp == tools.as_bytes())
+    }
+
+    /// Remember that none could be.
+    ///
+    /// # Errors
+    /// When it cannot be written.
+    pub fn store_failed(
+        kept: &Kept,
+        path: &Path,
+        mtime: SystemTime,
+        tools: &str,
+    ) -> anyhow::Result<u64> {
+        keep(kept, path, "fail", mtime, tools.as_bytes())
     }
 }
 

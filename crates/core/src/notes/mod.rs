@@ -617,8 +617,9 @@ impl NoteStores {
         *self.snapshots.write() = Some(slot);
     }
 
-    fn snapshot(&self, key: &[u8]) -> Option<Snapshot> {
-        let bytes = self.snapshots.read().as_ref()?.get(key)?;
+    fn snapshot(&self, path: &Path, key: &[u8]) -> Option<Snapshot> {
+        let slot = self.snapshots.read().clone()?;
+        let bytes = slot.of(path).get(key)?;
         serde_json::from_slice(&bytes).ok()
     }
 
@@ -634,7 +635,7 @@ impl NoteStores {
             snapshot_key_at(file, path),
             serde_json::to_vec(snapshot),
         ) {
-            match slot.put(&key, &bytes) {
+            match slot.of(path).put(&key, &bytes) {
                 Ok(()) => slot.trim_soon(bytes.len() as u64, SNAPSHOT_BYTES),
                 Err(error) => tracing::debug!(%error, "notes: the snapshot was not kept"),
             }
@@ -644,10 +645,9 @@ impl NoteStores {
     /// Forget what skwir wrote for the file `file` at `path` (an undo put
     /// back what was there before).
     pub(crate) fn forget(&self, file: FileId, path: &Path) {
-        if let (Some(slot), Some(key)) =
-            (self.snapshots.read().as_ref(), snapshot_key_at(file, path))
-        {
-            let _ = slot.remove(&key);
+        let slot = self.snapshots.read().clone();
+        if let (Some(slot), Some(key)) = (slot, snapshot_key_at(file, path)) {
+            let _ = slot.of(path).remove(&key);
         }
     }
 
@@ -733,11 +733,12 @@ impl NoteStores {
             .zip(files)
             .map(|(each, (name, id, _))| {
                 let key = || {
-                    snapshot_key(
+                    let key = snapshot_key(
                         id.as_ref()?.file,
                         (*folder.get_or_init(|| folder_of(dir)))?,
                         name,
-                    )
+                    )?;
+                    Some((dir.join(name), key))
                 };
                 self.merge(each, key)
             })
@@ -750,7 +751,7 @@ impl NoteStores {
     fn merge(
         &self,
         each: Vec<(&'static str, Notes)>,
-        key: impl FnOnce() -> Option<Vec<u8>>,
+        key: impl FnOnce() -> Option<(std::path::PathBuf, Vec<u8>)>,
     ) -> Read {
         let mut union = Notes::default();
         for (_, notes) in &each {
@@ -775,7 +776,7 @@ impl NoteStores {
                 differ,
             };
         }
-        let Some(snapshot) = key().and_then(|key| self.snapshot(&key)) else {
+        let Some(snapshot) = key().and_then(|(path, key)| self.snapshot(&path, &key)) else {
             return Read {
                 notes: union,
                 each,
