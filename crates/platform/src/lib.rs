@@ -59,6 +59,8 @@ pub mod diagram;
 pub mod document;
 #[cfg(feature = "embed")]
 pub mod embed;
+#[cfg(any(target_os = "macos", windows, test))]
+pub mod encrypted_volumes;
 pub mod exec;
 pub mod exif;
 pub mod facts;

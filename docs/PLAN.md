@@ -1799,13 +1799,18 @@ closes an item removes its line; work that leaves one adds it here.
   keyring, as the user chooses. Built on Linux: the rule, the sealing of
   thumbnails, previews, frames, conversions and fields, and the setting.
   Members and covers written out go in the session's runtime folder, and
-  tools work in memory. Left of it: what Skwir's
-  own cache kept before of such drives, under names that say nothing of
-  them (only a new `cache::LAYOUT` would clear it, for everyone); files
-  encrypted one by one (fscrypt, EFS); macOS and Windows, where nothing
-  is told confidential yet. Its messages are
-  drafted in the languages offered once their words are settled
-  (`words --release` refuses a release until then).
+  tools work in memory. Files encrypted one by one (fscrypt, EFS) are
+  kept in memory, and macOS and Windows tell their encrypted volumes
+  through the platform (`diskutil`, `hdiutil`; the shell's BitLocker
+  property, VeraCrypt's device). Its messages are drafted in the six
+  languages offered. Left of it: what Skwir's own cache kept before of
+  such drives, under names that say nothing of them (only a new
+  `cache::LAYOUT` would clear it, for everyone); macOS and Windows are
+  compiled only (Wine has no BitLocker), and `diskutil`'s `FileVault`
+  key and `hdiutil`'s plist are read as Apple documents them, never
+  seen; what is kept in memory of a fscrypt folder stays until the
+  mounts change or Skwir quits, though its key was removed; and the
+  tags index learns the tags of such files as any (a drive's go apart).
 - **Steps B to F** (the card and signatures, encrypting and decrypting,
   vault folders, image files with a Mac's `hdiutil` and Windows' `.vhdx`,
   editing in place, in an ADR of its own) come after it, in that order.

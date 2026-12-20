@@ -50,6 +50,10 @@ fn main() -> anyhow::Result<()> {
     if let Some(test) = skwir_platform::mime::package_test() {
         skwir_core::package::set_test(test);
     }
+    // Which drives are read with a key, as the system's tools tell it
+    // (ADR-172, 1): Linux's core reads it itself.
+    #[cfg(any(target_os = "macos", windows))]
+    skwir_core::fs::confidential::set_finder(skwir_platform::encrypted_volumes::find);
     // Run by ssh (`SSH_ASKPASS`) or rclone (`--password-command`) while the
     // window connects to a server (ADR-077): ask the window over the
     // connection's socket, print the answer, and nothing else.

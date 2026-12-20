@@ -33196,3 +33196,42 @@ offered in its menu, and `skwird.keep_volume` refuses it; one kept before
 keeps its index until it is forgotten, from its menu or the Index page.
 Left unprotected by its user, it is as any drive. What a machine's own
 skwird service indexes is that service's configuration, not Skwir's.
+
+## 2026-12-20: files encrypted alone, and other systems' encrypted drives (ADR-172, 1)
+
+A file its filesystem encrypts one by one (an fscrypt folder on Linux,
+EFS on Windows) where the cache's folder is not has what Skwir keeps of
+it in memory, with no volume to hold a key: told by the stat that
+already asks its device (`stat::device_and_flags`, one `statx` on
+Linux), private to agents and indexes (`Checker::holds`, which keeps a
+path asking only that where the rule is empty), and a file not written
+yet there is as its folder. The setting chooses for it as for every
+drive; Not protected keeps it as any file's.
+
+macOS and Windows tell their encrypted volumes through the platform
+(`skwir_platform::encrypted_volumes`, installed by the binary as
+`confidential::Finder`; core runs no program): on a Mac, the APFS
+volumes `diskutil apfs list` says are behind a passphrase, the encrypted
+images `hdiutil info` lists, and FUSE vaults by their mount's source
+(DiskArbitration and IOKit carry no such mark); on Windows, a drive the
+shell's `System.Volume.BitLockerProtection` says is protected, and a
+VeraCrypt drive by its device. Asked on a worker as the mounts change,
+what was said last on the window's thread. The setting and a drive's
+menu are offered wherever the system tells them.
+
+The new messages of ADR-172 are drafted in French, Italian, Brazilian
+and European Portuguese, Russian and Simplified Chinese
+(`words --release` passes).
+
+Checked on Linux in the window, on an ext4 image of the check's own
+mounted by udisks, a folder there given an fscrypt v2 policy and key by
+ioctl: a picture outside it gets its thumbnail in the desktop's cache;
+the one inside is drawn, and nothing of it is written, plain or sealed,
+nor a key on the drive, nor its name in any file of Skwir's. The
+plists' and the devices' readers are tested on every system; the
+drives are asked under Wine, which has neither BitLocker nor VeraCrypt.
+Compiled only: macOS, and Windows' answers on a real drive; `diskutil`'s
+and `hdiutil`'s plists are read as Apple documents them, never seen.
+What is kept in memory of an fscrypt folder stays until the mounts
+change or Skwir quits, though its key was removed; the tags index
+learns the tags of files encrypted alone as any.

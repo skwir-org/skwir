@@ -26,6 +26,12 @@ pub const KEY_FILE: &str = ".skwir-cache-key";
 const SAID: &str = "Skwir's key for the previews it keeps of this drive on this computer.\n\
 Deleting it makes them unreadable; nothing on the drive is lost.\n";
 
+/// What files the filesystem encrypts one by one (fscrypt, EFS) are kept
+/// under, where the cache's folder is not encrypted (ADR-172, 1): in
+/// memory, with no volume of their own to hold a key; the user's choice for
+/// every drive is theirs.
+pub const ALONE: &str = "encrypted-files";
+
 /// What is kept in memory of the volumes whose files are kept nowhere
 /// else, the oldest let go of first.
 const IN_MEMORY: usize = 64 << 20;
@@ -198,6 +204,16 @@ impl Key {
     }
 }
 
+/// What holds a file, as far as keeping something of it goes.
+enum Holder {
+    /// A confidential volume.
+    Volume(Arc<Volume>),
+    /// The filesystem, which encrypts it alone ([`ALONE`]).
+    Alone,
+    /// Nothing that a key opens the cache is not behind.
+    Neither,
+}
+
 /// How something of a file is kept.
 #[derive(Clone)]
 pub enum How {
@@ -318,6 +334,12 @@ pub struct Keeper {
     told: Mutex<Vec<std::sync::Weak<dyn Fn() + Send + Sync>>>,
     /// Where confidential volumes are mounted.
     points: confidential::Points,
+    /// Whether the cache's own folder is encrypted by its filesystem, so
+    /// that a file encrypted alone is no more protected than it.
+    cache_encrypted: std::sync::OnceLock<bool>,
+    /// What says a file is encrypted alone: a test's own.
+    #[cfg(any(test, feature = "testing"))]
+    alone_by: RwLock<Option<fn(&Path) -> bool>>,
     /// A test's own, in place of `points`.
     #[cfg(any(test, feature = "testing"))]
     placed: RwLock<Option<confidential::Mounts>>,
@@ -346,6 +368,9 @@ impl Keeper {
             memory: Mutex::default(),
             told: Mutex::default(),
             points: confidential::Points::default(),
+            cache_encrypted: std::sync::OnceLock::new(),
+            #[cfg(any(test, feature = "testing"))]
+            alone_by: RwLock::default(),
             #[cfg(any(test, feature = "testing"))]
             placed: RwLock::default(),
             #[cfg(any(test, feature = "testing"))]
@@ -358,6 +383,13 @@ impl Keeper {
     #[cfg(any(test, feature = "testing"))]
     pub fn stand_in(&self, finds: fn(&Path) -> Option<Volume>) {
         *self.finds.write() = Some(finds);
+    }
+
+    /// A test's: `alone` says which files their filesystem encrypts one by
+    /// one, in place of their flags.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn stand_in_alone(&self, alone: fn(&Path) -> bool) {
+        *self.alone_by.write() = Some(alone);
     }
 
     /// A test's: confidential volumes are mounted at `points`, each with its
@@ -463,7 +495,8 @@ impl Keeper {
             }
         }
         let mut memory = self.memory.lock();
-        let gone = |id: &Arc<str>| !open.iter().any(|open| **open == **id);
+        // What is kept of files encrypted alone goes with no volume.
+        let gone = |id: &Arc<str>| **id != *ALONE && !open.iter().any(|open| **open == **id);
         memory.forget(gone);
         drop(memory);
         // Read here, on a worker: the window asks it from memory.
@@ -487,6 +520,10 @@ impl Keeper {
     }
 
     fn still_open(&self, volume: &Volume) -> bool {
+        // Files encrypted alone ([`ALONE`]): no volume to go.
+        if volume.points.is_empty() {
+            return true;
+        }
         #[cfg(any(test, feature = "testing"))]
         if let Some(finds) = *self.finds.read() {
             return volume.points.iter().any(|point| finds(point).is_some());
@@ -495,7 +532,7 @@ impl Keeper {
         if let Some(placed) = &*self.placed.read() {
             return placed.iter().any(|(_, id)| *id == volume.id);
         }
-        confidential::still_mounted(volume)
+        self.points.still_mounted(volume, &self.cache)
     }
 
     fn look(&self, path: &Path) -> Option<Volume> {
@@ -512,24 +549,80 @@ impl Keeper {
                 id: id.clone(),
             });
         }
-        confidential::holding(path, &self.cache)
+        self.points.holding(path, &self.cache)
+    }
+
+    /// Whether the file at `path`, of `flags`, is encrypted by its
+    /// filesystem alone where the cache's folder is not.
+    fn alone(&self, path: &Path, flags: Option<crate::fs::stat::Flags>) -> bool {
+        #[cfg(any(test, feature = "testing"))]
+        if let Some(alone) = *self.alone_by.read() {
+            return alone(path);
+        }
+        let _ = path;
+        flags.is_some_and(|flags| flags.encrypted) && !self.cache_encrypted()
+    }
+
+    fn cache_encrypted(&self) -> bool {
+        *self.cache_encrypted.get_or_init(|| {
+            let made = self.cache.ancestors().find(|folder| folder.exists());
+            made.is_some_and(|folder| crate::fs::stat::flags(folder).encrypted)
+        })
     }
 
     /// Whether the file at `path` is on a confidential volume the user did
     /// not leave as any file's: nothing that cannot be sealed names it (the
     /// desktop's recent files). Stats the path: on a worker, in its lane.
     pub fn is_private(&self, path: &Path) -> bool {
-        self.volume(path)
-            .is_some_and(|volume| self.chosen(&volume.id) != Keeping::Open)
+        match self.holder(path) {
+            Holder::Volume(volume) => self.chosen(&volume.id) != Keeping::Open,
+            Holder::Alone => self.chosen(ALONE) != Keeping::Open,
+            Holder::Neither => false,
+        }
     }
 
     /// The confidential volume holding the file at `path`, whatever the
     /// user chose for it. Stats the path: on a worker, in its lane.
     pub fn volume(&self, path: &Path) -> Option<Arc<Volume>> {
-        if let Some(name) = in_clear_of(path) {
-            return self.held.lock().in_clear.get(&name).cloned();
+        match self.holder(path) {
+            Holder::Volume(volume) => Some(volume),
+            Holder::Alone | Holder::Neither => None,
         }
-        let device = crate::fs::stat::id_of(path).map(|id| id.dev);
+    }
+
+    /// What holds the file at `path`: a confidential volume, its
+    /// filesystem encrypting it alone, or neither. One stat of the path.
+    fn holder(&self, path: &Path) -> Holder {
+        if let Some(name) = in_clear_of(path) {
+            return match self.held.lock().in_clear.get(&name).cloned() {
+                Some(volume) if volume.id == ALONE => Holder::Alone,
+                Some(volume) => Holder::Volume(volume),
+                None => Holder::Neither,
+            };
+        }
+        let asked = crate::fs::stat::device_and_flags(path);
+        let found = self.held_by(path, asked.map(|(device, _)| device));
+        // A file not there yet (a write proposed) is encrypted as the
+        // folder it goes in: what that holds is.
+        let flags = || {
+            asked.map(|(_, flags)| flags).or_else(|| {
+                let made = path
+                    .ancestors()
+                    .skip(1)
+                    .find_map(crate::fs::stat::device_and_flags);
+                made.map(|(_, flags)| flags)
+            })
+        };
+        match found {
+            Some(volume) => Holder::Volume(volume),
+            None if self.alone(path, flags()) => Holder::Alone,
+            None => Holder::Neither,
+        }
+    }
+
+    /// The confidential volume holding `path`, on `device`: known of the
+    /// device, else looked for.
+    fn held_by(&self, path: &Path, device: Option<u64>) -> Option<Arc<Volume>> {
         // A test's volumes are folders of one device.
         #[cfg(any(test, feature = "testing"))]
         let told_by_device = self.placed.read().is_none();
@@ -557,8 +650,11 @@ impl Keeper {
             let volume = self.held.lock().in_clear.get(&name).cloned();
             return How::Memory(volume.as_ref().map_or(IN_CLEAR, |v| &v.id).into());
         }
-        let Some(volume) = self.volume(path) else {
-            return How::Plain;
+        let volume = match self.holder(path) {
+            Holder::Volume(volume) => volume,
+            Holder::Alone if self.chosen(ALONE) == Keeping::Open => return How::Plain,
+            Holder::Alone => return How::Memory(ALONE.into()),
+            Holder::Neither => return How::Plain,
         };
         let in_memory = || How::Memory(volume.id.as_str().into());
         let keeping = self.chosen(&volume.id);
@@ -629,14 +725,21 @@ impl Keeper {
     fn scratch_of(&self, path: &Path, name: &str) -> std::io::Result<PathBuf> {
         let volume = match in_clear_of(path) {
             Some(volume) => Some(volume),
-            None => self
-                .volume(path)
-                .filter(|volume| self.chosen(&volume.id) != Keeping::Open)
-                .map(|volume| {
-                    let name = blake3::hash(volume.id.as_bytes()).to_hex()[..16].to_owned();
-                    self.held.lock().in_clear.insert(name.clone(), volume);
-                    name
-                }),
+            None => match self.holder(path) {
+                Holder::Volume(volume) => Some(volume),
+                Holder::Alone => Some(Arc::new(Volume {
+                    points: Vec::new(),
+                    device: 0,
+                    id: ALONE.to_owned(),
+                })),
+                Holder::Neither => None,
+            }
+            .filter(|volume| self.chosen(&volume.id) != Keeping::Open)
+            .map(|volume| {
+                let name = blake3::hash(volume.id.as_bytes()).to_hex()[..16].to_owned();
+                self.held.lock().in_clear.insert(name.clone(), volume);
+                name
+            }),
         };
         let Some(volume) = volume else {
             let folder = self.cache.join(name).join(std::process::id().to_string());
@@ -856,6 +959,49 @@ mod tests {
             device: 0,
             id: "a-drive".into(),
         })
+    }
+
+    /// A file its filesystem encrypts alone (fscrypt, EFS), where the
+    /// cache's folder is not, has what is kept of it in memory, is private,
+    /// and what is taken out of it goes beside it in the session's folder;
+    /// left as any file's by the user's choice, it is kept as any.
+    #[test]
+    fn a_file_encrypted_alone_is_kept_in_memory() {
+        let tmp = tempfile::tempdir().unwrap();
+        let keeper = Arc::new(Keeper::new(tmp.path().join("cache")));
+        keeper.stand_in_alone(|path| path.components().any(|c| c.as_os_str() == "diary"));
+        let (inside, outside) = (tmp.path().join("diary/l'été.jpg"), tmp.path().join("a.jpg"));
+        for file in [&inside, &outside] {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, b"a picture").unwrap();
+        }
+        assert!(matches!(keeper.of(&inside, true), How::Memory(id) if &*id == ALONE));
+        assert!(matches!(keeper.of(&outside, true), How::Plain));
+        assert!(keeper.is_private(&inside) && !keeper.is_private(&outside));
+        assert!(
+            keeper.volume(&inside).is_none(),
+            "no drive to offer a choice for"
+        );
+        let privacy = crate::permissions::Privacy::ruled(crate::exclusions::Rule::default())
+            .with_volumes(Arc::clone(&keeper));
+        let mut checker = privacy.checker();
+        assert!(checker.holds(&inside) && !checker.holds(&outside));
+        assert!(checker.holds(&tmp.path().join("diary/not written yet.txt")));
+        drop(checker);
+        if crate::folders::runtime().is_some() {
+            let scratch = keeper.scratch("members").of(&inside).unwrap();
+            assert!(
+                !scratch.starts_with(tmp.path().join("cache")),
+                "{scratch:?}"
+            );
+            let member = scratch.join("a page.png");
+            assert!(matches!(keeper.of(&member, true), How::Memory(id) if &*id == ALONE));
+            keeper.mounts_changed();
+            assert!(scratch.is_dir(), "kept while shown: no volume goes");
+        }
+        keeper.choose_by(|_| Keeping::Open);
+        assert!(matches!(keeper.of(&inside, true), How::Plain));
+        assert!(!keeper.is_private(&inside));
     }
 
     /// A folder of thumbnails is asked for at once as a drive is opened:

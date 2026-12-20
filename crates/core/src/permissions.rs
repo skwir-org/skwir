@@ -482,7 +482,18 @@ impl Checker<'_> {
             return true;
         }
         if rule.is_empty() && self.volumes.is_empty() {
-            return false;
+            // Only what its filesystem encrypts alone is private then; no
+            // remote is read for it (none encrypts so).
+            let Some(keeper) = self.privacy.keeper.clone() else {
+                return false;
+            };
+            if self.reaches_elsewhere(path) {
+                return false;
+            }
+            let asked = path.to_owned();
+            return self
+                .answered(path, move || keeper.is_private(&asked))
+                .unwrap_or(true);
         }
         // Looked up, it would reach another machine: it is never read, and
         // what cannot be checked is not public.
@@ -780,10 +791,17 @@ fn looks_private(
     let Ok(resolved) = resolved_name(path) else {
         return true;
     };
+    // A file or folder its filesystem encrypts alone (fscrypt, EFS):
+    // ADR-172, 1, as an encrypted volume.
+    let alone = || {
+        let keeper = privacy.keeper.as_ref();
+        keeper.is_some_and(|keeper| keeper.is_private(&resolved))
+    };
     if on_one(volumes, &resolved)
         || resolved.ancestors().any(|folder| folders.contains(folder))
         || named_on(&privacy.rule, &resolved)
         || named_as_it_is(&privacy.rule, &resolved)
+        || alone()
     {
         return true;
     }

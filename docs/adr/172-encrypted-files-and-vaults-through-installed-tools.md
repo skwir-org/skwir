@@ -77,11 +77,20 @@ are kept) and the thumbnails' and previews' caches.
      those under the cache. An encrypted home with its cache in it is
      ordinary; a LUKS drive beside it is not. A FUSE vault
      (`fuse.gocryptfs`, `fuse.cryfs`, Cryptomator's) is always one.
-   - macOS: an encrypted image or APFS volume other than the cache's.
-     Windows: a BitLocker or VeraCrypt drive other than the cache's.
+   - macOS: an encrypted image or APFS volume other than the cache's,
+     as `diskutil apfs list` (a volume's `FileVault`) and `hdiutil info`
+     (`image-encrypted`) tell it, and a FUSE vault by its mount's source:
+     DiskArbitration and IOKit carry no such mark. Windows: a BitLocker
+     or VeraCrypt drive other than the cache's, as the shell says
+     (`System.Volume.BitLockerProtection`, Explorer's padlock) and the
+     drive's device is named (`\Device\VeraCryptVolume…`). Core runs no
+     program: the platform tells it (`confidential::Finder`, installed by
+     the binary), on a worker as the mounts change.
    - A file the filesystem encrypts (`stat::Flags::encrypted`: fscrypt,
      EFS) where the cache's folder is not: with no volume of its own to
-     hold a key, what is kept of it stays in memory.
+     hold a key, what is kept of it stays in memory, told by the stat
+     that already asks its device. The setting chooses for it as for
+     every drive; it has no menu of its own.
    - Not known yet, or not to be known, it is confidential: what is kept
      can be made again, what leaked cannot be taken back.
 2. **What is kept of one is sealed with a key the volume holds.** 32

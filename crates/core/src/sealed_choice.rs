@@ -78,13 +78,9 @@ pub(crate) fn chosen(app: &App, id: &str) -> Keeping {
         .unwrap_or_default()
 }
 
-/// Whether this system tells which volumes are encrypted yet
-/// (`fs::confidential`): elsewhere nothing here is offered.
-const TOLD: bool = cfg!(target_os = "linux");
-
 /// The commands' answer where it does not.
 fn told() -> std::io::Result<()> {
-    if TOLD {
+    if crate::fs::confidential::told() {
         return Ok(());
     }
     Err(crate::system::not_yet_words(words!(
@@ -97,7 +93,8 @@ fn told() -> std::io::Result<()> {
 
 /// Declare the setting, warning of what its value leaves readable.
 pub(crate) fn declare(app: &App) {
-    if !TOLD {
+    // Where this system does not tell encrypted volumes, nothing is offered.
+    if !crate::fs::confidential::told() {
         return;
     }
     let open =

@@ -539,7 +539,7 @@ configuration names is run, and nothing is written to it.
   drive mounted for you has an eject button, which writes out what is
   pending and unmounts it; while a copy of Skwir's is still under way
   there, Eject names it and unmounts nothing.
-- **What an encrypted drive or vault leaves here** (on Linux). Skwir
+- **What an encrypted drive or vault leaves here.** Skwir
   keeps thumbnails and previews of its files as it does of any, encrypted,
   so that they are there at once the next time and nobody reads them
   while the drive is locked. Their key is a small hidden file on the
@@ -554,6 +554,11 @@ configuration names is run, and nothing is written to it.
   Thumbnails an earlier Skwir left in the desktop's cache are deleted as
   the drive is first opened; deleting is not erasing, and a backup of
   your home folder may still hold them. Other programs keep their own.
+  Files encrypted one by one (an fscrypt folder on Linux, EFS on
+  Windows) have their previews kept in memory alone, unless the setting
+  says Not protected. On macOS and Windows this is new and less tried:
+  a drive is known encrypted as `diskutil` and `hdiutil` (a Mac) or
+  Explorer (BitLocker's padlock) and VeraCrypt say.
 - **A folder whose drive or server goes** stays in its pane, which says
   the drive was unmounted or removed, or the server disconnected, with
   Mount (Unlock for a locked drive, Connect for a server) and Go Home.
@@ -1551,7 +1556,7 @@ Settings › General › Updates turns that off.
 | Settings | `~/.config/skwir/settings.toml` |
 | The window as you left it: its shape, tabs, the hints shown. What the Updates plugin keeps: the newest version you ran (What's new), and for a copy downloaded from the website, when it was first seen, asked and checked, and the new version it told | `~/.local/state/skwir/state.toml` |
 | What you made in Skwir: saved searches, pinned tags, tags' colours and exclusive categories | `~/.local/share/skwir/data.toml`, kept even when the settings file is read-only |
-| The cache | `~/.cache/skwir`: delete it whenever you like, Skwir rebuilds what it needs; what it holds of an encrypted drive is encrypted (Linux) |
+| The cache | `~/.cache/skwir`: delete it whenever you like, Skwir rebuilds what it needs; what it holds of an encrypted drive is encrypted |
 | Thumbnails it makes | On Linux, the desktop's cache (`~/.cache/thumbnails`), shared unless Thumbnails › Share generated thumbnails is off; on a Mac and Windows, Skwir's cache, which keeps 512 MB of them at most |
 | Tags, ratings, comments | On the files (see above) |
 | Bookmarks, default applications, the default file manager among them | The desktop's own files (`~/.config/mimeapps.list` for the applications) |

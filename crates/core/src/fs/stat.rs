@@ -153,6 +153,38 @@ pub struct Flags {
     pub read_only: bool,
 }
 
+/// The device of the file at `path` itself (as [`id_of`] says it, a link
+/// not followed) and its [`Flags`]: on Linux one `statx`. Reads the file's
+/// metadata: on a worker.
+pub fn device_and_flags(path: &Path) -> Option<(u64, Flags)> {
+    #[cfg(target_os = "linux")]
+    {
+        use rustix::fs::{AtFlags, CWD, StatxAttributes as A, StatxFlags};
+        let st = rustix::fs::statx(CWD, path, AtFlags::SYMLINK_NOFOLLOW, StatxFlags::INO).ok()?;
+        let has = |a: A| st.stx_attributes_mask.contains(a) && st.stx_attributes.contains(a);
+        let dev = rustix::fs::makedev(st.stx_dev_major, st.stx_dev_minor);
+        Some((
+            file(dev, st.stx_ino).dev,
+            Flags {
+                immutable: has(A::IMMUTABLE),
+                append_only: has(A::APPEND),
+                compressed: has(A::COMPRESSED),
+                encrypted: has(A::ENCRYPTED),
+                read_only: false,
+            },
+        ))
+    }
+    #[cfg(windows)]
+    {
+        Some((id_of(path)?.dev, flags(path)))
+    }
+    // No file is encrypted alone here (a Mac's are, by their volume).
+    #[cfg(not(any(target_os = "linux", windows)))]
+    {
+        Some((id_of(path)?.dev, Flags::default()))
+    }
+}
+
 /// The [`Flags`] of what `path` leads to; none where the system says
 /// none or cannot be asked. Reads the file's metadata: on a worker.
 pub fn flags(path: &Path) -> Flags {

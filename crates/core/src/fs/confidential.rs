@@ -9,6 +9,11 @@
 //! `CryFS`, Cryptomator) is always one. Asked by path, of one rule: never
 //! of a plugin's list, nor of how the volume was opened (`crypttab`,
 //! udisks, a terminal).
+//!
+//! Linux tells it here, from sysfs. Elsewhere the system's tools tell it
+//! (a Mac's `diskutil` and `hdiutil`, Windows' shell), which core does not
+//! run: the platform's [`Finder`] is installed by the binary, and asked on
+//! a worker as the mounts change, never on the window's thread.
 
 use std::path::{Path, PathBuf};
 
@@ -51,16 +56,23 @@ pub fn still_mounted(volume: &Volume) -> bool {
     })
 }
 
-/// [`still_mounted`], where only Linux finds any yet.
-#[cfg(not(target_os = "linux"))]
-pub fn still_mounted(_: &Volume) -> bool {
-    false
+/// What tells, off Linux, which of the mount points given hold a volume
+/// read with a key, each with what knows the volume again, the cache being
+/// in the folder given: the platform's, from the system's tools.
+pub type Finder = fn(&[PathBuf], &Path) -> Vec<(PathBuf, String)>;
+
+static FINDER: std::sync::OnceLock<Finder> = std::sync::OnceLock::new();
+
+/// Install what tells the confidential volumes off Linux (the binary's).
+pub fn set_finder(finder: Finder) {
+    let _ = FINDER.set(finder);
 }
 
-/// [`holding`], where only Linux tells it yet.
-#[cfg(not(target_os = "linux"))]
-pub fn holding(_: &Path, _: &Path) -> Option<Volume> {
-    None
+/// Whether this system tells which volumes are confidential: Linux by
+/// itself, another once its finder is installed. Where it does not, what
+/// asks of them says so (`system::not_yet`).
+pub fn told() -> bool {
+    cfg!(target_os = "linux") || FINDER.get().is_some()
 }
 
 /// Where confidential volumes are mounted, kept while the mount table says
@@ -69,6 +81,10 @@ pub fn holding(_: &Path, _: &Path) -> Option<Volume> {
 pub struct Points {
     #[cfg(target_os = "linux")]
     known: parking_lot::Mutex<Option<(std::sync::Arc<[crate::fs::volume::Mounted]>, Mounts)>>,
+    /// The table's points and what each is, and what the finder said of
+    /// them.
+    #[cfg(not(target_os = "linux"))]
+    known: parking_lot::Mutex<Option<(Vec<(PathBuf, u64)>, Mounts)>>,
 }
 
 /// Each mount point of a confidential volume, with the volume's id.
@@ -94,10 +110,74 @@ impl Points {
         points
     }
 
-    /// None, where only Linux tells them yet.
+    /// Where every confidential volume is mounted now, as the finder
+    /// tells it of the table's local mounts, asked again once they change.
+    /// On the window's thread, what it said last: it runs programs.
     #[cfg(not(target_os = "linux"))]
-    pub fn now(&self, _: &Path) -> Mounts {
-        Mounts::default()
+    pub fn now(&self, cache: &Path) -> Mounts {
+        let Some(finder) = FINDER.get() else {
+            return Mounts::default();
+        };
+        let table: Vec<(PathBuf, u64)> = crate::fs::reach::points()
+            .into_iter()
+            .filter(|mount| !mount.remote && !mount.kernel && !mount.on_demand)
+            .map(|mount| (mount.point, mount.id))
+            .collect();
+        {
+            let known = self.known.lock();
+            match &*known {
+                Some((of, points)) if *of == table => return std::sync::Arc::clone(points),
+                Some((_, points)) if crate::scheduler::on_window_thread() => {
+                    return std::sync::Arc::clone(points);
+                }
+                None if crate::scheduler::on_window_thread() => return Mounts::default(),
+                _ => {}
+            }
+        }
+        let points: Vec<PathBuf> = table.iter().map(|(point, _)| point.clone()).collect();
+        let found: Mounts = finder(&points, cache).into();
+        *self.known.lock() = Some((table, std::sync::Arc::clone(&found)));
+        found
+    }
+
+    /// The confidential volume holding the file at `path`, the cache being
+    /// in `cache`. Stats `path` and asks the mount table: on a worker.
+    pub fn holding(&self, path: &Path, cache: &Path) -> Option<Volume> {
+        #[cfg(target_os = "linux")]
+        {
+            let _ = self;
+            holding(path, cache)
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let mounts = self.now(cache);
+            let compared = crate::os_path::as_compared(path);
+            let (point, id) = mounts
+                .iter()
+                .filter(|(point, _)| compared.starts_with(crate::os_path::as_compared(point)))
+                .max_by_key(|(point, _)| point.components().count())?;
+            Some(Volume {
+                points: vec![point.clone()],
+                device: crate::fs::stat::id_of(point).map_or(0, |id| id.dev),
+                id: id.clone(),
+            })
+        }
+    }
+
+    /// Whether `volume` is mounted where it was found, as the table says
+    /// now: nothing of it is read.
+    pub fn still_mounted(&self, volume: &Volume, cache: &Path) -> bool {
+        #[cfg(target_os = "linux")]
+        {
+            let _ = (self, cache);
+            still_mounted(volume)
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            self.now(cache)
+                .iter()
+                .any(|(point, id)| *id == volume.id && volume.points.contains(point))
+        }
     }
 }
 
