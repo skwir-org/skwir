@@ -120,8 +120,8 @@ others it names, which apt finds only in a repository, so install them
 together, in the folder holding them:
 
 ```sh
-sudo apt install ./skwir*_0.10.0-1_amd64.deb             # all of them; Ubuntu: ./skwir*_0.10.0-1ubuntu24.04_amd64.deb
-sudo apt install ./skwir-base_0.10.0-1_amd64.deb         # the program alone
+sudo apt install ./skwir*_0.11.0-1_amd64.deb             # all of them; Ubuntu: ./skwir*_0.11.0-1ubuntu24.04_amd64.deb
+sudo apt install ./skwir-base_0.11.0-1_amd64.deb         # the program alone
 ```
 
 `skwir-djvulibre`, `skwir-mermaid`, `skwir-math` and `skwir-minimal` hold
@@ -145,8 +145,8 @@ adds it, then `sudo dnf install skwir`. Or download the `.rpm` files from the
 release and, in the folder holding them, install them together:
 
 ```sh
-sudo dnf install ./skwir*-0.10.0-1.x86_64.rpm            # all of them
-sudo dnf install ./skwir-base-0.10.0-1.x86_64.rpm        # the program alone
+sudo dnf install ./skwir*-0.11.0-1.x86_64.rpm            # all of them
+sudo dnf install ./skwir-base-0.11.0-1.x86_64.rpm        # the program alone
 ```
 
 Fedora's libheif reads AVIF but not HEIC: for HEIC pictures, install RPM
@@ -191,30 +191,30 @@ FreeType (`libfontconfig.so.1` and `libfreetype.so.6`). They were tried on
 Ubuntu 22.04 and 24.04 and on Fedora 44. The AppImage runs as it is:
 
 ```sh
-chmod +x skwir-0.10.0-x86_64.AppImage
-./skwir-0.10.0-x86_64.AppImage
+chmod +x skwir-0.11.0-x86_64.AppImage
+./skwir-0.11.0-x86_64.AppImage
 ```
 
 A link to it named `skw` shows a file's preview in a window of its own
 (`skw notes.md`, [from a terminal](docs/guide.md#a-files-preview-from-a-terminal)):
 
 ```sh
-ln -sfn "$PWD/skwir-0.10.0-x86_64.AppImage" ~/.local/bin/skw
+ln -sfn "$PWD/skwir-0.11.0-x86_64.AppImage" ~/.local/bin/skw
 ```
 
 The tarball needs no FUSE and goes where you like, here `~/.local/opt`:
 
 ```sh
 mkdir -p ~/.local/opt ~/.local/bin
-tar -xzf skwir-0.10.0-linux-x86_64.tar.gz -C ~/.local/opt
-ln -sfn ~/.local/opt/skwir-0.10.0-linux-x86_64/skwir ~/.local/bin/skwir
-ln -sfn ~/.local/opt/skwir-0.10.0-linux-x86_64/skw ~/.local/bin/skw
+tar -xzf skwir-0.11.0-linux-x86_64.tar.gz -C ~/.local/opt
+ln -sfn ~/.local/opt/skwir-0.11.0-linux-x86_64/skwir ~/.local/bin/skwir
+ln -sfn ~/.local/opt/skwir-0.11.0-linux-x86_64/skw ~/.local/bin/skw
 ```
 
 To list it among your applications, add its desktop entry and icon:
 
 ```sh
-cd ~/.local/opt/skwir-0.10.0-linux-x86_64/usr/share
+cd ~/.local/opt/skwir-0.11.0-linux-x86_64/usr/share
 mkdir -p ~/.local/share/applications ~/.local/share/icons/hicolor/scalable/apps
 sed "s|^Exec=skwir|Exec=\"$HOME/.local/bin/skwir\"|" applications/org.skwir.skwir.desktop \
   > ~/.local/share/applications/org.skwir.skwir.desktop

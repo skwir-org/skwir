@@ -33484,3 +33484,33 @@ Seen and left: F1's "Select" row shows Left and Right alone in peek
 though Up and Down do the same (a family's row shows one key for each
 action), and a track read from an archive is named "member", with the
 picture of a member shown before it as its cover.
+
+## 2026-12-21: 0.11.0 prepared
+
+Before the release commit, on the code it holds:
+
+- What a start runs was traced again (`just startup-order`, 16 traces):
+  15,850 functions, 16.7 MiB of code.
+- Idle memory, on a hidden sway drawn by the Intel GPU, a session bus of
+  its own: 93.2 MiB of Skwir's own share, the median of three starts
+  (90.4, 94.0, 93.2), of 100 allowed; the first frame in 55 to 61 ms; no
+  CPU used idle. Not measured on the NVIDIA GPU nor on the session's
+  display.
+- GitHub's full checks on 01231f5e8, before issue #53's fix, passed but
+  for the Mac's job, which had no runner and was asked again.
+- `remote_keys`' test of a key's login waited for ssh-agent's socket's
+  file, which is there before the agent listens; it waits for an answer
+  now. The failure, seen once, was not reproduced.
+- The checks on the release commit stopped twice, on tests alone:
+  - `every_diagram_of_a_page_is_drawn`: twelve flowcharts took the
+    unoptimized helper past the ten seconds it gives a page's diagrams,
+    the machine compiling beside it (1.1 s alone; the same failure on one
+    crowded core, the helper saying "the page's diagrams took too long";
+    the release build's helper takes 0.1 s). It draws pies now, a tenth
+    of the work.
+  - `a_picture_skwir_cannot_decode_is_previewed_as_the_system_draws_it`,
+    never run under Wine before: Wine's shell answers any file with one
+    blank pixel (its `GetImage` is a stub). It stops there under Wine and
+    runs whole on Windows, where it passed on GitHub's runner.
+- GitHub's full checks passed whole on that commit (run 50882404854),
+  macOS and arm64 included.

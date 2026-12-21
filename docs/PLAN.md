@@ -32,16 +32,14 @@ Binding, from ADR-000 (AGENTS.md has the working rules):
 6. **Agent-ready:** commands are data, plans before apply, stable
    identity (ADR-049), metadata with provenance.
 
-## Current status (2026-12-15)
+## Current status (2026-12-21)
 
 - **Where:** named Skwir (skwir.org, application id `org.skwir.skwir`),
-  version 0.10.0 not released yet: prepared as 0.9.4, its checks passed
-  and its packages were built on 2026-12-15, after the reviews of
-  2026-12-12 and 2026-12-14 and the user's calls (a Mac's files with no
-  Cut); the user then held it back for more commits (STATUS-LOG,
-  2026-12-15), and on 2026-12-18 named it 0.10.0, as it breaks a Mac's
-  Cut and brings much;
-  0.9.3 released 2026-12-11 on GitHub, the AUR and Homebrew's tap, its
+  version 0.11.0 being prepared: encrypted files, drives and vaults
+  (ADR-172, ADR-173), the system's picture decoders (ADR-174), tags shown
+  by labels (ADR-175), arm64 Linux (ADR-171), skwird 0.4.0;
+  0.10.0 released 2026-12-19, the first signed (ADR-170) and with patches
+  (ADR-169); 0.9.3 released 2026-12-11 on GitHub, the AUR and Homebrew's tap, its
   repositories with the site's next push, its search by meaning an
   unfinished preview, off by default; 0.9.2 2026-12-07; 0.9.1 2026-12-06; 0.9.0 2026-12-04; 0.8.0 2026-11-30, the first with the Linux packages split by
   group (ADR-041 amended); 0.7.2 2026-11-27, carrying skwird 0.3.0;
@@ -1863,11 +1861,8 @@ closes an item removes its line; work that leaves one adds it here.
 **Patches for copies others update** (2026-12-18, ADR-169,
 `docs/update-patches.md`):
 
-- **Not published yet:** 0.10.0 is the first release to carry the
-  `.tar.zst`, `update.json` and the sets (from 0.9.3 back to 0.7.2);
-  `release-build` has not run the step on a tag. Its parts were run
-  for real: the step on GitHub's releases with 0.9.3 standing for the
-  new one, and a set applied to an unpacked 0.9.2 by `skwir-delta apply`.
+- **Published since 0.10.0** (2026-12-19): the `.tar.zst`,
+  `update.json` and the sets, from 0.9.3 back to 0.8.0.
 - **A restart after an update is said, not offered** (ADR-142,
   amended 2026-12-18): the notice has no Restart button, as a new
   program started while this one ends would hand its launch to it. A Nix
@@ -2364,7 +2359,8 @@ kept file is not held to its own file.
   `RENAME_PARTNER` (2026-12-03): passed run again; not read. Again on
   2026-12-15 (run 49541495196): `notes_stores`'
   `tags_added_reach_a_name_holding_tags_once_it_is_set_to_follow_them`,
-  the selection empty 5 s after a plan renamed the file.
+  the selection empty 5 s after a plan renamed the file; it passed in
+  the runs of 2026-12-21.
 
 **Phase 7 after the review before 0.9.0** (2026-12-04, at the freeze,
 9c66e764; Phase 7's own status says what was built). The index: texts already kept in the fields' cache for files of a folder made

@@ -21,7 +21,7 @@ pkgname=(
   skwir-poppler skwir-mupdf skwir skwir-full skwir-mermaid skwir-math
   skwir-minimal
 )
-pkgver=0.10.0
+pkgver=0.11.0
 pkgrel=1
 pkgdesc='An augmented file manager, for humans and agents'
 arch=('x86_64' 'aarch64')
