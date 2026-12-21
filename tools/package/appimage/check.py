@@ -36,7 +36,11 @@ def run(argv, **kwargs):
     return subprocess.run([str(a) for a in argv], check=True, timeout=240, **kwargs)
 
 
-def check_elf(app):
+def check_elf(app, unresolved=None):
+    """Every ELF of `app`: no libc or host driver carried, relative
+    runtime paths, glibc 2.35 at most, no build path, and each library it
+    links found, by `unresolved` (what of an ELF's libraries is not found)
+    where the ELF cannot be run here (foreign.py), else by ldd."""
     count = 0
     for path in app.rglob("*"):
         if path.is_symlink():
@@ -67,8 +71,12 @@ def check_elf(app):
         versions = run(["readelf", "--version-info", path], capture_output=True, text=True).stdout
         needs = [tuple(map(int, v)) for v in re.findall(r"GLIBC_(\d+)\.(\d+)", versions)]
         assert not needs or max(needs) <= (2, 35), (path, max(needs))
-        libraries = run(["ldd", path], capture_output=True, text=True).stdout
-        assert "not found" not in libraries, (path, libraries)
+        if unresolved is None:
+            libraries = run(["ldd", path], capture_output=True, text=True).stdout
+            assert "not found" not in libraries, (path, libraries)
+        else:
+            missing = unresolved(path)
+            assert not missing, (path, "links what is neither carried nor the system's", missing)
         baked = built_here(path)
         assert not baked, (path, sorted(baked), "a path of the build's prefix, looked for on the user's machine")
     print(f"ok: {count} ELFs resolve their libraries; glibc <= 2.35, relative runtime paths, "
@@ -518,9 +526,10 @@ def check_updates(image):
     cargo = (ROOT / "Cargo.toml").read_text()
     site = re.search(r'^homepage = "(.*)"$', cargo, re.M).group(1)
     version = re.search(r'^version = "(.*)"$', cargo, re.M).group(1)
+    arch = re.search(r"-(x86_64|aarch64)\.AppImage$", image.name).group(1)
     said = elf_section(image, b".upd_info").rstrip(b"\0").decode()
-    assert said == f"zsync|{site}/latest/skwir-x86_64.AppImage.zsync", said
-    zsync = image.with_name("skwir-x86_64.AppImage.zsync")
+    assert said == f"zsync|{site}/latest/skwir-{arch}.AppImage.zsync", said
+    zsync = image.with_name(f"skwir-{arch}.AppImage.zsync")
     head = {}
     with zsync.open("rb") as described:
         for line in described:
@@ -573,8 +582,9 @@ def check_skwird(app, work, carried, archives=None):
     it."""
     named = sorted(str(p.relative_to(app)) for p in app.rglob("skwird*"))
     if not carried:
-        assert not named, ("the AppImage carries skwird", named)
-        print("ok: the AppImage carries no skwird", flush=True)
+        assert not named, ("skwird carried where none is", named)
+        print("ok: no skwird carried (the AppImage, or a tarball whose architecture skwird.lock "
+              "pins no archive for)", flush=True)
         return
     program = app / "usr/bin/skwird"
     assert program.is_file() and os.access(program, os.X_OK), "the tarball carries no usr/bin/skwird"
@@ -684,6 +694,16 @@ def check_window(app, work, launcher):
             print(f"window diagnostics: {window.root / 'skwir.log'}", file=sys.stderr)
 
 
+def skwird_pinned(artifact):
+    """Whether skwird.lock pins skwird's archive for the architecture
+    `artifact` is built for (ADR-171, 4): arm64's tarball carries skwird
+    only once a release of skwird publishes one."""
+    sys.path.insert(0, str(ROOT / "tools/package"))
+    import skwird  # noqa: PLC0415
+    kind = "linux-aarch64" if "aarch64" in artifact.name else "linux"
+    return skwird.Lock().has(kind)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("artifact", type=pathlib.Path)
@@ -710,7 +730,8 @@ def main():
         check_helpers(app, said.removeprefix("skwir "))
         check_fonts(app)
         check_channel(app, "appimage" if artifact.name.endswith(".AppImage") else "tarball")
-        check_skwird(app, work, carried=not artifact.name.endswith(".AppImage"), archives=args.skwird_archives)
+        check_skwird(app, work, carried=not artifact.name.endswith(".AppImage") and skwird_pinned(artifact),
+                     archives=args.skwird_archives)
         for engine in ("pdfium", "poppler", "mupdf"):
             worker = "skwir-pdf-worker" if engine == "pdfium" else f"skwir-{engine}-worker"
             run(["python3", ROOT / "tools/pdf/check.py", "--engine", engine,

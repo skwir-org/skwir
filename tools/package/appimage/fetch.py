@@ -81,7 +81,7 @@ def main():
             partial.replace(path)
         if digest(path) != spec["sha256"]:
             sys.exit(f"{name}: cached file differs from downloads.json; remove it and retry")
-        executable = name.endswith(".AppImage") or name == "runtime-x86_64"
+        executable = name.endswith(".AppImage") or name in ("runtime-x86_64", "runtime-aarch64")
         path.chmod(0o755 if executable else 0o644)
 
 

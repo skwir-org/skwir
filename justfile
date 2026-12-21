@@ -545,11 +545,12 @@ macos-dev *args:
 macos-reveal-check app="target/package/macos-dev/skwir.app" *args:
     python3 tools/package/macos-reveal-check.py --app {{app}} {{args}}
 
-# A portable x86-64 AppImage, and the same tree as a tarball, built in Ubuntu
-# 22.04 and checked in a separate runtime-only root; builds on NixOS too. Into
-# target/package/appimage.
-package-appimage:
-    tools/package/appimage.sh
+# A portable AppImage, and the same tree as a tarball, built in Ubuntu 22.04
+# and checked in a separate runtime-only root; builds on NixOS too. Into
+# target/package/appimage. `aarch64`: arm64's, cross-built there and tried
+# on GitHub's arm64 runners, not here (ADR-171).
+package-appimage arch="x86_64":
+    tools/package/appimage.sh {{arch}}
 
 # Format the workspace.
 fmt:

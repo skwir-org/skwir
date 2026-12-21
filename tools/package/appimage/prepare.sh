@@ -18,3 +18,8 @@ if [ "$(cat /root/.skwir-appimage-prepared 2>/dev/null || true)" != "$key" ]; th
     printf '%s\n' "$key" > /root/.skwir-appimage-prepared
     apt-get clean
 fi
+# arm64, cross-built in this root (ADR-171): its libraries, its compiler
+# and Rust's target, beside the root's own.
+if [ "${1:-x86_64}" = aarch64 ]; then
+    sh tools/package/appimage/aarch64/prepare.sh
+fi

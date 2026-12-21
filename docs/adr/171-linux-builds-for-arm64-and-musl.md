@@ -1,8 +1,12 @@
 # ADR-171: Linux builds for arm64, and a lighter one for musl
 
-Status: proposed 2026-12-18 (the user's word, the same day: aarch64,
-and a lighter musl build explored; both asked by Mandara, issue #47).
-The choices below wait for the user; what each recommends is marked.
+Status: accepted 2026-12-20 (proposed 2026-12-18, the user's word the
+same day: aarch64, and a lighter musl build explored; both asked by
+Mandara, issue #47). The user chose, 2026-12-20: arm64 cross-built here;
+its tarball and `AppImage` first; skwird asked for arm64 now; the musl
+tarball explored at once, lighter as recommended (nothing published
+before its numbers are read). 0.11.0 waits for arm64 to pass on
+GitHub's arm64 runners.
 Would amend ADR-052 (what a release carries), ADR-053 (where it is
 built and checked) and ADR-169 (one update target).
 
@@ -97,12 +101,44 @@ built and checked) and ADR-169 (one update target).
 - A release takes longer: a second cross-built bundle and its patch
   sets. Measured once built.
 
-## Choices for the user
+## Choices made (the user, 2026-12-20)
 
-1. Where arm64 is built: cross-built here (recommended), an arm64 root
-   under `qemu-user` here, or GitHub's arm64 runners.
-2. What arm64 gets in 0.11.0: tarball and `AppImage` (recommended), or
-   the `.deb`, `.rpm` and `skwir-bin` too.
-3. The musl tarball: lighter, the libraries left to Alpine's packages
-   (recommended), or whole, carrying them.
-4. Whether skwird is asked for arm64 now, and for musl once measured.
+1. Where arm64 is built: cross-built here, in the arm64 root's
+   libraries (recommended).
+2. What arm64 gets in 0.11.0: the tarball and the `AppImage`
+   (recommended); the `.deb`, the `.rpm` and `skwir-bin` later.
+3. The musl tarball: lighter, explored now; published or not on its
+   numbers, in an amendment.
+4. skwird is asked for arm64 now, and for musl once measured.
+
+## As built
+
+- `just package-appimage aarch64` builds arm64's `AppImage` and tarball
+  (`.tar.gz`, `.tar.zst`) in a root of its own beside x86-64's
+  (`target/appimage/root-aarch64`): Ubuntu 22.04 for x86-64, arm64's
+  libraries installed beside its own from Ubuntu's ports archive
+  (`tools/package/appimage/aarch64/`), Ubuntu's cross compiler, Rust's
+  `aarch64-unknown-linux-gnu`, Meson's and CMake's cross files for
+  GStreamer, libva, PulseAudio's client and libheif.
+- Nothing of arm64 runs here, so neither `ldd` nor linuxdeploy (which
+  runs what it deploys) is used for it: `stage.py` reads each ELF's
+  needed libraries and paths (`readelf`) and finds them as arm64's
+  loader would, of that machine alone; the `AppImage`'s entry, icon and
+  `.DirIcon` are laid out as linuxdeploy lays them.
+- What can be read of it without running it is checked here
+  (`foreign.py`: every ELF built for arm64, `check.py`'s ELF checks with
+  each library found that way); the rest of `check.py` (helpers, PDFs,
+  a film, the window) runs on GitHub's `ubuntu-22.04-arm` runners,
+  `packages.yml`'s `appimage-aarch64-try`, on the artifacts its
+  `appimage-aarch64` cross-builds as release-build does.
+- The layout of what a start runs (ADR-128) is x86-64's alone; arm64's
+  `skwir` links as Rust links it.
+- skwird: its tarball carries skwird once `skwird.lock` pins an arm64
+  archive (`skwird.py`'s `linux-aarch64`); until then it carries none, and
+  says so in its checks.
+- release-build packages arm64 after x86-64 (`package-appimage
+  aarch64`), makes each architecture's sets apart (`skwir-delta` reads
+  the platform from the tarball's name; a set across platforms is
+  refused) and writes one `update.json`, a target for each: arm64's
+  first, at 0.11.0, with no set (no earlier tarball). The bundle's
+  manifest is schema 5.

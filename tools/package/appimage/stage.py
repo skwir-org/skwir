@@ -9,6 +9,7 @@ host programs Skwir launches. Libraries loaded without a DT_NEEDED edge
 import os
 import fnmatch
 import json
+import re
 import pathlib
 import shutil
 import subprocess
@@ -16,6 +17,12 @@ import subprocess
 ROOT = pathlib.Path.cwd()
 APP = pathlib.Path("/build/AppDir")
 TOOLS = ROOT / "tools/package"
+# The architecture built for (ADR-171): x86-64, as the root is, or arm64,
+# cross-built there, whose libraries are Debian's multiarch ones beside
+# the root's own. Nothing of arm64 runs here: no ldd, no linuxdeploy.
+ARCH = os.environ.get("SKWIR_ARCH", "x86_64")
+DEBIAN_ARCH, MULTIARCH = {"x86_64": ("amd64", "x86_64-linux-gnu"),
+                          "aarch64": ("arm64", "aarch64-linux-gnu")}[ARCH]
 
 # These interfaces must match the host's display/audio drivers and their
 # modules. libc's own libraries are discovered from its package below.
@@ -45,10 +52,15 @@ def libraries():
     exception whenever a codec introduces another dependency.
     """
     libc = {pathlib.Path(p).resolve() for p in subprocess.check_output(
-        ["dpkg-query", "-L", "libc6:amd64"], text=True).splitlines() if ".so" in p}
+        ["dpkg-query", "-L", f"libc6:{DEBIAN_ARCH}"], text=True).splitlines() if ".so" in p}
     found = set()
     for path in APP.rglob("*"):
         if not elf(path):
+            continue
+        if ARCH != "x86_64":
+            for library in linked_closure(path):
+                if library not in libc and not any(fnmatch.fnmatch(library.name, p) for p in HOST_ABI):
+                    found.add(library)
             continue
         linked = subprocess.check_output(["ldd", str(path)], text=True)
         assert "not found" not in linked, (path, linked)
@@ -60,6 +72,60 @@ def libraries():
             if library not in libc and not any(fnmatch.fnmatch(library.name, p) for p in HOST_ABI):
                 found.add(library)
     return found
+
+
+def dynamic(path):
+    """What an ELF's dynamic section names: the libraries it needs, and
+    where it says to look (RUNPATH, else RPATH), `$ORIGIN` its folder. Read
+    by readelf, which reads any architecture's."""
+    needed, paths = [], []
+    for line in subprocess.check_output(["readelf", "-dW", str(path)], text=True,
+                                        env=dict(os.environ, LC_ALL="C")).splitlines():
+        kind = re.search(r"\((NEEDED|RUNPATH|RPATH)\)[^\[]*\[(.*)\]", line)
+        if not kind:
+            continue
+        if kind.group(1) == "NEEDED":
+            needed.append(kind.group(2))
+        else:
+            paths += [entry.replace("$ORIGIN", str(path.parent)) for entry in kind.group(2).split(":")]
+    return needed, paths
+
+
+def search_path():
+    """Where the loader of the architecture built for looks after an ELF's
+    own paths: what ld.so.conf names (the prefixes built here put theirs
+    first), then the architecture's multiarch folders."""
+    folders = []
+    for conf in sorted(pathlib.Path("/etc/ld.so.conf.d").glob("*.conf")):
+        folders += [line.strip() for line in conf.read_text().splitlines()
+                    if line.strip() and not line.startswith(("#", "include"))]
+    return folders + [f"/lib/{MULTIARCH}", f"/usr/lib/{MULTIARCH}", "/lib", "/usr/lib"]
+
+
+def linked_closure(path):
+    """Every library `path` links, as the loader of its architecture would
+    find them, resolved: what `ldd` says of an ELF it cannot run."""
+    machine = elf_machine(path)
+    found, todo, system = {}, [path], search_path()
+    while todo:
+        needed, own = dynamic(todo.pop())
+        for name in needed:
+            if name in found:
+                continue
+            library = next((pathlib.Path(folder) / name for folder in own + system
+                            if (pathlib.Path(folder) / name).exists()
+                            and elf_machine(pathlib.Path(folder) / name) == machine), None)
+            assert library is not None, (path, name, "not found")
+            found[name] = library.resolve()
+            todo.append(found[name])
+    return set(found.values())
+
+
+def elf_machine(path):
+    """An ELF's machine (e_machine): x86-64's and arm64's libraries of one
+    name sit side by side, and only its own architecture's is linked."""
+    with path.open("rb") as stream:
+        return stream.read(20)[18:20]
 
 
 def copy(source, dest):
@@ -76,7 +142,8 @@ def main():
     programs = (TOOLS / "programs").read_text().splitlines()
     for program in (program for program in programs if program not in left_out):
         dest = APP / "usr/bin" if program == "skwir" else helpers
-        copy(pathlib.Path(os.environ["CARGO_TARGET_DIR"]) / "dist" / program, dest / program)
+        copy(pathlib.Path(os.environ.get("SKWIR_DIST") or pathlib.Path(os.environ["CARGO_TARGET_DIR"]) / "dist")
+             / program, dest / program)
     copy(ROOT / "target/pdfium/libpdfium.so", helpers / "libpdfium.so")
     # The desktop entry and the metainfo in every language translated
     # (ADR-139), in usr/share/applications and usr/share/metainfo.
@@ -104,7 +171,7 @@ def main():
     shutil.copytree(TOOLS / "notices", licences / "crates", ignore=shutil.ignore_patterns("arch"))
     shutil.copytree(TOOLS / "licenses", licences / "readers")
     for notice in pathlib.Path("/inputs").glob("runtime*"):
-        if notice.name != "runtime-x86_64":
+        if notice.name not in ("runtime-x86_64", "runtime-aarch64"):
             copy(notice, licences / "appimage" / notice.name)
     # Include the distribution's copyright texts for bundled native
     # libraries and their referenced common licences (including codecs).
@@ -116,7 +183,7 @@ def main():
     ], text=True)
     (licences / "ubuntu-packages.tsv").write_text(packages)
 
-    multiarch = pathlib.Path("/usr/lib/x86_64-linux-gnu")
+    multiarch = pathlib.Path("/usr/lib") / MULTIARCH
     # The plugins built here alone (gstreamer.py), never the distribution's:
     # one version throughout, and no old plugin beside one upstream renamed
     # (1.28's videoconvertscale replaced two of 1.20's).
@@ -149,11 +216,19 @@ def main():
                 assert os.readlink(alias) == library.name, (alias, library)
             else:
                 alias.symlink_to(library.name)
-    subprocess.run([
-        deploy, "--appdir", str(APP),
-        "--desktop-file", str(APP / "usr/share/applications/org.skwir.skwir.desktop"),
-        "--icon-file", str(APP / "usr/share/icons/hicolor/scalable/apps/org.skwir.skwir.svg"),
-    ], check=True)
+    desktop = APP / "usr/share/applications/org.skwir.skwir.desktop"
+    icon = APP / "usr/share/icons/hicolor/scalable/apps/org.skwir.skwir.svg"
+    if ARCH == "x86_64":
+        subprocess.run([deploy, "--appdir", str(APP), "--desktop-file", str(desktop),
+                        "--icon-file", str(icon)], check=True)
+    else:
+        # What linuxdeploy, which runs what it deploys, gives an AppDir
+        # beside the closure staged above: the entry and the icon at its
+        # top, and .DirIcon, the picture a file manager shows for it.
+        # (Its AppRun is replaced by build.sh's.)
+        copy(desktop, APP / desktop.name)
+        copy(icon, APP / icon.name)
+        (APP / ".DirIcon").symlink_to(icon.name)
     # linuxdeploy processes all ELFs already in the AppDir, including the
     # plugins and helpers. Give every ELF its own relative RUNPATH, rather
     # than an inherited RPATH that could force our older libraries on a

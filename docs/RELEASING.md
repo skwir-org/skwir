@@ -343,6 +343,7 @@ directories, each timed as the checks are:
 | Command | Build and installation checks |
 | --- | --- |
 | `just package-appimage` | Ubuntu 22.04 build root; the AppImage, and its tree as a tarball, each checked in a separate runtime root: ELF/glibc checks, helpers, PDFs, audio and window commands |
+| `just package-appimage aarch64` | arm64's AppImage and tarball (ADR-171), cross-built in a root of its own, Ubuntu 22.04 with arm64's libraries beside its own; nothing of it runs here, so only what can be read without running it is checked (every ELF built for arm64, its libraries found, glibc, runtime paths); the rest of the checks ran on GitHub's arm64 runners, in the rehearsal's full workflow (`packages.yml`'s `appimage-aarch64-try`), on what its `appimage-aarch64` cross-built from the same commit the same way |
 | `just package-try debian` | Debian 13 build of every package `tools/package/packages` names, and of the four merged or renamed since a release (`skwir-minimal`, `skwir-base`'s name up to 0.9.1, among them), made again empty; in a fresh root, each tier installed in turn (`skwir-base` without what it only recommends, then `skwir`, then `skwir-full`) and checked to hold its programs, working, and none of the others'; then an update from the last release's packages (`skwir`, what it recommended, and the four merged since) through a repository of the root's own with `apt upgrade`, as the README says, checked to remove nothing (every package installed before is installed after); every skwir package installed then this tree's (none kept back), the four updated to the empty ones and removed, and the root checked as `skwir` |
 | `just package-try ubuntu` | Ubuntu 24.04 build, its revision naming the release (`-1ubuntu24.04`); the same installations |
 | `just package-try fedora` | Fedora 44 build, each `.rpm` signed here by the repositories' key (`SKWIR_RPM_KEY` names its file, `tools/package/rpm-sign.sh`); in the fresh root, every package read back as signed by Fedora's rpm with `skwir.asc` alone, then each tier and the update as Debian's (`dnf upgrade`, the four merged obsoleted rather than made again, and provided by what holds their files), and `skw` kept through a reinstall and gone with `skwir-base` |
@@ -360,14 +361,19 @@ evaluated.
 
 The final bundle is `target/releases/v0.1.0/`. It contains the lowercase
 `skwir-0.1.0-x86_64.AppImage`, `skwir-0.1.0-linux-x86_64.tar.gz` and the
-same tar by zstd, `.tar.zst` (ADR-169), each with its companion checksum, all current-version Debian, Ubuntu, RPM and
+same tar by zstd, `.tar.zst` (ADR-169), each with its companion checksum,
+the same three for arm64 (`skwir-0.1.0-aarch64.AppImage`,
+`skwir-0.1.0-linux-aarch64.tar.*`, ADR-171), all current-version Debian, Ubuntu, RPM and
 Arch split packages, Windows' `.msi` and `.zip` and macOS's `.dmg` and `.zip`
 (`skwir-0.1.0-windows-x86_64.*`, `skwir-0.1.0-macos-arm64.*`), each with its
 companion checksum, the AppImage's `skwir-x86_64.AppImage.zsync` (named
 without a version, so its updaters find the latest by its name; it holds
-the image's own checksums, and has no companion), `update.json` and a
-set of patches from each of the five newest earlier releases
-(`skwir-<from>-to-0.1.0-linux-x86_64.patch.tar`), `notes.md`,
+the image's own checksums, and has no companion; arm64's
+`skwir-aarch64.AppImage.zsync` beside it), `update.json`, a target for each
+architecture, and a set of patches from each of the five newest earlier
+releases that carry that architecture's tarball
+(`skwir-<from>-to-0.1.0-linux-x86_64.patch.tar`; arm64 has none before
+0.12.0), `notes.md`,
 `manifest.json`, `SHA256SUMS` and its two signatures (`SHA256SUMS.sig`,
 `SHA256SUMS.slh-dsa-sha2-128s.sig`), which `verify` checks against
 `release-keys.txt`. The

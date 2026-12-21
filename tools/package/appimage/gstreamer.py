@@ -37,8 +37,12 @@ PARTS = ("orc", "libva", "gstreamer", "gst-plugins-base", "pulseaudio", "gst-plu
          "gst-plugins-bad", "gst-plugins-ugly", "gst-libav")
 # Where a host keeps its VA-API drivers: Debian's and Ubuntu's, Fedora's,
 # Arch's, Gentoo's, NixOS's. libva tries each, in order.
-VA_DRIVERS = ("/usr/lib/x86_64-linux-gnu/dri", "/usr/lib64/dri", "/usr/lib/dri",
+VA_DRIVERS = (f"/usr/lib/{os.environ.get('SKWIR_ARCH', 'x86_64')}-linux-gnu/dri", "/usr/lib64/dri", "/usr/lib/dri",
               "/usr/lib64/va/drivers", "/run/opengl-driver/lib/dri")
+# orc's compiler, which writes the plugins' C from their .orc files as they
+# are built, runs here: a cross build makes its own for this machine, static
+# and apart, which Meson's cross file names.
+NATIVE_ORC = pathlib.Path("/opt/skwir-orc")
 # What a library built beside GStreamer looks for on the machine it runs
 # on is the host's, never under PREFIX, which exists only here: the
 # system's settings (/etc/pulse/client.conf, /etc/libva.conf), the
@@ -80,7 +84,12 @@ def main():
              for part in PARTS]
     names.append(next(n for n in inputs if n.startswith("meson-") and n.endswith(".whl")))
     glib = subprocess.check_output(["pkg-config", "--modversion", "glib-2.0"])
+    # Built for arm64 in the x86-64 root (ADR-171), where the arm64 root's
+    # build.sh names Meson's cross file: a part of the key, so a build for
+    # one is never taken for the other's.
+    cross = os.environ.get("SKWIR_MESON_CROSS")
     key = hashlib.sha256(pathlib.Path(__file__).read_bytes() + glib
+                         + (pathlib.Path(cross).read_bytes() if cross else b"")
                          + LOCK.with_name("build-deps").read_bytes()
                          + json.dumps({n: inputs[n] for n in names}, sort_keys=True).encode()).hexdigest()
     marker = PREFIX / ".build-key"
@@ -104,6 +113,8 @@ def main():
         build = source.with_name(source.name + "-build")
         part = next(p for p in PARTS if name.startswith(p + "-"))
         options = ["--prefix=" + str(PREFIX), "--libdir=lib", "--buildtype=release", "--wrap-mode=nofallback"]
+        if cross:
+            options += ["--cross-file", cross]
         # Each part's own options (meson stops at one it does not have).
         if part in BESIDE:
             build_part(command, env, source, build, options + list(BESIDE[part]))
@@ -113,6 +124,11 @@ def main():
             options += ["-Dexamples=disabled"]
         if part == "orc":
             options += ["-Dbenchmarks=disabled", "-Dhotdoc=disabled", "-Dorc-test=disabled"]
+            if cross:
+                shutil.rmtree(NATIVE_ORC, ignore_errors=True)
+                native = [o for o in options if o not in ("--cross-file", cross) and not o.startswith("--prefix=")]
+                build_part(command, env, source, source.with_name(source.name + "-native"),
+                           native + ["--prefix=" + str(NATIVE_ORC), "--default-library=static"])
         else:
             options += ["-Ddoc=disabled"]
         if part not in ("orc", "gst-libav"):

@@ -42,7 +42,11 @@ PARTS = {
 def main():
     inputs = json.loads(LOCK.read_text())
     names = [next(n for n in inputs if n.startswith(part + "-") and n.endswith(".tar.gz")) for part in PARTS]
+    # Built for arm64 in the x86-64 root (ADR-171) with CMake's toolchain
+    # file the arm64 root's build.sh names, a part of the key.
+    toolchain = os.environ.get("SKWIR_CMAKE_TOOLCHAIN")
     key = hashlib.sha256(pathlib.Path(__file__).read_bytes()
+                         + (pathlib.Path(toolchain).read_bytes() if toolchain else b"")
                          + LOCK.with_name("build-deps").read_bytes()
                          + json.dumps({n: inputs[n] for n in names}, sort_keys=True).encode()).hexdigest()
     marker = PREFIX / ".build-key"
@@ -63,7 +67,8 @@ def main():
         build = source.with_name(source.name + "-build")
         subprocess.run(["cmake", "-S", str(source), "-B", str(build), "-DCMAKE_BUILD_TYPE=Release",
                         "-DCMAKE_INSTALL_PREFIX=" + str(PREFIX), "-DCMAKE_INSTALL_LIBDIR=lib",
-                        "-DCMAKE_PREFIX_PATH=" + str(PREFIX), *options], env=env, check=True)
+                        "-DCMAKE_PREFIX_PATH=" + str(PREFIX), *options,
+                        *(["-DCMAKE_TOOLCHAIN_FILE=" + toolchain] if toolchain else [])], env=env, check=True)
         subprocess.run(["cmake", "--build", str(build), "-j", jobs], env=env, check=True)
         subprocess.run(["cmake", "--install", str(build)], env=env, check=True)
         subprocess.run(["ldconfig"], check=True)

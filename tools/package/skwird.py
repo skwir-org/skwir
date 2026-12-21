@@ -48,7 +48,13 @@ ARCHIVES = {
     "windows": ("windows-x86_64", ".zip", ("skwird.exe", "skwirdw.exe")),
     "macos": ("macos-arm64", ".tar.gz", ("skwird",)),
     "linux": ("linux-x86_64", ".tar.gz", ("skwird",)),
+    # arm64's tarball carries one where the release pinned publishes it
+    # (ADR-171, 4); until then it carries none (Lock.has).
+    "linux-aarch64": ("linux-aarch64", ".tar.gz", ("skwird",)),
 }
+# What a release of skwird may not publish yet: the package that would
+# carry it goes without, and says so. The others are always pinned.
+MAY_LACK = ("linux-aarch64",)
 ATTEMPTS = 3
 
 
@@ -91,6 +97,10 @@ class Lock:
         if name not in self.files:
             raise Refused(f"skwird.lock pins no {name}")
         return name, f"https://github.com/{REPOSITORY}/releases/download/{self.tag}/{name}", self.files[name]
+
+    def has(self, kind):
+        """Whether the release pinned publishes an archive of `kind`."""
+        return self.top(kind) + ARCHIVES[kind][1] in self.files
 
     def top(self, kind):
         """The one folder an archive of `kind` holds."""

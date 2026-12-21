@@ -101,6 +101,8 @@ class TheLock(Case):
         lock = skwird.Lock()
         self.assertTrue(lock.tag.startswith("v") and lock.version == lock.tag[1:])
         for kind in skwird.ARCHIVES:
+            if kind in skwird.MAY_LACK and not lock.has(kind):
+                continue
             name, url, sum_ = lock.archive(kind)
             self.assertEqual(url, f"https://github.com/skwir-org/skwird/releases/download/{lock.tag}/{name}")
             self.assertEqual(len(sum_), 64)
