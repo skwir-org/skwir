@@ -3,10 +3,11 @@
 Status: accepted 2026-12-20, on the user's answer (asked about issue 51,
 "no HEIF helper" for an AVIF on a Mac: "at least 1 and 2 (ImageIO), and
 any additional robust additions"). Built that night: the preview's
-fallback on every system, the helper's backends compiled for macOS and
-Windows, WIC tried under Wine on a PNG; what GitHub's runners showed of
-them is said in `docs/STATUS-LOG.md` once read, `docs/PORTING.md`'s
-cells compiled only until then. Amends ADR-148 (decision 3: "Windows and macOS keep the
+fallback on every system, and the helper's backends. On GitHub's Mac
+runner (2026-12-21) ImageIO, isolated as Skwir runs it, passed the
+helper's tests, HEIC and AVIF, and Quick Look drew a HEIC; WIC is tried
+on a PNG alone, under Wine and on the Windows runner
+(`docs/STATUS-LOG.md`). Amends ADR-148 (decision 3: "Windows and macOS keep the
 thumbnailer's picture until their own decoders (WIC, ImageIO) are
 asked").
 
@@ -129,8 +130,8 @@ asked").
   may refuse. Where it does, decision 4 shows Quick Look's picture, not
   an error; a family the samples decoded but real photos do not would
   then lose zoom and reading ahead, to be found on one.
-- WIC is compiled only and tried on a PNG under Wine, never on a HEIC
-  (no extension on the runner or under Wine). Two things wait for a
+- WIC is tried on a PNG, under Wine and on GitHub's runner, never on a
+  HEIC (neither has the extensions). Two things wait for a
   Windows with the extensions: whether Microsoft's HEIF decoder hands
   its pixels already turned (the helper would turn them twice), and
   whether its native format is 32bppBGRA for every HEIC (`has_alpha`

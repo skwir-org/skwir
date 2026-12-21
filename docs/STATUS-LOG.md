@@ -33321,3 +33321,46 @@ trash. The dev shell brings age and GnuPG, without which these tests
 passed having checked nothing on a runner; not gocryptfs, whose test
 needs FUSE there and says it is skipped.
 
+## 2026-12-21: pictures the system decodes (ADR-174, issue 51)
+
+An AVIF on a Mac said "no HEIF helper" in the preview, in an archive and
+out of one: nothing asked Quick Look there. The preview now asks the
+system's thumbnail for what Skwir does not decode, and for a picture
+whose own decode failed (`Previews::instead_of_own`). The HEIF helper
+decodes with ImageIO on macOS and WIC on Windows, carried by both
+packages, a family's types read only where a sample of it decodes as
+Skwir runs the helper.
+
+Checked here: clippy for Linux, macOS (without the UI) and Windows; on
+Linux, the helper's and the thumbnails plugin's tests (24), core's
+previews (11), the platform's pictures (55) and the UI's previews (60);
+under Wine, the helper's size, pixels and region of a PNG through WIC.
+
+On GitHub's runners (full workflow, run 50763456945, at 7918aa60c):
+
+- **macOS** (26.7.3, Apple silicon, a virtual machine): the native job
+  passes whole. Its "HEIF helper" step passes, 16 tests of 16: ImageIO
+  in `sandbox-exec` decodes the HEIC and AVIF fixtures, cuts regions,
+  turns them and keeps an AVIF's alpha; off Windows these tests fail
+  where nothing decodes. In its "Test" step (4923 passed) Quick Look
+  drew a HEIC for the preview, no helper there
+  (`a_picture_skwir_cannot_decode_is_previewed_as_the_system_draws_it`).
+- **Windows**: the "HEIF helper" step passes, 15 of 15, a PNG through
+  WIC. "Test" fails on two tests of the encrypted cache, not of this
+  change (`a_folder_there_is_kept_sealed`,
+  `everyone_asking_as_a_drive_opens_has_its_key`).
+- **Lint** fails on the packages' notices alone, to be made again once
+  merged.
+
+The run before (50697081002, at 182a2ed6e) found ImageIO giving a small
+PNG itself as the thumbnail it carries: a "thumbnail" as large as its
+picture is now taken for none. It also failed `notes_stores`
+`tags_added_reach_a_name_holding_tags_once_it_is_set_to_follow_them`
+once on the Mac, which passed in the later run; its cause is not known.
+
+Not seen: a picture whose own decode fails, in the window; a full-size
+photo on a real Mac, where the hardware decoder may be asked and the
+sandbox refuse it (the runner is a virtual machine); a HEIC or an AVIF
+on Windows, whose runner's tests of them pass without decoding where no
+extension is; the packages with the helper in them, not built since.
+The issue's JPEG XL was no fault: the picture was a gradient.

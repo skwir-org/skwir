@@ -171,9 +171,9 @@ How the cells were read:
 | Feature | Linux | macOS | Windows | Where | Note |
 | --- | --- | --- | --- | --- | --- |
 | Pictures (JPEG, PNG, TIFF, WebP, JPEG XL, raw) | built | built | built | `platform/picture.rs` | portable |
-| HEIC and AVIF | built | compiled only | compiled only | `platform/heif.rs`, `heif-worker`; ADR-148, ADR-174 | Linux: libheif; Mac: ImageIO (its tests in the full workflow's Mac job; a real Mac's full-size photo never tried); Windows: WIC, with Microsoft's HEIF, HEVC and AV1 extensions (none on the runner, none under Wine: a PNG decoded through WIC there); where a family decodes nothing, or a photo fails, the system's thumbnail previews it |
-| Pictures Skwir does not decode, previewed | built | compiled only | compiled only | thumbnails plugin's `Pictures`; ADR-174 | Linux: `.thumbnailer` files, then ImageMagick; Mac: Quick Look's thumbnail, then ImageMagick (its test in the full workflow's Mac job); Windows: the shell's (none under Wine or on the runner for HEIC); a picture Skwir failed to decode too |
-| The system's thumbnails | built | compiled only | built | `thumb_providers.rs`, `system_thumbs.rs` | Linux: `.thumbnailer` files; Mac: Quick Look; Windows: the shell asked on the runner |
+| HEIC and AVIF | built | built | compiled only | `platform/heif.rs`, `heif-worker`; ADR-148, ADR-174 | Linux: libheif; Mac: ImageIO, isolated as Skwir runs it (its tests on the runner, 2026-12-21; a full-size photo on a real Mac never tried); Windows: WIC, with Microsoft's HEIF, HEVC and AV1 extensions (none on the runner, none under Wine: a PNG decoded through WIC there); where a family decodes nothing, or a photo fails, the system's thumbnail previews it |
+| Pictures Skwir does not decode, previewed | built | built | compiled only | thumbnails plugin's `Pictures`; ADR-174 | Linux: `.thumbnailer` files, then ImageMagick; Mac: Quick Look's thumbnail, then ImageMagick (a HEIC drawn by Quick Look on the runner, 2026-12-21); Windows: the shell's (none under Wine or on the runner for HEIC); a picture Skwir failed to decode too |
+| The system's thumbnails | built | built | built | `thumb_providers.rs`, `system_thumbs.rs` | Linux: `.thumbnailer` files; Mac: Quick Look, a HEIC on the runner (2026-12-21); Windows: the shell asked on the runner |
 | Share generated thumbnails | built | n/a | n/a | `platform/thumb_providers.rs`; thumbnails plugin | N17; Mac and Windows keep every thumbnail shown (the system's too) in Skwir's own cache, within 512 MiB, a sixteenth of it for the failures it remembers (some 8,000: past them, a file nothing draws is asked of the system again), the setting not offered (2026-12-11); a preview's first picture is one kept, asked of the caches on every system (`Thumbnails::cached`, 2026-12-12) |
 | Previews of encrypted drives kept sealed | built | compiled only | compiled only | `core/sealed.rs`, `core/fs/confidential.rs`, `platform/encrypted_volumes.rs`; ADR-172 | Mac: `diskutil` FileVault volumes, `hdiutil` encrypted images, FUSE vaults (parsers tested everywhere); Windows: BitLocker by the shell's property, VeraCrypt by its device (run under Wine, which has neither). Files encrypted one by one (fscrypt, EFS) kept in memory: fscrypt checked, EFS compiled only |
 | Encrypted files: card, Show Contents, Encrypt, Decrypt Here | built | compiled only | compiled only | `plugins/encryption`; ADR-172 | age and GnuPG as installed. A passphrase reaches age's `batchpass` plugin at descriptor 3, which Windows cannot give yet: there age's passphrase files say `not_yet`, its key files and GnuPG's work |
@@ -890,8 +890,8 @@ Left:
   PNG (`windows-check.sh`, `tests/system.rs`). JPEG XL and the JPEG in a
   raw file are Rust's, read everywhere.
 - System thumbnails (ADR-041, `platform/system_thumbs.rs`), at the Generate
-  stage after Skwir's decoder: Quick Look on macOS (compiled, never run
-  **(5b)**); the shell's `IShellItemImageFactory` on Windows (under Wine,
+  stage after Skwir's decoder: Quick Look on macOS (it drew a HEIC on
+  GitHub's runner, 2026-12-21); the shell's `IShellItemImageFactory` on Windows (under Wine,
   whose shell draws none **(5b)**).
 - PDFs (ADR-041): the packages carry PDFium; its helper finds it beside
   itself or in a Mac bundle's `Frameworks` (the Windows helper loaded the
