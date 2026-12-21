@@ -2359,8 +2359,8 @@ kept file is not held to its own file.
   `RENAME_PARTNER` (2026-12-03): passed run again; not read. Again on
   2026-12-15 (run 49541495196): `notes_stores`'
   `tags_added_reach_a_name_holding_tags_once_it_is_set_to_follow_them`,
-  the selection empty 5 s after a plan renamed the file; it passed in
-  the runs of 2026-12-21.
+  the selection empty 5 s after a plan renamed the file; again on
+  2026-12-21, on 0.11.0's release commit (run 50908475204).
 
 **Phase 7 after the review before 0.9.0** (2026-12-04, at the freeze,
 9c66e764; Phase 7's own status says what was built). The index: texts already kept in the fields' cache for files of a folder made

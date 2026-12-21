@@ -33514,3 +33514,9 @@ Before the release commit, on the code it holds:
     runs whole on Windows, where it passed on GitHub's runner.
 - GitHub's full checks passed whole on that commit (run 50882404854),
   macOS and arm64 included.
+- On the release commit with those tests fixed (856ffdba3),
+  `release-check` passed whole here (54 min; under Wine one test passed
+  on its second try, Wine crashing as it ended). GitHub's full checks
+  (run 50908475204) passed but for the Mac's job, where
+  `notes_stores`' `tags_added_reach_a_name_holding_tags_once_it_is_set_to_follow_them`
+  failed again, the selection empty after the rename: asked again.
