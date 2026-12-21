@@ -24,7 +24,7 @@ work="$out/.pdfium"
 rm -rf "${work:?}"
 mkdir -p "$work/unpacked" "$out/licenses/pdfium"
 tag="$(printf %s "$release" | sed 's,/,%2F,')"
-curl -fsSL -o "$work/$asset" "https://github.com/bblanchon/pdfium-binaries/releases/download/$tag/$asset"
+curl -fsSL --retry 5 --retry-all-errors -o "$work/$asset" "https://github.com/bblanchon/pdfium-binaries/releases/download/$tag/$asset"
 if command -v sha256sum >/dev/null; then
     got="$(sha256sum "$work/$asset" | cut -d' ' -f1)"
 else

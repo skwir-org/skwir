@@ -96,7 +96,9 @@ def fetch(path, sum_, into):
     if not out.exists() or sha256(out) != sum_:
         partial = out.with_name(out.name + ".part")
         print(f"Downloading {out.name}", file=sys.stderr)
-        run("curl", "-fsSL", "-o", partial, f"https://gstreamer.freedesktop.org/data/pkg/{path}")
+        # Asked again where the server drops it: it resets a stream now and then.
+        run("curl", "-fsSL", "--retry", "5", "--retry-all-errors", "-o", partial,
+            f"https://gstreamer.freedesktop.org/data/pkg/{path}")
         if sha256(partial) != sum_:
             partial.unlink()
             sys.exit(f"{out.name}: its sum is not the one pinned")
