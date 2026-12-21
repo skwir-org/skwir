@@ -13,9 +13,7 @@
 //! specification wherever they run, as Skwir reads them ([`tools`]: git,
 //! bat, Helix, Neovim, fish, rclone, skwird, GTK's bookmarks on a Mac) or
 //! a program started from the terminal does ([`in_the_shell`], for the
-//! exclusions' rules); and, off Linux, Skwir's own files kept as on Linux
-//! (`until_moved`: Windows' bookmarks, and the folder 0.9.3 kept what is
-//! installed in).
+//! exclusions' rules).
 use std::ffi::OsString;
 use std::path::PathBuf;
 
@@ -159,36 +157,6 @@ pub mod tools {
     /// `$XDG_STATE_HOME` (`~/.local/state`), as the tools read it.
     pub fn state_home() -> Option<PathBuf> {
         super::home("XDG_STATE_HOME", ".local/state")
-    }
-}
-
-/// The specification's folders off Linux, where Skwir kept files of its
-/// own until 0.9.3 as it does on Linux rather than in the system's
-/// folders: model packs, plugins from outside and the map's places in
-/// `~/.local/share/skwir`; on Windows the bookmarks, in GTK's
-/// `~\.config\gtk-3.0`. Moved from there as Skwir starts
-/// (`folders::move_earlier`, until 0.11.0).
-#[cfg(not(target_os = "linux"))]
-pub mod until_moved {
-    use std::path::PathBuf;
-
-    /// `$XDG_DATA_HOME` (`~/.local/share`).
-    pub fn data_home() -> Option<PathBuf> {
-        super::home("XDG_DATA_HOME", ".local/share")
-    }
-
-    /// `$XDG_CONFIG_HOME` (`~/.config`).
-    pub fn config_home() -> Option<PathBuf> {
-        super::home("XDG_CONFIG_HOME", ".config")
-    }
-
-    /// Whether `$XDG_CONFIG_HOME` is set: on Windows GTK's programs
-    /// (GIMP, Inkscape) then keep GTK's files there too, so GTK's
-    /// bookmarks there are theirs as well as an earlier Skwir's
-    /// (`folders::move_earlier` copies them); unset, they keep theirs in
-    /// the local application data, and `~\.config` is Skwir's alone.
-    pub fn config_home_set() -> bool {
-        super::folder_of(std::env::var_os("XDG_CONFIG_HOME")).is_some()
     }
 }
 

@@ -1357,12 +1357,6 @@ exec_undo_held_waiting = 无法单独撤销{ $title }：在它之后请求、正
 exec_undone_already = { $title }已撤销
 
 # draft
-folders_left_in_use = { $count ->
-        [1] { $names } 仍留在早期版本的 Skwir 存放它的位置：它正在使用中。Skwir 会在下次启动时移动它。
-       *[other] { $names } 仍留在早期版本的 Skwir 存放它们的位置：它们正在使用中。Skwir 会在下次启动时移动它们。
-    }
-
-# draft
 folders_not_private = { $path } 并非仅归该用户所有
 
 # draft
@@ -3666,21 +3660,3 @@ op_trash_holds_another = 回收站中现在是另一个{ $name }
 
 # draft
 op_trash_needs_access = Skwir 需要“完全磁盘访问权限”才能读取回收站：请在“系统设置”中为 Skwir 打开它，然后重新打开 Skwir
-
-# draft
-folders_left_more = 另外 { $count } 个
-
-# draft
-folders_left_show = 显示
-
-# draft
-folders_left_taken = { $count ->
-        [1] { $names } 仍留在早期版本的 Skwir 存放它的位置：Skwir 现在存放它的位置已有同名项。请自行移动或删除它。
-       *[other] { $names } 仍留在早期版本的 Skwir 存放它们的位置：Skwir 现在存放它们的位置已有各自的同名项。请自行移动或删除它们。
-    }
-
-# draft
-folders_left_unmoved = { $count ->
-        [1] { $names } 仍留在早期版本的 Skwir 存放它的位置：无法将它移到 Skwir 现在存放它的 { $to }。请自行将它移过去，以便继续使用。
-       *[other] { $names } 仍留在早期版本的 Skwir 存放它们的位置：无法将它们移到 Skwir 现在存放它们的 { $to }。请自行将它们移过去，以便继续使用。
-    }

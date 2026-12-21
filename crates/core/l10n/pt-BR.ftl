@@ -1363,12 +1363,6 @@ exec_undo_held_waiting = { $title } não pode ser desfeita sozinha: { $other }, 
 exec_undone_already = { $title } já está desfeita
 
 # draft
-folders_left_in_use = { $count ->
-        [1] { $names } ficou onde um Skwir anterior o guardava: está em uso. O Skwir o move na próxima vez que iniciar.
-       *[other] { $names } ficaram onde um Skwir anterior os guardava: estão em uso. O Skwir os move na próxima vez que iniciar.
-    }
-
-# draft
 folders_not_private = { $path } não é só do usuário
 
 # draft
@@ -3708,21 +3702,3 @@ op_trash_holds_another = a Lixeira agora tem outro { $name }
 
 # draft
 op_trash_needs_access = O Skwir precisa do Acesso Total ao Disco para ler a Lixeira: ative-o para o Skwir nos Ajustes do Sistema e abra o Skwir de novo
-
-# draft
-folders_left_more = mais { $count }
-
-# draft
-folders_left_show = Mostrar
-
-# draft
-folders_left_taken = { $count ->
-        [1] { $names } ficou onde um Skwir anterior o guardava: onde o Skwir o guarda agora já há um com esse nome. Mova-o ou remova-o você mesmo.
-       *[other] { $names } ficaram onde um Skwir anterior os guardava: onde o Skwir os guarda agora já há um com cada nome. Mova-os ou remova-os você mesmo.
-    }
-
-# draft
-folders_left_unmoved = { $count ->
-        [1] { $names } ficou onde um Skwir anterior o guardava: não foi possível movê-lo para { $to }, onde o Skwir o guarda agora. Mova-o para lá você mesmo para continuar a usá-lo.
-       *[other] { $names } ficaram onde um Skwir anterior os guardava: não foi possível movê-los para { $to }, onde o Skwir os guarda agora. Mova-os para lá você mesmo para continuar a usá-los.
-    }

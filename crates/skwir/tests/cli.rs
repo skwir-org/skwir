@@ -23,11 +23,7 @@ fn home_tempdir() -> tempfile::TempDir {
 }
 
 /// `skwir`, its data folder `data` (`XDG_DATA_HOME`), one of the test's
-/// own: every child here is made by it. A start that adds plugins first
-/// moves, off Linux, what an older skwir kept in `$XDG_DATA_HOME/skwir`
-/// into the system's folder (`skwir::at_start`), which no variable of the
-/// tests' moves: a child given the tests' shared data folder would move
-/// what another test left there into the machine's own.
+/// own: every child here is made by it.
 fn skwir(data: &Path) -> Command {
     let mut skwir = Command::new(env!("CARGO_BIN_EXE_skwir"));
     skwir.env("XDG_DATA_HOME", data);

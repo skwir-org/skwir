@@ -1363,12 +1363,6 @@ exec_undo_held_waiting = { $title } non può essere annullato da solo: { $other 
 exec_undone_already = { $title } è già annullato
 
 # draft
-folders_left_in_use = { $count ->
-        [1] { $names } è rimasto dove lo teneva una versione precedente di Skwir: è in uso. Skwir lo sposta al prossimo avvio.
-       *[other] { $names } sono rimasti dove li teneva una versione precedente di Skwir: sono in uso. Skwir li sposta al prossimo avvio.
-    }
-
-# draft
 folders_not_private = { $path } non è riservata al solo utente
 
 # draft
@@ -3708,24 +3702,3 @@ op_trash_holds_another = il cestino ora contiene un altro { $name }
 
 # draft
 op_trash_needs_access = Skwir ha bisogno dell’Accesso completo al disco per leggere il cestino: attivalo per Skwir in Impostazioni di Sistema, poi riapri Skwir
-
-# draft
-folders_left_more = { $count ->
-        [1] un altro
-       *[other] altri { $count }
-    }
-
-# draft
-folders_left_show = Mostra
-
-# draft
-folders_left_taken = { $count ->
-        [1] { $names } è rimasto dove lo teneva una versione precedente di Skwir: dove Skwir lo tiene ora ce n’è già uno con quel nome. Spostalo o rimuovilo tu.
-       *[other] { $names } sono rimasti dove li teneva una versione precedente di Skwir: dove Skwir li tiene ora ce n’è già uno per ciascun nome. Spostali o rimuovili tu.
-    }
-
-# draft
-folders_left_unmoved = { $count ->
-        [1] { $names } è rimasto dove lo teneva una versione precedente di Skwir: non è stato possibile spostarlo in { $to }, dove Skwir lo tiene ora. Spostalo tu per continuare a usarlo.
-       *[other] { $names } sono rimasti dove li teneva una versione precedente di Skwir: non è stato possibile spostarli in { $to }, dove Skwir li tiene ora. Spostali tu per continuare a usarli.
-    }

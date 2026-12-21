@@ -1370,18 +1370,6 @@ op_trash_holds_another = o Lixo agora tem outro { $name }
 op_trash_needs_access = O Skwir precisa do Acesso total ao disco para ler o Lixo: ative-o para o Skwir nas Definições do Sistema e abra o Skwir de novo
 
 # draft
-folders_left_taken = { $count ->
-        [1] { $names } ficou onde um Skwir anterior o guardava: onde o Skwir o guarda agora já existe um com esse nome. Mova-o ou remova-o por si.
-       *[other] { $names } ficaram onde um Skwir anterior os guardava: onde o Skwir os guarda agora já existe um com cada nome. Mova-os ou remova-os por si.
-    }
-
-# draft
-folders_left_unmoved = { $count ->
-        [1] { $names } ficou onde um Skwir anterior o guardava: não foi possível movê-lo para { $to }, onde o Skwir o guarda agora. Mova-o para lá por si para continuar a usá-lo.
-       *[other] { $names } ficaram onde um Skwir anterior os guardava: não foi possível movê-los para { $to }, onde o Skwir os guarda agora. Mova-os para lá por si para continuar a usá-los.
-    }
-
-# draft
 op_end_move_changed = { $name } mudou depois de ser cortado: fica onde está
 
 # draft

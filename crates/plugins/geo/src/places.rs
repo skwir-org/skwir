@@ -995,8 +995,8 @@ mod tests {
 
     /// The places file is looked for first where Skwir keeps what is
     /// installed (`folders::installed`: where `tools/maps/places.py` writes
-    /// it, and where 0.9.3's is moved to off Linux), then on Linux in each
-    /// of the system's data folders, and nowhere else.
+    /// it), then on Linux in each of the system's data folders, and nowhere
+    /// else.
     #[test]
     fn installed_places_are_looked_for_where_skwir_keeps_what_is_installed() {
         let paths = installed();

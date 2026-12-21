@@ -62,19 +62,16 @@ targets):
    folders (`data_home`, `data_dirs`, `config_home`, `config_dirs`,
    `cache_home`, `state_home`) are compiled on Linux alone, so the
    compiler names every caller elsewhere, and each answers its system's
-   way where it is (`#[cfg]` with the others' answer beside). Three uses
+   way where it is (`#[cfg]` with the others' answer beside). Two uses
    stay every system's, each by a name that says why: the type database
    (`xdg::type_database_dirs`, which a package or the tests' harness
    may set there), the tools that follow the specification everywhere
    (`xdg::tools`: git, bat, Helix, Neovim, fish, rclone, skwird, GTK's
-   bookmarks on a Mac), and Skwir's own files kept there off Linux
-   (`xdg::until_moved`: where 0.9.3 kept model packs, plugins from
-   outside and the map's places, and Windows' bookmarks, moved from into
-   the system's folders as Skwir starts, until 0.11.0,
-   `folders::move_earlier`; Windows' bookmarks are Skwir's own, kept with
-   its settings, amended 2026-12-12; GTK's own where `XDG_CONFIG_HOME`
-   names its folder, GIMP's and Inkscape's too, copied once and left to
-   them, amended 2026-12-14). A variable as a program started from
+   bookmarks on a Mac). Skwir's own files off Linux are in the system's
+   folders, Windows' bookmarks with its settings (amended 2026-12-12);
+   until 0.9.3 what is installed and Windows' bookmarks were kept there,
+   and 0.10.0 alone moved them as it started (removed in 0.11.0, the
+   user's decision). A variable as a program started from
    the terminal reads it (`xdg::in_the_shell`, the exclusions' rules)
    is every system's too. `/proc` and `/etc/passwd` were already read
    behind `cfg` (Linux's; a Mac's accounts from Directory Services,

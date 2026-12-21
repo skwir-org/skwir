@@ -40,8 +40,7 @@ Binding, from ADR-000 (AGENTS.md has the working rules):
   2026-12-12 and 2026-12-14 and the user's calls (a Mac's files with no
   Cut); the user then held it back for more commits (STATUS-LOG,
   2026-12-15), and on 2026-12-18 named it 0.10.0, as it breaks a Mac's
-  Cut and brings much; the move of what 0.9.3 kept elsewhere
-  (`folders::move_earlier`) goes from 0.11.0;
+  Cut and brings much;
   0.9.3 released 2026-12-11 on GitHub, the AUR and Homebrew's tap, its
   repositories with the site's next push, its search by meaning an
   unfinished preview, off by default; 0.9.2 2026-12-07; 0.9.1 2026-12-06; 0.9.0 2026-12-04; 0.8.0 2026-11-30, the first with the Linux packages split by
@@ -1997,20 +1996,14 @@ compiled only, the readers tested on Linux). Step 4, the guard at
 compile time (ADR-035 amended, 6): `skwir_core::xdg`'s folders compile
 on Linux alone, so `check-cross` named every caller elsewhere and each
 answers its system's way; what stays every system's says why by its
-name (the type database's, the tools' that keep `~/.config` on a Mac,
-Skwir's own files `until_moved`); Usage's reclaim marks on a Mac named
+name (the type database's, the tools' that keep `~/.config` on a Mac); Usage's reclaim marks on a Mac named
 its caches and trash on the way. Then plugins, model packs and the
 map's places in the system's folder off Linux (`folders::installed`:
-Application Support, the local application data), 0.9.3's
-`~/.local/share/skwir` moved from as Skwir starts, Windows' bookmarks
-to Skwir's settings (`folders::bookmarks`) and its built grammars to
-the local folder (`folders::grammars`) alike; what stays is named, with
-Show, and only the new folders are read (2026-12-12).
+Application Support, the local application data), Windows' bookmarks
+in Skwir's settings (`folders::bookmarks`) and its built grammars in
+the local folder (`folders::grammars`), 2026-12-12; 0.10.0 alone moved
+there what 0.9.3 kept elsewhere, and 0.11.0 no longer does.
 Left, in the order the user approved:
-- from 0.11.0, let go of that move
-  (`folders::move_earlier`, which every start asks through
-  `skwir::at_start` and `viewer_at_start`, the user's word of
-  2026-12-12, its release named 2026-12-18): a start until then asks whether the old folder is there;
 - the table's rows built 2026-12-12 (STATUS-LOG), most compiled only,
   to be tried on GitHub's runners once pushed (the user's call): the
   index's While idle pace and the harvest's lowest priority off Linux;

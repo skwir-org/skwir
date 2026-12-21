@@ -140,7 +140,7 @@ fn index() -> i32 {
     // What a later version added is on or off as in the window (ADR-153).
     app.plugins
         .take_stock_apart(&app, env!("CARGO_PKG_VERSION"));
-    for plugin in crate::at_start(&app, crate::Told::StandardError) {
+    for plugin in crate::at_start(&app) {
         if !matches!(
             plugin.id(),
             skwir_plugin_control::ID | "mpris" | skwir_plugin_index::ID
@@ -188,7 +188,7 @@ fn without_window(
     // What a later version added is on or off as in the window (ADR-153).
     app.plugins
         .take_stock_apart(&app, env!("CARGO_PKG_VERSION"));
-    for plugin in crate::at_start(&app, crate::Told::StandardError) {
+    for plugin in crate::at_start(&app) {
         if !matches!(plugin.id(), skwir_plugin_control::ID | "mpris") {
             app.plugins.add(plugin, &app);
         }

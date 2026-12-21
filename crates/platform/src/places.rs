@@ -2517,8 +2517,7 @@ pub fn edit_text(text: &str, edit: &BookmarkEdit) -> Option<(String, BookmarkEdi
 /// shares, as it is named (it may be a link). On a Mac, GTK's own, which
 /// the GTK programs there share (`GLib`'s configuration folder is XDG's on a
 /// Mac); on Windows, Skwir's alone, kept with its settings
-/// (`folders::bookmarks`; until 0.9.3 in Linux's folder for GTK's, moved
-/// from as Skwir starts). Neither is the list Finder's favorites or
+/// (`folders::bookmarks`). Neither is the list Finder's favorites or
 /// Explorer's Quick Access are: a gap (`docs/PORTING.md`, "Bookmarks shared
 /// with the desktop"). A test's own where it named one
 /// ([`keep_bookmarks_in`]).

@@ -1610,7 +1610,7 @@ Settings › General › Updates turns that off.
 | While Skwir is the default file manager, on Linux: how the session bus starts it for other programs' Show in Folder | `~/.local/share/dbus-1/services/org.freedesktop.FileManager1.service`, removed once another is chosen ([before removing Skwir](#skwir-for-other-programs)) |
 | Open and save dialogs answered by Skwir, on Linux | Your desktop portal's configuration, in `~/.config/xdg-desktop-portal/` |
 | A tile server's key | The desktop's keyring |
-| Plugins from outside Skwir, model packs, the map's places (`plugins/`, `models/`, `places/`) | `~/.local/share/skwir/`; on a Mac `~/Library/Application Support/skwir/`, on Windows `%LOCALAPPDATA%\skwir\`, where those earlier releases kept in `~/.local/share/skwir/` are moved from as Skwir starts |
+| Plugins from outside Skwir, model packs, the map's places (`plugins/`, `models/`, `places/`) | `~/.local/share/skwir/`; on a Mac `~/Library/Application Support/skwir/`, on Windows `%LOCALAPPDATA%\skwir\` (0.10.0 alone moves there what 0.9.3 and before kept in `~/.local/share/skwir/`) |
 
 Skwir keeps no database and runs no daemon of its own. skwird, its index
 of names, is a program of its own (installed apart, or beside Skwir's

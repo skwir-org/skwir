@@ -1372,12 +1372,6 @@ exec_undo_held_waiting = { $title } ne peut pas être annulé seul : { $other }
 exec_undone_already = { $title } est déjà annulé
 
 # draft
-folders_left_in_use = { $count ->
-        [1] { $names } est resté là où une version antérieure de Skwir le gardait : il est en cours d’utilisation. Skwir le déplace à son prochain démarrage.
-       *[other] { $names } sont restés là où une version antérieure de Skwir les gardait : ils sont en cours d’utilisation. Skwir les déplace à son prochain démarrage.
-    }
-
-# draft
 folders_not_private = { $path } n’appartient pas qu’à vous
 
 # draft
@@ -3724,24 +3718,3 @@ op_trash_holds_another = la corbeille contient désormais un autre { $name }
 
 # draft
 op_trash_needs_access = Skwir a besoin de l’Accès complet au disque pour lire la corbeille : activez-le pour Skwir dans Réglages Système, puis rouvrez Skwir
-
-# draft
-folders_left_more = { $count ->
-        [1] 1 autre
-       *[other] { $count } autres
-    }
-
-# draft
-folders_left_show = Afficher
-
-# draft
-folders_left_taken = { $count ->
-        [1] { $names } est resté là où une version antérieure de Skwir le gardait : l’endroit où Skwir le garde désormais en contient déjà un de ce nom. Déplacez-le ou supprimez-le vous-même.
-       *[other] { $names } sont restés là où une version antérieure de Skwir les gardait : l’endroit où Skwir les garde désormais en contient déjà un de chaque nom. Déplacez-les ou supprimez-les vous-même.
-    }
-
-# draft
-folders_left_unmoved = { $count ->
-        [1] { $names } est resté là où une version antérieure de Skwir le gardait : il n’a pas pu être déplacé vers { $to }, où Skwir le garde désormais. Déplacez-le vous-même pour continuer à l’utiliser.
-       *[other] { $names } sont restés là où une version antérieure de Skwir les gardait : ils n’ont pas pu être déplacés vers { $to }, où Skwir les garde désormais. Déplacez-les vous-même pour continuer à les utiliser.
-    }
