@@ -2924,10 +2924,8 @@ drawn, none refused), the zoom back out not tried in a window.
 2026-12-21. CSV or JSON files the user lists in order (`tags.labels`) say
 what tags are called; they are drawn by it, alone or with the tag
 (`tags.shown`), and found by either; the tag stays the data everywhere.
-Left: showing both is a trial, taken out if it leaves a row or a tile too
-little room (the user's to judge); a printed listing and a metadata
-column's text name the tag itself; labels typed in Skwir, tag by tag, not
-wanted so far.
+Left: a printed listing and a metadata column's text name the tag itself;
+labels typed in Skwir, tag by tag, not wanted so far.
 
 **Pictures the system decodes (ADR-174, issue 51)**: built 2026-12-20,
 the night it was asked. The preview of a picture Skwir reads no other way

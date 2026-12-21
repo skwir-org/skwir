@@ -86,9 +86,10 @@ the name its system gives it, its name on disk kept as data).
 8. **Three ways to show it** (`tags.shown`): the label (the default once
    there is a dictionary), the label with the tag after it, dimmed
    (`蓝发 · blue_hair`), or the tag. The tooltip always has the tag, and
-   Properties and the tag editor show both. The second is a trial. Where
-   an entry's tags do not all fit with both, the labels stand alone
-   before any tag becomes a dot (`ChipStrip::or_shorter`).
+   Properties and the tag editor show both. The second was a trial, kept
+   on the user's answer once seen in the window. Where an entry's tags do
+   not all fit with both, the labels stand alone before any tag becomes a
+   dot (`ChipStrip::or_shorter`).
 9. **What names the tag itself shows the tag**: the field that renames
    it, the plans and questions that rename, merge or remove it
    everywhere. They act on the word written in files.
