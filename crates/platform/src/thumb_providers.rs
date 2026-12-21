@@ -371,16 +371,17 @@ pub fn tools_stamp() -> &'static str {
 
 /// What a failure to draw `req`'s thumbnail is kept with: the tools that
 /// could draw it (`tools_stamp`), and, for a HEIC or an AVIF, what Skwir's
-/// HEIF helper's probe answered, or that it had not yet (`heif::probed`):
-/// one failed before it answered, while its types were the fallbacks',
-/// or while it said no, is tried again once it says yes, rather than kept
-/// failed until the file or the tools change.
+/// HEIF helper's probe answered of its family, or that it had not yet
+/// (`heif::probed_for`): one failed before it answered, while its types
+/// were the fallbacks', or while it said no of its family, is tried again
+/// once it says yes (a Windows given the HEVC extension, AV1's there
+/// already), rather than kept failed until the file or the tools change.
 fn failure_stamp(req: &ThumbRequest) -> std::borrow::Cow<'static, str> {
     let stamp = tools_stamp();
-    if !mime_of(req).is_some_and(|mime| crate::heif::is_type(&mime)) {
+    let Some(mime) = mime_of(req).filter(|mime| crate::heif::is_type(mime)) else {
         return stamp.into();
-    }
-    let probed = match crate::heif::probed() {
+    };
+    let probed = match crate::heif::probed_for(&mime) {
         Some(true) => "works",
         Some(false) => "fails",
         None => "unasked",

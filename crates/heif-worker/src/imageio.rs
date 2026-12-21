@@ -196,7 +196,9 @@ impl Picture {
 
     /// The thumbnail the file carries, turned as the picture is shown:
     /// none where it carries none, or one whose proportions are not the
-    /// picture's (`carried_fits`).
+    /// picture's (`carried_fits`). `ImageIO` answers a small picture that
+    /// carries none with the picture itself (a PNG of 60 × 40, macOS 26),
+    /// asked to make none or not: one as large as the picture is none.
     fn carried(&self) -> Option<CFRetained<CGImage>> {
         // SAFETY: `ImageIO`'s constant keys, alive for the program.
         let pairs = unsafe {
@@ -221,7 +223,8 @@ impl Picture {
             u32::try_from(CGImage::height(Some(&thumbnail))).ok()?,
         );
         let (own_width, own_height, _) = self.size();
-        carried_fits(size, (own_width, own_height)).then_some(thumbnail)
+        let own = (own_width, own_height);
+        (size != own && carried_fits(size, own)).then_some(thumbnail)
     }
 
     /// The size of the thumbnail it carries as shown, `(0, 0)` for none.

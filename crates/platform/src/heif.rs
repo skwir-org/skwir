@@ -204,10 +204,12 @@ fn program() -> Option<&'static Path> {
 /// own, where nothing asked it yet): its pictures are the thumbnailer's
 /// meanwhile.
 pub fn reads(mime: &str) -> bool {
-    FAMILIES
-        .iter()
-        .position(|family| family.contains(mime))
-        .is_some_and(|family| works()[family])
+    family(mime).is_some_and(|family| works()[family])
+}
+
+/// Which of `FAMILIES` holds `mime`, if one does.
+fn family(mime: &str) -> Option<usize> {
+    FAMILIES.iter().position(|family| family.contains(mime))
 }
 
 /// Whether the helper reads anything here: found, answering `--probe`,
@@ -228,6 +230,12 @@ pub fn probe() -> bool {
             if !WORKER.works() {
                 return [false; 2];
             }
+            // Asked as nothing asks (`turn`): a caller's turn, the
+            // thumbnails' that never wait or a token cancelled, would
+            // answer for the whole run.
+            let _unasked = Asking {
+                previous: ASKED.with(|slot| slot.replace(None)),
+            };
             SAMPLES.map(|sample| match decodes(sample) {
                 Ok(()) => true,
                 Err(error) => {
@@ -252,16 +260,21 @@ fn decodes(sample: &[u8]) -> ImageResult<()> {
 /// What `probe` answered, a family each.
 static WORKS: OnceLock<[bool; 2]> = OnceLock::new();
 
-/// What `probe` answered (whether a family is read), `None` while it has
-/// not.
-pub fn probed() -> Option<bool> {
-    WORKS.get().map(|works| works.contains(&true))
+/// What `probe` answered of `mime`'s family (whether its types are read),
+/// `None` while it has not, or for a type of neither family.
+pub fn probed_for(mime: &str) -> Option<bool> {
+    answered(WORKS.get(), mime)
+}
+
+/// What `works`, a family each, says of `mime`'s family.
+fn answered(works: Option<&[bool; 2]>, mime: &str) -> Option<bool> {
+    Some(works?[family(mime)?])
 }
 
 /// Whether `mime` is a type the helper may read, whether it does here or
 /// not.
 pub fn is_type(mime: &str) -> bool {
-    FAMILIES.iter().any(|family| family.contains(mime))
+    family(mime).is_some()
 }
 
 /// What `probe` answered, or none read while it has not, the probe
@@ -604,6 +617,22 @@ impl crate::picture::Regional for Decoder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each family answers for its own types: where the helper reads AVIF
+    /// and not HEVC (a Windows with Microsoft's AV1 extension alone), a
+    /// HEIC is said unread and an AVIF read, so a failure kept for one
+    /// is asked again once its own family is read.
+    #[test]
+    fn a_family_answers_for_its_own_types() {
+        let works = [false, true];
+        assert_eq!(answered(Some(&works), "image/heic"), Some(false));
+        assert_eq!(answered(Some(&works), "image/heif-sequence"), Some(false));
+        assert_eq!(answered(Some(&works), "image/avif"), Some(true));
+        assert_eq!(answered(Some(&works), "image/png"), None);
+        assert_eq!(answered(None, "image/avif"), None);
+        assert_eq!(answered(Some(&[true, false]), "image/heic"), Some(true));
+        assert_eq!(answered(Some(&[true, false]), "image/avif"), Some(false));
+    }
 
     /// A thumbnail's run never waits for a turn: with none free it is not
     /// made and the request is busy; a run cancelled with its request is

@@ -4,8 +4,9 @@ Status: accepted 2026-12-20, on the user's answer (asked about issue 51,
 "no HEIF helper" for an AVIF on a Mac: "at least 1 and 2 (ImageIO), and
 any additional robust additions"). Built that night: the preview's
 fallback on every system, the helper's backends compiled for macOS and
-Windows, run on GitHub's runners (the result is in `docs/STATUS-LOG.md`,
-2026-12-21). Amends ADR-148 (decision 3: "Windows and macOS keep the
+Windows, WIC tried under Wine on a PNG; what GitHub's runners showed of
+them is said in `docs/STATUS-LOG.md` once read, `docs/PORTING.md`'s
+cells compiled only until then. Amends ADR-148 (decision 3: "Windows and macOS keep the
 thumbnailer's picture until their own decoders (WIC, ImageIO) are
 asked").
 
@@ -79,7 +80,18 @@ asked").
    a sandbox that keeps a decoder from what it needs: each family not
    decoded goes to the fallbacks, the system's thumbnail first
    (decision 1), rather than to an error. Asked once a run, on a worker,
-   as the probe was.
+   as the probe was, as nothing asks (no caller's turn or token), and
+   kept a family each: a thumbnail's failure is kept with its own
+   family's answer, so a Windows given HEVC asks its HEICs again.
+4. **A picture the panel failed to decode is drawn as one it does not**:
+   a sample decoded proves the decoder reached, not every photo (a
+   full-size HEIC may take a path the sample did not, a hardware decoder
+   the sandbox keeps from it). Where the panel's own decode of a picture
+   ends in an error, the providers that draw pictures Skwir does not
+   decode are asked to draw it (`PreviewProvider::draws_instead`,
+   `Previews::instead_of_own`: Quick Look, the shell, a thumbnailer,
+   `ImageMagick`), and the failure is said only where none draws it. A
+   JPEG XL its decoder does not read is drawn so too.
 
 ## Alternatives
 
@@ -110,3 +122,16 @@ asked").
 - A HEIC that libheif bounds by its stored size before its crop is
   bounded on a Mac and Windows by what it shows: what the system's
   decoder reads besides is its own.
+- Only a real Mac settles what the runners cannot: GitHub's are virtual
+  machines that decode HEVC in software, while on Apple silicon a
+  full-size iPhone HEIC (4032 × 3024, tiled) may go to the hardware
+  decoder, which the sandbox's profile (no IOKit, no media services)
+  may refuse. Where it does, decision 4 shows Quick Look's picture, not
+  an error; a family the samples decoded but real photos do not would
+  then lose zoom and reading ahead, to be found on one.
+- WIC is compiled only and tried on a PNG under Wine, never on a HEIC
+  (no extension on the runner or under Wine). Two things wait for a
+  Windows with the extensions: whether Microsoft's HEIF decoder hands
+  its pixels already turned (the helper would turn them twice), and
+  whether its native format is 32bppBGRA for every HEIC (`has_alpha`
+  would say each has alpha, drawn the same but kept as RGBA).

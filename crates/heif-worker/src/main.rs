@@ -11,8 +11,9 @@
 //! shown (turned, mirrored and cropped as the file says), without decoding
 //! it, then the size of the thumbnail it carries (`0 0` for none, or one
 //! `thumbnail` would not give). Every mode refuses a picture of more than
-//! `most` pixels as shown or as stored (before it is cropped), before
-//! decoding anything of it; libheif bounds the rest of what it reads, the
+//! `most` pixels as shown before decoding anything of it, and with
+//! libheif of more as stored (before it is cropped) too, which `ImageIO`
+//! and WIC do not say; libheif bounds the rest of what it reads, the
 //! tiles included, by `most` too, a tile's sides no more than its
 //! picture's where a libheif before 1.19 bounds sides rather than areas
 //! (`Picture::open`).

@@ -2939,8 +2939,8 @@ alone (no HEIF, HEVC or AV1 extension on GitHub's runner or under
 Wine); a region of a tiled HEIC decoded whole on macOS and Windows; the
 system's other types (JPEG 2000, a raw file ImageIO develops, a
 Photoshop file's composite) at full size by the same helper, previewed
-by the system's thumbnail meanwhile; issue 51's JPEG XL placeholder not
-reproduced (the reporter asked for a file).
+by the system's thumbnail meanwhile; a full-size photo on a real Mac
+(issue 51's reporter offers to try a build on Apple silicon).
 
 **Pictures at the pixels they cover: the next one** (comic and PDF pages done as ADR-147, the formats below as ADR-148, 2026-11-22; asked by the user
 on 2026-11-21, to be done right after the preview's pictures, steps 1–4
