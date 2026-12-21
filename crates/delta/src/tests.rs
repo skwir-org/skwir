@@ -523,3 +523,33 @@ fn a_read_only_folder_is_written_whole() {
     assert!(write_tree(&tree, &failed).is_err());
     assert!(!failed.exists(), "a folder partly written is removed");
 }
+
+/// arm64's tarball (ADR-171) is read for its platform, its sets are
+/// named and said for it, and no set is made from another platform's.
+#[test]
+fn each_platform_has_its_own_sets() {
+    let items = |data: &[u8]| {
+        vec![
+            ("usr", None),
+            ("usr/bin", None),
+            ("usr/bin/skwir", file(0o755, data)),
+        ]
+    };
+    let old = tree("skwir-0.10.0-linux-aarch64", &items(b"before"));
+    let new = tree("skwir-0.11.0-linux-aarch64", &items(b"after"));
+    assert_eq!(
+        (old.version.as_str(), old.target.as_str()),
+        ("0.10.0", "linux-aarch64")
+    );
+    let set = make_set(&old, &new).unwrap();
+    assert_eq!(
+        set.file_name(),
+        "skwir-0.10.0-to-0.11.0-linux-aarch64.patch.tar"
+    );
+    assert_eq!(set.doc.target, "linux-aarch64");
+    assert_eq!(apply_set(&old, &set.bytes).unwrap(), new);
+    let other = tree("skwir-0.10.0-linux-x86_64", &items(b"before"));
+    assert!(make_set(&other, &new).is_err());
+    let unknown = tar_gz("skwir-0.11.0-linux-riscv64", &[("a", file(0o644, b"x"))]);
+    assert!(Tree::read_tar(flate2::read::GzDecoder::new(Cursor::new(unknown))).is_err());
+}

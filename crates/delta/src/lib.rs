@@ -25,8 +25,12 @@ use sha2::{Digest, Sha256};
 
 /// The schema of `update.json` and of a set's `set.json`.
 pub const SCHEMA: u32 = 1;
-/// The platform of the tarball: its name's and `update.json`'s target.
+/// The platform of x86-64's tarball: its name's and `update.json`'s
+/// target.
 pub const TARGET: &str = "linux-x86_64";
+/// Every platform a tarball is published for (ADR-171): a tarball's name
+/// says which it is, and a release's `update.json` has a target for each.
+pub const TARGETS: [&str; 2] = [TARGET, "linux-aarch64"];
 /// The program an installer checks first, by `from_sha256`, before it
 /// downloads a set: below the tarball's top folder.
 pub const BINARY: &str = "usr/bin/skwir";
@@ -51,12 +55,14 @@ pub enum Node {
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Tree {
     pub version: String,
+    /// The platform its name says (`TARGETS`).
+    pub target: String,
     pub nodes: BTreeMap<String, Node>,
 }
 
 impl Tree {
-    /// A release's tarball, `skwir-<version>-linux-x86_64.tar.gz`, read
-    /// whole: its top folder names the version.
+    /// A release's tarball, `skwir-<version>-<target>.tar.gz`, read
+    /// whole: its top folder names the version and the platform.
     pub fn read_tar_gz(path: &Path) -> Result<Tree> {
         let file = std::fs::File::open(path).with_context(|| format!("{}", path.display()))?;
         Tree::read_tar(flate2::read::GzDecoder::new(std::io::BufReader::new(file)))
@@ -111,10 +117,17 @@ impl Tree {
             );
         }
         let top = top.context("an empty tarball")?;
-        top.strip_prefix("skwir-")
-            .and_then(|rest| rest.strip_suffix(&format!("-{TARGET}")))
-            .with_context(|| format!("{top}: not skwir-<version>-{TARGET}"))?
-            .clone_into(&mut tree.version);
+        let (version, target) = top
+            .strip_prefix("skwir-")
+            .and_then(|rest| {
+                TARGETS.iter().find_map(|target| {
+                    rest.strip_suffix(&format!("-{target}"))
+                        .map(|version| (version, *target))
+                })
+            })
+            .with_context(|| format!("{top}: not skwir-<version>-<{}>", TARGETS.join("|")))?;
+        version.clone_into(&mut tree.version);
+        target.clone_into(&mut tree.target);
         Ok(tree)
     }
 
@@ -184,17 +197,25 @@ pub struct Set {
 impl Set {
     /// Its name as a release asset.
     pub fn file_name(&self) -> String {
-        set_name(&self.doc.from, &self.doc.to)
+        set_name(&self.doc.from, &self.doc.to, &self.doc.target)
     }
 }
 
 /// `skwir-0.9.3-to-0.10.0-linux-x86_64.patch.tar`.
-pub fn set_name(from: &str, to: &str) -> String {
-    format!("skwir-{from}-to-{to}-{TARGET}.patch.tar")
+pub fn set_name(from: &str, to: &str, target: &str) -> String {
+    format!("skwir-{from}-to-{to}-{target}.patch.tar")
 }
 
 /// The set that turns `old`'s folder into `new`'s.
 pub fn make_set(old: &Tree, new: &Tree) -> Result<Set> {
+    ensure!(
+        old.target == new.target,
+        "{} is for {}, {} for {}: a set is made within one platform",
+        old.version,
+        old.target,
+        new.version,
+        new.target
+    );
     let by_content: HashMap<[u8; 32], &str> = old
         .nodes
         .iter()
@@ -278,7 +299,7 @@ pub fn make_set(old: &Tree, new: &Tree) -> Result<Set> {
     let doc = SetDoc {
         schema: SCHEMA,
         name: "skwir".to_owned(),
-        target: TARGET.to_owned(),
+        target: new.target.clone(),
         from: old.version.clone(),
         to: new.version.clone(),
         entries,
@@ -406,6 +427,7 @@ pub fn apply_set(old: &impl Old, set: &[u8]) -> Result<Tree> {
     };
     let mut tree = Tree {
         version: doc.to.clone(),
+        target: doc.target.clone(),
         nodes: BTreeMap::new(),
     };
     for entry in &doc.entries {
@@ -670,7 +692,7 @@ pub fn manifest(
     sets: &[(String, Set)],
 ) -> Result<Manifest> {
     archives.sort_by_key(|archive| archive.size);
-    let gz = format!("skwir-{}-{TARGET}.tar.gz", new.version);
+    let gz = format!("skwir-{}-{}.tar.gz", new.version, new.target);
     let archive = archives
         .iter()
         .find(|archive| archive.file == gz)
@@ -696,7 +718,7 @@ pub fn manifest(
         name: "skwir".to_owned(),
         version: new.version.clone(),
         targets: BTreeMap::from([(
-            TARGET.to_owned(),
+            new.target.clone(),
             Target {
                 archive,
                 archives,

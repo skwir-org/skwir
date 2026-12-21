@@ -29,11 +29,12 @@ GATE = FIRST + ["build-release", "smoke", "a11y-check", "frames-check",
                 "mupdf-check", "djvu-check", "bench-check"]
 # Then the patches from earlier releases and update.json (ADR-169), the
 # fake recording it without its paths.
-PACKAGES = [["package-appimage"], ["package-try", "debian"], ["package-try", "ubuntu"],
-            ["package-try", "fedora"], ["package-try", "arch"], ["package-windows"], ["package-macos"],
-            ["update-patches"]]
-# What a build ran, as its manifest times it: its checks, then each package.
-PACKAGED = [" ".join(c) for c in PACKAGES]
+PACKAGES = [["package-appimage"], ["package-appimage", "aarch64"], ["package-try", "debian"],
+            ["package-try", "ubuntu"], ["package-try", "fedora"], ["package-try", "arch"], ["package-windows"],
+            ["package-macos"], ["update-patches"], ["update-patches"]]
+# What a build ran, as its manifest times it: its checks, then each package,
+# then each architecture's patches (ADR-171).
+PACKAGED = [" ".join(c) for c in PACKAGES[:-2]] + ["update-patches", "update-patches aarch64"]
 # What a build ran before the gate's record (manifest schema 1).
 GATE_BEFORE = ["lint-all", "deny", "notices-check", "test-all", "test-windows", "smoke", "a11y-check",
                "frames-check", "poppler-check", "mupdf-check", "djvu-check", "bench-check",
@@ -55,6 +56,7 @@ def tar_of(files):
     return data.getvalue()
 # The tarball, the same bytes as the fake curl serves for it.
 TARBALL = gzip.compress(tar_of([('skwir-1.2.3-linux-x86_64/usr/bin/skwir', PROGRAM)]), mtime=0)
+TARBALL_ARM = gzip.compress(tar_of([('skwir-1.2.3-linux-aarch64/usr/bin/skwir', PROGRAM)]), mtime=0)
 # The release keys' passphrase never reaches what a release starts.
 if 'SKWIR_RELEASE_KEYS_PASSPHRASE' in os.environ:
     sys.exit('the release keys\' passphrase reached a build')
@@ -64,6 +66,20 @@ with open('target/just-calls', 'a') as stream:
 # release.py checks them; BAD_UPDATE: an update.json that disagrees with a
 # file's size (1), with the tarball's program (binary), or a set whose
 # set.json names another release (from).
+if args[:1] == ['update-patches'] and 'aarch64' in args[1]:
+    # arm64's first release: no earlier tarball of it, no set (ADR-171).
+    gz, zst, out = (pathlib.Path(a) for a in args[1:])
+    assert (gz.name, zst.name) == ('skwir-1.2.3-linux-aarch64.tar.gz', 'skwir-1.2.3-linux-aarch64.tar.zst')
+    out.mkdir(parents=True)
+    def ref(path):
+        return {'file': path.name, 'sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
+                'size': path.stat().st_size}
+    manifest = {'schema': 1, 'name': 'skwir', 'version': '1.2.3', 'targets': {'linux-aarch64': {
+        'archive': ref(gz), 'archives': sorted([ref(zst), ref(gz)], key=lambda a: a['size']),
+        'binary': {'path': 'usr/bin/skwir', 'sha256': hashlib.sha256(PROGRAM).hexdigest(),
+                   'size': len(PROGRAM)}, 'patches': []}}}
+    (out / 'update.json').write_text(json.dumps(manifest))
+    sys.exit(0)
 if args[:1] == ['update-patches']:
     gz, zst, out = (pathlib.Path(a) for a in args[1:])
     assert (gz.name, zst.name) == ('skwir-1.2.3-linux-x86_64.tar.gz', 'skwir-1.2.3-linux-x86_64.tar.zst')
@@ -100,6 +116,14 @@ if args == ['package-appimage']:
         sha = hashlib.sha256((out / name).read_bytes()).hexdigest()
         (out / (name + '.sha256')).write_text(f'{sha}  {name}\n')
     (out / 'skwir-x86_64.AppImage.zsync').write_bytes(b'synthetic zsync')
+elif args == ['package-appimage', 'aarch64']:
+    for name in ['skwir-1.2.3-aarch64.AppImage', 'skwir-1.2.3-linux-aarch64.tar.gz',
+                 'skwir-1.2.3-linux-aarch64.tar.zst']:
+        (out / name).write_bytes(
+            TARBALL_ARM if name.endswith('.tar.gz') else b'synthetic ' + name.encode())
+        sha = hashlib.sha256((out / name).read_bytes()).hexdigest()
+        (out / (name + '.sha256')).write_text(f'{sha}  {name}\n')
+    (out / 'skwir-aarch64.AppImage.zsync').write_bytes(b'synthetic arm64 zsync')
 elif args == ['package-try', 'debian']:
     for name in ['skwir', 'skwir-media']:
         (out / f'{name}_1.2.3-1_amd64.deb').write_bytes(b'synthetic deb')
@@ -725,7 +749,8 @@ sys.exit(subprocess.call([service, os.path.join(os.environ['AUR_TEST_REMOTES'], 
         nor the zstd tarball, update.json and its sets (ADR-169)."""
         for made in list(self.bundle.iterdir()):
             if made.name in ("skwir-1.2.3-linux-x86_64.tar.zst", "skwir-1.2.3-linux-x86_64.tar.zst.sha256",
-                             "update.json", *SIGNED) or made.name.endswith(".patch.tar"):
+                             "update.json", *SIGNED) or made.name.endswith(".patch.tar") \
+                    or "aarch64" in made.name:
                 made.unlink()
         data = {k: v for k, v in self.manifest().items() if k not in ("gate", "durations")}
         data["assets"] = {k: v for k, v in data["assets"].items() if (self.bundle / k).exists()}
@@ -751,7 +776,7 @@ sys.exit(subprocess.call([service, os.path.join(os.environ['AUR_TEST_REMOTES'], 
         self.made_before_the_gate_record(checks=[c for c in GATE_BEFORE if c != "bench-check"],
                                          skipped=["bench-check"])
         self.assertIn("Left out of its checks", self.cli("verify"))
-        self.made_before_the_gate_record(schema=5)
+        self.made_before_the_gate_record(schema=6)
         self.assertIn("no schema", self.cli("verify", ok=False))
 
     def test_build_and_verify_isolated_bundle(self):
@@ -764,7 +789,12 @@ sys.exit(subprocess.call([service, os.path.join(os.environ['AUR_TEST_REMOTES'], 
         # tarball by zstd too, ADR-169), then Windows' and macOS's builds to
         # try with their sums, then update.json and a set from 1.2.2, and
         # SHA256SUMS's two signatures (ADR-170).
-        self.assertEqual(len(list(self.bundle.iterdir())), 30)
+        # arm64's AppImage, tarballs, their sums and its zsync file too
+        # (ADR-171).
+        self.assertEqual(len(list(self.bundle.iterdir())), 37)
+        self.assertTrue((self.bundle / "skwir-1.2.3-linux-aarch64.tar.gz").is_file())
+        self.assertEqual(sorted(json.loads((self.bundle / "update.json").read_text())["targets"]),
+                         ["linux-aarch64", "linux-x86_64"])
         self.assertTrue((self.bundle / "skwir-1.2.2-to-1.2.3-linux-x86_64.patch.tar").is_file())
         self.assertTrue((self.bundle / "skwir-x86_64.AppImage.zsync").is_file())
         for name in ["skwir-1.2.3-windows-x86_64.msi", "skwir-1.2.3-macos-arm64.dmg"]:
@@ -775,7 +805,7 @@ sys.exit(subprocess.call([service, os.path.join(os.environ['AUR_TEST_REMOTES'], 
         # Its own gate, timed, each package too, and its commit stamped.
         head = self.git("rev-parse", "HEAD")
         manifest = self.manifest()
-        self.assertEqual((manifest["schema"], manifest["checks"]), (4, GATE))
+        self.assertEqual((manifest["schema"], manifest["checks"]), (5, GATE))
         # Signed in hex, as Mandara signs its own (ADR-170): Ed25519's 64
         # bytes, SLH-DSA-SHA2-128s's 7,856; neither listed in what it signs.
         self.assertEqual([len((self.bundle / n).read_text()) for n in SIGNED], [129, 15713])

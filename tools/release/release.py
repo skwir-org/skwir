@@ -76,6 +76,9 @@ CHECKS_BEFORE = ["lint-all", "deny", "notices-check", "test-all", "test-windows"
                  "frames-check", "poppler-check", "mupdf-check", "djvu-check", "bench-check",
                  "release-tools-check"]
 PACKAGES = [("appimage", ["package-appimage"]),
+            # arm64's, cross-built here, tried on GitHub's arm64 runners
+            # by the rehearsal's full workflow (ADR-171); from schema 5.
+            ("appimage-aarch64", ["package-appimage", "aarch64"]),
             *[(d, ["package-try", d]) for d in ("debian", "ubuntu", "fedora", "arch")],
             # Builds to try, made here as well (ADR-074, ADR-075).
             ("windows", ["package-windows"]), ("macos", ["package-macos"])]
@@ -362,11 +365,34 @@ def tagged(tag):
             TREE = kept
 
 
-def portable(version):
+# The architectures Linux's portable builds are made for (ADR-171), x86-64
+# first: arm64 from the manifest's schema 5.
+ARCHES = ("x86_64", "aarch64")
+# The schema of the manifest a build writes now.
+SCHEMA = 5
+
+
+def arches(schema=SCHEMA):
+    """The architectures a bundle of `schema` holds portable builds for."""
+    return ARCHES if schema >= 5 else ARCHES[:1]
+
+
+def packages(schema=SCHEMA):
+    """What a build of `schema` packaged, in order."""
+    return [(name, command) for name, command in PACKAGES if schema >= 5 or name != "appimage-aarch64"]
+
+
+def portable(version, arch="x86_64"):
     """The AppImage and the tarball of the same tree (ADR-052), the tarball
-    by gzip and by zstd (ADR-169)."""
-    return [f"skwir-{version}-x86_64.AppImage", f"skwir-{version}-linux-x86_64.tar.gz",
-            f"skwir-{version}-linux-x86_64.tar.zst"]
+    by gzip and by zstd (ADR-169), for `arch`."""
+    return [f"skwir-{version}-{arch}.AppImage", f"skwir-{version}-linux-{arch}.tar.gz",
+            f"skwir-{version}-linux-{arch}.tar.zst"]
+
+
+def patching(arch):
+    """The patch step of `arch`, as a build times it: x86-64's by the name
+    it had before arm64 (ADR-171)."""
+    return PATCHES if arch == "x86_64" else f"{PATCHES} {arch}"
 
 
 # The step after the packages that makes the patches from earlier releases
@@ -374,24 +400,36 @@ def portable(version):
 PATCHES = "update-patches"
 
 
-def patched(version, directory):
+def patched(version, directory, schema=SCHEMA):
     """What the patch step adds to a bundle: update.json, and the sets it
     lists, each checked against it, as are the tarballs it names, the
     program it names against the tarball's, and each set's own set.json
-    against its entry."""
+    against its entry; a target for each architecture of `schema`."""
     try:
-        return patched_checked(version, directory)
+        return patched_checked(version, directory, schema)
     except (KeyError, TypeError, AttributeError, json.JSONDecodeError) as error:
         raise ValueError(f"update.json lacks or misnames what it holds: {error!r}") from error
 
 
-def patched_checked(version, directory):
+def patched_checked(version, directory, schema):
     manifest = json.loads((directory / "update.json").read_text())
+    platforms = sorted(f"linux-{arch}" for arch in arches(schema))
     require(manifest.get("schema") == 1 and manifest.get("name") == "skwir"
-            and manifest.get("version") == version and list(manifest.get("targets", {})) == ["linux-x86_64"],
+            and manifest.get("version") == version and sorted(manifest.get("targets", {})) == platforms,
             "update.json is not this release's")
-    target = manifest["targets"]["linux-x86_64"]
-    gz, zst = portable(version)[1:]
+    names = []
+    for arch in arches(schema):
+        names += patched_target(version, directory, manifest, arch)
+    require(len(set(names)) == len(names), "update.json names a set twice")
+    return ["update.json", *names]
+
+
+def patched_target(version, directory, manifest, arch):
+    """update.json's target for `arch`, checked: its tarballs, its program,
+    its sets."""
+    platform_ = f"linux-{arch}"
+    target = manifest["targets"][platform_]
+    gz, zst = portable(version, arch)[1:]
     refs = [target["archive"], *target["archives"], *target["patches"]]
     require({a["file"] for a in target["archives"]} == {gz, zst} and target["archive"]["file"] == gz,
             "update.json names other tarballs")
@@ -401,24 +439,24 @@ def patched_checked(version, directory):
                 f"update.json disagrees with {ref['file']}")
     binary = target["binary"]
     require(binary["path"] == "usr/bin/skwir", "update.json names another program")
-    program = tarball_file(directory / gz, f"skwir-{version}-linux-x86_64/usr/bin/skwir")
+    program = tarball_file(directory / gz, f"skwir-{version}-{platform_}/usr/bin/skwir")
     require(program is not None and hashlib.sha256(program).hexdigest() == binary["sha256"]
             and len(program) == binary["size"], "update.json's program is not the tarball's")
     hex64 = re.compile(r"[0-9a-f]{64}")
     names = []
     for patch in target["patches"]:
         name = patch["file"]
-        named = re.fullmatch(rf"skwir-([0-9]+\.[0-9]+\.[0-9]+)-to-{re.escape(version)}-linux-x86_64\.patch\.tar", name)
+        named = re.fullmatch(rf"skwir-([0-9]+\.[0-9]+\.[0-9]+)-to-{re.escape(version)}-{platform_}\.patch\.tar",
+                             name)
         require(named and named.group(1) == patch["from"] and patch["kind"] == "tree"
                 and hex64.fullmatch(patch["from_sha256"]),
                 f"update.json's entry for {name} names another set")
         said = set_doc(directory / name)
         require(said is not None and said.get("schema") == 1 and said.get("from") == patch["from"]
-                and said.get("to") == version and said.get("target") == "linux-x86_64",
+                and said.get("to") == version and said.get("target") == platform_,
                 f"{name} says it is another set")
         names.append(name)
-    require(len(set(names)) == len(names), "update.json names a set twice")
-    return ["update.json", *names]
+    return names
 
 
 def tarball_file(path, member):
@@ -445,11 +483,11 @@ def set_doc(path):
         return None
 
 
-def updating():
+def updating(arch="x86_64"):
     """What AppImage's updaters read beside the AppImage (ADR-142): its zsync
     file, named without a version, so the latest release's is found by its
     name (skwir.org's `/latest/`). It holds the image's own checksums."""
-    return ["skwir-x86_64.AppImage.zsync"]
+    return [f"skwir-{arch}.AppImage.zsync"]
 
 
 def tried(version):
@@ -458,9 +496,10 @@ def tried(version):
             "macos": [f"skwir-{version}-macos-arm64.dmg", f"skwir-{version}-macos-arm64.zip"]}
 
 
-def companioned(version):
+def companioned(version, schema=SCHEMA):
     """The assets each with its checksum beside it (`<name>.sha256`)."""
-    return [*portable(version), *(name for names in tried(version).values() for name in names)]
+    return [*(name for arch in arches(schema) for name in portable(version, arch)),
+            *(name for names in tried(version).values() for name in names)]
 
 
 def macos_sdk():
@@ -733,12 +772,14 @@ def encrypt_keys_again(change=False):
     print(f"Release keys in {folder} encrypted again{', by the new passphrase' if change else ''}, and proven.")
 
 
-def patterns(version):
+def patterns(version, schema=SCHEMA):
     """Derive split package names from their owning manifests, not a second list."""
     package = tomllib.loads((TREE / "crates/skwir/Cargo.toml").read_text())["package"]
-    result = {"appimage": [rf"{re.escape(name)}{suffix}" for name in portable(version)
-                           for suffix in ("", r"\.sha256")]
-              + [re.escape(name) for name in updating()]}
+    result = {}
+    for arch in arches(schema):
+        result["appimage" if arch == "x86_64" else f"appimage-{arch}"] = [
+            rf"{re.escape(name)}{suffix}" for name in portable(version, arch) for suffix in ("", r"\.sha256")
+        ] + [re.escape(name) for name in updating(arch)]
     for system, names in tried(version).items():
         result[system] = [rf"{re.escape(name)}{suffix}" for name in names for suffix in ("", r"\.sha256")]
     for distro, key, template in (
@@ -961,7 +1002,7 @@ def checksums(directory):
 def verify(directory, tag, commit, version, notes):
     require(directory.is_dir() and not directory.is_symlink(), "No release bundle; run release-build first")
     manifest = json.loads((directory / "manifest.json").read_text())
-    require(manifest.get("schema") in (1, 2, 3, 4), "Bundle's manifest is of no schema this release knows")
+    require(manifest.get("schema") in (1, 2, 3, 4, 5), "Bundle's manifest is of no schema this release knows")
     before = manifest["schema"] == 1
     checks = CHECKS_BEFORE if before else CHECKS
     left_out = manifest.get("skipped", [])
@@ -978,12 +1019,12 @@ def verify(directory, tag, commit, version, notes):
         record_of_gate(manifest, commit)
     if left_out:
         print(f"Left out of its checks, as its build was asked: {', '.join(left_out)}")
-    expressions = [e for group in patterns(version).values() for e in group]
+    expressions = [e for group in patterns(version, manifest["schema"]).values() for e in group]
     # Before schema 3, a release carried no zstd tarball and no patches.
     if manifest["schema"] < 3:
         expressions = [e for e in expressions if not e.startswith(re.escape(portable(version)[2]))]
     else:
-        expressions += [re.escape(n) for n in patched(version, directory)]
+        expressions += [re.escape(n) for n in patched(version, directory, manifest["schema"])]
     expressions += [re.escape(n) for n in ("notes.md", "manifest.json", "SHA256SUMS")]
     # From schema 4, SHA256SUMS signed (ADR-170).
     signed = manifest["schema"] >= 4
@@ -998,7 +1039,7 @@ def verify(directory, tag, commit, version, notes):
     if signed:
         check_signatures(directory / "SHA256SUMS",
                          {n: (directory / n).read_text() for n in SIGNED if (directory / n).is_file()})
-    for name in companioned(version):
+    for name in companioned(version, manifest["schema"]):
         if manifest["schema"] < 3 and name == portable(version)[2]:
             continue
         require((directory / (name + ".sha256")).read_text().strip() == f"{digest(directory / name)}  {name}",
@@ -1021,9 +1062,9 @@ def record_of_gate(manifest, commit):
     # What its build ran, timed: what a stamp leaves to it or the whole
     # gate, then each package.
     spent_here = manifest.get("durations")
-    ran = (AGAIN if passed["stamp"] else passed["checks"]) + [" ".join(c) for _, c in PACKAGES]
+    ran = (AGAIN if passed["stamp"] else passed["checks"]) + [" ".join(c) for _, c in packages(manifest["schema"])]
     if manifest["schema"] >= 3:
-        ran.append(PATCHES)
+        ran += [patching(arch) for arch in arches(manifest["schema"])]
     require(isinstance(spent_here, dict) and list(spent_here) == ran
             and all(isinstance(s, int) and s >= 0 for s in spent_here.values()),
             "Bundle's durations disagree with what its build ran")
@@ -1079,22 +1120,40 @@ def build(tag, destination, commit, version, date, notes):
             for asset in select(output, expected[distro]):
                 shutil.copy2(asset, bundle / asset.name)
         # The patches from earlier releases and update.json, of the
-        # tarballs just made (ADR-169).
-        patches = work / "patches"
-        tarball, packed = portable(version)[1:]
-        timed("release-build", [(PATCHES, [PATCHES, str(bundle / tarball), str(bundle / packed), str(patches)])],
-              env=env, durations=durations)
-        for made in sorted(patches.iterdir()):
-            shutil.copy2(made, bundle / made.name)
+        # tarballs just made (ADR-169), each architecture's apart, its sets
+        # from its earlier tarballs (ADR-171); one update.json, a target
+        # each.
+        update = None
+        for arch in ARCHES:
+            patches = work / f"patches-{arch}"
+            tarball, packed = portable(version, arch)[1:]
+            timed("release-build", [(patching(arch), [PATCHES, str(bundle / tarball), str(bundle / packed),
+                                                      str(patches)])],
+                  env=env, durations=durations)
+            said = json.loads((patches / "update.json").read_text())
+            if update is None:
+                update = said
+            else:
+                require({k: v for k, v in said.items() if k != "targets"}
+                        == {k: v for k, v in update.items() if k != "targets"}
+                        and not set(said["targets"]) & set(update["targets"]),
+                        f"{arch}'s update.json is another release's")
+                update["targets"].update(said["targets"])
+            for made in sorted(patches.iterdir()):
+                if made.name != "update.json":
+                    shutil.copy2(made, bundle / made.name)
+        update["targets"] = dict(sorted(update["targets"].items()))
+        (bundle / "update.json").write_text(json.dumps(update, indent=2) + "\n")
         require(source(tag) == commit, "Source changed during packaging")
         (bundle / "notes.md").write_text(notes)
         # What the gate that counts left out, which a stamp may not have
         # where this build was asked to (it ran the budgets then).
         left_out = record.get("skipped", [])
-        # Schema 4: SHA256SUMS signed (ADR-170); 3, with the zstd tarball,
+        # Schema 5: arm64's portable builds too (ADR-171); 4, SHA256SUMS
+        # signed (ADR-170); 3, with the zstd tarball,
         # update.json and its sets (ADR-169); 2, before them; 1, before
         # `gate` and `durations`.
-        manifest = {"schema": 4, "tag": tag, "version": version, "date": date,
+        manifest = {"schema": SCHEMA, "tag": tag, "version": version, "date": date,
                     "commit": commit, "platform": "linux-x86_64",
                     "checks": [c for c in CHECKS if c not in left_out],
                     **({"skipped": left_out} if left_out else {}),
