@@ -858,6 +858,9 @@ pub struct StepContext {
     /// What the step under way said for its plan's answer to carry
     /// ([`Self::say`]), taken by the executor when it ends.
     said: RefCell<Vec<crate::words::Words>>,
+    /// What the step under way offers to do next, for the same answer
+    /// ([`Self::offer`]).
+    offered: RefCell<Vec<crate::app::NotifyAction>>,
     /// The copies this plan made of files with several names, by the file
     /// copied: a later name of one is linked to its copy (ADR-049).
     copies: RefCell<HashMap<crate::FileId, Copied>>,
@@ -1257,6 +1260,7 @@ impl StepContext {
             trashes: super::put_trash::Trashes::default(),
             checked: RefCell::default(),
             said: RefCell::default(),
+            offered: RefCell::default(),
             copies: RefCell::default(),
             copied_order: RefCell::default(),
             listings: RefCell::default(),
@@ -1441,6 +1445,19 @@ impl StepContext {
     /// would cover or follow. What it left out, how to use what it made.
     pub fn say(&self, note: impl Into<crate::words::Words>) {
         self.said.borrow_mut().push(note.into());
+    }
+
+    /// Offer `action` with what the step did, as a button beside Undo on the
+    /// toast of its plan, once it ended whole: one plan offers each command
+    /// once, whichever of its steps did. The window's alone: a script's or
+    /// an agent's answer never carries it.
+    pub fn offer(&self, action: crate::app::NotifyAction) {
+        self.offered.borrow_mut().push(action);
+    }
+
+    /// What the step under way offers ([`Self::offer`]), taken.
+    pub(super) fn take_offered(&self) -> Vec<crate::app::NotifyAction> {
+        std::mem::take(&mut *self.offered.borrow_mut())
     }
 
     /// What the step under way said ([`Self::say`]), taken.

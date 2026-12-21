@@ -189,6 +189,21 @@ encryption_opens_pgp_yours = A sua chave { $user }
 encryption_opens_ssh_yours = A sua chave SSH { $file }
 
 # draft
+encryption_original_alone = A cópia encriptada de { $name } já não está lá: nada foi movido
+
+# draft
+encryption_original_changed = { $name } mudou desde que foi encriptado: nada foi movido
+
+# draft
+encryption_original_readable = { $count ->
+        [one] O original continua legível, também no Lixo até este ser esvaziado.
+       *[other] Os originais continuam legíveis, também no Lixo até este ser esvaziado.
+    }
+
+# draft
+encryption_originals_unknown = O que foi encriptado já não é conhecido: mova você mesmo os originais para o Lixo
+
+# draft
 encryption_passphrase_again = A mesma frase-passe de novo, para ter a certeza
 
 # draft
@@ -280,6 +295,18 @@ encryption_title_pgp = Encriptado com OpenPGP
 
 # draft
 encryption_tool_failed = { $program } não conseguiu desencriptá-lo: { $said }
+
+# draft
+encryption_trash_originals = Mover para o Lixo os originais dos ficheiros encriptados
+
+# draft
+encryption_trash_originals_button = { $count ->
+        [one] Mover original para o Lixo
+       *[other] Mover originais para o Lixo
+    }
+
+# draft
+encryption_trash_originals_description = Mover para o Lixo os ficheiros que uma ação Encriptar encriptou, enquanto forem o que ela leu e as suas cópias encriptadas estiverem lá: o botão da sua notificação (plano)
 
 # draft
 encryption_unlock_command_description = Abrir um cofre do gocryptfs, com a sua palavra-passe pedida na janela, e mostrá-lo; um cofre do Cryptomator é entregue ao Cryptomator. Só o utilizador desbloqueia

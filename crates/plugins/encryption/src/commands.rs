@@ -3,6 +3,7 @@
 //! own, unless they let agents ask for it (`AGENTS`).
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use anyhow::Context as _;
 use skwir_core::command::{Invocation, Outcome, Topic};
@@ -13,6 +14,7 @@ use skwir_core::words::Name;
 use skwir_core::workspace::PaneId;
 use skwir_core::{App, words};
 
+use crate::originals::Offered;
 use crate::steps::{Decrypt, Encrypt, Unmake};
 use crate::tools::{Lock, Tool};
 use crate::{ENCRYPTED, ENCRYPTED_WHEN, ID, TOOL};
@@ -121,7 +123,7 @@ fn folder_of(entry: &op::EntryRef, dest: Option<&PathBuf>) -> anyhow::Result<Pat
     }
 }
 
-fn encrypt(args: EncryptArgs, app: &App) -> anyhow::Result<Outcome> {
+fn encrypt(args: EncryptArgs, app: &App, offered: &Offered) -> anyhow::Result<Outcome> {
     let lock = match (args.passphrase, args.me, args.to.is_empty()) {
         (true, false, true) => Lock::Passphrase,
         (false, true, true) => Lock::Me,
@@ -135,7 +137,9 @@ fn encrypt(args: EncryptArgs, app: &App) -> anyhow::Result<Outcome> {
     let dest = dest_of(args.dest)?;
     let identity = identity(app);
     let mut steps: Vec<Box<dyn Operation>> = Vec::new();
-    for (entry, typed) in app.targets_typed(args.pane, args.entries)? {
+    let targets = app.targets_typed(args.pane, args.entries)?;
+    let originals = offered.of_plan(targets.len());
+    for (entry, typed) in targets {
         anyhow::ensure!(
             typed.file().is_some(),
             words!(
@@ -152,6 +156,7 @@ fn encrypt(args: EncryptArgs, app: &App) -> anyhow::Result<Outcome> {
             lock: lock.clone(),
             identity: identity.clone(),
             name: None,
+            originals: originals.clone(),
         }));
     }
     let title = words!(
@@ -234,7 +239,8 @@ fn encrypt_submenu() -> Submenu {
     )
 }
 
-pub fn register(app: &App) {
+pub fn register(app: &App, originals: &Arc<Offered>) {
+    let originals = Arc::clone(originals);
     app.ops.register::<Encrypt>(ID);
     app.ops.register::<Decrypt>(ID);
     app.ops.for_agents_where(
@@ -255,7 +261,7 @@ pub fn register(app: &App) {
                 encryption_encrypt_command_description = "Make an encrypted copy of each file of the selection, or the entries given, beside it or in `dest`, with age or GnuPG: for a passphrase asked in the window (`passphrase`), for the user (`me`), or for recipients (`to`) (plan)",
                 note = "Read by agents and in F1's list of actions; `dest`, `passphrase`, `me` and `to` are the command's arguments, as written."
             ),
-            encrypt,
+            move |args, app| encrypt(args, app, &originals),
         )
         .plans();
     let decrypts = app.commands

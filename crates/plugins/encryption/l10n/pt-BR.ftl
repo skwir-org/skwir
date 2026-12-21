@@ -270,6 +270,21 @@ encryption_opens_ssh = Uma chave SSH ({ $kind }) não encontrada aqui
 encryption_opens_ssh_yours = Sua chave SSH { $file }
 
 # draft
+encryption_original_alone = A cópia criptografada de { $name } não está mais lá: nada foi movido
+
+# draft
+encryption_original_changed = { $name } mudou desde que foi criptografado: nada foi movido
+
+# draft
+encryption_original_readable = { $count ->
+        [one] O original continua legível, também na Lixeira até que ela seja esvaziada.
+       *[other] Os originais continuam legíveis, também na Lixeira até que ela seja esvaziada.
+    }
+
+# draft
+encryption_originals_unknown = O que foi criptografado não é mais conhecido: mova você mesmo os originais para a Lixeira
+
+# draft
 encryption_passphrase_again = A mesma senha de novo, para ter certeza
 
 # draft
@@ -391,6 +406,18 @@ encryption_title_pgp = Criptografado com OpenPGP
 
 # draft
 encryption_tool_failed = { $program } não conseguiu descriptografá-lo: { $said }
+
+# draft
+encryption_trash_originals = Mover para a Lixeira os originais dos arquivos criptografados
+
+# draft
+encryption_trash_originals_button = { $count ->
+        [one] Mover original para a Lixeira
+       *[other] Mover originais para a Lixeira
+    }
+
+# draft
+encryption_trash_originals_description = Mover para a Lixeira os arquivos que uma ação Criptografar criptografou, enquanto forem o que ela leu e suas cópias criptografadas estiverem lá: o botão da sua notificação (plano)
 
 # draft
 encryption_unlock_command = Desbloquear cofre

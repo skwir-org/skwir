@@ -268,6 +268,21 @@ encryption_opens_ssh = Una chiave SSH ({ $kind }) non trovata qui
 encryption_opens_ssh_yours = La tua chiave SSH { $file }
 
 # draft
+encryption_original_alone = La copia cifrata di { $name } non c’è più: nulla è stato spostato
+
+# draft
+encryption_original_changed = { $name } è cambiato da quando è stato cifrato: nulla è stato spostato
+
+# draft
+encryption_original_readable = { $count ->
+        [one] L’originale resta leggibile, anche nel cestino finché non viene svuotato.
+       *[other] Gli originali restano leggibili, anche nel cestino finché non viene svuotato.
+    }
+
+# draft
+encryption_originals_unknown = Ciò che è stato cifrato non è più noto: sposta tu gli originali nel cestino
+
+# draft
 encryption_passphrase_again = Di nuovo la stessa passphrase, per sicurezza
 
 # draft
@@ -389,6 +404,18 @@ encryption_title_pgp = Cifrato con OpenPGP
 
 # draft
 encryption_tool_failed = { $program } non è riuscito a decifrarlo: { $said }
+
+# draft
+encryption_trash_originals = Sposta nel cestino gli originali dei file cifrati
+
+# draft
+encryption_trash_originals_button = { $count ->
+        [one] Sposta l’originale nel cestino
+       *[other] Sposta gli originali nel cestino
+    }
+
+# draft
+encryption_trash_originals_description = Sposta nel cestino i file che un’azione Cifra ha cifrato, finché sono ciò che ha letto e le loro copie cifrate sono presenti: il pulsante della sua notifica (piano)
 
 # draft
 encryption_unlock_command = Sblocca cassaforte

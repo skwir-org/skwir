@@ -6,12 +6,15 @@ Status: accepted 2026-12-20, on the user's answers the same day
 whichever is installed; thumbnails kept in the cache rather than made
 again at each opening; a setting for how, the key on the drive by
 default, the keyring for a drive that is somebody else's; never locked by
-itself unless asked). Steps B to E built 2026-12-21 overnight on
-Linux, compiled only elsewhere (PLAN.md says what is left); step F is
-ADR-173. Step A is being built: decisions 1 and 2 and the
-setting of 3 on Linux, 2026-12-20; the rest is not (PLAN.md).
-Would amend ADR-088 (which volumes are unlocked), ADR-091 (which fields
-are kept) and the thumbnails' and previews' caches.
+itself unless asked). Step A built 2026-12-20 and steps B to E
+2026-12-21, on Linux, compiled only elsewhere (PLAN.md says what is
+left); step F is ADR-173.
+Amends ADR-088 (which volumes are unlocked), ADR-091 (which fields
+are kept) and the thumbnails' and previews' caches. Amended 2026-12-21
+with the user (the choices of steps B to F confirmed): a vault's password
+and an encrypted image's passphrase kept in the keyring where asked (12,
+13), agents let ask to decrypt and to edit (15), the original offered to
+the Trash (8).
 
 ## Context
 
@@ -189,8 +192,13 @@ are kept) and the thumbnails' and previews' caches.
    keeps the decrypted file: the step's words say so). What a tool writes
    stays in staging until it ended well, so a tampered file leaves
    nothing. A folder is a tar streamed into the tool by the archive
-   helper. The original stays, unless asked; then it goes to the Trash,
-   said to be no erasure.
+   helper. The original stays. The toast of an Encrypt asked in the
+   window says it is still readable and offers *Move Original to Trash*,
+   beside Undo: the Trash's own plan, of every file that Encrypt
+   encrypted, refused whole where one of them was saved, moved or
+   replaced since it was read, or its encrypted copy is gone. It says the
+   file is readable in the Trash until emptied, and nothing is ever
+   called a secure deletion. No setting does it unasked.
 9. **age by default, GnuPG where it is asked** or where the recipient is
    one of its keys. Encrypted for: a passphrase (asked twice), the user's
    own key, people (GnuPG's keyring; age's and SSH's public keys the user

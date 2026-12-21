@@ -276,6 +276,23 @@ encryption_opens_ssh = Ключ SSH ({ $kind }), которого здесь н�
 encryption_opens_ssh_yours = Ваш ключ SSH { $file }
 
 # draft
+encryption_original_alone = Зашифрованной копии { $name } больше нет: ничего не перемещено
+
+# draft
+encryption_original_changed = { $name }: файл изменился после шифрования, ничего не перемещено
+
+# draft
+encryption_original_readable = { $count ->
+        [one] Исходный файл по-прежнему можно прочитать, в том числе в корзине, пока она не очищена.
+        [few] Исходные файлы по-прежнему можно прочитать, в том числе в корзине, пока она не очищена.
+        [many] Исходные файлы по-прежнему можно прочитать, в том числе в корзине, пока она не очищена.
+       *[other] Исходные файлы по-прежнему можно прочитать, в том числе в корзине, пока она не очищена.
+    }
+
+# draft
+encryption_originals_unknown = Уже неизвестно, что было зашифровано: переместите исходные файлы в корзину сами
+
+# draft
 encryption_passphrase_again = Введите ту же парольную фразу ещё раз для проверки
 
 # draft
@@ -397,6 +414,20 @@ encryption_title_pgp = Зашифровано с помощью OpenPGP
 
 # draft
 encryption_tool_failed = Программе { $program } не удалось расшифровать файл: { $said }
+
+# draft
+encryption_trash_originals = Переместить в корзину исходные файлы зашифрованных
+
+# draft
+encryption_trash_originals_button = { $count ->
+        [one] Исходный файл — в корзину
+        [few] Исходные файлы — в корзину
+        [many] Исходные файлы — в корзину
+       *[other] Исходные файлы — в корзину
+    }
+
+# draft
+encryption_trash_originals_description = Переместить в корзину файлы, зашифрованные действием «Зашифровать», пока они такие, какими были прочитаны, и их зашифрованные копии на месте: кнопка его уведомления (план)
 
 # draft
 encryption_unlock_command = Разблокировать хранилище

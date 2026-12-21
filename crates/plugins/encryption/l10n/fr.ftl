@@ -270,6 +270,21 @@ encryption_opens_ssh = Une clé SSH ({ $kind }) introuvable ici
 encryption_opens_ssh_yours = Votre clé SSH { $file }
 
 # draft
+encryption_original_alone = La copie chiffrée de { $name } n’est plus là : rien n’a été déplacé
+
+# draft
+encryption_original_changed = { $name } a changé depuis son chiffrement : rien n’a été déplacé
+
+# draft
+encryption_original_readable = { $count ->
+        [one] L’original reste lisible, y compris dans la corbeille tant qu’elle n’est pas vidée.
+       *[other] Les originaux restent lisibles, y compris dans la corbeille tant qu’elle n’est pas vidée.
+    }
+
+# draft
+encryption_originals_unknown = Ce qui a été chiffré n’est plus connu : mettez vous-même les originaux à la corbeille
+
+# draft
 encryption_passphrase_again = La même phrase de passe une seconde fois, pour confirmer
 
 # draft
@@ -391,6 +406,18 @@ encryption_title_pgp = Chiffré avec OpenPGP
 
 # draft
 encryption_tool_failed = { $program } n’a pas pu le déchiffrer : { $said }
+
+# draft
+encryption_trash_originals = Mettre à la corbeille les originaux des fichiers chiffrés
+
+# draft
+encryption_trash_originals_button = { $count ->
+        [one] Mettre l’original à la corbeille
+       *[other] Mettre les originaux à la corbeille
+    }
+
+# draft
+encryption_trash_originals_description = Mettre à la corbeille les fichiers qu’un chiffrement a chiffrés, tant qu’ils sont ce qu’il a lu et que leurs copies chiffrées sont là : le bouton de sa notification (plan)
 
 # draft
 encryption_unlock_command = Déverrouiller un coffre-fort

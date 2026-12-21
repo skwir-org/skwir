@@ -267,6 +267,20 @@ encryption_opens_ssh = 本机未找到的 SSH 密钥（{ $kind }）
 encryption_opens_ssh_yours = 您的 SSH 密钥 { $file }
 
 # draft
+encryption_original_alone = { $name }的加密副本已不存在：未移动任何内容
+
+# draft
+encryption_original_changed = { $name }在加密后已更改：未移动任何内容
+
+# draft
+encryption_original_readable = { $count ->
+       *[other] 原文件仍可读取，移到回收站后在清空前也是如此。
+    }
+
+# draft
+encryption_originals_unknown = 已无法得知加密了哪些文件：请自行将原文件移到回收站
+
+# draft
 encryption_passphrase_again = 再次输入相同的密码短语以确认
 
 # draft
@@ -388,6 +402,17 @@ encryption_title_pgp = 用 OpenPGP 加密
 
 # draft
 encryption_tool_failed = { $program } 无法解密它：{ $said }
+
+# draft
+encryption_trash_originals = 将已加密文件的原文件移到回收站
+
+# draft
+encryption_trash_originals_button = { $count ->
+       *[other] 将原文件移到回收站
+    }
+
+# draft
+encryption_trash_originals_description = 将一次“加密”所加密的文件移到回收站，前提是它们仍与读取时相同且加密副本仍在：其通知上的按钮（计划）
 
 # draft
 encryption_unlock_command = 解锁保险库

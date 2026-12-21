@@ -324,6 +324,9 @@ pub enum ExecEvent {
         /// an `Unneeded`'s why), in order, each once: its answer says it
         /// after what was done.
         said: Vec<Words>,
+        /// What its steps offer to do next (`StepContext::offer`), each
+        /// command once: buttons of its toast.
+        offers: Vec<crate::app::NotifyAction>,
         /// The bytes it moved, and how long its steps ran, its pauses left
         /// out: what its answer says of a long copy (ADR-113).
         moved: u64,
@@ -4670,6 +4673,7 @@ impl Executor {
             undoable: false,
             items: plan.items.as_deref().cloned(),
             said: Vec::new(),
+            offers: Vec::new(),
             moved: 0,
             ran: Duration::ZERO,
             tally: None,
@@ -4699,6 +4703,7 @@ impl Executor {
             undoable: false,
             items: None,
             said: Vec::new(),
+            offers: Vec::new(),
             moved: 0,
             ran: Duration::ZERO,
             tally: None,
@@ -5013,6 +5018,7 @@ impl Executor {
                 undoable: false,
                 items: None,
                 said: Vec::new(),
+                offers: Vec::new(),
                 moved: 0,
                 ran: Duration::ZERO,
                 tally: None,
@@ -5119,6 +5125,7 @@ impl Executor {
                     undoable: false,
                     items: None,
                     said: Vec::new(),
+                    offers: Vec::new(),
                     moved: 0,
                     ran: Duration::ZERO,
                     tally: None,
@@ -5362,6 +5369,7 @@ impl Executor {
         let mut cancelled = false;
         // What the steps said, each once (several booklets fold alike).
         let (mut said, mut heard) = (Vec::new(), std::collections::HashSet::new());
+        let mut offers: Vec<crate::app::NotifyAction> = Vec::new();
         // What each step came to, for what the run says of its items, and
         // the name the user knows the first applied one's file by, read
         // before it takes the record.
@@ -5562,6 +5570,11 @@ impl Executor {
                     said.push(note);
                 }
             }
+            for offer in ctx.take_offered() {
+                if !offers.iter().any(|o| o.command.name == offer.command.name) {
+                    offers.push(offer);
+                }
+            }
             meter.step_ended();
             if !left_here {
                 self.emit_step(ExecEvent::Step(Progress {
@@ -5740,6 +5753,7 @@ impl Executor {
             undoable: result.undoable,
             items,
             said,
+            offers,
             moved: meter.done.load(Ordering::Relaxed),
             ran: meter.ran(),
             tally,

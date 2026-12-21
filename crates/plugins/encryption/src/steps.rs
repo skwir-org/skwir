@@ -18,6 +18,7 @@ use skwir_core::words;
 use skwir_core::words::{Folder, Name, Words};
 
 use crate::header;
+use crate::originals::Shared;
 use crate::tools::{self, Lock, Tool};
 
 /// Encrypt the file at `entry` into `dest_dir` with `tool` for `lock`, as
@@ -41,6 +42,9 @@ pub struct Encrypt {
     )]
     #[schemars(with = "Option<PathArg>")]
     pub name: Option<OsString>,
+    /// What its plan offers once done, asked in the window.
+    #[serde(skip)]
+    pub originals: Shared,
 }
 
 /// Decrypt the file at `entry` into `dest_dir`, as `name` there (not
@@ -336,7 +340,8 @@ impl op::Effect for Encrypt {
     fn apply(&self, ctx: &StepContext) -> anyhow::Result<Option<Box<dyn Operation>>> {
         let src = self.entry.resolve()?;
         let target = self.dest_dir.join(self.named());
-        let size = std::fs::metadata(&src)?.len();
+        let meta = std::fs::metadata(&src)?;
+        let size = meta.len();
         ctx.add_total(size);
         let file = display_name(&src);
         let again = Again::Encrypt(Encrypt {
@@ -357,6 +362,7 @@ impl op::Effect for Encrypt {
                 ctx.cancel_token(),
             )
         })?;
+        self.originals.encrypted(&src, &meta, &target, ctx);
         ctx.advance(size);
         Ok(undo)
     }
@@ -569,7 +575,7 @@ impl op::Effect for Unmake {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
@@ -584,7 +590,7 @@ mod tests {
 
     /// A scratch folder on the home disk, where the trash works, and an
     /// app of its own with this plugin; `None` without age.
-    fn fixture() -> Option<(tempfile::TempDir, Arc<App>, PathBuf)> {
+    pub(crate) fn fixture() -> Option<(tempfile::TempDir, Arc<App>, PathBuf)> {
         if !installed("age") || !installed("age-keygen") {
             return None;
         }
@@ -612,7 +618,7 @@ mod tests {
         Some((dir, app, work))
     }
 
-    fn plan_of(app: &App, command: &str, args: &serde_json::Value) -> Plan {
+    pub(crate) fn plan_of(app: &App, command: &str, args: &serde_json::Value) -> Plan {
         match app.dispatch(&Invocation::with_args(command, args)).unwrap() {
             Outcome::Plan(plan) => plan,
             other => panic!("expected a plan, got {other:?}"),
@@ -752,6 +758,7 @@ mod tests {
             lock: Lock::Me,
             identity: Some(dir.path().join("key.txt")),
             name: None,
+            originals: Shared::default(),
         };
         let ctx = StepContext::detached();
         let sealed = work.join("l'été notes.txt.age");

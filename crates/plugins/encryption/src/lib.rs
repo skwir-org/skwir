@@ -6,6 +6,7 @@
 mod commands;
 mod edit;
 mod header;
+mod originals;
 mod signature;
 mod steps;
 mod tools;
@@ -54,6 +55,7 @@ pub struct EncryptionPlugin {
     signatures: Arc<signature::Signatures>,
     vaults: Arc<vaults::Vaults>,
     edits: Arc<edit::Edits>,
+    originals: Arc<originals::Offered>,
 }
 
 impl Plugin for EncryptionPlugin {
@@ -169,7 +171,8 @@ impl Plugin for EncryptionPlugin {
         );
         app.previews
             .register(ID, Arc::new(Provider { app: app.weak() }));
-        commands::register(app);
+        commands::register(app, &self.originals);
+        originals::register(app, &self.originals);
         vaults::register(app, &self.vaults);
         edit::register(app, &self.edits);
         let signatures = Arc::clone(&self.signatures);

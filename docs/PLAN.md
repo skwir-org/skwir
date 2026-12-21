@@ -1830,14 +1830,22 @@ closes an item removes its line; work that leaves one adds it here.
   vault opened, refused while in use and locked, a LUKS image attached
   and unlocked through udisks), and in the window on a display of its
   own, but gpg's passphrases, Cryptomator and VeraCrypt. Left of them: folders
-  encrypted (a tar streamed); New Vault…; a vault's password kept in the
-  keyring; a folder's recipients (`.age-recipients`, `.gpg-id`);
+  encrypted (a tar streamed); New Vault…; a folder's recipients (`.age-recipients`, `.gpg-id`);
   minisign; udisks' own TCRYPT unlock; an image of a whole disk, its
   partitions shown as drives; `.dmg`, `.vhd` and `.vhdx` images on
   Linux; the vault's test on GitHub's runners, which have no gocryptfs;
-  the original removed after encrypting; Undo of an edit (ADR-173, 6); OpenPGP files for a
+  Undo of an edit (ADR-173, 6); OpenPGP files for a
   passphrase edited; age's passphrase files and gocryptfs vaults on
   Windows (`not_yet`); macOS and Windows compiled only.
+- **The user's answers to those choices built** (2026-12-21): a vault's
+  password and an encrypted image's passphrase remembered in the keyring
+  where asked (ADR-088's way, one code); leaving while a file is edited
+  asked about, its last save then under way as a copy is (ADR-173, 5);
+  a switch only the user turns that lets agents ask to decrypt and to
+  edit (ADR-172, 15); the original offered to the Trash once encrypted
+  (ADR-172, 8). Left: Forget for a Mac's image (its volume's place does
+  not know the image's UUID); a vault's password forgotten while it is
+  locked, which has no place to hold the menu (the command does it).
 
 **A file of the desktop's colors** (2026-12-18):
 

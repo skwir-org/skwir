@@ -33396,3 +33396,51 @@ Not checked: a dictionary on a server (its lane is `Reads`', as other
 files'); macOS and Windows, compiled only at the release's full check;
 the chooser that Add File opens; a dictionary of a community's in use;
 the drafts of the new messages, by a speaker of each language.
+
+## 2026-12-21: the user's answers on encryption (ADR-172, ADR-173)
+
+Four of the ten choices left to the user, built as answered:
+
+- **Leaving while a file is edited** (ADR-173, 5): Quit, and closing the
+  last window, ask first; the last save is an action under way, finished
+  without the window. One that cannot be encrypted keeps the program,
+  which asks for the user, where it ended with nothing said.
+- **Passwords of vaults and encrypted images** may be kept in the
+  keyring (ADR-172, 12 and 13), as ADR-088's volumes: off each time,
+  only once it opened, forgotten from the menu.
+- **Agents may ask to decrypt and to edit** (ADR-172, 15), a setting off
+  until the user turns it on, which no agent nor script changes.
+- **The original to the Trash**, offered once its copy is encrypted
+  (ADR-172, 8).
+
+Tried in the real window, on a display and a keyring of its own:
+
+- Quit while editing, each answer; a save arriving while it asks,
+  encrypted; the last window closed with the age key moved away: the
+  copy kept, and offered at the next start.
+- A vault: remembered, a wrong password asked again, opened unasked,
+  forgotten, asked again. A LUKS image through the system's udisks: the
+  same, its loop device let go each time. The password is found in clear
+  in none of Skwir's folders, nor its log.
+- The original moved to the Trash and brought back by Undo; changed since
+  it was encrypted, nothing is moved, and why is said.
+- Over MCP, the setting off: decrypt is listed as no tool and refused;
+  the setting refused to an agent and to `skwir cmd`. On: a proposal
+  reviewed, an edit allowed once, the edited copy's folder refused.
+
+That last showed a fault older than this: an agent's change of a setting
+it may never change (this one, the folders private from agents) asked the
+user, whose yes then changed nothing. A command now says what it refuses
+before anyone is asked (`Declared::refuses_first`).
+
+The review found that `apply_plan`, which builds any registered step
+from data, let an agent propose decrypting with the switch off, under a
+title and a note of its own; a kind of step now carries what its command
+asks (`OpRegistry::for_agents_where`). A test showed it before the fix.
+
+The window showed another: a save that failed was said for a moment, then
+"each save is encrypted again" stood in its place. What stays said is
+now the failure, until a save is encrypted.
+
+Not seen: a Mac's encrypted image kept in its Keychain, compiled only; a
+session's end while a file is edited.

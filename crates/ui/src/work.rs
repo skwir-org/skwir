@@ -619,6 +619,7 @@ impl Work {
                 undoable,
                 items,
                 said,
+                offers,
                 moved,
                 ran,
                 tally,
@@ -681,6 +682,14 @@ impl Work {
                     run == RunKind::Apply && app.executor.can_retry(plan),
                     run == RunKind::Undo && app.executor.can_redo(),
                 );
+                if done && run == RunKind::Apply {
+                    actions.extend(offers.into_iter().map(|offer| toast::Action {
+                        label: offer.label,
+                        command: offer.command.name.to_string(),
+                        args: offer.command.args,
+                        answers: offer.answers,
+                    }));
+                }
                 if let Some(path) = show
                     && run == RunKind::Apply
                 {
@@ -1110,6 +1119,7 @@ mod tests {
             undoable: true,
             items: None,
             said: Vec::new(),
+            offers: Vec::new(),
             moved: 0,
             ran: Duration::from_millis(30),
             tally: None,
@@ -1127,6 +1137,7 @@ mod tests {
             undoable: applied > 0,
             items: None,
             said: Vec::new(),
+            offers: Vec::new(),
             moved,
             ran: Duration::from_millis(30),
             tally: None,

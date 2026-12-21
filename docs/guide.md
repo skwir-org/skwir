@@ -582,17 +582,34 @@ configuration names is run, and nothing is written to it.
   everyone who opens it cannot be edited: one for several age keys, as
   age does not say whose they are, one for a key that is not in your
   keyring, or one GnuPG made for a passphrase. Use Decrypt Here, then
-  Encrypt. The original file always stays: delete it yourself if you
-  want it gone.
-  Agents and scripts can encrypt (a plan, reviewed), never decrypt or
-  edit. Folders cannot be encrypted yet.
+  Encrypt. Quitting Skwir, or closing its last window, while you edit
+  such a file asks first: save and close it in its application, then
+  choose Finish editing. If Skwir is stopped before your last save was
+  encrypted, the readable copy is kept and offered at each start: on
+  Linux until you log out, on macOS and Windows until you move or delete
+  it, readable on the system disk meanwhile. The original of a file you
+  encrypt stays readable where it was. Move Original to Trash, beside
+  Undo once it is encrypted, moves it there, unless it changed since or
+  its encrypted copy is gone; it can be read in the Trash until you empty
+  it, and a deleted file can sometimes still be recovered.
+  Agents and scripts can encrypt (a plan, reviewed). An agent cannot
+  decrypt or edit unless you turn on Let agents ask to decrypt files, in
+  Settings, Privacy: it then asks each time, you allow each request and
+  type any passphrase, and once a file is decrypted in a folder the agent
+  can read it. It never sees the copy you edit. The switch covers agents
+  connected to Skwir, not scripts or programs run on this computer, which
+  can decrypt with your keys as you can. Folders cannot be encrypted yet.
 - **Signatures.** A file with a signature beside it (`.sig`, `.asc`)
   says in Properties whether GnuPG finds it signed, by whom, and
   whether the file changed since; only keys already in your keyring
   are used, none is fetched. A file over 256 MiB, or on a server, is
   checked when you press Check.
 - **Vaults.** A gocryptfs vault opens from its `gocryptfs.conf`'s menu
-  (Unlock Vault), its password asked; it shows among the devices, and
+  (Unlock Vault), its password asked; Remember in the keyring keeps it
+  there, and the vault then opens without asking while your keyring is
+  open, for any program of your session too. Forget Password, in the open
+  vault's menu, removes it. A vault moved elsewhere is asked again. It
+  shows among the devices, and
   its eject button locks it again (refused while a program uses it).
   A Cryptomator vault (`vault.cryptomator`) opens in Cryptomator.
   Turning the plugin off locks what is not in use. Skwir does not open
@@ -600,8 +617,10 @@ configuration names is run, and nothing is written to it.
 - **Disk images.** Open as Volume, in an image's menu, attaches it as a
   drive and shows it: `.iso` and `.img` everywhere, `.dmg` on a Mac,
   `.vhd` and `.vhdx` on Windows. On Linux it is udisks that does, its
-  passphrase asked where it is LUKS (never kept: the file may be copied
-  anywhere); on a Mac `hdiutil`; on Windows, Explorer's own. A plain
+  passphrase asked where it is LUKS; on a Mac `hdiutil`; on Windows,
+  Explorer's own. Remember in the keyring keeps an image's passphrase as
+  a drive's, for copies of that image too; on a Mac, remove it in
+  Keychain Access, as Skwir cannot forget it there yet. A plain
   image is opened read only on Linux and a Mac, as opening it otherwise
   changes the file; an encrypted one can be written in. An image of a
   whole disk, with its partitions, is not opened yet. A VeraCrypt file (`.hc`, `.tc`) opens in

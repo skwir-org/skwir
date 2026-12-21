@@ -259,6 +259,21 @@ encryption_opens_ssh = An SSH key ({ $kind }) not found here
 # What opens an encrypted file: the user's own SSH key, by its file's name (id_ed25519).
 encryption_opens_ssh_yours = Your SSH key { $file }
 
+# Why Move Original to Trash did nothing: the original is all there is. name: the original's.
+encryption_original_alone = The encrypted copy of { $name } is no longer there: nothing was moved
+
+# Why Move Original to Trash did nothing: the file was saved, moved or replaced since.
+encryption_original_changed = { $name } changed since it was encrypted: nothing was moved
+
+# Said after what an Encrypt did, beside a button that moves the original files to the Trash. it: the Trash.
+encryption_original_readable = { $count ->
+        [one] The original stays readable, in the Trash too until it is emptied.
+       *[other] The originals stay readable, in the Trash too until it is emptied.
+    }
+
+# Why Move Original to Trash did nothing: too much was encrypted since.
+encryption_originals_unknown = What was encrypted is no longer known: move the originals to the Trash yourself
+
 # The title of the question asking a file's new passphrase a second time.
 encryption_passphrase_again = The same passphrase again, to be sure of it
 
@@ -379,6 +394,17 @@ encryption_title_pgp = Encrypted with OpenPGP
 
 # An error decrypting a file. program: age or gpg; said: what the program said, in its own words (often English).
 encryption_tool_failed = { $program } could not decrypt it: { $said }
+
+encryption_trash_originals = Move encrypted files' originals to the Trash
+
+# A button beside Undo, once files were encrypted: moves the original files to the Trash.
+encryption_trash_originals_button = { $count ->
+        [one] Move Original to Trash
+       *[other] Move Originals to Trash
+    }
+
+# Read by whoever lists the commands.
+encryption_trash_originals_description = Move to the Trash the files an Encrypt encrypted, while they are what it read and their encrypted copies are there: its toast's button (plan)
 
 encryption_unlock_command = Unlock vault
 
