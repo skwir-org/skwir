@@ -3273,6 +3273,49 @@ fn compute(
     }
 }
 
+/// What a provider's picture of `request`'s file is shown as.
+fn provided(preview: skwir_core::preview::Preview, request: &PreviewRequest) -> PreviewContent {
+    let Some(image) = crate::thumbs::to_render_image(&preview.image) else {
+        return PreviewContent::Error(invalid_preview_image());
+    };
+    match preview.info {
+        // Drawn by another program: its own size, not the one drawn, is
+        // what 100% and Properties say.
+        PreviewInfo::Picture { width, height } => PreviewContent::Image {
+            image,
+            width,
+            height,
+            detail: None,
+            document: None,
+            facts: request
+                .held()
+                .map(|held| skwir_platform::exif::details(&held))
+                .unwrap_or_default(),
+            pixels: Pixels::Drawn,
+            ink: crate::backdrop::ink(&preview.image.rgba),
+        },
+        info => PreviewContent::Image {
+            image,
+            width: preview.image.width,
+            height: preview.image.height,
+            detail: Some(info),
+            document: None,
+            facts: Vec::new(),
+            pixels: Pixels::Own,
+            ink: crate::backdrop::ink(&preview.image.rgba),
+        },
+    }
+}
+
+/// Whether the panel decodes `request`'s file itself as a picture
+/// (`drawn_here`): what it may fail to, a provider then asked to draw it
+/// instead.
+fn own_picture(request: &PreviewRequest) -> bool {
+    request
+        .held()
+        .is_ok_and(|held| drawn_here(request.mime.as_deref(), held.head()) == Drawn::Picture)
+}
+
 /// What the panel draws itself of a file no provider showed (`compute`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Drawn {
@@ -6210,36 +6253,7 @@ impl Shell {
                     previews.render(&request, &cancel)
                 };
                 let content = match result {
-                    Ok(Some(preview)) => match crate::thumbs::to_render_image(&preview.image) {
-                        // Drawn by another program: its own size, not the
-                        // one drawn, is what 100% and Properties say.
-                        Some(image) => match preview.info {
-                            PreviewInfo::Picture { width, height } => PreviewContent::Image {
-                                image,
-                                width,
-                                height,
-                                detail: None,
-                                document: None,
-                                facts: request
-                                    .held()
-                                    .map(|held| skwir_platform::exif::details(&held))
-                                    .unwrap_or_default(),
-                                pixels: Pixels::Drawn,
-                                ink: crate::backdrop::ink(&preview.image.rgba),
-                            },
-                            info => PreviewContent::Image {
-                                image,
-                                width: preview.image.width,
-                                height: preview.image.height,
-                                detail: Some(info),
-                                document: None,
-                                facts: Vec::new(),
-                                pixels: Pixels::Own,
-                                ink: crate::backdrop::ink(&preview.image.rgba),
-                            },
-                        },
-                        None => PreviewContent::Error(invalid_preview_image()),
-                    },
+                    Ok(Some(preview)) => provided(preview, &request),
                     Ok(None) => compute(
                         &request,
                         &path,
@@ -6285,6 +6299,26 @@ impl Shell {
                         &cancel,
                     ),
                     Err(e) => failure_content(e),
+                };
+                let content = match content {
+                    // A picture the panel failed to decode itself (a photo
+                    // the system's decoder refused in the HEIF helper,
+                    // which decoded a sample of its kind), drawn as one it
+                    // does not decode is, where a provider draws it
+                    // (ADR-174); else what the failure says.
+                    PreviewContent::Error(error)
+                        if !is_dir && !cancel.is_cancelled() && own_picture(&request) =>
+                    {
+                        match previews.instead_of_own(&request, &cancel) {
+                            Ok(Some(preview)) => provided(preview, &request),
+                            Ok(None) => PreviewContent::Error(error),
+                            Err(drawn) => {
+                                tracing::debug!("a picture not drawn instead: {drawn:#}");
+                                PreviewContent::Error(error)
+                            }
+                        }
+                    }
+                    content => content,
                 };
                 let content = match content {
                     // A picture not drawn, written as text (an SVG): its

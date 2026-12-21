@@ -219,6 +219,14 @@ pub trait PreviewProvider: Send + Sync {
         false
     }
     fn accepts(&self, request: &PreviewRequest) -> bool;
+    /// Whether it draws `request`'s picture where the panel, which decodes
+    /// it itself and so is not offered to `accepts`, failed to (a photo
+    /// the system's decoder refused in the HEIF helper, a JPEG XL its
+    /// decoder does not read): asked only then (`Previews::instead_of_own`,
+    /// ADR-174), on a worker.
+    fn draws_instead(&self, _request: &PreviewRequest) -> bool {
+        false
+    }
     fn render(&self, _request: &PreviewRequest, _cancel: &CancelToken) -> anyhow::Result<Preview> {
         anyhow::bail!("This provider uses structured previews")
     }
@@ -358,6 +366,21 @@ impl Previews {
         self.dispatch(
             cancel,
             |p, revision| request.accepted_by(p, revision),
+            |p, cancel| p.render(request, cancel),
+        )
+    }
+
+    /// `request`'s picture drawn by the first provider that draws one the
+    /// panel failed to decode itself (`PreviewProvider::draws_instead`),
+    /// `None` where none does. Blocking, on a worker.
+    pub fn instead_of_own(
+        &self,
+        request: &PreviewRequest,
+        cancel: &CancelToken,
+    ) -> anyhow::Result<Option<Preview>> {
+        self.dispatch(
+            cancel,
+            |p, _| p.way().is_none() && p.draws_instead(request),
             |p, cancel| p.render(request, cancel),
         )
     }
@@ -735,6 +758,62 @@ mod tests {
         let accepting = previews.accepting(&request);
         assert_eq!(accepting.len(), 1);
         assert_eq!(accepting[0].1, "by-type");
+    }
+
+    /// A provider that draws pictures the panel failed to decode, and
+    /// accepts none (`draws_instead`).
+    struct Instead;
+    impl PreviewProvider for Instead {
+        fn id(&self) -> &'static str {
+            "instead"
+        }
+        fn accepts(&self, _: &PreviewRequest) -> bool {
+            false
+        }
+        fn draws_instead(&self, request: &PreviewRequest) -> bool {
+            request.mime.as_deref() == Some("image/heic")
+        }
+        fn render(&self, _: &PreviewRequest, _: &CancelToken) -> anyhow::Result<Preview> {
+            Ok(Preview {
+                image: Image {
+                    width: 1,
+                    height: 1,
+                    rgba: Arc::from(vec![9u8, 9, 9, 255]),
+                },
+                info: PreviewInfo::Picture {
+                    width: 1,
+                    height: 1,
+                },
+            })
+        }
+    }
+
+    /// What draws a picture the panel failed to decode is asked only then:
+    /// it takes no file by its type, and draws only what it says it draws.
+    #[test]
+    fn a_picture_the_panel_failed_to_decode_is_drawn_instead() {
+        let previews = Previews::default();
+        let request = |mime: &str| PreviewRequest {
+            entry: EntryRef::new(crate::FileId::new(1, 1), "/photos/a photo’s.heic"),
+            mime: Some(mime.into()),
+            page: 1,
+            seconds: None,
+            max_side: 128,
+            text_size: None,
+            fit: None,
+            held: HeldSlot::default(),
+        };
+        previews.register("pictures", Arc::new(Instead));
+        let cancel = CancelToken::new();
+        let heic = request("image/heic");
+        assert!(!previews.shows(&heic));
+        assert!(previews.render(&heic, &cancel).unwrap().is_none());
+        let drawn = previews.instead_of_own(&heic, &cancel).unwrap().unwrap();
+        assert_eq!(&drawn.image.rgba[..], &[9, 9, 9, 255]);
+        let png = request("image/png");
+        assert!(previews.instead_of_own(&png, &cancel).unwrap().is_none());
+        previews.unregister_owner("pictures");
+        assert!(previews.instead_of_own(&heic, &cancel).unwrap().is_none());
     }
 
     #[test]

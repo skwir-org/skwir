@@ -211,6 +211,15 @@ impl PreviewProvider for Pictures {
         })
     }
 
+    /// A picture skwir decodes but failed to (a photo the system's decoder
+    /// refused in the HEIF helper, which decoded a sample: ADR-174), drawn
+    /// as one it does not decode is.
+    fn draws_instead(&self, req: &PreviewRequest) -> bool {
+        req.mime.as_deref().is_some_and(|mime| {
+            pictured(mime) && (self.claimed(mime) || self.system || self.converted(mime).is_some())
+        })
+    }
+
     fn render(&self, req: &PreviewRequest, cancel: &CancelToken) -> anyhow::Result<Preview> {
         let held = req.held()?;
         let path = held.path();
