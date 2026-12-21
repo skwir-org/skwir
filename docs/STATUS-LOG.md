@@ -33364,3 +33364,35 @@ sandbox refuse it (the runner is a virtual machine); a HEIC or an AVIF
 on Windows, whose runner's tests of them pass without decoding where no
 extension is; the packages with the helper in them, not built since.
 The issue's JPEG XL was no fault: the picture was a gradient.
+
+## 2026-12-21: tags shown in the reader's language (ADR-175, issue 52)
+
+A tag is drawn by the label the user's dictionaries give it: CSV or JSON
+files listed in order in the settings (`tags.labels`), the first that has
+a tag naming it. Shown as the label, the label and the tag, or the tag
+(`tags.shown`). Files, queries, plans, agents and exports have the tag.
+
+Checked, on Linux:
+
+- `just test-changed main` (76 crates): 5,663 of 5,664 tests passed. The
+  one that failed read the order before the filter (`listed_order`) where
+  it meant what the pane shows (`order`); corrected, its file's 4 tests
+  pass. `just lint-changed main` is clean.
+- 100,000 labels are made in 318 ms and one is found in 2.4 µs, in a debug
+  build.
+- **In the window** (a display of its own, lavapipe, the debug build),
+  two dictionaries, the first a JSON object of one entry: the
+  three ways of showing a tag, on tiles, in a wide and a narrow list, in
+  the sidebar and in Properties, which says both names whatever is chosen.
+  The first file listed names a tag both have. The settings list each
+  file by its name over its folder, and a search there finds the setting.
+
+With both shown, an entry's tags first lost their names: in a narrow list
+and on tiles, chips as long as `天蓝发 azure_hair` left room for dots
+alone. The strip now draws the labels alone before it makes any tag a dot
+(`ChipStrip::or_shorter`).
+
+Not checked: a dictionary on a server (its lane is `Reads`', as other
+files'); macOS and Windows, compiled only at the release's full check;
+the chooser that Add File opens; a dictionary of a community's in use;
+the drafts of the new messages, by a speaker of each language.

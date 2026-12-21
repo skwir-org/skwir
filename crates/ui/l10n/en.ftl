@@ -6448,6 +6448,9 @@ records_edit = Edit
 # The title of the form editing a record of a list in the settings: record is its name, as the user wrote it.
 records_edit_title = Edit { $record }
 
+# Said under a list of files in the settings when one whose name holds bytes that are no text is added.
+records_file_not_text = { $file } was not added: the settings cannot keep its name, which is not text
+
 # The placeholder of a long list's filter in the settings.
 records_filter = Filter
 
@@ -6890,7 +6893,7 @@ settings_activity_unfold_description = How long an operation you asked runs befo
 # What a setting's description says after its first sentence, in its tooltip.
 settings_activity_unfold_description_more = Until then, and for anything quicker, the footer's strip says how it goes.
 
-# The button of the system's folder chooser opened by a list's Add Folder in the settings.
+# The button of the system's folder or file chooser opened by a list's Add Folder or Add File in the settings.
 settings_add_folder_choose = Add
 
 # A badge on a setting whose change takes effect at the next start.

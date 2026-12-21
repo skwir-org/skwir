@@ -22,7 +22,7 @@ use skwir_core::op::{EntryRef, Tenses};
 use skwir_core::os_path::PathArg;
 use skwir_core::registry::{ChoiceLook, MenuItem};
 use skwir_core::words;
-use skwir_core::words::{Folder, Name, Words};
+use skwir_core::words::{Folder, Name, Tag, Words};
 use skwir_core::workspace::PaneId;
 
 use crate::location::{Address, SCHEME};
@@ -275,13 +275,13 @@ pub fn drop(
     let title = match source.as_ref().and_then(|s| s.tag.as_deref()) {
         Some(from) => words!(
             tags_move_tag_plan = "move from tag { $from } to tag { $tag }",
-            from = Name(from.to_owned()),
-            tag = Name(tag.clone()),
+            from = Tag::quoted(from).in_full(),
+            tag = Tag::quoted(tag.as_str()).in_full(),
             note = "A plan's title: files dragged from one tag's place to another's. from, tag: the tags' names."
         ),
         None => words!(
             tags_add_tag_plan = "add tag { $tag }",
-            tag = Name(tag.clone()),
+            tag = Tag::quoted(tag.as_str()).in_full(),
             note = "A plan's title: files dropped on a tag's place. tag: its name."
         ),
     };
@@ -295,10 +295,10 @@ pub fn drop(
     };
     crate::per_entry(files, title, |r| {
         let name = || Name::of(&r.path);
-        let to = || Name(tag.clone());
+        let to = || Tag::quoted(tag.as_str()).in_full();
         let (will, did, already) = match source.as_ref().and_then(|s| s.tag.as_deref()) {
             Some(from) => {
-                let from = || Name(from.to_owned());
+                let from = || Tag::quoted(from).in_full();
                 (
                     words!(
                         tags_move_file_will = "move { $name } from { $from } to { $tag }",
@@ -380,7 +380,7 @@ pub fn untag(
     let title = match &address.tag {
         Some(tag) => words!(
             tags_untag_plan = "remove tag { $tag }",
-            tag = Name(tag.clone()),
+            tag = Tag::quoted(tag.as_str()).in_full(),
             note = "A plan's title: files taken out of a tag's place. tag: its name."
         ),
         None => words!(
@@ -394,7 +394,7 @@ pub fn untag(
         let name = || Name::of(&r.path);
         let (will, did, already) = match &address.tag {
             Some(tag) => {
-                let named = || Name(tag.clone());
+                let named = || Tag::quoted(tag.as_str()).in_full();
                 (
                     words!(
                         tags_untag_file_will = "remove the tag { $tag } from { $name }",
@@ -533,7 +533,7 @@ pub fn export(
             app.propose(skwir_core::op::Plan::with_steps(
                 words!(
                     tags_export_plan = "copy the files tagged { $tag } to { $folder }",
-                    tag = Name(tag.clone()),
+                    tag = Tag::quoted(tag.as_str()).in_full(),
                     folder = Folder(Name::of(&dest).0),
                     note = "A plan's title. tag: the tag's name; folder: where the copies go."
                 ),
@@ -937,28 +937,36 @@ pub fn files_menu(app: &App, vocabulary: &Vocabulary, a: PaneOnly) -> Outcome {
         )
     });
     tags.truncate(FILES_MENU_TAGS);
+    // Each by its own name, unless another's is the same in another
+    // category; by its label (ADR-175), its own name beside it where two
+    // would read the same.
+    let names: Vec<&str> = tags.iter().map(|(t, _)| t.as_str()).collect();
+    let drawn = skwir_core::tag_labels::drawn_among(&names);
     // Each drawn as its chip, in the color it wears everywhere.
     let colors = crate::sidebar::Colors::of(app);
     let items: Vec<MenuItem> = tags
         .iter()
+        .zip(drawn)
         .zip(510..)
-        .map(|((tag, count), order)| {
-            // Its own name, unless another's is the same in another
-            // category.
+        .map(|(((tag, count), drawn), order)| {
             let leaf = tag_leaf(tag);
-            let name = if tags
+            let alike = tags
                 .iter()
-                .any(|(t, _)| !same_tag(t, tag) && same_tag(tag_leaf(t), leaf))
-            {
-                tag.as_str()
+                .any(|(t, _)| !same_tag(t, tag) && same_tag(tag_leaf(t), leaf));
+            let name = if alike {
+                Words::tag_in_full(tag.as_str())
             } else {
-                leaf
+                Words::tag(tag.as_str())
+            };
+            let name = if drawn.beside.is_some() {
+                name.beside_its_tag()
+            } else {
+                name
             };
             let on = *count == files;
-            // A tag's name, as the user wrote it.
             let item = MenuItem::new(
                 "context",
-                Words::as_written(name.to_owned()),
+                name,
                 "",
                 order,
                 Invocation::with_args(
@@ -1071,7 +1079,7 @@ pub fn one_at_a_time(app: &App, tags: &[String], chip: bool, known: &[String]) -
             item(
                 words!(
                     tags_one_at_a_time = "One { $category } Tag at a Time",
-                    category = Name(tag_leaf(category).to_owned()),
+                    category = Tag::quoted(category),
                     note = "An item of a tag's menu, checked while on: the tags within a category become the values of one field, a file having one of them at a time. category: its name."
                 ),
                 Invocation::with_args(
@@ -1151,7 +1159,7 @@ pub fn tag_items(
         let title = match tags {
             [one] => words!(
                 tags_move_out_item = "Move Out of { $category }",
-                category = Name(tag_parent(one).map(tag_leaf).unwrap_or_default().to_owned()),
+                category = Tag::quoted(tag_parent(one).unwrap_or_default()),
                 note = "An item of a tag's menu. category: the category it is in."
             ),
             _ => words!(tags_move_out_all_item = "Move Out of Their Categories"),

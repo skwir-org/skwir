@@ -38,7 +38,7 @@ use skwir_core::metadata::{
 use skwir_core::os_path::PathArg;
 use skwir_core::scheduler::Priority;
 use skwir_core::words;
-use skwir_core::words::{Name, Words};
+use skwir_core::words::{Name, Tag, Words};
 use skwir_platform::mime::Kind;
 
 use crate::index::{Covered, TagIndex, stable_hash};
@@ -254,7 +254,7 @@ impl Address {
                 match here {
                     Some(tag) => words!(
                         tags_remove_from_verb = "Remove from { $tag }",
-                        tag = Name(tag_leaf(tag).to_owned()),
+                        tag = Tag::quoted(tag),
                         note = "An item of the files' menu in a tag's place: takes the tag off them. tag: its name."
                     ),
                     None => words!(
@@ -273,7 +273,7 @@ impl Address {
                     match here {
                         Some(tag) => words!(
                             tags_new_in_ask = "New tag in { $tag }",
-                            tag = Name(tag_leaf(tag).to_owned()),
+                            tag = Tag::quoted(tag),
                             note = "The title of the question for a new tag's name. tag: the tag it goes in."
                         ),
                         None => words!(
@@ -885,12 +885,16 @@ impl Places {
     }
 }
 
+/// A tag's place as it was sent: its tag, what it is drawn as where that is
+/// not its own name, its files and its pictures.
+type Listed = (String, Option<String>, usize, Vec<PathBuf>);
+
 /// What an open tag location sent: its places and files, by identity,
 /// each file with the tags the index knew it by.
 #[derive(Default)]
 struct Sent {
-    /// Each place's tag, files and pictures, as sent.
-    places: HashMap<EntryId, (String, usize, Vec<PathBuf>)>,
+    /// Each place's tag, what it is drawn as, files and pictures, as sent.
+    places: HashMap<EntryId, Listed>,
     /// Each place's tile, as sent (`keys::PLACE_PICTURES`).
     tiles: HashMap<EntryId, Value>,
     files: HashMap<EntryId, PathBuf>,
@@ -1053,7 +1057,7 @@ impl Open {
                 .lock()
                 .places
                 .iter()
-                .map(|(id, (_, _, pictures))| (*id, pictures.clone()))
+                .map(|(id, (.., pictures))| (*id, pictures.clone()))
                 .collect();
             contents
                 .places
@@ -1071,10 +1075,16 @@ impl Open {
         let mut removed: Vec<EntryId> = Vec::new();
         // Places: new, gone, or counting another number of files, or
         // showing other pictures.
-        let mut places_now: HashMap<EntryId, (String, usize, Vec<PathBuf>)> = HashMap::new();
-        for ((tag, files), pictures) in contents.places.iter().zip(&contents.pictures) {
+        let mut places_now: HashMap<EntryId, Listed> = HashMap::new();
+        let names: Vec<&str> = contents.places.iter().map(|(t, _)| t.as_str()).collect();
+        let labels = skwir_core::tag_labels::drawn_among(&names);
+        for (((tag, files), pictures), drawn) in
+            contents.places.iter().zip(&contents.pictures).zip(labels)
+        {
             let id = place_id(tag);
-            let now = (tag.clone(), *files, pictures.clone());
+            // By its label (ADR-175), where it is not by its own name.
+            let label = Some(drawn.in_line()).filter(|label| label != tag_leaf(tag));
+            let now = (tag.clone(), label.clone(), *files, pictures.clone());
             let same = sent.places.get(&id) == Some(&now);
             places_now.insert(id, now);
             if same {
@@ -1089,6 +1099,13 @@ impl Open {
                 Value::Text(tag.as_str().into()),
                 provenance.clone(),
             );
+            if let Some(label) = label {
+                entry.metadata.set(
+                    keys::PLACE_LABEL,
+                    Value::Text(label.into()),
+                    provenance.clone(),
+                );
+            }
             // A value of the row, said as it is listed.
             let kind = if fields.iter().any(|f| same_tag(f, tag)) {
                 words!(
@@ -1338,7 +1355,7 @@ impl OpenLocation for Open {
 
     fn location_of(&self, id: EntryId) -> Option<Location> {
         let sent = self.sent.lock();
-        let (tag, _, _) = sent.places.get(&id)?;
+        let (tag, ..) = sent.places.get(&id)?;
         Some(self.address.at(Some(tag.clone())).location())
     }
 
@@ -1421,8 +1438,7 @@ impl LocationProvider for Provider {
     fn title(&self, location: &Location) -> Option<Words> {
         let address = Address::parse(&location.rest);
         Some(match &address.tag {
-            // A tag's name is as the user wrote it.
-            Some(tag) => Words::as_written(tag_leaf(tag).to_owned()),
+            Some(tag) => Words::tag(tag.as_str()),
             None => tags_title(),
         })
     }
@@ -1442,7 +1458,10 @@ impl LocationProvider for Provider {
     fn places(&self, location: &Location) -> Vec<Crumb> {
         self.tags_within(location)
             .into_iter()
-            .map(|(leaf, location)| Crumb::entry(leaf, location))
+            .map(|(leaf, location)| {
+                let tag = Address::parse(&location.rest).tag.unwrap_or_default();
+                Crumb::entry(leaf, location).of_tag(TagRef::of(&tag))
+            })
             .collect()
     }
 

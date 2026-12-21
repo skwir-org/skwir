@@ -7305,6 +7305,9 @@ records_edit = Изменить
 records_edit_title = Изменить { $record }
 
 # draft
+records_file_not_text = { $file } не добавлен: в настройках нельзя сохранить его имя, так как оно не является текстом
+
+# draft
 records_filter = Фильтр
 
 # draft

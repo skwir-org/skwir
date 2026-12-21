@@ -355,6 +355,44 @@ tags_known = Известные теги
 tags_known_description = `{"{"} generation, tags? {"}"}`: все теги пользователя, каждый один раз, из памяти: сначала закреплённые, по порядку; затем добавленные последними; затем встреченные на файлах; затем подсчитанные в домашней папке, начиная с самых частых. `generation` — номер этого списка: если передать имеющийся и он ещё действителен, `tags` не возвращается
 
 # draft
+tags_labels_add = Добавить файл…
+
+# draft
+tags_labels_columns = в строке { $line } { $count ->
+        [one] { $count } столбец
+        [few] { $count } столбца
+        [many] { $count } столбцов
+       *[other] { $count } столбца
+    }, а не тег и его перевод, и первая строка не называет столбцы «tag» и «translation»
+
+# draft
+tags_labels_description = Файлы, которые дают тегам названия на вашем языке: «blue_hair» может отображаться как «синие волосы».
+
+# draft
+tags_labels_description_more = Каждый — файл CSV с тегом и его переводом в каждой строке или файл JSON. Если тег есть в нескольких файлах, название даёт первый в списке: перетащите их, чтобы изменить порядок. Теги в ваших файлах остаются как есть.
+
+# draft
+tags_labels_file = Файл
+
+# draft
+tags_labels_no_columns = в нём нет полей «tag» и «translation»
+
+# draft
+tags_labels_not_json = не удалось прочитать JSON в строке { $line }
+
+# draft
+tags_labels_not_read = Не удалось прочитать переводы тегов из { $path }: { $why }
+
+# draft
+tags_labels_not_utf8 = его текст не в кодировке UTF-8
+
+# draft
+tags_labels_title = Переводы тегов
+
+# draft
+tags_labels_too_much = вместе с предыдущими в списке он слишком велик
+
+# draft
 tags_limit_description = Сколько памяти Skwir может отвести под сведения о файлах с тегами (около шестнадцати тысяч файлов на мегабайт) для просмотра тегов как папок, подсказок на боковой панели и ускорения поиска по тегам.
 
 # draft
@@ -719,6 +757,24 @@ tags_set_plan = задать { $count ->
 
 # draft
 tags_show_files_here = Показать его файлы здесь
+
+# draft
+tags_shown_both = Перевод и тег
+
+# draft
+tags_shown_description = Как отображаются теги, у которых есть перевод.
+
+# draft
+tags_shown_description_more = Если для обоих не хватает места, показывается только перевод. Тег можно найти, введя перевод или сам тег.
+
+# draft
+tags_shown_label = Перевод
+
+# draft
+tags_shown_tag = Тег
+
+# draft
+tags_shown_title = Переведённые теги
 
 # draft
 tags_stars = { $stars ->

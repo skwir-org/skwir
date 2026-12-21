@@ -1141,6 +1141,9 @@ pub struct SettingConstraints {
     /// The words of the button adding a record ("Add tile server"), its
     /// owner's whole.
     pub record_add: Words,
+    /// The field adding a record fills with a file the user chooses first
+    /// (`SettingSpec::adding_files`); a form asks for the rest otherwise.
+    pub record_adds_files: Option<String>,
     pub record_action: Option<RecordAction>,
     /// Records their owner keeps elsewhere, changed by its commands (see
     /// [`RecordSource`]).
@@ -1533,6 +1536,15 @@ impl SettingSpec {
         }
         let start = without_ids(&self.default);
         !start.is_empty() && without_ids(value) != start
+    }
+
+    /// A record is added by choosing files in the system's chooser, one
+    /// record each, its path in `field`: Add File…. Edited in the form as
+    /// any other.
+    #[must_use]
+    pub fn adding_files(mut self, field: &str) -> Self {
+        self.constraints.record_adds_files = Some(field.to_owned());
+        self
     }
 
     /// A button on each record, running `command` with the record's id.

@@ -29,7 +29,9 @@ the reasoning.
   later an id of its own, made from what it holds (never its place, so
   what comes above it moves nothing), kept at the list's next change,
   its secrets said kept no more (the keyring holds the original's), while
-  one the list is changed to is refused), or one
+  one the list is changed to is refused; a list of files is added to by
+  choosing them in the system's chooser, `adding_files`, a record each,
+  and edited as any other), or one
   Skwir starts filled (`starting_with`: its records' ids
   their places, `1`, `2`…; a preference, which Revert and Reset all give
   back, changed by its records, never by their ids,

@@ -107,6 +107,24 @@ registered in `App::notes` by its plugin); all share one model,
   at a time. A chip shows a value, so its menu offers the categories its
   tag is in, the outermost first (`browse::one_at_a_time`).
 
+### A tag's label (ADR-175)
+
+- The user's dictionaries may call a tag by a label
+  (`skwir_core::tag_labels`, filled by the `tags` plugin from the files of
+  `tags.labels`, in their order, empty with none). The tag is the data: files, plans, a
+  query's text, the index, settings, exports and agents have it, and no
+  label is ever written, compared or handed on.
+- `metadata::tag_leaf` is data's: what draws a tag asks
+  `tag_labels::drawn`, `drawn_among` for a list (two that would read the
+  same say their own names) or `in_full`, and a sentence names it with
+  `words::Tag`. What renames, merges or removes a tag everywhere names it
+  with a `Name`: it is about the word in the files.
+- What finds a tag as it is typed matches `tag_labels::label` too, and
+  writes the tag. A tag's own name comes before a label. What is kept of
+  labels keys on `tag_labels::revision`.
+- Tags are ordered by their names, never by their labels, which may
+  change while they are listed.
+
 ## The tags index
 
 - A search by tag asks the indexes (`skwir_core::hints`, ADR-026: Baloo,

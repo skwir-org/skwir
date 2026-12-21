@@ -2542,6 +2542,9 @@ reader_page_refused = Escreva um número de página de 1 a { $last }
 reader_searching = A procurar…
 
 # draft
+records_file_not_text = { $file } não foi adicionado: as definições não podem guardar o seu nome, que não é texto
+
+# draft
 records_keyring_failed = O porta-chaves não o guardou: { $error }
 
 # draft

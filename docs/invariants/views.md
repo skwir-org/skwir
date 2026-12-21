@@ -139,7 +139,9 @@ around the views is in [shell.md](shell.md).
   by `elements/chips.rs`), wherever it is drawn: each tag a chip (its
   dot, then its own name), and as room shrinks the first ones chips and
   the rest dots, dots only, then fewer dots and "+N". A tag named after
-  the color it wears ("Red") is a dot at every step. They stand in one
+  the color it wears ("Red") is a dot at every step. Shown with its tag
+  beside its label (ADR-175), the tags give way first, all together
+  (`ChipStrip::or_shorter`), before any chip becomes a dot. They stand in one
   order, so a tag is in the same place on every row and tile: those
   pinned to the sidebar first, in its order, then by name
   (`tags::entry_tags`). A tag the place shown says of every entry it

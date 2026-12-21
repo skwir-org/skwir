@@ -10799,6 +10799,7 @@ version = "0.10.0"
 dependencies = [
  "anyhow",
  "crossbeam-channel",
+ "csv",
  "dirs 7.0.0",
  "parking_lot 0.12.5",
  "plist",

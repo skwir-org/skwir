@@ -97,6 +97,7 @@ pub mod suggest;
 pub mod syntax;
 pub mod system;
 pub mod tabs;
+pub mod tag_labels;
 pub mod tally;
 pub mod task;
 pub mod terminal;

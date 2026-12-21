@@ -852,6 +852,21 @@ and the comment.
     ("With sub-tags"; at the top, every tagged file). Words filter as
     you type; `content:` and other terms that read the files search the
     tag when you press `Enter`.
+- **Tags in your language.** Where files are tagged in another language
+  (`blue_hair`), add a dictionary in Settings › Tags and notes › Tag
+  translations (under More settings), and Skwir shows its translations
+  (`蓝发`) wherever it draws a tag. Your files keep their tags, and so do
+  searches: typing either one after `#`, or in the tag editor, finds the
+  tag. Translated tags shows the translation, both, or the tag; pointing
+  at a tag always says both. Skwir comes with no dictionary.
+  - A dictionary is a file of yours, read again when it changes: a CSV
+    file (UTF-8) with a tag and its translation on each line, or a JSON
+    object of them. With more columns, the first line names them: `tag`
+    or `name`, and `translation`, `label` or `description`; a JSON list
+    of records names its fields the same.
+  - Add several, and the first in the list that has a tag names it: put a
+    file of your own corrections above a large one. Drag them to change
+    their order.
 - **Copies keep them**: tags, rating, comment and where a download came
   from, even onto a drive without attributes (Settings › Tags and
   notes). A move always keeps them.
@@ -1181,7 +1196,7 @@ Settings are grouped by subject, whichever plugin brings them:
 | General | The language Skwir speaks (Automatic, your system's, else English; French, Italian, Brazilian and European Portuguese and Simplified Chinese are drafts so far, which the window says), what Skwir does at startup and with folders other programs open in it, on Linux whether it is the default file manager and answers other programs' Open and Save dialogs ([below](#skwir-for-other-programs)), with tabs, the split and the path above the files, with what you drag and drop, and what is new after an update (Updates) |
 | Appearance | How it looks: theme, your desktop's colors or Skwir's palettes, the font, the text's size (the whole window's, and the file views' of their own), icons, dates |
 | Folders and views | The order of folders and files, how sizes are counted (Decimal, a thousand bytes to a kilobyte as disks are sold; or Binary, 1024), the grid, the list's columns, thumbnails |
-| Tags and notes | The tags the sidebar suggests, tags kept when copying, companion files, and where tags, ratings and comments are read and written |
+| Tags and notes | The tags the sidebar suggests, tags kept when copying, companion files, dictionaries of your tags in your language, and where tags, ratings and comments are read and written |
 | Reading | How documents, books, comics, Markdown, text and code read, and the engine that reads each kind |
 | Pictures and media | The slideshow, audio and video playback, 3D models, the maps' background |
 | Terminal | The terminal's shell and history, and the shell commands on the selection run in |

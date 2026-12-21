@@ -21,7 +21,7 @@ use skwir_core::command::{Invocation, Outcome};
 use skwir_core::metadata::tag_leaf;
 use skwir_core::reference::floor_boundary;
 use skwir_core::words;
-use skwir_core::words::{List, Name, Words};
+use skwir_core::words::{List, Name, Tag, Words};
 use skwir_core::workspace::PaneId;
 use skwir_platform::mime::Kind;
 
@@ -1038,15 +1038,26 @@ fn values(
         ]),
         "tag" => {
             let mut found = Vec::new();
-            for (tag, (lower, leaf)) in tags.tags.iter().zip(&tags.lower) {
+            // One whose label is what is typed first: Enter takes it.
+            let labelled = (!tags.is_named(&typed_lower))
+                .then(|| tags.by_label.get(&typed_lower).copied())
+                .flatten();
+            let rest = (0..tags.tags.len()).filter(|at| Some(*at) != labelled);
+            for at in labelled.into_iter().chain(rest) {
+                let (tag, label) = (&tags.tags[at], &tags.labels[at]);
+                let (lower, leaf) = &tags.lower[at];
                 let goes_on = *lower != typed_lower
                     && (lower.starts_with(&typed_lower) || leaf.starts_with(&typed_lower));
-                if !goes_on {
+                // By its label too, typed whole as well: the term takes the
+                // tag, never the label (ADR-175).
+                let called = !typed_lower.is_empty()
+                    && label.as_ref().is_some_and(|l| l.starts_with(&typed_lower));
+                if !goes_on && !called {
                     continue;
                 }
                 if found.len() < MOST_TAGS_OFFERED {
                     found.push(item(
-                        Words::as_written(tag.clone()),
+                        Words::tag_in_full(tag.as_str()),
                         &lang::quote(tag),
                         Some(tag.clone()),
                     ));
@@ -1352,7 +1363,7 @@ pub fn interpret_in(text: &str, tags: &TagList) -> Option<Reading> {
             }",
             of = of,
             count = tagged.len(),
-            tags = List::and(tagged.into_iter().map(Name)),
+            tags = List::and(tagged.into_iter().map(|tag| Tag::quoted(tag).in_full())),
             note = "A part of a reading of words as a search (Images tagged “work”): it begins with a space. tags: the tags' names, a list; count: how many; of: as in query_reading_named."
         )
     };
@@ -1626,8 +1637,12 @@ pub struct TagList {
     tags: Vec<String>,
     /// Each tag's name and leaf in lower case, as `tags`.
     lower: Vec<(String, String)>,
+    /// What the user's dictionaries call each in lower case (ADR-175).
+    labels: Vec<Option<String>>,
     /// The first tag by its name or its leaf in lower case.
     by_word: HashMap<String, usize>,
+    /// The first tag by its label in lower case.
+    by_label: HashMap<String, usize>,
     /// Every name, folded as `same_tag` compares them.
     folded: HashSet<String>,
 }
@@ -1643,11 +1658,23 @@ impl TagList {
             by_word.entry(full.clone()).or_insert(at);
             by_word.entry(leaf.clone()).or_insert(at);
         }
+        let labels: Vec<Option<String>> = tags
+            .iter()
+            .map(|tag| skwir_core::tag_labels::label(tag).map(|label| label.to_lowercase()))
+            .collect();
+        let mut by_label = HashMap::new();
+        for (at, label) in labels.iter().enumerate() {
+            if let Some(label) = label {
+                by_label.entry(label.clone()).or_insert(at);
+            }
+        }
         let folded = tags.iter().map(|tag| fold(tag)).collect();
         TagList {
             tags,
             lower,
+            labels,
             by_word,
+            by_label,
             folded,
         }
     }
@@ -1662,13 +1689,18 @@ impl TagList {
     }
 
     /// The first tag whose name or leaf is `word` or `single` (each in
-    /// lower case): what a word read as a term names.
+    /// lower case): what a word read as a term names. Else the first so
+    /// labelled: a word that is a tag's own name is that tag.
     fn named_by(&self, word: &str, single: &str) -> Option<&String> {
-        let at = [word, single]
-            .iter()
-            .filter_map(|w| self.by_word.get(*w))
-            .min()?;
-        self.tags.get(*at)
+        let first = |by: &HashMap<String, usize>| {
+            [word, single]
+                .iter()
+                .filter_map(|w| by.get(*w))
+                .min()
+                .copied()
+        };
+        self.tags
+            .get(first(&self.by_word).or_else(|| first(&self.by_label))?)
     }
 }
 
@@ -1697,6 +1729,8 @@ struct Kept {
     /// The number `tags.known` gave the user's tags, and those tags.
     generation: Option<u64>,
     known: Vec<String>,
+    /// What the tags were called (`tag_labels::revision`).
+    labels: u64,
     offered: Option<Offered>,
 }
 
@@ -1730,7 +1764,9 @@ impl TagOffers {
             }
         });
         let mut kept = self.kept.lock();
-        let mut moved = kept.here_names != here_names;
+        let labels = skwir_core::tag_labels::revision();
+        let mut moved = kept.here_names != here_names || kept.labels != labels;
+        kept.labels = labels;
         match known {
             Some(Known {
                 generation,
@@ -1803,6 +1839,41 @@ mod tests {
 
     fn kinds(spans: &[Span]) -> Vec<(Range<usize>, SpanKind)> {
         spans.iter().map(|s| (s.range.clone(), s.kind)).collect()
+    }
+
+    /// A label typed finds its tag, and the term takes the tag, never the
+    /// label (ADR-175); a tag so named comes first.
+    #[test]
+    fn a_label_typed_completes_to_its_tag() {
+        use skwir_core::tag_labels::{Dictionaries, Labels, Showing, install};
+        let pairs = [("blue_hair", "蓝发"), ("sky", "蓝天"), ("dyed", "蓝发")];
+        install(
+            Dictionaries::new([std::sync::Arc::new(Labels::new(
+                pairs.map(|(tag, label)| (tag.to_owned(), label.to_owned())),
+            ))]),
+            Showing::Label,
+        );
+        let tags = |tags: &[&str]| TagList::new(tags.iter().map(|&t| t.to_owned()).collect());
+        let texts = |text: &str, tags: &TagList| -> Vec<String> {
+            complete_in(text, text.len(), tags)
+                .items
+                .into_iter()
+                .map(|item| item.text)
+                .collect()
+        };
+        let known = tags(&["sky", "print", "blue_hair", "dyed"]);
+        assert_eq!(texts("#蓝", &known), ["#sky", "#blue_hair", "#dyed"]);
+        assert_eq!(texts("tag:蓝发", &known), ["tag:blue_hair", "tag:dyed"]);
+        let whole = complete_in("#蓝发", "#蓝发".len(), &known);
+        assert!(whole.typing, "Enter takes the tag");
+        assert_eq!(whole.items[0].label.english(), "blue_hair", "for agents");
+        assert!(whole.items[0].label.say().contains("蓝发"));
+        // By its own name as before.
+        assert_eq!(texts("#blue", &known), ["#blue_hair"]);
+        assert_eq!(known.named_by("蓝发", "蓝发").unwrap(), "blue_hair");
+        let known = tags(&["blue_hair", "蓝发"]);
+        assert_eq!(known.named_by("蓝发", "蓝发").unwrap(), "蓝发");
+        assert!(!complete_in("#蓝发", "#蓝发".len(), &known).typing);
     }
 
     /// `#` is the tag key: drawn as one, offering the tags, which it

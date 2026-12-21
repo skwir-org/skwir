@@ -1521,6 +1521,12 @@ pub fn render(
     let mut indices: HashMap<(String, String), usize> = HashMap::new();
     // A group's tags, drawn as their chips, wrapping together.
     let mut pills: Vec<AnyElement> = Vec::new();
+    // As they read among each other (ADR-175).
+    let raw_tags: Vec<&str> = places
+        .iter()
+        .filter_map(|arranged| arranged.place.tag.as_deref())
+        .collect();
+    let mut chips = skwir_core::tag_labels::drawn_among(&raw_tags).into_iter();
     for arranged in places {
         let Arranged {
             place,
@@ -1531,6 +1537,7 @@ pub fn render(
             ..
         } = arranged;
         let i = row_key(place);
+        let name = place.tag.as_ref().and_then(|_| chips.next());
         let folded = sections.folded.contains(&place.group);
         if last_group.as_deref() != Some(place.group.as_str()) {
             column = wrap_pills(column, &mut pills, &mut children);
@@ -1614,7 +1621,7 @@ pub fn render(
             .and_then(|moves| orders.get(&mover(&place.group, moves)))
             .unwrap_or(&no_order);
         if let Some(color) = color {
-            let mut pill = pill(i, place, color, is_current, at_cursor, cx)
+            let mut pill = pill(i, (place, name), color, is_current, at_cursor, cx)
                 .role(gpui::Role::TreeItem)
                 .when(a11y, |d| {
                     d.aria_label(said.clone())
@@ -2208,7 +2215,7 @@ fn row_key(place: &Place) -> u64 {
 /// sentence.
 fn named(place: &Place) -> words::Arg {
     match &place.tag {
-        Some(tag) => words::Name(tag.clone()).into(),
+        Some(tag) => words::Tag::quoted(tag.as_str()).in_full().into(),
         None if place.title.is_message() => place.title.clone().into(),
         None => words::Name(place.title.say_plain()).into(),
     }
@@ -2222,7 +2229,7 @@ fn named(place: &Place) -> words::Arg {
 /// keyboard's is edged.
 fn pill(
     i: u64,
-    place: &Place,
+    (place, name): (&Place, Option<skwir_core::tag_labels::Drawn>),
     color: usize,
     is_current: bool,
     at_cursor: bool,
@@ -2239,12 +2246,18 @@ fn pill(
         .as_deref()
         .map_or_else(
             || place.title.say(),
-            |tag| skwir_core::metadata::tag_leaf(tag).to_owned(),
+            |tag| {
+                name.unwrap_or_else(|| skwir_core::tag_labels::drawn(tag))
+                    .in_line()
+            },
         )
         .into();
     let tip: SharedString = words!(
         sidebar_tag_tip = "{ $tag } · Shift+click: only what has it too · Alt+click: in this folder",
-        tag = place.title.clone(),
+        tag = place
+            .tag
+            .as_deref()
+            .map_or_else(|| place.title.clone(), |tag| Words::as_written(crate::tags::whole(tag))),
         note = "A tag's tooltip in the sidebar: its name, then what a click with Shift does (shows only what has this tag too) and with Alt (its files in the folder shown)."
     )
     .say()

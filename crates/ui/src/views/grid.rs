@@ -609,7 +609,7 @@ impl GridView {
                 wrapped_now += 1;
                 // As the tile draws it, its controls shown.
                 let lines = crate::name_lines::count(
-                    &crate::views::entry::DrawnName::of(entry.shown_name()),
+                    &crate::views::entry::DrawnName::of(entry.drawn_name()),
                     width,
                     usize::from(MAX_LINES),
                     &mut wrapper,

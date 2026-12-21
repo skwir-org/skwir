@@ -97,6 +97,33 @@ tags_index_full = Alguns ficheiros etiquetados ficam de fora das etiquetas: o es
 tags_known_description = `{"{"} generation, tags? {"}"}`: todas as etiquetas que o utilizador tem, cada uma uma vez, da memória: as fixadas, pela sua ordem; depois as dadas mais recentemente; depois as vistas em ficheiros; depois as contadas sob a pasta pessoal, as que estão em mais ficheiros primeiro. `generation` numera-as: pedido com a que se tem, `tags` é omitido enquanto ela está atual
 
 # draft
+tags_labels_add = Adicionar ficheiro…
+
+# draft
+tags_labels_columns = a linha { $line } tem { $count ->
+        [one] { $count } coluna
+       *[other] { $count } colunas
+    }, não uma etiqueta e a sua tradução, e nenhuma primeira linha dá às colunas os nomes “tag” e “translation”
+
+# draft
+tags_labels_description = Ficheiros que dão às etiquetas um nome no seu idioma: “blue_hair” pode aparecer como “cabelo azul”.
+
+# draft
+tags_labels_description_more = Cada um é um ficheiro CSV com uma etiqueta e a sua tradução em cada linha, ou um ficheiro JSON. Quando vários têm a mesma etiqueta, o primeiro da lista dá-lhe o nome: arraste-os para mudar a ordem. Os seus ficheiros mantêm as etiquetas como estão.
+
+# draft
+tags_labels_file = Ficheiro
+
+# draft
+tags_labels_not_json = não foi possível ler o seu JSON na linha { $line }
+
+# draft
+tags_labels_not_utf8 = o seu texto não está em UTF-8
+
+# draft
+tags_labels_too_much = juntamente com os que o precedem na lista, é demasiado grande
+
+# draft
 tags_limit_description = Quanta memória o Skwir pode dar ao que sabe dos ficheiros etiquetados, cerca de dezasseis mil ficheiros por megabyte, para etiquetas navegadas como pastas, as sugestões da barra lateral e pesquisas de etiqueta mais rápidas.
 
 # draft
@@ -260,6 +287,9 @@ tags_selected_description = `{"{"} items, tags: [{"{"} name, count, color? {"}"}
 
 # draft
 tags_show_files_here = Mostrar os ficheiros dela aqui
+
+# draft
+tags_shown_description_more = Quando não há espaço para ambas, só a tradução aparece. Escrever qualquer uma delas encontra a etiqueta.
 
 # draft
 tags_store_appledouble = Os ficheiros ._ de um Mac, ao lado dos ficheiros em volumes sem atributos

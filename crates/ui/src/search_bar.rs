@@ -35,7 +35,7 @@ use skwir_core::command::{Invocation, Outcome};
 use skwir_core::location::Crumb;
 use skwir_core::metadata::{TAG_SEPARATOR, TagRef};
 use skwir_core::words;
-use skwir_core::words::{Name, Words};
+use skwir_core::words::{Tag, Words};
 use skwir_core::workspace::PaneId;
 
 use crate::elements::popover::PopoverAnchor;
@@ -382,7 +382,7 @@ fn own_chip(crumb: &Crumb) -> Chip {
                 search_bar_tag = "Tag",
                 note = "A filter's pill: what it filters by, before the tag's name."
             ),
-            Words::as_written(tag.name.clone()),
+            Words::tag_in_full(tag.name.as_str()),
             tag.name
                 .split(TAG_SEPARATOR)
                 .map(|name| Segment {
@@ -397,7 +397,7 @@ fn own_chip(crumb: &Crumb) -> Chip {
                 search_bar_not_tagged = "Not tagged",
                 note = "A filter's pill leaving out the files of a tag, before the tag's name."
             ),
-            Words::as_written(tag.name.clone()),
+            Words::tag_in_full(tag.name.as_str()),
             Vec::new(),
         ),
         None => ("own", Words::default(), crumb.label.clone(), Vec::new()),
@@ -818,11 +818,18 @@ fn tag_segments(
                     .child(crate::sides::onward()),
             );
         }
+        // The tag as far as this segment, which says what it is called.
+        let tag = segments[..=j]
+            .iter()
+            .map(|segment| segment.name.as_str())
+            .collect::<Vec<_>>()
+            .join(&TAG_SEPARATOR.to_string());
+        let name = skwir_core::tag_labels::drawn(&tag).name;
         pill = match segment.command.clone() {
             Some(up) => {
                 let tip: SharedString = words!(
                     search_bar_all_of = "All of { $category }",
-                    category = Name(segment.name.clone()),
+                    category = Tag::quoted(tag.as_str()),
                     note = "A tag's category in its pill, which goes to every file tagged with what it holds; category: its name."
                 )
                 .say()
@@ -843,7 +850,7 @@ fn tag_segments(
                             let up = up.clone().with("pane", pane);
                             this.run(&up.name, up.args, window, cx);
                         }))
-                        .child(words::shown_controls(&segment.name).into_owned()),
+                        .child(words::shown_controls(&name).into_owned()),
                 )
             }
             None => pill.child(crate::elements::clip::clipped(
@@ -852,7 +859,7 @@ fn tag_segments(
                     .min_w_0()
                     .overflow_hidden()
                     .text_ellipsis(),
-                words::shown_controls(&segment.name).into_owned(),
+                words::shown_controls(&name).into_owned(),
             )),
         };
     }

@@ -19,7 +19,7 @@ use skwir_core::metadata::{
 };
 use skwir_core::registry::{Click, Place, Reorder};
 use skwir_core::words;
-use skwir_core::words::{Name, Words};
+use skwir_core::words::{Name, Tag, Words};
 
 use crate::index::TagIndex;
 use crate::vocabulary::Vocabulary;
@@ -187,12 +187,13 @@ impl Pin {
     fn words(&self, was: &[String]) -> Words {
         let pinned = |t: &str| was.iter().any(|x| same_tag(x, t));
         // The tag named when there is one, else the first counted.
-        let first = |tags: &[String]| Name(tags.first().cloned().unwrap_or_default());
+        let first =
+            |tags: &[String]| Tag::quoted(tags.first().cloned().unwrap_or_default()).in_full();
         match self {
             Pin::Put { tags, .. } => match tags.as_slice() {
                 [tag] if pinned(tag) => words!(
                     tags_pin_moved = "Moved the tag { $tag }",
-                    tag = Name(tag.clone()),
+                    tag = Tag::quoted(tag.as_str()).in_full(),
                     note = "A pinned tag was moved among the sidebar's tags."
                 ),
                 _ => words!(
@@ -306,7 +307,7 @@ pub fn toggle_forms(pinned: &[&str]) -> Vec<skwir_core::command::Form> {
                 serde_json::json!({ "tag": tag }),
                 words!(
                     tags_toggle_form = "Toggle tag { $tag }",
-                    tag = Name((*tag).to_owned()),
+                    tag = Tag::quoted(*tag).in_full(),
                     note =
                         "A way to run Toggle a tag, one per pinned tag, in F1's list of actions."
                 ),
@@ -396,10 +397,9 @@ pub fn publish(app: &App, index: &Arc<TagIndex>, vocabulary: &Vocabulary, shown:
                     ),
                 })
                 .collect(),
-            // A tag's name is as the user wrote it.
             ..Place::new(
                 GROUP,
-                skwir_core::words::Words::as_written(r.tag.clone()),
+                Words::tag_in_full(r.tag.as_str()),
                 "",
                 Location::parse(&r.location),
             )

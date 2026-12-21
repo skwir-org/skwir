@@ -26,6 +26,7 @@ pub mod finder;
 mod follow;
 mod hints;
 pub mod index;
+mod labels;
 pub mod location;
 mod sidebar;
 mod vocabulary;
@@ -50,7 +51,7 @@ use skwir_core::registry::{ChoiceLook, KeyBinding, MenuItem, MenuSource};
 use skwir_core::scheduler::Priority;
 use skwir_core::settings::SettingSpec;
 use skwir_core::words;
-use skwir_core::words::{List, Name, Words};
+use skwir_core::words::{List, Tag, Words};
 use skwir_core::workspace::PaneId;
 
 pub use attrs::tags_of;
@@ -327,7 +328,7 @@ fn has_tag(e: &skwir_core::Entry, tag: &str) -> bool {
 /// Tags named in a sentence: each its name, all of them a list (“a”, “b”
 /// and “c”).
 pub(crate) fn tag_list(tags: &[String]) -> List {
-    List::and(tags.iter().cloned().map(Name))
+    List::and(tags.iter().map(|tag| Tag::quoted(tag.as_str()).in_full()))
 }
 
 /// "add tag “work”", "remove tags “a” and “b”", "add tag “x” and remove
@@ -477,9 +478,13 @@ impl skwir_core::suggest::SuggestSource for TagSuggestions {
             .into_iter()
             .filter_map(|tag| {
                 let leaf = skwir_core::metadata::tag_leaf(&tag).to_lowercase();
-                let rank = if leaf.starts_with(&words) {
+                let label = skwir_core::tag_labels::label(&tag).map(|l| l.to_lowercase());
+                let called = |by: fn(&str, &str) -> bool| {
+                    label.as_deref().is_some_and(|label| by(label, &words))
+                };
+                let rank = if leaf.starts_with(&words) || called(|l, w| l.starts_with(w)) {
                     0
-                } else if tag.to_lowercase().contains(&words) {
+                } else if tag.to_lowercase().contains(&words) || called(|l, w| l.contains(w)) {
                     1
                 } else {
                     return None;
@@ -494,7 +499,7 @@ impl skwir_core::suggest::SuggestSource for TagSuggestions {
             .enumerate()
             .map(|(i, (rank, tag))| {
                 let location = skwir_core::location::Location::parse(&sidebar_location(&tag));
-                let mut row = Suggestion::new(Section::Go, Words::as_written(skwir_core::metadata::tag_leaf(&tag).to_owned()))
+                let mut row = Suggestion::new(Section::Go, Words::tag(tag.as_str()))
                     .detail(words!(
                         tags_suggestion_detail = "Tag · { $tag }",
                         tag = tag.as_str(),
@@ -828,6 +833,8 @@ pub struct TagsPlugin {
     lifetime: Mutex<Option<CancelToken>>,
     /// What the sidebar shows is made of, while registered.
     sidebar: Mutex<Option<Sidebar>>,
+    /// What the user's dictionaries call their tags.
+    dictionaries: labels::Followed,
 }
 
 impl std::fmt::Debug for TagsPlugin {
@@ -882,8 +889,16 @@ impl Plugin for TagsPlugin {
         if let Some(state) = self.sidebar.lock().take() {
             state.shown.forget();
         }
+        self.dictionaries.close();
     }
     fn on_settings_changed(&self, app: &App, keys: &[String]) {
+        if keys
+            .iter()
+            .any(|k| k == labels::FILES_SETTING || k == labels::SHOWN_SETTING)
+            && let Some(lifetime) = self.lifetime.lock().clone()
+        {
+            self.dictionaries.follow(app, &lifetime);
+        }
         if keys.iter().any(|k| k == index::LIMIT_SETTING) {
             let state = self.sidebar.lock().clone();
             if let Some(state) = state {
@@ -924,6 +939,7 @@ impl Plugin for TagsPlugin {
             previous.cancel();
         }
         let vocabulary = Vocabulary::new(Some(app.cache.namespace(ID)), app, lifetime.clone());
+        labels::declare(app);
         // Where a download came from, on Windows: read when Properties
         // asks (`zone`).
         #[cfg(windows)]
@@ -1203,6 +1219,8 @@ impl Plugin for TagsPlugin {
             );
         }
         *self.sidebar.lock() = Some(state.clone());
+        self.dictionaries.lists(&state.places);
+        self.dictionaries.follow(app, &lifetime);
         let sidebar = state;
         app.settings.declare(
             SettingSpec::integer(

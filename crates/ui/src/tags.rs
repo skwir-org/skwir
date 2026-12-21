@@ -33,8 +33,9 @@ use skwir_core::metadata::{
     tag_parent,
 };
 use skwir_core::op::EntryRef;
+use skwir_core::tag_labels::{self, Drawn};
 use skwir_core::words;
-use skwir_core::words::{Name, Words};
+use skwir_core::words::{Name, Tag, Words};
 use skwir_core::workspace::PaneId;
 
 use crate::controls::{self, ButtonStyle};
@@ -204,19 +205,57 @@ pub fn named_after_its_color(tag: &str, color: usize) -> bool {
 pub const CHIP_HEIGHT: f32 = 20.;
 
 /// A tag as a chip, in its color: its dot, then its own name (`Paris`
-/// for `Places/France/Paris`), as a row has room for.
-pub fn chip(tag: &str, color: usize, theme: &Theme) -> Div {
-    chip_frame(color, theme).child(tag_leaf(tag).to_owned())
+/// for `Places/France/Paris`) or its label, as `name` says
+/// (`tag_labels::drawn_among`), as a row has room for.
+pub fn chip(name: &Drawn, color: usize, theme: &Theme) -> Div {
+    named(chip_frame(color, theme), name)
+}
+
+/// `el` with a tag's name after what it holds: its label and, dimmed after
+/// it, the tag, where both are shown (ADR-175).
+fn named(el: Div, name: &Drawn) -> Div {
+    el.child(name.name.clone())
+        .when_some(name.beside.clone(), |d, tag| {
+            d.child(div().margin_start(px(5.)).opacity(0.6).child(tag))
+        })
+}
+
+/// A tag's whole name, as pointing at it says it: after its label, where
+/// it has one.
+pub fn whole(tag: &str) -> String {
+    match tag_labels::label(tag) {
+        Some(label) => format!("{label} · {tag}"),
+        None => tag.to_owned(),
+    }
 }
 
 /// A tag as a chip with its categories before its name, dimmed, where
-/// there is room for them (Properties).
+/// there is room for them (Properties); one with a label, with both.
 pub fn chip_in_full(tag: &str, color: usize, theme: &Theme) -> Div {
+    let frame = chip_frame(color, theme);
+    if let Some(label) = tag_labels::label(tag) {
+        // The one shown everywhere first.
+        let (name, beside) = match tag_labels::in_full(tag) {
+            shown if shown == tag => (shown, label),
+            shown => (shown, tag.to_owned()),
+        };
+        return named(
+            frame,
+            &Drawn {
+                name,
+                beside: Some(beside),
+            },
+        );
+    }
     match tag_parent(tag) {
-        Some(categories) => chip_frame(color, theme)
-            .child(div().opacity(0.6).child(format!("{categories}/")))
+        Some(categories) => frame
+            .child(
+                div()
+                    .opacity(0.6)
+                    .child(format!("{}/", tag_labels::in_full(categories))),
+            )
             .child(tag_leaf(tag).to_owned()),
-        None => chip(tag, color, theme),
+        None => frame.child(tag.to_owned()),
     }
 }
 
@@ -354,33 +393,38 @@ pub fn strip_acting(
     };
     // Built when the strip asks: only what its width may draw.
     let items: std::rc::Rc<[(String, usize)]> = tags.into();
+    let raw: Vec<&str> = tags.iter().map(|(tag, _)| tag.as_str()).collect();
     let count = items.len();
-    let whole = {
+    let named_as = |names: Vec<Drawn>| {
         let (items, theme, act) = (std::rc::Rc::clone(&items), theme.clone(), act.clone());
-        Box::new(move |i: usize| {
+        let item: crate::elements::chips::Item = Box::new(move |i: usize| {
             let (tag, color) = &items[i];
             let el = if named_after_its_color(tag, *color) {
                 strip_dot(i, tag, *color, on, metrics.dot, &theme)
             } else {
                 let chip = match on {
-                    StripOn::Row { .. } => chip(tag, *color, &theme).text_color(text),
-                    StripOn::Picture { zoom } => picture_chip(tag, *color, zoom, &theme),
+                    StripOn::Row { .. } => chip(&names[i], *color, &theme).text_color(text),
+                    StripOn::Picture { zoom } => picture_chip(&names[i], *color, zoom, &theme),
                 };
                 let el = chip.id(("tag-chip", i));
-                match tag_parent(tag) {
-                    Some(_) => {
-                        let tip: gpui::SharedString = tag.clone().into();
-                        el.tooltip(move |_, cx| crate::toolbar::tooltip(tip.clone(), cx))
-                    }
-                    None => el,
+                // What it does not say of its tag.
+                if names[i].name == *tag {
+                    el
+                } else {
+                    let tip: gpui::SharedString = whole(tag).into();
+                    el.tooltip(move |_, cx| crate::toolbar::tooltip(tip.clone(), cx))
                 }
             };
             match &act {
                 Some(act) => act(el, tag).into_any_element(),
                 None => el.into_any_element(),
             }
-        })
+        });
+        item
     };
+    let whole = named_as(tag_labels::drawn_among(&raw));
+    // The tag beside a label gives way before the label does.
+    let shorter = tag_labels::drawn_shorter(&raw).map(named_as);
     let dot = {
         let (items, theme) = (std::rc::Rc::clone(&items), theme.clone());
         Box::new(move |i: usize| {
@@ -398,7 +442,7 @@ pub fn strip_acting(
         // chip names it.
         let tip: gpui::SharedString = words!(
             tags_strip_more_named = "{ $tags }",
-            tags = words::List::and(items[left.clone()].iter().map(|(t, _)| t.as_str())),
+            tags = words::List::and(items[left.clone()].iter().map(|(t, _)| self::whole(t))),
             note = "The tooltip of the chip that counts the tags a strip has no room for: their names, joined (print, Paris and work)."
         )
         .say()
@@ -427,7 +471,7 @@ pub fn strip_acting(
         .tooltip(move |_, cx| crate::toolbar::tooltip(tip.clone(), cx))
         .into_any_element()
     });
-    ChipStrip::new(count, whole, dot, more, metrics)
+    ChipStrip::new(count, whole, dot, more, metrics).or_shorter(shorter)
 }
 
 /// A chip's height over a picture `zoom` px: smaller than a row's on the
@@ -458,8 +502,8 @@ fn picture_text(el: Div, zoom: f32) -> Div {
 
 /// A tag's chip over a picture: opaque (`Theme::tag_solid`), ringed with
 /// the background, so it reads on any picture.
-fn picture_chip(tag: &str, color: usize, zoom: f32, theme: &Theme) -> Div {
-    div()
+fn picture_chip(name: &Drawn, color: usize, zoom: f32, theme: &Theme) -> Div {
+    let frame = div()
         .flex_none()
         // As tall as its text needs, which grows with it.
         .h(sized(picture_chip_height(zoom)))
@@ -474,8 +518,8 @@ fn picture_chip(tag: &str, color: usize, zoom: f32, theme: &Theme) -> Div {
         .bg(theme.tag_solid(color))
         .text_color(theme.text)
         .map(|d| picture_text(d, zoom))
-        .child(dot(color, theme).size(px(6.)).margin_end(px(3.)))
-        .child(tag_leaf(tag).to_owned())
+        .child(dot(color, theme).size(px(6.)).margin_end(px(3.)));
+    named(frame, name)
 }
 
 /// Tag `i` of a strip as a dot of `side` px, saying its whole name when
@@ -488,7 +532,7 @@ fn strip_dot(
     side: f32,
     theme: &Theme,
 ) -> gpui::Stateful<Div> {
-    let tip: gpui::SharedString = tag.to_owned().into();
+    let tip: gpui::SharedString = whole(tag).into();
     dot(color, theme)
         .id(("tag-dot", i))
         .size(px(side))
@@ -678,7 +722,7 @@ pub fn said(tags: &[(String, usize)], rating: Option<u64>) -> Option<String> {
 /// tagged print"): its tags joined as the reader's language joins a list.
 pub fn said_words(tags: &[(String, usize)], rating: Option<u64>) -> Option<Words> {
     let names: Option<words::Arg> = (!tags.is_empty())
-        .then(|| words::List::and(tags.iter().map(|(tag, _)| tag_leaf(tag))).into());
+        .then(|| words::List::and(tags.iter().map(|(tag, _)| Tag::bare(tag.as_str()))).into());
     let stars = rating.filter(|stars| *stars > 0).map(stars_said);
     Some(match (names, stars) {
         (Some(tags), None) => words!(
@@ -713,6 +757,9 @@ pub struct TagRow {
     pub mark: Mark,
     /// The color a file gives it (a Finder tag's).
     pub given: Option<usize>,
+    /// What the user's dictionaries call it (ADR-175): what it is found by
+    /// as well, and never what is given.
+    pub label: Option<String>,
 }
 
 impl TagRow {
@@ -742,8 +789,10 @@ pub enum Shown {
 }
 
 /// The rows matching `query` (every row when it is empty), a tag spelled
-/// as typed first; before them, giving what was typed when some of it is
-/// no row yet.
+/// as typed first, then those whose label is what was typed; before them,
+/// giving what was typed when some of it is no row yet; after them when a
+/// label is what was typed, so that Enter takes the tag it is of, never a
+/// new one named as its label (ADR-175).
 pub fn shown(rows: &[TagRow], query: &str) -> Vec<Shown> {
     // `Places/` asks what is in the category: nothing to add yet.
     let typed = if query
@@ -761,12 +810,28 @@ pub fn shown(rows: &[TagRow], query: &str) -> Vec<Shown> {
         .filter(|t| !rows.iter().any(|r| same_tag(&r.name, t)))
         .cloned()
         .collect();
-    if !new.is_empty() {
-        out.push(Shown::New(new));
+    let labels = |i: usize, by: fn(&str, &str) -> bool| {
+        rows[i]
+            .label
+            .as_ref()
+            .is_some_and(|label| by(&label.to_lowercase(), &needle))
+    };
+    let called = !needle.is_empty() && (0..rows.len()).any(|i| labels(i, |l, n| l == n));
+    let new = (!new.is_empty()).then_some(Shown::New(new));
+    if !called {
+        out.extend(new.clone());
     }
     let mut matching: Vec<usize> = (0..rows.len())
-        .filter(|&i| needle.is_empty() || rows[i].name.to_lowercase().contains(&needle))
+        .filter(|&i| {
+            needle.is_empty()
+                || rows[i].name.to_lowercase().contains(&needle)
+                || labels(i, |l, n| l.contains(n))
+        })
         .collect();
+    if called {
+        // In their order otherwise.
+        matching.sort_by_key(|&i| !labels(i, |l, n| l == n));
+    }
     // The tag typed exactly comes first, for Enter.
     if let Some(at) = matching
         .iter()
@@ -776,6 +841,9 @@ pub fn shown(rows: &[TagRow], query: &str) -> Vec<Shown> {
         matching.insert(0, exact);
     }
     out.extend(matching.into_iter().map(Shown::Row));
+    if called {
+        out.extend(new);
+    }
     out
 }
 
@@ -858,6 +926,7 @@ fn rows_of(selected: Selected) -> Vec<TagRow> {
                 .color
                 .as_deref()
                 .and_then(|c| TAG_COLORS.iter().position(|x| *x == c)),
+            label: tag_labels::label(&t.name),
             name: t.name,
             count: t.count,
         })
@@ -867,6 +936,7 @@ fn rows_of(selected: Selected) -> Vec<TagRow> {
     for name in selected.known {
         if listed.insert(folded(&name)) {
             rows.push(TagRow {
+                label: tag_labels::label(&name),
                 name,
                 count: 0,
                 mark: Mark::None,
@@ -1125,6 +1195,7 @@ impl Shell {
                     e.rows.insert(
                         at + n,
                         TagRow {
+                            label: tag_labels::label(tag),
                             name: tag.clone(),
                             count: 0,
                             mark: Mark::All,
@@ -1254,7 +1325,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> Option<AnyElement> 
                 None,
             ),
             Shown::Row(i) => (
-                a11y.then(|| e.rows[*i].name.clone().into()),
+                a11y.then(|| whole(&e.rows[*i].name).into()),
                 Some(match e.rows[*i].mark {
                     Mark::All => gpui::Toggled::True,
                     Mark::Some => gpui::Toggled::Mixed,
@@ -1314,6 +1385,14 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> Option<AnyElement> 
                 let tag = &e.rows[*i];
                 let color = colors.of_or(&tag.name, tag.given);
                 let index = *i;
+                let shown_name = tag_labels::drawn(&tag.name).name;
+                let other_name = tag.label.clone().map(|label| {
+                    if label == shown_name {
+                        tag_leaf(&tag.name).to_owned()
+                    } else {
+                        label
+                    }
+                });
                 let detail = match (tag.mark, tag.was(e.items)) {
                     (Mark::Some, _) => words!(
                         tag_editor_on_some = "{ $count ->
@@ -1356,7 +1435,8 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> Option<AnyElement> 
                             }))
                             .child(dot(color, &theme)),
                     )
-                    // Its own name, then the category it is in.
+                    // Its own name, the other one it goes by, then the
+                    // category it is in.
                     .child(
                         div()
                             .flex_1()
@@ -1366,8 +1446,19 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> Option<AnyElement> 
                             .gap_2()
                             .child(clipped(
                                 div().id("tag-name").flex_none().max_w_full().truncate(),
-                                tag_leaf(&tag.name).to_owned(),
+                                shown_name.clone(),
                             ))
+                            .when_some(other_name, |d, other| {
+                                d.child(clipped(
+                                    div()
+                                        .id("tag-other-name")
+                                        .min_w_0()
+                                        .truncate()
+                                        .text_small()
+                                        .text_color(muted),
+                                    other,
+                                ))
+                            })
                             .when_some(tag_parent(&tag.name), |d, category| {
                                 d.child(clipped(
                                     div()
@@ -1376,7 +1467,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> Option<AnyElement> 
                                         .truncate()
                                         .text_small()
                                         .text_color(muted),
-                                    category.to_owned(),
+                                    tag_labels::in_full(category),
                                 ))
                             }),
                     )
@@ -1612,6 +1703,7 @@ mod tests {
                 _ => Mark::Some,
             },
             given: None,
+            label: None,
         }
     }
 
@@ -1700,6 +1792,33 @@ mod tests {
         );
     }
 
+    /// A label typed finds its tag, which Enter gives; the word typed is
+    /// offered as a tag of its own below. A tag so named comes first.
+    #[test]
+    fn a_label_typed_finds_its_tag() {
+        let called = |name: &str, label: &str| TagRow {
+            label: Some(label.into()),
+            ..row(name, 0)
+        };
+        let mut rows = vec![
+            row("work", 0),
+            called("sky", "蓝天"),
+            called("blue_hair", "蓝发"),
+        ];
+        let new = |tag: &str| Shown::New(vec![tag.into()]);
+        assert_eq!(shown(&rows, "蓝发"), [Shown::Row(2), new("蓝发")]);
+        assert_eq!(
+            shown(&rows, "蓝"),
+            [new("蓝"), Shown::Row(1), Shown::Row(2)]
+        );
+        assert_eq!(shown(&rows, "blue_hair"), [Shown::Row(2)]);
+        rows.push(row("蓝发", 0));
+        assert_eq!(shown(&rows, "蓝发"), [Shown::Row(3), Shown::Row(2)]);
+        // What is given is the tag.
+        rows[2].toggle(1);
+        assert_eq!(changes(&rows, 1).0, ["blue_hair"]);
+    }
+
     #[test]
     fn the_rows_start_with_the_entries_tags_then_the_known() {
         let rows = rows_of(Selected {
@@ -1768,6 +1887,7 @@ mod tests {
             count: 0,
             mark: Mark::None,
             given: None,
+            label: None,
         };
         let mut expected: Vec<TagRow> = rows[..2].to_vec();
         expected.extend((0..2000).map(|n| known(format!("Tag {n}"))));
@@ -1848,7 +1968,7 @@ mod tests {
         let tags = [("Places/Paris".to_owned(), 0), ("print".to_owned(), 1)];
         assert_eq!(
             said(&tags, Some(7)).as_deref(),
-            Some("Tagged Paris and print; 3½ stars")
+            Some("Tagged \u{2068}Paris\u{2069} and \u{2068}print\u{2069}; 3½ stars")
         );
         assert_eq!(said(&[], Some(2)).as_deref(), Some("1 star"));
         assert_eq!(said(&[], Some(0)), None, "unrated");

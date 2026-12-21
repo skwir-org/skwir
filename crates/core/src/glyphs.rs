@@ -102,8 +102,18 @@ impl Characters {
     /// draw (ADR-120, 9).
     pub fn add_entry(&mut self, entry: &Entry) {
         self.add_name(entry.shown_name());
-        for (_, field) in entry.metadata.iter() {
+        for (key, field) in entry.metadata.iter() {
             self.add_value(&field.value);
+            // What its tags are called, where they are drawn by a label
+            // (ADR-175).
+            if key == crate::entry::keys::TAGS
+                && let Value::List(tags) = &field.value
+            {
+                tags.iter()
+                    .filter_map(Value::as_str)
+                    .filter_map(crate::tag_labels::label)
+                    .for_each(|label| self.add(&label));
+            }
         }
     }
 

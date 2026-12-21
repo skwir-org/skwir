@@ -2136,8 +2136,8 @@ impl<'a> Candidate<'a> {
         Candidate {
             opens: Some((entry.opens(), entry.type_name())),
             package: entry.is_package(),
-            shown: skwir_core::folder_names::of(entry.file())
-                .map(|shown| Name::new(OsStr::new(shown))),
+            // A tag's place by its label too (ADR-175).
+            shown: (entry.drawn_name() != entry.name).then(|| Name::new(entry.drawn_name())),
             ..Candidate::new(&entry.name, entry.kind, path, Some(&entry.metadata))
         }
     }

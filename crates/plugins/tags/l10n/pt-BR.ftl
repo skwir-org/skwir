@@ -355,6 +355,42 @@ tags_known = Etiquetas conhecidas
 tags_known_description = `{"{"} generation, tags? {"}"}`: toda etiqueta que o usuário tem, cada uma uma vez, da memória: as fixadas, na ordem delas; depois as dadas mais recentemente; depois as vistas em arquivos; depois as contadas sob a pasta pessoal, nos mais arquivos primeiro. `generation` as numera: pedido com a que se tem, `tags` é omitido enquanto ela está atual
 
 # draft
+tags_labels_add = Adicionar arquivo…
+
+# draft
+tags_labels_columns = a linha { $line } tem { $count ->
+        [one] { $count } coluna
+       *[other] { $count } colunas
+    }, não uma etiqueta e sua tradução, e nenhuma primeira linha dá às colunas os nomes “tag” e “translation”
+
+# draft
+tags_labels_description = Arquivos que dão às etiquetas um nome no seu idioma: “blue_hair” pode aparecer como “cabelo azul”.
+
+# draft
+tags_labels_description_more = Cada um é um arquivo CSV com uma etiqueta e sua tradução em cada linha, ou um arquivo JSON. Quando vários têm a mesma etiqueta, o primeiro da lista dá o nome: arraste-os para mudar a ordem. Seus arquivos mantêm as etiquetas como estão.
+
+# draft
+tags_labels_file = Arquivo
+
+# draft
+tags_labels_no_columns = ele não nomeia “tag” e “translation”
+
+# draft
+tags_labels_not_json = não foi possível ler seu JSON na linha { $line }
+
+# draft
+tags_labels_not_read = As traduções de etiquetas em { $path } não foram lidas: { $why }
+
+# draft
+tags_labels_not_utf8 = seu texto não está em UTF-8
+
+# draft
+tags_labels_title = Traduções das etiquetas
+
+# draft
+tags_labels_too_much = junto com os que vêm antes dele na lista, ele é grande demais
+
+# draft
 tags_limit_description = Quanta memória o Skwir pode dar ao que sabe dos arquivos etiquetados, cerca de dezesseis mil arquivos por megabyte, para etiquetas navegadas como pastas, as sugestões da barra lateral e pesquisas de etiqueta mais rápidas.
 
 # draft
@@ -704,6 +740,24 @@ tags_set_plan = definir { $count ->
 
 # draft
 tags_show_files_here = Mostrar os arquivos dela aqui
+
+# draft
+tags_shown_both = Tradução e etiqueta
+
+# draft
+tags_shown_description = Como aparecem as etiquetas que têm uma tradução.
+
+# draft
+tags_shown_description_more = Quando não há espaço para as duas, só a tradução aparece. Digitar qualquer uma delas encontra a etiqueta.
+
+# draft
+tags_shown_label = Tradução
+
+# draft
+tags_shown_tag = Etiqueta
+
+# draft
+tags_shown_title = Etiquetas traduzidas
 
 # draft
 tags_stars = { $stars ->

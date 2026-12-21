@@ -328,6 +328,42 @@ tags_known = Étiquettes connues
 tags_known_description = `{"{"} generation, tags? {"}"}` : toutes les étiquettes de l’utilisateur, chacune une fois, de mémoire : les épinglées, dans leur ordre ; puis les plus récemment données ; puis celles vues sur des fichiers ; puis celles comptées dans le dossier personnel, les plus répandues d’abord. `generation` les numérote : demandées avec la génération détenue, `tags` est omis tant qu’elle est à jour
 
 # draft
+tags_labels_add = Ajouter un fichier…
+
+# draft
+tags_labels_columns = la ligne { $line } a { $count ->
+        [one] { $count } colonne
+       *[other] { $count } colonnes
+    }, pas une étiquette et sa traduction, et aucune première ligne ne nomme les colonnes « tag » et « translation »
+
+# draft
+tags_labels_description = Des fichiers qui donnent aux étiquettes un nom dans votre langue : « blue_hair » peut s’afficher « cheveux bleus ».
+
+# draft
+tags_labels_description_more = Chacun est un fichier CSV avec une étiquette et sa traduction par ligne, ou un fichier JSON. Quand plusieurs ont la même étiquette, le premier de la liste la nomme : faites-les glisser pour changer leur ordre. Vos fichiers gardent leurs étiquettes telles quelles.
+
+# draft
+tags_labels_file = Fichier
+
+# draft
+tags_labels_no_columns = il ne nomme pas « tag » et « translation »
+
+# draft
+tags_labels_not_json = son JSON est illisible à la ligne { $line }
+
+# draft
+tags_labels_not_read = Les traductions d’étiquettes de { $path } n’ont pas été lues : { $why }
+
+# draft
+tags_labels_not_utf8 = son texte n’est pas en UTF-8
+
+# draft
+tags_labels_title = Traductions des étiquettes
+
+# draft
+tags_labels_too_much = avec ceux qui le précèdent dans la liste, il est trop volumineux
+
+# draft
 tags_limit_description = La mémoire que Skwir peut consacrer à ce qu’il sait des fichiers étiquetés, environ seize mille fichiers par mégaoctet, pour parcourir les étiquettes comme des dossiers, les suggestions de la barre latérale et des recherches d’étiquettes plus rapides.
 
 # draft
@@ -681,6 +717,24 @@ tags_set_plan = définir { $count ->
 
 # draft
 tags_show_files_here = Afficher ses fichiers ici
+
+# draft
+tags_shown_both = Traduction et étiquette
+
+# draft
+tags_shown_description = Comment s’affichent les étiquettes qui ont une traduction.
+
+# draft
+tags_shown_description_more = Faute de place pour les deux, la traduction s’affiche seule. Saisir l’une ou l’autre trouve l’étiquette.
+
+# draft
+tags_shown_label = Traduction
+
+# draft
+tags_shown_tag = Étiquette
+
+# draft
+tags_shown_title = Étiquettes traduites
 
 # draft
 tags_stars = { $stars ->

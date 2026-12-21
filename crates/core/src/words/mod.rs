@@ -76,6 +76,8 @@ enum Inner {
     /// Words that are a name, of someone else's making (`Words::shown`,
     /// `Words::name_alone`).
     Shown(Box<Words>),
+    /// A tag's name alone (`Words::tag`).
+    Tag(Tag),
     /// An error, each link of its chain said in the reader's language
     /// where it is words (`Words::of_error`).
     Error(Failure),
@@ -137,6 +139,9 @@ pub enum Arg {
     /// its bidirectional controls shown, never obeyed, isolated from the
     /// sentence where the window draws it.
     Name(String),
+    /// A tag (`Tag`): said by its label where the window draws it
+    /// (ADR-175), by its own name everywhere else.
+    Tag(Tag),
     /// A folder's name where it is a destination ("to Docs"): unquoted,
     /// its bidirectional controls shown, never obeyed, isolated from the
     /// sentence where the window draws it.
@@ -223,6 +228,82 @@ impl Name {
             || path.display().to_string(),
             |name| name.to_string_lossy().into_owned(),
         ))
+    }
+}
+
+/// A tag, for `Arg::Tag`: said by the label the user's dictionaries give it
+/// where the window draws it ([`Words::say`], [`crate::tag_labels`]), and by
+/// its own name to every other reader (English, agents, logs, data, what
+/// leaves the window as text), so that no label is ever taken for a tag. A
+/// sentence about the tag as it is written in files (renaming it, merging
+/// it) names it with a `Name`.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub struct Tag {
+    name: String,
+    /// Its categories said too.
+    whole: bool,
+    /// Quoted, as a `Name` is.
+    quoted: bool,
+    /// The tag said after its label, among others that would read the
+    /// same, or where both are asked for (a menu's row).
+    #[serde(default)]
+    beside: bool,
+}
+
+impl Tag {
+    /// The tag's own name, without its categories, quoted: “Paris”.
+    pub fn quoted(tag: impl Into<String>) -> Self {
+        Tag {
+            name: tag.into(),
+            whole: false,
+            quoted: true,
+            beside: false,
+        }
+    }
+
+    /// The tag's own name, without its categories: Paris.
+    pub fn bare(tag: impl Into<String>) -> Self {
+        Tag {
+            quoted: false,
+            ..Tag::quoted(tag)
+        }
+    }
+
+    /// Its categories said before it: Places/France/Paris.
+    #[must_use]
+    pub fn in_full(self) -> Self {
+        Tag {
+            whole: true,
+            ..self
+        }
+    }
+
+    /// Its name for who reads the words being said.
+    fn said(&self) -> String {
+        let own = if self.whole {
+            self.name.as_str()
+        } else {
+            crate::metadata::tag_leaf(&self.name)
+        };
+        if !formats::drawn() {
+            return own.to_owned();
+        }
+        let label = if self.whole {
+            crate::tag_labels::in_full(&self.name)
+        } else {
+            crate::tag_labels::drawn(&self.name).name
+        };
+        if self.beside && label != own {
+            format!("{label} · {own}")
+        } else {
+            label
+        }
+    }
+}
+
+impl From<Tag> for Arg {
+    fn from(tag: Tag) -> Self {
+        Arg::Tag(tag)
     }
 }
 
@@ -558,6 +639,31 @@ impl Words {
         Words::shown(Words::as_written(name.into()))
     }
 
+    /// A tag drawn on its own (a tab's title, a crumb), by its own name: as
+    /// a name alone is, said by its label where the window draws it
+    /// ([`Tag`]). As data it is the tag.
+    pub fn tag(tag: impl Into<String>) -> Self {
+        Words(Inner::Tag(Tag::bare(tag)))
+    }
+
+    /// A tag drawn on its own with its categories.
+    pub fn tag_in_full(tag: impl Into<String>) -> Self {
+        Words(Inner::Tag(Tag::bare(tag).in_full()))
+    }
+
+    /// A tag drawn on its own ([`Words::tag`]), its own name said after its
+    /// label: among others that would read the same.
+    #[must_use]
+    pub fn beside_its_tag(self) -> Self {
+        match self.0 {
+            Inner::Tag(tag) => Words(Inner::Tag(Tag {
+                beside: true,
+                ..tag
+            })),
+            _ => self,
+        }
+    }
+
     /// `words` that are a name of someone else's making, whose text Skwir
     /// does not choose: a plugin from outside's title, as its manifest or
     /// its catalogs write it (ADR-139, 5 and 14). Said as a name alone is
@@ -624,6 +730,7 @@ impl Words {
     pub fn is_empty(&self) -> bool {
         match &self.0 {
             Inner::Written(text) => text.is_empty(),
+            Inner::Tag(tag) => tag.name.is_empty(),
             Inner::Shown(words) | Inner::Describing(words) => words.is_empty(),
             _ => false,
         }
@@ -637,7 +744,7 @@ impl Words {
             Inner::Message(message, _) => Some((message.domain, message.id)),
             Inner::Heading(words) | Inner::Describing(words) => words.said_message(),
             Inner::Carried(carried) => Some((&carried.domain, &carried.id)),
-            Inner::Written(_) | Inner::Shown(_) | Inner::Error(_) => None,
+            Inner::Written(_) | Inner::Shown(_) | Inner::Tag(_) | Inner::Error(_) => None,
         }
     }
 
@@ -646,7 +753,11 @@ impl Words {
         match &self.0 {
             Inner::Message(message, _) => Some(message),
             Inner::Heading(words) | Inner::Describing(words) => words.message_of(),
-            Inner::Written(_) | Inner::Shown(_) | Inner::Error(_) | Inner::Carried(_) => None,
+            Inner::Written(_)
+            | Inner::Shown(_)
+            | Inner::Tag(_)
+            | Inner::Error(_)
+            | Inner::Carried(_) => None,
         }
     }
 
@@ -707,7 +818,7 @@ impl Words {
     pub fn heading(&self) -> Words {
         match &self.0 {
             // A name is no sentence: never cased.
-            Inner::Shown(_) => self.clone(),
+            Inner::Shown(_) | Inner::Tag(_) => self.clone(),
             _ => Words(Inner::Heading(Box::new(self.clone()))),
         }
     }
@@ -841,6 +952,7 @@ impl Words {
                 return out.push_str(&casing::heading(language, text));
             }
             Inner::Written(text) => return out.push_str(text),
+            Inner::Tag(tag) => return isolated(&shown_controls(&tag.said()), out),
             Inner::Shown(words) => {
                 // Said without the marks of what they hold, which their
                 // controls shown would show too: isolated once, whole.
@@ -1232,6 +1344,8 @@ fn said_arg(arg: &Arg, language: &str, languages: &[String], out: &mut String) {
     match arg {
         Arg::Text(text) => out.push_str(text),
         Arg::Name(name) => quoted(language, &shown_controls(name), out),
+        Arg::Tag(tag) if tag.quoted => quoted(language, &shown_controls(&tag.said()), out),
+        Arg::Tag(tag) => isolated(&shown_controls(&tag.said()), out),
         Arg::Named(words) => {
             // Said without the marks of what they hold, which their
             // controls shown would show too: isolated once, whole.
@@ -1377,7 +1491,9 @@ const CUT_ONE: char = '\u{F8FF}';
 /// to the sentence, as they do around a name said in it), else bare.
 fn cut_mark(arg: &Arg, mark: char) -> Arg {
     match arg {
-        Arg::Name(_) | Arg::Named(_) => Arg::Name(mark.to_string()),
+        Arg::Name(_) | Arg::Named(_) | Arg::Tag(Tag { quoted: true, .. }) => {
+            Arg::Name(mark.to_string())
+        }
         _ => Arg::Text(Cow::Owned(mark.to_string())),
     }
 }
@@ -1500,6 +1616,8 @@ mod formats {
         /// Dates as ISO 8601 writes them (the window's dates setting).
         iso: bool,
         isolation: Isolation,
+        /// Said for what the window draws (`Words::say`), marks or not.
+        drawn: bool,
     }
 
     impl Formats {
@@ -1510,6 +1628,7 @@ mod formats {
                 dates: crate::locale::dates().into(),
                 iso: crate::locale::iso_dates(),
                 isolation: Isolation::None,
+                drawn: false,
             }
         }
 
@@ -1523,12 +1642,14 @@ mod formats {
                 dates: english,
                 iso: false,
                 isolation: Isolation::None,
+                drawn: false,
             }
         }
 
         /// These, names isolated as `isolation` says.
         pub fn isolating(mut self, isolation: Isolation) -> Self {
             self.isolation = isolation;
+            self.drawn = isolation != Isolation::None;
             self
         }
 
@@ -1574,6 +1695,12 @@ mod formats {
 
     pub fn isolation() -> Isolation {
         NOW.with_borrow(|now| now.as_ref().map_or(Isolation::None, |f| f.isolation))
+    }
+
+    /// Whether what is said now is drawn by the window: kept within a name
+    /// said without its marks (`unmarked`).
+    pub fn drawn() -> bool {
+        NOW.with_borrow(|now| now.as_ref().is_some_and(|f| f.drawn))
     }
 
     /// `f`'s answer, words said within it as they are now but marking no
@@ -2020,6 +2147,7 @@ pub mod data {
             // a plugin that is off.
             Inner::Describing(inner) => of(inner),
             Inner::Shown(inner) => json!({ "alone": of(inner) }),
+            Inner::Tag(tag) => json!({ "tag": tag }),
             Inner::Written(_) | Inner::Error(_) => Value::String(words.english()),
         }
     }
@@ -2090,6 +2218,7 @@ pub mod data {
         match arg {
             Arg::Text(text) => json!({ "text": text }),
             Arg::Name(name) => json!({ "name": name }),
+            Arg::Tag(tag) => json!({ "tag": tag }),
             Arg::Named(words) => json!({ "named": of(words) }),
             Arg::Folder(folder) => json!({ "folder": folder }),
             Arg::Path(path) => json!({ "path": path }),
@@ -2131,6 +2260,10 @@ pub mod data {
         /// Words that are a name (`Words::shown`): a name drawn alone.
         Alone {
             alone: Box<Data>,
+        },
+        /// A tag's name alone (`Words::tag`).
+        Tag {
+            tag: super::Tag,
         },
         Message {
             domain: String,
@@ -2238,6 +2371,7 @@ pub mod data {
     pub(super) enum ArgData {
         Text(String),
         Name(String),
+        Tag(super::Tag),
         Named(Data),
         Folder(String),
         Path(String),
@@ -2258,6 +2392,7 @@ pub mod data {
                 Data::Text(text) => Words::as_written(text),
                 Data::Heading { heading } => heading.into_words().heading(),
                 Data::Alone { alone } => Words::shown(alone.into_words()),
+                Data::Tag { tag } => Words(Inner::Tag(tag)),
                 Data::Message {
                     domain,
                     id,
@@ -2282,6 +2417,7 @@ pub mod data {
             match self {
                 ArgData::Text(text) => Arg::Text(text.into()),
                 ArgData::Name(name) => Arg::Name(name),
+                ArgData::Tag(tag) => Arg::Tag(tag),
                 ArgData::Named(data) => Arg::Named(Box::new(data.into_words())),
                 ArgData::Folder(folder) => Arg::Folder(folder),
                 ArgData::Path(path) => Arg::Path(path),

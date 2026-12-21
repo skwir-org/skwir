@@ -650,7 +650,7 @@ pub fn label(span: &Span) -> Arc<str> {
                     .say(),
                 )
             },
-            |group| Arc::clone(&group.label),
+            |group| group.heading(),
         )
 }
 
@@ -699,7 +699,7 @@ pub fn fresh_heading(
     theme: &Theme,
 ) -> Div {
     let words = (
-        Arc::clone(&fresh.group.label),
+        fresh.group.heading(),
         skwir_core::words!(
             views_group_arriving = "arriving",
             note = "Where a group's heading counts its files, for a group whose files a copy brings and none has arrived yet."
@@ -740,7 +740,7 @@ pub fn fresh_row(
 pub fn fresh_said(fresh: &Fresh) -> String {
     skwir_core::words!(
         views_group_said_arriving = "{ $group }, arriving",
-        group = fresh.group.label.to_string(),
+        group = fresh.group.heading().to_string(),
         note = "What a screen reader hears of a group whose files a copy brings, none arrived yet. group: its label."
     )
     .say()

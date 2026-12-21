@@ -117,6 +117,7 @@ fn by_folder() -> Keyer {
             label: Arc::from(skwir_core::os_path::from_home(folder).controls_shown()),
             folders: false,
             term: None,
+            tags: false,
         }),
         None => Arc::clone(&none),
     })
@@ -187,6 +188,7 @@ fn by_name_in(collation: &'static skwir_core::collate::Collation) -> Keyer {
                     ),
                     folders: false,
                     term: None,
+                    tags: false,
                 })
             }
             Initial::Unheaded => made.get(initial, || {
@@ -856,7 +858,7 @@ fn by_tags() -> Keyer {
         .say(),
     ));
     Arc::new(move |e: &Of<'_>| match tags_of(e) {
-        Some(tags) => made.get(tags.clone(), || Group::new(1, &tags)),
+        Some(tags) => made.get(tags.clone(), || Group::new(1, &tags).of_tags()),
         None => Arc::clone(&none),
     })
 }

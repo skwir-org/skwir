@@ -941,9 +941,13 @@ impl Crumb {
         }
     }
 
-    /// The crumb, standing for `tag`.
+    /// The crumb, standing for `tag`: one that is its entry says it as a
+    /// tag is said (`Words::tag`), its name still the tag's own.
     #[must_use]
     pub fn of_tag(mut self, tag: crate::metadata::TagRef) -> Self {
+        if self.name.is_some() {
+            self.label = crate::words::Words::tag(tag.name.as_str());
+        }
         self.tag = Some(tag);
         self
     }

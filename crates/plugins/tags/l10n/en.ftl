@@ -313,6 +313,41 @@ tags_known = Tags known
 
 tags_known_description = `{"{"} generation, tags? {"}"}`: every tag the user has, each once, from memory: those pinned, in their order; then the most recently given; then those seen on files; then those counted under the home folder, on the most files first. `generation` numbers them: asked with the one held, `tags` is left out while it is current
 
+# The button adding a file of tag translations to the settings' list of them: it opens the system's file chooser.
+tags_labels_add = Add File…
+
+# Why a CSV file of tag translations was not read, after a colon. Keep the quoted tag and translation as they are: they are what the file must hold.
+tags_labels_columns = line { $line } has { $count ->
+        [one] { $count } column
+       *[other] { $count } columns
+    }, not a tag and its translation, and no first line names the columns “tag” and “translation”
+
+tags_labels_description = Files that give tags a name in your language: “blue_hair” can be shown as “蓝发”.
+
+# What a setting's description says after its first sentence, in its tooltip.
+tags_labels_description_more = Each is a CSV file with a tag and its translation on each line, or a JSON one. Of a tag several have, the first file in the list names it: drag them to change their order. Your files keep their tags as they are.
+
+# The field of the form editing a file of tag translations in the settings: its path.
+tags_labels_file = File
+
+# Why a JSON file of tag translations was not read, after a colon: its records have no fields of these names. Keep tag and translation as they are: they are what the file must hold.
+tags_labels_no_columns = it names no “tag” and “translation”
+
+# Why a file of tag translations was not read, after a colon.
+tags_labels_not_json = its JSON cannot be read at line { $line }
+
+# why: the reason, a sentence's end in lower case.
+tags_labels_not_read = The tag translations in { $path } were not read: { $why }
+
+# Why a file of tag translations was not read, after a colon.
+tags_labels_not_utf8 = its text is not in UTF-8
+
+# A setting's title: the files saying what tags are called in the user's language.
+tags_labels_title = Tag translations
+
+# Why a file of tag translations is not used, after a colon: all of them together are larger than what is read.
+tags_labels_too_much = with those before it in the list, it is too large
+
 tags_limit_description = How much memory Skwir may give what it knows of tagged files, about sixteen thousand files a megabyte, for tags browsed as folders, the sidebar's suggestions and quicker tag searches.
 
 # What a setting's description says after its first sentence, in its tooltip.
@@ -615,6 +650,23 @@ tags_set_plan = set { $count ->
 
 # An item of a tag's menu: its files in the folder shown.
 tags_show_files_here = Show Its Files Here
+
+# A choice of the setting Translated tags: the translation, then the tag as written in files.
+tags_shown_both = Translation and tag
+
+tags_shown_description = How the tags that have a translation are shown.
+
+# What a setting's description says after its first sentence, in its tooltip. Either one: the translation or the tag.
+tags_shown_description_more = Where there is no room for both, the translation is shown alone. Typing either one finds the tag.
+
+# A choice of the setting Translated tags: the translation alone.
+tags_shown_label = Translation
+
+# A choice of the setting Translated tags: the tag as written in files.
+tags_shown_tag = Tag
+
+# A setting's title: how the tags that have a translation are shown.
+tags_shown_title = Translated tags
 
 # A rating's value in the files' menu: stars, 1 to 5.
 tags_stars = { $stars ->

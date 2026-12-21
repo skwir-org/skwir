@@ -2204,7 +2204,7 @@ impl Shell {
             let cursor = pane.selection.cursor;
             seek_from(&list.sorted, cursor, false, |id| {
                 pane.entry(id)
-                    .is_some_and(|e| prefix.begins(e.shown_name()))
+                    .is_some_and(|e| prefix.begins(e.drawn_name()))
             })
             .map(|ix| (ix, cursor))
         };
@@ -2238,7 +2238,7 @@ impl Shell {
         let prefix = typed.prefix();
         let found = seek_from(&list.sorted, typed.from, typed.past, |id| {
             pane.entry(id)
-                .is_some_and(|e| prefix.begins(e.shown_name()))
+                .is_some_and(|e| prefix.begins(e.drawn_name()))
         });
         let whole = list.version() == Some(pane.listing.version())
             && (pane.listing.is_complete() || pane.listing.error().is_some());

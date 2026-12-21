@@ -6906,6 +6906,9 @@ records_edit = 编辑
 records_edit_title = 编辑{ $record }
 
 # draft
+records_file_not_text = 未添加 { $file }：其名称不是文本，设置无法保存
+
+# draft
 records_filter = 筛选
 
 # draft

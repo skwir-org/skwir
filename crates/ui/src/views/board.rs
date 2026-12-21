@@ -348,7 +348,7 @@ impl BoardView {
             };
             columns.push(Column {
                 at: Some(id),
-                title: crate::views::entry::DrawnName::of(e.shown_name()).to_string(),
+                title: crate::views::entry::DrawnName::of(e.drawn_name()).to_string(),
                 location,
                 path,
                 color,

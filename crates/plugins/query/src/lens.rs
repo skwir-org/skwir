@@ -278,9 +278,10 @@ impl Names {
             Names::Terms(terms) => {
                 let name = Name::new(&entry.name);
                 // Either name of a folder the system shows by its own
-                // (ADR-139, 16).
-                let shown = skwir_core::folder_names::of(entry.file())
-                    .map(|shown| Name::new(std::ffi::OsStr::new(shown)));
+                // (ADR-139, 16), or of a tag's place by its label
+                // (ADR-175).
+                let shown =
+                    (entry.drawn_name() != entry.name).then(|| Name::new(entry.drawn_name()));
                 terms
                     .iter()
                     .all(|term| term.finds(&name) || shown.as_ref().is_some_and(|s| term.finds(s)))

@@ -128,6 +128,7 @@ How the cells were read:
 | Notes beside files where attributes are refused (`._`) | built | built | built | `tags/appledouble.rs`, `core/companions.rs`; ADR-028 | Mac: `macos_apple_double.rs` on the runner; Windows: every volume, Wine and runner |
 | Finder tags and comments | built | compiled only | compiled only | `tags/finder.rs` | Mac: runner tests write Linux's attribute names, never the Mac's own; Finder never asked |
 | XMP sidecars, TagSpaces, tags in names | built | built | built | `plugins/xmp`, `tagspaces`, `name-tags` | portable |
+| Tags shown by a dictionary's labels | built | compiled only | compiled only | `core/tag_labels.rs`, `tags/labels.rs`; ADR-175 | portable: files read, followed by `fs::Settled`; chosen in the system's own chooser |
 | Tag counts and the tags index | built | built | built | `tags/count.rs`, `tags/index` | Mac: change times not trusted, so folders are read whole |
 | Where a download came from (Properties) | built | compiled only | compiled only | `tags/finder.rs`, `tags/zone.rs`; ADR-023 | Windows: `Zone.Identifier`'s `HostUrl` and `ReferrerUrl`, read on demand (Wine keeps no alternate stream; the reading tested on Linux) |
 

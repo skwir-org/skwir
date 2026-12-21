@@ -5,7 +5,9 @@
 //! Every item has a whole form (a tag's chip, its name after its dot) and
 //! a dot. As room shrinks the strip steps down: every item whole; the
 //! first ones whole and the rest as dots; dots only; fewer dots and "+N"
-//! for the rest; at the last, nothing. Which step fits is known only once
+//! for the rest; at the last, nothing. Items that have a shorter form (a
+//! label without the tag beside it) all take it as soon as they do not all
+//! fit whole, and step down in it. Which step fits is known only once
 //! the strip has its width, so it is decided here, in prepaint, from each
 //! whole form's natural width and the dots' fixed one: never in `render`.
 //!
@@ -56,6 +58,8 @@ pub struct ChipStrip {
     count: usize,
     /// Item `i` whole.
     whole: Item,
+    /// Item `i` whole, shorter: where not all of them fit as `whole`.
+    shorter: Option<Item>,
     /// Item `i` as a dot, `metrics.dot` square.
     dot: Item,
     /// The items left out, as "+N".
@@ -81,12 +85,45 @@ impl ChipStrip {
         ChipStrip {
             count,
             whole,
+            shorter: None,
             dot,
             more,
             metrics,
             natural: false,
             built: Vec::new(),
         }
+    }
+
+    /// Its items have a shorter form, taken by all of them where they do
+    /// not all fit whole.
+    #[must_use]
+    pub fn or_shorter(mut self, shorter: Option<Item>) -> Self {
+        self.shorter = shorter;
+        self
+    }
+
+    /// The sizes of the first items whole, up to the first that does not
+    /// fit `room` after those before it: none after it is drawn whole.
+    /// Whether all of them fit.
+    fn measured(
+        &mut self,
+        room: Pixels,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (Vec<gpui::Size<Pixels>>, bool) {
+        let gap = px(self.metrics.gap);
+        let height = AvailableSpace::Definite(px(self.metrics.height));
+        let natural = size(AvailableSpace::MaxContent, height);
+        let (mut sizes, mut used) = (Vec::new(), px(0.));
+        for i in 0..self.count {
+            let measured = self.built(i).layout_as_root(natural, window, cx);
+            used += measured.width + if i > 0 { gap } else { px(0.) };
+            sizes.push(measured);
+            if used > room {
+                return (sizes, false);
+            }
+        }
+        (sizes, true)
     }
 
     /// Item `i` whole, built once.
@@ -331,18 +368,14 @@ impl Element for ChipStrip {
         let natural = size(AvailableSpace::MaxContent, AvailableSpace::Definite(height));
         let n = self.count;
         let room = bounds.size.width;
-        // The first items whole, up to the first that does not fit after
-        // those before it: none after it is drawn whole.
         let mut sizes: Vec<gpui::Size<Pixels>> = Vec::new();
         if metrics.whole {
-            let mut used = px(0.);
-            for i in 0..n {
-                let measured = self.built(i).layout_as_root(natural, window, cx);
-                used += measured.width + if i > 0 { px(metrics.gap) } else { px(0.) };
-                sizes.push(measured);
-                if used > room {
-                    break;
-                }
+            let all;
+            (sizes, all) = self.measured(room, window, cx);
+            if !all && let Some(shorter) = self.shorter.take() {
+                self.whole = shorter;
+                self.built.clear();
+                (sizes, _) = self.measured(room, window, cx);
             }
         }
         let widths: Vec<Pixels> = sizes.iter().map(|s| s.width).collect();

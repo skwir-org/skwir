@@ -38,9 +38,10 @@ use gpui::{AnyElement, Context, SharedString, div, prelude::*};
 use skwir_core::CancelToken;
 use skwir_core::app::App;
 use skwir_core::entry::EntryId;
-use skwir_core::metadata::{same_tag, tag_leaf, tag_under, tag_within};
+use skwir_core::metadata::{same_tag, tag_under, tag_within};
+use skwir_core::tag_labels;
 use skwir_core::words;
-use skwir_core::words::Words;
+use skwir_core::words::{Tag, Words};
 use skwir_core::workspace::PaneId;
 use skwir_platform::mime::Kind;
 
@@ -926,17 +927,18 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
         row = row.child(label(
             words!(
                 quick_filters_in_tag = "In { $tag }",
-                tag = tag_leaf(tag),
+                tag = Tag::bare(tag.as_str()),
                 note = "A heading of the Quick filters bar, before the tags inside this tag."
             )
             .say(),
         ));
-        for c in inside {
+        let names: Vec<&str> = inside.iter().map(|c| c.value.as_str()).collect();
+        for (c, name) in inside.iter().zip(tag_labels::drawn_among(&names)) {
             row = row.child(pill(
-                tag_leaf(&c.value).to_owned(),
+                name.in_line(),
                 c.files,
                 Some(colors.of(&c.value)),
-                c.value.clone(),
+                crate::tags::whole(&c.value),
                 "also_tag",
                 c.value.clone(),
                 true,
@@ -951,12 +953,13 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
             )
             .say(),
         ));
-        for c in &offer.related {
+        let names: Vec<&str> = offer.related.iter().map(|c| c.value.as_str()).collect();
+        for (c, name) in offer.related.iter().zip(tag_labels::drawn_among(&names)) {
             row = row.child(pill(
-                tag_leaf(&c.value).to_owned(),
+                name.in_line(),
                 c.files,
                 Some(colors.of(&c.value)),
-                c.value.clone(),
+                crate::tags::whole(&c.value),
                 "also_tag",
                 c.value.clone(),
                 true,

@@ -2316,11 +2316,10 @@ impl<'a> Test<'a> {
     fn keeps(&self, entry: &Entry) -> bool {
         match self {
             // Either name of a folder the system shows by its own
-            // (ADR-139, 16).
+            // (ADR-139, 16), or of a tag's place by its label (ADR-175).
             Test::Names(names) => {
                 names.holds(&entry.name)
-                    || crate::folder_names::of(entry.file())
-                        .is_some_and(|shown| names.holds(OsStr::new(shown)))
+                    || (entry.drawn_name() != entry.name && names.holds(entry.drawn_name()))
             }
             Test::Read(read, unproved, reached) => {
                 let waits = unproved.contains(&entry.id)

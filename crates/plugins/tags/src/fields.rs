@@ -14,7 +14,7 @@ use skwir_core::app::{App, NotifyLevel};
 use skwir_core::command::Invocation;
 use skwir_core::metadata::{TAG_EXCLUSIVE_SETTING, clean_tag, same_tag};
 use skwir_core::words;
-use skwir_core::words::Name;
+use skwir_core::words::Tag;
 
 /// The categories marked, each once.
 pub fn exclusive(app: &App) -> Vec<String> {
@@ -65,7 +65,7 @@ pub fn set(app: &App, saving: &Arc<Mutex<()>>, tag: &str, on: bool, undo: bool) 
                 NotifyLevel::Error,
                 words!(
                     tags_exclusive_not_changed = "{ $tag } was not changed: { $error }",
-                    tag = Name(tag.clone()),
+                    tag = Tag::quoted(tag.as_str()).in_full(),
                     error = error,
                     note = "tag: a category of tags (Status), marked as holding one tag at a time or not."
                 ),
@@ -74,13 +74,13 @@ pub fn set(app: &App, saving: &Arc<Mutex<()>>, tag: &str, on: bool, undo: bool) 
                 if on {
                     words!(
                         tags_exclusive_on = "A file now has one tag of { $tag } at a time",
-                        tag = Name(tag.clone()),
+                        tag = Tag::quoted(tag.as_str()).in_full(),
                         note = "tag: a category of tags (Status), its tags now the values of one field."
                     )
                 } else {
                     words!(
                         tags_exclusive_off = "A file can have several tags of { $tag } again",
-                        tag = Name(tag.clone()),
+                        tag = Tag::quoted(tag.as_str()).in_full(),
                         note = "tag: a category of tags (Status)."
                     )
                 },

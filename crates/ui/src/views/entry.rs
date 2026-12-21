@@ -290,7 +290,7 @@ impl Shell {
         }
         Some(Look {
             id,
-            name: DrawnName::of(e.shown_name()),
+            name: DrawnName::of(e.drawn_name()),
             is_dir: e.is_dir(),
             selected: marks.selected,
             quiet: self.chosen_quietly(pane.id),
@@ -634,7 +634,10 @@ mod tests {
             tags: vec![("work".into(), 0)],
             ..look()
         };
-        assert_eq!(said(&hidden).as_deref(), Some("hidden and tagged work"));
+        assert_eq!(
+            said(&hidden).as_deref(),
+            Some("hidden and tagged \u{2068}work\u{2069}")
+        );
         // Dimmed, it is heard so, and its picture is dimmed unless what
         // cut or chosen says comes first.
         let dimmed = Look {
@@ -686,7 +689,10 @@ mod tests {
             tags: vec![("work".into(), 0)],
             ..look()
         };
-        assert_eq!(said(&playing).as_deref(), Some("paused and tagged work"));
+        assert_eq!(
+            said(&playing).as_deref(),
+            Some("paused and tagged \u{2068}work\u{2069}")
+        );
         assert_eq!(
             playing.mark().plays,
             Some(crate::icons::Plays::Paused),

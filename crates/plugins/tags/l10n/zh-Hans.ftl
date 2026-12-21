@@ -310,6 +310,39 @@ tags_known = 已知标签
 tags_known_description = `{"{"} generation, tags? {"}"}`：用户拥有的每个标签，各列一次，从内存读取：先是已固定的标签，按其顺序；然后是最近添加的；然后是在文件上见到的；最后是在主文件夹下统计到的，带有它的文件最多的在前。`generation` 为其编号：以所持有的编号询问时，若该编号仍是最新的，则省略 `tags`
 
 # draft
+tags_labels_add = 添加文件…
+
+# draft
+tags_labels_columns = 第 { $line } 行有 { $count } 列，而不是一个标签及其翻译，且首行没有将各列命名为“tag”和“translation”
+
+# draft
+tags_labels_description = 为标签提供您所用语言名称的文件：“blue_hair”可以显示为“蓝发”。
+
+# draft
+tags_labels_description_more = 每个文件是每行包含一个标签及其翻译的 CSV 文件，或 JSON 文件。如果多个文件包含同一标签，则以列表中的第一个为准：拖动文件可更改顺序。您的文件会保留原有标签。
+
+# draft
+tags_labels_file = 文件
+
+# draft
+tags_labels_no_columns = 其中没有“tag”和“translation”
+
+# draft
+tags_labels_not_json = 无法读取其第 { $line } 行的 JSON
+
+# draft
+tags_labels_not_read = 未能读取 { $path } 中的标签翻译：{ $why }
+
+# draft
+tags_labels_not_utf8 = 其文本不是 UTF-8 编码
+
+# draft
+tags_labels_title = 标签翻译
+
+# draft
+tags_labels_too_much = 与列表中排在它前面的文件合计过大
+
+# draft
 tags_limit_description = Skwir 可为其所知的带标签文件分配多少内存（每兆字节约一万六千个文件），用于以文件夹方式浏览标签、侧边栏的建议以及更快的标签搜索。
 
 # draft
@@ -635,6 +668,24 @@ tags_set_plan = 将标签设为{ $tags }
 
 # draft
 tags_show_files_here = 在此显示其文件
+
+# draft
+tags_shown_both = 翻译和标签
+
+# draft
+tags_shown_description = 有翻译的标签如何显示。
+
+# draft
+tags_shown_description_more = 空间不足以同时显示时，只显示翻译。输入翻译或标签都能找到该标签。
+
+# draft
+tags_shown_label = 翻译
+
+# draft
+tags_shown_tag = 标签
+
+# draft
+tags_shown_title = 已翻译的标签
 
 # draft
 tags_stars = { $stars } 星

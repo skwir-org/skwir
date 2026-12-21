@@ -5158,7 +5158,7 @@ impl SettingsView {
             prompt: Some(
                 words!(
                     settings_add_folder_choose = "Add",
-                    note = "The button of the system's folder chooser opened by a list's Add Folder in the settings."
+                    note = "The button of the system's folder or file chooser opened by a list's Add Folder or Add File in the settings."
                 )
                 .say()
                 .into(),
@@ -5182,6 +5182,39 @@ impl SettingsView {
                     this.app
                         .notify(skwir_core::app::NotifyLevel::Error, Words::of_error(error));
                 }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Add to the list `key` the files the user chooses in the system's
+    /// chooser, a record each, after those it has, its path in `field`
+    /// (`SettingSpec::adding_files`). One it has already is not added again.
+    pub(crate) fn add_file_records(&mut self, key: &str, field: &str, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some(
+                words!(
+                    settings_add_folder_choose = "Add",
+                    note = "The button of the system's folder or file chooser opened by a list's Add Folder or Add File in the settings."
+                )
+                .say()
+                .into(),
+            ),
+        });
+        let (key, field) = (key.to_owned(), field.to_owned());
+        cx.spawn(async move |this, cx| {
+            let picked = paths.await;
+            this.update(cx, |this, cx| match picked {
+                Ok(Ok(Some(paths))) => this.append_files(&key, &field, &paths, cx),
+                Ok(Err(error)) => {
+                    this.errors.insert(key.clone(), Words::of_error(error));
+                    cx.notify();
+                }
+                _ => {}
             })
             .ok();
         })

@@ -703,7 +703,7 @@ fn side_column(
                     .map(|e| {
                         e.map(|e| SideRow {
                             id: e.id,
-                            label: crate::views::entry::DrawnName::of(e.shown_name()).into(),
+                            label: crate::views::entry::DrawnName::of(e.drawn_name()).into(),
                             name: e.name.clone(),
                             is_dir: e.is_dir(),
                             icon: this.icons.entry_icon(
@@ -1549,12 +1549,12 @@ mod tests {
         assert_eq!(said(&row(false, Vec::new())), None);
         assert_eq!(
             said(&row(false, vec![("work".into(), 0)])).as_deref(),
-            Some("Tagged work"),
+            Some("Tagged \u{2068}work\u{2069}"),
             "as its tags alone were said"
         );
         assert_eq!(
             said(&row(true, vec![("work".into(), 0)])).as_deref(),
-            Some("Being written and tagged work")
+            Some("Being written and tagged \u{2068}work\u{2069}")
         );
     }
 

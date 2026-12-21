@@ -70,6 +70,9 @@ pub struct Group {
     /// The query term that keeps its files (`modified:today`), for Show
     /// only these; none where no term says it.
     pub term: Option<Arc<str>>,
+    /// Its words are tags' names, `, ` between them: its heading has each
+    /// by its label (ADR-175), said as it is drawn ([`Group::heading`]).
+    pub tags: bool,
 }
 
 impl Group {
@@ -82,6 +85,7 @@ impl Group {
             label: Arc::from(label),
             folders: false,
             term: None,
+            tags: false,
         }
     }
 
@@ -93,6 +97,7 @@ impl Group {
             label: Arc::from(label),
             folders: false,
             term: None,
+            tags: false,
         }
     }
 
@@ -101,6 +106,26 @@ impl Group {
     pub fn of_folders(mut self) -> Self {
         self.folders = true;
         self
+    }
+
+    /// One whose words are tags' names, `, ` between them.
+    #[must_use]
+    pub fn of_tags(mut self) -> Self {
+        self.tags = true;
+        self
+    }
+
+    /// What its heading says now, as the window draws it.
+    pub fn heading(&self) -> Arc<str> {
+        if !self.tags {
+            return Arc::clone(&self.label);
+        }
+        let drawn: Vec<String> = self
+            .label
+            .split(", ")
+            .map(crate::tag_labels::in_full)
+            .collect();
+        Arc::from(drawn.join(", "))
     }
 
     /// The query term that keeps its files.

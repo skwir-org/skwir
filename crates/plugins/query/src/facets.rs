@@ -30,7 +30,7 @@ use serde::Serialize;
 use skwir_core::command::Invocation;
 use skwir_core::metadata::{TAG_SEPARATOR, clean_tag, same_tag, tag_within};
 use skwir_core::words;
-use skwir_core::words::{List, Moment, Name, Shape, Words};
+use skwir_core::words::{List, Moment, Shape, Tag, Words};
 use skwir_platform::calendar::{Calendar, Period, civil_day, civil_from_days};
 use skwir_platform::mime::Kind;
 
@@ -862,7 +862,7 @@ fn tag_chip(r: Refines, tag: &str) -> Chip {
             choices.push(Choice {
                 label: words!(
                     query_tag_all_of = "All of { $tag }",
-                    tag = Name((*part).to_owned()),
+                    tag = Tag::quoted(up.as_str()),
                     note = "A tag chip's choice: goes up to the category tag, every tag within it."
                 ),
                 command: command.clone(),
@@ -885,7 +885,7 @@ fn tag_chip(r: Refines, tag: &str) -> Chip {
     Chip {
         id: "tag".into(),
         title: tag_title(),
-        value: Some(Words::as_written(tag.to_owned())),
+        value: Some(Words::tag_in_full(tag)),
         written: Some(tag.to_owned()),
         icon: "tag".into(),
         choices,
@@ -1153,7 +1153,7 @@ pub fn describe_for(
                 query_chip_not_tag = "Not tagged",
                 note = "A search's chip: a tag none of its files has."
             ),
-            value: Some(Words::as_written(tag.clone())),
+            value: Some(Words::tag_in_full(tag.as_str())),
             written: Some(tag.clone()),
             icon: "tag".into(),
             choices: vec![Choice {

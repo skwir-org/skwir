@@ -85,13 +85,18 @@ sentence, never a sentence assembled from pieces.
 - **A path is a `Path`** (`Arg::Path`, from a `&Path`), never text: it is
   made of names, so it is said as a `Folder` is, unquoted, its controls
   shown, isolated where the window draws it.
-- **A file's, a folder's, a place's or a tag's name is a `Name`**,
+- **A file's, a folder's or a place's name is a `Name`**,
   never a string placed in the message: it carries the quotes and the
   isolation from the sentence (ADR-139, 5). The quotes are its
   language's data, core's `name_quote_open` and `name_quote_close` said
   in the sentence's language (English's where its catalog has none):
   never a table of languages in code, never quotes written around a
   name's argument in a message.
+- **A tag is a `Tag`** (`Tag::quoted`, `Tag::bare`, `in_full` with its
+  categories), or `Words::tag` drawn alone: where the window draws it, it
+  is said by the label the user's dictionaries give it (ADR-175), and by
+  its own name to every other reader. A sentence about the word written in
+  files (a rename, a merge, a removal everywhere) names it with a `Name`.
 - **A place named in a sentence is given as `Words`**, its title as the
   place has it (`App::location_title`, `Place::title`), never said into a
   string first: `Folder(title.say_plain())` loses the noun, and with it

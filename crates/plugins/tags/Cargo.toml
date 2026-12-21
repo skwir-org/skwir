@@ -20,6 +20,7 @@ toml.workspace = true
 plist.workspace = true
 tempfile.workspace = true
 crossbeam-channel.workspace = true
+csv = "1"
 
 [dev-dependencies]
 dirs.workspace = true

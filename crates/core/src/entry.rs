@@ -545,6 +545,10 @@ pub mod keys {
     /// The tag a place of a tag location stands for, `Value::Text`, its
     /// full name (`Places/France`): what its color and its menu are of.
     pub const PLACE_TAG: &str = "place_tag";
+    /// What a tag's place is drawn as where it is not by its own name
+    /// (`tag_labels`, ADR-175), `Value::Text`: said as it is listed, for
+    /// the window ([`super::Entry::drawn_name`]). Its name stays the tag's.
+    pub const PLACE_LABEL: &str = "place_label";
     /// What a place is, in its provider's words, `Value::Text`: the Type
     /// column's ("Tag", "Field" for a category holding one tag at a time).
     /// A place without one is a "Place".
@@ -980,6 +984,18 @@ impl Entry {
             Some(shown) => OsStr::new(shown),
             None => &self.name,
         }
+    }
+
+    /// The name it is drawn and found by as it is typed: a tag's place by
+    /// the label the user's dictionaries give it (ADR-175), any other as
+    /// [`Entry::shown_name`]. It is ordered by the latter: a label may
+    /// change while it is listed.
+    pub fn drawn_name(&self) -> &OsStr {
+        let label = self
+            .is_place()
+            .then(|| self.metadata.value(keys::PLACE_LABEL)?.as_str())
+            .flatten();
+        label.map_or_else(|| self.shown_name(), OsStr::new)
     }
 
     /// The file this entry's size is of, and that size (`keys::SIZE`): a

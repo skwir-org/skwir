@@ -1108,6 +1108,41 @@ pub(crate) fn moved<T: Clone>(list: &[T], from: usize, gap: usize) -> Option<Vec
     Some(out)
 }
 
+/// `list` with a record for each of `paths` it has not, its path in `field`;
+/// `None` where it has them all.
+fn with_files(
+    mut list: Vec<Record>,
+    field: &str,
+    paths: &[std::path::PathBuf],
+) -> Result<Option<Vec<Record>>, Words> {
+    let before = list.len();
+    for path in paths {
+        let Some(text) = path.to_str() else {
+            return Err(words!(
+                records_file_not_text =
+                    "{ $file } was not added: the settings cannot keep its name, which is not text",
+                file = path.as_path(),
+                note = "Said under a list of files in the settings when one whose name holds bytes that are no text is added."
+            ));
+        };
+        if list.iter().any(|record| text_of(record, field) == text) {
+            continue;
+        }
+        let mut record = Record::new();
+        record.insert("id".into(), new_id().into());
+        record.insert(field.to_owned(), text.into());
+        list.push(record);
+    }
+    Ok((list.len() > before).then_some(list))
+}
+
+/// A file as a list of files names it: its name, and the folder it is in.
+fn file_said(path: &std::path::Path) -> Option<(String, String)> {
+    let name = Words::name_alone(path.file_name()?.to_string_lossy().into_owned());
+    let folder = skwir_core::os_path::from_home(path.parent()?);
+    Some((name.say(), folder.alone().say()))
+}
+
 /// A fresh record id: unique among a list's, and saying nothing.
 pub(crate) fn new_id() -> String {
     use std::hash::{BuildHasher, Hasher};
@@ -1546,6 +1581,32 @@ impl SettingsView {
         }
     }
 
+    /// `paths` as records at the end of the list `key`, each its path in
+    /// `field`, those it has already left out. One the settings cannot keep
+    /// as text is said, and none is added.
+    pub(crate) fn append_files(
+        &mut self,
+        key: &str,
+        field: &str,
+        paths: &[std::path::PathBuf],
+        cx: &mut Context<Self>,
+    ) {
+        let Some(row) = self.row(key) else {
+            return;
+        };
+        let list = records_of(&row.spec, &row.value);
+        match with_files(list, field, paths) {
+            Ok(Some(list)) => {
+                self.change(key, serde_json::to_string(&list).unwrap_or_default(), cx);
+            }
+            Ok(None) => {}
+            Err(why) => {
+                self.errors.insert(key.to_owned(), why);
+                cx.notify();
+            }
+        }
+    }
+
     /// `ui.settings_move { delta }`: the record whose button has the
     /// keyboard, one place up (-1) or down (1).
     pub(crate) fn move_focused_record(
@@ -1972,6 +2033,13 @@ impl SettingsView {
             .get(1)
             .map(|f| text_of(record, &f.key))
             .unwrap_or_default();
+        // A file of a list of files: its name, then its folder, as a row too
+        // narrow for its path would cut its name.
+        let (title, detail) = if spec.constraints.record_adds_files.is_some() {
+            file_said(std::path::Path::new(&title)).unwrap_or((title, detail))
+        } else {
+            (title, detail)
+        };
         // The submenu it stands in, before its name: where it lands.
         let trail = self.submenu_said(spec, record);
         let mut actions = div().flex().flex_none().items_center().gap(sized(6.));
@@ -2938,10 +3006,40 @@ mod tests {
         Desktop, Held, KeptClosed, Keyring, KeyringDone, KeyringDones, Line, Menus, Record,
         SecretRef, Shape, Undo, change_secrets, give_back, keyring_job, lines, moved, not_kept,
         put_in, record_form, records, remove_goes, said_answer, save_closed, stepped, still_asks,
+        with_files,
     };
     use skwir_core::words::Words;
     use std::cell::RefCell;
     use std::collections::{BTreeMap, BTreeSet};
+
+    /// Files added are records after those there, each once, their paths as
+    /// text; one whose name is none is refused, and nothing is added.
+    #[test]
+    fn files_added_are_records_after_those_there() {
+        let list = records_of_paths(&["/d/a.csv"]);
+        let paths = ["/d/a.csv", "/d/it's b.json", "/d/it's b.json"].map(Into::into);
+        let added = with_files(list.clone(), "path", &paths).unwrap().unwrap();
+        let held = |list: &[Record]| -> Vec<String> {
+            list.iter().map(|r| super::text_of(r, "path")).collect()
+        };
+        assert_eq!(held(&added), ["/d/a.csv", "/d/it's b.json"]);
+        assert!(!super::text_of(&added[1], "id").is_empty());
+        assert_eq!(with_files(added, "path", &paths).unwrap(), None);
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt as _;
+            let odd = std::ffi::OsStr::from_bytes(b"/d/\xff.csv").into();
+            assert!(with_files(list, "path", &["/d/c.csv".into(), odd]).is_err());
+        }
+    }
+
+    fn records_of_paths(paths: &[&str]) -> Vec<Record> {
+        let record = |path: &&str| {
+            let record = serde_json::json!({ "id": path, "path": path });
+            record.as_object().unwrap().clone()
+        };
+        paths.iter().map(record).collect()
+    }
 
     /// A Remove that asks first dispatches nothing at its first click,
     /// which arms it; the second removes. Another record's Remove clicked

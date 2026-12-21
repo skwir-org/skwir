@@ -591,18 +591,24 @@ fn notes_groups(entry: &Entry, path: &std::path::Path, noting: Noting<'_>) -> [O
             let field = skwir_core::metadata::exclusive_category(t, fields)?;
             let value = skwir_core::metadata::tag_under(t, field)?.trim_start_matches('/');
             let name = skwir_core::metadata::tag_leaf(field);
-            Some(
-                Row::new(name.to_owned(), value.to_owned())
-                    .in_gist()
-                    .led(Lead::Field(name.to_owned()))
-                    .action(
-                        &label::change(),
-                        Invocation::with_args(
-                            "ui.tags_prompt",
-                            &serde_json::json!({ "entries": target, "text": format!("{field}/") }),
-                        ),
-                    ),
-            )
+            // Both by their labels, where they have one (ADR-175); a value
+            // in a category of the field's keeps its path.
+            let shown = if value.contains(skwir_core::metadata::TAG_SEPARATOR) {
+                value.to_owned()
+            } else {
+                skwir_core::tag_labels::drawn(t).name
+            };
+            let shown = Row {
+                copied: Some(value.to_owned().into()),
+                ..Row::new(skwir_core::tag_labels::drawn(field).name, shown)
+            };
+            Some(shown.in_gist().led(Lead::Field(name.to_owned())).action(
+                &label::change(),
+                Invocation::with_args(
+                    "ui.tags_prompt",
+                    &serde_json::json!({ "entries": target, "text": format!("{field}/") }),
+                ),
+            ))
         })
         .collect();
     let mut tags_row = Row {

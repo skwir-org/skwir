@@ -998,6 +998,61 @@ fn words_sent_as_data_come_back_as_themselves() {
     assert_eq!(text.english(), "as an agent wrote it");
 }
 
+/// A tag is said by its label where the window draws it, by its own name to
+/// every other reader, and is the tag as data and back (ADR-175).
+#[test]
+fn a_tag_is_said_by_its_label_in_the_window_alone() {
+    use super::Tag;
+    use crate::tag_labels::{Dictionaries, Labels, Showing, install};
+    let given = |tag: Tag| crate::words!(test_tag = "Give { $tag }", tag = tag);
+    let tag = "Characters/blue_hair";
+    let messages = [
+        (given(Tag::quoted(tag)), "Give “blue_hair”", "Give “蓝发”"),
+        (
+            given(Tag::bare(tag).in_full()),
+            "Give Characters/blue_hair",
+            "Give 人物/蓝发",
+        ),
+        (Words::tag(tag), "blue_hair", "蓝发"),
+        (Words::tag_in_full(tag), tag, "人物/蓝发"),
+        (
+            Words::tag(tag).beside_its_tag(),
+            "blue_hair",
+            "蓝发 · blue_hair",
+        ),
+        (
+            crate::words!(
+                test_tags = "Give { $tags }",
+                tags = List::and([Tag::quoted(tag), Tag::quoted("sky")])
+            ),
+            "Give “blue_hair” and “sky”",
+            "Give “蓝发” and “sky”",
+        ),
+    ];
+    let bare = |said: String| said.replace(['\u{2068}', '\u{2069}'], "");
+    for (words, own, _) in &messages {
+        assert_eq!(bare(words.say()), *own, "with no dictionary");
+    }
+    let data: Vec<_> = messages.iter().map(|(words, ..)| words.to_data()).collect();
+    let pairs = [("blue_hair", "蓝发"), ("characters", "人物")];
+    install(
+        Dictionaries::new([std::sync::Arc::new(Labels::new(
+            pairs.map(|(tag, label)| (tag.to_owned(), label.to_owned())),
+        ))]),
+        Showing::Label,
+    );
+    for ((words, own, labelled), data) in messages.iter().zip(data) {
+        assert_eq!(bare(words.say()), *labelled);
+        assert_eq!(words.english(), *own);
+        assert_eq!(words.say_plain(), *own);
+        assert_eq!(words.to_string(), *own);
+        assert_eq!(words.to_data(), data, "no label is data");
+        let back: Words = serde_json::from_value(data).unwrap();
+        assert_eq!(back.say(), words.say());
+        assert_eq!(back.english(), *own);
+    }
+}
+
 /// What the catalogs' test reads of a catalog: each message, by its id.
 mod reading {
     use std::collections::{BTreeMap, BTreeSet};

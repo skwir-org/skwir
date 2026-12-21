@@ -406,7 +406,7 @@ impl Shell {
                 .iter()
                 .next()
                 .and_then(|id| pane.entry(id))
-                .map(|e| crate::views::entry::DrawnName::of(e.shown_name()).to_string())
+                .map(|e| crate::views::entry::DrawnName::of(e.drawn_name()).to_string())
                 .unwrap_or_default();
             (pane.selection.len(), label)
         })

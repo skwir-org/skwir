@@ -7173,6 +7173,9 @@ records_edit = Editar
 records_edit_title = Editar { $record }
 
 # draft
+records_file_not_text = { $file } não foi adicionado: as configurações não podem guardar seu nome, que não é texto
+
+# draft
 records_filter = Filtrar
 
 # draft
