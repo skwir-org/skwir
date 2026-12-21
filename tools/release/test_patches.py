@@ -70,6 +70,28 @@ class FetchTests(unittest.TestCase):
             patches.fetch("o/r", "0.9.3", "v0.9.3", {"name": self.asset["name"]}, self.folder)
         self.assertFalse((self.folder / self.asset["name"]).exists())
 
+    def test_a_signed_release_is_taken_only_with_its_signatures(self):
+        self.asset["name"] = "skwir-0.10.0-linux-aarch64.tar.gz"
+        self.assertFalse(patches.signed("0.9.3"))
+        self.assertTrue(patches.signed("0.10.0") and patches.signed("0.11.0") and patches.signed("1.0.0"))
+        # Its signatures not published: refused, whatever its sums say.
+        with self.download(), self.assertRaisesRegex(ValueError, "not signed"):
+            patches.fetch("o/r", "0.10.0", "v0.10.0", self.asset, self.folder)
+        self.assertFalse((self.folder / self.asset["name"]).exists())
+        # Checked over the SHA256SUMS downloaded, every signature given.
+        checked = []
+        with self.download() as gh, mock.patch.object(
+                patches.release, "check_signatures",
+                lambda path, given: checked.append((path.name, path.is_file(), sorted(given)))):
+            def signing(*args, **kwargs):
+                gh(*args, **kwargs)
+                for name in patches.release.SIGNED:
+                    self.assertIn(name, args)
+                    (Path(args[args.index("--dir") + 1]) / name).write_text("00\n")
+            with mock.patch.object(patches.release, "gh", signing):
+                patches.fetch("o/r", "0.10.0", "v0.10.0", self.asset, self.folder)
+        self.assertEqual(checked, [("SHA256SUMS", True, sorted(patches.release.SIGNED))])
+
 
 if __name__ == "__main__":
     unittest.main()

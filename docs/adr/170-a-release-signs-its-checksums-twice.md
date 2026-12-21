@@ -88,9 +88,10 @@ proves `update.json`).
   require.
 - Signatures say who published the files, not how they were built: no
   CI provenance (ADR-053 builds on the publisher's machine).
-- Left: `update-patches` checks the earlier releases it downloads against
-  `SHA256SUMS` and GitHub's digest; from 0.11.0, whose earlier releases
-  are signed, it checks their signatures too.
+- `update-patches` checks the earlier releases it downloads against
+  `SHA256SUMS` and GitHub's digest, and, from 0.10.0, the first signed,
+  that file's two signatures (built 2026-12-21, for 0.11.0): a later
+  release without them is refused.
 - Amended 2026-12-18, by skwir-9d's review: the private keys are
   encrypted by scrypt (N 2^14, r 8, p 16: 16 MiB and 0.4 s a guess;
   OpenSSL refuses more than 32 MiB), no longer by `genpkey`'s PBKDF2 at

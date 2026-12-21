@@ -1874,9 +1874,6 @@ closes an item removes its line; work that leaves one adds it here.
   encrypts them by scrypt under the password manager's. Signing and checking were run with keys of the tests'
   own, and the hand check of `docs/RELEASING.md` on a sums file signed
   so.
-- **The earlier releases' signatures:** `update-patches` checks what it
-  downloads against `SHA256SUMS` and GitHub's digest; from 0.11.0, whose
-  earlier releases are signed, it checks their signatures too.
 - **Mandara** verifies Ed25519 today (`ring`); its SLH-DSA check waits
   for its side (RustCrypto's `slh-dsa` verified ours).
 - **aarch64 Linux,** considered for 0.11.0 (the user's word, 2026-12-18,

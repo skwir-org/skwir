@@ -10,7 +10,8 @@ updater, issue #47).
 made. It takes the newest `FROM` releases published before this one
 (never a draft or a pre-release) that carry the tarball, downloads each
 tarball into the cache once (`skwir-release/previous`), checked against
-its release's `SHA256SUMS` and GitHub's digest of it, then has
+its release's `SHA256SUMS`, that file's signatures (ADR-170, from 0.10.0)
+and GitHub's digest of it, then has
 `skwir-delta` make a set from each, apply it to that tarball's files and
 check that it makes this one's, and write `update.json` with them. The
 first release, or one whose earlier ones carry no tarball, publishes an
@@ -29,6 +30,8 @@ import release  # noqa: E402
 # Five: an install that skipped four releases still updates by patch, as
 # Mandara's own updates do.
 FROM = 5
+# The first release whose SHA256SUMS is signed.
+FIRST_SIGNED = (0, 10, 0)
 # The platforms a tarball is published for (ADR-171): its name says which,
 # and its sets are made from that platform's earlier tarballs alone.
 TARGETS = ("linux-x86_64", "linux-aarch64")
@@ -75,9 +78,17 @@ def cache():
     return Path(base) / "skwir-release/previous"
 
 
+def signed(number):
+    """Whether release `number` signs its `SHA256SUMS` (ADR-170): every one
+    from 0.10.0, so one without its signatures is refused, not taken for an
+    earlier one."""
+    return tuple(int(part) for part in number.split(".")) >= FIRST_SIGNED
+
+
 def fetch(repo, number, tag, asset, folder):
     """The earlier release's tarball, downloaded once, checked against its
-    `SHA256SUMS` and GitHub's digest, which must agree."""
+    `SHA256SUMS`, signed by the release's keys (`signed`), and GitHub's
+    digest, which must agree."""
     path = folder / asset["name"]
     expected = asset.get("digest", "")
     release.require(expected.startswith("sha256:"), f"GitHub gives no SHA-256 of {asset["name"]}")
@@ -88,7 +99,11 @@ def fetch(repo, number, tag, asset, folder):
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     release.gh("release", "download", tag, "--repo", repo, "--dir", str(work),
-               "--pattern", asset["name"], "--pattern", "SHA256SUMS")
+               "--pattern", asset["name"], "--pattern", "SHA256SUMS",
+               *(arg for name in (release.SIGNED if signed(number) else []) for arg in ("--pattern", name)))
+    if signed(number):
+        release.check_signatures(work / "SHA256SUMS", {name: (work / name).read_text() for name in release.SIGNED
+                                                       if (work / name).is_file()})
     sums = (work / "SHA256SUMS").read_text()
     release.require(listed(sums, asset["name"]) == expected,
                     f"{tag}'s SHA256SUMS and GitHub disagree on {asset["name"]}")
