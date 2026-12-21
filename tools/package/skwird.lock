@@ -7,10 +7,10 @@
 # here, with a skwir release. An .rpm the repositories' key did not sign
 # ends with `unsigned`: Fedora's repository then lists no skwird (dnf
 # checks each package), until a release of it signed is pinned.
-release v0.3.0
-skwird_0.3.0-1_amd64.deb ecfedfbb1a742fd490bd8ffa0c089eba03043cd6edea5e7ea952b80d206b55c0
-skwird_0.3.0-1ubuntu24.04_amd64.deb ef4a69b26f348f8da8d4262c0976cfaec40465b3fd09a8e2d5f226c17c1296e4
-skwird-0.3.0-1.x86_64.rpm 7bedb8956656e9df1d35f086f59a511599948495dad59058457731bd56937a7c
-skwird-0.3.0-linux-x86_64.tar.gz 7442a9e140f9ad59f079d27ca0d24d1beb0537832f0fded55b382a800f8e5256
-skwird-0.3.0-windows-x86_64.zip c1bc25354e50dcc2db5d565c6530c61ef0546fcf51474e3dff98c45564e31d88
-skwird-0.3.0-macos-arm64.tar.gz 4191850a61e888ec183192214c92d1042db22b6bcadf0f699624af966dc313c0
+release v0.4.0
+skwird_0.4.0-1_amd64.deb 1a6c3ac1681c504417c8941930abdeb03f0865f6aabf3bbfe77dc73070f93703
+skwird_0.4.0-1ubuntu24.04_amd64.deb c1c6bc3636756f19ecf1ad9c1712b1a68f76255a88fedd2ca6559ed3de5994ff
+skwird-0.4.0-1.x86_64.rpm 9ad2c49a5691d808c93aaa4123726f4b3c0c3a49657db5146f87bc2df15a5360
+skwird-0.4.0-linux-x86_64.tar.gz f6df2326ae1ecbf61a3258cbfc92c9c2f3ea80d23275e8dd5916199f7a14a7be
+skwird-0.4.0-windows-x86_64.zip 1429d7a7a2d5b1ca7a7926bc00c3f440c297ea0d9a9d4489e85f244e768342ed
+skwird-0.4.0-macos-arm64.tar.gz 0fcffebffc51cd85631031116fdfad80fab05199bbe5973ed4ebb53f01f23b20
