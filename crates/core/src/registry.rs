@@ -79,6 +79,20 @@ impl<T> Contributions<T> {
     }
 }
 
+/// Put `new` where what `owner` contributed stands in `items`, at the end
+/// where it contributed nothing: contributing again moves no other owner's
+/// (a drive's row in the sidebar, its Eject under the pointer).
+fn put_in_place<T>(
+    items: &mut Vec<(Arc<str>, T)>,
+    owner: &Arc<str>,
+    new: impl IntoIterator<Item = T>,
+) {
+    let at = items.iter().position(|(o, _)| o == owner);
+    items.retain(|(o, _)| o != owner);
+    let at = at.unwrap_or(items.len());
+    items.splice(at..at, new.into_iter().map(|t| (Arc::clone(owner), t)));
+}
+
 impl<T: Clone> Contributions<T> {
     /// Add an item. Refused (returns false) while `owner` is disabled.
     pub fn add(&self, owner: &str, item: T) -> bool {
@@ -94,16 +108,16 @@ impl<T: Clone> Contributions<T> {
 
     /// Replace everything `owner` contributed with `items`, in one step:
     /// a reader sees the old list or the new one, never a partial one, and
-    /// the revision moves once. Refused (returns false) while `owner` is
-    /// disabled.
+    /// the revision moves once. It stands where it stood, whoever
+    /// contributes again after another. Refused (returns false) while
+    /// `owner` is disabled.
     pub fn replace_owner(&self, owner: &str, new: impl IntoIterator<Item = T>) -> bool {
         let owner: Arc<str> = owner.into();
         let mut items = self.items.write();
         if !self.gate.is_open(&owner) {
             return false;
         }
-        items.retain(|(o, _)| *o != owner);
-        items.extend(new.into_iter().map(|t| (Arc::clone(&owner), t)));
+        put_in_place(&mut items, &owner, new);
         drop(items);
         self.bump();
         true
@@ -126,8 +140,7 @@ impl<T: Clone> Contributions<T> {
         if had.eq(new.iter()) {
             return false;
         }
-        items.retain(|(o, _)| *o != owner);
-        items.extend(new.into_iter().map(|t| (Arc::clone(&owner), t)));
+        put_in_place(&mut items, &owner, new);
         drop(items);
         self.bump();
         true
@@ -1556,6 +1569,22 @@ impl Registry {
 
 #[cfg(test)]
 mod tests {
+    /// An owner contributing again stays where it stood among the others:
+    /// a drive's row does not trade places with a vault's.
+    #[test]
+    fn contributing_again_moves_no_other_owner() {
+        let list = super::Contributions::<u8>::default();
+        list.replace_owner("places", [1, 2]);
+        list.replace_owner("vaults", [10]);
+        list.replace_owner("last", [20]);
+        list.replace_owner("places", [1, 2, 3]);
+        assert_eq!(list.all(), [1, 2, 3, 10, 20]);
+        assert!(list.replace_owner_if_changed("vaults", vec![10, 11]));
+        assert_eq!(list.all(), [1, 2, 3, 10, 11, 20]);
+        list.replace_owner("vaults", []);
+        assert_eq!(list.all(), [1, 2, 3, 20]);
+    }
+
     /// An icon is one of Skwir's own or a theme's, by a name that is no
     /// path: a theme looks a path up as that file.
     #[test]
@@ -1636,7 +1665,7 @@ mod tests {
         assert!(c.replace_owner("p", [binding("c"), binding("d")]));
         assert_eq!(c.revision(), r + 1);
         let keys: Vec<String> = c.all().into_iter().map(|b| b.keys).collect();
-        assert_eq!(keys, ["b", "c", "d"]);
+        assert_eq!(keys, ["c", "d", "b"], "where the first stood");
 
         registry.set_owner_enabled("p", false);
         registry.remove_owner("p");
