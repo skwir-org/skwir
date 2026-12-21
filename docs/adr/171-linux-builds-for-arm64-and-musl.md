@@ -120,6 +120,12 @@ built and checked) and ADR-169 (one update target).
   (`tools/package/appimage/aarch64/`), Ubuntu's cross compiler, Rust's
   `aarch64-unknown-linux-gnu`, Meson's and CMake's cross files for
   GStreamer, libva, PulseAudio's client and libheif.
+- A library installed for both architectures must be of one version, and
+  Ubuntu's two archives are at times out of step (a Kerberos security
+  update an hour later in the ports', 2026-12-21: apt refused, the
+  runner's build with it). Where the newest differs, the root takes the
+  newest both have, and says which (`aarch64/same_versions.py`); in step
+  again, the next build has the update.
 - Nothing of arm64 runs here, so neither `ldd` nor linuxdeploy (which
   runs what it deploys) is used for it: `stage.py` reads each ELF's
   needed libraries and paths (`readelf`) and finds them as arm64's
