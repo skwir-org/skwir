@@ -18,6 +18,15 @@
 //! windows (Plasma's log out on Wayland, a script's `wmctrl -c`) closes
 //! them as their close buttons do, which nothing tells apart: it is asked
 //! there, once, as for a close, as an application asks of unsaved work.
+//!
+//! Leaving asks each time while a file is open in another application
+//! whose saves Skwir puts back (`Plugin::being_edited`, ADR-173): Skwir
+//! gone, a later save there is lost, and nothing tells Skwir when that
+//! application is done with it. "Finish editing and quit" ends the edits
+//! as tasks (`PluginHost::end_edits`), which the program finishes without
+//! its window as it finishes a copy (ADR-115). Asked whoever leaves, as
+//! Quit's question is; where there is no window to ask in, or the system
+//! ends Skwir, they are ended.
 
 use gpui::{Context, Window};
 use skwir_core::settings::{STARTUP, SettingSpec};
@@ -123,6 +132,46 @@ pub(crate) fn keys(leaving: Leaving) -> Words {
     }
 }
 
+/// What leaving asks while `files` are being edited in another application.
+pub(crate) fn editing_question(files: &[std::path::PathBuf]) -> Words {
+    use skwir_core::words::{List, Name};
+    skwir_core::words!(
+        leaving_editing_question = "Still being edited: { $files }",
+        files = List::and(files.iter().map(|file| Name::of(file))),
+        note = "Asked as the user quits, or closes the last window, while encrypted files are open in another application. files: their names, quoted, as a list."
+    )
+}
+
+/// What it says under the question.
+pub(crate) fn editing_detail() -> Words {
+    skwir_core::words!(
+        leaving_editing_detail = "Skwir encrypts what you save there only while it runs. Save your changes and close the application first: anything saved there afterwards is lost.",
+        note = "Under the question asked as the user leaves while encrypted files are open in another application. there, the application: the one the files are open in."
+    )
+}
+
+/// The answer that ends the edits, then leaves.
+pub(crate) fn end_edits(leaving: Leaving) -> Words {
+    match leaving {
+        Leaving::Quit => skwir_core::words!(
+            leaving_editing_quit = "Finish editing and quit",
+            note = "A button of the question asked as the user quits while encrypted files are open in another application: encrypt them a last time, then quit."
+        ),
+        Leaving::Close => skwir_core::words!(
+            leaving_editing_close = "Finish editing and close",
+            note = "A button of the question asked as the user closes the last window while encrypted files are open in another application: encrypt them a last time, then close it."
+        ),
+    }
+}
+
+/// What Enter answers, in the panel's footer.
+pub(crate) fn editing_keys() -> Words {
+    skwir_core::words!(
+        leaving_editing_keys = "Enter to finish editing",
+        note = "The keys of the question asked as the user leaves while encrypted files are open in another application."
+    )
+}
+
 /// Whether the question is to be asked, of what the settings say and the
 /// tabs that would be kept: `tabs` when so.
 pub(crate) fn to_ask(app: &skwir_core::App) -> Option<usize> {
@@ -212,6 +261,64 @@ impl Shell {
         match leaving {
             Leaving::Quit => self.quit_asked(window, cx),
             Leaving::Close => {
+                if !self.ask_end_edits(leaving, window, cx) {
+                    self.close_window(window, cx);
+                    window.remove_window();
+                }
+            }
+        }
+    }
+
+    /// Ask before leaving ends the edits going on (above): whether it was,
+    /// or is asked already, Quit's from then on where Quit asks.
+    pub(crate) fn ask_end_edits(
+        &mut self,
+        leaving: Leaving,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let files = self.app.plugins.being_edited();
+        if files.is_empty() {
+            return false;
+        }
+        if let Some(Confirmed::EndEdits(asked)) = self.confirm.as_mut().map(|c| &mut c.then) {
+            if leaving == Leaving::Quit {
+                *asked = leaving;
+            }
+            cx.notify();
+            return true;
+        }
+        self.give_way_to_quit(window, cx);
+        self.open_confirm(
+            editing_question(&files),
+            Confirmed::EndEdits(leaving),
+            window,
+            cx,
+        );
+        if let Some(confirm) = self.confirm.as_mut() {
+            confirm.detail = Some(editing_detail());
+        }
+        true
+    }
+
+    /// The edits are to end, and what the question interrupted goes on:
+    /// each ends as a task, which the program finishes without the window.
+    /// Where something else runs, Quit asks of it first, and they end once
+    /// leaving is certain (`close_every_window`): Keep the window keeps
+    /// them.
+    pub(crate) fn end_edits_and_leave(
+        &mut self,
+        leaving: Leaving,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match leaving {
+            Leaving::Quit if crate::finishing::under_way(&self.app) => {
+                self.ask_of_what_runs(window, cx);
+            }
+            Leaving::Quit => self.close_every_window(window, cx),
+            Leaving::Close => {
+                self.app.plugins.end_edits(&self.app);
                 self.close_window(window, cx);
                 window.remove_window();
             }
@@ -231,6 +338,11 @@ impl Shell {
                 restart_under_way =
                     "Skwir cannot restart while operations run: restart once they end",
                 note = "Why Restart did nothing: a restart would stop what is being copied, moved or deleted."
+            ))
+        } else if !self.app.plugins.being_edited().is_empty() {
+            Some(skwir_core::words!(
+                restart_editing = "Skwir cannot restart while an encrypted file is being edited: finish editing it first",
+                note = "Why Restart did nothing: an encrypted file is open in another application, whose saves Skwir encrypts."
             ))
         } else if crate::finishing::answers_a_dialog(&self.app) {
             Some(skwir_core::words!(
@@ -280,13 +392,17 @@ impl Shell {
     }
 
     /// Close the window as its close button does, the last of the user's
-    /// own asking first whether its tabs are kept (above): whether it goes
-    /// now. It stays while the question is asked, and goes with its answer.
+    /// own asking first whether its tabs are kept, and whether the edits
+    /// going on end (above): whether it goes now. It stays while a question
+    /// is asked, and goes with its answer.
     pub(crate) fn close_asking(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let last = self.chooser.is_none()
             && self.viewer.is_none()
             && crate::finishing::own_window_count(cx) <= 1;
-        if last && self.ask_keep_tabs(Leaving::Close, window, cx) {
+        if last
+            && (self.ask_keep_tabs(Leaving::Close, window, cx)
+                || self.ask_end_edits(Leaving::Close, window, cx))
+        {
             return false;
         }
         self.close_window(window, cx);
@@ -340,5 +456,14 @@ mod tests {
         assert_eq!(question(4).say(), "Keep your 4 tabs for next time?");
         assert_eq!(keep(Leaving::Quit).say(), "Keep and quit");
         assert_eq!(leave(Leaving::Close).say(), "Close");
+    }
+
+    #[test]
+    fn the_question_names_the_files_being_edited() {
+        let files = ["/a/diary.txt.age", "/b/l'été.gpg"].map(std::path::PathBuf::from);
+        assert_eq!(
+            editing_question(&files).english(),
+            "Still being edited: “diary.txt.age” and “l'été.gpg”"
+        );
     }
 }

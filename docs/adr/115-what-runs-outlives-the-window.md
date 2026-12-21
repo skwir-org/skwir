@@ -8,7 +8,10 @@ macOS otherwise compiled only. Amended 2026-11-07 by ADR-122: Skwir's
 windows are one program's, which takes later launches over for its whole
 life, not only while it finishes (decision 4), keyed by its build,
 settings, state and display; the rejection of one process for every
-window is withdrawn there.
+window is withdrawn there. Amended 2026-12-21 by ADR-173, 5: closing the
+last window asks first while an encrypted file is edited in another
+application (decision 1 has it ask nothing), as does Quit; ended, the
+edit's last save runs and outlives the window as any action.
 
 ## Context
 

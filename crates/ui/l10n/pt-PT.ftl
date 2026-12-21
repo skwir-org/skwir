@@ -1769,6 +1769,9 @@ keys_waiting = { $count ->
 layout_not_member = { $value } não é um lugar para a pré-visualização de um ficheiro num arquivo
 
 # draft
+leaving_editing_detail = O Skwir só encripta o que guarda ali enquanto está em execução. Guarde primeiro as suas alterações e feche a aplicação: o que for guardado ali depois perde-se.
+
+# draft
 links_inside_out = Esta ligação leva para fora de { $container }
 
 # draft
@@ -2603,6 +2606,9 @@ renamebulk_title = { $count ->
 
 # draft
 restart_dialog = O Skwir não pode reiniciar enquanto outro programa espera a resposta à sua caixa de diálogo Abrir ou Guardar: responda-lhe primeiro
+
+# draft
+restart_editing = O Skwir não pode reiniciar enquanto um ficheiro encriptado está a ser editado: termine primeiro a edição
 
 # draft
 restart_under_way = O Skwir não pode reiniciar enquanto houver operações a decorrer: reinicie-o quando terminarem

@@ -97,6 +97,9 @@ encryption_edit_save_command_description = Сразу же снова зашиф
 encryption_edit_still_written = другая программа ещё записывает его
 
 # draft
+encryption_edit_task = Зашифровать { $name }
+
+# draft
 encryption_editing = Изменение { $name }: каждое сохранение снова шифруется. Закрыв файл, нажмите «Готово».
 
 # draft

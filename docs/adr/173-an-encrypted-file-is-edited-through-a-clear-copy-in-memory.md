@@ -1,9 +1,10 @@
 # ADR-173: An encrypted file is edited through a clear copy in memory, encrypted again as it is saved
 
-Status: proposed 2026-12-21, overnight, on the user's word of 2026-12-20
-(step F of ADR-172 "drafted and built" in an ADR of its own); each
-choice below was the most conservative one, listed for the user to
-confirm. 1 to 5 built 2026-12-21 on Linux, compiled only on macOS and
+Status: accepted 2026-12-21, proposed overnight on the user's word of
+2026-12-20 (step F of ADR-172 "drafted and built" in an ADR of its own),
+its choices confirmed by the user the same day, who chose how leaving
+while a file is edited goes (5) and let agents ask for an edit (1, by
+ADR-172, 15). 1 to 5 built 2026-12-21 on Linux, compiled only on macOS and
 Windows; 6 (Undo of an edit) not yet: until it is, a save replaces the
 encrypted file in place. Amends ADR-172 (its step F).
 
@@ -55,7 +56,7 @@ running and ends at once.
 4. **A save is never lost.** Where encrypting fails (the tool gone, a disk
    full, the file moved, or changed by another program, whose change is
    never replaced), the copy stays and a notice says so, with Show
-   and Try Again; it is never removed while it holds what was not
+   and Try Again, until a save is encrypted; it is never removed while it holds what was not
    encrypted.
 5. **The edit ends when the user says so** (the Done of a notice that
    stays until it is answered, `App::ask_quietly`, one edit named at a
@@ -71,9 +72,23 @@ running and ends at once.
    price is that on macOS and Windows it stays readable on the system's
    disk until then (on Linux it goes with the session). An edit still
    going on in another Skwir is told by its lock, and left alone; one cut
-   short before the copy was opened says so, and goes whole. Quitting
-   waits 5 seconds at most: a file on a server that no longer answers, a
-   program that hangs, leave their copy to the next start.
+   short before the copy was opened says so, and goes whole.
+
+   **Leaving is asked about while a file is edited** (Quit, or the last
+   window closed), naming the files: nothing saved there once Skwir ended
+   is encrypted, and the user alone knows whether the other application
+   is done. *Finish editing and quit* ends each edit, its last save an
+   action under way as a copy is (ADR-115: finished without the window,
+   Quit's three answers, in Activity, with no limit of time); Cancel
+   leaves everything as it was. Where something else runs, Quit's own
+   question comes first and the edits end once leaving is certain: Keep
+   the window keeps them. One that cannot be encrypted (its key
+   gone) keeps the program running without its window and says that Skwir
+   needs an answer, as an operation an error stopped does; ended there
+   (the presence's Quit), its copy waits for the next start. Restart is refused meanwhile.
+   Stop and quit, a signal and the session ending ask nothing and wait 5 seconds
+   at most: a file on a server that no longer answers, a program that
+   hangs, leave their copy to the next start.
 6. **Undo** of an edit puts back the encrypted file as it was before the
    edit began: the first save sends that one to the Trash (where the
    volume keeps none, kept beside as `name~` until the edit ends) and the

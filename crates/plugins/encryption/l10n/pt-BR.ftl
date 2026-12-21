@@ -95,6 +95,9 @@ encryption_edit_save_command_description = Criptografar de novo agora o que mudo
 encryption_edit_still_written = outro programa ainda está gravando nele
 
 # draft
+encryption_edit_task = Criptografar { $name }
+
+# draft
 encryption_editing = Editando { $name }: cada salvamento é criptografado de novo. Escolha Concluir depois de fechá-lo.
 
 # draft

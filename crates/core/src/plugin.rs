@@ -127,6 +127,19 @@ pub trait Plugin: Send + Sync {
     /// that ends the program, which waits for it: brief, and nothing for a
     /// plugin whose work may stop where it is. A program killed calls none.
     fn on_quit(&self, _app: &App) {}
+    /// The user's files it holds open in another application, whose saves
+    /// it puts back while Skwir runs (an encrypted file being edited,
+    /// ADR-173): what is saved there once Skwir ended is lost, so the
+    /// window asks before it closes for good or Skwir quits. Answered from
+    /// memory, on the window's thread.
+    fn being_edited(&self) -> Vec<std::path::PathBuf> {
+        Vec::new()
+    }
+    /// End the edits of [`Plugin::being_edited`], as the user answered:
+    /// each a task (`App::tasks`) begun before this returns, never waited
+    /// for here, so that Skwir finishes it without its window (ADR-115).
+    /// One that fails goes on, said.
+    fn end_edits(&self, _app: &App) {}
     /// What it may do beyond naming and listing files (ADR-044): read what
     /// files hold, change them, use the network, start programs. A plugin
     /// built into skwir says it, for the Plugins page; one from outside
@@ -1389,15 +1402,24 @@ impl PluginHost {
 
     /// Skwir ends: every plugin on is told ([`Plugin::on_quit`]).
     pub fn quit(&self, app: &App) {
-        let on: Vec<Arc<dyn Plugin>> = self
-            .plugins
-            .read()
-            .iter()
-            .filter(|held| held.on)
-            .map(|held| Arc::clone(&held.plugin))
-            .collect();
-        for plugin in on {
+        for plugin in self.on() {
             plugin.on_quit(app);
+        }
+    }
+
+    /// The user's files open in another application, whose saves are put
+    /// back while Skwir runs ([`Plugin::being_edited`]).
+    pub fn being_edited(&self) -> Vec<std::path::PathBuf> {
+        (self.on().iter())
+            .flat_map(|plugin| plugin.being_edited())
+            .collect()
+    }
+
+    /// End what [`PluginHost::being_edited`] names, as tasks begun before
+    /// this returns ([`Plugin::end_edits`]).
+    pub fn end_edits(&self, app: &App) {
+        for plugin in self.on() {
+            plugin.end_edits(app);
         }
     }
 

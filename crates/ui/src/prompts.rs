@@ -384,6 +384,9 @@ pub enum Confirmed {
     /// with several (`shell::leaving`): yes keeps them, the second answer
     /// does not; both then quit or close as asked.
     KeepTabs(crate::shell::leaving::Leaving),
+    /// End the edits going on in other applications, then quit or close as
+    /// asked (`shell::leaving`, ADR-173).
+    EndEdits(crate::shell::leaving::Leaving),
 }
 
 impl Shell {
@@ -987,6 +990,7 @@ impl Shell {
                 Confirmed::Quit => self.close_every_window(window, cx),
                 Confirmed::Replace(paths) => self.chooser_replace(paths, window, cx),
                 Confirmed::KeepTabs(leaving) => self.keep_tabs_answered(true, leaving, window, cx),
+                Confirmed::EndEdits(leaving) => self.end_edits_and_leave(leaving, window, cx),
             }
             cx.notify();
         }
@@ -1004,7 +1008,9 @@ impl Shell {
                 c.back.restore(window, &self.ui().focus, cx);
                 self.keep_tabs_answered(false, leaving, window, cx);
             }
-            Confirmed::Apply(_) | Confirmed::Replace(_) => self.confirm = Some(c),
+            Confirmed::Apply(_) | Confirmed::Replace(_) | Confirmed::EndEdits(_) => {
+                self.confirm = Some(c);
+            }
         }
     }
 
@@ -1260,9 +1266,14 @@ pub fn render_confirm(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyEleme
             None,
             ButtonStyle::Plain,
         ),
+        Confirmed::EndEdits(leaving) => (
+            crate::shell::leaving::end_edits(leaving),
+            None,
+            ButtonStyle::Plain,
+        ),
     };
     let (no, other) = match c.then {
-        Confirmed::Apply(_) | Confirmed::Replace(_) => (cancel(), None),
+        Confirmed::Apply(_) | Confirmed::Replace(_) | Confirmed::EndEdits(_) => (cancel(), None),
         Confirmed::Quit => (
             words!(
                 prompt_keep_window = "Keep the window",
@@ -1312,6 +1323,7 @@ pub fn render_confirm(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyEleme
                     note = "The keys of what Quit asks while operations run."
                 ),
                 Confirmed::KeepTabs(leaving) => crate::shell::leaving::keys(leaving),
+                Confirmed::EndEdits(_) => crate::shell::leaving::editing_keys(),
             }
             .say(),
             [

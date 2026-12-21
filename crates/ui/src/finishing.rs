@@ -1454,6 +1454,13 @@ fn quit_as_asked(cx: &mut App) -> bool {
     if state.quitting || state.stopping {
         return true;
     }
+    // Nobody is asked: what is being edited in other applications ends as
+    // tasks, under way from now on (`shell::leaving`). With no window it was
+    // ended as the last one closed: what could not be is not tried again,
+    // its copy kept for the next start.
+    if !state.windows.is_empty() {
+        state.app.plugins.end_edits(&state.app);
+    }
     let busy = under_way(&state.app);
     match state.windows.first().map(|(_, handle)| *handle) {
         Some(window) => {
@@ -1945,9 +1952,17 @@ pub(crate) fn under_way(app: &skwir_core::App) -> bool {
 
 /// Whether the program stays without a window: something under way, an
 /// action an error stopped since the window closed (its Retry), a
-/// question waiting for the window to ask it.
+/// question waiting for the window to ask it, an edit that could not end.
 fn keeps(app: &skwir_core::App, work: &Work) -> bool {
-    under_way(app) || work.stopped.is_some() || app.waits_for_answer()
+    under_way(app) || work.stopped.is_some() || asks(app)
+}
+
+/// Whether the user is wanted while no window is up: a question waits, or
+/// an edit the last window's close ended (`closed`) could not be, its last
+/// changes not encrypted, which its notice says, waiting for a window with
+/// its Try Again.
+fn asks(app: &skwir_core::App) -> bool {
+    app.waits_for_answer() || (!under_way(app) && !app.plugins.being_edited().is_empty())
 }
 
 /// The last window closed: the program ends, unless something keeps it,
@@ -1978,6 +1993,9 @@ fn closed(cx: &mut App) {
         quit(cx);
         return;
     }
+    // No window tells of them any more, nor offers Done: ended as tasks,
+    // which keep the program until they are (`shell::leaving`).
+    app.plugins.end_edits(&app);
     if !keeps(&app, &state.work.borrow()) {
         end_unless_handed(cx);
         return;
@@ -2285,7 +2303,7 @@ fn sync(cx: &mut App) {
         work.card(&under);
         work.sync_stopped(&app);
         work.tell(&app, &under, watched);
-        let asks = app.waits_for_answer();
+        let asks = asks(&app);
         work.tell_asks(asks, watched);
         let asked = work.take_asked();
         for asked in &asked {
@@ -3054,7 +3072,7 @@ pub(crate) fn may_quit(cx: &mut App) -> bool {
     if state.quitting || state.stopping {
         return true;
     }
-    let busy = under_way(&state.app);
+    let busy = under_way(&state.app) || !state.app.plugins.being_edited().is_empty();
     // A viewer's own program, its window gone, has none to ask in, nor
     // opens the user's (ADR-151, 1): it ends as a signal ends it, what runs
     // stopped.
@@ -3457,6 +3475,50 @@ mod tests {
         fn asked_within(&self) -> Duration {
             Duration::from_millis(20)
         }
+    }
+
+    /// An edit that could not end keeps the program without a window, and
+    /// asks for the user; one ending is under way, and asks nothing yet.
+    #[test]
+    fn an_edit_that_cannot_end_keeps_the_program_and_asks() {
+        use skwir_core::plugin::{Group, Plugin};
+        struct Editing(std::sync::atomic::AtomicBool);
+        impl Plugin for Editing {
+            fn id(&self) -> &'static str {
+                "test.editing"
+            }
+            fn title(&self) -> Words {
+                Words::as_written("Editing")
+            }
+            fn group(&self) -> Option<Group> {
+                None
+            }
+            fn register(&self, _app: &skwir_core::App) {}
+            fn being_edited(&self) -> Vec<std::path::PathBuf> {
+                let edited = self.0.load(std::sync::atomic::Ordering::Relaxed);
+                edited
+                    .then(|| "/docs/diary.txt.age".into())
+                    .into_iter()
+                    .collect()
+            }
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let app = skwir_core::App::new(skwir_core::app::AppConfig::ephemeral(tmp.path())).unwrap();
+        let editing = std::sync::Arc::new(Editing(true.into()));
+        app.plugins.add(
+            std::sync::Arc::clone(&editing) as std::sync::Arc<dyn Plugin>,
+            &app,
+        );
+        let work = Work::default();
+        let task = app
+            .tasks
+            .start(Words::as_written("Encrypt"), app.lifetime().child());
+        assert!(super::keeps(&app, &work));
+        assert!(!super::asks(&app), "it is still ending");
+        drop(task);
+        assert!(super::keeps(&app, &work) && super::asks(&app));
+        editing.0.store(false, std::sync::atomic::Ordering::Relaxed);
+        assert!(!super::keeps(&app, &work) && !super::asks(&app));
     }
 
     /// A program the bus started without a window, passing its request on

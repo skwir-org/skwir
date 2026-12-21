@@ -4877,6 +4877,21 @@ layout_split_rows = Dividir os painéis um acima do outro
 layout_split_side = Dividir os painéis lado a lado
 
 # draft
+leaving_editing_close = Terminar a edição e fechar
+
+# draft
+leaving_editing_detail = O Skwir só criptografa o que você salva ali enquanto está em execução. Salve suas alterações e feche o aplicativo primeiro: o que for salvo ali depois se perde.
+
+# draft
+leaving_editing_keys = Enter para terminar a edição
+
+# draft
+leaving_editing_question = Ainda em edição: { $files }
+
+# draft
+leaving_editing_quit = Terminar a edição e sair
+
+# draft
 links_inside_folder = { $path } é uma pasta de { $container }
 
 # draft
@@ -7318,6 +7333,9 @@ renamebulk_title = { $count ->
 
 # draft
 restart_dialog = O Skwir não pode reiniciar enquanto outro programa espera a resposta da sua caixa de diálogo Abrir ou Salvar: responda-a primeiro
+
+# draft
+restart_editing = O Skwir não pode reiniciar enquanto um arquivo criptografado está sendo editado: termine a edição primeiro
 
 # draft
 restart_no_program = O Skwir não sabe onde está o seu programa: saia e inicie-o você mesmo

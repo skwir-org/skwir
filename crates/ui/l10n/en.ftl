@@ -4292,6 +4292,21 @@ layout_split_rows = Split panes one above the other
 # The Split toggle's tooltip: what it makes.
 layout_split_side = Split panes side by side
 
+# A button of the question asked as the user closes the last window while encrypted files are open in another application: encrypt them a last time, then close it.
+leaving_editing_close = Finish editing and close
+
+# Under the question asked as the user leaves while encrypted files are open in another application. there, the application: the one the files are open in.
+leaving_editing_detail = Skwir encrypts what you save there only while it runs. Save your changes and close the application first: anything saved there afterwards is lost.
+
+# The keys of the question asked as the user leaves while encrypted files are open in another application.
+leaving_editing_keys = Enter to finish editing
+
+# Asked as the user quits, or closes the last window, while encrypted files are open in another application. files: their names, quoted, as a list.
+leaving_editing_question = Still being edited: { $files }
+
+# A button of the question asked as the user quits while encrypted files are open in another application: encrypt them a last time, then quit.
+leaving_editing_quit = Finish editing and quit
+
 # A link of a document inside an archive names a folder of it; path: the folder's path in it; container: the archive's name.
 links_inside_folder = { $path } is a folder of { $container }
 
@@ -6594,6 +6609,9 @@ renamebulk_title = { $count ->
 
 # Why Restart did nothing: a window of Skwir's answers another program's Open or Save dialog.
 restart_dialog = Skwir cannot restart while another program waits for its Open or Save dialog: answer it first
+
+# Why Restart did nothing: an encrypted file is open in another application, whose saves Skwir encrypts.
+restart_editing = Skwir cannot restart while an encrypted file is being edited: finish editing it first
 
 # Why Restart did nothing: the system did not say which file Skwir was started from.
 restart_no_program = Skwir cannot tell where its program is: quit and start it yourself

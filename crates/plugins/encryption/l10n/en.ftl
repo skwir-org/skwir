@@ -89,6 +89,9 @@ encryption_edit_save_command_description = Encrypt again now what was changed in
 # Why an edited encrypted file was not encrypted again. Begins in lower case: said after other words.
 encryption_edit_still_written = another program is still writing it
 
+# What is under way, in Activity and in what Quit asks: an encrypted file edited in another application is encrypted again.
+encryption_edit_task = Encrypt { $name }
+
 # A notice while an encrypted file is edited in another application. Done names the button beside.
 encryption_editing = Editing { $name }: each save is encrypted again. Choose Done once you closed it.
 

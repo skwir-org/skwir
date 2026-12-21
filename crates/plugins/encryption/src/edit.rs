@@ -156,6 +156,9 @@ struct Edit {
     /// Held while the copy is encrypted again, so that two saves (the
     /// watch's, Done's) follow one another.
     state: Mutex<State>,
+    /// Why its last save could not be encrypted: what is said of it until
+    /// one is.
+    failed: Mutex<Option<Words>>,
     cancel: CancelToken,
 }
 
@@ -172,7 +175,9 @@ struct State {
 /// anew before it is said still being written.
 const TRIES: usize = 5;
 
-/// How long quitting waits for the edits' last changes to be encrypted.
+/// How long Skwir, ended by the system or told to stop what runs, waits
+/// for the edits' last changes to be encrypted. The user's own Quit ends
+/// them as tasks, which have no limit ([`Edits::end_as_tasks`]).
 const QUITTING: Duration = Duration::from_secs(5);
 
 impl Edit {
@@ -242,6 +247,20 @@ impl Drop for Edit {
     }
 }
 
+/// How the end of an edit went.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum End {
+    Ended,
+    /// Its changes could not be encrypted: it goes on, said.
+    NotSaved,
+    /// Its copy was written to as it was encrypted: it goes on.
+    WrittenSince,
+}
+
+/// How many times an edit that ends as a task is encrypted again as its
+/// copy is written to meanwhile.
+const WRITTEN_MEANWHILE: usize = 5;
+
 /// An edit and the watch that tells its saves.
 struct Watched {
     edit: Arc<Edit>,
@@ -257,6 +276,8 @@ pub struct Edits {
     over: AtomicBool,
     /// The files being decrypted to be edited: asked twice, one is.
     starting: Mutex<HashSet<PathBuf>>,
+    /// The files whose edit is ending as a task: asked twice, one is.
+    ending: Mutex<HashSet<PathBuf>>,
 }
 
 fn hash_of(path: &Path) -> anyhow::Result<blake3::Hash> {
@@ -471,7 +492,7 @@ impl Edits {
         };
         if let Some(copy) = going_on(self) {
             skwir_platform::open::open_path(&copy)?;
-            say_editing(app, &target);
+            self.say_going_on(app, &target);
             return Ok(());
         }
         if !self.starting.lock().insert(target.clone()) {
@@ -524,7 +545,7 @@ impl Edits {
             self.end(app, target, &CancelToken::new());
             return Err(error);
         }
-        say_editing(app, target);
+        self.say_going_on(app, target);
         Ok(())
     }
 
@@ -611,10 +632,32 @@ impl Edits {
         if state.ended {
             return;
         }
-        let saved = edit.encrypt_again(&mut state, &edit.cancel);
+        if !edit.has_changes(&state) {
+            drop(state);
+            self.saved(app, &edit);
+            return;
+        }
+        // Work under way, as a copy is: Quit asks of it, and it is finished
+        // without the window (ADR-115).
+        let task = shown(app, target);
+        let saved = edit.encrypt_again(&mut state, task.cancel_token());
         drop(state);
-        if let Err(error) = saved {
-            say_not_saved(app, &edit, error);
+        drop(task);
+        match saved {
+            Ok(()) => self.saved(app, &edit),
+            Err(error) => {
+                not_saved(app, &edit, error);
+                self.say_going_on(app, target);
+            }
+        }
+    }
+
+    /// Nothing of `edit`'s copy is left to encrypt: a save that could not
+    /// be is said no more.
+    fn saved(&self, app: &App, edit: &Edit) {
+        let failed = edit.failed.lock().take();
+        if failed.is_some() {
+            self.say_going_on(app, &edit.target);
         }
     }
 
@@ -635,60 +678,98 @@ impl Edits {
     /// changed, then the copy removed. A copy that could not be encrypted
     /// stays, said.
     pub fn done(self: &Arc<Self>, args: EditedArgs, app: &App) -> Outcome {
-        self.on_worker(
-            app,
-            args.file.into_inner(),
-            "encrypted-done",
-            |this, app, target| {
-                this.end(app, target, &CancelToken::new());
-            },
-        );
+        self.end_as_task(app, args.file.into_inner());
         Outcome::Done
     }
 
-    /// Say an edit going on, `target`'s first; none left, what was said
-    /// goes.
+    /// The encrypted files being edited.
+    pub fn going_on(&self) -> Vec<PathBuf> {
+        let mut files: Vec<PathBuf> = self.open.lock().keys().cloned().collect();
+        files.sort();
+        files
+    }
+
+    /// The user leaves: every edit ends, each a task the program finishes
+    /// without its window. One whose changes cannot be encrypted goes on,
+    /// said, until Skwir ends ([`Edits::quit`]).
+    pub fn end_as_tasks(self: &Arc<Self>, app: &App) {
+        for target in self.going_on() {
+            self.end_as_task(app, target);
+        }
+    }
+
+    /// End the edit of `target` on a worker, a task from now on.
+    fn end_as_task(self: &Arc<Self>, app: &App, target: PathBuf) {
+        if !self.ending.lock().insert(target.clone()) {
+            return; // It is ending already: asked by the window, then its close.
+        }
+        let task = shown(app, &target);
+        self.on_worker(app, target, "encrypted-end", move |this, app, target| {
+            // Nobody may be there to choose Done again: what is written
+            // meanwhile is encrypted too, a few times at most.
+            for _ in 0..WRITTEN_MEANWHILE {
+                if this.end(app, target, task.cancel_token()) != End::WrittenSince {
+                    break;
+                }
+            }
+            this.ending.lock().remove(target);
+        });
+    }
+
+    /// Say an edit going on: one whose last save could not be encrypted
+    /// before any other, `target`'s before another's; none left, what was
+    /// said goes. What is said stays: a failure said once and gone would
+    /// leave the notice of an edit whose saves are encrypted.
     fn say_going_on(&self, app: &App, target: &Path) {
         let going_on = {
             let open = self.open.lock();
-            if open.contains_key(target) {
-                Some(target.to_path_buf())
-            } else {
-                open.keys().min().cloned()
-            }
+            let mut edits: Vec<&Arc<Edit>> = open.values().map(|watched| &watched.edit).collect();
+            edits.sort_by_key(|edit| {
+                let failed = edit.failed.lock().is_some();
+                (!failed, edit.target != target, edit.target.clone())
+            });
+            edits.first().map(|edit| Arc::clone(edit))
         };
-        match going_on {
-            Some(target) => say_editing(app, &target),
-            None => app.take_back_question(ID),
+        let Some(edit) = going_on else {
+            app.take_back_question(ID);
+            return;
+        };
+        let failed = edit.failed.lock().clone();
+        match failed {
+            Some(why) => {
+                let (said, buttons) = not_saved_said(&edit, why);
+                app.ask_quietly(ID, said, buttons);
+            }
+            None => say_editing(app, &edit.target),
         }
     }
 
     /// End the edit of `target`, and say what goes on: it, where its
-    /// changes could not be encrypted, or another. Whether it ended.
-    fn end(&self, app: &App, target: &Path, cancel: &CancelToken) -> bool {
+    /// changes could not be encrypted, or another.
+    fn end(&self, app: &App, target: &Path, cancel: &CancelToken) -> End {
         let ended = self.end_one(app, target, cancel);
         self.say_going_on(app, target);
         ended
     }
 
-    /// End the edit of `target`, its last changes encrypted. Whether it
-    /// ended: one whose changes could not be encrypted goes on.
-    fn end_one(&self, app: &App, target: &Path, cancel: &CancelToken) -> bool {
+    /// End the edit of `target`, its last changes encrypted: one whose
+    /// changes could not be encrypted goes on.
+    fn end_one(&self, app: &App, target: &Path, cancel: &CancelToken) -> End {
         let Some(edit) = self.edit_of(target) else {
-            return true;
+            return End::Ended;
         };
         let mut state = edit.state.lock();
         if state.ended {
-            return true;
+            return End::Ended;
         }
         if let Err(error) = edit.encrypt_again(&mut state, cancel) {
             drop(state);
-            say_not_saved(app, &edit, error);
-            return false;
+            not_saved(app, &edit, error);
+            return End::NotSaved;
         }
         // Written to since: the watch tells it, and Done is asked again.
         if edit.has_changes(&state) {
-            return false;
+            return End::WrittenSince;
         }
         state.ended = true;
         // Before its folder goes: its watch would tell it, and holds it
@@ -700,7 +781,7 @@ impl Edits {
             Ok(false) => say_left(app, &edit.folder, target),
             Err(error) => tracing::warn!("an edit's folder stays: {error}"),
         }
-        true
+        End::Ended
     }
 
     /// End every edit, each on a worker, encrypted a last time; one that
@@ -716,7 +797,7 @@ impl Edits {
         for target in targets {
             let (ended, cancel) = (ended.clone(), cancel.clone());
             self.on_worker(app, target, "encrypted-end", move |this, app, target| {
-                if !this.end(app, target, &cancel) {
+                if this.end(app, target, &cancel) != End::Ended {
                     let kept = this.open.lock().remove(target);
                     drop(kept);
                 }
@@ -731,7 +812,7 @@ impl Edits {
         drop(self.end_all(app, &CancelToken::new()));
     }
 
-    /// Skwir quits: every edit ends, waited for [`QUITTING`] at most: a file
+    /// Skwir ends: every edit still going on ends, waited for [`QUITTING`] at most: a file
     /// on a server that answers no more, a program that hangs, never keep
     /// Skwir from ending. What did not end is offered at the next start.
     pub fn quit(self: &Arc<Self>, app: &App) {
@@ -861,6 +942,7 @@ fn open_copy(
             sealed,
             ended: false,
         }),
+        failed: Mutex::default(),
         cancel: edit_cancel,
     })
 }
@@ -888,6 +970,18 @@ fn say_editing(app: &App, target: &Path) {
     );
 }
 
+/// The encryption of what was edited of `target`, as work under way.
+fn shown(app: &App, target: &Path) -> skwir_core::task::Task {
+    app.tasks.start(
+        words!(
+            encryption_edit_task = "Encrypt { $name }",
+            name = Name::of(target),
+            note = "What is under way, in Activity and in what Quit asks: an encrypted file edited in another application is encrypted again."
+        ),
+        app.lifetime().child(),
+    )
+}
+
 /// The button showing the folder `folder`, where a decrypted copy is.
 fn show(folder: &Path) -> NotifyAction {
     NotifyAction {
@@ -900,29 +994,37 @@ fn show(folder: &Path) -> NotifyAction {
     }
 }
 
-fn say_not_saved(app: &App, edit: &Edit, error: anyhow::Error) {
+/// `edit`'s last save could not be encrypted: said at once as an error, and
+/// kept for what stays said of it (`Edits::say_going_on`).
+fn not_saved(app: &App, edit: &Edit, error: anyhow::Error) {
+    let why = Words::of_error(error);
+    *edit.failed.lock() = Some(why.clone());
+    let (said, buttons) = not_saved_said(edit, why);
+    app.notify_from(ID, NotifyLevel::Error, said, buttons);
+}
+
+/// What is said of a save that could not be encrypted, and its buttons.
+fn not_saved_said(edit: &Edit, why: Words) -> (Words, Vec<NotifyAction>) {
     let args = serde_json::json!({ "file": edit.target });
-    app.notify_from(
-        ID,
-        NotifyLevel::Error,
-        words!(
-            encryption_save_failed = "{ $name } was not encrypted again: { $error }. Your changes are kept.",
-            name = Name::of(&edit.target),
-            error = Words::of_error(error),
-            note = "A notice: a save of an encrypted file being edited could not be encrypted again; the decrypted copy stays."
-        ),
-        vec![
-            NotifyAction {
-                label: words!(
-                    encryption_save_again = "Try Again",
-                    note = "The button that encrypts an edited file again, after it failed."
-                ),
-                command: Invocation::with_args("encryption.edit_save", &args),
-                answers: true,
-            },
-            show(&edit.folder),
-        ],
+    let said = words!(
+        encryption_save_failed =
+            "{ $name } was not encrypted again: { $error }. Your changes are kept.",
+        name = Name::of(&edit.target),
+        error = why,
+        note = "A notice: a save of an encrypted file being edited could not be encrypted again; the decrypted copy stays."
     );
+    let buttons = vec![
+        NotifyAction {
+            label: words!(
+                encryption_save_again = "Try Again",
+                note = "The button that encrypts an edited file again, after it failed."
+            ),
+            command: Invocation::with_args("encryption.edit_save", &args),
+            answers: true,
+        },
+        show(&edit.folder),
+    ];
+    (said, buttons)
 }
 
 fn say_left(app: &App, folder: &Path, target: &Path) {
@@ -1372,9 +1474,9 @@ mod tests {
         };
         say_editing(&app, &target);
         assert_eq!(said(), [(true, serde_json::json!(target))]);
-        assert!(edits.end(&app, &target, &CancelToken::new()));
+        assert_eq!(edits.end(&app, &target, &CancelToken::new()), End::Ended);
         assert_eq!(said(), [(true, serde_json::json!(second))]);
-        assert!(edits.end(&app, &second, &CancelToken::new()));
+        assert_eq!(edits.end(&app, &second, &CancelToken::new()), End::Ended);
         assert!(said().is_empty());
         // One still being decrypted as the plugin is turned off never begins.
         let edit = Arc::new(open(&folder, &target, &identity));
@@ -1386,5 +1488,69 @@ mod tests {
         };
         assert!(edits.insert(&target, late).is_err());
         assert!(edits.open.lock().is_empty());
+    }
+
+    /// Leaving ends every edit as a task begun at once, which keeps the
+    /// program until it is over; one that cannot be encrypted goes on, its
+    /// copy kept.
+    #[test]
+    fn leaving_ends_each_edit_as_a_task() {
+        let Some((dir, identity, target, folder)) = fixture() else {
+            return;
+        };
+        let second = dir.path().join("second.txt.age");
+        std::fs::copy(&target, &second).unwrap();
+        let config = skwir_core::app::AppConfig::ephemeral(dir.path().join("app"));
+        let app = App::new(config).unwrap();
+        let edits = Arc::new(Edits::default());
+        let mut copies = Vec::new();
+        for target in [&target, &second] {
+            let edit = Arc::new(open(&folder, target, &identity));
+            copies.push(edit.copy.clone());
+            let watch = edits.watch(&std::sync::Weak::new(), &edit).unwrap();
+            let watched = Watched {
+                edit,
+                _watch: watch,
+            };
+            assert!(edits.insert(target, watched).is_ok());
+        }
+        assert_eq!(edits.going_on(), [target.clone(), second.clone()]);
+        std::fs::write(&copies[0], "changed").unwrap();
+        std::fs::write(&copies[1], "changed").unwrap();
+        // Somebody else's now: never replaced.
+        let sealed = std::fs::read(&second).unwrap();
+        std::fs::write(&second, "another file").unwrap();
+        // Asked by the window, then as it closes: each ends once.
+        edits.ending.lock().extend([target.clone(), second.clone()]);
+        edits.end_as_tasks(&app);
+        assert!(app.tasks.running().is_empty(), "both are ending already");
+        edits.ending.lock().clear();
+        edits.end_as_tasks(&app);
+        assert!(!app.tasks.running().is_empty(), "under way at once");
+        let deadline = std::time::Instant::now() + Duration::from_secs(60);
+        while !app.tasks.running().is_empty() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the tasks never ended"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(edits.going_on(), std::slice::from_ref(&second));
+        assert!(!copies[0].exists());
+        assert_eq!(std::fs::read_to_string(&copies[1]).unwrap(), "changed");
+        assert_eq!(std::fs::read(&second).unwrap(), b"another file");
+        // What stays said of it is that its changes are not encrypted, until
+        // they are.
+        let stays = || {
+            let said = app.take_notifications();
+            let stays = said.into_iter().rfind(|n| n.stays);
+            stays.map(|n| n.actions[0].command.name.to_string())
+        };
+        assert_eq!(stays().as_deref(), Some("encryption.edit_save"));
+        std::fs::write(&second, &sealed).unwrap();
+        edits.save(&app, &second);
+        assert_eq!(stays().as_deref(), Some("encryption.edit_done"));
+        let again = open(&folder, &target, &identity);
+        assert_eq!(std::fs::read_to_string(&again.copy).unwrap(), "changed");
     }
 }

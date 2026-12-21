@@ -95,6 +95,9 @@ encryption_edit_save_command_description = Chiffrer de nouveau, dès maintenant,
 encryption_edit_still_written = un autre programme est encore en train de l’écrire
 
 # draft
+encryption_edit_task = Chiffrer { $name }
+
+# draft
 encryption_editing = Modification de { $name } : chaque enregistrement est de nouveau chiffré. Choisissez Terminé une fois le fichier fermé.
 
 # draft

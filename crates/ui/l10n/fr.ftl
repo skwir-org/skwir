@@ -4860,6 +4860,21 @@ layout_split_rows = Diviser en panneaux superposés
 layout_split_side = Diviser en panneaux côte à côte
 
 # draft
+leaving_editing_close = Terminer la modification et fermer
+
+# draft
+leaving_editing_detail = Skwir ne chiffre ce que vous y enregistrez que tant qu’il est ouvert. Enregistrez vos modifications et fermez d’abord l’application : tout ce qui y serait enregistré ensuite est perdu.
+
+# draft
+leaving_editing_keys = Entrée pour terminer la modification
+
+# draft
+leaving_editing_question = Encore en cours de modification : { $files }
+
+# draft
+leaving_editing_quit = Terminer la modification et quitter
+
+# draft
 links_inside_folder = { $path } est un dossier de { $container }
 
 # draft
@@ -7303,6 +7318,9 @@ renamebulk_title = { $count ->
 
 # draft
 restart_dialog = Skwir ne peut pas redémarrer pendant qu’un autre programme attend la réponse à sa boîte de dialogue Ouvrir ou Enregistrer : répondez-y d’abord
+
+# draft
+restart_editing = Skwir ne peut pas redémarrer pendant la modification d’un fichier chiffré : terminez-la d’abord
 
 # draft
 restart_no_program = Skwir ne sait pas où se trouve son programme : quittez-le et relancez-le vous-même

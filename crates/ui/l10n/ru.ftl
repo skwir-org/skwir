@@ -4943,6 +4943,21 @@ layout_split_rows = Разделить на панели одна над дру�
 layout_split_side = Разделить на панели рядом
 
 # draft
+leaving_editing_close = Завершить изменение и закрыть
+
+# draft
+leaving_editing_detail = Skwir шифрует то, что вы там сохраняете, только пока работает. Сначала сохраните изменения и закройте приложение: всё, что будет сохранено там позже, пропадёт.
+
+# draft
+leaving_editing_keys = Enter — завершить изменение
+
+# draft
+leaving_editing_question = Ещё изменяются: { $files }
+
+# draft
+leaving_editing_quit = Завершить изменение и выйти
+
+# draft
 links_inside_folder = { $path } — это папка в архиве { $container }
 
 # draft
@@ -7449,6 +7464,9 @@ renamebulk_title = { $count ->
 
 # draft
 restart_dialog = Skwir нельзя перезапустить, пока другая программа ждёт ответа в своём окне открытия или сохранения: сначала ответьте в нём
+
+# draft
+restart_editing = Skwir нельзя перезапустить, пока изменяется зашифрованный файл: сначала завершите изменение
 
 # draft
 restart_no_program = Skwir не может определить, где находится его программа: выйдите и запустите её сами

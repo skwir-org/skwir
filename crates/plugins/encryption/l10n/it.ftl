@@ -94,6 +94,9 @@ encryption_edit_save_command_description = Cifra di nuovo subito ciò che è cam
 encryption_edit_still_written = un altro programma lo sta ancora scrivendo
 
 # draft
+encryption_edit_task = Cifra { $name }
+
+# draft
 encryption_editing = Modifica di { $name }: ogni salvataggio viene cifrato di nuovo. Scegli Fine dopo averlo chiuso.
 
 # draft

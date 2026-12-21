@@ -4695,6 +4695,21 @@ layout_split_rows = 上下分屏
 layout_split_side = 左右分屏
 
 # draft
+leaving_editing_close = 结束编辑并关闭
+
+# draft
+leaving_editing_detail = Skwir 只有在运行时才会加密您在那里保存的内容。请先保存更改并关闭该应用程序：之后在那里保存的内容都会丢失。
+
+# draft
+leaving_editing_keys = 按 Enter 结束编辑
+
+# draft
+leaving_editing_question = 仍在编辑：{ $files }
+
+# draft
+leaving_editing_quit = 结束编辑并退出
+
+# draft
 links_inside_folder = { $path }是{ $container }中的文件夹
 
 # draft
@@ -7045,6 +7060,9 @@ renamebulk_title = 重命名 { $count } 个项目
 
 # draft
 restart_dialog = 另一个程序正在等待其“打开”或“保存”对话框的回应，Skwir 无法重新启动：请先回应它
+
+# draft
+restart_editing = 正在编辑加密文件时 Skwir 无法重新启动：请先结束编辑
 
 # draft
 restart_no_program = Skwir 无法确定其程序所在位置：请退出后自行启动它

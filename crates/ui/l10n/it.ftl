@@ -4868,6 +4868,21 @@ layout_split_rows = Dividi i riquadri uno sopra l’altro
 layout_split_side = Dividi i riquadri affiancati
 
 # draft
+leaving_editing_close = Termina la modifica e chiudi
+
+# draft
+leaving_editing_detail = Skwir cifra ciò che vi salvi solo finché è in esecuzione. Salva prima le modifiche e chiudi l’applicazione: ciò che vi viene salvato dopo va perso.
+
+# draft
+leaving_editing_keys = Invio per terminare la modifica
+
+# draft
+leaving_editing_question = Ancora in modifica: { $files }
+
+# draft
+leaving_editing_quit = Termina la modifica ed esci
+
+# draft
 links_inside_folder = { $path } è una cartella di { $container }
 
 # draft
@@ -7313,6 +7328,9 @@ renamebulk_title = { $count ->
 
 # draft
 restart_dialog = Skwir non può riavviarsi mentre un altro programma attende la risposta alla sua finestra Apri o Salva: rispondi prima
+
+# draft
+restart_editing = Skwir non può riavviarsi mentre un file cifrato è in modifica: termina prima la modifica
 
 # draft
 restart_no_program = Skwir non sa dove si trova il suo programma: esci e avvialo tu

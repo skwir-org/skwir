@@ -94,6 +94,9 @@ encryption_edit_save_command_description = 立即重新加密正在编辑的加�
 encryption_edit_still_written = 另一个程序仍在写入它
 
 # draft
+encryption_edit_task = 加密{ $name }
+
+# draft
 encryption_editing = 正在编辑{ $name }：每次保存都会重新加密。关闭它后请选择“完成”。
 
 # draft

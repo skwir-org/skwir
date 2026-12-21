@@ -1515,7 +1515,14 @@ asks the direction.
   so nothing it took goes with a window that closed or could not open.
   The program goes on once the last window closes while something keeps
   it (under way, paused, waiting for its server, stopped since, a
-  question waiting). The close button closes, asking nothing;
+  question waiting). The close button closes, asking nothing, but where
+  the last window goes while a file a plugin encrypts is edited in
+  another application (`Plugin::being_edited`, ADR-173, 5), which Quit
+  asks about first too (`leaving::ask_end_edits`): agreed to, each edit
+  ends as an action under way (`Plugin::end_edits`) once leaving is
+  certain (after Quit's question of what else runs: Keep the window keeps
+  them), and the window leaves as below; one that could not end keeps the program, which
+  asks for the user (`finishing::asks`);
   Quit asks while something is under way: Finish in the background (the
   default), Stop and quit, Keep the window (`Confirmed::Quit`). Without
   a window the program takes the executor's events in as the window

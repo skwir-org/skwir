@@ -191,6 +191,14 @@ impl Plugin for EncryptionPlugin {
         self.edits.turn_off(app);
     }
 
+    fn being_edited(&self) -> Vec<PathBuf> {
+        self.edits.going_on()
+    }
+
+    fn end_edits(&self, app: &App) {
+        self.edits.end_as_tasks(app);
+    }
+
     /// What is being edited is encrypted a last time and its copy removed
     /// (ADR-173, 5). A vault stays open, as a drive stays mounted: none is
     /// locked unless asked (ADR-172, 12).
