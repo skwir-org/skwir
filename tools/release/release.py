@@ -102,9 +102,10 @@ DETAILS = re.compile(r"^### All changes[ \t]*$", re.M)
 # prose names none where it can (docs/RELEASING.md, step 1).
 DOCUMENTS = ("README.md", "docs/guide.md", "docs/HELP-WANTED.md")
 # A package's file name, as the README's install commands give it
-# (`skwir_0.2.0-1_amd64.deb`, `skwir-media-0.2.0-1.x86_64.rpm`), or a version
+# (`skwir_0.2.0-1_amd64.deb`, `skwir-media-0.2.0-1.x86_64.rpm`, several as
+# `skwir*_0.2.0-1_amd64.deb`), or a version
 # said in prose (`Skwir 0.2`, `Version 0.2`), outside code or in it alike.
-VERSIONED = re.compile(r"\bskwir(?:-[a-z]+)*[-_](?P<file>[0-9]+\.[0-9]+\.[0-9]+)(?=[-_.])"
+VERSIONED = re.compile(r"\bskwir(?:-[a-z]+)*\*?[-_](?P<file>[0-9]+\.[0-9]+\.[0-9]+)(?=[-_.])"
                        r"|\b(?:Skwir|[Vv]ersion) (?P<said>[0-9]+\.[0-9]+(?:\.[0-9]+)?)\b")
 
 

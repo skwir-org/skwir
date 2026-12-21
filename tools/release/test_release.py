@@ -1022,6 +1022,8 @@ sys.exit(subprocess.call([service, os.path.join(os.environ['AUR_TEST_REMOTES'], 
         for document, text, named in (
             (readme, "sudo dnf install ./skwir-media-1.2.2-1.x86_64.rpm\n", "1.2.2"),
             (readme, "tar -xzf skwir-1.2.2-linux-x86_64.tar.gz\n", "1.2.2"),
+            (readme, "sudo apt install ./skwir*_1.2.2-1_amd64.deb\n", "1.2.2"),
+            (readme, "sudo dnf install ./skwir*-1.2.2-1.x86_64.rpm\n", "1.2.2"),
             (guide, "This guide is for Skwir 1.1 on Linux.\n", "1.1"),
             (guide, "Version 1.2.4 is for Linux.\n", "1.2.4"),
         ):

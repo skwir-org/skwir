@@ -120,7 +120,7 @@ others it names, which apt finds only in a repository, so install them
 together, in the folder holding them:
 
 ```sh
-sudo apt install ./skwir*_0.9.3-1_amd64.deb             # all of them; Ubuntu: ./skwir*_0.9.3-1ubuntu24.04_amd64.deb
+sudo apt install ./skwir*_0.10.0-1_amd64.deb             # all of them; Ubuntu: ./skwir*_0.10.0-1ubuntu24.04_amd64.deb
 sudo apt install ./skwir-base_0.10.0-1_amd64.deb         # the program alone
 ```
 
@@ -145,7 +145,7 @@ adds it, then `sudo dnf install skwir`. Or download the `.rpm` files from the
 release and, in the folder holding them, install them together:
 
 ```sh
-sudo dnf install ./skwir*-0.9.3-1.x86_64.rpm            # all of them
+sudo dnf install ./skwir*-0.10.0-1.x86_64.rpm            # all of them
 sudo dnf install ./skwir-base-0.10.0-1.x86_64.rpm        # the program alone
 ```
 
