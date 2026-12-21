@@ -428,6 +428,9 @@ mod tests {
                     mtime: None,
                     limit: None,
                     links: skwird_protocol::Links::Own,
+                    also: Vec::new(),
+                    leave_out: Vec::new(),
+                    order: skwird_protocol::Order::Index,
                 },
                 |batch| {
                     found.extend_from_slice(batch);

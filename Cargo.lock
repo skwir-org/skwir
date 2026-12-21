@@ -11053,7 +11053,7 @@ dependencies = [
 
 [[package]]
 name = "skwird-client"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "libc",
  "rustix",
@@ -11063,7 +11063,7 @@ dependencies = [
 
 [[package]]
 name = "skwird-protocol"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "serde",
  "serde_json",

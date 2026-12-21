@@ -755,6 +755,10 @@ fn query_of(q: &Query) -> protocol::Query {
                 text: n.text.clone(),
                 case_sensitive: n.case_sensitive,
             }),
+        // The other names, and those left out, the search checks itself
+        // (skwird 0.4.0 could take them; not asked yet).
+        also: Vec::new(),
+        leave_out: Vec::new(),
         kinds: q.kinds.as_ref().map(|kinds| {
             let asked: HashSet<protocol::Kind> = kinds.iter().map(|k| kind_of(*k)).collect();
             [
@@ -794,6 +798,8 @@ fn query_of(q: &Query) -> protocol::Query {
         } else {
             protocol::Links::Own
         },
+        // In the index's order: the search sorts what it shows.
+        order: protocol::Order::Index,
     }
 }
 

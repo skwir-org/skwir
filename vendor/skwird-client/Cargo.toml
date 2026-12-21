@@ -1,17 +1,20 @@
 [package]
 name = "skwird-client"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.85"
 license = "MIT OR Apache-2.0"
-publish = false
+repository = "https://github.com/skwir-org/skwird"
+readme = "README.md"
+keywords = ["skwird", "file-search", "index", "launcher"]
+categories = ["filesystem", "api-bindings"]
 description = "skwird's client: finds or starts an engine, and asks it; and a fake engine for clients' tests"
 # Like skwird-protocol, serde and serde_json beside it, and windows-sys on
 # Windows, so that the copies a client keeps build on their own
 # (docs/DESIGN.md, Protocol).
 
 [dependencies]
-skwird-protocol = { path = "../skwird-protocol", version = "0.3.0" }
+skwird-protocol = { path = "../skwird-protocol", version = "0.4.0" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "1.1.5", features = ["fs", "net"] }

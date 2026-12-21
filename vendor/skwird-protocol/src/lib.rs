@@ -347,6 +347,15 @@ pub struct Query {
     pub root: WirePath,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<NameTerm>,
+    /// More terms the name must match, `name` aside (an engine that says
+    /// [`BEST`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also: Vec<NameTerm>,
+    /// Names left out: an entry that has one, and everything below a
+    /// folder that has one, the folder asked and those above it aside (an
+    /// engine that says [`BEST`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub leave_out: Vec<NameTerm>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kinds: Option<Vec<Kind>>,
     /// Sizes from the first to the second, both included.
@@ -362,6 +371,31 @@ pub struct Query {
     /// none.
     #[serde(default, skip_serializing_if = "Links::is_own")]
     pub links: Links,
+    /// Which answers `limit` keeps, and their order ([`Order`]). Never
+    /// written when the index's.
+    #[serde(default, skip_serializing_if = "Order::is_index")]
+    pub order: Order,
+}
+
+/// Which answers a query's `limit` keeps, and in what order they come.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Order {
+    /// The first the index holds, as it holds them.
+    #[default]
+    Index,
+    /// The best, the best first (an engine that says [`BEST`]): by where
+    /// the terms are in the name (it whole, its extensions aside; its
+    /// start; a word's start; elsewhere; several terms' places added up),
+    /// then the last modified first.
+    Best,
+}
+
+impl Order {
+    /// The default, never written.
+    pub fn is_index(&self) -> bool {
+        *self == Order::Index
+    }
 }
 
 /// How a query's `size` and `mtime` take a link. The engine never follows
@@ -527,6 +561,12 @@ pub const VOLUMES: &str = "volumes";
 /// ASCII form. A client that matches so asks no engine without it for a
 /// term whose forms differ: the index would hold less than it matches.
 pub const NAMES_BOTH_FORMS: &str = "names-both-forms";
+
+/// A [`Welcome::features`] word: the engine takes a query's `also`,
+/// `leave_out` and `order`. One that does not say it reads past them: its
+/// answer holds more than was asked, in the index's order, and its
+/// `limit` may keep none of the best.
+pub const BEST: &str = "best";
 
 /// A [`Welcome::features`] word: the engine answers [`Ask::Stop`], since
 /// 0.3.
@@ -1190,6 +1230,9 @@ mod tests {
             mtime: None,
             limit: None,
             links: Links::Own,
+            also: Vec::new(),
+            leave_out: Vec::new(),
+            order: Order::Index,
         };
         let json = serde_json::to_string(&q).unwrap();
         assert!(!json.contains("links"), "{json}");
@@ -1197,6 +1240,29 @@ mod tests {
         q.links = Links::Unfiltered;
         let json = serde_json::to_string(&q).unwrap();
         assert!(json.contains(r#""links":"unfiltered""#), "{json}");
+        assert_eq!(serde_json::from_str::<Query>(&json).unwrap(), q);
+    }
+
+    /// What a launcher asks is written only when asked, so that a query as
+    /// clients before it wrote one is the same; read as nothing asked where
+    /// absent.
+    #[test]
+    fn a_query_says_what_a_launcher_asks_only_when_asked() {
+        let plain = r#"{"root":"/home/user","limit":8}"#;
+        let mut q: Query = serde_json::from_str(plain).unwrap();
+        assert_eq!((q.also.len(), q.leave_out.len()), (0, 0));
+        assert_eq!(q.order, Order::Index);
+        assert_eq!(serde_json::to_string(&q).unwrap(), plain);
+        let term = |how, text: &str| NameTerm {
+            how,
+            text: text.to_owned(),
+            case_sensitive: false,
+        };
+        q.also = vec![term(Match::Substring, "2026")];
+        q.leave_out = vec![term(Match::Glob, ".*")];
+        q.order = Order::Best;
+        let json = serde_json::to_string(&q).unwrap();
+        assert!(json.contains(r#""order":"best""#), "{json}");
         assert_eq!(serde_json::from_str::<Query>(&json).unwrap(), q);
     }
 
