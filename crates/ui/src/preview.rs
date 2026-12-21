@@ -4882,9 +4882,15 @@ impl Shell {
         let Some(here) = self.preview.here.as_ref() else {
             return Target::Nothing;
         };
-        // Gone to and not read yet: not known.
+        // Gone to and not read yet: not known. Read, and not there any more
+        // (a drive let go of, a vault locked): nothing, never a wait that
+        // nothing ends.
         let Some(entry) = here.entry.clone() else {
-            return Target::NotYet;
+            return if here.answers == 0 {
+                Target::NotYet
+            } else {
+                Target::Nothing
+            };
         };
         let seen = listing_version
             .wrapping_mul(31)
