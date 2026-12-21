@@ -131,6 +131,12 @@ built and checked) and ADR-169 (one update target).
   a film, the window) runs on GitHub's `ubuntu-22.04-arm` runners,
   `packages.yml`'s `appimage-aarch64-try`, on the artifacts its
   `appimage-aarch64` cross-builds as release-build does.
+- Passed there on 2026-12-21: every helper starts, PDFium, Poppler and
+  MuPDF pass their checks on PDFs, a HEIC and an AVIF are decoded, a film and a sound play, a folder is listed, searched,
+  tagged, changed and undone, an archive is extracted in its sandbox,
+  the window opens. Not run on arm64 yet, of what 2 asks: `smoke`,
+  `a11y-check`, `frames-check` and the tests; nor any GPU, which the
+  runner lacks.
 - The layout of what a start runs (ADR-128) is x86-64's alone; arm64's
   `skwir` links as Rust links it.
 - skwird: its tarball carries skwird once `skwird.lock` pins an arm64

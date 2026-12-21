@@ -1876,13 +1876,14 @@ closes an item removes its line; work that leaves one adds it here.
   so.
 - **Mandara** verifies Ed25519 today (`ring`); its SLH-DSA check waits
   for its side (RustCrypto's `slh-dsa` verified ours).
-- **aarch64 Linux,** considered for 0.11.0 (the user's word, 2026-12-18,
-  asked by Mandara): the release is built on x86-64, its tarball and
-  AppImage carry native helpers built for it, its packages are tried in
-  x86-64 roots, and skwird would need its own; GitHub's arm64 runners
-  would try it. Proposed in ADR-171 (2026-12-18), with a lighter musl
-  tarball explored and measured before it is published; its choices
-  wait for the user.
+- **aarch64 Linux** (ADR-171, asked by Mandara; the user's choices of
+  2026-12-20): the AppImage and the tarball, cross-built here and tried
+  on GitHub's `ubuntu-22.04-arm` runner, passed there on 2026-12-21.
+  Left: `smoke`, `a11y-check`, `frames-check` and the test suite on
+  arm64 (`check.py` alone runs there); a machine with a GPU, as the
+  runner has none; the `.deb`, `.rpm` and `skwir-bin`; skwird, once a
+  release of it publishes arm64. The lighter musl tarball is explored
+  and measured before anything of it is published.
 - **Mandara's updater reads no set yet:** its `update.json` schema 1
   names one file a release; a set (`kind: "tree"`) needs its updater to
   apply the entries to the folder (issue #47).
