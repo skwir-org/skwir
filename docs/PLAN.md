@@ -1712,6 +1712,11 @@ Xvfb (Alt+P, Alt+S twice, Alt+T, Escape, F6's round, Alt+M with nothing
 to play), a screenshot of the outline and the quiet selection; the UI's
 tests; clippy; the catalogs' check.
 
+Amended 2026-12-21 (issue #53): in peek and a viewer's window the arrows
+walk the files over a film or a track as over any file. Up and Down always;
+Left and Right until it is played or clicked, then they seek; with Ctrl
+they are the player's.
+
 ## Headings in the columns (ADR-131 amended, 2026-12-06)
 
 Asked by the user: the columns view grouped its files but drew no
@@ -4591,6 +4596,8 @@ ADR-102)**:
 **From F1 by topic** (ADR-100, 2026-10-27):
 - F1 is not walked by `just a11y-check`: what a screen reader hears of it
   is unchecked.
+- A row of several actions shows one key for each: "Select" in peek shows
+  Left and Right, though Up and Down do the same there (seen 2026-12-21).
 
 **From the menus' overhaul** (ADR-099, 2026-10-27):
 - A submenu's row is not said to open one on Linux: AccessKit's AT-SPI
@@ -4665,6 +4672,9 @@ above; each with the design its fixer proposed):
   into its folder (ADR-059 amended 2026-11-14) extracts the whole archive
   into its staging folder however little it places (the helper takes no
   list of members); the dialog gives no time for a folder it makes.
+- A track in an archive (seen 2026-12-21, issue #53): shown as "member",
+  the name of the file it is extracted to, not its own; its cover is the
+  picture of a member shown before it, found beside it.
 - Text documents (2026-10-03, ADR-030): `.fodt`, presentations and
   spreadsheets as text, find beyond the part shown, links to bookmarks in
   another part.

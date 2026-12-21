@@ -4943,6 +4943,9 @@ pub fn content(
                 state.labels.is_some(),
                 text.is_some() || bytes.is_some(),
             ) {
+                (true, false, _) if view.parked && shell.members_play() => {
+                    "Inspector PreviewMembers plays"
+                }
                 (true, false, _) => "Inspector PreviewMembers",
                 (true, true, _) => "Inspector PreviewMembers labelling",
                 (false, false, false) => "Inspector",

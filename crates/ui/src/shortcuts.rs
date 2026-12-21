@@ -336,6 +336,12 @@ impl Shell {
             .iter()
             .map(|hint| self.offers(&hint.command, &hint.args))
             .collect();
+        // One key is one, however its binding writes it: `ctrl-left` and
+        // `secondary-left` are two on a Mac alone.
+        let keys: Vec<String> = hints
+            .iter()
+            .map(|hint| keymap::normal_keys(&hint.keys))
+            .collect();
         let applying: Vec<(usize, &KeyHint)> = hints
             .iter()
             .copied()
@@ -346,7 +352,7 @@ impl Shell {
         // the deepest place's, then the latest (a later layer).
         let wins = |i: usize, hint: &KeyHint| {
             !applying.iter().any(|(j, other)| {
-                *j != i && other.keys == hint.keys && (depth(other), *j) > (depth(hint), i)
+                *j != i && keys[*j] == keys[i] && (depth(other), *j) > (depth(hint), i)
             })
         };
         let item = |hint: &KeyHint, depth: Option<usize>| {

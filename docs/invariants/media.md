@@ -266,6 +266,25 @@ binding, like `AGENTS.md`. Measurements and checks: `docs/video-playback.md`.
   then the pointer over the whole window while held, and the release,
   wherever it is, seeks there (`media::scrub`). Its keys are the
   player's (Left and Right seek), not its own.
+- **In peek and a viewer's window the arrows walk the files over a film
+  or a track too (issue #53).** Its player takes the keyboard as it
+  arrives, for Space, M and F, and leaves the arrows to the card, by two
+  flags of its key context (`Shell::player_keys`, the one place that says
+  them): `walks`, where Up and Down go to the next file, always; and
+  `unplayed`, where Left and Right do too, until the user takes it up
+  (`MediaState::take_up`: played, paused, sought, clicked, or asked to
+  play before it arrived, `Autoplay::asked`), then they seek. Playing by
+  itself (`media.autoplay`) or on in the pin is not that; another file
+  starts anew, and one kept and shown again (`rest`). With Ctrl (Cmd on a
+  Mac) the arrows are the player's at once. In the panel, whose player is
+  given the keyboard by the user, on the whole screen, and in a
+  container's member, every arrow is the player's; a member arriving
+  while the container's list has the keyboard leaves it there, the arrows
+  going on through the members, and the list hands the player Space and M
+  (`plays`, a flag of the list's own context, `Shell::members_play`):
+  Space would close peek otherwise. Peek's hint says the keys of the side
+  that has the keyboard. A new key of the player that means something to
+  the card says which holds.
 - The volume is the speaker's popup, the panel's and the dock's alike
   (`media::volume_control`): its level, an upright slider
   (`controls::upright_slider`, nothing at its foot) and Mute at its foot,
@@ -286,7 +305,8 @@ binding, like `AGENTS.md`. Measurements and checks: `docs/video-playback.md`.
   anywhere in the player. Every move of a volume goes through
   `Shell::set_volume` (a step through `step_volume`, from the level
   shown, which it changes at once): the slider, its keys, the wheel, the
-  player's Up and Down, the desktop's media controls. A volume moved is
+  player's Up and Down (with Ctrl where these walk the files), the
+  desktop's media controls. A volume moved is
   heard: it unmutes, as GNOME's, KDE's and Windows' own volume controls
   do. The speaker
   says how loud (`speaker_icon`): crossed out when muted, else no wave at

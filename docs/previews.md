@@ -85,7 +85,7 @@ contributors). The rules for working on preview code are in
 
 | Keys | Where | Action |
 | --- | --- | --- |
-| Arrows | Peek | Previous or next file |
+| Arrows | Peek, file viewer | Previous or next file; Left and Right seek in a film or a track once you play or click it |
 | `Space`, `Escape` | Peek | Close |
 | `Space` held | File list | Peek until let go |
 | `Ctrl+I`, `Alt+Enter` | Anywhere | Properties |
@@ -123,9 +123,10 @@ The player, in the panel or pinned at its foot:
 | Keys | Action |
 | --- | --- |
 | `Space` | Play or pause |
-| `Left`, `Right` | Seek 5 seconds (`Ctrl+Left`, `Ctrl+Right` in peek) |
+| `Left`, `Right` | Seek 5 seconds (in peek and the file viewer, once you play it) |
 | `Shift+Left`, `Shift+Right` | Previous or next track |
-| `Up`, `Down` | Volume |
+| `Up`, `Down` | Volume (in peek and the file viewer, previous or next file) |
+| `Ctrl` and the arrows (`Cmd` on a Mac) | In peek and the file viewer: seek, volume |
 | `M` | Mute |
 | `F` | Fullscreen |
 | `Escape` | Leave fullscreen, else close the preview (in the panel) |

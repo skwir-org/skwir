@@ -1610,6 +1610,9 @@ keymap_flag_package = num pacote
 keymap_flag_place = numa etiqueta ou noutro local
 
 # draft
+keymap_flag_plays = enquanto um vídeo ou som entre eles está a ser mostrado
+
+# draft
 keymap_flag_reference = num campo que diz o que aceita
 
 # draft
@@ -1629,6 +1632,12 @@ keymap_flag_sweep = a selecionar à medida que o cursor se move
 
 # draft
 keymap_flag_typing = enquanto um nome é escrito para encontrar um ficheiro
+
+# draft
+keymap_flag_unplayed = na espreitadela ou no visualizador de ficheiros antes de reproduzir
+
+# draft
+keymap_flag_walks = na espreitadela ou no visualizador de ficheiros
 
 # draft
 keymap_place_bulk = Mudar o nome de vários
@@ -2298,6 +2307,12 @@ preview_peek_fullscreen_keys = Espaço ou Escape para fechar · setas para mover
 
 # draft
 preview_peek_player_keys = Espaço reproduzir/pausar · setas avançar · M silenciar · F ecrã inteiro · Escape sair
+
+# draft
+preview_peek_player_seek_keys = Espaço reproduzir/pausar · Esquerda e Direita avançar ou recuar · Para cima e Para baixo mudar de ficheiro · M silenciar · F ecrã inteiro · Escape sair
+
+# draft
+preview_peek_player_walk_keys = Espaço reproduzir/pausar · setas mudar de ficheiro · M silenciar · F ecrã inteiro · Escape sair
 
 # draft
 preview_pixels_said = { $width } × { $height } píxeis

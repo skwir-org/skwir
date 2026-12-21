@@ -2021,12 +2021,14 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         if self.preview.media.session.is_some() {
+            self.preview.media.take_up();
             self.media_send(Control::Play(true), cx);
         } else {
             self.preview.autoplay = Some(crate::preview::Autoplay {
                 pane,
                 id,
                 member: None,
+                asked: true,
             });
             cx.notify();
         }
@@ -2042,12 +2044,14 @@ impl Shell {
             self.cursor_to(index as isize, crate::list::Step::Select, window, cx);
         }
         if self.preview_shows(pane, id) && self.preview.media.session.is_some() {
+            self.preview.media.take_up();
             self.media_send(Control::Play(true), cx);
         } else {
             self.preview.autoplay = Some(crate::preview::Autoplay {
                 pane,
                 id,
                 member: None,
+                asked: true,
             });
         }
         if !self.preview.peek {
@@ -2471,6 +2475,20 @@ impl Shell {
             return;
         };
         let (position, playing, seekable) = (state.position, state.playing(), state.seekable);
+        let muted = state.muted;
+        // The player the preview shows, steered from elsewhere (the
+        // palette, the desktop's media keys): the user is at it.
+        let steers = matches!(
+            request,
+            PlayerRequest::Play
+                | PlayerRequest::Pause
+                | PlayerRequest::PlayPause
+                | PlayerRequest::SeekBy(_)
+                | PlayerRequest::SeekTo(_)
+        );
+        if steers && (self.player.pinned.is_none() || self.preview_is_pinned()) {
+            self.preview.media.take_up();
+        }
         let control = match request {
             PlayerRequest::Play => Some(Control::Play(true)),
             PlayerRequest::Pause => Some(Control::Play(false)),
@@ -2487,7 +2505,7 @@ impl Shell {
                 }
                 return;
             }
-            PlayerRequest::Mute => Some(Control::Mute(!state.muted)),
+            PlayerRequest::Mute => Some(Control::Mute(!muted)),
             // Rate changes are seeks; a stream that cannot seek keeps 1×.
             PlayerRequest::Rate(rate) if seekable => Some(Control::Rate(rate)),
             PlayerRequest::Audio(track) => Some(Control::Audio(track)),

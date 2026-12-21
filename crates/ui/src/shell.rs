@@ -6611,7 +6611,7 @@ impl Render for Shell {
             crate::tags::render(self, cx),
             renamebulk::render(self, window, cx),
             palette::render(self, cx),
-            preview::render_peek(self, cx),
+            preview::render_peek(self, window, cx),
             review::render(self, cx),
         ];
 

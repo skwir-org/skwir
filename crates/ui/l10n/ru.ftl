@@ -4449,6 +4449,9 @@ keymap_flag_place = на теге или другом месте
 keymap_flag_planning = пока составляется план
 
 # draft
+keymap_flag_plays = пока показан видео- или аудиофайл из них
+
+# draft
 keymap_flag_reference = в поле со справкой о том, что в него вводить
 
 # draft
@@ -4474,6 +4477,12 @@ keymap_flag_sweep = при выделении движением курсора
 
 # draft
 keymap_flag_typing = пока вводится имя для поиска файла
+
+# draft
+keymap_flag_unplayed = в быстром просмотре или просмотрщике файлов до начала воспроизведения
+
+# draft
+keymap_flag_walks = в быстром просмотре или просмотрщике файлов
 
 # draft
 keymap_go_home = Перейти в домашнюю папку
@@ -6372,6 +6381,12 @@ preview_peek_keys = Пробел или Esc — закрыть · стрелки
 
 # draft
 preview_peek_player_keys = Пробел — воспроизвести или приостановить · стрелки — перемотать · M — отключить звук · F — полный экран · Esc — выйти
+
+# draft
+preview_peek_player_seek_keys = Пробел — воспроизвести или приостановить · Влево и Вправо — перемотать · Вверх и Вниз — перейти · M — отключить звук · F — полный экран · Esc — выйти
+
+# draft
+preview_peek_player_walk_keys = Пробел — воспроизвести или приостановить · стрелки — перейти · M — отключить звук · F — полный экран · Esc — выйти
 
 # draft
 preview_peek_said = { $facts }. { $hint }

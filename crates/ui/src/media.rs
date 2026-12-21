@@ -79,6 +79,11 @@ pub struct MediaState {
     pub session: Option<Arc<dyn MediaSession>>,
     pub state: Playback,
     pub focus: Option<FocusHandle>,
+    /// Whether the user played, paused, sought or pressed what is shown,
+    /// or asked for it to play (`Shell::player_keys`): never that it plays
+    /// by itself once selected (`media.autoplay`), nor that it plays on in
+    /// the pinned player.
+    taken_up: bool,
     poster: Poster,
     /// Whether the file's player opened or none will (`awaiting_player`).
     settled: bool,
@@ -169,6 +174,7 @@ impl MediaState {
     /// shown again, one is opened anew from there (`Shell::take_kept`).
     pub(crate) fn rest(&mut self) -> Option<f64> {
         self.sharper.forget();
+        self.taken_up = false;
         self.scrub = None;
         self.flash = None;
         let session = self.session.take()?;
@@ -182,6 +188,17 @@ impl MediaState {
         self.settled = false;
         std::mem::take(&mut self.lifetime).cancel();
         Some(self.state.position)
+    }
+
+    /// The user is at it: Left and Right seek in it from now on, in peek
+    /// and a viewer's window too (`taken_up`).
+    pub(crate) fn take_up(&mut self) {
+        self.taken_up = true;
+    }
+
+    /// Whether the user is at it (`take_up`).
+    pub(crate) fn is_taken_up(&self) -> bool {
+        self.taken_up
     }
 
     /// The lifetime the next session of this preview is opened with.
@@ -202,6 +219,39 @@ impl MediaState {
 }
 
 impl Shell {
+    /// The key context of what the preview plays. In peek and a viewer's
+    /// window, whose arrows walk the files, a film or a track arriving
+    /// takes the keyboard for Space, M and F, and leaves them the arrows
+    /// (issue #53): Up and Down (`walks`), and Left and Right until it is
+    /// taken up (`unplayed`), a film on the way being a picture to pass.
+    /// The panel's player has the keyboard only once it is given to it,
+    /// and the whole screen is for watching: every arrow is the player's
+    /// there, as it is in a container's member, whose container the
+    /// arrows would leave.
+    pub(crate) fn player_keys(&self) -> gpui::KeyContext {
+        let mut context = gpui::KeyContext::default();
+        context.add(crate::keymap::MEDIA);
+        if self.preview.peek && self.preview.fullscreen.is_none() && self.preview.parked().is_none()
+        {
+            context.add("walks");
+            if !self.preview.media.is_taken_up() {
+                context.add("unplayed");
+            }
+        }
+        context
+    }
+
+    /// Whether a container's list of members (an archive's) in peek or a
+    /// viewer's window hands Space and M to the film or the track shown
+    /// beside it: arriving there, it leaves the list the keyboard, whose
+    /// arrows go on through the members (`show_media`).
+    pub(crate) fn members_play(&self) -> bool {
+        self.preview.peek
+            && self.preview.fullscreen.is_none()
+            && self.preview.parked().is_some()
+            && self.shows_player()
+    }
+
     pub(crate) fn media_is_audio(&self) -> bool {
         self.preview.media.state.audio_only
             || self
@@ -390,6 +440,7 @@ impl Shell {
                     pane,
                     id,
                     member: Some(target),
+                    asked: true,
                 });
             }
             return;
@@ -404,6 +455,7 @@ impl Shell {
             pane,
             id: target,
             member: None,
+            asked: true,
         });
         self.with_pane(pane, |this| {
             if let Some(index) = this.ui().list.index_of(target) {
@@ -717,6 +769,9 @@ impl Shell {
     }
 
     pub fn media_control(&mut self, args: &serde_json::Value, cx: &mut Context<Self>) {
+        if args.get("action").and_then(serde_json::Value::as_str) == Some("play") {
+            self.preview.media.take_up();
+        }
         let state = &self.preview.media.state;
         let value = args.get("value").and_then(serde_json::Value::as_f64);
         let command = match args.get("action").and_then(serde_json::Value::as_str) {
@@ -771,6 +826,7 @@ impl Shell {
             .clamp(0., 1.);
         let phase = args.get("phase").and_then(serde_json::Value::as_str);
         if let Some(seconds) = scrub(&mut self.preview.media.scrub, phase, fraction * duration) {
+            self.preview.media.take_up();
             self.media_send(Control::Seek(seconds), cx);
         }
         cx.notify();

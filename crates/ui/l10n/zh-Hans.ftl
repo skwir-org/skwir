@@ -4207,6 +4207,9 @@ keymap_flag_place = 在标签或其他位置上
 keymap_flag_planning = 正在制定计划时
 
 # draft
+keymap_flag_plays = 显示其中的视频或音频时
+
+# draft
 keymap_flag_reference = 在说明其接受内容的字段中
 
 # draft
@@ -4232,6 +4235,12 @@ keymap_flag_sweep = 随光标移动而选择时
 
 # draft
 keymap_flag_typing = 键入名称以查找文件时
+
+# draft
+keymap_flag_unplayed = 在速览或文件查看器中尚未播放时
+
+# draft
+keymap_flag_walks = 在速览或文件查看器中
 
 # draft
 keymap_go_home = 转到您的主文件夹
@@ -6061,6 +6070,12 @@ preview_peek_keys = 空格或 Esc：关闭 · 方向键：移动
 
 # draft
 preview_peek_player_keys = 空格：播放/暂停 · 方向键：跳转 · M：静音 · F：全屏 · Esc：退出
+
+# draft
+preview_peek_player_seek_keys = 空格：播放/暂停 · 左右键：跳转 · 上下键：切换文件 · M：静音 · F：全屏 · Esc：退出
+
+# draft
+preview_peek_player_walk_keys = 空格：播放/暂停 · 方向键：切换文件 · M：静音 · F：全屏 · Esc：退出
 
 # draft
 preview_peek_said = { $facts }。{ $hint }

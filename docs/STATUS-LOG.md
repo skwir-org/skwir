@@ -33444,3 +33444,43 @@ now the failure, until a save is encrypted.
 
 Not seen: a Mac's encrypted image kept in its Keychain, compiled only; a
 session's end while a file is edited.
+
+## 2026-12-21: the arrows walk the files over a film in peek (issue #53)
+
+A film or a track arriving in peek or a viewer's window took the
+keyboard, arrows included: Down lowered its volume, unseen, and the walk
+through the files stopped there. Up and Down now always go to the next
+file there; Left and Right do too until the user plays or clicks what is
+shown, then they seek (ADR-164, 8). With Ctrl, Cmd on a Mac, the arrows
+seek and set the volume at once. The panel and the whole screen keep the
+player's keys.
+
+Seen before the change, in a viewer's window: Down over a film changed
+nothing shown, Right sought to 0:05. Tried since in real windows on a
+display of its own (debug build, synthetic films, a track, pictures):
+
+- Peek: Left, Right and Down over a film not played go on; after Space,
+  Right seeks and Down goes on; back on it, Right goes on again.
+- The same in a viewer's window, a film played, left and come back to.
+- `media.autoplay` on: a film playing by itself is walked past with Down,
+  Right and Left; after one click, Right seeks.
+- The whole screen, and the panel's player once clicked: Down goes to no
+  other file, and in the panel Right seeks.
+- An archive's track: the list keeps the arrows, Space plays and M mutes.
+
+That last was wrong at first: the list kept the keyboard and Space closed
+peek, where its hint said it plays. The list now hands the player Space
+and M (`plays`), and the hint says the keys of the side that has the
+keyboard. F1 said Ctrl+Left twice over a film, bound once as `ctrl-left`
+and once as `secondary-left`: it now compares keys as the keymap does
+(`keymap::normal_keys`).
+
+`just lint-changed` and `just frames-check` pass. `just test-changed`:
+1,327 of 1,328, the one failure a test's own ssh-agent asked before it
+listened (`remote_keys`), which passed three times out of three after.
+
+Not tried: a Mac or Windows, a video inside an archive, a screen reader.
+Seen and left: F1's "Select" row shows Left and Right alone in peek
+though Up and Down do the same (a family's row shows one key for each
+action), and a track read from an archive is named "member", with the
+picture of a member shown before it as its cover.

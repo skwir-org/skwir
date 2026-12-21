@@ -1172,6 +1172,9 @@ pub struct Autoplay {
     pub pane: PaneId,
     pub id: EntryId,
     pub member: Option<String>,
+    /// Whether the user asked for it (Play, a step from a track playing),
+    /// not `media.autoplay` as it was selected (`MediaState::take_up`).
+    pub asked: bool,
 }
 
 /// Marker type for dragging the panel's left edge (panel at the right).
@@ -4582,6 +4585,7 @@ impl Shell {
                     pane: key.pane,
                     id: key.id,
                     member: None,
+                    asked: false,
                 });
             }
             self.preview.version = Some(version.clone());
@@ -5271,8 +5275,13 @@ impl Shell {
                     }
                 );
             let autoplay = !picture && self.preview.autoplay_matches();
-            if autoplay {
-                self.preview.autoplay = None;
+            let asked = if autoplay {
+                self.preview.autoplay.take().is_some_and(|wish| wish.asked)
+            } else {
+                false
+            };
+            if asked && matches!(result.media, Some(Media::Opened(_) | Media::Pinned)) {
+                self.preview.media.take_up();
             }
             match result.media {
                 Some(Media::Opened(session)) => {
@@ -5436,7 +5445,10 @@ impl Shell {
             self.preview.media.state.position = at;
         }
         let focus = cx.focus_handle();
+        // Not from a container's list of members (an archive's), whose
+        // arrows go on through them; but to pause what was asked to play.
         if self.preview.peek
+            && (self.preview.media.is_taken_up() || !self.container_has_keyboard(window, cx))
             && self
                 .preview
                 .peek_focus
@@ -7575,6 +7587,7 @@ impl Shell {
             }
             // Same gate as the seek bar: a non-seekable stream ignores keys.
             if self.preview.media.state.seekable {
+                self.preview.media.take_up();
                 self.media_send(
                     skwir_core::media::Control::Seek(
                         (self.preview.media.state.position + delta).max(0.),
@@ -9327,7 +9340,7 @@ pub(crate) fn frame(shell: &Shell, interactive: bool) -> gpui::Stateful<gpui::Di
         })
         .when_some(
             shell.preview.media.focus.as_ref().filter(|_| interactive),
-            |d, focus| d.track_focus(focus).key_context("MediaPlayer"),
+            |d, focus| d.track_focus(focus).key_context(shell.player_keys()),
         )
 }
 
@@ -9457,9 +9470,13 @@ pub(crate) fn content_area(
             shell.preview.media.focus.as_ref().filter(|_| interactive),
             |d, focus| {
                 let focus = focus.clone();
-                d.on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                    window.focus(&focus, cx);
-                })
+                d.on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, window, cx| {
+                        this.preview.media.take_up();
+                        window.focus(&focus, cx);
+                    }),
+                )
             },
         )
         .child(inner)
@@ -11533,7 +11550,7 @@ impl PeekPress {
 }
 
 /// The centered peek overlay, or `None`.
-pub fn render_peek(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
+pub fn render_peek(shell: &Shell, window: &Window, cx: &mut Context<Shell>) -> Option<AnyElement> {
     if !shell.preview.peek {
         return None;
     }
@@ -11542,11 +11559,25 @@ pub fn render_peek(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement>
     }
     let theme = cx.global::<Theme>().clone();
     let focus = shell.preview.peek_focus.clone()?;
-    let hint = if shell.shows_player() {
+    // Beside a container's list, every arrow is the list's while it has the
+    // keyboard, and the player's once that has it (`Shell::player_keys`).
+    let listed = shell.members_play();
+    let hint = if listed && !shell.container_has_keyboard(window, cx) {
         words!(
             preview_peek_player_keys =
                 "Space play/pause · arrows seek · M mute · F fullscreen · Escape exit",
-            note = "What a screen reader hears of peek playing a sound or a film: what its keys do. Space, M, F and Escape are keys."
+            note = "What a screen reader hears of peek playing a sound or a film of an archive: what its keys do. Space, M, F and Escape are keys."
+        )
+    } else if shell.shows_player() && shell.preview.media.is_taken_up() && !listed {
+        words!(
+            preview_peek_player_seek_keys = "Space play/pause · Left and Right seek · Up and Down to move · M mute · F fullscreen · Escape exit",
+            note = "What a screen reader hears of peek playing a sound or a film: what its keys do; to move is to the next file. Space, Left, Right, Up, Down, M, F and Escape are keys."
+        )
+    } else if shell.shows_player() {
+        words!(
+            preview_peek_player_walk_keys =
+                "Space play/pause · arrows to move · M mute · F fullscreen · Escape exit",
+            note = "What a screen reader hears of peek showing a sound or a film not played yet: what its keys do; to move is to the next file. Space, M, F and Escape are keys."
         )
     } else if shell.fullscreen_shows().is_some() {
         words!(

@@ -1053,8 +1053,22 @@ const BUILTIN_ARGS: &[(&str, &str, &str, Option<&str>)] = &[
         r#"{"action":"play"}"#,
         Some("media"),
     ),
-    ("left", "ui.preview_seek", r#"{"delta":-5}"#, Some("media")),
-    ("right", "ui.preview_seek", r#"{"delta":5}"#, Some("media")),
+    // In peek and a viewer's window the arrows walk the files over a film
+    // or a track as over any file (issue #53): Up and Down always (`walks`),
+    // Left and Right until it is played or pressed (`unplayed`). They are
+    // unbound here then, and the card's own run (`media::player_keys`).
+    (
+        "left",
+        "ui.preview_seek",
+        r#"{"delta":-5}"#,
+        Some("media !unplayed"),
+    ),
+    (
+        "right",
+        "ui.preview_seek",
+        r#"{"delta":5}"#,
+        Some("media !unplayed"),
+    ),
     (
         "m",
         "ui.media_control",
@@ -1099,13 +1113,39 @@ const BUILTIN_ARGS: &[(&str, &str, &str, Option<&str>)] = &[
         "up",
         "ui.media_control",
         r#"{"action":"volume_by","value":0.05}"#,
-        Some("media"),
+        Some("media !walks"),
     ),
     (
         "down",
         "ui.media_control",
         r#"{"action":"volume_by","value":-0.05}"#,
-        Some("media"),
+        Some("media !walks"),
+    ),
+    // Where the arrows walk the files, the player's with Ctrl (Cmd on a
+    // Mac), whether it is played or not: Up and Down as in VLC.
+    (
+        "secondary-left",
+        "ui.preview_seek",
+        r#"{"delta":-5}"#,
+        Some("media walks"),
+    ),
+    (
+        "secondary-right",
+        "ui.preview_seek",
+        r#"{"delta":5}"#,
+        Some("media walks"),
+    ),
+    (
+        "secondary-up",
+        "ui.media_control",
+        r#"{"action":"volume_by","value":0.05}"#,
+        Some("media walks"),
+    ),
+    (
+        "secondary-down",
+        "ui.media_control",
+        r#"{"action":"volume_by","value":-0.05}"#,
+        Some("media walks"),
     ),
     // A volume's slider, in a speaker's popup: the panel's or the dock's.
     // Up and Right louder, as every slider's keys go; Home and End its
@@ -1249,6 +1289,20 @@ const BUILTIN_ARGS: &[(&str, &str, &str, Option<&str>)] = &[
         "ui.inspect",
         r#"{"action":"fold","delta":1}"#,
         Some("members"),
+    ),
+    // A film or a track among them, shown beside the list, which keeps the
+    // arrows: Space and M are its player's (`Shell::members_play`).
+    (
+        "space",
+        "ui.media_control",
+        r#"{"action":"play"}"#,
+        Some("members plays"),
+    ),
+    (
+        "m",
+        "ui.media_control",
+        r#"{"action":"mute"}"#,
+        Some("members plays"),
     ),
     (
         "escape",
@@ -2142,6 +2196,18 @@ pub(crate) fn condition_words(flag: &str) -> Words {
         "typing" => words!(
             keymap_flag_typing = "while a name is typed to find a file",
             note = "Where keys work: while what was typed in the file list to reach a file by its name shows at its foot."
+        ),
+        "walks" => words!(
+            keymap_flag_walks = "in peek or the file viewer",
+            note = "Where keys work: a condition of the media player's keys, where the arrows go from file to file."
+        ),
+        "unplayed" => words!(
+            keymap_flag_unplayed = "in peek or the file viewer until played",
+            note = "Where keys work: a condition of the media player's keys, until the film or the track shown is played or clicked."
+        ),
+        "plays" => words!(
+            keymap_flag_plays = "while a video or audio file among them is shown",
+            note = "Where keys work: a condition of the keys of an archive's or a message's list of files, while one of these files is shown in the media player; said after \u{201c}Files of an archive or a message\u{201d}."
         ),
         other => Words::as_written(other.to_owned()),
     }
@@ -4655,6 +4721,7 @@ mod tests {
     fn the_arrows_go_to_what_has_the_keyboard_in_a_preview() {
         use super::{
             FULLSCREEN, IMAGE, INSPECTOR, MAP, MEDIA, PEEK, PREVIEW, READER, ROOT, SLIDESHOW,
+            VIEWER,
         };
         let tmp = tempfile::tempdir().unwrap();
         let app = skwir_core::App::new(skwir_core::app::AppConfig::ephemeral(tmp.path())).unwrap();
@@ -4727,6 +4794,54 @@ mod tests {
             name("left", &[ROOT, MEDIA]).as_deref(),
             Some("ui.preview_seek")
         );
+        // A film or a track in peek and in a viewer's window (issue #53):
+        // Up and Down walk the files; Left and Right too until it is
+        // played, then they seek. In the panel and on the whole screen
+        // they are the player's.
+        let arrived = "MediaPlayer walks unplayed";
+        let played = "MediaPlayer walks";
+        for (card, walk) in [(PEEK, "ui.cursor"), (VIEWER, "ui.viewer_step")] {
+            for keys in ["up", "down", "left", "right"] {
+                let on = [ROOT, card, arrived];
+                assert_eq!(name(keys, &on).as_deref(), Some(walk), "{card} {keys}");
+                let beside = [ROOT, card];
+                assert_eq!(run(keys, &on), run(keys, &beside), "{card} {keys}");
+            }
+            for keys in ["up", "down"] {
+                assert_eq!(name(keys, &[ROOT, card, played]).as_deref(), Some(walk));
+            }
+            for keys in ["left", "right"] {
+                let seeks = name(keys, &[ROOT, card, played]);
+                assert_eq!(seeks.as_deref(), Some("ui.preview_seek"));
+            }
+            for keys in ["secondary-left", "secondary-right"] {
+                let seeks = name(keys, &[ROOT, card, arrived]);
+                assert_eq!(seeks.as_deref(), Some("ui.preview_seek"), "{keys}");
+            }
+            for keys in ["secondary-up", "secondary-down", "space", "m"] {
+                for player in [arrived, played] {
+                    let on = name(keys, &[ROOT, card, player]);
+                    assert_eq!(on.as_deref(), Some("ui.media_control"), "{keys}");
+                }
+            }
+        }
+        // A film among an archive's files: its list keeps the arrows, and
+        // Space and M are the player's rather than peek's.
+        let listed = [ROOT, PEEK, "Inspector PreviewMembers plays"];
+        for keys in ["up", "down", "left", "right"] {
+            assert_eq!(name(keys, &listed).as_deref(), Some("ui.inspect"));
+        }
+        for keys in ["space", "m"] {
+            assert_eq!(name(keys, &listed).as_deref(), Some("ui.media_control"));
+        }
+        let still = [ROOT, PEEK, "Inspector PreviewMembers"];
+        assert_eq!(name("space", &still).as_deref(), Some("ui.peek_close"));
+        for keys in ["up", "down"] {
+            for path in [&[ROOT, MEDIA][..], &[ROOT, FULLSCREEN, MEDIA][..]] {
+                let louder = name(keys, path);
+                assert_eq!(louder.as_deref(), Some("ui.media_control"), "{keys}");
+            }
+        }
         // On the whole screen.
         let screen = format!("{FULLSCREEN} {SLIDESHOW}");
         let pages = [ROOT, FULLSCREEN, "Preview DocumentReader", READER];

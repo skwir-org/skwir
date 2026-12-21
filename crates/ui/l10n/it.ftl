@@ -4377,6 +4377,9 @@ keymap_flag_place = su un’etichetta o un’altra posizione
 keymap_flag_planning = mentre si elabora un piano
 
 # draft
+keymap_flag_plays = mentre è mostrato un video o un audio tra questi
+
+# draft
 keymap_flag_reference = in un campo che indica cosa accetta
 
 # draft
@@ -4402,6 +4405,12 @@ keymap_flag_sweep = selezionando mentre il cursore si sposta
 
 # draft
 keymap_flag_typing = mentre si digita un nome per trovare un file
+
+# draft
+keymap_flag_unplayed = nello sguardo rapido o nel visualizzatore di file prima della riproduzione
+
+# draft
+keymap_flag_walks = nello sguardo rapido o nel visualizzatore di file
 
 # draft
 keymap_go_home = Vai alla tua cartella personale
@@ -6277,6 +6286,12 @@ preview_peek_keys = Spazio o Esc per chiudere · frecce per spostarsi
 
 # draft
 preview_peek_player_keys = Spazio riproduci/pausa · frecce per spostarsi · M silenzia · F schermo intero · Esc esci
+
+# draft
+preview_peek_player_seek_keys = Spazio riproduci/pausa · Sinistra e Destra per avanzare o tornare indietro · Su e Giù per cambiare file · M silenzia · F schermo intero · Esc esci
+
+# draft
+preview_peek_player_walk_keys = Spazio riproduci/pausa · frecce per cambiare file · M silenzia · F schermo intero · Esc esci
 
 # draft
 preview_peek_said = { $facts }. { $hint }

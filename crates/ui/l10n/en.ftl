@@ -3835,6 +3835,9 @@ keymap_flag_place = on a tag or another place
 
 keymap_flag_planning = while a plan is worked out
 
+# Where keys work: a condition of the keys of an archive's or a message's list of files, while one of these files is shown in the media player; said after “Files of an archive or a message”.
+keymap_flag_plays = while a video or audio file among them is shown
+
 keymap_flag_reference = in a field that says what it takes
 
 # Where keys work: a list (a tag's, the shelf) whose Delete takes a file out of it, leaving the file.
@@ -3855,6 +3858,12 @@ keymap_flag_sweep = selecting as the cursor moves
 
 # Where keys work: while what was typed in the file list to reach a file by its name shows at its foot.
 keymap_flag_typing = while a name is typed to find a file
+
+# Where keys work: a condition of the media player's keys, until the film or the track shown is played or clicked.
+keymap_flag_unplayed = in peek or the file viewer until played
+
+# Where keys work: a condition of the media player's keys, where the arrows go from file to file.
+keymap_flag_walks = in peek or the file viewer
 
 # A key that goes to the home folder.
 keymap_go_home = Go to your home folder
@@ -5553,8 +5562,14 @@ preview_peek_fullscreen_keys = Space or Escape to close · arrows to move · F f
 # What a screen reader hears of peek: what its keys do. Space and Escape are keys.
 preview_peek_keys = Space or Escape to close · arrows to move
 
-# What a screen reader hears of peek playing a sound or a film: what its keys do. Space, M, F and Escape are keys.
+# What a screen reader hears of peek playing a sound or a film of an archive: what its keys do. Space, M, F and Escape are keys.
 preview_peek_player_keys = Space play/pause · arrows seek · M mute · F fullscreen · Escape exit
+
+# What a screen reader hears of peek playing a sound or a film: what its keys do; to move is to the next file. Space, Left, Right, Up, Down, M, F and Escape are keys.
+preview_peek_player_seek_keys = Space play/pause · Left and Right seek · Up and Down to move · M mute · F fullscreen · Escape exit
+
+# What a screen reader hears of peek showing a sound or a film not played yet: what its keys do; to move is to the next file. Space, M, F and Escape are keys.
+preview_peek_player_walk_keys = Space play/pause · arrows to move · M mute · F fullscreen · Escape exit
 
 # What a screen reader hears of peek: the type, size and date of the file shown, then what its keys do.
 preview_peek_said = { $facts }. { $hint }

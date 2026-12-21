@@ -901,7 +901,8 @@ and the comment.
 ## Previews
 
 `Space` peeks at a file (the arrows walk the files, `Space` or `Escape`
-closes); held, it peeks until let go. `F11` (or `Ctrl+Shift+Space`) opens the preview panel, which
+closes; on a film or a track `Space` plays it instead, and
+[its keys](previews.md#keys) say the rest); held, it peeks until let go. `F11` (or `Ctrl+Shift+Space`) opens the preview panel, which
 follows the selection. Each kind of file has its tools in the panel's
 bar. Skwir previews text and code, Markdown, tables, structured data,
 PDFs and office documents, books, comics, e-mail, notebooks, pictures,
@@ -1089,7 +1090,8 @@ steps do; for the AppImage, make a link named `skw` to it. Windows has
 none: run `skwir.exe view` from the folder Skwir is installed in.
 
 - **Stepping:** the arrows go to the next file of its folder, in the
-  order Skwir shows that folder in. Given several files
+  order Skwir shows that folder in (over a film or a track you play,
+  Up and Down do, and Left and Right seek). Given several files
   (`skw *.jpg`), they go through those.
 - **Back and Forward:** a link in a document to another file shows that
   file there; `Alt+←` goes back to the one you came from, and `Alt+→`

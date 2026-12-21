@@ -6,6 +6,7 @@ which part has the keyboard), with the user's choices below. Built on
 Linux and checked there on Xvfb (`just frames-check`, its keys steps);
 the pinned player's keys and the preview's player in a window not tried
 (no film or track played in the check); macOS and Windows not compiled.
+Amended 2026-12-21, issue #53 (decision 8).
 
 ## Context
 
@@ -72,6 +73,20 @@ the pinned player's keys and the preview's player in a window not tried
    and Thunar: a Ctrl+Shift+digit cannot be bound, gpui leaving out the
    Shift a digit takes (US `ctrl-!`), and AZERTY's Ctrl+Shift+& arriving
    as `ctrl-1`, Ctrl+&'s own.
+8. **The arrows walk the files in peek and a viewer's window, over what
+   plays too** (2026-12-21, issue #53, the user's choice). A film or a
+   track arriving took every key of the player's: Down lowered the volume
+   and the walk stopped there, against what the guide says of both. A
+   previewer's arrows go from file to file (PowerToys Peek, QuickLook for
+   Windows, Finder's behind Quick Look), a player's seek and set the
+   volume (QuickTime). So Up and Down always walk. Left and Right walk
+   until the user plays or clicks the film, a picture to pass until then,
+   and then seek. Gwenview's Up and Down walk and its Left and Right
+   always seek, and its users say they get stuck on a film (KDE bug
+   493211): not chosen. A film playing by itself on arrival is not the
+   user playing it. Ctrl (Cmd on a Mac) and an arrow is the player's
+   always, as Ctrl+←/→ were in peek; Space plays and pauses, as before.
+   In the panel and on the whole screen the arrows stay the player's.
 
 ## Consequences
 
