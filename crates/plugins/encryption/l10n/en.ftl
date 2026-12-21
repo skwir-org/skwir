@@ -130,6 +130,14 @@ encryption_encrypted_step = encrypted { $file } as { $into }
 # An item of the Encrypt submenu: an encrypted copy that only the user's own key opens.
 encryption_for_me = For Me
 
+encryption_forget_password = Forget a vault's password
+
+# Read by agents and in F1's list of actions.
+encryption_forget_password_description = Remove from the keyring the password Skwir keeps for a vault, named by its folder
+
+# A menu item of an open vault's place in the sidebar: removes from the keyring the password Skwir keeps for it.
+encryption_forget_password_menu = Forget Password
+
 # An encrypted file's format: age, written in ASCII armor (text that can be pasted).
 encryption_format_age_armored = age, as text
 
@@ -172,6 +180,9 @@ encryption_no_batchpass = age cannot be given a passphrase here: age-plugin-batc
 
 # An error encrypting a file for the user with age. Settings and Privacy name a dialog and its page.
 encryption_no_identity_set = No age key of yours is set: choose your identity file in Settings, Privacy
+
+# Why Forget Password did nothing.
+encryption_no_password_kept = Skwir keeps no password for this vault
 
 # An error decrypting an OpenPGP file: it was encrypted for keys whose secret part is not on this computer.
 encryption_no_pgp_key = None of your OpenPGP keys opens this file
@@ -263,6 +274,12 @@ encryption_passphrase_of = Passphrase of { $name }
 # Why a file was not encrypted or decrypted where no window can ask its passphrase (a script's, an agent's). Skwir is the program's name.
 encryption_passphrase_unasked = A passphrase is asked in Skwir's window
 
+# Said once Forget Password removed it from the keyring.
+encryption_password_forgotten = The vault's password is forgotten
+
+# The error: why the keyring did not forget it.
+encryption_password_not_forgotten = The vault's password was not forgotten: { $error }
+
 # What the Encryption plugin does, in the list of plugins. age and GnuPG are encryption tools.
 encryption_plugin_description = Files encrypted with age or GnuPG: what they say without a key, and their contents when you open them
 
@@ -270,6 +287,9 @@ encryption_plugin_title = Encryption
 
 # An error decrypting a file: the keys on this computer, or the passphrase typed, are not those it was encrypted for.
 encryption_refused = No key here and no passphrase given opens this file
+
+# What a kept list holds: read by agents.
+encryption_remembered_setting = The vaults whose password is kept in the keyring, by a hash of where they are
 
 # Why the Encryption plugin uses the program age, in its list of requirements.
 encryption_requires_age = Opens and makes files encrypted with age
@@ -358,6 +378,15 @@ encryption_vault_failed = gocryptfs could not open { $name }: { $said }
 
 # An error locking a vault: it could not be unmounted. said: what the system said, in English.
 encryption_vault_in_use = The vault stays open: a program is using it ({ $said })
+
+# Under Remember, while it is on, in the question asking a vault's password: what it means.
+encryption_vault_keeping = Once remembered, this vault opens without asking, for you and for any program of your session, while your keyring is open.
+
+# What the desktop's keyring shows for a vault's password Skwir keeps. name: the vault's folder. Skwir is the program's name.
+encryption_vault_keyring_label = Skwir: { $name } (vault)
+
+# The error: why the keyring did not keep it.
+encryption_vault_not_remembered = The vault's password was not remembered: { $error }
 
 # The title of the field asking a vault's password.
 encryption_vault_password = Password of the vault { $name }

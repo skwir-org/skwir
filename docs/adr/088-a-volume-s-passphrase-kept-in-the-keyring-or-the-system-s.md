@@ -5,6 +5,10 @@ Status: accepted, 2026-10-25, the user's choice ("Yes, seems good", then
 could offer to remember an encrypted volume's passphrase as it does a
 network password. Amends ADR-082's first decision ("only a server's
 password") and the operations rule that the passphrase "is never stored".
+Extended 2026-12-21 (ADR-172, 12 and 13) to vault folders and encrypted
+disk images, on the same terms and through the same code
+(`skwir_platform::passphrases`): offered with what it means, off, kept
+once it opened, forgotten from the menu. A Mac's image has no Forget yet.
 
 ## Context
 

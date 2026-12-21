@@ -210,7 +210,10 @@ are kept) and the thumbnails' and previews' caches.
 
 12. **A vault is a place that locks.** A folder holding
     `gocryptfs.conf` or `vault.cryptomator` opens by asking its password
-    (kept in the keyring only as ADR-088 keeps a volume's), is mounted
+    (kept in the keyring only as ADR-088 keeps a volume's: where the user
+    turned Remember on, once it opened the vault, named by a hash of
+    where the vault is; *Forget Password* in the open vault's menu), is
+    mounted
     under `folders::runtime`, and shown as a drive is; Eject locks it.
     Each opens with the tool that made it, the formats being their own.
     *New Vault…* makes one with a tool installed here, gocryptfs chosen
@@ -224,7 +227,10 @@ are kept) and the thumbnails' and previews' caches.
     A plain image is attached read only: mounted to be written in, it is
     changed by being opened, and a download no longer matches its
     checksum. An encrypted one, kept to write in, is not, but where its
-    file cannot be written (`attach_image`).
+    file cannot be written (`attach_image`). Its passphrase may be
+    remembered as a volume's (ADR-088), by the UUID its header holds, so
+    a copy of the image opens by it too; a single encrypted file's never
+    is.
 
     | | Linux | macOS | Windows |
     | --- | --- | --- | --- |

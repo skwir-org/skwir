@@ -136,6 +136,15 @@ encryption_encrypted_step = 已将{ $file }加密为{ $into }
 encryption_for_me = 给我自己
 
 # draft
+encryption_forget_password = 忘记保险库的密码
+
+# draft
+encryption_forget_password_description = 从密钥环中移除 Skwir 为某个保险库（以其文件夹指明）保存的密码
+
+# draft
+encryption_forget_password_menu = 忘记密码
+
+# draft
 encryption_format_age_armored = age，文本形式
 
 # draft
@@ -179,6 +188,9 @@ encryption_no_batchpass = 此处无法向 age 提供密码短语：未安装 age
 
 # draft
 encryption_no_identity_set = 未设置您的 age 密钥：请在“设置”的“隐私”中选择您的身份文件
+
+# draft
+encryption_no_password_kept = Skwir 没有为此保险库保存密码
 
 # draft
 encryption_no_pgp_key = 您的 OpenPGP 密钥都无法打开此文件
@@ -271,6 +283,12 @@ encryption_passphrase_of = { $name }的密码短语
 encryption_passphrase_unasked = 密码短语只能在 Skwir 的窗口中输入
 
 # draft
+encryption_password_forgotten = 已忘记保险库的密码
+
+# draft
+encryption_password_not_forgotten = 未能忘记保险库的密码：{ $error }
+
+# draft
 encryption_plugin_description = 用 age 或 GnuPG 加密的文件：无需密钥即可得知的信息，以及打开时的内容
 
 # draft
@@ -278,6 +296,9 @@ encryption_plugin_title = 加密
 
 # draft
 encryption_refused = 本机的密钥和输入的密码短语都无法打开此文件
+
+# draft
+encryption_remembered_setting = 密码保存在密钥环中的保险库，以其位置的哈希值表示
 
 # draft
 encryption_requires_age = 打开和创建用 age 加密的文件
@@ -368,6 +389,15 @@ encryption_vault_failed = gocryptfs 无法打开{ $name }：{ $said }
 
 # draft
 encryption_vault_in_use = 保险库保持打开：有程序正在使用它（{ $said }）
+
+# draft
+encryption_vault_keeping = 记住后，只要您的密钥环处于打开状态，此保险库就会直接打开而不再询问，对您和您会话中的任何程序都是如此。
+
+# draft
+encryption_vault_keyring_label = Skwir：{ $name }（保险库）
+
+# draft
+encryption_vault_not_remembered = 未能记住保险库的密码：{ $error }
 
 # draft
 encryption_vault_password = 保险库{ $name }的密码

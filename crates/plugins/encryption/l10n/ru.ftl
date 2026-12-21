@@ -142,6 +142,15 @@ encryption_encrypted_step = зашифровано: { $file } в файл { $int
 encryption_for_me = Для себя
 
 # draft
+encryption_forget_password = Забыть пароль хранилища
+
+# draft
+encryption_forget_password_description = Удалить из связки ключей пароль, который Skwir хранит для хранилища, указанного его папкой
+
+# draft
+encryption_forget_password_menu = Забыть пароль
+
+# draft
 encryption_format_age_armored = age, в виде текста
 
 # draft
@@ -185,6 +194,9 @@ encryption_no_batchpass = Здесь нельзя передать age паро�
 
 # draft
 encryption_no_identity_set = Ваш ключ age не задан: выберите свой файл идентификации в разделе «Настройки › Конфиденциальность»
+
+# draft
+encryption_no_password_kept = Skwir не хранит пароль для этого хранилища
 
 # draft
 encryption_no_pgp_key = Ни один из ваших ключей OpenPGP не открывает этот файл
@@ -277,6 +289,12 @@ encryption_passphrase_of = Парольная фраза файла { $name }
 encryption_passphrase_unasked = Парольная фраза запрашивается в окне Skwir
 
 # draft
+encryption_password_forgotten = Пароль хранилища забыт
+
+# draft
+encryption_password_not_forgotten = Не удалось забыть пароль хранилища: { $error }
+
+# draft
 encryption_plugin_description = Файлы, зашифрованные с помощью age или GnuPG: что о них известно без ключа и их содержимое, когда вы их открываете
 
 # draft
@@ -284,6 +302,9 @@ encryption_plugin_title = Шифрование
 
 # draft
 encryption_refused = Ни один ключ на этом компьютере и ни одна введённая парольная фраза не открывает этот файл
+
+# draft
+encryption_remembered_setting = Хранилища, пароль которых сохранён в связке ключей, по хешу их расположения
 
 # draft
 encryption_requires_age = Открывает и создаёт файлы, зашифрованные с помощью age
@@ -374,6 +395,15 @@ encryption_vault_failed = gocryptfs не удалось открыть { $name }
 
 # draft
 encryption_vault_in_use = Хранилище остаётся открытым: его использует программа ({ $said })
+
+# draft
+encryption_vault_keeping = Если пароль запомнить, это хранилище будет открываться без вопросов — для вас и любой программы вашего сеанса, пока открыта ваша связка ключей.
+
+# draft
+encryption_vault_keyring_label = Skwir: { $name } (хранилище)
+
+# draft
+encryption_vault_not_remembered = Не удалось запомнить пароль хранилища: { $error }
 
 # draft
 encryption_vault_password = Пароль хранилища { $name }

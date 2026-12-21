@@ -65,12 +65,6 @@ places_home = Домашняя папка
 places_image_not_yet = Открыть образ диска этого вида в { $system } пока нельзя
 
 # draft
-places_image_passphrase = Парольная фраза образа { $name }
-
-# draft
-places_image_unlock = Разблокировать
-
-# draft
 places_in_trash = { $name } в корзине: сначала восстановите папку
 
 # draft

@@ -22,9 +22,6 @@ places_forget_passphrase_description = Remover do porta-chaves a frase-passe que
 places_forget_passphrase_menu = Esquecer a frase-passe
 
 # draft
-places_image_passphrase = Frase-passe de { $name }
-
-# draft
 places_in_trash = { $name } está no Lixo: restaure-o primeiro
 
 # draft

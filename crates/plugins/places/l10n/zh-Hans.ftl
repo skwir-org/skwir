@@ -61,12 +61,6 @@ places_home = 主文件夹
 places_image_not_yet = 在 { $system } 上尚不能打开此类磁盘映像
 
 # draft
-places_image_passphrase = { $name }的密码短语
-
-# draft
-places_image_unlock = 解锁
-
-# draft
 places_in_trash = { $name }在回收站中：请先将其恢复
 
 # draft

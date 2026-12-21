@@ -108,6 +108,15 @@ encryption_encrypt_verb = Encriptar
 encryption_encrypted_step = encriptou { $file } como { $into }
 
 # draft
+encryption_forget_password = Esquecer a palavra-passe de um cofre
+
+# draft
+encryption_forget_password_description = Remover do porta-chaves a palavra-passe que o Skwir guarda para um cofre, indicado pela sua pasta
+
+# draft
+encryption_forget_password_menu = Esquecer palavra-passe
+
+# draft
 encryption_in_a_folder = um ficheiro está numa pasta
 
 # draft
@@ -130,6 +139,9 @@ encryption_no_batchpass = Não é possível dar uma frase-passe ao age aqui: o a
 
 # draft
 encryption_no_identity_set = Nenhuma chave age sua está definida: escolha o seu ficheiro de identidade em Definições, Privacidade
+
+# draft
+encryption_no_password_kept = O Skwir não guarda nenhuma palavra-passe para este cofre
 
 # draft
 encryption_no_pgp_key = Nenhuma das suas chaves OpenPGP abre este ficheiro
@@ -192,6 +204,12 @@ encryption_passphrase_of = Frase-passe de { $name }
 encryption_passphrase_unasked = A frase-passe é pedida na janela do Skwir
 
 # draft
+encryption_password_forgotten = A palavra-passe do cofre foi esquecida
+
+# draft
+encryption_password_not_forgotten = A palavra-passe do cofre não foi esquecida: { $error }
+
+# draft
 encryption_plugin_description = Ficheiros encriptados com age ou GnuPG: o que dizem sem uma chave, e o seu conteúdo quando os abre
 
 # draft
@@ -199,6 +217,9 @@ encryption_plugin_title = Encriptação
 
 # draft
 encryption_refused = Nenhuma chave daqui e nenhuma frase-passe indicada abre este ficheiro
+
+# draft
+encryption_remembered_setting = Os cofres cuja palavra-passe está guardada no porta-chaves, por um hash de onde estão
 
 # draft
 encryption_requires_age = Abre e cria ficheiros encriptados com age
@@ -250,6 +271,12 @@ encryption_unlock_command_description = Abrir um cofre do gocryptfs, com a sua p
 
 # draft
 encryption_vault_in_use = O cofre continua aberto: um programa está a usá-lo ({ $said })
+
+# draft
+encryption_vault_keeping = Uma vez lembrada, este cofre abre sem perguntar, para si e para qualquer programa da sua sessão, enquanto o seu porta-chaves estiver aberto.
+
+# draft
+encryption_vault_not_remembered = A palavra-passe do cofre não foi lembrada: { $error }
 
 # draft
 encryption_vault_password = Palavra-passe do cofre { $name }

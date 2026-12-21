@@ -1452,19 +1452,17 @@ fn open_image(
         ),
         opened,
         move |app, cancel| {
-            let asked = || ask_image_passphrase(app, &title);
-            match skwir_platform::places::attach_image(&path, read_only, &asked)? {
+            match skwir_platform::places::attach_image(&path, read_only)? {
                 skwir_platform::places::Attached::Device {
                     device,
                     locked,
                     held,
                 } => {
                     let unlock = if locked {
-                        // No UUID: nothing is looked for or kept in the
-                        // keyring, the file being copied anywhere.
+                        // Known by its container's UUID, as a drive is.
                         Unlock::Asking {
                             title: Some(title.clone()),
-                            uuid: None,
+                            uuid: skwir_platform::places::identity(&device).uuid,
                             keyring,
                         }
                     } else {
@@ -1483,32 +1481,20 @@ fn open_image(
                     Ok(mounted)
                 }
                 skwir_platform::places::Attached::Mounted(point) => Ok(Some(point)),
+                skwir_platform::places::Attached::Asks(image) => {
+                    let volume = passphrases::Locked {
+                        title: Some(&title),
+                        uuid: image.uuid.as_deref(),
+                    };
+                    passphrases::open_kept_or_asked(app, &keyring, &volume, cancel, |passphrase| {
+                        image.open(passphrase)
+                    })
+                }
                 skwir_platform::places::Attached::BySystem => Ok(None),
             }
         },
     );
     Ok(Outcome::Done)
-}
-
-/// Where the system mounts and unlocks at once (a Mac's `hdiutil`): the
-/// image's passphrase, asked in the window.
-fn ask_image_passphrase(app: &App, title: &Words) -> Option<String> {
-    if !app.can_ask() {
-        return None;
-    }
-    let (_, answer) = app.ask_passphrase(
-        words!(
-            places_image_passphrase = "Passphrase of { $name }",
-            name = title.clone(),
-            note = "The title of the field asking an encrypted disk image's passphrase. name: the image file's name."
-        ),
-        words!(
-            places_image_unlock = "Unlock",
-            note = "The button that gives a disk image's passphrase and opens it."
-        ),
-        None,
-    );
-    answer.recv().ok().flatten().map(|answer| answer.text)
 }
 
 fn not_an_image() -> Words {
@@ -1561,12 +1547,11 @@ fn unlocked_and_mounted(
             keyring,
         } => {
             let volume = passphrases::Locked {
-                device,
                 title: title.as_ref(),
                 uuid: uuid.as_deref(),
             };
-            match passphrases::unlock_kept_or_asked(app, &keyring, &volume, cancel, places::unlock)?
-            {
+            let unlock = |passphrase: &str| places::unlock(device, passphrase);
+            match passphrases::open_kept_or_asked(app, &keyring, &volume, cancel, unlock)? {
                 Some(cleartext) => cleartext,
                 None => return Ok(None),
             }

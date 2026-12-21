@@ -1024,7 +1024,9 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
 - **Mount and unlock.** A place with `activate` runs it instead of
   navigating: `places.mount`, or `places.open_locked` (ADR-088), the
   user's alone (`user_only`: an agent never opens a volume with a kept
-  passphrase). It tries the keyring first (Skwir's own passphrase where
+  passphrase). A disk image opened as a volume goes by the same way
+  (`places.open_image`), and so does a vault, in the encryption plugin:
+  one code, `skwir_platform::passphrases`. It tries the keyring first (Skwir's own passphrase where
   `places.remembered` notes one, then GVfs's, read only), then asks the
   window (`App::ask_passphrase`: masked, Remember offered, what it means
   said under it while it is on), again while refused, three times at

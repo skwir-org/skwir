@@ -54,12 +54,6 @@ places_home = Home
 # A gap on a system: a .dmg on Linux or Windows, a .vhd on Linux or a Mac.
 places_image_not_yet = Opening this kind of disk image is not available on { $system } yet
 
-# The title of the field asking an encrypted disk image's passphrase. name: the image file's name.
-places_image_passphrase = Passphrase of { $name }
-
-# The button that gives a disk image's passphrase and opens it.
-places_image_unlock = Unlock
-
 # The folder asked to be bookmarked.
 places_in_trash = { $name } is in the trash: restore it first
 

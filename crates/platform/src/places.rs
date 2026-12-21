@@ -858,12 +858,46 @@ pub enum Attached {
         locked: bool,
         held: Loop,
     },
-    /// Mounted already, where (a Mac's `hdiutil attach`, which asks its own
-    /// passphrase through `passphrase`).
+    /// Mounted already, where (a Mac's `hdiutil attach`).
     Mounted(PathBuf),
+    /// Encrypted, unlocked and mounted at once with its passphrase, which
+    /// it waits for (a Mac's).
+    Asks(Encrypted),
     /// Handed to the system, which shows it itself (Windows' ISO and
     /// `.vhdx`, mounted by their own verb).
     BySystem,
+}
+
+/// An encrypted image a Mac attaches with its passphrase.
+#[derive(Debug)]
+pub struct Encrypted {
+    /// What it is known by, wherever its file is.
+    pub uuid: Option<String>,
+    #[cfg(target_os = "macos")]
+    path: PathBuf,
+    #[cfg(target_os = "macos")]
+    read_only: bool,
+}
+
+impl Encrypted {
+    /// Attach it with `passphrase`, and answer where it is mounted. Blocks:
+    /// worker only.
+    ///
+    /// # Errors
+    /// [`is_refused`] where the passphrase is not its own, or what the
+    /// system says.
+    pub fn open(&self, passphrase: &str) -> anyhow::Result<PathBuf> {
+        #[cfg(target_os = "macos")]
+        {
+            hdiutil::attach(&self.path, self.read_only, Some(passphrase))
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            // Made on a Mac alone.
+            let _ = passphrase;
+            anyhow::bail!(Refused)
+        }
+    }
 }
 
 /// A loop device attached for an image ([`Attached::Device`]): deleted when
@@ -917,9 +951,7 @@ impl Drop for Loop {
 
 /// Attach the image file at `path` as a volume (ADR-172, 13): a disk
 /// image, plain or the system's own encrypted kind (LUKS on Linux, a
-/// Mac's encrypted `.dmg` or `.sparsebundle`). `passphrase` is asked only
-/// where the system mounts and unlocks at once (a Mac). Blocks: worker
-/// only.
+/// Mac's encrypted `.dmg` or `.sparsebundle`). Blocks: worker only.
 ///
 /// `read_only`: as asked; `None` for what suits the image. Mounted to be
 /// written in, an image is changed by being opened (its mount's time, its
@@ -929,14 +961,9 @@ impl Drop for Loop {
 ///
 /// # Errors
 /// The file unreadable, the system refusing, or none here to ask.
-pub fn attach_image(
-    path: &std::path::Path,
-    read_only: Option<bool>,
-    passphrase: &dyn Fn() -> Option<String>,
-) -> anyhow::Result<Attached> {
+pub fn attach_image(path: &std::path::Path, read_only: Option<bool>) -> anyhow::Result<Attached> {
     #[cfg(target_os = "linux")]
     {
-        let _ = passphrase;
         let mut read_only = match read_only {
             Some(asked) => asked,
             None => !is_luks(path)?,
@@ -981,11 +1008,21 @@ pub fn attach_image(
     }
     #[cfg(target_os = "macos")]
     {
-        hdiutil::attach(path, read_only, passphrase)
+        let (encrypted, uuid) = hdiutil::ask_encrypted(path)?;
+        // hdiutil itself opens read only what cannot be written.
+        let read_only = read_only.unwrap_or(!encrypted);
+        if encrypted {
+            return Ok(Attached::Asks(Encrypted {
+                uuid,
+                path: path.to_path_buf(),
+                read_only,
+            }));
+        }
+        hdiutil::attach(path, read_only, None).map(Attached::Mounted)
     }
     #[cfg(windows)]
     {
-        let _ = (read_only, passphrase);
+        let _ = read_only;
         crate::open::open_path(path)?;
         Ok(Attached::BySystem)
     }
@@ -3257,12 +3294,23 @@ mod imp {
 /// everywhere.
 #[cfg(any(target_os = "macos", test))]
 mod hdiutil {
-    /// Whether `hdiutil isencrypted -plist` said the image is encrypted.
-    pub fn encrypted(plist: &[u8]) -> bool {
-        plist::Value::from_reader(std::io::Cursor::new(plist))
-            .ok()
-            .and_then(|v| v.as_dictionary()?.get("encrypted")?.as_boolean())
-            .unwrap_or(false)
+    /// Whether `hdiutil isencrypted -plist` said the image is encrypted,
+    /// and the UUID it says it has.
+    pub fn encrypted(plist: &[u8]) -> (bool, Option<String>) {
+        let said = plist::Value::from_reader(std::io::Cursor::new(plist)).ok();
+        let said = said.as_ref().and_then(plist::Value::as_dictionary);
+        let encrypted =
+            (said.and_then(|said| said.get("encrypted")?.as_boolean())).unwrap_or(false);
+        let uuid = said
+            .and_then(|said| said.get("uuid")?.as_string())
+            .filter(|uuid| !uuid.is_empty())
+            .map(str::to_owned);
+        (encrypted, uuid)
+    }
+
+    /// Whether what `hdiutil attach` said is a passphrase refused.
+    pub fn refused(said: &str) -> bool {
+        said.contains("Authentication error")
     }
 
     /// Where `hdiutil attach -plist` says the image's volume is mounted:
@@ -3278,46 +3326,46 @@ mod hdiutil {
             .map(std::path::PathBuf::from)
     }
 
+    /// [`encrypted`], asked of the image at `path`.
+    #[cfg(target_os = "macos")]
+    pub fn ask_encrypted(path: &std::path::Path) -> anyhow::Result<(bool, Option<String>)> {
+        let mut asked = crate::process::command("hdiutil");
+        asked.args(["isencrypted", "-plist"]).arg(path);
+        let cancel = skwir_core::CancelToken::new();
+        let wait = std::time::Duration::from_secs(30);
+        let said = crate::process::run_to_exit(&mut asked, None, &cancel, wait)?;
+        Ok(encrypted(&said.stdout))
+    }
+
+    /// Attach the image at `path`, with its `passphrase` where it is
+    /// encrypted, and answer where it is mounted.
     #[cfg(target_os = "macos")]
     pub fn attach(
         path: &std::path::Path,
-        read_only: Option<bool>,
-        passphrase: &dyn Fn() -> Option<String>,
-    ) -> anyhow::Result<super::Attached> {
-        use std::time::Duration;
+        read_only: bool,
+        passphrase: Option<&str>,
+    ) -> anyhow::Result<std::path::PathBuf> {
         let cancel = skwir_core::CancelToken::new();
-        let mut asked = crate::process::command("hdiutil");
-        asked.args(["isencrypted", "-plist"]).arg(path);
-        let said = crate::process::run_to_exit(&mut asked, None, &cancel, Duration::from_secs(30))?;
+        let wait = std::time::Duration::from_secs(120);
         let mut command = crate::process::command("hdiutil");
         command.args(["attach", "-plist", "-nobrowse"]);
-        let encrypted = encrypted(&said.stdout);
-        // hdiutil itself opens read only what cannot be written.
-        if read_only.unwrap_or(!encrypted) {
+        if read_only {
             command.arg("-readonly");
         }
-        let done = if encrypted {
-            let Some(secret) = passphrase() else {
-                return Err(skwir_core::op::Cancelled.into());
-            };
+        let done = if let Some(secret) = passphrase {
             command.arg("-stdinpass").arg(path);
-            let mut secret = secret.into_bytes();
+            let mut secret = secret.as_bytes().to_vec();
             secret.push(0);
-            crate::process::run_with_secret(
-                &mut command,
-                &secret,
-                None,
-                &cancel,
-                Duration::from_secs(120),
-            )?
+            crate::process::run_with_secret(&mut command, &secret, None, &cancel, wait)?
         } else {
             command.arg(path);
-            crate::process::run_to_exit(&mut command, None, &cancel, Duration::from_secs(120))?
+            crate::process::run_to_exit(&mut command, None, &cancel, wait)?
         };
+        if passphrase.is_some() && !done.status.success() && refused(&done.stderr) {
+            return Err(super::Refused.into());
+        }
         anyhow::ensure!(done.status.success(), "{}", done.stderr);
-        mounted(&done.stdout)
-            .map(super::Attached::Mounted)
-            .ok_or_else(|| anyhow::anyhow!("hdiutil attached nothing it mounted"))
+        mounted(&done.stdout).ok_or_else(|| anyhow::anyhow!("hdiutil attached nothing it mounted"))
     }
 }
 
@@ -3508,7 +3556,7 @@ mod tests {
 
         let udisks = Udisks::system().unwrap();
         let attach = || {
-            let attached = super::attach_image(&image, None, &|| None).unwrap();
+            let attached = super::attach_image(&image, None).unwrap();
             let super::Attached::Device {
                 device,
                 locked,
@@ -3596,7 +3644,7 @@ mod tests {
             .unwrap();
         assert!(made.status.success());
         std::fs::set_permissions(&image, std::fs::Permissions::from_mode(0o444)).unwrap();
-        let attached = super::attach_image(&image, None, &|| None).unwrap();
+        let attached = super::attach_image(&image, None).unwrap();
         let super::Attached::Device {
             device,
             locked,
@@ -3621,7 +3669,7 @@ mod tests {
         table[510..].copy_from_slice(&[0x55, 0xaa]);
         file.write_all(&table).unwrap();
         file.sync_all().unwrap();
-        let refused = super::attach_image(&whole, None, &|| None).unwrap_err();
+        let refused = super::attach_image(&whole, None).unwrap_err();
         assert!(refused.to_string().contains("partitions"), "{refused:#}");
     }
 
@@ -3902,11 +3950,29 @@ mod tests {
                 "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">{body}</plist>"
             )
         };
-        assert!(super::hdiutil::encrypted(
-            plist("<dict><key>encrypted</key><true/></dict>").as_bytes()
+        let encrypted = |body: &str| super::hdiutil::encrypted(plist(body).as_bytes());
+        assert_eq!(
+            encrypted(
+                "<dict><key>encrypted</key><true/>\
+                 <key>uuid</key><string>1B2C-3D</string></dict>"
+            ),
+            (true, Some("1B2C-3D".to_owned()))
+        );
+        assert_eq!(
+            encrypted("<dict><key>encrypted</key><true/><key>uuid</key><string></string></dict>"),
+            (true, None),
+            "no UUID said: nothing to remember a passphrase by"
+        );
+        assert_eq!(
+            encrypted("<dict><key>encrypted</key><false/></dict>"),
+            (false, None)
+        );
+        assert_eq!(super::hdiutil::encrypted(b"not a plist"), (false, None));
+        assert!(super::hdiutil::refused(
+            "hdiutil: attach failed - Authentication error"
         ));
-        assert!(!super::hdiutil::encrypted(
-            plist("<dict><key>encrypted</key><false/></dict>").as_bytes()
+        assert!(!super::hdiutil::refused(
+            "hdiutil: attach failed - no mountable file systems"
         ));
         let attached = plist(
             "<dict><key>system-entities</key><array>\

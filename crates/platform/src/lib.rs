@@ -151,6 +151,7 @@ pub mod inspection;
 /// Every preview bound in one place (see `inspection::limits`).
 pub use inspection::limits;
 
+pub mod passphrases;
 pub mod rich_preview;
 pub mod secrets;
 pub mod shares;

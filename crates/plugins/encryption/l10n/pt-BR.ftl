@@ -138,6 +138,15 @@ encryption_encrypted_step = criptografou { $file } como { $into }
 encryption_for_me = Para mim
 
 # draft
+encryption_forget_password = Esquecer a senha de um cofre
+
+# draft
+encryption_forget_password_description = Remover do chaveiro a senha que o Skwir guarda para um cofre, indicado pela sua pasta
+
+# draft
+encryption_forget_password_menu = Esquecer senha
+
+# draft
 encryption_format_age_armored = age, como texto
 
 # draft
@@ -181,6 +190,9 @@ encryption_no_batchpass = Não é possível dar uma senha ao age aqui: o age-plu
 
 # draft
 encryption_no_identity_set = Nenhuma chave age sua está definida: escolha seu arquivo de identidade em Configurações, Privacidade
+
+# draft
+encryption_no_password_kept = O Skwir não guarda nenhuma senha para este cofre
 
 # draft
 encryption_no_pgp_key = Nenhuma das suas chaves OpenPGP abre este arquivo
@@ -273,6 +285,12 @@ encryption_passphrase_of = Senha de { $name }
 encryption_passphrase_unasked = A senha é pedida na janela do Skwir
 
 # draft
+encryption_password_forgotten = A senha do cofre foi esquecida
+
+# draft
+encryption_password_not_forgotten = A senha do cofre não foi esquecida: { $error }
+
+# draft
 encryption_plugin_description = Arquivos criptografados com age ou GnuPG: o que dizem sem uma chave, e seu conteúdo quando você os abre
 
 # draft
@@ -280,6 +298,9 @@ encryption_plugin_title = Criptografia
 
 # draft
 encryption_refused = Nenhuma chave daqui e nenhuma senha informada abre este arquivo
+
+# draft
+encryption_remembered_setting = Os cofres cuja senha está guardada no chaveiro, por um hash de onde estão
 
 # draft
 encryption_requires_age = Abre e cria arquivos criptografados com age
@@ -370,6 +391,15 @@ encryption_vault_failed = O gocryptfs não conseguiu abrir { $name }: { $said }
 
 # draft
 encryption_vault_in_use = O cofre continua aberto: um programa o está usando ({ $said })
+
+# draft
+encryption_vault_keeping = Uma vez lembrada, este cofre abre sem perguntar, para você e para qualquer programa da sua sessão, enquanto seu chaveiro estiver aberto.
+
+# draft
+encryption_vault_keyring_label = Skwir: { $name } (cofre)
+
+# draft
+encryption_vault_not_remembered = A senha do cofre não foi lembrada: { $error }
 
 # draft
 encryption_vault_password = Senha do cofre { $name }

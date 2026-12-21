@@ -136,6 +136,15 @@ encryption_encrypted_step = { $file } cifrato come { $into }
 encryption_for_me = Per me
 
 # draft
+encryption_forget_password = Dimentica la password di una cassaforte
+
+# draft
+encryption_forget_password_description = Rimuove dal portachiavi la password che Skwir conserva per una cassaforte, indicata dalla sua cartella
+
+# draft
+encryption_forget_password_menu = Dimentica la password
+
+# draft
 encryption_format_age_armored = age, come testo
 
 # draft
@@ -179,6 +188,9 @@ encryption_no_batchpass = Qui non si può dare una passphrase ad age: age-plugin
 
 # draft
 encryption_no_identity_set = Non è impostata nessuna tua chiave age: scegli il tuo file di identità in Impostazioni, Privacy
+
+# draft
+encryption_no_password_kept = Skwir non conserva alcuna password per questa cassaforte
 
 # draft
 encryption_no_pgp_key = Nessuna delle tue chiavi OpenPGP apre questo file
@@ -271,6 +283,12 @@ encryption_passphrase_of = Passphrase di { $name }
 encryption_passphrase_unasked = La passphrase viene chiesta nella finestra di Skwir
 
 # draft
+encryption_password_forgotten = La password della cassaforte è stata dimenticata
+
+# draft
+encryption_password_not_forgotten = La password della cassaforte non è stata dimenticata: { $error }
+
+# draft
 encryption_plugin_description = File cifrati con age o GnuPG: ciò che dicono senza una chiave, e il loro contenuto quando li apri
 
 # draft
@@ -278,6 +296,9 @@ encryption_plugin_title = Crittografia
 
 # draft
 encryption_refused = Nessuna chiave presente qui e nessuna passphrase data apre questo file
+
+# draft
+encryption_remembered_setting = Le cassaforti la cui password è conservata nel portachiavi, tramite un hash della loro posizione
 
 # draft
 encryption_requires_age = Apre e crea file cifrati con age
@@ -368,6 +389,15 @@ encryption_vault_failed = gocryptfs non è riuscito ad aprire { $name }: { $said
 
 # draft
 encryption_vault_in_use = La cassaforte resta aperta: un programma la sta usando ({ $said })
+
+# draft
+encryption_vault_keeping = Una volta ricordata, questa cassaforte si apre senza chiedere, per te e per qualsiasi programma della tua sessione, finché il tuo portachiavi è aperto.
+
+# draft
+encryption_vault_keyring_label = Skwir: { $name } (cassaforte)
+
+# draft
+encryption_vault_not_remembered = La password della cassaforte non è stata ricordata: { $error }
 
 # draft
 encryption_vault_password = Password della cassaforte { $name }

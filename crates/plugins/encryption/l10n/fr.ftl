@@ -138,6 +138,15 @@ encryption_encrypted_step = { $file } chiffré en { $into }
 encryption_for_me = Pour moi
 
 # draft
+encryption_forget_password = Oublier le mot de passe d’un coffre-fort
+
+# draft
+encryption_forget_password_description = Retirer du trousseau le mot de passe que Skwir garde pour un coffre-fort, désigné par son dossier
+
+# draft
+encryption_forget_password_menu = Oublier le mot de passe
+
+# draft
 encryption_format_age_armored = age, en texte
 
 # draft
@@ -181,6 +190,9 @@ encryption_no_batchpass = age ne peut pas recevoir de phrase de passe ici : age
 
 # draft
 encryption_no_identity_set = Aucune clé age à vous n’est définie : choisissez votre fichier d’identité dans Paramètres, Confidentialité
+
+# draft
+encryption_no_password_kept = Skwir ne garde aucun mot de passe pour ce coffre-fort
 
 # draft
 encryption_no_pgp_key = Aucune de vos clés OpenPGP n’ouvre ce fichier
@@ -273,6 +285,12 @@ encryption_passphrase_of = Phrase de passe de { $name }
 encryption_passphrase_unasked = Une phrase de passe est demandée dans la fenêtre de Skwir
 
 # draft
+encryption_password_forgotten = Le mot de passe du coffre-fort est oublié
+
+# draft
+encryption_password_not_forgotten = Le mot de passe du coffre-fort n’a pas été oublié : { $error }
+
+# draft
 encryption_plugin_description = Les fichiers chiffrés avec age ou GnuPG : ce qu’ils disent sans clé, et leur contenu quand vous les ouvrez
 
 # draft
@@ -280,6 +298,9 @@ encryption_plugin_title = Chiffrement
 
 # draft
 encryption_refused = Aucune clé présente ici ni aucune phrase de passe donnée n’ouvre ce fichier
+
+# draft
+encryption_remembered_setting = Les coffres-forts dont le mot de passe est gardé dans le trousseau, par une empreinte de leur emplacement
 
 # draft
 encryption_requires_age = Ouvre et crée des fichiers chiffrés avec age
@@ -370,6 +391,15 @@ encryption_vault_failed = gocryptfs n’a pas pu ouvrir { $name } : { $said }
 
 # draft
 encryption_vault_in_use = Le coffre-fort reste ouvert : un programme l’utilise ({ $said })
+
+# draft
+encryption_vault_keeping = Une fois mémorisé, ce coffre-fort s’ouvre sans rien demander, pour vous et pour tout programme de votre session, tant que votre trousseau est ouvert.
+
+# draft
+encryption_vault_keyring_label = Skwir : { $name } (coffre-fort)
+
+# draft
+encryption_vault_not_remembered = Le mot de passe du coffre-fort n’a pas été mémorisé : { $error }
 
 # draft
 encryption_vault_password = Mot de passe du coffre-fort { $name }

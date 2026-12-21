@@ -64,12 +64,6 @@ places_home = Dossier personnel
 places_image_not_yet = Ouvrir ce type d’image disque n’est pas encore possible sous { $system }
 
 # draft
-places_image_passphrase = Phrase de passe de { $name }
-
-# draft
-places_image_unlock = Déverrouiller
-
-# draft
 places_in_trash = { $name } est dans la corbeille : restaurez-le d’abord
 
 # draft

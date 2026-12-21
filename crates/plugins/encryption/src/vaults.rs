@@ -3,7 +3,8 @@
 //! folder and shown as a drive is, Eject locking it; one holding
 //! `vault.cryptomator` is handed to Cryptomator, whose formats and window
 //! are its own. Never locked by itself: by Eject, Lock All, or the plugin
-//! turned off.
+//! turned off. Its password is kept in the desktop's keyring where the
+//! user asked, as a volume's is (ADR-088).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -22,9 +23,16 @@ use skwir_core::scheduler::Priority;
 use skwir_core::words::{Name, Words};
 use skwir_core::workspace::PaneId;
 use skwir_core::{App, CancelToken, words};
+use skwir_platform::passphrases::{self, Keyring, Opening, Own};
 use skwir_platform::process;
 
 use crate::ID;
+
+/// The vaults whose password Skwir keeps in the keyring, by [`known_by`]:
+/// never a password, nor where a vault is.
+pub const REMEMBERED: &str = "encryption.remembered";
+/// Where those are in the keyring.
+const KEPT: &str = "encryption.vaults";
 
 /// What gocryptfs may take to open a vault: its key is made slowly from
 /// the password, on purpose (scrypt).
@@ -56,15 +64,24 @@ pub struct LockArgs {
 struct Open {
     vault: PathBuf,
     point: PathBuf,
+    /// Skwir keeps its password.
+    remembered: bool,
 }
 
-#[derive(Default)]
 pub struct Vaults {
+    /// Where the passwords the user asked to be remembered are.
+    keyring: Arc<dyn Keyring>,
     /// Those the places were last made of. Which are open is the mount
     /// table's to say ([`Vaults::look`]).
     shown: Mutex<Vec<Open>>,
     /// Told as mounts come and go, as long as it is held.
     told: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+}
+
+impl Default for Vaults {
+    fn default() -> Self {
+        Self::with_keyring(Arc::new(Own { setting: KEPT }))
+    }
 }
 
 /// The kind of vault a folder holds.
@@ -126,6 +143,69 @@ fn point_for(vault: &Path) -> anyhow::Result<PathBuf> {
 }
 
 impl Vaults {
+    /// With `keyring` for the vaults' passwords: a test's.
+    fn with_keyring(keyring: Arc<dyn Keyring>) -> Self {
+        Vaults {
+            keyring,
+            shown: Mutex::default(),
+            told: Mutex::default(),
+        }
+    }
+
+    /// `encryption.forget_password`: remove from the keyring the password
+    /// Skwir keeps for the vault named. The keyring may wait on its own
+    /// window: on a worker where the window asks, the outcome said there;
+    /// where it is called, anywhere else.
+    pub fn forget(self: &Arc<Self>, args: &LockArgs, app: &App) -> anyhow::Result<Outcome> {
+        let id = known_by(args.vault.as_ref());
+        anyhow::ensure!(
+            passphrases::remembered(app, REMEMBERED).contains(&id),
+            words!(
+                encryption_no_password_kept = "Skwir keeps no password for this vault",
+                note = "Why Forget Password did nothing."
+            )
+        );
+        let forget = move |this: &Self, app: &App| {
+            this.keyring.forget(&id)?;
+            passphrases::note(app, REMEMBERED, &id, false);
+            this.look(app);
+            anyhow::Ok(())
+        };
+        if !skwir_core::scheduler::on_window_thread() {
+            forget(self, app)?;
+            return Ok(Outcome::Done);
+        }
+        let (this, weak) = (Arc::clone(self), app.weak());
+        app.scheduler.spawn(
+            Priority::Visible,
+            "vault-forget",
+            app.lifetime().child(),
+            move || {
+                let Some(app) = weak.upgrade() else { return };
+                match forget(&this, &app) {
+                    Ok(()) => app.notify(
+                        NotifyLevel::Info,
+                        words!(
+                            encryption_password_forgotten = "The vault's password is forgotten",
+                            note = "Said once Forget Password removed it from the keyring."
+                        ),
+                    ),
+                    Err(error) => app.notify(
+                        NotifyLevel::Error,
+                        words!(
+                            encryption_password_not_forgotten =
+                                "The vault's password was not forgotten: { $error }",
+                            error = error,
+                            note = "The error: why the keyring did not forget it."
+                        ),
+                    ),
+                }
+                app.wake();
+            },
+        );
+        Ok(Outcome::Done)
+    }
+
     /// `encryption.unlock`: open the vault named, asking its password in
     /// the window, and show it in the pane once open. The user's alone.
     pub fn unlock(self: &Arc<Self>, args: UnlockArgs, app: &App) -> anyhow::Result<Outcome> {
@@ -204,7 +284,7 @@ impl Vaults {
                 note = "Why a vault was not opened where no window can ask its password (a script's, an agent's). Skwir is the program's name."
             )
         );
-        let point = open_gocryptfs(app, &vault, cancel)?;
+        let point = open_gocryptfs(app, &self.keyring, &vault, cancel)?;
         self.look(app);
         Ok(point)
     }
@@ -319,6 +399,7 @@ fn open_now(app: &App) -> Vec<Open> {
     let Some(folder) = points() else {
         return Vec::new();
     };
+    let remembered = passphrases::remembered(app, REMEMBERED);
     app.cache
         .keeper()
         .confidential_mounts()
@@ -327,8 +408,10 @@ fn open_now(app: &App) -> Vec<Open> {
         .filter_map(|(point, id)| {
             // The mount's source, after what mounts it: the vault's
             // folder (`fuse.gocryptfs:/…`, a Mac's `gocryptfs@/…`).
+            let vault = PathBuf::from(&id[id.find('/')?..]);
             Some(Open {
-                vault: PathBuf::from(&id[id.find('/')?..]),
+                remembered: remembered.contains(&known_by(&vault)),
+                vault,
                 point: point.clone(),
             })
         })
@@ -347,6 +430,23 @@ fn place_of(open: &Open) -> Place {
             "encryption.lock",
             &serde_json::json!({ "vault": open.vault }),
         )),
+        menu: if open.remembered {
+            vec![MenuItem::new(
+                "place",
+                words!(
+                    encryption_forget_password_menu = "Forget Password",
+                    note = "A menu item of an open vault's place in the sidebar: removes from the keyring the password Skwir keeps for it."
+                ),
+                "",
+                530,
+                Invocation::with_args(
+                    "encryption.forget_password",
+                    &serde_json::json!({ "vault": open.vault }),
+                ),
+            )]
+        } else {
+            Vec::new()
+        },
         ..Place::new(
             skwir_core::registry::groups::DEVICES.id,
             Words::name_alone(name),
@@ -356,10 +456,33 @@ fn place_of(open: &Open) -> Place {
     }
 }
 
-/// Open `vault` with gocryptfs, its password asked until it is right
-/// or the user gives up (`None`). On a worker.
+/// The password given is not the vault's: another may be.
+#[derive(Debug)]
+struct WrongPassword;
+
+impl std::fmt::Display for WrongPassword {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("wrong password")
+    }
+}
+
+impl std::error::Error for WrongPassword {}
+
+/// What a vault's password is kept by: a hash of where it is, as the mount
+/// table names it, so that an open vault is known without reading it. One
+/// moved is asked again; another in its place refuses the one kept.
+fn known_by(vault: &Path) -> String {
+    blake3::hash(vault.as_os_str().as_encoded_bytes())
+        .to_hex()
+        .to_string()
+}
+
+/// Open `vault` with gocryptfs, by the password the keyring keeps for it,
+/// else one asked until it is right or the user gives up (`None`). On a
+/// worker.
 fn open_gocryptfs(
     app: &App,
+    keyring: &Arc<dyn Keyring>,
     vault: &Path,
     cancel: &CancelToken,
 ) -> anyhow::Result<Option<PathBuf>> {
@@ -369,57 +492,81 @@ fn open_gocryptfs(
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let mut attempt = 0;
-    loop {
-        attempt += 1;
-        let title = if attempt == 1 {
-            words!(
-                encryption_vault_password = "Password of the vault { $name }",
-                name = Name(name.clone()),
-                note = "The title of the field asking a vault's password."
-            )
-        } else {
+    let known_by = known_by(vault);
+    let ask = |refused: bool| {
+        let title = if refused {
             words!(
                 encryption_vault_password_wrong =
                     "Wrong password for the vault { $name }: try again",
                 name = Name(name.clone()),
                 note = "The title of the field asking a vault's password again, the one given being wrong."
             )
+        } else {
+            words!(
+                encryption_vault_password = "Password of the vault { $name }",
+                name = Name(name.clone()),
+                note = "The title of the field asking a vault's password."
+            )
         };
-        let (_, answer) = app.ask_passphrase(
+        passphrases::asked(
+            app,
             title,
             words!(
                 encryption_vault_unlock_button = "Unlock",
                 note = "The button that gives a vault's password and opens it."
             ),
-            None,
-        );
-        let Some(password) = answer.recv().ok().flatten().map(|a| a.text) else {
-            let _ = std::fs::remove_dir(&point);
-            return Ok(None);
-        };
+            Some(words!(
+                encryption_vault_keeping = "Once remembered, this vault opens without asking, for you and for any program of your session, while your keyring is open.",
+                note = "Under Remember, while it is on, in the question asking a vault's password: what it means."
+            )),
+            cancel,
+        )
+    };
+    let opening = Opening {
+        keyring,
+        noted: REMEMBERED,
+        id: Some(&known_by),
+        label: words!(
+            encryption_vault_keyring_label = "Skwir: { $name } (vault)",
+            name = Words::name_alone(name.clone()),
+            note = "What the desktop's keyring shows for a vault's password Skwir keeps. name: the vault's folder. Skwir is the program's name."
+        ),
+        tries: 5,
+        ask: &ask,
+        refused: |error| error.is::<WrongPassword>(),
+        not_kept: |error| {
+            words!(
+                encryption_vault_not_remembered =
+                    "The vault's password was not remembered: { $error }",
+                error = error,
+                note = "The error: why the keyring did not keep it."
+            )
+        },
+    };
+    let opened = passphrases::open_kept_or_asked(app, &opening, cancel, |password| {
         match mount_gocryptfs(vault, &point, password.as_bytes(), cancel)? {
-            Mounted::Opened => return Ok(Some(point)),
-            Mounted::Wrong if attempt < 5 => {}
-            Mounted::Wrong => {
-                let _ = std::fs::remove_dir(&point);
-                anyhow::bail!(words!(
-                    encryption_vault_wrong_again =
-                        "The vault { $name } stays locked: its password was wrong five times",
-                    name = Name(name.clone()),
-                    note = "An error: the password of a vault was given wrong five times in a row."
-                ));
-            }
-            Mounted::Failed(said) => {
-                let _ = std::fs::remove_dir(&point);
-                anyhow::bail!(words!(
-                    encryption_vault_failed = "gocryptfs could not open { $name }: { $said }",
-                    name = Name(name.clone()),
-                    said = said,
-                    note = "An error opening a vault. said: what gocryptfs said, in English."
-                ));
-            }
+            Mounted::Opened => Ok(()),
+            Mounted::Wrong => Err(WrongPassword.into()),
+            Mounted::Failed(said) => anyhow::bail!(words!(
+                encryption_vault_failed = "gocryptfs could not open { $name }: { $said }",
+                name = Name(name.clone()),
+                said = said,
+                note = "An error opening a vault. said: what gocryptfs said, in English."
+            )),
         }
+    });
+    if !matches!(opened, Ok(Some(()))) {
+        let _ = std::fs::remove_dir(&point);
+    }
+    match opened {
+        Ok(opened) => Ok(opened.map(|()| point)),
+        Err(error) if error.is::<WrongPassword>() => anyhow::bail!(words!(
+            encryption_vault_wrong_again =
+                "The vault { $name } stays locked: its password was wrong five times",
+            name = Name(name.clone()),
+            note = "An error: the password of a vault was given wrong five times in a row."
+        )),
+        Err(error) => Err(error),
     }
 }
 
@@ -534,6 +681,16 @@ fn name_a_vault() -> Words {
 }
 
 pub fn register(app: &App, vaults: &Arc<Vaults>) {
+    app.settings
+        .declare(skwir_core::settings::SettingSpec::data(
+            REMEMBERED,
+            words!(
+                encryption_remembered_setting =
+                    "The vaults whose password is kept in the keyring, by a hash of where they are",
+                note = "What a kept list holds: read by agents."
+            ),
+            toml::Value::Array(Vec::new()),
+        ));
     let this = Arc::clone(vaults);
     app.commands
         .register::<UnlockArgs, _>(
@@ -560,6 +717,19 @@ pub fn register(app: &App, vaults: &Arc<Vaults>) {
             note = "Read by agents and in F1's list of actions."
         ),
         move |args, app| this.lock(args, app),
+    );
+    let this = Arc::clone(vaults);
+    app.commands.register::<LockArgs, _>(
+        ID,
+        Topic::Files,
+        "encryption.forget_password",
+        words!(encryption_forget_password = "Forget a vault's password"),
+        words!(
+            encryption_forget_password_description =
+                "Remove from the keyring the password Skwir keeps for a vault, named by its folder",
+            note = "Read by agents and in F1's list of actions."
+        ),
+        move |args, app| this.forget(&args, app),
     );
     let this = Arc::clone(vaults);
     app.commands.register::<skwir_core::command::NoArgs, _>(
@@ -659,5 +829,43 @@ mod tests {
         assert!(lock_at(&point).is_err(), "what is shown holds it");
         let_go_and_lock(&app, &point).unwrap();
         assert!(!point.exists(), "its folder is removed once locked");
+    }
+
+    /// Forget Password takes the one kept out of the keyring, and refuses
+    /// where none is; what is noted never says where the vault is.
+    #[test]
+    fn a_password_kept_is_forgotten() {
+        struct Stand(Mutex<Vec<String>>);
+        impl Keyring for Stand {
+            fn own(&self, _: &str) -> Option<String> {
+                None
+            }
+            fn keep(&self, _: &str, _: &str, _: &str) -> anyhow::Result<()> {
+                Ok(())
+            }
+            fn forget(&self, id: &str) -> anyhow::Result<()> {
+                self.0.lock().push(id.to_owned());
+                Ok(())
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let app = App::new(skwir_core::app::AppConfig::ephemeral(dir.path())).unwrap();
+        let keyring = Arc::new(Stand(Mutex::default()));
+        let vaults = Arc::new(Vaults::with_keyring(Arc::clone(&keyring) as _));
+        let vault = dir.path().join("l'été vault");
+        std::fs::create_dir(&vault).unwrap();
+        let forget = || {
+            let args = LockArgs {
+                vault: vault.clone().into(),
+            };
+            vaults.forget(&args, &app)
+        };
+        assert!(forget().is_err(), "none is kept");
+        let id = known_by(&vault);
+        assert!(!id.contains("vault") && !id.contains('/'), "{id}");
+        passphrases::note(&app, REMEMBERED, &id, true);
+        forget().unwrap();
+        assert_eq!(*keyring.0.lock(), [id]);
+        assert!(passphrases::remembered(&app, REMEMBERED).is_empty());
     }
 }

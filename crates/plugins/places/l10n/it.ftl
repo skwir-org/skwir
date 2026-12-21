@@ -66,12 +66,6 @@ places_home = Cartella personale
 places_image_not_yet = Aprire questo tipo di immagine disco non è ancora possibile su { $system }
 
 # draft
-places_image_passphrase = Passphrase di { $name }
-
-# draft
-places_image_unlock = Sblocca
-
-# draft
 places_in_trash = { $name } è nel cestino: ripristinalo prima
 
 # draft

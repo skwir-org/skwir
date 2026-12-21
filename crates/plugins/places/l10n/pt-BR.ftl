@@ -66,12 +66,6 @@ places_home = Início
 places_image_not_yet = Abrir este tipo de imagem de disco ainda não é possível no { $system }
 
 # draft
-places_image_passphrase = Senha de { $name }
-
-# draft
-places_image_unlock = Desbloquear
-
-# draft
 places_in_trash = { $name } está na Lixeira: restaure-o primeiro
 
 # draft
