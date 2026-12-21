@@ -419,6 +419,7 @@ fn wind_down(app: &App) {
     if !app.executor.wind_down(WIND_DOWN) {
         tracing::warn!("quitting while a plan still runs: what it left stays");
     }
+    app.plugins.quit(app);
     if !finishing::wait_written(finishing::WRITTEN_WITHIN) {
         tracing::warn!("quitting before what it was writing was written");
     }

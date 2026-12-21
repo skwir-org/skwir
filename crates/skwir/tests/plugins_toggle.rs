@@ -210,6 +210,7 @@ fn every_plugin_built_in_names_its_group() {
         ("timeline", Group::Finding),
         ("usage", Group::Finding),
         ("checksums", Group::Tools),
+        ("encryption", Group::Tools),
         ("cleaners", Group::Tools),
         ("control", Group::Tools),
         ("custom-actions", Group::Tools),

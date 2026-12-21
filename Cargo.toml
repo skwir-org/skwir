@@ -130,6 +130,7 @@ skwir-plugin-geo = { path = "crates/plugins/geo" }
 skwir-plugin-map-tiles = { path = "crates/plugins/map-tiles" }
 skwir-plugin-vim = { path = "crates/plugins/vim" }
 skwir-plugin-checksums = { path = "crates/plugins/checksums" }
+skwir-plugin-encryption = { path = "crates/plugins/encryption" }
 skwir-plugin-print = { path = "crates/plugins/print" }
 skwir-plugin-shrink = { path = "crates/plugins/shrink" }
 skwir-plugin-updates = { path = "crates/plugins/updates" }

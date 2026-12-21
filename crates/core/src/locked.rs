@@ -486,7 +486,9 @@ mod tests {
         assert_eq!(address.place(&key, &d.at), Some(place));
         assert_eq!(
             address.place(&key, Path::new("/elsewhere")),
-            Some(Location::from_path("/elsewhere/the diary"))
+            Some(Location::from_path(
+                Path::new("/elsewhere").join("the diary")
+            ))
         );
         // A search there too; a folder elsewhere, as it is.
         let search = Location::new("query", format!("in:\"{}\" a", d.diary.display()));

@@ -249,6 +249,14 @@ pub fn read_globs_v2_from_file<P: AsRef<Path>>(file_name: P) -> Option<Vec<Glob>
     Some(res)
 }
 
+/// The globs of a `globs2` file's text.
+pub(crate) fn globs_from_text(text: &str) -> Vec<Glob> {
+    text.lines()
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .filter_map(Glob::from_v2_string)
+        .collect()
+}
+
 pub fn read_globs_from_dir<P: AsRef<Path>>(dir: P) -> Vec<Glob> {
     let mut globs_file = PathBuf::new();
     globs_file.push(dir);

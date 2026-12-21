@@ -62,6 +62,15 @@ places_home = Домашняя папка
     .in = в Домашней папке
 
 # draft
+places_image_not_yet = Открыть образ диска этого вида в { $system } пока нельзя
+
+# draft
+places_image_passphrase = Парольная фраза образа { $name }
+
+# draft
+places_image_unlock = Разблокировать
+
+# draft
 places_in_trash = { $name } в корзине: сначала восстановите папку
 
 # draft
@@ -110,6 +119,9 @@ places_no_passphrase_kept = Skwir не хранит парольную фраз�
 places_not_a_folder = { $name } — не папка: в закладки можно добавить только папки
 
 # draft
+places_not_an_image = укажите образ диска: ISO, необработанный образ диска (.img), .dmg с Mac или виртуальный диск (.vhd, .vhdx)
+
+# draft
 places_not_bookmarked = { $name } нет в закладках
 
 # draft
@@ -125,10 +137,31 @@ places_not_removable = это не съёмный том
 places_only_folders = в закладки можно добавить только папки
 
 # draft
+places_open_as_volume = Открыть как том
+
+# draft
+places_open_image = Открыть образ диска как том
+
+# draft
+places_open_image_description = Присоединить образ диска (ISO, необработанный образ диска, .dmg с Mac, виртуальный диск) как том, разблокировать его, если он зашифрован (LUKS, зашифрованный образ Mac), подключить и показать; в Windows его подключает система
+
+# draft
+places_open_in_veracrypt = Открыть в VeraCrypt
+
+# draft
+places_open_in_veracrypt_description = Передать файл тома VeraCrypt программе VeraCrypt, которая в своём окне запросит его пароль и подключит его
+
+# draft
+places_open_in_veracrypt_menu = Открыть в VeraCrypt
+
+# draft
 places_open_locked = Разблокировать и открыть том
 
 # draft
 places_open_locked_description = Разблокировать зашифрованный том парольной фразой из связки ключей, а если её там нет — той, которую введёт пользователь (с предложением запомнить её), или через диалог самой системы, если спрашивает она; затем подключить том и открыть его
+
+# draft
+places_opening_image = Открытие…
 
 # draft
 places_passphrase_forgotten = Парольная фраза забыта

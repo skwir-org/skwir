@@ -11,6 +11,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use parking_lot::{Condvar, Mutex, RwLock};
@@ -31,6 +32,10 @@ Deleting it makes them unreadable; nothing on the drive is lost.\n";
 /// memory, with no volume of their own to hold a key; the user's choice for
 /// every drive is theirs.
 pub const ALONE: &str = "encrypted-files";
+
+/// What what is taken out of a decrypted file is kept under (ADR-172, 5):
+/// in memory, gone with the session.
+pub const DECRYPTED: &str = "decrypted-files";
 
 /// What is kept in memory of the volumes whose files are kept nowhere
 /// else, the oldest let go of first.
@@ -259,7 +264,10 @@ const IN_CLEAR: &str = "in-clear";
 /// member shown, a track's cover), each beside what it was taken from as
 /// far as who may read it goes (ADR-172, 5).
 #[derive(Clone)]
-pub struct Scratch(Arc<dyn Fn(&Path) -> std::io::Result<PathBuf> + Send + Sync>);
+pub struct Scratch {
+    of: Arc<dyn Fn(&Path) -> std::io::Result<PathBuf> + Send + Sync>,
+    private: Arc<dyn Fn(&Path) -> std::io::Result<PathBuf> + Send + Sync>,
+}
 
 impl Scratch {
     /// The folder for what is taken out of the file at `path`, made. Stats
@@ -268,17 +276,33 @@ impl Scratch {
     /// # Errors
     /// When it cannot be made.
     pub fn of(&self, path: &Path) -> std::io::Result<PathBuf> {
-        (self.0)(path)
+        (self.of)(path)
+    }
+
+    /// The folder for what is taken out of the file at `path` in clear,
+    /// whatever holds it (a decrypted file, ADR-172, 5): in
+    /// `folders::in_clear`, what is kept of it in memory; never the
+    /// cache, which would keep it readable.
+    ///
+    /// # Errors
+    /// When it cannot be made.
+    pub fn private_of(&self, path: &Path) -> std::io::Result<PathBuf> {
+        (self.private)(path)
     }
 }
 
 /// One folder whatever the file: a test's.
 impl From<PathBuf> for Scratch {
     fn from(folder: PathBuf) -> Self {
-        Self(Arc::new(move |_| {
-            std::fs::create_dir_all(&folder)?;
-            Ok(folder.clone())
-        }))
+        let of: Arc<dyn Fn(&Path) -> std::io::Result<PathBuf> + Send + Sync> =
+            Arc::new(move |_| {
+                std::fs::create_dir_all(&folder)?;
+                Ok(folder.clone())
+            });
+        Self {
+            private: Arc::clone(&of),
+            of,
+        }
     }
 }
 
@@ -294,15 +318,23 @@ type Told = Box<dyn Fn(&Volume) + Send + Sync>;
 type Chosen = Box<dyn Fn(&str) -> Keeping + Send + Sync>;
 
 /// This process's folder of what it wrote in the clear ([`IN_CLEAR`]).
-fn in_clear() -> Option<PathBuf> {
-    let runtime = crate::folders::runtime()?;
-    Some(runtime.join(IN_CLEAR).join(std::process::id().to_string()))
+fn in_clear() -> PathBuf {
+    crate::folders::in_clear()
+        .join(IN_CLEAR)
+        .join(std::process::id().to_string())
+}
+
+/// Where encrypted files are edited ([`Keeper::edits`]): the folder of the
+/// session's their decrypted copies are in, kept when a process ends, as
+/// one may hold what was not encrypted yet. Not made by this.
+pub fn edits() -> PathBuf {
+    crate::folders::in_clear().join("encrypted-edits")
 }
 
 /// The name of the volume's folder `path` is in, where it was written in
 /// the clear by this process ([`Keeper::scratch`]): by its text alone.
 fn in_clear_of(path: &Path) -> Option<String> {
-    let inside = path.strip_prefix(in_clear()?).ok()?;
+    let inside = path.strip_prefix(in_clear()).ok()?;
     let name = inside.components().next()?.as_os_str().to_str()?;
     Some(name.to_owned())
 }
@@ -311,8 +343,7 @@ fn in_clear_of(path: &Path) -> Option<String> {
 /// out of files called `name` ([`Keeper::scratch`]), in the cache at
 /// `cache` and in the session's: what one that ended left there goes.
 pub fn left_behind(cache: &Path, name: &str) -> Vec<PathBuf> {
-    let runtime = crate::folders::runtime().map(|runtime| runtime.join(IN_CLEAR));
-    std::iter::once(cache.join(name)).chain(runtime).collect()
+    vec![cache.join(name), crate::folders::in_clear().join(IN_CLEAR)]
 }
 
 /// Decides how what is kept of a file is kept, and holds the keys of the
@@ -326,6 +357,9 @@ pub struct Keeper {
     /// Told when a key was first written on a volume.
     written: RwLock<Option<Told>>,
     held: Mutex<Held>,
+    /// Whether an encrypted file was edited, or is from before
+    /// ([`Keeper::edits`]).
+    edited: AtomicBool,
     /// Told as a key looked for is found, or is not.
     found: Condvar,
     memory: Mutex<Memory>,
@@ -364,6 +398,7 @@ impl Keeper {
             keyring: RwLock::default(),
             written: RwLock::default(),
             held: Mutex::default(),
+            edited: AtomicBool::new(false),
             found: Condvar::new(),
             memory: Mutex::default(),
             told: Mutex::default(),
@@ -423,14 +458,42 @@ impl Keeper {
 
     /// Where files are private: read by no index, named to no agent nor
     /// plugin from outside. Those volumes, and where there is one, what
-    /// was taken out of their files.
+    /// was taken out of their files; and what a key opened, decrypted
+    /// files shown or edited, whatever volume is mounted.
     pub fn private_points(&self) -> Vec<PathBuf> {
         let mounts = self.private_mounts();
         let mut points: Vec<PathBuf> = mounts.into_iter().map(|(point, _)| point).collect();
-        if !points.is_empty() {
-            points.extend(in_clear());
+        if !points.is_empty() || !self.held.lock().in_clear.is_empty() {
+            points.push(in_clear());
+        }
+        if self.edited.load(Ordering::Relaxed) {
+            points.push(edits());
         }
         points
+    }
+
+    /// The folder decrypted copies of encrypted files are edited in
+    /// (ADR-173), made: the session's, the user's alone, and as private as
+    /// what a volume's key opens, from the first time it is asked.
+    ///
+    /// # Errors
+    /// When it cannot be made.
+    pub fn edits(&self) -> std::io::Result<PathBuf> {
+        let folder = edits();
+        self.edited.store(true, Ordering::Relaxed);
+        crate::folders::private(&crate::folders::in_clear())?;
+        crate::folders::private(&folder)?;
+        Ok(folder)
+    }
+
+    /// Whether `path` is of what a key opened (a decrypted file shown or
+    /// edited): private whatever the user chose for drives. By its text.
+    fn opened(&self, path: &Path) -> bool {
+        path.starts_with(edits())
+            || in_clear_of(path).is_some_and(|name| {
+                let held = self.held.lock();
+                held.in_clear.get(&name).is_some_and(|v| v.id == DECRYPTED)
+            })
     }
 
     /// The key of the volume `id`, where it was read already.
@@ -490,13 +553,13 @@ impl Keeper {
         held.in_clear = stay;
         drop(held);
         for name in gone.into_keys() {
-            if let Some(folder) = in_clear() {
-                let _ = std::fs::remove_dir_all(folder.join(name));
-            }
+            let _ = std::fs::remove_dir_all(in_clear().join(name));
         }
         let mut memory = self.memory.lock();
         // What is kept of files encrypted alone goes with no volume.
-        let gone = |id: &Arc<str>| **id != *ALONE && !open.iter().any(|open| **open == **id);
+        let gone = |id: &Arc<str>| {
+            **id != *ALONE && **id != *DECRYPTED && !open.iter().any(|open| **open == **id)
+        };
         memory.forget(gone);
         drop(memory);
         // Read here, on a worker: the window asks it from memory.
@@ -574,6 +637,9 @@ impl Keeper {
     /// not leave as any file's: nothing that cannot be sealed names it (the
     /// desktop's recent files). Stats the path: on a worker, in its lane.
     pub fn is_private(&self, path: &Path) -> bool {
+        if self.opened(path) {
+            return true;
+        }
         match self.holder(path) {
             Holder::Volume(volume) => self.chosen(&volume.id) != Keeping::Open,
             Holder::Alone => self.chosen(ALONE) != Keeping::Open,
@@ -595,7 +661,7 @@ impl Keeper {
     fn holder(&self, path: &Path) -> Holder {
         if let Some(name) = in_clear_of(path) {
             return match self.held.lock().in_clear.get(&name).cloned() {
-                Some(volume) if volume.id == ALONE => Holder::Alone,
+                Some(volume) if volume.id == ALONE || volume.id == DECRYPTED => Holder::Alone,
                 Some(volume) => Holder::Volume(volume),
                 None => Holder::Neither,
             };
@@ -649,6 +715,9 @@ impl Keeper {
         if let Some(name) = in_clear_of(path) {
             let volume = self.held.lock().in_clear.get(&name).cloned();
             return How::Memory(volume.as_ref().map_or(IN_CLEAR, |v| &v.id).into());
+        }
+        if self.opened(path) {
+            return How::Memory(DECRYPTED.into());
         }
         let volume = match self.holder(path) {
             Holder::Volume(volume) => volume,
@@ -718,13 +787,28 @@ impl Keeper {
     /// that what one killed left is told from what one running shows
     /// ([`left_behind`]).
     pub fn scratch(self: &Arc<Self>, name: &'static str) -> Scratch {
-        let keeper = Arc::clone(self);
-        Scratch(Arc::new(move |path| keeper.scratch_of(path, name)))
+        let (keeper, private) = (Arc::clone(self), Arc::clone(self));
+        Scratch {
+            of: Arc::new(move |path| keeper.scratch_of(path, name, false)),
+            private: Arc::new(move |path| private.scratch_of(path, name, true)),
+        }
     }
 
-    fn scratch_of(&self, path: &Path, name: &str) -> std::io::Result<PathBuf> {
+    fn scratch_of(&self, path: &Path, name: &str, decrypted: bool) -> std::io::Result<PathBuf> {
         let volume = match in_clear_of(path) {
             Some(volume) => Some(volume),
+            // What a key opened: as private as a volume's, whatever the
+            // user chose for drives (ADR-172, 5).
+            None if decrypted => {
+                let volume = Arc::new(Volume {
+                    points: Vec::new(),
+                    device: 0,
+                    id: DECRYPTED.to_owned(),
+                });
+                let name = blake3::hash(volume.id.as_bytes()).to_hex()[..16].to_owned();
+                self.held.lock().in_clear.insert(name.clone(), volume);
+                Some(name)
+            }
             None => match self.holder(path) {
                 Holder::Volume(volume) => Some(volume),
                 Holder::Alone => Some(Arc::new(Volume {
@@ -747,11 +831,8 @@ impl Keeper {
             return Ok(folder);
         };
         // Nowhere but there: the cache would keep it readable.
-        let (Some(runtime), Some(folder)) = (crate::folders::runtime(), in_clear()) else {
-            return Err(std::io::ErrorKind::NotFound.into());
-        };
-        crate::folders::private(&runtime)?;
-        let folder = folder.join(volume).join(name);
+        crate::folders::private(&crate::folders::in_clear())?;
+        let folder = in_clear().join(volume).join(name);
         crate::folders::private(&folder)?;
         Ok(folder)
     }
@@ -988,20 +1069,48 @@ mod tests {
         assert!(checker.holds(&inside) && !checker.holds(&outside));
         assert!(checker.holds(&tmp.path().join("diary/not written yet.txt")));
         drop(checker);
-        if crate::folders::runtime().is_some() {
-            let scratch = keeper.scratch("members").of(&inside).unwrap();
-            assert!(
-                !scratch.starts_with(tmp.path().join("cache")),
-                "{scratch:?}"
-            );
-            let member = scratch.join("a page.png");
-            assert!(matches!(keeper.of(&member, true), How::Memory(id) if &*id == ALONE));
-            keeper.mounts_changed();
-            assert!(scratch.is_dir(), "kept while shown: no volume goes");
-        }
+        let scratch = keeper.scratch("members").of(&inside).unwrap();
+        assert!(
+            !scratch.starts_with(tmp.path().join("cache")),
+            "{scratch:?}"
+        );
+        let member = scratch.join("a page.png");
+        assert!(matches!(keeper.of(&member, true), How::Memory(id) if &*id == ALONE));
+        keeper.mounts_changed();
+        assert!(scratch.is_dir(), "kept while shown: no volume goes");
         keeper.choose_by(|_| Keeping::Open);
         assert!(matches!(keeper.of(&inside, true), How::Plain));
         assert!(!keeper.is_private(&inside));
+    }
+
+    /// A decrypted file, shown or edited, is private with no encrypted
+    /// volume mounted, and whatever the user chose for drives: told to no
+    /// agent, and what is kept of it stays in memory.
+    #[test]
+    fn what_a_key_opened_is_private_whatever_is_mounted() {
+        let tmp = tempfile::tempdir().unwrap();
+        let sealed = tmp.path().join("diary.txt.age");
+        std::fs::write(&sealed, b"").unwrap();
+        let keeper = Arc::new(Keeper::new(tmp.path().join("cache")));
+        keeper.stand_in(|_| None);
+        keeper.stand_in_at([]);
+        keeper.choose_by(|_| Keeping::Open);
+        assert!(keeper.private_points().is_empty(), "nothing opened yet");
+        let shown = keeper
+            .scratch("members")
+            .private_of(&sealed)
+            .unwrap()
+            .join("diary.txt");
+        let edited = keeper.edits().unwrap().join("one/diary.txt");
+        let privacy = crate::permissions::Privacy::ruled(crate::exclusions::Rule::default())
+            .with_volumes(Arc::clone(&keeper));
+        let mut checker = privacy.checker();
+        for clear in [&shown, &edited] {
+            assert!(checker.holds(clear), "{clear:?}");
+            assert!(keeper.is_private(clear), "{clear:?}");
+            assert!(matches!(keeper.of(clear, true), How::Memory(id) if &*id == DECRYPTED));
+        }
+        assert!(!checker.holds(&sealed), "the encrypted file is any file");
     }
 
     /// A folder of thumbnails is asked for at once as a drive is opened:
@@ -1042,7 +1151,7 @@ mod tests {
         let again = Arc::new(again);
         let scratch = again.scratch("members");
         let member = scratch.of(&file).unwrap().join("inner.zip");
-        assert!(member.starts_with(crate::folders::runtime().unwrap()));
+        assert!(member.starts_with(crate::folders::in_clear()));
         std::fs::write(&member, b"a member").unwrap();
         assert_eq!(scratch.of(&member).unwrap(), member.parent().unwrap());
         assert!(matches!(again.of(&member, true), How::Memory(id) if &*id == "a-drive"));

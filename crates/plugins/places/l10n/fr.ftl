@@ -61,6 +61,15 @@ places_home = Dossier personnel
     .de = du Dossier personnel
 
 # draft
+places_image_not_yet = Ouvrir ce type d’image disque n’est pas encore possible sous { $system }
+
+# draft
+places_image_passphrase = Phrase de passe de { $name }
+
+# draft
+places_image_unlock = Déverrouiller
+
+# draft
 places_in_trash = { $name } est dans la corbeille : restaurez-le d’abord
 
 # draft
@@ -109,6 +118,9 @@ places_no_passphrase_kept = Skwir ne garde aucune phrase de passe pour ce volume
 places_not_a_folder = { $name } n’est pas un dossier : seuls les dossiers peuvent être ajoutés aux signets
 
 # draft
+places_not_an_image = nommez une image disque : une ISO, une image disque brute (.img), un .dmg de Mac, ou un disque virtuel (.vhd, .vhdx)
+
+# draft
 places_not_bookmarked = { $name } n’est pas dans les signets
 
 # draft
@@ -124,10 +136,31 @@ places_not_removable = ce n’est pas un volume amovible
 places_only_folders = seuls les dossiers peuvent être ajoutés aux signets
 
 # draft
+places_open_as_volume = Ouvrir comme volume
+
+# draft
+places_open_image = Ouvrir une image disque comme volume
+
+# draft
+places_open_image_description = Rattacher une image disque (ISO, image disque brute, .dmg de Mac, disque virtuel) comme volume, la déverrouiller si elle est chiffrée (LUKS, image chiffrée de Mac), la monter et l’afficher ; sous Windows, le système la monte
+
+# draft
+places_open_in_veracrypt = Ouvrir dans VeraCrypt
+
+# draft
+places_open_in_veracrypt_description = Confier un fichier de volume VeraCrypt à VeraCrypt, dont la propre fenêtre demande son mot de passe et le monte
+
+# draft
+places_open_in_veracrypt_menu = Ouvrir dans VeraCrypt
+
+# draft
 places_open_locked = Déverrouiller et ouvrir un volume
 
 # draft
 places_open_locked_description = Déverrouiller un volume chiffré avec la phrase de passe que le trousseau garde pour lui, sinon celle que vous tapez (en proposant de la mémoriser), ou par la boîte de dialogue du système là où il la demande lui-même ; puis le monter et l’ouvrir
+
+# draft
+places_opening_image = Ouverture…
 
 # draft
 places_passphrase_forgotten = La phrase de passe est oubliée

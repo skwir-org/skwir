@@ -623,6 +623,18 @@ mime_kind_text = Текст и код
 mime_kind_videos = Видео
 
 # draft
+mime_own_age = Зашифрованный файл (age)
+
+# draft
+mime_own_cryptomator = Хранилище Cryptomator
+
+# draft
+mime_own_gocryptfs = Хранилище gocryptfs
+
+# draft
+mime_own_veracrypt = Том VeraCrypt
+
+# draft
 mime_unnamed = Файл
 
 # draft
@@ -728,6 +740,9 @@ places_diskutil_unrun = не удалось запустить diskutil: { $erro
 places_drive = { $label } ({ $letter })
 
 # draft
+places_image_partitions = В этом образе есть разделы, как на целом диске: Skwir пока их не открывает
+
+# draft
 places_kept_by_finder = { $name } — элемент боковой панели Finder: изменить его можно только в Finder
 
 # draft
@@ -741,6 +756,9 @@ places_mount_not_yet = Подключение томов пока недосту
 
 # draft
 places_no_config_dir = нет папки конфигурации
+
+# draft
+places_no_filesystem = в нём нет файловой системы, известной этой системе
 
 # draft
 places_not_pinned = не удалось закрепить { $name } на панели быстрого доступа
@@ -952,6 +970,9 @@ process_older_build = { $error }. Возможная причина: { $program 
 
 # draft
 process_other_build = { $error }. Возможная причина: { $program } из другой сборки Skwir ({ $theirs }; версия Skwir — { $ours }). Пересоберите или переустановите эту программу
+
+# draft
+process_secret_descriptor_not_yet = Передача парольной фразы программе { $program } пока недоступна в { $system }
 
 # draft
 process_stalled_minutes = Программа { $program } остановлена: она не сообщала о ходе работы { $count ->

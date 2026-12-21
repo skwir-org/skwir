@@ -109,6 +109,14 @@ pub fn read_subclasses_from_file<P: AsRef<Path>>(file_name: P) -> Vec<Subclass> 
     res
 }
 
+/// The subclasses of a `subclasses` file's text.
+pub(crate) fn subclasses_from_text(text: &str) -> Vec<Subclass> {
+    text.lines()
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .filter_map(Subclass::from_string)
+        .collect()
+}
+
 pub fn read_subclasses_from_dir<P: AsRef<Path>>(dir: P) -> Vec<Subclass> {
     let mut subclasses_file = PathBuf::new();
     subclasses_file.push(dir);

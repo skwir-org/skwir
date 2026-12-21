@@ -559,6 +559,53 @@ configuration names is run, and nothing is written to it.
   says Not protected. On macOS and Windows this is new and less tried:
   a drive is known encrypted as `diskutil` and `hdiutil` (a Mac) or
   Explorer (BitLocker's padlock) and VeraCrypt say.
+- **Encrypted files** (with age or GnuPG installed; the Encryption
+  plugin, among Tools). A file encrypted with age (`.age`) or OpenPGP
+  (`.gpg`, `.pgp`, `.asc`) says in its preview for whom it is
+  encrypted, and whether a key here opens it; open its row to see what
+  it holds, asked its passphrase if one opens it. It is written out in
+  memory on Linux; on macOS and Windows a readable copy is on the system
+  disk, in your own temporary folder, while it is shown or edited (as
+  what you open inside an archive on an encrypted drive is). Encrypt, in a file's menu, makes an
+  encrypted copy beside it: With a Passphrase…, or For Me (the age
+  identity chosen in Settings, Privacy, else your GnuPG key); age is
+  used unless Settings says GnuPG or age is missing. Decrypt Here
+  writes a readable copy beside it; Undo puts that copy in the Trash,
+  where it stays readable until emptied. Edit Contents opens what an
+  encrypted file holds in its usual application, and each time you
+  save there, the file is encrypted again as it was; Done, in the
+  notice that stays meanwhile, ends it and removes the readable copy,
+  as quitting Skwir does (closed, Edit Contents brings the notice
+  back). If the encrypted file was changed by another program meanwhile,
+  or cannot be written, your changes are kept and a notice shows them,
+  at the next start too. A file that could not be encrypted again for
+  everyone who opens it cannot be edited: one for several age keys, as
+  age does not say whose they are, one for a key that is not in your
+  keyring, or one GnuPG made for a passphrase. Use Decrypt Here, then
+  Encrypt. The original file always stays: delete it yourself if you
+  want it gone.
+  Agents and scripts can encrypt (a plan, reviewed), never decrypt or
+  edit. Folders cannot be encrypted yet.
+- **Signatures.** A file with a signature beside it (`.sig`, `.asc`)
+  says in Properties whether GnuPG finds it signed, by whom, and
+  whether the file changed since; only keys already in your keyring
+  are used, none is fetched. A file over 256 MiB, or on a server, is
+  checked when you press Check.
+- **Vaults.** A gocryptfs vault opens from its `gocryptfs.conf`'s menu
+  (Unlock Vault), its password asked; it shows among the devices, and
+  its eject button locks it again (refused while a program uses it).
+  A Cryptomator vault (`vault.cryptomator`) opens in Cryptomator.
+  Turning the plugin off locks what is not in use. Skwir does not open
+  gocryptfs vaults on Windows yet.
+- **Disk images.** Open as Volume, in an image's menu, attaches it as a
+  drive and shows it: `.iso` and `.img` everywhere, `.dmg` on a Mac,
+  `.vhd` and `.vhdx` on Windows. On Linux it is udisks that does, its
+  passphrase asked where it is LUKS (never kept: the file may be copied
+  anywhere); on a Mac `hdiutil`; on Windows, Explorer's own. A plain
+  image is opened read only on Linux and a Mac, as opening it otherwise
+  changes the file; an encrypted one can be written in. An image of a
+  whole disk, with its partitions, is not opened yet. A VeraCrypt file (`.hc`, `.tc`) opens in
+  VeraCrypt (Open in VeraCrypt), whose window asks its password.
 - **A folder whose drive or server goes** stays in its pane, which says
   the drive was unmounted or removed, or the server disconnected, with
   Mount (Unlock for a locked drive, Connect for a server) and Go Home.

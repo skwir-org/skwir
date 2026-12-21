@@ -62,6 +62,7 @@ skwir-plugin-tables.workspace = true
 skwir-plugin-playlists.workspace = true
 skwir-plugin-mpris.workspace = true
 skwir-plugin-checksums.workspace = true
+skwir-plugin-encryption.workspace = true
 skwir-plugin-print.workspace = true
 skwir-plugin-shrink.workspace = true
 skwir-plugin-updates.workspace = true

@@ -9670,6 +9670,7 @@ dependencies = [
  "skwir-plugin-documents",
  "skwir-plugin-edit-as-buffer",
  "skwir-plugin-email",
+ "skwir-plugin-encryption",
  "skwir-plugin-folder-icons",
  "skwir-plugin-fonts",
  "skwir-plugin-fulltext",
@@ -10300,6 +10301,24 @@ dependencies = [
  "skwir-core",
  "skwir-platform",
  "tempfile",
+]
+
+[[package]]
+name = "skwir-plugin-encryption"
+version = "0.10.0"
+dependencies = [
+ "anyhow",
+ "base64 0.23.1",
+ "blake3",
+ "parking_lot 0.12.5",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "skwir-core",
+ "skwir-platform",
+ "tempfile",
+ "tracing",
 ]
 
 [[package]]

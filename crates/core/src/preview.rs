@@ -243,6 +243,12 @@ pub trait PreviewProvider: Send + Sync {
     ) -> anyhow::Result<Option<crate::thumbs::Image>> {
         Ok(None)
     }
+    /// Whether what [`Self::extract`] writes is private whatever holds the
+    /// container: a decrypted file's (ADR-172, 5). The caller then gives
+    /// `into` in the session's runtime folder, never the cache.
+    fn members_private(&self) -> bool {
+        false
+    }
     /// A container writes the member its rows call `target` into `into`, a
     /// private directory the caller owns and removes, under a name of the
     /// provider's choosing: a member's own name is a label, never a path.
@@ -388,6 +394,22 @@ impl Previews {
                 p.picture(request, view, key, cancel)
             })?
             .flatten())
+    }
+
+    /// Whether what the provider that showed the container writes out of
+    /// it is private whatever the container's drive: a decrypted file's
+    /// (`PreviewProvider::members_private`).
+    pub fn members_private(
+        &self,
+        request: &PreviewRequest,
+        view: &crate::inspection::InspectRequest,
+        cancel: &CancelToken,
+    ) -> anyhow::Result<bool> {
+        Ok(self
+            .dispatch(cancel, inspector(request, view), |p, _| {
+                Ok(p.members_private())
+            })?
+            .unwrap_or(false))
     }
 
     /// The provider that showed the container extracts from it: the one

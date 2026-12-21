@@ -122,6 +122,11 @@ pub trait Plugin: Send + Sync {
     fn on_looked_at(&self, _app: &App) {}
     /// Release resources the registries do not know about. Called on disable.
     fn on_disable(&self, _app: &App) {}
+    /// Skwir ends, the plugin on: end what must not be left half done (a
+    /// decrypted file being edited, ADR-173). Called once, on the thread
+    /// that ends the program, which waits for it: brief, and nothing for a
+    /// plugin whose work may stop where it is. A program killed calls none.
+    fn on_quit(&self, _app: &App) {}
     /// What it may do beyond naming and listing files (ADR-044): read what
     /// files hold, change them, use the network, start programs. A plugin
     /// built into skwir says it, for the Plugins page; one from outside
@@ -1380,6 +1385,20 @@ impl PluginHost {
                 }
             })
             .collect()
+    }
+
+    /// Skwir ends: every plugin on is told ([`Plugin::on_quit`]).
+    pub fn quit(&self, app: &App) {
+        let on: Vec<Arc<dyn Plugin>> = self
+            .plugins
+            .read()
+            .iter()
+            .filter(|held| held.on)
+            .map(|held| Arc::clone(&held.plugin))
+            .collect();
+        for plugin in on {
+            plugin.on_quit(app);
+        }
     }
 
     /// Turn `plugin` on or off. The gate closes before the withdrawal, so a

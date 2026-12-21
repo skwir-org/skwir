@@ -585,6 +585,25 @@ impl SharedMimeInfo {
             .unwrap_or_else(|| vec![mime::APPLICATION_OCTET_STREAM.clone()])
     }
 
+    /// Adds the definitions of a database's files given as they would be
+    /// read from a `mime` directory (`globs2`, `magic`, `subclasses`,
+    /// `generic-icons`), behind what was loaded: for types a program knows
+    /// that no installed database has.
+    pub fn add_definitions(
+        &mut self,
+        globs2: &str,
+        magic: &[u8],
+        subclasses: &str,
+        generic_icons: &str,
+    ) {
+        self.globs.add_globs(&glob::globs_from_text(globs2));
+        self.magic.extend(magic::entries_from_bytes(magic));
+        self.parents
+            .add_subclasses(parent::subclasses_from_text(subclasses));
+        self.generic_icons
+            .extend(icon::icons_from_text(generic_icons));
+    }
+
     /// Loads all the MIME information under `directory`, and creates a new
     /// [`SharedMimeInfo`] instance for it.
     ///

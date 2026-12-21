@@ -1,0 +1,96 @@
+--- a/src/glob.rs
++++ b/src/glob.rs
+@@ -249,6 +249,14 @@ pub fn read_globs_v2_from_file<P: AsRef<Path>>(file_name: P) -> Option<Vec<Glob>
+     Some(res)
+ }
+ 
++/// The globs of a `globs2` file's text.
++pub(crate) fn globs_from_text(text: &str) -> Vec<Glob> {
++    text.lines()
++        .filter(|line| !line.is_empty() && !line.starts_with('#'))
++        .filter_map(Glob::from_v2_string)
++        .collect()
++}
++
+ pub fn read_globs_from_dir<P: AsRef<Path>>(dir: P) -> Vec<Glob> {
+     let mut globs_file = PathBuf::new();
+     globs_file.push(dir);
+--- a/src/icon.rs
++++ b/src/icon.rs
+@@ -44,6 +44,17 @@ impl Icon {
+     }
+ }
+ 
++/// The icons of an `icons` or `generic-icons` file's text.
++pub(crate) fn icons_from_text(text: &str) -> Vec<Icon> {
++    let mut icons: Vec<Icon> = text
++        .lines()
++        .filter(|line| !line.is_empty() && !line.starts_with('#'))
++        .filter_map(Icon::from_string)
++        .collect();
++    icons.sort_by(|a, b| a.mime_type.cmp(&b.mime_type));
++    icons
++}
++
+ pub fn read_icons_from_file<P: AsRef<Path>>(file_name: P) -> Vec<Icon> {
+     let f = match File::open(file_name) {
+         Ok(v) => v,
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -585,6 +585,25 @@ impl SharedMimeInfo {
+             .unwrap_or_else(|| vec![mime::APPLICATION_OCTET_STREAM.clone()])
+     }
+ 
++    /// Adds the definitions of a database's files given as they would be
++    /// read from a `mime` directory (`globs2`, `magic`, `subclasses`,
++    /// `generic-icons`), behind what was loaded: for types a program knows
++    /// that no installed database has.
++    pub fn add_definitions(
++        &mut self,
++        globs2: &str,
++        magic: &[u8],
++        subclasses: &str,
++        generic_icons: &str,
++    ) {
++        self.globs.add_globs(&glob::globs_from_text(globs2));
++        self.magic.extend(magic::entries_from_bytes(magic));
++        self.parents
++            .add_subclasses(parent::subclasses_from_text(subclasses));
++        self.generic_icons
++            .extend(icon::icons_from_text(generic_icons));
++    }
++
+     /// Loads all the MIME information under `directory`, and creates a new
+     /// [`SharedMimeInfo`] instance for it.
+     ///
+--- a/src/magic.rs
++++ b/src/magic.rs
+@@ -299,6 +299,11 @@ pub fn read_magic_from_file<P: AsRef<Path>>(file_name: P) -> Vec<MagicEntry> {
+     }
+ }
+ 
++/// The entries of a `magic` file's bytes.
++pub(crate) fn entries_from_bytes(bytes: &[u8]) -> Vec<MagicEntry> {
++    from_u8_to_entries(bytes).map(|(_, entries)| entries).unwrap_or_default()
++}
++
+ pub fn read_magic_from_dir<P: AsRef<Path>>(dir: P) -> Vec<MagicEntry> {
+     let mut magic_file = PathBuf::new();
+     magic_file.push(dir);
+--- a/src/parent.rs
++++ b/src/parent.rs
+@@ -109,6 +109,14 @@ pub fn read_subclasses_from_file<P: AsRef<Path>>(file_name: P) -> Vec<Subclass>
+     res
+ }
+ 
++/// The subclasses of a `subclasses` file's text.
++pub(crate) fn subclasses_from_text(text: &str) -> Vec<Subclass> {
++    text.lines()
++        .filter(|line| !line.is_empty() && !line.starts_with('#'))
++        .filter_map(Subclass::from_string)
++        .collect()
++}
++
+ pub fn read_subclasses_from_dir<P: AsRef<Path>>(dir: P) -> Vec<Subclass> {
+     let mut subclasses_file = PathBuf::new();
+     subclasses_file.push(dir);

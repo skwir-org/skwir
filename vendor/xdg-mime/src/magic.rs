@@ -299,6 +299,11 @@ pub fn read_magic_from_file<P: AsRef<Path>>(file_name: P) -> Vec<MagicEntry> {
     }
 }
 
+/// The entries of a `magic` file's bytes.
+pub(crate) fn entries_from_bytes(bytes: &[u8]) -> Vec<MagicEntry> {
+    from_u8_to_entries(bytes).map(|(_, entries)| entries).unwrap_or_default()
+}
+
 pub fn read_magic_from_dir<P: AsRef<Path>>(dir: P) -> Vec<MagicEntry> {
     let mut magic_file = PathBuf::new();
     magic_file.push(dir);

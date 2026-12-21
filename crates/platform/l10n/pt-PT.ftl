@@ -244,6 +244,9 @@ mime_kind_fonts = Tipos de letra
 mime_kind_spreadsheets = Folhas de cálculo
 
 # draft
+mime_own_age = Ficheiro encriptado (age)
+
+# draft
 mime_unnamed = Ficheiro
 
 # draft
@@ -299,6 +302,9 @@ places_diskutil_unrun = o diskutil não pôde ser executado: { $error }
 
 # draft
 places_kept_by_quick_access = O Explorador de Ficheiros dá nome e ordem às pastas do Acesso rápido: altere { $name } lá
+
+# draft
+places_no_filesystem = não contém nenhum sistema de ficheiros que este sistema conheça
 
 # draft
 places_passphrase_refused = A frase-passe não foi aceite
@@ -377,6 +383,9 @@ process_interpreter_missing = a sua primeira linha indica { $interpreter } para 
 
 # draft
 process_interpreter_windows_lines = as suas linhas terminam como no Windows, por isso o sistema procura { $interpreter } seguido de um retorno de carro
+
+# draft
+process_secret_descriptor_not_yet = Dar uma frase-passe ao { $program } ainda não está disponível em { $system }
 
 # draft
 process_stalled_minutes = { $program } parou: não disse nada do seu progresso durante { $count ->

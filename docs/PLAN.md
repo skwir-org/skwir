@@ -1811,9 +1811,34 @@ closes an item removes its line; work that leaves one adds it here.
   seen; what is kept in memory of a fscrypt folder stays until the
   mounts change or Skwir quits, though its key was removed; and the
   tags index learns the tags of such files as any (a drive's go apart).
-- **Steps B to F** (the card and signatures, encrypting and decrypting,
-  vault folders, image files with a Mac's `hdiutil` and Windows' `.vhdx`,
-  editing in place, in an ADR of its own) come after it, in that order.
+- **Steps B to F built** (2026-12-21, overnight, the user's word: the
+  most conservative choice taken where the ADR left one, each listed
+  for the user): a plugin of its own, `encryption` (Tools), and the
+  places plugin's images. An age or OpenPGP file's card (format, for
+  whom, whether a key is here; age's type is Skwir's own,
+  `application/vnd.age`, xdg-mime patch 0005) and its contents shown,
+  decrypted as the row opens into the runtime folder; signatures beside
+  a file checked by GnuPG with the keys here; Encrypt (a passphrase, or
+  for the user: their age identity, else their GnuPG key) and Decrypt
+  Here (the user's alone) as plans; gocryptfs vaults unlocked, shown in
+  Devices and locked by Eject, Cryptomator's handed to it; Open as
+  Volume for disk images (udisks' loop device, LUKS unlocked by its
+  passphrase; `hdiutil` on a Mac; Windows' own opener) and Open in
+  VeraCrypt; Edit Contents (ADR-173): a clear copy in memory, encrypted
+  again at each save. Checked with the real tools in scratch homes
+  (age's passphrase through descriptor 3, age identities, GnuPG
+  decrypting and signatures good, bad and without the key, a gocryptfs
+  vault opened, refused while in use and locked, a LUKS image attached
+  and unlocked through udisks), and in the window on a display of its
+  own, but gpg's passphrases, Cryptomator and VeraCrypt. Left of them: folders
+  encrypted (a tar streamed); New Vault…; a vault's password kept in the
+  keyring; a folder's recipients (`.age-recipients`, `.gpg-id`);
+  minisign; udisks' own TCRYPT unlock; an image of a whole disk, its
+  partitions shown as drives; `.dmg`, `.vhd` and `.vhdx` images on
+  Linux; the vault's test on GitHub's runners, which have no gocryptfs;
+  the original removed after encrypting; Undo of an edit (ADR-173, 6); OpenPGP files for a
+  passphrase edited; age's passphrase files and gocryptfs vaults on
+  Windows (`not_yet`); macOS and Windows compiled only.
 
 **A file of the desktop's colors** (2026-12-18):
 

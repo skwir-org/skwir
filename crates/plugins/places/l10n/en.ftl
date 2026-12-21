@@ -51,6 +51,15 @@ places_forget_passphrase_menu = Forget Passphrase
 # noun
 places_home = Home
 
+# A gap on a system: a .dmg on Linux or Windows, a .vhd on Linux or a Mac.
+places_image_not_yet = Opening this kind of disk image is not available on { $system } yet
+
+# The title of the field asking an encrypted disk image's passphrase. name: the image file's name.
+places_image_passphrase = Passphrase of { $name }
+
+# The button that gives a disk image's passphrase and opens it.
+places_image_unlock = Unlock
+
 # The folder asked to be bookmarked.
 places_in_trash = { $name } is in the trash: restore it first
 
@@ -93,6 +102,9 @@ places_no_passphrase_kept = Skwir keeps no passphrase for this volume
 
 places_not_a_folder = { $name } is not a folder: only folders can be bookmarked
 
+# An error an agent or a script reads: what was named is no disk image.
+places_not_an_image = name a disk image: an ISO, a raw disk image (.img), a Mac's .dmg, or a virtual disk (.vhd, .vhdx)
+
 # The folder's name, or the last part of a remote folder's address.
 places_not_bookmarked = { $name } is not bookmarked
 
@@ -106,9 +118,28 @@ places_not_removable = not a removable volume
 
 places_only_folders = only folders can be bookmarked
 
+# A menu item of a disk image (an ISO, a .img, a .dmg): its contents shown as a drive's.
+places_open_as_volume = Open as Volume
+
+places_open_image = Open disk image as a volume
+
+# Read by agents and in F1's list of actions.
+places_open_image_description = Attach a disk image (ISO, raw disk image, a Mac's .dmg, a virtual disk) as a volume, unlock it where it is encrypted (LUKS, a Mac's encrypted image), mount it and show it; on Windows the system mounts it
+
+places_open_in_veracrypt = Open in VeraCrypt
+
+# Read by agents and in F1's list of actions. VeraCrypt is a program's name.
+places_open_in_veracrypt_description = Hand a VeraCrypt volume file to VeraCrypt, whose own window asks its password and mounts it
+
+# A menu item of a VeraCrypt volume file: VeraCrypt asks its password and mounts it. VeraCrypt is a program's name.
+places_open_in_veracrypt_menu = Open in VeraCrypt
+
 places_open_locked = Unlock and open volume
 
 places_open_locked_description = Unlock an encrypted volume with the passphrase the keyring keeps for it, else the one the user types (offering to remember it), or through the system's own dialog where it asks itself; then mount it and open it
+
+# A disk image's place while it is being attached and mounted.
+places_opening_image = Opening…
 
 places_passphrase_forgotten = The passphrase is forgotten
 

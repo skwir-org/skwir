@@ -1351,6 +1351,173 @@ struct OpenLockedArgs {
     below: Option<PathArg>,
 }
 
+/// `places.open_image`.
+#[derive(Default, serde::Deserialize, schemars::JsonSchema)]
+struct OpenImageArgs {
+    /// The image file, by absolute path; the pane's selection when
+    /// omitted.
+    #[serde(default)]
+    entries: Vec<skwir_core::op::EntryArg>,
+    #[serde(default)]
+    pane: Option<skwir_core::workspace::PaneId>,
+    /// Whether nothing in it can be changed. Left out: only an encrypted
+    /// image is opened to be written in, as opening another so changes it.
+    #[serde(default)]
+    read_only: Option<bool>,
+}
+
+/// The disk images there are, by type: a CD's or DVD's, a raw disk's (LUKS
+/// in one too), a Mac's, Windows' virtual disks.
+static IMAGES: skwir_platform::mime::Types = skwir_platform::mime::Types::new(&[
+    "application/x-cd-image",
+    "application/x-raw-disk-image",
+    "application/x-apple-diskimage",
+    "application/x-vhd-disk",
+    "application/x-vhdx-disk",
+]);
+
+/// Those Open as Volume takes on this system (ADR-172, 13): a loop device
+/// reads no Mac's image and no virtual disk, `hdiutil` no virtual disk,
+/// Windows no Mac's image.
+#[cfg(target_os = "macos")]
+const OPENED: &[&str] = &[
+    "application/x-cd-image",
+    "application/x-raw-disk-image",
+    "application/x-apple-diskimage",
+];
+#[cfg(windows)]
+const OPENED: &[&str] = &[
+    "application/x-cd-image",
+    "application/x-raw-disk-image",
+    "application/x-vhd-disk",
+    "application/x-vhdx-disk",
+];
+#[cfg(not(any(target_os = "macos", windows)))]
+const OPENED: &[&str] = &["application/x-cd-image", "application/x-raw-disk-image"];
+
+/// What `when` says of an image file this system opens.
+fn images_when() -> String {
+    let kinds: Vec<String> = OPENED.iter().map(|t| format!("kind:{t}")).collect();
+    kinds.join("|")
+}
+
+/// `places.open_image`: the image file named attached as a volume,
+/// unlocked where it is encrypted (its passphrase asked, never kept: the
+/// file may be copied anywhere), mounted and shown.
+fn open_image(
+    places: &Places,
+    app: &App,
+    keyring: Arc<dyn passphrases::Keyring>,
+    args: OpenImageArgs,
+) -> anyhow::Result<Outcome> {
+    let (entry, typed) = app
+        .targets_typed(args.pane, args.entries)?
+        .into_iter()
+        .next()
+        .ok_or_else(|| anyhow::Error::from(not_an_image()))?;
+    let kinds: Vec<String> = typed
+        .file()
+        .map(|name| skwir_platform::mime::by_names([name]))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|m| m.as_str().to_owned())
+        .collect();
+    anyhow::ensure!(kinds.iter().any(|m| IMAGES.contains(m)), not_an_image());
+    let opened_here = skwir_platform::mime::Types::new(OPENED);
+    if !kinds.iter().any(|m| opened_here.contains(m)) {
+        return Err(skwir_core::system::not_yet_words(words!(
+            places_image_not_yet =
+                "Opening this kind of disk image is not available on { $system } yet",
+            system = skwir_core::system::named(),
+            note = "A gap on a system: a .dmg on Linux or Windows, a .vhd on Linux or a Mac."
+        ))
+        .into());
+    }
+    let path = entry.path;
+    let title = Words::name_alone(
+        path.file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+    );
+    let read_only = args.read_only;
+    let opened = Opened::new(args.pane, false, None)?;
+    attach_with(
+        places,
+        app,
+        Location::from_path(&path),
+        words!(
+            places_opening_image = "Opening…",
+            note = "A disk image's place while it is being attached and mounted."
+        ),
+        opened,
+        move |app, cancel| {
+            let asked = || ask_image_passphrase(app, &title);
+            match skwir_platform::places::attach_image(&path, read_only, &asked)? {
+                skwir_platform::places::Attached::Device {
+                    device,
+                    locked,
+                    held,
+                } => {
+                    let unlock = if locked {
+                        // No UUID: nothing is looked for or kept in the
+                        // keyring, the file being copied anywhere.
+                        Unlock::Asking {
+                            title: Some(title.clone()),
+                            uuid: None,
+                            keyring,
+                        }
+                    } else {
+                        Unlock::Not
+                    };
+                    let mounted = unlocked_and_mounted(app, &device, unlock, cancel)?;
+                    // Let go of by the system once unmounted; not mounted
+                    // (its passphrase not given), let go of now, as `held`
+                    // drops.
+                    if mounted.is_some() {
+                        // The volume is there all the same: shown.
+                        if let Err(error) = held.keep_while_used() {
+                            tracing::warn!("an image's device may stay once unmounted: {error:#}");
+                        }
+                    }
+                    Ok(mounted)
+                }
+                skwir_platform::places::Attached::Mounted(point) => Ok(Some(point)),
+                skwir_platform::places::Attached::BySystem => Ok(None),
+            }
+        },
+    );
+    Ok(Outcome::Done)
+}
+
+/// Where the system mounts and unlocks at once (a Mac's `hdiutil`): the
+/// image's passphrase, asked in the window.
+fn ask_image_passphrase(app: &App, title: &Words) -> Option<String> {
+    if !app.can_ask() {
+        return None;
+    }
+    let (_, answer) = app.ask_passphrase(
+        words!(
+            places_image_passphrase = "Passphrase of { $name }",
+            name = title.clone(),
+            note = "The title of the field asking an encrypted disk image's passphrase. name: the image file's name."
+        ),
+        words!(
+            places_image_unlock = "Unlock",
+            note = "The button that gives a disk image's passphrase and opens it."
+        ),
+        None,
+    );
+    answer.recv().ok().flatten().map(|answer| answer.text)
+}
+
+fn not_an_image() -> Words {
+    words!(
+        places_not_an_image = "name a disk image: an ISO, a raw disk image (.img), a Mac's .dmg, or a virtual disk (.vhd, .vhdx)",
+        note = "An error an agent or a script reads: what was named is no disk image."
+    )
+}
+
 #[derive(serde::Deserialize, schemars::JsonSchema)]
 struct ForgetArgs {
     /// The volume, by its container's UUID.
@@ -2821,6 +2988,71 @@ impl Plugin for PlacesPlugin {
                 },
             )
             .user_only();
+        app.commands
+            .register::<OpenImageArgs, _>(
+                ID, Topic::Places,
+                "places.open_in_veracrypt",
+                words!(places_open_in_veracrypt = "Open in VeraCrypt"),
+                words!(
+                    places_open_in_veracrypt_description = "Hand a VeraCrypt volume file to VeraCrypt, whose own window asks its password and mounts it",
+                    note = "Read by agents and in F1's list of actions. VeraCrypt is a program's name."
+                ),
+                |args, app| {
+                    let (entry, _) = app
+                        .targets_typed(args.pane, args.entries)?
+                        .into_iter()
+                        .next()
+                        .ok_or_else(|| anyhow::Error::from(not_an_image()))?;
+                    let program = skwir_platform::process::required("veracrypt")
+                        .or_else(|_| skwir_platform::process::required("VeraCrypt"))?;
+                    let mut command = skwir_platform::process::command(program);
+                    command.arg(&entry.path);
+                    skwir_platform::process::spawn_detached(&mut command)?;
+                    Ok(Outcome::Done)
+                },
+            )
+            .user_only();
+        app.registry.menus.add(
+            ID,
+            MenuItem::new(
+                "context",
+                words!(
+                    places_open_in_veracrypt_menu = "Open in VeraCrypt",
+                    note = "A menu item of a VeraCrypt volume file: VeraCrypt asks its password and mounts it. VeraCrypt is a program's name."
+                ),
+                "lock",
+                11,
+                Invocation::new("places.open_in_veracrypt"),
+            )
+            .when("selection single kind:application/x-veracrypt-volume !place"),
+        );
+        let (places, keyring) = (self.places.clone(), Arc::clone(&self.keyring));
+        app.commands
+            .register::<OpenImageArgs, _>(
+                ID, Topic::Places,
+                "places.open_image",
+                words!(places_open_image = "Open disk image as a volume"),
+                words!(
+                    places_open_image_description = "Attach a disk image (ISO, raw disk image, a Mac's .dmg, a virtual disk) as a volume, unlock it where it is encrypted (LUKS, a Mac's encrypted image), mount it and show it; on Windows the system mounts it",
+                    note = "Read by agents and in F1's list of actions."
+                ),
+                move |args, app| open_image(&places, app, Arc::clone(&keyring), args),
+            )
+            .user_only();
+        app.registry.menus.add(
+            ID,
+            MenuItem::new(
+                "context",
+                words!(
+                    places_open_as_volume = "Open as Volume",
+                    note = "A menu item of a disk image (an ISO, a .img, a .dmg): its contents shown as a drive's."
+                ),
+                "open",
+                10,
+                Invocation::new("places.open_image"),
+            )
+            .when(&format!("selection single {} !place", images_when())),
+        );
         let (places, keyring) = (self.places.clone(), Arc::clone(&self.keyring));
         app.commands.register::<ForgetArgs, _>(
             ID, Topic::Places,
@@ -4717,6 +4949,26 @@ mod tests {
         assert_eq!(titles(&app), ["a", "b"]);
         undo(&removed);
         assert_eq!(titles(&app), ["a", "Two Words", "b"], "back in its place");
+    }
+
+    /// A kind of image this system does not open says so, rather than
+    /// failing as it is attached; what is no image is told from it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_image_of_another_system_says_it_is_not_opened_yet() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
+        app.plugins.add(Arc::new(PlacesPlugin::default()), &app);
+        let asked = |name: &str| {
+            let file = tmp.path().join(name);
+            std::fs::write(&file, "x").unwrap();
+            let args = serde_json::json!({ "entries": [file] });
+            let command = Invocation::with_args("places.open_image", &args);
+            app.dispatch(&command).unwrap_err().to_string()
+        };
+        assert!(asked("l'été.dmg").contains("not available on Linux yet"));
+        assert!(asked("disk.vhdx").contains("not available on Linux yet"));
+        assert!(asked("notes.txt").contains("name a disk image"));
     }
 
     #[cfg(unix)]

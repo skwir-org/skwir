@@ -33235,3 +33235,89 @@ and `hdiutil`'s plists are read as Apple documents them, never seen.
 What is kept in memory of an fscrypt folder stays until the mounts
 change or Skwir quits, though its key was removed; the tags index
 learns the tags of files encrypted alone as any.
+
+## 2026-12-21: encrypted files, vaults and disk images (ADR-172, B to F; ADR-173)
+
+A plugin of its own, `encryption` (Tools), and the places plugin's disk
+images. What each does is in the guide; what was decided, in ADR-172
+(7 to 12) and ADR-173.
+
+- **Tools.** age 1.4 and GnuPG 2.4, run by `process::run_with_secret`: a
+  secret goes through a pipe alone, never an argument, the environment or
+  a file. age's passphrase plugin reads descriptor 3 (given 0, it hangs:
+  age talks to its plugin there); Windows gives no numbered descriptor,
+  so age's passphrase files say `not_yet` there. GnuPG is read by its
+  status lines, and never fetches a key (2.4 asked a server for an
+  unknown recipient's until told `--auto-key-locate local`).
+- **Types.** age files have a type of Skwir's own behind the databases
+  (`application/vnd.age`; xdg-mime patch 0005), as have a vault's files
+  and VeraCrypt's.
+- **Disk images.** udisks lets go of a loop device it was asked to clear
+  by itself as soon as its own probe of it closes, so a LUKS image was
+  gone before its passphrase was asked: it is asked to only once
+  something holds the device, and until then `places::Loop` lets go of
+  it.
+
+Checked on Linux with the real tools: age by passphrase (a wrong one
+asked again) and by identity; GnuPG decrypting, and signatures good, bad
+and without the key, in homes of the tests' own; an edit saved for two
+OpenPGP keys, each opening it after; a gocryptfs vault opened, refused
+while a program uses it, then locked; a LUKS image through udisks,
+locked, a wrong passphrase refused, unlocked, and its loop device gone
+after.
+
+Driven in the window (a display and folders of its own), which showed
+what no test had:
+
+- a vault shown in a pane could not be locked: Skwir's own listing held
+  it open. It lets go first, as Eject does (`App::release`);
+- the notice of an edit, whose Done ends it, went after a few seconds. It
+  stays until it is answered (`App::ask_quietly`);
+- a vault's row traded places with the drives' in the sidebar, the
+  plugin contributing last coming last. An owner that contributes again
+  keeps its place (`Contributions::replace_owner`), whatever the list;
+- an encrypted file's card said "0 B unpacked": a weight is said only
+  where one is known.
+
+A review by another session, on the code alone, found a file for two age
+keys encrypted again for the user's alone by an edit's first save (age
+names no key, and equal stanzas were read as one): every recipient is
+counted now, and a file whose recipients are not all named is refused.
+Its other points: a copy left with no marker by a kill while it is
+decrypted; quitting that could wait for good (5 s now); a read-only
+file's tags lost by a save; another program's change replaced in the
+last moment; a bad signature hidden by a good one after it; an edit
+begun after the plugin was turned off. Each has its test but the wait of
+quitting and the last-moment change. A second round was on the images:
+
+- one opened to be written in is changed by it, and its checksum with
+  it: a plain image is attached read only, LUKS alone to be written in;
+- an image of a whole disk, which udisks could only fail to mount, says
+  that it holds partitions, which Skwir does not open yet;
+- `.dmg`, `.vhd` and `.vhdx` were offered on Linux, whose loop device
+  reads none: the menu offers what the system opens, and the command
+  says the rest is not available there yet.
+
+Looked at in the window again: a plain image opened read only, its bytes
+the same once ejected; a LUKS image, a wrong passphrase asked again; the
+vault locked while shown, no row of the sidebar moving; an edit's notice
+still there after its two saves, and Done removing the copy; an
+encryption by passphrase, then one given up at its second question. Not
+tried there: GnuPG's passphrases, Cryptomator and VeraCrypt.
+Three faults it showed, fixed:
+
+- an image unlocked that holds no filesystem was left unlocked, its
+  device attached: it is locked before the device is let go of;
+- udisks said that as an interface it lacks: a volume with no filesystem
+  the system knows says so, a drive's as well;
+- a folder gone (a drive ejected, a vault locked) left "Loading…" in the
+  preview for good, whatever the folder: read and not there is told from
+  not read yet (`Shell::here`).
+
+The steps are tested through their commands: encrypted and decrypted,
+undone and redone, a name taken left as it is, a passphrase not given
+leaving nothing; `Unmake` by itself, no folder of the tests keeping no
+trash. The dev shell brings age and GnuPG, without which these tests
+passed having checked nothing on a runner; not gocryptfs, whose test
+needs FUSE there and says it is skipped.
+

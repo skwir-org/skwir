@@ -63,6 +63,15 @@ places_home = Cartella personale
     .da = dalla Cartella personale
 
 # draft
+places_image_not_yet = Aprire questo tipo di immagine disco non è ancora possibile su { $system }
+
+# draft
+places_image_passphrase = Passphrase di { $name }
+
+# draft
+places_image_unlock = Sblocca
+
+# draft
 places_in_trash = { $name } è nel cestino: ripristinalo prima
 
 # draft
@@ -111,6 +120,9 @@ places_no_passphrase_kept = Skwir non conserva alcuna passphrase per questo volu
 places_not_a_folder = { $name } non è una cartella: si possono aggiungere ai segnalibri solo le cartelle
 
 # draft
+places_not_an_image = indica un’immagine disco: una ISO, un’immagine disco raw (.img), un .dmg di un Mac o un disco virtuale (.vhd, .vhdx)
+
+# draft
 places_not_bookmarked = { $name } non è nei segnalibri
 
 # draft
@@ -126,10 +138,31 @@ places_not_removable = non è un volume rimovibile
 places_only_folders = si possono aggiungere ai segnalibri solo le cartelle
 
 # draft
+places_open_as_volume = Apri come volume
+
+# draft
+places_open_image = Apri un’immagine disco come volume
+
+# draft
+places_open_image_description = Collega un’immagine disco (ISO, immagine disco raw, .dmg di un Mac, disco virtuale) come volume, la sblocca se è cifrata (LUKS, immagine cifrata di un Mac), la monta e la mostra; su Windows la monta il sistema
+
+# draft
+places_open_in_veracrypt = Apri in VeraCrypt
+
+# draft
+places_open_in_veracrypt_description = Affida un file di volume VeraCrypt a VeraCrypt, la cui finestra ne chiede la password e lo monta
+
+# draft
+places_open_in_veracrypt_menu = Apri in VeraCrypt
+
+# draft
 places_open_locked = Sblocca e apri volume
 
 # draft
 places_open_locked_description = Sblocca un volume cifrato con la passphrase conservata nel portachiavi, altrimenti con quella digitata dall’utente (proponendo di ricordarla), oppure tramite la finestra del sistema dove la chiede da sé; poi lo monta e lo apre
+
+# draft
+places_opening_image = Apertura…
 
 # draft
 places_passphrase_forgotten = La passphrase è stata dimenticata

@@ -615,6 +615,18 @@ mime_kind_text = Text and code
 # A kind of files, as their group is named: in a search grouped by kind, Usage, the Quick filters.
 mime_kind_videos = Videos
 
+# The type of a file encrypted by age, a file encryption tool: in the Type column and a heading of files grouped by type.
+mime_own_age = Encrypted file (age)
+
+# The type of the file that makes a folder a Cryptomator vault (a folder of encrypted files Cryptomator opens): in the Type column.
+mime_own_cryptomator = Cryptomator vault
+
+# The type of the file that makes a folder a gocryptfs vault (a folder of encrypted files gocryptfs opens): in the Type column.
+mime_own_gocryptfs = gocryptfs vault
+
+# The type of a file VeraCrypt opens as an encrypted drive: in the Type column.
+mime_own_veracrypt = VeraCrypt volume
+
 # The type of a file with no extension whose type the type database names not (or not yet). In the Type column and a heading of files grouped by type.
 mime_unnamed = File
 
@@ -720,6 +732,9 @@ places_diskutil_unrun = diskutil could not be run: { $error }
 # A Windows drive, as Windows names it. label: the drive's own name; letter: its drive letter (C:).
 places_drive = { $label } ({ $letter })
 
+# Why Open as Volume refused a disk image (.img): it is a copy of a whole disk, not of one volume.
+places_image_partitions = This image holds partitions, as a whole disk does: Skwir does not open them yet
+
 # Why a Mac's bookmark cannot be changed in Skwir: it is one of Finder's sidebar favorites, which Skwir shows and never changes.
 places_kept_by_finder = Finder keeps { $name } in its sidebar: change it in Finder
 
@@ -734,6 +749,9 @@ places_mount_not_yet = Mounting a volume is not available on { $system } yet
 
 # Why a bookmark cannot be kept: the user has no configuration folder to write it in.
 places_no_config_dir = no configuration directory
+
+# Why a volume (a drive, a disk image) was not mounted, after a colon: it was never formatted, or by a system this one does not read.
+places_no_filesystem = it holds no filesystem this system knows
 
 # Why a folder was not bookmarked on Windows, where the bookmarks are Explorer's Quick Access.
 places_not_pinned = Quick Access did not pin { $name }
@@ -939,6 +957,9 @@ process_older_build = { $error }. { $program } is from an older build of Skwir, 
 
 # A helper program failed, and it is not of the build Skwir is. error: why it failed; program: the helper's file name; theirs, ours: the two builds' versions.
 process_other_build = { $error }. { $program } is from another build of Skwir ({ $theirs }; Skwir is { $ours }), which may be why: rebuild or reinstall it
+
+# An error: a program reads its passphrase through a numbered descriptor, which Skwir cannot give it on this system yet.
+process_secret_descriptor_not_yet = Giving { $program } a passphrase is not available on { $system } yet
 
 # A program that copies or converts was stopped: it stopped saying how far it went. program: its name (rsync).
 process_stalled_minutes = { $program } stopped: it said nothing of its progress for { $count ->

@@ -368,6 +368,19 @@ mod udisks {
     const BLOCK: &str = "org.freedesktop.UDisks2.Block";
     const FILESYSTEM: &str = "org.freedesktop.UDisks2.Filesystem";
     const ENCRYPTED: &str = "org.freedesktop.UDisks2.Encrypted";
+    const LOOP: &str = "org.freedesktop.UDisks2.Loop";
+    const PARTITIONS: &str = "org.freedesktop.UDisks2.PartitionTable";
+
+    /// What an image attached holds ([`Udisks::attach`]).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(super) enum Holds {
+        /// A volume, or nothing udisks knows, which mounting says.
+        Volume,
+        /// A LUKS container, to unlock first.
+        Locked,
+        /// Partitions, and no volume as a whole.
+        Partitions,
+    }
 
     /// How long udisks has to answer what asks nobody: which object a
     /// device is, what it is made of.
@@ -416,9 +429,99 @@ mod udisks {
         /// Mount `device` and answer where.
         pub(super) fn mount(&self, device: &str) -> anyhow::Result<PathBuf> {
             let object = self.object(device)?;
-            let point: String =
-                self.call(&object, FILESYSTEM, "Mount", &(no_options(),), Asks::Maybe)?;
+            let point: String = self
+                .call(&object, FILESYSTEM, "Mount", &(no_options(),), Asks::Maybe)
+                .map_err(|error| {
+                    // Said by udisks as an interface it lacks.
+                    match self.property::<String>(&object, BLOCK, "IdUsage") {
+                        Ok(usage) if usage != "filesystem" => words!(
+                            places_no_filesystem = "it holds no filesystem this system knows",
+                            note = "Why a volume (a drive, a disk image) was not mounted, after a colon: it was never formatted, or by a system this one does not read."
+                        )
+                        .into(),
+                        _ => error,
+                    }
+                })?;
             Ok(PathBuf::from(point))
+        }
+
+        /// Make the image file `file` a block device (a loop device), let
+        /// go of by its caller ([`super::Loop`]), and answer it (`/dev/loop3`)
+        /// and what it holds.
+        pub(super) fn attach(
+            &self,
+            file: &std::fs::File,
+            read_only: bool,
+        ) -> anyhow::Result<(String, Holds)> {
+            let options = HashMap::from([("read-only", Value::from(read_only))]);
+            let object: OwnedObjectPath = self.call(
+                "/org/freedesktop/UDisks2/Manager",
+                "org.freedesktop.UDisks2.Manager",
+                "LoopSetup",
+                &(zbus::zvariant::Fd::from(file), options),
+                Asks::Maybe,
+            )?;
+            let device: Vec<u8> = self.property(&object, BLOCK, "Device")?;
+            let device = device.strip_suffix(&[0]).unwrap_or(&device);
+            // Read by udisks as the device appears: asked for a moment.
+            let usage =
+                || -> String { self.property(&object, BLOCK, "IdUsage").unwrap_or_default() };
+            let mut holds = Holds::Volume;
+            for _ in 0..40 {
+                let parted = self.property::<String>(&object, PARTITIONS, "Type").is_ok();
+                // Read after the partitions: an ISO made for USB sticks too
+                // has a table, and is a volume as a whole.
+                let usage = usage();
+                if !usage.is_empty() {
+                    if usage == "crypto" {
+                        holds = Holds::Locked;
+                    }
+                    break;
+                }
+                if parted {
+                    holds = Holds::Partitions;
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Ok((String::from_utf8_lossy(device).into_owned(), holds))
+        }
+
+        /// Mark the loop device `device` to be let go of at its last close
+        /// ([`super::Loop`]).
+        pub(super) fn set_autoclear(&self, device: &str) -> anyhow::Result<()> {
+            let object = self.object(device)?;
+            self.call::<()>(
+                &object,
+                LOOP,
+                "SetAutoclear",
+                &(true, no_options()),
+                Asks::Maybe,
+            )
+        }
+
+        /// Let go of the loop device `device` now, locked again first where
+        /// it was unlocked: unlocked, it is held, and what it holds stays
+        /// readable.
+        pub(super) fn delete_loop(&self, device: &str) -> anyhow::Result<()> {
+            let object = self.object(device)?;
+            let unlocked = self
+                .property::<OwnedObjectPath>(&object, ENCRYPTED, "CleartextDevice")
+                .is_ok_and(|cleartext| cleartext.as_str() != "/");
+            if unlocked {
+                // Just unlocked, udisks may still be reading what is in it.
+                let mut tries = 0;
+                while let Err(error) =
+                    self.call::<()>(&object, ENCRYPTED, "Lock", &(no_options(),), Asks::Maybe)
+                {
+                    tries += 1;
+                    if tries == 10 || super::is_dismissed(&error) {
+                        return Err(error);
+                    }
+                    std::thread::sleep(AGAIN);
+                }
+            }
+            self.call::<()>(&object, LOOP, "Delete", &(no_options(),), Asks::Maybe)
         }
 
         /// Unlock `device` and answer its cleartext device (`/dev/dm-3`).
@@ -743,6 +846,160 @@ pub fn mount(device: &str) -> anyhow::Result<PathBuf> {
     {
         udisks::Udisks::system()?.mount(device)
     }
+}
+
+/// An image file attached as a volume ([`attach_image`]).
+#[derive(Debug)]
+pub enum Attached {
+    /// A device to mount, or to unlock first where `locked`: on Linux, a
+    /// loop device, let go of when `held` is dropped unless it was kept.
+    Device {
+        device: String,
+        locked: bool,
+        held: Loop,
+    },
+    /// Mounted already, where (a Mac's `hdiutil attach`, which asks its own
+    /// passphrase through `passphrase`).
+    Mounted(PathBuf),
+    /// Handed to the system, which shows it itself (Windows' ISO and
+    /// `.vhdx`, mounted by their own verb).
+    BySystem,
+}
+
+/// A loop device attached for an image ([`Attached::Device`]): deleted when
+/// dropped, as when its passphrase was not given or it did not mount,
+/// unless [`Loop::keep_while_used`] was called once it was mounted.
+///
+/// The kernel lets go of a loop device marked so (autoclear) at its last
+/// close: marked as soon as it is made, it goes as udisks' own probe
+/// closes it, before its contents are read. It is marked once a
+/// filesystem, or the volume unlocked from it, holds it.
+#[derive(Debug)]
+pub struct Loop {
+    device: Option<String>,
+}
+
+impl Loop {
+    /// Keep the device while it is used, the system letting go of it once
+    /// unmounted (and locked). Blocks: worker only.
+    pub fn keep_while_used(mut self) -> anyhow::Result<()> {
+        let Some(device) = self.device.take() else {
+            return Ok(());
+        };
+        #[cfg(target_os = "linux")]
+        {
+            let set = udisks::Udisks::system().and_then(|u| u.set_autoclear(&device));
+            if set.is_err() {
+                // Not let go of by itself: removed now rather than left.
+                self.device = Some(device);
+            }
+            set
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = device;
+            Ok(())
+        }
+    }
+}
+
+impl Drop for Loop {
+    fn drop(&mut self) {
+        #[cfg(target_os = "linux")]
+        if let Some(device) = self.device.take() {
+            let deleted = udisks::Udisks::system().and_then(|u| u.delete_loop(&device));
+            if let Err(error) = deleted {
+                tracing::warn!("loop device {device} not let go of: {error:#}");
+            }
+        }
+    }
+}
+
+/// Attach the image file at `path` as a volume (ADR-172, 13): a disk
+/// image, plain or the system's own encrypted kind (LUKS on Linux, a
+/// Mac's encrypted `.dmg` or `.sparsebundle`). `passphrase` is asked only
+/// where the system mounts and unlocks at once (a Mac). Blocks: worker
+/// only.
+///
+/// `read_only`: as asked; `None` for what suits the image. Mounted to be
+/// written in, an image is changed by being opened (its mount's time, its
+/// journal), and a download is no longer the one its checksum names: only
+/// an encrypted one, kept to write in, is opened so, and read only where
+/// the file cannot be written.
+///
+/// # Errors
+/// The file unreadable, the system refusing, or none here to ask.
+pub fn attach_image(
+    path: &std::path::Path,
+    read_only: Option<bool>,
+    passphrase: &dyn Fn() -> Option<String>,
+) -> anyhow::Result<Attached> {
+    #[cfg(target_os = "linux")]
+    {
+        let _ = passphrase;
+        let mut read_only = match read_only {
+            Some(asked) => asked,
+            None => !is_luks(path)?,
+        };
+        let file = if read_only {
+            std::fs::File::open(path)?
+        } else {
+            match std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(path)
+            {
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::PermissionDenied
+                            | std::io::ErrorKind::ReadOnlyFilesystem
+                    ) =>
+                {
+                    read_only = true;
+                    std::fs::File::open(path)?
+                }
+                opened => opened?,
+            }
+        };
+        let (device, holds) = udisks::Udisks::system()?.attach(&file, read_only)?;
+        // Held from here on: let go of with any error below.
+        let held = Loop {
+            device: Some(device.clone()),
+        };
+        if holds == udisks::Holds::Partitions {
+            anyhow::bail!(words!(
+                places_image_partitions = "This image holds partitions, as a whole disk does: Skwir does not open them yet",
+                note = "Why Open as Volume refused a disk image (.img): it is a copy of a whole disk, not of one volume."
+            ));
+        }
+        Ok(Attached::Device {
+            held,
+            device,
+            locked: holds == udisks::Holds::Locked,
+        })
+    }
+    #[cfg(target_os = "macos")]
+    {
+        hdiutil::attach(path, read_only, passphrase)
+    }
+    #[cfg(windows)]
+    {
+        let _ = (read_only, passphrase);
+        crate::open::open_path(path)?;
+        Ok(Attached::BySystem)
+    }
+}
+
+/// Whether the file at `path` is a LUKS container, by its first bytes.
+#[cfg(target_os = "linux")]
+fn is_luks(path: &std::path::Path) -> std::io::Result<bool> {
+    use std::io::Read as _;
+    let mut head = Vec::new();
+    crate::file::open_regular(path)?
+        .take(6)
+        .read_to_end(&mut head)?;
+    Ok(head == *b"LUKS\xba\xbe")
 }
 
 /// The system refused the passphrase given to unlock a volume
@@ -2994,6 +3251,77 @@ mod imp {
     }
 }
 
+/// A Mac's disk images through `hdiutil` (ADR-172, 13): whether one is
+/// encrypted (`isencrypted -plist`), attached and mounted with its
+/// passphrase on standard input, ended by a NUL (`attach -stdinpass
+/// -plist`). Compiled, never run; the parser runs in the tests
+/// everywhere.
+#[cfg(any(target_os = "macos", test))]
+mod hdiutil {
+    /// Whether `hdiutil isencrypted -plist` said the image is encrypted.
+    pub fn encrypted(plist: &[u8]) -> bool {
+        plist::Value::from_reader(std::io::Cursor::new(plist))
+            .ok()
+            .and_then(|v| v.as_dictionary()?.get("encrypted")?.as_boolean())
+            .unwrap_or(false)
+    }
+
+    /// Where `hdiutil attach -plist` says the image's volume is mounted:
+    /// the first of its entities that has a mount point.
+    pub fn mounted(plist: &[u8]) -> Option<std::path::PathBuf> {
+        let info = plist::Value::from_reader(std::io::Cursor::new(plist)).ok()?;
+        info.as_dictionary()?
+            .get("system-entities")?
+            .as_array()?
+            .iter()
+            .filter_map(|entity| entity.as_dictionary()?.get("mount-point")?.as_string())
+            .find(|at| !at.is_empty())
+            .map(std::path::PathBuf::from)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn attach(
+        path: &std::path::Path,
+        read_only: Option<bool>,
+        passphrase: &dyn Fn() -> Option<String>,
+    ) -> anyhow::Result<super::Attached> {
+        use std::time::Duration;
+        let cancel = skwir_core::CancelToken::new();
+        let mut asked = crate::process::command("hdiutil");
+        asked.args(["isencrypted", "-plist"]).arg(path);
+        let said = crate::process::run_to_exit(&mut asked, None, &cancel, Duration::from_secs(30))?;
+        let mut command = crate::process::command("hdiutil");
+        command.args(["attach", "-plist", "-nobrowse"]);
+        let encrypted = encrypted(&said.stdout);
+        // hdiutil itself opens read only what cannot be written.
+        if read_only.unwrap_or(!encrypted) {
+            command.arg("-readonly");
+        }
+        let done = if encrypted {
+            let Some(secret) = passphrase() else {
+                return Err(skwir_core::op::Cancelled.into());
+            };
+            command.arg("-stdinpass").arg(path);
+            let mut secret = secret.into_bytes();
+            secret.push(0);
+            crate::process::run_with_secret(
+                &mut command,
+                &secret,
+                None,
+                &cancel,
+                Duration::from_secs(120),
+            )?
+        } else {
+            command.arg(path);
+            crate::process::run_to_exit(&mut command, None, &cancel, Duration::from_secs(120))?
+        };
+        anyhow::ensure!(done.status.success(), "{}", done.stderr);
+        mounted(&done.stdout)
+            .map(super::Attached::Mounted)
+            .ok_or_else(|| anyhow::anyhow!("hdiutil attached nothing it mounted"))
+    }
+}
+
 /// macOS's encrypted APFS volumes through `diskutil` (ADR-088): those
 /// locked listed, unlocked with the passphrase on its standard input
 /// (`-stdinpassphrase`), mounted where macOS mounts them (`/Volumes`).
@@ -3134,6 +3462,169 @@ mod apfs {
 
 #[cfg(test)]
 mod tests {
+
+    /// A LUKS image made in a scratch folder, attached as a loop device by
+    /// the system's udisks (its descriptor passed over the bus), said
+    /// locked; a wrong passphrase refused, the right one unlocking it; then
+    /// locked and its loop device let go. Changes the system's devices for
+    /// a moment, so run by hand: `cargo nextest run -p skwir-platform
+    /// a_luks_image --run-ignored only`.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "sets up a loop device through the system's udisks"]
+    fn a_luks_image_attaches_locked_and_unlocks_with_its_passphrase() {
+        use super::udisks::Udisks;
+        use std::io::Write as _;
+        let home = std::env::var_os("HOME").expect("a home");
+        let base = std::path::PathBuf::from(home).join(".cache/skwir-tests");
+        std::fs::create_dir_all(&base).unwrap();
+        let dir = tempfile::tempdir_in(base).unwrap();
+        let image = dir.path().join("l'été.img");
+        std::fs::File::create(&image)
+            .unwrap()
+            .set_len(32 << 20)
+            .unwrap();
+        #[allow(clippy::disallowed_methods)] // A test making its fixture.
+        let mut format = std::process::Command::new("cryptsetup")
+            .args([
+                "luksFormat",
+                "--batch-mode",
+                "--type",
+                "luks2",
+                "--pbkdf",
+                "pbkdf2",
+            ])
+            .args(["--pbkdf-force-iterations", "1000", "--key-file", "-"])
+            .arg(&image)
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        format
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(b"pass word")
+            .unwrap();
+        assert!(format.wait().unwrap().success());
+
+        let udisks = Udisks::system().unwrap();
+        let attach = || {
+            let attached = super::attach_image(&image, None, &|| None).unwrap();
+            let super::Attached::Device {
+                device,
+                locked,
+                held,
+            } = attached
+            else {
+                panic!("a loop device on Linux");
+            };
+            assert!(device.starts_with("/dev/loop"), "{device}");
+            assert!(locked, "a LUKS image is said locked");
+            (device, held)
+        };
+        // The kernel's word: udisks lists a loop device holding nothing.
+        let holds = |device: &str| {
+            let name = device.trim_start_matches("/dev/");
+            std::path::Path::new(&format!("/sys/block/{name}/loop/backing_file")).exists()
+        };
+        let goes = |device: &str| {
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while holds(device) && std::time::Instant::now() < until {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            !holds(device)
+        };
+
+        // Its passphrase refused, and nothing mounted: let go of.
+        let (device, held) = attach();
+        let refused = udisks
+            .unlock(&device, "wrong")
+            .map_err(|e| super::is_refused(&e));
+        assert!(holds(&device), "kept while held");
+        drop(held);
+        assert!(goes(&device), "let go of once dropped");
+        assert_eq!(refused, Err(true));
+
+        // Unlocked and kept: there while it is used, gone once locked.
+        let (device, held) = attach();
+        let cleartext = udisks.unlock(&device, "pass word").unwrap();
+        assert!(cleartext.starts_with("/dev/dm-"), "{cleartext}");
+        let kept = held.keep_while_used();
+        let used = holds(&device);
+        #[allow(clippy::disallowed_methods)] // A test undoing its own device.
+        let _ = std::process::Command::new("udisksctl")
+            .args(["lock", "--no-user-interaction", "-b", &device])
+            .output();
+        kept.unwrap();
+        assert!(used, "kept while the volume unlocked from it is there");
+        assert!(goes(&device), "let go of as it is locked");
+
+        // Unlocked, and nothing in it to mount: said so, locked again, and
+        // let go of.
+        let (device, held) = attach();
+        let cleartext = udisks.unlock(&device, "pass word").unwrap();
+        let empty = udisks.mount(&cleartext).unwrap_err();
+        drop(held);
+        assert!(goes(&device), "not left unlocked");
+        assert!(!std::path::Path::new(&cleartext).exists(), "locked");
+        assert!(empty.to_string().contains("no filesystem"), "{empty:#}");
+    }
+
+    /// A plain image is attached read only, so that opening it changes
+    /// nothing of it, one the user may only read too; one of a whole disk
+    /// says that it holds partitions. By hand: it asks udisks for real.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "asks the machine's udisks for loop devices"]
+    fn a_plain_image_is_attached_read_only() {
+        use std::io::Write as _;
+        use std::os::unix::fs::PermissionsExt as _;
+        let base =
+            std::path::PathBuf::from(std::env::var_os("HOME").unwrap()).join(".cache/skwir-tests");
+        std::fs::create_dir_all(&base).unwrap();
+        let dir = tempfile::tempdir_in(base).unwrap();
+        let image = dir.path().join("l'été.img");
+        let blank = |path: &std::path::Path| {
+            let file = std::fs::File::create(path).unwrap();
+            file.set_len(8 << 20).unwrap();
+            file
+        };
+        blank(&image);
+        #[allow(clippy::disallowed_methods)] // A test making its fixture.
+        let made = std::process::Command::new("mkfs.vfat")
+            .arg(&image)
+            .output()
+            .unwrap();
+        assert!(made.status.success());
+        std::fs::set_permissions(&image, std::fs::Permissions::from_mode(0o444)).unwrap();
+        let attached = super::attach_image(&image, None, &|| None).unwrap();
+        let super::Attached::Device {
+            device,
+            locked,
+            held,
+        } = attached
+        else {
+            panic!("a loop device on Linux");
+        };
+        let name = device.trim_start_matches("/dev/");
+        let ro = std::fs::read_to_string(format!("/sys/block/{name}/ro"));
+        drop(held);
+        assert_eq!(ro.unwrap().trim(), "1");
+        assert!(!locked);
+
+        // One partition of Linux's, from 1 MiB on, in an MBR.
+        let whole = dir.path().join("disk.img");
+        let mut file = blank(&whole);
+        let mut table = [0u8; 512];
+        table[446 + 4] = 0x83;
+        table[446 + 8..446 + 12].copy_from_slice(&2048u32.to_le_bytes());
+        table[446 + 12..446 + 16].copy_from_slice(&8192u32.to_le_bytes());
+        table[510..].copy_from_slice(&[0x55, 0xaa]);
+        file.write_all(&table).unwrap();
+        file.sync_all().unwrap();
+        let refused = super::attach_image(&whole, None, &|| None).unwrap_err();
+        assert!(refused.to_string().contains("partitions"), "{refused:#}");
+    }
 
     /// GIO's notice of an unmount names the mount by its root, a `file://`
     /// URI: its folder is told, whatever bytes it holds; a server's (an
@@ -3402,6 +3893,34 @@ mod tests {
         assert!(volumes.iter().all(|v| v.locked));
         assert_eq!(volumes[1].size, 1_000_000_000);
         assert!(super::apfs::locked(b"not a plist").is_empty());
+    }
+
+    /// What `hdiutil` says of an image, read on every system.
+    #[test]
+    fn a_mac_s_image_says_whether_it_is_encrypted_and_where_it_mounted() {
+        let plist = |body: &str| {
+            format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">{body}</plist>"
+            )
+        };
+        assert!(super::hdiutil::encrypted(
+            plist("<dict><key>encrypted</key><true/></dict>").as_bytes()
+        ));
+        assert!(!super::hdiutil::encrypted(
+            plist("<dict><key>encrypted</key><false/></dict>").as_bytes()
+        ));
+        let attached = plist(
+            "<dict><key>system-entities</key><array>\
+             <dict><key>dev-entry</key><string>/dev/disk4</string></dict>\
+             <dict><key>dev-entry</key><string>/dev/disk4s1</string>\
+             <key>mount-point</key><string>/Volumes/l'été</string></dict>\
+             </array></dict>",
+        );
+        assert_eq!(
+            super::hdiutil::mounted(attached.as_bytes()),
+            Some(std::path::PathBuf::from("/Volumes/l'été"))
+        );
+        assert_eq!(super::hdiutil::mounted(b"not a plist"), None);
     }
 
     /// Where `diskutil info -plist` says a volume is mounted; an empty

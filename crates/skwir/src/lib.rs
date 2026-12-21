@@ -175,6 +175,7 @@ fn built_in() -> Vec<Arc<dyn Plugin>> {
         Arc::new(skwir_plugin_hex::PreviewPlugin),
         Arc::new(skwir_plugin_git::GitPlugin::default()),
         Arc::new(skwir_plugin_checksums::ChecksumsPlugin::default()),
+        Arc::new(skwir_plugin_encryption::EncryptionPlugin::default()),
         // Duplicates, empty folders, stale downloads: plans to review that
         // trash (ADR-095).
         Arc::new(skwir_plugin_cleaners::CleanersPlugin::default()),

@@ -44,6 +44,17 @@ impl Icon {
     }
 }
 
+/// The icons of an `icons` or `generic-icons` file's text.
+pub(crate) fn icons_from_text(text: &str) -> Vec<Icon> {
+    let mut icons: Vec<Icon> = text
+        .lines()
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .filter_map(Icon::from_string)
+        .collect();
+    icons.sort_by(|a, b| a.mime_type.cmp(&b.mime_type));
+    icons
+}
+
 pub fn read_icons_from_file<P: AsRef<Path>>(file_name: P) -> Vec<Icon> {
     let f = match File::open(file_name) {
         Ok(v) => v,

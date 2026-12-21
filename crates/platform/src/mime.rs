@@ -53,7 +53,9 @@ impl Mime {
     /// user's language), else the database's comment, if available. Reads
     /// files: call from a worker and cache the answer.
     pub fn description(&self) -> Option<String> {
-        system::description(self).or_else(|| database::description(self))
+        system::description(self)
+            .or_else(|| database::description(self))
+            .or_else(|| own::description(self))
     }
 }
 
@@ -960,13 +962,14 @@ mod database {
             // From the directories every other reading of the database
             // uses (`xdg::data_search`), each once.
             #[cfg(target_os = "linux")]
-            {
-                Some(xdg_mime::SharedMimeInfo::new_for_directories(data_dirs()))
-            }
+            let found = Some(xdg_mime::SharedMimeInfo::new_for_directories(data_dirs()));
             #[cfg(not(target_os = "linux"))]
-            {
-                super::found_database().map(xdg_mime::SharedMimeInfo::new_for_directory)
-            }
+            let found = super::found_database().map(xdg_mime::SharedMimeInfo::new_for_directory);
+            // Behind what any database says: Skwir's own types.
+            found.map(|mut db| {
+                db.add_definitions(super::own::GLOBS2, &super::own::magic(), "", "");
+                db
+            })
         })
         .as_ref()
     }
@@ -1227,6 +1230,8 @@ mod database {
     }
 }
 
+mod own;
+pub use own::{AGE, CRYPTOMATOR, GOCRYPTFS, VERACRYPT};
 mod selection;
 pub use selection::{SelectionTypes, names_types};
 
@@ -1410,6 +1415,49 @@ fn head<S: FileSource + ?Sized>(file: &S) -> Option<std::borrow::Cow<'_, [u8]>> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// age's files are typed though no database knows age: by their name,
+    /// and by their bytes where the name says nothing (a renamed one, the
+    /// armored form), as IANA registered them.
+    #[test]
+    fn an_age_file_is_typed_by_skwir_s_own_definitions() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(
+            by_name(OsStr::new("l'été.txt.age")).map(|m| m.0).as_deref(),
+            Some(AGE)
+        );
+        let binary = dir.path().join("renamed");
+        std::fs::write(
+            &binary,
+            b"age-encryption.org/v1\n-> X25519 abc\n--- def\n\0\x01",
+        )
+        .unwrap();
+        assert_eq!(by_content(&binary).map(|m| m.0).as_deref(), Some(AGE));
+        let armored = dir.path().join("armored.txt");
+        std::fs::write(&armored, "-----BEGIN AGE ENCRYPTED FILE-----\nYWdl\n").unwrap();
+        assert_eq!(
+            identify(OsStr::new("armored"), &armored)
+                .map(|m| m.0)
+                .as_deref(),
+            Some(AGE)
+        );
+        assert!(
+            Mime(AGE.into())
+                .description()
+                .is_some_and(|d| d.contains("age"))
+        );
+        // A vault's file by its whole name, in any folder.
+        for (name, vault) in [
+            ("gocryptfs.conf", GOCRYPTFS),
+            ("vault.cryptomator", CRYPTOMATOR),
+        ] {
+            assert_eq!(
+                by_name(OsStr::new(name)).map(|m| m.0).as_deref(),
+                Some(vault),
+                "{name}"
+            );
+        }
+    }
 
     /// A link is a program by its own name too (ADR-159, amended
     /// 2026-12-04): one named as a document is none, whatever its target

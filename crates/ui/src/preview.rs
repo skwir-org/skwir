@@ -3182,9 +3182,16 @@ fn extract_member(
     members: &Scratch,
     cancel: &CancelToken,
 ) -> anyhow::Result<Option<Arc<Nested>>> {
+    // A decrypted file's goes in memory, whatever holds the container
+    // (ADR-172, 5).
+    let within = if previews.members_private(request, view, cancel)? {
+        members.private_of(&request.entry.path)?
+    } else {
+        members.of(&request.entry.path)?
+    };
     let directory = tempfile::Builder::new()
         .prefix("member-")
-        .tempdir_in(members.of(&request.entry.path)?)?;
+        .tempdir_in(within)?;
     let Some(member) = previews.extract(request, view, target, directory.path(), cancel)? else {
         return Ok(None);
     };
@@ -11754,6 +11761,38 @@ mod tests {
         zoomed_offset,
     };
     use skwir_core::workspace::{PaneId, Selection};
+
+    /// What a skwir cut short left written in the clear goes as the next
+    /// one starts (ADR-172, 5), wherever the system has it written; what a
+    /// running one shows stays.
+    #[test]
+    fn what_a_killed_skwir_wrote_out_is_removed_and_a_running_ones_kept() {
+        let tmp = tempfile::tempdir().unwrap();
+        #[allow(clippy::disallowed_methods)] // A test's own program, ended.
+        let mut ended = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("--list")
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        ended.wait().unwrap();
+        // The session's folder too: both are swept alike.
+        let left = skwir_core::sealed::left_behind(tmp.path(), super::MEMBERS);
+        assert_eq!(left.len(), 2, "the cache, and where it is in the clear");
+        let of = |directory: &std::path::Path, pid: u32| {
+            let folder = directory.join(pid.to_string());
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join("a member"), b"clear").unwrap();
+            folder
+        };
+        for directory in left {
+            let killed = of(&directory, ended.id());
+            let running = of(&directory, std::process::id());
+            super::sweep(&directory);
+            assert!(!killed.exists(), "{killed:?}");
+            assert!(running.exists(), "{running:?}");
+            std::fs::remove_dir_all(running).unwrap();
+        }
+    }
 
     /// A switch to another file holds what the file left shows
     /// (`Showing`): traded out of the state and back whole, drawn as the

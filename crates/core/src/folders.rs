@@ -751,6 +751,16 @@ pub fn runtime() -> Option<PathBuf> {
         .clone()
 }
 
+/// Where what must not be in the cache is written in the clear for a
+/// while (what is taken out of an encrypted volume's files, a decrypted
+/// file shown or edited: `sealed`): [`runtime`], in memory on Linux. On
+/// Windows, which has none, `skwir` in the user's own temporary folder
+/// (`%LOCALAPPDATA%\Temp`, closed to other users), on a disk as a Mac's
+/// is. Nothing listens there. Made with [`private`].
+pub fn in_clear() -> PathBuf {
+    runtime().unwrap_or_else(|| std::env::temp_dir().join("skwir"))
+}
+
 /// The session's runtime folder (`$XDG_RUNTIME_DIR`, `xdg::runtime_dir`)
 /// as the mount table names what is mounted in it: its links resolved
 /// (`fs::reach::as_listed`), read once. skwir's mounts are made there

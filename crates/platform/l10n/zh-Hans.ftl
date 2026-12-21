@@ -610,6 +610,18 @@ mime_kind_text = 文本和代码
 mime_kind_videos = 视频
 
 # draft
+mime_own_age = 加密文件（age）
+
+# draft
+mime_own_cryptomator = Cryptomator 保险库
+
+# draft
+mime_own_gocryptfs = gocryptfs 保险库
+
+# draft
+mime_own_veracrypt = VeraCrypt 卷
+
+# draft
 mime_unnamed = 文件
 
 # draft
@@ -715,6 +727,9 @@ places_diskutil_unrun = 无法运行 diskutil：{ $error }
 places_drive = { $label } ({ $letter })
 
 # draft
+places_image_partitions = 此映像包含分区，如同整个磁盘：Skwir 尚不能打开它们
+
+# draft
 places_kept_by_finder = { $name }保存在访达的边栏中：请在访达中更改
 
 # draft
@@ -728,6 +743,9 @@ places_mount_not_yet = { $system } 暂不支持挂载卷
 
 # draft
 places_no_config_dir = 没有配置目录
+
+# draft
+places_no_filesystem = 其中没有此系统认识的文件系统
 
 # draft
 places_not_pinned = 快速访问未能固定{ $name }
@@ -932,6 +950,9 @@ process_older_build = { $error }。{ $program } 来自较旧的 Skwir 构建，�
 
 # draft
 process_other_build = { $error }。{ $program } 来自另一个 Skwir 构建（{ $theirs }；Skwir 为 { $ours }），这可能是原因所在：请重新构建或重新安装它
+
+# draft
+process_secret_descriptor_not_yet = { $system } 上尚不支持向 { $program } 提供密码短语
 
 # draft
 process_stalled_minutes = { $program } 已停止：已有 { $count } 分钟未报告进度

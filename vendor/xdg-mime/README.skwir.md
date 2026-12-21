@@ -44,3 +44,10 @@ they apply there with `git apply -p1`.
   one, with 1,409 patterns of at most 18 bytes, all but three starting
   with a dot. The answer is every suffix's (`mime_index.rs` compares it
   with every pattern tried, names longer than any pattern included).
+- `0005-definitions-of-the-caller-s.patch`: `SharedMimeInfo::add_definitions`
+  adds types the caller defines, in the database's own formats (`globs2`,
+  `magic`, `subclasses`, `generic-icons`), after the directories' own, so
+  a type the desktop's database also knows keeps the desktop's
+  definition where both match. Skwir defines age's encrypted files
+  (`application/vnd.age`, registered with IANA in 2021), which
+  shared-mime-info does not know yet (ADR-172).

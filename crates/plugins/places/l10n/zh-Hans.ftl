@@ -58,6 +58,15 @@ places_forget_passphrase_menu = 忘记密码短语
 places_home = 主文件夹
 
 # draft
+places_image_not_yet = 在 { $system } 上尚不能打开此类磁盘映像
+
+# draft
+places_image_passphrase = { $name }的密码短语
+
+# draft
+places_image_unlock = 解锁
+
+# draft
 places_in_trash = { $name }在回收站中：请先将其恢复
 
 # draft
@@ -106,6 +115,9 @@ places_no_passphrase_kept = Skwir 没有为此卷保存密码短语
 places_not_a_folder = { $name }不是文件夹：只有文件夹可以添加到书签
 
 # draft
+places_not_an_image = 请指定一个磁盘映像：ISO、原始磁盘映像（.img）、Mac 的 .dmg 或虚拟磁盘（.vhd、.vhdx）
+
+# draft
 places_not_bookmarked = { $name }不在书签中
 
 # draft
@@ -121,10 +133,31 @@ places_not_removable = 不是可移动卷
 places_only_folders = 只有文件夹可以添加到书签
 
 # draft
+places_open_as_volume = 作为卷打开
+
+# draft
+places_open_image = 将磁盘映像作为卷打开
+
+# draft
+places_open_image_description = 将磁盘映像（ISO、原始磁盘映像、Mac 的 .dmg、虚拟磁盘）附加为卷，若已加密则将其解锁（LUKS、Mac 的加密映像），然后挂载并显示它；在 Windows 上由系统挂载
+
+# draft
+places_open_in_veracrypt = 在 VeraCrypt 中打开
+
+# draft
+places_open_in_veracrypt_description = 将 VeraCrypt 卷文件交给 VeraCrypt，由它自己的窗口询问密码并挂载
+
+# draft
+places_open_in_veracrypt_menu = 在 VeraCrypt 中打开
+
+# draft
 places_open_locked = 解锁并打开卷
 
 # draft
 places_open_locked_description = 使用密钥环为加密卷保存的密码短语将其解锁，否则使用用户输入的密码短语（并提供记住它的选项），或在系统自行询问时通过系统自己的对话框解锁；然后挂载并打开它
+
+# draft
+places_opening_image = 正在打开…
 
 # draft
 places_passphrase_forgotten = 已忘记密码短语

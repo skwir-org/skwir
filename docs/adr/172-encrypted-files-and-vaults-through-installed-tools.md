@@ -6,7 +6,9 @@ Status: accepted 2026-12-20, on the user's answers the same day
 whichever is installed; thumbnails kept in the cache rather than made
 again at each opening; a setting for how, the key on the drive by
 default, the keyring for a drive that is somebody else's; never locked by
-itself unless asked). Step A is being built: decisions 1 and 2 and the
+itself unless asked). Steps B to E built 2026-12-21 overnight on
+Linux, compiled only elsewhere (PLAN.md says what is left); step F is
+ADR-173. Step A is being built: decisions 1 and 2 and the
 setting of 3 on Linux, 2026-12-20; the rest is not (PLAN.md).
 Would amend ADR-088 (which volumes are unlocked), ADR-091 (which fields
 are kept) and the thumbnails' and previews' caches.
@@ -163,9 +165,13 @@ are kept) and the thumbnails' and previews' caches.
    today.
 5. **A member written out** (`preview-members`) of a confidential file
    goes in the session's runtime folder (`folders::runtime`, memory on
-   Linux), else in the cache, removed as ever, and as the volume is let
-   go of. What is taken out of such a member, and what is kept of one, is
-   as private. A decrypted file too.
+   Linux), removed as ever, and as the volume is let go of; never in the
+   cache (amended 2026-12-21). On macOS and Windows that folder is the
+   user's own temporary one (`folders::in_clear`), closed to other users
+   but on the system's disk: what is shown is there in the clear while it
+   is shown, and what a Skwir cut short left there is removed as the next
+   one starts, never another's still running. What is taken out of such a
+   member, and what is kept of one, is as private. A decrypted file too.
 6. **What was kept before goes:** as a confidential volume is first
    opened, Skwir's own thumbnails and markers naming a file there are
    removed from the desktop's cache (unless not protected). Other
@@ -215,6 +221,10 @@ are kept) and the thumbnails' and previews' caches.
 13. **An image file opens as a volume**: LUKS and VeraCrypt (`.hc`, or
     any file by *Open as Encrypted Volume…*, as its bytes say nothing),
     and a plain `.iso` or `.img` by the same way.
+    A plain image is attached read only: mounted to be written in, it is
+    changed by being opened, and a download no longer matches its
+    checksum. An encrypted one, kept to write in, is not, but where its
+    file cannot be written (`attach_image`).
 
     | | Linux | macOS | Windows |
     | --- | --- | --- | --- |

@@ -617,6 +617,18 @@ mime_kind_text = Texte et code
 mime_kind_videos = Vidéos
 
 # draft
+mime_own_age = Fichier chiffré (age)
+
+# draft
+mime_own_cryptomator = Coffre-fort Cryptomator
+
+# draft
+mime_own_gocryptfs = Coffre-fort gocryptfs
+
+# draft
+mime_own_veracrypt = Volume VeraCrypt
+
+# draft
 mime_unnamed = Fichier
 
 # draft
@@ -722,6 +734,9 @@ places_diskutil_unrun = diskutil n’a pas pu être lancé : { $error }
 places_drive = { $label } ({ $letter })
 
 # draft
+places_image_partitions = Cette image contient des partitions, comme un disque entier : Skwir ne les ouvre pas encore
+
+# draft
 places_kept_by_finder = Le Finder garde { $name } dans sa barre latérale : modifiez-le dans le Finder
 
 # draft
@@ -735,6 +750,9 @@ places_mount_not_yet = Le montage d’un volume n’est pas encore disponible so
 
 # draft
 places_no_config_dir = aucun dossier de configuration
+
+# draft
+places_no_filesystem = il ne contient aucun système de fichiers que ce système connaît
 
 # draft
 places_not_pinned = L’Accès rapide n’a pas épinglé { $name }
@@ -943,6 +961,9 @@ process_older_build = { $error }. { $program } provient d’une version plus anc
 
 # draft
 process_other_build = { $error }. { $program } provient d’une autre version de Skwir ({ $theirs } ; Skwir est en { $ours }), ce qui en est peut-être la cause : recompilez-le ou réinstallez-le
+
+# draft
+process_secret_descriptor_not_yet = Donner une phrase de passe à { $program } n’est pas encore disponible sous { $system }
 
 # draft
 process_stalled_minutes = { $program } a été arrêté : il n’a rien dit de sa progression pendant { $count ->

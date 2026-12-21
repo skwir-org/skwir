@@ -969,7 +969,64 @@ pub fn run_capped(
     timeout: Duration,
     output: u64,
 ) -> anyhow::Result<Finished> {
-    run_until_exit(command, input, cancel, timeout, output, false, in_group)
+    run_until_exit(
+        command,
+        input.map(Input::Bytes),
+        cancel,
+        timeout,
+        output,
+        false,
+        in_group,
+    )
+}
+
+/// [`run_to_exit`] for a program that reads a secret (a passphrase) on its
+/// standard input, or on the descriptor `at` (Unix; elsewhere an error
+/// saying so): through a pipe, never a file, so nothing of it reaches a
+/// disk on any system (`run_to_exit`'s input is a file, `/dev/shm` on
+/// Linux alone). Its output is bounded as a helper's.
+///
+/// # Errors
+/// As [`run_to_exit`]; `at` asked off Unix.
+pub fn run_with_secret(
+    command: &mut Command,
+    secret: &[u8],
+    at: Option<i32>,
+    cancel: &CancelToken,
+    timeout: Duration,
+) -> anyhow::Result<Finished> {
+    run_until_exit(
+        command,
+        Some(Input::Secret(secret, at)),
+        cancel,
+        timeout,
+        crate::inspection::limits::HELPER_OUTPUT,
+        false,
+        in_group,
+    )
+}
+
+/// [`run_with_secret`] for a program that leaves another running when it
+/// ends well, as [`run_leaving`] does (a vault's tool mounting it and
+/// daemonizing): the secret on its standard input, through a pipe.
+///
+/// # Errors
+/// As [`run_to_exit`].
+pub fn run_leaving_with_secret(
+    command: &mut Command,
+    secret: &[u8],
+    cancel: &CancelToken,
+    timeout: Duration,
+) -> anyhow::Result<Finished> {
+    run_until_exit(
+        command,
+        Some(Input::Secret(secret, None)),
+        cancel,
+        timeout,
+        crate::inspection::limits::HELPER_OUTPUT,
+        true,
+        in_group,
+    )
 }
 
 /// [`run_capped`] for a program that must not meet the terminal Skwir was
@@ -989,7 +1046,42 @@ pub fn run_capped_without_terminal(
     timeout: Duration,
     output: u64,
 ) -> anyhow::Result<Finished> {
-    run_until_exit(command, input, cancel, timeout, output, false, in_session)
+    run_until_exit(
+        command,
+        input.map(Input::Bytes),
+        cancel,
+        timeout,
+        output,
+        false,
+        in_session,
+    )
+}
+
+/// The program `command` starts finds `read` at descriptor `fd`, which it
+/// and what it starts inherit (a pipe's ends are made close-on-exec).
+#[cfg(unix)]
+fn read_at(command: &mut Command, read: io::PipeReader, fd: i32) {
+    use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
+    use std::os::unix::process::CommandExt;
+    let read = OwnedFd::from(read);
+    // SAFETY: what runs between fork and exec is two or three system calls
+    // on descriptors the child owns, which allocate nothing, as `pre_exec`
+    // asks; the descriptor made at `fd` is the child's, never closed here
+    // (`forget`).
+    #[allow(unsafe_code)]
+    unsafe {
+        command.pre_exec(move || {
+            if read.as_raw_fd() == fd {
+                rustix::io::fcntl_setfd(&read, rustix::io::FdFlags::empty())?;
+            } else {
+                let mut at = OwnedFd::from_raw_fd(fd);
+                let done = rustix::io::dup2(&read, &mut at);
+                std::mem::forget(at);
+                done?;
+            }
+            Ok(())
+        });
+    }
 }
 
 /// A program in a process group of its own: stopped with what it started.
@@ -1044,9 +1136,21 @@ pub fn run_leaving(
     )
 }
 
+/// What a program run to its end reads.
+#[derive(Clone, Copy)]
+enum Input<'a> {
+    /// Bytes it reads as a file (`file::memory_file`).
+    Bytes(&'a [u8]),
+    /// A secret, through a pipe alone: nothing of it is written to a file.
+    /// Its standard input, or the descriptor named (Unix): a program that
+    /// gives its own standard input to another (age to its plugin) reads it
+    /// there.
+    Secret(&'a [u8], Option<i32>),
+}
+
 fn run_until_exit(
     command: &mut Command,
-    input: Option<&[u8]>,
+    input: Option<Input<'_>>,
     cancel: &CancelToken,
     timeout: Duration,
     output: u64,
@@ -1059,13 +1163,37 @@ fn run_until_exit(
         .to_string_lossy()
         .into_owned();
     anyhow::ensure!(!cancel.is_cancelled(), "{program} was cancelled");
+    let mut to_feed = None;
     let stdin = match input {
-        Some(bytes) => {
+        Some(Input::Bytes(bytes)) => {
             anyhow::ensure!(bytes.len() <= MAX_INPUT, too_much_input(&program));
             let mut file = crate::file::memory_file()?;
             file.write_all(bytes)?;
             file.seek(io::SeekFrom::Start(0))?;
             Stdio::from(file)
+        }
+        Some(Input::Secret(secret, at)) => {
+            anyhow::ensure!(secret.len() <= MAX_INPUT, too_much_input(&program));
+            let (read, write) = io::pipe()?;
+            to_feed = Some((write, secret.to_vec()));
+            match at {
+                #[cfg(unix)]
+                Some(fd) => {
+                    read_at(command, read, fd);
+                    Stdio::null()
+                }
+                #[cfg(not(unix))]
+                Some(_) => {
+                    return Err(skwir_core::system::not_yet_words(skwir_core::words!(
+                        process_secret_descriptor_not_yet = "Giving { $program } a passphrase is not available on { $system } yet",
+                        program = program.clone(),
+                        system = skwir_core::system::named(),
+                        note = "An error: a program reads its passphrase through a numbered descriptor, which Skwir cannot give it on this system yet."
+                    ))
+                    .into());
+                }
+                None => Stdio::from(read),
+            }
         }
         None => Stdio::null(),
     };
@@ -1077,8 +1205,15 @@ fn run_until_exit(
         .stderr(stderr.try_clone()?);
     apart(command);
     let mut child = ChildGuard::new(start(command, &program)?);
-    // The pipe's write end was dropped above and the child holds the read
-    // end: it sees the input, then end of file.
+    // A secret goes through a pipe, never a file: written on a thread of
+    // its own (a program that reads nothing must not hold this one), then
+    // closed, so it sees end of file. The copy is cleared once written.
+    let fed = to_feed.map(|(mut write, mut secret)| {
+        std::thread::spawn(move || {
+            let _ = write.write_all(&secret);
+            secret.fill(0);
+        })
+    });
     let start = Instant::now();
     let exit = ExitSignal::of(&child);
     let too_much = |stdout: &std::fs::File, stderr: &std::fs::File| -> io::Result<bool> {
@@ -1097,6 +1232,9 @@ fn run_until_exit(
     // wrote too much and ended in between said less than it did.
     anyhow::ensure!(!too_much(&stdout, &stderr)?, too_much_output(&program));
     let status = child.finish_leaving(leave)?;
+    if let Some(fed) = fed {
+        let _ = fed.join();
+    }
     stderr.rewind()?;
     let mut diagnostic = Vec::new();
     stderr.take(DIAGNOSTIC).read_to_end(&mut diagnostic)?;

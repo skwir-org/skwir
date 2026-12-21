@@ -616,6 +616,18 @@ mime_kind_text = Testo e codice
 mime_kind_videos = Video
 
 # draft
+mime_own_age = File cifrato (age)
+
+# draft
+mime_own_cryptomator = Cassaforte Cryptomator
+
+# draft
+mime_own_gocryptfs = Cassaforte gocryptfs
+
+# draft
+mime_own_veracrypt = Volume VeraCrypt
+
+# draft
 mime_unnamed = File
 
 # draft
@@ -721,6 +733,9 @@ places_diskutil_unrun = impossibile eseguire diskutil: { $error }
 places_drive = { $label } ({ $letter })
 
 # draft
+places_image_partitions = Questa immagine contiene partizioni, come un disco intero: Skwir non le apre ancora
+
+# draft
 places_kept_by_finder = Il Finder tiene { $name } nella sua barra laterale: modificalo nel Finder
 
 # draft
@@ -734,6 +749,9 @@ places_mount_not_yet = Il montaggio di un volume non è ancora disponibile su { 
 
 # draft
 places_no_config_dir = nessuna cartella di configurazione
+
+# draft
+places_no_filesystem = non contiene alcun file system che questo sistema conosca
 
 # draft
 places_not_pinned = Accesso rapido non ha aggiunto { $name }
@@ -943,6 +961,9 @@ process_older_build = { $error }. { $program } proviene da una build di Skwir pi
 
 # draft
 process_other_build = { $error }. { $program } proviene da un’altra build di Skwir ({ $theirs }; Skwir è { $ours }), il che potrebbe essere la causa: ricompilalo o reinstallalo
+
+# draft
+process_secret_descriptor_not_yet = Dare una passphrase a { $program } non è ancora disponibile su { $system }
 
 # draft
 process_stalled_minutes = { $program } è stato interrotto: non ha detto nulla sui suoi progressi per { $count ->

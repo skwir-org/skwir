@@ -63,6 +63,15 @@ places_home = Início
     .em = no Início
 
 # draft
+places_image_not_yet = Abrir este tipo de imagem de disco ainda não é possível no { $system }
+
+# draft
+places_image_passphrase = Senha de { $name }
+
+# draft
+places_image_unlock = Desbloquear
+
+# draft
 places_in_trash = { $name } está na Lixeira: restaure-o primeiro
 
 # draft
@@ -111,6 +120,9 @@ places_no_passphrase_kept = O Skwir não guarda nenhuma senha para este volume
 places_not_a_folder = { $name } não é uma pasta: só pastas podem ser marcadas
 
 # draft
+places_not_an_image = indique uma imagem de disco: uma ISO, uma imagem de disco bruta (.img), um .dmg de Mac ou um disco virtual (.vhd, .vhdx)
+
+# draft
 places_not_bookmarked = { $name } não está nos marcadores
 
 # draft
@@ -126,10 +138,31 @@ places_not_removable = não é um volume removível
 places_only_folders = só pastas podem ser marcadas
 
 # draft
+places_open_as_volume = Abrir como volume
+
+# draft
+places_open_image = Abrir imagem de disco como volume
+
+# draft
+places_open_image_description = Anexar uma imagem de disco (ISO, imagem de disco bruta, .dmg de Mac, disco virtual) como volume, desbloqueá-la onde estiver criptografada (LUKS, imagem criptografada de Mac), montá-la e mostrá-la; no Windows o sistema a monta
+
+# draft
+places_open_in_veracrypt = Abrir no VeraCrypt
+
+# draft
+places_open_in_veracrypt_description = Entregar um arquivo de volume do VeraCrypt ao VeraCrypt, cuja própria janela pede sua senha e o monta
+
+# draft
+places_open_in_veracrypt_menu = Abrir no VeraCrypt
+
+# draft
 places_open_locked = Desbloquear e abrir volume
 
 # draft
 places_open_locked_description = Desbloquear um volume criptografado com a senha que o chaveiro guarda para ele, ou com a que o usuário digitar (oferecendo lembrá-la), ou pela caixa de diálogo do próprio sistema onde ele a pede; em seguida montá-lo e abri-lo
+
+# draft
+places_opening_image = Abrindo…
 
 # draft
 places_passphrase_forgotten = A senha foi esquecida

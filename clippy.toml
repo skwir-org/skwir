@@ -4,7 +4,7 @@
 # fonts are read (ADR-117); JetBrains, whose Mono skwir carries (ADR-118);
 # RaTeX, KaTeX and MathJax, formulas' typesetters, MathML and LaTeXML, its writer,
 # and JupyterLab, whose rules for math in a cell skwir follows (ADR-129).
-doc-valid-idents = ["GVfs", "WebDAV", "BitLocker", "LXQt", "JetBrains", "RaTeX", "KaTeX", "LaTeXML", "MathML", "MathJax", "JupyterLab", ".."]
+doc-valid-idents = ["GVfs", "WebDAV", "BitLocker", "LXQt", "JetBrains", "RaTeX", "KaTeX", "LaTeXML", "MathML", "MathJax", "JupyterLab", "OpenPGP", "GnuPG", "VeraCrypt", "TrueCrypt", ".."]
 
 # A program is made by skwir_platform::process::command alone, which on
 # Windows starts it without a console window: skwir.exe has no console

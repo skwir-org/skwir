@@ -217,16 +217,15 @@ impl Display {
         if data.kind == InspectionKind::Archive {
             // What an archive says about itself goes in the frame's strip,
             // with what its members weigh unpacked.
-            let total = data
-                .rows
-                .iter()
-                .filter_map(|r| r.bytes)
-                .fold(0u64, u64::saturating_add);
-            data.notices.push(words!(
-                inspector_unpacked = "{ $size } unpacked",
-                size = words::Size(total),
-                note = "Beside an archive's preview: what its files weigh once unpacked."
-            ));
+            // Not where no size is known: an encrypted file's is not, until
+            // it is decrypted.
+            if let Some(total) = weight_unpacked(&data.rows) {
+                data.notices.push(words!(
+                    inspector_unpacked = "{ $size } unpacked",
+                    size = words::Size(total),
+                    note = "Beside an archive's preview: what its files weigh once unpacked."
+                ));
+            }
         }
         // A picture decoded with the page is uploaded here, its ink read, on
         // the worker; one for later stays in its block, for its size and its
@@ -5459,8 +5458,34 @@ fn too_deep() -> skwir_core::words::Words {
     )
 }
 
+/// What an archive's members weigh unpacked; `None` where it has files and
+/// the size of none is known.
+fn weight_unpacked(rows: &[skwir_core::inspection::Row]) -> Option<u64> {
+    let known = rows.iter().filter_map(|row| row.bytes);
+    let total = known.clone().fold(0u64, u64::saturating_add);
+    (known.count() > 0 || rows.iter().all(|row| row.branch)).then_some(total)
+}
+
 #[cfg(test)]
 mod tests {
+    /// A weight is said only where one is known: nothing of an encrypted
+    /// file, zero of an archive that is empty or holds folders alone.
+    #[test]
+    fn an_unknown_weight_is_not_said() {
+        use super::weight_unpacked;
+        use skwir_core::inspection::Row;
+        let row = |bytes, branch| Row {
+            bytes,
+            branch,
+            ..Row::default()
+        };
+        assert_eq!(weight_unpacked(&[row(None, false)]), None);
+        assert_eq!(weight_unpacked(&[]), Some(0));
+        assert_eq!(weight_unpacked(&[row(None, true)]), Some(0));
+        let some = [row(None, true), row(Some(2), false), row(None, false)];
+        assert_eq!(weight_unpacked(&some), Some(2));
+    }
+
     /// The contents stay open when the next section comes, as when the
     /// same one is read again; a new file starts from a new state.
     #[test]
