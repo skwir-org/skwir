@@ -13,13 +13,19 @@ encryption_cancelled_decrypt = Cancelado: nada foi desencriptado
 encryption_cancelled_encrypt = Cancelado: nada foi encriptado
 
 # draft
+encryption_decrypt_agent = { $count ->
+        [one] Depois de desencriptado, o agente pode ler este ficheiro e enviar o que lê a quem o opera.
+       *[other] Depois de desencriptados, o agente pode ler estes ficheiros e enviar o que lê a quem o opera.
+    }
+
+# draft
 encryption_decrypt_button = Desencriptar
 
 # draft
 encryption_decrypt_command = Desencriptar aqui
 
 # draft
-encryption_decrypt_command_description = Desencriptar cada ficheiro da seleção encriptado com age ou OpenPGP, ao lado dele ou em `dest`, com as chaves daqui ou uma frase-passe pedida na janela (plano). Só o utilizador desencripta
+encryption_decrypt_command_description = Desencriptar cada ficheiro da seleção encriptado com age ou OpenPGP, ao lado dele ou em `dest`, com as chaves daqui ou uma frase-passe pedida na janela (plano). Um agente só pede isto onde as Definições o permitem aos agentes
 
 # draft
 encryption_decrypt_here = Desencriptar aqui
@@ -44,7 +50,7 @@ encryption_decrypted_step = desencriptou { $file } como { $into }
 encryption_edit_changed_there = outro programa alterou-o entretanto
 
 # draft
-encryption_edit_command_description = Desencriptar um ficheiro encriptado numa pasta privada na memória e abri-lo, cada gravação encriptada de novo para o que o abriu. Só o utilizador edita
+encryption_edit_command_description = Desencriptar um ficheiro encriptado numa pasta privada na memória e abri-lo, cada gravação encriptada de novo para o que o abriu. A cópia é do utilizador, nunca de um agente, que só pede isto onde as Definições o permitem aos agentes
 
 # draft
 encryption_edit_done_command = Terminar a edição de um ficheiro encriptado
@@ -238,6 +244,15 @@ encryption_setting_age_identity_description = O ficheiro que contém a sua chave
 
 # draft
 encryption_setting_age_identity_description_more = As suas chaves SSH abrem sem ele os ficheiros encriptados para elas.
+
+# draft
+encryption_setting_agents = Deixar agentes pedirem para desencriptar ficheiros
+
+# draft
+encryption_setting_agents_description = Permite cada pedido e escreve você mesmo qualquer frase-passe.
+
+# draft
+encryption_setting_agents_description_more = Um agente pode ler um ficheiro depois de desencriptado numa pasta, e o que lê pode ser enviado a quem o opera. Nunca vê uma frase-passe, nem a cópia de um ficheiro que está a editar.
 
 # draft
 encryption_setting_tool = Encriptar ficheiros com

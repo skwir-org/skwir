@@ -264,9 +264,17 @@ are kept) and the thumbnails' and previews' caches.
     the `places` plugin's, which unlocks volumes. The rule and the
     sealing (1 to 4) are core's. No tool is carried in a package, nor required.
 15. **Agents** may inspect and verify, and propose a plan encrypting for
-    a public key. Decrypting, unlocking and making a vault are the
-    user's alone (`user_only`), and a confidential volume open is as
-    private to them as a folder of Secrets (ADR-125).
+    a public key. Unlocking and making a vault are the user's alone
+    (`user_only`), and a confidential volume open is as private to them as
+    a folder of Secrets (ADR-125). Decrypting and editing are too, unless
+    the user turns *Let agents ask to decrypt files* on
+    (`encryption.agents`, off; refused to an agent and to a script, which
+    an agent may run). An agent then proposes: a plan always reviewed,
+    whatever it asked, which says that what it reads of the result may be
+    sent to whoever runs it; an edit asked about each time, with no
+    "always". A plan of the agent's own making (`apply_plan`) holding a
+    step that decrypts is held to the same. The user types any passphrase, and the clear copy of an edit
+    is shown to no agent: its folder stays private.
 
 ## Order
 

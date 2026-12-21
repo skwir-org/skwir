@@ -19,13 +19,18 @@ encryption_cancelled_encrypt = 已取消：未加密任何内容
 encryption_column_contents = 内容
 
 # draft
+encryption_decrypt_agent = { $count ->
+       *[other] 解密后，智能体可以读取这些文件，并将读到的内容发送给其运营方。
+    }
+
+# draft
 encryption_decrypt_button = 解密
 
 # draft
 encryption_decrypt_command = 解密到此处
 
 # draft
-encryption_decrypt_command_description = 将所选内容中每个用 age 或 OpenPGP 加密的文件解密到其旁边或 `dest` 中，使用此处的密钥或在窗口中询问的密码短语（计划）。只有用户可以解密
+encryption_decrypt_command_description = 将所选内容中每个用 age 或 OpenPGP 加密的文件解密到其旁边或 `dest` 中，使用此处的密钥或在窗口中询问的密码短语（计划）。仅在“设置”允许智能体时，智能体才能请求
 
 # draft
 encryption_decrypt_here = 解密到此处
@@ -61,7 +66,7 @@ encryption_edit_changed_there = 其间另一个程序更改了它
 encryption_edit_command = 编辑内容
 
 # draft
-encryption_edit_command_description = 将加密文件解密到内存中的私密文件夹并打开它，每次保存都按打开它的方式重新加密。只有用户可以编辑
+encryption_edit_command_description = 将加密文件解密到内存中的私密文件夹并打开它，每次保存都按打开它的方式重新加密。副本只属于用户，绝不属于智能体；仅在“设置”允许智能体时，智能体才能请求
 
 # draft
 encryption_edit_done_command = 结束编辑加密文件
@@ -320,6 +325,15 @@ encryption_setting_age_identity_description = 保存您的 age 密钥的文件�
 
 # draft
 encryption_setting_age_identity_description_more = 为您的 SSH 密钥加密的文件无需它也能用这些密钥打开。
+
+# draft
+encryption_setting_agents = 允许智能体请求解密文件
+
+# draft
+encryption_setting_agents_description = 每个请求都由您允许，密码短语也由您自己输入。
+
+# draft
+encryption_setting_agents_description_more = 文件解密到文件夹后，智能体可以读取它，读到的内容可能会发送给其运营方。它永远看不到密码短语，也看不到您正在编辑的文件副本。
 
 # draft
 encryption_setting_tool = 用于加密文件的程序

@@ -4179,7 +4179,7 @@ mod tests {
             let spec = app.commands.get(keeps).unwrap();
             assert_eq!(spec.effect, Effect::Keeps, "{keeps}");
             assert_eq!(
-                skwir_core::permissions::for_agent(&spec),
+                skwir_core::permissions::for_agent(&app.settings, &spec),
                 skwir_core::permissions::AgentGate::Asks,
                 "{keeps}"
             );

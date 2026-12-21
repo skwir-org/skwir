@@ -229,6 +229,9 @@ app_passphrase = Frase-passe
 app_password = Palavra-passe
 
 # draft
+app_plan_agents_off = um passo `{ $kind }` é só do utilizador: ele pode deixar que agentes o peçam com { $setting }, nas Definições do Skwir
+
+# draft
 app_redo_description = Refazer o plano desfeito mais recentemente, ou a entrada do histórico desfeita nomeada quando nada desfeito depois dela tocou o que ela fez; perguntado de fora da janela, diz o que aplicou de novo; da janela, responde o id pelo qual a sua execução corre (runs), como Desfazer faz
 
 # draft
@@ -1131,6 +1134,9 @@ settings_unreadable_unsaved = { $file ->
         [data] As suas pesquisas guardadas, etiquetas fixadas e cores das etiquetas não puderam ser lidas ({ $why }), por isso o Skwir iniciou sem elas, e não guarda nada lá desta vez.
        *[settings] As suas definições não puderam ser lidas ({ $why }), por isso o Skwir iniciou com as suas predefinições, e não guarda nada lá desta vez.
     }
+
+# draft
+settings_users_alone = só o utilizador altera { $setting }, nas Definições do Skwir
 
 # draft
 shrink_note_date_not_kept = A sua data não pôde ser mantida, por isso foi omitida.

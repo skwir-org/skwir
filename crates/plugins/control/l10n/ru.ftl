@@ -1,6 +1,9 @@
 # Russian catalog of skwir-plugin-control, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
 
 # draft
+control_agents_off = `{ $command }` доступна только пользователю: он может разрешить агентам запрашивать её параметром { $setting } в настройках Skwir
+
+# draft
 control_another_listens = запросы принимает другое окно Skwir
 
 # draft

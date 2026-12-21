@@ -291,7 +291,7 @@ fn an_agent_is_asked_before_the_model_is_fetched() {
         .add(Arc::clone(&semantic) as Arc<dyn Plugin>, &app);
     let spec = app.commands.get("semantic.fetch").unwrap();
     assert_eq!(
-        skwir_core::permissions::for_agent(&spec),
+        skwir_core::permissions::for_agent(&app.settings, &spec),
         skwir_core::permissions::AgentGate::Asks
     );
     let offer = skwir_plugin_semantic::pack::offered();

@@ -700,6 +700,9 @@ app_passphrase = 密码短语
 app_password = 密码
 
 # draft
+app_plan_agents_off = `{ $kind }` 步骤仅供用户使用：用户可以在 Skwir 的“设置”中通过{ $setting }允许智能体请求它
+
+# draft
 app_plan_diff = 预览计划
 
 # draft
@@ -3087,6 +3090,9 @@ settings_unreadable_unsaved = { $file ->
         [data] 无法读取您已保存的搜索、固定的标签和标签颜色（{ $why }），因此 Skwir 启动时未加载它们，本次也不会向其中保存任何内容。
        *[settings] 无法读取您的设置（{ $why }），因此 Skwir 以默认设置启动，本次也不会向其中保存任何内容。
     }
+
+# draft
+settings_users_alone = 只有用户可以在 Skwir 的“设置”中更改{ $setting }
 
 # draft
 shrink_lossless = 无损

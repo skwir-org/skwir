@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use rmcp::ServiceExt as _;
 use serde_json::{Value, json};
 use skwir_core::app::AppConfig;
-use skwir_core::command::{NoArgs, Outcome, Topic};
+use skwir_core::command::{Invocation, NoArgs, Outcome, Topic};
 use skwir_core::op::Mkdir;
 use skwir_core::words::Words;
 use skwir_core::{App, Plan};
@@ -398,6 +398,35 @@ fn an_agent_asks_before_a_command_that_acts_and_never_answers_for_the_user() {
     // A script is the user's own: it acts without asking.
     let script = client::call(&address, "test.act", arguments(json!({})), PlanMode::Print).unwrap();
     assert_eq!(script.value, json!("acted"));
+}
+
+/// A setting only the user changes (what lets agents do more) is refused to
+/// an agent and to a script, and nobody is asked: a yes would change
+/// nothing. The user's own window changes it.
+#[test]
+fn a_setting_only_the_user_changes_is_refused_unasked() {
+    use skwir_core::settings::SettingSpec;
+    let tmp = tempfile::tempdir().unwrap();
+    let app = app(tmp.path());
+    let words = |text: &str| Words::as_written(text.to_owned());
+    app.settings.declare(
+        SettingSpec::toggle("test.wider", words("Let agents do more"), words(""), false)
+            .for_the_user_alone(),
+    );
+    let (_server, address) = listening(&app, tmp.path());
+    let changes = json!({ "changes": { "test.wider": "true" } });
+    for mode in [PlanMode::Propose, PlanMode::Print] {
+        let refused =
+            client::call(&address, "settings.apply", arguments(changes.clone()), mode).unwrap();
+        assert!(refused.failed, "{refused:?}");
+        let why = refused.value["error"].as_str().unwrap();
+        assert!(why.contains("only the user changes"), "{why}");
+        assert!(app.take_questions().is_empty(), "nobody is asked");
+        assert_ne!(app.settings.get::<bool>("test.wider"), Some(true));
+    }
+    app.dispatch(&Invocation::with_args("settings.apply", &changes))
+        .unwrap();
+    assert_eq!(app.settings.get::<bool>("test.wider"), Some(true));
 }
 
 /// What a command does with its arguments decides an agent's call

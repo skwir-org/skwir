@@ -19,13 +19,19 @@ encryption_cancelled_encrypt = Cancelado: nada foi criptografado
 encryption_column_contents = Conteúdo
 
 # draft
+encryption_decrypt_agent = { $count ->
+        [one] Depois de descriptografado, o agente pode ler este arquivo e enviar o que lê a quem o opera.
+       *[other] Depois de descriptografados, o agente pode ler estes arquivos e enviar o que lê a quem o opera.
+    }
+
+# draft
 encryption_decrypt_button = Descriptografar
 
 # draft
 encryption_decrypt_command = Descriptografar aqui
 
 # draft
-encryption_decrypt_command_description = Descriptografar cada arquivo da seleção criptografado com age ou OpenPGP, ao lado dele ou em `dest`, com as chaves daqui ou uma senha pedida na janela (plano). Só o usuário descriptografa
+encryption_decrypt_command_description = Descriptografar cada arquivo da seleção criptografado com age ou OpenPGP, ao lado dele ou em `dest`, com as chaves daqui ou uma senha pedida na janela (plano). Um agente só pede isso onde as Configurações o permitem aos agentes
 
 # draft
 encryption_decrypt_here = Descriptografar aqui
@@ -62,7 +68,7 @@ encryption_edit_changed_there = outro programa o alterou nesse meio-tempo
 encryption_edit_command = Editar conteúdo
 
 # draft
-encryption_edit_command_description = Descriptografar um arquivo criptografado em uma pasta privada na memória e abri-lo, cada salvamento criptografado de novo para o que o abriu. Só o usuário edita
+encryption_edit_command_description = Descriptografar um arquivo criptografado em uma pasta privada na memória e abri-lo, cada salvamento criptografado de novo para o que o abriu. A cópia é do usuário, nunca de um agente, que só pede isso onde as Configurações o permitem aos agentes
 
 # draft
 encryption_edit_done_command = Terminar a edição de um arquivo criptografado
@@ -322,6 +328,15 @@ encryption_setting_age_identity_description = O arquivo que contém sua chave ag
 
 # draft
 encryption_setting_age_identity_description_more = Suas chaves SSH abrem sem ele os arquivos criptografados para elas.
+
+# draft
+encryption_setting_agents = Deixar agentes pedirem para descriptografar arquivos
+
+# draft
+encryption_setting_agents_description = Você permite cada pedido e digita você mesmo qualquer senha.
+
+# draft
+encryption_setting_agents_description_more = Um agente pode ler um arquivo depois de descriptografado em uma pasta, e o que ele lê pode ser enviado a quem o opera. Ele nunca vê uma senha, nem a cópia de um arquivo que você edita.
 
 # draft
 encryption_setting_tool = Criptografar arquivos com

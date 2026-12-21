@@ -1334,17 +1334,36 @@ impl SeenFile {
 type OpDeserializer =
     Arc<dyn Fn(serde_json::Value) -> anyhow::Result<Box<dyn Operation>> + Send + Sync>;
 
+/// A kind of step an agent proposes only where the user lets it
+/// ([`OpRegistry::for_agents_where`]).
+#[derive(Clone, Copy)]
+pub struct AgentsWhere {
+    /// The switch that lets it, the user's alone to turn
+    /// (`SettingSpec::for_the_user_alone`).
+    pub setting: &'static str,
+    /// What the review of so many of them says allowing it means.
+    pub note: fn(usize) -> Words,
+}
+
+/// A kind of step, as its owner registered it.
+struct KnownKind {
+    owner: Arc<str>,
+    build: OpDeserializer,
+    agents_where: Option<AgentsWhere>,
+}
+
 /// Registry of operation kinds, so serialized plans can be rebuilt.
 #[derive(Default)]
 pub struct OpRegistry {
-    kinds: RwLock<indexmap::IndexMap<&'static str, (Arc<str>, OpDeserializer)>>,
+    kinds: RwLock<indexmap::IndexMap<&'static str, KnownKind>>,
 }
 
 impl OpRegistry {
     /// Register an operation that is its own data, under its kind.
     pub fn register<O: Kind>(&self, owner: &str) {
-        let d: OpDeserializer = Arc::new(|v| Ok(Box::new(serde_json::from_value::<O>(v)?)));
-        self.kinds.write().insert(O::KIND, (owner.into(), d));
+        self.register_with(owner, O::KIND, |v| {
+            Ok(Box::new(serde_json::from_value::<O>(v)?))
+        });
     }
 
     /// Register `kind` with a builder of its own: for an operation that
@@ -1355,9 +1374,36 @@ impl OpRegistry {
         kind: &'static str,
         build: impl Fn(serde_json::Value) -> anyhow::Result<Box<dyn Operation>> + Send + Sync + 'static,
     ) {
-        self.kinds
-            .write()
-            .insert(kind, (owner.into(), Arc::new(build)));
+        let known = KnownKind {
+            owner: owner.into(),
+            build: Arc::new(build),
+            agents_where: None,
+        };
+        self.kinds.write().insert(kind, known);
+    }
+
+    /// An agent proposes steps of `kind`, registered already, only where
+    /// `rule` lets it: what its command asks
+    /// (`command::Declared::for_agents_where`) holds of a plan it writes
+    /// itself too (`apply_plan`).
+    pub fn for_agents_where(&self, kind: &str, rule: AgentsWhere) {
+        if let Some(known) = self.kinds.write().get_mut(kind) {
+            known.agents_where = Some(rule);
+        }
+    }
+
+    /// What `data`'s steps ask before an agent proposes them, each kind
+    /// once, with how many there are.
+    pub fn agents_where(&self, data: &PlanData) -> Vec<(&'static str, AgentsWhere, usize)> {
+        let kinds = self.kinds.read();
+        kinds
+            .iter()
+            .filter_map(|(kind, known)| {
+                let rule = known.agents_where?;
+                let steps = data.steps.iter().filter(|step| step.kind == *kind).count();
+                (steps > 0).then_some((*kind, rule, steps))
+            })
+            .collect()
     }
 
     /// The kinds registered, in registration order.
@@ -1366,7 +1412,7 @@ impl OpRegistry {
     }
 
     pub fn unregister_owner(&self, owner: &str) {
-        self.kinds.write().retain(|_, (o, _)| &**o != owner);
+        self.kinds.write().retain(|_, known| &*known.owner != owner);
     }
 
     /// The step `data` says, held to what its maker saw where it says it
@@ -1388,7 +1434,7 @@ impl OpRegistry {
             .kinds
             .read()
             .get(data.kind.as_str())
-            .map(|(_, d)| Arc::clone(d));
+            .map(|known| Arc::clone(&known.build));
         let d = d.ok_or_else(|| {
             anyhow::Error::new(crate::words!(
                 op_unknown_kind = "unknown operation kind `{ $kind }`",

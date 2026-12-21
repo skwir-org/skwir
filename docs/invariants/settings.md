@@ -200,6 +200,12 @@ the reasoning.
   (`Plugin::former_ids`): its toggle follows it from each, and it moves
   its own keys in `register` (the books plugin, once `epub`, ADR-106).
 
+- **What lets agents do more is changed by the user alone**
+  (`SettingSpec::for_the_user_alone`): `settings.apply` from an agent or
+  a script that would change it is refused (`check_save`), never asked
+  about. Give it to a switch that widens what an agent may ask for
+  (`encryption.agents`), beside what the exclusions already refuse.
+
 ## Where a setting goes
 
 The key is the owner's; the page is the subject's (ADR-072).

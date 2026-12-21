@@ -700,6 +700,9 @@ app_passphrase = Passphrase
 app_password = Password
 
 # draft
+app_plan_agents_off = un passaggio `{ $kind }` è riservato all’utente: può permettere agli agenti di chiederlo con { $setting }, nelle Impostazioni di Skwir
+
+# draft
 app_plan_diff = Anteprima piano
 
 # draft
@@ -3129,6 +3132,9 @@ settings_unreadable_unsaved = { $file ->
         [data] Le tue ricerche salvate, le etichette fissate e i colori delle etichette non hanno potuto essere letti ({ $why }), quindi Skwir è partito senza di essi e questa volta non salva nulla lì.
        *[settings] Le tue impostazioni non hanno potuto essere lette ({ $why }), quindi Skwir è partito con quelle predefinite e questa volta non salva nulla lì.
     }
+
+# draft
+settings_users_alone = solo l’utente cambia { $setting }, nelle Impostazioni di Skwir
 
 # draft
 shrink_lossless = Senza perdite

@@ -208,6 +208,22 @@ ADR-045 to ADR-047 (plugins from outside) hold the reasoning.
   seek, the volume) shows: sound from the window is the window's, so an
   agent plays and sets the volume unasked, as the media keys do (decided
   2026-10-24).
+- **An agent's only where the user's switch says so** (ADR-044, amended
+  2026-12-21). A command declared `.for_agents_where(setting)` is refused
+  to agents, and listed to none, while that setting is off or not
+  declared; on, its effect decides as for any. The setting is declared
+  `SettingSpec::for_the_user_alone`, so nothing from elsewhere turns it.
+  A plan it answers an agent with says what allowing it means
+  (`Plan::with_note`) and is always reviewed (`Plan::asking_review`):
+  `encryption.decrypt`, `encryption.edit`.
+  A step such a command plans says the same of its kind
+  (`OpRegistry::for_agents_where`, with that note): an agent's plan
+  written as data (`apply_plan`, `plan_diff`) is held to it, whatever
+  that plan's own title, note and `asks_review` say.
+- **What a yes would not change is not asked.** Arguments a command
+  refuses an agent whatever the user answers (`settings.apply` given a
+  setting only the user changes) are declared `.refuses_first(rule)`:
+  refused before the question, and again as it runs.
 - **Data.** A command that only answers whoever asks (an agent's
   question, a menu's items, Properties' rows, the timeline's bars) is
   registered `.data()`: it reads, and run by a person it would show

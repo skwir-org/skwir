@@ -632,6 +632,9 @@ app_passphrase = Passphrase
 # What the empty field asking for a password (an archive's, a server's) says.
 app_password = Password
 
+# Read by agents: why the plan they wrote is refused. The identifier of a kind of step, as typed, and the title of the setting, off, that would let agents ask for it.
+app_plan_agents_off = a `{ $kind }` step is the user's alone: they can let agents ask for it with { $setting }, in Skwir's Settings
+
 # An action's name, for scripts and agents: say what each step of a plan would do, doing nothing.
 app_plan_diff = Preview plan
 
@@ -2922,6 +2925,9 @@ settings_unreadable_unsaved = { $file ->
         [data] Your saved searches, pinned tags and tags’ colours could not be read ({ $why }), so Skwir started without them, and saves nothing there this time.
        *[settings] Your settings could not be read ({ $why }), so Skwir started with its defaults, and saves nothing there this time.
     }
+
+# Said to an agent or a script that asked to change a setting that lets agents do more. setting: its title, quoted.
+settings_users_alone = only the user changes { $setting }, in Skwir's Settings
 
 # A quality of a smaller copy: nothing lost.
 shrink_lossless = Lossless

@@ -1,6 +1,9 @@
 # French catalog of skwir-plugin-control, drafted by a model from en.ftl (ADR-139, step G): every message is a draft until reviewed.
 
 # draft
+control_agents_off = `{ $command }` est réservé à l’utilisateur : il peut laisser les agents la demander avec { $setting }, dans les Paramètres de Skwir
+
+# draft
 control_another_listens = une autre fenêtre de Skwir est à l’écoute
 
 # draft

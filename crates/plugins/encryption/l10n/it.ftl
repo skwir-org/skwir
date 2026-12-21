@@ -19,13 +19,19 @@ encryption_cancelled_encrypt = Annullato: non è stato cifrato nulla
 encryption_column_contents = Contenuto
 
 # draft
+encryption_decrypt_agent = { $count ->
+        [one] Una volta decifrato, l’agente può leggere questo file e inviare ciò che legge a chi lo gestisce.
+       *[other] Una volta decifrati, l’agente può leggere questi file e inviare ciò che legge a chi lo gestisce.
+    }
+
+# draft
 encryption_decrypt_button = Decifra
 
 # draft
 encryption_decrypt_command = Decifra qui
 
 # draft
-encryption_decrypt_command_description = Decifra ogni file della selezione cifrato con age o OpenPGP, accanto a esso o in `dest`, con le chiavi presenti qui o una passphrase chiesta nella finestra (piano). Solo l’utente può decifrare
+encryption_decrypt_command_description = Decifra ogni file della selezione cifrato con age o OpenPGP, accanto a esso o in `dest`, con le chiavi presenti qui o una passphrase chiesta nella finestra (piano). Un agente lo chiede solo se le Impostazioni lo permettono agli agenti
 
 # draft
 encryption_decrypt_here = Decifra qui
@@ -61,7 +67,7 @@ encryption_edit_changed_there = un altro programma lo ha modificato nel frattemp
 encryption_edit_command = Modifica contenuto
 
 # draft
-encryption_edit_command_description = Decifra un file cifrato in una cartella privata in memoria e lo apre, cifrando di nuovo ogni salvataggio per ciò che lo ha aperto. Solo l’utente può modificarlo
+encryption_edit_command_description = Decifra un file cifrato in una cartella privata in memoria e lo apre, cifrando di nuovo ogni salvataggio per ciò che lo ha aperto. La copia è dell’utente, mai di un agente, che lo chiede solo se le Impostazioni lo permettono agli agenti
 
 # draft
 encryption_edit_done_command = Termina la modifica di un file cifrato
@@ -320,6 +326,15 @@ encryption_setting_age_identity_description = Il file che contiene la tua chiave
 
 # draft
 encryption_setting_age_identity_description_more = Le tue chiavi SSH aprono senza di esso i file cifrati per loro.
+
+# draft
+encryption_setting_agents = Permetti agli agenti di chiedere di decifrare file
+
+# draft
+encryption_setting_agents_description = Autorizzi ogni richiesta e digiti tu ogni passphrase.
+
+# draft
+encryption_setting_agents_description_more = Un agente può leggere un file una volta decifrato in una cartella, e ciò che legge può essere inviato a chi lo gestisce. Non vede mai una passphrase, né la copia di un file che modifichi.
 
 # draft
 encryption_setting_tool = Cifra i file con

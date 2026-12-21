@@ -1,5 +1,8 @@
 # Made from the code by `just words` (tools/words/extract.py): never edit by hand.
 
+# Read by agents: why their command is refused. The command's id, as typed, and the title of the setting, off, that would let agents run it.
+control_agents_off = `{ $command }` is the user's alone: they can let agents ask for it with { $setting }, in Skwir's Settings
+
 # Read by agents: why this window does not listen for agents and scripts. In lower case.
 control_another_listens = another Skwir window listens
 

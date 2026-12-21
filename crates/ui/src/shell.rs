@@ -5780,8 +5780,11 @@ impl Shell {
                     .commands
                     .get(&request.name)
                     .filter(|spec| {
-                        skwir_core::permissions::for_agent_call(spec, &request.args)
-                            == skwir_core::permissions::AgentGate::Runs
+                        skwir_core::permissions::for_agent_call(
+                            &self.app.settings,
+                            spec,
+                            &request.args,
+                        ) == skwir_core::permissions::AgentGate::Runs
                     })
                     .map(|_| request.name.to_string());
                 self.elsewhere = true;

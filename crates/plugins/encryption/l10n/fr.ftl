@@ -19,13 +19,19 @@ encryption_cancelled_encrypt = Annulé : rien n’a été chiffré
 encryption_column_contents = Contenu
 
 # draft
+encryption_decrypt_agent = { $count ->
+        [one] Une fois ce fichier déchiffré, l’agent peut le lire et envoyer ce qu’il lit à qui le fait fonctionner.
+       *[other] Une fois ces fichiers déchiffrés, l’agent peut les lire et envoyer ce qu’il lit à qui le fait fonctionner.
+    }
+
+# draft
 encryption_decrypt_button = Déchiffrer
 
 # draft
 encryption_decrypt_command = Déchiffrer ici
 
 # draft
-encryption_decrypt_command_description = Déchiffrer chaque fichier de la sélection chiffré avec age ou OpenPGP, à côté de lui ou dans `dest`, avec les clés présentes ici ou une phrase de passe demandée dans la fenêtre (plan). Seul l’utilisateur peut déchiffrer
+encryption_decrypt_command_description = Déchiffrer chaque fichier de la sélection chiffré avec age ou OpenPGP, à côté de lui ou dans `dest`, avec les clés présentes ici ou une phrase de passe demandée dans la fenêtre (plan). Un agent ne le demande que là où les Paramètres le permettent aux agents
 
 # draft
 encryption_decrypt_here = Déchiffrer ici
@@ -62,7 +68,7 @@ encryption_edit_changed_there = un autre programme l’a modifié entre-temps
 encryption_edit_command = Modifier le contenu
 
 # draft
-encryption_edit_command_description = Déchiffrer un fichier chiffré dans un dossier privé en mémoire et l’ouvrir, chaque enregistrement étant de nouveau chiffré pour ce qui l’a ouvert. Seul l’utilisateur peut le modifier
+encryption_edit_command_description = Déchiffrer un fichier chiffré dans un dossier privé en mémoire et l’ouvrir, chaque enregistrement étant de nouveau chiffré pour ce qui l’a ouvert. La copie est à l’utilisateur, jamais à un agent, qui ne le demande que là où les Paramètres le permettent aux agents
 
 # draft
 encryption_edit_done_command = Terminer la modification d’un fichier chiffré
@@ -322,6 +328,15 @@ encryption_setting_age_identity_description = Le fichier qui contient votre clé
 
 # draft
 encryption_setting_age_identity_description_more = Vos clés SSH ouvrent sans lui les fichiers chiffrés pour elles.
+
+# draft
+encryption_setting_agents = Laisser les agents demander à déchiffrer des fichiers
+
+# draft
+encryption_setting_agents_description = Vous autorisez chaque demande et saisissez vous-même toute phrase de passe.
+
+# draft
+encryption_setting_agents_description_more = Un agent peut lire un fichier une fois déchiffré dans un dossier, et ce qu’il lit peut être envoyé à qui le fait fonctionner. Il ne voit jamais une phrase de passe, ni la copie d’un fichier que vous modifiez.
 
 # draft
 encryption_setting_tool = Chiffrer les fichiers avec

@@ -435,7 +435,8 @@ fn not_yours() -> Words {
 
 impl Edits {
     /// `encryption.edit`: decrypt the file named into the runtime folder
-    /// and open it, its saves encrypted again. The user's alone.
+    /// and open it, its saves encrypted again. The user's alone, unless they let
+    /// agents ask for it (`AGENTS`), who never see the copy.
     pub fn edit(self: &Arc<Self>, args: EditArgs, app: &App) -> anyhow::Result<Outcome> {
         let (entry, typed) = app
             .targets_typed(args.pane, args.entries)?
@@ -1047,6 +1048,7 @@ pub fn register(app: &App, edits: &Arc<Edits>) {
         edits.over.store(false, Ordering::Relaxed);
     }
     let this = Arc::clone(edits);
+    // Acts: an agent let ask for it is allowed by the user each time.
     app.commands
         .register::<EditArgs, _>(
             ID,
@@ -1054,12 +1056,12 @@ pub fn register(app: &App, edits: &Arc<Edits>) {
             "encryption.edit",
             words!(encryption_edit_command = "Edit contents"),
             words!(
-                encryption_edit_command_description = "Decrypt an encrypted file into a private folder in memory and open it, each save encrypted again for what opened it. Only the user edits",
+                encryption_edit_command_description = "Decrypt an encrypted file into a private folder in memory and open it, each save encrypted again for what opened it. The copy is the user's, never an agent's, which asks for it only where Settings lets agents",
                 note = "Read by agents and in F1's list of actions."
             ),
             move |args, app| this.edit(args, app),
         )
-        .user_only();
+        .for_agents_where(crate::AGENTS);
     let this = Arc::clone(edits);
     app.commands
         .register::<EditedArgs, _>(

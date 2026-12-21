@@ -27,7 +27,7 @@ running and ends at once.
 ## Decision
 
 1. **Edit Contents** (an encrypted file's menu, `encryption.edit`, the
-   user's alone, `user_only`) decrypts the file into a folder of its own,
+   user's, and an agent's to ask for only where ADR-172, 15 lets it) decrypts the file into a folder of its own,
    never another edit's, in the session's runtime folder
    (`sealed::Keeper::edits`: in memory on Linux; the user's own temporary
    folder on macOS and Windows, said in `docs/PORTING.md`), which is told

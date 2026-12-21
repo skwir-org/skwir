@@ -18,13 +18,19 @@ encryption_cancelled_encrypt = Cancelled: nothing was encrypted
 # A column's header in an encrypted file's preview: the file it holds, opened to decrypt it.
 encryption_column_contents = Contents
 
+# In the review of a plan an AI agent proposes, under its title: decrypting files. whoever runs it: the company whose AI model it is.
+encryption_decrypt_agent = { $count ->
+        [one] Once it is decrypted, the agent can read this file, and send what it reads to whoever runs it.
+       *[other] Once they are decrypted, the agent can read these files, and send what it reads to whoever runs it.
+    }
+
 # The button that gives a file's passphrase and decrypts it.
 encryption_decrypt_button = Decrypt
 
 encryption_decrypt_command = Decrypt here
 
 # Read by agents and in F1's list of actions; `dest` is the command's argument, as written.
-encryption_decrypt_command_description = Decrypt each file of the selection encrypted with age or OpenPGP, beside it or in `dest`, with the keys here or a passphrase asked in the window (plan). Only the user decrypts
+encryption_decrypt_command_description = Decrypt each file of the selection encrypted with age or OpenPGP, beside it or in `dest`, with the keys here or a passphrase asked in the window (plan). An agent asks for it only where Settings lets agents
 
 # A menu item of an encrypted file: its contents made a file beside it.
 encryption_decrypt_here = Decrypt Here
@@ -59,7 +65,7 @@ encryption_edit_changed_there = another program changed it meanwhile
 encryption_edit_command = Edit contents
 
 # Read by agents and in F1's list of actions.
-encryption_edit_command_description = Decrypt an encrypted file into a private folder in memory and open it, each save encrypted again for what opened it. Only the user edits
+encryption_edit_command_description = Decrypt an encrypted file into a private folder in memory and open it, each save encrypted again for what opened it. The copy is the user's, never an agent's, which asks for it only where Settings lets agents
 
 encryption_edit_done_command = End editing an encrypted file
 
@@ -311,6 +317,15 @@ encryption_setting_age_identity_description = The file holding your age key, as 
 
 # More of the description of the setting naming the user's age key file. it: that file.
 encryption_setting_age_identity_description_more = Your SSH keys open files encrypted for them without it.
+
+# A switch's title: AI agents may propose decrypting or editing an encrypted file.
+encryption_setting_agents = Let agents ask to decrypt files
+
+# The description of the switch that lets AI agents ask to decrypt files.
+encryption_setting_agents_description = You allow each request, and type any passphrase yourself.
+
+# More of the description of the switch that lets AI agents ask to decrypt files. It: an agent. whoever runs it: the company whose AI model it is.
+encryption_setting_agents_description_more = An agent can read a file once it is decrypted in a folder, and what it reads may be sent to whoever runs it. It never sees a passphrase, nor the copy of a file you edit.
 
 # A setting's title: the program that encrypts files, where both are installed.
 encryption_setting_tool = Encrypt files with

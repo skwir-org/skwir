@@ -1071,7 +1071,11 @@ fn a_key_and_an_agent_reach_an_action_by_its_id() {
     // An agent is asked before it runs one; it reads the list unasked.
     let spec = app.commands.get(RUN).unwrap();
     assert!(matches!(
-        skwir_core::permissions::for_agent_call(&spec, &serde_json::json!({ "action": "a1" })),
+        skwir_core::permissions::for_agent_call(
+            &app.settings,
+            &spec,
+            &serde_json::json!({ "action": "a1" })
+        ),
         skwir_core::permissions::AgentGate::Asks
     ));
     let Outcome::Value(listed) = app.dispatch(&Invocation::new(LIST)).unwrap() else {

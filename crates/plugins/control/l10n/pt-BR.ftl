@@ -1,6 +1,9 @@
 # Catálogo de português (Brasil) de control, rascunhado por um modelo a partir de en.ftl (ADR-139, etapa G): toda mensagem é um rascunho até ser revisada.
 
 # draft
+control_agents_off = `{ $command }` é só do usuário: ele pode deixar que agentes o peçam com { $setting }, nas Configurações do Skwir
+
+# draft
 control_another_listens = outra janela do Skwir escuta
 
 # draft

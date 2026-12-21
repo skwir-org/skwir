@@ -5,7 +5,9 @@ same day. Amends ADR-043: agent calls go through it. Built. Amended
 2026-10-25 (no host reached unasked), 2026-11-08 (ADR-125: the private
 folders are exclusions) and 2026-11-21, after review (decisions 3 and
 4: what a command's arguments make it do, ADR-145, 3; what keeps the
-user's preference asks an agent first): see Amendments.
+user's preference asks an agent first) and 2026-12-21 (settings only the
+user changes, and commands an agent asks for only where one is on): see
+Amendments.
 
 ## Context
 
@@ -156,3 +158,11 @@ Each kind of code can be held to a different degree:
   arguments given (`permissions::for_agent_call`), where it was gated by
   the declaration alone (`for_agent`, which now only lists the tool), and
   a tool whose arguments may make it do more is not listed read-only.
+- 2026-12-21 (ADR-172, 15): what lets agents do more is the user's alone
+  to turn. A setting declared `SettingSpec::for_the_user_alone` is changed
+  in Settings only: a call from elsewhere that would change it, an agent's
+  or a script's (which an agent may run), is refused, never asked about.
+  A command declared `Declared::for_agents_where` names such a setting:
+  while it is off, no agent runs it and none is listed it; on, its effect
+  decides as for any (a plan proposed, an act asked about each time). A
+  setting that is not declared (its plugin off) counts as off.

@@ -338,7 +338,7 @@ impl Tools {
             .list()
             .into_iter()
             .filter_map(|spec| {
-                let gate = permissions::for_agent(&spec);
+                let gate = permissions::for_agent(&app.settings, &spec);
                 if gate == AgentGate::Refused {
                     return None;
                 }
@@ -591,12 +591,23 @@ fn admit(
             note = "Read by agents and scripts: no command has the id they named, as typed."
         ))
     })?;
-    match permissions::for_agent_call(&spec, &invocation.args) {
+    match permissions::for_agent_call(&app.settings, &spec, &invocation.args) {
         AgentGate::Runs => Ok(()),
         // Only the system asks it of Skwir (the end of a move Windows'
         // clipboard asks): said so.
         AgentGate::Refused if spec.never_from_elsewhere() => {
             Err(skwir_core::command::CommandError::FromElsewhere(spec.name.clone()).into())
+        }
+        // The user may let agents run it, in Settings: which one says so.
+        AgentGate::Refused
+            if let Some(setting) = spec.agents_where.and_then(|key| app.settings.spec(key)) =>
+        {
+            anyhow::bail!(words!(
+                control_agents_off = "`{ $command }` is the user's alone: they can let agents ask for it with { $setting }, in Skwir's Settings",
+                command = spec.name.to_string(),
+                setting = Named(setting.title),
+                note = "Read by agents: why their command is refused. The command's id, as typed, and the title of the setting, off, that would let agents run it."
+            ))
         }
         AgentGate::Refused => anyhow::bail!(words!(
             control_user_only =
@@ -604,7 +615,18 @@ fn admit(
             command = spec.name.to_string(),
             note = "Read by agents: why their command is refused. The command's id, as typed."
         )),
-        AgentGate::Asks => allowed(app, &spec, invocation, cancelled),
+        AgentGate::Asks => {
+            // What the user's yes would not change is not asked of them.
+            if let Some(refuses) = spec.refuses_first
+                && let Err(why) =
+                    permissions::as_agent(app.privacy(), || refuses(&invocation.args, app))
+            {
+                // It may name a folder kept from agents.
+                let why = check.redact(Value::String(Words::of_error(why).english()));
+                anyhow::bail!("{}", why.as_str().unwrap_or_default());
+            }
+            allowed(app, &spec, invocation, cancelled)
+        }
     }
 }
 
@@ -873,7 +895,11 @@ mod tests {
         declared.plans();
         let spec = app.commands.get("sample.asked_by_the_system").unwrap();
         assert!(spec.asked_only, "no list of actions offers it");
-        assert_eq!(permissions::for_agent(&spec), AgentGate::Refused, "no tool");
+        assert_eq!(
+            permissions::for_agent(&app.settings, &spec),
+            AgentGate::Refused,
+            "no tool"
+        );
         let asked = Invocation::new("sample.asked_by_the_system");
         for mode in [PlanMode::Propose, PlanMode::Print, PlanMode::Apply] {
             let refused = run(&app, &asked, mode, &|| false).unwrap_err();

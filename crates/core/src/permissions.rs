@@ -976,9 +976,10 @@ pub enum AgentGate {
 /// What an agent's call of `spec` does before it runs, as it is declared
 /// (the tool listed for it); a call with its arguments,
 /// [`for_agent_call`]. Refused, and listed as no tool, where only the
-/// system asks it (`command::Askers::TheSystem`).
-pub fn for_agent(spec: &CommandSpec) -> AgentGate {
-    if spec.never_from_elsewhere() {
+/// system asks it (`command::Askers::TheSystem`), and while the switch
+/// that lets agents run it is off (`Declared::for_agents_where`).
+pub fn for_agent(settings: &Settings, spec: &CommandSpec) -> AgentGate {
+    if kept_from_agents(settings, spec) {
         return AgentGate::Refused;
     }
     gate(spec.effect)
@@ -988,11 +989,17 @@ pub fn for_agent(spec: &CommandSpec) -> AgentGate {
 /// it does with them, never less than it declares
 /// (`CommandSpec::effect_with`), so that an argument keeping the user's
 /// preference asks first, as `settings.apply` does.
-pub fn for_agent_call(spec: &CommandSpec, args: &Value) -> AgentGate {
-    if spec.never_from_elsewhere() {
+pub fn for_agent_call(settings: &Settings, spec: &CommandSpec, args: &Value) -> AgentGate {
+    if kept_from_agents(settings, spec) {
         return AgentGate::Refused;
     }
     gate(spec.effect_with(args))
+}
+
+/// Whether no agent runs `spec`, whatever it does.
+fn kept_from_agents(settings: &Settings, spec: &CommandSpec) -> bool {
+    spec.never_from_elsewhere()
+        || (spec.agents_where).is_some_and(|key| settings.get::<bool>(key) != Some(true))
 }
 
 fn gate(effect: Effect) -> AgentGate {

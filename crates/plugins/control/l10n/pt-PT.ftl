@@ -1,6 +1,9 @@
 # Catálogo de português (Portugal) de control, sobre o de português (Brasil): só o que Portugal diz de outro modo (tools/words/regions, ADR-139), rascunhado por um modelo; cada mensagem é um rascunho até ser revista.
 
 # draft
+control_agents_off = `{ $command }` é só do utilizador: ele pode deixar que agentes o peçam com { $setting }, nas Definições do Skwir
+
+# draft
 control_closed_unasked = O Skwir fechou antes de o utilizador responder
 
 # draft

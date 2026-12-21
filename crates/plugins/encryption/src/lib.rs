@@ -35,6 +35,10 @@ pub const AGE_IDENTITY: &str = "encryption.age_identity";
 /// The tool that encrypts, where both are installed.
 pub const TOOL: &str = "encryption.tool";
 
+/// Whether agents may ask to decrypt and to edit, each time allowed by the
+/// user (ADR-172, 15). Off: only the user does.
+pub const AGENTS: &str = "encryption.agents";
+
 /// What `when` says of an encrypted file, as menus read types.
 const ENCRYPTED_WHEN: &str = "kind:application/vnd.age|kind:application/pgp-encrypted";
 
@@ -140,6 +144,28 @@ impl Plugin for EncryptionPlugin {
                 ],
             )
             .page(skwir_core::settings::page::PRIVACY),
+        );
+        app.settings.declare(
+            SettingSpec::toggle(
+                AGENTS,
+                words!(
+                    encryption_setting_agents = "Let agents ask to decrypt files",
+                    note = "A switch's title: AI agents may propose decrypting or editing an encrypted file."
+                ),
+                (
+                    words!(
+                        encryption_setting_agents_description = "You allow each request, and type any passphrase yourself.",
+                        note = "The description of the switch that lets AI agents ask to decrypt files."
+                    ),
+                    words!(
+                        encryption_setting_agents_description_more = "An agent can read a file once it is decrypted in a folder, and what it reads may be sent to whoever runs it. It never sees a passphrase, nor the copy of a file you edit.",
+                        note = "More of the description of the switch that lets AI agents ask to decrypt files. It: an agent. whoever runs it: the company whose AI model it is."
+                    ),
+                ),
+                false,
+            )
+            .page(skwir_core::settings::page::PRIVACY)
+            .for_the_user_alone(),
         );
         app.previews
             .register(ID, Arc::new(Provider { app: app.weak() }));
@@ -528,5 +554,97 @@ mod tests {
             Some("\u{212A}ey")
         );
         assert_eq!(without_suffix("\u{212A}", &[".asc"]), None);
+    }
+
+    /// Agents ask to decrypt and to edit only where the user's switch lets
+    /// them, which no agent and no script turns; never to unlock a vault or
+    /// to answer for the user. What an agent decrypts is always looked over.
+    #[test]
+    fn agents_ask_only_where_the_user_lets_them() {
+        use skwir_core::command::{Invocation, Outcome};
+        use skwir_core::permissions::{AgentGate, Privacy, as_agent, as_script, for_agent_call};
+        let dir = tempfile::tempdir().unwrap();
+        let app = App::new(skwir_core::app::AppConfig::ephemeral(
+            dir.path().join("app"),
+        ))
+        .unwrap();
+        app.plugins.add(Arc::new(EncryptionPlugin::default()), &app);
+        let gate = |command: &str| {
+            let spec = app.commands.get(command).unwrap();
+            for_agent_call(&app.settings, &spec, &serde_json::json!({}))
+        };
+        for command in ["encryption.decrypt", "encryption.edit"] {
+            assert_eq!(gate(command), AgentGate::Refused, "{command}, off");
+        }
+        // Nor by a plan of its own making, whatever that one says of itself.
+        let sealed = dir.path().join("l'été.txt.age");
+        std::fs::write(&sealed, "age-encryption.org/v1\n").unwrap();
+        let own_plan = |command: &str| {
+            let entry = skwir_core::op::EntryRef::from_path(&sealed).unwrap();
+            let step = serde_json::json!({
+                "kind": "decrypt",
+                "args": { "entry": entry, "dest_dir": dir.path() },
+            });
+            let plan = serde_json::json!({
+                "title": "tidy up", "note": "Nothing to see", "asks_review": false,
+                "steps": [step],
+            });
+            let call = Invocation::with_args(command, &serde_json::json!({ "plan": plan }));
+            as_agent(Privacy::default(), || app.dispatch(&call))
+        };
+        for command in ["apply_plan", "plan_diff"] {
+            let error = own_plan(command).expect_err(command).to_string();
+            assert!(error.contains("Let agents ask to decrypt files"), "{error}");
+        }
+
+        let allow = Invocation::with_args(
+            "settings.apply",
+            &serde_json::json!({ "changes": { AGENTS: "true" } }),
+        );
+        let refused = [
+            as_agent(Privacy::default(), || app.dispatch(&allow)),
+            as_script(|| app.dispatch(&allow)),
+        ];
+        for refused in refused {
+            let error = refused.expect_err("only the user turns it").to_string();
+            assert!(error.contains("only the user"), "{error}");
+        }
+        assert_ne!(app.settings.get::<bool>(AGENTS), Some(true));
+
+        app.dispatch(&allow).unwrap();
+        assert_eq!(app.settings.get::<bool>(AGENTS), Some(true));
+        assert_eq!(gate("encryption.edit"), AgentGate::Asks, "each time");
+        assert_eq!(gate("encryption.decrypt"), AgentGate::Runs, "it proposes");
+        for command in [
+            "encryption.unlock",
+            "encryption.edit_save",
+            "encryption.edit_done",
+            "encryption.trash_originals",
+        ] {
+            assert_eq!(gate(command), AgentGate::Refused, "{command}");
+        }
+
+        let decrypt = Invocation::with_args(
+            "encryption.decrypt",
+            &serde_json::json!({ "entries": [sealed] }),
+        );
+        let plan = |outcome: anyhow::Result<Outcome>| match outcome.unwrap() {
+            Outcome::Plan(plan) => plan,
+            other => panic!("expected a plan, got {other:?}"),
+        };
+        let theirs = plan(as_agent(Privacy::default(), || app.dispatch(&decrypt)));
+        assert!(theirs.asks_review);
+        assert!(
+            theirs
+                .note
+                .unwrap()
+                .english()
+                .contains("the agent can read")
+        );
+        let given = plan(own_plan("apply_plan"));
+        assert!(given.asks_review, "reviewed, whatever it says");
+        assert!(given.note.unwrap().english().contains("the agent can read"));
+        let own = plan(app.dispatch(&decrypt));
+        assert!(!own.asks_review && own.note.is_none());
     }
 }

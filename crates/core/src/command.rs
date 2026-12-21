@@ -260,6 +260,10 @@ impl Effect {
 /// command declares (`CommandSpec::effect_with`).
 pub type EffectBy = fn(&serde_json::Value) -> Option<Effect>;
 
+/// Why a command refuses an agent's arguments whatever the user would
+/// answer (`Declared::refuses_first`).
+pub type RefusesFirst = fn(&serde_json::Value, &App) -> anyhow::Result<()>;
+
 /// What a command is about, as a person looks for it: F1 lists the keys
 /// that work here under these, in this order (`Topic::ALL`). Every command
 /// names one where it is registered (`CommandRegistry::register`), the
@@ -822,6 +826,13 @@ pub struct CommandSpec {
     /// to agents.
     #[serde(skip)]
     pub effect_by: Option<EffectBy>,
+    /// The setting (a switch) that must be on for an agent to run it;
+    /// refused to agents while it is off (`Declared::for_agents_where`).
+    pub agents_where: Option<&'static str>,
+    /// What it refuses an agent before the user is asked
+    /// (`Declared::refuses_first`).
+    #[serde(skip)]
+    pub refuses_first: Option<RefusesFirst>,
     /// The arguments that make it one thing to do, each with its title:
     /// what every list of actions calls it (`CommandSpec::title_for`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -1122,6 +1133,21 @@ impl Declared<'_> {
     /// effect says (see `CommandSpec::effect_by`): never less.
     pub fn effect_by(&self, rule: EffectBy) {
         self.update(|spec| spec.effect_by = Some(rule));
+    }
+
+    /// An agent runs it, as what it does is let or asked, only while the
+    /// switch `setting` is on; refused, and listed as no tool, while it is
+    /// off. The setting is the user's alone
+    /// (`SettingSpec::for_the_user_alone`).
+    pub fn for_agents_where(&self, setting: &'static str) {
+        self.update(|spec| spec.agents_where = Some(setting));
+    }
+
+    /// What `rule` refuses of an agent's arguments is refused before the
+    /// user is asked to allow the call: a yes would change nothing. The
+    /// command refuses it all the same when it runs.
+    pub fn refuses_first(&self, rule: RefusesFirst) {
+        self.update(|spec| spec.refuses_first = Some(rule));
     }
 
     /// Say what it does.
@@ -1457,6 +1483,8 @@ impl CommandRegistry {
             topic,
             effect: Effect::default(),
             effect_by: None,
+            agents_where: None,
+            refuses_first: None,
             forms: Vec::new(),
             keeps_a_key: false,
             data: false,

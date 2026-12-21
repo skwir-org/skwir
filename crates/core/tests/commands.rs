@@ -664,16 +664,28 @@ fn what_arguments_make_a_command_do_never_lowers_what_it_declares() {
     let (none, keep) = (json!({}), json!({ "keep": true }));
     assert_eq!(spec("probe.shows").effect_with(&none), Effect::Shows);
     assert_eq!(spec("probe.shows").effect_with(&keep), Effect::Keeps);
-    assert_eq!(for_agent_call(&spec("probe.shows"), &none), AgentGate::Runs);
-    assert_eq!(for_agent_call(&spec("probe.shows"), &keep), AgentGate::Asks);
-    assert_eq!(spec("probe.acts").effect_with(&none), Effect::Acts);
-    assert_eq!(for_agent_call(&spec("probe.acts"), &none), AgentGate::Asks);
     assert_eq!(
-        for_agent_call(&spec("probe.user_only"), &keep),
+        for_agent_call(&app.settings, &spec("probe.shows"), &none),
+        AgentGate::Runs
+    );
+    assert_eq!(
+        for_agent_call(&app.settings, &spec("probe.shows"), &keep),
+        AgentGate::Asks
+    );
+    assert_eq!(spec("probe.acts").effect_with(&none), Effect::Acts);
+    assert_eq!(
+        for_agent_call(&app.settings, &spec("probe.acts"), &none),
+        AgentGate::Asks
+    );
+    assert_eq!(
+        for_agent_call(&app.settings, &spec("probe.user_only"), &keep),
         AgentGate::Refused
     );
     // Its tool, without arguments, says what it declares.
-    assert_eq!(for_agent(&spec("probe.shows")), AgentGate::Runs);
+    assert_eq!(
+        for_agent(&app.settings, &spec("probe.shows")),
+        AgentGate::Runs
+    );
     for (args, effect) in [
         (json!({ "key": "size" }), Effect::Shows),
         (json!({ "folders_first": null }), Effect::Shows),

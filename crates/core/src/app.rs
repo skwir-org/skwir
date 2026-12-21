@@ -5705,6 +5705,38 @@ pub struct ApplyPlanArgs {
     pub plan: PlanData,
 }
 
+/// The plan `data` says. An agent's is held to what the user lets agents
+/// ask (`op::OpRegistry::for_agents_where`), as the commands that make such
+/// steps are: refused while it is off, whatever the plan is called; on,
+/// always reviewed, under what allowing it means, not the agent's words.
+fn plan_given(app: &App, data: &crate::op::PlanData) -> anyhow::Result<Plan> {
+    let mut plan = Plan::from_data(data, &app.ops)?;
+    if crate::permissions::agent_call().is_none() {
+        return Ok(plan);
+    }
+    let mut note: Option<Words> = None;
+    for (kind, rule, steps) in app.ops.agents_where(data) {
+        let setting = app.settings.spec(rule.setting);
+        anyhow::ensure!(
+            setting.is_some() && app.settings.get::<bool>(rule.setting) == Some(true),
+            words!(
+                app_plan_agents_off = "a `{ $kind }` step is the user's alone: they can let agents ask for it with { $setting }, in Skwir's Settings",
+                kind = kind,
+                setting = words::Named(
+                    setting
+                        .map_or_else(|| Words::as_written(rule.setting), |setting| setting.title)
+                ),
+                note = "Read by agents: why the plan they wrote is refused. The identifier of a kind of step, as typed, and the title of the setting, off, that would let agents ask for it."
+            )
+        );
+        note.get_or_insert_with(|| (rule.note)(steps));
+    }
+    if let Some(note) = note {
+        plan = plan.with_note(note).asking_review();
+    }
+    Ok(plan)
+}
+
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct PlanDiffArgs {
     pub plan: PlanData,
@@ -7381,7 +7413,7 @@ mod builtin {
                 app_plan_diff_description = "Dry-run a plan and return what each step would do"
             ),
             |a, app| {
-                let plan = Plan::from_data(&a.plan, &app.ops)?;
+                let plan = plan_given(app, &a.plan)?;
                 Ok(Outcome::Value(serde_json::to_value(
                     plan.diff(&app.companions),
                 )?))
@@ -7399,7 +7431,7 @@ mod builtin {
             words!(
                 app_apply_plan_description = "Apply a plan given as data (plan): as any command's, the caller applies it, at once for the user's own gesture, after review for an agent"
             ),
-            |a, app| Ok(Outcome::Plan(Plan::from_data(&a.plan, &app.ops)?)),
+            |a, app| Ok(Outcome::Plan(plan_given(app, &a.plan)?)),
         )
         .plans();
 

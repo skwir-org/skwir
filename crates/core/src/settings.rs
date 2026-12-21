@@ -964,6 +964,7 @@ impl Description for String {
 /// owning plugin states the title, unit, choices and limits, so no editor
 /// needs key-specific knowledge.
 #[derive(Clone, Debug, serde::Serialize)]
+#[allow(clippy::struct_excessive_bools)] // Each is a fact its owner declares alone.
 pub struct SettingSpec {
     /// Dotted key, e.g. `view.list.row_height` or `plugin_id.option`.
     pub key: String,
@@ -1013,6 +1014,9 @@ pub struct SettingSpec {
     pub constraints: SettingConstraints,
     /// The change takes effect at the next start.
     pub restart_required: bool,
+    /// Changed by the user in Settings alone
+    /// ([`SettingSpec::for_the_user_alone`]).
+    pub users_alone: bool,
     /// The file it is kept in: the settings, or apart from them
     /// (`SettingSpec::state`, `SettingSpec::data`).
     pub store: Store,
@@ -1256,6 +1260,7 @@ impl SettingSpec {
                 ..SettingConstraints::default()
             },
             restart_required: false,
+            users_alone: false,
             store: Store::Settings,
             page_drawn: false,
             validator: None,
@@ -1881,6 +1886,15 @@ impl SettingSpec {
     #[must_use]
     pub fn restart_required(mut self) -> Self {
         self.restart_required = true;
+        self
+    }
+
+    /// Only the user changes it, in the Settings window: a change asked
+    /// from elsewhere (an agent's, a script's, which an agent may run) is
+    /// refused, never asked of them. What lets agents do more (ADR-044).
+    #[must_use]
+    pub fn for_the_user_alone(mut self) -> Self {
+        self.users_alone = true;
         self
     }
 
@@ -2803,7 +2817,7 @@ pub(crate) fn register(app: &crate::App) {
             },
         )
         .data();
-    app.commands.register::<ApplyArgs, _>(
+    let applies = app.commands.register::<ApplyArgs, _>(
         "core", Topic::Skwir,
         "settings.apply",
         crate::words!(settings_apply = "Save settings"),
@@ -2836,9 +2850,13 @@ pub(crate) fn register(app: &crate::App) {
             }
             Ok(crate::command::Outcome::Value(serde_json::json!(id)))
         },
-    )
+    );
     // The Settings window's save: no list of actions runs it.
-    .asked_only();
+    applies.asked_only();
+    applies.refuses_first(|args, app| {
+        let args: ApplyArgs = serde_json::from_value(args.clone())?;
+        check_save(app, &args.changes)
+    });
 }
 
 /// The languages the setting offers: Automatic, English, each language the
@@ -3149,6 +3167,21 @@ fn check_save(app: &crate::App, changes: &BTreeMap<String, String>) -> anyhow::R
         anyhow::bail!(reason.clone());
     }
     let read = app.settings.validate(changes)?;
+    if crate::permissions::from_elsewhere() {
+        for (key, value) in &read {
+            let spec = app.settings.spec(key).filter(|spec| spec.users_alone);
+            if let Some(spec) = spec
+                && app.settings.get::<toml::Value>(key).as_ref() != Some(value)
+            {
+                anyhow::bail!(crate::words!(
+                    settings_users_alone =
+                        "only the user changes { $setting }, in Skwir's Settings",
+                    setting = crate::words::Named(spec.title),
+                    note = "Said to an agent or a script that asked to change a setting that lets agents do more. setting: its title, quoted."
+                ));
+            }
+        }
+    }
     // Only the user lowers privacy (ADR-125).
     crate::exclusions::refuse_exposure(&app.settings, &read)
 }

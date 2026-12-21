@@ -1,6 +1,6 @@
 //! Encrypt and Decrypt Here as commands and menu items (ADR-172, 8, 15):
 //! encrypting is a plan an agent may propose; decrypting is the user's
-//! own (`user_only`).
+//! own, unless they let agents ask for it (`AGENTS`).
 
 use std::path::PathBuf;
 
@@ -193,15 +193,35 @@ fn decrypt(args: DecryptArgs, app: &App) -> anyhow::Result<Outcome> {
             name: None,
         }));
     }
+    let count = steps.len();
     let title = words!(
         encryption_decrypt_plan = "{ $count ->
             [1] decrypt a file
            *[other] decrypt { $count } files
         }",
-        count = steps.len(),
+        count = count,
         note = "A plan's title, in its review, Activity and the History. Begins in lower case: said inside other words too (undo decrypt 3 files)."
     );
-    Ok(Outcome::Plan(Plan::with_steps(title, steps)))
+    let plan = Plan::with_steps(title, steps);
+    // An agent's is always looked over, saying what allowing it means.
+    if skwir_core::permissions::agent_call().is_none() {
+        return Ok(Outcome::Plan(plan));
+    }
+    Ok(Outcome::Plan(
+        plan.with_note(agent_note(count)).asking_review(),
+    ))
+}
+
+/// What allowing an agent to decrypt `count` files means.
+fn agent_note(count: usize) -> skwir_core::words::Words {
+    words!(
+        encryption_decrypt_agent = "{ $count ->
+            [one] Once it is decrypted, the agent can read this file, and send what it reads to whoever runs it.
+           *[other] Once they are decrypted, the agent can read these files, and send what it reads to whoever runs it.
+        }",
+        count = count,
+        note = "In the review of a plan an AI agent proposes, under its title: decrypting files. whoever runs it: the company whose AI model it is."
+    )
 }
 
 fn encrypt_submenu() -> Submenu {
@@ -217,6 +237,13 @@ fn encrypt_submenu() -> Submenu {
 pub fn register(app: &App) {
     app.ops.register::<Encrypt>(ID);
     app.ops.register::<Decrypt>(ID);
+    app.ops.for_agents_where(
+        <Decrypt as op::Kind>::KIND,
+        op::AgentsWhere {
+            setting: crate::AGENTS,
+            note: agent_note,
+        },
+    );
     app.ops.register::<Unmake>(ID);
     app.commands
         .register::<EncryptArgs, _>(
@@ -231,19 +258,20 @@ pub fn register(app: &App) {
             encrypt,
         )
         .plans();
-    app.commands
+    let decrypts = app.commands
         .register::<DecryptArgs, _>(
             ID,
             Topic::Files,
             "encryption.decrypt",
             words!(encryption_decrypt_command = "Decrypt here"),
             words!(
-                encryption_decrypt_command_description = "Decrypt each file of the selection encrypted with age or OpenPGP, beside it or in `dest`, with the keys here or a passphrase asked in the window (plan). Only the user decrypts",
+                encryption_decrypt_command_description = "Decrypt each file of the selection encrypted with age or OpenPGP, beside it or in `dest`, with the keys here or a passphrase asked in the window (plan). An agent asks for it only where Settings lets agents",
                 note = "Read by agents and in F1's list of actions; `dest` is the command's argument, as written."
             ),
             decrypt,
-        )
-        .user_only();
+        );
+    decrypts.for_agents_where(crate::AGENTS);
+    decrypts.plans();
     app.registry.menus.add(
         ID,
         MenuItem::new(

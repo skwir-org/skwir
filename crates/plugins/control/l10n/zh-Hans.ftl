@@ -1,6 +1,9 @@
 # Simplified Chinese catalog of skwir-plugin-control, drafted by a model from en.ftl (ADR-139): every message is a draft until reviewed.
 
 # draft
+control_agents_off = `{ $command }` 仅供用户使用：用户可以在 Skwir 的“设置”中通过{ $setting }允许智能体请求它
+
+# draft
 control_another_listens = 另一个 Skwir 窗口正在监听
 
 # draft
