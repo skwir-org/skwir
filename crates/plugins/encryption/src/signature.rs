@@ -436,8 +436,7 @@ mod tests {
     /// bad once the file changed, then missing in a home without the key.
     #[test]
     fn gnupg_decrypts_and_checks_with_its_own_keys() {
-        if skwir_core::os_path::find_program("gpg").is_none() {
-            eprintln!("skipped: gpg is not installed");
+        if !crate::installed("gpg") {
             return;
         }
         let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));

@@ -308,14 +308,21 @@ impl Provider {
 }
 
 /// Whether `program` is here for a test, which says so and passes without
-/// it: the dev shell has age and GnuPG (`flake.nix`).
+/// it: the dev shell has age and GnuPG (`flake.nix`). Git for Windows
+/// carries a gpg of its own, which takes no path of Windows' for a folder of
+/// keys, as the tests give it one: it is none here.
 #[cfg(test)]
 pub(crate) fn installed(program: &str) -> bool {
-    let found = skwir_core::os_path::find_program(program).is_some();
-    if !found {
-        eprintln!("skipped: {program} is not installed");
+    let found = skwir_core::os_path::find_program(program);
+    let gits = cfg!(windows)
+        && found
+            .as_deref()
+            .is_some_and(|path| path.with_file_name("msys-2.0.dll").exists());
+    let usable = found.is_some() && !gits;
+    if !usable {
+        eprintln!("skipped: {program} is not installed, or is Git's own");
     }
-    found
+    usable
 }
 
 /// The age identity file the user set, if any.
