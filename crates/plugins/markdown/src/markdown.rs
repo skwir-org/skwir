@@ -1709,7 +1709,9 @@ mod tests {
     }
 
     /// A page's diagrams are drawn together, as many as it holds: not the
-    /// few pictures a page decodes with it.
+    /// few pictures a page decodes with it. Pies, the least work: the
+    /// helper gives a page's diagrams ten seconds in all, which as many
+    /// flowcharts passed, the helper unoptimized and the machine loaded.
     #[test]
     fn every_diagram_of_a_page_is_drawn() {
         if !with_mermaid_worker() {
@@ -1718,7 +1720,7 @@ mod tests {
         let mut source = String::new();
         for i in 0..limits::EMBEDDED_IMAGES + 4 {
             use std::fmt::Write as _;
-            writeln!(source, "```mermaid\nflowchart LR\n  A{i} --> B{i}\n```\n").unwrap();
+            writeln!(source, "```mermaid\npie\n  \"A{i}\" : 1\n```\n").unwrap();
         }
         let blocks = parse(&source);
         assert_eq!(blocks.len(), limits::EMBEDDED_IMAGES + 4);

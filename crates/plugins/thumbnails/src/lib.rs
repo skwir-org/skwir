@@ -910,8 +910,9 @@ mod tests {
     /// with no thumbnailer or `ImageMagick` installed: a HEIC no helper
     /// reads, as in issue 51, the archive's member alike (it is handed by
     /// a path as any file). Quick Look draws one on every Mac Skwir runs
-    /// on; Windows only with Microsoft's HEIF extension, and Wine's shell
-    /// draws none, so there the error that nothing drew it is right too.
+    /// on; Windows only with Microsoft's HEIF extension, and without it the
+    /// error that nothing drew it is right too. Wine's shell answers any
+    /// file with one blank pixel (its `GetImage` is a stub).
     #[cfg(any(target_os = "macos", windows))]
     #[test]
     fn a_picture_skwir_cannot_decode_is_previewed_as_the_system_draws_it() {
@@ -957,6 +958,9 @@ mod tests {
         );
         let heic = request("image/heic");
         assert!(pictures.accepts(&heic), "the system is asked");
+        if skwir_core::system::under_wine("a shell drawing thumbnails") {
+            return;
+        }
         let preview = match pictures.render(&heic, &CancelToken::new()) {
             Ok(preview) => preview,
             Err(error) if cfg!(windows) => {
