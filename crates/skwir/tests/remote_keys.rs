@@ -137,7 +137,9 @@ impl Agent {
             .spawn()
             .expect("start ssh-agent");
         let deadline = Instant::now() + Duration::from_secs(10);
-        while !socket.exists() {
+        // Answering, not only there: the socket's file is made before the
+        // agent listens on it, and until then who connects is refused.
+        while std::os::unix::net::UnixStream::connect(&socket).is_err() {
             assert!(Instant::now() < deadline, "the agent never listened");
             std::thread::sleep(Duration::from_millis(20));
         }
