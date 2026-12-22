@@ -68,7 +68,6 @@ mod native {
         fn archive_entry_symlink(e: *mut c_void) -> *const c_char;
         fn archive_entry_symlink_utf8(e: *mut c_void) -> *const c_char;
         fn archive_entry_hardlink_utf8(e: *mut c_void) -> *const c_char;
-        fn archive_filter_bytes(a: *mut c_void, n: c_int) -> i64;
         fn archive_entry_hardlink(e: *mut c_void) -> *const c_char;
         fn archive_entry_set_pathname_utf8(e: *mut c_void, name: *const c_char);
         fn archive_write_disk_new() -> *mut c_void;
@@ -582,7 +581,7 @@ mod native {
         }
         /// Wait for the next unit's ticket; take it and report every
         /// `REPORT_EVERY`, with the archive's bytes read so far.
-        fn take(&self, reader: &Reader) -> anyhow::Result<()> {
+        fn take(&self, bytes_read: u64) -> anyhow::Result<()> {
             if self.banked.get() > 0 {
                 self.banked.set(self.banked.get() - 1);
             } else {
@@ -592,13 +591,12 @@ mod native {
             }
             self.taken.set(self.taken.get() + 1);
             if self.taken.get().is_multiple_of(REPORT_EVERY) {
-                self.report(reader)?;
+                self.report(bytes_read)?;
             }
             Ok(())
         }
-        fn report(&self, reader: &Reader) -> anyhow::Result<()> {
-            let read = unsafe { archive_filter_bytes(reader.0, -1) };
-            tell(&serde_json::json!({ "read": read.max(0), "units": self.taken.get() }))
+        fn report(&self, bytes_read: u64) -> anyhow::Result<()> {
+            tell(&serde_json::json!({ "read": bytes_read, "units": self.taken.get() }))
         }
         /// Ask the caller for a passphrase and wait for it: `None` when
         /// it gives none, which libarchive takes as no more to try.
@@ -716,11 +714,12 @@ mod native {
     /// whose bytes are not those stored (`data`). A file only compressed is
     /// written under `stem`.
     fn extract(
-        reader: &Reader,
+        opened: &Opened,
         tickets: &Tickets,
         stem: &str,
         passwords: bool,
     ) -> anyhow::Result<()> {
+        let reader = &opened.reader;
         let writer = Writer(unsafe { archive_write_disk_new() });
         anyhow::ensure!(!writer.0.is_null(), "libarchive allocation failed");
         check(writer.0, unsafe {
@@ -735,7 +734,7 @@ mod native {
         })?;
         let stem = CString::new(stem)?;
         loop {
-            tickets.take(reader)?;
+            tickets.take(opened.bytes_read())?;
             let mut entry = std::ptr::null_mut();
             let status = unsafe { archive_read_next_header(reader.0, &raw mut entry) };
             if status == ARCHIVE_EOF {
@@ -797,7 +796,7 @@ mod native {
                 unit += size;
                 while unit >= UNIT_BYTES {
                     unit -= UNIT_BYTES;
-                    tickets.take(reader)?;
+                    tickets.take(opened.bytes_read())?;
                 }
             }
             // Its times, mode and attributes put back: a warning is one
@@ -811,7 +810,7 @@ mod native {
         }
         // Folders get their times and modes last, once filled.
         check(writer.0, unsafe { archive_write_close(writer.0) })?;
-        tickets.report(reader)
+        tickets.report(opened.bytes_read())
     }
 
     /// A libarchive entry, freed once written.
@@ -1041,28 +1040,21 @@ mod native {
         if let Some(work) = serving {
             return serve(&path, std::path::Path::new(&work), &stem);
         }
+        if extracting {
+            // Before the reader, so it outlives it: the reader asks it for
+            // passphrases.
+            let tickets = Tickets::new();
+            let opened = open_with(&path, passwords.then_some(&tickets))?;
+            return extract(&opened, &tickets, &stem, passwords);
+        }
         let path = native_path(&path)?;
         if let Some(format) = creating {
             return create(&path, &format, encrypt);
         }
-        // Before the reader, so it outlives it: the reader asks it for
-        // passphrases (`extract`).
-        let tickets = Tickets::new();
         let reader = reader()?;
         unsafe {
-            // Before it is opened, as libarchive wants it.
-            if extracting && passwords {
-                reader.check(archive_read_set_passphrase_callback(
-                    reader.0,
-                    std::ptr::from_ref::<Tickets>(&tickets).cast_mut().cast(),
-                    Some(asked_passphrase),
-                ))?;
-            }
             reader.check(archive_read_set_options(reader.0, READ_OPTIONS.as_ptr()))?;
             reader.check(open_read(reader.0, path.as_ptr(), 64 * 1024))?;
-        }
-        if extracting {
-            return extract(&reader, &tickets, &stem, passwords);
         }
         if let Some(index) = member {
             let output = output
@@ -1382,16 +1374,32 @@ mod native {
         file: std::fs::File,
         len: u64,
         buffer: Vec<u8>,
+        /// Bytes read from the file so far: unlike `archive_filter_bytes`,
+        /// seeking to an end-of-archive directory (7z, ZIP) does not jump
+        /// the count to the file's full length before extraction begins.
+        bytes_read: std::rc::Rc<Cell<u64>>,
     }
 
-    /// A reader of the archive at `path`, as a session reads it. Its reader
-    /// goes before its source, which the reader's callbacks read.
+    /// A reader of the archive at `path`, as a session or extraction reads
+    /// it. Its reader goes before its source, which the reader's callbacks
+    /// read.
     struct Opened {
         reader: Reader,
+        bytes_read: std::rc::Rc<Cell<u64>>,
         _source: Box<Source>,
     }
 
+    impl Opened {
+        fn bytes_read(&self) -> u64 {
+            self.bytes_read.get()
+        }
+    }
+
     fn open(path: &std::ffi::OsStr) -> anyhow::Result<Opened> {
+        open_with(path, None)
+    }
+
+    fn open_with(path: &std::ffi::OsStr, passwords: Option<&Tickets>) -> anyhow::Result<Opened> {
         let mut options = std::fs::OpenOptions::new();
         options.read(true);
         #[cfg(windows)]
@@ -1403,18 +1411,28 @@ mod native {
         let file = options.open(path)?;
         let meta = file.metadata()?;
         anyhow::ensure!(meta.is_file(), "Not an archive: not a file");
+        let bytes_read = std::rc::Rc::new(Cell::new(0));
         let mut source = Box::new(Source {
             file,
             len: meta.len(),
             buffer: vec![0; 64 * 1024],
+            bytes_read: std::rc::Rc::clone(&bytes_read),
         });
         let reader = reader()?;
         // SAFETY: the callbacks are handed `source`, a `Source` boxed, whose
         // place does not move with the box; `Opened` keeps the box after
         // the reader, which it frees first (its fields' order), so libarchive
         // never reads it freed. No close callback is set: libarchive frees
-        // nothing of it.
+        // nothing of it. `passwords`, when given, outlives the returned
+        // `Opened` (`run` creates `Tickets` before calling `open_with`).
         unsafe {
+            if let Some(tickets) = passwords {
+                reader.check(archive_read_set_passphrase_callback(
+                    reader.0,
+                    std::ptr::from_ref::<Tickets>(tickets).cast_mut().cast(),
+                    Some(asked_passphrase),
+                ))?;
+            }
             reader.check(archive_read_set_options(reader.0, READ_OPTIONS.as_ptr()))?;
             reader.check(archive_read_set_read_callback(reader.0, Some(source_read)))?;
             reader.check(archive_read_set_skip_callback(reader.0, Some(source_skip)))?;
@@ -1427,6 +1445,7 @@ mod native {
         }
         Ok(Opened {
             reader,
+            bytes_read,
             _source: source,
         })
     }
@@ -1445,6 +1464,9 @@ mod native {
         let source = unsafe { &mut *data.cast::<Source>() };
         match source.file.read(&mut source.buffer) {
             Ok(n) => {
+                source
+                    .bytes_read
+                    .set(source.bytes_read.get().saturating_add(n as u64));
                 // SAFETY: `buffer` is where libarchive takes the bytes from;
                 // they stay in `source.buffer` until its next call.
                 unsafe { *buffer = source.buffer.as_ptr().cast() };
