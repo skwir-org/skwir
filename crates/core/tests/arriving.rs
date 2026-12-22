@@ -416,15 +416,22 @@ impl Operation for MakeFolder {
 fn a_folder_being_created_stands_in_todays_group_under_modified_sort() {
     let tmp = home_tempdir();
     let dest = tmp.path().join("dest");
-    std::fs::create_dir_all(dest.join("earlier")).unwrap();
-    std::fs::create_dir_all(dest.join("older")).unwrap();
+    std::fs::create_dir_all(&dest).unwrap();
+    let earlier_path = dest.join("earlier.txt");
+    let older_path = dest.join("older.txt");
+    std::fs::write(&earlier_path, b"earlier").unwrap();
+    std::fs::write(&older_path, b"older").unwrap();
     let earlier_time = std::time::SystemTime::now() - Duration::from_mins(1);
     let older_time = std::time::SystemTime::now() - Duration::from_hours(240);
-    std::fs::File::open(dest.join("earlier"))
+    std::fs::File::options()
+        .write(true)
+        .open(&earlier_path)
         .unwrap()
         .set_modified(earlier_time)
         .unwrap();
-    std::fs::File::open(dest.join("older"))
+    std::fs::File::options()
+        .write(true)
+        .open(&older_path)
         .unwrap()
         .set_modified(older_time)
         .unwrap();
