@@ -714,7 +714,7 @@ mod native {
     /// whose bytes are not those stored (`data`). A file only compressed is
     /// written under `stem`.
     fn extract(
-        opened: &Opened,
+        opened: &Opened<'_>,
         tickets: &Tickets,
         stem: &str,
         passwords: bool,
@@ -1299,7 +1299,7 @@ mod native {
     struct Served {
         path: std::ffi::OsString,
         stem: String,
-        open: Option<Opened>,
+        open: Option<Opened<'static>>,
         next: u64,
     }
 
@@ -1381,25 +1381,40 @@ mod native {
     }
 
     /// A reader of the archive at `path`, as a session or extraction reads
-    /// it. Its reader goes before its source, which the reader's callbacks
-    /// read.
-    struct Opened {
-        reader: Reader,
+    /// it. `Drop` frees `reader` before reclaiming `source`, and `'a` ties
+    /// the reader to any `Tickets` registered as its passphrase callback.
+    struct Opened<'a> {
+        reader: std::mem::ManuallyDrop<Reader>,
         bytes_read: std::rc::Rc<Cell<u64>>,
-        _source: Box<Source>,
+        source: *mut Source,
+        _tickets: std::marker::PhantomData<Option<&'a Tickets>>,
     }
 
-    impl Opened {
+    impl Opened<'_> {
         fn bytes_read(&self) -> u64 {
             self.bytes_read.get()
         }
     }
 
-    fn open(path: &std::ffi::OsStr) -> anyhow::Result<Opened> {
+    impl Drop for Opened<'_> {
+        fn drop(&mut self) {
+            // SAFETY: `reader` is dropped first so libarchive cannot invoke
+            // callbacks on `source` after it is reclaimed from `Box::into_raw`.
+            unsafe {
+                std::mem::ManuallyDrop::drop(&mut self.reader);
+                drop(Box::from_raw(self.source));
+            }
+        }
+    }
+
+    fn open(path: &std::ffi::OsStr) -> anyhow::Result<Opened<'static>> {
         open_with(path, None)
     }
 
-    fn open_with(path: &std::ffi::OsStr, passwords: Option<&Tickets>) -> anyhow::Result<Opened> {
+    fn open_with<'a>(
+        path: &std::ffi::OsStr,
+        passwords: Option<&'a Tickets>,
+    ) -> anyhow::Result<Opened<'a>> {
         let mut options = std::fs::OpenOptions::new();
         options.read(true);
         #[cfg(windows)]
@@ -1412,42 +1427,61 @@ mod native {
         let meta = file.metadata()?;
         anyhow::ensure!(meta.is_file(), "Not an archive: not a file");
         let bytes_read = std::rc::Rc::new(Cell::new(0));
-        let mut source = Box::new(Source {
+        let source = Box::into_raw(Box::new(Source {
             file,
             len: meta.len(),
             buffer: vec![0; 64 * 1024],
             bytes_read: std::rc::Rc::clone(&bytes_read),
-        });
-        let reader = reader()?;
-        // SAFETY: the callbacks are handed `source`, a `Source` boxed, whose
-        // place does not move with the box; `Opened` keeps the box after
-        // the reader, which it frees first (its fields' order), so libarchive
-        // never reads it freed. No close callback is set: libarchive frees
-        // nothing of it. `passwords`, when given, outlives the returned
-        // `Opened` (`run` creates `Tickets` before calling `open_with`).
+        }));
+        let reader = match reader() {
+            Ok(r) => r,
+            Err(e) => {
+                // SAFETY: `source` was never handed to libarchive.
+                unsafe { drop(Box::from_raw(source)) };
+                return Err(e);
+            }
+        };
+        let opened = Opened {
+            reader: std::mem::ManuallyDrop::new(reader),
+            bytes_read,
+            source,
+            _tickets: std::marker::PhantomData,
+        };
+        // SAFETY: `opened.source` stays at a stable raw heap address until
+        // `Opened::drop` frees `opened.reader` first and then reclaims it.
+        // No close callback is set: libarchive frees nothing of it.
+        // `passwords`'s lifetime `'a` is bound to `Opened<'a>`.
         unsafe {
             if let Some(tickets) = passwords {
-                reader.check(archive_read_set_passphrase_callback(
-                    reader.0,
+                opened.reader.check(archive_read_set_passphrase_callback(
+                    opened.reader.0,
                     std::ptr::from_ref::<Tickets>(tickets).cast_mut().cast(),
                     Some(asked_passphrase),
                 ))?;
             }
-            reader.check(archive_read_set_options(reader.0, READ_OPTIONS.as_ptr()))?;
-            reader.check(archive_read_set_read_callback(reader.0, Some(source_read)))?;
-            reader.check(archive_read_set_skip_callback(reader.0, Some(source_skip)))?;
-            reader.check(archive_read_set_seek_callback(reader.0, Some(source_seek)))?;
-            reader.check(archive_read_set_callback_data(
-                reader.0,
-                std::ptr::from_mut::<Source>(&mut source).cast(),
+            opened.reader.check(archive_read_set_options(
+                opened.reader.0,
+                READ_OPTIONS.as_ptr(),
             ))?;
-            reader.check(archive_read_open1(reader.0))?;
+            opened.reader.check(archive_read_set_read_callback(
+                opened.reader.0,
+                Some(source_read),
+            ))?;
+            opened.reader.check(archive_read_set_skip_callback(
+                opened.reader.0,
+                Some(source_skip),
+            ))?;
+            opened.reader.check(archive_read_set_seek_callback(
+                opened.reader.0,
+                Some(source_seek),
+            ))?;
+            opened.reader.check(archive_read_set_callback_data(
+                opened.reader.0,
+                opened.source.cast(),
+            ))?;
+            opened.reader.check(archive_read_open1(opened.reader.0))?;
         }
-        Ok(Opened {
-            reader,
-            bytes_read,
-            _source: source,
-        })
+        Ok(opened)
     }
 
     /// The next bytes of a session's archive, for libarchive: how many, 0
