@@ -376,3 +376,153 @@ fn a_copy_cancelled_in_its_folder_stops() {
     let copied = std::fs::read_dir(&drive).unwrap().count();
     assert!(copied < names.len(), "stopped before the end: {copied}");
 }
+
+/// An operation that creates a folder (like archive extraction), without a
+/// source path to stat ahead of time.
+#[derive(Debug, Clone)]
+struct MakeFolder(std::path::PathBuf);
+
+impl Operation for MakeFolder {
+    fn kind(&self) -> &'static str {
+        "make_folder"
+    }
+    fn args(&self) -> serde_json::Value {
+        serde_json::json!({})
+    }
+    fn describe(&self) -> Change {
+        Change::Create {
+            path: self.0.clone(),
+            directory: true,
+            words: None,
+        }
+    }
+    fn check(&self, _: &StepContext) -> StepStatus {
+        StepStatus::Pending { reversible: false }
+    }
+    fn apply(&self, _: &StepContext) -> anyhow::Result<Option<Box<dyn Operation>>> {
+        std::fs::create_dir_all(&self.0)?;
+        Ok(None)
+    }
+    fn clone_box(&self) -> Box<dyn Operation> {
+        Box::new(self.clone())
+    }
+}
+
+/// A folder being created (e.g. an archive extracting) carries its `Modified`
+/// timestamp without having been stat-ed (`SIZE` is not set yet). Under a
+/// Modified sort and grouping it must stand in Today's group at the top, not
+/// sink to the end as unread metadata under the oldest group.
+#[test]
+fn a_folder_being_created_stands_in_todays_group_under_modified_sort() {
+    let tmp = home_tempdir();
+    let dest = tmp.path().join("dest");
+    std::fs::create_dir_all(&dest).unwrap();
+    let earlier_path = dest.join("earlier.txt");
+    let older_path = dest.join("older.txt");
+    std::fs::write(&earlier_path, b"earlier").unwrap();
+    std::fs::write(&older_path, b"older").unwrap();
+    let earlier_time = std::time::SystemTime::now() - Duration::from_mins(1);
+    let older_time = std::time::SystemTime::now() - Duration::from_hours(240);
+    std::fs::File::options()
+        .write(true)
+        .open(&earlier_path)
+        .unwrap()
+        .set_modified(earlier_time)
+        .unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&older_path)
+        .unwrap()
+        .set_modified(older_time)
+        .unwrap();
+
+    let app = app(&tmp.path().join("state"));
+    let cutoff = std::time::SystemTime::now() - Duration::from_hours(1);
+    let today_group = Arc::new(skwir_core::grouping::Group::ranked(2, "Today"));
+    let earlier_group = Arc::new(skwir_core::grouping::Group::ranked(1, "Earlier"));
+    {
+        let today = Arc::clone(&today_group);
+        let earlier = Arc::clone(&earlier_group);
+        app.registry.sorters.add(
+            "test-dates",
+            skwir_core::registry::Sorter {
+                keys: Arc::new(move |sort, grouped| {
+                    let mut keys = skwir_core::grouping::Keys::new(sort, grouped);
+                    if grouped == Some(skwir_core::location::SortKey::Modified) {
+                        let today = Arc::clone(&today);
+                        let earlier = Arc::clone(&earlier);
+                        keys.group = Some(Arc::new(move |of| {
+                            let is_today = of
+                                .entry
+                                .metadata
+                                .value(skwir_core::entry::keys::MODIFIED)
+                                .and_then(skwir_core::Value::as_time)
+                                .is_some_and(|mtime| mtime >= cutoff);
+                            if is_today {
+                                Arc::clone(&today)
+                            } else {
+                                Arc::clone(&earlier)
+                            }
+                        }));
+                    }
+                    Some(keys)
+                }),
+            },
+        );
+    }
+    app.dispatch(&Invocation::with_args(
+        "sort",
+        &serde_json::json!({ "key": "modified", "ascending": false }),
+    ))
+    .unwrap();
+    app.dispatch(&Invocation::with_args(
+        "group",
+        &serde_json::json!({ "by": "modified", "ascending": false }),
+    ))
+    .unwrap();
+    navigate(&app, &dest);
+
+    let held = Held::new();
+    let plan = Plan::with_steps(
+        Words::as_written("Extract archive"),
+        vec![
+            Box::new(held.clone()),
+            Box::new(MakeFolder(dest.join("unpacked"))),
+        ],
+    );
+    app.executor.execute(plan, CancelToken::new());
+    let arriving = until(&app, &dest, |a| {
+        held.holds() && a.len() == 1 && a[0].state == Arrives::Waiting
+    });
+    assert_eq!(arriving.len(), 1);
+    let like = &arriving[0].arrival.like;
+
+    {
+        let ws = app.workspace.read();
+        let pane = ws.active();
+        let groups = pane.groups();
+        assert_eq!(
+            groups.len(),
+            2,
+            "expected Today and older group: {groups:?}"
+        );
+        let today = groups[0].group.as_ref().expect("first group is Today");
+        let stands = pane.stands(&[like.as_ref()]);
+        let stand = stands[0].as_ref().expect("arriving folder is shown");
+        assert_eq!(
+            stand.at, 0,
+            "newly created folder should stand first (newest), not at the end"
+        );
+        let (sort, _) = pane.keying(&pane.listing);
+        let keyed_list = pane.keyed(&sort, &[like.as_ref()]);
+        let keyed = keyed_list[0].as_ref().expect("keyed");
+        assert!(
+            skwir_core::grouping::same(keyed.group(), Some(today)),
+            "expected arriving folder in Today's group, got {:?}",
+            keyed.group()
+        );
+    }
+
+    held.open();
+    assert!(until(&app, &dest, <[Arriving]>::is_empty).is_empty());
+}
