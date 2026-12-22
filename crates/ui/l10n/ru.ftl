@@ -101,7 +101,6 @@ activity_announced_waits_turn = { $what } · ждёт очереди
 # draft
 activity_at_left = { $percent } · { $left }
 
-# draft
 activity_cancel = Отменить
 
 # draft
@@ -278,7 +277,6 @@ address_a_to_z_said = от А до Я
 # draft
 address_about = О программе Skwir
 
-# draft
 address_above = Выше { FORM($place, case: "genitive") }
 
 # draft
@@ -446,7 +444,6 @@ address_highest = сначала высокие
 # draft
 address_highest_first = Сначала высокие
 
-# draft
 address_in = Внутри { FORM($place, case: "genitive") }
 
 # draft
@@ -2878,10 +2875,8 @@ count_items = { $count ->
        *[other] { $count } элемента
     }
 
-# draft
 deleting_already_gone = Уже не существует
 
-# draft
 deleting_at_least_empty_folders = Не менее { $folders ->
         [one] { $folders } пустой папки
         [few] { $folders } пустых папок
@@ -2889,7 +2884,6 @@ deleting_at_least_empty_folders = Не менее { $folders ->
        *[other] { $folders } пустой папки
     }
 
-# draft
 deleting_at_least_files = Не менее { $size } в { $files ->
         [one] { $files } файле
         [few] { $files } файлах
@@ -2897,7 +2891,6 @@ deleting_at_least_files = Не менее { $size } в { $files ->
        *[other] { $files } файла
     }
 
-# draft
 deleting_at_least_files_folders = Не менее { $size } в { $files ->
         [one] { $files } файле
         [few] { $files } файлах
@@ -2910,20 +2903,16 @@ deleting_at_least_files_folders = Не менее { $size } в { $files ->
        *[other] { $folders } папки
     }
 
-# draft
 deleting_counting = Подсчёт…
 
-# draft
 deleting_counting_so_far = Подсчёт… пока { $size }
 
-# draft
 deleting_deleted_with = { $count ->
-        [1] Заодно удаляется файл:
-       *[other] Заодно удаляются файлы:
+        [1] Вместе с этим удаляется файл:
+       *[other] Вместе с этим удаляются файлы:
     }
         { $paths }
 
-# draft
 deleting_empty_folders = { $folders ->
         [one] { $folders } пустая папка
         [few] { $folders } пустые папки
@@ -2931,7 +2920,6 @@ deleting_empty_folders = { $folders ->
        *[other] { $folders } пустой папки
     }
 
-# draft
 deleting_files = { $size } в { $files ->
         [one] { $files } файле
         [few] { $files } файлах
@@ -2939,7 +2927,6 @@ deleting_files = { $size } в { $files ->
        *[other] { $files } файла
     }
 
-# draft
 deleting_files_folders = { $size } в { $files ->
         [one] { $files } файле
         [few] { $files } файлах
@@ -2952,10 +2939,8 @@ deleting_files_folders = { $size } в { $files ->
        *[other] { $folders } папки
     }
 
-# draft
 deleting_folder = папка
 
-# draft
 deleting_folder_at_least = не менее { $size } · { $count ->
         [one] { $count } файл
         [few] { $count } файла
@@ -2963,7 +2948,6 @@ deleting_folder_at_least = не менее { $size } · { $count ->
        *[other] { $count } файла
     }
 
-# draft
 deleting_folder_counting = { $count ->
         [one] { $count } файл
         [few] { $count } файла
@@ -2971,10 +2955,8 @@ deleting_folder_counting = { $count ->
        *[other] { $count } файла
     }…
 
-# draft
 deleting_folder_empty = пусто
 
-# draft
 deleting_folder_holds = { $size } · { $count ->
         [one] { $count } файл
         [few] { $count } файла
@@ -2982,7 +2964,6 @@ deleting_folder_holds = { $size } · { $count ->
        *[other] { $count } файла
     }
 
-# draft
 deleting_from_trash = { $count ->
         [one] Удалить { $count } элемент из корзины навсегда? Это действие нельзя отменить.
         [few] Удалить { $count } элемента из корзины навсегда? Это действие нельзя отменить.
@@ -2990,16 +2971,12 @@ deleting_from_trash = { $count ->
        *[other] Удалить { $count } элемента из корзины навсегда? Это действие нельзя отменить.
     }
 
-# draft
 deleting_in_folder = В { $folder }
 
-# draft
 deleting_in_trash = В корзине
 
-# draft
 deleting_in_trash_from = В корзине, из { $folder }
 
-# draft
 deleting_items = { $count ->
         [one] Удалить { $count } элемент навсегда? Это действие нельзя отменить.
         [few] Удалить { $count } элемента навсегда? Это действие нельзя отменить.
@@ -3007,45 +2984,36 @@ deleting_items = { $count ->
        *[other] Удалить { $count } элемента навсегда? Это действие нельзя отменить.
     }
 
-# draft
 deleting_kept = { $count ->
-        [one] Удалить { $count } элемент? Удалённое попадёт сюда: { $trash }; вернуть его на место Skwir не сможет.
-        [few] Удалить { $count } элемента? Удалённое попадёт сюда: { $trash }; вернуть его на место Skwir не сможет.
-        [many] Удалить { $count } элементов? Удалённое попадёт сюда: { $trash }; вернуть его на место Skwir не сможет.
-       *[other] Удалить { $count } элемента? Удалённое попадёт сюда: { $trash }; вернуть его на место Skwir не сможет.
+        [one] Удалить { $count } элемент? Место назначения — { $trash }; Skwir не сможет вернуть удалённое.
+        [few] Удалить { $count } элемента? Место назначения — { $trash }; Skwir не сможет вернуть удалённое.
+        [many] Удалить { $count } элементов? Место назначения — { $trash }; Skwir не сможет вернуть удалённое.
+       *[other] Удалить { $count } элемента? Место назначения — { $trash }; Skwir не сможет вернуть удалённое.
     }
 
-# draft
-deleting_kept_one = Удалить { $name }? Удалённое попадёт сюда: { $trash }; вернуть его на место Skwir не сможет.
+deleting_kept_one = Удалить { $name }? Место назначения — { $trash }; Skwir не сможет вернуть удалённое.
 
-# draft
 deleting_link = ссылка
 
-# draft
 deleting_list = Что будет удалено
 
-# draft
 deleting_not_there = уже нет
 
-# draft
 deleting_noted = { $asked } { $then }.
 
-# draft
 deleting_one = Удалить { $name } навсегда? Это действие нельзя отменить.
 
-# draft
 deleting_said_and = { $said }, { $fact }
 
-# draft
-deleting_said_with = вместе с этим удаляется: { $names }
+deleting_said_with = { $count ->
+        [1] вместе с этим удаляется: { $names }
+       *[other] вместе с этим удаляются: { $names }
+    }
 
-# draft
 deleting_size = { $size }
 
-# draft
 deleting_summary = { $place } · { $held }
 
-# draft
 deleting_with_metadata = + метаданные
 
 # draft
@@ -3507,13 +3475,10 @@ exclusions_reset = Возвращено к исходному виду: { $folde
 # draft
 exclusions_reset_tooltip = Сбросить: вернуть к исходному виду
 
-# draft
 exclusions_role_agents = Агентов
 
-# draft
 exclusions_role_index = Индекса
 
-# draft
 exclusions_role_searches = Поиска и тегов
 
 # draft
@@ -4400,88 +4365,60 @@ keymap_choose = { $title }…
 # draft
 keymap_conditions = { $conditions }
 
-# draft
-keymap_flag_choosing = пока окно служит диалогом другой программы
+keymap_flag_choosing = в диалоге другой программы
 
-# draft
-keymap_flag_completes = пока введённое можно дополнить
+keymap_flag_completes = при наличии автодополнения
 
-# draft
 keymap_flag_creates = там, где можно создавать места
 
-# draft
 keymap_flag_dir = на папке
 
-# draft
 keymap_flag_drops = там, куда можно перетащить файлы
 
-# draft
 keymap_flag_empty = без выделения
 
-# draft
 keymap_flag_file = на файле
 
-# draft
 keymap_flag_filtered = с фильтром по имени
 
-# draft
 keymap_flag_folder = в папке
 
-# draft
 keymap_flag_folders = в дереве папок
 
-# draft
-keymap_flag_labelling = пока на ссылках показаны метки
+keymap_flag_labelling = при показе меток на ссылках
 
-# draft
-keymap_flag_lists = пока открыт список
+keymap_flag_lists = при открытом списке
 
-# draft
-keymap_flag_offers = пока поле предлагает вариант
+keymap_flag_offers = когда поле предлагает вариант
 
-# draft
 keymap_flag_package = на пакете
 
-# draft
 keymap_flag_place = на теге или другом месте
 
-# draft
-keymap_flag_planning = пока составляется план
+keymap_flag_planning = во время составления плана
 
-# draft
-keymap_flag_plays = пока показан видео- или аудиофайл из них
+keymap_flag_plays = при показе видео- или аудиофайла из них
 
-# draft
 keymap_flag_reference = в поле со справкой о том, что в него вводить
 
-# draft
 keymap_flag_refs = там, где удаление из списка оставляет файлы на месте
 
-# draft
 keymap_flag_restores = в корзине
 
-# draft
 keymap_flag_search = в поиске
 
-# draft
 keymap_flag_selection = при выделении
 
-# draft
 keymap_flag_single = выделен один элемент
 
-# draft
 keymap_flag_split = при разделённом окне
 
-# draft
 keymap_flag_sweep = при выделении движением курсора
 
-# draft
-keymap_flag_typing = пока вводится имя для поиска файла
+keymap_flag_typing = при вводе имени для поиска файла
 
-# draft
 keymap_flag_unplayed = в быстром просмотре или просмотрщике файлов до начала воспроизведения
 
-# draft
 keymap_flag_walks = в быстром просмотре или просмотрщике файлов
 
 # draft
@@ -6572,7 +6509,6 @@ prompt_cancel = Отмена
 # draft
 prompt_confirm_keys = Enter — подтвердить, Esc — отменить
 
-# draft
 prompt_delete = Удалить
 
 # draft
@@ -7923,8 +7859,7 @@ settings_colors_from_description_more = «Автоматически» берё�
 # draft
 settings_colors_from_macos = Откуда Skwir берёт цвета: из macOS или из одной из палитр Skwir.
 
-# draft
-settings_colors_from_macos_more = «Автоматически» использует цвета, которыми macOS рисует собственные окна, с выбранным вами акцентным цветом и её параметром «Увеличить контрастность». Палитра сохраняет свой акцентный цвет и приносит свои цвета кода и терминала, каждый в светлом и тёмном варианте. «Увеличить контрастность» соблюдается при любом выборе.
+settings_colors_from_macos_more = «Автоматически» использует цвета, которыми macOS рисует собственные окна, с выбранным вами акцентным цветом и её параметром «Увеличить контрастность». Палитра сохраняет свой акцентный цвет и задаёт свои цвета для кода и терминала, каждый в светлом и тёмном варианте. «Увеличить контрастность» соблюдается при любом выборе.
 
 # draft
 settings_colors_from_windows = Откуда Skwir берёт цвета: акцентный цвет Windows или одна из палитр Skwir.
@@ -8204,8 +8139,7 @@ settings_fonts_from_toolkits = «Автоматически» читает на�
 # draft
 settings_fonts_from_toolkits_now = «Автоматически» читает настройки вашей рабочей среды, а если их нет — настройки GTK, затем Qt. «Шрифты Skwir» — шрифты, которые поставляются со Skwir, Inter и JetBrains Mono, тех размеров, которые читает «Автоматически». «GTK» или «Qt» читает настройки только этой библиотеки, на случай, если в них указаны разные шрифты. { $now }
 
-# draft
-settings_fonts_from_windows = «Автоматически» — шрифт интерфейса Windows того размера, которым пишут новые приложения системы, с учётом параметра «Размер текста» из раздела «Специальные возможности»; «Шрифты Skwir» — шрифты, которые поставляются со Skwir, Inter и JetBrains Mono, того же размера.
+settings_fonts_from_windows = «Автоматически» — шрифт интерфейса Windows того размера, который используют новые приложения Windows, с учётом параметра «Размер текста» из раздела «Специальные возможности»; «Шрифты Skwir» — шрифты, которые поставляются со Skwir, Inter и JetBrains Mono, того же размера.
 
 # draft
 settings_fonts_from_windows_now = «Автоматически» — шрифт интерфейса Windows того размера, которым пишут новые приложения системы, с учётом параметра «Размер текста» из раздела «Специальные возможности»; «Шрифты Skwir» — шрифты, которые поставляются со Skwir, Inter и JetBrains Mono, того же размера. { $now }
@@ -8361,7 +8295,6 @@ settings_hidden_look = Вид скрытых файлов
 # draft
 settings_hidden_look_description = Как рисовать скрытые файлы и папки, когда они показаны.
 
-# draft
 settings_hidden_look_description_more = «Приглушённые»: значок или миниатюра бледнее, а имя нет, поэтому их не спутать с вырезанным файлом, который бледнеет целиком; у того, что скрывает система, хотя имя не начинается с точки, есть ещё перечёркнутый глаз. «С меткой»: перечёркнутый глаз у каждого, без приглушения. «Как другие файлы»: перечёркнутый глаз только у тех, чьё имя не начинается с точки.
 
 # draft
@@ -9901,10 +9834,8 @@ toast_already_there = Уже на месте: { $name }
 # draft
 toast_already_undone = Уже отменено: { $title }
 
-# draft
 toast_also_as_asked = уже в нужном состоянии: { $name }
 
-# draft
 toast_also_done = { $count ->
         [one] { $count } уже был готов
         [few] { $count } уже были готовы
@@ -9912,7 +9843,6 @@ toast_also_done = { $count ->
        *[other] { $count } уже было готово
     }
 
-# draft
 toast_also_gone = { $count ->
         [1] уже отсутствует: { $name }
         [one] { $count } уже отсутствовал
@@ -9921,7 +9851,6 @@ toast_also_gone = { $count ->
        *[other] { $count } уже отсутствовало
     }
 
-# draft
 toast_also_link_there = { $count ->
         [1] ссылка на { $name } уже была на месте
         [one] { $count } уже была на месте
@@ -9930,10 +9859,8 @@ toast_also_link_there = { $count ->
        *[other] { $count } уже было на месте
     }
 
-# draft
 toast_also_made_there = уже на месте: { $name }
 
-# draft
 toast_also_named = { $count ->
         [1] уже называется { $to }: { $name }
         [one] у { $count } уже было нужное имя
@@ -9942,7 +9869,6 @@ toast_also_named = { $count ->
        *[other] у { $count } уже были нужные имена
     }
 
-# draft
 toast_also_restored = { $count ->
         [1] уже восстановлено: { $name }
         [one] { $count } уже был восстановлен
@@ -9951,10 +9877,8 @@ toast_also_restored = { $count ->
        *[other] { $count } уже было восстановлено
     }
 
-# draft
 toast_also_swapped = имена { $first } и { $second } уже поменяны местами
 
-# draft
 toast_also_there = { $count ->
         [1] уже на месте: { $name }
         [one] { $count } уже был на месте
@@ -9963,7 +9887,6 @@ toast_also_there = { $count ->
        *[other] { $count } уже было на месте
     }
 
-# draft
 toast_also_undone = часть уже была отменена
 
 # draft

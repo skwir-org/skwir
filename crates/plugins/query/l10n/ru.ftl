@@ -394,7 +394,6 @@ query_group_over_1_hour = Более 1 часа
 # draft
 query_group_over_24_mp = Более 24 Мп
 
-# draft
 query_group_ranked = По близости смысла
 
 # draft

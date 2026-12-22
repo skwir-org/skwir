@@ -46,7 +46,6 @@ jump_recent_empty_detail_macos = { $days ->
 # draft
 jump_recent_empty_detail_windows = Здесь перечислены файлы, которые вы открываете, по записям Windows для Проводника. Windows ничего не записывает, если в параметрах меню «Пуск» отключён показ недавних файлов.
 
-# draft
 jump_scores = Оценки посещаемости в папке
 
 # draft

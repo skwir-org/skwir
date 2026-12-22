@@ -57,7 +57,6 @@ models_detail_objects = Объекты
 # draft
 models_detail_pages = Страницы
 
-# draft
 models_detail_plates = Печатные столы
 
 # draft

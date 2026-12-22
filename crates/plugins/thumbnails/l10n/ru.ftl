@@ -12,26 +12,21 @@ thumbnails_budget_description_more = Чем больше значение, те�
 # draft
 thumbnails_imagemagick = Использовать ImageMagick
 
-# draft
-thumbnails_imagemagick_description = Создавать с помощью ImageMagick, если он установлен, миниатюры и предпросмотр изображений, с которыми не справляется ни один создатель миниатюр.
+thumbnails_imagemagick_description = Создавать с помощью ImageMagick, если он установлен, миниатюры и предпросмотр изображений, с которыми не справляется ни один генератор миниатюр.
 
 # draft
 thumbnails_imagemagick_description_more = Он читает изображения Photoshop и GIMP, raw-файлы камер, которые не читает Skwir, HEIC и AVIF там, где не установлена вспомогательная программа Skwir для HEIF, и многое другое — в изоляции от ваших файлов и сети.
 
-# draft
-thumbnails_none_draws = Ни один создатель миниатюр не поддерживает это изображение
+thumbnails_none_draws = Ни один генератор миниатюр не поддерживает это изображение
 
-# draft
-thumbnails_plugin_description = Миниатюры из общего кеша, декодера изображений, системных создателей миниатюр и ImageMagick
+thumbnails_plugin_description = Миниатюры из общего кеша, декодера изображений, системных генераторов миниатюр и ImageMagick
 
 # draft
 thumbnails_plugin_title = Миниатюры
 
-# draft
-thumbnails_requirement_magick = Изображения, с которыми не справляются создатели миниатюр (Photoshop и GIMP, некоторые raw-файлы…)
+thumbnails_requirement_magick = Изображения, с которыми не справляются генераторы миниатюр (Photoshop и GIMP, некоторые raw-файлы…)
 
-# draft
-thumbnails_requirement_sandbox = Изолированный запуск создателей миниатюр и ImageMagick
+thumbnails_requirement_sandbox = Изолированный запуск генераторов миниатюр и ImageMagick
 
 # draft
 thumbnails_write_cache = Делиться созданными миниатюрами

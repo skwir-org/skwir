@@ -121,7 +121,6 @@ tables_spreadsheet_members = { $count ->
 # draft
 tables_spreadsheet_too_large = В распакованном виде электронная таблица больше { $size }
 
-# draft
 tables_spreadsheets = Электронные таблицы
 
 # draft

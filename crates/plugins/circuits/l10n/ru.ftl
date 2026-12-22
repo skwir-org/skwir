@@ -66,7 +66,6 @@ circuits_detail_size = Размер
 # draft
 circuits_detail_sizes = Диаметры
 
-# draft
 circuits_detail_slots = Пазы и фрезеровка
 
 # draft
