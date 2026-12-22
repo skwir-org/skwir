@@ -3708,3 +3708,21 @@ op_trash_holds_another = il cestino ora contiene un altro { $name }
 
 # draft
 op_trash_needs_access = Skwir ha bisogno dell’Accesso completo al disco per leggere il cestino: attivalo per Skwir in Impostazioni di Sistema, poi riapri Skwir
+
+# draft
+remembered_a_volume = un disco o un’immagine disco cifrati
+
+# draft
+remembered_agent_asks = Un agente chiede di dimenticare { $opens ->
+        [volume] la passphrase
+       *[other] la password
+    } che Skwir conserva per { $what }
+
+# draft
+remembered_forget_consequence = Viene rimossa dal portachiavi e Skwir non può recuperarla: ti verrà chiesta di nuovo la prossima volta che servirà.
+
+# draft
+remembered_forget_question = Dimenticare { $opens ->
+        [volume] la passphrase
+       *[other] la password
+    } che Skwir conserva per { $what }?

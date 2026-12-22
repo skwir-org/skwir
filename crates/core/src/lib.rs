@@ -84,6 +84,7 @@ pub mod preview;
 pub mod print;
 pub mod reference;
 pub mod registry;
+pub mod remembered;
 pub mod remotes;
 pub mod roots;
 pub mod scheduler;

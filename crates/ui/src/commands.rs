@@ -2775,6 +2775,55 @@ pub fn declare_all(app: &App) {
         words!(commands_grammar_folders_description = "Where tree-sitter grammars were looked for when last found: what was nearly found, each saying what to do, then each folder read and the languages it held"),
         |_, _| Ok(Outcome::Value(crate::settings::grammar_folder_records())),
     );
+    // Settings › Privacy's list of the passwords Skwir keeps (ADR-172,
+    // 16): read by anyone, never a password; forgotten and the keyring
+    // unlocked by the user's hand alone (an agent asks the owner's own
+    // forget, which asks the user).
+    app.commands
+        .register_raw::<NoArgs, _>(
+            OWNER,
+            Topic::Skwir,
+            "ui.remembered",
+            words!(commands_remembered = "Remembered passwords"),
+            words!(
+                commands_remembered_description = "The passwords Skwir keeps in the keyring because the user asked it to remember them, by the names the keyring gives them, grouped by what they open; never a password",
+                note = "Read by agents and in F1's list of actions."
+            ),
+            |_, app| Ok(Outcome::Value(crate::remembered::records(app))),
+        )
+        .data();
+    app.commands
+        .register::<skwir_core::settings::RecordId, _>(
+            OWNER,
+            Topic::Skwir,
+            "ui.forget_remembered",
+            words!(commands_forget_remembered = "Forget a remembered password"),
+            words!(
+                commands_forget_remembered_description = "The list of remembered passwords' Forget, clicked twice: remove the password of the record `id` from the keyring. The user's alone.",
+                note = "Read in F1's list of actions. What is in backquotes is written as it is: the command's argument."
+            ),
+            |args, app| {
+                crate::remembered::forget(app, &args.id)?;
+                Ok(Outcome::Done)
+            },
+        )
+        .user_only();
+    app.commands
+        .register::<NoArgs, _>(
+            OWNER,
+            Topic::Skwir,
+            "ui.unlock_keyring",
+            words!(commands_unlock_keyring = "Unlock Keyring"),
+            words!(
+                commands_unlock_keyring_description = "Unlock the desktop's keyring in its own window, to list the passwords Skwir keeps there. The user's alone.",
+                note = "Read in F1's list of actions."
+            ),
+            |_, app| {
+                crate::remembered::unlock(app);
+                Ok(Outcome::Done)
+            },
+        )
+        .user_only();
     app.commands.register::<GrammarArgs, _>(
         OWNER,
         Topic::Skwir,

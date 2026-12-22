@@ -3708,3 +3708,15 @@ op_trash_holds_another = a Lixeira agora tem outro { $name }
 
 # draft
 op_trash_needs_access = O Skwir precisa do Acesso Total ao Disco para ler a Lixeira: ative-o para o Skwir nos Ajustes do Sistema e abra o Skwir de novo
+
+# draft
+remembered_a_volume = um disco ou uma imagem de disco criptografados
+
+# draft
+remembered_agent_asks = Um agente pede para esquecer a senha que o Skwir guarda para { $what }
+
+# draft
+remembered_forget_consequence = Ela é removida do seu chaveiro, e o Skwir não pode recuperá-la: ela será pedida de novo na próxima vez que for necessária.
+
+# draft
+remembered_forget_question = Esquecer a senha que o Skwir guarda para { $what }?

@@ -533,8 +533,9 @@ configuration names is run, and nothing is written to it.
   middle-click to open it in a new tab. A locked one asks for its
   passphrase, and Remember in the keyring keeps it there for the next time
   (anyone who can open your keyring can then unlock the drive); Forget
-  Passphrase in its menu removes it. A passphrase Nautilus remembered is
-  used too. On Windows, a drive BitLocker locked opens Windows' own
+  Passphrase in its menu removes it, once you answer Forget (Skwir cannot
+  bring it back). A passphrase Nautilus remembered is used too, never
+  removed. On Windows, a drive BitLocker locked opens Windows' own
   dialog, whose "Automatically unlock on this PC" is Windows' to keep. A
   drive mounted for you has an eject button, which writes out what is
   pending and unmounts it; while a copy of Skwir's is still under way
@@ -608,7 +609,8 @@ configuration names is run, and nothing is written to it.
   (Unlock Vault), its password asked; Remember in the keyring keeps it
   there, and the vault then opens without asking while your keyring is
   open, for any program of your session too. Forget Password, in the open
-  vault's menu, removes it. A vault moved elsewhere is asked again. It
+  vault's menu or beside Unlock Vault in its file's, removes it, once you
+  answer Forget. A vault moved elsewhere is asked again. It
   shows among the devices, and
   its eject button locks it again (refused while a program uses it).
   A Cryptomator vault (`vault.cryptomator`) opens in Cryptomator.
@@ -619,8 +621,10 @@ configuration names is run, and nothing is written to it.
   `.vhd` and `.vhdx` on Windows. On Linux it is udisks that does, its
   passphrase asked where it is LUKS; on a Mac `hdiutil`; on Windows,
   Explorer's own. Remember in the keyring keeps an image's passphrase as
-  a drive's, for copies of that image too; on a Mac, remove it in
-  Keychain Access, as Skwir cannot forget it there yet. A plain
+  a drive's, for copies of that image too; Forget Passphrase, in the
+  image's menu beside Open as Volume, removes it. One an earlier Skwir
+  remembered is forgotten from the open image's menu, or from Settings ›
+  Privacy. A plain
   image is opened read only on Linux and a Mac, as opening it otherwise
   changes the file; an encrypted one can be written in. An image of a
   whole disk, with its partitions, is not opened yet. A VeraCrypt file (`.hc`, `.tc`) opens in
@@ -661,8 +665,17 @@ it knows is remote.
 - **Passwords** are asked in the window, and so is ssh's question about a
   server it has never seen. **Remember** keeps a password in your
   desktop's keyring, and a password Nautilus remembered is used too;
-  Forget Password in the server's menu removes it. On KDE's desktop, KIO
+  Forget Password in the server's menu removes it, once you answer
+  Forget. On KDE's desktop, KIO
   asks with KDE's own dialogs and uses the passwords KDE keeps.
+- **Remembered passwords**, in Settings › Privacy, lists every password
+  Skwir keeps in your keyring because you asked it to: of drives and disk
+  images, vaults and servers, each named as your keyring names it. Forget
+  removes one: click it twice, as Skwir cannot bring it back. While your
+  keyring is locked the list says so, and Unlock Keyring opens your
+  keyring's own window; Skwir never sees that password. A password
+  another program keeps is not listed. An agent may ask to forget one,
+  and you answer each in the window.
 - **The Network section** of the sidebar lists the servers: those
   mounted, rclone's remotes, GVfs's and KDE's, and those you added.
   **Add Server…** (the section's menu, or Settings › Network) adds any

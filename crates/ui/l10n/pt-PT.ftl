@@ -4016,3 +4016,66 @@ preview_save_diagram = Guardar o diagrama
 
 # draft
 inspector_picture_open = Abrir isoladamente
+
+# draft
+commands_forget_remembered = Esquecer uma palavra-passe lembrada
+
+# draft
+commands_forget_remembered_description = O botão Esquecer da lista de palavras-passe lembradas, clicado duas vezes: remover do porta-chaves a palavra-passe do registo `id`. Só o utilizador o pode usar.
+
+# draft
+commands_remembered = Palavras-passe lembradas
+
+# draft
+commands_remembered_description = As palavras-passe que o Skwir guarda no porta-chaves porque o utilizador pediu que as lembrasse, pelos nomes que o porta-chaves lhes dá, agrupadas pelo que abrem; nunca uma palavra-passe
+
+# draft
+commands_unlock_keyring = Desbloquear o porta-chaves
+
+# draft
+commands_unlock_keyring_description = Desbloquear o porta-chaves do ambiente de trabalho na janela dele, para listar as palavras-passe que o Skwir lá guarda. Só o utilizador o pode usar.
+
+# draft
+remembered_description = As palavras-passe que o Skwir guarda no seu porta-chaves porque pediu que as lembrasse: de discos e imagens de disco encriptados, cofres e servidores.
+
+# draft
+remembered_description_more = Esquecer remove uma do porta-chaves, e o Skwir não a pode recuperar: ser-lhe-á pedida da próxima vez que for necessária. Quem puder abrir o seu porta-chaves pode ler o que ele guarda.
+
+# draft
+remembered_keyring = Porta-chaves
+
+# draft
+remembered_locked = O seu porta-chaves está bloqueado: desbloqueie-o para ver as palavras-passe que o Skwir lá guarda.
+
+# draft
+remembered_not_forgotten = A palavra-passe não foi esquecida: { $error }
+
+# draft
+remembered_not_in_keyring = Já não está no seu porta-chaves
+
+# draft
+remembered_not_unlocked = O porta-chaves não foi desbloqueado: { $error }
+
+# draft
+remembered_note = Os agentes podem pedir para esquecer uma: responde a cada pedido na janela. Uma palavra-passe que outro programa guarda (uma que o Nautilus lembrou) não é listada, e o Skwir nunca a esquece.
+
+# draft
+remembered_reading = A ler o seu porta-chaves…
+
+# draft
+remembered_title = Palavras-passe lembradas
+
+# draft
+remembered_unlock = Desbloquear o porta-chaves
+
+# draft
+remembered_unread = O seu porta-chaves não respondeu: { $error }
+
+# draft
+review_forget_asks = Nada é esquecido até responder.
+
+# draft
+review_forget_hint = Enter esquece-a, Esc cancela
+
+# draft
+review_forget_stopped_waiting = Deixou de esperar: nada foi esquecido

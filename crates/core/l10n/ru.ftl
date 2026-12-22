@@ -3741,3 +3741,21 @@ workspace_tab_alone = это единственная вкладка в своё
 
 # draft
 workspace_tab_there = вкладка уже в этом окне
+
+# draft
+remembered_a_volume = зашифрованного диска или образа диска
+
+# draft
+remembered_agent_asks = Агент просит забыть { $opens ->
+        [volume] парольную фразу, которую
+       *[other] пароль, который
+    } Skwir хранит для { $what }
+
+# draft
+remembered_forget_consequence = Запись удаляется из связки ключей, и Skwir не сможет её вернуть: когда она понадобится в следующий раз, вас спросят снова.
+
+# draft
+remembered_forget_question = Забыть { $opens ->
+        [volume] парольную фразу, которую
+       *[other] пароль, который
+    } Skwir хранит для { $what }?

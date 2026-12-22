@@ -10563,3 +10563,87 @@ commands_key_inspect_menus = Abrir um menu do que é mostrado
 
 # draft
 palette_inspect_menus = Pré-visualização: abrir um menu…
+
+# draft
+commands_forget_remembered = Esquecer uma senha lembrada
+
+# draft
+commands_forget_remembered_description = O botão Esquecer da lista de senhas lembradas, clicado duas vezes: remover do chaveiro a senha do registro `id`. Só o usuário pode usá-lo.
+
+# draft
+commands_remembered = Senhas lembradas
+
+# draft
+commands_remembered_description = As senhas que o Skwir guarda no chaveiro porque o usuário pediu que as lembrasse, pelos nomes que o chaveiro lhes dá, agrupadas pelo que abrem; nunca uma senha
+
+# draft
+commands_unlock_keyring = Desbloquear o chaveiro
+
+# draft
+commands_unlock_keyring_description = Desbloquear o chaveiro do ambiente de trabalho na janela dele, para listar as senhas que o Skwir guarda nele. Só o usuário pode usá-lo.
+
+# draft
+records_forget = Esquecer
+
+# draft
+records_forget_confirm = Clique de novo para esquecer
+
+# draft
+remembered_column_detail = Observação
+
+# draft
+remembered_column_name = Nome
+
+# draft
+remembered_description = As senhas que o Skwir guarda no seu chaveiro porque você pediu que as lembrasse: de discos e imagens de disco criptografados, cofres e servidores.
+
+# draft
+remembered_description_more = Esquecer remove uma do chaveiro, e o Skwir não pode recuperá-la: ela será pedida na próxima vez que for necessária. Quem puder abrir o seu chaveiro pode ler o que ele guarda.
+
+# draft
+remembered_keyring = Chaveiro
+
+# draft
+remembered_locked = O seu chaveiro está bloqueado: desbloqueie-o para ver as senhas que o Skwir guarda nele.
+
+# draft
+remembered_not_forgotten = A senha não foi esquecida: { $error }
+
+# draft
+remembered_not_in_keyring = Não está mais no seu chaveiro
+
+# draft
+remembered_not_unlocked = O chaveiro não foi desbloqueado: { $error }
+
+# draft
+remembered_note = Agentes podem pedir para esquecer uma: você responde a cada pedido na janela. Uma senha que outro programa guarda (uma que o Nautilus lembrou) não é listada, e o Skwir nunca a esquece.
+
+# draft
+remembered_reading = Lendo o seu chaveiro…
+
+# draft
+remembered_title = Senhas lembradas
+
+# draft
+remembered_unlock = Desbloquear o chaveiro
+
+# draft
+remembered_unnamed = Sem nome
+
+# draft
+remembered_unread = O seu chaveiro não respondeu: { $error }
+
+# draft
+review_forget = Esquecer
+
+# draft
+review_forget_asks = Nada é esquecido até você responder.
+
+# draft
+review_forget_cancelled = Cancelado: nada foi esquecido
+
+# draft
+review_forget_hint = Enter a esquece, Esc cancela
+
+# draft
+review_forget_stopped_waiting = Parou de esperar: nada foi esquecido

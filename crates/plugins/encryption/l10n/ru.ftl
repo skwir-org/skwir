@@ -153,7 +153,7 @@ encryption_for_me = Для себя
 encryption_forget_password = Забыть пароль хранилища
 
 # draft
-encryption_forget_password_description = Удалить из связки ключей пароль, который Skwir хранит для хранилища, указанного его папкой
+encryption_forget_password_description = Удалить из связки ключей пароль, который Skwir хранит для хранилища, указанного его папкой, сначала спросив пользователя в окне
 
 # draft
 encryption_forget_password_menu = Забыть пароль
@@ -482,3 +482,12 @@ encryption_with_passphrase = С парольной фразой…
 
 # draft
 encryption_wrong_passphrase = Неверная парольная фраза: попробуйте ещё раз
+
+# draft
+encryption_remembered_group = Хранилища
+
+# draft
+encryption_vault_menu = Меню хранилища
+
+# draft
+encryption_vault_menu_description = Пункты контекстного меню выбранного файла хранилища: «Забыть пароль», если Skwir хранит его пароль. Отвечает по памяти

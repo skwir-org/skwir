@@ -264,6 +264,11 @@ pub type EffectBy = fn(&serde_json::Value) -> Option<Effect>;
 /// answer (`Declared::refuses_first`).
 pub type RefusesFirst = fn(&serde_json::Value, &App) -> anyhow::Result<()>;
 
+/// The question an agent's call with these arguments is asked as, in
+/// place of the command's title and arguments: its title and what it
+/// says under it (`Declared::asks_agents`). `None`: the usual one.
+pub type AsksAgents = fn(&serde_json::Value, &App) -> Option<(Words, Words)>;
+
 /// What a command is about, as a person looks for it: F1 lists the keys
 /// that work here under these, in this order (`Topic::ALL`). Every command
 /// names one where it is registered (`CommandRegistry::register`), the
@@ -833,6 +838,9 @@ pub struct CommandSpec {
     /// (`Declared::refuses_first`).
     #[serde(skip)]
     pub refuses_first: Option<RefusesFirst>,
+    /// What an agent's call is asked as (`Declared::asks_agents`).
+    #[serde(skip)]
+    pub asks_agents: Option<AsksAgents>,
     /// The arguments that make it one thing to do, each with its title:
     /// what every list of actions calls it (`CommandSpec::title_for`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -1148,6 +1156,14 @@ impl Declared<'_> {
     /// command refuses it all the same when it runs.
     pub fn refuses_first(&self, rule: RefusesFirst) {
         self.update(|spec| spec.refuses_first = Some(rule));
+    }
+
+    /// What an agent's call is asked as: what `question` makes of its
+    /// arguments, said in the user's words where the usual question
+    /// names the command and shows its arguments (a password forgotten,
+    /// by the name of what it opens).
+    pub fn asks_agents(&self, question: AsksAgents) {
+        self.update(|spec| spec.asks_agents = Some(question));
     }
 
     /// Say what it does.
@@ -1485,6 +1501,7 @@ impl CommandRegistry {
             effect_by: None,
             agents_where: None,
             refuses_first: None,
+            asks_agents: None,
             forms: Vec::new(),
             keeps_a_key: false,
             data: false,

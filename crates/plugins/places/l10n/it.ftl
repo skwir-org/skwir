@@ -49,7 +49,7 @@ places_filter_not_kept = { $done }; il suo filtro { $filter } non viene conserva
 places_forget_passphrase = Dimentica la passphrase
 
 # draft
-places_forget_passphrase_description = Rimuove dal portachiavi la passphrase che Skwir conserva per un volume cifrato (mai quella conservata da un altro programma)
+places_forget_passphrase_description = Rimuove dal portachiavi la passphrase che Skwir conserva per un volume cifrato (mai quella conservata da un altro programma), chiedendo prima all’utente nella finestra
 
 # draft
 places_forget_passphrase_menu = Dimentica la passphrase
@@ -316,3 +316,15 @@ places_which_bookmark = quale segnalibro? indica il suo percorso o il suo indiri
 
 # draft
 places_which_volume = quale volume? indica il suo punto di montaggio
+
+# draft
+places_image_menu = Menu di un’immagine disco
+
+# draft
+places_image_menu_description = Le voci del menu contestuale di un’immagine disco selezionata: Dimentica la passphrase, dove Skwir conserva quella del suo volume. Risponde dalla memoria
+
+# draft
+places_remembered_group = Dischi e immagini disco
+
+# draft
+places_remembered_images_setting = Le immagini disco che contengono un volume la cui passphrase è conservata nel portachiavi, ciascuna tramite un hash del suo percorso, con l’UUID del volume

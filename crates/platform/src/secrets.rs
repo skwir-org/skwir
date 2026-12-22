@@ -127,6 +127,55 @@ mod backend {
         })
     }
 
+    pub fn names(at: &[SecretRef<'_>]) -> anyhow::Result<super::Names> {
+        block_on(async {
+            let keyring = keyring().await?;
+            let locked = keyring.is_locked().await.unwrap_or(false);
+            let mut names = Vec::with_capacity(at.len());
+            // Whether the keyring showed one of them while locked: then it
+            // hides nothing (GNOME Keyring's labels are read locked), and
+            // one not found is gone. Else, locked, it may hide them all.
+            let mut shown = false;
+            for at in at {
+                // A locked keyring may refuse to be searched: it says
+                // nothing until it is unlocked.
+                let items = match keyring
+                    .search_items(&attributes(at.setting, at.record, Some(at.field)))
+                    .await
+                {
+                    Ok(items) => items,
+                    Err(_) if locked => return Ok(super::Names::Locked),
+                    Err(error) => return Err(error.into()),
+                };
+                let Some(item) = items.first() else {
+                    names.push(None);
+                    continue;
+                };
+                match item.label().await {
+                    Ok(label) if !label.is_empty() => {
+                        shown = true;
+                        names.push(Some(label));
+                    }
+                    _ if locked || item.is_locked().await.unwrap_or(true) => {
+                        return Ok(super::Names::Locked);
+                    }
+                    _ => names.push(Some(String::new())),
+                }
+            }
+            if locked && !shown && names.iter().any(Option::is_none) {
+                return Ok(super::Names::Locked);
+            }
+            Ok(super::Names::Read(names))
+        })
+    }
+
+    pub fn unlock() -> anyhow::Result<()> {
+        block_on(async {
+            keyring().await?.unlock().await?;
+            Ok(())
+        })
+    }
+
     /// The least specific secret holding every attribute `named`.
     pub fn lookup_desktop(named: &[(&str, &str)]) -> anyhow::Result<Option<SecretText>> {
         block_on(async {
@@ -185,6 +234,23 @@ mod backend {
         credentials::delete(&name(setting, record, field.unwrap_or("*")))?;
         Ok(())
     }
+
+    pub fn names(at: &[SecretRef<'_>]) -> anyhow::Result<super::Names> {
+        let names = at
+            .iter()
+            .map(|at| credentials::comment(&name(at.setting, at.record, at.field)))
+            .collect::<std::io::Result<_>>()?;
+        Ok(super::Names::Read(names))
+    }
+
+    /// Windows' credentials are open while the user is logged in.
+    #[allow(
+        clippy::unnecessary_wraps,
+        reason = "every backend's signature: the Secret Service's may fail"
+    )]
+    pub fn unlock() -> anyhow::Result<()> {
+        Ok(())
+    }
 }
 
 /// macOS: the Keychain's generic passwords, service `skwir`, one per
@@ -204,12 +270,14 @@ mod backend {
         format!("{setting}/{record}/{field}")
     }
 
-    pub fn store(at: SecretRef<'_>, _label: &str, secret: &str) -> anyhow::Result<()> {
-        passwords::set_generic_password(
+    pub fn store(at: SecretRef<'_>, label: &str, secret: &str) -> anyhow::Result<()> {
+        // Named as Keychain Access and Settings › Privacy show it.
+        let mut options = passwords::PasswordOptions::new_generic_password(
             SERVICE,
             &account(at.setting, at.record, at.field),
-            secret.as_bytes(),
-        )?;
+        );
+        options.set_label(label);
+        passwords::set_generic_password_options(secret.as_bytes(), options)?;
         Ok(())
     }
 
@@ -229,6 +297,47 @@ mod backend {
             Err(e) if e.code() != NOT_FOUND => Err(e.into()),
             _ => Ok(()),
         }
+    }
+
+    pub fn names(at: &[SecretRef<'_>]) -> anyhow::Result<super::Names> {
+        let mut names = Vec::with_capacity(at.len());
+        for at in at {
+            let found = ItemSearchOptions::new()
+                .class(ItemClass::generic_password())
+                .service(SERVICE)
+                .account(&account(at.setting, at.record, at.field))
+                .load_attributes(true)
+                .limit(Limit::Max(1))
+                .search();
+            let results = match found {
+                Ok(results) => results,
+                Err(e) if e.code() == NOT_FOUND => {
+                    names.push(None);
+                    continue;
+                }
+                Err(e) => return Err(e.into()),
+            };
+            // One kept before Skwir named it (0.11.0) is called by its
+            // service alone: no name.
+            let label = results
+                .into_iter()
+                .next()
+                .and_then(|result| result.simplify_dict())
+                .and_then(|attributes| attributes.get("labl").cloned())
+                .filter(|label| label != SERVICE)
+                .unwrap_or_default();
+            names.push(Some(label));
+        }
+        Ok(super::Names::Read(names))
+    }
+
+    /// The login keychain is open while the user is logged in.
+    #[allow(
+        clippy::unnecessary_wraps,
+        reason = "every backend's signature: the Secret Service's may fail"
+    )]
+    pub fn unlock() -> anyhow::Result<()> {
+        Ok(())
     }
 
     pub fn delete(setting: &str, record: &str, field: Option<&str>) -> anyhow::Result<()> {
@@ -285,6 +394,12 @@ mod backend {
     pub fn delete(_: &str, _: &str, _: Option<&str>) -> anyhow::Result<()> {
         anyhow::bail!(none())
     }
+    pub fn names(_: &[SecretRef<'_>]) -> anyhow::Result<super::Names> {
+        anyhow::bail!(none())
+    }
+    pub fn unlock() -> anyhow::Result<()> {
+        anyhow::bail!(none())
+    }
 }
 
 /// Keep `secret` for `at`, replacing what was kept; `label` is what the
@@ -301,6 +416,30 @@ pub fn lookup(at: SecretRef<'_>) -> anyhow::Result<Option<SecretText>> {
 /// Forget the secret kept for `at`.
 pub fn delete(at: SecretRef<'_>) -> anyhow::Result<()> {
     backend::delete(at.setting, at.record, Some(at.field))
+}
+
+/// What the keyring calls the secrets asked for ([`names`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Names {
+    /// Each one's name, as the keyring's own window shows it, in the order
+    /// asked: `None` for one the keyring does not keep, empty for one kept
+    /// without a name.
+    Read(Vec<Option<String>>),
+    /// The keyring is locked, and says nothing until it is unlocked
+    /// ([`unlock`]).
+    Locked,
+}
+
+/// What the keyring calls each secret of `at`, read without unlocking it
+/// and never the secret: Settings › Privacy's list of what Skwir keeps.
+pub fn names(at: &[SecretRef<'_>]) -> anyhow::Result<Names> {
+    backend::names(at)
+}
+
+/// Unlock the keyring, in its own window where it asks (the user's
+/// password typed there, never seen by Skwir). Blocks until answered.
+pub fn unlock() -> anyhow::Result<()> {
+    backend::unlock()
 }
 
 /// Forget every secret of a record: it was removed.
@@ -479,6 +618,54 @@ mod tests {
         assert_eq!(lookup(at).unwrap().unwrap().expose(), "behind a lock");
         assert!(answering.join().unwrap(), "a prompt was answered");
         delete_record("test.servers", "locked").unwrap();
+    }
+
+    /// What a locked keyring tells of its names: each one's label, or that
+    /// it is locked, never an empty name nor one missing; unlocked through
+    /// its own prompt (Unlock Keyring), every label.
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    #[test]
+    fn a_locked_keyrings_names_are_read_or_said_locked() {
+        if std::env::var("SKWIR_LOCKED_KEYRING").as_deref() != Ok("1") {
+            eprintln!("skipped: run by tools/test/locked-keyring.sh");
+            return;
+        }
+        let xdotool = std::env::var("XDOTOOL").expect("xdotool, to answer the prompt");
+        let at = SecretRef {
+            setting: "test.names",
+            record: "locked",
+            field: "key",
+        };
+        let gone = SecretRef {
+            setting: "test.names",
+            record: "gone",
+            field: "key",
+        };
+        store(at, "Skwir: l'été (vault)", "behind a lock").unwrap();
+        assert_eq!(
+            names(&[at, gone]).unwrap(),
+            Names::Read(vec![Some("Skwir: l'été (vault)".to_owned()), None])
+        );
+        futures_lite::future::block_on(async {
+            oo7::Keyring::new().await.unwrap().lock().await.unwrap();
+        });
+        let locked = names(&[at, gone]).unwrap();
+        eprintln!("locked, the keyring says: {locked:?}");
+        assert!(
+            matches!(&locked, Names::Locked)
+                || locked == Names::Read(vec![Some("Skwir: l'été (vault)".to_owned()), None]),
+            "{locked:?}"
+        );
+        // Only one gone: the keyring may hide it, locked.
+        assert_eq!(names(&[gone]).unwrap(), Names::Locked);
+        let answering = std::thread::spawn(move || answer_prompt(&xdotool, Some("test")));
+        unlock().unwrap();
+        assert!(answering.join().unwrap(), "a prompt was answered");
+        assert_eq!(
+            names(&[at]).unwrap(),
+            Names::Read(vec![Some("Skwir: l'été (vault)".to_owned())])
+        );
+        delete_record("test.names", "locked").unwrap();
     }
 
     /// Answer the keyring's prompt (GCR's, `gcr-prompter`) on the test's

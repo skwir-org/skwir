@@ -46,12 +46,15 @@ pub struct Own {
     pub setting: &'static str,
 }
 
+/// The field a passphrase is kept in, of its owner's record.
+pub const FIELD: &str = "passphrase";
+
 impl Own {
     fn at<'a>(&'a self, id: &'a str) -> crate::secrets::SecretRef<'a> {
         crate::secrets::SecretRef {
             setting: self.setting,
             record: id,
-            field: "passphrase",
+            field: FIELD,
         }
     }
 }

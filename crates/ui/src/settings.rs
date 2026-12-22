@@ -2768,6 +2768,7 @@ pub fn declare(app: &App) {
     app.settings.declare(grammar_folders_spec(
         skwir_platform::grammars::report().map_or(0, |report| report.nearly.len()),
     ));
+    app.settings.declare(crate::remembered::spec());
     // Each language's own choice, by its name in lower case: chosen in the
     // list above (`ui.grammar_choose`), kept with the preferences.
     let mut chosen = SettingSpec::data(
@@ -4711,6 +4712,7 @@ impl SettingsView {
         let (settings, plugins) = (self.app.settings.revision(), self.app.plugins.revision());
         if plugins != self.plugins_revision {
             self.plugins_revision = plugins;
+            crate::remembered::follow(&self.app);
             self.plugins = self.app.plugins.list();
             self.listed += 1;
             let plugins = &self.plugins;
@@ -4728,6 +4730,9 @@ impl SettingsView {
         }
         if settings != self.settings_revision {
             self.settings_revision = settings;
+            // A password remembered or forgotten elsewhere, a plugin
+            // turned off: the list of those kept asks again.
+            crate::remembered::follow(&self.app);
             self.rebuild(window, cx);
             self.relist_choices(cx);
             self.read_exclusions();

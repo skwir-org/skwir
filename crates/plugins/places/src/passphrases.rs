@@ -21,7 +21,7 @@ use skwir_platform::passphrases::{self, Opening, Own};
 
 /// Where Skwir's own passphrases are in the keyring: one record per
 /// volume, by its UUID.
-const SETTING: &str = "places.passphrases";
+pub const SETTING: &str = "places.passphrases";
 
 /// The volumes whose passphrase Skwir keeps in the keyring, by their
 /// container's UUID: never a passphrase (ADR-088).
@@ -67,6 +67,45 @@ impl Keyring for Desktop {
     }
 }
 
+/// The image files whose volume's passphrase Skwir keeps, each by a hash
+/// of its path (never the path: the settings name no file), with the
+/// UUID of its container: what the image's own menu forgets.
+pub const IMAGES: &str = "places.remembered_images";
+
+/// What an image file at `path` is noted by: a hash of its path.
+pub fn image_known_by(path: &std::path::Path) -> String {
+    blake3::hash(path.as_os_str().as_encoded_bytes())
+        .to_hex()
+        .to_string()
+}
+
+/// The UUID of the volume of the image at `path`, where Skwir keeps its
+/// passphrase.
+pub fn image_kept(app: &App, path: &std::path::Path) -> Option<String> {
+    let images: toml::Table = app.settings.get(IMAGES).unwrap_or_default();
+    let uuid = images.get(&image_known_by(path))?.as_str()?.to_owned();
+    remembered(app).contains(&uuid).then_some(uuid)
+}
+
+/// Note that the image at `path` holds the volume `uuid` whose passphrase
+/// Skwir keeps: its menu then offers to forget it. Where it is not kept,
+/// nothing.
+pub fn note_image(app: &App, path: &std::path::Path, uuid: &str) {
+    if !remembered(app).iter().any(|kept| kept == uuid) {
+        return;
+    }
+    let mut images: toml::Table = app.settings.get(IMAGES).unwrap_or_default();
+    let known = image_known_by(path);
+    if images.get(&known).and_then(toml::Value::as_str) == Some(uuid) {
+        return;
+    }
+    images.insert(known, toml::Value::String(uuid.to_owned()));
+    app.settings.set(IMAGES, toml::Value::Table(images));
+    if let Err(error) = app.settings.save() {
+        tracing::warn!("which image holds a kept passphrase was not saved: {error:#}");
+    }
+}
+
 /// The volumes whose passphrase Skwir keeps, by UUID.
 pub fn remembered(app: &App) -> Vec<String> {
     passphrases::remembered(app, REMEMBERED)
@@ -76,6 +115,18 @@ pub fn remembered(app: &App) -> Vec<String> {
 /// (`kept`), or no longer: its UUID alone.
 pub fn note(app: &App, uuid: &str, kept: bool) {
     passphrases::note(app, REMEMBERED, uuid, kept);
+    // Forgotten: no image's menu offers it.
+    if !kept {
+        let mut images: toml::Table = app.settings.get(IMAGES).unwrap_or_default();
+        let before = images.len();
+        images.retain(|_, held| held.as_str() != Some(uuid));
+        if images.len() != before {
+            app.settings.set(IMAGES, toml::Value::Table(images));
+            if let Err(error) = app.settings.save() {
+                tracing::warn!("which images hold a kept passphrase was not saved: {error:#}");
+            }
+        }
+    }
 }
 
 /// The locked volume to open: what the question calls it (its label as

@@ -18,8 +18,8 @@ use crate::connector::{Ask, Password};
 
 /// Where Skwir's own passwords are in the keyring
 /// (`skwir_platform::secrets`): one record per server, by its key.
-const SETTING: &str = "remote.passwords";
-const FIELD: &str = "password";
+pub const SETTING: &str = "remote.passwords";
+pub const FIELD: &str = "password";
 
 /// The keyring as connections read and write it; a test's stands in.
 pub trait Keyring: Send + Sync {

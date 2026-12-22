@@ -284,6 +284,39 @@ the Trash (8).
     step that decrypts is held to the same. The user types any passphrase, and the clear copy of an edit
     is shown to no agent: its folder stays private.
 
+### What is remembered
+
+16. **Every password Skwir remembers can be seen and forgotten** (the
+    user's choices, 2026-12-21, for the release after 0.11.0):
+    - **Settings › Privacy lists them** (*Remembered passwords*): those
+      Skwir keeps for drives and disk images, vaults and servers, grouped
+      so, each named as the keyring names it (its label, read without
+      unlocking it, never the password). Each owner says what it keeps
+      (`Registry::remembered`, core's `remembered`), so the shell names no
+      plugin. A row whose name the keyring withholds is not shown: a
+      locked keyring says so, with *Unlock Keyring*, which asks the
+      keyring's own window, never at the opening of Settings. GNOME
+      Keyring gives its items' names while locked (checked against one
+      of its own, `tools/test/locked-keyring.sh`), so the list shows at
+      once there; the button is for a keyring that hides them. The settings
+      keep ids that tell nothing (a container's UUID, a hash of where a
+      vault or an image is), never a name: the keyring is where names are.
+      No *Forget All*: forgotten one by one.
+    - **Forgetting asks first.** Skwir cannot bring a password back: the
+      list's *Forget* is clicked twice, what it does said under its row;
+      a menu's (a drive's, a vault's or a server's place; a vault's file
+      beside *Unlock Vault*; a disk image's file beside *Open as Volume*,
+      where Skwir noted it held the volume) asks in the window, *Forget*
+      in red, in words every owner shares (core's
+      `remembered::question`). An agent may ask: the question that lets
+      its call run says the same in the user's words, naming what Skwir
+      knows (a name the agent gives is never shown), and nothing more is
+      asked. A script, the user's own, is not asked. A password another
+      program keeps (GVfs's, Nautilus's) is neither listed nor forgotten.
+    - **A Mac's Keychain** gets each password's name from now on (it had
+      none, so one kept before shows unnamed); Windows' credentials have
+      theirs in their comment.
+
 ## Order
 
 - **A. Nothing left to read** (1 to 6), which mends today's LUKS drives.

@@ -10562,3 +10562,87 @@ commands_key_inspect_menus = Apri un menu di ciò che è mostrato
 
 # draft
 palette_inspect_menus = Anteprima: apri un menu…
+
+# draft
+commands_forget_remembered = Dimentica una password ricordata
+
+# draft
+commands_forget_remembered_description = Il pulsante Dimentica dell’elenco delle password ricordate, premuto due volte: rimuove dal portachiavi la password del record `id`. Solo per l’utente.
+
+# draft
+commands_remembered = Password ricordate
+
+# draft
+commands_remembered_description = Le password che Skwir conserva nel portachiavi perché l’utente gli ha chiesto di ricordarle, con i nomi che il portachiavi dà loro, raggruppate per ciò che aprono; mai una password
+
+# draft
+commands_unlock_keyring = Sblocca il portachiavi
+
+# draft
+commands_unlock_keyring_description = Sblocca il portachiavi del desktop nella sua finestra, per elencare le password che Skwir vi conserva. Solo per l’utente.
+
+# draft
+records_forget = Dimentica
+
+# draft
+records_forget_confirm = Fai di nuovo clic per dimenticare
+
+# draft
+remembered_column_detail = Nota
+
+# draft
+remembered_column_name = Nome
+
+# draft
+remembered_description = Le password che Skwir conserva nel tuo portachiavi perché gli hai chiesto di ricordarle: di dischi e immagini disco cifrati, casseforti e server.
+
+# draft
+remembered_description_more = Dimentica ne rimuove una dal portachiavi, e Skwir non può recuperarla: ti verrà chiesta la prossima volta che servirà. Chiunque possa aprire il tuo portachiavi può leggere ciò che conserva.
+
+# draft
+remembered_keyring = Portachiavi
+
+# draft
+remembered_locked = Il tuo portachiavi è bloccato: sbloccalo per vedere le password che Skwir vi conserva.
+
+# draft
+remembered_not_forgotten = La password non è stata dimenticata: { $error }
+
+# draft
+remembered_not_in_keyring = Non è più nel tuo portachiavi
+
+# draft
+remembered_not_unlocked = Il portachiavi non è stato sbloccato: { $error }
+
+# draft
+remembered_note = Gli agenti possono chiedere di dimenticarne una: rispondi a ogni richiesta nella finestra. Una password conservata da un altro programma (una ricordata da Nautilus) non è elencata, e Skwir non la dimentica mai.
+
+# draft
+remembered_reading = Lettura del portachiavi…
+
+# draft
+remembered_title = Password ricordate
+
+# draft
+remembered_unlock = Sblocca il portachiavi
+
+# draft
+remembered_unnamed = Senza nome
+
+# draft
+remembered_unread = Il tuo portachiavi non ha risposto: { $error }
+
+# draft
+review_forget = Dimentica
+
+# draft
+review_forget_asks = Nulla viene dimenticato finché non rispondi.
+
+# draft
+review_forget_cancelled = Annullato: nulla è stato dimenticato
+
+# draft
+review_forget_hint = Invio la dimentica, Esc annulla
+
+# draft
+review_forget_stopped_waiting = Ha smesso di attendere: nulla è stato dimenticato

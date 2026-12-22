@@ -3724,3 +3724,21 @@ op_trash_holds_another = la corbeille contient désormais un autre { $name }
 
 # draft
 op_trash_needs_access = Skwir a besoin de l’Accès complet au disque pour lire la corbeille : activez-le pour Skwir dans Réglages Système, puis rouvrez Skwir
+
+# draft
+remembered_a_volume = un disque ou une image disque chiffrés
+
+# draft
+remembered_agent_asks = Un agent demande d’oublier { $opens ->
+        [volume] la phrase de passe
+       *[other] le mot de passe
+    } que Skwir garde pour { $what }
+
+# draft
+remembered_forget_consequence = Ce secret est retiré de votre trousseau, et Skwir ne peut pas le rendre : il vous sera demandé de nouveau la prochaine fois qu’il servira.
+
+# draft
+remembered_forget_question = Oublier { $opens ->
+        [volume] la phrase de passe
+       *[other] le mot de passe
+    } que Skwir garde pour { $what } ?

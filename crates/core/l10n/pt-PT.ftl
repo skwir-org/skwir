@@ -1386,3 +1386,21 @@ op_end_move_left = { $count ->
 
 # draft
 settings_section_hidden = Ficheiros ocultos
+
+# draft
+remembered_a_volume = um disco ou uma imagem de disco encriptados
+
+# draft
+remembered_agent_asks = Um agente pede para esquecer { $opens ->
+        [volume] a frase-passe
+       *[other] a palavra-passe
+    } que o Skwir guarda para { $what }
+
+# draft
+remembered_forget_consequence = É removida do seu porta-chaves, e o Skwir não a pode recuperar: ser-lhe-á pedida de novo da próxima vez que for necessária.
+
+# draft
+remembered_forget_question = Esquecer { $opens ->
+        [volume] a frase-passe
+       *[other] a palavra-passe
+    } que o Skwir guarda para { $what }?

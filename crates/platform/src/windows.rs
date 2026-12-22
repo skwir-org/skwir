@@ -1107,6 +1107,39 @@ pub mod credentials {
         Ok(Some(secret))
     }
 
+    /// The comment of the secret kept as `target` (what the Credential
+    /// Manager shows it as, `write`'s label), if it is kept: an empty
+    /// comment for one without.
+    pub fn comment(target: &str) -> io::Result<Option<String>> {
+        let target = wide(target);
+        let mut found: *mut CREDENTIALW = std::ptr::null_mut();
+        // SAFETY: a NUL-terminated name, and an out pointer the system
+        // fills with a credential it allocated.
+        if unsafe { CredReadW(target.as_ptr(), CRED_TYPE_GENERIC, 0, &raw mut found) } == 0 {
+            let error = io::Error::last_os_error();
+            return if not_found(&error) {
+                Ok(None)
+            } else {
+                Err(error)
+            };
+        }
+        // SAFETY: the credential the system returned (read where it is,
+        // whatever its alignment), whose comment is NUL-terminated or
+        // null; copied before it is freed, once.
+        let comment = unsafe {
+            let c = found.read_unaligned();
+            let mut units = Vec::new();
+            if !c.Comment.is_null() {
+                while let unit @ 1.. = c.Comment.add(units.len()).read_unaligned() {
+                    units.push(unit);
+                }
+            }
+            CredFree(found.cast());
+            String::from_utf16_lossy(&units)
+        };
+        Ok(Some(comment))
+    }
+
     /// Forget every secret whose name `filter` matches (a trailing `*`
     /// for every name it starts), or the one named so.
     pub fn delete(filter: &str) -> io::Result<()> {

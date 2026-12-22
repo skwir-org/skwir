@@ -10726,3 +10726,87 @@ work_why_actions = { $count ->
 
 # draft
 work_why_under_way = Выполняются операции
+
+# draft
+commands_forget_remembered = Забыть сохранённый пароль
+
+# draft
+commands_forget_remembered_description = Кнопка «Забыть» в списке сохранённых паролей, нажатая дважды: удалить из связки ключей пароль записи `id`. Только для пользователя.
+
+# draft
+commands_remembered = Сохранённые пароли
+
+# draft
+commands_remembered_description = Пароли, которые Skwir хранит в связке ключей, потому что пользователь попросил их запомнить, под именами, которые им даёт связка ключей, сгруппированные по тому, что они открывают; сами пароли — никогда
+
+# draft
+commands_unlock_keyring = Разблокировать связку ключей
+
+# draft
+commands_unlock_keyring_description = Разблокировать связку ключей рабочего стола в её собственном окне, чтобы перечислить пароли, которые там хранит Skwir. Только для пользователя.
+
+# draft
+records_forget = Забыть
+
+# draft
+records_forget_confirm = Нажмите ещё раз, чтобы забыть
+
+# draft
+remembered_column_detail = Примечание
+
+# draft
+remembered_column_name = Имя
+
+# draft
+remembered_description = Пароли, которые Skwir хранит в вашей связке ключей, потому что вы попросили их запомнить: от зашифрованных дисков и образов дисков, хранилищ и серверов.
+
+# draft
+remembered_description_more = «Забыть» удаляет пароль из связки ключей, и Skwir не сможет его вернуть: его спросят у вас, когда он понадобится в следующий раз. Любой, кто может открыть вашу связку ключей, может прочитать то, что в ней хранится.
+
+# draft
+remembered_keyring = Связка ключей
+
+# draft
+remembered_locked = Ваша связка ключей заблокирована: разблокируйте её, чтобы увидеть пароли, которые там хранит Skwir.
+
+# draft
+remembered_not_forgotten = Пароль не забыт: { $error }
+
+# draft
+remembered_not_in_keyring = Больше нет в связке ключей
+
+# draft
+remembered_not_unlocked = Связка ключей не разблокирована: { $error }
+
+# draft
+remembered_note = Агенты могут попросить забыть пароль: вы отвечаете на каждую просьбу в окне. Пароль, который хранит другая программа (например, запомненный Nautilus), не показывается, и Skwir никогда его не забывает.
+
+# draft
+remembered_reading = Чтение связки ключей…
+
+# draft
+remembered_title = Сохранённые пароли
+
+# draft
+remembered_unlock = Разблокировать связку ключей
+
+# draft
+remembered_unnamed = Без имени
+
+# draft
+remembered_unread = Связка ключей не ответила: { $error }
+
+# draft
+review_forget = Забыть
+
+# draft
+review_forget_asks = Ничего не будет забыто, пока вы не ответите.
+
+# draft
+review_forget_cancelled = Отменено: ничего не забыто
+
+# draft
+review_forget_hint = Enter — забыть, Escape — отмена
+
+# draft
+review_forget_stopped_waiting = Ожидание прекращено: ничего не забыто

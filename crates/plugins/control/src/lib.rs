@@ -694,6 +694,12 @@ fn allowed(
             note = "A question in the window: may an AI agent run this command (its title)? The user allows or refuses."
         ),
     };
+    // What the command says in the user's words, where it says (a
+    // password forgotten, by the name of what it opens).
+    let (question, detail) = spec
+        .asks_agents
+        .and_then(|asks| asks(&invocation.args, app))
+        .unwrap_or((question, detail));
     let (id, answer) = app.ask(question, detail);
     let deadline = std::time::Instant::now() + PATIENCE;
     loop {

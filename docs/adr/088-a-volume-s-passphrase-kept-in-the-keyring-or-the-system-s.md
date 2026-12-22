@@ -9,6 +9,10 @@ Extended 2026-12-21 (ADR-172, 12 and 13) to vault folders and encrypted
 disk images, on the same terms and through the same code
 (`skwir_platform::passphrases`): offered with what it means, off, kept
 once it opened, forgotten from the menu. A Mac's image has no Forget yet.
+Amended 2026-12-21 for the release after 0.11.0 (ADR-172, 16): every
+passphrase kept is listed in Settings › Privacy and forgotten there or
+from a menu, the image's file's included (on a Mac too), asking first;
+an agent may ask, in the same words.
 
 ## Context
 
@@ -62,7 +66,8 @@ once it opened, forgotten from the menu. A Mac's image has no Forget yet.
 5. **Never unasked.** A volume is unlocked only when the user opens it,
    never because it was plugged in.
 6. **Forget Passphrase** on the volume's place, locked or mounted, where
-   Skwir keeps one: it removes Skwir's own from the keyring.
+   Skwir keeps one: it removes Skwir's own from the keyring, once the
+   user answered Forget to the question it asks (ADR-172, 16).
 7. **The shell's own passphrase prompt goes** (`ui.unlock_prompt`,
    `PromptKind::Passphrase`): the plugin asks through the window's secret
    question, which now carries its placeholder and a note.

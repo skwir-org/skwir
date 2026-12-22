@@ -807,6 +807,8 @@ pub struct RecordSource {
     pub remove: String,
     /// Whether `add` takes a folder the user chooses first (`{ "path" }`).
     pub adds_folders: bool,
+    /// Whether `remove` forgets (a password kept): its button says Forget.
+    pub forgets: bool,
     #[serde(skip)]
     pub revision: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
@@ -819,6 +821,7 @@ impl RecordSource {
             edit: edit.into(),
             remove: remove.into(),
             adds_folders: false,
+            forgets: false,
             revision: std::sync::Arc::default(),
         }
     }
@@ -828,6 +831,15 @@ impl RecordSource {
     #[must_use]
     pub fn adding_folders(mut self) -> Self {
         self.adds_folders = true;
+        self
+    }
+
+    /// Its `remove` forgets what a record is (a password the keyring
+    /// keeps): its button says Forget, and Click again to forget where it
+    /// asks first.
+    #[must_use]
+    pub fn forgetting(mut self) -> Self {
+        self.forgets = true;
         self
     }
 

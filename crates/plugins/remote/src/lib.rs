@@ -77,7 +77,7 @@ use skwir_core::registry::Place;
 use skwir_core::scheduler::Priority;
 use skwir_core::settings::SettingSpec;
 use skwir_core::words;
-use skwir_core::words::Words;
+use skwir_core::words::{Name, Words};
 
 use crate::address::{Address, Scheme};
 use crate::connector::{Ask, Connector, Offered, Password, Recognised, Server};
@@ -2747,51 +2747,106 @@ impl Plugin for RemotePlugin {
             },
         );
         let remotes = self.remotes.clone();
-        app.commands.register::<ForgetPasswordArgs, _>(
-            ID, Topic::Places,
-            "remote.forget_password",
-            words!(remote_forget_password = "Forget password"),
-            words!(
-                remote_forget_password_description = "Remove from the keyring the password Skwir keeps for a server (never one another program kept)"
-            ),
-            move |args, app| {
-                let remembered: Vec<String> = app.settings.get(REMEMBERED).unwrap_or_default();
-                anyhow::ensure!(
-                    remembered.contains(&args.server),
-                    words!(
-                        remote_no_password_kept = "Skwir keeps no password for { $server }",
-                        server = args.server.clone(),
-                        note = "server: the server as the keyring knows it (smb://me@nas)."
-                    )
-                );
-                let (remotes, weak) = (remotes.clone(), app.weak());
-                // The keyring may wait on its own window: on a worker.
-                app.scheduler.spawn(
-                    skwir_core::scheduler::Priority::Normal,
-                    "remote.forget_password",
-                    app.lifetime().child(),
-                    move || {
-                        let Some(app) = weak.upgrade() else { return };
-                        match remotes.keyring.forget(&args.server) {
-                            Ok(()) => {
-                                remotes.note_remembered(&app, &passwords::Noted::Forgot(args.server));
-                                app.notify(
+        let forget: Arc<dyn Fn(&App, &str) -> anyhow::Result<()> + Send + Sync> =
+            Arc::new(move |app, server| {
+                let forgotten = remotes.keyring.forget(server);
+                if forgotten.is_ok() {
+                    remotes.note_remembered(app, &passwords::Noted::Forgot(server.to_owned()));
+                }
+                remotes.publish(app);
+                forgotten
+            });
+        let forgetting = Arc::clone(&forget);
+        app.commands
+            .register::<ForgetPasswordArgs, _>(
+                ID,
+                Topic::Places,
+                "remote.forget_password",
+                words!(remote_forget_password = "Forget password"),
+                words!(
+                    remote_forget_password_description = "Remove from the keyring the password Skwir keeps for a server (never one another program kept), asking the user first in the window"
+                ),
+                move |args, app| {
+                    let remembered: Vec<String> = app.settings.get(REMEMBERED).unwrap_or_default();
+                    anyhow::ensure!(
+                        remembered.contains(&args.server),
+                        words!(
+                            remote_no_password_kept = "Skwir keeps no password for { $server }",
+                            server = args.server.clone(),
+                            note = "server: the server as the keyring knows it (smb://me@nas)."
+                        )
+                    );
+                    let asks = skwir_core::remembered::asks_first();
+                    let question = skwir_core::remembered::question(
+                        Name(args.server.clone()),
+                        skwir_core::remembered::Opens::Server,
+                    );
+                    let (forgetting, weak) = (Arc::clone(&forgetting), app.weak());
+                    let lifetime = app.lifetime().child();
+                    // The keyring may wait on its own window: on a worker.
+                    app.scheduler.spawn(
+                        skwir_core::scheduler::Priority::Normal,
+                        "remote.forget_password",
+                        lifetime.clone(),
+                        move || {
+                            let Some(app) = weak.upgrade() else { return };
+                            if asks
+                                && !skwir_core::remembered::ask_to_forget(&app, question, &lifetime)
+                            {
+                                return;
+                            }
+                            match forgetting(&app, &args.server) {
+                                Ok(()) => app.notify(
                                     NotifyLevel::Info,
                                     words!(remote_password_forgotten = "The password is forgotten"),
-                                );
-                            }
-                            Err(error) => app.notify(
-                                NotifyLevel::Error,
-                                words!(
-                                    remote_password_not_forgotten = "The password was not forgotten: { $error }",
-                                    error = error
                                 ),
-                            ),
-                        }
-                        remotes.publish(&app);
-                    },
-                );
-                Ok(Outcome::Done)
+                                Err(error) => app.notify(
+                                    NotifyLevel::Error,
+                                    words!(
+                                        remote_password_not_forgotten = "The password was not forgotten: { $error }",
+                                        error = error
+                                    ),
+                                ),
+                            }
+                        },
+                    );
+                    Ok(Outcome::Done)
+                },
+            )
+            .asks_agents(|args, _| {
+                let server = args.get("server")?.as_str()?;
+                Some((
+                    skwir_core::remembered::agent_question(
+                        Name(server.to_owned()),
+                        skwir_core::remembered::Opens::Server,
+                    ),
+                    skwir_core::remembered::consequence(),
+                ))
+            });
+        // Settings › Privacy lists them, by the server each is for.
+        app.registry.remembered.add(
+            ID,
+            skwir_core::remembered::Remembered {
+                group: words!(
+                    remote_remembered_group = "Servers",
+                    note = "A heading of the list of passwords Skwir remembers, in Settings, Privacy: the passwords of servers."
+                ),
+                order: 30,
+                kept: Arc::new(|app| {
+                    app.settings
+                        .get::<Vec<String>>(REMEMBERED)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|server| skwir_core::remembered::Kept {
+                            name: Some(Words::name_alone(server.clone())),
+                            setting: passwords::SETTING.to_owned(),
+                            record: server.clone(),
+                            field: passwords::FIELD.to_owned(),
+                            id: server,
+                        })
+                        .collect()
+                }),
+                forget,
             },
         );
         let remotes = self.remotes.clone();

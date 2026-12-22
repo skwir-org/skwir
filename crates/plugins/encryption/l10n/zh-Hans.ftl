@@ -144,7 +144,7 @@ encryption_for_me = 给我自己
 encryption_forget_password = 忘记保险库的密码
 
 # draft
-encryption_forget_password_description = 从密钥环中移除 Skwir 为某个保险库（以其文件夹指明）保存的密码
+encryption_forget_password_description = 从密钥环中移除 Skwir 为某个保险库（以其文件夹指明）保存的密码，之前先在窗口中询问用户
 
 # draft
 encryption_forget_password_menu = 忘记密码
@@ -467,3 +467,12 @@ encryption_with_passphrase = 使用密码短语…
 
 # draft
 encryption_wrong_passphrase = 密码短语错误：请重试
+
+# draft
+encryption_remembered_group = 保险库
+
+# draft
+encryption_vault_menu = 保险库的菜单
+
+# draft
+encryption_vault_menu_description = 所选保险库文件的上下文菜单项：在 Skwir 保存了其密码时显示“忘记密码”。凭内存作答

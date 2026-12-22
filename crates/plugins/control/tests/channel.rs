@@ -400,6 +400,55 @@ fn an_agent_asks_before_a_command_that_acts_and_never_answers_for_the_user() {
     assert_eq!(script.value, json!("acted"));
 }
 
+/// A command that says what an agent's call is in the user's words (a
+/// password forgotten, ADR-172, 16) is asked in those words, not by its
+/// id and arguments.
+#[test]
+fn an_agent_is_asked_for_in_the_commands_own_words() {
+    use skwir_core::remembered::{Opens, agent_question, consequence};
+    let tmp = tempfile::tempdir().unwrap();
+    let app = app(tmp.path());
+    app.commands
+        .register::<NoArgs, _>(
+            "test",
+            Topic::Files,
+            "test.forget",
+            Words::as_written("Forget"),
+            Words::as_written("Forgets a password"),
+            |_, _| Ok(Outcome::Value(json!("forgotten"))),
+        )
+        .asks_agents(|_, _| {
+            Some((
+                agent_question(skwir_core::words::Name("Photos".into()), Opens::Vault),
+                consequence(),
+            ))
+        });
+    let (_server, address) = listening(&app, tmp.path());
+    let call = {
+        let address = address.clone();
+        std::thread::spawn(move || {
+            client::call(
+                &address,
+                "test.forget",
+                arguments(json!({})),
+                PlanMode::Propose,
+            )
+        })
+    };
+    let mut asked = Vec::new();
+    wait_until("a question", || {
+        asked.extend(app.take_questions());
+        !asked.is_empty()
+    });
+    assert_eq!(
+        asked[0].title.english(),
+        "An agent asks to forget the password Skwir keeps for “Photos”"
+    );
+    assert_eq!(asked[0].detail, consequence());
+    assert!(app.answer(asked[0].id, false));
+    assert!(call.join().unwrap().unwrap().failed, "refused");
+}
+
 /// A setting only the user changes (what lets agents do more) is refused to
 /// an agent and to a script, and nobody is asked: a yes would change
 /// nothing. The user's own window changes it.

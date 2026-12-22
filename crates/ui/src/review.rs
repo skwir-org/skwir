@@ -778,6 +778,12 @@ impl Shell {
                             note = "A connection to a server asked whether to go on, and \
                                     stopped waiting for the answer."
                         ),
+                        Asker::Forget => words!(
+                            review_forget_stopped_waiting =
+                                "It stopped waiting: nothing was forgotten",
+                            note = "Skwir asked whether to forget a password it keeps in the \
+                                    keyring, and stopped waiting for the answer."
+                        ),
                     };
                     self.set_status(said, false, cx);
                 }
@@ -866,6 +872,11 @@ impl Shell {
                         review_connection_cancelled = "Cancelled: nothing was connected",
                         note = "A connection to a server asked whether to go on, and the user \
                                 cancelled it."
+                    ),
+                    Asker::Forget => words!(
+                        review_forget_cancelled = "Cancelled: nothing was forgotten",
+                        note = "Skwir asked whether to forget a password it keeps in the \
+                                keyring, and the user cancelled."
                     ),
                 };
                 self.set_status(said, false, cx);
@@ -1087,6 +1098,27 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
                                 it."
                     ),
                 ),
+                Asker::Forget => (
+                    words!(
+                        review_forget_asks = "Nothing is forgotten until you answer.",
+                        note = "Under the question before Skwir forgets a password it keeps in \
+                                the keyring."
+                    ),
+                    words!(
+                        review_forget_hint = "Enter forgets it, Escape cancels",
+                        note = "The keys of the question before Skwir forgets a password it \
+                                keeps in the keyring."
+                    ),
+                    words!(
+                        review_cancel = "Cancel",
+                        note = "A button: answer a question by doing nothing."
+                    ),
+                    words!(
+                        review_forget = "Forget",
+                        note = "A button: have Skwir remove from the keyring the password it \
+                                keeps, which it cannot bring back."
+                    ),
+                ),
             };
             (
                 question.title.clone(),
@@ -1103,7 +1135,14 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
                 Some(note),
                 ROWS.text(
                     "review-detail",
-                    div().text_color(theme.text).child(question.detail.say()),
+                    // What forgetting does is a sentence, not a command's
+                    // arguments: in the words' font.
+                    div()
+                        .text_color(theme.text)
+                        .when(question.asker == Asker::Forget, |d| {
+                            d.font_family(theme.font.clone())
+                        })
+                        .child(question.detail.say()),
                     &handles.scroll,
                     &theme,
                 ),
@@ -1209,7 +1248,12 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
                         "review-apply",
                         allow.say(),
                         Some("check"),
-                        ButtonStyle::Plain,
+                        // What cannot be undone is said so.
+                        if matches!(review, Review::Question(q) if q.asker == Asker::Forget) {
+                            ButtonStyle::Danger
+                        } else {
+                            ButtonStyle::Plain
+                        },
                         &apply_focus,
                         &theme,
                     )

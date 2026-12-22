@@ -97,6 +97,7 @@ pub mod quick_filters;
 pub mod reader;
 mod reader_scroll;
 mod reference;
+mod remembered;
 pub mod renamebulk;
 pub mod review;
 pub mod search_bar;

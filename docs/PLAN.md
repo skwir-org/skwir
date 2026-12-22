@@ -1846,9 +1846,16 @@ closes an item removes its line; work that leaves one adds it here.
   asked about, its last save then under way as a copy is (ADR-173, 5);
   a switch only the user turns that lets agents ask to decrypt and to
   edit (ADR-172, 15); the original offered to the Trash once encrypted
-  (ADR-172, 8). Left: Forget for a Mac's image (its volume's place does
-  not know the image's UUID); a vault's password forgotten while it is
-  locked, which has no place to hold the menu (the command does it).
+  (ADR-172, 8).
+- **Remembered passwords seen and forgotten** (2026-12-22, ADR-172, 16,
+  for the release after 0.11.0): Settings › Privacy lists every password
+  Skwir keeps, by the keyring's names (Unlock Keyring where it is locked);
+  Forget asks first everywhere, an agent's request in the same words;
+  Forget on a vault's file (locked too) and on a disk image's file (a
+  Mac's too, the image noted by a hash of its path once its passphrase is
+  kept). Left: a Mac's Keychain and Windows' credentials named but never
+  read here (compiled only); an image whose passphrase was kept before
+  is offered Forget only once opened again.
 
 **A file of the desktop's colors** (2026-12-18):
 

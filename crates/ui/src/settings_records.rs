@@ -2370,7 +2370,14 @@ impl SettingsView {
             ),
             (
                 "Remove",
-                remove_words(),
+                if source.forgets {
+                    words!(
+                        records_forget = "Forget",
+                        note = "A button of a record in a list of the settings where removing it forgets it (a password Skwir keeps in the keyring)."
+                    )
+                } else {
+                    remove_words()
+                },
                 source.remove.clone(),
                 ButtonStyle::Danger,
             ),
@@ -2388,7 +2395,12 @@ impl SettingsView {
             let args = serde_json::json!({ "id": id });
             // A Remove that asks first: armed by a first click.
             let asks_first = verb == "Remove" && asks.is_some();
-            let label = if asks_first && armed {
+            let label = if asks_first && armed && source.forgets {
+                words!(
+                    records_forget_confirm = "Click again to forget",
+                    note = "A record's Forget, once clicked (a password Skwir keeps in the keyring): click it again to forget it. What forgetting does is said under the record meanwhile."
+                )
+            } else if asks_first && armed {
                 remove_again_words()
             } else {
                 label

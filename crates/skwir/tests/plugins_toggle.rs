@@ -40,6 +40,7 @@ struct Snapshot {
     /// What is kept said about Skwir itself, in About and More (ADR-142: a
     /// newer version out), by who says it.
     news: Vec<std::sync::Arc<str>>,
+    remembered: Vec<std::sync::Arc<str>>,
     /// Who asks the harvest to read roots or says what it keeps (the
     /// skwird plugin's drives).
     harvest_owners: Vec<std::sync::Arc<str>>,
@@ -114,6 +115,7 @@ fn snapshot(app: &App) -> Snapshot {
         filter_readers: app.registry.filter_readers.owners(),
         sorters: app.registry.sorters.owners(),
         news: app.registry.news.owners(),
+        remembered: app.registry.remembered.owners(),
         harvest_owners: app.harvest.owners(),
         keepers: app
             .registry
@@ -412,6 +414,7 @@ fn unordered(mut snapshot: Snapshot) -> Snapshot {
         &mut snapshot.filter_readers,
         &mut snapshot.sorters,
         &mut snapshot.news,
+        &mut snapshot.remembered,
     ] {
         list.sort();
     }

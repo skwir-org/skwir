@@ -49,7 +49,7 @@ places_filter_not_kept = { $done } ; son filtre { $filter } n’est pas gardé
 places_forget_passphrase = Oublier la phrase de passe
 
 # draft
-places_forget_passphrase_description = Retirer du trousseau la phrase de passe que Skwir garde pour un volume chiffré (jamais celle qu’un autre programme y a gardée)
+places_forget_passphrase_description = Retirer du trousseau la phrase de passe que Skwir garde pour un volume chiffré (jamais celle qu’un autre programme y a gardée), en le demandant d’abord à l’utilisateur dans la fenêtre
 
 # draft
 places_forget_passphrase_menu = Oublier la phrase de passe
@@ -315,3 +315,15 @@ places_which_bookmark = quel signet ? donnez son chemin ou son adresse
 
 # draft
 places_which_volume = quel volume ? donnez son point de montage
+
+# draft
+places_image_menu = Menu d’une image disque
+
+# draft
+places_image_menu_description = Les éléments du menu contextuel d’une image disque sélectionnée : Oublier la phrase de passe, là où Skwir garde celle de son volume. Répond de mémoire
+
+# draft
+places_remembered_group = Disques et images disque
+
+# draft
+places_remembered_images_setting = Les images disque contenant un volume dont la phrase de passe est gardée dans le trousseau, chacune par une empreinte de son chemin, avec l’UUID du volume

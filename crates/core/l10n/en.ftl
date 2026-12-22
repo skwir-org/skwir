@@ -2419,6 +2419,24 @@ registry_reopen_not_below = { $path } names no folder inside the one opened agai
 # A submenu of a file's menu: its tags, each a check, and the tags editor.
 registry_tags = Tags
 
+# Said in a question in place of the name of a drive or disk image Skwir does not know the name of: Forget the passphrase Skwir keeps for an encrypted drive or disk image?
+remembered_a_volume = an encrypted drive or disk image
+
+# A question in the window: may an AI agent have Skwir remove a password it remembered from the desktop's keyring? what: the drive's, disk image's, vault's or server's name, or words for one without. opens: volume (a drive or disk image: its passphrase), vault, server.
+remembered_agent_asks = An agent asks to forget the { $opens ->
+        [volume] passphrase
+       *[other] password
+    } Skwir keeps for { $what }
+
+# Under the question before Skwir forgets a password it remembered.
+remembered_forget_consequence = It is removed from your keyring, and Skwir cannot bring it back: you are asked for it again the next time it is needed.
+
+# A question in the window before Skwir removes a password it remembered from the desktop's keyring. what: the drive's, disk image's, vault's or server's name, or words for one without. opens: volume (a drive or disk image: its passphrase), vault, server.
+remembered_forget_question = Forget the { $opens ->
+        [volume] passphrase
+       *[other] password
+    } Skwir keeps for { $what }?
+
 # The Folders pane's own place (ADR-154): Home, the drives and the servers, each a tree of its folders.
 # noun
 roots_title = Folders

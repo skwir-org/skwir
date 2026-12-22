@@ -33534,3 +33534,44 @@ Before the release commit, on the code it holds:
   GB) above its memory's soft limit, held there with no error; given 12
   GB of swap, the limit unchanged, it went on (1 h 37 min).
 - The draft has 100 files, each checked against GitHub's copy.
+
+## 2026-12-22: remembered passwords seen and forgotten (ADR-172, 16)
+
+The user's choices of 2026-12-21, for the release after 0.11.0.
+
+- **Built.** Core's `remembered`: each owner (places, encryption,
+  remote) says what it keeps (`Registry::remembered`) and how it
+  forgets, and every Forget asks in words they share (`Asker::Forget`,
+  Cancel and a red Forget). An agent's call is asked in those words
+  (`Declared::asks_agents`, read by control's gate), a script never.
+  Settings › Privacy lists the passwords Skwir keeps, named by the
+  keyring (`secrets::names`, read on a worker, never the secret), Forget
+  clicked twice (`RecordSource::forgetting`); a locked keyring that hides
+  them is said so, with Unlock Keyring (`secrets::unlock`, the keyring's
+  own prompt). Forget Password on a vault's file, locked or open, beside
+  Unlock Vault; Forget Passphrase on a disk image's file, beside Open as
+  Volume, the image noted by a hash of its path once its passphrase is
+  kept (`places.remembered_images`). A Mac's Keychain items get a label
+  from now on; Windows' credentials are named by their comment.
+- **Checked.** Tests: the question waits for its answer and is
+  withdrawn when cancelled; each owner's list entry, forget and agent's
+  words (a name an agent gives is never shown); the menus offer Forget
+  only where a password is kept; the list names what the keyring names,
+  says one gone, and offers Unlock while locked; the control channel asks
+  an agent in the command's words; every plugin withdraws its entry
+  (`plugins_toggle`). Against a GNOME Keyring of its own
+  (`tools/test/locked-keyring.sh`): its items' labels are read while it
+  is locked, and Unlock Keyring opens its prompt. In a window on Xvfb,
+  that keyring locked with throwaway entries: the list said it was
+  locked while a note had no entry (fixed after: a keyring that shows
+  any entry locked hides none), Unlock Keyring brought GNOME's prompt,
+  and the list then showed the entries grouped, another program's left
+  out; Forget clicked twice removed a note whose entry was gone; the
+  image's menu asked about "backup.img" and Cancel kept it; the vault's
+  file asked about "photos-vault" and Forget removed its entry from the
+  keyring and its note. The question's detail was drawn in the code
+  font, as an agent's arguments are: now in the words' font.
+  Clippy and the tests of the crates changed, and their Windows and
+  macOS lint, pass; the six languages are drafted.
+- **Not checked.** A Mac's Keychain and Windows' credentials (compiled
+  only); KeePassXC's keyring, which may hide names while locked.

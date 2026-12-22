@@ -10078,3 +10078,87 @@ commands_key_inspect_menus = 打开所显示内容的菜单
 
 # draft
 palette_inspect_menus = 预览：打开菜单…
+
+# draft
+commands_forget_remembered = 忘记一个已保存的密码
+
+# draft
+commands_forget_remembered_description = 已保存密码列表中的“忘记”按钮，单击两次：从密钥环中移除记录 `id` 的密码。仅限用户本人。
+
+# draft
+commands_remembered = 已保存的密码
+
+# draft
+commands_remembered_description = Skwir 因用户要求记住而保存在密钥环中的密码，以密钥环给出的名称列出，按其打开的对象分组；从不包括密码本身
+
+# draft
+commands_unlock_keyring = 解锁密钥环
+
+# draft
+commands_unlock_keyring_description = 在桌面密钥环自己的窗口中解锁它，以列出 Skwir 保存在其中的密码。仅限用户本人。
+
+# draft
+records_forget = 忘记
+
+# draft
+records_forget_confirm = 再次单击以忘记
+
+# draft
+remembered_column_detail = 备注
+
+# draft
+remembered_column_name = 名称
+
+# draft
+remembered_description = Skwir 因您要求记住而保存在您密钥环中的密码：加密驱动器和磁盘映像、保险库以及服务器的密码。
+
+# draft
+remembered_description_more = “忘记”会将密码从密钥环中移除，Skwir 无法恢复：下次需要时会再次向您询问。任何能打开您密钥环的人都能读取其中保存的内容。
+
+# draft
+remembered_keyring = 密钥环
+
+# draft
+remembered_locked = 您的密钥环已锁定：请解锁以查看 Skwir 保存在其中的密码。
+
+# draft
+remembered_not_forgotten = 未能忘记该密码：{ $error }
+
+# draft
+remembered_not_in_keyring = 已不在您的密钥环中
+
+# draft
+remembered_not_unlocked = 未能解锁密钥环：{ $error }
+
+# draft
+remembered_note = 智能体可以请求忘记某个密码：每次请求都由您在窗口中回答。其他程序保存的密码（例如 Nautilus 记住的）不会列出，Skwir 也从不忘记它。
+
+# draft
+remembered_reading = 正在读取您的密钥环…
+
+# draft
+remembered_title = 已保存的密码
+
+# draft
+remembered_unlock = 解锁密钥环
+
+# draft
+remembered_unnamed = 无名称
+
+# draft
+remembered_unread = 您的密钥环没有响应：{ $error }
+
+# draft
+review_forget = 忘记
+
+# draft
+review_forget_asks = 在您回答之前，不会忘记任何内容。
+
+# draft
+review_forget_cancelled = 已取消：未忘记任何内容
+
+# draft
+review_forget_hint = 按 Enter 忘记，按 Esc 取消
+
+# draft
+review_forget_stopped_waiting = 已停止等待：未忘记任何内容

@@ -236,7 +236,7 @@ remote_disconnecting = A desligar…
 remote_forget_password = Esquecer palavra-passe
 
 # draft
-remote_forget_password_description = Remover do porta-chaves a palavra-passe que o Skwir guarda para um servidor (nunca uma que outro programa guardou)
+remote_forget_password_description = Remover do porta-chaves a palavra-passe que o Skwir guarda para um servidor (nunca uma que outro programa guardou), perguntando antes ao utilizador na janela
 
 # draft
 remote_forget_password_menu = Esquecer palavra-passe

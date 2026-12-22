@@ -49,7 +49,7 @@ places_filter_not_kept = { $done }；其筛选{ $filter }未随书签保留
 places_forget_passphrase = 忘记密码短语
 
 # draft
-places_forget_passphrase_description = 从密钥环中移除 Skwir 为某个加密卷保存的密码短语（绝不移除其他程序保存的）
+places_forget_passphrase_description = 从密钥环中移除 Skwir 为某个加密卷保存的密码短语（绝不移除其他程序保存的），之前先在窗口中询问用户
 
 # draft
 places_forget_passphrase_menu = 忘记密码短语
@@ -308,3 +308,15 @@ places_which_bookmark = 哪个书签？请传入其路径或地址
 
 # draft
 places_which_volume = 哪个卷？请传入其挂载点
+
+# draft
+places_image_menu = 磁盘映像的菜单
+
+# draft
+places_image_menu_description = 所选磁盘映像的上下文菜单项：在 Skwir 保存了其卷的密码短语时显示“忘记密码短语”。凭内存作答
+
+# draft
+places_remembered_group = 驱动器和磁盘映像
+
+# draft
+places_remembered_images_setting = 包含其密码短语保存在密钥环中的卷的磁盘映像，各以其路径的哈希标识，并附卷的 UUID

@@ -10550,3 +10550,87 @@ commands_key_inspect_menus = Ouvrir un menu de ce qui est affiché
 
 # draft
 palette_inspect_menus = Aperçu : ouvrir un menu…
+
+# draft
+commands_forget_remembered = Oublier un mot de passe mémorisé
+
+# draft
+commands_forget_remembered_description = Le bouton Oublier de la liste des mots de passe mémorisés, cliqué deux fois : retirer du trousseau le mot de passe de l’enregistrement `id`. Réservé à l’utilisateur.
+
+# draft
+commands_remembered = Mots de passe mémorisés
+
+# draft
+commands_remembered_description = Les mots de passe que Skwir garde dans le trousseau parce que l’utilisateur lui a demandé de les mémoriser, sous les noms que le trousseau leur donne, groupés par ce qu’ils ouvrent ; jamais un mot de passe
+
+# draft
+commands_unlock_keyring = Déverrouiller le trousseau
+
+# draft
+commands_unlock_keyring_description = Déverrouiller le trousseau du bureau dans sa propre fenêtre, pour lister les mots de passe que Skwir y garde. Réservé à l’utilisateur.
+
+# draft
+records_forget = Oublier
+
+# draft
+records_forget_confirm = Cliquez encore pour oublier
+
+# draft
+remembered_column_detail = Remarque
+
+# draft
+remembered_column_name = Nom
+
+# draft
+remembered_description = Les mots de passe que Skwir garde dans votre trousseau parce que vous lui avez demandé de les mémoriser : ceux de disques et d’images disque chiffrés, de coffres-forts et de serveurs.
+
+# draft
+remembered_description_more = Oublier en retire un du trousseau, et Skwir ne peut pas le rendre : il vous sera demandé la prochaine fois qu’il servira. Quiconque peut ouvrir votre trousseau peut lire ce qu’il garde.
+
+# draft
+remembered_keyring = Trousseau
+
+# draft
+remembered_locked = Votre trousseau est verrouillé : déverrouillez-le pour voir les mots de passe que Skwir y garde.
+
+# draft
+remembered_not_forgotten = Le mot de passe n’a pas été oublié : { $error }
+
+# draft
+remembered_not_in_keyring = N’est plus dans votre trousseau
+
+# draft
+remembered_not_unlocked = Le trousseau n’a pas été déverrouillé : { $error }
+
+# draft
+remembered_note = Les agents peuvent demander d’en oublier un : vous répondez à chaque demande dans la fenêtre. Un mot de passe qu’un autre programme garde (un que Nautilus a mémorisé) n’est pas listé, et Skwir ne l’oublie jamais.
+
+# draft
+remembered_reading = Lecture de votre trousseau…
+
+# draft
+remembered_title = Mots de passe mémorisés
+
+# draft
+remembered_unlock = Déverrouiller le trousseau
+
+# draft
+remembered_unnamed = Sans nom
+
+# draft
+remembered_unread = Votre trousseau n’a pas répondu : { $error }
+
+# draft
+review_forget = Oublier
+
+# draft
+review_forget_asks = Rien n’est oublié tant que vous n’avez pas répondu.
+
+# draft
+review_forget_cancelled = Annulé : rien n’a été oublié
+
+# draft
+review_forget_hint = Entrée l’oublie, Échap annule
+
+# draft
+review_forget_stopped_waiting = L’attente a pris fin : rien n’a été oublié

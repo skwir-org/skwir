@@ -147,7 +147,7 @@ encryption_for_me = Para mim
 encryption_forget_password = Esquecer a senha de um cofre
 
 # draft
-encryption_forget_password_description = Remover do chaveiro a senha que o Skwir guarda para um cofre, indicado pela sua pasta
+encryption_forget_password_description = Remover do chaveiro a senha que o Skwir guarda para um cofre, indicado pela sua pasta, perguntando antes ao usuário na janela
 
 # draft
 encryption_forget_password_menu = Esquecer senha
@@ -472,3 +472,12 @@ encryption_with_passphrase = Com uma senha…
 
 # draft
 encryption_wrong_passphrase = Senha errada: tente de novo
+
+# draft
+encryption_remembered_group = Cofres
+
+# draft
+encryption_vault_menu = Menu de um cofre
+
+# draft
+encryption_vault_menu_description = Os itens do menu de contexto do arquivo de um cofre selecionado: Esquecer senha, onde o Skwir guarda a senha dele. Responde de memória

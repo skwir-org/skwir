@@ -117,7 +117,7 @@ encryption_encrypted_step = encriptou { $file } como { $into }
 encryption_forget_password = Esquecer a palavra-passe de um cofre
 
 # draft
-encryption_forget_password_description = Remover do porta-chaves a palavra-passe que o Skwir guarda para um cofre, indicado pela sua pasta
+encryption_forget_password_description = Remover do porta-chaves a palavra-passe que o Skwir guarda para um cofre, indicado pela sua pasta, perguntando antes ao utilizador na janela
 
 # draft
 encryption_forget_password_menu = Esquecer palavra-passe
@@ -343,3 +343,6 @@ encryption_with_passphrase = Com uma frase-passe…
 
 # draft
 encryption_wrong_passphrase = Frase-passe errada: tente de novo
+
+# draft
+encryption_vault_menu_description = Os itens do menu de contexto do ficheiro de um cofre selecionado: Esquecer palavra-passe, onde o Skwir guarda a palavra-passe dele. Responde de memória

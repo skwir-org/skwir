@@ -363,7 +363,7 @@ remote_disconnecting = Disconnecting…
 
 remote_forget_password = Forget password
 
-remote_forget_password_description = Remove from the keyring the password Skwir keeps for a server (never one another program kept)
+remote_forget_password_description = Remove from the keyring the password Skwir keeps for a server (never one another program kept), asking the user first in the window
 
 remote_forget_password_menu = Forget Password
 
@@ -948,6 +948,9 @@ remote_refresh = Refresh remote folders
 remote_refresh_description = Read again what is mounted and which servers the tools know
 
 remote_remembered_data = The servers whose password is kept in the keyring, by their address
+
+# A heading of the list of passwords Skwir remembers, in Settings, Privacy: the passwords of servers.
+remote_remembered_group = Servers
 
 # The button in place of a folder's files whose server was disconnected: connect again and show the folder.
 remote_reopen_connect = Connect to { $name }

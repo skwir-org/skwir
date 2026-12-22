@@ -10583,6 +10583,7 @@ name = "skwir-plugin-places"
 version = "0.11.0"
 dependencies = [
  "anyhow",
+ "blake3",
  "crossbeam-channel",
  "parking_lot 0.12.5",
  "schemars",

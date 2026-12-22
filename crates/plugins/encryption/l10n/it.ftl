@@ -145,7 +145,7 @@ encryption_for_me = Per me
 encryption_forget_password = Dimentica la password di una cassaforte
 
 # draft
-encryption_forget_password_description = Rimuove dal portachiavi la password che Skwir conserva per una cassaforte, indicata dalla sua cartella
+encryption_forget_password_description = Rimuove dal portachiavi la password che Skwir conserva per una cassaforte, indicata dalla sua cartella, chiedendo prima all’utente nella finestra
 
 # draft
 encryption_forget_password_menu = Dimentica la password
@@ -470,3 +470,12 @@ encryption_with_passphrase = Con una passphrase…
 
 # draft
 encryption_wrong_passphrase = Passphrase errata: riprova
+
+# draft
+encryption_remembered_group = Casseforti
+
+# draft
+encryption_vault_menu = Menu di una cassaforte
+
+# draft
+encryption_vault_menu_description = Le voci del menu contestuale del file di una cassaforte selezionato: Dimentica la password, dove Skwir ne conserva la password. Risponde dalla memoria

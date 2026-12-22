@@ -147,7 +147,7 @@ encryption_for_me = Pour moi
 encryption_forget_password = Oublier le mot de passe d’un coffre-fort
 
 # draft
-encryption_forget_password_description = Retirer du trousseau le mot de passe que Skwir garde pour un coffre-fort, désigné par son dossier
+encryption_forget_password_description = Retirer du trousseau le mot de passe que Skwir garde pour un coffre-fort, désigné par son dossier, en le demandant d’abord à l’utilisateur dans la fenêtre
 
 # draft
 encryption_forget_password_menu = Oublier le mot de passe
@@ -472,3 +472,12 @@ encryption_with_passphrase = Avec une phrase de passe…
 
 # draft
 encryption_wrong_passphrase = Phrase de passe incorrecte : réessayez
+
+# draft
+encryption_remembered_group = Coffres-forts
+
+# draft
+encryption_vault_menu = Menu d’un coffre-fort
+
+# draft
+encryption_vault_menu_description = Les éléments du menu contextuel du fichier d’un coffre-fort sélectionné : Oublier le mot de passe, là où Skwir garde son mot de passe. Répond de mémoire

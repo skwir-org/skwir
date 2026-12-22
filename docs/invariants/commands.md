@@ -224,6 +224,23 @@ ADR-045 to ADR-047 (plugins from outside) hold the reasoning.
   refuses an agent whatever the user answers (`settings.apply` given a
   setting only the user changes) are declared `.refuses_first(rule)`:
   refused before the question, and again as it runs.
+- **An agent is asked in the user's words where a command says them**
+  (`.asks_agents(question)`): the question that lets its call run is the
+  command's own title and words for these arguments, in place of its id
+  and arguments. They name only what Skwir knows (a drive's place, an
+  image Skwir noted), never a name the agent gave. A command asked so asks
+  nothing more of the agent's call.
+- **Forgetting a password asks first** (ADR-172, 16): Skwir cannot bring
+  it back. Each owner's forget (`places.forget_passphrase`,
+  `encryption.forget_password`, `remote.forget_password`) asks the user in
+  the window where their hand asked for it (`remembered::asks_first`,
+  `ask_to_forget`, `Asker::Forget`), an agent in the question that lets
+  its call run (`remembered::agent_question`), a script never. The words
+  are core's (`remembered`), which every owner shares. What forgets with
+  nothing asked (`Remembered::forget`) is called only where the user
+  confirmed already: the list in Settings › Privacy, its Forget clicked
+  twice (`ui.forget_remembered`, the user's alone), as is Unlock Keyring
+  (`ui.unlock_keyring`).
 - **Data.** A command that only answers whoever asks (an agent's
   question, a menu's items, Properties' rows, the timeline's bars) is
   registered `.data()`: it reads, and run by a person it would show

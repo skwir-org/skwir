@@ -19,6 +19,7 @@ use skwir_core::fs::reach::Reads;
 use skwir_core::location::Location;
 use skwir_core::op::EntryArg;
 use skwir_core::registry::{MenuItem, Place};
+use skwir_core::remembered::Opens;
 use skwir_core::scheduler::Priority;
 use skwir_core::words::{Name, Words};
 use skwir_core::workspace::PaneId;
@@ -154,8 +155,9 @@ impl Vaults {
 
     /// `encryption.forget_password`: remove from the keyring the password
     /// Skwir keeps for the vault named. The keyring may wait on its own
-    /// window: on a worker where the window asks, the outcome said there;
-    /// where it is called, anywhere else.
+    /// window: on a worker where the window asks, which asks the user
+    /// first and says the outcome there; where it is called anywhere else
+    /// (an agent's call, which the user allowed; a script's).
     pub fn forget(self: &Arc<Self>, args: &LockArgs, app: &App) -> anyhow::Result<Outcome> {
         let id = known_by(args.vault.as_ref());
         anyhow::ensure!(
@@ -165,24 +167,25 @@ impl Vaults {
                 note = "Why Forget Password did nothing."
             )
         );
-        let forget = move |this: &Self, app: &App| {
-            this.keyring.forget(&id)?;
-            passphrases::note(app, REMEMBERED, &id, false);
-            this.look(app);
-            anyhow::Ok(())
-        };
         if !skwir_core::scheduler::on_window_thread() {
-            forget(self, app)?;
+            self.forget_kept(app, &id)?;
             return Ok(Outcome::Done);
         }
+        let asks = skwir_core::remembered::asks_first();
+        let question =
+            skwir_core::remembered::question(vault_named(args.vault.as_ref()), Opens::Vault);
         let (this, weak) = (Arc::clone(self), app.weak());
+        let lifetime = app.lifetime().child();
         app.scheduler.spawn(
             Priority::Visible,
             "vault-forget",
-            app.lifetime().child(),
+            lifetime.clone(),
             move || {
                 let Some(app) = weak.upgrade() else { return };
-                match forget(&this, &app) {
+                if asks && !skwir_core::remembered::ask_to_forget(&app, question, &lifetime) {
+                    return;
+                }
+                match this.forget_kept(&app, &id) {
                     Ok(()) => app.notify(
                         NotifyLevel::Info,
                         words!(
@@ -204,6 +207,35 @@ impl Vaults {
             },
         );
         Ok(Outcome::Done)
+    }
+
+    /// Forget the password kept for the vault known as `id`: from the
+    /// keyring, then from the notes, the places made again. Asks nothing.
+    /// Blocks until the keyring answers.
+    fn forget_kept(&self, app: &App, id: &str) -> anyhow::Result<()> {
+        self.keyring.forget(id)?;
+        passphrases::note(app, REMEMBERED, id, false);
+        self.look(app);
+        Ok(())
+    }
+
+    /// The passwords kept for vaults, as Settings › Privacy lists them:
+    /// by the keyring's names, else the folder of one open.
+    fn kept(&self, app: &App) -> Vec<skwir_core::remembered::Kept> {
+        let open = self.shown.lock().clone();
+        passphrases::remembered(app, REMEMBERED)
+            .into_iter()
+            .map(|id| skwir_core::remembered::Kept {
+                name: open
+                    .iter()
+                    .find(|o| known_by(&o.vault) == id)
+                    .map(|o| Words::name_alone(vault_named(&o.vault).0)),
+                setting: KEPT.to_owned(),
+                record: id.clone(),
+                field: passphrases::FIELD.to_owned(),
+                id,
+            })
+            .collect()
     }
 
     /// `encryption.unlock`: open the vault named, asking its password in
@@ -435,7 +467,7 @@ fn place_of(open: &Open) -> Place {
                 "place",
                 words!(
                     encryption_forget_password_menu = "Forget Password",
-                    note = "A menu item of an open vault's place in the sidebar: removes from the keyring the password Skwir keeps for it."
+                    note = "A menu item of an open vault's place in the sidebar, and of a vault's file: removes from the keyring the password Skwir keeps for it."
                 ),
                 "",
                 530,
@@ -454,6 +486,55 @@ fn place_of(open: &Open) -> Place {
             Location::from_path(&open.point),
         )
     }
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct MenuArgs {
+    #[serde(default)]
+    pub pane: Option<PaneId>,
+}
+
+/// The context menu's items for the vault file `pane` has selected
+/// (`gocryptfs.conf`, `vault.cryptomator`): Forget Password where Skwir
+/// keeps the password of its folder. From memory: the selection, the
+/// notes.
+fn vault_menu(app: &App, pane: Option<PaneId>) -> serde_json::Value {
+    let pane = app.pane_or_active(pane);
+    let selected = app.selected_refs(pane);
+    let [one] = selected.as_slice() else {
+        return skwir_core::registry::menu_answer(&[]);
+    };
+    let Some(vault) = one.path.parent() else {
+        return skwir_core::registry::menu_answer(&[]);
+    };
+    if !passphrases::remembered(app, REMEMBERED).contains(&known_by(vault)) {
+        return skwir_core::registry::menu_answer(&[]);
+    }
+    skwir_core::registry::menu_answer(&[MenuItem::new(
+        "context",
+        words!(
+            encryption_forget_password_menu = "Forget Password",
+            note = "A menu item of an open vault's place in the sidebar, and of a vault's file: removes from the keyring the password Skwir keeps for it."
+        ),
+        "",
+        // Beside Unlock Vault (5), as the user chose.
+        6,
+        Invocation::with_args(
+            "encryption.forget_password",
+            &serde_json::json!({ "vault": vault }),
+        ),
+    )])
+}
+
+/// A vault, as a question names it: by its folder's name.
+fn vault_named(vault: &Path) -> Name {
+    Name(
+        vault
+            .file_name()
+            .unwrap_or(vault.as_os_str())
+            .to_string_lossy()
+            .into_owned(),
+    )
 }
 
 /// The password given is not the vault's: another may be.
@@ -719,17 +800,63 @@ pub fn register(app: &App, vaults: &Arc<Vaults>) {
         move |args, app| this.lock(args, app),
     );
     let this = Arc::clone(vaults);
-    app.commands.register::<LockArgs, _>(
+    app.commands
+        .register::<LockArgs, _>(
+            ID,
+            Topic::Files,
+            "encryption.forget_password",
+            words!(encryption_forget_password = "Forget a vault's password"),
+            words!(
+                encryption_forget_password_description =
+                    "Remove from the keyring the password Skwir keeps for a vault, named by its folder, asking the user first in the window",
+                note = "Read by agents and in F1's list of actions."
+            ),
+            move |args, app| this.forget(&args, app),
+        )
+        .asks_agents(|args, _| {
+            let vault = args.get("vault")?.as_str()?;
+            Some((
+                skwir_core::remembered::agent_question(vault_named(Path::new(vault)), Opens::Vault),
+                skwir_core::remembered::consequence(),
+            ))
+        });
+    // A vault's file offers to forget its password, where Skwir keeps
+    // one, locked or open: asked as the menu opens, from memory.
+    app.registry.menu_sources.add(
         ID,
-        Topic::Files,
-        "encryption.forget_password",
-        words!(encryption_forget_password = "Forget a vault's password"),
-        words!(
-            encryption_forget_password_description =
-                "Remove from the keyring the password Skwir keeps for a vault, named by its folder",
-            note = "Read by agents and in F1's list of actions."
+        skwir_core::registry::MenuSource::new(
+            "context",
+            Some(&format!("selection single {VAULT_WHEN} !place")),
+            Invocation::new("encryption.vault_menu"),
+            Vec::new(),
         ),
-        move |args, app| this.forget(&args, app),
+    );
+    app.commands
+        .register::<MenuArgs, _>(
+            ID,
+            Topic::Files,
+            "encryption.vault_menu",
+            words!(encryption_vault_menu = "A vault's menu"),
+            words!(
+                encryption_vault_menu_description = "The context menu's items for a vault's file selected: Forget Password where Skwir keeps its password. Answers from memory",
+                note = "Read by agents and in F1's list of actions."
+            ),
+            |args, app| Ok(Outcome::Value(vault_menu(app, args.pane))),
+        )
+        .data();
+    // Settings › Privacy lists them, and forgets any.
+    let (listing, forgetting) = (Arc::clone(vaults), Arc::clone(vaults));
+    app.registry.remembered.add(
+        ID,
+        skwir_core::remembered::Remembered {
+            group: words!(
+                encryption_remembered_group = "Vaults",
+                note = "A heading of the list of passwords Skwir remembers, in Settings, Privacy: the passwords of vault folders (gocryptfs, Cryptomator)."
+            ),
+            order: 20,
+            kept: Arc::new(move |app| listing.kept(app)),
+            forget: Arc::new(move |app, id| forgetting.forget_kept(app, id)),
+        },
     );
     let this = Arc::clone(vaults);
     app.commands.register::<skwir_core::command::NoArgs, _>(
@@ -865,7 +992,72 @@ mod tests {
         assert!(!id.contains("vault") && !id.contains('/'), "{id}");
         passphrases::note(&app, REMEMBERED, &id, true);
         forget().unwrap();
-        assert_eq!(*keyring.0.lock(), [id]);
+        assert_eq!(*keyring.0.lock(), std::slice::from_ref(&id));
         assert!(passphrases::remembered(&app, REMEMBERED).is_empty());
+        // As Settings › Privacy lists it: by the keyring's name for it,
+        // its record there; forgotten by its id.
+        passphrases::note(&app, REMEMBERED, &id, true);
+        let kept = vaults.kept(&app);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(
+            (
+                kept[0].id.as_str(),
+                kept[0].setting.as_str(),
+                kept[0].record.as_str()
+            ),
+            (id.as_str(), KEPT, id.as_str())
+        );
+        assert_eq!(kept[0].name, None, "not open: the keyring names it");
+        vaults.forget_kept(&app, &id).unwrap();
+        assert!(vaults.kept(&app).is_empty());
+    }
+
+    /// A vault's file offers Forget Password where Skwir keeps its
+    /// folder's password, and nothing else; an agent's question names the
+    /// folder.
+    #[test]
+    fn a_vault_file_offers_to_forget_its_password() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = App::new(skwir_core::app::AppConfig::ephemeral(
+            dir.path().join("app"),
+        ))
+        .unwrap();
+        let vault = dir.path().join("l'été vault");
+        std::fs::create_dir(&vault).unwrap();
+        let file = vault.join("gocryptfs.conf");
+        std::fs::write(&file, "{}").unwrap();
+        let pane = app.workspace.read().active_id();
+        app.navigate(pane, &Location::from_path(&vault)).unwrap();
+        assert!(app.pump_until_complete(pane, Duration::from_secs(10)));
+        app.dispatch(&Invocation::with_args(
+            "select",
+            &serde_json::json!({ "names": ["gocryptfs.conf"], "pane": pane }),
+        ))
+        .unwrap();
+        let items = |app: &App| {
+            vault_menu(app, Some(pane))["items"]
+                .as_array()
+                .map_or(0, Vec::len)
+        };
+        assert_eq!(items(&app), 0, "nothing kept");
+        passphrases::note(&app, REMEMBERED, &known_by(&vault), true);
+        let answer = vault_menu(&app, Some(pane));
+        assert_eq!(answer["items"].as_array().map(Vec::len), Some(1));
+        let item = &answer["items"][0];
+        assert_eq!(item["command"]["name"], "encryption.forget_password");
+        assert_eq!(item["command"]["args"]["vault"], vault.to_str().unwrap());
+        register(&app, &Arc::new(Vaults::default()));
+        let asks = app
+            .commands
+            .get("encryption.forget_password")
+            .unwrap()
+            .asks_agents
+            .unwrap();
+        let (title, detail) = asks(&serde_json::json!({ "vault": vault }), &app).unwrap();
+        assert_eq!(
+            title.english(),
+            "An agent asks to forget the password Skwir keeps for “l'été vault”"
+        );
+        assert_eq!(detail, skwir_core::remembered::consequence());
     }
 }

@@ -42,14 +42,19 @@ places_filter_not_kept = { $done }; its filter { $filter } is not kept with it
 
 places_forget_passphrase = Forget passphrase
 
-places_forget_passphrase_description = Remove from the keyring the passphrase Skwir keeps for an encrypted volume (never one another program kept)
+places_forget_passphrase_description = Remove from the keyring the passphrase Skwir keeps for an encrypted volume (never one another program kept), asking the user first in the window
 
-# A menu item of an encrypted volume's place in the sidebar.
+# A menu item of an encrypted volume's place in the sidebar, and of a disk image's file: forget the passphrase Skwir keeps for it in the keyring.
 places_forget_passphrase_menu = Forget Passphrase
 
 # The home folder's place in the sidebar.
 # noun
 places_home = Home
+
+places_image_menu = A disk image's menu
+
+# Read by agents and in F1's list of actions.
+places_image_menu_description = The context menu's items for a disk image selected: Forget Passphrase where Skwir keeps its volume's. Answers from memory
 
 # A gap on a system: a .dmg on Linux or Windows, a .vhd on Linux or a Mac.
 places_image_not_yet = Opening this kind of disk image is not available on { $system } yet
@@ -152,6 +157,11 @@ places_plugin_title = Places
 places_refresh = Refresh places
 
 places_refresh_description = Re-scan user folders, bookmarks, and mounts
+
+# A heading of the list of passwords Skwir remembers, in Settings, Privacy: the passphrases of encrypted drives and disk images.
+places_remembered_group = Drives and disk images
+
+places_remembered_images_setting = The disk images holding a volume whose passphrase is kept in the keyring, each by a hash of its path, with the volume's UUID
 
 places_remembered_setting = The encrypted volumes whose passphrase is kept in the keyring, by their UUID
 

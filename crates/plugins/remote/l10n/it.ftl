@@ -440,7 +440,7 @@ remote_disconnecting = Disconnessione…
 remote_forget_password = Dimentica password
 
 # draft
-remote_forget_password_description = Rimuove dal portachiavi la password che Skwir conserva per un server (mai una conservata da un altro programma)
+remote_forget_password_description = Rimuove dal portachiavi la password che Skwir conserva per un server (mai una conservata da un altro programma), chiedendo prima all’utente nella finestra
 
 # draft
 remote_forget_password_menu = Dimentica password
@@ -1518,3 +1518,6 @@ remote_winfsp_missing = WinFsp non è installato: su Windows rclone monta tramit
 
 # draft
 remote_winfsp_no_login_folder = nessuna cartella per il suo accesso
+
+# draft
+remote_remembered_group = Server

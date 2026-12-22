@@ -139,9 +139,9 @@ encryption_for_me = For Me
 encryption_forget_password = Forget a vault's password
 
 # Read by agents and in F1's list of actions.
-encryption_forget_password_description = Remove from the keyring the password Skwir keeps for a vault, named by its folder
+encryption_forget_password_description = Remove from the keyring the password Skwir keeps for a vault, named by its folder, asking the user first in the window
 
-# A menu item of an open vault's place in the sidebar: removes from the keyring the password Skwir keeps for it.
+# A menu item of an open vault's place in the sidebar, and of a vault's file: removes from the keyring the password Skwir keeps for it.
 encryption_forget_password_menu = Forget Password
 
 # An encrypted file's format: age, written in ASCII armor (text that can be pasted).
@@ -309,6 +309,9 @@ encryption_plugin_title = Encryption
 # An error decrypting a file: the keys on this computer, or the passphrase typed, are not those it was encrypted for.
 encryption_refused = No key here and no passphrase given opens this file
 
+# A heading of the list of passwords Skwir remembers, in Settings, Privacy: the passwords of vault folders (gocryptfs, Cryptomator).
+encryption_remembered_group = Vaults
+
 # What a kept list holds: read by agents.
 encryption_remembered_setting = The vaults whose password is kept in the keyring, by a hash of where they are
 
@@ -425,6 +428,11 @@ encryption_vault_keeping = Once remembered, this vault opens without asking, for
 
 # What the desktop's keyring shows for a vault's password Skwir keeps. name: the vault's folder. Skwir is the program's name.
 encryption_vault_keyring_label = Skwir: { $name } (vault)
+
+encryption_vault_menu = A vault's menu
+
+# Read by agents and in F1's list of actions.
+encryption_vault_menu_description = The context menu's items for a vault's file selected: Forget Password where Skwir keeps its password. Answers from memory
 
 # The error: why the keyring did not keep it.
 encryption_vault_not_remembered = The vault's password was not remembered: { $error }

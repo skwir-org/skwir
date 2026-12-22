@@ -14,9 +14,10 @@ use skwir_core::location::Location;
 use skwir_core::os_path::PathArg;
 use skwir_core::plugin::Plugin;
 use skwir_core::registry::{Keeper, MenuItem, Place, Reorder};
+use skwir_core::remembered::Opens;
 use skwir_core::scheduler::Priority;
 use skwir_core::words;
-use skwir_core::words::{Name, Words};
+use skwir_core::words::{Arg, Name, Words};
 use skwir_core::workspace::PaneId;
 use skwir_platform::places::{BookmarkEdit, Bookmarked, Kept, Marked, UserDir, address_name};
 
@@ -360,7 +361,7 @@ fn offer_forget(places: &mut [Place], remembered: &[String]) {
                 "place",
                 words!(
                     places_forget_passphrase_menu = "Forget Passphrase",
-                    note = "A menu item of an encrypted volume's place in the sidebar."
+                    note = "A menu item of an encrypted volume's place in the sidebar, and of a disk image's file: forget the passphrase Skwir keeps for it in the keyring."
                 ),
                 "",
                 530,
@@ -1468,7 +1469,15 @@ fn open_image(
                     } else {
                         Unlock::Not
                     };
+                    let uuid = match &unlock {
+                        Unlock::Asking { uuid, .. } => uuid.clone(),
+                        _ => None,
+                    };
                     let mounted = unlocked_and_mounted(app, &device, unlock, cancel)?;
+                    // Its passphrase kept: the image's menu forgets it.
+                    if let (Some(_), Some(uuid)) = (&mounted, &uuid) {
+                        passphrases::note_image(app, &path, uuid);
+                    }
                     // Let go of by the system once unmounted; not mounted
                     // (its passphrase not given), let go of now, as `held`
                     // drops.
@@ -1486,15 +1495,56 @@ fn open_image(
                         title: Some(&title),
                         uuid: image.uuid.as_deref(),
                     };
-                    passphrases::open_kept_or_asked(app, &keyring, &volume, cancel, |passphrase| {
-                        image.open(passphrase)
-                    })
+                    let opened = passphrases::open_kept_or_asked(
+                        app,
+                        &keyring,
+                        &volume,
+                        cancel,
+                        |passphrase| image.open(passphrase),
+                    )?;
+                    if let (Some(_), Some(uuid)) = (&opened, &image.uuid) {
+                        passphrases::note_image(app, &path, uuid);
+                    }
+                    Ok(opened)
                 }
                 skwir_platform::places::Attached::BySystem => Ok(None),
             }
         },
     );
     Ok(Outcome::Done)
+}
+
+/// The sidebar's place of the volume whose container is `uuid`, where it
+/// shows one (a drive plugged in, mounted or locked; an image open).
+fn shown_volume(app: &App, uuid: &str) -> Option<Place> {
+    let key = format!("volume:{uuid}");
+    app.registry.places.find(|place| {
+        place.key.as_deref().is_some_and(|k| {
+            k == key
+                || k.strip_prefix(key.as_str())
+                    .is_some_and(|rest| rest.starts_with('/'))
+        })
+    })
+}
+
+/// The volume whose container is `uuid` as a question names it: its
+/// place's name where the sidebar shows it, else the image file it was
+/// noted in where one is named (never a name the caller made up), else
+/// words for one.
+fn volume_named(app: &App, uuid: &str, image: Option<&Path>) -> Arg {
+    if let Some(place) = shown_volume(app, uuid) {
+        return passphrases::named(&place.title);
+    }
+    match image.filter(|image| passphrases::image_kept(app, image).as_deref() == Some(uuid)) {
+        Some(image) => Arg::Name(
+            image
+                .file_name()
+                .unwrap_or(image.as_os_str())
+                .to_string_lossy()
+                .into_owned(),
+        ),
+        None => Arg::Words(Box::new(skwir_core::remembered::a_volume())),
+    }
 }
 
 fn not_an_image() -> Words {
@@ -1508,6 +1558,42 @@ fn not_an_image() -> Words {
 struct ForgetArgs {
     /// The volume, by its container's UUID.
     volume: String,
+    /// The image file it is in, which the question names where Skwir
+    /// noted the volume there (its menu's).
+    #[serde(default)]
+    image: Option<PathArg>,
+}
+
+/// The context menu's items for the disk image `pane` has selected:
+/// Forget Passphrase where Skwir keeps its volume's. From memory.
+fn image_menu(app: &App, pane: Option<PaneId>) -> serde_json::Value {
+    let selected = app.selected_refs(app.pane_or_active(pane));
+    let [one] = selected.as_slice() else {
+        return skwir_core::registry::menu_answer(&[]);
+    };
+    let Some(uuid) = passphrases::image_kept(app, &one.path) else {
+        return skwir_core::registry::menu_answer(&[]);
+    };
+    skwir_core::registry::menu_answer(&[MenuItem::new(
+        "context",
+        words!(
+            places_forget_passphrase_menu = "Forget Passphrase",
+            note = "A menu item of an encrypted volume's place in the sidebar, and of a disk image's file: forget the passphrase Skwir keeps for it in the keyring."
+        ),
+        "",
+        // Beside Open as Volume (10), as the user chose.
+        11,
+        Invocation::with_args(
+            "places.forget_passphrase",
+            &serde_json::json!({ "volume": uuid, "image": one.path }),
+        ),
+    )])
+}
+
+#[derive(serde::Deserialize, schemars::JsonSchema)]
+struct MenuArgs {
+    #[serde(default)]
+    pane: Option<PaneId>,
 }
 
 /// What a volume is unlocked with before it is mounted.
@@ -2570,6 +2656,15 @@ impl Plugin for PlacesPlugin {
             ),
             toml::Value::Array(Vec::new()),
         ));
+        app.settings
+            .declare(skwir_core::settings::SettingSpec::data(
+            passphrases::IMAGES,
+            words!(
+                places_remembered_images_setting =
+                    "The disk images holding a volume whose passphrase is kept in the keyring, each by a hash of its path, with the volume's UUID"
+            ),
+            toml::Value::Table(toml::Table::new()),
+        ));
         self.places.populate(app);
         // A folder's own icon answered otherwise (the plugin that answers
         // it turned on or off): its folders followed or no longer, and
@@ -3039,58 +3134,135 @@ impl Plugin for PlacesPlugin {
             .when(&format!("selection single {} !place", images_when())),
         );
         let (places, keyring) = (self.places.clone(), Arc::clone(&self.keyring));
-        app.commands.register::<ForgetArgs, _>(
-            ID, Topic::Places,
-            "places.forget_passphrase",
-            words!(places_forget_passphrase = "Forget passphrase"),
-            words!(
-                places_forget_passphrase_description = "Remove from the keyring the passphrase Skwir keeps for an encrypted volume (never one another program kept)"
-            ),
-            move |args, app| {
-                anyhow::ensure!(
-                    passphrases::remembered(app).contains(&args.volume),
-                    words!(places_no_passphrase_kept = "Skwir keeps no passphrase for this volume")
-                );
-                // The keyring may wait on its own window: asked from the
-                // window's thread, on a worker, which says the outcome;
-                // anywhere else (a script's call, an agent's) where it is,
-                // its failure the caller's, who then knows it is kept.
-                if !skwir_core::scheduler::on_window_thread() {
-                    let forgotten = keyring.forget(&args.volume);
-                    if forgotten.is_ok() {
-                        passphrases::note(app, &args.volume, false);
-                    }
-                    places.populate(app);
-                    forgotten.map_err(|error| {
-                        error.context(words!(
-                            places_passphrase_not_forgotten = "The passphrase was not forgotten"
-                        ))
-                    })?;
-                    return Ok(Outcome::Done);
+        let forget: Arc<dyn Fn(&App, &str) -> anyhow::Result<()> + Send + Sync> =
+            Arc::new(move |app, uuid| {
+                let forgotten = keyring.forget(uuid);
+                if forgotten.is_ok() {
+                    passphrases::note(app, uuid, false);
                 }
-                let keyring = Arc::clone(&keyring);
-                let this = places.clone();
-                places.spawn(app, "places-forget", move |app| {
-                    match keyring.forget(&args.volume) {
-                        Ok(()) => {
-                            passphrases::note(app, &args.volume, false);
-                            app.notify(
+                places.populate(app);
+                forgotten
+            });
+        let (places, forgetting) = (self.places.clone(), Arc::clone(&forget));
+        app.commands
+            .register::<ForgetArgs, _>(
+                ID,
+                Topic::Places,
+                "places.forget_passphrase",
+                words!(places_forget_passphrase = "Forget passphrase"),
+                words!(
+                    places_forget_passphrase_description = "Remove from the keyring the passphrase Skwir keeps for an encrypted volume (never one another program kept), asking the user first in the window"
+                ),
+                move |args, app| {
+                    anyhow::ensure!(
+                        passphrases::remembered(app).contains(&args.volume),
+                        words!(places_no_passphrase_kept = "Skwir keeps no passphrase for this volume")
+                    );
+                    // The keyring may wait on its own window: asked from the
+                    // window's thread, on a worker, which asks the user first
+                    // and says the outcome; anywhere else (a script's call,
+                    // an agent's, which the user allowed) where it is, its
+                    // failure the caller's, who then knows it is kept.
+                    if !skwir_core::scheduler::on_window_thread() {
+                        forgetting(app, &args.volume).map_err(|error| {
+                            error.context(words!(
+                                places_passphrase_not_forgotten = "The passphrase was not forgotten"
+                            ))
+                        })?;
+                        return Ok(Outcome::Done);
+                    }
+                    let asks = skwir_core::remembered::asks_first();
+                    let question = skwir_core::remembered::question(
+                        volume_named(app, &args.volume, args.image.as_deref()),
+                        Opens::Volume,
+                    );
+                    let forgetting = Arc::clone(&forgetting);
+                    places.spawn(app, "places-forget", move |app| {
+                        if asks
+                            && !skwir_core::remembered::ask_to_forget(
+                                app,
+                                question,
+                                &app.lifetime().child(),
+                            )
+                        {
+                            return;
+                        }
+                        match forgetting(app, &args.volume) {
+                            Ok(()) => app.notify(
                                 NotifyLevel::Info,
                                 words!(places_passphrase_forgotten = "The passphrase is forgotten"),
-                            );
-                        }
-                        Err(error) => app.notify(
-                            NotifyLevel::Error,
-                            words!(
-                                places_passphrase_not_forgotten_error = "The passphrase was not forgotten: { $error }",
-                                error = error,
-                                note = "The error: why the keyring did not forget it."
                             ),
-                        ),
-                    }
-                    this.populate(app);
-                });
-                Ok(Outcome::Done)
+                            Err(error) => app.notify(
+                                NotifyLevel::Error,
+                                words!(
+                                    places_passphrase_not_forgotten_error = "The passphrase was not forgotten: { $error }",
+                                    error = error,
+                                    note = "The error: why the keyring did not forget it."
+                                ),
+                            ),
+                        }
+                    });
+                    Ok(Outcome::Done)
+                },
+            )
+            .asks_agents(|args, app| {
+                let volume = args.get("volume")?.as_str()?;
+                let image = args.get("image").and_then(|i| i.as_str()).map(Path::new);
+                Some((
+                    skwir_core::remembered::agent_question(
+                        volume_named(app, volume, image),
+                        Opens::Volume,
+                    ),
+                    skwir_core::remembered::consequence(),
+                ))
+            });
+        // An image's file offers to forget its volume's passphrase, where
+        // Skwir keeps it and noted the image: asked as the menu opens.
+        app.registry.menu_sources.add(
+            ID,
+            skwir_core::registry::MenuSource::new(
+                "context",
+                Some(&format!("selection single {} !place", images_when())),
+                Invocation::new("places.image_menu"),
+                Vec::new(),
+            ),
+        );
+        app.commands
+            .register::<MenuArgs, _>(
+                ID,
+                Topic::Places,
+                "places.image_menu",
+                words!(places_image_menu = "A disk image's menu"),
+                words!(
+                    places_image_menu_description = "The context menu's items for a disk image selected: Forget Passphrase where Skwir keeps its volume's. Answers from memory",
+                    note = "Read by agents and in F1's list of actions."
+                ),
+                |args, app| Ok(Outcome::Value(image_menu(app, args.pane))),
+            )
+            .data();
+        // Settings › Privacy lists them, by the keyring's names for them,
+        // else the sidebar's.
+        app.registry.remembered.add(
+            ID,
+            skwir_core::remembered::Remembered {
+                group: words!(
+                    places_remembered_group = "Drives and disk images",
+                    note = "A heading of the list of passwords Skwir remembers, in Settings, Privacy: the passphrases of encrypted drives and disk images."
+                ),
+                order: 10,
+                kept: Arc::new(|app| {
+                    passphrases::remembered(app)
+                        .into_iter()
+                        .map(|uuid| skwir_core::remembered::Kept {
+                            name: shown_volume(app, &uuid).map(|place| place.title),
+                            setting: passphrases::SETTING.to_owned(),
+                            record: uuid.clone(),
+                            field: skwir_platform::passphrases::FIELD.to_owned(),
+                            id: uuid,
+                        })
+                        .collect()
+                }),
+                forget,
             },
         );
         self.watch(app);
@@ -4696,6 +4868,128 @@ mod tests {
         assert!(matches!(answer, Outcome::Done));
         assert!(keyring.own(uuid).is_none(), "gone from the keyring");
         assert!(!passphrases::remembered(&app).contains(&uuid.to_owned()));
+    }
+
+    /// Asked by the user's hand in the window, Forget Passphrase asks
+    /// first, naming the image the passphrase was noted in, and forgets
+    /// only on yes; the image's note goes with it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn forgetting_by_hand_asks_first() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
+        app.set_window_shown();
+        let keyring = Arc::new(Memory::default());
+        app.plugins
+            .add(Arc::new(PlacesPlugin::with_keyring(keyring.clone())), &app);
+        let uuid = "1111-luks";
+        let image = tmp.path().join("l'été.img");
+        keyring.keep(uuid, "Backup", "example words").unwrap();
+        passphrases::note(&app, uuid, true);
+        passphrases::note_image(&app, &image, uuid);
+        assert_eq!(passphrases::image_kept(&app, &image).as_deref(), Some(uuid));
+        skwir_core::scheduler::mark_window_thread(&app.scheduler);
+        let forget = || {
+            app.dispatch(&Invocation::with_args(
+                "places.forget_passphrase",
+                &serde_json::json!({ "volume": uuid, "image": image }),
+            ))
+            .unwrap();
+        };
+        let question = || {
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            loop {
+                if let Some(asked) = app.take_questions().into_iter().next() {
+                    return asked;
+                }
+                assert!(std::time::Instant::now() < deadline, "never asked");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        forget();
+        let asked = question();
+        assert_eq!(asked.asker, skwir_core::app::Asker::Forget);
+        assert_eq!(
+            asked.title.english(),
+            "Forget the passphrase Skwir keeps for “l'été.img”?"
+        );
+        app.answer(asked.id, false);
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(keyring.own(uuid).is_some(), "kept on Cancel");
+        forget();
+        let asked = question();
+        app.answer(asked.id, true);
+        assert_eq!(
+            next_notice(&app).text.english(),
+            "The passphrase is forgotten"
+        );
+        assert!(keyring.own(uuid).is_none(), "gone from the keyring");
+        assert!(
+            passphrases::image_kept(&app, &image).is_none(),
+            "nor offered on the image"
+        );
+    }
+
+    /// What Settings › Privacy lists of the places' passphrases, and how
+    /// it forgets one; an agent's question names the volume, never a name
+    /// it gives (an image Skwir did not note).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_passphrases_kept_are_listed_and_forgotten() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
+        let keyring = Arc::new(Memory::default());
+        app.plugins
+            .add(Arc::new(PlacesPlugin::with_keyring(keyring.clone())), &app);
+        let uuid = "2222-luks";
+        keyring
+            .keep(uuid, "Skwir: Backup (encrypted volume)", "example words")
+            .unwrap();
+        passphrases::note(&app, uuid, true);
+        let image = tmp.path().join("noted.img");
+        passphrases::note_image(&app, &image, uuid);
+        let [remembered] = app.registry.remembered.all().try_into().ok().unwrap();
+        assert_eq!(remembered.group.english(), "Drives and disk images");
+        let kept = (remembered.kept)(&app);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(
+            (
+                kept[0].id.as_str(),
+                kept[0].setting.as_str(),
+                kept[0].record.as_str()
+            ),
+            (uuid, "places.passphrases", uuid)
+        );
+        assert_eq!(kept[0].field, skwir_platform::passphrases::FIELD);
+        let asks = app
+            .commands
+            .get("places.forget_passphrase")
+            .unwrap()
+            .asks_agents
+            .unwrap();
+        let asked = |image: &Path| {
+            asks(&serde_json::json!({ "volume": uuid, "image": image }), &app)
+                .unwrap()
+                .0
+                .english()
+        };
+        assert_eq!(
+            asked(&image),
+            "An agent asks to forget the passphrase Skwir keeps for “noted.img”"
+        );
+        assert_eq!(
+            asked(&tmp.path().join("made-up name.img")),
+            "An agent asks to forget the passphrase Skwir keeps for an encrypted drive or disk image"
+        );
+        (remembered.forget)(&app, uuid).unwrap();
+        assert!(keyring.own(uuid).is_none());
+        assert!((remembered.kept)(&app).is_empty());
+        assert!(passphrases::image_kept(&app, &image).is_none());
+        app.plugins.set_enabled(ID, false, &app);
+        assert!(
+            app.registry.remembered.is_empty(),
+            "withdrawn with the plugin"
+        );
     }
 
     fn next_notice(app: &App) -> skwir_core::app::Notification {

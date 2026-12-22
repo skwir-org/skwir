@@ -442,7 +442,7 @@ remote_disconnecting = Отключение…
 remote_forget_password = Забыть пароль
 
 # draft
-remote_forget_password_description = Удалить из связки ключей пароль сервера, сохранённый Skwir (но не сохранённый другой программой)
+remote_forget_password_description = Удалить из связки ключей пароль сервера, сохранённый Skwir (но не сохранённый другой программой), сначала спросив пользователя в окне
 
 # draft
 remote_forget_password_menu = Забыть пароль
@@ -1520,3 +1520,6 @@ remote_winfsp_missing = WinFsp не установлен: через него rc
 
 # draft
 remote_winfsp_no_login_folder = нет папки для его данных входа
+
+# draft
+remote_remembered_group = Серверы

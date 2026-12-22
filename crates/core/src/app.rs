@@ -164,6 +164,9 @@ pub enum Asker {
     /// seen, a certificate not trusted), or one an agent asked for
     /// (ADR-077): Cancel, or connect.
     Connection,
+    /// Forgetting a password Skwir keeps in the keyring, which it cannot
+    /// bring back (`remembered::ask_to_forget`): Cancel, or forget.
+    Forget,
 }
 
 /// The names a plan found taken where it copies or moves (ADR-054), asked

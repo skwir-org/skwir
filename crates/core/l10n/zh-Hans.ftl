@@ -3666,3 +3666,21 @@ op_trash_holds_another = 回收站中现在是另一个{ $name }
 
 # draft
 op_trash_needs_access = Skwir 需要“完全磁盘访问权限”才能读取回收站：请在“系统设置”中为 Skwir 打开它，然后重新打开 Skwir
+
+# draft
+remembered_a_volume = 某个加密驱动器或磁盘映像
+
+# draft
+remembered_agent_asks = 某个智能体请求忘记 Skwir 为{ $what }保存的{ $opens ->
+        [volume] 密码短语
+       *[other] 密码
+    }
+
+# draft
+remembered_forget_consequence = 它会从您的密钥环中移除，Skwir 无法恢复：下次需要时会再次向您询问。
+
+# draft
+remembered_forget_question = 要忘记 Skwir 为{ $what }保存的{ $opens ->
+        [volume] 密码短语
+       *[other] 密码
+    }吗？

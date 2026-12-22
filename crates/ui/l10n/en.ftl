@@ -1244,6 +1244,11 @@ commands_focus_timeline_description = Give the keyboard to the timeline, opened 
 # An item of the menu of a root of the Folders pane (Home, a drive, a server): stop showing it in that tree (ADR-154).
 commands_folders_hide = Hide from Folders
 
+commands_forget_remembered = Forget a remembered password
+
+# Read in F1's list of actions. What is in backquotes is written as it is: the command's argument.
+commands_forget_remembered_description = The list of remembered passwords' Forget, clicked twice: remove the password of the record `id` from the keyring. The user's alone.
+
 commands_form_complete = Complete the folder
 
 commands_form_complete_description = Complete the folder typed in a dialog's Save as: the folder highlighted in its list, else the start the folders completing it share, else the first of them, the name kept
@@ -1946,6 +1951,11 @@ commands_reader_search = Document: search
 
 commands_reader_search_description = Search a document for what the find field holds
 
+commands_remembered = Remembered passwords
+
+# Read by agents and in F1's list of actions.
+commands_remembered_description = The passwords Skwir keeps in the keyring because the user asked it to remember them, by the names the keyring gives them, grouped by what they open; never a password
+
 commands_rename_bulk_case = Change case
 
 # Read by agents and in F1's list of actions. What is in backquotes is written as it is: the command's argument.
@@ -2237,6 +2247,11 @@ commands_type_end_description = Let go of what was typed in the file list to rea
 commands_undo_history = Undo history
 
 commands_undo_history_description = Open or close the history of what Undo can take back, above the footer's Undo. Each action there has its own Undo, an undone one its own Redo, which takes it back alone when nothing done after it touched what it did; else the history names the action that did, and offers to undo it with those after it (ADR-079, 13)
+
+commands_unlock_keyring = Unlock Keyring
+
+# Read in F1's list of actions.
+commands_unlock_keyring_description = Unlock the desktop's keyring in its own window, to list the passwords Skwir keeps there. The user's alone.
 
 commands_up_button = Show the Up button
 
@@ -6487,6 +6502,12 @@ records_filter = Filter
 # What a screen reader calls a long list's filter in the settings.
 records_filter_label = Filter the list
 
+# A button of a record in a list of the settings where removing it forgets it (a password Skwir keeps in the keyring).
+records_forget = Forget
+
+# A record's Forget, once clicked (a password Skwir keeps in the keyring): click it again to forget it. What forgetting does is said under the record meanwhile.
+records_forget_confirm = Click again to forget
+
 # How many records a long list's filter in the settings kept (found), of all it holds (count).
 records_found_of = { $found } of { $count }
 
@@ -6546,6 +6567,51 @@ reference_tip = What it takes
 
 # The tooltip of a field's ? button, which lists what the field takes; keys: its shortcut.
 reference_tip_keys = What it takes · { $keys }
+
+# A column of the list of passwords Skwir remembers: what is said of one (no longer in the keyring).
+remembered_column_detail = Note
+
+# A column of the list of passwords Skwir remembers: what the keyring calls each.
+remembered_column_name = Name
+
+# The description of the list of passwords Skwir remembers, in Settings, Privacy.
+remembered_description = The passwords Skwir keeps in your keyring because you asked it to remember them: of encrypted drives and disk images, vaults and servers.
+
+# More of the description of the list of passwords Skwir remembers.
+remembered_description_more = Forget removes one from the keyring, and Skwir cannot bring it back: you are asked for it the next time it is needed. Anyone who can open your keyring can read what it keeps.
+
+# A line of the list of passwords Skwir remembers, in Settings, Privacy, saying how the desktop's keyring stands (locked, not answering, being read).
+remembered_keyring = Keyring
+
+# In the list of passwords Skwir remembers, in Settings, Privacy, while the desktop's keyring is locked.
+remembered_locked = Your keyring is locked: unlock it to see the passwords Skwir keeps there.
+
+# The error: why the keyring did not forget a password Skwir kept, from the list in Settings, Privacy.
+remembered_not_forgotten = The password was not forgotten: { $error }
+
+# Under a password in the list of those Skwir remembers, in Settings, Privacy: Skwir noted it, but the keyring no longer has it (removed in the keyring's own window).
+remembered_not_in_keyring = No longer in your keyring
+
+# The error: why the desktop's keyring was not unlocked, from the list of passwords Skwir remembers.
+remembered_not_unlocked = The keyring was not unlocked: { $error }
+
+# Under the list of passwords Skwir remembers, in Settings, Privacy. Nautilus is a program's name.
+remembered_note = Agents may ask to forget one: you answer each in the window. A password another program keeps (one Nautilus remembered) is not listed, and Skwir never forgets it.
+
+# In the list of passwords Skwir remembers, in Settings, Privacy, while the desktop's keyring is read.
+remembered_reading = Reading your keyring…
+
+# A list's title in Settings, Privacy: the passwords Skwir keeps in the desktop's keyring because the user asked it to remember them.
+remembered_title = Remembered passwords
+
+# A button in the list of passwords Skwir remembers: unlock the desktop's keyring, in its own window, to list them.
+remembered_unlock = Unlock Keyring
+
+# In the list of passwords Skwir remembers, in Settings, Privacy: one the keyring gives no name, and Skwir knows none for.
+remembered_unnamed = Without a name
+
+# In the list of passwords Skwir remembers, in Settings, Privacy: the desktop's keyring could not be read. error: why, as the keyring said.
+remembered_unread = Your keyring did not answer: { $error }
 
 # A button: close the bulk rename, renaming nothing.
 renamebulk_cancel = Cancel
@@ -6713,6 +6779,21 @@ review_discard = Discard
 
 # title: the plan proposed, by its title (rename 3 items).
 review_discarded = Discarded proposal: { $title }
+
+# A button: have Skwir remove from the keyring the password it keeps, which it cannot bring back.
+review_forget = Forget
+
+# Under the question before Skwir forgets a password it keeps in the keyring.
+review_forget_asks = Nothing is forgotten until you answer.
+
+# Skwir asked whether to forget a password it keeps in the keyring, and the user cancelled.
+review_forget_cancelled = Cancelled: nothing was forgotten
+
+# The keys of the question before Skwir forgets a password it keeps in the keyring.
+review_forget_hint = Enter forgets it, Escape cancels
+
+# Skwir asked whether to forget a password it keeps in the keyring, and stopped waiting for the answer.
+review_forget_stopped_waiting = It stopped waiting: nothing was forgotten
 
 review_has_conflicts = This proposal has conflicts; discard it or fix them
 

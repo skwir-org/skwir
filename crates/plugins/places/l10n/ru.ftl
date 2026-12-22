@@ -49,7 +49,7 @@ places_filter_not_kept = { $done }; фильтр { $filter } в закладке
 places_forget_passphrase = Забыть парольную фразу
 
 # draft
-places_forget_passphrase_description = Удалить из связки ключей парольную фразу зашифрованного тома, сохранённую Skwir (но не сохранённую другой программой)
+places_forget_passphrase_description = Удалить из связки ключей парольную фразу зашифрованного тома, сохранённую Skwir (но не сохранённую другой программой), сначала спросив пользователя в окне
 
 # draft
 places_forget_passphrase_menu = Забыть парольную фразу
@@ -315,3 +315,15 @@ places_which_bookmark = какая закладка? передайте её п�
 
 # draft
 places_which_volume = какой том? передайте его точку подключения
+
+# draft
+places_image_menu = Меню образа диска
+
+# draft
+places_image_menu_description = Пункты контекстного меню выбранного образа диска: «Забыть парольную фразу», если Skwir хранит фразу его тома. Отвечает по памяти
+
+# draft
+places_remembered_group = Диски и образы дисков
+
+# draft
+places_remembered_images_setting = Образы дисков с томом, парольная фраза которого хранится в связке ключей, каждый по хешу своего пути, с UUID тома

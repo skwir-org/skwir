@@ -1452,6 +1452,9 @@ pub struct Registry {
     /// What a plugin keeps said about Skwir itself (ADR-142), for About
     /// and More.
     pub news: Contributions<News>,
+    /// The passwords each plugin keeps in the keyring, as Settings ›
+    /// Privacy lists and forgets them (`remembered`, ADR-172, 16).
+    pub remembered: Contributions<crate::remembered::Remembered>,
     /// The names the user gave sidebar places (ADR-034), by group and
     /// `Place::key`: the sidebar publishes its arrangement's, so a tab, a
     /// toast and `tab.list` name a place as the sidebar does.
@@ -1481,6 +1484,7 @@ impl Default for Registry {
             filter_readers: Contributions::gated(Arc::clone(&gate)),
             sorters: Contributions::gated(Arc::clone(&gate)),
             news: Contributions::gated(Arc::clone(&gate)),
+            remembered: Contributions::gated(Arc::clone(&gate)),
             titles: RwLock::default(),
             titles_revision: std::sync::atomic::AtomicU64::new(0),
             gate,
@@ -1564,6 +1568,7 @@ impl Registry {
         self.filter_readers.remove_owner(owner);
         self.sorters.remove_owner(owner);
         self.news.remove_owner(owner);
+        self.remembered.remove_owner(owner);
     }
 }
 

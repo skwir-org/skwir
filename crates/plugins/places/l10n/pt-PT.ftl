@@ -16,7 +16,7 @@ places_bookmark_renamed = O nome do marcador { $name } foi mudado para { $to }
 places_forget_passphrase = Esquecer a frase-passe
 
 # draft
-places_forget_passphrase_description = Remover do porta-chaves a frase-passe que o Skwir guarda para um volume encriptado (nunca uma que outro programa guardou)
+places_forget_passphrase_description = Remover do porta-chaves a frase-passe que o Skwir guarda para um volume encriptado (nunca uma que outro programa guardou), perguntando antes ao utilizador na janela
 
 # draft
 places_forget_passphrase_menu = Esquecer a frase-passe
@@ -131,3 +131,9 @@ places_which_bookmark = qual marcador? indique o caminho ou o endereço
 
 # draft
 places_which_volume = qual volume? indique o ponto de montagem
+
+# draft
+places_image_menu_description = Os itens do menu de contexto de uma imagem de disco selecionada: Esquecer a frase-passe, onde o Skwir guarda a do seu volume. Responde de memória
+
+# draft
+places_remembered_images_setting = As imagens de disco que contêm um volume cuja frase-passe é guardada no porta-chaves, cada uma por um hash do seu caminho, com o UUID do volume

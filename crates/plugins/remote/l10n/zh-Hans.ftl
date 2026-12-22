@@ -428,7 +428,7 @@ remote_disconnecting = 正在断开连接…
 remote_forget_password = 忘记密码
 
 # draft
-remote_forget_password_description = 从密钥环中移除 Skwir 为某个服务器保存的密码（绝不移除其他程序保存的密码）
+remote_forget_password_description = 从密钥环中移除 Skwir 为某个服务器保存的密码（绝不移除其他程序保存的密码），之前先在窗口中询问用户
 
 # draft
 remote_forget_password_menu = 忘记密码
@@ -1486,3 +1486,6 @@ remote_winfsp_missing = 未安装 WinFsp：rclone 在 Windows 上通过它挂载
 
 # draft
 remote_winfsp_no_login_folder = 没有用于存放其登录信息的文件夹
+
+# draft
+remote_remembered_group = 服务器
