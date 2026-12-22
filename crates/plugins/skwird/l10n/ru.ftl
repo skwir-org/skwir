@@ -66,8 +66,7 @@ skwird_kept_description_more = Ваши Секреты в индекс skwird н
 # draft
 skwird_kept_failed = { $folder } · не отслеживается: сбой наблюдения
 
-# draft
-skwird_kept_follow_command = Следовать источнику отслеживаемых папок
+skwird_kept_follow_command = Следить за источником отслеживаемых папок
 
 # draft
 skwird_kept_follow_command_description = Отслеживать папки рабочей среды (own) или закладки по мере их появления и исчезновения либо прекратить это

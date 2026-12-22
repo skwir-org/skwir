@@ -96,7 +96,6 @@ ops_basic_menu_show_in_folder = Показать в папке
 # draft
 ops_basic_menu_trash = Переместить в корзину
 
-# draft
 ops_basic_move_here = Переместить объект сюда
 
 # draft

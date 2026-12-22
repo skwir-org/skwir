@@ -214,7 +214,6 @@ geo_fit_undefined_message = тип сообщения не был определ
 # draft
 geo_fit_unfinished = запись не была завершена
 
-# draft
 geo_flight_distance = { $distance } · { $nautical } мор. миль
 
 # draft
@@ -399,7 +398,6 @@ geo_mission_geofence = Геозона
 # draft
 geo_mission_home = Домашняя точка
 
-# draft
 geo_mission_survey = Площадная съёмка
 
 # draft

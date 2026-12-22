@@ -60,7 +60,6 @@ tags_browse_description = Показать каждый тег файлов вн
 # draft
 tags_browse_here = Просмотреть теги здесь
 
-# draft
 tags_browse_toggle = Теги этой папки или обратно к ней
 
 # draft
@@ -231,19 +230,16 @@ tags_filter_not_kept = { $done }; фильтр { $filter } вместе с ни�
 # draft
 tags_finder_limits = оценка или цвет тега, которого нет среди семи цветов Finder
 
-# draft
 tags_follow_both_already = у { $to } уже были закрепление и цвет { $count ->
         [1] тега { $from }
        *[other] тегов { $from }
     }
 
-# draft
 tags_follow_both_did = для { $to } сохранены закрепление и цвет { $count ->
         [1] тега { $from }
        *[other] тегов { $from }
     }
 
-# draft
 tags_follow_both_will = сохранить для { $to } закрепление и цвет { $count ->
         [1] тега { $from }
        *[other] тегов { $from }

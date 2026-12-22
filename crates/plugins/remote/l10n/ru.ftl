@@ -1095,25 +1095,18 @@ remote_rclone_stopped = rclone завершил работу
 # draft
 remote_rclone_storage = Хранилища
 
-# draft
 remote_rclone_trash_box = корзина Box
 
-# draft
 remote_rclone_trash_drive = корзина Google Диска
 
-# draft
 remote_rclone_trash_jottacloud = корзина Jottacloud
 
-# draft
 remote_rclone_trash_mega = корзина MEGA
 
-# draft
 remote_rclone_trash_onedrive = корзина OneDrive
 
-# draft
 remote_rclone_trash_pcloud = корзина pCloud
 
-# draft
 remote_rclone_trash_yandex = корзина Яндекс Диска
 
 # draft

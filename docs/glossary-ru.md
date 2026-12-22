@@ -312,41 +312,12 @@ template. A translated search term would find nothing.
 
 ## For the reviewer
 
-The places to read first: what the drafts were least sure of
-(2026-12-20).
-
-- **Destructive actions**, where a wrong word costs most: every
-  `deleting_*` and `prompt_delete` (ui), `trash_op_*` (core),
-  `cleaners_*`, `archives_would_leave`.
-- **A trash's name is in the nominative** (`remote_rclone_trash_*`:
-  «корзина Google Диска»), so a sentence places it after a colon
-  (`deleting_kept*`).
-- **Apple's own words, written from memory**: Full Disk Access, «Полный
-  доступ к диску» (`trash_needs_access`, `op_trash_needs_access`); Move
-  Item Here, «Переместить объект сюда» (`ops_basic_move_here`); Increase
-  contrast (`settings_colors_from_macos_more`).
-- **A place's genitive before a plain folder's name**, which has none:
-  `address_in`, `address_above`.
-- **Words that must also read after «не»** (`keymap_flag_*`) or after
-  «Исключено для» (`exclusions_role_*`).
-- **Terms not settled by use**: «постоянный фильтр» for the lens; «метка»
-  for a search's pill and for a link's label; «область» for a panel beside
-  «панель» for a pane.
-- **Terse or technical ones**: `access_clause_*`, `access_no_class`,
-  `app_filter_description`, `app_remember_order_description`,
-  `archives_status_link`, `circuits_detail_slots`,
-  `exec_chain_cancelled`, `geo_flight_distance`, `geo_mission_survey`,
-  `git_bare`, `jump_scores`, `models_detail_plates`, `op_not_all_deleted`,
-  `op_original_stays`, `plugins_ask_everything`, `print_folded_as`,
-  `print_handed`, `query_group_ranked`, `reference_pattern_note`,
-  `settings_hidden_look_description_more`, `skwird_kept_follow_command`,
-  `tags_browse_toggle`, `tags_follow_both_*`, `thumbnails_none_draws`.
-- **Counts said without their noun**: `toast_also_*` («2 уже были
-  готовы»).
-- **One English word, two in Russian**: Spreadsheets, «Таблицы» as a kind
-  of file (`mime_kind_spreadsheets`), «Электронные таблицы» as a setting
-  (`tables_spreadsheets`); Cancel, «Отмена» on a question's button,
-  «Отменить» for work under way (`activity_cancel`), beside Undo's
-  «Отменить».
-- **Systems' own names, from memory**: `settings_fonts_from_windows`.
-- **The desktop's words**: `tools/package/linux/po/ru.po`, each fuzzy.
+The initial priority list (2026-12-20) — destructive actions, rclone
+trashes, Apple and Windows system names, place genitives, negated keymap
+flags, exclusion roles, terse/technical strings, nounless counts,
+disambiguated terms and `tools/package/linux/po/ru.po` — was reviewed on
+2026-12-22 (184 FTL messages and all 11 PO entries cleared of `# draft` /
+`fuzzy`). The unsettled terms («постоянный фильтр», «метка», «область»
+beside «панель») were kept; «генератор миниатюр» replaced «создатель
+миниатюр» in `thumbnails`. The remaining `# draft` messages across the
+catalogs await review.

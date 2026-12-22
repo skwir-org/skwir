@@ -303,8 +303,7 @@ file_manager_not_yet = Ответы на запросы других прогр�
 # draft
 file_no_folder = в пути { $path } нет папки
 
-# draft
-git_bare = В «голом» репозитории (bare) нет рабочих файлов
+git_bare = В bare-репозитории нет рабочих файлов
 
 # draft
 git_history_failed = Не удалось прочитать историю: { $said }
@@ -613,7 +612,6 @@ mime_kind_presentations = Презентации
 # draft
 mime_kind_programs = Программы
 
-# draft
 mime_kind_spreadsheets = Таблицы
 
 # draft

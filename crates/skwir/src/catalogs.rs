@@ -1717,7 +1717,7 @@ pub static SHARES: &[skwir_core::words::Share] = &[
         language: "ru",
         messages: 8_241,
         translated: 8_241,
-        reviewed: 0,
+        reviewed: 184,
         offered: skwir_core::words::Offer::Draft,
         name: "Русский",
     },

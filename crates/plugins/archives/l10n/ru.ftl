@@ -269,7 +269,6 @@ archives_requirement = Просмотр, чтение, распаковка и �
 # draft
 archives_status_encrypted = Зашифровано
 
-# draft
 archives_status_link = Ссылка / особый
 
 # draft
@@ -312,8 +311,7 @@ archives_went_missing = Во время создания пропало: { $name
 # draft
 archives_with_password = С паролем…
 
-# draft
-archives_would_leave = распакованное в { $name } вышло бы за пределы этой папки
+archives_would_leave = файлы при распаковке в { $name } вышли бы за пределы этой папки
 
 # draft
 archives_wrong_password = Неверный пароль для { $name }: попробуйте ещё раз
