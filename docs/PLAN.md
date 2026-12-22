@@ -1891,6 +1891,19 @@ closes an item removes its line; work that leaves one adds it here.
   runner has none; the `.deb`, `.rpm` and `skwir-bin`; skwird, once a
   release of it publishes arm64. The lighter musl tarball is explored
   and measured before anything of it is published.
+- **What 0.11.0's build found** (2026-12-22, STATUS-LOG):
+  - `package-try arch` builds with every core (makepkg's cargo, about 18
+    compilers), past the build queue's memory; the AppImage's build is
+    held to 4 (`CARGO_BUILD_JOBS`). Held to a few too, and the queue's
+    swap for its exclusive jobs (4 GB) looked at again.
+  - A build root moved from another tree kept Cargo's units of that
+    tree, older by their dates than files changed here: `appimage.sh`
+    copies the tree with its files' dates, so Cargo took them as current.
+    A root goes to another tree without its `target`s.
+  - On a Mac, `skwir-extend`'s
+    `modules_on_protocol_1_and_2_side_by_side_in_the_reader_s_language`
+    once found no module where a build said it put it (`common::built`):
+    tests building one module side by side, most likely.
 - **Mandara's updater reads no set yet:** its `update.json` schema 1
   names one file a release; a set (`kind: "tree"`) needs its updater to
   apply the entries to the folder (issue #47).

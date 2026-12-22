@@ -33520,3 +33520,17 @@ Before the release commit, on the code it holds:
   (run 50908475204) passed but for the Mac's job, where
   `notes_stores`' `tags_added_reach_a_name_holding_tags_once_it_is_set_to_follow_them`
   failed again, the selection empty after the rename: asked again.
+- GitHub's Mac job on 856ffdba3 passed on its third run: the second
+  failed on `skwir-extend`'s
+  `modules_on_protocol_1_and_2_side_by_side_in_the_reader_s_language`
+  (no module where the build said it put it), the first on the test of
+  tags above.
+- The packages (`release-build`, 3 h 51 min) passed on the second try.
+  The first stopped at arm64's: its build root, moved from another tree,
+  kept that tree's compiled units, older by their dates than a file
+  changed here, so Cargo took them as current (`add_definitions` not
+  found); they were removed. `package-try arch` stood still for about 50
+  minutes: its compilers, about 18, had filled the build queue's swap (4
+  GB) above its memory's soft limit, held there with no error; given 12
+  GB of swap, the limit unchanged, it went on (1 h 37 min).
+- The draft has 100 files, each checked against GitHub's copy.
