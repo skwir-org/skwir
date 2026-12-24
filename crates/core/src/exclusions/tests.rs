@@ -608,6 +608,41 @@ fn only_a_signed_tag_makes_a_cache() {
 }
 
 #[test]
+fn a_nano_wallet_is_private_and_the_ledger_beside_it_is_not() {
+    let home = crate::os_path::home().unwrap();
+    let (node, nault) = if cfg!(target_os = "macos") {
+        (
+            home.join("Library").join("Nano"),
+            expand("~/Library/Application Support/nault", Some(&home)),
+        )
+    } else if cfg!(windows) {
+        (
+            home.join("AppData").join("Local").join("Nano"),
+            expand("${APPDATA:-~/AppData/Roaming}/nault", Some(&home)),
+        )
+    } else {
+        (
+            home.join("Nano"),
+            expand("${XDG_CONFIG_HOME:-~/.config}/nault", Some(&home)),
+        )
+    };
+    let agents = Catalog::shipped().rule(Role::Agents);
+    assert!(
+        agents.names_file(&node.join("wallets.ldb")),
+        "the node's wallets, seeds included"
+    );
+    assert!(
+        agents.names(&node.join("backup")),
+        "the node's copies of them"
+    );
+    assert!(
+        !agents.names_file(&node.join("data.ldb")),
+        "the ledger is public"
+    );
+    assert!(agents.names(&nault.unwrap()), "Nault's wallet and seed");
+}
+
+#[test]
 fn key_files_are_private_wherever_they_are_and_certificates_are_not() {
     let shipped = Catalog::shipped();
     let agents = shipped.rule(Role::Agents);
