@@ -83,7 +83,7 @@ desktop that ships it as its Files app. It also starts sooner on Linux,
 brings much of what Linux alone had to macOS and Windows, and draws
 Mermaid diagrams.
 
-> [Mandara](https://thehamdiz.github.io/mandara/) is "a beautiful, fast
+> [Mandara](https://mandara.sh/) is "a beautiful, fast
 Linux desktop built with care for its resources": a native Rust Wayland
 desktop shell, design-first and spring-animated, on 11 compositors,
 Linux and FreeBSD, in 21 languages.
