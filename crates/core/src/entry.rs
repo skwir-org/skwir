@@ -558,6 +558,11 @@ pub mod keys {
     /// (`Value::Text`), device and inode (`Value::UInt`) and modification
     /// time (`Value::Time`), what a thumbnail is asked with.
     pub const PLACE_PICTURES: &str = "place_pictures";
+    /// An ephemeral matched-page cover attached by search or index plugins
+    /// for container files (such as archives or multi-page documents), drawn
+    /// over the entry's thumbnail in the grid view: a `Value::List` of
+    /// `[path (Text), dev (UInt), ino (UInt), modified (Time), page_num (UInt), hit_count (UInt)]`.
+    pub const MATCHED_COVER: &str = "matched_cover";
     /// When a file of the trash was put there, `Value::Time`, as its
     /// `.trashinfo` says.
     pub const TRASHED: &str = "trashed";
