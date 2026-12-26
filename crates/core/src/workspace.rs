@@ -2631,6 +2631,12 @@ impl Pane {
         self.location_lifetime.child()
     }
 
+    /// Visible folder reads also end on Refresh, even when the listing
+    /// and its directory mtimes stay the same (a cover edited in place).
+    pub fn folder_read_lifetime(&self) -> CancelToken {
+        self.location_lifetime.linked(&self.leading.cancel)
+    }
+
     /// Work that waits on the location the pane shows through its tab's
     /// sleep, which ends `location_lifetime` (`suspend`): it stops once
     /// the pane shows another location (`replace_open`) or closes. What
