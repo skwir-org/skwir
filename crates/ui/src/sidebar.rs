@@ -1845,6 +1845,12 @@ pub fn render(
                 None => path.clone().into(),
             });
         }
+        if let Some(preview) = &place.preview {
+            tip = Some(match tip {
+                Some(tip) => format!("{tip}\n{preview}").into(),
+                None => preview.clone().into(),
+            });
+        }
         // What the tooltip says of it (where it leads, its space, why it
         // waits, what its owner does) is what a screen reader says after
         // its name.
@@ -2262,6 +2268,10 @@ fn pill(
     )
     .say()
     .into();
+    let tip: SharedString = match &place.preview {
+        Some(preview) => format!("{tip}\n{preview}").into(),
+        None => tip,
+    };
     crate::tags::place_chip(color, !place.suggested, &theme)
         .id(crate::elements::known_by("place", i))
         .max_w_full()
