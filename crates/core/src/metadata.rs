@@ -221,6 +221,12 @@ pub fn tag_color(tag: &str) -> usize {
 
 /// Fills fields on freshly stat-ed entries.
 pub trait MetadataProvider: Send + Sync {
+    /// Expensive presentation data explicitly requested by a view. Never
+    /// read it while sorting, filtering, or hydrating an entire listing.
+    fn visible_only(&self) -> bool {
+        false
+    }
+
     fn id(&self) -> &'static str;
     /// Fill what you know for each `(path, entry)`. Set fields with your own
     /// provenance (`Provenance::Plugin { name }`) and namespaced keys.
@@ -257,6 +263,11 @@ impl MetadataProviders {
         self.list.remove_owner(owner);
     }
 
+    /// A disabled plugin disappears here just as it does for batch reads.
+    pub fn visible(&self, id: &str) -> Option<Arc<dyn MetadataProvider>> {
+        self.list.find(|p| p.visible_only() && p.id() == id)
+    }
+
     pub fn ids(&self) -> Vec<&'static str> {
         self.list.all().iter().map(|p| p.id()).collect()
     }
@@ -269,7 +280,7 @@ impl MetadataProviders {
             return;
         }
         let providers = self.list.all();
-        for p in providers {
+        for p in providers.into_iter().filter(|p| !p.visible_only()) {
             p.fill_listed(dir, listed, entries);
         }
         filled(entries);
@@ -280,7 +291,7 @@ impl MetadataProviders {
             return;
         }
         let providers = self.list.all();
-        for p in providers {
+        for p in providers.into_iter().filter(|p| !p.visible_only()) {
             p.fill(dir, entries);
         }
         filled(entries);

@@ -26,6 +26,8 @@
 //! the same lines, said or blank, so its height is still its name's and
 //! the captions', never what its metadata holds.
 
+mod covers;
+
 use crate::sides::Sides;
 use crate::sizes::TextSizes;
 use std::collections::HashMap;
@@ -343,6 +345,7 @@ impl Shell {
 
 #[derive(Default)]
 pub struct GridView {
+    covers: Rc<std::cell::RefCell<covers::VisibleCovers>>,
     scroll: UniformGridScrollHandle,
     /// Lines each name needs, in sorted order.
     lines: Rc<[u8]>,
@@ -607,9 +610,11 @@ impl GridView {
                     return 1;
                 };
                 wrapped_now += 1;
-                // As the tile draws it, its controls shown.
+                // Same controls as DrawnName, without allocating a shared
+                // display string for every offscreen name in the folder.
+                let name = entry.drawn_name().to_string_lossy();
                 let lines = crate::name_lines::count(
-                    &crate::views::entry::DrawnName::of(entry.drawn_name()),
+                    &skwir_core::words::shown_controls(&name),
                     width,
                     usize::from(MAX_LINES),
                     &mut wrapper,
@@ -618,8 +623,9 @@ impl GridView {
                 lines
             })
             .collect();
-        // Entries that left keep no memory: bounded by the listing.
-        if self.wrapped.len() > 2 * self.lines.len() + 1024 {
+        // Keep measured names across a trip into a small child folder.
+        // Beyond this allowance retain only the current listing's names.
+        if self.wrapped.len() > (2 * self.lines.len() + 1024).max(32_768) {
             let ids: skwir_core::hashing::Set<EntryId> = list.sorted.iter().copied().collect();
             self.wrapped.retain(|id, _| ids.contains(id));
         }
@@ -725,8 +731,13 @@ fn shown_name(
 
 /// A tile: `group` says what a screen reader hears of its group where it
 /// is the group's first (`groups::said`).
+#[allow(
+    clippy::too_many_arguments,
+    reason = "what one tile draws, read once by its caller"
+)]
 fn cell(
     shell: &mut Shell,
+    covers: &covers::VisibleCovers,
     theme: &Theme,
     row: &RowData,
     lines: u8,
@@ -801,10 +812,20 @@ fn cell(
             theme,
         ),
     };
-    // A place with pictures (a tag's) shows a few of them.
+    let pictures = if pictures.is_empty() && look.is_dir && look.place.is_none() {
+        covers.pictures(id)
+    } else {
+        pictures
+    };
+    // A place with pictures (a tag's) shows a few of them; a normal folder
+    // with a discovered cover shows it in a neutral frame and falls back to
+    // its folder icon if thumbnailing is unavailable.
     let picture = match &look.place {
         Some((_, Some(color))) if !pictures.is_empty() => {
             mosaic(shell, pictures, zoom as f32, size, *color, theme)
+        }
+        None if look.is_dir && !pictures.is_empty() => {
+            folder_cover(shell, pictures, zoom as f32, size, theme, picture)
         }
         _ => picture,
     };
@@ -1158,6 +1179,54 @@ fn mosaic(
         .into_any_element()
 }
 
+/// A normal folder's cover on its tile: the first discovered picture drawn
+/// through `Shell::thumb_of` at its natural aspect ratio inside a neutral
+/// border frame so a folder stays visually distinct from loose image files,
+/// falling back to its folder icon when no thumbnail is available.
+fn folder_cover(
+    shell: &mut Shell,
+    pictures: Vec<(skwir_core::op::EntryRef, Option<std::time::SystemTime>)>,
+    side: f32,
+    quality: ThumbSize,
+    theme: &Theme,
+    fallback: AnyElement,
+) -> AnyElement {
+    const FRAME: f32 = 3.;
+    let Some((entry, mtime)) = pictures.into_iter().next() else {
+        return fallback;
+    };
+    let inner = (side - 2. * FRAME).max(1.);
+    match shell.thumb_of(entry, mtime, quality) {
+        ThumbView::Ready(thumb) => {
+            let own = thumb.image.size(0);
+            let (width, height) = fitted(
+                (own.width.0.max(1) as f32, own.height.0.max(1) as f32),
+                inner,
+            );
+            div()
+                .p(px(FRAME - 1.))
+                .rounded_md()
+                .border_1()
+                .border_color(theme.border)
+                .bg(theme.surface)
+                .child(
+                    thumb
+                        .img(theme)
+                        .w(px(width))
+                        .h(px(height))
+                        .object_fit(gpui::ObjectFit::Contain)
+                        .rounded_sm(),
+                )
+        }
+        ThumbView::Pending => div()
+            .size(px(side * 0.6))
+            .rounded_md()
+            .bg(theme.placeholder),
+        ThumbView::Unavailable => return fallback,
+    }
+    .into_any_element()
+}
+
 /// A heading's height in the grid, at 100 %: a list row's, with room
 /// above it to set the groups apart.
 const HEADING: f32 = 32.;
@@ -1341,6 +1410,7 @@ impl PaneView for GridView {
             }
         };
         let drawn = rows.clone();
+        let covers = self.covers.clone();
         let render = cx.processor(
             move |this: &mut Shell, (range, cols): (Range<usize>, usize), _, cx| {
                 this.with_pane(pane, |this| {
@@ -1354,6 +1424,8 @@ impl PaneView for GridView {
                         .filter_map(|ix| this.ui().list.sorted.get(ix).copied())
                         .collect();
                     // Metadata for the whole visible range in one request.
+                    let mut covers = covers.borrow_mut();
+                    covers.sync(this, &ids);
                     this.request_hydrate(ids);
                     // What every tile shows, and the details its captions
                     // say, read as the list reads its rows.
@@ -1380,9 +1452,16 @@ impl PaneView for GridView {
                             let lines = lines.get(tile).copied().unwrap_or(1);
                             match drawn.at_tile(tile) {
                                 Some(Tile::Entry(ix)) => match rows.next_if(|row| row.ix == ix) {
-                                    Some(row) => {
-                                        cell(this, &theme, row, lines, &said, first_of(ix), cx)
-                                    }
+                                    Some(row) => cell(
+                                        this,
+                                        &covers,
+                                        &theme,
+                                        row,
+                                        lines,
+                                        &said,
+                                        first_of(ix),
+                                        cx,
+                                    ),
                                     None => div().into_any_element(),
                                 },
                                 Some(Tile::Arriving(i)) => {
@@ -1628,6 +1707,7 @@ impl PaneView for GridView {
     }
 
     fn reset(&mut self) {
+        self.covers = Rc::default();
         self.folds_at = None;
         self.among = None;
         self.scroll.scroll_to_item_strict(0);

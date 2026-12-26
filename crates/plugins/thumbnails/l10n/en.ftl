@@ -8,6 +8,12 @@ thumbnails_budget_description = Decoded thumbnails kept in memory.
 # What a setting's description says after its first sentence, in its tooltip.
 thumbnails_budget_description_more = Higher values scroll large image folders more smoothly.
 
+# A setting's title: whether normal folders show a representative image from inside them as their cover in the grid view.
+thumbnails_folder_covers = Folder covers
+
+# A setting's description: whether normal folders show a representative cover image in the grid view.
+thumbnails_folder_covers_description = Show a representative image from inside each folder as its cover in the grid view.
+
 # A setting's title. ImageMagick is a program's name.
 thumbnails_imagemagick = Use ImageMagick
 

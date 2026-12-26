@@ -12,6 +12,8 @@
 //! (integer, default 64) and `thumbnails.imagemagick` (bool, default
 //! true).
 
+mod folder_covers;
+
 #[cfg(target_os = "linux")]
 use std::sync::PoisonError;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -539,6 +541,24 @@ impl Plugin for ThumbnailsPlugin {
             .page(skwir_core::settings::page::VIEWS)
             .section(skwir_core::settings::section::THUMBNAILS),
         );
+        app.settings.declare(
+            SettingSpec::toggle(
+                folder_covers::SETTING,
+                words!(
+                    thumbnails_folder_covers = "Folder covers",
+                    note = "A setting's title: whether normal folders show a representative image from inside them as their cover in the grid view."
+                ),
+                words!(
+                    thumbnails_folder_covers_description = "Show a representative image from inside each folder as its cover in the grid view.",
+                    note = "A setting's description: whether normal folders show a representative cover image in the grid view."
+                ),
+                true,
+            )
+            .page(skwir_core::settings::page::VIEWS)
+            .section(skwir_core::settings::section::THUMBNAILS),
+        );
+        app.metadata
+            .register(ID, Arc::new(folder_covers::Provider::new(app.weak())));
         budget(app);
         self.providers(app);
         #[cfg(target_os = "linux")]
