@@ -377,6 +377,10 @@ pub struct Place {
     /// one that is a folder at a path counts (`roots::folder_of`): the tree
     /// never mounts or connects.
     pub root: bool,
+    /// Optional preview text (e.g. item count or representative filenames)
+    /// appended to the sidebar tooltip.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview: Option<String>,
 }
 
 /// How a volume or a server not open now is opened again where it last
@@ -472,6 +476,7 @@ impl Place {
             clicks: Vec::new(),
             opens: Opens::Lensed,
             root: false,
+            preview: None,
         }
     }
 
@@ -1574,6 +1579,22 @@ impl Registry {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn place_preview_defaults_to_none_and_serializes() {
+        let mut place = Place::new(
+            "demo",
+            crate::words::Words::as_written("Demo"),
+            "folder",
+            crate::Location::from_path("/demo"),
+        );
+        assert_eq!(place.preview, None);
+        let val = serde_json::to_value(&place).unwrap();
+        assert!(val.get("preview").is_none(), "None preview is omitted");
+        place.preview = Some("3 items: a.png, b.png".to_owned());
+        let val = serde_json::to_value(&place).unwrap();
+        assert_eq!(val["preview"].as_str(), Some("3 items: a.png, b.png"));
+    }
+
     /// An owner contributing again stays where it stood among the others:
     /// a drive's row does not trade places with a vault's.
     #[test]
