@@ -161,6 +161,11 @@ fn ui_command_table() -> Vec<(&'static str, &'static str, Words)> {
             words!(palette_columns_reset = "Reset column widths"),
         ),
         (
+            "ui.grid_pack_folders",
+            "{}",
+            words!(palette_grid_pack_folders = "Toggle side-by-side folder groups"),
+        ),
+        (
             "ui.grid_fill",
             "{}",
             words!(palette_grid_fill = "Toggle filled thumbnails"),

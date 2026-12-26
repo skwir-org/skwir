@@ -748,7 +748,7 @@ pub fn fresh_said(fresh: &Fresh) -> String {
 
 /// A heading's row saying `(label, count)`: `heading`'s, a group's or one
 /// no file is in yet's.
-fn heading_saying(
+pub(super) fn heading_saying(
     (label, count): (Arc<str>, String),
     first: bool,
     height: f32,
@@ -1005,7 +1005,7 @@ pub fn pinned_fresh(
 
 /// A heading `height` tall on the files' `ground`, a line under it, over
 /// what scrolls beneath, which it hides from the pointer.
-fn pinned_frame(heading: Div, height: f32, theme: &Theme, ground: gpui::Hsla) -> Div {
+pub(super) fn pinned_frame(heading: Div, height: f32, theme: &Theme, ground: gpui::Hsla) -> Div {
     div()
         .relative()
         .w_full()

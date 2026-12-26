@@ -128,6 +128,8 @@ pub const ICON_THEME_KEY: &str = "ui.icon_theme";
 /// `ui.icon_theme`'s Automatic.
 pub const ICON_THEME_AUTO: &str = "auto";
 pub const DATES_KEY: &str = "ui.date_format";
+/// Whether adjacent folder groups may share a grid row.
+pub const GRID_PACK_FOLDERS_KEY: &str = "ui.grid_pack_folders";
 /// Whether the grid crops thumbnails to fill their box.
 pub const GRID_FILL_KEY: &str = "ui.grid_fill";
 /// How hidden files are drawn while shown (`views::entry::HiddenLook`,
@@ -2465,6 +2467,19 @@ pub fn declare(app: &App) {
                     settings_grid_fill_description_more = "Off shows every picture whole.",
                     note = "What a setting's description says after its first sentence, in its tooltip."
                 ),
+            ),
+            false,
+        )
+        .page(page::VIEWS)
+        .section(section::GRID),
+    );
+    app.settings.declare(
+        SettingSpec::toggle(
+            GRID_PACK_FOLDERS_KEY,
+            words!(settings_grid_pack_folders = "Show small folder groups side by side"),
+            (
+                words!(settings_grid_pack_folders_description = "When grouping the grid by folder, put adjacent groups on one row if they fit."),
+                words!(settings_grid_pack_folders_more = "Off starts each folder on a new row."),
             ),
             false,
         )

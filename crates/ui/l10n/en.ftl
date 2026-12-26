@@ -397,6 +397,10 @@ address_grid_fill = Fill thumbnails
 
 address_grid_fill_tip = Crop thumbnails in the grid to fill their box
 
+address_grid_pack_folders = Show small folder groups side by side
+
+address_grid_pack_folders_tip = Let small groups share a row when grouping by folder
+
 # The tooltip of a criterion of the View menu's Group by; key: the criterion inside a sentence (name, date modified).
 address_group_by = Group by { $key }
 
@@ -1290,6 +1294,10 @@ commands_grid_caption_description = Say one caption under every name in the grid
 commands_grid_fill = Toggle filled thumbnails
 
 commands_grid_fill_description = Crop thumbnails in the grid to fill their box
+
+commands_grid_pack_folders = Toggle side-by-side folder groups
+
+commands_grid_pack_folders_description = Let small folder groups share a grid row
 
 # A window command's title: Back is the button; this lists the history behind it.
 commands_history_menu = Back: history…
@@ -5067,6 +5075,8 @@ palette_full_width = Toggle full-width reading
 
 palette_grid_fill = Toggle filled thumbnails
 
+palette_grid_pack_folders = Toggle side-by-side folder groups
+
 palette_history_menu = Back: history…
 
 palette_history_menu_forward = Forward: history…
@@ -7505,6 +7515,12 @@ settings_grid_fill_description = Crop each thumbnail in the grid to a square, so
 
 # What a setting's description says after its first sentence, in its tooltip.
 settings_grid_fill_description_more = Off shows every picture whole.
+
+settings_grid_pack_folders = Show small folder groups side by side
+
+settings_grid_pack_folders_description = When grouping the grid by folder, put adjacent groups on one row if they fit.
+
+settings_grid_pack_folders_more = Off starts each folder on a new row.
 
 # A setting's title: how hidden files and folders are drawn when they are shown.
 settings_hidden_look = How hidden files look
