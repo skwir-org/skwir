@@ -259,9 +259,19 @@ impl Shell {
             self.held_since = Some(std::time::Instant::now());
             self.hold_until(window, cx);
         }
+        let dormant: std::collections::HashSet<PaneId> = {
+            let ws = self.app.workspace.read();
+            pool.keys()
+                .copied()
+                .filter(|id| {
+                    ws.pane(*id)
+                        .is_none_or(skwir_core::workspace::Pane::is_dormant)
+                })
+                .collect()
+        };
         for (id, mut ui) in pool {
             if all.contains(&id) {
-                if current.contains(&id) || on_screen.contains(&id) {
+                if (current.contains(&id) || on_screen.contains(&id)) && dormant.contains(&id) {
                     ui.let_go();
                     self.release_usage(id);
                 }
@@ -337,24 +347,32 @@ impl Shell {
             .chain(self.panes.iter())
             .any(|p| p.focus.contains_focused(window, cx))
             || window.focused(cx).is_none();
+        self.app.settle_window(self.window_id);
         if let Some(left) = left {
-            let all: std::collections::HashSet<PaneId> = self
-                .app
-                .workspace
-                .read()
-                .panes()
-                .iter()
-                .map(|p| p.id)
-                .collect();
+            let (all, dormant): (
+                std::collections::HashSet<PaneId>,
+                std::collections::HashSet<PaneId>,
+            ) = {
+                let ws = self.app.workspace.read();
+                (
+                    ws.panes().iter().map(|p| p.id).collect(),
+                    ws.panes()
+                        .iter()
+                        .filter(|p| p.is_dormant())
+                        .map(|p| p.id)
+                        .collect(),
+                )
+            };
             for mut ui in left {
-                ui.let_go();
-                self.release_usage(ui.id);
+                if !all.contains(&ui.id) || dormant.contains(&ui.id) {
+                    ui.let_go();
+                    self.release_usage(ui.id);
+                }
                 if all.contains(&ui.id) {
                     self.hidden.insert(ui.id, ui);
                 }
             }
         }
-        self.app.settle_window(self.window_id);
         if self.presented_tab != self.shown_tab {
             // A split's own arrangement and share belong to its tab.
             if let Some(left) = self.presented_tab {
