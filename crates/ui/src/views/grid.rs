@@ -1183,7 +1183,10 @@ fn grid_groups(
     GridGroups {
         rows,
         height,
-        heading: Rc::new(move |drawn, at, left, _, _| {
+        pack: shell.prefs.grid_pack_folders
+            && shell.sort_spec().group_key() == Some(skwir_core::SortKey::Folder),
+        heading: Rc::new(move |drawn, at, layout, _, _| {
+            let left = layout.inset;
             // A group no file is in yet (ADR-135): its own heading, dimmed,
             // nothing to fold, pinned on the files' ground as the others.
             let n = match spans.drawn().get(drawn) {
@@ -1199,11 +1202,16 @@ fn grid_groups(
                                 .id(("pinned-fresh", *k))
                                 .into_any_element()
                         }
-                        HeadingAt::Place => {
-                            groups::fresh_heading(fresh, drawn == 0, height, left, scale, &theme)
-                                .id(("fresh-heading", *k))
-                                .into_any_element()
-                        }
+                        HeadingAt::Place => groups::fresh_heading(
+                            fresh,
+                            layout.first_row,
+                            height,
+                            left,
+                            scale,
+                            &theme,
+                        )
+                        .id(("fresh-heading", *k))
+                        .into_any_element(),
                     };
                 }
                 None => return div().into_any_element(),
@@ -1220,37 +1228,50 @@ fn grid_groups(
                 scale,
                 &theme,
             ));
-            // The pinned heading is where the keyboard's menu hangs, drawn
-            // over its line; the one heard where its line is not drawn.
-            if let HeadingAt::Pinned { alone } = at {
-                let heading = groups::pinned(span, height, left, scale, &theme, ground, chevron)
-                    .id(("pinned-heading", n))
-                    .children(
-                        anchor
-                            .as_ref()
-                            .filter(|_| on)
-                            .map(crate::elements::popover::PopoverAnchor::marker),
-                    );
-                groups::expose(
-                    act(groups::ring(heading, on, &theme), Some(ground)),
-                    span,
-                    on,
-                    a11y && alone,
-                )
-                .into_any_element()
+            // Keep the full path for speech, the tooltip and all actions.
+            // A shared heading needs the leaf at the front, where it fits.
+            let label = groups::label(span);
+            let title = if layout.shared {
+                std::path::Path::new(label.as_ref())
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .map_or_else(|| label.clone(), std::sync::Arc::from)
             } else {
-                let heading =
-                    groups::heading(span, drawn == 0, height, left, scale, &theme, chevron)
-                        .id(("heading", n))
-                        .children(
-                            anchor
-                                .as_ref()
-                                .filter(|_| on)
-                                .map(crate::elements::popover::PopoverAnchor::marker),
-                        );
-                groups::expose(act(groups::ring(heading, on, &theme), None), span, on, a11y)
-                    .into_any_element()
-            }
+                label.clone()
+            };
+            let pinned = matches!(at, HeadingAt::Pinned { .. });
+            let heading = groups::heading_saying(
+                (title, crate::format::number(span.count)),
+                layout.first_row || pinned,
+                height,
+                left,
+                scale,
+                &theme,
+                chevron,
+            )
+            .when(!layout.leading, |d| {
+                d.border_start(px(1.)).border_color(theme.border)
+            });
+            let (heading, bg, heard) = match at {
+                HeadingAt::Place => (heading.id(("heading", n)), None, a11y),
+                HeadingAt::Pinned { alone } => (
+                    groups::pinned_frame(heading, height, &theme, ground).id(("pinned-heading", n)),
+                    Some(ground),
+                    a11y && alone,
+                ),
+            };
+            let heading = heading
+                .when(layout.shared, |d| {
+                    d.tooltip(move |_, cx| crate::toolbar::tooltip(label.to_string().into(), cx))
+                })
+                .children(
+                    anchor
+                        .as_ref()
+                        .filter(|_| on)
+                        .map(crate::elements::popover::PopoverAnchor::marker),
+                );
+            groups::expose(act(groups::ring(heading, on, &theme), bg), span, on, heard)
+                .into_any_element()
         }),
     }
 }
@@ -1290,7 +1311,7 @@ impl PaneView for GridView {
         let scale = files_scale(cx.global::<Theme>());
         let pane = shell.pane;
         let said = Rc::clone(&captions);
-        // The groups, each starting a row of its own under its heading, and
+        // The groups under their headings, and
         // what arrives among the tiles (ADR-135).
         let rows = shell.ui().list.rows.clone();
         self.keep_top(shell, &rows);
@@ -1554,9 +1575,30 @@ impl PaneView for GridView {
                 true
             }
             (Nav::Up, Some(n)) => {
-                let Some(before) = n.checked_sub(1) else {
+                // Skip siblings on this same heading line, including
+                // arrival-only headings which cannot take focus.
+                let slots = self.scroll.slots();
+                let first = rows
+                    .drawn_of(n)
+                    .map_or(0, |d| slots.peers(d).start)
+                    .min(rows.drawn().len());
+                let Some(before) = rows.drawn()[..first].iter().rev().find_map(|d| match d {
+                    groups::Drawn::Group(g) => Some(*g),
+                    groups::Drawn::Fresh(_) => None,
+                }) else {
                     return true;
                 };
+                if !rows.folded(n)
+                    && let Some(ix) = self.tile_step(&slots, spans[n].start, true)
+                    && let Some(over) = rows.group_of(ix)
+                    && let Some(d) = rows.drawn_of(before)
+                    && let Some(other) = rows.drawn_of(over)
+                    && let Some(current) = rows.drawn_of(n)
+                    && slots.peers(d).contains(&other)
+                    && (slots.peers(d).len() > 1 || slots.peers(current).len() > 1)
+                {
+                    return tile(shell, ix, window, cx);
+                }
                 if rows.folded(before) {
                     self.stop_on(shell, before, cx);
                     true
@@ -1585,7 +1627,18 @@ impl PaneView for GridView {
                 };
                 let up = steps < 0;
                 let from = if up {
-                    spans[n].start.checked_sub(1)
+                    rows.drawn_of(n).and_then(|d| {
+                        let slots = self.scroll.slots();
+                        let first = slots.peers(d).start;
+                        rows.drawn()
+                            .get(first..=d)?
+                            .iter()
+                            .find_map(|g| match g {
+                                groups::Drawn::Group(i) => Some(spans[*i].start),
+                                groups::Drawn::Fresh(_) => None,
+                            })?
+                            .checked_sub(1)
+                    })
                 } else {
                     Some(spans[n].start).filter(|start| *start < count)
                 };
@@ -1615,7 +1668,26 @@ impl PaneView for GridView {
                 if next.and_then(|next| rows.group_of(next)) == Some(group) {
                     return false;
                 }
-                let to = if nav == Nav::Up { group } else { group + 1 };
+                let to = if nav == Nav::Up {
+                    group
+                } else {
+                    let Some(drawn) = rows.drawn_of(group) else {
+                        return false;
+                    };
+                    let col = slots.column_of(rows.tile_of(ix));
+                    let start = slots.peers(drawn).end.min(rows.drawn().len());
+                    let Some((offset, &groups::Drawn::Group(first))) = rows.drawn()[start..]
+                        .iter()
+                        .enumerate()
+                        .find(|(_, d)| matches!(d, groups::Drawn::Group(_)))
+                    else {
+                        return false;
+                    };
+                    match rows.drawn().get(slots.at_column(start + offset, col)) {
+                        Some(groups::Drawn::Group(g)) => *g,
+                        _ => first,
+                    }
+                };
                 if to < spans.len() {
                     self.stop_on(shell, to, cx);
                     true
