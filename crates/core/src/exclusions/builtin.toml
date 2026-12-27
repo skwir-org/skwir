@@ -3559,6 +3559,61 @@ what = "Monero: its wallets"
 pattern = "~/Documents/Monero/wallets"
 systems = ["windows"]
 
+# The Nano (XNO) node keeps its wallets, seeds included, in one file,
+# wallets.ldb, and copies of them in backup, beside the ledger and its
+# settings in its data folder (nano-node's nano/lib/files.cpp and
+# nano/lib/plat/*/working.*).
+[[entry]]
+id = "wallets.nano"
+category = "secrets"
+group = "Wallets"
+what = "Nano node: its wallets"
+pattern = "~/Nano/wallets.ldb"
+names = "files"
+systems = ["linux"]
+
+[[entry]]
+id = "wallets.nano-backup"
+category = "secrets"
+group = "Wallets"
+what = "Nano node: the backups of its wallets"
+pattern = "~/Nano/backup"
+systems = ["linux"]
+
+[[entry]]
+id = "wallets.nano-macos"
+category = "secrets"
+group = "Wallets"
+what = "Nano node: its wallets"
+pattern = "~/Library/Nano/wallets.ldb"
+names = "files"
+systems = ["macos"]
+
+[[entry]]
+id = "wallets.nano-backup-macos"
+category = "secrets"
+group = "Wallets"
+what = "Nano node: the backups of its wallets"
+pattern = "~/Library/Nano/backup"
+systems = ["macos"]
+
+[[entry]]
+id = "wallets.nano-windows"
+category = "secrets"
+group = "Wallets"
+what = "Nano node: its wallets"
+pattern = "~/AppData/Local/Nano/wallets.ldb"
+names = "files"
+systems = ["windows"]
+
+[[entry]]
+id = "wallets.nano-backup-windows"
+category = "secrets"
+group = "Wallets"
+what = "Nano node: the backups of its wallets"
+pattern = "~/AppData/Local/Nano/backup"
+systems = ["windows"]
+
 [[entry]]
 id = "wallets.exodus"
 category = "secrets"
@@ -3583,6 +3638,32 @@ group = "Wallets"
 what = "Exodus: its wallet and seed"
 under = "appdata"
 pattern = "Exodus"
+systems = ["windows"]
+
+[[entry]]
+id = "wallets.nault"
+category = "secrets"
+group = "Wallets"
+what = "Nault (Nano): its wallet and seed"
+under = "config"
+pattern = "nault"
+systems = ["linux"]
+
+[[entry]]
+id = "wallets.nault-macos"
+category = "secrets"
+group = "Wallets"
+what = "Nault (Nano): its wallet and seed"
+pattern = "~/Library/Application Support/nault"
+systems = ["macos"]
+
+[[entry]]
+id = "wallets.nault-windows"
+category = "secrets"
+group = "Wallets"
+what = "Nault (Nano): its wallet and seed"
+under = "appdata"
+pattern = "nault"
 systems = ["windows"]
 
 # A literal path on every system, not XDG.
