@@ -13,6 +13,9 @@ use skwir_core::words::Words;
 
 use crate::address::{Address, Scheme};
 
+/// A secret handed on, wiped once let go of (ADR-176).
+pub type Secret = skwir_core::secrets::Zeroizing<String>;
+
 /// What a connection needs only the user can say, asked of the window
 /// (`Window`) or, in tests, answered beforehand. Each call waits for the
 /// answer; `None` and `false` are Cancel, and so is `cancel` firing. Its
@@ -20,14 +23,14 @@ use crate::address::{Address, Scheme};
 pub trait Ask: Send + Sync {
     /// A secret: a password, a key's passphrase. `title` says whose
     /// ("Password for me@example.com"), `accept` the button's verb.
-    fn secret(&self, title: &Words, accept: &Words, cancel: &CancelToken) -> Option<String>;
+    fn secret(&self, title: &Words, accept: &Words, cancel: &CancelToken) -> Option<Secret>;
     /// A secret a program asks for saying nothing of what it is (rclone
     /// running Skwir as its `--password-command`, with no prompt): a
     /// password, asked in Skwir's words. Told apart by the prompt the
     /// program gave none of, never by the words it is asked in: an asker
     /// that knows whose it is answers it (`rclone_config::ConfigAsk`, its
     /// configuration's); a wrapper passes it on.
-    fn unprompted(&self, accept: &Words, cancel: &CancelToken) -> Option<String> {
+    fn unprompted(&self, accept: &Words, cancel: &CancelToken) -> Option<Secret> {
         self.secret(
             &words!(
                 remote_ask_password = "Password",
@@ -54,7 +57,7 @@ pub trait Ask: Send + Sync {
     /// A server's password the keyring keeps, given once a connection, asked
     /// of no one: for a tool that cannot ask (rclone), given before it
     /// tries.
-    fn kept_password(&self) -> Option<String> {
+    fn kept_password(&self) -> Option<Secret> {
         None
     }
 }
@@ -62,7 +65,7 @@ pub trait Ask: Send + Sync {
 /// A server's password as it was answered: whether the user asked for it
 /// to be kept (the window's Remember). No `Debug`: it holds the secret.
 pub struct Password {
-    pub text: String,
+    pub text: Secret,
     pub remember: bool,
 }
 

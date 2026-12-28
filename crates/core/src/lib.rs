@@ -91,6 +91,7 @@ pub mod scheduler;
 pub mod scripts;
 pub mod sealed;
 pub mod sealed_choice;
+pub mod secrets;
 pub mod segment;
 pub mod settings;
 pub mod shrink;

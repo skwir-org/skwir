@@ -14,6 +14,7 @@ use skwir_core::op::{
     StepStatus, Tenses, Unanswered,
 };
 use skwir_core::os_path::PathArg;
+use skwir_core::secrets::Phrase;
 use skwir_core::words;
 use skwir_core::words::{Folder, Name, Words};
 
@@ -187,7 +188,7 @@ fn make_placed(
 }
 
 /// The passphrase a file is encrypted with, asked twice to be sure of it.
-fn new_passphrase(ctx: &StepContext, file: &str) -> anyhow::Result<String> {
+fn new_passphrase(ctx: &StepContext, file: &str) -> anyhow::Result<Phrase> {
     let ask = |title: &Words, accept: &Words| ctx.ask_secret(title, accept).map_err(unanswered);
     let next = words!(
         encryption_passphrase_next = "Next",
@@ -217,7 +218,7 @@ fn new_passphrase(ctx: &StepContext, file: &str) -> anyhow::Result<String> {
             note =
                 "The button that gives a file's new passphrase the second time, and encrypts it."
         );
-        if ask(&again, &accept)? == first {
+        if ask(&again, &accept)?.reveal() == first.reveal() {
             return Ok(first);
         }
         title = words!(

@@ -22,6 +22,7 @@ use skwir_core::location::Location;
 use skwir_core::op::EntryArg;
 use skwir_core::registry::MenuItem;
 use skwir_core::scheduler::Priority;
+use skwir_core::secrets::Phrase;
 use skwir_core::words::{Name, Words};
 use skwir_core::workspace::PaneId;
 use skwir_core::{App, CancelToken, words};
@@ -151,7 +152,7 @@ struct Edit {
     identity: Option<PathBuf>,
     /// The passphrase it opened with, kept while the edit lasts (a file
     /// for a passphrase alone), cleared as it ends.
-    passphrase: Option<String>,
+    passphrase: Option<Phrase>,
     marker: Marker,
     /// Held while the copy is encrypted again, so that two saves (the
     /// watch's, Done's) follow one another.
@@ -237,12 +238,7 @@ impl Edit {
 
 impl Drop for Edit {
     fn drop(&mut self) {
-        if let Some(passphrase) = self.passphrase.as_mut() {
-            // Overwritten in place, as far as a String lets it be.
-            let len = passphrase.len();
-            passphrase.clear();
-            passphrase.extend(std::iter::repeat_n('\0', len));
-        }
+        // Its passphrase wipes itself (ADR-176).
         self.cancel.cancel();
     }
 }
@@ -884,7 +880,7 @@ fn open_copy(
     edits: &Path,
     target: &Path,
     identity: Option<PathBuf>,
-    ask: &dyn Fn(u32) -> anyhow::Result<String>,
+    ask: &dyn Fn(u32) -> anyhow::Result<Phrase>,
     cancel: &CancelToken,
     edit_cancel: CancelToken,
 ) -> anyhow::Result<Edit> {
@@ -911,7 +907,7 @@ fn open_copy(
     skwir_core::folders::private(&folder.path().join(CONTENTS))?;
     let copy = copy_in(folder.path(), target);
     let sealed = hash_of(target)?;
-    let given = std::cell::RefCell::new(None::<String>);
+    let given = std::cell::RefCell::new(None::<Phrase>);
     tools::decrypt_asking(
         &header,
         target,
@@ -1154,7 +1150,7 @@ mod tests {
 
     fn open(edits: &Path, target: &Path, identity: &Path) -> Edit {
         let cancel = CancelToken::new();
-        let never = |_| -> anyhow::Result<String> { panic!("no passphrase is asked") };
+        let never = |_| -> anyhow::Result<Phrase> { panic!("no passphrase is asked") };
         open_copy(
             edits,
             target,
@@ -1375,7 +1371,7 @@ mod tests {
             clear.as_ref(),
         ]);
         let cancel = CancelToken::new();
-        let never = |_| -> anyhow::Result<String> { panic!("no passphrase is asked") };
+        let never = |_| -> anyhow::Result<Phrase> { panic!("no passphrase is asked") };
         let edit = open_copy(&edits, &target, None, &never, &cancel, CancelToken::new()).unwrap();
         std::fs::write(&edit.copy, "two").unwrap();
         edit.encrypt_again(&mut edit.state.lock(), &cancel).unwrap();

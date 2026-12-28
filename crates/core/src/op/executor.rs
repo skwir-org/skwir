@@ -1797,7 +1797,11 @@ pub type RoomAsker =
 /// password), titled with the question and its button's verb, and waits
 /// for the answer until the token given is cancelled.
 pub type SecretAsker = Arc<
-    dyn Fn(&Words, &Words, &crate::cancel::CancelToken) -> Result<String, super::Unanswered>
+    dyn Fn(
+            &Words,
+            &Words,
+            &crate::cancel::CancelToken,
+        ) -> Result<crate::secrets::Phrase, super::Unanswered>
         + Send
         + Sync,
 >;

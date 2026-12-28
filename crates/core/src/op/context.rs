@@ -2147,7 +2147,7 @@ impl StepContext {
         &self,
         title: &crate::words::Words,
         accept: &crate::words::Words,
-    ) -> Result<String, Unanswered> {
+    ) -> Result<crate::secrets::Phrase, Unanswered> {
         let asker = self.secret_asker.as_ref().ok_or(Unanswered::NoOne)?;
         asker(title, accept, &self.cancel)
     }

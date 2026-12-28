@@ -1803,8 +1803,8 @@ then; each item says who asked, to credit at the release):
   on its branch and merged.
 - **A place's tooltip line** (from #68, HibernalGlow), which a plugin
   fills: a tag says how many files it holds.
-- **Secrets in memory** (#65, mortezashojaei): the cache's key and the
-  passphrases held in memsafe's `Secret`; ADR-172's line moved.
+- **Secrets in memory** (#65, mortezashojaei; ADR-176): built on Linux,
+  compiled only on macOS and Windows, Apple silicon not tried.
 - **Pinch and touchscreens** (#59, tstmax67): pinching zooms; touch
   through gpui's recognizer on Wayland, X11 and Windows.
 - **Folder covers** (from #67, HibernalGlow): a folder's picture through

@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use skwir_core::cancel::CancelToken;
 use skwir_core::words::Words;
-use skwir_plugin_remote::connector::Ask;
+use skwir_plugin_remote::connector::{Ask, Secret};
 use skwir_plugin_remote::rclone::Rclone;
 use skwir_plugin_remote::rclone_config::{self, Session};
 
@@ -47,13 +47,13 @@ impl Window {
 const UNPROMPTED: &str = "(no prompt)";
 
 impl Ask for Window {
-    fn secret(&self, title: &Words, _: &Words, _: &CancelToken) -> Option<String> {
+    fn secret(&self, title: &Words, _: &Words, _: &CancelToken) -> Option<Secret> {
         self.asked.lock().unwrap().push(title.english());
-        self.answer.map(str::to_owned)
+        self.answer.map(|answer| Secret::new(answer.to_owned()))
     }
-    fn unprompted(&self, _: &Words, _: &CancelToken) -> Option<String> {
+    fn unprompted(&self, _: &Words, _: &CancelToken) -> Option<Secret> {
         self.asked.lock().unwrap().push(UNPROMPTED.to_owned());
-        self.answer.map(str::to_owned)
+        self.answer.map(|answer| Secret::new(answer.to_owned()))
     }
     fn confirm(&self, _: &Words, _: &Words, _: &CancelToken) -> bool {
         false

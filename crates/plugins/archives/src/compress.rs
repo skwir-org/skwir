@@ -20,6 +20,7 @@ use skwir_core::op::{
 };
 use skwir_core::os_path::PathArg;
 use skwir_core::registry::MenuItem;
+use skwir_core::secrets::Phrase;
 use skwir_core::words;
 use skwir_core::words::{Name, Words};
 use skwir_core::workspace::PaneId;
@@ -63,7 +64,7 @@ impl Compress {
 
     /// The password it is encrypted by, asked of the user, twice to be
     /// sure of it.
-    fn password(&self, ctx: &StepContext) -> anyhow::Result<String> {
+    fn password(&self, ctx: &StepContext) -> anyhow::Result<Phrase> {
         let archive = || Name::of(&self.target());
         let ask = |title: &Words, accept: &Words| {
             ctx.ask_secret(title, accept).map_err(|why| match why {
@@ -98,7 +99,7 @@ impl Compress {
                 archives_password_again = "The same password again, to be sure of it",
                 note = "The title of the question asking an archive's new password a second time."
             );
-            if ask(&again, &compress_button())? == first {
+            if ask(&again, &compress_button())?.reveal() == first.reveal() {
                 return Ok(first);
             }
             title = words!(
@@ -379,7 +380,11 @@ impl op::Effect for Compress {
         let result = archive::create(
             &parts,
             format,
-            passphrase.as_deref(),
+            passphrase
+                .as_ref()
+                .map(Phrase::reveal)
+                .as_deref()
+                .map(String::as_str),
             &made,
             ctx.cancel_token(),
             |sent| {

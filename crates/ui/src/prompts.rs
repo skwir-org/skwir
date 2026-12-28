@@ -850,21 +850,23 @@ impl Shell {
         };
         let (kind, ask) = (prompt.kind, prompt.ask.take());
         let remember = prompt.remember.as_ref().is_some_and(|r| r.on);
-        let text = prompt.input.read(cx).text();
-        // Spaces can be part of a passphrase.
-        let text = if kind.secret() {
-            text.to_owned()
-        } else {
-            text.trim().to_owned()
-        };
-        // Told before the prompt closes, which would tell it none.
+        let typed = prompt.input.read(cx).text();
+        // Told before the prompt closes, which would tell it none. Spaces
+        // can be part of a passphrase, kept from here on where no other
+        // program reads it (ADR-176).
         if let PromptKind::Secret { id } = kind {
             let answer = skwir_core::app::SecretAnswer {
-                text: text.clone(),
+                text: skwir_core::secrets::Phrase::copy_of(typed),
                 remember,
             };
             self.app.answer_secret(id, Some(answer));
         }
+        // A secret went in its answer alone: no copy of it is made here.
+        let text = if kind.secret() {
+            String::new()
+        } else {
+            typed.trim().to_owned()
+        };
         self.close_prompt(window, cx);
         if let Some(Ask { command, field, .. }) = ask {
             let mut args = command.args;

@@ -14,7 +14,7 @@ use skwir_core::cancel::CancelToken;
 use skwir_core::words::Words;
 
 use crate::address::{Address, Scheme};
-use crate::connector::{Ask, Password};
+use crate::connector::{Ask, Password, Secret};
 
 /// Where Skwir's own passwords are in the keyring
 /// (`skwir_platform::secrets`): one record per server, by its key.
@@ -267,7 +267,7 @@ impl Keyed {
 
     /// The next password the keyring holds for the server that was not
     /// given yet this connection: Skwir's own, then GVfs's.
-    fn kept(&self) -> Option<String> {
+    fn kept(&self) -> Option<Secret> {
         let mut tried = self.tried.lock();
         if !tried.own {
             tried.own = true;
@@ -275,7 +275,7 @@ impl Keyed {
             if let Some(own) = self.heard(move || keyring.own(&key)).flatten() {
                 tried.own_found = true;
                 tried.given = Some(Given::Own);
-                return Some(own);
+                return Some(Secret::new(own));
             }
         }
         if !tried.desktop {
@@ -289,7 +289,7 @@ impl Keyed {
             });
             if let Some(theirs) = theirs.flatten() {
                 tried.given = Some(Given::Desktop);
-                return Some(theirs);
+                return Some(Secret::new(theirs));
             }
         }
         None
@@ -338,11 +338,11 @@ impl Keyed {
 }
 
 impl Ask for Keyed {
-    fn secret(&self, title: &Words, accept: &Words, cancel: &CancelToken) -> Option<String> {
+    fn secret(&self, title: &Words, accept: &Words, cancel: &CancelToken) -> Option<Secret> {
         self.inner.secret(title, accept, cancel)
     }
 
-    fn unprompted(&self, accept: &Words, cancel: &CancelToken) -> Option<String> {
+    fn unprompted(&self, accept: &Words, cancel: &CancelToken) -> Option<Secret> {
         self.inner.unprompted(accept, cancel)
     }
 
@@ -370,7 +370,7 @@ impl Ask for Keyed {
         Some(answer)
     }
 
-    fn kept_password(&self) -> Option<String> {
+    fn kept_password(&self) -> Option<Secret> {
         self.kept()
     }
 }
@@ -429,8 +429,8 @@ mod tests {
     }
 
     impl Ask for Window {
-        fn secret(&self, _: &Words, _: &Words, _: &CancelToken) -> Option<String> {
-            Some("a secret".to_owned())
+        fn secret(&self, _: &Words, _: &Words, _: &CancelToken) -> Option<Secret> {
+            Some(Secret::new("a secret".to_owned()))
         }
         fn confirm(&self, _: &Words, _: &Words, _: &CancelToken) -> bool {
             true
@@ -438,7 +438,7 @@ mod tests {
         fn password(&self, _: &Words, _: &Words, _: &CancelToken) -> Option<Password> {
             *self.asked.lock() += 1;
             Some(Password {
-                text: self.typed.clone(),
+                text: Secret::new(self.typed.clone()),
                 remember: self.remember,
             })
         }
@@ -674,7 +674,11 @@ mod tests {
         let cancel = CancelToken::new();
         // Nothing kept: asked, remembered once the connection served.
         assert_eq!(
-            keyed.password(&w("t"), &w("a"), &cancel).unwrap().text,
+            keyed
+                .password(&w("t"), &w("a"), &cancel)
+                .unwrap()
+                .text
+                .as_str(),
             "typed"
         );
         assert_eq!(keyed.served(), Some(Noted::Kept("smb://me@nas".into())));
@@ -686,7 +690,10 @@ mod tests {
             address.clone(),
             CancelToken::new(),
         );
-        assert_eq!(keyed.kept_password().as_deref(), Some("typed"));
+        assert_eq!(
+            keyed.kept_password().as_deref().map(String::as_str),
+            Some("typed")
+        );
         assert_eq!(keyed.served(), None);
         assert_eq!(*typed.asked.lock(), 1);
         // Refused (asked again): the window, and, answered without
@@ -699,11 +706,19 @@ mod tests {
             CancelToken::new(),
         );
         assert_eq!(
-            keyed.password(&w("t"), &w("a"), &cancel).unwrap().text,
+            keyed
+                .password(&w("t"), &w("a"), &cancel)
+                .unwrap()
+                .text
+                .as_str(),
             "typed"
         );
         assert_eq!(
-            keyed.password(&w("t"), &w("a"), &cancel).unwrap().text,
+            keyed
+                .password(&w("t"), &w("a"), &cancel)
+                .unwrap()
+                .text
+                .as_str(),
             "other"
         );
         assert_eq!(keyed.served(), Some(Noted::Forgot("smb://me@nas".into())));
@@ -726,7 +741,11 @@ mod tests {
         let keyed = Keyed::new(typed.clone(), keyring.clone(), address, CancelToken::new());
         let cancel = CancelToken::new();
         assert_eq!(
-            keyed.password(&w("t"), &w("a"), &cancel).unwrap().text,
+            keyed
+                .password(&w("t"), &w("a"), &cancel)
+                .unwrap()
+                .text
+                .as_str(),
             "nautilus kept it"
         );
         assert_eq!(keyed.served(), None, "kept nowhere, forgotten nowhere");

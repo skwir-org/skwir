@@ -371,7 +371,7 @@ pub(crate) fn identity_of(app: &App) -> Option<PathBuf> {
 
 /// Ask the window for a passphrase, waiting while the user types it: the
 /// `attempt`th, from 1.
-pub(crate) fn ask_passphrase(app: &App, attempt: u32) -> Option<String> {
+pub(crate) fn ask_passphrase(app: &App, attempt: u32) -> Option<skwir_core::secrets::Phrase> {
     if !app.can_ask() {
         return None;
     }

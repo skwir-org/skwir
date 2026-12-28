@@ -25,7 +25,7 @@ use skwir_core::location::Location;
 use skwir_core::testing::free_port;
 use skwir_core::words::Words;
 use skwir_plugin_remote::address::Address;
-use skwir_plugin_remote::connector::{Ask, Connector, Password};
+use skwir_plugin_remote::connector::{Ask, Connector, Password, Secret};
 use skwir_plugin_remote::kio::Kio;
 use skwir_plugin_remote::passwords::{Keyed, Keyring, Noted};
 use skwir_plugin_remote::rclone::Rclone;
@@ -400,9 +400,9 @@ struct Answers {
 }
 
 impl Ask for Answers {
-    fn secret(&self, title: &Words, _: &Words, _: &CancelToken) -> Option<String> {
+    fn secret(&self, title: &Words, _: &Words, _: &CancelToken) -> Option<Secret> {
         self.asked.lock().unwrap().push(format!("secret: {title}"));
-        Some(self.password.clone())
+        Some(Secret::new(self.password.clone()))
     }
     fn password(&self, title: &Words, _: &Words, _: &CancelToken) -> Option<Password> {
         self.asked
@@ -410,7 +410,7 @@ impl Ask for Answers {
             .unwrap()
             .push(format!("password: {title}"));
         Some(Password {
-            text: self.password.clone(),
+            text: Secret::new(self.password.clone()),
             remember: self.remember,
         })
     }
@@ -5244,7 +5244,7 @@ fn rclone_asks_a_server_s_password_once_and_keeps_it_when_told() {
     app.answer_secret(
         question.id,
         Some(skwir_core::app::SecretAnswer {
-            text: "a test password".to_owned(),
+            text: "a test password".into(),
             remember: true,
         }),
     );
@@ -5501,7 +5501,7 @@ fn rclone_opens_an_smb_share_its_password_asked_and_kept() {
     app.answer_secret(
         question.id,
         Some(skwir_core::app::SecretAnswer {
-            text: "a test password".to_owned(),
+            text: "a test password".into(),
             remember: true,
         }),
     );

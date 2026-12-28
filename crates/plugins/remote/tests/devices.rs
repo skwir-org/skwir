@@ -22,7 +22,7 @@ use skwir_core::cancel::CancelToken;
 use skwir_core::registry::Place;
 use skwir_core::words::Words;
 use skwir_plugin_remote::address::Address;
-use skwir_plugin_remote::connector::{Ask, Connector};
+use skwir_plugin_remote::connector::{Ask, Connector, Secret};
 use skwir_plugin_remote::gvfs::Gvfs;
 use skwir_plugin_remote::{RemotePlugin, Remotes};
 use zbus::zvariant::OwnedValue;
@@ -80,7 +80,7 @@ impl Connector for Through {
 struct NoOne;
 
 impl Ask for NoOne {
-    fn secret(&self, _: &Words, _: &Words, _: &CancelToken) -> Option<String> {
+    fn secret(&self, _: &Words, _: &Words, _: &CancelToken) -> Option<Secret> {
         None
     }
     fn confirm(&self, _: &Words, _: &Words, _: &CancelToken) -> bool {

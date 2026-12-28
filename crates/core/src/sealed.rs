@@ -106,17 +106,18 @@ pub trait Keyring: Send + Sync {
     fn opens(&self, id: &str) -> bool;
 }
 
-/// A volume's key: what names what is kept of it, and what seals it.
+/// A volume's key: what names what is kept of it, and what seals it. Its
+/// bytes are on a locked page (ADR-176), its text copies wiped.
 pub struct Key {
-    secret: [u8; 32],
+    secret: crate::secrets::Locked<32>,
     /// Ends the names of what it sealed, so that all of it is found to be
     /// removed; says nothing of the volume.
     tag: String,
 }
 
 impl Key {
-    fn new(secret: [u8; 32]) -> Self {
-        let tag = blake3::derive_key("skwir 2026-12-20 cache tag", &secret);
+    fn new(secret: crate::secrets::Locked<32>) -> Self {
+        let tag = blake3::derive_key("skwir 2026-12-20 cache tag", secret.bytes());
         Self {
             secret,
             tag: blake3::Hash::from(tag).to_hex()[..8].to_owned(),
@@ -124,21 +125,45 @@ impl Key {
     }
 
     fn made() -> anyhow::Result<Self> {
-        let mut secret = [0; 32];
-        SystemRandom::new()
-            .fill(&mut secret)
-            .map_err(|_| anyhow::anyhow!("the system gave no random bytes"))?;
+        let mut drawn = true;
+        // Drawn where it is kept.
+        let secret = crate::secrets::Locked::with(|bytes| {
+            drawn = SystemRandom::new().fill(bytes).is_ok();
+        });
+        if !drawn {
+            anyhow::bail!("the system gave no random bytes");
+        }
         Ok(Self::new(secret))
     }
 
-    fn text(&self) -> String {
-        blake3::Hash::from(self.secret).to_hex().to_string()
+    /// Its text, as a file or the keyring keeps it: hexadecimal, wiped
+    /// when dropped, written where it is with no copy on the way.
+    fn text(&self) -> zeroize::Zeroizing<String> {
+        use std::fmt::Write as _;
+        let mut text = zeroize::Zeroizing::new(String::with_capacity(64));
+        for byte in self.secret.bytes() {
+            let _ = write!(text, "{byte:02x}");
+        }
+        text
     }
 
-    /// The key `text` ends with.
+    /// The key `text` ends with, read into where it is kept.
     fn read(text: &str) -> Option<Self> {
-        let hash = blake3::Hash::from_hex(text.trim().lines().last()?.trim()).ok()?;
-        Some(Self::new(*hash.as_bytes()))
+        let hex = text.trim().lines().last()?.trim().as_bytes();
+        let digit = |c: u8| {
+            char::from(c)
+                .to_digit(16)
+                .and_then(|d| u8::try_from(d).ok())
+        };
+        if hex.len() != 64 || !hex.iter().all(|c| digit(*c).is_some()) {
+            return None;
+        }
+        let secret = crate::secrets::Locked::with(|bytes| {
+            for (byte, pair) in bytes.iter_mut().zip(hex.chunks(2)) {
+                *byte = digit(pair[0]).unwrap_or(0) << 4 | digit(pair[1]).unwrap_or(0);
+            }
+        });
+        Some(Self::new(secret))
     }
 
     /// What ends the names of what it sealed.
@@ -149,7 +174,7 @@ impl Key {
     /// The name what is kept under `key` in `slot` has, which says nothing
     /// of either without the volume's key.
     pub fn name(&self, slot: &str, key: &[u8]) -> blake3::Hash {
-        let naming = blake3::derive_key("skwir 2026-12-20 cache names", &self.secret);
+        let naming = blake3::derive_key("skwir 2026-12-20 cache names", self.secret.bytes());
         let mut hasher = blake3::Hasher::new_keyed(&naming);
         hasher.update(&(slot.len() as u64).to_le_bytes());
         hasher.update(slot.as_bytes());
@@ -161,7 +186,7 @@ impl Key {
     /// nonces drawn for one are all that must differ.
     fn cipher(&self, name: &blake3::Hash) -> LessSafeKey {
         let mut hasher = blake3::Hasher::new_derive_key("skwir 2026-12-20 cache values");
-        hasher.update(&self.secret);
+        hasher.update(self.secret.bytes());
         hasher.update(name.as_bytes());
         let key = UnboundKey::new(&AES_256_GCM, hasher.finalize().as_bytes());
         LessSafeKey::new(key.expect("a key of 32 bytes"))
@@ -885,6 +910,7 @@ impl Keeper {
         let keyring = self.keyring.read().clone();
         let keyring = keyring.ok_or_else(|| anyhow::anyhow!("no keyring"))?;
         if let Some(text) = keyring.key(&volume.id)? {
+            let text = zeroize::Zeroizing::new(text);
             let key = Key::read(&text).ok_or_else(|| anyhow::anyhow!("its key is not one"))?;
             return Ok(Some(key));
         }
@@ -914,6 +940,7 @@ impl Keeper {
         if let Some(keyring) = keyring
             && let Ok(Some(text)) = keyring.key(&volume.id)
         {
+            let text = zeroize::Zeroizing::new(text);
             tag = tag.or(Key::read(&text).map(|key| key.tag));
             keyring.forget(&volume.id)?;
         }
@@ -968,7 +995,8 @@ impl Memory {
 fn written_at(point: &Path) -> Option<Key> {
     use std::io::Read as _;
     let file = crate::fs::file::open_regular_unfollowed(&point.join(KEY_FILE)).ok()?;
-    let mut text = String::new();
+    // Room for all it reads, so that nothing is moved and left unwiped.
+    let mut text = zeroize::Zeroizing::new(String::with_capacity(4096 + 64));
     file.take(4096).read_to_string(&mut text).ok()?;
     Key::read(&text)
 }
@@ -978,7 +1006,10 @@ fn written_at(point: &Path) -> Option<Key> {
 /// in one write.
 fn write_at(point: &Path, key: &Key) -> std::io::Result<()> {
     use std::io::Write as _;
-    let text = format!("{SAID}{}\n", key.text());
+    let mut text = zeroize::Zeroizing::new(String::with_capacity(SAID.len() + 65));
+    text.push_str(SAID);
+    text.push_str(&key.text());
+    text.push('\n');
     let at = point.join(KEY_FILE);
     // Another computer's skwir made it: read, never replaced.
     if at.symlink_metadata().is_ok() {

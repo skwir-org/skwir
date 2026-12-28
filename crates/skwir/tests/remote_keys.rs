@@ -26,7 +26,7 @@ use skwir_core::cancel::CancelToken;
 use skwir_core::testing::free_port;
 use skwir_core::words::Words;
 use skwir_plugin_remote::address::Address;
-use skwir_plugin_remote::connector::Ask;
+use skwir_plugin_remote::connector::{Ask, Secret};
 use skwir_plugin_remote::keys::{self, Key, Ssh};
 
 /// A folder of the test's on the home's file system, never `/tmp`.
@@ -536,9 +536,9 @@ impl Answers {
 }
 
 impl Ask for Answers {
-    fn secret(&self, title: &Words, _: &Words, _: &CancelToken) -> Option<String> {
+    fn secret(&self, title: &Words, _: &Words, _: &CancelToken) -> Option<Secret> {
         self.asked.lock().unwrap().push(format!("secret: {title}"));
-        Some(self.password.clone())
+        Some(Secret::new(self.password.clone()))
     }
     fn password(
         &self,
@@ -552,7 +552,7 @@ impl Ask for Answers {
             .push(format!("password: {title}"));
         // None to give: Cancel.
         (!self.password.is_empty()).then(|| skwir_plugin_remote::connector::Password {
-            text: self.password.clone(),
+            text: Secret::new(self.password.clone()),
             remember: false,
         })
     }
@@ -711,8 +711,10 @@ fn a_new_key_is_encrypted_by_its_passphrase_never_on_a_command_line() {
     assert!(!wrong.status.success());
     let folder = base.join("ask");
     std::fs::create_dir_all(&folder).unwrap();
-    let server =
-        skwir_platform::askpass::Server::start(&folder, |_| Some(PASSPHRASE.to_owned())).unwrap();
+    let server = skwir_platform::askpass::Server::start(&folder, |_| {
+        Some(skwir_platform::askpass::Secret::new(PASSPHRASE.to_owned()))
+    })
+    .unwrap();
     let right = Command::new("ssh-keygen")
         .args(["-y", "-f"])
         .arg(&file)

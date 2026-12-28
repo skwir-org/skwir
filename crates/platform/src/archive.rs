@@ -743,6 +743,18 @@ struct Report {
 
 /// Bytes as hexadecimal digits, two each: how a name or a passphrase
 /// reaches the helper whatever bytes it holds.
+/// A passphrase as the helper reads it, a line of hexadecimal digits,
+/// wiped once written (ADR-176): made whole where it is kept.
+fn hex_line(secret: &str) -> skwir_core::secrets::Zeroizing<String> {
+    use std::fmt::Write as _;
+    let mut line = skwir_core::secrets::Zeroizing::new(String::with_capacity(secret.len() * 2 + 1));
+    for b in secret.as_bytes() {
+        let _ = write!(line, "{b:02x}");
+    }
+    line.push('\n');
+    line
+}
+
 fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write as _;
     bytes
@@ -778,7 +790,7 @@ pub fn extract_all(
     cancel: &CancelToken,
     read: impl FnMut(u64),
     held: impl Fn() -> bool,
-    passphrase: impl FnMut(u32) -> Option<String>,
+    passphrase: impl FnMut(u32) -> Option<skwir_core::secrets::Phrase>,
 ) -> anyhow::Result<()> {
     let worker = worker()?;
     extract_all_with(&worker, path, into, cancel, read, held, passphrase)
@@ -860,7 +872,7 @@ fn extract_all_with(
     cancel: &CancelToken,
     mut read: impl FnMut(u64),
     held: impl Fn() -> bool,
-    mut passphrase: impl FnMut(u32) -> Option<String>,
+    mut passphrase: impl FnMut(u32) -> Option<skwir_core::secrets::Phrase>,
 ) -> anyhow::Result<()> {
     let mut run = sandbox::untrusted(worker, path, into, Otherwise::Run)?;
     run.command
@@ -908,10 +920,12 @@ fn extract_all_with(
         while let Some(end) = lines.find('\n') {
             if let Ok(report) = serde_json::from_str::<Report>(&lines[..end]) {
                 if let Some(attempt) = report.passphrase {
-                    let given = passphrase(attempt).unwrap_or_default();
+                    let given = passphrase(attempt)
+                        .map(|given| given.reveal())
+                        .unwrap_or_default();
                     // A helper that ended has no use for it: its status
                     // says why.
-                    let _ = tickets.write_all(format!("{}\n", hex(given.as_bytes())).as_bytes());
+                    let _ = tickets.write_all(hex_line(&given).as_bytes());
                 }
                 if let Some(bytes) = report.read {
                     read(bytes);
@@ -1349,7 +1363,7 @@ fn hand(
         Ok(())
     };
     if let Some(passphrase) = passphrase {
-        writeln!(out, "{}", hex(passphrase.as_bytes()))?;
+        out.write_all(hex_line(passphrase).as_bytes())?;
     }
     let mut buffer = vec![0u8; 256 * 1024];
     for part in parts {

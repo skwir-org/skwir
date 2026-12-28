@@ -16,14 +16,14 @@ use skwir_core::cancel::CancelToken;
 use skwir_core::testing::free_port;
 use skwir_core::words::Words;
 use skwir_plugin_remote::address::Address;
-use skwir_plugin_remote::connector::{Ask, Connector};
+use skwir_plugin_remote::connector::{Ask, Connector, Secret};
 use skwir_plugin_remote::rclone::Rclone;
 
 /// Answers nothing: what is tested asks nothing.
 struct NoOne;
 
 impl Ask for NoOne {
-    fn secret(&self, _: &Words, _: &Words, _: &CancelToken) -> Option<String> {
+    fn secret(&self, _: &Words, _: &Words, _: &CancelToken) -> Option<Secret> {
         None
     }
     fn confirm(&self, _: &Words, _: &Words, _: &CancelToken) -> bool {

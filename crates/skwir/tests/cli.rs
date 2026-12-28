@@ -267,14 +267,14 @@ fn settings_are_checked_with_no_window_open() {
 /// else; with no one to answer, it fails, and ssh hears no password.
 #[test]
 fn as_askpass_skwir_asks_the_socket_and_prints_the_answer() {
-    use skwir_platform::askpass::{Kind, SOCKET_VAR, Server};
+    use skwir_platform::askpass::{Kind, SOCKET_VAR, Secret, Server};
     let tmp = home_tempdir();
     let server = Server::start(tmp.path(), |question| match question.kind {
-        Kind::Secret => Some(format!(
+        Kind::Secret => Some(Secret::new(format!(
             "secret for {}",
             question.prompt.as_deref().unwrap_or_default().trim()
-        )),
-        Kind::Confirm => Some("yes".to_owned()),
+        ))),
+        Kind::Confirm => Some(Secret::new("yes".to_owned())),
         Kind::Notice => None,
     })
     .unwrap();

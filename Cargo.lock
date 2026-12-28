@@ -6351,6 +6351,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "memsafe"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c575bd324a919007d43a1e6636be4f0927c691d64de1a5978fc731c16d1ce7ce"
+dependencies = [
+ "libc",
+ "winapi",
+]
+
+[[package]]
 name = "merman"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9803,6 +9813,7 @@ dependencies = [
  "inotify",
  "jiff",
  "libc",
+ "memsafe",
  "notify",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
@@ -9823,6 +9834,7 @@ dependencies = [
  "unicode-normalization",
  "windows-sys 0.61.2",
  "xattr",
+ "zeroize",
 ]
 
 [[package]]

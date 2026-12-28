@@ -49,10 +49,20 @@ pub fn kind_of(prompt: &str, said: Option<&str>) -> Kind {
     }
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(serde::Deserialize)]
 struct Answer {
     answer: Option<String>,
 }
+
+/// An [`Answer`] as written, borrowing the secret it says.
+#[derive(serde::Serialize)]
+struct Answered<'a> {
+    answer: Option<&'a str>,
+}
+
+/// An answer handed on, wiped once let go of (ADR-176).
+pub type Secret = skwir_core::secrets::Zeroizing<String>;
+use skwir_core::secrets::Zeroizing;
 
 /// The longest frame read: a prompt, a password.
 const FRAME: u32 = 64 * 1024;
@@ -78,11 +88,13 @@ fn read_frame(input: &mut impl Read) -> std::io::Result<Vec<u8>> {
 
 /// Ask through `socket` and wait for the answer: `None` for Cancel (or no
 /// one there).
-pub fn ask(socket: &Path, question: &Question) -> Option<String> {
+pub fn ask(socket: &Path, question: &Question) -> Option<Secret> {
     let mut stream = connect(socket)?;
     write_frame(&mut stream, &serde_json::to_vec(question).ok()?).ok()?;
-    let answer: Answer = serde_json::from_slice(&read_frame(&mut stream).ok()?).ok()?;
-    answer.answer
+    // The frame and what is read from it wiped once read (ADR-176).
+    let frame = Secret::new(String::from_utf8(read_frame(&mut stream).ok()?).ok()?);
+    let answer: Answer = serde_json::from_str(&frame).ok()?;
+    answer.answer.map(Secret::new)
 }
 
 #[cfg(unix)]
@@ -130,17 +142,22 @@ fn connect(_: &Path) -> Option<std::fs::File> {
 }
 
 /// Read `stream`'s question, answer it with `answer`, write the answer.
-fn serve(stream: &mut (impl Read + Write), answer: &impl Fn(Question) -> Option<String>) {
+fn serve(stream: &mut (impl Read + Write), answer: &impl Fn(Question) -> Option<Secret>) {
     let Some(question) = read_frame(stream)
         .ok()
         .and_then(|bytes| serde_json::from_slice::<Question>(&bytes).ok())
     else {
         return;
     };
-    let reply = Answer {
-        answer: answer(question),
+    let given = answer(question);
+    let reply = Answered {
+        answer: given.as_deref().map(String::as_str),
     };
-    if let Ok(bytes) = serde_json::to_vec(&reply) {
+    // Written whole beforehand, so that nothing is moved and left unwiped.
+    let mut bytes = Zeroizing::new(Vec::with_capacity(
+        16 + 6 * given.as_ref().map_or(0, |given| given.len()),
+    ));
+    if serde_json::to_writer(&mut *bytes, &reply).is_ok() {
         let _ = write_frame(stream, &bytes);
     }
 }
@@ -188,7 +205,7 @@ impl Server {
     /// When the socket cannot be made.
     pub fn start(
         folder: &Path,
-        answer: impl Fn(Question) -> Option<String> + Send + 'static,
+        answer: impl Fn(Question) -> Option<Secret> + Send + 'static,
     ) -> std::io::Result<Server> {
         use std::sync::atomic::{AtomicBool, Ordering};
         let stop = std::sync::Arc::new(AtomicBool::new(false));
@@ -313,8 +330,12 @@ mod tests {
     fn a_question_is_answered_over_the_socket_and_the_socket_goes() {
         let folder = tempfile::tempdir().unwrap();
         let server = Server::start(folder.path(), |q: Question| {
-            (q.kind == Kind::Secret)
-                .then(|| format!("answer to {}", q.prompt.as_deref().unwrap_or("nothing")))
+            (q.kind == Kind::Secret).then(|| {
+                Secret::new(format!(
+                    "answer to {}",
+                    q.prompt.as_deref().unwrap_or("nothing")
+                ))
+            })
         })
         .unwrap();
         let path = server.path().to_owned();
@@ -325,7 +346,7 @@ mod tests {
                 kind: Kind::Secret,
             },
         );
-        assert_eq!(asked.as_deref(), Some("answer to pw"));
+        assert_eq!(asked.as_deref().map(String::as_str), Some("answer to pw"));
         let unsaid = ask(
             &path,
             &Question {
@@ -333,7 +354,11 @@ mod tests {
                 kind: Kind::Secret,
             },
         );
-        assert_eq!(unsaid.as_deref(), Some("answer to nothing"), "none asked");
+        assert_eq!(
+            unsaid.as_deref().map(String::as_str),
+            Some("answer to nothing"),
+            "none asked"
+        );
         let refused = ask(
             &path,
             &Question {
@@ -363,7 +388,10 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let server = Server::start(folder.path(), |q: Question| {
             std::thread::sleep(std::time::Duration::from_millis(50));
-            Some(format!("answer to {}", q.prompt.unwrap_or_default()))
+            Some(Secret::new(format!(
+                "answer to {}",
+                q.prompt.unwrap_or_default()
+            )))
         })
         .unwrap();
         let path = server.path().to_owned();
@@ -382,7 +410,10 @@ mod tests {
             })
             .collect();
         for (n, asker) in askers.into_iter().enumerate() {
-            assert_eq!(asker.join().unwrap(), Some(format!("answer to q{n}")));
+            assert_eq!(
+                asker.join().unwrap().as_deref(),
+                Some(&format!("answer to q{n}"))
+            );
         }
     }
 

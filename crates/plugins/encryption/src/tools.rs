@@ -10,6 +10,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use sha2::Digest as _;
+use skwir_core::secrets::Phrase;
 use skwir_core::words::Words;
 use skwir_core::{CancelToken, words};
 use skwir_platform::process;
@@ -380,7 +381,7 @@ pub fn decrypt_asking(
     source: &Path,
     out: &Path,
     identity: Option<&Path>,
-    ask: &dyn Fn(u32) -> anyhow::Result<String>,
+    ask: &dyn Fn(u32) -> anyhow::Result<Phrase>,
     cancel: &CancelToken,
 ) -> anyhow::Result<()> {
     let attempt = std::cell::Cell::new(0);
@@ -410,7 +411,7 @@ fn decrypt(
     source: &Path,
     out: &Path,
     identity: Option<&Path>,
-    passphrase: &dyn Fn() -> anyhow::Result<String>,
+    passphrase: &dyn Fn() -> anyhow::Result<Phrase>,
     cancel: &CancelToken,
 ) -> Result<(), Failed> {
     let program = program_of(&header.format);
@@ -430,7 +431,7 @@ fn decrypt(
                 if let Some(missing) = missing_batchpass() {
                     return Err(anyhow::Error::from(missing).into());
                 }
-                let secret = passphrase()?;
+                let secret = passphrase()?.reveal();
                 let mut command = process::command(&found);
                 command
                     .env("AGE_PASSPHRASE_FD", AGE_SECRET_AT.to_string())
@@ -551,7 +552,7 @@ pub fn encrypt(
     source: &Path,
     out: &Path,
     identity: Option<&Path>,
-    passphrase: &dyn Fn() -> anyhow::Result<String>,
+    passphrase: &dyn Fn() -> anyhow::Result<Phrase>,
     cancel: &CancelToken,
 ) -> anyhow::Result<()> {
     let Sealing {
@@ -570,7 +571,7 @@ pub fn encrypt(
     }
     let done = match (tool, lock) {
         (Tool::Age, Lock::Passphrase) => {
-            let secret = passphrase()?;
+            let secret = passphrase()?.reveal();
             command
                 .env("AGE_PASSPHRASE_FD", AGE_SECRET_AT.to_string())
                 .args(["--encrypt", "-j", "batchpass", "-o"])
@@ -585,7 +586,7 @@ pub fn encrypt(
             )?
         }
         (Tool::Gpg, Lock::Passphrase) => {
-            let secret = passphrase()?;
+            let secret = passphrase()?.reveal();
             command
                 .args([
                     "--pinentry-mode",
@@ -802,7 +803,7 @@ mod tests {
         std::fs::write(&clear, "x").unwrap();
         let sealed = dir.path().join("a.txt.age");
         let cancel = CancelToken::new();
-        let never = || -> anyhow::Result<String> { panic!("no passphrase is asked") };
+        let never = || -> anyhow::Result<Phrase> { panic!("no passphrase is asked") };
         encrypt(
             &Sealing {
                 tool: Tool::Age,

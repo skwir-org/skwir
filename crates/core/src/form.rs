@@ -684,7 +684,18 @@ impl Values {
     }
 
     pub fn set(&mut self, key: impl Into<String>, value: impl Into<String>) {
-        self.0.insert(key.into(), value.into());
+        if let Some(mut before) = self.0.insert(key.into(), value.into()) {
+            zeroize::Zeroize::zeroize(&mut before);
+        }
+    }
+}
+
+/// What it held wiped as it goes, a secret among it (ADR-176).
+impl Drop for Values {
+    fn drop(&mut self) {
+        for value in self.0.values_mut() {
+            zeroize::Zeroize::zeroize(value);
+        }
     }
 }
 

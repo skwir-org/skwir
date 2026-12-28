@@ -15,7 +15,7 @@ use skwir_core::words;
 use skwir_core::words::Words;
 
 use crate::address::{Address, Scheme};
-use crate::connector::{Ask, Connected, Connector, Offered, Recognised};
+use crate::connector::{Ask, Connected, Connector, Offered, Recognised, Secret};
 use crate::gio_copy::GioCopy;
 use crate::gvfs_catalog::{Asks, Questions};
 use crate::gvfs_spec::Spec;
@@ -746,7 +746,7 @@ fn answer(
     wording: &Wording,
     ask: &Arc<dyn Ask>,
     cancel: &CancelToken,
-) -> Result<String, Words> {
+) -> Result<Secret, Words> {
     // GVfs's words alone tell what it asks, in English or its daemon's
     // language: never what else it asks with it (a proxy's password comes
     // with a user too).
@@ -759,17 +759,18 @@ fn answer(
         // Skwir asks no user name, and an empty one fails.
         Asked::User { message, default } => {
             if server(message) {
-                return Ok(top
-                    .user
-                    .clone()
-                    .or_else(|| default.clone())
-                    .unwrap_or_default());
+                return Ok(Secret::new(
+                    top.user
+                        .clone()
+                        .or_else(|| default.clone())
+                        .unwrap_or_default(),
+                ));
             }
             match default {
                 // GVfs's own offer is safe to give back: for a proxy, the
                 // proxy's user it holds already (WebDAV's `proxy_auth`, kept
                 // apart from the server's), never the server's login.
-                Some(offered) => Ok(offered.clone()),
+                Some(offered) => Ok(Secret::new(offered.clone())),
                 // A question known not to be the server's (a proxy's, a
                 // code, a passphrase) that wants a user GVfs offers none
                 // for: ended, nothing asked.
@@ -780,14 +781,16 @@ fn answer(
                 )),
                 // None of its words: possibly the server's, in a language
                 // whose catalog was not found.
-                None => Ok(String::new()),
+                None => Ok(Secret::default()),
             }
         }
-        Asked::Domain { message, default } => Ok(server(message)
-            .then(|| top.domain.clone())
-            .flatten()
-            .or_else(|| default.clone())
-            .unwrap_or_default()),
+        Asked::Domain { message, default } => Ok(Secret::new(
+            server(message)
+                .then(|| top.domain.clone())
+                .flatten()
+                .or_else(|| default.clone())
+                .unwrap_or_default(),
+        )),
         Asked::Password { message, user } => {
             let connect = crate::connector::connect_button();
             // A server's password may be kept (ADR-082); a key's
@@ -827,7 +830,7 @@ fn answer(
                         or address. What GVfs said is shown under it."
             );
             ask.confirm(&title, &Words::as_written(message.clone()), cancel)
-                .then(|| go_on.to_string())
+                .then(|| Secret::new(go_on.to_string()))
                 .ok_or_else(you_cancelled)
         }
     }
@@ -1032,10 +1035,10 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     impl Ask for Window {
-        fn secret(&self, title: &Words, _: &Words, _: &CancelToken) -> Option<String> {
+        fn secret(&self, title: &Words, _: &Words, _: &CancelToken) -> Option<Secret> {
             let asked = format!("secret: {}", title.english());
             self.0.lock().unwrap().push(asked);
-            Some("typed".into())
+            Some(Secret::new("typed".into()))
         }
 
         fn confirm(&self, _: &Words, _: &Words, _: &CancelToken) -> bool {
@@ -1051,7 +1054,7 @@ mod tests {
             let asked = format!("password: {}", title.english());
             self.0.lock().unwrap().push(asked);
             Some(crate::connector::Password {
-                text: "typed".into(),
+                text: Secret::new("typed".into()),
                 remember: true,
             })
         }
@@ -1084,7 +1087,7 @@ mod tests {
                 user,
             };
             let answered = answer(&top, &asked, &wording, &ask, &CancelToken::new());
-            assert_eq!(answered.ok().as_deref(), Some("typed"));
+            assert_eq!(answered.ok().as_deref().map(String::as_str), Some("typed"));
             window.0.lock().unwrap().pop().expect("asked")
         };
         let english_passphrase =
@@ -1147,7 +1150,9 @@ mod tests {
                 message: message.to_owned(),
                 default: default.map(ToOwned::to_owned),
             };
-            answer(&top, &asked, &wording, &ask, &CancelToken::new()).map_err(|why| why.english())
+            answer(&top, &asked, &wording, &ask, &CancelToken::new())
+                .map(|answer| String::clone(&answer))
+                .map_err(|why| why.english())
         };
         let english_user = "Authentication Required\nEnter user and password for “example.com”:";
         assert_eq!(user(english_user, None).as_deref(), Ok("me"));

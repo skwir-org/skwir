@@ -200,9 +200,9 @@ pub struct SecretQuestion {
 }
 
 /// What the user answered a [`SecretQuestion`]. No `Debug`: it holds the
-/// secret.
+/// secret, on a sealed page from the field on (ADR-176).
 pub struct SecretAnswer {
-    pub text: String,
+    pub text: crate::secrets::Phrase,
     /// The user asked for it to be kept (offered alone).
     pub remember: bool,
 }
@@ -216,7 +216,7 @@ pub const LETTING_GO: std::time::Duration = std::time::Duration::from_secs(10);
 impl From<String> for SecretAnswer {
     fn from(text: String) -> Self {
         SecretAnswer {
-            text,
+            text: text.into(),
             remember: false,
         }
     }

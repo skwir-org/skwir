@@ -80,7 +80,7 @@ use skwir_core::words;
 use skwir_core::words::{Name, Words};
 
 use crate::address::{Address, Scheme};
-use crate::connector::{Ask, Connector, Offered, Password, Recognised, Server};
+use crate::connector::{Ask, Connector, Offered, Password, Recognised, Secret, Server};
 
 pub const ID: &str = "remote";
 
@@ -3248,10 +3248,10 @@ impl Heard {
 }
 
 impl Ask for Heard {
-    fn secret(&self, title: &Words, accept: &Words, cancel: &CancelToken) -> Option<String> {
+    fn secret(&self, title: &Words, accept: &Words, cancel: &CancelToken) -> Option<Secret> {
         self.noted().secret(title, accept, cancel)
     }
-    fn unprompted(&self, accept: &Words, cancel: &CancelToken) -> Option<String> {
+    fn unprompted(&self, accept: &Words, cancel: &CancelToken) -> Option<Secret> {
         self.noted().unprompted(accept, cancel)
     }
     fn confirm(&self, title: &Words, detail: &Words, cancel: &CancelToken) -> bool {
@@ -3261,7 +3261,7 @@ impl Ask for Heard {
         self.noted().password(title, accept, cancel)
     }
     // Asked of no one.
-    fn kept_password(&self) -> Option<String> {
+    fn kept_password(&self) -> Option<Secret> {
         self.ask.kept_password()
     }
 }
@@ -3273,15 +3273,15 @@ pub struct WindowAsk {
 }
 
 impl Ask for WindowAsk {
-    fn secret(&self, title: &Words, accept: &Words, cancel: &CancelToken) -> Option<String> {
+    fn secret(&self, title: &Words, accept: &Words, cancel: &CancelToken) -> Option<Secret> {
         self.asked(title, accept, false, cancel)
-            .map(|answer| answer.text)
+            .map(|answer| answer.text.reveal())
     }
 
     fn password(&self, title: &Words, accept: &Words, cancel: &CancelToken) -> Option<Password> {
         self.asked(title, accept, true, cancel)
             .map(|answer| Password {
-                text: answer.text,
+                text: answer.text.reveal(),
                 remember: answer.remember,
             })
     }
@@ -3487,7 +3487,7 @@ mod tests {
     struct Nobody;
 
     impl Ask for Nobody {
-        fn secret(&self, _: &Words, _: &Words, _: &CancelToken) -> Option<String> {
+        fn secret(&self, _: &Words, _: &Words, _: &CancelToken) -> Option<Secret> {
             None
         }
         fn confirm(&self, _: &Words, _: &Words, _: &CancelToken) -> bool {

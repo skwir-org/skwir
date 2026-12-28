@@ -147,7 +147,10 @@ pub fn open_kept_or_asked<T>(
 ) -> anyhow::Result<Option<T>> {
     let ask_keyring = |ask: fn(&dyn Keyring, &str) -> Option<String>| {
         let (keyring, id) = (Arc::clone(opening.keyring), opening.id?.to_owned());
-        crate::secrets::heard(cancel, move || ask(&*keyring, &id)).flatten()
+        // Wiped once tried, as a passphrase typed is (ADR-176).
+        crate::secrets::heard(cancel, move || ask(&*keyring, &id))
+            .flatten()
+            .map(skwir_core::secrets::Zeroizing::new)
     };
     // Skwir's own only where it noted one: what was never remembered does
     // not wake a locked keyring.
@@ -178,7 +181,7 @@ pub fn open_kept_or_asked<T>(
             let Some(answer) = (opening.ask)(refused) else {
                 return Ok(None);
             };
-            match open(&answer.text) {
+            match open(&answer.text.reveal()) {
                 Ok(opened) => break (opened, Given::Typed(answer)),
                 Err(error) if (opening.refused)(&error) => {
                     typed += 1;
@@ -205,8 +208,9 @@ fn settle(app: &App, opening: &Opening<'_>, given: Given, own_refused: bool, can
             // What the keyring's own window shows: kept there, in the
             // language it was said in, plainly (a text kept, no mark).
             let label = opening.label.say_plain();
-            let kept =
-                crate::secrets::heard(cancel, move || keyring.keep(&owned, &label, &answer.text));
+            let kept = crate::secrets::heard(cancel, move || {
+                keyring.keep(&owned, &label, &answer.text.reveal())
+            });
             match kept {
                 Some(Ok(())) => note(app, opening.noted, id, true),
                 Some(Err(error)) => {
@@ -302,7 +306,7 @@ mod tests {
             asked.push(refused);
             let (text, remember) = typed.get(asked.len() - 1)?;
             Some(SecretAnswer {
-                text: (*text).to_owned(),
+                text: skwir_core::secrets::Phrase::copy_of(text),
                 remember: *remember,
             })
         };

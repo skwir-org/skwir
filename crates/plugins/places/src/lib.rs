@@ -4529,7 +4529,7 @@ mod tests {
             }
         };
         let answer = |id: u64, text: &str, remember: bool| {
-            let text = text.to_owned();
+            let text = text.into();
             app.answer_secret(id, Some(skwir_core::app::SecretAnswer { text, remember }));
         };
         // Locked again: unmounted, its container closed.

@@ -33644,3 +33644,33 @@ each committed apart.
   what is below it, and on a file selected what is below the folder
   measured. Not checked: the keyboard in Usage's popup; macOS and
   Windows (no code of a system's own; Usage is not yet on Windows).
+
+## 2026-12-28: secrets in memory (#65, ADR-176)
+
+- **What was read first.** memsafe 1.1.0's source, whole (1,717 lines,
+  MIT): each value on pages of its own, mapped, locked (an error where the
+  lock is refused, never ignored), left out of core dumps and wiped in a
+  forked child on Linux, sealed between reads, its source slot wiped as
+  it is copied in, wiped, unlocked and unmapped when dropped; a guard
+  that cannot seal its page again aborts rather than leave it open.
+- **What holds a secret now.** A drive's key (`sealed::Key`) is a
+  `secrets::Locked<32>`, readable: drawn and read from its hexadecimal
+  text where it is kept, its text written to the drive or the keyring
+  wiped. A passphrase or a password is a `secrets::Phrase` from the
+  window's field on (`SecretAnswer`, a step's `ask_secret`, the
+  platform's opening by passphrase, the archives', the encryption
+  plugin's, an edit's kept passphrase), its page sealed between reads;
+  the remote plugin's askers, the askpass socket's frames on both ends,
+  an archive helper's passphrase line and a form's values hand on copies
+  wiped as they go (`zeroize`). A page refused, or a passphrase over
+  1 KiB, is kept on the heap and wiped; the log says so once.
+- **Checked:** core's tests of it (a key filled where kept, read from
+  four threads; a passphrase with accents, an emoji and quotes given
+  back twice, cloned, one longer than a page, an empty one), both on
+  locked pages here; the workspace builds with every target; `just
+  deny`'s licences (memsafe's MIT, winapi's) and `just notices` (the
+  packages' notices name memsafe). Not checked: macOS and Windows,
+  compiled only (Wine's `VirtualLock` is tried by `test-windows` at the
+  release check); Apple silicon's 16 KiB pages. A third test lowers its
+  process's limit of locked memory to nothing (unix): a key and a
+  passphrase are kept on the heap and read back.

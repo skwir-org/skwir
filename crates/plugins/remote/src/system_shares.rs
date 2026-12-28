@@ -19,7 +19,7 @@ use skwir_core::words;
 use skwir_core::words::Words;
 
 use crate::address::{Address, Scheme};
-use crate::connector::{Ask, Connected, Connector, Recognised};
+use crate::connector::{Ask, Connected, Connector, Recognised, Secret};
 
 /// How often a refused login is asked again.
 const TRIES: usize = 3;
@@ -65,10 +65,10 @@ impl Connector for SystemShares {
         cancel: &CancelToken,
     ) -> anyhow::Result<Connected> {
         let top = address.top();
-        let mut password: Option<String> = ask.kept_password();
+        let mut password: Option<Secret> = ask.kept_password();
         for _ in 0..=TRIES {
             anyhow::ensure!(!cancel.is_cancelled(), crate::connector::cancelled());
-            match attach(&top, password.as_deref()) {
+            match attach(&top, password.as_deref().map(String::as_str)) {
                 Ok(point) => {
                     // Read where it waits: what is published next lists
                     // the share just connected (Windows' connections).

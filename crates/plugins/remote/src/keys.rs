@@ -35,7 +35,7 @@ use skwir_core::words::Words;
 use skwir_platform::process;
 
 use crate::address::{Address, Scheme};
-use crate::connector::{self, Ask};
+use crate::connector::{self, Ask, Secret};
 use crate::mounter;
 
 /// How long setting up may take, a password typed included.
@@ -381,7 +381,7 @@ fn ran(finished: &process::Finished) -> bool {
 struct Typed {
     ask: Arc<dyn Ask>,
     /// The last typed, and whether the first login was let in with it.
-    password: parking_lot::Mutex<(Option<String>, bool)>,
+    password: parking_lot::Mutex<(Option<Secret>, bool)>,
 }
 
 impl Typed {
@@ -399,11 +399,11 @@ impl Typed {
 }
 
 impl Ask for Typed {
-    fn secret(&self, title: &Words, accept: &Words, cancel: &CancelToken) -> Option<String> {
+    fn secret(&self, title: &Words, accept: &Words, cancel: &CancelToken) -> Option<Secret> {
         self.ask.secret(title, accept, cancel)
     }
 
-    fn unprompted(&self, accept: &Words, cancel: &CancelToken) -> Option<String> {
+    fn unprompted(&self, accept: &Words, cancel: &CancelToken) -> Option<Secret> {
         self.ask.unprompted(accept, cancel)
     }
 
@@ -428,7 +428,7 @@ impl Ask for Typed {
         Some(answer)
     }
 
-    fn kept_password(&self) -> Option<String> {
+    fn kept_password(&self) -> Option<Secret> {
         self.ask.kept_password()
     }
 }
@@ -583,7 +583,7 @@ pub fn new_key(
     let asking = if passphrase.is_empty() {
         None
     } else {
-        let (answer, count) = (passphrase.to_owned(), Arc::clone(&answered));
+        let (answer, count) = (Secret::new(passphrase.to_owned()), Arc::clone(&answered));
         let server = skwir_platform::askpass::Server::start(&private_folder()?, move |question| {
             (question.kind == skwir_platform::askpass::Kind::Secret
                 && count.fetch_add(1, Ordering::SeqCst) < 2)

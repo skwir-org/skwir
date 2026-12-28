@@ -340,7 +340,9 @@ the Trash (8).
   takes it along, and whoever has that copy and this cache reads the
   previews (of files they then have too).
 - The rule covers what Skwir writes: not swap, another program's
-  thumbnails, nor what the user copies out.
+  thumbnails, nor what the user copies out. (Amended 2026-12-28 by
+  ADR-176: a drive's key and the passphrases are kept out of swap and
+  core dumps; what a drive shows is not.)
 - macOS and Windows are compiled only until a machine runs them
   (`docs/PORTING.md` gains each row as it is built). Not known from here:
   whether `hdiutil` run by Skwir meets a privacy prompt, what Windows

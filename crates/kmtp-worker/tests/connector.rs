@@ -20,7 +20,7 @@ use skwir_core::command::Invocation;
 use skwir_core::registry::Place;
 use skwir_core::words::Words;
 use skwir_plugin_remote::address::Address;
-use skwir_plugin_remote::connector::{Ask, Connector};
+use skwir_plugin_remote::connector::{Ask, Connector, Secret};
 use skwir_plugin_remote::kmtp::Kmtp;
 use skwir_plugin_remote::{RemotePlugin, Remotes};
 
@@ -31,7 +31,7 @@ const UDI: &str = "/org/kde/solid/udev/sys/devices/pci0000:00/usb9/9-1";
 struct NoOne;
 
 impl Ask for NoOne {
-    fn secret(&self, _: &Words, _: &Words, _: &CancelToken) -> Option<String> {
+    fn secret(&self, _: &Words, _: &Words, _: &CancelToken) -> Option<Secret> {
         None
     }
     fn confirm(&self, _: &Words, _: &Words, _: &CancelToken) -> bool {

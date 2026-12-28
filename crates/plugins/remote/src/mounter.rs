@@ -13,7 +13,7 @@ use skwir_core::words;
 use skwir_core::words::{Name, Words};
 
 use crate::address::Address;
-use crate::connector::{self, Ask, Recognised};
+use crate::connector::{self, Ask, Recognised, Secret};
 
 /// The mount point of `top` for `connector`, made if missing: an empty
 /// folder of Skwir's, or one where the tool's mount is gone (a server
@@ -453,7 +453,7 @@ impl Askpass {
                         &said,
                         &cancel,
                     )
-                    .then(|| "yes".to_owned()),
+                    .then(|| Secret::new("yes".to_owned())),
                 (Kind::Notice, _) => return None,
             };
             // Cancelled: the attempt ends, rather than ssh asking again (a

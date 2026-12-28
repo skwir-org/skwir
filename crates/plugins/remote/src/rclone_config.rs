@@ -29,7 +29,7 @@ use skwir_core::cancel::CancelToken;
 use skwir_core::words;
 use skwir_core::words::Words;
 
-use crate::connector::Ask;
+use crate::connector::{Ask, Secret};
 use crate::mounter;
 
 /// The keyring's key for the password of rclone's configuration, kept
@@ -687,10 +687,10 @@ pub(crate) fn file_encrypted(path: &Path) -> std::io::Result<bool> {
 
 /// An answer given before it is asked: the password a configuration is
 /// encrypted with.
-struct Given(String);
+struct Given(Secret);
 
 impl Ask for Given {
-    fn secret(&self, _: &Words, _: &Words, _: &CancelToken) -> Option<String> {
+    fn secret(&self, _: &Words, _: &Words, _: &CancelToken) -> Option<Secret> {
         Some(self.0.clone())
     }
     fn confirm(&self, _: &Words, _: &Words, _: &CancelToken) -> bool {
@@ -711,7 +711,7 @@ pub fn encrypt(
     cancel: &CancelToken,
 ) -> anyhow::Result<()> {
     let program = with.askpass_program()?;
-    let given: Arc<dyn Ask> = Arc::new(Given(password.to_owned()));
+    let given: Arc<dyn Ask> = Arc::new(Given(Secret::new(password.to_owned())));
     let askpass = mounter::Askpass::serve_with(program.clone(), &given, &cancel.child())?;
     let mut command = crate::rclone::command(rclone, with.config());
     command
@@ -751,17 +751,17 @@ impl ConfigAsk {
 }
 
 impl Ask for ConfigAsk {
-    fn secret(&self, title: &Words, accept: &Words, cancel: &CancelToken) -> Option<String> {
+    fn secret(&self, title: &Words, accept: &Words, cancel: &CancelToken) -> Option<Secret> {
         self.inner.secret(title, accept, cancel)
     }
 
     /// rclone's question, asked with no prompt: its configuration's
     /// password.
-    fn unprompted(&self, _: &Words, cancel: &CancelToken) -> Option<String> {
+    fn unprompted(&self, _: &Words, cancel: &CancelToken) -> Option<Secret> {
         if !self.tried.swap(true, std::sync::atomic::Ordering::AcqRel)
             && let Some(kept) = self.keyring.own(KEYRING_KEY)
         {
-            return Some(kept);
+            return Some(Secret::new(kept));
         }
         self.inner.secret(
             &words!(remote_rclone_config_password = "Password of rclone's configuration"),
@@ -786,7 +786,7 @@ impl Ask for ConfigAsk {
         self.inner.password(title, accept, cancel)
     }
 
-    fn kept_password(&self) -> Option<String> {
+    fn kept_password(&self) -> Option<Secret> {
         self.inner.kept_password()
     }
 }
@@ -807,7 +807,7 @@ mod tests {
     struct Nobody;
 
     impl Ask for Nobody {
-        fn secret(&self, _: &Words, _: &Words, _: &CancelToken) -> Option<String> {
+        fn secret(&self, _: &Words, _: &Words, _: &CancelToken) -> Option<Secret> {
             None
         }
         fn confirm(&self, _: &Words, _: &Words, _: &CancelToken) -> bool {
