@@ -529,6 +529,23 @@ tags_pins_not_saved = the pinned tags were not saved
 
 tags_pins_not_saved_said = The pinned tags were not saved: { $error }
 
+# A line of a tag's tooltip in the sidebar, under its name: how many files under the home folder have this tag.
+tags_place_files = { $files ->
+        [0] No file in the home folder has it yet
+        [one] { $files } file in the home folder has it
+       *[other] { $files } files in the home folder have it
+    }
+
+# A line of the tooltip of a category of tags in the sidebar, under its name: how many files under the home folder have the category itself, then how many of the tags within it (Places/France within Places) are on files.
+tags_place_files_within = { $files ->
+        [0] No file in the home folder has it itself
+        [one] { $files } file in the home folder has it itself
+       *[other] { $files } files in the home folder have it itself
+    }; { $tags ->
+        [one] { $tags } tag within it has files
+       *[other] { $tags } tags within it have files
+    }
+
 tags_place_menu = Tags' menu
 
 tags_place_menu_description = The context menu's items for the tags selected in a tag location. Answers from memory

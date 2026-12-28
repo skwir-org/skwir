@@ -578,6 +578,23 @@ tags_pins_not_saved = les étiquettes épinglées n’ont pas été enregistrée
 tags_pins_not_saved_said = Les étiquettes épinglées n’ont pas été enregistrées : { $error }
 
 # draft
+tags_place_files = { $files ->
+        [0] Aucun fichier du dossier personnel n’a encore cette étiquette
+        [one] { $files } fichier du dossier personnel a cette étiquette
+       *[other] { $files } fichiers du dossier personnel ont cette étiquette
+    }
+
+# draft
+tags_place_files_within = { $files ->
+        [0] Aucun fichier du dossier personnel n’a la catégorie elle-même
+        [one] { $files } fichier du dossier personnel a la catégorie elle-même
+       *[other] { $files } fichiers du dossier personnel ont la catégorie elle-même
+    } ; { $tags ->
+        [one] { $tags } étiquette de la catégorie est sur des fichiers
+       *[other] { $tags } étiquettes de la catégorie sont sur des fichiers
+    }
+
+# draft
 tags_place_menu = Menu des étiquettes
 
 # draft

@@ -321,6 +321,10 @@ pub struct Place {
     /// bookmarked folder that is not there): the row is drawn as not
     /// available, with this as its tooltip, said where it is drawn.
     pub unavailable: Option<Words>,
+    /// What its owner says of it beside its name (a tag's files counted,
+    /// #68): a line of its tooltip, under where it leads, and what a
+    /// screen reader says after its name. Said where it is drawn.
+    pub tip: Option<Words>,
     /// What its owner is doing to it now ("Unlocking…", "Unmounting…"):
     /// the row says so in place of its details, and is not activated or
     /// ejected again until the owner publishes it without.
@@ -458,6 +462,7 @@ impl Place {
             eject: None,
             activate: None,
             unavailable: None,
+            tip: None,
             busy: None,
             menu: Vec::new(),
             forget: None,

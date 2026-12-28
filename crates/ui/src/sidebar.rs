@@ -1627,6 +1627,10 @@ pub fn render(
                     d.aria_label(said.clone())
                         .aria_level(2)
                         .aria_selected(is_current)
+                        .when_some(
+                            place.tip.as_ref().map(|tip| SharedString::from(tip.say())),
+                            StatefulInteractiveElement::aria_description,
+                        )
                 })
                 .when(
                     at_cursor,
@@ -1836,6 +1840,13 @@ pub fn render(
         }
         if let Some(busy) = &busy {
             tip = Some(busy.say().into());
+        }
+        // What its owner says of it, before why it waits.
+        if let Some(said) = &place.tip {
+            tip = Some(match tip {
+                Some(tip) => format!("{}\n{tip}", said.say()).into(),
+                None => said.say().into(),
+            });
         }
         // Where a folder's place leads, first: what tells two of a name
         // apart said whole.
@@ -2252,7 +2263,7 @@ fn pill(
             },
         )
         .into();
-    let tip: SharedString = words!(
+    let tip = words!(
         sidebar_tag_tip = "{ $tag } · Shift+click: only what has it too · Alt+click: in this folder",
         tag = place
             .tag
@@ -2260,8 +2271,12 @@ fn pill(
             .map_or_else(|| place.title.clone(), |tag| Words::as_written(crate::tags::whole(tag))),
         note = "A tag's tooltip in the sidebar: its name, then what a click with Shift does (shows only what has this tag too) and with Alt (its files in the folder shown)."
     )
-    .say()
-    .into();
+    .say();
+    // What its owner says of it (its files counted), on a line under.
+    let tip: SharedString = match &place.tip {
+        Some(said) => format!("{tip}\n{}", said.say()).into(),
+        None => tip.into(),
+    };
     crate::tags::place_chip(color, !place.suggested, &theme)
         .id(crate::elements::known_by("place", i))
         .max_w_full()

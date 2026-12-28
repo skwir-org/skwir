@@ -550,6 +550,20 @@ tags_pins_not_saved = 未能保存固定标签
 tags_pins_not_saved_said = 未能保存固定标签：{ $error }
 
 # draft
+tags_place_files = { $files ->
+        [0] 主文件夹中还没有文件带有此标签
+       *[other] 主文件夹中有 { $files } 个文件带有此标签
+    }
+
+# draft
+tags_place_files_within = { $files ->
+        [0] 主文件夹中没有文件直接带有此类别
+       *[other] 主文件夹中有 { $files } 个文件直接带有此类别
+    }；{ $tags ->
+       *[other] 其中有 { $tags } 个标签用在文件上
+    }
+
+# draft
 tags_place_menu = 标签菜单
 
 # draft

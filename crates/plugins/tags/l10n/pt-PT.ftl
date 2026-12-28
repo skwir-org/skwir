@@ -208,6 +208,23 @@ tags_pins_not_saved = as etiquetas fixadas não foram guardadas
 tags_pins_not_saved_said = As etiquetas fixadas não foram guardadas: { $error }
 
 # draft
+tags_place_files = { $files ->
+        [0] Nenhum ficheiro da pasta pessoal tem esta etiqueta ainda
+        [one] { $files } ficheiro da pasta pessoal tem esta etiqueta
+       *[other] { $files } ficheiros da pasta pessoal têm esta etiqueta
+    }
+
+# draft
+tags_place_files_within = { $files ->
+        [0] Nenhum ficheiro da pasta pessoal tem a própria categoria
+        [one] { $files } ficheiro da pasta pessoal tem a própria categoria
+       *[other] { $files } ficheiros da pasta pessoal têm a própria categoria
+    }; { $tags ->
+        [one] { $tags } etiqueta da categoria está em ficheiros
+       *[other] { $tags } etiquetas da categoria estão em ficheiros
+    }
+
+# draft
 tags_place_menu_description = Os itens do menu de contexto para as etiquetas selecionadas num local de etiqueta. Responde da memória
 
 # draft
