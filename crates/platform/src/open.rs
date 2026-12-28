@@ -1016,44 +1016,27 @@ fn launch_failed(command: &std::process::Command, error: std::io::Error) -> anyh
 
 #[cfg(target_os = "linux")]
 mod imp {
-    use std::ffi::{OsStr, OsString};
+    use std::ffi::OsStr;
     use std::path::Path;
     use std::process::{Command, Stdio};
 
-    use skwir_core::os_path::find_program;
+    use crate::terminals::{self, Sources, Terminal};
 
-    const CANDIDATES: [&str; 8] = [
-        "kitty",
-        "ghostty",
-        "alacritty",
-        "foot",
-        "wezterm",
-        "gnome-terminal",
-        "konsole",
-        "xterm",
-    ];
-
-    fn program() -> anyhow::Result<OsString> {
-        std::env::var_os("TERMINAL")
-            .filter(|t| !t.is_empty())
-            .or_else(|| {
-                CANDIDATES
-                    .iter()
-                    .find(|c| find_program(c).is_some())
-                    .map(OsString::from)
-            })
-            .ok_or_else(|| {
-                skwir_core::words!(
-                    open_no_terminal = "no terminal emulator found (set $TERMINAL)",
-                    note = "No terminal program is installed that Skwir knows; $TERMINAL is the environment variable that names one (not translated)."
-                )
-                .into()
-            })
+    /// The terminal the user chose (`terminals::chosen`, #60).
+    fn chosen() -> anyhow::Result<Terminal> {
+        Sources::session(terminals::chosen).ok_or_else(|| {
+            skwir_core::words!(
+                open_no_terminal = "no terminal emulator found (set $TERMINAL)",
+                note = "No terminal program is installed that Skwir knows; $TERMINAL is the environment variable that names one (not translated)."
+            )
+            .into()
+        })
     }
 
-    fn detached(term: &OsStr, dir: &Path) -> Command {
-        let mut c = crate::process::command(term);
-        c.current_dir(dir)
+    fn detached(terminal: &Terminal, dir: &Path) -> Command {
+        let mut c = crate::process::command(&terminal.argv[0]);
+        c.args(&terminal.argv[1..])
+            .current_dir(dir)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
@@ -1061,29 +1044,30 @@ mod imp {
     }
 
     pub fn terminal(dir: &Path) -> anyhow::Result<Command> {
-        Ok(detached(&program()?, dir))
+        Ok(detached(&chosen()?, dir))
     }
 
-    /// The flag that makes each known terminal run a command, and wait for
-    /// it: `-e` for most, `--wait --` for gnome-terminal (whose client
-    /// otherwise returns at once), `start --always-new-process --` for
-    /// wezterm.
+    /// The terminal chosen, made to run a command and wait for it: where
+    /// Skwir knows more than a flag is needed (gnome-terminal's client
+    /// returns at once unless `--wait`; wezterm hands a command to a
+    /// running one unless `start --always-new-process`), its way; else
+    /// what its source says goes before a command (`exec-arg`,
+    /// `X-TerminalArgExec`), else `-e`.
     pub fn terminal_with<S: AsRef<OsStr>>(dir: &Path, argv: &[S]) -> anyhow::Result<Command> {
         anyhow::ensure!(!argv.is_empty(), super::no_command());
-        let term = program()?;
-        let name = Path::new(&term)
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let mut cmd = detached(&term, dir);
-        match name.as_str() {
-            "gnome-terminal" => {
+        let terminal = chosen()?;
+        let mut cmd = detached(&terminal, dir);
+        match (terminal.name().as_str(), &terminal.runs_with) {
+            ("gnome-terminal", _) => {
                 cmd.args(["--wait", "--"]);
             }
-            "wezterm" => {
+            ("wezterm", _) => {
                 cmd.args(["start", "--always-new-process", "--"]);
             }
-            _ => {
+            (_, Some(words)) => {
+                cmd.args(words);
+            }
+            (_, None) => {
                 cmd.arg("-e");
             }
         }

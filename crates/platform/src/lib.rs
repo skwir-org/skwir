@@ -136,6 +136,9 @@ pub mod system_icons;
 #[cfg(any(windows, target_os = "macos", test))]
 pub mod system_index;
 pub mod system_thumbs;
+// Which terminal a free desktop's user chose (#60).
+#[cfg(target_os = "linux")]
+mod terminals;
 pub mod thumb_providers;
 pub mod thumbnails;
 mod tiff_chunks;
