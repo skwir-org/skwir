@@ -9723,6 +9723,12 @@ usage_changed = 修改时间：{ $when }
 usage_changed_within = 修改距今
 
 # draft
+usage_clean_up_none = 这里没有可清理的内容
+
+# draft
+usage_clean_up_tip = 在所选块或所测量的文件夹下查找可以移到回收站的内容：在任何内容移动之前，您都会先审阅
+
+# draft
 usage_counted_so_far = 目前已统计：{ $said }
 
 # draft

@@ -4,6 +4,12 @@
 cleaners_cancelled = parou antes do fim
 
 # draft
+cleaners_clean_up_menu = Nomear os limpadores no menu de uma pasta
+
+# draft
+cleaners_clean_up_menu_description = Os itens do submenu Limpar de uma pasta: encontrar duplicatas, imagens semelhantes e pastas vazias sob a única pasta selecionada, senão a pasta mostrada quando nada está selecionado, senão `folder`; cada um só enquanto o que distingue os arquivos é lido. Responde da memória
+
+# draft
 cleaners_duplicate_mark = Igual a { $kept }, a cópia mantida
 
 # draft
@@ -87,6 +93,15 @@ cleaners_empty_within = { $count ->
         [one] { $count } pasta vazia dentro delas vai junto.
        *[other] { $count } pastas vazias dentro delas vão junto.
     }
+
+# draft
+cleaners_find_duplicates = Encontrar duplicatas
+
+# draft
+cleaners_find_empty_folders = Encontrar pastas vazias
+
+# draft
+cleaners_find_similar_pictures = Encontrar imagens semelhantes
 
 # draft
 cleaners_in_trash = { $folder } está na lixeira

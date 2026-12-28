@@ -10176,6 +10176,12 @@ usage_changed = alterado { $when }
 usage_changed_within = Alterado em
 
 # draft
+usage_clean_up_none = Nada para limpar aqui
+
+# draft
+usage_clean_up_tip = Encontrar sob o bloco selecionado, ou a pasta medida, o que pode ir para a lixeira: você revisa antes de qualquer coisa se mover
+
+# draft
 usage_counted_so_far = contado até agora: { $said }
 
 # draft

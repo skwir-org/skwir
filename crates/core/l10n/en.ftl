@@ -2371,6 +2371,9 @@ reference_times = What is before it, 2 to 4 times
 # What a sign of a regular expression matches: \w. _ is the underscore.
 reference_word_char = A letter, a digit or _
 
+# A submenu of a folder's menu and a button of Usage: what finds below the folder files that may go to the Trash (duplicates, similar pictures, empty folders), each reviewed before anything moves.
+registry_clean_up = Clean Up
+
 # A submenu of a file's menu: the ways to compress it (archives' formats, a smaller copy).
 registry_compress = Compress
 

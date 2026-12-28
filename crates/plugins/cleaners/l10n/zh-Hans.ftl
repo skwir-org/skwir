@@ -4,6 +4,12 @@
 cleaners_cancelled = 在完成前已停止
 
 # draft
+cleaners_clean_up_menu = 在文件夹菜单中列出清理工具
+
+# draft
+cleaners_clean_up_menu_description = 文件夹“清理”子菜单的项目：在单独选中的文件夹下查找重复文件、相似图片和空文件夹；未选中任何内容时为显示的文件夹；否则为 `folder`；每一项仅在其区分文件所依据的内容被读取时出现。从内存中回答
+
+# draft
 cleaners_duplicate_mark = 与 { $kept } 相同，保留的是后者
 
 # draft
@@ -62,6 +68,15 @@ cleaners_empty_title = 将 { $count } 个空文件夹移到回收站
 
 # draft
 cleaners_empty_within = 其中的 { $count } 个空文件夹会一并移走。
+
+# draft
+cleaners_find_duplicates = 查找重复文件
+
+# draft
+cleaners_find_empty_folders = 查找空文件夹
+
+# draft
+cleaners_find_similar_pictures = 查找相似图片
 
 # draft
 cleaners_in_trash = { $folder } 在回收站中

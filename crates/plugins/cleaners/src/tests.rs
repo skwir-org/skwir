@@ -1541,3 +1541,120 @@ fn a_hundred_thousand_pictures_are_grouped_quickly() {
     let spent = cpu.unwrap_or(took);
     assert!(spent < most, "{spent:?}");
 }
+
+/// Clean Up (#58) offers each cleaner for the folder selected alone, else
+/// the folder shown with nothing selected, else the folder the asker names;
+/// never for a file, a link or several; Find Duplicates only where hashes
+/// are read. Each item looks below its folder, its `root`.
+#[test]
+fn clean_up_offers_the_cleaners_for_one_folder() {
+    use skwir_core::Location;
+    use skwir_core::registry::{MenuItem, submenus};
+
+    #[derive(serde::Deserialize)]
+    struct Answer {
+        items: Vec<MenuItem>,
+    }
+
+    let tmp = base();
+    let root = tmp.path().join("shown 'ü'");
+    std::fs::create_dir_all(root.join("sub folder").join("empty")).unwrap();
+    std::fs::create_dir_all(root.join("other")).unwrap();
+    std::fs::write(root.join("a file"), b"x").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(root.join("sub folder"), root.join("link")).unwrap();
+    let answered = |app: &App, pane, folder: Option<&Path>| -> Vec<MenuItem> {
+        let mut args = serde_json::json!({ "pane": pane });
+        if let Some(folder) = folder {
+            args["folder"] = serde_json::json!(PathArg::from(folder.to_owned()));
+        }
+        let Ok(Outcome::Value(value)) =
+            app.dispatch(&Invocation::with_args("cleaners.clean_up_menu", &args))
+        else {
+            panic!("an answer");
+        };
+        serde_json::from_value::<Answer>(value).unwrap().items
+    };
+    let roots = |items: &[MenuItem]| -> Vec<(String, PathBuf)> {
+        items
+            .iter()
+            .map(|item| {
+                assert_eq!(item.submenu_id(), Some(submenus::CLEAN_UP));
+                let root: PathArg =
+                    serde_json::from_value(item.command.args["root"].clone()).unwrap();
+                (item.command.name.to_string(), PathBuf::from(root))
+            })
+            .collect()
+    };
+
+    let app = app(tmp.path(), true);
+    let pane = app.workspace.read().active_id();
+    app.navigate(pane, &Location::from_path(&root)).unwrap();
+    assert!(app.pump_until_complete(pane, Duration::from_secs(5)));
+    let select = |names: &[&str]| {
+        let mut ws = app.workspace.write();
+        let p = ws.pane_mut(pane).unwrap();
+        let ids: Vec<_> = names
+            .iter()
+            .map(|name| p.listing.find_by_name(name.as_ref()).unwrap().id)
+            .collect();
+        p.selection.set(ids);
+    };
+    assert_eq!(
+        roots(&answered(&app, pane, None)),
+        [
+            ("cleaners.duplicates".to_owned(), root.clone()),
+            ("cleaners.empty_folders".to_owned(), root.clone()),
+        ],
+        "nothing selected: the folder shown; no looks read, no similar pictures"
+    );
+    select(&["sub folder"]);
+    let items = answered(&app, pane, None);
+    assert_eq!(roots(&items)[0].1, root.join("sub folder"));
+    // The item's own command, as the menu runs it: what it plans is below
+    // its folder alone.
+    let empty = items
+        .iter()
+        .find(|item| &*item.command.name == "cleaners.empty_folders")
+        .unwrap();
+    let Ok(Outcome::Plan(plan)) = app.dispatch(&empty.command) else {
+        panic!("a plan");
+    };
+    let trashed = trashed(&plan);
+    assert!(
+        !trashed.is_empty()
+            && trashed
+                .iter()
+                .all(|p| p.starts_with(root.join("sub folder"))),
+        "only below the folder selected, never `other` beside it: {trashed:?}"
+    );
+    select(&["a file"]);
+    assert!(answered(&app, pane, None).is_empty(), "a file is no folder");
+    assert_eq!(
+        roots(&answered(&app, pane, Some(&root)))[0].1,
+        root,
+        "the folder the asker names, for a file selected"
+    );
+    select(&["sub folder", "other"]);
+    assert!(answered(&app, pane, None).is_empty(), "several folders");
+    #[cfg(unix)]
+    {
+        select(&["link"]);
+        assert!(
+            answered(&app, pane, None).is_empty(),
+            "no cleaner walks a link"
+        );
+    }
+
+    let no_hashes = self::app(&tmp.path().join("second"), false);
+    let pane = no_hashes.workspace.read().active_id();
+    no_hashes
+        .navigate(pane, &Location::from_path(&root))
+        .unwrap();
+    assert!(no_hashes.pump_until_complete(pane, Duration::from_secs(5)));
+    assert_eq!(
+        roots(&answered(&no_hashes, pane, None)),
+        [("cleaners.empty_folders".to_owned(), root.clone())],
+        "without the Index plugin's hashes, no duplicates"
+    );
+}

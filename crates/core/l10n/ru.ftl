@@ -2580,6 +2580,9 @@ reference_times = То, что стоит перед ним, от 2 до 4 ра�
 reference_word_char = Буква, цифра или _
 
 # draft
+registry_clean_up = Очистка
+
+# draft
 registry_compress = Сжать
 
 # draft

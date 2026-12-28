@@ -3842,6 +3842,12 @@ ui_menu_bar_view = Visualização
 usage_calculating = A calcular tamanhos…
 
 # draft
+usage_clean_up_none = Nada a limpar aqui
+
+# draft
+usage_clean_up_tip = Encontrar sob o bloco selecionado, ou a pasta medida, o que pode ir para o Lixo: revê-o antes de alguma coisa sair do lugar
+
+# draft
 usage_counting = a contar…
 
 # draft

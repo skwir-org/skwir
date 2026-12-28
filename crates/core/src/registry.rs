@@ -922,6 +922,23 @@ pub mod submenus {
         )
     }
 
+    /// What finds below a folder what may go to the Trash, each a plan
+    /// reviewed before anything moves (#58): duplicates, pictures that
+    /// look alike, empty folders. On a folder's menu, and Usage's Clean Up
+    /// (`MenuSource::fills`).
+    pub fn clean_up() -> Submenu {
+        Submenu::new(
+            CLEAN_UP,
+            words!(
+                registry_clean_up = "Clean Up",
+                note = "A submenu of a folder's menu and a button of Usage: what finds below the folder files that may go to the Trash (duplicates, similar pictures, empty folders), each reviewed before anything moves."
+            ),
+        )
+    }
+
+    /// [`clean_up`]'s id.
+    pub const CLEAN_UP: &str = "clean_up";
+
     /// The selection's tags: the editor, each tag as a check, the tags
     /// written into names.
     pub fn tags() -> Submenu {
@@ -1120,6 +1137,13 @@ pub struct MenuSource {
     pub when: Option<String>,
     pub command: Invocation,
     pub replaces: Vec<Invocation>,
+    /// The submenu every item it answers is folded into, said ahead: a
+    /// part of the window that offers that submenu alone (Usage's Clean
+    /// Up) asks only the sources that fill it, with `pane` and, where it
+    /// is about a folder of its own, `folder` (Usage's measured folder,
+    /// for a selection that names none).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fills: Option<String>,
     /// Moved by the owner when what it would answer changed.
     #[serde(skip)]
     pub revision: Arc<AtomicU64>,
@@ -1139,8 +1163,16 @@ impl MenuSource {
             when: when.map(Into::into),
             command,
             replaces,
+            fills: None,
             revision: Arc::default(),
         }
+    }
+
+    /// Every item it answers is folded into `submenu` ([`MenuSource::fills`]).
+    #[must_use]
+    pub fn fills(mut self, submenu: &Submenu) -> Self {
+        self.fills = Some(submenu.id.to_string());
+        self
     }
 
     /// Its revision, shared with the owner, who moves it.

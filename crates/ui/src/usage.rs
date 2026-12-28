@@ -327,7 +327,16 @@ pub struct UsageState {
     /// What was last lent to the pane, and the version it said
     /// (`Pane::lend`): lent again when either moves.
     lent: Option<(LentFrom, u64)>,
+    /// Where Clean Up's button stands, for its popup.
+    clean_up: crate::elements::popover::PopoverAnchor,
+    /// What Clean Up's popup offers, asked as it opened
+    /// (`Shell::ask_clean_up`).
+    cleaners: Vec<skwir_core::registry::MenuItem>,
 }
+
+/// Usage's Clean Up popup (#58): what fills a folder's Clean Up submenu,
+/// for the block selected, or the folder measured.
+pub const CLEAN_UP: &str = "usage_clean_up";
 
 /// Every answer of the plugin's numbered once, never again: a pane's
 /// state made anew starts with none, not with a number a map was drawn
@@ -350,6 +359,45 @@ impl UsageState {
 }
 
 impl Shell {
+    /// Whether a source fills the Clean Up submenu, which Usage's button
+    /// offers alone: none on (the cleaners off), no button.
+    fn cleans_up(&self) -> bool {
+        self.app
+            .registry
+            .menu_sources
+            .all()
+            .iter()
+            .any(|source| source.fills.as_deref() == Some(skwir_core::registry::submenus::CLEAN_UP))
+    }
+
+    /// What Clean Up's popup offers as it opens: the sources that fill the
+    /// submenu, asked with the pane, whose selection names the block
+    /// selected, and the folder measured for a selection that names none.
+    /// Asked once, as the popup opens, never as it is drawn.
+    pub(crate) fn ask_clean_up(&mut self) {
+        let folder = self.ui().usage.root.clone();
+        let sources: Vec<_> = self
+            .app
+            .registry
+            .menu_sources
+            .all()
+            .into_iter()
+            .filter(|source| {
+                source.fills.as_deref() == Some(skwir_core::registry::submenus::CLEAN_UP)
+            })
+            .collect();
+        let mut items = Vec::new();
+        for source in sources {
+            let mut command = source.command.clone().with("pane", self.pane);
+            if let Some(folder) = &folder {
+                command = command.with("folder", PathArg::from(folder.clone()));
+            }
+            items.extend(self.source_answer(&command));
+        }
+        items.sort_by_key(|item| item.order);
+        self.ui_mut().usage.cleaners = items;
+    }
+
     pub fn sync_usage(&mut self, cx: &mut Context<Self>) {
         if self.ui().view_id != crate::view::USAGE {
             if self.ui().usage.root.is_some() {
@@ -1723,6 +1771,7 @@ fn render(view: &mut UsageView, shell: &mut Shell, cx: &mut Context<Shell>) -> A
                 .child(zoom_wheel::overlay(Zoomed::View(pane), cx)),
         )
         .children(legend)
+        .children(clean_up_popup(shell, &theme, cx))
         .child(crate::elements::clip::clipped(
             div()
                 .id("usage-hint")
@@ -1734,6 +1783,55 @@ fn render(view: &mut UsageView, shell: &mut Shell, cx: &mut Context<Shell>) -> A
             hint,
         ))
         .into_any_element()
+}
+
+/// Clean Up's popup, while open: what its sources answered as it opened,
+/// each a row running its cleaner there; where none answered, a row
+/// saying so.
+fn clean_up_popup(shell: &Shell, theme: &Theme, cx: &mut Context<Shell>) -> Option<AnyElement> {
+    let popup = shell
+        .toolbar_menu
+        .as_ref()
+        .filter(|menu| menu.kind == CLEAN_UP)?;
+    let usage = &shell.ui().usage;
+    let mut parts: Vec<toolbar::MenuPart> = usage
+        .cleaners
+        .iter()
+        .enumerate()
+        .map(|(i, item)| {
+            toolbar::MenuPart::Row(
+                Button::new(
+                    format!("usage-cleaner-{i}"),
+                    item.icon.clone().unwrap_or_default(),
+                    item.title.clone(),
+                    item.command.name.to_string(),
+                )
+                .args(item.command.args.clone())
+                .label(item.title.clone())
+                .menu(),
+            )
+        })
+        .collect();
+    if parts.is_empty() {
+        let none = words!(
+            usage_clean_up_none = "Nothing to clean up here",
+            note = "The only row of Usage's Clean Up popup where no cleaner looks below what is selected."
+        );
+        parts.push(toolbar::MenuPart::Row(
+            Button::new("usage-cleaner-none", "", none.clone(), "ui.toolbar_menu")
+                .label(none)
+                .enabled(false)
+                .menu(),
+        ));
+    }
+    let panel = toolbar::menu_parts(
+        toolbar::menu_panel(popup, "ui.toolbar_menu", theme, cx),
+        parts,
+        shell,
+        theme,
+        cx,
+    );
+    Some(usage.clean_up.popup_right(panel))
 }
 
 /// What the toolbar says of the folder: its size and counts, or why there
@@ -1848,10 +1946,42 @@ fn tools(
             .render(shell, cx),
         );
     }
+    // Clean Up's popup is the pane's whose button opened it.
+    let cleaning = shell.cleans_up().then(|| {
+        let open = shell
+            .toolbar_menu
+            .as_ref()
+            .is_some_and(|menu| menu.kind == CLEAN_UP);
+        let title = skwir_core::registry::submenus::clean_up().title;
+        Button::new(
+            format!("usage-clean-up-{}", pane.0),
+            "trash",
+            words!(
+                usage_clean_up_tip = "Find below the block selected, or the folder measured, what may go to the Trash: you review it before anything moves",
+                note = "Pointing at Usage's Clean Up button, which opens the cleaners (duplicates, similar pictures, empty folders)."
+            ),
+            "ui.toolbar_menu",
+        )
+        .args(serde_json::json!({ "kind": CLEAN_UP }))
+        .label(title)
+        .anchor_if(&shell.ui().usage.clean_up, true)
+        .active(open)
+        .enabled(shell.ui().usage.root.is_some())
+        .dropdown()
+        .render(shell, cx)
+    });
     header
         .child(toolbar::separator(theme))
         .child(levels(shell, theme, count, cx))
         .child(toolbar::separator(theme))
+        .children(cleaning.map(|button| {
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .child(button)
+                .child(toolbar::separator(theme))
+        }))
         .child(
             Button::new(
                 format!("usage-refresh-{}", pane.0),

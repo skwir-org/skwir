@@ -10361,6 +10361,12 @@ usage_changed = изменено: { $when }
 usage_changed_within = Изменено за
 
 # draft
+usage_clean_up_none = Здесь нечего очищать
+
+# draft
+usage_clean_up_tip = Найти в выбранном блоке или измеренной папке то, что можно отправить в корзину: вы просмотрите это до того, как что-либо будет перемещено
+
+# draft
 usage_counted_so_far = подсчитано на данный момент: { $said }
 
 # draft

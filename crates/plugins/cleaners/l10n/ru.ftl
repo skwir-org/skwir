@@ -2,6 +2,12 @@
 
 cleaners_cancelled = остановлено до завершения
 
+# draft
+cleaners_clean_up_menu = Перечислить средства очистки в меню папки
+
+# draft
+cleaners_clean_up_menu_description = Пункты подменю «Очистка» папки: найти дубликаты, похожие изображения и пустые папки в единственной выбранной папке, иначе в показанной папке, когда ничего не выбрано, иначе в `folder`; каждый — только пока читается то, по чему он различает файлы. Отвечает из памяти
+
 cleaners_duplicate_mark = То же содержимое, что у сохраняемого файла { $kept }
 
 cleaners_duplicates = Найти дубликаты для перемещения в корзину
@@ -83,6 +89,15 @@ cleaners_empty_within = { $count ->
         [many] Вместе с ними перемещается { $count } вложенных пустых папок.
        *[other] Вместе с ними перемещается { $count } вложенной пустой папки.
     }
+
+# draft
+cleaners_find_duplicates = Найти дубликаты
+
+# draft
+cleaners_find_empty_folders = Найти пустые папки
+
+# draft
+cleaners_find_similar_pictures = Найти похожие изображения
 
 cleaners_in_trash = { $folder } находится в корзине
 

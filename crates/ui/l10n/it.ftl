@@ -10175,6 +10175,12 @@ usage_changed = modificato { $when }
 usage_changed_within = Modificato entro
 
 # draft
+usage_clean_up_none = Niente da pulire qui
+
+# draft
+usage_clean_up_tip = Trova sotto il blocco selezionato, o la cartella misurata, ciò che può andare nel cestino: lo esamini prima che qualcosa venga spostato
+
+# draft
 usage_counted_so_far = contato finora: { $said }
 
 # draft

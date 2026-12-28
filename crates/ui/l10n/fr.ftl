@@ -10161,6 +10161,12 @@ usage_changed = modifié : { $when }
 usage_changed_within = Modifié il y a moins de
 
 # draft
+usage_clean_up_none = Rien à nettoyer ici
+
+# draft
+usage_clean_up_tip = Trouver sous le bloc sélectionné, ou le dossier mesuré, ce qui peut aller à la corbeille : vous l’examinez avant que rien ne bouge
+
+# draft
 usage_counted_so_far = déjà compté : { $said }
 
 # draft

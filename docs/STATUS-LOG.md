@@ -33575,3 +33575,72 @@ The user's choices of 2026-12-21, for the release after 0.11.0.
   macOS lint, pass; the six languages are drafted.
 - **Not checked.** A Mac's Keychain and Windows' credentials (compiled
   only); KeePassXC's keyring, which may hide names while locked.
+
+## 2026-12-28: 0.12.0's small items (#62, #60, #61's wallets, #55, #58)
+
+The items planned that morning from the issues and pull requests open,
+each committed apart.
+
+- **A tab's sleep keeps a search and Usage** (#62, from #66; ADR-166 and
+  ADR-018 amended). A sleeping tab keeps its search as a search left for
+  Back, its walk going on, ten minutes unseen and within every pane's
+  bound; Usage keeps what it measured while its tab is hidden (ten
+  minutes where tabs sleep) and measures nothing anew shown again on the
+  same folder. Checked: `search_kept` (a sleeping tab keeps its search),
+  Usage's tests (kept while hidden; let go of after ten minutes), core's
+  tabs and windows tests, `plugins_toggle`; clippy. Not checked: a tab
+  hidden while the sleep setting is turned on keeps its Usage until
+  shown, accepted.
+- **The desktop's terminal** (#60). Linux asks `$TERMINAL`, the
+  default-terminal lists (`<desktop>-xdg-terminals.list`, then
+  `xdg-terminals.list`, in the configuration folders, then the data
+  folders' `xdg-terminal-exec`), the desktop's own setting (Cinnamon's
+  and MATE's GSettings with `exec-arg`, GNOME's older one, Plasma's
+  `TerminalApplication`, Xfce's preferred terminal), Debian's
+  `x-terminal-emulator`, then the terminals Skwir knows, more of them;
+  each must be installed. A command run in it keeps gnome-terminal's and
+  wezterm's ways to wait, else its source's flag, else `-e`: the plan
+  said the desktop's flag first, but gnome-terminal returns at once
+  without `--wait`. Velocitty's source (xapp-project) was read: its
+  program is `velocitty`, `-e` and `--` run a command, and as a GTK
+  application it hands one to the instance running and returns, so what
+  waits for a command run in it does not wait. Checked: the platform's
+  tests with fake settings and lists (seven); clippy. Not checked: a
+  real Mint session.
+- **More wallets kept from agents** (after #61). Sparrow (`~/.sparrow`,
+  or its XDG data folder, `%APPDATA%/Sparrow`), Wasabi, Electrum-LTC,
+  Electron Cash and Daedalus, each where its source writes it (the
+  entries' comments name the files); Windows' Daedalus folder is
+  unverified and marked so. Feather keeps its wallets in Monero's
+  folder, kept already; Atomic Wallet is left out, as nothing says where
+  its desktop application keeps them. Checked: the exclusions' tests, a
+  new one naming each folder on the system it runs on and two beside
+  them that are not.
+- **PR #55's leftovers.** The full workflow passed on its commit (the
+  runs of 12-24 and 12-25; the two failures since were the runners': the
+  cache's rate limit, a macOS job cancelled). The bytes read are a field
+  of the source alone, read through the pointer the reader owns. The
+  test's hand-written 7z stays: libarchive's writer lists the files with
+  data before the empty files and the folders (`_7z_close`), so no
+  archive `--create 7z` makes has its folders first, which the test
+  needs. Checked: the helper's tests (13) and clippy.
+- **Clean Up** (#58). A folder's menu has a Clean Up submenu (core's
+  `submenus::clean_up`) with Find Duplicates, Find Similar Pictures and
+  Find Empty Folders, the cleaners' commands with the folder as their
+  `root`: answered from memory by a menu source of the cleaners', for
+  the folder selected alone (never a link or a package) or the folder
+  shown with nothing selected, each only while what it tells files by is
+  read (the Index plugin's hashes and looks). Usage's toolbar has a Clean
+  Up button while a source fills the submenu (`MenuSource::fills`),
+  which asks those sources as it opens, for the block selected, else the
+  folder measured. Checked: a test of the source (the folder shown, one
+  selected, a file, a file with a folder named, several, a link, no
+  hashes; the item's own plan stays below its folder);
+  `plugins_toggle`; clippy on core, the cleaners and the UI; in a window
+  on Xvfb with Index on (in French, the drafts): the submenu on a
+  folder's background with its three items, Find Duplicates proposing
+  the copy for review and nothing moved; Usage's button opening its
+  popup under it, Find Empty Folders on a block selected proposing only
+  what is below it, and on a file selected what is below the folder
+  measured. Not checked: the keyboard in Usage's popup; macOS and
+  Windows (no code of a system's own; Usage is not yet on Windows).

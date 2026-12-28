@@ -1794,18 +1794,11 @@ closes an item removes its line; work that leaves one adds it here.
 **0.12.0** (planned 2026-12-28 from the issues and pull requests open
 then; each item says who asked, to credit at the release):
 
-- **Tabs keep searches and Usage** (#62, HibernalGlow, from #66): a tab
-  put to sleep keeps the search it shows as a search left for Back does
-  (ADR-166), and Usage keeps what it measured; sleep turned off keeps
-  Usage too; the setting says so.
-- **The desktop's terminal** (#60, bulatwhu): `$TERMINAL`, the
-  default-terminal lists, the desktop's own setting, then
-  `x-terminal-emulator`, the list last.
-- **More wallets kept from agents** (after #61, dhyabi2).
-- **PR #55's leftovers** (mqrkin): the full workflow's result, a plain
-  counter, a smaller test.
-- **Clean Up** (#58, snowballons): the cleaners in a folder's menu and
-  in Usage's toolbar, rooted at that folder.
+- **Done, to credit at the release** (`docs/STATUS-LOG.md`,
+  2026-12-28): a tab's sleep keeps a search and Usage (#62,
+  HibernalGlow), the desktop's terminal (#60, bulatwhu), more wallets
+  kept from agents (after #61, dhyabi2), PR #55's leftovers (mqrkin),
+  Clean Up (#58, snowballons).
 - **Folder groups share a grid row** (PR #70, HibernalGlow): finished
   on its branch and merged.
 - **A place's tooltip line** (from #68, HibernalGlow), which a plugin

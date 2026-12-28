@@ -4,6 +4,12 @@
 cleaners_cancelled = interrotto prima della fine
 
 # draft
+cleaners_clean_up_menu = Indica i pulitori nel menu di una cartella
+
+# draft
+cleaners_clean_up_menu_description = Le voci del sottomenu Pulisci di una cartella: trovare duplicati, immagini simili e cartelle vuote sotto la sola cartella selezionata, altrimenti la cartella mostrata quando nulla è selezionato, altrimenti `folder`; ciascuna solo mentre viene letto ciò da cui distingue i file. Risponde dalla memoria
+
+# draft
 cleaners_duplicate_mark = Identico a { $kept }, la copia conservata
 
 # draft
@@ -87,6 +93,15 @@ cleaners_empty_within = { $count ->
         [one] { $count } cartella vuota al loro interno va con loro.
        *[other] { $count } cartelle vuote al loro interno vanno con loro.
     }
+
+# draft
+cleaners_find_duplicates = Trova duplicati
+
+# draft
+cleaners_find_empty_folders = Trova cartelle vuote
+
+# draft
+cleaners_find_similar_pictures = Trova immagini simili
 
 # draft
 cleaners_in_trash = { $folder } è nel cestino

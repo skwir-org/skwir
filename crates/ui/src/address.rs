@@ -43,6 +43,7 @@ impl Shell {
             Some(crate::dock::MENU) => crate::dock::MENU,
             Some(crate::dock::VOLUME) => crate::dock::VOLUME,
             Some(crate::timeline::DATES_MENU) => crate::timeline::DATES_MENU,
+            Some(crate::usage::CLEAN_UP) => crate::usage::CLEAN_UP,
             _ => MORE,
         };
         if self.toggle_popup(kind, args, window, cx) {
@@ -56,6 +57,9 @@ impl Shell {
                     .collect();
             }
             self.toolbar_menu = Some(popup);
+            if kind == crate::usage::CLEAN_UP {
+                self.ask_clean_up();
+            }
             if kind == crate::dock::VOLUME {
                 self.focus_volume(window, cx);
             }

@@ -4,6 +4,12 @@
 cleaners_cancelled = arrêté avant la fin
 
 # draft
+cleaners_clean_up_menu = Nommer les nettoyeurs dans le menu d’un dossier
+
+# draft
+cleaners_clean_up_menu_description = Les éléments du sous-menu Nettoyer d’un dossier : trouver les doublons, les images similaires et les dossiers vides sous le dossier sélectionné seul, sinon le dossier affiché quand rien n’est sélectionné, sinon `folder` ; chacun seulement tant que ce qui distingue les fichiers est lu. Répond depuis la mémoire
+
+# draft
 cleaners_duplicate_mark = Identique à { $kept }, la copie gardée
 
 # draft
@@ -87,6 +93,15 @@ cleaners_empty_within = { $count ->
         [one] { $count } dossier vide qu’ils contiennent part avec eux.
        *[other] { $count } dossiers vides qu’ils contiennent partent avec eux.
     }
+
+# draft
+cleaners_find_duplicates = Trouver les doublons
+
+# draft
+cleaners_find_empty_folders = Trouver les dossiers vides
+
+# draft
+cleaners_find_similar_pictures = Trouver les images similaires
 
 # draft
 cleaners_in_trash = { $folder } est dans la corbeille

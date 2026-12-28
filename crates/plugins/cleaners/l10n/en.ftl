@@ -3,6 +3,11 @@
 # An error: a cleaner (duplicates, similar pictures, empty folders, old downloads) was stopped while it looked through a folder, by the user or as Skwir closed.
 cleaners_cancelled = stopped before the end
 
+# A command's title (F1's list, agents): what a folder's Clean Up submenu offers.
+cleaners_clean_up_menu = Name the cleaners in a folder's menu
+
+cleaners_clean_up_menu_description = The items of a folder's Clean Up submenu: finding duplicates, similar pictures and empty folders below the folder selected alone, else the folder shown when nothing is selected, else `folder`; each only while what it tells files by is read. Answers from memory
+
 # Said under a step of the review of a plan putting duplicate files in the trash: why this copy goes. kept: the copy kept, by its path below the folder looked through.
 cleaners_duplicate_mark = The same as { $kept }, which is kept
 
@@ -87,6 +92,15 @@ cleaners_empty_within = { $count ->
         [one] { $count } empty folder within them goes with them.
        *[other] { $count } empty folders within them go with them.
     }
+
+# An item of a folder's Clean Up submenu: look below the folder for files with the same contents, and offer to put all but one copy of each in the trash, reviewed first.
+cleaners_find_duplicates = Find Duplicates
+
+# An item of a folder's Clean Up submenu: look below the folder for folders holding nothing, and offer to put them in the trash, reviewed first.
+cleaners_find_empty_folders = Find Empty Folders
+
+# An item of a folder's Clean Up submenu: look below the folder for pictures that look alike, and offer to put all but one of each in the trash, reviewed first.
+cleaners_find_similar_pictures = Find Similar Pictures
 
 # An error: a cleaner (duplicates, similar pictures, empty folders, old downloads) was asked of a folder inside a trash. folder: its path.
 cleaners_in_trash = { $folder } is in the trash

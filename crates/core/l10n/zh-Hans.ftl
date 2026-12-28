@@ -2490,6 +2490,9 @@ reference_times = 前面的内容，2 到 4 次
 reference_word_char = 字母、数字或 _
 
 # draft
+registry_clean_up = 清理
+
+# draft
 registry_compress = 压缩
 
 # draft

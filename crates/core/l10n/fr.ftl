@@ -2545,6 +2545,9 @@ reference_times = Ce qui précède, de 2 à 4 fois
 reference_word_char = Une lettre, un chiffre ou _
 
 # draft
+registry_clean_up = Nettoyer
+
+# draft
 registry_compress = Compresser
 
 # draft

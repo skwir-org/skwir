@@ -228,6 +228,7 @@ How the cells were read:
 | Model packs fetched and checked | built | built | built | `platform/packs.rs`; ADR-093 | Windows: Wine; the Mac and Windows runners (2026-12-13) |
 | Cleaners: duplicates, empty folders, stale downloads | built | built | built | `plugins/cleaners`; ADR-095 | |
 | Similar pictures | built | built | compiled only | `cleaners/src/similar.rs`, `index/src/looks.rs` | since 2026-12-08; end-to-end tests are Unix's, run on the Mac runner (2026-12-13) |
+| Clean Up: the cleaners in a folder's menu and Usage's toolbar (#58) | built | built | built | `cleaners/src/clean_up.rs`, `usage.rs` `ask_clean_up`; `registry::submenus::clean_up`, `MenuSource::fills` | nothing of a system's own: the menu's items are answered from memory; Usage's button shows where Usage runs (not Windows yet, its row above); seen in a window on Linux alone (2026-12-28) |
 | Timeline | built | built | built | `plugins/timeline` | |
 
 ### Remote folders

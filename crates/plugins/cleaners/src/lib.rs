@@ -34,6 +34,7 @@ use skwir_core::words::{Arg, List, Words};
 use skwir_core::workspace::PaneId;
 
 mod alike;
+mod clean_up;
 mod duplicates;
 mod empty_folders;
 mod similar;
@@ -130,6 +131,7 @@ impl Plugin for CleanersPlugin {
         similar::register(app, &lifetime, &self.scans);
         empty_folders::register(app, &lifetime, &self.scans);
         stale_downloads::register(app, &lifetime, &self.scans);
+        clean_up::register(app);
     }
 
     fn on_disable(&self, _app: &App) {

@@ -9391,6 +9391,12 @@ usage_changed = changed { $when }
 # Usage's legend, before the colors of a day, a week, a month, a year, longer.
 usage_changed_within = Changed within
 
+# The only row of Usage's Clean Up popup where no cleaner looks below what is selected.
+usage_clean_up_none = Nothing to clean up here
+
+# Pointing at Usage's Clean Up button, which opens the cleaners (duplicates, similar pictures, empty folders).
+usage_clean_up_tip = Find below the block selected, or the folder measured, what may go to the Trash: you review it before anything moves
+
 # Usage, pointing at a block still counted: what it holds so far (3 files, 480 MB).
 usage_counted_so_far = counted so far: { $said }
 
