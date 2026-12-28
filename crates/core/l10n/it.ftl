@@ -3596,7 +3596,7 @@ tabs_sleep = Libera la memoria delle schede nascoste
 tabs_sleep_description = Una scheda che non stai guardando rilascia il proprio elenco di file e lo elenca di nuovo quando viene mostrata.
 
 # draft
-tabs_sleep_description_more = Disattiva per mantenere ogni scheda elencata e aggiornata, il che usa più memoria e più lavoro in background.
+tabs_sleep_description_more = Ciò che una ricerca o la vista Occupazione ha trovato viene tenuto per dieci minuti. Disattiva per mantenere ogni scheda elencata e aggiornata, il che usa più memoria e più lavoro in background.
 
 # draft
 tabs_which_window = quale finestra: serve `window`

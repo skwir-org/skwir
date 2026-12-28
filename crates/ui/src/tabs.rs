@@ -263,7 +263,7 @@ impl Shell {
             if all.contains(&id) {
                 if current.contains(&id) || on_screen.contains(&id) {
                     ui.let_go();
-                    self.release_usage(id);
+                    self.hide_usage(id);
                 }
                 self.hidden.insert(id, ui);
             } else {
@@ -348,9 +348,11 @@ impl Shell {
                 .collect();
             for mut ui in left {
                 ui.let_go();
-                self.release_usage(ui.id);
                 if all.contains(&ui.id) {
+                    self.hide_usage(ui.id);
                     self.hidden.insert(ui.id, ui);
+                } else {
+                    self.release_usage(ui.id);
                 }
             }
         }
@@ -516,6 +518,19 @@ impl Shell {
     fn release_usage(&self, pane: PaneId) {
         let _ = self.app.dispatch(&Invocation::with_args(
             "usage.release",
+            &serde_json::json!({ "pane": pane }),
+        ));
+    }
+
+    /// What `pane` measured is kept while its tab is hidden (ADR-166, 4,
+    /// amended): a while where hidden tabs sleep, for good where they stay
+    /// listed. Shown again, it is drawn as it stands.
+    fn hide_usage(&self, pane: PaneId) {
+        if !self.app.tabs_sleep() {
+            return;
+        }
+        let _ = self.app.dispatch(&Invocation::with_args(
+            "usage.hide",
             &serde_json::json!({ "pane": pane }),
         ));
     }

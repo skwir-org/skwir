@@ -189,3 +189,62 @@ fn a_search_typed_again_is_the_one_kept() {
     assert!(p.listing.is_complete());
     assert_eq!(p.history.len(), 3, "a step of its own");
 }
+
+/// A search shown in a tab that sleeps is kept as a search left is
+/// (ADR-166, 4, amended): its tab shown again draws it as it stood, at
+/// once, then finds it again in place (#62).
+#[test]
+fn a_sleeping_tab_keeps_its_search() {
+    let tmp = tempfile::tempdir().unwrap();
+    let app = app(&tmp.path().join("state"));
+    let root = tmp.path().join("carnet d'août");
+    std::fs::create_dir_all(root.join("ébauches")).unwrap();
+    for name in ["dune 'b'.txt", "ébauches/aube.txt", "notes.md"] {
+        std::fs::write(root.join(name), name).unwrap();
+    }
+    let pane = app.workspace.read().active_id();
+    let search = skwir_plugin_query::location_for("ext:txt", Some(&root));
+    go(&app, pane, &search);
+    assert!(app.pump_until_complete(pane, Duration::from_secs(5)));
+    assert_eq!(names(&app, pane), ["aube.txt", "dune 'b'.txt"]);
+
+    // Another tab: this one sleeps, its search kept open.
+    app.dispatch(&Invocation::with_args(
+        "tab.new",
+        &serde_json::json!({ "location": root }),
+    ))
+    .unwrap();
+    let other = app.workspace.read().active_id();
+    assert_ne!(other, pane);
+    {
+        let ws = app.workspace.read();
+        let p = ws.pane(pane).unwrap();
+        assert!(p.is_dormant(), "its tab sleeps");
+        assert!(p.listing.is_empty(), "it shows nothing while asleep");
+    }
+    assert_eq!(kept(&app, pane), std::slice::from_ref(&search));
+
+    std::fs::remove_file(root.join("dune 'b'.txt")).unwrap();
+    std::fs::write(root.join("neuf  ü.txt"), "x").unwrap();
+
+    // Shown again: drawn whole at once, as it stood, then found again.
+    app.dispatch(&Invocation::with_args(
+        "tab.select",
+        &serde_json::json!({ "index": 0 }),
+    ))
+    .unwrap();
+    {
+        let ws = app.workspace.read();
+        let p = ws.pane(pane).unwrap();
+        assert_eq!(p.location(), Some(&search));
+        assert!(p.listing.is_complete(), "shown as it stood, whole");
+    }
+    assert_eq!(names(&app, pane), ["aube.txt", "dune 'b'.txt"]);
+    assert!(kept(&app, pane).is_empty(), "shown, no more left");
+    assert!(
+        pump_until(&app, pane, |_| names(&app, pane)
+            == ["aube.txt", "neuf  ü.txt"]),
+        "found again: {:?}",
+        names(&app, pane)
+    );
+}

@@ -3596,7 +3596,7 @@ tabs_sleep = Liberar a memória das abas ocultas
 tabs_sleep_description = Uma aba que você não está olhando solta sua lista de arquivos e a lista de novo quando mostrada.
 
 # draft
-tabs_sleep_description_more = Desligue isto para manter toda aba listada e atualizada, o que usa mais memória e trabalho em segundo plano.
+tabs_sleep_description_more = O que uma busca ou a visualização Uso encontrou é guardado por dez minutos. Desligue isto para manter toda aba listada e atualizada, o que usa mais memória e trabalho em segundo plano.
 
 # draft
 tabs_which_window = qual janela: `window` é necessário

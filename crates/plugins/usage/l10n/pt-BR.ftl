@@ -71,3 +71,9 @@ usage_view = Uso
 
 # draft
 usage_virtual = O uso do disco não está disponível para sistemas de arquivos virtuais
+
+# draft
+usage_hide = Manter o uso do disco enquanto oculto
+
+# draft
+usage_hide_description = Manter o que o painel mediu enquanto sua aba está oculta, por dez minutos

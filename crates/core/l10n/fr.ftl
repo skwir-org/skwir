@@ -3612,7 +3612,7 @@ tabs_sleep = Libérer la mémoire des onglets en arrière-plan
 tabs_sleep_description = Un onglet que vous ne regardez pas libère sa liste de fichiers et la relit quand il est affiché.
 
 # draft
-tabs_sleep_description_more = Désactivez ceci pour garder chaque onglet listé et à jour, ce qui demande plus de mémoire et de travail en arrière-plan.
+tabs_sleep_description_more = Ce qu’une recherche ou la vue Occupation a trouvé est gardé dix minutes. Désactivez ceci pour garder chaque onglet listé et à jour, ce qui demande plus de mémoire et de travail en arrière-plan.
 
 # draft
 tabs_which_window = quelle fenêtre : `window` est nécessaire

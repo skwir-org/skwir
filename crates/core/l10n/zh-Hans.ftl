@@ -3554,7 +3554,7 @@ tabs_sleep = 释放隐藏标签页的内存
 tabs_sleep_description = 您未在查看的标签页会释放其文件列表，再次显示时重新列出。
 
 # draft
-tabs_sleep_description_more = 关闭此项可让每个标签页始终保持列出且为最新，但会占用更多内存和后台工作。
+tabs_sleep_description_more = 搜索或“磁盘占用”视图找到的内容会保留十分钟。关闭此项可让每个标签页始终保持列出且为最新，但会占用更多内存和后台工作。
 
 # draft
 tabs_which_window = 哪个窗口：需要 `window`

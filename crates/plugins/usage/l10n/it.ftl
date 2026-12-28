@@ -71,3 +71,9 @@ usage_view = Occupazione
 
 # draft
 usage_virtual = L’occupazione del disco non è disponibile per i file system virtuali
+
+# draft
+usage_hide = Tieni l’occupazione del disco mentre è nascosta
+
+# draft
+usage_hide_description = Tieni ciò che il riquadro ha misurato mentre la sua scheda è nascosta, per dieci minuti

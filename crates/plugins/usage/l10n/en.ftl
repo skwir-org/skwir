@@ -13,6 +13,11 @@ usage_entries_unread = { $count ->
        *[other] { $count } entries could not be read; totals are incomplete
     }
 
+usage_hide = Keep disk usage while hidden
+
+# Read by agents and in F1's list of actions.
+usage_hide_description = Keep what the pane measured while its tab is hidden, for ten minutes
+
 # A context menu's item: shows the folder in the Usage view.
 usage_menu = Usage view
 

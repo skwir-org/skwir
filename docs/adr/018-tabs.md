@@ -202,3 +202,9 @@ sidebar); the user chose the pills, and the list as a setting.
   tab shown is the strip's card there too, not the selection, which says
   which place the pane shows.
 
+
+### 2026-12-28: a search and Usage stay through a tab's sleep
+
+A tab that sleeps keeps the search it shows, and Usage what it measured,
+ten minutes unseen (ADR-166, amended: 8 to 10; #62). Its listing of a
+folder is let go of as before.

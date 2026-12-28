@@ -1669,7 +1669,7 @@ pub(crate) fn register(app: &App) {
                     tabs_sleep_description = "A tab you are not looking at lets go of its list of files and lists it again when shown."
                 ),
                 crate::words!(
-                    tabs_sleep_description_more = "Turn this off to keep every tab listed and up to date, which uses more memory and background work.",
+                    tabs_sleep_description_more = "What a search or the Usage view found is kept ten minutes. Turn this off to keep every tab listed and up to date, which uses more memory and background work.",
                     note = "What a setting's description says after its first sentence, in its tooltip."
                 ),
             ),

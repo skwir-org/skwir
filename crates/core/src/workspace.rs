@@ -716,6 +716,16 @@ pub const SEARCH_KEPT: std::time::Duration = std::time::Duration::from_secs(600)
 /// but the one left last is kept whatever its size.
 pub const SEARCHES_KEPT_HITS: usize = 200_000;
 
+/// What a pane's tab sleeping does with what it shows (ADR-166, 8).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Asleep {
+    /// Closes it: it is listed again when shown.
+    #[default]
+    LetsGo,
+    /// Keeps it as a search left, its walk going on.
+    KeepsSearch,
+}
+
 /// A search the pane left, kept open with what it found while Back,
 /// Forward or its words typed again may show it (ADR-166): its walk goes
 /// on to its end, and shown again it is drawn as it stands, then found
@@ -1198,8 +1208,13 @@ pub struct Pane {
     /// Index into `history` of the current location.
     pub history_pos: usize,
     /// The searches left that Back and Forward may show again, at most the
-    /// nearest each side of the step shown (ADR-166, `keep_only`).
+    /// nearest each side of the step shown (ADR-166, `keep_only`), and the
+    /// one shown while its tab sleeps (`suspend`).
     searches_left: Vec<SearchLeft>,
+    /// What its tab's sleep does with what it shows, told as it is shown
+    /// (`App::open_in`): a search (`LocationProvider::searches`) is kept
+    /// (ADR-166, 8).
+    asleep: Asleep,
     /// By step of `history`, what the pane had there when it left it: the
     /// entry the cursor was on, which Back and Forward select again
     /// (`go_to`), and what filtered it, which they show it with (ADR-109).
@@ -2401,6 +2416,7 @@ impl Pane {
             history: Vec::new(),
             history_pos: 0,
             searches_left: Vec::new(),
+            asleep: Asleep::LetsGo,
             left_at: Vec::new(),
             reveal: None,
             reveal_looked: None,
@@ -3726,27 +3742,36 @@ impl Pane {
     /// beside it, and the work tied to it. The history, the sort and the
     /// selection stay; the selection comes back when the pane is shown
     /// again and its listing is complete. What it let go of closes here
-    /// (`OpenLocation::close`, under the lock).
+    /// (`OpenLocation::close`, under the lock). A search shown is kept as
+    /// a search left is, its walk going on, and so are those left
+    /// (ADR-166, 4, amended): shown again, it is drawn as it stands, then
+    /// found again in place.
     pub(crate) fn suspend(&mut self) {
         let Some(open) = self.open.take() else {
             return;
         };
         shown_moved();
-        open.close();
+        let listing = std::mem::take(&mut self.listing);
+        if std::mem::take(&mut self.asleep) == Asleep::KeepsSearch {
+            self.searches_left.push(SearchLeft {
+                kept: Kept::new(open, listing, None),
+                since: std::time::Instant::now(),
+            });
+        } else {
+            open.close();
+        }
         self.location_lifetime.cancel();
         self.location_lifetime = CancelToken::new();
         let selection = std::mem::take(&mut self.selection);
         if !selection.is_empty() {
             self.restore = Some(selection);
         }
-        self.listing = Listing::default();
         self.shown.lock().take();
         self.reveal = None;
         self.leading.reset();
         self.found.reset();
         // Each closes as it drops.
         self.kept.clear();
-        self.searches_left.clear();
         self.opened_moved();
         self.left = None;
         self.drawn_left = None;
@@ -4021,6 +4046,37 @@ impl Pane {
             .position(|s| &s.kept.location == location)
         {
             let search = self.searches_left.remove(i);
+            self.let_go_of(search.kept);
+        }
+    }
+
+    /// Tell whether what the pane shows is a search, which its tab keeps
+    /// while it sleeps (`asleep`).
+    pub(crate) fn set_shows_search(&mut self, search: bool) {
+        self.asleep = if search {
+            Asleep::KeepsSearch
+        } else {
+            Asleep::LetsGo
+        };
+    }
+
+    /// Let go of the searches left unseen longer than [`SEARCH_KEPT`]:
+    /// `keep_searches` does it for a pane shown, this for one asleep too,
+    /// which goes through no `keep_only`.
+    fn forget_unseen_searches(&mut self) {
+        if self
+            .searches_left
+            .iter()
+            .all(|s| s.since.elapsed() < SEARCH_KEPT)
+        {
+            return;
+        }
+        let (kept, gone): (Vec<SearchLeft>, Vec<SearchLeft>) =
+            std::mem::take(&mut self.searches_left)
+                .into_iter()
+                .partition(|s| s.since.elapsed() < SEARCH_KEPT);
+        self.searches_left = kept;
+        for search in gone {
             self.let_go_of(search.kept);
         }
     }
@@ -4452,7 +4508,9 @@ impl Pane {
             moves.extend(kept.follow_moved());
         }
         // The searches left take what their walks send, so that one shown
-        // again is as found (ADR-166).
+        // again is as found (ADR-166); one unseen too long goes, a sleeping
+        // tab's too.
+        self.forget_unseen_searches();
         for search in &mut self.searches_left {
             let left = deadline.saturating_duration_since(std::time::Instant::now());
             if left.is_zero() {

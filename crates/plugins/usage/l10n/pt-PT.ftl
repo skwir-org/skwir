@@ -41,3 +41,9 @@ usage_unwatched = Monitorização em tempo real indisponível; a verificar perio
 
 # draft
 usage_virtual = O uso do disco não está disponível para sistemas de ficheiros virtuais
+
+# draft
+usage_hide = Manter a utilização do disco enquanto oculta
+
+# draft
+usage_hide_description = Manter o que o painel mediu enquanto o seu separador está oculto, durante dez minutos

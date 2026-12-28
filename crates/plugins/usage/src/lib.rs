@@ -165,6 +165,10 @@ struct Request {
 enum Message {
     Scan(Request),
     Release(PaneId),
+    /// The pane's tab is hidden: what it measured is kept a while.
+    Hidden(PaneId),
+    /// Shown again, measuring the same folder: nothing is measured anew.
+    Shown(PaneId),
     Changed,
     /// A window came to the front: what is asked only while someone
     /// looks (the journals of the indexes breakdowns came from) is asked
@@ -290,19 +294,37 @@ impl UsagePlugin {
         if !force && skwir_core::fs::reach::of(&path).is_some() {
             return self.wait_to_be_asked(app, pane, path);
         }
-        let (location_lifetime, open_panes) = {
+        // Through its tab's sleep, which ends `location_lifetime`: what it
+        // measured stays while the pane shows that folder (ADR-166, 4,
+        // amended).
+        let (shown_lifetime, open_panes) = {
             let ws = app.workspace.read();
             let lifetime = ws
                 .pane(pane)
                 .ok_or_else(|| anyhow::anyhow!(words!(usage_no_pane = "no such pane")))?
-                .location_lifetime();
+                .shown_lifetime();
             let open: HashSet<PaneId> = ws.panes().iter().map(|p| p.id).collect();
             (lifetime, open)
         };
         let mut runtime = self.runtime.lock();
         Self::ensure_runtime(app, &mut runtime, &self.revision)?;
         let r = runtime.as_mut().expect("runtime started");
-        let cancel = r.cancel.linked(&location_lifetime);
+        // Shown again on the folder it still measures (its tab hidden, then
+        // shown): kept as it stands, its scan going on.
+        let measuring = r
+            .requests
+            .get(&pane)
+            .is_some_and(|token| !token.is_cancelled())
+            && r.shared
+                .statuses
+                .lock()
+                .get(&pane)
+                .is_some_and(|s| s.root.as_ref() == Some(&path));
+        if !force && measuring {
+            r.tx.send(Message::Shown(pane))?;
+            return Ok(());
+        }
+        let cancel = r.cancel.linked(&shown_lifetime);
         r.requests.retain(|_, token| !token.is_cancelled());
         if let Some(previous) = r.requests.insert(pane, cancel.clone()) {
             previous.cancel();
@@ -464,6 +486,31 @@ impl Plugin for UsagePlugin {
                 .not_in_dialogs()
                 .shows();
         }
+        // A tab hidden keeps what its pane measured, its scan going on, for
+        // as long as a search left is kept (ADR-166, 4, amended): shown
+        // again on that folder, `usage.scan` finds it as it stands.
+        let t = Arc::clone(&this);
+        app.commands
+            .register::<PaneArg, _>(
+                ID,
+                Topic::View,
+                "usage.hide",
+                words!(usage_hide = "Keep disk usage while hidden"),
+                words!(
+                    usage_hide_description =
+                        "Keep what the pane measured while its tab is hidden, for ten minutes",
+                    note = "Read by agents and in F1's list of actions."
+                ),
+                move |a, app| {
+                    let pane = app.pane_or_active(a.pane);
+                    if let Some(r) = t.runtime.lock().as_ref() {
+                        let _ = r.tx.send(Message::Hidden(pane));
+                    }
+                    Ok(Outcome::Done)
+                },
+            )
+            .not_in_dialogs()
+            .shows();
         app.registry.keymap.add(
             ID,
             skwir_core::registry::KeyBinding {
@@ -608,6 +655,38 @@ mod tests {
         assert!(app.workspace.write().close_pane(pane));
         assert!(third.is_cancelled());
         assert!(!sibling.is_cancelled());
+    }
+
+    /// What a pane measured goes on through its tab's sleep, and shown
+    /// again on that folder it is kept as it stands, measured anew by
+    /// nothing (ADR-166, 4, amended; #62).
+    #[test]
+    fn a_sleeping_tab_keeps_what_it_measured() {
+        let (_tmp, app, plugin, root) = setup();
+        std::fs::create_dir(root.join("dossier ü")).unwrap();
+        std::fs::write(root.join("dossier ü/note 'a'"), b"hello").unwrap();
+        let pane = app.workspace.read().active_id();
+        app.navigate(pane, &Location::from_path(&root)).unwrap();
+        let first = scan(&app, pane, &root, false);
+        let token = plugin.runtime.lock().as_ref().unwrap().requests[&pane].clone();
+        let generation = first.generation;
+        app.dispatch(&Invocation::new("tab.new")).unwrap();
+        assert!(app.workspace.read().pane(pane).unwrap().is_dormant());
+        app.dispatch(&Invocation::with_args(
+            "usage.hide",
+            &serde_json::json!({ "pane": pane }),
+        ))
+        .unwrap();
+        assert!(!token.is_cancelled(), "its tab's sleep ends no measuring");
+        app.dispatch(&Invocation::with_args(
+            "tab.select",
+            &serde_json::json!({ "index": 0 }),
+        ))
+        .unwrap();
+        let again = scan(&app, pane, &root, false);
+        assert_eq!(again.generation, generation, "nothing measured anew");
+        assert_eq!(again.size, 5);
+        assert!(!token.is_cancelled());
     }
 
     #[test]

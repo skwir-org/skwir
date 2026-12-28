@@ -71,3 +71,9 @@ usage_view = Occupation
 
 # draft
 usage_virtual = L’occupation du disque n’est pas disponible pour les systèmes de fichiers virtuels
+
+# draft
+usage_hide = Garder l’occupation du disque pendant qu’elle est cachée
+
+# draft
+usage_hide_description = Garder ce que le panneau a mesuré pendant que son onglet est caché, dix minutes

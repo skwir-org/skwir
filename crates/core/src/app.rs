@@ -2388,6 +2388,8 @@ impl App {
         let follows_hidden = self
             .provider(&location.scheme)
             .is_some_and(|provider| provider.follows_hidden(&location));
+        // What its tab keeps while it sleeps (ADR-166, 4, amended).
+        let searching = self.is_search(&location);
         // The order it asks where nothing remembers one (a search by
         // meaning's), asked of its provider with no lock held.
         let located = self
@@ -2444,6 +2446,7 @@ impl App {
         } else {
             p.replace_open(open, listing, lensed);
         }
+        p.set_shows_search(searching);
         match (order, located) {
             // Never remembered: a sort chosen there goes with it.
             (None, Some(located)) => p.show_located(located),

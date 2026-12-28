@@ -26,7 +26,7 @@ use skwir_core::cancel::CancelToken;
 use skwir_core::entry::EntryKind;
 use skwir_core::words;
 use skwir_core::words::Words;
-use skwir_core::workspace::PaneId;
+use skwir_core::workspace::{PaneId, SEARCH_KEPT};
 use skwir_core::{EntryId, FileId};
 
 use super::marks::{self, Places, Types};
@@ -1581,6 +1581,10 @@ struct Worker {
     touched: HashSet<PaneId>,
     /// The worker's own: what a journal is asked under.
     lifetime: CancelToken,
+    /// The panes whose tab is hidden, since when: what each measured is
+    /// kept, its scan going on, until it is shown again or unseen for
+    /// `workspace::SEARCH_KEPT`, as a search left is (ADR-166, 4, amended).
+    hidden: HashMap<PaneId, Instant>,
 }
 
 /// What the worker's wait ended with.
@@ -1615,6 +1619,7 @@ impl Worker {
             journals_asked: Instant::now(),
             touched: HashSet::new(),
             lifetime: CancelToken::new(),
+            hidden: HashMap::new(),
         }
     }
 
@@ -1645,8 +1650,20 @@ impl Worker {
         let mut dirty = HashSet::new();
         for message in messages {
             match message {
-                Message::Scan(request) => self.admit(request),
-                Message::Release(pane) => self.remove_active(pane),
+                Message::Scan(request) => {
+                    self.hidden.remove(&request.pane);
+                    self.admit(request);
+                }
+                Message::Release(pane) => {
+                    self.hidden.remove(&pane);
+                    self.remove_active(pane);
+                }
+                Message::Hidden(pane) => {
+                    self.hidden.entry(pane).or_insert_with(Instant::now);
+                }
+                Message::Shown(pane) => {
+                    self.hidden.remove(&pane);
+                }
                 Message::Changed => {
                     let batch = std::mem::take(&mut *self.events.lock());
                     dirty.extend(self.changes(batch));
@@ -1655,10 +1672,36 @@ impl Worker {
                 Message::LookedAt => {}
             }
         }
+        self.forget_unseen(Instant::now());
         dirty.extend(std::mem::take(&mut self.touched));
         dirty.extend(self.journals(Instant::now()));
         self.update(&dirty, Instant::now());
         true
+    }
+
+    /// Let go of what the panes hidden longer than `SEARCH_KEPT` measured:
+    /// shown again, they are measured anew.
+    fn forget_unseen(&mut self, now: Instant) {
+        let unseen: Vec<PaneId> = self
+            .hidden
+            .iter()
+            .filter(|(_, since)| now.saturating_duration_since(**since) >= SEARCH_KEPT)
+            .map(|(pane, _)| *pane)
+            .collect();
+        if unseen.is_empty() {
+            return;
+        }
+        for pane in &unseen {
+            self.hidden.remove(pane);
+            self.remove_active(*pane);
+        }
+        {
+            let mut statuses = self.shared.statuses.lock();
+            for pane in &unseen {
+                statuses.remove(pane);
+            }
+        }
+        self.shared.changed();
     }
 
     /// Ask the journals that keep the breakdowns taken from a names index
@@ -1846,6 +1889,20 @@ impl Worker {
     /// go of once none does, then until a message comes. It woke four
     /// times a second for as long as the plugin was on.
     fn next_wake(&self, now: Instant) -> Option<Duration> {
+        let unseen = self
+            .hidden
+            .values()
+            .map(|since| (*since + SEARCH_KEPT).saturating_duration_since(now))
+            .min();
+        let wake = self.next_wake_measuring(now);
+        match (wake, unseen) {
+            (Some(wake), Some(unseen)) => Some(wake.min(unseen)),
+            (wake, unseen) => wake.or(unseen),
+        }
+    }
+
+    /// `next_wake` for what is measured and kept.
+    fn next_wake_measuring(&self, now: Instant) -> Option<Duration> {
         if self.active.is_empty() {
             let holds = !self.roots.is_empty() || self.cache.bytes > 0;
             return self
@@ -2651,6 +2708,32 @@ mod tests {
 
     fn worker(shared: Arc<Shared>, watcher: Option<Box<dyn Watcher>>) -> Worker {
         Worker::new(shared, watcher, None, Arc::default())
+    }
+
+    /// A pane hidden longer than a search left is kept lets go of what it
+    /// measured; shown before, it keeps it (ADR-166, 4, amended).
+    #[test]
+    fn a_pane_hidden_ten_minutes_lets_go_of_what_it_measured() {
+        let shared = shared();
+        let (seen, unseen) = (PaneId(1), PaneId(2));
+        for pane in [seen, unseen] {
+            shared.statuses.lock().insert(pane, Status::default());
+        }
+        let mut worker = worker(Arc::clone(&shared), None);
+        let now = Instant::now();
+        worker.hidden.insert(seen, now);
+        worker
+            .hidden
+            .insert(unseen, now.checked_sub(SEARCH_KEPT).unwrap());
+        assert!(
+            worker
+                .next_wake(now)
+                .is_some_and(|wake| wake <= SEARCH_KEPT)
+        );
+        worker.forget_unseen(now);
+        assert!(shared.statuses.lock().contains_key(&seen));
+        assert!(!shared.statuses.lock().contains_key(&unseen));
+        assert_eq!(worker.hidden.keys().copied().collect::<Vec<_>>(), [seen]);
     }
 
     fn observed(request: &Request) -> (Arc<Shared>, Receiver<Status>) {

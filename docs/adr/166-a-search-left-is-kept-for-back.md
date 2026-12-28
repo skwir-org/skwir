@@ -5,7 +5,8 @@ typed again included from the start; built 2026-12-16 (Built, below),
 the cost of many hits fixed first. Amends ADR-109 (2: a
 step shown again is a search as its terms say, now kept as it was
 found, then found again in place) and ADR-163 (6: the search left
-stays beyond the window's hold).
+stays beyond the window's hold). Amended 2026-12-28 (8: a sleeping
+tab keeps its search, and Usage what it measured; #62).
 
 ## Context
 
@@ -188,3 +189,28 @@ stays beyond the window's hold).
 - The time many hits take, which made the first walk slow too, was
   profiled and fixed first (Built), measured by a `bench-check` metric
   for 100 000 hits.
+
+## Amendment 2026-12-28: a sleeping tab keeps its search, and Usage (#62)
+
+Switching back to a tab drew its search, or its Usage view, measured
+anew: the tab had slept (ADR-018), which closed what point 4 kept and
+cancelled Usage's measuring with the location's work. Asked by
+HibernalGlow (#62, with PR #66, which kept results otherwise).
+
+8. **A tab that sleeps keeps the search it shows** as a search left
+   (`Pane::suspend`: told it is one as it is shown, `shows_search`, by
+   `LocationProvider::searches`), with those it had left: its walk goes
+   on, it counts in point 7's bound, and it goes once unseen ten
+   minutes, a sleeping tab's too (`Pane::forget_unseen_searches`, at
+   each pump). Shown again, it is drawn as it stood, then found again in
+   place, as by Back. Point 4's "or its tab sleeps" is withdrawn.
+9. **Usage keeps what it measured while its tab is hidden**: its
+   measuring lives by `Pane::shown_lifetime`, which a tab's sleep does
+   not end, never `location_lifetime`; a tab hidden says so
+   (`usage.hide`), and shown again on the folder still measured,
+   `usage.scan` keeps it as it stands. Where tabs sleep, it is let go of
+   once unseen ten minutes (`SEARCH_KEPT`), as a search left; where they
+   stay listed (`core.sleep_hidden_tabs` off), for good, as their
+   listings.
+10. The setting's description says it: what a search or Usage found is
+    kept ten minutes.

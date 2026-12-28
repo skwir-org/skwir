@@ -1325,7 +1325,7 @@ tabs_sleep = Libertar a memória dos separadores ocultos
 tabs_sleep_description = Um separador que não está a ver larga a sua lista de ficheiros e lista-a de novo quando mostrado.
 
 # draft
-tabs_sleep_description_more = Desligue isto para manter todos os separadores listados e atualizados, o que usa mais memória e trabalho em segundo plano.
+tabs_sleep_description_more = O que uma pesquisa ou a vista Uso encontrou é guardado durante dez minutos. Desligue isto para manter todos os separadores listados e atualizados, o que usa mais memória e trabalho em segundo plano.
 
 # draft
 tabs_which_window = que janela: `window` é necessário

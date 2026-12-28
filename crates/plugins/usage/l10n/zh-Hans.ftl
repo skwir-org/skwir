@@ -68,3 +68,9 @@ usage_view = 磁盘占用
 
 # draft
 usage_virtual = 虚拟文件系统不支持磁盘占用
+
+# draft
+usage_hide = 隐藏时保留磁盘占用
+
+# draft
+usage_hide_description = 在标签页隐藏时保留窗格测得的内容，保留十分钟
