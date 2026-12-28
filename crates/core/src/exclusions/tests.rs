@@ -642,6 +642,55 @@ fn a_nano_wallet_is_private_and_the_ledger_beside_it_is_not() {
     assert!(agents.names(&nault.unwrap()), "Nault's wallet and seed");
 }
 
+/// Sparrow, Wasabi, Electrum's forks and Daedalus keep their wallets
+/// where their sources say (after #61): the folders are named, so a walk
+/// stops there; what lies beside them is not taken for theirs.
+#[test]
+fn more_wallets_are_private_where_their_programs_keep_them() {
+    let home = crate::os_path::home().unwrap();
+    let wallets: Vec<PathBuf> = if cfg!(target_os = "macos") {
+        vec![
+            home.join(".sparrow"),
+            home.join(".local/share/sparrow"),
+            home.join(".walletwasabi/client/Wallets"),
+            home.join(".electrum-ltc/wallets"),
+            home.join(".electron-cash/wallets"),
+            home.join("Library/Application Support/Daedalus Mainnet"),
+        ]
+    } else if cfg!(windows) {
+        let roaming = expand("${APPDATA:-~/AppData/Roaming}", Some(&home)).unwrap();
+        vec![
+            roaming.join("Sparrow"),
+            roaming.join("WalletWasabi/Client/Wallets"),
+            roaming.join("Electrum-LTC/wallets"),
+            roaming.join("ElectronCash/wallets"),
+            roaming.join("Daedalus Mainnet"),
+        ]
+    } else {
+        let data = expand("${XDG_DATA_HOME:-~/.local/share}", Some(&home)).unwrap();
+        vec![
+            home.join(".sparrow"),
+            data.join("sparrow"),
+            home.join(".walletwasabi/client/Wallets"),
+            home.join(".electrum-ltc/wallets"),
+            home.join(".electron-cash/wallets"),
+            data.join("Daedalus"),
+        ]
+    };
+    let agents = Catalog::shipped().rule(Role::Agents);
+    for wallet in &wallets {
+        assert!(agents.names(wallet), "{}", wallet.display());
+    }
+    assert!(
+        !agents.names(&home.join(".walletwasabi/client/BitcoinStore")),
+        "Wasabi's blocks are not its wallets"
+    );
+    assert!(
+        !agents.names(&home.join(".electrum-ltc-notes")),
+        "a folder only named alike"
+    );
+}
+
 #[test]
 fn key_files_are_private_wherever_they_are_and_certificates_are_not() {
     let shipped = Catalog::shipped();

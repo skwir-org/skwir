@@ -3550,7 +3550,8 @@ what = "Monero: its wallets"
 pattern = "~/Monero/wallets"
 systems = ["linux", "macos"]
 
-# unverified
+# Feather keeps its wallets there too (feather's src/utils/Utils.cpp,
+# defaultWalletDir: ~/Monero/wallets, Documents/Monero/wallets on Windows).
 [[entry]]
 id = "wallets.monero-windows"
 category = "secrets"
@@ -3664,6 +3665,131 @@ group = "Wallets"
 what = "Nault (Nano): its wallet and seed"
 under = "appdata"
 pattern = "nault"
+systems = ["windows"]
+
+# Sparrow keeps its wallets in its data folder: ~/.sparrow, or
+# ~/.local/share/sparrow where that folder is there (XDG's, which it
+# follows since its folders moved), %APPDATA%/Sparrow on Windows
+# (drongo's ApplicationDir, sparrow's io/Storage.java).
+[[entry]]
+id = "wallets.sparrow"
+category = "secrets"
+group = "Wallets"
+what = "Sparrow: its wallets"
+pattern = "~/.sparrow"
+systems = ["linux", "macos"]
+
+[[entry]]
+id = "wallets.sparrow-xdg"
+category = "secrets"
+group = "Wallets"
+what = "Sparrow: its wallets"
+under = "data"
+pattern = "sparrow"
+systems = ["linux"]
+
+[[entry]]
+id = "wallets.sparrow-xdg-macos"
+category = "secrets"
+group = "Wallets"
+what = "Sparrow: its wallets"
+pattern = "~/.local/share/sparrow"
+systems = ["macos"]
+
+[[entry]]
+id = "wallets.sparrow-windows"
+category = "secrets"
+group = "Wallets"
+what = "Sparrow: its wallets"
+under = "appdata"
+pattern = "Sparrow"
+systems = ["windows"]
+
+# Wasabi: ~/.walletwasabi/client/Wallets, %APPDATA%/WalletWasabi/Client
+# on Windows (WalletWasabi's Helpers/EnvironmentHelpers.cs, GetDataDir;
+# Wallets/WalletDirectories.cs).
+[[entry]]
+id = "wallets.wasabi"
+category = "secrets"
+group = "Wallets"
+what = "Wasabi: its wallets"
+pattern = "~/.walletwasabi/client/Wallets"
+systems = ["linux", "macos"]
+
+[[entry]]
+id = "wallets.wasabi-windows"
+category = "secrets"
+group = "Wallets"
+what = "Wasabi: its wallets"
+under = "appdata"
+pattern = "WalletWasabi/Client/Wallets"
+systems = ["windows"]
+
+# Electrum's forks keep their folders as it does (their util.py,
+# user_dir): Electrum-LTC's ~/.electrum-ltc, Electron Cash's
+# ~/.electron-cash; %APPDATA%/Electrum-LTC and %APPDATA%/ElectronCash.
+[[entry]]
+id = "wallets.electrum-ltc"
+category = "secrets"
+group = "Wallets"
+what = "Electrum-LTC: its wallets"
+pattern = "~/.electrum-ltc/wallets"
+systems = ["linux", "macos"]
+
+[[entry]]
+id = "wallets.electrum-ltc-windows"
+category = "secrets"
+group = "Wallets"
+what = "Electrum-LTC: its wallets"
+under = "appdata"
+pattern = "Electrum-LTC/wallets"
+systems = ["windows"]
+
+[[entry]]
+id = "wallets.electron-cash"
+category = "secrets"
+group = "Wallets"
+what = "Electron Cash: its wallets"
+pattern = "~/.electron-cash/wallets"
+systems = ["linux", "macos"]
+
+[[entry]]
+id = "wallets.electron-cash-windows"
+category = "secrets"
+group = "Wallets"
+what = "Electron Cash: its wallets"
+under = "appdata"
+pattern = "ElectronCash/wallets"
+systems = ["windows"]
+
+# Daedalus (Cardano) keeps its wallets in its state folder, whole:
+# ~/.local/share/Daedalus, a Mac's Application Support/Daedalus Mainnet
+# (daedalus's scripts/filter-logs.sh).
+[[entry]]
+id = "wallets.daedalus"
+category = "secrets"
+group = "Wallets"
+what = "Daedalus: its wallets"
+under = "data"
+pattern = "Daedalus"
+systems = ["linux"]
+
+[[entry]]
+id = "wallets.daedalus-macos"
+category = "secrets"
+group = "Wallets"
+what = "Daedalus: its wallets"
+pattern = "~/Library/Application Support/Daedalus*"
+systems = ["macos"]
+
+# unverified: as on a Mac, under the roaming folder.
+[[entry]]
+id = "wallets.daedalus-windows"
+category = "secrets"
+group = "Wallets"
+what = "Daedalus: its wallets"
+under = "appdata"
+pattern = "Daedalus*"
 systems = ["windows"]
 
 # A literal path on every system, not XDG.
