@@ -7,6 +7,7 @@ import os
 import pathlib
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -23,8 +24,10 @@ class AppRun(unittest.TestCase):
             shutil.copy(APPRUN, appdir / "AppRun")
             skwir = appdir / "usr/bin/skwir"
             skwir.parent.mkdir(parents=True)
+            # The Python running the test, wherever it is: NixOS has no
+            # /usr/bin/python3.
             skwir.write_text(
-                "#!/usr/bin/python3\n"
+                f"#!{sys.executable}\n"
                 "import json, os, sys\n"
                 "print(json.dumps({'argv0': os.environ.get('ARGV0'), 'args': sys.argv[1:]}))\n"
             )
