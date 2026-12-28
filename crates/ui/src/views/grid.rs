@@ -40,7 +40,9 @@ use skwir_core::words;
 use skwir_core::words::Words;
 
 use crate::elements::uniform_grid::{
-    GridGroups, HeadingAt, TileHeights, UniformGridScrollHandle, math::Top, uniform_grid,
+    GridGroups, HeadingAt, TileHeights, UniformGridScrollHandle,
+    math::{Over, Top},
+    uniform_grid,
 };
 use crate::elements::zoom_wheel::{self, Zoomed};
 use crate::icons;
@@ -1183,7 +1185,10 @@ fn grid_groups(
     GridGroups {
         rows,
         height,
-        heading: Rc::new(move |drawn, at, left, _, _| {
+        pack: shell.prefs.grid_pack_folders
+            && shell.sort_spec().group_key() == Some(skwir_core::SortKey::Folder),
+        heading: Rc::new(move |drawn, at, layout, _, _| {
+            let left = layout.inset;
             // A group no file is in yet (ADR-135): its own heading, dimmed,
             // nothing to fold, pinned on the files' ground as the others.
             let n = match spans.drawn().get(drawn) {
@@ -1199,11 +1204,16 @@ fn grid_groups(
                                 .id(("pinned-fresh", *k))
                                 .into_any_element()
                         }
-                        HeadingAt::Place => {
-                            groups::fresh_heading(fresh, drawn == 0, height, left, scale, &theme)
-                                .id(("fresh-heading", *k))
-                                .into_any_element()
-                        }
+                        HeadingAt::Place => groups::fresh_heading(
+                            fresh,
+                            layout.first_row,
+                            height,
+                            left,
+                            scale,
+                            &theme,
+                        )
+                        .id(("fresh-heading", *k))
+                        .into_any_element(),
                     };
                 }
                 None => return div().into_any_element(),
@@ -1220,37 +1230,48 @@ fn grid_groups(
                 scale,
                 &theme,
             ));
-            // The pinned heading is where the keyboard's menu hangs, drawn
-            // over its line; the one heard where its line is not drawn.
-            if let HeadingAt::Pinned { alone } = at {
-                let heading = groups::pinned(span, height, left, scale, &theme, ground, chevron)
-                    .id(("pinned-heading", n))
-                    .children(
-                        anchor
-                            .as_ref()
-                            .filter(|_| on)
-                            .map(crate::elements::popover::PopoverAnchor::marker),
-                    );
-                groups::expose(
-                    act(groups::ring(heading, on, &theme), Some(ground)),
-                    span,
-                    on,
-                    a11y && alone,
-                )
-                .into_any_element()
+            // The whole heading is what is heard and in the tooltip; one
+            // sharing its line says the group's short words (a folder's own
+            // name), as the group gives them.
+            let label = groups::label(span);
+            let title = if layout.shared {
+                groups::short_label(span)
             } else {
-                let heading =
-                    groups::heading(span, drawn == 0, height, left, scale, &theme, chevron)
-                        .id(("heading", n))
-                        .children(
-                            anchor
-                                .as_ref()
-                                .filter(|_| on)
-                                .map(crate::elements::popover::PopoverAnchor::marker),
-                        );
-                groups::expose(act(groups::ring(heading, on, &theme), None), span, on, a11y)
-                    .into_any_element()
-            }
+                label.clone()
+            };
+            let pinned = matches!(at, HeadingAt::Pinned { .. });
+            let heading = groups::heading_saying(
+                (title, crate::format::number(span.count)),
+                layout.first_row || pinned,
+                height,
+                left,
+                scale,
+                &theme,
+                chevron,
+            )
+            .when(!layout.leading, |d| {
+                d.border_start(px(1.)).border_color(theme.border)
+            });
+            let (heading, bg, heard) = match at {
+                HeadingAt::Place => (heading.id(("heading", n)), None, a11y),
+                HeadingAt::Pinned { alone } => (
+                    groups::pinned_frame(heading, height, &theme, ground).id(("pinned-heading", n)),
+                    Some(ground),
+                    a11y && alone,
+                ),
+            };
+            let heading = heading
+                .when(layout.shared, |d| {
+                    d.tooltip(move |_, cx| crate::toolbar::tooltip(label.to_string().into(), cx))
+                })
+                .children(
+                    anchor
+                        .as_ref()
+                        .filter(|_| on)
+                        .map(crate::elements::popover::PopoverAnchor::marker),
+                );
+            groups::expose(act(groups::ring(heading, on, &theme), bg), span, on, heard)
+                .into_any_element()
         }),
     }
 }
@@ -1277,6 +1298,11 @@ impl PaneView for GridView {
         true
     }
 
+    #[cfg(test)]
+    fn as_any(&self) -> Option<&dyn std::any::Any> {
+        Some(self)
+    }
+
     fn render(&mut self, shell: &mut Shell, _: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
         self.measure(shell, cx);
         self.measure_tiles(shell, cx);
@@ -1290,7 +1316,7 @@ impl PaneView for GridView {
         let scale = files_scale(cx.global::<Theme>());
         let pane = shell.pane;
         let said = Rc::clone(&captions);
-        // The groups, each starting a row of its own under its heading, and
+        // The groups under their headings, and
         // what arrives among the tiles (ADR-135).
         let rows = shell.ui().list.rows.clone();
         self.keep_top(shell, &rows);
@@ -1548,15 +1574,78 @@ impl PaneView for GridView {
                 if !rows.folded(n) {
                     return tile(shell, spans[n].start, window, cx);
                 }
+                // Folded on a line groups share: what is under the line in
+                // its column, as from a tile there.
+                let slots = self.scroll.slots();
+                if let Some(d) = rows.drawn_of(n)
+                    && slots.peers(d).len() > 1
+                {
+                    if let Some(to) = under_line(&rows, &slots, d, slots.heading_column(d)) {
+                        self.stop_on(shell, to, cx);
+                    }
+                    return true;
+                }
                 if n + 1 < spans.len() {
                     self.stop_on(shell, n + 1, cx);
                 }
                 true
             }
+            // On a line groups share, what is drawn over the heading in its
+            // column: a tile, or a heading whose group draws none.
+            (Nav::Up, Some(n))
+                if rows
+                    .drawn_of(n)
+                    .is_some_and(|d| self.scroll.slots().peers(d).len() > 1) =>
+            {
+                let slots = self.scroll.slots();
+                let over = rows.drawn_of(n).and_then(|d| slots.over_heading(d));
+                match over {
+                    Some(Over::Tile(mut at)) => loop {
+                        match self.drawn.at_tile(at) {
+                            Some(Tile::Entry(position)) => {
+                                return tile(shell, position, window, cx);
+                            }
+                            Some(Tile::Arriving(_)) => match slots.above(at) {
+                                Some(up) => at = up,
+                                None => return true,
+                            },
+                            None => return true,
+                        }
+                    },
+                    Some(Over::Heading(d)) => {
+                        if let Some(groups::Drawn::Group(g)) = rows.drawn().get(d) {
+                            self.stop_on(shell, *g, cx);
+                        }
+                        true
+                    }
+                    None => true,
+                }
+            }
             (Nav::Up, Some(n)) => {
-                let Some(before) = n.checked_sub(1) else {
+                // Skip siblings on this same heading line, including
+                // arrival-only headings which cannot take focus.
+                let slots = self.scroll.slots();
+                let first = rows
+                    .drawn_of(n)
+                    .map_or(0, |d| slots.peers(d).start)
+                    .min(rows.drawn().len());
+                let Some(before) = rows.drawn()[..first].iter().rev().find_map(|d| match d {
+                    groups::Drawn::Group(g) => Some(*g),
+                    groups::Drawn::Fresh(_) => None,
+                }) else {
                     return true;
                 };
+                if !rows.folded(n)
+                    && let Some(ix) = self.tile_step(&slots, spans[n].start, true)
+                    && let Some(over) = rows.group_of(ix)
+                    && let Some(d) = rows.drawn_of(before)
+                    && let Some(other) = rows.drawn_of(over)
+                    && let Some(current) = rows.drawn_of(n)
+                    && slots.peers(d).contains(&other)
+                    && (slots.peers(d).len() > 1 || slots.peers(current).len() > 1)
+                {
+                    return tile(shell, ix, window, cx);
+                }
                 if rows.folded(before) {
                     self.stop_on(shell, before, cx);
                     true
@@ -1585,7 +1674,18 @@ impl PaneView for GridView {
                 };
                 let up = steps < 0;
                 let from = if up {
-                    spans[n].start.checked_sub(1)
+                    rows.drawn_of(n).and_then(|d| {
+                        let slots = self.scroll.slots();
+                        let first = slots.peers(d).start;
+                        rows.drawn()
+                            .get(first..=d)?
+                            .iter()
+                            .find_map(|g| match g {
+                                groups::Drawn::Group(i) => Some(spans[*i].start),
+                                groups::Drawn::Fresh(_) => None,
+                            })?
+                            .checked_sub(1)
+                    })
                 } else {
                     Some(spans[n].start).filter(|start| *start < count)
                 };
@@ -1615,7 +1715,18 @@ impl PaneView for GridView {
                 if next.and_then(|next| rows.group_of(next)) == Some(group) {
                     return false;
                 }
-                let to = if nav == Nav::Up { group } else { group + 1 };
+                let to = if nav == Nav::Up {
+                    group
+                } else {
+                    let Some(drawn) = rows.drawn_of(group) else {
+                        return false;
+                    };
+                    let col = slots.column_of(rows.tile_of(ix));
+                    let Some(to) = under_line(&rows, &slots, drawn, col) else {
+                        return false;
+                    };
+                    to
+                };
                 if to < spans.len() {
                     self.stop_on(shell, to, cx);
                     true
@@ -1632,6 +1743,31 @@ impl PaneView for GridView {
         self.among = None;
         self.scroll.scroll_to_item_strict(0);
     }
+}
+
+/// The pane's group whose heading is under the line of drawn group
+/// `drawn` in column `col`: on the next line, the group whose heading
+/// stands over that column, else its first. None past the last line.
+fn under_line(
+    rows: &groups::RowMap,
+    slots: &crate::elements::uniform_grid::math::Slots,
+    drawn: usize,
+    col: usize,
+) -> Option<usize> {
+    let start = slots.peers(drawn).end.min(rows.drawn().len());
+    let (offset, &groups::Drawn::Group(first)) = rows.drawn()[start..]
+        .iter()
+        .enumerate()
+        .find(|(_, d)| matches!(d, groups::Drawn::Group(_)))?
+    else {
+        return None;
+    };
+    Some(
+        match rows.drawn().get(slots.at_column(start + offset, col)) {
+            Some(groups::Drawn::Group(g)) => *g,
+            _ => first,
+        },
+    )
 }
 
 #[cfg(test)]
@@ -1695,5 +1831,174 @@ mod tests {
         assert_eq!(fitted((43., 128.), 64.), (21.5, 64.));
         // A picture smaller than the box stays its size.
         assert_eq!(fitted((40., 60.), 128.), (40., 60.));
+    }
+
+    /// The files of the packing test: groups of 20, 1, 2, 1 and 20 tiles
+    /// by the first letter of their names.
+    #[cfg(target_os = "linux")]
+    fn packed_names() -> Vec<String> {
+        let mut names = Vec::new();
+        for (letter, count) in [('a', 20), ('b', 1), ('c', 2), ('d', 1), ('e', 20)] {
+            names.extend((0..count).map(|i| format!("{letter}{i:02}.txt")));
+        }
+        names
+    }
+
+    /// Grouped by Folder with small groups side by side (#70), the arrows
+    /// keep to the lines drawn: Down from a group's last row stops on the
+    /// heading under its column on a shared line, Up from a heading there
+    /// goes to the tile above it; a group folded among them keeps its
+    /// columns, the keys on its heading, Down from it going past the line
+    /// and Up to the tile over it; a page goes on from one.
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn the_keys_follow_groups_sharing_a_line() {
+        use crate::menu::tests::{ShellWindow, draw, on_shell, press, with_shell_files};
+        use skwir_core::grouping::{Group, Keys, Of};
+        use skwir_core::location::SortKey;
+
+        // A grouping by Folder of the test's own, by the names' first
+        // letter: the query plugin's is no dependency of the window's.
+        let groups: std::collections::HashMap<char, Arc<Group>> = "abcde"
+            .chars()
+            .map(|letter| {
+                let mut group = Group::new(1, &format!("~/photos/{letter}"));
+                group.short = Some(Arc::from(letter.to_string()));
+                (letter, Arc::new(group))
+            })
+            .collect();
+        let groups = Arc::new(groups);
+        let names = packed_names();
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        with_shell_files(&refs, async move |shell, cx| {
+            on_shell(shell, cx, |shell, window, cx| {
+                let groups = Arc::clone(&groups);
+                let sorter = skwir_core::registry::Sorter {
+                    keys: Arc::new(move |sort, group| {
+                        (group == Some(SortKey::Folder)).then(|| {
+                            let mut keys = Keys::new(sort, group);
+                            let groups = Arc::clone(&groups);
+                            keys.group = Some(Arc::new(move |of: &Of<'_>| {
+                                let first = of.entry.name.to_string_lossy().chars().next();
+                                Arc::clone(&groups[&first.unwrap()])
+                            }));
+                            keys
+                        })
+                    }),
+                };
+                shell.app.registry.sorters.add("test", sorter);
+                // The switch is read back from the settings, as the
+                // program declares them.
+                crate::settings::declare(&shell.app);
+                shell.run("ui.view", serde_json::json!({ "id": "grid" }), window, cx);
+                shell.run("group", serde_json::json!({ "by": "folder" }), window, cx);
+                shell.run("ui.grid_pack_folders", serde_json::json!({}), window, cx);
+            });
+            let slots = |shell: ShellWindow, cx: &mut gpui::AsyncApp| {
+                on_shell(shell, cx, |shell, _, _| {
+                    shell
+                        .with_view(|view, _| {
+                            view.as_any()
+                                .and_then(|any| any.downcast_ref::<super::GridView>())
+                                .map(|grid| grid.scroll.slots())
+                        })
+                        .flatten()
+                })
+            };
+            // The order is made on a worker, then laid out as drawn.
+            let mut laid = None;
+            for _ in 0..200 {
+                draw(shell, cx);
+                let grouped = on_shell(shell, cx, |shell, _, _| shell.ui().list.rows.spans().len());
+                if grouped == 5
+                    && let Some(s) = slots(shell, cx).filter(|s| s.rows() > 0)
+                {
+                    laid = Some(s);
+                    break;
+                }
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(20))
+                    .await;
+            }
+            let laid = laid.expect("grouped and laid out");
+            let cols = laid.columns.cols;
+            assert!(cols >= 4, "room for the small groups: {cols} columns");
+            assert_eq!(laid.peers(1), 1..4, "b, c and d share a line");
+            assert_eq!(laid.peers(0), 0..1);
+            assert_eq!(laid.peers(4), 4..5, "e is too large to join them");
+
+            let (b, c, d) = (20, 21, 23);
+            let last_row = (19 / cols) * cols;
+            let to = |shell: ShellWindow, ix: usize, cx: &mut gpui::AsyncApp| {
+                on_shell(shell, cx, |shell, window, cx| {
+                    shell.cursor_to(ix as isize, crate::list::Step::Select, window, cx);
+                });
+                draw(shell, cx);
+            };
+            let key = |shell: ShellWindow, key: &'static str, cx: &mut gpui::AsyncApp| {
+                press(shell, key, cx);
+                draw(shell, cx);
+                on_shell(shell, cx, |shell, _, _| {
+                    (shell.heading_stop(), shell.cursor_index())
+                })
+            };
+
+            // Down from a's last row: the heading under each column.
+            to(shell, last_row, cx);
+            assert_eq!(key(shell, "down", cx).0, Some(1), "column 0: b's heading");
+            to(shell, last_row + 1, cx);
+            assert_eq!(key(shell, "down", cx).0, Some(2), "column 1: c's heading");
+            // From c's heading, its first tile; Up from it, its heading.
+            assert_eq!(key(shell, "down", cx), (None, Some(c)));
+            assert_eq!(key(shell, "up", cx).0, Some(2));
+            // Up from a heading on the shared line: the tile above it.
+            assert_eq!(
+                key(shell, "up", cx),
+                (None, Some(last_row + 1)),
+                "the tile of a above c"
+            );
+            to(shell, b, cx);
+            assert_eq!(key(shell, "up", cx).0, Some(1));
+            assert_eq!(key(shell, "up", cx), (None, Some(last_row)));
+
+            // c folded: it keeps its place on the line, nothing under it,
+            // and the keys stay on its heading.
+            to(shell, c, cx);
+            assert_eq!(key(shell, "up", cx).0, Some(2));
+            let open = slots(shell, cx).unwrap();
+            assert_eq!(key(shell, "left", cx).0, Some(2), "folded, the keys on it");
+            let folded = slots(shell, cx).unwrap();
+            assert_eq!(folded.peers(1), 1..4, "the line still shared");
+            for group in 1..4 {
+                assert_eq!(folded.heading_rect(group), open.heading_rect(group));
+            }
+            // Down from it: past the line, e's heading; Up from there, the
+            // tile over its column, b's.
+            assert_eq!(key(shell, "down", cx).0, Some(4), "past the line");
+            assert_eq!(key(shell, "up", cx), (None, Some(b)));
+            // Down from a's row over c: onto c, folded; Up, the tile over it.
+            to(shell, last_row + 1, cx);
+            assert_eq!(key(shell, "down", cx).0, Some(2));
+            assert_eq!(key(shell, "up", cx), (None, Some(last_row + 1)));
+            to(shell, last_row + 1, cx);
+            assert_eq!(key(shell, "down", cx).0, Some(2));
+            assert_eq!(key(shell, "right", cx).0, Some(2), "opened again");
+            assert_eq!(slots(shell, cx).unwrap(), open, "as it was");
+
+            // A page from a heading on the shared line goes on from there.
+            to(shell, d, cx);
+            assert_eq!(key(shell, "up", cx).0, Some(3));
+            let (stop, down) = key(shell, "pagedown", cx);
+            assert_eq!(stop, None);
+            assert!(down.unwrap() >= d, "a page down from d's heading: {down:?}");
+            to(shell, d, cx);
+            key(shell, "up", cx);
+            let (stop, up) = key(shell, "pageup", cx);
+            assert_eq!(stop, None);
+            assert!(
+                up.unwrap() < b,
+                "a page up goes above the shared line: {up:?}"
+            );
+        });
     }
 }

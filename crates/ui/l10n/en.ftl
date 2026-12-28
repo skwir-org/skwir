@@ -397,6 +397,12 @@ address_grid_fill = Fill thumbnails
 
 address_grid_fill_tip = Crop thumbnails in the grid to fill their box
 
+# A switch of the View menu, in the grid grouped by folder: groups of a few files side by side on one row, each under its own heading.
+address_grid_pack_folders = Show small folder groups side by side
+
+# Pointing at a switch of the View menu, in the grid grouped by folder: small groups side by side on one row, each under its own heading.
+address_grid_pack_folders_tip = Let small groups share a row when grouping by folder
+
 # The tooltip of a criterion of the View menu's Group by; key: the criterion inside a sentence (name, date modified).
 address_group_by = Group by { $key }
 
@@ -1290,6 +1296,12 @@ commands_grid_caption_description = Say one caption under every name in the grid
 commands_grid_fill = Toggle filled thumbnails
 
 commands_grid_fill_description = Crop thumbnails in the grid to fill their box
+
+# A window command's title: turns on or off small folder groups side by side in the grid grouped by folder.
+commands_grid_pack_folders = Toggle side-by-side folder groups
+
+# What the command Toggle side-by-side folder groups does, in F1's list of actions.
+commands_grid_pack_folders_description = Let small folder groups share a grid row
 
 # A window command's title: Back is the button; this lists the history behind it.
 commands_history_menu = Back: history…
@@ -5067,6 +5079,9 @@ palette_full_width = Toggle full-width reading
 
 palette_grid_fill = Toggle filled thumbnails
 
+# A row of the command palette: turns on or off small folder groups side by side in the grid grouped by folder.
+palette_grid_pack_folders = Toggle side-by-side folder groups
+
 palette_history_menu = Back: history…
 
 palette_history_menu_forward = Forward: history…
@@ -7505,6 +7520,15 @@ settings_grid_fill_description = Crop each thumbnail in the grid to a square, so
 
 # What a setting's description says after its first sentence, in its tooltip.
 settings_grid_fill_description_more = Off shows every picture whole.
+
+# A setting's title, in the grid's section: groups of a few files side by side on one row when grouped by folder.
+settings_grid_pack_folders = Show small folder groups side by side
+
+# A setting's description, its first sentence: what Show small folder groups side by side does.
+settings_grid_pack_folders_description = When grouping the grid by folder, put adjacent groups on one row if they fit.
+
+# What a setting's description says after its first sentence, in its tooltip.
+settings_grid_pack_folders_more = Off starts each folder on a new row.
 
 # A setting's title: how hidden files and folders are drawn when they are shown.
 settings_hidden_look = How hidden files look

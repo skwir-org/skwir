@@ -1079,6 +1079,23 @@ fn view_options(shell: &Shell) -> Vec<MenuPart> {
                     "A switch of the View menu, in the grid: pictures cropped to fill their tiles."
             ),
         ));
+        drawn.push(menu_item(
+            Button::new(
+                "menu-grid-pack-folders",
+                "",
+                words!(
+                    address_grid_pack_folders_tip =
+                        "Let small groups share a row when grouping by folder",
+                    note = "Pointing at a switch of the View menu, in the grid grouped by folder: small groups side by side on one row, each under its own heading."
+                ),
+                "ui.grid_pack_folders",
+            )
+            .active(shell.prefs.grid_pack_folders),
+            words!(
+                address_grid_pack_folders = "Show small folder groups side by side",
+                note = "A switch of the View menu, in the grid grouped by folder: groups of a few files side by side on one row, each under its own heading."
+            ),
+        ));
     }
     // The tree closes what it opened in one go.
     if shell.ui().view_id == crate::view::TREE {

@@ -73,6 +73,11 @@ pub struct Group {
     /// Its words are tags' names, `, ` between them: its heading has each
     /// by its label (ADR-175), said as it is drawn ([`Group::heading`]).
     pub tags: bool,
+    /// What its heading says where it shares its line with others' (the
+    /// grid's groups side by side, #70): a folder's own name, where
+    /// `label` says its path; none where the heading is short already
+    /// ([`Group::short_heading`]).
+    pub short: Option<Arc<str>>,
 }
 
 impl Group {
@@ -86,6 +91,7 @@ impl Group {
             folders: false,
             term: None,
             tags: false,
+            short: None,
         }
     }
 
@@ -98,6 +104,7 @@ impl Group {
             folders: false,
             term: None,
             tags: false,
+            short: None,
         }
     }
 
@@ -126,6 +133,12 @@ impl Group {
             .map(crate::tag_labels::in_full)
             .collect();
         Arc::from(drawn.join(", "))
+    }
+
+    /// What its heading says where it shares its line with others': its
+    /// short words (a folder's own name), else its heading whole.
+    pub fn short_heading(&self) -> Arc<str> {
+        self.short.clone().unwrap_or_else(|| self.heading())
     }
 
     /// The query term that keeps its files.

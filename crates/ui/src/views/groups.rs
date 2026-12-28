@@ -93,6 +93,10 @@ pub struct RowMap {
     /// How many tiles each group drawn holds, what arrives in it among
     /// them, in the order drawn (`drawn`).
     lens: Arc<[usize]>,
+    /// How many tiles each group drawn takes the room of where groups
+    /// share a line (#70): those it draws, or a folded group's those it
+    /// holds, so that folding it moves nothing beside it.
+    widths: Arc<[usize]>,
     /// The groups no file is in yet, and every group in the order drawn.
     fresh: Arc<[Fresh]>,
     drawn: Arc<[Drawn]>,
@@ -189,6 +193,7 @@ impl RowMap {
         let mut heads = Vec::with_capacity(drawn.len());
         let mut tiles = Vec::with_capacity(order.len());
         let mut lens = Vec::with_capacity(drawn.len());
+        let mut widths = Vec::with_capacity(drawn.len());
         // The rows, and the tiles, before the next that is no entry.
         let (mut rows_before, mut tiles_before) = (0, 0);
         let mut next = 0;
@@ -225,6 +230,10 @@ impl RowMap {
                 next += 1;
             }
             lens.push(len);
+            widths.push(match *group {
+                Drawn::Group(n) => len.max(spans[n].count),
+                Drawn::Fresh(_) => len,
+            });
         }
         // Not grouped, each where it lands; grouped, those in no group
         // shown, after them all, in the last group's tiles.
@@ -241,6 +250,9 @@ impl RowMap {
             if let Some(last) = lens.last_mut() {
                 *last += 1;
             }
+            if let Some(last) = widths.last_mut() {
+                *last += 1;
+            }
         }
         RowMap {
             spans,
@@ -250,6 +262,7 @@ impl RowMap {
             heads: heads.into(),
             tiles: tiles.into(),
             lens: lens.into(),
+            widths: widths.into(),
             fresh: if grouped {
                 fresh.to_vec().into()
             } else {
@@ -553,6 +566,12 @@ impl RowMap {
         &self.lens
     }
 
+    /// How many columns each group takes where groups share a line: its
+    /// tiles, or, folded, as many as it holds.
+    pub fn tile_widths(&self) -> &[usize] {
+        &self.widths
+    }
+
     /// What tile `tile` is.
     pub fn at_tile(&self, tile: usize) -> Option<Tile> {
         if tile >= self.tiles() {
@@ -654,6 +673,15 @@ pub fn label(span: &Span) -> Arc<str> {
         )
 }
 
+/// What a heading says where it shares its line with other groups' (the
+/// grid's small groups side by side, #70): the group's short words (a
+/// folder's own name), its whole heading in the tooltip.
+pub fn short_label(span: &Span) -> Arc<str> {
+    span.group
+        .as_ref()
+        .map_or_else(|| label(span), |group| group.short_heading())
+}
+
 /// What a screen reader hears of a group: "Today, 3 items".
 pub fn said(span: &Span) -> String {
     skwir_core::words!(
@@ -748,7 +776,7 @@ pub fn fresh_said(fresh: &Fresh) -> String {
 
 /// A heading's row saying `(label, count)`: `heading`'s, a group's or one
 /// no file is in yet's.
-fn heading_saying(
+pub(super) fn heading_saying(
     (label, count): (Arc<str>, String),
     first: bool,
     height: f32,
@@ -1005,7 +1033,7 @@ pub fn pinned_fresh(
 
 /// A heading `height` tall on the files' `ground`, a line under it, over
 /// what scrolls beneath, which it hides from the pointer.
-fn pinned_frame(heading: Div, height: f32, theme: &Theme, ground: gpui::Hsla) -> Div {
+pub(super) fn pinned_frame(heading: Div, height: f32, theme: &Theme, ground: gpui::Hsla) -> Div {
     div()
         .relative()
         .w_full()

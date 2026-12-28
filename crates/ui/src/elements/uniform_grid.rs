@@ -160,6 +160,13 @@ pub mod math {
         },
     }
 
+    /// What a key going up from a heading reaches ([`Slots::over_heading`]).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Over {
+        Tile(usize),
+        Heading(usize),
+    }
+
     impl Line {
         fn first(&self) -> usize {
             match self {
@@ -189,8 +196,9 @@ pub mod math {
     /// with it and the rubber band hit-tests with it, so they cannot disagree.
     ///
     /// The grid is lines: rows of tiles and, where groups are drawn
-    /// (ADR-130), each group's heading before its rows, a group starting a
-    /// row of its own. A row is as tall as its tallest tile, so rows
+    /// (ADR-130), the headings before their tiles. Adjacent small folder
+    /// groups may share a heading line and a row of tiles.
+    /// A row is as tall as its tallest tile, so rows
     /// differ: `tops` holds where each line begins, and one more entry for
     /// the end. A tile keeps its own height inside the row, hanging from
     /// the row's top: the pictures of a row line up, and a tile beside a
@@ -205,6 +213,13 @@ pub mod math {
         lines: Rc<[Line]>,
         /// The line of each group's heading.
         headings: Rc<[usize]>,
+        /// Starting column of each heading sharing a line, empty unless packing.
+        starts: Rc<[usize]>,
+        /// Packing, each group's first tile and how many it draws: where a
+        /// tile of a shared line is found, by its group, as a group folded
+        /// there keeps its columns with none drawn.
+        firsts: Rc<[usize]>,
+        lens: Rc<[usize]>,
         heights: Rc<[f32]>,
         /// A heading's height, where groups are drawn: the one at the top
         /// is pinned there (`pinned_at`), and a row brought into view from
@@ -221,7 +236,7 @@ pub mod math {
             count: usize,
             height_of: impl Fn(usize) -> f32,
         ) -> Self {
-            Self::build(columns, gap, &[count], None, height_of)
+            Self::build(columns, gap, &[count], None, None, height_of)
         }
 
         /// Tiles in groups of `groups` tiles each, one after the other in
@@ -233,7 +248,24 @@ pub mod math {
             heading: f32,
             height_of: impl Fn(usize) -> f32,
         ) -> Self {
-            Self::build(columns, gap, groups, Some(heading), height_of)
+            Self::build(columns, gap, groups, Some(heading), None, height_of)
+        }
+
+        /// [`grouped`](Self::grouped), groups that fit beside one another
+        /// sharing a line, in order, each `widths` columns wide: as many as
+        /// it draws, or a folded group's as many as it holds, so that a
+        /// fold or an unfold moves no heading of the line. A group wider
+        /// than what is left of the line, or one that holds nothing yet,
+        /// ends the run.
+        pub fn packed(
+            columns: Columns,
+            gap: f32,
+            groups: &[usize],
+            widths: &[usize],
+            heading: f32,
+            height_of: impl Fn(usize) -> f32,
+        ) -> Self {
+            Self::build(columns, gap, groups, Some(heading), Some(widths), height_of)
         }
 
         fn build(
@@ -241,6 +273,7 @@ pub mod math {
             gap: f32,
             groups: &[usize],
             heading: Option<f32>,
+            widths: Option<&[usize]>,
             height_of: impl Fn(usize) -> f32,
         ) -> Self {
             let cols = columns.cols.max(1);
@@ -252,9 +285,32 @@ pub mod math {
             let mut headings = Vec::with_capacity(groups.len());
             let mut top = 0.;
             let mut first = 0;
-            for (group, len) in groups.iter().enumerate() {
+            let mut starts = Vec::new();
+            let mut firsts = Vec::new();
+            let mut group = 0;
+            while group < groups.len() {
+                let mut len = groups[group];
+                let mut next = group + 1;
+                if let Some(widths) = widths {
+                    // What a group drawn takes, at the least.
+                    let width = |g: usize| widths.get(g).copied().unwrap_or(0).max(groups[g]);
+                    let mut wide = width(group);
+                    starts.push(0);
+                    firsts.push(first);
+                    while wide > 0 && wide < cols && next < groups.len() {
+                        let add = width(next);
+                        if add == 0 || add > cols - wide {
+                            break;
+                        }
+                        starts.push(wide);
+                        firsts.push(first + len);
+                        wide += add;
+                        len += groups[next];
+                        next += 1;
+                    }
+                }
                 if let Some(height) = heading {
-                    headings.push(lines.len());
+                    headings.resize(next, lines.len());
                     lines.push(Line::Heading { group, first });
                     tops.push(top);
                     top += height;
@@ -274,6 +330,7 @@ pub mod math {
                     at = row_end;
                 }
                 first = end;
+                group = next;
             }
             tops.push(top);
             Slots {
@@ -282,6 +339,13 @@ pub mod math {
                 tops: tops.into(),
                 lines: lines.into(),
                 headings: headings.into(),
+                starts: starts.into(),
+                firsts: firsts.into(),
+                lens: if widths.is_some() {
+                    groups.into()
+                } else {
+                    Rc::from([])
+                },
                 heights,
                 heading: heading.unwrap_or(0.),
             }
@@ -338,11 +402,10 @@ pub mod math {
         /// the columns run so).
         pub fn origin(&self, ix: usize) -> (f32, f32) {
             let row = self.line_of(ix);
-            let first = self.lines.get(row).map_or(0, Line::first);
             (
                 self.columns.drawn_x(
                     self.columns.left
-                        + ix.saturating_sub(first) as f32 * self.columns.pitch
+                        + self.column(row, ix) as f32 * self.columns.pitch
                         + self.columns.inset(),
                 ),
                 self.tops.get(row).copied().unwrap_or(0.) + self.inset(),
@@ -433,11 +496,11 @@ pub mod math {
                 return None;
             };
             let dy = y - self.tops[row] - self.inset();
-            let ix = first + self.columns.at(x)?;
-            (ix < end && (0. ..self.tile_height(ix)).contains(&dy)).then_some(ix)
+            let ix = self.tile_in(row, self.columns.at(x)?)?;
+            (first <= ix && ix < end && (0. ..self.tile_height(ix)).contains(&dy)).then_some(ix)
         }
 
-        /// The group whose heading is under a point.
+        /// First group on the heading line at this height.
         pub fn heading_at(&self, y: f32) -> Option<usize> {
             if y < 0. || y >= self.height() || self.rows() == 0 {
                 return None;
@@ -458,14 +521,13 @@ pub mod math {
             }
             let mut covered = Vec::new();
             for row in self.row_at(y.0.max(0.))..=self.row_at(y.1) {
-                let Line::Tiles { first, end, .. } = self.lines[row] else {
+                let Line::Tiles { .. } = self.lines[row] else {
                     continue;
                 };
                 let top = self.tops[row] + self.inset();
                 covered.extend(
                     (c0..=c1)
-                        .map(|col| first + col)
-                        .filter(|ix| *ix < end)
+                        .filter_map(|col| self.tile_in(row, col))
                         .filter(|ix| top <= y.1 && top + self.tile_height(*ix) > y.0),
                 );
             }
@@ -500,12 +562,133 @@ pub mod math {
             }
         }
 
-        /// The headings among lines `rows`: each one's line, top and group.
+        /// The range of groups sharing a heading, including `group`.
+        pub fn peers(&self, group: usize) -> Range<usize> {
+            let Some(&line) = self.headings.get(group) else {
+                return group..group + 1;
+            };
+            let first = self.lines[line].group();
+            first..self.headings.partition_point(|&h| h <= line)
+        }
+
+        /// Heading at a logical column in this band, clamped to the last group.
+        pub fn at_column(&self, group: usize, col: usize) -> usize {
+            let peers = self.peers(group);
+            if peers.len() == 1 {
+                return group;
+            }
+            peers.start + self.starts[peers].partition_point(|&start| start <= col) - 1
+        }
+
+        /// The column tile `tile` is drawn in.
+        pub fn column_of(&self, tile: usize) -> usize {
+            self.column(self.line_of(tile), tile)
+        }
+
+        /// The column tile `ix` of line `row` is drawn in: its place in
+        /// the line, or on a line groups share, its place in its group from
+        /// where the group's heading starts.
+        fn column(&self, row: usize, ix: usize) -> usize {
+            let Some(line) = self.lines.get(row) else {
+                return ix;
+            };
+            let first = line.first();
+            let peers = self.shared(row);
+            if peers.len() < 2 {
+                return ix.saturating_sub(first);
+            }
+            let firsts = &self.firsts[peers.clone()];
+            let g = peers.start + firsts.partition_point(|&f| f <= ix).saturating_sub(1);
+            self.starts[g] + ix.saturating_sub(self.firsts[g])
+        }
+
+        /// The groups line `row` shares, where packing: one group, or none,
+        /// where it is not shared.
+        fn shared(&self, row: usize) -> Range<usize> {
+            if self.firsts.is_empty() {
+                return 0..0;
+            }
+            match self.lines.get(row) {
+                Some(Line::Tiles { group, .. }) => self.peers(*group),
+                _ => 0..0,
+            }
+        }
+
+        /// The tile drawn in column `col` of the tiles of line `row`: none
+        /// past the last, nor under a group folded there.
+        fn tile_in(&self, row: usize, col: usize) -> Option<usize> {
+            let Line::Tiles { group, first, end } = *self.lines.get(row)? else {
+                return None;
+            };
+            let peers = self.shared(row);
+            if peers.len() < 2 {
+                return Some(first + col).filter(|ix| *ix < end);
+            }
+            let g = self.at_column(group, col);
+            let at = col.checked_sub(self.starts[g])?;
+            (at < self.lens[g]).then_some(self.firsts[g] + at)
+        }
+
+        /// The tile of line `row` nearest column `col`: the one in it, else
+        /// the last before it, else the line's first. What a key going up
+        /// or down a column lands on.
+        fn nearest_in(&self, row: usize, col: usize) -> Option<usize> {
+            let Line::Tiles { group, first, end } = *self.lines.get(row)? else {
+                return None;
+            };
+            if self.shared(row).len() < 2 {
+                return Some((first + col).min(end - 1));
+            }
+            if let Some(ix) = self.tile_in(row, col) {
+                return Some(ix);
+            }
+            let peers = self.peers(group);
+            let at = self.at_column(group, col);
+            // A group from `at` back, its last tile; past the line's first
+            // group, the line's first tile.
+            (peers.start..=at)
+                .rev()
+                .find(|g| self.lens[*g] > 0 && (*g < at || col >= self.starts[*g] + self.lens[*g]))
+                .map(|g| self.firsts[g] + self.lens[g] - 1)
+                .or(Some(first))
+        }
+
+        /// x, width and leading inset. The first and last segments cover
+        /// the margins too, so nothing shows through pinned headings.
+        pub fn heading_rect(&self, group: usize) -> (f32, f32, f32) {
+            let c = self.columns;
+            let peers = self.peers(group);
+            let edge = |g: usize| c.left + self.starts[g] as f32 * c.pitch;
+            let start = if group == peers.start {
+                0.
+            } else {
+                edge(group)
+            };
+            let end = if group + 1 == peers.end {
+                c.width
+            } else {
+                edge(group + 1)
+            };
+            let inset = if group == peers.start {
+                self.left()
+            } else {
+                c.inset()
+            };
+            (
+                if c.mirrored { c.width - end } else { start },
+                end - start,
+                inset,
+            )
+        }
+
+        /// All the headings intersecting the visible lines, in draw order.
         pub fn headings_in(&self, rows: Range<usize>) -> Vec<(usize, f32, usize)> {
-            (rows.start.min(self.rows())..rows.end.min(self.rows()))
-                .filter_map(|row| match self.lines[row] {
-                    Line::Heading { group, .. } => Some((row, self.tops[row], group)),
-                    Line::Tiles { .. } => None,
+            let first = self.headings.partition_point(|&row| row < rows.start);
+            let end = self.headings.partition_point(|&row| row < rows.end);
+            (first..end)
+                .map(|group| {
+                    let row = self.headings[group];
+                    (row, self.tops[row], group)
                 })
                 .collect()
         }
@@ -526,31 +709,45 @@ pub mod math {
             }
             let next = self
                 .headings
-                .get(group + 1)
+                .get(self.peers(group).end)
                 .map_or(f32::INFINITY, |line| self.tops[*line]);
             Some((group, top.min(next - self.heading)))
+        }
+
+        /// The column group `group`'s heading starts at: where it shares a
+        /// line, the first column of its own.
+        pub fn heading_column(&self, group: usize) -> usize {
+            self.starts.get(group).copied().unwrap_or(0)
+        }
+
+        /// What is drawn over group `group`'s heading in its column: a tile,
+        /// or the heading of a line drawing no tile (its groups folded);
+        /// none over the first line.
+        pub fn over_heading(&self, group: usize) -> Option<Over> {
+            let row = *self.headings.get(group)?;
+            let col = self.heading_column(group);
+            (0..row).rev().find_map(|line| match self.lines[line] {
+                Line::Tiles { .. } => self.nearest_in(line, col).map(Over::Tile),
+                Line::Heading { group, .. } => Some(Over::Heading(self.at_column(group, col))),
+            })
         }
 
         /// The tile drawn under `ix`, in its column or the last of a shorter
         /// row, past a heading; none from the last row.
         pub fn below(&self, ix: usize) -> Option<usize> {
             let row = self.line_of(ix);
-            let col = ix.checked_sub(self.lines.get(row)?.first())?;
-            self.lines[row + 1..].iter().find_map(|line| match line {
-                Line::Tiles { first, end, .. } => Some((first + col).min(end - 1)),
-                Line::Heading { .. } => None,
-            })
+            ix.checked_sub(self.lines.get(row)?.first())?;
+            let col = self.column(row, ix);
+            (row + 1..self.rows()).find_map(|line| self.nearest_in(line, col))
         }
 
         /// The tile drawn over `ix`, in its column or the last of a shorter
         /// row, past a heading; none from the first row.
         pub fn above(&self, ix: usize) -> Option<usize> {
             let row = self.line_of(ix);
-            let col = ix.checked_sub(self.lines.get(row)?.first())?;
-            self.lines[..row].iter().rev().find_map(|line| match line {
-                Line::Tiles { first, end, .. } => Some((first + col).min(end - 1)),
-                Line::Heading { .. } => None,
-            })
+            ix.checked_sub(self.lines.get(row)?.first())?;
+            let col = self.column(row, ix);
+            (0..row).rev().find_map(|line| self.nearest_in(line, col))
         }
 
         /// The first item of the line at the top of the viewport, and how far
@@ -722,15 +919,21 @@ pub struct TileHeights {
     pub of: Rc<dyn Fn(usize) -> f32>,
 }
 
-/// What the grid draws of its order's groups (ADR-130): each group starts
-/// a row of its own, under a heading `height` tall as wide as the grid.
-/// `heading` makes one: given its group, where it is drawn, and where the
-/// tiles' pictures begin from the left.
+/// The heading's part of a line, measured with its tiles.
+#[derive(Clone, Copy)]
+pub struct HeadingLayout {
+    pub inset: f32,
+    pub shared: bool,
+    pub leading: bool,
+    pub first_row: bool,
+}
+
 #[derive(Clone)]
 pub struct GridGroups {
     pub rows: crate::views::groups::RowMap,
     pub height: f32,
-    pub heading: Rc<dyn Fn(usize, HeadingAt, f32, &mut Window, &mut App) -> AnyElement>,
+    pub pack: bool,
+    pub heading: Rc<dyn Fn(usize, HeadingAt, HeadingLayout, &mut Window, &mut App) -> AnyElement>,
 }
 
 /// Where a heading of the grid is drawn: in its place among the lines, or
@@ -863,7 +1066,7 @@ type Built = (
     math::Columns,
     f32,
     u64,
-    Option<((usize, usize, usize), u32)>,
+    Option<((usize, usize, usize), u32, bool)>,
 );
 
 /// Scroll handle for a [`UniformGrid`]; keep it in the view and pass it each frame.
@@ -1139,7 +1342,9 @@ impl Element for UniformGrid {
             columns,
             gap.1,
             self.heights.revision,
-            groups.as_ref().map(|g| (g.rows.key(), g.height.to_bits())),
+            groups
+                .as_ref()
+                .map(|g| (g.rows.key(), g.height.to_bits(), g.pack)),
         );
         // The rows before this frame, to find again what was at the top;
         // and the last frame's, with its viewport, for what keeps its place
@@ -1164,6 +1369,14 @@ impl Element for UniformGrid {
             .filter(|h| h.0.borrow().built_from == Some(built_from))
             .map(|h| h.0.borrow().layout.slots.clone());
         let slots = reuse.unwrap_or_else(|| match &groups {
+            Some(g) if g.pack => math::Slots::packed(
+                columns,
+                gap.1,
+                g.rows.tile_lens(),
+                g.rows.tile_widths(),
+                g.height,
+                &*self.heights.of,
+            ),
             Some(g) => math::Slots::grouped(
                 columns,
                 gap.1,
@@ -1312,30 +1525,43 @@ impl Element for UniformGrid {
                     let Some(groups) = &groups else {
                         return;
                     };
-                    // The headings as wide as the grid, then the one pinned
-                    // at the top, drawn last, over what scrolls under it.
-                    let heading = size(
-                        AvailableSpace::Definite(px(viewport_w)),
-                        AvailableSpace::Definite(px(groups.height)),
-                    );
-                    let at = |top: f32| {
-                        padded_bounds.origin
-                            + point(scroll_offset.x, px(top) + scroll_offset.y + padding.top)
-                    };
-                    let left = slots.left();
+                    // Draw the pinned band last, including every heading
+                    // sharing its line. Each segment owns its own hitbox.
                     let in_place = slots.headings_in(visible);
-                    let pinned = slots.pinned_at(y).map(|(group, top)| {
+                    let pinned = slots.pinned_at(y).into_iter().flat_map(|(group, top)| {
                         let alone = !in_place.iter().any(|(_, _, g)| *g == group);
-                        (group, HeadingAt::Pinned { alone }, top)
+                        slots
+                            .peers(group)
+                            .map(move |g| (g, HeadingAt::Pinned { alone }, top))
                     });
                     for (group, pin, top) in in_place
                         .iter()
                         .map(|&(_, top, group)| (group, HeadingAt::Place, top))
                         .chain(pinned)
                     {
-                        let mut item = (groups.heading)(group, pin, left, window, cx);
-                        item.layout_as_root(heading, window, cx);
-                        item.prepaint_at(at(top), window, cx);
+                        let (x, width, inset) = slots.heading_rect(group);
+                        let peers = slots.peers(group);
+                        let layout = HeadingLayout {
+                            inset,
+                            shared: peers.len() > 1,
+                            leading: group == peers.start,
+                            first_row: peers.start == 0,
+                        };
+                        let mut item = (groups.heading)(group, pin, layout, window, cx);
+                        item.layout_as_root(
+                            size(
+                                AvailableSpace::Definite(px(width)),
+                                AvailableSpace::Definite(px(groups.height)),
+                            ),
+                            window,
+                            cx,
+                        );
+                        let origin = padded_bounds.origin
+                            + point(
+                                scroll_offset.x + px(x),
+                                px(top) + scroll_offset.y + padding.top,
+                            );
+                        item.prepaint_at(origin, window, cx);
                         frame_state.items.push(item);
                     }
                 });
@@ -1383,6 +1609,147 @@ mod tests {
             count,
             |ix| if ix % 4 == 0 { 170. } else { 140. },
         )
+    }
+
+    #[test]
+    fn adjacent_folder_groups_share_a_line_only_when_whole() {
+        let c = Columns::fit(480., 100., 12., 40.);
+        let lens = [1, 2, 3, 0, 5, 1, 1];
+        let slots = Slots::packed(
+            c,
+            8.,
+            &lens,
+            &lens,
+            30.,
+            |i| {
+                if i == 2 { 170. } else { 140. }
+            },
+        );
+        assert_eq!(slots.peers(1), 0..2);
+        assert_eq!(slots.peers(2), 2..3);
+        assert_eq!(slots.peers(3), 3..4);
+        assert_eq!(slots.peers(4), 4..5);
+        assert_eq!(slots.peers(5), 5..7);
+        assert_eq!(slots.rows(), 10);
+        assert_eq!(
+            slots.headings_in(0..3),
+            vec![(0, 0., 0), (0, 0., 1), (2, 208., 2)]
+        );
+        assert_eq!(slots.items_in(1..2), 0..3);
+        assert_eq!(slots.origin(1), (130., 34.));
+        assert_eq!(slots.tile_at(134., 40.), Some(1));
+        assert_eq!(slots.covered((132., 350.), (40., 50.)), vec![1, 2]);
+        assert_eq!(slots.below(1), Some(4));
+        assert_eq!(slots.above(4), Some(1));
+        assert_eq!(slots.at_column(0, slots.column_of(4)), 1);
+        assert_eq!(slots.pinned_at(-40.), Some((0, 40.)));
+        assert_eq!(slots.pinned_at(-200.), Some((0, 178.)));
+        assert_eq!(
+            slots.offset_for_heading(1, true, 160., slots.height(), -200.),
+            0.
+        );
+        let separate = Slots::grouped(c, 8., &lens, 30., |_| 140.);
+        assert_eq!(separate.rows(), 14);
+        assert_eq!(separate.peers(1), 1..2);
+    }
+
+    #[test]
+    fn packed_headings_cover_the_view_and_follow_mirrored_tiles() {
+        for mirrored in [false, true] {
+            let c = Columns::fit(480., 100., 12., 16.).mirrored(mirrored);
+            let slots = Slots::packed(c, 8., &[1, 2, 1], &[1, 2, 1], 30., |_| 140.);
+            let mut total = 0.;
+            for (group, tile) in [0, 1, 3].into_iter().enumerate() {
+                let (x, w, inset) = slots.heading_rect(group);
+                let left = slots.origin(tile).0;
+                assert_eq!(
+                    if mirrored {
+                        x + w - inset - 100.
+                    } else {
+                        x + inset
+                    },
+                    left
+                );
+                assert_eq!(slots.tile_at(left + 10., 42.), Some(tile));
+                total += w;
+            }
+            assert_eq!(total, 480.);
+        }
+    }
+
+    #[test]
+    fn packing_reflows_without_losing_tiles_or_folded_headings() {
+        let groups = [1, 2, 1, 0, 0, 7, 3, 2, 1];
+        for cols in 1..=10 {
+            let c = Columns::fit(cols as f32 * 112., 100., 12., 16.);
+            let slots = Slots::packed(c, 8., &groups, &groups, 30., |_| 140.);
+            assert_eq!(slots.headings_in(0..slots.rows()).len(), groups.len());
+            for i in 0..groups.iter().sum() {
+                let (x, y) = slots.origin(i);
+                assert_eq!(slots.tile_at(x + 1., y + 1.), Some(i));
+            }
+            assert_eq!(slots.peers(3), 3..4);
+            assert_eq!(slots.peers(4), 4..5);
+        }
+    }
+
+    /// A group folded on a line groups share keeps the columns it took
+    /// open (#70): no heading of the line moves, nothing is drawn under
+    /// it, and a key going down its column lands beside it.
+    #[test]
+    fn a_folded_group_keeps_its_columns_on_a_shared_line() {
+        // Six columns of 112 px: a line of a's six tiles, then groups of
+        // 1, 2, 1 and 2 tiles sharing one.
+        let c = Columns::fit(6. * 112., 100., 12., 16.);
+        let widths = [6, 1, 2, 1, 2];
+        let open = Slots::packed(c, 8., &widths, &widths, 30., |_| 140.);
+        // The second of them, c, folded: it draws none, and takes two.
+        let folded = Slots::packed(c, 8., &[6, 1, 0, 1, 2], &widths, 30., |_| 140.);
+        for slots in [&open, &folded] {
+            assert_eq!(slots.peers(0), 0..1);
+            assert_eq!(slots.peers(1), 1..5, "one line still");
+            assert_eq!(slots.rows(), 4, "a's heading and row, the line's");
+        }
+        for group in 1..5 {
+            assert_eq!(open.heading_rect(group), folded.heading_rect(group));
+        }
+        // Folded, d's tile (7) is in its column, the fourth, where it is
+        // open (9); e's after it.
+        assert_eq!(folded.column_of(7), 3);
+        assert_eq!(folded.origin(7), open.origin(9));
+        assert_eq!(folded.origin(9), open.origin(11));
+        let y = folded.origin(6).1 + 1.;
+        let x = |col: usize| c.left + col as f32 * c.pitch + 10.;
+        assert_eq!(folded.tile_at(x(0), y), Some(6));
+        assert_eq!(folded.tile_at(x(1), y), None, "under the folded group");
+        assert_eq!(folded.tile_at(x(2), y), None);
+        assert_eq!(folded.tile_at(x(3), y), Some(7));
+        assert_eq!(folded.covered((x(0), x(5)), (y, y + 1.)), vec![6, 7, 8, 9]);
+        // Down a's columns: in c's, folded, the tile before it, b's; in
+        // d's, d's tile.
+        assert_eq!(folded.below(1), Some(6));
+        assert_eq!(folded.below(2), Some(6));
+        assert_eq!(folded.below(3), Some(7));
+        assert_eq!(folded.above(8), Some(4), "e's first tile, under a's fifth");
+        // Up from c's heading, folded: a's tile in its column.
+        assert_eq!(folded.over_heading(2), Some(Over::Tile(1)));
+        assert_eq!(folded.over_heading(0), None);
+        for i in 0..10 {
+            let (x, y) = folded.origin(i);
+            assert_eq!(folded.tile_at(x + 1., y + 1.), Some(i));
+        }
+        // Every group of the line folded: no tiles line, and what is under
+        // it reaches its headings.
+        let all = Slots::packed(c, 8., &[6, 0, 0, 0, 0, 3], &[6, 1, 2, 1, 2, 3], 30., |_| {
+            140.
+        });
+        assert_eq!(all.peers(1), 1..5);
+        assert_eq!(all.over_heading(5), Some(Over::Heading(1)));
+        // Folded wider than what is left, a group ends the line as it
+        // would open.
+        let wide = Slots::packed(c, 8., &[1, 0, 1], &[1, 6, 1], 30., |_| 140.);
+        assert_eq!(wide.peers(0), 0..1);
+        assert_eq!(wide.peers(1), 1..2);
     }
 
     #[test]

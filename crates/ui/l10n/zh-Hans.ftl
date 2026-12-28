@@ -396,6 +396,12 @@ address_grid_fill = 填充缩略图
 address_grid_fill_tip = 裁剪网格中的缩略图以填满其方框
 
 # draft
+address_grid_pack_folders = 小文件夹组并排
+
+# draft
+address_grid_pack_folders_tip = 按文件夹分组时，让放得下的相邻组共用一行
+
+# draft
 address_group_by = 按{ $key }分组
 
 # draft
@@ -1381,6 +1387,12 @@ commands_grid_fill = 切换填充缩略图
 
 # draft
 commands_grid_fill_description = 裁剪网格中的缩略图以填满其方框
+
+# draft
+commands_grid_pack_folders = 切换小文件夹组并排
+
+# draft
+commands_grid_pack_folders_description = 让网格中的小文件夹组共用一行
 
 # draft
 commands_history_menu = 后退：历史记录…
@@ -5451,6 +5463,9 @@ palette_full_width = 切换全宽阅读
 palette_grid_fill = 切换填充缩略图
 
 # draft
+palette_grid_pack_folders = 切换小文件夹组并排
+
+# draft
 palette_history_menu = 后退：历史记录…
 
 # draft
@@ -7904,6 +7919,15 @@ settings_grid_fill_description = 将网格中的每个缩略图裁剪为正方�
 
 # draft
 settings_grid_fill_description_more = 关闭后显示每张图片的全貌。
+
+# draft
+settings_grid_pack_folders = 小文件夹组并排
+
+# draft
+settings_grid_pack_folders_description = 网格按文件夹分组时，让放得下的相邻组共用一行。
+
+# draft
+settings_grid_pack_folders_more = 关闭时，每个文件夹都从新行开始。
 
 # draft
 settings_hidden_look = 隐藏文件的外观

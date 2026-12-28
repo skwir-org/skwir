@@ -409,6 +409,12 @@ address_grid_fill = Миниатюры на всю плитку
 address_grid_fill_tip = Обрезать миниатюры в сетке, чтобы они заполняли плитку целиком
 
 # draft
+address_grid_pack_folders = Показывать небольшие группы папок рядом
+
+# draft
+address_grid_pack_folders_tip = Позволить небольшим группам занимать один ряд при группировке по папкам
+
+# draft
 address_group_by = Группировать по { $key }
 
 # draft
@@ -1449,6 +1455,12 @@ commands_grid_fill = Включить или выключить миниатюр
 
 # draft
 commands_grid_fill_description = Обрезать миниатюры в сетке, чтобы они заполняли плитку целиком
+
+# draft
+commands_grid_pack_folders = Включить или выключить группы папок рядом
+
+# draft
+commands_grid_pack_folders_description = Позволить небольшим группам папок занимать один ряд сетки
 
 # draft
 commands_history_menu = Назад: история…
@@ -5681,6 +5693,9 @@ palette_full_width = Включить или выключить чтение в�
 palette_grid_fill = Включить или выключить миниатюры на всю плитку
 
 # draft
+palette_grid_pack_folders = Включить или выключить группы папок рядом
+
+# draft
 palette_history_menu = Назад: история…
 
 # draft
@@ -8288,6 +8303,15 @@ settings_grid_fill_description = Обрезать каждую миниатюр�
 
 # draft
 settings_grid_fill_description_more = Если выключено, каждое изображение показывается целиком.
+
+# draft
+settings_grid_pack_folders = Показывать небольшие группы папок рядом
+
+# draft
+settings_grid_pack_folders_description = При группировке сетки по папкам соседние группы, которые помещаются, ставятся в один ряд.
+
+# draft
+settings_grid_pack_folders_more = Если выключено, каждая папка начинается с нового ряда.
 
 # draft
 settings_hidden_look = Вид скрытых файлов

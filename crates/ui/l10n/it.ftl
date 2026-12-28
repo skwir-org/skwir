@@ -409,6 +409,12 @@ address_folders_first = Cartelle per prime
 address_folders_first_tip = Elenca le cartelle prima dei file: in questa cartella se ricorda il suo ordinamento, altrimenti in ogni cartella; se disattivato, le ordina insieme
 
 # draft
+address_grid_pack_folders = Mostra affiancati i piccoli gruppi di cartelle
+
+# draft
+address_grid_pack_folders_tip = Lascia che i piccoli gruppi condividano una riga quando si raggruppa per cartella
+
+# draft
 address_hidden_go_tip = Dove vengono elencati i file e le cartelle nascosti, qualunque sia l’ordinamento: in questa cartella se ricorda il suo ordinamento, altrimenti in ogni cartella
 
 # draft
@@ -1448,6 +1454,12 @@ commands_grid_fill = Attiva o disattiva le miniature riempite
 
 # draft
 commands_grid_fill_description = Ritaglia le miniature nella griglia perché riempiano il loro riquadro
+
+# draft
+commands_grid_pack_folders = Attiva o disattiva i gruppi di cartelle affiancati
+
+# draft
+commands_grid_pack_folders_description = Lascia che i piccoli gruppi di cartelle condividano una riga della griglia
 
 # draft
 commands_history_menu = Indietro: cronologia…
@@ -5664,6 +5676,9 @@ palette_full_width = Attiva/disattiva lettura a tutta larghezza
 palette_grid_fill = Attiva/disattiva miniature riempite
 
 # draft
+palette_grid_pack_folders = Attiva o disattiva i gruppi di cartelle affiancati
+
+# draft
 palette_history_menu = Indietro: cronologia…
 
 # draft
@@ -8202,6 +8217,15 @@ settings_grid_fill_description = Ritaglia ogni miniatura della griglia in un qua
 
 # draft
 settings_grid_fill_description_more = Se disattivato, mostra ogni immagine per intero.
+
+# draft
+settings_grid_pack_folders = Mostra affiancati i piccoli gruppi di cartelle
+
+# draft
+settings_grid_pack_folders_description = Quando la griglia è raggruppata per cartella, mette sulla stessa riga i gruppi vicini che ci stanno.
+
+# draft
+settings_grid_pack_folders_more = Se disattivato, ogni cartella inizia una nuova riga.
 
 # draft
 settings_hidden_look = Aspetto dei file nascosti

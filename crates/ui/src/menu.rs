@@ -3699,6 +3699,15 @@ pub(crate) mod tests {
     /// one that has not ended within a minute fails.
     #[cfg(target_os = "linux")]
     pub(crate) fn with_shell(f: impl AsyncFnOnce(ShellWindow, &mut gpui::AsyncApp) + 'static) {
+        with_shell_files(&["a note.txt", "b plan.txt"], f);
+    }
+
+    /// [`with_shell`], its pane listing a folder of the files `names`.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn with_shell_files(
+        names: &[&str],
+        f: impl AsyncFnOnce(ShellWindow, &mut gpui::AsyncApp) + 'static,
+    ) {
         use gpui::{AppContext as _, px};
         use skwir_core::location::Location;
         let base = std::env::home_dir()
@@ -3712,7 +3721,7 @@ pub(crate) mod tests {
             .unwrap();
         let files = tmp.path().join("files");
         std::fs::create_dir(&files).unwrap();
-        for name in ["a note.txt", "b plan.txt"] {
+        for name in names {
             std::fs::write(files.join(name), name).unwrap();
         }
         let app = skwir_core::App::new(skwir_core::app::AppConfig::ephemeral(

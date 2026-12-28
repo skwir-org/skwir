@@ -909,6 +909,20 @@ around the views is in [shell.md](shell.md).
   let go over its files does (`groups::going`, `Shell::go_selecting`),
   and the right button opens nothing. Usage and the map draw no
   headings; the board, grouped, makes each group a column (above).
+- **Small groups may share a line** in the grid grouped by folder, where
+  the user turns it on (`ui.grid_pack_folders`, #70): groups that fit
+  beside one another, in order, each under its own heading, which says
+  the folder's own name (`Group::short`, from the group, never taken
+  apart from what its heading says). A group takes the columns of what
+  it draws, a folded one those of what it holds (`RowMap::tile_widths`),
+  so a fold or an unfold moves no heading of its line; one wider than
+  what is left, or holding nothing yet, ends the line. A tile there is
+  placed, found under a point and stepped to by its column in its group
+  (`Slots::column_of`, `tile_in`, `nearest_in`), never by its place
+  among the line's tiles. The keys keep to the lines drawn: Down from a
+  group's last row, or from a folded heading of the line, stops on the
+  heading under that column; Up from a heading of the line goes to what
+  is drawn over it (`Slots::over_heading`).
 - **What arrives is a row, never an entry** (ADR-135): what plans bring
   into the pane's folder and has not landed (`ListState::arriving`,
   from `Executor::arriving_in` at each sync, once it lasted

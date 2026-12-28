@@ -258,6 +258,7 @@ How the cells were read:
 
 | Feature | Linux | macOS | Windows | Where | Note |
 | --- | --- | --- | --- | --- | --- |
+| Side-by-side folder groups in the grid | not yet | built | not yet | `ui/src/elements/uniform_grid.rs`, `ui/src/views/grid.rs` | Small groups may share a row. Each keeps its own heading and fold control. |
 | The window opens and draws | built | built | compiled only | `ui/src/lib.rs`; gpui patches 0034, 0035 | Mac: `macos-reveal.yml` (a native build; the release app made on Linux never ran); Windows: Wine draws none |
 | Title bar drawn by Skwir | built | compiled only | compiled only | `ui/src/title_bar.rs`; ADR-138 | the default there is the system's bar |
 | Colors from the desktop, followed | built | compiled only | built | `platform/desktop_style.rs`; ADR-071 | Windows: read on the runner and Wine, followed under Wine |

@@ -418,6 +418,12 @@ address_folders_first = Pastas primeiro
 address_folders_first_tip = Listar as pastas antes dos arquivos: nesta pasta, se ela lembra sua ordem, senão em todas as pastas; desligado, ordenar tudo junto
 
 # draft
+address_grid_pack_folders = Mostrar lado a lado os grupos pequenos de pastas
+
+# draft
+address_grid_pack_folders_tip = Deixar grupos pequenos dividirem uma linha ao agrupar por pasta
+
+# draft
 address_hidden_go_tip = Onde os arquivos e pastas ocultos são listados, qualquer que seja a ordenação: nesta pasta, se ela lembra sua ordem, senão em todas as pastas
 
 # draft
@@ -1457,6 +1463,12 @@ commands_grid_fill = Alternar miniaturas preenchidas
 
 # draft
 commands_grid_fill_description = Recortar as miniaturas da grade para preencher a caixa
+
+# draft
+commands_grid_pack_folders = Alternar grupos de pastas lado a lado
+
+# draft
+commands_grid_pack_folders_description = Deixar grupos pequenos de pastas dividirem uma linha da grade
 
 # draft
 commands_history_menu = Voltar: histórico…
@@ -5669,6 +5681,9 @@ palette_full_width = Alternar leitura em largura total
 palette_grid_fill = Alternar miniaturas preenchidas
 
 # draft
+palette_grid_pack_folders = Alternar grupos de pastas lado a lado
+
+# draft
 palette_history_menu = Voltar: histórico…
 
 # draft
@@ -8207,6 +8222,15 @@ settings_grid_fill_description = Recortar cada miniatura na grade em um quadrado
 
 # draft
 settings_grid_fill_description_more = Desligado mostra cada imagem inteira.
+
+# draft
+settings_grid_pack_folders = Mostrar lado a lado os grupos pequenos de pastas
+
+# draft
+settings_grid_pack_folders_description = Ao agrupar a grade por pasta, colocar numa mesma linha os grupos vizinhos que couberem.
+
+# draft
+settings_grid_pack_folders_more = Desligado, cada pasta começa numa nova linha.
 
 # draft
 settings_hidden_look = Aparência dos arquivos ocultos
