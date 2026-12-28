@@ -1791,6 +1791,40 @@ Gathered on 2026-10-20 from the notes of this plan and of
 may have covered one: check the source before starting it. Work that
 closes an item removes its line; work that leaves one adds it here.
 
+**0.12.0** (planned 2026-12-28 from the issues and pull requests open
+then; each item says who asked, to credit at the release):
+
+- **Tabs keep searches and Usage** (#62, HibernalGlow, from #66): a tab
+  put to sleep keeps the search it shows as a search left for Back does
+  (ADR-166), and Usage keeps what it measured; sleep turned off keeps
+  Usage too; the setting says so.
+- **The desktop's terminal** (#60, bulatwhu): `$TERMINAL`, the
+  default-terminal lists, the desktop's own setting, then
+  `x-terminal-emulator`, the list last.
+- **More wallets kept from agents** (after #61, dhyabi2).
+- **PR #55's leftovers** (mqrkin): the full workflow's result, a plain
+  counter, a smaller test.
+- **Clean Up** (#58, snowballons): the cleaners in a folder's menu and
+  in Usage's toolbar, rooted at that folder.
+- **Folder groups share a grid row** (PR #70, HibernalGlow): finished
+  on its branch and merged.
+- **A place's tooltip line** (from #68, HibernalGlow), which a plugin
+  fills: a tag says how many files it holds.
+- **Secrets in memory** (#65, mortezashojaei): the cache's key and the
+  passphrases held in memsafe's `Secret`; ADR-172's line moved.
+- **Pinch and touchscreens** (#59, tstmax67): pinching zooms; touch
+  through gpui's recognizer on Wayland, X11 and Windows.
+- **Folder covers** (from #67, HibernalGlow): a folder's picture through
+  the thumbnails.
+- **Where a search matched** (from #69, HibernalGlow): a hit's page,
+  its thumbnail, opened there.
+- **Convert to…** (#57, snowballons): pictures by Skwir's own engine,
+  then ImageMagick, LibreOffice, Pandoc, calibre, ffmpeg, the system's.
+- **Frames without a copy back to the CPU** (#71, tstmax67): tried,
+  measured on more than one machine, kept only if it helps.
+- **Tags across machines** (#72, HibernalGlow): to decide once the rest
+  is done.
+
 **Encrypted files and vaults** (2026-12-20, ADR-172, accepted):
 
 - **Skwir leaves in its cache what a locked volume held:** thumbnails
