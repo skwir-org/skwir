@@ -163,7 +163,10 @@ fn ui_command_table() -> Vec<(&'static str, &'static str, Words)> {
         (
             "ui.grid_pack_folders",
             "{}",
-            words!(palette_grid_pack_folders = "Toggle side-by-side folder groups"),
+            words!(
+                palette_grid_pack_folders = "Toggle side-by-side folder groups",
+                note = "A row of the command palette: turns on or off small folder groups side by side in the grid grouped by folder."
+            ),
         ),
         (
             "ui.grid_fill",

@@ -387,6 +387,9 @@ pub enum CornerAt {
 pub struct Preferences {
     /// `ui.date_format`: Today 14:02 rather than an ISO date.
     pub friendly_dates: bool,
+    /// `ui.grid_pack_folders`: grouped by Folder, the grid puts groups
+    /// that fit side by side on one line, each heading its own tiles
+    /// (`uniform_grid`'s packing, #70); off, each group starts a line.
     pub grid_pack_folders: bool,
     /// `ui.grid_fill`: thumbnails cropped to their box.
     pub grid_fill: bool,

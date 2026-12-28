@@ -154,6 +154,9 @@ address_default_size = Tamanho predefinido
 address_folders_first_tip = Listar as pastas antes dos ficheiros: nesta pasta, se ela se lembra da sua ordem, senão em todas as pastas; desligado, ordenar tudo junto
 
 # draft
+address_grid_pack_folders_tip = Deixar grupos pequenos partilharem uma linha ao agrupar por pasta
+
+# draft
 address_hidden_go_tip = Onde os ficheiros e pastas ocultos são listados, seja qual for a ordenação: nesta pasta, se ela se lembra da sua ordem, senão em todas as pastas
 
 # draft
@@ -535,6 +538,9 @@ commands_grid_caption_description = Dizer uma legenda por baixo de cada nome na 
 
 # draft
 commands_grid_fill_description = Cortar as miniaturas da grelha para preencherem a caixa
+
+# draft
+commands_grid_pack_folders_description = Deixar grupos pequenos de pastas partilharem uma linha da grelha
 
 # draft
 commands_inspect_description = Fazer algo numa pré-visualização estruturada (`action`: search, copy, outline, source, hex…)
@@ -3034,6 +3040,9 @@ settings_grammar_not_saved = A gramática escolhida não foi guardada: { $error 
 
 # draft
 settings_grid_fill_description = Recortar cada miniatura na grelha num quadrado, para que uma pasta de imagens se leia como uma galeria.
+
+# draft
+settings_grid_pack_folders_description = Ao agrupar a grelha por pasta, pôr numa mesma linha os grupos vizinhos que couberem.
 
 # draft
 settings_icon_theme_description = Os ícones com que o Skwir desenha ficheiros, pastas e locais.

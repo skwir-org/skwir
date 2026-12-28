@@ -403,6 +403,12 @@ address_folders_first = Dossiers en premier
 address_folders_first_tip = Lister les dossiers avant les fichiers : dans ce dossier là où il mémorise son ordre, sinon dans chaque dossier ; désactivé, les trier ensemble
 
 # draft
+address_grid_pack_folders = Afficher côte à côte les petits groupes de dossiers
+
+# draft
+address_grid_pack_folders_tip = Laisser les petits groupes partager une rangée quand les fichiers sont groupés par dossier
+
+# draft
 address_hidden_go_tip = Où sont listés les fichiers et dossiers cachés, quel que soit le tri : dans ce dossier là où il mémorise son ordre, sinon dans chaque dossier
 
 # draft
@@ -1434,6 +1440,12 @@ commands_grid_fill = Activer ou désactiver le recadrage des vignettes
 
 # draft
 commands_grid_fill_description = Recadrer les vignettes de la grille pour qu’elles remplissent leur case
+
+# draft
+commands_grid_pack_folders = Activer ou désactiver les groupes de dossiers côte à côte
+
+# draft
+commands_grid_pack_folders_description = Laisser les petits groupes de dossiers partager une rangée de la grille
 
 # draft
 commands_history_menu = Précédent : historique…
@@ -5656,6 +5668,9 @@ palette_full_width = Activer ou désactiver la lecture pleine largeur
 palette_grid_fill = Activer ou désactiver le recadrage des vignettes
 
 # draft
+palette_grid_pack_folders = Activer ou désactiver les groupes de dossiers côte à côte
+
+# draft
 palette_history_menu = Précédent : historique…
 
 # draft
@@ -8192,6 +8207,15 @@ settings_grid_fill_description = Recadrer chaque vignette de la grille en carré
 
 # draft
 settings_grid_fill_description_more = Désactivé, chaque image s’affiche en entier.
+
+# draft
+settings_grid_pack_folders = Afficher côte à côte les petits groupes de dossiers
+
+# draft
+settings_grid_pack_folders_description = Quand la grille est groupée par dossier, mettre sur une même rangée les groupes voisins qui y tiennent.
+
+# draft
+settings_grid_pack_folders_more = Désactivé, chaque dossier commence une nouvelle rangée.
 
 # draft
 settings_hidden_look = Apparence des fichiers cachés

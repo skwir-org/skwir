@@ -2476,10 +2476,19 @@ pub fn declare(app: &App) {
     app.settings.declare(
         SettingSpec::toggle(
             GRID_PACK_FOLDERS_KEY,
-            words!(settings_grid_pack_folders = "Show small folder groups side by side"),
+            words!(
+                settings_grid_pack_folders = "Show small folder groups side by side",
+                note = "A setting's title, in the grid's section: groups of a few files side by side on one row when grouped by folder."
+            ),
             (
-                words!(settings_grid_pack_folders_description = "When grouping the grid by folder, put adjacent groups on one row if they fit."),
-                words!(settings_grid_pack_folders_more = "Off starts each folder on a new row."),
+                words!(
+                    settings_grid_pack_folders_description = "When grouping the grid by folder, put adjacent groups on one row if they fit.",
+                    note = "A setting's description, its first sentence: what Show small folder groups side by side does."
+                ),
+                words!(
+                    settings_grid_pack_folders_more = "Off starts each folder on a new row.",
+                    note = "What a setting's description says after its first sentence, in its tooltip."
+                ),
             ),
             false,
         )

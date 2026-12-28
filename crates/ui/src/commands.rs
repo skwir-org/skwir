@@ -2373,8 +2373,15 @@ pub fn declare_all(app: &App) {
     none(
         Topic::View,
         "ui.grid_pack_folders",
-        words!(commands_grid_pack_folders = "Toggle side-by-side folder groups"),
-        words!(commands_grid_pack_folders_description = "Let small folder groups share a grid row"),
+        words!(
+            commands_grid_pack_folders = "Toggle side-by-side folder groups",
+            note = "A window command's title: turns on or off small folder groups side by side in the grid grouped by folder."
+        ),
+        words!(
+            commands_grid_pack_folders_description = "Let small folder groups share a grid row",
+            note =
+                "What the command Toggle side-by-side folder groups does, in F1's list of actions."
+        ),
     );
     none(
         Topic::View,

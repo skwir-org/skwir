@@ -1684,7 +1684,7 @@ pub static SHARES: &[skwir_core::words::Share] = &[
     skwir_core::words::Share {
         language: "fr",
         messages: 8_289,
-        translated: 8_281,
+        translated: 8_289,
         reviewed: 0,
         offered: skwir_core::words::Offer::Draft,
         name: "Français",
@@ -1692,7 +1692,7 @@ pub static SHARES: &[skwir_core::words::Share] = &[
     skwir_core::words::Share {
         language: "it",
         messages: 8_289,
-        translated: 8_281,
+        translated: 8_289,
         reviewed: 0,
         offered: skwir_core::words::Offer::Draft,
         name: "Italiano",
@@ -1700,7 +1700,7 @@ pub static SHARES: &[skwir_core::words::Share] = &[
     skwir_core::words::Share {
         language: "pt-BR",
         messages: 8_289,
-        translated: 8_281,
+        translated: 8_289,
         reviewed: 0,
         offered: skwir_core::words::Offer::Draft,
         name: "Português (Brasil)",
@@ -1708,7 +1708,7 @@ pub static SHARES: &[skwir_core::words::Share] = &[
     skwir_core::words::Share {
         language: "pt-PT",
         messages: 8_289,
-        translated: 8_281,
+        translated: 8_289,
         reviewed: 1,
         offered: skwir_core::words::Offer::Draft,
         name: "Português (Portugal)",
@@ -1716,7 +1716,7 @@ pub static SHARES: &[skwir_core::words::Share] = &[
     skwir_core::words::Share {
         language: "ru",
         messages: 8_289,
-        translated: 8_281,
+        translated: 8_289,
         reviewed: 184,
         offered: skwir_core::words::Offer::Draft,
         name: "Русский",

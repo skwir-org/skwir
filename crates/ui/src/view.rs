@@ -148,6 +148,12 @@ pub const VERY_TOP: (usize, f32) = (0, f32::MIN);
 /// A way to render the active pane's listing.
 pub trait PaneView {
     fn id(&self) -> &'static str;
+    /// The view itself, for a test reading what it laid out (the grid's
+    /// lines); none for a view no test reads so.
+    #[cfg(test)]
+    fn as_any(&self) -> Option<&dyn std::any::Any> {
+        None
+    }
     /// Render the pane. The view is taken out of the shell for the call, so
     /// it gets the whole shell mutably.
     fn render(
