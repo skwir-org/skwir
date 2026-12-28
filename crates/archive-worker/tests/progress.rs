@@ -3,6 +3,11 @@
 //! leading directories or empty files trigger a progress report before any
 //! file data is read, reported bytes must stay near the header size rather
 //! than jumping to the archive's full length.
+//!
+//! The archive is written here, not by `--create 7z`: libarchive's writer
+//! lists the files with data first, then the empty ones, then the folders
+//! (`archive_write_set_format_7zip.c`, `_7z_close`), so no folder it
+//! writes comes before the data.
 
 // Tests run from a console: no console window to keep away.
 #![allow(clippy::disallowed_methods)]

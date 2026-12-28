@@ -1377,7 +1377,7 @@ mod native {
         /// Bytes read from the file so far: unlike `archive_filter_bytes`,
         /// seeking to an end-of-archive directory (7z, ZIP) does not jump
         /// the count to the file's full length before extraction begins.
-        bytes_read: std::rc::Rc<Cell<u64>>,
+        bytes_read: u64,
     }
 
     /// A reader of the archive at `path`, as a session or extraction reads
@@ -1385,14 +1385,16 @@ mod native {
     /// the reader to any `Tickets` registered as its passphrase callback.
     struct Opened<'a> {
         reader: std::mem::ManuallyDrop<Reader>,
-        bytes_read: std::rc::Rc<Cell<u64>>,
         source: *mut Source,
         _tickets: std::marker::PhantomData<Option<&'a Tickets>>,
     }
 
     impl Opened<'_> {
         fn bytes_read(&self) -> u64 {
-            self.bytes_read.get()
+            // SAFETY: `source` lives until `Drop`, and libarchive touches it
+            // only in a callback, on this thread, while a call of ours on
+            // `reader` runs: none does while this borrows `self`.
+            unsafe { (*self.source).bytes_read }
         }
     }
 
@@ -1426,12 +1428,11 @@ mod native {
         let file = options.open(path)?;
         let meta = file.metadata()?;
         anyhow::ensure!(meta.is_file(), "Not an archive: not a file");
-        let bytes_read = std::rc::Rc::new(Cell::new(0));
         let source = Box::into_raw(Box::new(Source {
             file,
             len: meta.len(),
             buffer: vec![0; 64 * 1024],
-            bytes_read: std::rc::Rc::clone(&bytes_read),
+            bytes_read: 0,
         }));
         let reader = match reader() {
             Ok(r) => r,
@@ -1443,7 +1444,6 @@ mod native {
         };
         let opened = Opened {
             reader: std::mem::ManuallyDrop::new(reader),
-            bytes_read,
             source,
             _tickets: std::marker::PhantomData,
         };
@@ -1498,9 +1498,7 @@ mod native {
         let source = unsafe { &mut *data.cast::<Source>() };
         match source.file.read(&mut source.buffer) {
             Ok(n) => {
-                source
-                    .bytes_read
-                    .set(source.bytes_read.get().saturating_add(n as u64));
+                source.bytes_read = source.bytes_read.saturating_add(n as u64);
                 // SAFETY: `buffer` is where libarchive takes the bytes from;
                 // they stay in `source.buffer` until its next call.
                 unsafe { *buffer = source.buffer.as_ptr().cast() };
