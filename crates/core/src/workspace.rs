@@ -3778,6 +3778,21 @@ impl Pane {
         self.lent.let_go();
     }
 
+    /// [`Pane::suspend`] with nothing going on meanwhile, the window gone
+    /// while actions finish without it (ADR-115): a search shown is closed
+    /// with those left, and the work tied to what the pane shows ends
+    /// (`shown_lifetime`: Usage's measure, a reveal waiting). A window
+    /// opened again lists what it shows anew.
+    pub(crate) fn suspend_whole(&mut self) {
+        self.asleep = Asleep::LetsGo;
+        self.suspend();
+        for search in std::mem::take(&mut self.searches_left) {
+            self.let_go_of(search.kept);
+        }
+        self.shown_lifetime.cancel();
+        self.shown_lifetime = CancelToken::new();
+    }
+
     /// The selection to give back once the listing is complete.
     pub(crate) fn set_restore(&mut self, selection: Option<Selection>) {
         self.restore = selection.filter(|s| !s.is_empty());
@@ -7919,6 +7934,9 @@ impl Workspace {
             r.orders_moved |= self.orders.moved(&from, &to);
             r.orders_moved |= self.dialog_orders.moved(&from, &to);
         }
+        // The searches left grow as their walks go on, in sleeping tabs
+        // too: held to their bound as they grow, whatever pane is synced.
+        self.bound_searches_left();
         r
     }
 }
@@ -8675,6 +8693,38 @@ mod tests {
             kept,
             ["new", "older small"],
             "the older big one goes, the smaller fits"
+        );
+    }
+
+    /// The window gone while actions finish without it (ADR-115), a pane
+    /// keeps no search going, left or shown, and the work tied to what it
+    /// shows (Usage's measure) ends: nothing reads the disk meanwhile.
+    #[test]
+    fn a_pane_suspended_whole_keeps_no_search_and_ends_its_shown_work() {
+        let (_tx, events) = crossbeam_channel::unbounded();
+        let left = SearchLeft {
+            kept: Kept::new(
+                Arc::new(Searched {
+                    location: Location::new("query", "left 'é'"),
+                    events,
+                    paths: crate::hashing::Map::default(),
+                }),
+                Listing::default(),
+                None,
+            ),
+            since: std::time::Instant::now(),
+        };
+        let mut ws = Workspace::default();
+        let p = ws.add_pane();
+        let pane = ws.pane_mut(p).unwrap();
+        pane.searches_left = vec![left];
+        let measuring = pane.shown_lifetime();
+        pane.suspend_whole();
+        assert_eq!(pane.searches_left().count(), 0);
+        assert!(measuring.is_cancelled());
+        assert!(
+            !pane.shown_lifetime().is_cancelled(),
+            "a new one, shown again"
         );
     }
 

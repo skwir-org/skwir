@@ -314,7 +314,11 @@ impl App {
         self.hold_tabs(false);
         let mut ws = self.workspace.write();
         let panes: Vec<PaneId> = ws.panes().iter().map(|p| p.id).collect();
-        suspend(&mut ws, panes);
+        for id in panes {
+            if let Some(pane) = ws.pane_mut(id) {
+                pane.suspend_whole();
+            }
+        }
     }
 
     /// Whether the tab left stays open until `settle_tabs`: set by a UI
@@ -1403,13 +1407,15 @@ fn leave(ws: &mut crate::workspace::Workspace, window: WindowId, left: Vec<PaneI
     }
 }
 
-/// Let `panes` go to sleep (`Pane::suspend`), under the lock.
+/// Let `panes` go to sleep (`Pane::suspend`), under the lock: the
+/// searches they keep held to their bound with every other pane's.
 fn suspend(ws: &mut crate::workspace::Workspace, panes: impl IntoIterator<Item = PaneId>) {
     for id in panes {
         if let Some(pane) = ws.pane_mut(id) {
             pane.suspend();
         }
     }
+    ws.bound_searches_left();
 }
 
 /// The windows to open at startup: those left, when the startup

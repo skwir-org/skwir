@@ -5382,9 +5382,8 @@ mod tests {
     use super::*;
     use crate::entry::EntryKind;
 
-    /// A name arriving or renamed is keyed by its sender, on the provider's
-    /// thread, never on the window's as the listing takes it (ADR-139,
-    /// 15); an update, whose name is mostly the one keyed, is not.
+    /// Where a search matched orders a hit (ADR-178): the earliest part
+    /// first, then the one matched most.
     #[test]
     fn where_a_search_matched_orders_its_earliest_part_first_then_its_most() {
         use crate::fields::{Matched, Part};
@@ -5423,6 +5422,9 @@ mod tests {
         assert!(at(9, 1) < at(87, 1));
     }
 
+    /// A name arriving or renamed is keyed by its sender, on the provider's
+    /// thread, never on the window's as the listing takes it (ADR-139,
+    /// 15); an update, whose name is mostly the one keyed, is not.
     #[test]
     fn names_arriving_or_renamed_are_keyed_by_their_sender() {
         let (tx, rx) = crossbeam_channel::unbounded();
