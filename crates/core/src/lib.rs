@@ -41,6 +41,7 @@ pub mod cancel;
 pub mod collate;
 pub mod command;
 pub mod companions;
+pub mod convert;
 pub mod coverage;
 pub mod direction;
 pub mod document;

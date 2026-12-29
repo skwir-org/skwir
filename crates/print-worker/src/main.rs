@@ -26,6 +26,11 @@
 //! picture or a PDF instead (ADR-112, `skwir_core::shrink::Job`), by the
 //! engine linked here (`skwir-shrink`): the copy at the job's output when
 //! it is smaller, then a line of JSON (`skwir_core::shrink::Made`).
+//!
+//! `skwir-print-worker --convert <job.json>` makes a copy of a picture in
+//! another format (ADR-179, `skwir_core::convert::Job`), by the same
+//! engine: the copy at the job's output, then a line of JSON
+//! (`skwir_core::convert::Made`), what it could not keep among it.
 
 mod code;
 mod flow;
@@ -75,6 +80,15 @@ fn main() {
         };
         said_on_panic("no smaller copy could be made");
         answer(shrink(Path::new(job)));
+        return;
+    }
+    if args.first().is_some_and(|arg| arg == "--convert") {
+        let [_, job] = args.as_slice() else {
+            eprintln!("usage: skwir-print-worker --convert <job.json>");
+            std::process::exit(2);
+        };
+        said_on_panic("no copy could be made in the format asked");
+        answer(convert(Path::new(job)));
         return;
     }
     let [job] = args.as_slice() else {
@@ -154,6 +168,17 @@ fn shrink(path: &Path) -> Result<skwir_core::shrink::Made> {
     let job: skwir_core::shrink::Job = serde_json::from_reader(std::io::BufReader::new(file))
         .context("the job could not be read")?;
     skwir_shrink::run(&job, &mut progress)
+}
+
+fn convert(path: &Path) -> Result<skwir_core::convert::Made> {
+    let file = std::fs::File::open(path)
+        .with_context(|| format!("the job {} could not be opened", path.display()))?;
+    if file.metadata()?.len() > 1024 * 1024 {
+        bail!("the job is larger than a job may be");
+    }
+    let job: skwir_core::convert::Job = serde_json::from_reader(std::io::BufReader::new(file))
+        .context("the job could not be read")?;
+    skwir_shrink::convert::run(&job, &mut progress)
 }
 
 fn run(path: &Path) -> Result<Made> {

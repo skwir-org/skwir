@@ -33759,3 +33759,48 @@ each committed apart.
   window, the readers' plugins, tags, trash, the binary's), 3,073 of
   3,073; lint. Left (PLAN): the page's own picture as the thumbnail, a
   member of an archive as a part.
+
+## 2026-12-29: Convert To, pictures (#57, ADR-179, stage 1)
+
+- **What.** A selection's menu has a Convert To submenu: PNG, JPEG,
+  WebP, TIFF, BMP and PDF, each offered where every selected file is a
+  picture Skwir reads (PNG, JPEG, GIF, WebP, BMP, TIFF, ICO, TGA,
+  Netpbm, QOI, SVG) of another format. Each file gets a copy beside it
+  with the format's ending, undone to the trash. JPEG asks its quality
+  (Best 95, High 90, Medium 80); the others convert at once. What a
+  copy could not keep is said after it, for its file. Settings ›
+  Privacy › Converted copies leaves the location out; an agent says
+  `location`.
+- **How.** A new plugin, `convert` (Tools), modelled on Reduce Size:
+  `convert.to` (a plan, for agents) and `convert.to_ask` (the menu's,
+  the user's alone), a step a file (`ConvertCopy`: made in the cache,
+  staged and placed, a name taken asked as a copy's is). The engine is
+  `skwir-shrink`'s `convert`, run by the print helper's new `--convert`
+  mode through `skwir_platform::convert_job`, isolated as `--shrink`
+  is. It decodes with the platform's `image` (a TGA, which has no
+  signature, by its type), draws an SVG with resvg at least 1024 px on
+  its longer side in the system's fonts, turns the pixels upright, keeps
+  16 bits a sample where the format holds them, drops an alpha that
+  holds only opaque pixels and puts one on white where the format has
+  none, and writes the profile (where it is for the copy's colours),
+  the EXIF (told the new size and orientation; its GPS directory emptied
+  in place, values overwritten, where the location is left out) and the
+  XMP (upright; left out, and said, where it holds a location to leave
+  out) the format holds. A JPEG goes in a PDF byte for byte, turned by
+  the matrix it is drawn with; any other picture compressed without
+  loss, its transparency a soft mask; the page at the picture's own
+  resolution (EXIF, JFIF, `pHYs`), 96 dpi without.
+- **Checked:** the engine's tests (11: a turned JPEG to an upright PNG
+  with its EXIF, profile and XMP; no coordinate left in PNG, JPEG and
+  WebP copies with the date and camera kept; transparency on white in a
+  JPEG and kept in the four others; 16 bits kept in TIFF, said lost in
+  WebP; what BMP and WebP cannot keep said; an animation's first frame;
+  an SVG drawn at 1024 px; a JPEG stored whole in a PDF page of the
+  upright size; a soft mask; the eight orientations' matrices; a PNG's
+  resolution); the plugin's; the binary's through the command path with
+  the helper required (a copy beside a file with its loss said at the
+  plan's end and undone to the trash; the location kept, left out by the
+  agent, by the setting, kept by the agent over the setting; a file of
+  the format and a text refused by name; Convert To's JPEG asking its
+  quality, WebP asking nothing); every plugin toggled; lint, words.
+  macOS and Windows compiled only. Left (PLAN): stages 2 to 4.

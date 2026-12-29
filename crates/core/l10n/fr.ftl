@@ -950,6 +950,30 @@ command_unknown = commande inconnue `{ $command }`
 command_with_args = { $title } ({ $args })
 
 # draft
+convert_loss_depth = Ses couleurs ont été ramenées à 8 bits par composante : le format n’en garde pas plus.
+
+# draft
+convert_loss_exif = Sa date, son appareil photo et ses autres données ont été omis : le format n’en garde aucune.
+
+# draft
+convert_loss_frames = Seule sa première image a été gardée : la copie n’est pas animée.
+
+# draft
+convert_loss_profile = Son profil de couleurs a été omis : le format n’en garde aucun.
+
+# draft
+convert_loss_profile_unfit = Son profil de couleurs a été omis : il ne convenait pas aux couleurs dans lesquelles la copie est écrite.
+
+# draft
+convert_loss_transparency = Ses parties transparentes ont été mises sur fond blanc : le format ne garde pas la transparence.
+
+# draft
+convert_loss_xmp = Ses données XMP ont été omises : le format n’en garde aucune.
+
+# draft
+convert_loss_xmp_location = Ses données XMP ont été omises avec sa position, qu’elles contenaient aussi.
+
+# draft
 encrypted_forget_previews = Oublier les aperçus d’un disque chiffré
 
 # draft
@@ -2569,6 +2593,9 @@ registry_clean_up = Nettoyer
 
 # draft
 registry_compress = Compresser
+
+# draft
+registry_convert_to = Convertir en
 
 # draft
 registry_find_similar = Trouver des fichiers similaires

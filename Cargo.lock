@@ -9685,6 +9685,7 @@ dependencies = [
  "skwir-plugin-cleaners",
  "skwir-plugin-comics",
  "skwir-plugin-control",
+ "skwir-plugin-convert",
  "skwir-plugin-custom-actions",
  "skwir-plugin-djvu",
  "skwir-plugin-documents",
@@ -10264,6 +10265,20 @@ dependencies = [
  "tempfile",
  "tokio",
  "toml 1.2.3+spec-1.1.0",
+ "tracing",
+]
+
+[[package]]
+name = "skwir-plugin-convert"
+version = "0.11.0"
+dependencies = [
+ "anyhow",
+ "schemars",
+ "serde",
+ "serde_json",
+ "skwir-core",
+ "skwir-platform",
+ "tempfile",
  "tracing",
 ]
 
@@ -11009,8 +11024,10 @@ dependencies = [
  "jpeg-encoder",
  "kamadak-exif",
  "lopdf",
+ "resvg 0.47.0",
  "skwir-core",
  "tempfile",
+ "usvg 0.47.0",
 ]
 
 [[package]]

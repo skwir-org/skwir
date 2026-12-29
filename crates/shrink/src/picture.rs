@@ -47,7 +47,7 @@ pub struct Written {
 
 /// The most bytes a picture file is read at: past what a picture within
 /// [`Picture::MOST_PIXELS`] takes, even at 16 bits a sample.
-const MOST_BYTES: u64 = 2 << 30;
+pub(crate) const MOST_BYTES: u64 = 2 << 30;
 
 const UNREADABLE: &str = "The picture could not be read.";
 const DAMAGED_JPEG: &str = "The JPEG is damaged.";
@@ -684,9 +684,9 @@ impl Pixels {
 // JPEG: its segments read up to its first scan, so metadata can be cut
 // or added while its compressed pixels stay byte for byte.
 
-const APP1: u8 = 0xE1;
-const EXIF_HEADER: &[u8] = b"Exif\0\0";
-const XMP_HEADER: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
+pub(crate) const APP1: u8 = 0xE1;
+pub(crate) const EXIF_HEADER: &[u8] = b"Exif\0\0";
+pub(crate) const XMP_HEADER: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
 const XMP_EXTENSION: &[u8] = b"http://ns.adobe.com/xmp/extension/\0";
 const ICC_HEADER: &[u8] = b"ICC_PROFILE\0";
 
@@ -852,7 +852,7 @@ fn write_segment(out: &mut Vec<u8>, marker: u8, body: &[u8]) -> Result<()> {
 
 /// `jpeg` with segments of `marker` holding `bodies`, after its other
 /// application segments, before its tables.
-fn with_segments(jpeg: Vec<u8>, marker: u8, bodies: &[Vec<u8>]) -> Result<Vec<u8>> {
+pub(crate) fn with_segments(jpeg: Vec<u8>, marker: u8, bodies: &[Vec<u8>]) -> Result<Vec<u8>> {
     if bodies.is_empty() {
         return Ok(jpeg);
     }
@@ -874,7 +874,7 @@ fn with_segments(jpeg: Vec<u8>, marker: u8, bodies: &[Vec<u8>]) -> Result<Vec<u8
 
 /// An XMP packet's `tiff:Orientation` set to 1, one digit for another in
 /// place: its pixels now stand as they are shown.
-fn upright_xmp(xmp: &mut [u8]) {
+pub(crate) fn upright_xmp(xmp: &mut [u8]) {
     const NAME: &[u8] = b"tiff:Orientation";
     let mut at = 0;
     while let Some(found) = xmp[at..]
@@ -916,7 +916,7 @@ const PIXEL_Y: u16 = 0xA003;
 /// upright (`turned`: Orientation 1, and the thumbnail it holds unlinked,
 /// which would now stand sideways) and brought to `width` × `height` (its
 /// pixel sizes, where it gives them).
-fn told(block: &[u8], turned: bool, (width, height): (u32, u32)) -> Vec<u8> {
+pub(crate) fn told(block: &[u8], turned: bool, (width, height): (u32, u32)) -> Vec<u8> {
     let Some(mut tiff) = Tiff::new(block.to_vec()) else {
         return block.to_vec();
     };
@@ -939,6 +939,58 @@ fn told(block: &[u8], turned: bool, (width, height): (u32, u32)) -> Vec<u8> {
     if turned {
         tiff.unlink_thumbnail(ifd0);
     }
+    tiff.data
+}
+
+const GPS_IFD: u16 = 0x8825;
+
+/// The EXIF block `block` without its location: the GPS directory's
+/// entries emptied and the values they point to overwritten, so no
+/// coordinate stays in the bytes, every other tag where it was.
+pub(crate) fn without_location(block: &[u8]) -> Vec<u8> {
+    let Some(mut tiff) = Tiff::new(block.to_vec()) else {
+        return block.to_vec();
+    };
+    let Some(ifd0) = tiff.u32_at(4).map(|offset| offset as usize) else {
+        return tiff.data;
+    };
+    let Some(gps) = tiff
+        .entry(ifd0, GPS_IFD)
+        .and_then(|entry| tiff.number(entry))
+        .map(|offset| offset as usize)
+    else {
+        return tiff.data;
+    };
+    let Some(count) = tiff.u16_at(gps) else {
+        return tiff.data;
+    };
+    for index in 0..usize::from(count) {
+        let entry = gps + 2 + 12 * index;
+        if entry + 12 > tiff.data.len() {
+            break;
+        }
+        let size = match tiff.u16_at(entry + 2) {
+            Some(1 | 2 | 6 | 7) => 1,
+            Some(3 | 8) => 2,
+            Some(4 | 9 | 11) => 4,
+            Some(5 | 10 | 12) => 8,
+            _ => 0,
+        };
+        let length = tiff
+            .u32_at(entry + 4)
+            .map_or(0, |values| (values as usize).saturating_mul(size));
+        if length > 4
+            && let Some(at) = tiff.u32_at(entry + 8)
+        {
+            let at = at as usize;
+            let end = at.saturating_add(length).min(tiff.data.len());
+            if at < end {
+                tiff.data[at..end].fill(0);
+            }
+        }
+        tiff.data[entry..entry + 12].fill(0);
+    }
+    tiff.put_u16(gps, 0);
     tiff.data
 }
 
@@ -1448,7 +1500,7 @@ fn kept_data<'d>(original: &Chunk<'d>, kept: &Kept) -> Cow<'d, [u8]> {
 }
 
 /// A PNG chunk of `kind` holding `data`, written to `out`.
-fn chunk(out: &mut Vec<u8>, kind: [u8; 4], data: &[u8]) {
+pub(crate) fn chunk(out: &mut Vec<u8>, kind: [u8; 4], data: &[u8]) {
     out.extend_from_slice(&(data.len() as u32).to_be_bytes());
     out.extend_from_slice(&kind);
     out.extend_from_slice(data);
@@ -1598,7 +1650,7 @@ impl Idat<'_> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use exif::{Field, In, Rational, Tag, Value};
     use image::ImageEncoder;
@@ -1606,7 +1658,7 @@ mod tests {
     use std::io::Write;
 
     /// A synthetic photograph: gradients, squares and noise.
-    fn photo(width: u32, height: u32) -> Vec<u8> {
+    pub(crate) fn photo(width: u32, height: u32) -> Vec<u8> {
         let mut seed = 0x2545_f491_u32;
         let mut data = Vec::with_capacity(width as usize * height as usize * 3);
         for y in 0..height {
@@ -1632,7 +1684,11 @@ mod tests {
 
     /// An EXIF block as a camera writes it: turned by `orientation`, with
     /// a place, a camera, a date, a size and a thumbnail.
-    fn exif_block(little: bool, orientation: u16, (width, height): (u32, u32)) -> Vec<u8> {
+    pub(crate) fn exif_block(
+        little: bool,
+        orientation: u16,
+        (width, height): (u32, u32),
+    ) -> Vec<u8> {
         let ascii = |text: &str| Value::Ascii(vec![text.as_bytes().to_vec()]);
         let field = |tag, value| Field {
             tag,
@@ -1670,7 +1726,7 @@ mod tests {
     }
 
     /// A colour profile's header saying `space`, and some bytes after it.
-    fn profile(space: [u8; 4]) -> Vec<u8> {
+    pub(crate) fn profile(space: [u8; 4]) -> Vec<u8> {
         let mut icc = vec![0u8; 200];
         icc[0..4].copy_from_slice(&200u32.to_be_bytes());
         icc[12..16].copy_from_slice(b"mntr");
@@ -1682,7 +1738,7 @@ mod tests {
         icc
     }
 
-    fn xmp_body() -> Vec<u8> {
+    pub(crate) fn xmp_body() -> Vec<u8> {
         [
             XMP_HEADER,
             br#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description tiff:Orientation="6" exif:GPSLatitude="12,34.5N"/></rdf:RDF></x:xmpmeta>"#,
@@ -1691,7 +1747,7 @@ mod tests {
     }
 
     /// A JPEG of `data` at `quality`, with what a camera adds.
-    fn jpeg_of(
+    pub(crate) fn jpeg_of(
         (width, height): (u32, u32),
         data: Vec<u8>,
         quality: u8,
@@ -1803,7 +1859,7 @@ mod tests {
         format!("{error:#}")
     }
 
-    fn exif_of(copy: &[u8]) -> Option<exif::Exif> {
+    pub(crate) fn exif_of(copy: &[u8]) -> Option<exif::Exif> {
         exif::Reader::new()
             .read_from_container(&mut Cursor::new(copy))
             .ok()
@@ -1819,7 +1875,7 @@ mod tests {
             .and_then(|field| field.value.get_uint(0))
     }
 
-    fn icc_of(copy: &[u8]) -> Option<Vec<u8>> {
+    pub(crate) fn icc_of(copy: &[u8]) -> Option<Vec<u8>> {
         ImageReader::new(Cursor::new(copy))
             .with_guessed_format()
             .unwrap()
@@ -1829,7 +1885,7 @@ mod tests {
             .unwrap()
     }
 
-    fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    pub(crate) fn contains(haystack: &[u8], needle: &[u8]) -> bool {
         haystack
             .windows(needle.len())
             .any(|window| window == needle)

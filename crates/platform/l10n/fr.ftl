@@ -148,6 +148,27 @@ ark_not_yet = Extraire ce qui est glissé hors d’Ark n’est pas encore dispon
 askpass_unsupported = la demande d’un mot de passe par ssh n’est pas encore disponible sur ce système
 
 # draft
+convert_copy_unread = la copie du programme auxiliaire n’a pas pu être lue
+
+# draft
+convert_empty_copy = le programme auxiliaire a écrit une copie vide
+
+# draft
+convert_failed = Aucune copie n’a pu être faite dans ce format ({ $status }) : { $said }
+
+# draft
+convert_install = Installez { $program } pour convertir des fichiers
+
+# draft
+convert_no_copy = le programme auxiliaire n’a écrit aucune copie
+
+# draft
+convert_silent = le programme auxiliaire de conversion n’a rien dit
+
+# draft
+convert_unwritten = { $path } n’a pas pu être écrit
+
+# draft
 desktop_dock_percent = { $percent } %
 
 # draft

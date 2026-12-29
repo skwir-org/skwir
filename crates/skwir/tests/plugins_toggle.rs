@@ -215,6 +215,7 @@ fn every_plugin_built_in_names_its_group() {
         ("encryption", Group::Tools),
         ("cleaners", Group::Tools),
         ("control", Group::Tools),
+        ("convert", Group::Tools),
         ("custom-actions", Group::Tools),
         ("edit-as-buffer", Group::Tools),
         ("git", Group::Tools),

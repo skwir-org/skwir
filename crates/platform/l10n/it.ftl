@@ -148,6 +148,27 @@ ark_not_yet = Estrarre ciò che si trascina fuori da Ark non è ancora disponibi
 askpass_unsupported = la richiesta di una password tramite ssh non è ancora disponibile su questo sistema
 
 # draft
+convert_copy_unread = impossibile leggere la copia dell’assistente
+
+# draft
+convert_empty_copy = l’assistente ha scritto una copia vuota
+
+# draft
+convert_failed = Impossibile creare una copia in quel formato ({ $status }): { $said }
+
+# draft
+convert_install = Installa { $program } per convertire i file
+
+# draft
+convert_no_copy = l’assistente non ha scritto alcuna copia
+
+# draft
+convert_silent = l’assistente di conversione non ha detto nulla
+
+# draft
+convert_unwritten = Impossibile scrivere { $path }
+
+# draft
 desktop_dock_percent = { $percent }%
 
 # draft

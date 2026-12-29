@@ -943,6 +943,30 @@ command_unknown = 未知命令 `{ $command }`
 command_with_args = { $title }（{ $args }）
 
 # draft
+convert_loss_depth = 其颜色已降为每个采样 8 位：该格式不保存更多。
+
+# draft
+convert_loss_exif = 其日期、相机等信息已略去：该格式不保存这些信息。
+
+# draft
+convert_loss_frames = 只保留了第一帧：副本不是动画。
+
+# draft
+convert_loss_profile = 其颜色配置文件已略去：该格式不保存。
+
+# draft
+convert_loss_profile_unfit = 其颜色配置文件已略去：它不适用于副本所用的颜色。
+
+# draft
+convert_loss_transparency = 其透明部分已填为白色：该格式不保存透明度。
+
+# draft
+convert_loss_xmp = 其 XMP 信息已略去：该格式不保存。
+
+# draft
+convert_loss_xmp_location = 其 XMP 信息因同样含有位置，已随位置一并略去。
+
+# draft
 encrypted_forget_previews = 忘记加密驱动器的预览
 
 # draft
@@ -2514,6 +2538,9 @@ registry_clean_up = 清理
 
 # draft
 registry_compress = 压缩
+
+# draft
+registry_convert_to = 转换为
 
 # draft
 registry_find_similar = 查找相似项

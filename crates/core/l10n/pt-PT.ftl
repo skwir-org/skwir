@@ -1,5 +1,17 @@
 ## draft
 # draft
+convert_loss_depth = As suas cores foram reduzidas a 8 bits por amostra: o formato não guarda mais do que isso.
+
+# draft
+convert_loss_exif = A data, a câmara e outros detalhes foram deixados de fora: o formato não guarda nenhum.
+
+# draft
+convert_loss_frames = Só a primeira imagem foi mantida: a cópia não é animada.
+
+# draft
+convert_loss_profile_unfit = O perfil de cor foi deixado de fora: não servia para as cores em que a cópia é escrita.
+
+# draft
 fields_matched_at = { $kind ->
         [page] Página { $part }
         [slide] Diapositivo { $part }

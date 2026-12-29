@@ -65,6 +65,7 @@ skwir-plugin-checksums.workspace = true
 skwir-plugin-encryption.workspace = true
 skwir-plugin-print.workspace = true
 skwir-plugin-shrink.workspace = true
+skwir-plugin-convert.workspace = true
 skwir-plugin-updates.workspace = true
 skwir-plugin-skwird.workspace = true
 skwir-plugin-index.workspace = true
@@ -122,8 +123,9 @@ parking_lot.workspace = true
 djvu-rs.workspace = true
 # The PDFs printing makes, read back (the print plugin's tests).
 lopdf = { version = "0.47", default-features = false }
-# Pictures written to be made smaller (the shrink plugin's tests).
-image = { workspace = true, features = ["png", "jpeg"] }
+# Pictures written to be made smaller or converted (the shrink and
+# convert plugins' tests).
+image = { workspace = true, features = ["png", "jpeg", "webp", "gif"] }
 # skwird's fake engine, which a search asks in place of a real one
 # (ADR-150).
 skwird-client.workspace = true

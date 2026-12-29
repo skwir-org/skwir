@@ -7,6 +7,7 @@
 //! drew as small as they read (`page`).
 
 pub mod bitonal;
+pub mod convert;
 pub mod page;
 pub mod pdf;
 pub mod picture;

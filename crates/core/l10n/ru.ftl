@@ -950,6 +950,30 @@ command_unknown = неизвестная команда `{ $command }`
 command_with_args = { $title } ({ $args })
 
 # draft
+convert_loss_depth = Цвета сведены к 8 битам на канал: формат не хранит больше.
+
+# draft
+convert_loss_exif = Дата, камера и другие сведения не сохранены: формат их не хранит.
+
+# draft
+convert_loss_frames = Сохранён только первый кадр: копия не анимирована.
+
+# draft
+convert_loss_profile = Цветовой профиль не сохранён: формат его не хранит.
+
+# draft
+convert_loss_profile_unfit = Цветовой профиль не сохранён: он не подходил к цветам, в которых записана копия.
+
+# draft
+convert_loss_transparency = Прозрачные области залиты белым: формат не хранит прозрачность.
+
+# draft
+convert_loss_xmp = Сведения XMP не сохранены: формат их не хранит.
+
+# draft
+convert_loss_xmp_location = Сведения XMP не сохранены вместе с местом съёмки, которое в них тоже было.
+
+# draft
 encrypted_forget_previews = Забыть предпросмотр зашифрованного диска
 
 # draft
@@ -2604,6 +2628,9 @@ registry_clean_up = Очистка
 
 # draft
 registry_compress = Сжать
+
+# draft
+registry_convert_to = Преобразовать в
 
 # draft
 registry_find_similar = Найти похожие

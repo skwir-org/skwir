@@ -892,6 +892,17 @@ pub mod submenus {
         )
     }
 
+    /// The formats a copy of the selection is made in (ADR-179).
+    pub fn convert_to() -> Submenu {
+        Submenu::new(
+            "convert_to",
+            words!(
+                registry_convert_to = "Convert To",
+                note = "A submenu of a file's menu: the formats a copy of it can be made in (PNG, JPEG, PDF…)."
+            ),
+        )
+    }
+
     /// What opens the selection: its applications, a command run on it.
     pub fn open_with() -> Submenu {
         Submenu::new(

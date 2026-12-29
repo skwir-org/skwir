@@ -148,6 +148,27 @@ ark_not_yet = Распаковка файлов, перетащенных из A
 askpass_unsupported = запрос пароля через ssh пока недоступен в этой системе
 
 # draft
+convert_copy_unread = не удалось прочитать копию вспомогательной программы
+
+# draft
+convert_empty_copy = вспомогательная программа записала пустую копию
+
+# draft
+convert_failed = Не удалось создать копию в этом формате ({ $status }): { $said }
+
+# draft
+convert_install = Чтобы преобразовывать файлы, установите { $program }
+
+# draft
+convert_no_copy = вспомогательная программа не создала копию
+
+# draft
+convert_silent = программа преобразования ничего не ответила
+
+# draft
+convert_unwritten = Не удалось записать { $path }
+
+# draft
 desktop_dock_percent = { $percent }%
 
 # draft

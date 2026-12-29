@@ -133,6 +133,7 @@ skwir-plugin-checksums = { path = "crates/plugins/checksums" }
 skwir-plugin-encryption = { path = "crates/plugins/encryption" }
 skwir-plugin-print = { path = "crates/plugins/print" }
 skwir-plugin-shrink = { path = "crates/plugins/shrink" }
+skwir-plugin-convert = { path = "crates/plugins/convert" }
 skwir-plugin-updates = { path = "crates/plugins/updates" }
 skwir-plugin-skwird = { path = "crates/plugins/skwird" }
 skwir-plugin-index = { path = "crates/plugins/index" }

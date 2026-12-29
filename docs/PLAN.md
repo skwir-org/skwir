@@ -1815,8 +1815,12 @@ then; each item says who asked, to credit at the release):
   a Matched column and caption, the preview opened at that page. Left:
   the page's own picture as the hit's thumbnail (a thumbnail of a part),
   a member of an archive as a part.
-- **Convert to…** (#57, snowballons): pictures by Skwir's own engine,
-  then ImageMagick, LibreOffice, Pandoc, calibre, ffmpeg, the system's.
+- **Convert To** (#57, snowballons; ADR-179): stage 1 built, pictures
+  (PNG, JPEG, GIF, WebP, BMP, TIFF, ICO, TGA, Netpbm, QOI, SVG) to PNG,
+  JPEG, WebP, TIFF, BMP or a PDF by Skwir's own engine, a copy beside
+  each, what it cannot keep said, the location left out on request.
+  Left: stage 2 (ImageMagick), 3 (LibreOffice, Pandoc, the readers'
+  pages), 4 (calibre, ffmpeg, ImageIO, WIC).
 - **Frames without a copy back to the CPU** (#71, tstmax67): tried,
   measured on more than one machine, kept only if it helps.
 - **Tags across machines** (#72, HibernalGlow): to decide once the rest

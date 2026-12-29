@@ -1093,6 +1093,20 @@ still closes them.
   PDF protected by a password or signed is left as it is; Skwir says
   so. From a script:
   `skwir cmd --apply shrink.reduce '{"entries": ["/path/to/scan.pdf"], "quality": "small"}'`.
+- **Convert To** (the menu of pictures) makes a copy of each file in
+  another format beside it, named after it with the format's ending
+  (`photo.webp` → `photo.png`), the file itself untouched (Undo puts the
+  copy in the trash). It reads PNG, JPEG, GIF, WebP, BMP, TIFF, ICO,
+  TGA, the Netpbm formats, QOI and SVG, and writes PNG, JPEG, WebP
+  (without loss), TIFF, BMP or a PDF of one page. JPEG asks its quality
+  (Best, High, Medium); the others convert at once. The copy is upright
+  as the picture is shown and keeps all its format can: its colour
+  profile, its date, camera and location, its depth and transparency.
+  What it cannot keep is said after: transparency put on white in a
+  JPEG, only an animation's first frame, details a format has no room
+  for. **Leave out where pictures were taken** (Settings › Privacy)
+  keeps the location out of every copy. From a script:
+  `skwir cmd --apply convert.to '{"entries": ["/path/to/photo.webp"], "to": "png", "location": false}'`.
 
 [Previews](previews.md) lists every kind of file with its tools, keys
 and requirements.

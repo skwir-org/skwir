@@ -147,6 +147,27 @@ ark_not_yet = Extracting what is dragged out of Ark is not available on { $syste
 # ssh is the program that connects to servers (a name).
 askpass_unsupported = asking for a password through ssh is not available on this system yet
 
+# The copy the helper program converted cannot be read.
+convert_copy_unread = the helper's copy could not be read
+
+# The helper program that converts files left an empty copy.
+convert_empty_copy = the helper wrote an empty copy
+
+# The helper program that converts files failed. status: how it ended, as the system says; said: the first line it wrote of why.
+convert_failed = No copy could be made in that format ({ $status }): { $said }
+
+# The helper program that converts files to other formats is missing. program: its name.
+convert_install = Install { $program } to convert files
+
+# The helper program that converts files left no copy.
+convert_no_copy = the helper wrote no copy
+
+# The helper program that converts files ended without its answer.
+convert_silent = the convert helper said nothing
+
+# path: the file Skwir writes the helper's job to, in a folder of its own.
+convert_unwritten = { $path } could not be written
+
 # The badge on Skwir's tile in the Dock: how far the operations under way are, in percent (42%).
 desktop_dock_percent = { $percent }%
 

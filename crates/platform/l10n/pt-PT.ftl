@@ -76,6 +76,18 @@ archive_quarantine_unread = não foi possível ler a quarentena do arquivo
 askpass_unsupported = pedir uma palavra-passe pelo ssh ainda não está disponível neste sistema
 
 # draft
+convert_empty_copy = o auxiliar escreveu uma cópia vazia
+
+# draft
+convert_install = Instale { $program } para converter ficheiros
+
+# draft
+convert_no_copy = o auxiliar não escreveu nenhuma cópia
+
+# draft
+convert_unwritten = Não foi possível escrever { $path }
+
+# draft
 diagram_too_long = O diagrama é demasiado longo para ser desenhado
 
 # draft

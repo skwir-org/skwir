@@ -849,6 +849,30 @@ command_unknown = unknown command `{ $command }`
 # A command named with the arguments it runs with, where none of its forms names them (Sort (key name)). args: the arguments as a script writes them, never translated.
 command_with_args = { $title } ({ $args })
 
+# Said of a picture of 16 bits a sample converted, after its name.
+convert_loss_depth = Its colours were made 8 bits a sample: the format keeps no more.
+
+# Said of a picture converted, after its name: its EXIF metadata.
+convert_loss_exif = Its date, camera and other details were left out: the format keeps none.
+
+# Said of an animated picture (GIF, WebP, PNG) converted, after its name.
+convert_loss_frames = Only its first frame was kept: the copy is not animated.
+
+# Said of a picture converted, after its name.
+convert_loss_profile = Its colour profile was left out: the format keeps none.
+
+# Said of a picture converted, after its name: a CMYK picture's profile, its copy written in RGB.
+convert_loss_profile_unfit = Its colour profile was left out: it was not for the colours the copy is written in.
+
+# Said of a picture converted, after its name: JPEG has no transparency.
+convert_loss_transparency = Its transparent parts were put on white: the format keeps no transparency.
+
+# Said of a picture converted, after its name: XMP is a kind of metadata, as written.
+convert_loss_xmp = Its XMP details were left out: the format keeps none.
+
+# Said of a picture converted with its location left out, after its name: XMP is a kind of metadata, as written.
+convert_loss_xmp_location = Its XMP details were left out with its location, which they also held.
+
 encrypted_forget_previews = Forget an encrypted drive's previews
 
 encrypted_forget_previews_description = Delete the thumbnails and previews Skwir keeps of an encrypted drive or vault that is open, and the key that protects them, on the drive or in the keyring
@@ -2396,6 +2420,9 @@ registry_clean_up = Clean Up
 
 # A submenu of a file's menu: the ways to compress it (archives' formats, a smaller copy).
 registry_compress = Compress
+
+# A submenu of a file's menu: the formats a copy of it can be made in (PNG, JPEG, PDF…).
+registry_convert_to = Convert To
 
 # A submenu of a file's menu: searches for files like the one selected (same kind, size, date, tags, meaning).
 registry_find_similar = Find Similar

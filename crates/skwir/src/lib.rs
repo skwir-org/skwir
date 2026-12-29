@@ -137,6 +137,8 @@ fn built_in() -> Vec<Arc<dyn Plugin>> {
         Arc::new(skwir_plugin_cleaners::CleanersPlugin::default()),
         Arc::new(skwir_plugin_print::PrintPlugin::default()),
         Arc::new(skwir_plugin_shrink::ShrinkPlugin::default()),
+        // Copies in another format (ADR-179).
+        Arc::new(skwir_plugin_convert::ConvertPlugin::default()),
         // Says when a new version is out, for a copy nothing else updates
         // (ADR-142).
         Arc::new(skwir_plugin_updates::UpdatesPlugin::default()),

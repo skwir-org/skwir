@@ -10,9 +10,14 @@ rust-version.workspace = true
 [dependencies]
 skwir-core.workspace = true
 anyhow.workspace = true
-# Pictures read (JPEG, PNG) with their orientation, colour profile and
-# EXIF, resized, and PNG written.
-image = { workspace = true, features = ["png", "jpeg"] }
+# Pictures read (every format the window shows, ADR-179; JPEG and PNG
+# for smaller copies) with their orientation, colour profile and EXIF,
+# resized, and PNG, WebP, TIFF and BMP written.
+image = { workspace = true, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff", "ico", "qoi", "tga", "pnm"] }
+# An SVG drawn to be converted (ADR-179), in the system's fonts: the
+# versions the print helper reads SVG with.
+usvg = { version = "0.47", default-features = false, features = ["text", "system-fonts", "memmap-fonts"] }
+resvg = { version = "0.47", default-features = false, features = ["text", "system-fonts", "memmap-fonts"] }
 # JPEG written: 4:2:0, optimized Huffman tables, progressive. Its DCT and
 # tables come from the IJG's libjpeg (MIT or Apache-2.0, and IJG).
 jpeg-encoder = "0.7"
