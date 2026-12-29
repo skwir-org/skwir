@@ -85,7 +85,7 @@ convert_plan = { $count ->
     }
 
 # draft
-convert_plugin_description = Создавать рядом с изображениями их копии в другом формате: PNG, JPEG, WebP, TIFF, BMP или PDF
+convert_plugin_description = Создавать рядом с файлом его копию в другом формате: изображения, документы, книги, звук и видео
 
 # draft
 convert_plugin_off = Для преобразования нужно включить плагин «Преобразовать в»

@@ -166,6 +166,9 @@ convert_failed = Aucune copie n’a pu être faite dans ce format ({ $status })�
 convert_install = Installez { $program } pour convertir des fichiers
 
 # draft
+convert_media_failed = ffmpeg n’a pas pu faire la copie ({ $status }) : { $said }
+
+# draft
 convert_media_empty = ffmpeg a fait une copie vide
 
 # draft

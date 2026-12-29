@@ -74,8 +74,8 @@ convert_plan = { $count ->
        *[other] convert { $count } files to { $format }
     }
 
-# The formats' names, as written.
-convert_plugin_description = Make a copy of pictures in another format beside them: PNG, JPEG, WebP, TIFF, BMP or PDF
+# What the Convert To plugin does, said in Settings › Plugins.
+convert_plugin_description = Make a copy of a file in another format beside it: pictures, documents, books, sound and films
 
 # Why a step of a plan made before was refused: the plugin was turned off since.
 convert_plugin_off = Converting needs the Convert To plugin on

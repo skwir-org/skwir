@@ -245,6 +245,14 @@ fn written(read: &Read, bytes: &[u8], job: &Job, losses: &mut Vec<Loss>) -> Resu
             read.cmyk,
             losses,
         );
+        // A PDF keeps no EXIF or XMP: the JPEG goes in without them, so
+        // no place it was taken goes with it whatever is asked.
+        if read.exif.is_some() {
+            losses.push(Loss::Exif);
+        }
+        if read.xmp.is_some() {
+            losses.push(Loss::Xmp);
+        }
         return pdf_of_jpeg(read, bytes, icc);
     }
     let mut image = read.image.clone();
@@ -662,7 +670,7 @@ fn pdf_of_jpeg(read: &Read, bytes: &[u8], icc: Option<&[u8]>) -> Result<Vec<u8>>
             "BitsPerComponent" => 8,
             "Filter" => "DCTDecode",
         },
-        bytes.to_vec(),
+        crate::picture::jpeg_pixels_alone(bytes)?,
     );
     stream.allows_compression = false;
     let image_id = doc.add_object(Object::Stream(stream));
@@ -905,6 +913,15 @@ mod tests {
             assert!(!contains(&copy, b"GPSLatitude"), "{to:?}: its XMP left out");
             assert!(made.losses.contains(&Loss::XmpWithLocation), "{to:?}");
         }
+        // A PDF keeps the JPEG as it is, without its EXIF and XMP, asked
+        // or not: the coordinates are nowhere in it.
+        for leave_out in [true, false] {
+            let (copy, made) = converted(&jpeg, "image/jpeg", Format::Pdf, leave_out);
+            assert!(!contains(&copy, &[0, 0, 0, 12, 0, 0, 0, 1]), "{leave_out}");
+            assert!(!contains(&copy, b"GPSLatitude"), "{leave_out}");
+            assert!(!contains(&copy, b"Exif\0\0"), "{leave_out}");
+            assert!(made.losses.contains(&Loss::Exif), "{leave_out}");
+        }
     }
 
     #[test]
@@ -1015,8 +1032,10 @@ mod tests {
             false,
         );
         let (copy, made) = converted(&jpeg, "image/jpeg", Format::Pdf, false);
-        assert!(made.losses.is_empty(), "{:?}", made.losses);
-        assert!(contains(&copy, &jpeg), "stored byte for byte");
+        assert_eq!(made.losses, [Loss::Exif]);
+        let pixels = crate::picture::jpeg_pixels_alone(&jpeg).unwrap();
+        assert!(pixels.len() < jpeg.len(), "its EXIF left out");
+        assert!(contains(&copy, &pixels), "its pixels stored byte for byte");
         let doc = lopdf::Document::load_mem(&copy).unwrap();
         let page = doc.get_pages()[&1];
         let media = doc

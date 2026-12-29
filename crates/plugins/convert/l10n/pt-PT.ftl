@@ -34,6 +34,9 @@ convert_plan = { $count ->
     }
 
 # draft
+convert_plugin_description = Fazer, ao lado de um ficheiro, uma cópia dele noutro formato: imagens, documentos, livros, sons e vídeos
+
+# draft
 convert_quality_best_detail = Quase igual ao original; o maior ficheiro
 
 # draft
@@ -53,3 +56,4 @@ convert_to_description = Fazer uma cópia de cada ficheiro no formato `to` (png,
 
 # draft
 convert_went_missing = { $name } desapareceu enquanto era feito
+

@@ -79,7 +79,7 @@ convert_plan = { $count ->
     }
 
 # draft
-convert_plugin_description = Faire une copie d’images dans un autre format à côté d’elles : PNG, JPEG, WebP, TIFF, BMP ou PDF
+convert_plugin_description = Faire une copie d’un fichier dans un autre format à côté de lui : images, documents, livres, sons et films
 
 # draft
 convert_plugin_off = La conversion nécessite le module Convertir en activé

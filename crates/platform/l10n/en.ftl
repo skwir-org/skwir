@@ -168,6 +168,9 @@ convert_install = Install { $program } to convert files
 # Why a sound or a film was not converted: what ffmpeg wrote is empty.
 convert_media_empty = ffmpeg made an empty copy
 
+# Why a sound or a film was not converted: ffmpeg, which converts it, failed. status: how it ended, as the system says; said: the first line it wrote of why.
+convert_media_failed = ffmpeg could not make the copy ({ $status }): { $said }
+
 # Why a sound or a film was not converted: ffmpeg, which converts it, wrote nothing.
 convert_media_none = ffmpeg made no copy
 

@@ -111,8 +111,8 @@ impl Plugin for ConvertPlugin {
 
     fn description(&self) -> skwir_core::words::Words {
         words!(
-            convert_plugin_description = "Make a copy of pictures in another format beside them: PNG, JPEG, WebP, TIFF, BMP or PDF",
-            note = "The formats' names, as written."
+            convert_plugin_description = "Make a copy of a file in another format beside it: pictures, documents, books, sound and films",
+            note = "What the Convert To plugin does, said in Settings › Plugins."
         )
     }
 
@@ -432,6 +432,7 @@ struct Tools {
     pagers: Arc<OnceLock<Vec<(Pager, PathBuf)>>>,
     ffmpeg: Arc<OnceLock<Option<Ffmpeg>>>,
     calibre: Arc<OnceLock<Option<PathBuf>>>,
+    isolates: Arc<OnceLock<bool>>,
 }
 
 /// The programs as far as they are known.
@@ -443,6 +444,10 @@ struct Have<'a> {
     pagers: &'a [(Pager, PathBuf)],
     ffmpeg: Option<&'a Ffmpeg>,
     calibre: Option<&'a Path>,
+    /// Whether a program can run isolated here (`sandbox::available`):
+    /// `ImageMagick`, `LibreOffice`, Pandoc and calibre run only so.
+    /// Taken to, while not known.
+    cannot_isolate: bool,
 }
 
 impl Tools {
@@ -468,6 +473,9 @@ impl Tools {
             }),
             ffmpeg: self.ffmpeg.get_or_init(Ffmpeg::find).as_ref(),
             calibre: self.calibre.get_or_init(convert_job::calibre).as_deref(),
+            cannot_isolate: !*self
+                .isolates
+                .get_or_init(skwir_platform::sandbox::available),
         }
     }
 
@@ -482,6 +490,7 @@ impl Tools {
                 pagers: self.pagers.get().map_or(&[], Vec::as_slice),
                 ffmpeg: self.ffmpeg.get().and_then(Option::as_ref),
                 calibre: self.calibre.get().and_then(Option::as_deref),
+                cannot_isolate: self.isolates.get().is_some_and(|isolates| !isolates),
             }
         } else {
             self.found(app)
@@ -607,23 +616,23 @@ fn not_converted(lineage: &[Mime], path: &Path, have: Have) -> skwir_core::words
         );
     }
     if have.office.is_none() && skwir_platform::preview::is_office(path, Some(own.as_str())) {
-        return no_program(path, "LibreOffice");
+        return needs(path, "LibreOffice", have);
     }
     if have.pandoc.is_none()
         && lineage
             .iter()
             .any(|mime| pandoc::reader_of(mime.as_str()).is_some())
     {
-        return no_program(path, "Pandoc");
+        return needs(path, "Pandoc", have);
     }
     if have.calibre.is_none() && is_book(lineage) {
-        return no_program(path, "calibre");
+        return needs(path, "calibre", have);
     }
     if have.ffmpeg.is_none() && matches!(own.top_level(), "audio" | "video") {
         return no_program(path, "ffmpeg");
     }
     if have.magick.is_none() && own.top_level() == "image" {
-        return no_program(path, "ImageMagick");
+        return needs(path, "ImageMagick", have);
     }
     none_converts(path)
 }
@@ -634,6 +643,17 @@ fn none_converts(path: &Path) -> skwir_core::words::Words {
         name = Name::of(path),
         note = "Skwir is the program's name. Said of a file no program here converts."
     )
+}
+
+/// Why a file is not converted here by `program`, which runs only
+/// isolated: that it cannot be where nothing here isolates it (installing
+/// it would change nothing), else to install it.
+fn needs(path: &Path, program: &str, have: Have) -> skwir_core::words::Words {
+    if have.cannot_isolate {
+        skwir_platform::sandbox::needed_words()
+    } else {
+        no_program(path, program)
+    }
 }
 
 /// Why a file is not converted here: the program that would.
@@ -728,8 +748,10 @@ fn typed(app: &App, args: &ConvertArgs, tools: &Tools) -> anyhow::Result<Vec<(En
                 .filter(|_| typed.file().is_some())
                 .map(|mime| mime::lineage(&mime))
                 .unwrap_or_default();
+            // Its own type, not what it descends from: a camera's raw file
+            // is a TIFF to the database, and is made one; a DOCM a DOCX.
             anyhow::ensure!(
-                !lineage.contains(&own),
+                lineage.first() != Some(&own),
                 words!(
                     convert_already = "{ $name } is already a { $format } file",
                     name = Name::of(&entry.path),
@@ -976,7 +998,7 @@ impl op::Effect for ConvertCopy {
         let format = || self.to.words();
         Change::Create {
             path: self.target(),
-            directory: false,
+            directory: holds_pages(self.via, self.to),
             words: Some(Tenses {
                 will: words!(
                     convert_make = "make { $copy }, { $file } in { $format }",
@@ -1041,7 +1063,7 @@ impl op::Effect for ConvertCopy {
             target: self.target(),
             from: self.entry.path.clone(),
             inputs: vec![self.entry.path.clone()],
-            folder: false,
+            folder: holds_pages(self.via, self.to),
             size: None,
             words: op::MakeWords {
                 verb: words!(
@@ -1928,6 +1950,16 @@ mod tests {
         assert_eq!(
             said(&markdown, notes, Have::default()),
             "Install Pandoc to convert “notes [draft].md”"
+        );
+        // Where nothing isolates a program, installing it changes nothing:
+        // that is what is said.
+        let cannot = Have {
+            cannot_isolate: true,
+            ..Have::default()
+        };
+        assert_eq!(
+            said(&odt, at, cannot),
+            skwir_platform::sandbox::needed_words().english()
         );
         let text = mime::lineage(&Mime("text/plain".to_owned()));
         assert_eq!(

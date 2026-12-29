@@ -841,6 +841,23 @@ impl<'a> Jpeg<'a> {
     }
 }
 
+/// `jpeg`'s compressed pixels byte for byte, with nothing but what decodes
+/// them and their colours (`Segment::stripped`): no EXIF, XMP, IPTC,
+/// thumbnail or comment, so no place it was taken. What goes in a PDF as
+/// it is, which keeps none of them.
+pub(crate) fn jpeg_pixels_alone(jpeg: &[u8]) -> Result<Vec<u8>> {
+    let parsed = Jpeg::parse(jpeg)?;
+    let mut out = Vec::with_capacity(jpeg.len());
+    out.extend_from_slice(&[0xFF, 0xD8]);
+    for segment in &parsed.header {
+        if let Some(body) = segment.stripped() {
+            write_segment(&mut out, segment.marker, &body)?;
+        }
+    }
+    parsed.scans_stripped(&mut out)?;
+    Ok(out)
+}
+
 /// `body` written as a segment of `marker`.
 fn write_segment(out: &mut Vec<u8>, marker: u8, body: &[u8]) -> Result<()> {
     let length = u16::try_from(body.len() + 2).context("a JPEG segment of more than 64 KiB")?;

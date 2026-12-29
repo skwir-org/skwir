@@ -79,7 +79,7 @@ convert_plan = { $count ->
     }
 
 # draft
-convert_plugin_description = 在图片旁制作其另一格式的副本：PNG、JPEG、WebP、TIFF、BMP 或 PDF
+convert_plugin_description = 在文件旁制作其另一格式的副本：图片、文档、电子书、音频和视频
 
 # draft
 convert_plugin_off = 转换需要启用“转换为”插件

@@ -18,8 +18,10 @@ use std::sync::OnceLock;
 use std::time::{Duration, SystemTime};
 
 /// How long ffmpeg may say nothing of how far it went, and take in all:
-/// a long film encoded on a slow machine.
-const STALL: Duration = Duration::from_mins(2);
+/// a long film encoded on a slow machine. It says nothing while it writes
+/// an MP4's index at its start (`+faststart`), which rewrites the whole
+/// copy: twenty gigabytes on a slow disk take minutes.
+const STALL: Duration = Duration::from_mins(10);
 const CEILING: Duration = Duration::from_hours(12);
 
 /// How long ffmpeg and `ffprobe` may take to say what they are, or what a
@@ -252,6 +254,9 @@ fn arguments(streams: &Streams, to: Format) -> Result<(Vec<String>, Vec<Loss>)> 
                     args.extend(["-c:v", "copy", "-tag:v", "hvc1"]);
                 } else {
                     args.extend(["-c:v", "libx264", "-crf", "20", "-preset", "medium"]);
+                    // 4:2:0 needs even sides: a screen's recording of odd
+                    // width loses its last column rather than fail.
+                    args.extend(["-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2"]);
                     args.extend(["-pix_fmt", "yuv420p"]);
                 }
                 if sounds(&["aac", "mp3", "alac", "ac3", "eac3"]) {
@@ -284,8 +289,14 @@ fn arguments(streams: &Streams, to: Format) -> Result<(Vec<String>, Vec<Loss>)> 
 }
 
 /// What ffmpeg's `-progress` line says, all its standard output: how
-/// far it went by `out_time_us=<microseconds>` of `length`, nothing else.
+/// far it went by `out_time_us=<microseconds>` of `length`; the line
+/// ending each report (`progress=continue`, twice a second) says that it
+/// goes, of no length (`Went(0, 0)`, which moves no bar), so a film whose
+/// length is not known is not taken for stalled; nothing else.
 fn progress_of(line: &[u8], length: Option<u64>) -> Progress {
+    if line.starts_with(b"progress=") {
+        return Progress::Went(0, 0);
+    }
     let done = line
         .strip_prefix(b"out_time_us=")
         .and_then(|done| std::str::from_utf8(done).ok()?.trim().parse().ok());
@@ -321,9 +332,21 @@ pub fn by_ffmpeg(
         .args(&args)
         .arg(run.work.join(&name));
     let length = streams.length;
-    process::run_saying_progress(&mut run.command, cancel, STALL, CEILING, follow, &|line| {
-        progress_of(line, length)
-    })?;
+    let finished =
+        process::run_saying_progress(&mut run.command, cancel, STALL, CEILING, follow, &|line| {
+            progress_of(line, length)
+        })?;
+    // What it left of a copy it could not end (a disk full, a stream the
+    // format refuses) is no copy.
+    if !finished.status.success() {
+        let said = finished.stderr.lines().next().unwrap_or_default().trim();
+        bail!(words!(
+            convert_media_failed = "ffmpeg could not make the copy ({ $status }): { $said }",
+            status = finished.status.to_string(),
+            said = said,
+            note = "Why a sound or a film was not converted: ffmpeg, which converts it, failed. status: how it ended, as the system says; said: the first line it wrote of why."
+        ));
+    }
     let path = work.join(name);
     let file = skwir_core::fs::file::open_regular_unfollowed(&path).context(words!(
         convert_media_none = "ffmpeg made no copy",
@@ -412,5 +435,11 @@ mod tests {
             "never kept"
         );
         assert_eq!(progress_of(b"out_time_us=1", None), Progress::Nothing);
+        // Its report's end says it goes, length known or not.
+        assert_eq!(
+            progress_of(b"progress=continue", None),
+            Progress::Went(0, 0)
+        );
+        assert_eq!(progress_of(b"progress=end", Some(3)), Progress::Went(0, 0));
     }
 }

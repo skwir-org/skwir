@@ -170,26 +170,35 @@ fn isolates() -> bool {
 
 /// Why a program that must run isolated does not run here.
 fn needed() -> anyhow::Error {
+    if cfg!(any(target_os = "linux", target_os = "macos")) {
+        needed_words().into()
+    } else {
+        skwir_core::system::not_yet_words(needed_words()).into()
+    }
+}
+
+/// [`needed`]'s words: what a program that must run isolated is told
+/// where [`available`] says no, said in place of installing it, which
+/// would change nothing.
+pub fn needed_words() -> skwir_core::words::Words {
     if cfg!(target_os = "linux") {
         skwir_core::words!(
             sandbox_needs_bubblewrap = "This needs bubblewrap, to run isolated from your files",
             note = "Why a converter or plugin program does not run: bubblewrap, a program's name, is not installed."
         )
-        .into()
     } else if cfg!(target_os = "macos") {
         skwir_core::words!(
-            sandbox_needs_sandbox = "This needs the system's sandbox, to run isolated from your files",
+            sandbox_needs_sandbox =
+                "This needs the system's sandbox, to run isolated from your files",
             note = "Why a converter or plugin program does not run on macOS: the system's sandbox does not work here."
         )
-        .into()
     } else {
-        skwir_core::system::not_yet_words(skwir_core::words!(
+        skwir_core::words!(
             sandbox_converter_not_yet =
                 "Running a converter isolated from your files is not available on { $system } yet",
             system = skwir_core::system::named(),
             note = "Why a converter does not run. system: the system's name (Windows)."
-        ))
-        .into()
+        )
     }
 }
 

@@ -254,6 +254,14 @@ fn a_file_already_of_the_format_or_no_picture_is_refused_by_name() {
         skwir_core::words::Words::of_error(error).english()
     };
     assert_eq!(refused(&[&png], "png"), "“a.png” is already a PNG file");
+    // A camera's raw file descends from TIFF in the type database: it is
+    // made one where ImageMagick reads it, never "already a TIFF file".
+    let raw = dir.join("IMG_0001.CR2");
+    std::fs::write(&raw, b"II*\0\x10\0\0\0CR\x02\0").unwrap();
+    if let Err(error) = convert(&app, &[&raw], "tiff", &[]) {
+        let said = skwir_core::words::Words::of_error(error).english();
+        assert!(!said.contains("already"), "{said}");
+    }
     assert_eq!(
         refused(&[&png, &text], "webp"),
         "Skwir does not convert “notes.txt”"
@@ -623,6 +631,27 @@ fn sound_and_films_are_converted_by_ffmpeg() {
     );
     let mp3 = std::fs::read(dir.join("holiday [cut] été.mp3")).unwrap();
     assert!(mp3.starts_with(b"ID3") || mp3[0] == 0xff, "an MP3");
+    // A film of odd sides, not H.264: encoded, its sides made even.
+    let odd = dir.join("screen, odd.mkv");
+    #[allow(clippy::disallowed_methods, reason = "a test's fixture")]
+    let made = std::process::Command::new(&ffmpeg)
+        .args([
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=d=1:s=97x65:r=10",
+        ])
+        .args(["-c:v", "ffv1"])
+        .arg(&odd)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let done = convert(&app, &[&odd], "mp4", &[]).unwrap();
+    assert!(done.error.is_none(), "{:?}", done.error);
+    let mp4 = std::fs::read(dir.join("screen, odd.mp4")).unwrap();
+    assert_eq!(&mp4[4..8], b"ftyp", "an MP4");
     let refused = convert(&app, &[&dir.join("holiday [cut] été.mp3")], "webm", &[]).unwrap_err();
     assert_eq!(
         refused.to_string(),
