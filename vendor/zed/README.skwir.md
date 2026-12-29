@@ -158,6 +158,7 @@ carry: the script takes it from the Inter release Skwir's packages pin
 | `0117-hover-without-an-id` | An element styled when hovered but without an id draws its view again as the pointer enters and leaves it, where its hover showed only once something else drew the view (from Mandara's gpui) | — |
 | `0118-failed-draws-back-off` | A window whose draws keep failing tries again twice as late at each failure, up to a second, where it tried at every frame (from Mandara's gpui) | — |
 | `0119-whole-pixel-sizes` | A Wayland surface's size is whole logical pixels, so its buffer at an integer scale is a multiple of it, where a fractional size ended the connection (from Mandara's gpui) | — |
+| `0120-relative-pinch` | A pinch's delta on Wayland and X11 is relative to the scale before it, as `PinchEvent` says and macOS and Windows give it | — |
 
 The numbers are those of the gpui 0.2.2 series where a patch came from it.
 
@@ -3154,3 +3155,15 @@ sizes are whole already. Tested: `sizes_are_whole_pixels`; a window
 captured before and after at scales 1, 2 and 1.5 drew the same pixels.
 From Mandara's gpui (its patch 3, Apache-2.0).
 
+### 0120: A pinch's delta is relative
+
+`PinchEvent::delta` is documented as relative (0.1 for a tenth larger),
+and macOS (`magnification`) and Windows (Direct Manipulation, the ratio
+to the scale before less one) give it so. Wayland's and XInput's
+gestures tell a scale measured from the gesture's start, and gpui_linux
+handed on the difference of two of them: the same pinch zoomed faster
+the further it went. It is now the ratio less one (`pinch_delta`), so
+deltas multiply to the gesture's scale on every system. Tested:
+`a_pinch_s_deltas_multiply_to_its_scale`. Not tried with a touchpad
+here (none on this machine): the reporter of issue 59 and the user's
+other computers try it.
