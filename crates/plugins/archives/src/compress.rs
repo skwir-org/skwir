@@ -99,7 +99,7 @@ impl Compress {
                 archives_password_again = "The same password again, to be sure of it",
                 note = "The title of the question asking an archive's new password a second time."
             );
-            if ask(&again, &compress_button())?.reveal() == first.reveal() {
+            if ask(&again, &compress_button())?.reveal()? == first.reveal()? {
                 return Ok(first);
             }
             title = words!(
@@ -373,6 +373,8 @@ impl op::Effect for Compress {
         } else {
             None
         };
+        // Never an empty password for one that cannot be read back.
+        let revealed = passphrase.as_ref().map(Phrase::reveal).transpose()?;
         let target = self.target();
         let staging = ctx.stage(&self.dest_dir)?;
         let made = staging.path().join("archive");
@@ -380,11 +382,7 @@ impl op::Effect for Compress {
         let result = archive::create(
             &parts,
             format,
-            passphrase
-                .as_ref()
-                .map(Phrase::reveal)
-                .as_deref()
-                .map(String::as_str),
+            revealed.as_deref().map(String::as_str),
             &made,
             ctx.cancel_token(),
             |sent| {

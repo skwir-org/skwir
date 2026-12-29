@@ -181,7 +181,7 @@ pub fn open_kept_or_asked<T>(
             let Some(answer) = (opening.ask)(refused) else {
                 return Ok(None);
             };
-            match open(&answer.text.reveal()) {
+            match open(&answer.text.reveal()?) {
                 Ok(opened) => break (opened, Given::Typed(answer)),
                 Err(error) if (opening.refused)(&error) => {
                     typed += 1;
@@ -209,7 +209,7 @@ fn settle(app: &App, opening: &Opening<'_>, given: Given, own_refused: bool, can
             // language it was said in, plainly (a text kept, no mark).
             let label = opening.label.say_plain();
             let kept = crate::secrets::heard(cancel, move || {
-                keyring.keep(&owned, &label, &answer.text.reveal())
+                keyring.keep(&owned, &label, &answer.text.reveal()?)
             });
             match kept {
                 Some(Ok(())) => note(app, opening.noted, id, true),

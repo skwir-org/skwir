@@ -1175,7 +1175,7 @@ fn run_until_exit(
         Some(Input::Secret(secret, at)) => {
             anyhow::ensure!(secret.len() <= MAX_INPUT, too_much_input(&program));
             let (read, write) = io::pipe()?;
-            to_feed = Some((write, secret.to_vec()));
+            to_feed = Some((write, skwir_core::secrets::Zeroizing::new(secret.to_vec())));
             match at {
                 #[cfg(unix)]
                 Some(fd) => {
@@ -1207,11 +1207,12 @@ fn run_until_exit(
     let mut child = ChildGuard::new(start(command, &program)?);
     // A secret goes through a pipe, never a file: written on a thread of
     // its own (a program that reads nothing must not hold this one), then
-    // closed, so it sees end of file. The copy is cleared once written.
-    let fed = to_feed.map(|(mut write, mut secret)| {
+    // closed, so it sees end of file. The copy is wiped as it drops,
+    // written or not (`Zeroizing`: a plain fill before a free may be
+    // left out by the compiler).
+    let fed = to_feed.map(|(mut write, secret)| {
         std::thread::spawn(move || {
             let _ = write.write_all(&secret);
-            secret.fill(0);
         })
     });
     let start = Instant::now();

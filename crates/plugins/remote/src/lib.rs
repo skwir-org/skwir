@@ -3274,16 +3274,17 @@ pub struct WindowAsk {
 
 impl Ask for WindowAsk {
     fn secret(&self, title: &Words, accept: &Words, cancel: &CancelToken) -> Option<Secret> {
+        // One that cannot be read back is no answer: never an empty one.
         self.asked(title, accept, false, cancel)
-            .map(|answer| answer.text.reveal())
+            .and_then(|answer| answer.text.reveal().ok())
     }
 
     fn password(&self, title: &Words, accept: &Words, cancel: &CancelToken) -> Option<Password> {
-        self.asked(title, accept, true, cancel)
-            .map(|answer| Password {
-                text: answer.text.reveal(),
-                remember: answer.remember,
-            })
+        let answer = self.asked(title, accept, true, cancel)?;
+        Some(Password {
+            text: answer.text.reveal().ok()?,
+            remember: answer.remember,
+        })
     }
 
     fn confirm(&self, title: &Words, detail: &Words, cancel: &CancelToken) -> bool {

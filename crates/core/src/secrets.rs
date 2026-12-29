@@ -96,6 +96,9 @@ pub struct Phrase {
 enum Kept {
     Sealed(memsafe::Secret<PAGE>),
     Heap(Zeroizing<Vec<u8>>),
+    /// A copy of one whose page could not be read: it cannot be read
+    /// either.
+    Lost,
 }
 
 impl Phrase {
@@ -128,7 +131,12 @@ impl Phrase {
     }
 
     /// A copy of it, wiped when dropped: hand it on and let it go.
-    pub fn reveal(&self) -> Zeroizing<String> {
+    ///
+    /// # Errors
+    /// Where its sealed page cannot be opened to be read (the system
+    /// refuses to change what the page allows): never an empty passphrase
+    /// in its place, which a file encrypted or a keyring would take.
+    pub fn reveal(&self) -> anyhow::Result<Zeroizing<String>> {
         let mut held = self.held.lock();
         let mut text = Zeroizing::new(String::with_capacity(self.len));
         let bytes: &[u8] = match &mut *held {
@@ -136,15 +144,18 @@ impl Phrase {
                 Ok(page) => {
                     // Kept from a `&str`: whole characters.
                     text.push_str(std::str::from_utf8(&page[..self.len]).unwrap_or_default());
-                    return text;
+                    return Ok(text);
                 }
-                // Its page could not be opened: nothing to read.
-                Err(_) => &[],
+                Err(why) => {
+                    tracing::warn!("a passphrase's page could not be read: {why}");
+                    return Err(unread().into());
+                }
             },
             Kept::Heap(bytes) => bytes,
+            Kept::Lost => return Err(unread().into()),
         };
         text.push_str(std::str::from_utf8(bytes).unwrap_or_default());
-        text
+        Ok(text)
     }
 
     /// How many bytes it holds.
@@ -165,8 +176,23 @@ impl Phrase {
 
 impl Clone for Phrase {
     fn clone(&self) -> Self {
-        Self::copy_of(&self.reveal())
+        match self.reveal() {
+            Ok(text) => Self::copy_of(&text),
+            Err(_) => Self {
+                held: Mutex::new(Kept::Lost),
+                len: self.len,
+            },
+        }
     }
+}
+
+/// Why a passphrase kept in memory cannot be given.
+fn unread() -> crate::words::Words {
+    crate::words!(
+        secrets_unread =
+            "The passphrase could not be read back from the memory that keeps it: type it again",
+        note = "An error, rare: the system refused to let Skwir read the locked memory where it kept a passphrase typed."
+    )
 }
 
 impl From<&str> for Phrase {
@@ -183,7 +209,7 @@ impl From<String> for Phrase {
 
 #[cfg(test)]
 mod tests {
-    use super::{Locked, PAGE, Phrase};
+    use super::{Kept, Locked, Mutex, PAGE, Phrase};
 
     /// A key is written where it is kept and read back whole, locked
     /// where the system lets a page be locked.
@@ -212,17 +238,29 @@ mod tests {
         let typed = "corr€ct hörse 'battery' staple\u{1F511}".to_owned();
         let phrase = Phrase::new(typed.clone());
         assert!(phrase.is_locked());
-        assert_eq!(phrase.reveal().as_str(), typed);
-        assert_eq!(phrase.reveal().as_str(), typed, "sealed again, read again");
-        assert_eq!(phrase.clone().reveal().as_str(), typed);
+        assert_eq!(phrase.reveal().unwrap().as_str(), typed);
+        assert_eq!(
+            phrase.reveal().unwrap().as_str(),
+            typed,
+            "sealed again, read again"
+        );
+        assert_eq!(phrase.clone().reveal().unwrap().as_str(), typed);
         assert_eq!(phrase.len(), typed.len());
         let long = "x".repeat(PAGE + 1);
         let phrase = Phrase::copy_of(&long);
         assert!(!phrase.is_locked());
-        assert_eq!(phrase.reveal().as_str(), long);
+        assert_eq!(phrase.reveal().unwrap().as_str(), long);
         let empty = Phrase::copy_of("");
         assert!(empty.is_empty());
-        assert_eq!(empty.reveal().as_str(), "");
+        assert_eq!(empty.reveal().unwrap().as_str(), "");
+        // One that cannot be read says so, never an empty passphrase, and
+        // so does a copy of it.
+        let lost = Phrase {
+            held: Mutex::new(Kept::Lost),
+            len: 4,
+        };
+        assert!(lost.reveal().is_err());
+        assert!(lost.clone().reveal().is_err());
     }
 
     /// Where the system lets no page be locked, a key and a passphrase are
@@ -248,6 +286,6 @@ mod tests {
         }
         assert_eq!(key.bytes(), &[9; 32]);
         let phrase = Phrase::copy_of("kept all the same");
-        assert_eq!(phrase.reveal().as_str(), "kept all the same");
+        assert_eq!(phrase.reveal().unwrap().as_str(), "kept all the same");
     }
 }

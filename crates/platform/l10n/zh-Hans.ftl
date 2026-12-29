@@ -166,10 +166,10 @@ convert_failed = 无法以该格式制作副本（{ $status }）：{ $said }
 convert_install = 安装 { $program } 以转换文件
 
 # draft
-convert_media_failed = ffmpeg 无法制作副本（{ $status }）：{ $said }
+convert_media_empty = ffmpeg 生成了空副本
 
 # draft
-convert_media_empty = ffmpeg 生成了空副本
+convert_media_failed = ffmpeg 无法制作副本（{ $status }）：{ $said }
 
 # draft
 convert_media_none = ffmpeg 未生成副本

@@ -2642,6 +2642,9 @@ roots_title = Pastas
     .em = nas Pastas
 
 # draft
+secrets_unread = Não foi possível ler de volta a senha da memória que a guarda: digite-a de novo
+
+# draft
 settings_apart_own = { $file ->
         [state] o estado da janela, não uma configuração: o Skwir lê o seu, em seu arquivo de estado, nunca este
        *[data] o que você cria no Skwir (pesquisas salvas, etiquetas fixadas, cores das etiquetas), não uma configuração: o Skwir lê o seu, em seu arquivo de dados, nunca este

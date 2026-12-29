@@ -72,11 +72,18 @@ impl Keyring for Desktop {
 /// UUID of its container: what the image's own menu forgets.
 pub const IMAGES: &str = "places.remembered_images";
 
-/// What an image file at `path` is noted by: a hash of its path.
+/// What an image file at `path` is noted by: a hash of its path, as the
+/// system compares names. Reached through a link, it is another path, and
+/// its menu offers no Forget there (Settings › Privacy forgets it).
 pub fn image_known_by(path: &std::path::Path) -> String {
-    blake3::hash(path.as_os_str().as_encoded_bytes())
-        .to_hex()
-        .to_string()
+    // As the system compares names: `Disk.dmg` is `disk.dmg` on a Mac.
+    blake3::hash(
+        skwir_core::os_path::as_compared(path)
+            .as_os_str()
+            .as_encoded_bytes(),
+    )
+    .to_hex()
+    .to_string()
 }
 
 /// The UUID of the volume of the image at `path`, where Skwir keeps its

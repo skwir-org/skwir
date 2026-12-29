@@ -218,7 +218,7 @@ fn new_passphrase(ctx: &StepContext, file: &str) -> anyhow::Result<Phrase> {
             note =
                 "The button that gives a file's new passphrase the second time, and encrypts it."
         );
-        if ask(&again, &accept)?.reveal() == first.reveal() {
+        if ask(&again, &accept)?.reveal()? == first.reveal()? {
             return Ok(first);
         }
         title = words!(

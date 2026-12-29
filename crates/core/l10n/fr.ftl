@@ -2658,6 +2658,9 @@ roots_title = Dossiers
     .de = de Dossiers
 
 # draft
+secrets_unread = La phrase de passe n’a pas pu être relue dans la mémoire qui la garde : tapez-la à nouveau
+
+# draft
 settings_apart_own = { $file ->
         [state] l’état de la fenêtre, pas un paramètre : Skwir lit le sien, dans son fichier d’état, jamais celui-ci
        *[data] ce que vous créez dans Skwir (recherches enregistrées, étiquettes épinglées, couleurs des étiquettes), pas un paramètre : Skwir lit les siens, dans son fichier de données, jamais ceux-ci

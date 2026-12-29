@@ -1016,7 +1016,7 @@ fn launch_failed(command: &std::process::Command, error: std::io::Error) -> anyh
 
 #[cfg(target_os = "linux")]
 mod imp {
-    use std::ffi::OsStr;
+    use std::ffi::{OsStr, OsString};
     use std::path::Path;
     use std::process::{Command, Stdio};
 
@@ -1047,32 +1047,128 @@ mod imp {
         Ok(detached(&chosen()?, dir))
     }
 
+    /// How a terminal whose way Skwir knows runs a command and waits for
+    /// it, by its program's name: the words before the command, which
+    /// replace those its source gave it (`wezterm start --cwd .` from its
+    /// entry would take a second `start` for the program to run).
+    /// gnome-terminal's client returns at once unless `--wait`; wezterm
+    /// and ptyxis hand a command to one running unless told to start
+    /// anew; xfce4-terminal and mate-terminal take one string after `-e`,
+    /// and the rest of the line after `-x`. kgx cannot be made to wait
+    /// where one runs already (its `--wait` is not built).
+    fn known_way(name: &str) -> Option<&'static [&'static str]> {
+        Some(match name {
+            "gnome-terminal" => &["--wait", "--"],
+            "wezterm" => &["start", "--always-new-process", "--"],
+            "ptyxis" => &["--standalone", "--"],
+            "kgx" => &["--"],
+            "xfce4-terminal" | "mate-terminal" => &["-x"],
+            _ => return None,
+        })
+    }
+
     /// The terminal chosen, made to run a command and wait for it: where
-    /// Skwir knows more than a flag is needed (gnome-terminal's client
-    /// returns at once unless `--wait`; wezterm hands a command to a
-    /// running one unless `start --always-new-process`), its way; else
-    /// what its source says goes before a command (`exec-arg`,
-    /// `X-TerminalArgExec`), else `-e`.
+    /// Skwir knows its way (`known_way`; tilix, which takes the command
+    /// as one string its shell's rules split), that way, from its program
+    /// alone; else what its source says goes before a command
+    /// (`exec-arg`, `X-TerminalArgExec`), else `-e`.
     pub fn terminal_with<S: AsRef<OsStr>>(dir: &Path, argv: &[S]) -> anyhow::Result<Command> {
         anyhow::ensure!(!argv.is_empty(), super::no_command());
         let terminal = chosen()?;
-        let mut cmd = detached(&terminal, dir);
-        match (terminal.name().as_str(), &terminal.runs_with) {
-            ("gnome-terminal", _) => {
-                cmd.args(["--wait", "--"]);
+        Ok(running(&terminal, dir, argv))
+    }
+
+    /// `terminal` made to run `argv` in `dir`.
+    fn running<S: AsRef<OsStr>>(terminal: &Terminal, dir: &Path, argv: &[S]) -> Command {
+        let name = terminal.name();
+        if let Some(way) = known_way(&name) {
+            let mut cmd = detached(&Terminal::program(&terminal.argv[0]), dir);
+            cmd.args(way).args(argv);
+            return cmd;
+        }
+        if name == "tilix" {
+            let mut cmd = detached(&Terminal::program(&terminal.argv[0]), dir);
+            cmd.arg("-e").arg(shell_line(argv));
+            return cmd;
+        }
+        let mut cmd = detached(terminal, dir);
+        match &terminal.runs_with {
+            Some(words) => cmd.args(words),
+            None => cmd.arg("-e"),
+        };
+        cmd.args(argv);
+        cmd
+    }
+
+    /// `argv` as one line a shell's rules split back into it (`GLib`'s,
+    /// which tilix's `-e` reads): each word single-quoted, a quote in it
+    /// closed, escaped and opened again.
+    fn shell_line<S: AsRef<OsStr>>(argv: &[S]) -> OsString {
+        let mut line = Vec::new();
+        for (at, word) in argv.iter().enumerate() {
+            if at > 0 {
+                line.push(b' ');
             }
-            ("wezterm", _) => {
-                cmd.args(["start", "--always-new-process", "--"]);
+            line.push(b'\'');
+            for &byte in word.as_ref().as_encoded_bytes() {
+                if byte == b'\'' {
+                    line.extend_from_slice(b"'\\''");
+                } else {
+                    line.push(byte);
+                }
             }
-            (_, Some(words)) => {
-                cmd.args(words);
-            }
-            (_, None) => {
-                cmd.arg("-e");
+            line.push(b'\'');
+        }
+        skwir_core::os_path::from_bytes(line)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        fn args(cmd: &Command) -> Vec<String> {
+            cmd.get_args()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect()
+        }
+
+        fn entry(argv: &[&str], runs_with: &[&str]) -> Terminal {
+            Terminal {
+                argv: argv.iter().map(OsString::from).collect(),
+                runs_with: Some(runs_with.iter().map(OsString::from).collect()),
             }
         }
-        cmd.args(argv);
-        Ok(cmd)
+
+        /// A terminal whose way Skwir knows is started its way, what its
+        /// entry said left out; tilix is given one line its shell's rules
+        /// split back; another as its source says.
+        #[test]
+        fn each_terminal_runs_a_command_its_way() {
+            let dir = Path::new("/example");
+            let command = ["vim", "it's a b.txt"];
+            let wezterm = running(
+                &entry(&["wezterm", "start", "--cwd", "."], &["-e"]),
+                dir,
+                &command,
+            );
+            assert_eq!(wezterm.get_program(), "wezterm");
+            assert_eq!(
+                args(&wezterm),
+                ["start", "--always-new-process", "--", "vim", "it's a b.txt"]
+            );
+            let xfce = running(
+                &Terminal::program(OsStr::new("xfce4-terminal")),
+                dir,
+                &command,
+            );
+            assert_eq!(args(&xfce), ["-x", "vim", "it's a b.txt"]);
+            let tilix = running(&entry(&["tilix"], &["-e"]), dir, &command);
+            assert_eq!(args(&tilix), ["-e", "'vim' 'it'\\''s a b.txt'"]);
+            let foot = running(&entry(&["foot", "--app-id", "x"], &["--"]), dir, &command);
+            assert_eq!(args(&foot), ["--app-id", "x", "--", "vim", "it's a b.txt"]);
+            let xterm = running(&Terminal::program(OsStr::new("xterm")), dir, &command);
+            assert_eq!(args(&xterm), ["-e", "vim", "it's a b.txt"]);
+        }
     }
 }
 

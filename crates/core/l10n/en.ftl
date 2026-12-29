@@ -2500,6 +2500,9 @@ remembered_forget_question = Forget the { $opens ->
 # noun
 roots_title = Folders
 
+# An error, rare: the system refused to let Skwir read the locked memory where it kept a passphrase typed.
+secrets_unread = The passphrase could not be read back from the memory that keeps it: type it again
+
 # A settings file's key that Skwir keeps in a file of its own, which holds it already.
 settings_apart_own = { $file ->
         [state] the window's state, not a setting: Skwir reads its own, in its state file, never this one

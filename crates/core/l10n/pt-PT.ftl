@@ -945,6 +945,9 @@ registry_group_skwir_tabs = Separadores do Skwir
 registry_group_tabs = Separadores
 
 # draft
+secrets_unread = Não foi possível ler de novo a frase-passe da memória que a guarda: escreva-a outra vez
+
+# draft
 settings_apart_own = { $file ->
         [state] o estado da janela, não uma definição: o Skwir lê o seu, no seu ficheiro de estado, nunca este
        *[data] o que cria no Skwir (pesquisas guardadas, etiquetas fixadas, cores das etiquetas), não uma definição: o Skwir lê o seu, no seu ficheiro de dados, nunca este

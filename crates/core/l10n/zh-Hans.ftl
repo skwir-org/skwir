@@ -2600,6 +2600,9 @@ registry_tags = 标签
 roots_title = 文件夹
 
 # draft
+secrets_unread = 无法从保存密码短语的内存中读回它：请重新输入
+
+# draft
 settings_apart_own = { $file ->
         [state] 这是窗口状态，而不是设置：Skwir 读取的是它自己状态文件中的内容，从不读取此处
        *[data] 这是您在 Skwir 中创建的内容（已保存的搜索、固定的标签、标签颜色），而不是设置：Skwir 读取的是它自己数据文件中的内容，从不读取此处

@@ -166,10 +166,10 @@ convert_failed = Não foi possível criar uma cópia nesse formato ({ $status })
 convert_install = Instale { $program } para converter arquivos
 
 # draft
-convert_media_failed = O ffmpeg não conseguiu fazer a cópia ({ $status }): { $said }
+convert_media_empty = O ffmpeg fez uma cópia vazia
 
 # draft
-convert_media_empty = O ffmpeg fez uma cópia vazia
+convert_media_failed = O ffmpeg não conseguiu fazer a cópia ({ $status }): { $said }
 
 # draft
 convert_media_none = O ffmpeg não fez nenhuma cópia

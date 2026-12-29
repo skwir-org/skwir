@@ -431,7 +431,7 @@ fn decrypt(
                 if let Some(missing) = missing_batchpass() {
                     return Err(anyhow::Error::from(missing).into());
                 }
-                let secret = passphrase()?.reveal();
+                let secret = passphrase()?.reveal()?;
                 let mut command = process::command(&found);
                 command
                     .env("AGE_PASSPHRASE_FD", AGE_SECRET_AT.to_string())
@@ -571,7 +571,7 @@ pub fn encrypt(
     }
     let done = match (tool, lock) {
         (Tool::Age, Lock::Passphrase) => {
-            let secret = passphrase()?.reveal();
+            let secret = passphrase()?.reveal()?;
             command
                 .env("AGE_PASSPHRASE_FD", AGE_SECRET_AT.to_string())
                 .args(["--encrypt", "-j", "batchpass", "-o"])
@@ -586,7 +586,7 @@ pub fn encrypt(
             )?
         }
         (Tool::Gpg, Lock::Passphrase) => {
-            let secret = passphrase()?.reveal();
+            let secret = passphrase()?.reveal()?;
             command
                 .args([
                     "--pinentry-mode",

@@ -166,10 +166,10 @@ convert_failed = Не удалось создать копию в этом фо�
 convert_install = Чтобы преобразовывать файлы, установите { $program }
 
 # draft
-convert_media_failed = ffmpeg не смог создать копию ({ $status }): { $said }
+convert_media_empty = ffmpeg создал пустую копию
 
 # draft
-convert_media_empty = ffmpeg создал пустую копию
+convert_media_failed = ffmpeg не смог создать копию ({ $status }): { $said }
 
 # draft
 convert_media_none = ffmpeg не создал копию

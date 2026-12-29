@@ -920,8 +920,10 @@ fn extract_all_with(
         while let Some(end) = lines.find('\n') {
             if let Ok(report) = serde_json::from_str::<Report>(&lines[..end]) {
                 if let Some(attempt) = report.passphrase {
+                    // One that cannot be read is no passphrase: the
+                    // helper is told none, and says it was refused.
                     let given = passphrase(attempt)
-                        .map(|given| given.reveal())
+                        .and_then(|given| given.reveal().ok())
                         .unwrap_or_default();
                     // A helper that ended has no use for it: its status
                     // says why.

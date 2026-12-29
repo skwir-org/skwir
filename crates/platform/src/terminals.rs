@@ -8,7 +8,7 @@
 //! words that make it run a command where its source says them. Read on a
 //! worker: it reads files and asks `gsettings`.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 use crate::keyfile;
@@ -30,6 +30,12 @@ impl Terminal {
             argv: vec![program.into()],
             runs_with: None,
         }
+    }
+
+    /// Its program alone, what its source said beside it left out: for a
+    /// terminal whose way to run a command Skwir knows.
+    pub(crate) fn program(program: &OsStr) -> Self {
+        Self::named(program)
     }
 
     /// Its program's file name, for the terminals whose way to wait for a
@@ -327,7 +333,7 @@ fn xfce(sources: &Sources<'_>) -> Option<Terminal> {
     let text = sources.config.iter().chain(&sources.data).find_map(|dir| {
         crate::file::read_regular_text(&dir.join(&helper), crate::file::DESKTOP_FILE).ok()
     })?;
-    let (mut commands, mut with_parameter) = (None, None);
+    let (mut commands, mut with_parameter, mut binaries) = (None, None, Vec::new());
     for (group, key, value) in keyfile::entries(&text) {
         if group != "Desktop Entry" {
             continue;
@@ -337,15 +343,34 @@ fn xfce(sources: &Sources<'_>) -> Option<Terminal> {
             "X-XFCE-CommandsWithParameter" => {
                 with_parameter = keyfile::list(value).into_iter().next();
             }
+            "X-XFCE-Binaries" => binaries = keyfile::list(value),
             _ => {}
         }
     }
-    let argv = words_of(&commands?);
+    // `%B` is the first of its programs installed, as Xfce reads it: its
+    // own helpers all say `%B;` and `%B -x %s;`.
+    let binary = binaries
+        .into_iter()
+        .map(OsString::from)
+        .find(|program| (sources.installed)(program));
+    let program = |words: Vec<OsString>| -> Option<Vec<OsString>> {
+        words
+            .into_iter()
+            .map(|word| {
+                if word == "%B" {
+                    binary.clone()
+                } else {
+                    Some(word)
+                }
+            })
+            .collect()
+    };
+    let argv = program(words_of(&commands?))?;
     if argv.is_empty() {
         return None;
     }
     let runs_with = with_parameter.and_then(|line| {
-        let words = words_of(&line);
+        let words = program(words_of(&line))?;
         let at = words
             .iter()
             .position(|w| w.to_string_lossy().contains("%s"))?;
@@ -553,6 +578,15 @@ mod tests {
         Fake::write(
             fake.data().join("xfce4/helpers/xfce4-terminal.desktop"),
             "[Desktop Entry]\nX-XFCE-Commands=xfce4-terminal;\nX-XFCE-CommandsWithParameter=xfce4-terminal -x \"%s\";\n",
+        );
+        let t = fake.chosen().unwrap();
+        assert_eq!(argv(&t), ["xfce4-terminal"]);
+        assert_eq!(runs_with(&t).unwrap(), ["-x"]);
+        // As Xfce's own helpers say it: the program by `%B`, the first of
+        // its binaries installed.
+        Fake::write(
+            fake.data().join("xfce4/helpers/xfce4-terminal.desktop"),
+            "[Desktop Entry]\nX-XFCE-Binaries=Terminal;xfce4-terminal;\nX-XFCE-Commands=%B;\nX-XFCE-CommandsWithParameter=%B -x %s;\n",
         );
         let t = fake.chosen().unwrap();
         assert_eq!(argv(&t), ["xfce4-terminal"]);

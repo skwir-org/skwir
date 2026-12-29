@@ -2642,6 +2642,9 @@ roots_title = Cartelle
     .da = da Cartelle
 
 # draft
+secrets_unread = Impossibile rileggere la passphrase dalla memoria che la conserva: digitala di nuovo
+
+# draft
 settings_apart_own = { $file ->
         [state] lo stato della finestra, non un’impostazione: Skwir legge il proprio, nel suo file di stato, mai questo
        *[data] ciò che crei in Skwir (ricerche salvate, etichette fissate, colori delle etichette), non un’impostazione: Skwir legge il proprio, nel suo file di dati, mai questo
