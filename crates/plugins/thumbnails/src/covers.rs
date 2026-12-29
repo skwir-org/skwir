@@ -150,10 +150,15 @@ impl Making<'_> {
             4 => return quarters(&made, self.size.pixels()),
             _ => return made.into_iter().next(),
         }
-        // Folders alone: its first folder's, one level down.
+        // Folders alone: its first folder's, one level down, on the
+        // folder's own volume: a mount there (a server, an automount) is
+        // never read for the cover of the folder above it, whatever its
+        // thumbnails' rule (`docs/invariants/remote.md`). A stat does not
+        // mount an automount point.
         if down
             && !found.files
             && let Some(folder) = found.folder
+            && on_its_volume(&dir, &folder)
         {
             return self.cover(&path.join(folder), false);
         }
@@ -169,9 +174,18 @@ impl Making<'_> {
         let mut found = Found::default();
         let mut files = Vec::new();
         let mut lower = String::new();
-        for listed in dir.read().ok()? {
+        for (read, listed) in dir.read().ok()?.enumerate() {
+            // A folder of a hundred thousand names is let go of as soon as
+            // its tile is.
+            if read % 512 == 511 && self.cancel.is_cancelled() {
+                return None;
+            }
             let Ok(listed) = listed else { continue };
-            if listed.hidden || listed.name.as_encoded_bytes().starts_with(b".") {
+            let hidden = listed.hidden || listed.name.as_encoded_bytes().starts_with(b".");
+            // A name the list gives is a cover hidden or not (`.folder.png`,
+            // as the folder's preview takes it); the pictures from inside
+            // leave hidden ones out.
+            if hidden && !matches!(listed.kind, EntryKind::File | EntryKind::Symlink) {
                 continue;
             }
             match listed.kind {
@@ -186,7 +200,7 @@ impl Making<'_> {
                     }
                     continue;
                 }
-                EntryKind::File | EntryKind::Symlink => found.files = true,
+                EntryKind::File | EntryKind::Symlink => found.files |= !hidden,
                 // A pipe or a device is never read (`EntryKind::is_special`).
                 _ => {
                     found.files = true;
@@ -199,6 +213,9 @@ impl Making<'_> {
                     found.named.push((at, listed.name));
                     continue;
                 }
+            }
+            if hidden {
+                continue;
             }
             // A link is a picture by what it leads to: only the names the
             // list gives are followed.
@@ -232,6 +249,13 @@ impl Making<'_> {
         if !stat_entry(dir, &mut entry) || entry.is_dir() {
             return None;
         }
+        // A link that leads off the folder's volume is not read for its
+        // cover, as a folder below is not (`on_its_volume`).
+        if let Some(target) = &entry.target
+            && dir.device().ok() != Some(target.id.dev)
+        {
+            return None;
+        }
         let typed = mime::of_entry(&entry)?;
         if !mime::is_kind(&typed, Kind::Image) {
             return None;
@@ -249,6 +273,15 @@ impl Making<'_> {
         let made = self.thumbnails.made_now(&req, self.cancel).ok()??;
         made.is_whole().then(|| (*made).clone())
     }
+}
+
+/// Whether the folder `name` in `dir` is on `dir`'s volume: no mount point,
+/// stat-ed without following it.
+fn on_its_volume(dir: &Dir, name: &OsStr) -> bool {
+    let mut entry = Entry::new(EntryId::UNKNOWN, name, EntryKind::Unknown);
+    stat_entry(dir, &mut entry)
+        && entry.kind == EntryKind::Directory
+        && dir.device().is_ok_and(|device| device == entry.file().dev)
 }
 
 /// Whether `name` comes before `first` by the collation.
@@ -416,6 +449,11 @@ mod tests {
         // Its cover alone: the same.
         let made = cover(&service(Mode::Cover), dir.path(), ThumbSize::Normal).unwrap();
         assert_eq!(at(&made, 1, 1), BLUE);
+        // A hidden name the list gives is a cover too, as the folder's
+        // preview takes it; other hidden files are passed over.
+        let hidden = folder(&[("a.png", RED), (".folder.png", GREEN)]);
+        let made = cover(&thumbnails, hidden.path(), ThumbSize::Normal).unwrap();
+        assert_eq!(at(&made, 1, 1), GREEN);
     }
 
     /// Without one, its first picture by name where the tile is small, its

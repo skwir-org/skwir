@@ -71,9 +71,13 @@ user's review.
    border, and the folder's icon is drawn small in a corner, so a
    folder is never taken for a picture file.
 5. **Freshness:** the folder's modification time moves when a name in
-   it comes, goes or is renamed, and makes its cover again; a picture
-   changed in place inside it is seen at the next such change, or when
-   the folder is refreshed (F5).
+   it comes, goes or is renamed, and makes its cover again once the
+   folder above reads its row again. No watch of the folder above tells
+   that (inotify, `FSEvents`): a plan of Skwir's that works in a folder
+   has its row read again in each listed folder holding it (amended
+   2026-12-30, from the review); a change by another program, or a
+   picture changed in place, is seen when the folder above is refreshed
+   (F5) or listed again.
 6. **On a remote** a cover is made only where the remote's thumbnails
    are Always (`docs/invariants/remote.md`): it lists a folder and reads
    up to four files, more than one small file.

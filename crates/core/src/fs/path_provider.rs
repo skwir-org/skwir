@@ -223,6 +223,7 @@ fn follow_run() -> Box<dyn Fn(crate::op::Stepped<'_>)> {
                 away.end();
             }
             told_moved(std::slice::from_ref(change), |holding| resolved.of(holding));
+            told_folders_changed(change);
             // Its listings read again.
             drop(away);
         }
@@ -653,6 +654,62 @@ fn told_moved(changes: &[crate::op::Change], resolve: impl Fn(&Path) -> Option<P
             rescan: waited,
             ..watch::Changes::default()
         });
+    }
+}
+
+/// Tell each folder listed that holds a folder a step of a plan of Skwir's
+/// worked in (a name made, moved, copied, put in the trash or removed
+/// there) to read that folder's row again: no watch of the folder above
+/// tells a change inside a folder it holds (inotify, `FSEvents`), and the
+/// row's time is what a folder's cover is kept by (ADR-177, 5). Linear in
+/// the folders listed, for each step.
+fn told_folders_changed(change: &crate::op::Change) {
+    use crate::op::Change;
+    let worked_in: Vec<&Path> = match change {
+        Change::Rename { from, to } | Change::Move { from, to } => vec![from, to],
+        Change::Copy { to, .. } | Change::Link { to, .. } => vec![to],
+        Change::Swap { a, b } => vec![a, b],
+        Change::Trash { path }
+        | Change::Restore { path }
+        | Change::Delete { path }
+        | Change::Create { path, .. }
+        | Change::Remove { path } => vec![path],
+        Change::Metadata { .. } => return,
+    }
+    .into_iter()
+    .map(PathBuf::as_path)
+    .collect();
+    // The folder worked in, by the folder holding it and its name there.
+    let mut rows: Vec<(PathBuf, OsString)> = Vec::new();
+    for path in worked_in {
+        let Some(folder) = path.parent() else {
+            continue;
+        };
+        let (Some(above), Some(name)) = (folder.parent(), folder.file_name()) else {
+            continue;
+        };
+        let above = crate::os_path::as_compared(above).into_owned();
+        if !rows.iter().any(|(at, told)| *at == above && told == name) {
+            rows.push((above, name.to_owned()));
+        }
+    }
+    if rows.is_empty() {
+        return;
+    }
+    for shared in listed_now() {
+        let dir = shared.dir();
+        let dir = crate::os_path::as_compared(&dir);
+        let names: std::collections::HashSet<OsString> = rows
+            .iter()
+            .filter(|(above, _)| *above == *dir)
+            .map(|(_, name)| name.clone())
+            .collect();
+        if !names.is_empty() {
+            shared.changed(watch::Changes {
+                names,
+                ..watch::Changes::default()
+            });
+        }
     }
 }
 
