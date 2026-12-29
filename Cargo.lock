@@ -10313,7 +10313,6 @@ name = "skwir-plugin-documents"
 version = "0.11.0"
 dependencies = [
  "anyhow",
- "parking_lot 0.12.5",
  "roxmltree 0.21.2",
  "skwir-core",
  "skwir-platform",
